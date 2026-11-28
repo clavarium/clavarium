@@ -151,3 +151,28 @@ document.querySelectorAll('.play').forEach(function (box) {
     show(0);
     start();
   });
+
+/* REMARKS ON THE SITE (annotepage, 28-11): off for every visitor. The owner turns it on in their own browser by typing
+   in the console:  annotepage.on()  (and annotepage.off() to stop). The choice is kept in this browser only. The key
+   is in the page on purpose (open mode, as annotepage.com itself does): it reads and writes the review notes only,
+   and only pages of https://clavarium.org may write with it. */
+(function () {
+  var FLAG = 'annotepage/on';
+  function load() {
+    if (document.querySelector('script[data-annotepage-on]')) return;
+    var s = document.createElement('script');
+    s.src = 'https://cdn.jsdelivr.net/npm/annotepage-client@2/dist/annotepage.js';
+    s.setAttribute('data-server', 'https://api.annotepage.com/api.php');
+    s.setAttribute('data-key', 'Xr-PorSCs-5SoXgLw4mi-BDfExKvFuXIcPaNbxHpkh4');
+    s.setAttribute('data-annotepage-on', '');
+    s.defer = true;
+    document.body.appendChild(s);
+  }
+  window.annotepage = {
+    on: function () { try { localStorage.setItem(FLAG, '1'); } catch (e) { /* private mode: this page only */ } load(); return 'on in this browser, on every page; annotepage.off() turns it off'; },
+    off: function () { try { localStorage.removeItem(FLAG); } catch (e) { /* nothing kept */ } location.reload(); return 'off'; }
+  };
+  var wanted = false;
+  try { wanted = localStorage.getItem(FLAG) === '1'; } catch (e) { /* stays off */ }
+  if (wanted) { if (document.body) load(); else document.addEventListener('DOMContentLoaded', load); }
+})();
