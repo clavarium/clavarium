@@ -13939,7 +13939,7 @@
             };
             if (current || !MEMBER) line(current || 'Shared files', pairing, true, current || null);
             for (const o of others) line(o.name ?? 'Shared files', o.pairing, false, o.name);
-            if (MEMBER) { $('others-add').hidden = true; void offerNew(); }
+            if (MEMBER) { $('others-add').hidden = true; $('others-head').textContent = 'Your conversations'; $('others-hint').textContent = 'Shared with you by an administrator, or made by you.'; void offerNew(); }
             $('files').hidden = true; $('copy').hidden = true;
             $('others-sheet').hidden = false;
         };
@@ -14000,7 +14000,7 @@
             const door = await window.clavariumDoor();
             memberMayMake = MEMBER && door.mayMake === true;
             /* Nothing yet, room to make one (29-11): its form at once. */
-            if (!door.ok && memberMayMake) { pairing = 'member'; current = ''; shut(door.message); offerOthers([]); $('others').onclick(); return; }
+            if (!door.ok && memberMayMake) { pairing = 'member'; current = ''; shut(door.message); $('state').hidden = true; offerOthers([]); $('others').onclick(); return; }
             if (!door.ok) { shut(door.message); return; }
             pairing = door.pairing; API = MEMBER ? '/m/api' : `/c/api/${pairing}`; current = door.conversation ?? '';
             document.documentElement.dataset.pairing = pairing;      /* not a secret: a name, useless without the key */
