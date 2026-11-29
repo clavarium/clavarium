@@ -288,12 +288,13 @@ function serve(port, conversations, resources, { gate = () => 'local', memberGat
                 const person = personOf(member);
                 const owns = (name) => conversations.list().some((c) => c.name === name && c.owner === person.email);
                 const ownsAsset = (name) => resources?.get(name)?.owner === person.email;
+                const folderRights = (name) => (ownsAsset(name) ? 'rw' : person.folderRights(name));
                 const ownsKey = (name) => secrets?.ownerOf?.(name) === person.email;
                 const may = memberMay(request.method, pathname, (name) => person.rightsOn(person.key, name), owns, ownsAsset, ownsKey);
                 if (!may.ok) { response.writeHead(403, { ...HEADERS, 'x-clavarium-role': 'member', 'content-type': 'application/json; charset=utf-8' }).end(JSON.stringify({ error: may.why })); return; }
                 /* Every answer marked as a member's (audit 29-11): an administrators' page made stale by a change of role sees it. */
                 response.setHeader('x-clavarium-role', 'member');
-                request.member = { ...person, need: may.need, conversation: may.conversation, asset: may.asset, ownsAsset, ownsKey, still: () => memberGate(request.headers) === member && ((may.conversation === undefined && may.asset === undefined && may.key === undefined) || (may.need === 'key-owner' ? ownsKey(may.key) : false) || (may.need === 'owner' ? owns(may.conversation) : may.need === 'asset-owner' ? ownsAsset(may.asset) : person.rightsOn(person.key, may.conversation).includes(may.need))) };
+                request.member = { ...person, need: may.need, conversation: may.conversation, asset: may.asset, ownsAsset, ownsKey, folderRights, still: () => memberGate(request.headers) === member && ((may.conversation === undefined && may.asset === undefined && may.key === undefined) || (may.need === 'key-owner' ? ownsKey(may.key) : false) || (may.need === 'owner' ? owns(may.conversation) : may.need === 'asset-owner' ? ownsAsset(may.asset) : person.rightsOn(person.key, may.conversation).includes(may.need))) };
                 request.stillAllowed = request.member.still;
                 /* Its desk: under its own name, as an administrator's is under theirs. */
                 if (pathname === '/api/desktop' && desks) { await handleDesktop(request, response, desks, member, originOk, HEADERS); return; }
@@ -433,6 +434,9 @@ export async function startHome({ port, host, dataDir, mntDir = dataDir, gitRese
             email, key: subject,
             grantsOf: () => merged(),
             rightsOn: (_key, name) => [...new Set(subjects().flatMap((s) => [...grants.rightsOf(s, `conversation:${name}`)]))].join(''),
+            /* A folder's rights for it (#431): its own, given to it, or to one of its groups -- '', 'r' or 'rw'. */
+            folderRights: (name) => [...new Set(subjects().flatMap((s) => [...grants.rightsOf(s, `folder:${name}`)]))].join(''),
+            folders: () => [...new Set(subjects().flatMap((s) => grants.of(s, 'folder').map((g) => g.name)))],
             conversationOf: (wanted) => { const m = mine(); if (wanted === undefined || wanted === '') return m[0]; return m.includes(wanted) ? wanted : undefined; },
             /* ITS OWN CONVERSATIONS (29-11): the memory an administrator lets them take together, and what they take. */
             quota: () => team.people?.quotaOf?.(email) ?? { mb: 0, diskGb: 0, cpus: 0 },

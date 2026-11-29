@@ -115,9 +115,10 @@ export class Grants {
            would be a way to read it. */
         if (typeOf(asset) === 'secret' && !subject.startsWith('conversation:')) throw new Refusal(400, 'A secret is handed to a conversation, never shared with a device.');
         /* A MEMBER (person:, people.mjs, #419) is given conversations only, in this version: its chat, its terminal. */
-        if (subject.startsWith('person:') && typeOf(asset) !== 'conversation') throw new Refusal(400, 'A member is given conversations only.');
+        /* A MEMBER (person:, #419) is given conversations, and folders (#431: to read or write their files). */
+        if (subject.startsWith('person:') && !['conversation', 'folder'].includes(typeOf(asset))) throw new Refusal(400, 'A member is given conversations and folders only.');
         /* A GROUP of people (#431 step 3): given conversations, as a member is; each of its people has them. */
-        if (subject.startsWith('group:') && typeOf(asset) !== 'conversation') throw new Refusal(400, 'A group is given conversations only.');
+        if (subject.startsWith('group:') && !['conversation', 'folder'].includes(typeOf(asset))) throw new Refusal(400, 'A group is given conversations and folders only.');
         if (typeOf(asset) === 'conversation' && !subject.startsWith('pairing:') && !subject.startsWith('apikey:') && !subject.startsWith('person:') && !subject.startsWith('group:')) throw new Refusal(400, 'A conversation is shared with a device or an API key, not with another conversation.');
         /* The state of the server is given to an API key only; an API key is given only that, and
            conversations one by one -- their chat, to read or to write in, never their terminal. */

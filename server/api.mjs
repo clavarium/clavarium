@@ -255,7 +255,11 @@ export async function handleApi(request, response, conversations, headers, resou
             if (query.get('r') === WORK_TAB) {
                 const c = conversations.list().find((x) => x.name === query.get('c'));
                 if (!c || !(c.owner === m.email || m.rightsOn(m.key, c.name).includes('x'))) throw new Refusal(403, 'This conversation\'s files are not yours.');
-            } else if (!m.ownsAsset(query.get('r') ?? '')) throw new Refusal(403, 'This folder is not yours.');
+            } else {
+                /* Its own folder, or one given to it or to one of its groups (#431): reading needs r, writing w. */
+                const has = m.folderRights(query.get('r') ?? '');
+                if (!has.includes(need === 'write' ? 'w' : 'r')) throw new Refusal(403, need === 'write' && has ? 'This folder is given to you to read only.' : 'This folder is not yours.');
+            }
             if (!m.still()) throw new Refusal(403, 'This account may not use this page now.');
         }
         /* The conversation's own work folder, when the server keeps it. */
@@ -380,7 +384,8 @@ export async function handleApi(request, response, conversations, headers, resou
                the administrators' conversations' names. */
             if (pathname === '/api/resources' && resources && request.member) {
                 const mine = new Set(request.member.grantsOf().map((g) => g.name));
-                return send(200, resources.list().filter((r) => r.owner === request.member.email).map((r) => ({ ...r, attachments: Object.fromEntries(Object.entries(r.attachments ?? {}).filter(([c]) => mine.has(c))) }))), true;
+                const given = new Set(request.member.folders());
+                return send(200, resources.list().filter((r) => r.owner === request.member.email || (r.type === 'folder' && given.has(r.name))).map((r) => ({ ...r, mine: r.owner === request.member.email, access: request.member.folderRights(r.name).includes('w') ? 'write' : 'read', attachments: Object.fromEntries(Object.entries(r.attachments ?? {}).filter(([c]) => mine.has(c))) }))), true;
             }
             if (pathname === '/api/resources' && resources) return send(200, resources.list()), true;
             if (pathname === '/api/shortcuts' && shortcuts) return send(200, shortcuts.list()), true;
@@ -734,6 +739,8 @@ export async function handleApi(request, response, conversations, headers, resou
         if (unlisted && resources) {
             const gone = resources.get(unlisted[1]);
             await resources.remove(unlisted[1]); mailboxes?.forget(unlisted[1]); gitReview?.forget(unlisted[1]);
+            /* What people and groups were given of it goes with it (#431): a folder made again by that name is nobody's but its maker's. */
+            team?.grants?.forgetAsset(`folder:${unlisted[1]}`);
             /* A device that had been given it loses it. */
             if (gone) sharing?.devices.forgetAsset(resources.assetOf(gone));
             return send(200, { ok: true }), true;
@@ -869,6 +876,48 @@ export async function handleApi(request, response, conversations, headers, resou
             else team.grants.give(`person:${email}`, `conversation:${name}`, rights);
             team.people.changed?.();
             return send(200, { given: team.grants.of(`person:${email}`, 'conversation').map((g) => ({ name: g.name, rights: g.rights })) }), true;
+        }
+        /* CHOWN AND CHMOD (#431): each conversation and each folder has an owner (a person; none: the administrators),
+           a group with a level, and gifts to a person besides. */
+        const chown = /^\/api\/(conversations|resources)\/([a-z][a-z0-9-]{0,31})\/(owner|group|person)$/.exec(pathname);
+        if (chown && team?.people && team.grants) {
+            const [, kind, name, what] = chown;
+            const isConv = kind === 'conversations';
+            const thing = isConv ? conversations.list().find((c) => c.name === name) : resources?.get(name);
+            if (!thing) throw new Refusal(404, isConv ? 'No such conversation.' : 'No such folder.');
+            if (!isConv && thing.type !== 'folder') throw new Refusal(400, 'Only a folder has an owner and a group here.');
+            const asset = `${isConv ? 'conversation' : 'folder'}:${name}`;
+            const rightsFrom = (b) => (isConv ? `${b.chat === 'write' ? 'rw' : b.chat === 'read' ? 'r' : ''}${b.terminal === true ? 'x' : ''}` : (b.access === 'write' ? 'rw' : b.access === 'read' ? 'r' : ''));
+            if (what === 'owner') {
+                const owner = String(body.owner ?? '').trim().toLowerCase();
+                if (owner && !team.list().some((o) => o.email === owner)) throw new Refusal(404, 'No such account.');
+                if (isConv) {
+                    conversations.setOwner?.(name, owner || undefined);
+                    /* The new owner has it whole; the one before keeps nothing of being its owner. */
+                    if (thing.owner) team.grants.take(`person:${thing.owner}`, asset);
+                    if (owner && team.people.roleOf(owner) === 'member') team.grants.give(`person:${owner}`, asset, 'rwx');
+                } else resources.setOwner?.(name, owner || undefined);
+                events?.fromRequest?.(pathname, body, identity, { owner });
+                return send(200, { ok: true, owner: owner || null }), true;
+            }
+            if (what === 'group') {
+                const group = String(body.group ?? '');
+                const before = isConv ? thing.accessGroup : thing.accessGroup;
+                if (before) team.grants.take(`group:${before}`, asset);
+                const rights = group ? rightsFrom(body) : '';
+                if (group && !team.people.groups().some((g) => g.name === group)) throw new Refusal(404, 'No such group.');
+                if (group && rights) team.grants.give(`group:${group}`, asset, rights);
+                if (isConv) conversations.setAccessGroup?.(name, group && rights ? group : undefined); else resources.setAccessGroup?.(name, group && rights ? group : undefined);
+                team.people.changed?.();
+                return send(200, { ok: true, group: group && rights ? group : null, rights }), true;
+            }
+            const email = String(body.email ?? '').trim().toLowerCase();
+            if (!team.list().some((o) => o.email === email)) throw new Refusal(404, 'No such account.');
+            if (team.people.roleOf(email) !== 'member') throw new Refusal(409, 'An administrator has everything already.');
+            const rights = rightsFrom(body);
+            if (rights) team.grants.give(`person:${email}`, asset, rights); else team.grants.take(`person:${email}`, asset);
+            team.people.changed?.();
+            return send(200, { ok: true }), true;
         }
         /* GROUPS OF PEOPLE (#431 step 3): made, changed (their people), removed -- what was given to one goes with it;
            given a conversation (its chat and/or terminal) or taken back, as a member is. */
@@ -1119,7 +1168,10 @@ export async function handleApi(request, response, conversations, headers, resou
             const conversation = decodeURIComponent(attach[1]);
             /* A member (#431 step 2): its own folder to its own conversation (the table checked the conversation), read
                or write, or taken back; never another's folder. */
-            if (request.member && (!request.member.ownsAsset(String(body.resource ?? '')) || !['read', 'write', 'none', ''].includes(String(body.access ?? '')) || body.shared === true)) return send(403, { error: 'Only your own folders, to your own conversations.' }), true;
+            if (request.member) {
+                const has = request.member.folderRights(String(body.resource ?? '')); const want = String(body.access ?? '');
+                if (!has || !['read', 'write', 'none', ''].includes(want) || (want === 'write' && !has.includes('w')) || body.shared === true) return send(403, { error: 'Only your folders, or those given to you (at most as given), to your own conversations.' }), true;
+            }
             await attachResource(conversation, String(body.resource ?? ''), String(body.access ?? ''), body.shared === true);
             return send(200, { ok: true, resources: resources.of(conversation) }), true;
         }

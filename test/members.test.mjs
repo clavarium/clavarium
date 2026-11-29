@@ -272,7 +272,7 @@ test('only a member is given conversations, and only conversations; an account r
     assert.equal((await b.as(OWNER, `/api/operators/${AUNT}/give`, { body: { conversation: 'family', chat: 'read' } })).status, 409, 'an administrator has them all');
     assert.equal((await b.as(OWNER, `/api/operators/${KID}/give`, { body: { conversation: 'nope', chat: 'read' } })).status, 404);
     const g = new Grants();
-    for (const asset of ['folder:photos', 'secret:KEY', 'server:status', 'mailbox:box', 'git:repo']) assert.throws(() => g.give(`person:${KID}`, asset, asset.startsWith('secret') ? 'x' : 'r'), /./, asset);
+    for (const asset of ['secret:KEY', 'server:status', 'mailbox:box', 'git:repo']) assert.throws(() => g.give(`person:${KID}`, asset, asset.startsWith('secret') ? 'x' : 'r'), /./, asset);
     assert.throws(() => g.give(`person:${KID}`, 'conversation:family', 'rwm'), /API key only/);
     assert.equal(g.give(`person:${KID}`, 'conversation:family', 'rwx'), 'rwx');
     /* A member's role and its rights go when its account is removed. */

@@ -298,3 +298,37 @@ test('step 3: a group of people -- what is given to it is each of theirs; out of
     const listed = await (await b.as(OWNER, '/api/groups')).json();
     assert.deepEqual(listed.groups, []);
 });
+
+test('chown / chmod: a folder given to a group (read) and to a person (write); a conversation\'s owner changed; its group set; a member never does it', async (t) => {
+    const b = await bench(t, ROLES);
+    mkdirSync(join(b.dir, 'resources', 'photos'), { recursive: true });
+    await b.as(OWNER, '/api/groups', { body: { name: 'family', people: [KID, AUNT] } });
+    assert.equal((await b.as(KID, '/api/resources/photos/group', { body: { group: 'family', access: 'read' } })).status, 403, 'a member does not chmod');
+    assert.equal((await b.as(OWNER, '/api/resources/photos/group', { body: { group: 'family', access: 'read' } })).status, 200);
+    const list = await (await b.as(KID, '/api/resources')).json();
+    assert.deepEqual(list.map((r) => [r.name, r.access, r.mine]), [['photos', 'read', false]]);
+    assert.equal((await b.as(KID, '/api/files?r=photos&p=')).status, 200, 'read through its group');
+    const up = await fetch(`${b.base}/api/files/import?r=photos&p=&name=x.txt`, { method: 'POST', headers: { 'x-forwarded-email': KID, origin: ORIGIN, 'content-type': 'application/octet-stream' }, body: 'x' });
+    assert.equal(up.status, 403, 'read only through its group');
+    assert.equal((await b.as(KID, '/api/resources/photos/remove', { body: {} })).status, 403, 'not its own: never removed by it');
+    /* To the aunt besides: write. */
+    assert.equal((await b.as(OWNER, '/api/resources/photos/person', { body: { email: AUNT, access: 'write' } })).status, 200);
+    const up2 = await fetch(`${b.base}/api/files/import?r=photos&p=&name=y.txt`, { method: 'POST', headers: { 'x-forwarded-email': AUNT, origin: ORIGIN, 'content-type': 'application/octet-stream' }, body: 'y' });
+    assert.equal(up2.status, 201, await up2.clone().text());
+    /* Out of the group: the kid has nothing of it. */
+    await b.as(OWNER, '/api/groups', { body: { name: 'family', people: [AUNT] } });
+    assert.equal((await b.as(KID, '/api/files?r=photos&p=')).status, 403);
+    /* A conversation's owner: the kid now owns family; then nobody (the administrators'). */
+    assert.equal((await b.as(OWNER, '/api/conversations/family/owner', { body: { owner: KID } })).status, 200);
+    let mine = (await (await b.as(KID, '/api/conversations')).json()).find((c) => c.name === 'family');
+    assert.equal(mine.mine, true); assert.deepEqual(mine.parts, { terminal: true, chat: 'write' });
+    assert.equal((await b.as(KID, '/api/conversations/family/title', { body: { title: 'Ours' } })).status, 200, 'its owner names it');
+    assert.equal((await b.as(OWNER, '/api/conversations/family/owner', { body: { owner: '' } })).status, 200);
+    mine = (await (await b.as(KID, '/api/conversations')).json()).find((c) => c.name === 'family');
+    assert.equal(mine, undefined, 'no longer its: nothing of it');
+    /* Its group: the aunt's group, chat only. */
+    assert.equal((await b.as(OWNER, '/api/conversations/family/group', { body: { group: 'family', chat: 'write' } })).status, 200);
+    assert.deepEqual((await (await b.as(AUNT, '/api/conversations')).json()).map((c) => c.parts), [{ terminal: false, chat: 'write' }]);
+    assert.equal((await b.as(OWNER, '/api/conversations/family/group', { body: { group: '' } })).status, 200);
+    assert.deepEqual(await (await b.as(AUNT, '/api/conversations')).json(), []);
+});
