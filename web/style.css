@@ -3481,3 +3481,13 @@ html[data-role="member"]:not([data-mine]) #folders { display: none !important; }
 html[data-role="member"] #panel details.chapter:not(#chapter-general):not(#chapter-machine):not(#chapter-health) { display: none !important; }
 html[data-role="member"] #assets-view { display: none !important; }
 html[data-role="member"] #assets .as-group-add, html[data-role="member"] #assets-detail .kit-groupchip { display: none !important; }
+/* GROUPS OF PEOPLE (#431 step 3). */
+.groups-box{display:grid;gap:10px;margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}
+.groups-head{display:grid;gap:2px}
+.group-row{display:grid;gap:6px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;min-width:0}
+.group-top{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.group-top .group-remove{margin-left:auto}
+.group-people{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.group-chip{font-size:.85em;padding:2px 10px;border-radius:99px;border:1px solid var(--line);background:transparent;color:var(--ink)}
+.group-new{display:flex;gap:6px;flex-wrap:wrap}.group-new input{flex:1 1 12em;min-width:0}
+/* The accounts on a phone: the address on its own line, its buttons under it (29-11, seen with groups). */
+@media (max-width: 520px) { #operators-rows .list-item.folder { grid-template-columns: 1fr; } #operators-rows .list-item > .set-what { min-width: 0; overflow-wrap: anywhere; } #operators-rows .list-item > .set-control { flex-wrap: wrap; justify-content: flex-start; } }

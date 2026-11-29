@@ -8459,6 +8459,72 @@
         }
         /* Its line in the chapter's head: counted once the rows are there (#419). */
         void paintSettingsStates().catch(() => {});
+        void paintGroups(got).catch(() => {});
+    }
+    /* GROUPS OF PEOPLE (#431 step 3): each with its people (× to take one out, + to add), the conversations given
+       to it (as to a member), and a new one by its name. */
+    async function paintGroups(ops) {
+        const box = $('groups-box'); if (!box) return;
+        const got = await fetch(`${API}/groups`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+        box.hidden = !got; if (!got) return;
+        box.replaceChildren();
+        const fail = (error) => { $('operators-error').textContent = error.message; $('operators-error').hidden = false; };
+        const head = el('div', 'groups-head'); head.append(el('b', '', uiSaid('set-groups', 'Groups')), el('small', 'hint', uiSaid('set-groups-hint', 'Given to a group: to each of its people.')));
+        box.append(head);
+        const accounts = (ops?.operators ?? []).map((o) => o.email);
+        const label = (n) => conversations.find((c) => c.name === n)?.chatName || n;
+        for (const g of got.groups) {
+            const row = el('div', 'group-row'); row.dataset.group = g.name;
+            const top = el('div', 'group-top'); top.append(el('b', '', g.name));
+            const people = el('div', 'group-people');
+            for (const p of g.people) {
+                const chip = el('button', 'group-chip', `${p.split('@')[0]} ×`); chip.type = 'button'; chip.title = p; chip.setAttribute('aria-label', `Take ${p} out of ${g.name}`);
+                chip.addEventListener('click', async () => { try { await post(`${API}/groups`, { name: g.name, people: g.people.filter((x) => x !== p) }); } catch (error) { fail(error); } await paintGroups(ops); });
+                people.append(chip);
+            }
+            const others = accounts.filter((a) => !g.people.includes(a));
+            if (others.length) {
+                const add = el('select', 'group-add'); add.setAttribute('aria-label', `Add someone to ${g.name}`);
+                const first = el('option', '', uiSaid('set-group-add', '+ Add…')); first.value = ''; add.append(first);
+                for (const a of others) { const o = el('option', '', a); o.value = a; add.append(o); }
+                add.addEventListener('change', async () => { if (!add.value) return; try { await post(`${API}/groups`, { name: g.name, people: [...g.people, add.value] }); } catch (error) { fail(error); } await paintGroups(ops); });
+                people.append(add);
+            }
+            const gone = el('button', 'danger group-remove', uiSaid('set-group-remove', 'Remove')); gone.type = 'button';
+            gone.addEventListener('click', () => { gone.textContent = uiSaid('set-group-remove-sure', 'Yes, remove it'); gone.onclick = async () => { try { await post(`${API}/groups/${g.name}/remove`, {}); } catch (error) { fail(error); } await paintGroups(ops); }; });
+            top.append(gone);
+            /* Its conversations, as a member's (memberGiven's levels). */
+            const given = new Map((g.given ?? []).map((x) => [x.name, x.rights]));
+            const list = el('div', 'op-given');
+            const set = async (name, rights) => {
+                const body = { conversation: name, chat: rights.includes('w') ? 'write' : rights.includes('r') ? 'read' : null, terminal: rights.includes('x') };
+                try { await post(`${API}/groups/${g.name}/${rights ? 'give' : 'take'}`, body); } catch (error) { fail(error); }
+                await paintGroups(ops);
+            };
+            for (const [name, rights] of given) {
+                const line = el('div', 'op-given-line'); const sel = el('select'); sel.setAttribute('aria-label', `What ${g.name} may use in ${label(name)}`);
+                for (const [v, l] of GIVE_LEVELS()) { const o = el('option', '', l); o.value = v; sel.append(o); }
+                sel.value = GIVE_LEVELS().some(([v]) => v === rights) ? rights : 'rw';
+                sel.addEventListener('change', () => void set(name, sel.value));
+                line.append(el('span', '', label(name)), sel); list.append(line);
+            }
+            const rest = conversations.filter((c) => !given.has(c.name));
+            if (rest.length) {
+                const add = el('select', 'op-give-add'); add.setAttribute('aria-label', `Give ${g.name} a conversation`);
+                const first = el('option', '', uiSaid('set-give-add', 'Share a conversation…')); first.value = ''; add.append(first);
+                for (const c of rest) { const o = el('option', '', label(c.name)); o.value = c.name; add.append(o); }
+                add.addEventListener('change', () => { if (add.value) void set(add.value, 'rw'); });
+                list.append(add);
+            }
+            row.append(top, people, list);
+            box.append(row);
+        }
+        /* A new group: its name, then its people are added. */
+        const form = el('form', 'group-new'); const input = el('input'); input.placeholder = uiSaid('set-group-new-name', 'New group: its name'); input.setAttribute('aria-label', input.placeholder); input.maxLength = 32;
+        const go = el('button', '', uiSaid('set-group-make', 'Make')); go.type = 'submit';
+        form.append(input, go);
+        form.addEventListener('submit', async (event) => { event.preventDefault(); const name = input.value.trim().toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, ''); if (!name) return; try { await post(`${API}/groups`, { name, people: [] }); } catch (error) { fail(error); } await paintGroups(ops); });
+        box.append(form);
     }
     /* API KEYS (server/apikeys.mjs): what a program or an AI elsewhere may read with a key. Made with no
        scope until one is ticked; its secret shown this once, then never; revoked at once, confirmed in place.
