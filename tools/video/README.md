@@ -37,26 +37,9 @@ Each film is played on a fresh end-to-end bench (`e2e/bench.mjs`): the real serv
 Parley and Tether. The VM manager and the agents are stand-ins, so a film says so on the site
 ("Demo: invented data, scripted agents").
 
-## Voice and sound: the reviewer (29-11)
+## Voice and sound
 
-Every film is checked by one fixed reviewer, Inès, a voice and sound director (short product films, social
-networks). One line per film: pace measured, pauses, music yes or no and why.
-
-- **Pace for the audience**, in words a minute while speaking: a wide or non-native audience 130 to 145,
-  developers 145 to 155. The voice is slowed to `WPM` (145 by default) at most, its pitch kept, and never by
-  more than a fifth. Slowing everything sounds like slow motion: prefer a light slowing (0.9 at most) of the
-  fastest parts only, plus even pauses between sentences. Pocket TTS has no speed setting; each voice keeps
-  the pace of its recording (alba is fast, about 200; stuart_bell about 160): choosing a voice is the cleanest
-  way to change the pace.
-- **One sentence, one idea**, 12 words at most; at least half a second between two sentences.
-- **The eye first.** The voice says why it matters, not what is already on screen. The gesture comes before
-  or with the sentence about it, never after.
-- **Readable muted.** Most viewers on a network watch without sound: subtitles always, and the end card says
-  the essential on its own.
-- **Music** only on long films (an explainer over 30 s) or the network cuts: a calm loop without words, free
-  licence (CC0 or alike, source credited), 20 to 24 dB under the voice, ducked while it speaks, cut on the end
-  card. None on the short films of the site: the voice and the tap sounds are enough.
-- **Interface sounds:** one soft tap, about -28 dB. Nothing else.
+Every film is checked by Inès, the voice and sound director: [personas/video/ines.md](../../personas/video/ines.md).
 
 ## At a release
 
