@@ -3472,3 +3472,6 @@ span.tile-spark { display: block; height: 22px; }
 /* A MEMBER ON THE ADMINISTRATORS' PAGE (#431 step 1): the places that are the administrators' are not shown;
    the server refuses them anyway (access.mjs). Its conversations, their chat and terminal are its page. */
 html[data-role="member"] #nav-home, html[data-role="member"] #nav-assets, html[data-role="member"] #nav-access, html[data-role="member"] #nav-settings, html[data-role="member"] #view-assets, html[data-role="member"] #view-lists, html[data-role="member"] #folders { display: none !important; }
+/* Its own conversation (#431): a name, a tool, a size within its room -- no folder of the administrators', no
+   shared machine (the server sets neither for a member). */
+html[data-role="member"] .set-row:has(#newconv-group), html[data-role="member"] #newconv-where-card { display: none !important; }
