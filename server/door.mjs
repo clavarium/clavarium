@@ -175,11 +175,16 @@ export async function handleDoor(request, response, { devices, conversations, re
             const tool = conversations.tools().find((t) => t.id === body.tool);
             if (!tool) throw new Refusal(400, 'Choose an AI.');
             const want = { mb: body.memoryMb === undefined ? tool.memoryMb : Number(body.memoryMb), diskGb: body.diskGb === undefined ? DISK_GB : Number(body.diskGb), cpus: body.cpus === undefined ? 1 : Number(body.cpus) };
+            /* Its own room said first (the server's memory after): what the member can act on. Counted again after
+               the wait, just before it is made: two at once never go past it together. */
+            const room = () => {
+                const used = person.used();
+                const over = [['mb', 'memory', 'MB'], ['diskGb', 'disk', 'GB'], ['cpus', 'cores', '']].find(([k]) => quota[k] > 0 && used[k] + want[k] > quota[k]);
+                if (over) { const [k, what, unit] = over; throw new Refusal(409, `Not enough ${what} left: ${quota[k] - used[k]}${unit ? ` ${unit}` : ''} of your ${quota[k]}${unit ? ` ${unit}` : ''}, this one needs ${want[k]}${unit ? ` ${unit}` : ''}.`); }
+            };
+            room();
             await conversations.admit?.({ title: body.title, tool: tool.id, memoryMb: want.mb });
-            /* Counted after the wait, just before it is made: two at once never go past it together. */
-            const used = person.used();
-            const over = [['mb', 'memory', 'MB'], ['diskGb', 'disk', 'GB'], ['cpus', 'cores', '']].find(([k]) => quota[k] > 0 && used[k] + want[k] > quota[k]);
-            if (over) { const [k, what, unit] = over; throw new Refusal(409, `Not enough ${what} left: ${quota[k] - used[k]}${unit ? ` ${unit}` : ''} of your ${quota[k]}${unit ? ` ${unit}` : ''}, this one needs ${want[k]}${unit ? ` ${unit}` : ''}.`); }
+            room();
             const made = conversations.create({ title: String(body.title ?? '').trim() || undefined, tool: tool.id, memoryMb: want.mb, diskGb: want.diskGb, cpus: want.cpus, owner: person.email });
             person.own(made.name);
             /* Its chat on once it is built, as for one an administrator makes. */
