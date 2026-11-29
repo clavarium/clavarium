@@ -4272,6 +4272,7 @@
     /* Settings: what the chat's thread shows of each kind of event (server/talk.mjs EVENT_LEVELS). */
     const THREAD_KINDS = [
         ['sent', 'Sent automatically', 'A branch went to the remote by itself'],
+        ['checking', 'Checking before sending', 'Commits wait for their checks before going'],
         ['sent-by-hand', 'Sent by hand', 'Sent from the review'],
         ['refused', 'Not sent', 'An automatic sending was refused: what to do'],
         ['origin', 'Origin updated', 'The remote brought commits'],

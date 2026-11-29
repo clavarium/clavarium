@@ -838,7 +838,13 @@ export class GitReview {
                 if (review.auto === true && !now && review.create !== true) throw new GitFailure(409, 'no-branch', `Not sent: ${target} does not exist on the remote, and automatic sending may not create branches here.`);
                 /* (3) Exactly what was reviewed, on both sides. */
                 const mine = got.branches.find((b) => b.name === branch);
-                if (!mine || mine.id !== head) throw new GitFailure(409, 'agent-moved', `Not sent: the agent changed ${branch} since you looked. Look again.`);
+                /* Sent automatically (#430, 29-11): the commit that was checked goes even when the agent
+                   committed again during its checks (ten minutes), as long as it is still in the branch --
+                   the newer commits are checked and sent at the next turn. Thrown away and begun again at
+                   every new commit, an agent committing every few minutes was never sent. Shown to a person
+                   (Send), the branch must be exactly what was shown. */
+                const stillIn = review.auto === true && mine && mine.id !== head && await this.#isAncestor(got.path, head, mine.id);
+                if (!mine || (mine.id !== head && !stillIn)) throw new GitFailure(409, 'agent-moved', `Not sent: the agent changed ${branch} since you looked. Look again.`, review.auto === true ? { ai: `${branch} changed while it was checked, and the checked commit is no longer in it (history rewritten?): it is checked again before it goes` } : {});
                 if (now !== remoteTip) throw new GitFailure(409, 'remote-moved', `Not sent: the remote's ${target} moved since you looked. Look again.`, { ai: `origin/${target} moved: pull origin/${target} first` });
                 const ws = got.path;
                 const only = `${got.branches.map((b) => `delete refs/heads/${b.name}\n`).join('')}create refs/clavarium/send ${head}\n`;
