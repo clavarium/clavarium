@@ -184,11 +184,11 @@ test('toml-block keeps its own block, every other line as it was; codex.sh and v
     writeFileSync(join(bin, 'tether-mcp'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
     const nodeDir = join(dir, 'node'); mkdirSync(nodeDir); symlinkSync(process.execPath, join(nodeDir, 'node'));
     const PATH = `${bin}:${nodeDir}:/usr/bin:/bin`;
-    for (const [launcher, file] of [['codex.sh', '.codex/config.toml'], ['vibe.sh', '.vibe/config.toml']]) {
+    for (const [launcher, file] of [['codex.sh', '.codex/config.toml'], ['vibe.sh', '.vibe/config.toml'], ['gemini.sh', '.gemini/settings.json']]) {
         const r = spawnSync('sh', [join(LAUNCH, launcher), 'full', 'true'], { env: { ...process.env, HOME: dir, PATH, PARLEY_DIR: join(dir, 'nochat') }, encoding: 'utf8' });
         assert.equal(r.status, 0, r.stderr);
         const text = readFileSync(join(dir, file), 'utf8');
-        assert.ok(text.includes(`command = "sh"\nargs = ["${join(LAUNCH, 'mcp-sock.sh')}", "tether-mcp"`), `${launcher}: Tether through the shared host\n${text}`);
+        assert.ok(text.includes(`command = "sh"\nargs = ["${join(LAUNCH, 'mcp-sock.sh')}", "tether-mcp"`) || text.includes(`"command": "sh",\n      "args": [\n        "${join(LAUNCH, 'mcp-sock.sh')}",\n        "tether-mcp"`), `${launcher}: Tether through the shared host\n${text}`);
         assert.doesNotMatch(text, /parley-mcp/, `${launcher}: no chat, no Parley`);
     }
     assert.match(readFileSync(join(dir, '.codex', 'config.toml'), 'utf8'), /\[projects\."\/work"\]\ntrust_level = "trusted"/);
@@ -230,5 +230,40 @@ test('claude code: signed out on the way, its sign-in started as at its start', 
     }
     for (const quoted of ['It says \u00ab Session over \u00b7 Please run /login \u00bb on that screen', 'Please run /login when you can', 'Then \u00b7 Please run /login to go on']) {
         assert.deepEqual(actionsOn(quoted, rules, new Set()), [], quoted);
+    }
+});
+
+test('opencode.sh gives its tools through the relay, its own settings kept; a tool gone is taken out (29-11)', (t) => {
+    const dir = home(t);
+    mkdirSync(join(dir, '.config', 'opencode'), { recursive: true });
+    writeFileSync(join(dir, '.config', 'opencode', 'opencode.json'), JSON.stringify({ model: 'mine/model', mcp: { theirs: { type: 'remote', url: 'https://example.com/mcp' } } }));
+    const bin = join(dir, 'bin'); mkdirSync(bin);
+    writeFileSync(join(bin, 'tether-mcp'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+    const nodeDir = join(dir, 'node'); mkdirSync(nodeDir); symlinkSync(process.execPath, join(nodeDir, 'node'));
+    const PATH = `${bin}:${nodeDir}:/usr/bin:/bin`;
+    const run = () => spawnSync('sh', [join(LAUNCH, 'opencode.sh'), 'full', 'echo', 'started'], { env: { ...process.env, HOME: dir, PATH, PARLEY_DIR: join(dir, 'nochat') }, encoding: 'utf8' });
+    let r = run();
+    assert.equal(r.status, 0, r.stderr); assert.match(r.stdout, /started/);
+    let got = JSON.parse(readFileSync(join(dir, '.config', 'opencode', 'opencode.json'), 'utf8'));
+    assert.equal(got.model, 'mine/model', 'its own settings kept');
+    assert.deepEqual(got.mcp.theirs, { type: 'remote', url: 'https://example.com/mcp' }, 'a server of the person kept');
+    assert.deepEqual(got.mcp.tether, { type: 'local', enabled: true, command: ['sh', join(LAUNCH, 'mcp-sock.sh'), 'tether-mcp', '--dir', '/work/.tether'] });
+    assert.equal(got.mcp.parley, undefined, 'no chat, no Parley');
+    rmSync(join(bin, 'tether-mcp'));
+    r = run(); assert.equal(r.status, 0, r.stderr);
+    got = JSON.parse(readFileSync(join(dir, '.config', 'opencode', 'opencode.json'), 'utf8'));
+    assert.equal(got.mcp.tether, undefined, 'a tool gone: taken out');
+});
+
+test('every AI of config/tools.json has its launcher, and each gives its tools through the relay (29-11: OpenCode had none)', () => {
+    const tools = loadTools();
+    /* The Guichet is not an agent: a fixed program whose model has no tool at all, on purpose (guichet.mjs). */
+    const agents = tools.filter((x) => x.instructions && x.id !== 'guichet');
+    assert.ok(agents.length >= 4, agents.map((x) => x.id).join(','));
+    for (const x of agents) {
+        assert.ok(x.launch, `${x.id}: no launcher -- its tools would not be given to it, nor taken up without a restart`);
+        const text = readFileSync(join(LAUNCH, x.launch), 'utf8');
+        assert.match(text, /mcp-sock\.sh/, `${x.id}: its tools not through the relay`);
+        for (const tool of ['parley-mcp', 'docket-mcp', 'tether-mcp']) assert.ok(text.includes(tool), `${x.id}: ${tool} not given`);
     }
 });
