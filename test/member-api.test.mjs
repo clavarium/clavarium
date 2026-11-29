@@ -127,3 +127,15 @@ test('the terminal on the common route: opened for a conversation given with its
     assert.equal(await b.terminal(KID, '/terminal?c=work'), 'refused', 'another conversation');
     assert.equal(await b.terminal(OWNER, '/terminal?c=work'), 'opened', 'an administrator, as before');
 });
+
+test('its own desk: read and written under its own name; the administrator\'s desk untouched', async (t) => {
+    const b = await bench(t, ROLES);
+    await give(b, KID, 'family', 'write');
+    assert.equal((await b.as(OWNER, '/api/desktop', { method: 'PUT', body: { items: [{ id: 'c:work', size: 'm' }] } })).status, 200);
+    const empty = await (await b.as(KID, '/api/desktop')).json();
+    assert.ok(!JSON.stringify(empty).includes('c:work'), 'not the administrator\'s desk');
+    assert.equal((await b.as(KID, '/api/desktop', { method: 'PUT', body: { items: [{ id: 'c:family', size: 'l' }] } })).status, 200);
+    assert.ok(JSON.stringify(await (await b.as(KID, '/api/desktop')).json()).includes('c:family'));
+    assert.ok(JSON.stringify(await (await b.as(OWNER, '/api/desktop')).json()).includes('c:work'), 'the administrator\'s kept');
+    assert.ok(!JSON.stringify(await (await b.as(OWNER, '/api/desktop')).json()).includes('c:family'));
+});

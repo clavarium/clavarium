@@ -14079,7 +14079,7 @@
         /* THE DESK, the page of arrival (16-11): the bare address opens on it where the list sits beside it; on a
            phone the list stays the first screen, the desk one tap away (its title). An address that names a
            conversation or a place opens on that instead. */
-        else if (home && !DEVICE && !MEMBER_PAGE && !current && !location.search && place === 'conversations' && !narrow()) openDeck(false);
+        else if (home && !DEVICE && !current && !location.search && place === 'conversations' && !narrow()) openDeck(false);
     }
     void start();
 })();

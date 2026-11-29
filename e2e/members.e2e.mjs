@@ -59,8 +59,10 @@ test('an administrator gives a member one conversation; the member sees that one
         await kid.page.goto(`${base}/`);
         /* Since #431: the administrators' page, filtered -- its list, then its conversation. */
         await until('its page, told it is a member\'s', async () => (await kid.page.evaluate(() => document.documentElement.dataset.role)) === 'member');
-        await until('Family in its list', async () => (await kid.page.locator('#list').getByText(/family/i).count()) > 0);
-        await kid.page.locator('#list').getByText(/family/i).first().click();
+        /* Its own desk on a wide screen, its list on a phone: Family on one of them. */
+        const family = kid.page.locator('#list, #deck').getByText(/family/i).locator('visible=true').first();
+        await until('Family on its desk or in its list', async () => (await family.count()) > 0);
+        await family.click();
         await until('Family shown', async () => /family|Family/.test(await kid.page.locator('#name').innerText()));
         assert.equal(await kid.page.locator('#nav-settings').isVisible(), false, 'no settings of the administrators');
         const text = await kid.page.locator('body').innerText();
@@ -139,9 +141,10 @@ test('an administrator gives a member room; the member makes its own conversatio
     assert.deepEqual(kid.errors, []);
 
     /* The same from the common page (#431): its « + », the administrators' form without folder nor shared machine. */
-    const kid2 = await as(KID, { width: 1280, height: 800 });
+    /* On a phone its list is the first screen (on a computer its desk is: the list a tap away). */
+    const kid2 = await as(KID, { width: 390, height: 800 });
     await kid2.page.goto(`${base}/`);
-    await until('its list', async () => (await kid2.page.locator('#list').getByText(/homework/i).count()) > 0);
+    await until('its desk', async () => (await kid2.page.locator('body').getByText(/homework/i).count()) > 0);
     await kid2.page.locator('#new').click();
     await until('the form', async () => kid2.page.locator('#newconv-name').isVisible());
     assert.equal(await kid2.page.locator('#newconv-where-card').isVisible(), false, 'no shared machine for a member');
@@ -150,7 +153,7 @@ test('an administrator gives a member room; the member makes its own conversatio
     await kid2.page.locator('#newconv-tools').getByText('Shell', { exact: true }).click();
     await kid2.page.locator('#newconv-create').click();
     await until('in its list', async () => (await kid2.page.locator('#list').getByText(/lessons/i).count()) > 0, 30_000);
-    if (SHOTS) await kid2.page.screenshot({ path: join(SHOTS, 'own-member-common-1280.png') });
+    if (SHOTS) await kid2.page.screenshot({ path: join(SHOTS, 'own-member-common-390.png') });
     assert.deepEqual(kid2.errors, []);
 
     /* The administrator sees it, with the member's name. */

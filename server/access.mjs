@@ -6,6 +6,7 @@
  *   'any'     -- nothing of anyone's: the same answer for every account (the tools that can be chosen);
  *   'list'    -- answered with what this member may see only (the handler filters, by `request.member`);
  *   'create'  -- a conversation of its own, under the room an administrator gave it;
+ *   'own'     -- what is kept per person (its desk), read and written under its own name only;
  *   'r' / 'w' / 'x' -- a route of one conversation (its name is the route's first part): that right on it,
  *                read from the one table of who may do what (grants.mjs), at each request.
  * Administrators are not looked at here: they reach everything, as before. */
@@ -15,6 +16,9 @@ export const MEMBER_ROUTES = Object.freeze([
     ['GET', /^\/api\/conversations$/, 'list'],
     ['POST', /^\/api\/conversations$/, 'create'],
     ['GET', /^\/api\/tools$/, 'any'],
+    /* Its own desk, the home page (desktop.mjs keeps one per person, by the name the sign-in gives). */
+    ['GET', /^\/api\/desktop$/, 'own'],
+    ['PUT', /^\/api\/desktop$/, 'own'],
     /* The chat's words in the reader's language: the same for everybody. */
     ['GET', /^\/api\/talk\/words$/, 'any'],
     ['GET', new RegExp(`^/api/conversations/${NAME}/talk$`), 'r'],
@@ -30,7 +34,7 @@ export function memberMay(method, pathname, rightsOn) {
         if (m !== method) continue;
         const hit = route.exec(pathname);
         if (!hit) continue;
-        if (need === 'any' || need === 'list' || need === 'create') return { ok: true, need };
+        if (need === 'any' || need === 'list' || need === 'create' || need === 'own') return { ok: true, need };
         const conversation = hit[1];
         return String(rightsOn(conversation) ?? '').includes(need) ? { ok: true, need, conversation } : { ok: false, why: 'This conversation is not shared with you for that.' };
     }
