@@ -36,6 +36,7 @@ export const MEMBER_ROUTES = Object.freeze([
     ['POST', new RegExp(`^/api/conversations/${NAME}/resume$`), 'owner'],
     ['POST', new RegExp(`^/api/conversations/${NAME}/restart$`), 'owner'],
     ['POST', new RegExp(`^/api/conversations/${NAME}/erase$`), 'owner'],
+    ['POST', new RegExp(`^/api/conversations/${NAME}/machine$`), 'owner'],
 ]);
 
 /* { ok: false } or { ok: true, need, conversation? }. `rightsOn(name)`: the member's rights on that conversation. */

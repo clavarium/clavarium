@@ -155,3 +155,16 @@ test('its own conversations: their name, sleep, wake, restart, delete; never tho
     const erased = await b.as(KID, '/api/conversations/mine/erase', { body: { confirm: 'mine' } });
     assert.notEqual(erased.status, 403, await erased.clone().text());
 });
+
+test('its own conversation\'s machine: start, stop, cut off; not its size; its chat on or off -- never on one only given', async (t) => {
+    const b = await bench(t, ROLES);
+    await give(b, KID, 'family', 'write', true);
+    await b.as(OWNER, `/api/operators/${encodeURIComponent(KID)}/quota`, { body: { mb: 2048, diskGb: 20, cpus: 2 } });
+    assert.equal((await b.as(KID, '/api/conversations', { body: { title: 'Mine', tool: 'shell', memoryMb: 1024 } })).status, 201);
+    for (let i = 0; i < 100 && !(await (await b.as(OWNER, '/api/conversations')).json()).every((c) => c.phase === 'ready' || c.phase === 'failed'); i++) await new Promise((r) => setTimeout(r, 100));
+    assert.notEqual((await b.as(KID, '/api/conversations/mine/machine', { body: { action: 'stop' } })).status, 403);
+    assert.equal((await b.as(KID, '/api/conversations/mine/machine', { body: { memoryMb: 8192 } })).status, 403, 'not its size this way');
+    assert.equal((await b.as(KID, '/api/conversations/family/machine', { body: { action: 'stop' } })).status, 403, 'given only');
+    assert.equal((await b.as(KID, '/api/conversations/mine/talk', { body: { on: true } })).status, 200);
+    assert.equal((await b.as(KID, '/api/conversations/family/talk', { body: { on: false } })).status, 403);
+});

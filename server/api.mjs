@@ -955,6 +955,8 @@ export async function handleApi(request, response, conversations, headers, resou
             if (request.member) {
                 if (!request.member.still()) return send(403, { error: 'This conversation is not shared with you any more.' }), true;
                 if (talking[2] === '/remind') return send(200, await talk.remind(conversation)), true;
+                /* Its own conversation's chat, on or off (#431); not one it was only given. */
+                if (talking[2] === undefined && typeof body.on === 'boolean' && conversations.list().some((c) => c.name === conversation && c.owner === request.member.email)) { const now = await talk.set(conversation, body.on); retell(conversation); return send(200, now), true; }
                 if (talking[2] !== undefined || typeof body.on === 'boolean') return send(403, { error: 'This is for administrators.' }), true;
                 /* A sign-in code pasted while its sign-in waits: typed into its tool, never in the thread (#405) -- by a
                    member given its terminal only, as on its door (audit 29-11). */
@@ -1109,6 +1111,9 @@ export async function handleApi(request, response, conversations, headers, resou
                 await health.check(conversation, { asked: true }); return send(200, health.of(conversation)), true;
             }
             if (machine[2] === 'restart') return send(202, await conversations.restart(conversation)), true;
+            /* A member, its own conversation (#431): start, stop or cut off its machine -- not its size (that is counted
+               against its room: later), its watchdog nor its way down. */
+            if (request.member && !(typeof body?.action === 'string' && ['start', 'stop', 'kill'].includes(body.action))) return send(403, { error: 'This is for administrators.' }), true;
             /* One action on its machine, or the owner's choice for its way down (conversations.mjs, machineAction). */
             if (typeof body?.action === 'string') return send(202, await conversations.machineAction(conversation, body.action)), true;
             if (typeof body?.escalate === 'boolean') return send(200, conversations.setStopEscalate(conversation, body.escalate)), true;

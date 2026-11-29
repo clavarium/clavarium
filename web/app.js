@@ -2030,6 +2030,8 @@
                 conversations = await r.json();
                 /* A member (#431): the parts it was given of the one shown, as a device's (its chat, its terminal). */
                 if (MEMBER_PAGE) deviceParts = conversations.find((x) => x.name === current)?.parts ?? { terminal: false, chat: null };
+                /* Its own conversation: its settings shown (its name, its machine, its health), not one only given. */
+                if (MEMBER_PAGE) document.documentElement.toggleAttribute('data-mine', conversations.find((x) => x.name === current)?.mine === true);
                 /* The rooms, for the list (their rows, Recent). */
                 try { await loadRooms(); } catch { /* not set up yet */ }
                 await readDevices();
@@ -8692,6 +8694,9 @@
        server's chapters are the administrators' (and refused to it by the server anyway). */
     const MEMBER_CHAPTERS = new Set(['settings-ch-screen']);
     if (MEMBER_PAGE) for (const d of document.querySelectorAll('#settings details.chapter')) if (!MEMBER_CHAPTERS.has(d.id)) d.hidden = true;
+    /* Of its own conversation's settings: its name and tool, its machine, its health. */
+    const MEMBER_PANEL = new Set(['chapter-general', 'chapter-machine', 'chapter-health']);
+    if (MEMBER_PAGE) for (const d of document.querySelectorAll('#panel details.chapter')) if (!MEMBER_PANEL.has(d.id)) d.hidden = true;
     function settingsTabs(sheet) {
         const nav = sheet?.querySelector('.settings-tabs'); if (!nav) return;
         const buttons = [...nav.querySelectorAll('button[data-group]')];
