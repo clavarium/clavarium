@@ -6,7 +6,7 @@ of the work, never in the code.
 
 | Family | Folder | Who | Reviews |
 |---|---|---|---|
-| Users | [users/](users/) | the owner, the founder, the family member, the developer, the delegate, the mail professional, the cautious one, the one-handed, the small business, non-human users | who the screens are for |
+| Users | [users/](users/) | the owner, the light user on the phone, the family member, the developer, the delegate, the mail professional, the cautious one, the one-handed, the small business, non-human users | who the screens are for |
 | Product | [product/](product/) | Théo (transitions), motion, graphic, UX lead, security, authentication, touch, accessibility, one UI, the adversarial trio | how the product behaves, before a beta |
 | Site | [site/](site/) | Léo, Sofia, Henri, Claire, Marcel, Nadia, Tom | every step of clavarium.org |
 | Video | [video/](video/) | Inès | the voice, pace, pauses and music of every film |

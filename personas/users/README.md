@@ -6,7 +6,7 @@ one find what they came for, in their words, on their device?
 | Persona | File | In short |
 |---|---|---|
 | The owner, power user | [owner.md](owner.md) | technical, in a hurry, 15+ conversations, dictates, phone and tablet |
-| The founder on the phone | [founder.md](founder.md) | about 4 conversations, phone only |
+| The light user on the phone | [light-phone.md](light-phone.md) | about 4 conversations, phone only |
 | The family member | [family.md](family.md) | not technical, French only, sets nothing |
 | The developer | [developer.md](developer.md) | 25 conversations, ten repos, desktop |
 | The assistant of someone else | [delegate.md](delegate.md) | manages her boss's conversations |
