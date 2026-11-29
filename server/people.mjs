@@ -22,6 +22,13 @@ import { readFileSync, writeFileSync, renameSync, existsSync, copyFileSync, mkdi
 import { dirname } from 'node:path';
 import { Refusal } from './conversations.mjs';
 
+/* A member's room, as kept: { mb, diskGb, cpus }, whole numbers; none without memory. */
+const cleanQuota = (v) => {
+    const n = (x) => (Number.isInteger(x) && x >= 0 ? x : 0);
+    const q = typeof v === 'number' ? { mb: n(v), diskGb: 0, cpus: 0 } : v && typeof v === 'object' ? { mb: n(v.mb), diskGb: n(v.diskGb), cpus: n(v.cpus) } : null;
+    return q && q.mb > 0 ? q : null;
+};
+
 export const ROLES = Object.freeze(['admin', 'member']);
 /* What deploy/updater.mjs looks for in a release before going back to it: it reads these lists (#419). */
 export const PEOPLE_LISTS = 1;
@@ -45,7 +52,9 @@ export class People {
     #read(file) {
         const data = JSON.parse(readFileSync(file, 'utf8'));
         if (!data || !Array.isArray(data.admins) || !Array.isArray(data.members)) throw new Error('not a roles file');
-        return { admins: [...new Set(data.admins.map(low))], members: [...new Set(data.members.map(low))] };
+        const quotas = {};
+        for (const [k, v] of Object.entries(data.quotas && typeof data.quotas === 'object' ? data.quotas : {})) { const q = cleanQuota(v); if (q) quotas[low(k)] = q; }
+        return { admins: [...new Set(data.admins.map(low))], members: [...new Set(data.members.map(low))], quotas };
     }
     #load() {
         if (!existsSync(this.#path) && !existsSync(`${this.#path}.bak`)) { this.#lists = null; return; }
@@ -57,7 +66,9 @@ export class People {
     }
     #save() {
         const tmp = `${this.#path}.new`;
-        writeFileSync(tmp, `${JSON.stringify(this.#lists, null, 1)}\n`, { mode: 0o600 });
+        const { quotas, ...lists } = this.#lists;
+        /* No room given to anyone: the file as before it existed (going back reads it the same). */
+        writeFileSync(tmp, `${JSON.stringify(quotas && Object.keys(quotas).length ? { ...lists, quotas } : lists, null, 1)}\n`, { mode: 0o600 });
         if (existsSync(this.#path)) { try { this.#read(this.#path); copyFileSync(this.#path, `${this.#path}.bak`); } catch { /* the old one was bad: no copy of it */ } }
         renameSync(tmp, this.#path);
         this.#damaged = false;
@@ -83,7 +94,21 @@ export class People {
     }
 
     /* The lists written out at the first member: every account there is now an administrator, as it was. */
-    #seed() { if (this.#lists === null) this.#lists = { admins: this.#all().map((a) => a.email), members: [] }; }
+    #seed() { if (this.#lists === null) this.#lists = { admins: this.#all().map((a) => a.email), members: [], quotas: {} }; this.#lists.quotas ??= {}; }
+    /* A MEMBER'S OWN CONVERSATIONS (29-11): what all of them may take together -- memory (MB), disk (GB), cores --
+       set by an administrator. A memory of 0: it makes none; a disk or cores of 0: not counted. */
+    quotaOf(email) { const q = this.#lists?.quotas?.[low(email)]; return q ? { ...q } : { mb: 0, diskGb: 0, cpus: 0 }; }
+    setQuota(email, given) {
+        const e = low(email);
+        if (this.#damaged) throw new Refusal(409, 'The file of the roles cannot be read: repair it first.');
+        if (this.roleOf(e) !== 'member') throw new Refusal(409, 'Only a member is given room of its own: an administrator makes what it wants.');
+        const q = { mb: Number(given?.mb ?? 0), diskGb: Number(given?.diskGb ?? 0), cpus: Number(given?.cpus ?? 0) };
+        if (!Number.isInteger(q.mb) || q.mb < 0 || q.mb > 262144) throw new Refusal(400, 'Its memory is 0 (makes none) to 262144 MB.');
+        if (!Number.isInteger(q.diskGb) || q.diskGb < 0 || q.diskGb > 10000) throw new Refusal(400, 'Its disk is 0 to 10000 GB.');
+        if (!Number.isInteger(q.cpus) || q.cpus < 0 || q.cpus > 256) throw new Refusal(400, 'Its cores are 0 to 256.');
+        this.#seed(); if (q.mb === 0) delete this.#lists.quotas[e]; else this.#lists.quotas[e] = q; this.#save();
+        return this.quotaOf(e);
+    }
     #put(e, role) {
         this.#lists.admins = this.#lists.admins.filter((x) => x !== e);
         this.#lists.members = this.#lists.members.filter((x) => x !== e);
@@ -109,7 +134,7 @@ export class People {
         const e = low(email);
         if (!ROLES.includes(role) || this.#damaged) return () => {};
         if (this.#lists === null && role === 'admin') return () => {};
-        const before = this.#lists === null ? null : { admins: [...this.#lists.admins], members: [...this.#lists.members] };
+        const before = this.#lists === null ? null : { admins: [...this.#lists.admins], members: [...this.#lists.members], quotas: { ...(this.#lists.quotas ?? {}) } };
         this.#seed(); this.#put(e, role); this.#save();
         return () => {
             if (before === null) { this.#lists = null; rmSync(this.#path, { force: true }); rmSync(`${this.#path}.bak`, { force: true }); return; }
@@ -122,6 +147,7 @@ export class People {
         if (this.#lists === null || this.#damaged) return;
         this.#lists.admins = this.#lists.admins.filter((x) => x !== e);
         this.#lists.members = this.#lists.members.filter((x) => x !== e);
+        if (this.#lists.quotas) delete this.#lists.quotas[e];
         this.#save();
     }
     /* Accounts gone outside the page (the host program): their roles forgotten. Returns the addresses forgotten. */
@@ -132,10 +158,11 @@ export class People {
         const gone = [...this.#lists.admins, ...this.#lists.members].filter((e) => !here.has(e));
         if (!gone.length) return [];
         this.#lists.admins = this.#lists.admins.filter((e) => here.has(e)); this.#lists.members = this.#lists.members.filter((e) => here.has(e));
+        for (const e of gone) if (this.#lists.quotas) delete this.#lists.quotas[e];
         this.#save();
         return gone;
     }
     /* The role a new account gets when none is said: a member (24-11, its owner's choice); an administrator is ticked. */
     defaultRole() { return 'member'; }
-    list() { return this.#all().map((a) => ({ ...a, role: this.roleOf(a.email) })); }
+    list() { return this.#all().map((a) => ({ ...a, role: this.roleOf(a.email), ...(this.roleOf(a.email) === 'member' ? { quota: this.quotaOf(a.email) } : {}) })); }
 }

@@ -1476,6 +1476,8 @@
         const chips = [];
         /* Found by a search while hidden: said. */
         if (c.hidden === true && query) chips.push({ text: uiSaid('set-list-hidden', 'hidden'), cls: 'shared-mark', tone: 'note' });
+        /* Made by a member (29-11): whose it is, by the name before the @. */
+        if (c.owner && !DEVICE) chips.push({ text: String(c.owner).split('@')[0], icon: 'person', cls: 'shared-mark', tone: 'note', wide: true });
         /* Several models answer its simple questions; or they stopped, and it waits for its owner. */
         const waking = (c.wakeups?.items ?? []).filter((w) => w.on).length;
         if (waking > 0) chips.push({ text: uiSaid(waking > 1 ? 'set-list-wakeups' : 'set-list-wakeup', waking > 1 ? '{n} wake-ups' : '1 wake-up', { n: waking }), cls: 'shared-mark', tone: 'note' });
@@ -8363,6 +8365,30 @@
             sel.addEventListener('change', () => void set(name, sel.value));
             return sel;
         };
+        /* ITS OWN CONVERSATIONS (29-11): the memory, disk and cores all of them may take together; Off, it makes none. */
+        const q = o.quota ?? { mb: 0, diskGb: 0, cpus: 0 };
+        const room = el('div', 'op-room');
+        room.append(el('span', '', uiSaid('set-room', 'Its own conversations')));
+        const pick = (what, aria, choices, value) => {
+            const sel = el('select', `op-room-${what}`); sel.setAttribute('aria-label', `${aria} — ${o.email}`);
+            for (const [v, l] of choices) { const opt = el('option', '', l); opt.value = String(v); sel.append(opt); }
+            sel.value = String(choices.some(([v]) => v === value) ? value : choices[0][0]);
+            return sel;
+        };
+        const mem = pick('mb', uiSaid('set-room-mem', 'Memory'), [[0, uiSaid('set-room-off', 'Off')], [2048, '2 GB RAM'], [4096, '4 GB RAM'], [8192, '8 GB RAM'], [16384, '16 GB RAM'], [32768, '32 GB RAM']], q.mb);
+        const disk = pick('disk', uiSaid('set-room-disk', 'Disk'), [[20, '20 GB disk'], [40, '40 GB disk'], [80, '80 GB disk'], [160, '160 GB disk'], [320, '320 GB disk']], q.diskGb || 40);
+        const cores = pick('cpus', uiSaid('set-room-cpus', 'Cores'), [[1, '1 core'], [2, '2 cores'], [4, '4 cores'], [8, '8 cores']], q.cpus || 2);
+        const on = () => { disk.hidden = cores.hidden = mem.value === '0'; };
+        on();
+        for (const sel of [mem, disk, cores]) sel.addEventListener('change', async () => {
+            on();
+            $('operators-error').hidden = true;
+            try { await post(`${API}/operators/${encodeURIComponent(o.email)}/quota`, { mb: Number(mem.value), diskGb: Number(disk.value), cpus: Number(cores.value) }); }
+            catch (error) { $('operators-error').textContent = error.message; $('operators-error').hidden = false; }
+            await paintOperators();
+        });
+        room.append(mem, disk, cores);
+        box.append(room);
         if (given.size === 0) box.append(el('small', '', uiSaid('set-given-none', 'Nothing shared yet.')));
         /* What a chat or a terminal really gives (audit 24-11): what its AI can reach -- its folders, mail, keys. */
         else box.append(el('small', 'hint', uiSaid('set-given-ai', 'Chat and terminal: all its AI can reach.')));
@@ -13892,8 +13918,9 @@
     /* ---------- the other conversations of this device ---------- */
     /* A device may have been given several conversations, each by a code of
        its own. One is shown at a time; the others are a tap away. */
+    let memberMayMake = false;
     function offerOthers(others) {
-        $('others').hidden = MEMBER && others.length === 0;
+        $('others').hidden = MEMBER && others.length === 0 && !memberMayMake;
         $('others').textContent = others.length > 0 ? `Conversations (${others.length + 1})` : MEMBER ? 'Conversations' : 'This device';
         $('others').onclick = () => {
             const rows = $('others-rows');
@@ -13910,13 +13937,50 @@
                 });
                 row.append(name, open, leave); rows.append(row);
             };
-            line(current || 'Shared files', pairing, true, current || null);
+            if (current || !MEMBER) line(current || 'Shared files', pairing, true, current || null);
             for (const o of others) line(o.name ?? 'Shared files', o.pairing, false, o.name);
+            if (MEMBER) { $('others-add').hidden = true; void offerNew(); }
             $('files').hidden = true; $('copy').hidden = true;
             $('others-sheet').hidden = false;
         };
     }
     $('others-close').addEventListener('click', () => { $('others-sheet').hidden = true; focusTerminal(); });
+    /* A MEMBER'S OWN CONVERSATIONS (29-11): offered when an administrator gave it room; sizes only within what is left. */
+    const gbWords = (mb) => `${Math.round(mb / 1024 * 10) / 10} GB`;
+    async function offerNew() {
+        const got = await fetch('/m/api/tools').then((r) => (r.ok ? r.json() : null)).catch(() => null);
+        const form = $('others-new');
+        form.hidden = !got || !(got.quota?.mb > 0);
+        if (form.hidden) return false;
+        const left = { mb: got.quota.mb - got.used.mb, diskGb: got.quota.diskGb > 0 ? got.quota.diskGb - got.used.diskGb : Infinity, cpus: got.quota.cpus > 0 ? got.quota.cpus - got.used.cpus : Infinity };
+        const fill = (sel, values, word) => { const was = sel.value; sel.replaceChildren(...values.map((v) => { const o = document.createElement('option'); o.value = String(v); o.textContent = word(v); return o; })); if (values.map(String).includes(was)) sel.value = was; sel.disabled = values.length === 0; };
+        const tools = got.tools.filter((t) => t.memoryMb <= left.mb);
+        fill($('new-tool'), tools.map((t) => t.id), (id) => tools.find((t) => t.id === id).label);
+        const sizes = () => {
+            const min = tools.find((t) => t.id === $('new-tool').value)?.memoryMb ?? 1024;
+            fill($('new-mb'), [...new Set([min, 2048, 4096, 8192, 16384])].filter((v) => v >= min && v <= left.mb && v <= 16384).sort((a, b) => a - b), (v) => `${gbWords(v)} RAM`);
+            fill($('new-disk'), [got.diskMinGb, 20, 40, 80].filter((v, i, a) => v >= got.diskMinGb && v <= left.diskGb && a.indexOf(v) === i), (v) => `${v} GB disk`);
+            fill($('new-cpus'), [1, 2, 4].filter((v) => v <= left.cpus), (v) => (v === 1 ? '1 core' : `${v} cores`));
+        };
+        $('new-tool').onchange = sizes; sizes();
+        const room = [`${gbWords(Math.max(0, left.mb))} RAM`, Number.isFinite(left.diskGb) ? `${Math.max(0, left.diskGb)} GB disk` : '', Number.isFinite(left.cpus) ? `${Math.max(0, left.cpus)} ${left.cpus === 1 ? 'core' : 'cores'}` : ''].filter(Boolean).join(' · ');
+        $('new-left').textContent = `Left for you: ${room}`;
+        const none = !tools.length || $('new-mb').disabled || $('new-disk').disabled || $('new-cpus').disabled;
+        $('new-go').disabled = none;
+        if (none) $('new-left').textContent = `No room left (${room}). Ask an administrator for more.`;
+        return true;
+    }
+    $('others-new').addEventListener('submit', async (event) => {
+        event.preventDefault();
+        $('new-error').hidden = true; $('new-go').disabled = true;
+        try {
+            const r = await fetch('/m/api/conversations', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ title: $('new-title').value.trim(), tool: $('new-tool').value, memoryMb: Number($('new-mb').value), diskGb: Number($('new-disk').value), cpus: Number($('new-cpus').value) }) });
+            const out = await r.json().catch(() => ({}));
+            if (!r.ok) throw new Error(out.error ?? `The server answered ${r.status}.`);
+            $('new-title').value = '';
+            await window.clavariumShowPairing('member', out.name);
+        } catch (error) { $('new-error').textContent = error.message; $('new-error').hidden = false; $('new-go').disabled = false; }
+    });
     /* A link pasted instead of scanned: only its code is taken, and it is
        handed to this page exactly as a scanned one would be. */
     $('others-add').addEventListener('submit', (event) => {
@@ -13934,6 +13998,9 @@
             const fresh = location.hash.length > 1;      /* arriving with a code: a first visit */
             say(fresh ? 'pairing' : 'connecting', 'connecting');
             const door = await window.clavariumDoor();
+            memberMayMake = MEMBER && door.mayMake === true;
+            /* Nothing yet, room to make one (29-11): its form at once. */
+            if (!door.ok && memberMayMake) { pairing = 'member'; current = ''; shut(door.message); offerOthers([]); $('others').onclick(); return; }
             if (!door.ok) { shut(door.message); return; }
             pairing = door.pairing; API = MEMBER ? '/m/api' : `/c/api/${pairing}`; current = door.conversation ?? '';
             document.documentElement.dataset.pairing = pairing;      /* not a secret: a name, useless without the key */

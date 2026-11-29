@@ -12,9 +12,11 @@
             if (!r.ok) throw new Error(`The server answered ${r.status}.`);
             const me = await r.json();
             const names = Array.isArray(me.conversations) ? me.conversations : [];
-            if (names.length === 0 && !(me.shared ?? []).length) return { ok: false, message: 'Nothing has been given to you yet. Ask an administrator to give you a conversation.' };
+            /* Given room for its own (29-11): it may make one, even with nothing yet. */
+            const mayMake = (me.quota?.mb ?? 0) > 0;
+            if (names.length === 0 && !(me.shared ?? []).length) return mayMake ? { ok: false, mayMake, message: 'No conversation yet. Make your first one.' } : { ok: false, message: 'Nothing has been given to you yet. Ask an administrator to give you a conversation.' };
             const current = names.includes(kept()) ? kept() : (names[0] ?? null);
-            return { ok: true, pairing: 'member', conversation: current, others: names.filter((n) => n !== current).map((name) => ({ pairing: 'member', name })) };
+            return { ok: true, mayMake, pairing: 'member', conversation: current, others: names.filter((n) => n !== current).map((name) => ({ pairing: 'member', name })) };
         } catch (error) {
             return { ok: false, message: error.message };
         }

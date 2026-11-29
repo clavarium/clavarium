@@ -47,7 +47,7 @@
  * given to the device for itself stay its own, whatever it was given of a
  * conversation.)
  */
-import { Refusal } from './conversations.mjs';
+import { Refusal, DISK_GB } from './conversations.mjs';
 import { readCookie, sessionCookie, cookieNameOf, isPairingId } from './devices.mjs';
 import { WORK_TAB } from './resources.mjs';
 import { list, download, importFile, page, PAGE_HEADERS, changeRoute, CHANGE_ROUTES, IMAGE_HEADERS, mailFile, mailPage } from './files.mjs';
@@ -161,12 +161,46 @@ export async function handleDoor(request, response, { devices, conversations, re
             return resources.folder(ways[0].name);
         };
 
+        /* A MEMBER MAKES A CONVERSATION OF ITS OWN (29-11): a name and a tool, under the memory an administrator
+           gave it for all of them together. It signs in to its own AI account there; nothing else is set here
+           (no folder, no key, no shared machine): an administrator gives those. */
+        if (person && request.method === 'GET' && route === '/tools') {
+            return send(200, { quota: person.quota(), used: person.used(), diskMinGb: DISK_GB, tools: conversations.tools().map((t) => ({ id: t.id, label: t.label, memoryMb: t.memoryMb })) });
+        }
+        if (person && request.method === 'POST' && route === '/conversations') {
+            const body = await readJson(request);
+            if (!person.still()) throw new Refusal(403, 'This account may not use this page now.');
+            const quota = person.quota();
+            if (!(quota.mb > 0)) throw new Refusal(403, 'An administrator has not let you make conversations.');
+            const tool = conversations.tools().find((t) => t.id === body.tool);
+            if (!tool) throw new Refusal(400, 'Choose an AI.');
+            const want = { mb: body.memoryMb === undefined ? tool.memoryMb : Number(body.memoryMb), diskGb: body.diskGb === undefined ? DISK_GB : Number(body.diskGb), cpus: body.cpus === undefined ? 1 : Number(body.cpus) };
+            await conversations.admit?.({ title: body.title, tool: tool.id, memoryMb: want.mb });
+            /* Counted after the wait, just before it is made: two at once never go past it together. */
+            const used = person.used();
+            const over = [['mb', 'memory', 'MB'], ['diskGb', 'disk', 'GB'], ['cpus', 'cores', '']].find(([k]) => quota[k] > 0 && used[k] + want[k] > quota[k]);
+            if (over) { const [k, what, unit] = over; throw new Refusal(409, `Not enough ${what} left: ${quota[k] - used[k]}${unit ? ` ${unit}` : ''} of your ${quota[k]}${unit ? ` ${unit}` : ''}, this one needs ${want[k]}${unit ? ` ${unit}` : ''}.`); }
+            const made = conversations.create({ title: String(body.title ?? '').trim() || undefined, tool: tool.id, memoryMb: want.mb, diskGb: want.diskGb, cpus: want.cpus, owner: person.email });
+            person.own(made.name);
+            /* Its chat on once it is built, as for one an administrator makes. */
+            if (talk) {
+                const until = Date.now() + 30 * 60_000;
+                const on = async () => {
+                    const c = conversations.list().find((x) => x.name === made.name);
+                    if (!c || Date.now() > until) return;
+                    if (c.phase === 'ready') { try { await talk.set(made.name, true); } catch { /* turned on from its settings */ } return; }
+                    setTimeout(() => { void on(); }, 2000).unref?.();
+                };
+                void on();
+            }
+            return send(201, { name: made.name, title: made.title, tool: made.tool, memoryMb: made.memoryMb });
+        }
         if (request.method === 'GET' && route === '/me') {
             /* `conversations`: all this pairing may use. `shared`: what it was given for itself. */
             /* `terminal` and `chat`: the parts it was given, for the page to show only those. */
             /* Each attached one with its type: the page draws it as the asset it is (assets step 6). */
             const about = mine ? { name: mine.name, toolLabel: mine.toolLabel, chatName: mine.chatName, voiceMark: mine.voiceMark, phase: mine.phase, step: mine.step, progress: mine.progress, error: mine.error, work: mine.work, resources: resources.of(name).map((r) => ({ ...r, type: resources.get(r.name)?.type ?? 'folder' })), ...part } : { name: null, resources: [] };
-            return send(200, { ...about, conversations: names.filter((n) => conversations.list().some((c) => c.name === n)), shared: own });
+            return send(200, { ...about, conversations: names.filter((n) => conversations.list().some((c) => c.name === n)), shared: own, ...(person ? { quota: person.quota(), used: person.used() } : {}) });
         }
         /* The files a device was given for itself need no conversation; everything else does. */
         const forFiles = route === '/files' || route === '/files/download' || route === '/files/page' || route === '/files/mail' || route === '/files/import' || CHANGE_ROUTES.includes(route) || route === '/leave' || route === '/mail/open' || route === '/mail/page';
