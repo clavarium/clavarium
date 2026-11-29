@@ -163,12 +163,15 @@ test('EVERY route of this server, by every method, is refused to a member BY THE
     assert.deepEqual(open.map((x) => x.replace(/ -> \d+$/, '')).sort(), ['GET /api/conversations', 'GET /api/tools', 'POST /api/conversations'], 'only the members\' table gets through');
     /* The control: the same bench answers an administrator. */
     assert.equal((await b.as(AUNT, '/api/conversations')).status, 200);
-    /* The administrators' page, every file of it, and paths nobody serves. */
+    /* Since #431: the page's files are a member's too (the same page, its API filtered); paths nobody serves are refused. */
     const served = [];
-    for (const f of [...Object.keys(FILES).filter((x) => x !== '/'), '/zzz', '/vendor/zzz', '/c', '/m']) {
+    for (const f of ['/zzz', '/vendor/zzz', '/c', '/m']) {
         for (const method of ['GET', 'HEAD']) { const r = await b.as(KID, f, { method }); if (r.status !== 403) served.push(`${method} ${f} -> ${r.status}`); }
     }
     assert.deepEqual(served, []);
+    for (const f of Object.keys(FILES).filter((x) => x !== '/')) assert.equal((await b.as(KID, f)).status, 200, f);
+    const full = await (await b.as(KID, '/?full=1')).text();
+    assert.match(full, /data-role="member"/);
     /* /c/ (a device's own door) and /api/ext (a program's key): a member's sign-in changes nothing there. */
     for (const path of ['/c/api/00000000-0000-4000-8000-000000000000/me', '/api/ext/status']) {
         const [withIt, without] = [await b.as(KID, path), await b.as(undefined, path)];

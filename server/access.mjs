@@ -15,6 +15,8 @@ export const MEMBER_ROUTES = Object.freeze([
     ['GET', /^\/api\/conversations$/, 'list'],
     ['POST', /^\/api\/conversations$/, 'create'],
     ['GET', /^\/api\/tools$/, 'any'],
+    /* The chat's words in the reader's language: the same for everybody. */
+    ['GET', /^\/api\/talk\/words$/, 'any'],
     ['GET', new RegExp(`^/api/conversations/${NAME}/talk$`), 'r'],
     ['GET', new RegExp(`^/api/conversations/${NAME}/talk/search$`), 'r'],
     ['POST', new RegExp(`^/api/conversations/${NAME}/talk$`), 'w'],

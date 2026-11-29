@@ -3469,3 +3469,6 @@ span.tile-spark { display: block; height: 22px; }
 .op-room>span{flex:1 1 100%;font-size:.9em;color:var(--ink2)}
 .op-room select{flex:0 1 auto;min-width:0}
 .op-role{margin-right:6px}
+/* A MEMBER ON THE ADMINISTRATORS' PAGE (#431 step 1): the places that are the administrators' are not shown;
+   the server refuses them anyway (access.mjs). Its conversations, their chat and terminal are its page. */
+html[data-role="member"] #nav-home, html[data-role="member"] #nav-assets, html[data-role="member"] #nav-access, html[data-role="member"] #nav-settings { display: none !important; }

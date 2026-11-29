@@ -21,6 +21,9 @@
     /* A MEMBER (#419) has the page of a device: the same screens, what it was given only, at /m/ (member.js). */
     const MEMBER = document.documentElement.dataset.door === 'member';
     const DEVICE = document.documentElement.dataset.door === 'device' || MEMBER;
+    /* A MEMBER ON THE ADMINISTRATORS' PAGE (#431): the same page; the server filters what it answers
+       (access.mjs) and the administrators' parts are hidden, never a second set of screens. */
+    const MEMBER_PAGE = document.documentElement.dataset.role === 'member';
     /* THE KIT (kit.js): the pieces every screen shares -- the state's point, the conversation's card... */
     const KIT = window.clavariumKit;
     /* On a paired device, every request names the pairing it speaks for:
@@ -600,6 +603,8 @@
        keeps it open (a person who wants it open sets it once). Open only when that choice was remembered. */
     let listFolded = true;
     try { listFolded = localStorage.getItem('clavarium-list') !== 'open'; } catch { /* a private window */ }
+    /* A member (#431): no desk to arrive on; its list is its home, open until it folds it. */
+    try { if (MEMBER_PAGE && localStorage.getItem('clavarium-list') === null) listFolded = false; } catch { if (MEMBER_PAGE) listFolded = false; }
     /* PINNED OPEN (the pin at the top of the list): it stays open, even when a conversation is opened.
        Folding it by hand takes the pin out. Kept on this device. */
     let listPinned = false;
@@ -13049,7 +13054,7 @@
     let basket = new Map();          /* asset -> rights */
     let shareTarget = '';            /* '' : a new device; otherwise the device being changed */
     let shareKind = ''; let catalog = []; let codeTimers = [];
-    const readDevices = async () => { sharedDevices = DEVICE ? [] : await (await fetch(`${API}/devices`)).json().catch(() => []); return sharedDevices; };
+    const readDevices = async () => { sharedDevices = DEVICE || MEMBER_PAGE ? [] : await (await fetch(`${API}/devices`)).json().catch(() => []); if (!Array.isArray(sharedDevices)) sharedDevices = []; return sharedDevices; };
     const devicesWith = (asset) => sharedDevices.filter((d) => d.grants.some((g) => g.asset === asset));
     const face = (which) => {
         for (const id of ['share-compose', 'share-code', 'share-manage']) $(id).hidden = id !== `share-${which}`;
@@ -14063,14 +14068,14 @@
         if (home && new URLSearchParams(location.search).has('open')) await followAddress();
         /* THE FIRST START (Features, features.js): nothing made yet, the welcome not passed -- the home
            page opens on it, once; passed ("Skip", or a conversation made), it never comes back by itself. */
-        else if (home && !DEVICE && !current && conversations.length === 0) {
+        else if (home && !DEVICE && !MEMBER_PAGE && !current && conversations.length === 0) {
             const d = await features?.refresh().catch(() => null);
             if (d?.welcome && place === 'conversations' && !conversations.length) openDeck(false);
         }
         /* THE DESK, the page of arrival (16-11): the bare address opens on it where the list sits beside it; on a
            phone the list stays the first screen, the desk one tap away (its title). An address that names a
            conversation or a place opens on that instead. */
-        else if (home && !DEVICE && !current && !location.search && place === 'conversations' && !narrow()) openDeck(false);
+        else if (home && !DEVICE && !MEMBER_PAGE && !current && !location.search && place === 'conversations' && !narrow()) openDeck(false);
     }
     void start();
 })();
