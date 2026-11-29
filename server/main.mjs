@@ -302,14 +302,13 @@ function serve(port, conversations, resources, { gate = () => 'local', memberGat
                 if (pathname === '/m/' && (request.method === 'GET' || request.method === 'HEAD')) { response.writeHead(200, { ...HEADERS, 'content-type': 'text/html; charset=utf-8' }).end(memberPage()); return; }
                 const file = MEMBER_FILES[pathname];
                 if (file && (request.method === 'GET' || request.method === 'HEAD')) { await sendFile(response, file); return; }
-                /* THE ADMINISTRATORS' PAGE, FOR A MEMBER (#431 step 1, under way): the same page and files, told it is a
-                   member's; its API is filtered by the server (access.mjs). Asked for by ?full=1 until it is ready. */
-                if (pathname === '/' && request.method === 'GET' && new URL(request.url, 'http://x').searchParams.get('full') === '1') {
+                /* THE ADMINISTRATORS' PAGE, FOR A MEMBER (#431 step 1): the same page and files, told it is a member's;
+                   its API filtered by the server (access.mjs). Its older page stays at /m/ for a while. */
+                if (pathname === '/' && (request.method === 'GET' || request.method === 'HEAD')) {
                     response.writeHead(200, { ...HEADERS, 'content-type': 'text/html; charset=utf-8' }).end(readFileSync(`${ROOT}web/index.html`, 'utf8').replace('<html lang="en">', '<html lang="en" data-role="member">'));
                     return;
                 }
                 if (FILES[pathname] && pathname !== '/' && (request.method === 'GET' || request.method === 'HEAD')) { await sendFile(response, FILES[pathname]); return; }
-                if (pathname === '/' && request.method === 'GET') { response.writeHead(302, { ...HEADERS, location: '/m/' }).end(); return; }
                 response.writeHead(403, { ...HEADERS, 'x-clavarium-role': 'member', 'content-type': 'text/plain; charset=utf-8' }).end(REFUSED);
                 return;
             }

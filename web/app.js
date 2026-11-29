@@ -97,7 +97,7 @@
         /* Made a member while this administrators' page was open (#419): its own page, at once. */
         /* Since #431 a member's answers on the common routes are marked too, refused or not: an administrators'
            page that gets one goes to the member's page at once (audit 29-11). */
-        if (!DEVICE && !MEMBER_PAGE && r.headers.get('x-clavarium-role') === 'member') { location.replace('/m/'); return true; }
+        if (!DEVICE && !MEMBER_PAGE && r.headers.get('x-clavarium-role') === 'member') { location.replace('/'); return true; }
         const update = r.headers.get('x-clavarium-update') ?? '';
         if (update || r.headers.get('x-clavarium-down')) {
             const [kind, to] = update ? update.split(' ') : ['', ''];

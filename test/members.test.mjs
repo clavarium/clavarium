@@ -123,8 +123,9 @@ test('counted over every account, enabled or not: a member never becomes an admi
 
 test('a member: its page at /m/, every other page and API refused (marked, so an old page goes to its own)', async (t) => {
     const b = await bench(t, { roles: { [KID]: 'member' } });
+    /* Since #431: the administrators' page, told it is a member's; its older page still at /m/. */
     const root = await b.as(KID, '/');
-    assert.equal(root.status, 302); assert.equal(root.headers.get('location'), '/m/');
+    assert.equal(root.status, 200); assert.match(await root.text(), /data-role="member"/);
     const page = await b.as(KID, '/m/');
     assert.equal(page.status, 200);
     const html = await page.text();
@@ -171,7 +172,7 @@ test('EVERY route of this server, by every method, is refused to a member BY THE
     }
     assert.deepEqual(served, []);
     for (const f of Object.keys(FILES).filter((x) => x !== '/')) assert.equal((await b.as(KID, f)).status, 200, f);
-    const full = await (await b.as(KID, '/?full=1')).text();
+    const full = await (await b.as(KID, '/')).text();
     assert.match(full, /data-role="member"/);
     /* /c/ (a device's own door) and /api/ext (a program's key): a member's sign-in changes nothing there. */
     for (const path of ['/c/api/00000000-0000-4000-8000-000000000000/me', '/api/ext/status']) {
