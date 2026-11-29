@@ -4,11 +4,15 @@
  *
  * Pocket TTS serves on loopback: POCKET_URL (default http://127.0.0.1:8765), started beforehand with
  *   pocket-tts serve --host 127.0.0.1 --port 8765 --language english
- * Voice: VOICE (default alba, the one chosen for the explainer, 25-11). */
-import { writeFileSync } from 'node:fs';
+ * Voice: VOICE (default alba, the one chosen for the explainer, 25-11).
+ * Pace: WPM (default 145 words a minute, 29-11): a line said faster is slowed to it, its pitch kept (ffmpeg atempo); never
+ * by more than a fifth, which would blur it. Its owner found 167 a minute too fast for viewers. */
+import { writeFileSync, readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
 
 const URL_ = process.env.POCKET_URL || 'http://127.0.0.1:8765';
 export const VOICE = process.env.VOICE || 'alba';
+const PACE = Number(process.env.WPM) || 145;
 
 /* A WAV of 16-bit mono PCM. */
 export function wav(pcm, rate) {
@@ -52,7 +56,16 @@ export async function voiceLines(lines, dir) {
         const { rate, pcm } = await say(text);
         const file = `${dir}/line-${String(i + 1).padStart(2, '0')}.wav`;
         writeFileSync(file, wav(pcm, rate));
-        out.push({ text, file, seconds: pcm.length / 2 / rate });
+        let seconds = pcm.length / 2 / rate;
+        const words = (text.match(/[A-Za-z0-9']+/g) ?? []).length;
+        const tempo = Math.max(0.8, Math.min(1, (PACE * seconds) / (60 * words)));
+        if (words > 0 && tempo < 0.99) {
+            const raw = `${file}.raw.wav`; writeFileSync(raw, wav(pcm, rate));
+            const r = spawnSync(process.env.FFMPEG || 'ffmpeg', ['-y', '-loglevel', 'error', '-i', raw, '-fflags', '+bitexact', '-flags:a', '+bitexact', '-map_metadata', '-1', '-filter:a', `atempo=${tempo.toFixed(3)}`, '-ac', '1', '-ar', String(rate), '-c:a', 'pcm_s16le', file]);
+            if (r.status !== 0) throw new Error(`ffmpeg atempo: ${String(r.stderr).slice(0, 200)}`);
+            const b = readFileSync(file); seconds = (b.length - 44) / 2 / rate;
+        }
+        out.push({ text, file, seconds });
     }
     return out;
 }
