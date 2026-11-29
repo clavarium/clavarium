@@ -526,6 +526,7 @@ export async function handleApi(request, response, conversations, headers, resou
             if (pathname === '/api/wifi/scan' && wifi) return send(200, await wifi.scan()), true;
             if (pathname === '/api/meshcentral' && meshcentral) return send(200, await meshcentral.status()), true;
             /* Each account with its role and, for a member, the conversations it was given (#419). */
+            if (pathname === '/api/groups' && team?.people) return send(200, { groups: team.people.groups().map((g) => ({ ...g, given: team.grants?.of(`group:${g.name}`, 'conversation').map((x) => ({ name: x.name, rights: x.rights })) ?? [] })) }), true;
             if (pathname === '/api/operators') return send(200, team ? { operators: team.list().map((o) => ({ ...o, role: team.people?.roleOf(o.email) ?? 'admin', ...(team.people?.roleOf(o.email) === 'member' ? { given: team.grants?.of(`person:${o.email}`, 'conversation').map((g) => ({ name: g.name, rights: g.rights })) ?? [], quota: team.people?.quotaOf?.(o.email) ?? null } : {}) })), me: identity, defaultRole: team.people?.defaultRole?.() ?? 'admin' } : { local: true }), true;
             if (pathname === '/api/binder/people' && binders) return send(200, { people: binders.people(identity), changes: `${BOOT}:${binders.changes()}` }), true;
             if (pathname === '/api/certificate' && certificate) return send(200, await certificate.about({ fresh: query.get('fresh') === '1' })), true;
@@ -868,6 +869,21 @@ export async function handleApi(request, response, conversations, headers, resou
             else team.grants.give(`person:${email}`, `conversation:${name}`, rights);
             team.people.changed?.();
             return send(200, { given: team.grants.of(`person:${email}`, 'conversation').map((g) => ({ name: g.name, rights: g.rights })) }), true;
+        }
+        /* GROUPS OF PEOPLE (#431 step 3): made, changed (their people), removed -- what was given to one goes with it;
+           given a conversation (its chat and/or terminal) or taken back, as a member is. */
+        if (pathname === '/api/groups' && team?.people) return send(200, { groups: team.people.setGroup(String(body.name ?? ''), body.people ?? []) }), true;
+        const grouped = /^\/api\/groups\/([a-z][a-z0-9-]{0,31})\/(remove|give|take)$/.exec(pathname);
+        if (grouped && team?.people && team.grants) {
+            const g = grouped[1];
+            if (!team.people.groups().some((x) => x.name === g)) throw new Refusal(404, 'No such group.');
+            if (grouped[2] === 'remove') { team.grants.forgetSubject(`group:${g}`); return send(200, { groups: team.people.removeGroup(g) }), true; }
+            const name = String(body.conversation ?? '');
+            if (!conversations.list().some((c) => c.name === name)) throw new Refusal(404, 'No such conversation.');
+            const rights = grouped[2] === 'take' ? '' : `${body.chat === 'write' ? 'rw' : body.chat === 'read' ? 'r' : ''}${body.terminal === true ? 'x' : ''}`;
+            if (rights === '') team.grants.take(`group:${g}`, `conversation:${name}`); else team.grants.give(`group:${g}`, `conversation:${name}`, rights);
+            team.people.changed?.();
+            return send(200, { given: team.grants.of(`group:${g}`, 'conversation').map((x) => ({ name: x.name, rights: x.rights })) }), true;
         }
         /* The memory a member's own conversations may take together (29-11): 0, it makes none. */
         const quota = /^\/api\/operators\/([^/]{3,200})\/quota$/.exec(pathname);

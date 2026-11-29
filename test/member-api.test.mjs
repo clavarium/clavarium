@@ -270,3 +270,31 @@ test('audit 29-11: a member\'s new conversation never takes a name something is 
     await memberCreate({ conversations, person, body: { title: 'Lessons', tool: 'shell' } });
     assert.equal(made[1].name, 'lessons');
 });
+
+test('step 3: a group of people -- what is given to it is each of theirs; out of the group, gone; the group removed, gone', async (t) => {
+    const b = await bench(t, ROLES);
+    assert.equal((await b.as(KID, '/api/groups', { body: { name: 'family', people: [KID] } })).status, 403, 'a member does not make groups');
+    const made = await b.as(OWNER, '/api/groups', { body: { name: 'family', people: [KID, AUNT] } });
+    assert.equal(made.status, 200, await made.clone().text());
+    assert.equal((await b.as(OWNER, '/api/groups', { body: { name: 'Bad Name', people: [] } })).status, 400);
+    assert.equal((await b.as(OWNER, '/api/groups', { body: { name: 'ghosts', people: ['nobody@example.com'] } })).status, 404);
+    assert.equal((await b.as(OWNER, '/api/groups/family/give', { body: { conversation: 'family', chat: 'write' } })).status, 200);
+    for (const who of [KID, AUNT]) {
+        const list = await (await b.as(who, '/api/conversations')).json();
+        assert.deepEqual(list.map((c) => [c.name, c.parts.chat, c.parts.terminal]), [['family', 'write', false]], who);
+    }
+    assert.equal(await b.terminal(KID, '/terminal?c=family'), 'refused', 'the group has the chat only');
+    /* Its own grant and its group's: the larger of the two. */
+    await give(b, KID, 'family', 'read', true);
+    assert.equal(await b.terminal(KID, '/terminal?c=family'), 'opened');
+    assert.equal((await (await b.as(KID, '/api/conversations')).json())[0].parts.chat, 'write');
+    /* The aunt out of the group: nothing of it any more. */
+    await b.as(OWNER, '/api/groups', { body: { name: 'family', people: [KID] } });
+    assert.deepEqual(await (await b.as(AUNT, '/api/conversations')).json(), []);
+    assert.equal((await b.as(AUNT, '/api/conversations/family/talk')).status, 403);
+    /* The group removed: what it gave goes; the kid keeps what it was given itself. */
+    assert.equal((await b.as(OWNER, '/api/groups/family/remove', { body: {} })).status, 200);
+    assert.deepEqual((await (await b.as(KID, '/api/conversations')).json()).map((c) => c.parts), [{ terminal: true, chat: 'read' }]);
+    const listed = await (await b.as(OWNER, '/api/groups')).json();
+    assert.deepEqual(listed.groups, []);
+});

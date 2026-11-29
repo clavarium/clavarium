@@ -421,11 +421,18 @@ export async function startHome({ port, host, dataDir, mntDir = dataDir, gitRese
     const personOf = team ? (given) => {
         const email = String(given).trim().toLowerCase();
         const subject = `person:${email}`;
-        const mine = () => grants.of(subject, 'conversation').map((g) => g.name).filter((n) => all.list().some((c) => c.name === n));
+        /* Its own grants and its groups' (#431 step 3): the union, right by right, read at each call. */
+        const subjects = () => [subject, ...(team.people?.groupsOf?.(email) ?? []).map((g) => `group:${g}`)];
+        const merged = () => {
+            const by = new Map();
+            for (const s of subjects()) for (const g of grants.of(s, 'conversation')) { const was = by.get(g.name); by.set(g.name, { ...g, rights: [...new Set([...(was?.rights ?? ''), ...g.rights])].join('') }); }
+            return [...by.values()];
+        };
+        const mine = () => merged().map((g) => g.name).filter((n) => all.list().some((c) => c.name === n));
         return {
             email, key: subject,
-            grantsOf: () => grants.of(subject).filter((g) => g.type === 'conversation'),
-            rightsOn: (_key, name) => grants.rightsOf(subject, `conversation:${name}`),
+            grantsOf: () => merged(),
+            rightsOn: (_key, name) => [...new Set(subjects().flatMap((s) => [...grants.rightsOf(s, `conversation:${name}`)]))].join(''),
             conversationOf: (wanted) => { const m = mine(); if (wanted === undefined || wanted === '') return m[0]; return m.includes(wanted) ? wanted : undefined; },
             /* ITS OWN CONVERSATIONS (29-11): the memory an administrator lets them take together, and what they take. */
             quota: () => team.people?.quotaOf?.(email) ?? { mb: 0, diskGb: 0, cpus: 0 },
