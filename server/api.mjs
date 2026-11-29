@@ -531,6 +531,21 @@ export async function handleApi(request, response, conversations, headers, resou
             if (pathname === '/api/wifi/scan' && wifi) return send(200, await wifi.scan()), true;
             if (pathname === '/api/meshcentral' && meshcentral) return send(200, await meshcentral.status()), true;
             /* Each account with its role and, for a member, the conversations it was given (#419). */
+            /* WHO HAS ACCESS TO ONE THING (#431): its owner, its group and level, the people given it besides -- the one
+               block every conversation's and folder's page shows (web/app.js, accessBlock). */
+            const whoHas = /^\/api\/(conversations|resources)\/([a-z][a-z0-9-]{0,31})\/access$/.exec(pathname);
+            if (whoHas && team?.grants) {
+                const isConv = whoHas[1] === 'conversations'; const name = whoHas[2];
+                const thing = isConv ? conversations.list().find((c) => c.name === name) : resources?.get(name);
+                if (!thing) throw new Refusal(404, isConv ? 'No such conversation.' : 'No such folder.');
+                const on = team.grants.on(`${isConv ? 'conversation' : 'folder'}:${name}`);
+                const group = thing.accessGroup ?? null;
+                return send(200, {
+                    owner: thing.owner ?? null, group, groupRights: group ? (on.find((g) => g.subject === `group:${group}`)?.rights ?? '') : '',
+                    people: on.filter((g) => g.subject.startsWith('person:') && g.subject !== `person:${thing.owner}`).map((g) => ({ email: g.subject.slice('person:'.length), rights: g.rights })),
+                    groups: team.people?.groups?.().map((g) => g.name) ?? [], accounts: team.list().map((o) => ({ email: o.email, role: team.people?.roleOf(o.email) ?? 'admin' })),
+                }), true;
+            }
             if (pathname === '/api/groups' && team?.people) return send(200, { groups: team.people.groups().map((g) => ({ ...g, given: team.grants?.of(`group:${g.name}`, 'conversation').map((x) => ({ name: x.name, rights: x.rights })) ?? [] })) }), true;
             if (pathname === '/api/operators') return send(200, team ? { operators: team.list().map((o) => ({ ...o, role: team.people?.roleOf(o.email) ?? 'admin', ...(team.people?.roleOf(o.email) === 'member' ? { given: team.grants?.of(`person:${o.email}`, 'conversation').map((g) => ({ name: g.name, rights: g.rights })) ?? [], quota: team.people?.quotaOf?.(o.email) ?? null } : {}) })), me: identity, defaultRole: team.people?.defaultRole?.() ?? 'admin' } : { local: true }), true;
             if (pathname === '/api/binder/people' && binders) return send(200, { people: binders.people(identity), changes: `${BOOT}:${binders.changes()}` }), true;

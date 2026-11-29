@@ -2713,6 +2713,8 @@
            lives there only (given, its right set, taken back: « None »). Its sign-in mailbox (not an asset) stays below. */
         const n = givenCount(here);
         $('access-assets').textContent = uiSaid(n === 1 ? 'set-acc-assets-1' : 'set-acc-assets-n', n === 1 ? '1 asset · see' : '{n} assets · see', { n });
+        /* Who has access among people (#431): the one block, for this conversation. */
+        { const holder = $('access-who-conv'); if (holder && (holder.dataset.name !== current || !holder.firstChild)) { holder.replaceChildren(accessBlock('conversations', current)); holder.dataset.name = current; } }
         paintConvStates(here);
         /* Where the tool works, and the way to the other place. */
         const kept = here?.work === 'kept';
@@ -6279,6 +6281,8 @@
             const share = !t && !MEMBER_PAGE && ['folder', 'git', 'mailbox'].includes(chosen.kind) ? el('button', 'as-link', uiSaid('set-acc-share', 'Share with a device...')) : null;
             if (share) { share.type = 'button'; share.addEventListener('click', () => { void openCompose([[chosen.key, 'r']]); }); }
             parts.push(KIT.AccessList(model, { key: KIT.rightsKey(chosen), kind: chosen.kind, name: chosen.name, onChange: (row, level, stored) => setAccess(chosen, row, level, stored), actions: [share] }));
+            /* Who has access among people (#431): the same block as on a conversation's page. */
+            if (chosen.kind === 'folder') parts.push(accessBlock('resources', chosen.name));
         }
         /* A CALENDAR'S AGENDA (16-11): its events, under who has it -- read through Tether as the owner's own read
            (agenda.mjs), so the calendar need not stay open elsewhere. The owner's page only: a device reads no calendar. */
@@ -8461,6 +8465,60 @@
         void paintSettingsStates().catch(() => {});
         void paintGroups(got).catch(() => {});
     }
+    /* WHO HAS ACCESS (#431): ONE component, the same on every conversation's and folder's page -- its owner (chown),
+       its group and that group's level (chmod), people besides (as an ACL). `kind`: 'conversations' or 'resources'.
+       The administrators' only (the server refuses it to anyone else). */
+    function accessBlock(kind, name) {
+        const box = el('div', 'access-who'); box.dataset.kind = kind; box.dataset.name = name;
+        if (MEMBER_PAGE || DEVICE) return box;
+        const isConv = kind === 'conversations';
+        const levels = isConv
+            ? [['', uiSaid('set-who-none', 'Nothing')], ['r', uiSaid('set-give-read', 'Read only')], ['rw', uiSaid('set-give-chat', 'Chat')], ['rwx', uiSaid('set-give-both', 'Chat + terminal')], ['x', uiSaid('set-give-terminal', 'Terminal')]]
+            : [['', uiSaid('set-who-none', 'Nothing')], ['r', uiSaid('set-who-read', 'Read')], ['rw', uiSaid('set-who-write', 'Write')]];
+        const bodyOf = (rights) => (isConv ? { chat: rights.includes('w') ? 'write' : rights.includes('r') ? 'read' : null, terminal: rights.includes('x') } : { access: rights.includes('w') ? 'write' : rights.includes('r') ? 'read' : null });
+        const select = (pairs, value, aria) => { const sel = el('select'); sel.setAttribute('aria-label', aria); for (const [v, l] of pairs) { const o = el('option', '', l); o.value = v; sel.append(o); } sel.value = value; return sel; };
+        const said = el('p', 'hint access-who-said');
+        const fail = el('p', 'err'); fail.hidden = true;
+        const act = async (what, body) => { fail.hidden = true; try { await post(`${API}/${kind}/${encodeURIComponent(name)}/${what}`, body); } catch (error) { fail.textContent = error.message; fail.hidden = false; } await paint(); };
+        const paint = async () => {
+            const got = await fetch(`${API}/${kind}/${encodeURIComponent(name)}/access`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+            if (!got) { box.hidden = true; return; }
+            box.hidden = false; box.replaceChildren(el('b', '', uiSaid('set-who', 'Who has access')));
+            const members = got.accounts.filter((a) => a.role === 'member').map((a) => a.email);
+            const row = (label, ...controls) => { const r = el('div', 'access-who-row'); r.append(el('span', '', label), ...controls); return r; };
+            /* Owner: a person, or the administrators. */
+            const owner = select([['', uiSaid('set-who-admins', 'The administrators')], ...got.accounts.map((a) => [a.email, a.email])], got.owner ?? '', `Owner of ${name}`);
+            owner.addEventListener('change', () => void act('owner', { owner: owner.value }));
+            box.append(row(uiSaid('set-who-owner', 'Owner'), owner));
+            /* Its group and that group's level. */
+            const group = select([['', uiSaid('set-who-nogroup', 'No group')], ...got.groups.map((g) => [g, g])], got.group ?? '', `Group of ${name}`);
+            const level = select(levels.filter(([v]) => v !== ''), got.groupRights || (isConv ? 'rw' : 'r'), `What its group may do in ${name}`);
+            level.hidden = !got.group;
+            group.addEventListener('change', () => void act('group', group.value ? { group: group.value, ...bodyOf(level.value) } : { group: '' }));
+            level.addEventListener('change', () => void act('group', { group: group.value, ...bodyOf(level.value) }));
+            box.append(row(uiSaid('set-who-group', 'Group'), group, level));
+            /* People besides: each with its level (Nothing takes it back), one more from a list. */
+            for (const p of got.people) {
+                const lv = select(levels, p.rights, `What ${p.email} may do in ${name}`);
+                lv.addEventListener('change', () => void act('person', { email: p.email, ...bodyOf(lv.value) }));
+                box.append(row(p.email, lv));
+            }
+            const others = members.filter((e) => e !== got.owner && !got.people.some((p) => p.email === e));
+            if (others.length) {
+                const add = select([['', uiSaid('set-who-add', '+ Give to one person…')], ...others.map((e) => [e, e])], '', `Give ${name} to one person`);
+                add.addEventListener('change', () => { if (add.value) void act('person', { email: add.value, ...bodyOf(isConv ? 'rw' : 'r') }); });
+                box.append(row(uiSaid('set-who-besides', 'Besides'), add));
+            }
+            /* In plain words: who has what. */
+            const parts = [`${got.owner ? got.owner.split('@')[0] : uiSaid('set-who-admins', 'The administrators')} (${uiSaid('set-who-all', 'all')})`];
+            if (got.group) parts.push(`${got.group} (${levels.find(([v]) => v === got.groupRights)?.[1] ?? got.groupRights})`);
+            for (const p of got.people) parts.push(`${p.email.split('@')[0]} (${levels.find(([v]) => v === p.rights)?.[1] ?? p.rights})`);
+            said.textContent = parts.join(' · ');
+            box.append(said, fail);
+        };
+        void paint();
+        return box;
+    }
     /* GROUPS OF PEOPLE (#431 step 3): each with its people (× to take one out, + to add), the conversations given
        to it (as to a member), and a new one by its name. */
     async function paintGroups(ops) {
@@ -8493,30 +8551,8 @@
             const gone = el('button', 'danger group-remove', uiSaid('set-group-remove', 'Remove')); gone.type = 'button';
             gone.addEventListener('click', () => { gone.textContent = uiSaid('set-group-remove-sure', 'Yes, remove it'); gone.onclick = async () => { try { await post(`${API}/groups/${g.name}/remove`, {}); } catch (error) { fail(error); } await paintGroups(ops); }; });
             top.append(gone);
-            /* Its conversations, as a member's (memberGiven's levels). */
-            const given = new Map((g.given ?? []).map((x) => [x.name, x.rights]));
-            const list = el('div', 'op-given');
-            const set = async (name, rights) => {
-                const body = { conversation: name, chat: rights.includes('w') ? 'write' : rights.includes('r') ? 'read' : null, terminal: rights.includes('x') };
-                try { await post(`${API}/groups/${g.name}/${rights ? 'give' : 'take'}`, body); } catch (error) { fail(error); }
-                await paintGroups(ops);
-            };
-            for (const [name, rights] of given) {
-                const line = el('div', 'op-given-line'); const sel = el('select'); sel.setAttribute('aria-label', `What ${g.name} may use in ${label(name)}`);
-                for (const [v, l] of GIVE_LEVELS()) { const o = el('option', '', l); o.value = v; sel.append(o); }
-                sel.value = GIVE_LEVELS().some(([v]) => v === rights) ? rights : 'rw';
-                sel.addEventListener('change', () => void set(name, sel.value));
-                line.append(el('span', '', label(name)), sel); list.append(line);
-            }
-            const rest = conversations.filter((c) => !given.has(c.name));
-            if (rest.length) {
-                const add = el('select', 'op-give-add'); add.setAttribute('aria-label', `Give ${g.name} a conversation`);
-                const first = el('option', '', uiSaid('set-give-add', 'Share a conversation…')); first.value = ''; add.append(first);
-                for (const c of rest) { const o = el('option', '', label(c.name)); o.value = c.name; add.append(o); }
-                add.addEventListener('change', () => { if (add.value) void set(add.value, 'rw'); });
-                list.append(add);
-            }
-            row.append(top, people, list);
+            /* What it may use is set on each thing (its « Who has access » block, accessBlock), not here: one place (29-11). */
+            row.append(top, people);
             box.append(row);
         }
         /* A new group: its name, then its people are added. */

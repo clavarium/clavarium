@@ -3491,3 +3491,7 @@ html[data-role="member"] #assets .as-group-add, html[data-role="member"] #assets
 .group-new{display:flex;gap:6px;flex-wrap:wrap}.group-new input{flex:1 1 12em;min-width:0}
 /* The accounts on a phone: the address on its own line, its buttons under it (29-11, seen with groups). */
 @media (max-width: 520px) { #operators-rows .list-item.folder { grid-template-columns: 1fr; } #operators-rows .list-item > .set-what { min-width: 0; overflow-wrap: anywhere; } #operators-rows .list-item > .set-control { flex-wrap: wrap; justify-content: flex-start; } }
+/* WHO HAS ACCESS (#431): one block, on every conversation and folder. */
+.access-who{display:grid;gap:6px;margin-top:10px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;min-width:0}
+.access-who-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}.access-who-row>span{flex:1 1 8em;min-width:0;overflow-wrap:anywhere}
+.access-who-row select{min-width:7em;max-width:100%}
