@@ -164,20 +164,6 @@ export async function handleDoor(request, response, { devices, conversations, re
         /* A MEMBER MAKES A CONVERSATION OF ITS OWN (29-11): a name and a tool, under the memory an administrator
            gave it for all of them together. It signs in to its own AI account there; nothing else is set here
            (no folder, no key, no shared machine): an administrator gives those. */
-        /* ITS CONVERSATIONS AS THE APPLICATION LISTS THEM (#431 step 1, 29-11): the member opens the same page as
-           an administrator, and this is its list -- those it was given and those it made, nothing else -- each with
-           what the list draws and the parts it was given; never what is the server's (its keys, its folders' paths,
-           its machine's user, its wake-ups). */
-        if (person && request.method === 'GET' && route === '/conversations') {
-            const SAFE = ['name', 'title', 'chatName', 'group', 'tool', 'toolLabel', 'phase', 'step', 'progress', 'error', 'asleep', 'stopped', 'owner', 'memoryMb', 'cpus', 'diskGb', 'voiceMark', 'hidden'];
-            const out = conversations.list().filter((c) => names.includes(c.name)).map((c) => {
-                const r = given_.rightsOn(pairing, c.name);
-                return { ...Object.fromEntries(SAFE.filter((k) => c[k] !== undefined).map((k) => [k, c[k]])),
-                    mine: c.owner === person.email, parts: { terminal: r.includes('x'), chat: r.includes('r') ? (r.includes('w') ? 'write' : 'read') : null },
-                    talk: r.includes('r') ? (talk?.brief?.(c.name) ?? null) : null };
-            });
-            return send(200, out);
-        }
         if (person && request.method === 'GET' && route === '/tools') {
             return send(200, { quota: person.quota(), used: person.used(), diskMinGb: DISK_GB, tools: conversations.tools().map((t) => ({ id: t.id, label: t.label, memoryMb: t.memoryMb })) });
         }
