@@ -17,8 +17,8 @@ test('a calendar asset shows its agenda: its week, an event opened, next week an
     const today = todayIn();
     const reads = [];
     const connector = { run: async (verb, target, a, ctx) => {
-        reads.push({ verb, from: a.from, by: ctx.person?.id });
         if (verb !== 'calendar.list') throw new Error(`${verb} is not done here`);
+        reads.push({ verb, from: a.from, by: ctx.person?.id });
         /* A calendar takes a moment to answer: the page shows it is reading (17-11). */
         await new Promise((ok) => setTimeout(ok, 1500));
         const at = (n, hm) => `${addDays(today, n)}T${hm}`;
@@ -89,4 +89,43 @@ test('a calendar asset shows its agenda: its week, an event opened, next week an
     await me.until('its week on a phone', async () => (await page.locator('#assets-detail .as-agenda .ag-event').count()) === 5, 20_000);
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'no sideways scroll');
     await shot(page, 'phone-agenda-light');
+});
+
+/* WHICH CALENDAR (29-11): the account's calendars in a menu (its own, one shared with it); one chosen is read; one
+   that cannot be read says so ONCE -- never read again and again by each paint (the page froze, 29-11). */
+test('a calendar asset with several calendars: chosen in a menu; one that fails is said once, never read in a loop', { skip: SKIP }, async (t) => {
+    const today = todayIn();
+    const reads = [];
+    const connector = { run: async (verb, target, a) => {
+        reads.push({ verb, calendar: a.calendar ?? '' });
+        if (verb === 'calendar.calendars') return { text: 'listed', size: 6, data: { calendars: [{ id: 'me@example.com', name: 'Me', main: true }, { id: 'flat@example.org', name: 'Flat', owner: 'dad@example.com' }, { id: 'broken@example.org', name: 'Broken' }] } };
+        if (a.calendar === 'broken@example.org') throw new Error('the calendar could not be read (403)');
+        const title = a.calendar ? 'Painting works' : 'My meeting';
+        return { text: 'listed', size: 6, events: [{ id: 'x', title, start: `${today}T10:00`, end: `${today}T11:00` }] };
+    } };
+    const b = await bench(t, { tetherTargets: [CAL], tetherConnectors: { calendar: connector } });
+    const me = await b.person();
+    const page = me.page;
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto(`${b.origin}/`);
+    await page.locator('#nav-assets').click();
+    await me.until('the Assets place', async () => page.locator('#assets').isVisible());
+    await page.locator('#assets-rows .as-row[data-asset="connexion:work-calendar"]').click();
+    const agenda = page.locator('#assets-detail .as-agenda');
+    const pick = page.locator('#assets-detail .ag-cal');
+    await me.until('its own calendar', async () => (await agenda.locator('.ag-title').allInnerTexts()).includes('My meeting'), 20_000);
+    await me.until('the menu', async () => pick.isVisible());
+    assert.equal(await pick.locator('option').count(), 3);
+    await pick.selectOption('flat@example.org');
+    await me.until('the shared one', async () => (await agenda.locator('.ag-title').allInnerTexts()).includes('Painting works'), 20_000);
+    await pick.selectOption('broken@example.org');
+    await me.until('its failure said', async () => (await agenda.locator('.error').count()) === 1, 20_000);
+    const before = reads.filter((r) => r.calendar === 'broken@example.org').length;
+    await page.waitForTimeout(4000);
+    assert.equal(reads.filter((r) => r.calendar === 'broken@example.org').length, before, 'not read again by the paints');
+    assert.ok(before <= 2, `read ${before} times`);
+    assert.equal(reads.filter((r) => r.verb === 'calendar.calendars').length, 1, 'the calendars listed once');
+    assert.ok(await pick.isVisible(), 'the menu stays, to choose another one');
+    await pick.selectOption('');
+    await me.until('back to its own', async () => (await agenda.locator('.ag-title').allInnerTexts()).includes('My meeting'), 20_000);
 });
