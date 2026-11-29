@@ -109,11 +109,12 @@ export class Secrets {
        host-only secret (an account token the server holds) is left out -- it is
        never given to a machine, so the page never lists it; `held` includes it. */
     list({ held = false } = {}) {
-        return this.#store.all().filter((s) => held || !s.hostOnly).map((s) => ({ name: s.name, conversations: this.#users(s.name), createdAt: s.createdAt,
+        return this.#store.all().filter((s) => held || !s.hostOnly).map((s) => ({ name: s.name, ...(s.owner ? { owner: s.owner } : {}), conversations: this.#users(s.name), createdAt: s.createdAt,
             expires: s.expires ?? null, days: s.expires ? daysTo(s.expires, this.#now()) : null, expired: this.#expired(s), ...(s.hostOnly ? { hostOnly: true } : {}),
             ...(s.ephemeral ? { ephemeral: true, expiresAt: s.expiresAt, expiresInMs: Math.max(0, Date.parse(s.expiresAt) - this.#now().getTime()) } : {}) }));
     }
     /* Past its expiry day: kept, not used (nor by dictation, voice.mjs). */
+    ownerOf(name) { return this.#store.get(name)?.owner; }
     isExpired(name) { const s = this.#store.get(name); return Boolean(s) && this.#expired(s); }
     /* Handed to it, expired or not (its Assets show both). */
     of(conversation) { return this.#store.all().filter((s) => this.#handed(conversation, s.name)).map((s) => s.name); }
@@ -129,15 +130,17 @@ export class Secrets {
 
     /* Creates, or replaces the value of, a secret. `expires`: a day, '' for
        none, left out to keep the one it had. */
-    set({ name, value, expires, hostOnly }) {
+    set({ name, value, expires, hostOnly, owner }) {
         if (!isSecretName(name)) throw new Refusal(400, 'A secret is named like a variable: capitals, digits and underscores, starting with a letter.');
+        /* A member's own key (#431 step 2): a new name only -- never one that exists, whoever's it is (set would replace it). */
+        if (owner !== undefined && this.#store.get(name)) throw new Refusal(409, 'This name is taken: choose another one.');
         const sealed = this.#seal(value);
         const day = expires === undefined ? undefined : expiryOf(expires);
         const before = this.#store.get(name);
         /* hostOnly: a secret the server uses on the agent's behalf (an account token the
            keeper reveals by name). It is never attached to a conversation, so never
            delivered to a machine; attach() refuses it, so this cannot be undone by hand. */
-        this.#write({ ...before, name, sealed, createdAt: before?.createdAt ?? new Date().toISOString(), ...(hostOnly ? { hostOnly: true } : {}) }, day);
+        this.#write({ ...before, name, sealed, createdAt: before?.createdAt ?? new Date().toISOString(), ...(hostOnly ? { hostOnly: true } : {}), ...(typeof owner === 'string' && owner ? { owner } : {}) }, day);
         return { name };
     }
 

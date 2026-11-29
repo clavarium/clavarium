@@ -68,7 +68,7 @@ test('its list on the common route: only what it was given, as the list draws it
 test('refused by default: every route not in the members\' table, by any method', async (t) => {
     const b = await bench(t, ROLES);
     await give(b, KID, 'family', 'write', true);
-    for (const [path, method] of [['/api/secrets'], ['/api/operators'], ['/api/conversations/family/docket'], ['/api/conversations/family/machine'], ['/api/rooms'], ['/api/server/logs'], ['/api/nothing-at-all'], ['/api/conversations/family/talk/react', 'POST'], ['/api/conversations/family/talk/invite', 'POST'], ['/api/conversations/family', 'DELETE']]) {
+    for (const [path, method] of [['/api/operators'], ['/api/conversations/family/docket'], ['/api/conversations/family/machine'], ['/api/rooms'], ['/api/server/logs'], ['/api/nothing-at-all'], ['/api/conversations/family/talk/react', 'POST'], ['/api/conversations/family/talk/invite', 'POST'], ['/api/conversations/family', 'DELETE']]) {
         const r = await b.as(KID, path, method ? { method, body: method === 'DELETE' ? undefined : {} } : {});
         assert.equal(r.status, 403, `${method ?? 'GET'} ${path}`);
         assert.equal(r.headers.get('x-clavarium-role'), 'member');
@@ -209,4 +209,23 @@ test('step 2: the files of its own folder (listed, written); never another\'s fo
     assert.equal((await b.as(AUNT, '/api/files?r=notes&p=')).status, 403, 'another member\'s');
     assert.equal((await b.as(KID, '/api/files?r=work&c=family&p=')).status, 403, 'the chat alone is not the work folder');
     assert.equal((await b.as(KID, '/api/files/download?r=photos&p=beach.txt')).status, 403);
+});
+
+test('step 2: its own keys -- a new name only (never another\'s, never replacing one), names listed (never values), given to its own conversation, replaced, removed', async (t) => {
+    const b = await bench(t, ROLES);
+    await give(b, KID, 'family', 'write', true);
+    assert.equal((await b.as(OWNER, '/api/secrets', { body: { name: 'BANK_TOKEN', value: 'owner-secret' } })).status, 201);
+    assert.equal((await b.as(KID, '/api/secrets', { body: { name: 'BANK_TOKEN', value: 'hijack' } })).status, 409, 'never over another\'s');
+    assert.equal((await b.as(KID, '/api/secrets', { body: { name: 'MY_KEY', value: 's3cret-value' } })).status, 201);
+    const list = await (await b.as(KID, '/api/secrets')).json();
+    assert.deepEqual(list.map((x) => x.name), ['MY_KEY']);
+    assert.ok(!JSON.stringify(list).includes('s3cret-value'), 'never its value');
+    assert.deepEqual(await (await b.as(AUNT, '/api/secrets')).json(), []);
+    assert.equal((await b.as(KID, '/api/conversations/family/secrets', { body: { secret: 'MY_KEY', attached: true } })).status, 403, 'not its own conversation');
+    assert.equal((await b.as(KID, '/api/secrets/BANK_TOKEN/remove', { body: {} })).status, 403);
+    assert.equal((await b.as(KID, '/api/secrets/BANK_TOKEN/replace', { body: { value: 'x' } })).status, 403);
+    assert.equal((await b.as(KID, '/api/secrets/MY_KEY/replace', { body: { value: 'new-value' } })).status, 200);
+    assert.equal((await b.as(KID, '/api/secrets/MY_KEY/remove', { body: {} })).status, 200);
+    /* The administrator's key untouched. */
+    assert.ok((await (await b.as(OWNER, '/api/secrets')).json()).some((x) => x.name === 'BANK_TOKEN'));
 });

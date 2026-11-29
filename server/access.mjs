@@ -9,6 +9,7 @@
  *   'own'     -- what is kept per person (its desk), read and written under its own name only;
  *   'owner'   -- a route of one conversation it owns (it made it, or it was made its own);
  *   'asset-owner' -- a route of one asset it owns (its own folder);
+ *   'key-owner' -- a route of one key it owns;
  *   'files'   -- the files of a folder: which folder it may reach is decided where it is chosen (api.mjs, attached);
  *   'r' / 'w' / 'x' -- a route of one conversation (its name is the route's first part): that right on it,
  *                read from the one table of who may do what (grants.mjs), at each request.
@@ -44,6 +45,11 @@ export const MEMBER_ROUTES = Object.freeze([
     ['POST', /^\/api\/resources$/, 'create'],
     ['POST', new RegExp(`^/api/resources/${NAME}/remove$`), 'asset-owner'],
     ['POST', new RegExp(`^/api/conversations/${NAME}/resources$`), 'owner'],
+    /* Its own keys: listed (names only), made under a new name, replaced, removed, given to its own conversations. */
+    ['GET', /^\/api\/secrets$/, 'list'],
+    ['POST', /^\/api\/secrets$/, 'create'],
+    ['POST', /^\/api\/secrets\/([A-Z][A-Z0-9_]{0,39})\/(replace|remove)$/, 'key-owner'],
+    ['POST', new RegExp(`^/api/conversations/${NAME}/secrets$`), 'owner'],
     /* The files of its own folders and of its conversations' work (checked where the folder is chosen: api.mjs). */
     ['GET', /^\/api\/files$/, 'files'],
     ['GET', /^\/api\/files\/(download|page|thumb|text)$/, 'files'],
@@ -51,13 +57,14 @@ export const MEMBER_ROUTES = Object.freeze([
 ]);
 
 /* { ok: false } or { ok: true, need, conversation? }. `rightsOn(name)`: the member's rights on that conversation. */
-export function memberMay(method, pathname, rightsOn, owns = () => false, ownsAsset = () => false) {
+export function memberMay(method, pathname, rightsOn, owns = () => false, ownsAsset = () => false, ownsKey = () => false) {
     for (const [m, route, need] of MEMBER_ROUTES) {
         if (m !== method) continue;
         const hit = route.exec(pathname);
         if (!hit) continue;
         if (need === 'any' || need === 'list' || need === 'create' || need === 'own' || need === 'files') return { ok: true, need };
         const conversation = hit[1];
+        if (need === 'key-owner') return ownsKey(hit[1]) ? { ok: true, need, key: hit[1] } : { ok: false, why: 'Only its owner does that.' };
         if (need === 'asset-owner') return ownsAsset(conversation) ? { ok: true, need, asset: conversation } : { ok: false, why: 'Only its owner does that.' };
         if (need === 'owner') return owns(conversation) ? { ok: true, need, conversation } : { ok: false, why: 'Only its owner does that.' };
         return String(rightsOn(conversation) ?? '').includes(need) ? { ok: true, need, conversation } : { ok: false, why: 'This conversation is not shared with you for that.' };

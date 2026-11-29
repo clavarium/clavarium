@@ -384,6 +384,11 @@ export async function handleApi(request, response, conversations, headers, resou
             }
             if (pathname === '/api/resources' && resources) return send(200, resources.list()), true;
             if (pathname === '/api/shortcuts' && shortcuts) return send(200, shortcuts.list()), true;
+            /* A member's (#431 step 2): its own keys' names, and which of ITS conversations has each. */
+            if (pathname === '/api/secrets' && secrets && request.member) {
+                const mine = new Set(request.member.grantsOf().map((g) => g.name));
+                return send(200, secrets.list().filter((x) => x.owner === request.member.email).map((x) => ({ ...x, conversations: (x.conversations ?? []).filter((c) => mine.has(typeof c === 'string' ? c : c?.name)) }))), true;
+            }
             if (pathname === '/api/secrets' && secrets) return send(200, secrets.list()), true;
             /* The providers and models OpenCode knows (models.dev), for a conversation made with it (03-11). */
             if (pathname === '/api/catalog/models' && catalogue) return send(200, { providers: await catalogue.providers() }), true;
@@ -801,6 +806,7 @@ export async function handleApi(request, response, conversations, headers, resou
             return send(200, { ok: true, signature }), true;
         }
         if (pathname === '/api/shortcuts' && shortcuts) return send(201, shortcuts.add(body)), true;
+        if (pathname === '/api/secrets' && secrets && request.member) return send(201, secrets.set({ name: body.name, value: body.value, expires: body.expires, owner: request.member.email })), true;
         if (pathname === '/api/secrets' && secrets) { const made = secrets.set(body); setup?.secretAdded(made.name); return send(201, made), true; }
         /* Asset groups (groups.mjs): a folder-style tidy-up, not a right. */
         if (pathname === '/api/asset-groups' && groups) return send(201, groups.create(body.label)), true;
@@ -1030,6 +1036,8 @@ export async function handleApi(request, response, conversations, headers, resou
         const handed = /^\/api\/conversations\/([^/]+)\/secrets$/.exec(pathname);
         if (handed && secrets) {
             const conversation = decodeURIComponent(handed[1]);
+            /* A member: its own key to its own conversation (the table checked the conversation). */
+            if (request.member && !request.member.ownsKey(String(body.secret ?? ''))) return send(403, { error: 'Only your own keys, to your own conversations.' }), true;
             await handSecret(conversation, String(body.secret ?? ''), body.attached === true);
             return send(200, { ok: true, secrets: secrets.of(conversation) }), true;
         }

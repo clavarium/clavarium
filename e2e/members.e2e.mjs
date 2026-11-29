@@ -70,7 +70,7 @@ test('an administrator gives a member one conversation; the member sees that one
         assert.equal(await kid.page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, 'nothing wider than the screen');
         /* The administrators' page is not its own, even asked for by its address. */
         /* The administrators' routes: refused, but those of the members' table, filtered (#431). */
-        const refused = await kid.page.request.get(`${base}/api/secrets`);
+        const refused = await kid.page.request.get(`${base}/api/operators`);
         assert.equal(refused.status(), 403);
         const listed = await (await kid.page.request.get(`${base}/api/conversations`)).json();
         assert.deepEqual(listed.map((c) => c.name), ['family'], 'its list: what it was given only');
