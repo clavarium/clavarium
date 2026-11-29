@@ -1140,9 +1140,9 @@ export async function handleApi(request, response, conversations, headers, resou
                 await health.check(conversation, { asked: true }); return send(200, health.of(conversation)), true;
             }
             if (machine[2] === 'restart') return send(202, await conversations.restart(conversation)), true;
-            /* A member, its own conversation (#431): start, stop or cut off its machine -- not its size (that is counted
+            /* A member, its own conversation (#431): start, stop or cut off (force) its machine -- not its size (that is counted
                against its room: later), its watchdog nor its way down. */
-            if (request.member && !(typeof body?.action === 'string' && ['start', 'stop', 'kill'].includes(body.action))) return send(403, { error: 'This is for administrators.' }), true;
+            if (request.member && !(typeof body?.action === 'string' && ['start', 'stop', 'force'].includes(body.action))) return send(403, { error: 'This is for administrators.' }), true;
             /* One action on its machine, or the owner's choice for its way down (conversations.mjs, machineAction). */
             if (typeof body?.action === 'string') return send(202, await conversations.machineAction(conversation, body.action)), true;
             if (typeof body?.escalate === 'boolean') return send(200, conversations.setStopEscalate(conversation, body.escalate)), true;
@@ -1216,20 +1216,27 @@ export async function handleApi(request, response, conversations, headers, resou
         const action = /^\/api\/conversations\/([^/]+)\/(sleep|archive|erase)$/.exec(pathname);
         if (action?.[2] === 'erase' && String(body?.confirm ?? '') !== decodeURIComponent(action[1])) throw new Refusal(400, 'Type the name of the conversation to delete it for good.');
         if (!action) return send(404, { error: 'Not found.' }), true;
-        await conversations[action[2]](decodeURIComponent(action[1]));
-        if (action[2] === 'erase') action[2] = 'archive';   /* what it leaves behind is forgotten as for an archive */
-        if (action[2] === 'archive') resources?.forget(decodeURIComponent(action[1]));
-        if (action[2] === 'archive') gitKeeper?.forgetConversation(decodeURIComponent(action[1]));
-        if (action[2] === 'archive') sharing?.devices.forget(decodeURIComponent(action[1]));
-        if (action[2] === 'archive') secrets?.forget(decodeURIComponent(action[1]));
-        if (action[2] === 'archive') signin?.forget(decodeURIComponent(action[1]));
-        if (action[2] === 'archive') answerer?.forget(decodeURIComponent(action[1]));
-        /* What a member was given of it goes with it: a new conversation of that name is nobody's but its maker's (29-11). */
-        if (action[2] === 'archive') team?.grants?.forgetAsset(`conversation:${decodeURIComponent(action[1])}`);
-        if (action[2] === 'archive') wakeups?.forget(decodeURIComponent(action[1]));
-        if (action[2] === 'archive') talk?.forget(decodeURIComponent(action[1]));
-        if (action[2] === 'archive') guide?.forget(decodeURIComponent(action[1]));
-        if (action[2] === 'archive') health?.forget(decodeURIComponent(action[1]));
+        /* The cleaning once its record is gone, even when the deleting failed half-way (audit 29-11): what it was
+           given never waits for a new conversation of the same name. */
+        const forget = () => {
+            if (conversations.list().some((c) => c.name === decodeURIComponent(action[1]))) return;
+            if (action[2] === 'erase') action[2] = 'archive';   /* what it leaves behind is forgotten as for an archive */
+            if (action[2] === 'archive') resources?.forget(decodeURIComponent(action[1]));
+            if (action[2] === 'archive') gitKeeper?.forgetConversation(decodeURIComponent(action[1]));
+            if (action[2] === 'archive') sharing?.devices.forget(decodeURIComponent(action[1]));
+            if (action[2] === 'archive') secrets?.forget(decodeURIComponent(action[1]));
+            if (action[2] === 'archive') signin?.forget(decodeURIComponent(action[1]));
+            if (action[2] === 'archive') answerer?.forget(decodeURIComponent(action[1]));
+            /* What a member was given of it goes with it: a new conversation of that name is nobody's but its maker's (29-11). */
+            if (action[2] === 'archive') team?.grants?.forgetAsset(`conversation:${decodeURIComponent(action[1])}`);
+            if (action[2] === 'archive') wakeups?.forget(decodeURIComponent(action[1]));
+            if (action[2] === 'archive') talk?.forget(decodeURIComponent(action[1]));
+            if (action[2] === 'archive') guide?.forget(decodeURIComponent(action[1]));
+            if (action[2] === 'archive') health?.forget(decodeURIComponent(action[1]));
+            tethers?.forgetConversation?.(decodeURIComponent(action[1]));
+            binders?.forgetConversation?.(decodeURIComponent(action[1]));
+        };
+        try { await conversations[action[2]](decodeURIComponent(action[1])); } finally { if (action[2] !== 'sleep') { action[2] = 'archive'; forget(); } }
         return send(200, { ok: true }), true;
     } catch (error) {
         /* A git failure also says which (`kind`), and an fsck id the owner may waive (`offer`). */

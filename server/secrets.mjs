@@ -102,7 +102,7 @@ export class Secrets {
     #expired(s) { return s.expiresAt ? Date.parse(s.expiresAt) <= this.#now().getTime() : (Boolean(s.expires) && daysTo(s.expires, this.#now()) <= 0); }
     #users(name) { return this.#grants.on(`secret:${name}`).map((g) => g.subject.slice('conversation:'.length)); }
     /* What is delivered to this conversation: handed, and not expired. */
-    #given(conversation) { return this.#store.all().filter((s) => this.#handed(conversation, s.name) && !this.#expired(s)); }
+    #given(conversation) { return this.#store.all().filter((s) => !s.hostOnly && this.#handed(conversation, s.name) && !this.#expired(s)); }
 
     /* Names, where they are attached, the expiry. Never a value. `days`: whole
        days left (null without an expiry); `expired`: no longer delivered. A
@@ -134,9 +134,14 @@ export class Secrets {
         if (!isSecretName(name)) throw new Refusal(400, 'A secret is named like a variable: capitals, digits and underscores, starting with a letter.');
         /* A member's own key (#431 step 2): a new name only -- never one that exists, whoever's it is (set would replace it). */
         if (owner !== undefined && this.#store.get(name)) throw new Refusal(409, 'This name is taken: choose another one.');
+        /* Names the server writes by itself (account tokens, tools' keys) are never a member's (audit 29-11). */
+        if (owner !== undefined && /^(OAUTH_|MCP_|SECRET_|CLAVARIUM_)/.test(name)) throw new Refusal(409, 'This name is kept for the server: choose another one.');
         const sealed = this.#seal(value);
         const day = expires === undefined ? undefined : expiryOf(expires);
-        const before = this.#store.get(name);
+        let before = this.#store.get(name);
+        /* A member's key written by an administrator or the server (audit 29-11): no longer the member's, and handed
+           to none of its conversations any more -- a value it did not set never reaches its machines. */
+        if (before?.owner && before.owner !== owner) { for (const g of this.#grants.on(`secret:${name}`)) this.#grants.take(g.subject, `secret:${name}`); const { owner: _gone, ...rest } = before; before = rest; }
         /* hostOnly: a secret the server uses on the agent's behalf (an account token the
            keeper reveals by name). It is never attached to a conversation, so never
            delivered to a machine; attach() refuses it, so this cannot be undone by hand. */

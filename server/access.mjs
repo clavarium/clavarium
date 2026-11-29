@@ -53,7 +53,7 @@ export const MEMBER_ROUTES = Object.freeze([
     /* The files of its own folders and of its conversations' work (checked where the folder is chosen: api.mjs). */
     ['GET', /^\/api\/files$/, 'files'],
     ['GET', /^\/api\/files\/(download|page|thumb|text)$/, 'files'],
-    ['POST', /^\/api\/files\/(import|make|move|remove|rename|save)$/, 'files'],
+    ['POST', /^\/api\/files\/(import|make|move|remove|rename|save|taken)$/, 'files'],
 ]);
 
 /* { ok: false } or { ok: true, need, conversation? }. `rightsOn(name)`: the member's rights on that conversation. */

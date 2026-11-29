@@ -139,6 +139,11 @@ export class Binders {
             if (level === 'read' || level === 'write') this.#keeper.store.grant(l.id, `${AGENT}${to}`, level, keeper);
         }
     }
+    /* A conversation archived or deleted (audit 29-11): its lists are no longer given to its name. */
+    forgetConversation(name) {
+        const keeper = { id: 'person:keeper', kind: 'person', name: 'keeper' };
+        for (const l of this.#keeper.store.lists(keeper)) if (l.grants?.[`${AGENT}${name}`] !== undefined) { try { this.#keeper.store.grant(l.id, `${AGENT}${name}`, null, keeper); } catch { /* gone meanwhile */ } }
+    }
     /* WHAT IT WAS GIVEN, for a whole export (carry.mjs): each list by its id, with its access; and the same given
        again, on an import, where the list exists here -> the ids not found. */
     grantsOf(name) {
