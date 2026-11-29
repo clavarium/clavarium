@@ -158,9 +158,10 @@ test('EVERY route of this server, by every method, is refused to a member BY THE
             if (r.status !== 403 || r.headers.get('x-clavarium-role') !== 'member') open.push(`${method} ${path} -> ${r.status}`);
         }
     }
-    /* Since #431 (29-11): only the routes of the members' table get through (access.mjs), filtered there;
+    /* Since #431 (29-11): only the routes of the members' table get through (access.mjs), filtered there (a create
+       without room is refused by its own rule, marked as well);
        every other one is refused by the gate itself, tagged. */
-    assert.deepEqual(open.map((x) => x.replace(/ -> \d+$/, '')).sort(), ['GET /api/conversations', 'GET /api/talk/words', 'GET /api/tools', 'POST /api/conversations'], 'only the members\' table gets through');
+    assert.deepEqual(open.map((x) => x.replace(/ -> \d+$/, '')).sort(), ['GET /api/conversations', 'GET /api/talk/words', 'GET /api/tools'], 'only the members\' table gets through');
     /* The control: the same bench answers an administrator. */
     assert.equal((await b.as(AUNT, '/api/conversations')).status, 200);
     /* Since #431: the page's files are a member's too (the same page, its API filtered); paths nobody serves are refused. */

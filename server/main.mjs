@@ -288,6 +288,8 @@ function serve(port, conversations, resources, { gate = () => 'local', memberGat
                 const person = personOf(member);
                 const may = memberMay(request.method, pathname, (name) => person.rightsOn(person.key, name));
                 if (!may.ok) { response.writeHead(403, { ...HEADERS, 'x-clavarium-role': 'member', 'content-type': 'application/json; charset=utf-8' }).end(JSON.stringify({ error: may.why })); return; }
+                /* Every answer marked as a member's (audit 29-11): an administrators' page made stale by a change of role sees it. */
+                response.setHeader('x-clavarium-role', 'member');
                 request.member = { ...person, need: may.need, conversation: may.conversation, still: () => memberGate(request.headers) === member && (may.conversation === undefined || person.rightsOn(person.key, may.conversation).includes(may.need)) };
                 request.stillAllowed = request.member.still;
                 if (await handleApi(request, response, conversations, HEADERS, resources, originOk, shortcuts, voice, sharing, secrets, network, signin, mailboxes, gitReview, platform, answerer, wakeups, alerts, talk, gitAccess, gitKeeper, shelf, health, setup, repair, guide, capacity, updates, instance, certificate, team, reacting, machinesMove, serverLogs, history, events, bundles, wifi, binders, meshcentral, tethers, accounts, groups, catalogue, rooms, machineList)) return;

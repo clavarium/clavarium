@@ -956,6 +956,9 @@ export async function handleApi(request, response, conversations, headers, resou
                 if (!request.member.still()) return send(403, { error: 'This conversation is not shared with you any more.' }), true;
                 if (talking[2] === '/remind') return send(200, await talk.remind(conversation)), true;
                 if (talking[2] !== undefined || typeof body.on === 'boolean') return send(403, { error: 'This is for administrators.' }), true;
+                /* A sign-in code pasted while its sign-in waits: typed into its tool, never in the thread (#405) -- by a
+                   member given its terminal only, as on its door (audit 29-11). */
+                if (request.member.rightsOn(request.member.key, conversation).includes('x') && conversations.signinHelp?.codeInChat(conversation, body.text, body.files)) return send(201, { ...(await conversations.signinHelp.enterCode(conversation, body.text)), told: 'signin' }), true;
                 const mark = `[${request.member.email}, a member]`;
                 const clean = (t) => String(t ?? '').replace(/[\u200B-\u200F\u2060\uFEFF]/g, '').replace(/[[\uFF3B]/g, '(');
                 const files = Array.isArray(body.files) ? body.files.map((f) => (f && typeof f === 'object' ? { ...f, note: `${mark} ${clean(f.note)}`.trim() } : f)) : body.files;
