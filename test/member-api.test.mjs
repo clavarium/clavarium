@@ -259,3 +259,14 @@ test('audit 29-11: a delete that fails half-way still forgets what was given of 
     if (gone) assert.ok(!readFileSync(join(b.dir, 'grants.json'), 'utf8').includes('conversation:family'), `forgotten (the delete answered ${r.status})`);
     assert.deepEqual((await (await b.as(KID, '/api/conversations')).json()).filter((c) => c.name === 'family').length, gone ? 0 : 1);
 });
+
+test('audit 29-11: a member\'s new conversation never takes a name something is still kept under -- the next free one', async () => {
+    const { memberCreate } = await import('../server/door.mjs');
+    const made = [];
+    const conversations = { tools: () => [{ id: 'shell', label: 'Shell', memoryMb: 768 }], list: () => [], create: (c) => { made.push(c); return { ...c }; } };
+    const person = { email: KID, still: () => true, quota: () => ({ mb: 4096, diskGb: 40, cpus: 4 }), used: () => ({ mb: 0, diskGb: 0, cpus: 0 }), own: () => {} };
+    await memberCreate({ conversations, person, body: { title: 'Homework', tool: 'shell' }, kept: (id) => id === 'homework' });
+    assert.equal(made[0].name, 'homework-2');
+    await memberCreate({ conversations, person, body: { title: 'Lessons', tool: 'shell' } });
+    assert.equal(made[1].name, 'lessons');
+});

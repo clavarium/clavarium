@@ -640,7 +640,7 @@ export async function handleApi(request, response, conversations, headers, resou
             if (r && r[2] === '/remove') { rooms.remove(r[1]); return send(200, { removed: r[1] }), true; }
             if (r && r[2] === '/talk') return send(201, await rooms.say(r[1], body?.text, { to: body?.to, files: body?.files })), true;
         }
-        if (pathname === '/api/conversations' && request.member) return send(201, await memberCreate({ conversations, talk, person: request.member, body: body ?? {} })), true;
+        if (pathname === '/api/conversations' && request.member) return send(201, await memberCreate({ conversations, talk, person: request.member, body: body ?? {}, kept: (id) => Boolean(tethers?.grantsOf?.(id)?.length || binders?.grantsOf?.(id)?.length || team?.grants?.on?.(`conversation:${id}`)?.length) })), true;
         if (pathname === '/api/conversations') {
             await conversations.admit?.(body);
             const made = conversations.create(body);
@@ -1245,9 +1245,11 @@ export async function handleApi(request, response, conversations, headers, resou
             if (action[2] === 'archive') talk?.forget(decodeURIComponent(action[1]));
             if (action[2] === 'archive') guide?.forget(decodeURIComponent(action[1]));
             if (action[2] === 'archive') health?.forget(decodeURIComponent(action[1]));
-            tethers?.forgetConversation?.(decodeURIComponent(action[1]));
-            binders?.forgetConversation?.(decodeURIComponent(action[1]));
+            /* Its accesses to accounts and its lists: kept by an archive (it may come back), gone with a delete (its
+               owner's choice, 29-11). A member's new conversation never takes a name that still has some (door.mjs). */
+            if (erased) { tethers?.forgetConversation?.(decodeURIComponent(action[1])); binders?.forgetConversation?.(decodeURIComponent(action[1])); }
         };
+        const erased = action[2] === 'erase';
         try { await conversations[action[2]](decodeURIComponent(action[1])); } finally { if (action[2] !== 'sleep') { action[2] = 'archive'; forget(); } }
         return send(200, { ok: true }), true;
     } catch (error) {

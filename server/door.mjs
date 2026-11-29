@@ -48,6 +48,7 @@
  * conversation.)
  */
 import { Refusal, DISK_GB } from './conversations.mjs';
+import { identifierFrom } from './names.mjs';
 import { readCookie, sessionCookie, cookieNameOf, isPairingId } from './devices.mjs';
 import { WORK_TAB } from './resources.mjs';
 import { list, download, importFile, page, PAGE_HEADERS, changeRoute, CHANGE_ROUTES, IMAGE_HEADERS, mailFile, mailPage } from './files.mjs';
@@ -300,7 +301,7 @@ export async function handleDoor(request, response, { devices, conversations, re
 /* A MEMBER MAKES A CONVERSATION OF ITS OWN (29-11), through its door or the application's route (#431): a
    name and a tool, under the memory, disk and cores an administrator gave it for all of them together. It signs
    in to its own AI account there; nothing else is set here (no folder, no key, no shared machine). */
-export async function memberCreate({ conversations, talk, person, body }) {
+export async function memberCreate({ conversations, talk, person, body, kept = () => false }) {
     if (!person.still()) throw new Refusal(403, 'This account may not use this page now.');
     const quota = person.quota();
     if (!(quota.mb > 0)) throw new Refusal(403, 'An administrator has not let you make conversations.');
@@ -317,7 +318,11 @@ export async function memberCreate({ conversations, talk, person, body }) {
     room();
     await conversations.admit?.({ title: body.title, tool: tool.id, memoryMb: want.mb });
     room();
-    const made = conversations.create({ title: String(body.title ?? '').trim() || undefined, tool: tool.id, memoryMb: want.mb, diskGb: want.diskGb, cpus: want.cpus, owner: person.email });
+    /* Its name: never one that an archived conversation's accesses, lists or shares are still kept under -- it would
+       inherit them (audit 29-11): the next free one instead ("homework-2"). */
+    const title = String(body.title ?? '').trim() || undefined;
+    const name = identifierFrom(title ?? tool.label, (id) => conversations.list().some((c) => c.name === id) || kept(id));
+    const made = conversations.create({ name, title, tool: tool.id, memoryMb: want.mb, diskGb: want.diskGb, cpus: want.cpus, owner: person.email });
     person.own(made.name);
     /* Its chat on once it is built, as for one an administrator makes. */
     if (talk) {
