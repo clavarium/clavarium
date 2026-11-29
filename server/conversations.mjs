@@ -390,6 +390,11 @@ export class Conversations {
         return conversation;
     }
 
+    /* CHOWN (#431): its owner -- a person, or none (the administrators'). Its group for access is kept beside it (the
+       rights themselves are in grants.mjs). */
+    setOwner(name, owner) { if (!this.#store.get(name)) throw new Refusal(404, 'No such conversation.'); this.#store.patch(name, { owner: owner || undefined }); }
+    setAccessGroup(name, group) { if (!this.#store.get(name)) throw new Refusal(404, 'No such conversation.'); this.#store.patch(name, { accessGroup: group || undefined }); }
+
     /* `again`: a machine built anew for a conversation that had one. */
     async #build(name, tool, memoryMb, again = false) {
         if (this.#store.get(name)?.sharedMachine) return this.#buildShared(name, tool, memoryMb);

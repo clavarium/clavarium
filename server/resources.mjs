@@ -209,6 +209,10 @@ export class Resources {
         return { ...resource, attachments: {}, ...(type === 'git' && this.#access ? { via: this.#access.describe(name, origin) } : {}), ...(firstSeen.length ? { firstSeen } : {}), ...(pinned === undefined ? {} : { pinned }) };
     }
 
+    /* CHOWN (#431): a folder's owner (a person; none: the administrators'), and its group for access. */
+    setOwner(name, owner) { const r = this.#store.get(name); if (!r) throw new Refusal(404, 'No such folder.'); const { owner: _o, ...rest } = r; this.#store.put(owner ? { ...rest, owner } : rest); }
+    setAccessGroup(name, group) { const r = this.#store.get(name); if (!r) throw new Refusal(404, 'No such folder.'); const { accessGroup: _g, ...rest } = r; this.#store.put(group ? { ...rest, accessGroup: group } : rest); }
+
     /* The read-only view of a folder, made if it is not already there. */
     async ensureView(name) {
         const r = await this.#host(['view', 'make', name]);

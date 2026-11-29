@@ -22,6 +22,7 @@ import { readFileSync, writeFileSync, renameSync, existsSync, copyFileSync, mkdi
 import { dirname } from 'node:path';
 import { Refusal } from './conversations.mjs';
 
+const GROUP = /^[a-z][a-z0-9-]{0,31}$/;
 /* A member's room, as kept: { mb, diskGb, cpus }, whole numbers; none without memory. */
 const cleanQuota = (v) => {
     const n = (x) => (Number.isInteger(x) && x >= 0 ? x : 0);
@@ -54,7 +55,9 @@ export class People {
         if (!data || !Array.isArray(data.admins) || !Array.isArray(data.members)) throw new Error('not a roles file');
         const quotas = {};
         for (const [k, v] of Object.entries(data.quotas && typeof data.quotas === 'object' ? data.quotas : {})) { const q = cleanQuota(v); if (q) quotas[low(k)] = q; }
-        return { admins: [...new Set(data.admins.map(low))], members: [...new Set(data.members.map(low))], quotas };
+        const groups = {};
+        for (const [g, people] of Object.entries(data.groups && typeof data.groups === 'object' ? data.groups : {})) if (GROUP.test(g) && Array.isArray(people)) groups[g] = [...new Set(people.map(low))];
+        return { admins: [...new Set(data.admins.map(low))], members: [...new Set(data.members.map(low))], quotas, groups };
     }
     #load() {
         if (!existsSync(this.#path) && !existsSync(`${this.#path}.bak`)) { this.#lists = null; return; }
@@ -66,9 +69,9 @@ export class People {
     }
     #save() {
         const tmp = `${this.#path}.new`;
-        const { quotas, ...lists } = this.#lists;
-        /* No room given to anyone: the file as before it existed (going back reads it the same). */
-        writeFileSync(tmp, `${JSON.stringify(quotas && Object.keys(quotas).length ? { ...lists, quotas } : lists, null, 1)}\n`, { mode: 0o600 });
+        const { quotas, groups, ...lists } = this.#lists;
+        /* No room given to anyone, no group: the file as before it existed (going back reads it the same). */
+        writeFileSync(tmp, `${JSON.stringify({ ...lists, ...(quotas && Object.keys(quotas).length ? { quotas } : {}), ...(groups && Object.keys(groups).length ? { groups } : {}) }, null, 1)}\n`, { mode: 0o600 });
         if (existsSync(this.#path)) { try { this.#read(this.#path); copyFileSync(this.#path, `${this.#path}.bak`); } catch { /* the old one was bad: no copy of it */ } }
         renameSync(tmp, this.#path);
         this.#damaged = false;
@@ -94,7 +97,29 @@ export class People {
     }
 
     /* The lists written out at the first member: every account there is now an administrator, as it was. */
-    #seed() { if (this.#lists === null) this.#lists = { admins: this.#all().map((a) => a.email), members: [], quotas: {} }; this.#lists.quotas ??= {}; }
+    #seed() { if (this.#lists === null) this.#lists = { admins: this.#all().map((a) => a.email), members: [], quotas: {}, groups: {} }; this.#lists.quotas ??= {}; this.#lists.groups ??= {}; }
+    /* GROUPS OF PEOPLE (#431 step 3): a name and its people; what is given to a group (grants.mjs, `group:<name>`) is
+       each of theirs. Kept with the roles. */
+    groups() { return Object.entries(this.#lists?.groups ?? {}).map(([name, people]) => ({ name, people: [...people] })).sort((a, b) => a.name.localeCompare(b.name)); }
+    groupsOf(email) { const e = low(email); return Object.entries(this.#lists?.groups ?? {}).filter(([, people]) => people.includes(e)).map(([name]) => name); }
+    setGroup(name, people) {
+        if (this.#damaged) throw new Refusal(409, 'The file of the roles cannot be read: repair it first.');
+        if (typeof name !== 'string' || !GROUP.test(name)) throw new Refusal(400, 'A group\'s name is 1 to 32 lower-case letters, digits or hyphens; it starts with a letter.');
+        if (!Array.isArray(people) || people.length > 200) throw new Refusal(400, 'A group\'s people are a list of accounts.');
+        const here = new Set(this.#all().map((a) => a.email));
+        const list = [...new Set(people.map(low))];
+        /* An empty name is no account either (test-c 29-11: `find` returned '' and let it through). */
+        const unknown = list.findIndex((e) => !e || !here.has(e));
+        if (unknown >= 0) throw new Refusal(404, `No such account: ${list[unknown] || '(empty)'}.`);
+        this.#seed(); this.#lists.groups[name] = list; this.#save(); this.changed();
+        return this.groups();
+    }
+    removeGroup(name) {
+        if (this.#damaged) throw new Refusal(409, 'The file of the roles cannot be read: repair it first.');
+        if (!this.#lists?.groups?.[name]) throw new Refusal(404, 'No such group.');
+        delete this.#lists.groups[name]; this.#save(); this.changed();
+        return this.groups();
+    }
     /* A MEMBER'S OWN CONVERSATIONS (29-11): what all of them may take together -- memory (MB), disk (GB), cores --
        set by an administrator. A memory of 0: it makes none; a disk or cores of 0: not counted. */
     quotaOf(email) { const q = this.#lists?.quotas?.[low(email)]; return q ? { ...q } : { mb: 0, diskGb: 0, cpus: 0 }; }
@@ -134,7 +159,7 @@ export class People {
         const e = low(email);
         if (!ROLES.includes(role) || this.#damaged) return () => {};
         if (this.#lists === null && role === 'admin') return () => {};
-        const before = this.#lists === null ? null : { admins: [...this.#lists.admins], members: [...this.#lists.members], quotas: { ...(this.#lists.quotas ?? {}) } };
+        const before = this.#lists === null ? null : { admins: [...this.#lists.admins], members: [...this.#lists.members], quotas: { ...(this.#lists.quotas ?? {}) }, groups: structuredClone(this.#lists.groups ?? {}) };
         this.#seed(); this.#put(e, role); this.#save();
         return () => {
             if (before === null) { this.#lists = null; rmSync(this.#path, { force: true }); rmSync(`${this.#path}.bak`, { force: true }); return; }
@@ -148,6 +173,7 @@ export class People {
         this.#lists.admins = this.#lists.admins.filter((x) => x !== e);
         this.#lists.members = this.#lists.members.filter((x) => x !== e);
         if (this.#lists.quotas) delete this.#lists.quotas[e];
+        for (const g of Object.values(this.#lists.groups ?? {})) { const i = g.indexOf(e); if (i >= 0) g.splice(i, 1); }
         this.#save();
     }
     /* Accounts gone outside the page (the host program): their roles forgotten. Returns the addresses forgotten. */
@@ -159,6 +185,7 @@ export class People {
         if (!gone.length) return [];
         this.#lists.admins = this.#lists.admins.filter((e) => here.has(e)); this.#lists.members = this.#lists.members.filter((e) => here.has(e));
         for (const e of gone) if (this.#lists.quotas) delete this.#lists.quotas[e];
+        for (const g of Object.values(this.#lists.groups ?? {})) for (const e of gone) { const i = g.indexOf(e); if (i >= 0) g.splice(i, 1); }
         this.#save();
         return gone;
     }
