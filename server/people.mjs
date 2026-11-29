@@ -108,8 +108,9 @@ export class People {
         if (!Array.isArray(people) || people.length > 200) throw new Refusal(400, 'A group\'s people are a list of accounts.');
         const here = new Set(this.#all().map((a) => a.email));
         const list = [...new Set(people.map(low))];
-        const unknown = list.find((e) => !here.has(e));
-        if (unknown) throw new Refusal(404, `No such account: ${unknown}.`);
+        /* An empty name is no account either (test-c 29-11: `find` returned '' and let it through). */
+        const unknown = list.findIndex((e) => !e || !here.has(e));
+        if (unknown >= 0) throw new Refusal(404, `No such account: ${list[unknown] || '(empty)'}.`);
         this.#seed(); this.#lists.groups[name] = list; this.#save(); this.changed();
         return this.groups();
     }
