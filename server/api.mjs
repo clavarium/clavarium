@@ -1190,6 +1190,8 @@ export async function handleApi(request, response, conversations, headers, resou
         if (action[2] === 'archive') secrets?.forget(decodeURIComponent(action[1]));
         if (action[2] === 'archive') signin?.forget(decodeURIComponent(action[1]));
         if (action[2] === 'archive') answerer?.forget(decodeURIComponent(action[1]));
+        /* What a member was given of it goes with it: a new conversation of that name is nobody's but its maker's (29-11). */
+        if (action[2] === 'archive') team?.grants?.forgetAsset(`conversation:${decodeURIComponent(action[1])}`);
         if (action[2] === 'archive') wakeups?.forget(decodeURIComponent(action[1]));
         if (action[2] === 'archive') talk?.forget(decodeURIComponent(action[1]));
         if (action[2] === 'archive') guide?.forget(decodeURIComponent(action[1]));

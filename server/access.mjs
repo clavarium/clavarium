@@ -7,6 +7,7 @@
  *   'list'    -- answered with what this member may see only (the handler filters, by `request.member`);
  *   'create'  -- a conversation of its own, under the room an administrator gave it;
  *   'own'     -- what is kept per person (its desk), read and written under its own name only;
+ *   'owner'   -- a route of one conversation it owns (it made it, or it was made its own);
  *   'r' / 'w' / 'x' -- a route of one conversation (its name is the route's first part): that right on it,
  *                read from the one table of who may do what (grants.mjs), at each request.
  * Administrators are not looked at here: they reach everything, as before. */
@@ -26,16 +27,26 @@ export const MEMBER_ROUTES = Object.freeze([
     ['POST', new RegExp(`^/api/conversations/${NAME}/talk$`), 'w'],
     ['POST', new RegExp(`^/api/conversations/${NAME}/talk/remind$`), 'w'],
     ['POST', new RegExp(`^/api/conversations/${NAME}/talk/file$`), 'w'],
+    ['GET', new RegExp(`^/api/conversations/${NAME}/health$`), 'r'],
+    /* Its OWN conversations (it is their owner): their settings and their machine's life -- a name, sleep,
+       wake, restart, delete. Not those it was only given. */
+    ['POST', new RegExp(`^/api/conversations/${NAME}/title$`), 'owner'],
+    ['POST', new RegExp(`^/api/conversations/${NAME}/chat-name$`), 'owner'],
+    ['POST', new RegExp(`^/api/conversations/${NAME}/sleep$`), 'owner'],
+    ['POST', new RegExp(`^/api/conversations/${NAME}/resume$`), 'owner'],
+    ['POST', new RegExp(`^/api/conversations/${NAME}/restart$`), 'owner'],
+    ['POST', new RegExp(`^/api/conversations/${NAME}/erase$`), 'owner'],
 ]);
 
 /* { ok: false } or { ok: true, need, conversation? }. `rightsOn(name)`: the member's rights on that conversation. */
-export function memberMay(method, pathname, rightsOn) {
+export function memberMay(method, pathname, rightsOn, owns = () => false) {
     for (const [m, route, need] of MEMBER_ROUTES) {
         if (m !== method) continue;
         const hit = route.exec(pathname);
         if (!hit) continue;
         if (need === 'any' || need === 'list' || need === 'create' || need === 'own') return { ok: true, need };
         const conversation = hit[1];
+        if (need === 'owner') return owns(conversation) ? { ok: true, need, conversation } : { ok: false, why: 'Only its owner does that.' };
         return String(rightsOn(conversation) ?? '').includes(need) ? { ok: true, need, conversation } : { ok: false, why: 'This conversation is not shared with you for that.' };
     }
     return { ok: false, why: 'This is for administrators.' };

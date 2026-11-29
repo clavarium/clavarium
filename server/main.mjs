@@ -286,11 +286,12 @@ function serve(port, conversations, resources, { gate = () => 'local', memberGat
                (`request.member`) to answer with what it may see. */
             if (member !== undefined && personOf && pathname.startsWith('/api/') && conversations) {
                 const person = personOf(member);
-                const may = memberMay(request.method, pathname, (name) => person.rightsOn(person.key, name));
+                const owns = (name) => conversations.list().some((c) => c.name === name && c.owner === person.email);
+                const may = memberMay(request.method, pathname, (name) => person.rightsOn(person.key, name), owns);
                 if (!may.ok) { response.writeHead(403, { ...HEADERS, 'x-clavarium-role': 'member', 'content-type': 'application/json; charset=utf-8' }).end(JSON.stringify({ error: may.why })); return; }
                 /* Every answer marked as a member's (audit 29-11): an administrators' page made stale by a change of role sees it. */
                 response.setHeader('x-clavarium-role', 'member');
-                request.member = { ...person, need: may.need, conversation: may.conversation, still: () => memberGate(request.headers) === member && (may.conversation === undefined || person.rightsOn(person.key, may.conversation).includes(may.need)) };
+                request.member = { ...person, need: may.need, conversation: may.conversation, still: () => memberGate(request.headers) === member && (may.conversation === undefined || (may.need === 'owner' ? owns(may.conversation) : person.rightsOn(person.key, may.conversation).includes(may.need))) };
                 request.stillAllowed = request.member.still;
                 /* Its desk: under its own name, as an administrator's is under theirs. */
                 if (pathname === '/api/desktop' && desks) { await handleDesktop(request, response, desks, member, originOk, HEADERS); return; }

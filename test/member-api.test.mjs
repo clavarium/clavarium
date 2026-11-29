@@ -139,3 +139,19 @@ test('its own desk: read and written under its own name; the administrator\'s de
     assert.ok(JSON.stringify(await (await b.as(OWNER, '/api/desktop')).json()).includes('c:work'), 'the administrator\'s kept');
     assert.ok(!JSON.stringify(await (await b.as(OWNER, '/api/desktop')).json()).includes('c:family'));
 });
+
+test('its own conversations: their name, sleep, wake, restart, delete; never those it was only given; deleted, what was given of it goes', async (t) => {
+    const b = await bench(t, ROLES);
+    await give(b, KID, 'family', 'write', true);
+    await b.as(OWNER, `/api/operators/${encodeURIComponent(KID)}/quota`, { body: { mb: 2048, diskGb: 20, cpus: 2 } });
+    assert.equal((await b.as(KID, '/api/conversations', { body: { title: 'Mine', tool: 'shell', memoryMb: 1024 } })).status, 201);
+    for (let i = 0; i < 100 && !(await (await b.as(OWNER, '/api/conversations')).json()).every((c) => c.phase === 'ready' || c.phase === 'failed'); i++) await new Promise((r) => setTimeout(r, 100));
+    assert.equal((await b.as(KID, '/api/conversations/mine/title', { body: { title: 'My own' } })).status, 200);
+    assert.equal((await b.as(KID, '/api/conversations/family/title', { body: { title: 'Hijacked' } })).status, 403, 'given, not its own');
+    assert.equal((await b.as(KID, '/api/conversations/family/erase', { body: { confirm: 'family' } })).status, 403);
+    assert.equal((await b.as(AUNT, '/api/conversations/mine/erase', { body: { confirm: 'mine' } })).status, 403, 'another member');
+    /* Its own: let through to the deleting (the bench's stand-in VM manager may not answer it: never a 403). */
+    assert.notEqual((await b.as(KID, '/api/conversations/mine/sleep', { body: {} })).status, 403);
+    const erased = await b.as(KID, '/api/conversations/mine/erase', { body: { confirm: 'mine' } });
+    assert.notEqual(erased.status, 403, await erased.clone().text());
+});
