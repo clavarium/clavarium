@@ -68,7 +68,7 @@ test('its list on the common route: only what it was given, as the list draws it
 test('refused by default: every route not in the members\' table, by any method', async (t) => {
     const b = await bench(t, ROLES);
     await give(b, KID, 'family', 'write', true);
-    for (const [path, method] of [['/api/resources'], ['/api/secrets'], ['/api/operators'], ['/api/conversations/family/docket'], ['/api/conversations/family/machine'], ['/api/rooms'], ['/api/server/logs'], ['/api/nothing-at-all'], ['/api/conversations/family/talk/react', 'POST'], ['/api/conversations/family/talk/invite', 'POST'], ['/api/conversations/family', 'DELETE']]) {
+    for (const [path, method] of [['/api/secrets'], ['/api/operators'], ['/api/conversations/family/docket'], ['/api/conversations/family/machine'], ['/api/rooms'], ['/api/server/logs'], ['/api/nothing-at-all'], ['/api/conversations/family/talk/react', 'POST'], ['/api/conversations/family/talk/invite', 'POST'], ['/api/conversations/family', 'DELETE']]) {
         const r = await b.as(KID, path, method ? { method, body: method === 'DELETE' ? undefined : {} } : {});
         assert.equal(r.status, 403, `${method ?? 'GET'} ${path}`);
         assert.equal(r.headers.get('x-clavarium-role'), 'member');
@@ -167,4 +167,31 @@ test('its own conversation\'s machine: start, stop, cut off; not its size; its c
     assert.equal((await b.as(KID, '/api/conversations/family/machine', { body: { action: 'stop' } })).status, 403, 'given only');
     assert.equal((await b.as(KID, '/api/conversations/mine/talk', { body: { on: true } })).status, 200);
     assert.equal((await b.as(KID, '/api/conversations/family/talk', { body: { on: false } })).status, 403);
+});
+
+test('step 2: its own folders -- made, listed (only its own, only its conversations named), given to its own conversation, removed; never another\'s', async (t) => {
+    const b = await bench(t, ROLES);
+    await give(b, KID, 'family', 'write', true);
+    await b.as(OWNER, `/api/operators/${encodeURIComponent(KID)}/quota`, { body: { mb: 2048, diskGb: 20, cpus: 2 } });
+    assert.equal((await b.as(KID, '/api/conversations', { body: { title: 'Mine', tool: 'shell', memoryMb: 1024 } })).status, 201);
+    for (let i = 0; i < 100 && !(await (await b.as(OWNER, '/api/conversations')).json()).every((c) => c.phase === 'ready' || c.phase === 'failed'); i++) await new Promise((r) => setTimeout(r, 100));
+    const made = await b.as(KID, '/api/resources', { body: { name: 'notes', type: 'git', from: 'https://example.com/x.git' } });
+    assert.equal(made.status, 201, await made.clone().text());
+    assert.equal((await made.json()).type, 'folder', 'a folder only, nothing cloned');
+    const list = await (await b.as(KID, '/api/resources')).json();
+    assert.deepEqual(list.map((r) => r.name), ['notes'], 'its own only: not photos, not bank');
+    assert.deepEqual((await (await b.as(AUNT, '/api/resources')).json()), [], 'another member sees none');
+    const given = await b.as(KID, '/api/conversations/mine/resources', { body: { resource: 'notes', access: 'write' } });
+    assert.equal(given.status, 200, await given.clone().text());
+    assert.equal((await b.as(KID, '/api/conversations/mine/resources', { body: { resource: 'photos', access: 'read' } })).status, 403, 'not its folder');
+    assert.equal((await b.as(KID, '/api/conversations/family/resources', { body: { resource: 'notes', access: 'read' } })).status, 403, 'not its conversation');
+    const after = (await (await b.as(KID, '/api/resources')).json())[0];
+    assert.deepEqual(Object.keys(after.attachments), ['mine']);
+    assert.equal((await b.as(AUNT, '/api/resources/notes/remove', { body: {} })).status, 403);
+    assert.equal((await b.as(KID, '/api/resources/photos/remove', { body: {} })).status, 403);
+    /* Given to a conversation, it is taken back first (as for an administrator), then removed. */
+    assert.equal((await b.as(KID, '/api/resources/notes/remove', { body: {} })).status, 409);
+    assert.equal((await b.as(KID, '/api/conversations/mine/resources', { body: { resource: 'notes', access: 'none' } })).status, 200);
+    assert.equal((await b.as(KID, '/api/resources/notes/remove', { body: {} })).status, 200);
+    assert.equal((await (await b.as(OWNER, '/api/resources')).json()).some((r) => r.name === 'notes'), false);
 });

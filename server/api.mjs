@@ -366,6 +366,12 @@ export async function handleApi(request, response, conversations, headers, resou
                 const lists = binders?.given() ?? {};
                 return send(200, conversations.list().map((c) => ({ ...c, lists: lists[c.name] ?? null, resources: resources?.of(c.name) ?? [], secrets: secrets?.of(c.name) ?? [], ephemeralSecrets: secrets?.liveFor(c.name) ?? [], answerer: answerer?.of(c.name) ?? null, wakeups: wakeups?.of(c.name) ?? null, health: health?.of(c.name) ?? null, talk: talk?.brief(c.name) ?? null }))), true;
             }
+            /* A member's (#431 step 2): its own folders, and to which of ITS conversations each is given -- never
+               the administrators' conversations' names. */
+            if (pathname === '/api/resources' && resources && request.member) {
+                const mine = new Set(request.member.grantsOf().map((g) => g.name));
+                return send(200, resources.list().filter((r) => r.owner === request.member.email).map((r) => ({ ...r, attachments: Object.fromEntries(Object.entries(r.attachments ?? {}).filter(([c]) => mine.has(c))) }))), true;
+            }
             if (pathname === '/api/resources' && resources) return send(200, resources.list()), true;
             if (pathname === '/api/shortcuts' && shortcuts) return send(200, shortcuts.list()), true;
             if (pathname === '/api/secrets' && secrets) return send(200, secrets.list()), true;
@@ -680,6 +686,8 @@ export async function handleApi(request, response, conversations, headers, resou
             return send(404, { error: 'Not found.' }), true;
         }
         /* A folder, or a git repository (empty, or cloned from `from`). A mailbox has its own way in. */
+        /* A member's own folder (#431 step 2): a folder only, its own -- no repository, nothing cloned. */
+        if (pathname === '/api/resources' && resources && request.member) return send(201, await resources.create({ name: body.name, type: 'folder', owner: request.member.email })), true;
         if (pathname === '/api/resources' && resources) {
             const made = await resources.create({ name: body.name, type: body.type === 'git' ? 'git' : 'folder', from: body.from, via: body.via });
             /* One an import was waiting for: attached where the file said. */
@@ -1075,6 +1083,9 @@ export async function handleApi(request, response, conversations, headers, resou
         const attach = /^\/api\/conversations\/([^/]+)\/resources$/.exec(pathname);
         if (attach && resources) {
             const conversation = decodeURIComponent(attach[1]);
+            /* A member (#431 step 2): its own folder to its own conversation (the table checked the conversation), read
+               or write, or taken back; never another's folder. */
+            if (request.member && (!request.member.ownsAsset(String(body.resource ?? '')) || !['read', 'write', 'none', ''].includes(String(body.access ?? '')) || body.shared === true)) return send(403, { error: 'Only your own folders, to your own conversations.' }), true;
             await attachResource(conversation, String(body.resource ?? ''), String(body.access ?? ''), body.shared === true);
             return send(200, { ok: true, resources: resources.of(conversation) }), true;
         }

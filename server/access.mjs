@@ -8,6 +8,7 @@
  *   'create'  -- a conversation of its own, under the room an administrator gave it;
  *   'own'     -- what is kept per person (its desk), read and written under its own name only;
  *   'owner'   -- a route of one conversation it owns (it made it, or it was made its own);
+ *   'asset-owner' -- a route of one asset it owns (its own folder);
  *   'r' / 'w' / 'x' -- a route of one conversation (its name is the route's first part): that right on it,
  *                read from the one table of who may do what (grants.mjs), at each request.
  * Administrators are not looked at here: they reach everything, as before. */
@@ -37,16 +38,22 @@ export const MEMBER_ROUTES = Object.freeze([
     ['POST', new RegExp(`^/api/conversations/${NAME}/restart$`), 'owner'],
     ['POST', new RegExp(`^/api/conversations/${NAME}/erase$`), 'owner'],
     ['POST', new RegExp(`^/api/conversations/${NAME}/machine$`), 'owner'],
+    /* ITS OWN ASSETS (#431 step 2): its folders -- listed, made, removed, given to its own conversations. */
+    ['GET', /^\/api\/resources$/, 'list'],
+    ['POST', /^\/api\/resources$/, 'create'],
+    ['POST', new RegExp(`^/api/resources/${NAME}/remove$`), 'asset-owner'],
+    ['POST', new RegExp(`^/api/conversations/${NAME}/resources$`), 'owner'],
 ]);
 
 /* { ok: false } or { ok: true, need, conversation? }. `rightsOn(name)`: the member's rights on that conversation. */
-export function memberMay(method, pathname, rightsOn, owns = () => false) {
+export function memberMay(method, pathname, rightsOn, owns = () => false, ownsAsset = () => false) {
     for (const [m, route, need] of MEMBER_ROUTES) {
         if (m !== method) continue;
         const hit = route.exec(pathname);
         if (!hit) continue;
         if (need === 'any' || need === 'list' || need === 'create' || need === 'own') return { ok: true, need };
         const conversation = hit[1];
+        if (need === 'asset-owner') return ownsAsset(conversation) ? { ok: true, need, asset: conversation } : { ok: false, why: 'Only its owner does that.' };
         if (need === 'owner') return owns(conversation) ? { ok: true, need, conversation } : { ok: false, why: 'Only its owner does that.' };
         return String(rightsOn(conversation) ?? '').includes(need) ? { ok: true, need, conversation } : { ok: false, why: 'This conversation is not shared with you for that.' };
     }
