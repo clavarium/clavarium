@@ -70,13 +70,27 @@ if [ "$kind" != code ]; then
     echo "--- all green"
     exit 0
 fi
-# THE DEPENDENCIES OF THE MAIN FOLDER, when they are exactly those of this commit (#430): the same lock
-# file, byte for byte, gives the same tree npm ci would make; borrowed, not installed again (1 to 3 min).
+# THE DEPENDENCIES OF THE MAIN FOLDER, when they are exactly those of this commit (#430): borrowed, not
+# installed again (1 to 3 min).
 main="${CLAVARIUM_CHECK_REPOSITORY:-}"
-if [ ! -d node_modules ] && [ -n "$main" ] && [ -d "$main/node_modules" ] && [ -f "$main/package-lock.json" ] && cmp -s package-lock.json "$main/package-lock.json"; then
-    echo "--- dependencies: the same lock file as the main folder, its node_modules borrowed"
+# What is INSTALLED there is compared, not its lock file: a folder whose lock moved on without an install
+# has an older tree (npm writes what it installed in node_modules/.package-lock.json).
+same_tree() {
+    [ -f "$main/node_modules/.package-lock.json" ] || return 1
+    node -e '
+        const read = (f) => JSON.parse(require("fs").readFileSync(f, "utf8")).packages ?? {};
+        const want = read("package-lock.json"); const have = read(process.argv[1]);
+        const keys = (o) => Object.keys(o).filter((k) => k.startsWith("node_modules/") && !o[k].extraneous).sort();
+        const a = keys(want), b = keys(have);
+        const same = a.length === b.length && a.every((k, i) => k === b[i] && want[k].version === have[k].version && want[k].integrity === have[k].integrity);
+        process.exit(same ? 0 : 1);' "$main/node_modules/.package-lock.json"
+}
+if [ ! -d node_modules ] && [ -n "$main" ] && [ -d "$main/node_modules" ] && same_tree; then
+    echo "--- dependencies: those installed in the main folder are exactly this commit's, borrowed"
     ln -s "$main/node_modules" node_modules
-    for t in "$main"/toolbox/*.tgz; do [ -f "$t" ] && cp "$t" toolbox/; done
+    # The tools folder's archives are made for this commit (its lock file), never copied from the main
+    # folder, whose archives may be of another version.
+    npm run toolbox --silent >/dev/null || { echo "REFUSED: the tools folder could not be made. Nothing goes out."; exit 1; }
 fi
 # A copy made only to check what is sent (Clavarium makes one at the exact
 # commit, see server/gitchecks.mjs) has no installed dependencies: installed
