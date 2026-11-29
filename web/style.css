@@ -3469,3 +3469,15 @@ span.tile-spark { display: block; height: 22px; }
 .op-room>span{flex:1 1 100%;font-size:.9em;color:var(--ink2)}
 .op-room select{flex:0 1 auto;min-width:0}
 .op-role{margin-right:6px}
+/* A MEMBER ON THE ADMINISTRATORS' PAGE (#431 step 1): the places that are the administrators' are not shown;
+   the server refuses them anyway (access.mjs). Its conversations, their chat and terminal are its page. */
+html[data-role="member"] #nav-access, html[data-role="member"] #view-assets, html[data-role="member"] #view-lists { display: none !important; }
+/* Its own conversation (#431): a name, a tool, a size within its room -- no folder of the administrators', no
+   shared machine (the server sets neither for a member). */
+html[data-role="member"] .set-row:has(#newconv-group), html[data-role="member"] #newconv-where-card { display: none !important; }
+html[data-role="member"] #settings details.chapter:not(#settings-ch-screen) { display: none !important; }
+html[data-role="member"] #settings-hand { display: none !important; }
+html[data-role="member"]:not([data-mine]) #folders { display: none !important; }
+html[data-role="member"] #panel details.chapter:not(#chapter-general):not(#chapter-machine):not(#chapter-health) { display: none !important; }
+html[data-role="member"] #assets-view { display: none !important; }
+html[data-role="member"] #assets .as-group-add, html[data-role="member"] #assets-detail .kit-groupchip { display: none !important; }

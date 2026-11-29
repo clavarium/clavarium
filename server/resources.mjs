@@ -167,7 +167,7 @@ export class Resources {
        setup.mjs): done in the same fresh folder, right after the clone, with
        hooks off. Not found there, the clone stays at the newest commit, and
        says so (`pinned: false`). */
-    async create({ name, type = 'folder', from, via, pin }) {
+    async create({ name, type = 'folder', from, via, pin, owner }) {
         if (pin !== undefined && (typeof pin !== 'string' || !/^[0-9a-f]{7,40}$/.test(pin))) throw new Refusal(400, 'A pinned commit is written in hexadecimal, 7 to 40 characters.');
         if (!TYPES.includes(type)) throw new Refusal(400, 'A resource is a folder, a mailbox or a git repository.');
         const address = type === 'git' ? readAddress(from) : undefined;
@@ -202,7 +202,8 @@ export class Resources {
             pinned = r.code === 0;
         }
         if (credential) this.#access.remember(name, credential);
-        const resource = { name, type, ...(origin ? { from: origin } : {}), createdAt: new Date().toISOString() };
+        /* `owner` (#431): a member's own folder -- only it (and the administrators) see and give it. */
+        const resource = { name, type, ...(origin ? { from: origin } : {}), ...(typeof owner === 'string' && owner ? { owner } : {}), createdAt: new Date().toISOString() };
         this.#store.put(resource);
         /* firstSeen: the host keys recorded by this very clone, to be shown once. */
         return { ...resource, attachments: {}, ...(type === 'git' && this.#access ? { via: this.#access.describe(name, origin) } : {}), ...(firstSeen.length ? { firstSeen } : {}), ...(pinned === undefined ? {} : { pinned }) };

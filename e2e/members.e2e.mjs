@@ -57,14 +57,23 @@ test('an administrator gives a member one conversation; the member sees that one
         const kid = await as(KID, viewport, scheme);
         if (SHOTS) await kid.page.addInitScript((t) => { try { localStorage.setItem('clavarium-theme', t); } catch { /* none */ } }, scheme);
         await kid.page.goto(`${base}/`);
-        await until('its own page', async () => new URL(kid.page.url()).pathname === '/m/');
+        /* Since #431: the administrators' page, filtered -- its list, then its conversation. */
+        await until('its page, told it is a member\'s', async () => (await kid.page.evaluate(() => document.documentElement.dataset.role)) === 'member');
+        /* Its own desk on a wide screen, its list on a phone: Family on one of them. */
+        const family = kid.page.locator('#list, #deck').getByText(/family/i).locator('visible=true').first();
+        await until('Family on its desk or in its list', async () => (await family.count()) > 0);
+        await family.click();
         await until('Family shown', async () => /family|Family/.test(await kid.page.locator('#name').innerText()));
+        assert.equal(await kid.page.locator('#nav-settings').isVisible(), false, 'no settings of the administrators');
         const text = await kid.page.locator('body').innerText();
         assert.doesNotMatch(text, /\bWork\b/, 'nothing of what it was not given');
         assert.equal(await kid.page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, 'nothing wider than the screen');
         /* The administrators' page is not its own, even asked for by its address. */
-        const refused = await kid.page.request.get(`${base}/api/conversations`);
+        /* The administrators' routes: refused, but those of the members' table, filtered (#431). */
+        const refused = await kid.page.request.get(`${base}/api/operators`);
         assert.equal(refused.status(), 403);
+        const listed = await (await kid.page.request.get(`${base}/api/conversations`)).json();
+        assert.deepEqual(listed.map((c) => c.name), ['family'], 'its list: what it was given only');
         if (SHOTS) await kid.page.screenshot({ path: join(SHOTS, `accounts-member-${viewport.width}-${scheme}.png`) });
         assert.deepEqual(kid.errors, [], `${viewport.width} ${scheme}`);
         await kid.page.context().close();
@@ -130,6 +139,22 @@ test('an administrator gives a member room; the member makes its own conversatio
     await until('its conversation shown', async () => /my-homework|My homework/i.test(await kid.page.locator('#name').innerText()), 30_000);
     if (SHOTS) await kid.page.screenshot({ path: join(SHOTS, 'own-member-made-390.png') });
     assert.deepEqual(kid.errors, []);
+
+    /* The same from the common page (#431): its « + », the administrators' form without folder nor shared machine. */
+    /* On a phone its list is the first screen (on a computer its desk is: the list a tap away). */
+    const kid2 = await as(KID, { width: 390, height: 800 });
+    await kid2.page.goto(`${base}/`);
+    await until('its desk', async () => (await kid2.page.locator('body').getByText(/homework/i).count()) > 0);
+    await kid2.page.locator('#new').click();
+    await until('the form', async () => kid2.page.locator('#newconv-name').isVisible());
+    assert.equal(await kid2.page.locator('#newconv-where-card').isVisible(), false, 'no shared machine for a member');
+    assert.equal(await kid2.page.locator('#newconv-group').isVisible(), false, 'no folder of the administrators');
+    await kid2.page.locator('#newconv-name').fill('Lessons');
+    await kid2.page.locator('#newconv-tools').getByText('Shell', { exact: true }).click();
+    await kid2.page.locator('#newconv-create').click();
+    await until('in its list', async () => (await kid2.page.locator('#list').getByText(/lessons/i).count()) > 0, 30_000);
+    if (SHOTS) await kid2.page.screenshot({ path: join(SHOTS, 'own-member-common-390.png') });
+    assert.deepEqual(kid2.errors, []);
 
     /* The administrator sees it, with the member's name. */
     await admin.page.goto(`${base}/`);

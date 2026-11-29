@@ -123,13 +123,15 @@ test('counted over every account, enabled or not: a member never becomes an admi
 
 test('a member: its page at /m/, every other page and API refused (marked, so an old page goes to its own)', async (t) => {
     const b = await bench(t, { roles: { [KID]: 'member' } });
+    /* Since #431: the administrators' page, told it is a member's; its older page still at /m/. */
     const root = await b.as(KID, '/');
-    assert.equal(root.status, 302); assert.equal(root.headers.get('location'), '/m/');
+    assert.equal(root.status, 200); assert.match(await root.text(), /data-role="member"/);
     const page = await b.as(KID, '/m/');
     assert.equal(page.status, 200);
     const html = await page.text();
     assert.match(html, /data-door="member"/); assert.match(html, /member\.js/); assert.doesNotMatch(html, /device\.js/);
-    const api = await b.as(KID, '/api/conversations');
+    /* The administrators' routes: refused, unless in the members' table (access.mjs, #431). */
+    const api = await b.as(KID, '/api/operators');
     assert.equal(api.status, 403); assert.equal(api.headers.get('x-clavarium-role'), 'member');
     assert.equal((await b.as(KID, '/m/api/me')).status, 200);
     /* The administrator is not touched. */
@@ -141,7 +143,7 @@ test('a member: its page at /m/, every other page and API refused (marked, so an
     assert.equal((await b.as('stranger@example.com', '/m/')).status, 403);
 });
 
-test('EVERY route of this server, by every method, is refused to a member BY THE GATE: the API, unknown paths, its static files; /c/ and /api/ext as for anybody', async (t) => {
+test('EVERY route of this server, by every method, is refused to a member BY THE GATE but the members\' table (#431): the API, unknown paths, its static files; /c/ and /api/ext as for anybody', async (t) => {
     const b = await bench(t, { roles: { admins: [OWNER, AUNT], members: [KID] } });
     const code = ['server/api.mjs', 'server/main.mjs', 'server/desktop.mjs', 'server/features.mjs', 'server/apikeys.mjs', 'server/boxes.mjs', 'server/mcpoauth.mjs']
         .map((f) => { try { return readFileSync(new URL(`../${f}`, import.meta.url), 'utf8'); } catch { return ''; } }).join('\n');
@@ -157,15 +159,21 @@ test('EVERY route of this server, by every method, is refused to a member BY THE
             if (r.status !== 403 || r.headers.get('x-clavarium-role') !== 'member') open.push(`${method} ${path} -> ${r.status}`);
         }
     }
-    assert.deepEqual(open, [], 'every one refused by the gate itself, tagged');
+    /* Since #431 (29-11): only the routes of the members' table get through (access.mjs), filtered there (a create
+       without room is refused by its own rule, marked as well);
+       every other one is refused by the gate itself, tagged. */
+    assert.deepEqual(open.map((x) => x.replace(/ -> \d+$/, '')).sort(), ['GET /api/conversations', 'GET /api/desktop', 'GET /api/resources', 'GET /api/secrets', 'GET /api/talk/words', 'GET /api/tools', 'POST /api/resources', 'POST /api/secrets', 'PUT /api/desktop'], 'only the members\' table gets through');
     /* The control: the same bench answers an administrator. */
     assert.equal((await b.as(AUNT, '/api/conversations')).status, 200);
-    /* The administrators' page, every file of it, and paths nobody serves. */
+    /* Since #431: the page's files are a member's too (the same page, its API filtered); paths nobody serves are refused. */
     const served = [];
-    for (const f of [...Object.keys(FILES).filter((x) => x !== '/'), '/zzz', '/vendor/zzz', '/c', '/m']) {
+    for (const f of ['/zzz', '/vendor/zzz', '/c', '/m']) {
         for (const method of ['GET', 'HEAD']) { const r = await b.as(KID, f, { method }); if (r.status !== 403) served.push(`${method} ${f} -> ${r.status}`); }
     }
     assert.deepEqual(served, []);
+    for (const f of Object.keys(FILES).filter((x) => x !== '/')) assert.equal((await b.as(KID, f)).status, 200, f);
+    const full = await (await b.as(KID, '/')).text();
+    assert.match(full, /data-role="member"/);
     /* /c/ (a device's own door) and /api/ext (a program's key): a member's sign-in changes nothing there. */
     for (const path of ['/c/api/00000000-0000-4000-8000-000000000000/me', '/api/ext/status']) {
         const [withIt, without] = [await b.as(KID, path), await b.as(undefined, path)];

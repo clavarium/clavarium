@@ -31,7 +31,8 @@ export function isFileName(name) {
 
 /* The real path of `relative` under `root`, or a refusal. */
 export async function inside(root, relative) {
-    const base = await realpath(root);
+    /* A folder not made yet (a work folder before its first start): said as missing, not a failure (audit 29-11). */
+    const base = await realpath(root).catch(() => { throw new Refusal(404, 'No such file or folder.'); });
     let real;
     try { real = await realpath(join(base, String(relative ?? ''))); }
     catch { throw new Refusal(404, 'No such file or folder.'); }

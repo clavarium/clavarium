@@ -344,6 +344,13 @@ export class Tethers {
         }
     }
 
+    /* A conversation archived or deleted (audit 29-11): what it was given goes with it -- a new conversation of that
+       name (a member's own, say) never inherits its mail, calendar or other accesses. */
+    forgetConversation(name) {
+        const store = this.#keeper.store;
+        for (const t of store.targets()) if (t.grants?.[`${AGENT}${name}`]) { try { store.grant(t.id, `${AGENT}${name}`, null); } catch { /* gone meanwhile */ } }
+    }
+
     /* WHAT IT WAS GIVEN, for a whole export (carry.mjs): each target by its id, with its level and its allow rules;
        and the same given again, on an import, to those that exist here -> the ids not found. */
     grantsOf(name) {

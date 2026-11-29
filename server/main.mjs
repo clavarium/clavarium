@@ -33,6 +33,7 @@ import { Resources, WORK_TAB } from './resources.mjs';
 import { download } from './files.mjs';
 import { makeGate, makeOriginCheck, readOperators } from './gate.mjs';
 import { People } from './people.mjs';
+import { memberMay } from './access.mjs';
 import { Shortcuts } from './shortcuts.mjs';
 import { hearBox, Dictation } from './voice.mjs';
 import QRCode from 'qrcode';
@@ -280,13 +281,39 @@ function serve(port, conversations, resources, { gate = () => 'local', memberGat
             /* A MEMBER (people.mjs, #419): its own door, and nothing else of this server -- not a page, not an API,
                not a file. A page it held from before (an administrator then) is told, and goes to its own. */
             const member = memberGate(request.headers);
+            /* THE SAME ROUTES AS AN ADMINISTRATOR, FILTERED (#431, 29-11): a member reaches /api only through the one
+               table of access.mjs -- every other route refused -- and the handler is told who it is
+               (`request.member`) to answer with what it may see. */
+            if (member !== undefined && personOf && pathname.startsWith('/api/') && conversations) {
+                const person = personOf(member);
+                const owns = (name) => conversations.list().some((c) => c.name === name && c.owner === person.email);
+                const ownsAsset = (name) => resources?.get(name)?.owner === person.email;
+                const ownsKey = (name) => secrets?.ownerOf?.(name) === person.email;
+                const may = memberMay(request.method, pathname, (name) => person.rightsOn(person.key, name), owns, ownsAsset, ownsKey);
+                if (!may.ok) { response.writeHead(403, { ...HEADERS, 'x-clavarium-role': 'member', 'content-type': 'application/json; charset=utf-8' }).end(JSON.stringify({ error: may.why })); return; }
+                /* Every answer marked as a member's (audit 29-11): an administrators' page made stale by a change of role sees it. */
+                response.setHeader('x-clavarium-role', 'member');
+                request.member = { ...person, need: may.need, conversation: may.conversation, asset: may.asset, ownsAsset, ownsKey, still: () => memberGate(request.headers) === member && ((may.conversation === undefined && may.asset === undefined && may.key === undefined) || (may.need === 'key-owner' ? ownsKey(may.key) : false) || (may.need === 'owner' ? owns(may.conversation) : may.need === 'asset-owner' ? ownsAsset(may.asset) : person.rightsOn(person.key, may.conversation).includes(may.need))) };
+                request.stillAllowed = request.member.still;
+                /* Its desk: under its own name, as an administrator's is under theirs. */
+                if (pathname === '/api/desktop' && desks) { await handleDesktop(request, response, desks, member, originOk, HEADERS); return; }
+                if (await handleApi(request, response, conversations, HEADERS, resources, originOk, shortcuts, voice, sharing, secrets, network, signin, mailboxes, gitReview, platform, answerer, wakeups, alerts, talk, gitAccess, gitKeeper, shelf, health, setup, repair, guide, capacity, updates, instance, certificate, team, reacting, machinesMove, serverLogs, history, events, bundles, wifi, binders, meshcentral, tethers, accounts, groups, catalogue, rooms, machineList)) return;
+                response.writeHead(404, { ...HEADERS, 'content-type': 'application/json; charset=utf-8' }).end(JSON.stringify({ error: 'Not found.' }));
+                return;
+            }
             if (member !== undefined && door && personOf) {
                 if (await handleDoor(request, response, { ...door, person: { ...personOf(member), still: () => memberGate(request.headers) === member } })) return;
                 if (pathname === '/m/manifest.webmanifest' && request.method === 'GET') { sendManifest(response, request.url); return; }
                 if (pathname === '/m/' && (request.method === 'GET' || request.method === 'HEAD')) { response.writeHead(200, { ...HEADERS, 'content-type': 'text/html; charset=utf-8' }).end(memberPage()); return; }
                 const file = MEMBER_FILES[pathname];
                 if (file && (request.method === 'GET' || request.method === 'HEAD')) { await sendFile(response, file); return; }
-                if (pathname === '/' && request.method === 'GET') { response.writeHead(302, { ...HEADERS, location: '/m/' }).end(); return; }
+                /* THE ADMINISTRATORS' PAGE, FOR A MEMBER (#431 step 1): the same page and files, told it is a member's;
+                   its API filtered by the server (access.mjs). Its older page stays at /m/ for a while. */
+                if (pathname === '/' && (request.method === 'GET' || request.method === 'HEAD')) {
+                    response.writeHead(200, { ...HEADERS, 'content-type': 'text/html; charset=utf-8' }).end(readFileSync(`${ROOT}web/index.html`, 'utf8').replace('<html lang="en">', '<html lang="en" data-role="member">'));
+                    return;
+                }
+                if (FILES[pathname] && pathname !== '/' && (request.method === 'GET' || request.method === 'HEAD')) { await sendFile(response, FILES[pathname]); return; }
                 response.writeHead(403, { ...HEADERS, 'x-clavarium-role': 'member', 'content-type': 'text/plain; charset=utf-8' }).end(REFUSED);
                 return;
             }

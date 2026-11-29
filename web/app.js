@@ -21,6 +21,9 @@
     /* A MEMBER (#419) has the page of a device: the same screens, what it was given only, at /m/ (member.js). */
     const MEMBER = document.documentElement.dataset.door === 'member';
     const DEVICE = document.documentElement.dataset.door === 'device' || MEMBER;
+    /* A MEMBER ON THE ADMINISTRATORS' PAGE (#431): the same page; the server filters what it answers
+       (access.mjs) and the administrators' parts are hidden, never a second set of screens. */
+    const MEMBER_PAGE = document.documentElement.dataset.role === 'member';
     /* THE KIT (kit.js): the pieces every screen shares -- the state's point, the conversation's card... */
     const KIT = window.clavariumKit;
     /* On a paired device, every request names the pairing it speaks for:
@@ -36,7 +39,7 @@
     /* What Parley mounted for the chat screen, and for which conversation. */
     let thread = null;
     let threadOf = '';
-    const noTerminal = () => DEVICE && !deviceParts.terminal;
+    const noTerminal = () => (DEVICE || MEMBER_PAGE) && !deviceParts.terminal;
     /* A phone: what needs a wide screen (the Machine chapter's sizes) is not offered there. */
     const narrow = () => matchMedia('(max-width: 700px)').matches;
     /* THE LIST'S WIDTH, on this device: between LIST_MIN and LIST_MAX (never more than half the window). */
@@ -92,7 +95,9 @@
     let serverVersion = '';
     const leaving = (r) => {
         /* Made a member while this administrators' page was open (#419): its own page, at once. */
-        if (!DEVICE && r.status === 403 && r.headers.get('x-clavarium-role') === 'member') { location.replace('/m/'); return true; }
+        /* Since #431 a member's answers on the common routes are marked too, refused or not: an administrators'
+           page that gets one goes to the member's page at once (audit 29-11). */
+        if (!DEVICE && !MEMBER_PAGE && r.headers.get('x-clavarium-role') === 'member') { location.replace('/'); return true; }
         const update = r.headers.get('x-clavarium-update') ?? '';
         if (update || r.headers.get('x-clavarium-down')) {
             const [kind, to] = update ? update.split(' ') : ['', ''];
@@ -600,6 +605,8 @@
        keeps it open (a person who wants it open sets it once). Open only when that choice was remembered. */
     let listFolded = true;
     try { listFolded = localStorage.getItem('clavarium-list') !== 'open'; } catch { /* a private window */ }
+    /* A member (#431): no desk to arrive on; its list is its home, open until it folds it. */
+    try { if (MEMBER_PAGE && localStorage.getItem('clavarium-list') === null) listFolded = false; } catch { if (MEMBER_PAGE) listFolded = false; }
     /* PINNED OPEN (the pin at the top of the list): it stays open, even when a conversation is opened.
        Folding it by hand takes the pin out. Kept on this device. */
     let listPinned = false;
@@ -2021,6 +2028,10 @@
                 if (leaving(r)) return;
                 if (!r.ok) throw new Error('no api');
                 conversations = await r.json();
+                /* A member (#431): the parts it was given of the one shown, as a device's (its chat, its terminal). */
+                if (MEMBER_PAGE) deviceParts = conversations.find((x) => x.name === current)?.parts ?? { terminal: false, chat: null };
+                /* Its own conversation: its settings shown (its name, its machine, its health), not one only given. */
+                if (MEMBER_PAGE) document.documentElement.toggleAttribute('data-mine', conversations.find((x) => x.name === current)?.mine === true);
                 /* The rooms, for the list (their rows, Recent). */
                 try { await loadRooms(); } catch { /* not set up yet */ }
                 await readDevices();
@@ -2362,7 +2373,7 @@
     const asReplies = (all) => (Array.isArray(all) ? all : []).filter((x) => x.starter !== true).map((x) => ({ label: x.label, text: x.text, send: x.enter === true }));
     /* A device has them when it may type into its terminal, or write in its chat. */
     async function loadReplies() {
-        if (DEVICE && !deviceParts.terminal && deviceParts.chat !== 'write') return [];
+        if ((DEVICE || MEMBER_PAGE) && !deviceParts.terminal && deviceParts.chat !== 'write') return [];
         try { const r = await fetch(`${API}/shortcuts`); return r.ok ? asReplies(await r.json()) : []; } catch { return []; }
     }
     $('shortcut-cancel').addEventListener('click', () => { $('shortcut-new').hidden = true; });
@@ -3743,7 +3754,7 @@
     const windowFor = (choice) => { const [kind, n] = choice.split(':'); return kind === 'days' ? { days: Number(n) } : { messages: Number(n) }; };
     async function readTalk() {
         /* A device not given the chat does not ask for it: the server would refuse. */
-        if (!current || (DEVICE && deviceParts.chat === null)) { talk = { on: false, messages: [] }; talkOf = current; return talk; }
+        if (!current || ((DEVICE || MEMBER_PAGE) && deviceParts.chat === null)) { talk = { on: false, messages: [] }; talkOf = current; return talk; }
         /* Whether it is on, nothing of the thread: asked every few seconds. */
         /* No answer (the network cut for a moment, the server restarting): what was known is kept. Taken
            for "off", the chat would be taken down and drawn again -- its box with it, and a tablet's keyboard. */
@@ -3851,9 +3862,9 @@
                a chip that opens the mail viewer, read when tapped, by whoever may read that mailbox (else the viewer says so). */
             schemes: { mail: { icon: 'mail', open: (ref, label) => { void openMailRef(ref, { label, of: name }); } } },
             /* A reaction to one of its messages: wherever the chat may be written in. */
-            ...(!DEVICE || deviceParts.chat === 'write' ? { react: (to, reaction) => post(talkPath(name, '/react'), { to, reaction }) } : {}),
+            ...(!MEMBER_PAGE && (!DEVICE || deviceParts.chat === 'write') ? { react: (to, reaction) => post(talkPath(name, '/react'), { to, reaction }) } : {}),
             /* A message pinned at the top of the chat (5 at most, either side): wherever the chat may be written in. */
-            ...(!DEVICE || deviceParts.chat === 'write' ? { pin: (to, on) => post(talkPath(name, '/pin'), { to, on }) } : {}),
+            ...(!MEMBER_PAGE && (!DEVICE || deviceParts.chat === 'write') ? { pin: (to, on) => post(talkPath(name, '/pin'), { to, on }) } : {}),
             /* A message attached to a card (#180), from its menu: its id, as the card opens it again. */
             ...(!DEVICE ? { card: (m) => attachToCard({ kind: 'message', ref: m.id, title: String(m.short || m.text || '').replace(/\s+/g, ' ').trim().slice(0, 80) }) } : {}),
             /* The buttons of a line of the machine: what this screen may do. */
@@ -3861,7 +3872,7 @@
             /* What it opens over the thread (a picture, its media, a search...) is a step of this page's: one Back closes it. */
             back: { open: (name, close) => nav.over(`chat-${name}`, () => close(), { stack: true }), closed: (step) => { if (step) nav.drop(step); } },
             /* Files attached to a message: wherever the chat may be written in. */
-            ...(!DEVICE || deviceParts.chat === 'write' ? { attach: { upload: (file) => attachToChat(name, file) } } : {}),
+            ...((!DEVICE && !MEMBER_PAGE) || deviceParts.chat === 'write' ? { attach: { upload: (file) => attachToChat(name, file) } } : {}),
             /* Its terminal, when this device was given it. */
             /* A file the tool showed opens in the window when it is in its work folder or an attached folder ("work:report.html"). */
             open: (file) => { if (!file.open) return; const at = file.open.indexOf(':'); const tab = file.open.slice(0, at); const inner = file.open.slice(at + 1); void openFromChat(tab, inner); },
@@ -6264,7 +6275,8 @@
         const model = own ? null : KIT.accessModel({ key: KIT.rightsKey(chosen), holders: accessHolders(chosen), from: from ? `conversation:${from}` : '' });
         if (model) {
             /* Given to a device: from here too (the map shows who has it). */
-            const share = !t && ['folder', 'git', 'mailbox'].includes(chosen.kind) ? el('button', 'as-link', uiSaid('set-acc-share', 'Share with a device...')) : null;
+            /* Sharing with a paired device is the administrators' (the older way, #431): not offered to a member. */
+            const share = !t && !MEMBER_PAGE && ['folder', 'git', 'mailbox'].includes(chosen.kind) ? el('button', 'as-link', uiSaid('set-acc-share', 'Share with a device...')) : null;
             if (share) { share.type = 'button'; share.addEventListener('click', () => { void openCompose([[chosen.key, 'r']]); }); }
             parts.push(KIT.AccessList(model, { key: KIT.rightsKey(chosen), kind: chosen.kind, name: chosen.name, onChange: (row, level, stored) => setAccess(chosen, row, level, stored), actions: [share] }));
         }
@@ -8679,6 +8691,13 @@
        Chat & voice, Automatic, Diagnostics, Advanced: the same names in the same order on every settings page -- one
        shown at a time. The one last shown is kept on this device. A tab whose group has nothing to show is hidden,
        the order of the others unchanged. While a search is typed, every group is searched and shown (CSS). */
+    /* A MEMBER'S SETTINGS (#431): only what concerns it -- this screen of its own (theme, text, sounds); the
+       server's chapters are the administrators' (and refused to it by the server anyway). */
+    const MEMBER_CHAPTERS = new Set(['settings-ch-screen']);
+    if (MEMBER_PAGE) for (const d of document.querySelectorAll('#settings details.chapter')) if (!MEMBER_CHAPTERS.has(d.id)) d.hidden = true;
+    /* Of its own conversation's settings: its name and tool, its machine, its health. */
+    const MEMBER_PANEL = new Set(['chapter-general', 'chapter-machine', 'chapter-health']);
+    if (MEMBER_PAGE) for (const d of document.querySelectorAll('#panel details.chapter')) if (!MEMBER_PANEL.has(d.id)) d.hidden = true;
     function settingsTabs(sheet) {
         const nav = sheet?.querySelector('.settings-tabs'); if (!nav) return;
         const buttons = [...nav.querySelectorAll('button[data-group]')];
@@ -8695,7 +8714,9 @@
         /* Hidden: a tab whose chapters are all hidden (Usage, Administrators on this machine alone...). */
         const refresh = () => {
             if (sheet.dataset.searching === 'on') return;
-            for (const b of buttons) { const g = groupOf(b.dataset.group); b.hidden = !g || ![...g.querySelectorAll('details.chapter')].some((d) => !d.hidden); }
+            /* Written only when it changes: setting `hidden` again to the same value is a mutation too, and this runs
+               from the observer below -- a loop that froze a member's page (29-11). */
+            for (const b of buttons) { const g = groupOf(b.dataset.group); const h = !g || ![...g.querySelectorAll('details.chapter')].some((d) => !d.hidden); if (b.hidden !== h) b.hidden = h; }
             if (buttons.find((b) => b.dataset.group === sheet.dataset.tab)?.hidden) show(buttons.find((b) => !b.hidden)?.dataset.group ?? buttons[0].dataset.group, { keep: false });
         };
         for (const b of buttons) b.addEventListener('click', () => { show(b.dataset.group); b.focus(); });
@@ -8907,7 +8928,7 @@
         void paintChatWindow().catch(() => {});
         const [platform, saved] = await Promise.all([fetch(`${API}/platform`).then((r) => r.json()).catch(() => ({})), fetch(`${API}/shortcuts`).then((r) => r.json()).catch(() => [])]);
         const list = $('settings-shortcuts'); list.replaceChildren();
-        for (const shortcut of saved) {
+        for (const shortcut of Array.isArray(saved) ? saved : []) {
             const row = document.createElement('div'); row.className = 'list-item';
             const label = document.createElement('div'); label.className = 'set-what';
             const name = document.createElement('b'); name.textContent = shortcut.label;
@@ -12625,7 +12646,7 @@
         head.append(details, all);
         view.append(head);
         /* Reply: never sent from here -- the AI is asked in the chat, and its answer comes back as a request to approve. */
-        if (ref && (ref.of || DEVICE) && (!DEVICE || deviceParts.chat === 'write')) {
+        if (ref && (ref.of || DEVICE) && ((!DEVICE && !MEMBER_PAGE) || deviceParts.chat === 'write')) {
             const acts = el('div', 'mail-acts');
             const reply = el('button', 'mail-reply', uiSaid('set-mail-reply', 'Reply…')); reply.type = 'button';
             reply.addEventListener('click', () => { void replyToMail({ ref: ref.got?.ref || ref.ref, of: ref.of }); });
@@ -13049,7 +13070,7 @@
     let basket = new Map();          /* asset -> rights */
     let shareTarget = '';            /* '' : a new device; otherwise the device being changed */
     let shareKind = ''; let catalog = []; let codeTimers = [];
-    const readDevices = async () => { sharedDevices = DEVICE ? [] : await (await fetch(`${API}/devices`)).json().catch(() => []); return sharedDevices; };
+    const readDevices = async () => { sharedDevices = DEVICE || MEMBER_PAGE ? [] : await (await fetch(`${API}/devices`)).json().catch(() => []); if (!Array.isArray(sharedDevices)) sharedDevices = []; return sharedDevices; };
     const devicesWith = (asset) => sharedDevices.filter((d) => d.grants.some((g) => g.asset === asset));
     const face = (which) => {
         for (const id of ['share-compose', 'share-code', 'share-manage']) $(id).hidden = id !== `share-${which}`;
@@ -14063,7 +14084,7 @@
         if (home && new URLSearchParams(location.search).has('open')) await followAddress();
         /* THE FIRST START (Features, features.js): nothing made yet, the welcome not passed -- the home
            page opens on it, once; passed ("Skip", or a conversation made), it never comes back by itself. */
-        else if (home && !DEVICE && !current && conversations.length === 0) {
+        else if (home && !DEVICE && !MEMBER_PAGE && !current && conversations.length === 0) {
             const d = await features?.refresh().catch(() => null);
             if (d?.welcome && place === 'conversations' && !conversations.length) openDeck(false);
         }
