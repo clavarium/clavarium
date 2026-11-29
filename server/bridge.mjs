@@ -133,9 +133,17 @@ export function attachBridge(server, { spawn, onLeft = () => {}, onEnded = () =>
             still = () => ask() === name;
         } else if (url.pathname === PATH) {
             name = url.searchParams.get('c') ?? '';
-            if (!isConversationName(name) || !originOk(request.headers) || gate(request.headers) === undefined) { socket.destroy(); return; }
-            /* An administrator made a member, or an account disabled: its open terminals end too (#419). */
-            still = () => gate(request.headers) !== undefined;
+            if (!isConversationName(name) || !originOk(request.headers)) { socket.destroy(); return; }
+            if (gate(request.headers) !== undefined) {
+                /* An administrator made a member, or an account disabled: its open terminals end too (#419). */
+                still = () => gate(request.headers) !== undefined;
+            } else {
+                /* A member on the common route (#431): the terminal of a conversation it was given it, only; ends when
+                   that right goes. Its own door's path stays for its older page. */
+                const ask = () => memberName(request.headers, name) ?? '';
+                if (ask() !== name) { socket.destroy(); return; }
+                still = () => ask() === name;
+            }
         } else return;
         const cols = Number(url.searchParams.get('cols'));
         const rows = Number(url.searchParams.get('rows'));

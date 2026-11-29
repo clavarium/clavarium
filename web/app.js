@@ -39,7 +39,7 @@
     /* What Parley mounted for the chat screen, and for which conversation. */
     let thread = null;
     let threadOf = '';
-    const noTerminal = () => DEVICE && !deviceParts.terminal;
+    const noTerminal = () => (DEVICE || MEMBER_PAGE) && !deviceParts.terminal;
     /* A phone: what needs a wide screen (the Machine chapter's sizes) is not offered there. */
     const narrow = () => matchMedia('(max-width: 700px)').matches;
     /* THE LIST'S WIDTH, on this device: between LIST_MIN and LIST_MAX (never more than half the window). */
@@ -2028,6 +2028,8 @@
                 if (leaving(r)) return;
                 if (!r.ok) throw new Error('no api');
                 conversations = await r.json();
+                /* A member (#431): the parts it was given of the one shown, as a device's (its chat, its terminal). */
+                if (MEMBER_PAGE) deviceParts = conversations.find((x) => x.name === current)?.parts ?? { terminal: false, chat: null };
                 /* The rooms, for the list (their rows, Recent). */
                 try { await loadRooms(); } catch { /* not set up yet */ }
                 await readDevices();
@@ -2369,7 +2371,7 @@
     const asReplies = (all) => (Array.isArray(all) ? all : []).filter((x) => x.starter !== true).map((x) => ({ label: x.label, text: x.text, send: x.enter === true }));
     /* A device has them when it may type into its terminal, or write in its chat. */
     async function loadReplies() {
-        if (DEVICE && !deviceParts.terminal && deviceParts.chat !== 'write') return [];
+        if ((DEVICE || MEMBER_PAGE) && !deviceParts.terminal && deviceParts.chat !== 'write') return [];
         try { const r = await fetch(`${API}/shortcuts`); return r.ok ? asReplies(await r.json()) : []; } catch { return []; }
     }
     $('shortcut-cancel').addEventListener('click', () => { $('shortcut-new').hidden = true; });
@@ -3750,7 +3752,7 @@
     const windowFor = (choice) => { const [kind, n] = choice.split(':'); return kind === 'days' ? { days: Number(n) } : { messages: Number(n) }; };
     async function readTalk() {
         /* A device not given the chat does not ask for it: the server would refuse. */
-        if (!current || (DEVICE && deviceParts.chat === null)) { talk = { on: false, messages: [] }; talkOf = current; return talk; }
+        if (!current || ((DEVICE || MEMBER_PAGE) && deviceParts.chat === null)) { talk = { on: false, messages: [] }; talkOf = current; return talk; }
         /* Whether it is on, nothing of the thread: asked every few seconds. */
         /* No answer (the network cut for a moment, the server restarting): what was known is kept. Taken
            for "off", the chat would be taken down and drawn again -- its box with it, and a tablet's keyboard. */
@@ -3858,9 +3860,9 @@
                a chip that opens the mail viewer, read when tapped, by whoever may read that mailbox (else the viewer says so). */
             schemes: { mail: { icon: 'mail', open: (ref, label) => { void openMailRef(ref, { label, of: name }); } } },
             /* A reaction to one of its messages: wherever the chat may be written in. */
-            ...(!DEVICE || deviceParts.chat === 'write' ? { react: (to, reaction) => post(talkPath(name, '/react'), { to, reaction }) } : {}),
+            ...(!MEMBER_PAGE && (!DEVICE || deviceParts.chat === 'write') ? { react: (to, reaction) => post(talkPath(name, '/react'), { to, reaction }) } : {}),
             /* A message pinned at the top of the chat (5 at most, either side): wherever the chat may be written in. */
-            ...(!DEVICE || deviceParts.chat === 'write' ? { pin: (to, on) => post(talkPath(name, '/pin'), { to, on }) } : {}),
+            ...(!MEMBER_PAGE && (!DEVICE || deviceParts.chat === 'write') ? { pin: (to, on) => post(talkPath(name, '/pin'), { to, on }) } : {}),
             /* A message attached to a card (#180), from its menu: its id, as the card opens it again. */
             ...(!DEVICE ? { card: (m) => attachToCard({ kind: 'message', ref: m.id, title: String(m.short || m.text || '').replace(/\s+/g, ' ').trim().slice(0, 80) }) } : {}),
             /* The buttons of a line of the machine: what this screen may do. */
@@ -3868,7 +3870,7 @@
             /* What it opens over the thread (a picture, its media, a search...) is a step of this page's: one Back closes it. */
             back: { open: (name, close) => nav.over(`chat-${name}`, () => close(), { stack: true }), closed: (step) => { if (step) nav.drop(step); } },
             /* Files attached to a message: wherever the chat may be written in. */
-            ...(!DEVICE || deviceParts.chat === 'write' ? { attach: { upload: (file) => attachToChat(name, file) } } : {}),
+            ...((!DEVICE && !MEMBER_PAGE) || deviceParts.chat === 'write' ? { attach: { upload: (file) => attachToChat(name, file) } } : {}),
             /* Its terminal, when this device was given it. */
             /* A file the tool showed opens in the window when it is in its work folder or an attached folder ("work:report.html"). */
             open: (file) => { if (!file.open) return; const at = file.open.indexOf(':'); const tab = file.open.slice(0, at); const inner = file.open.slice(at + 1); void openFromChat(tab, inner); },
@@ -12632,7 +12634,7 @@
         head.append(details, all);
         view.append(head);
         /* Reply: never sent from here -- the AI is asked in the chat, and its answer comes back as a request to approve. */
-        if (ref && (ref.of || DEVICE) && (!DEVICE || deviceParts.chat === 'write')) {
+        if (ref && (ref.of || DEVICE) && ((!DEVICE && !MEMBER_PAGE) || deviceParts.chat === 'write')) {
             const acts = el('div', 'mail-acts');
             const reply = el('button', 'mail-reply', uiSaid('set-mail-reply', 'Reply…')); reply.type = 'button';
             reply.addEventListener('click', () => { void replyToMail({ ref: ref.got?.ref || ref.ref, of: ref.of }); });

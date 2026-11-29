@@ -116,3 +116,14 @@ test('audit 29-11: every answer to a member on the common routes is marked, refu
     assert.ok(thread.includes(`[${KID}, a member] (owner@example.com] yes`));
     assert.equal((await b.as(KID, '/api/conversations/family/talk', { body: { text: 'x' }, origin: 'https://evil.example' })).status, 403);
 });
+
+test('the terminal on the common route: opened for a conversation given with its terminal, refused for the chat alone or another one', async (t) => {
+    const b = await bench(t, ROLES);
+    assert.equal(await b.terminal(KID, '/terminal?c=family'), 'refused', 'nothing given');
+    await give(b, KID, 'family', 'write');
+    assert.equal(await b.terminal(KID, '/terminal?c=family'), 'refused', 'the chat is not the terminal');
+    await give(b, KID, 'family', 'write', true);
+    assert.equal(await b.terminal(KID, '/terminal?c=family'), 'opened');
+    assert.equal(await b.terminal(KID, '/terminal?c=work'), 'refused', 'another conversation');
+    assert.equal(await b.terminal(OWNER, '/terminal?c=work'), 'opened', 'an administrator, as before');
+});
