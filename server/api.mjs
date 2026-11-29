@@ -392,7 +392,8 @@ export async function handleApi(request, response, conversations, headers, resou
             /* A member's (#431 step 2): its own keys' names, and which of ITS conversations has each. */
             if (pathname === '/api/secrets' && secrets && request.member) {
                 const mine = new Set(request.member.grantsOf().map((g) => g.name));
-                return send(200, secrets.list().filter((x) => x.owner === request.member.email).map((x) => ({ ...x, conversations: (x.conversations ?? []).filter((c) => mine.has(typeof c === 'string' ? c : c?.name)) }))), true;
+                const given = new Set(request.member.keys());
+                return send(200, secrets.list().filter((x) => !x.hostOnly && (x.owner === request.member.email || given.has(x.name))).map((x) => ({ ...x, mine: x.owner === request.member.email, conversations: (x.conversations ?? []).filter((c) => mine.has(typeof c === 'string' ? c : c?.name)) }))), true;
             }
             if (pathname === '/api/secrets' && secrets) return send(200, secrets.list()), true;
             /* The providers and models OpenCode knows (models.dev), for a conversation made with it (03-11). */
@@ -533,12 +534,12 @@ export async function handleApi(request, response, conversations, headers, resou
             /* Each account with its role and, for a member, the conversations it was given (#419). */
             /* WHO HAS ACCESS TO ONE THING (#431): its owner, its group and level, the people given it besides -- the one
                block every conversation's and folder's page shows (web/app.js, accessBlock). */
-            const whoHas = /^\/api\/(conversations|resources)\/([a-z][a-z0-9-]{0,31})\/access$/.exec(pathname);
+            const whoHas = /^\/api\/(conversations|resources)\/([a-z][a-z0-9-]{0,31})\/access$/.exec(pathname) ?? /^\/api\/(secrets)\/([A-Z][A-Z0-9_]{0,39})\/access$/.exec(pathname);
             if (whoHas && team?.grants) {
-                const isConv = whoHas[1] === 'conversations'; const name = whoHas[2];
-                const thing = isConv ? conversations.list().find((c) => c.name === name) : resources?.get(name);
-                if (!thing) throw new Refusal(404, isConv ? 'No such conversation.' : 'No such folder.');
-                const on = team.grants.on(`${isConv ? 'conversation' : 'folder'}:${name}`);
+                const isConv = whoHas[1] === 'conversations'; const isKey = whoHas[1] === 'secrets'; const name = whoHas[2];
+                const thing = isConv ? conversations.list().find((c) => c.name === name) : isKey ? secrets?.record?.(name) : resources?.get(name);
+                if (!thing) throw new Refusal(404, isConv ? 'No such conversation.' : isKey ? 'No such key.' : 'No such folder.');
+                const on = team.grants.on(`${isConv ? 'conversation' : isKey ? 'secret' : 'folder'}:${name}`);
                 const group = thing.accessGroup ?? null;
                 return send(200, {
                     owner: thing.owner ?? null, group, groupRights: group ? (on.find((g) => g.subject === `group:${group}`)?.rights ?? '') : '',
@@ -899,7 +900,29 @@ export async function handleApi(request, response, conversations, headers, resou
             const subjects = [`person:${email}`, ...(team?.people?.groupsOf?.(email) ?? []).map((g) => `group:${g}`)];
             return [...new Set(subjects.flatMap((s) => [...(team?.grants?.rightsOf(s, `folder:${folder}`) ?? '')]))].join('');
         };
+        /* A KEY TAKEN BACK (#431): off every member's own conversation that may no longer use it. */
+        const reconcileKeys = async () => {
+            for (const k of secrets?.list?.() ?? []) {
+                if (k.hostOnly) continue;
+                for (const c of k.conversations ?? []) {
+                    const cname = typeof c === 'string' ? c : c?.name;
+                    const owner = conversations.list().find((x) => x.name === cname)?.owner;
+                    if (!owner || team?.people?.roleOf?.(owner) !== 'member') continue;
+                    const subjects = [`person:${owner}`, ...(team?.people?.groupsOf?.(owner) ?? []).map((g) => `group:${g}`)];
+                    const may = secrets.ownerOf(k.name) === owner || subjects.some((s) => (team?.grants?.rightsOf(s, `secret:${k.name}`) ?? '').includes('x'));
+                    if (!may) {
+                        try {
+                            secrets.attach(cname, k.name, false);
+                            const c2 = conversations.list().find((x) => x.name === cname);
+                            if (c2?.phase === 'ready' && !c2.asleep) await secrets.deliver(cname).catch(() => {});
+                            void guide?.changed(cname).catch(() => {});
+                        } catch { /* said by the next look */ }
+                    }
+                }
+            }
+        };
         const reconcileFolders = async (only) => {
+            await reconcileKeys();
             for (const r of resources?.list?.() ?? []) {
                 if (only && r.name !== only) continue;
                 for (const [c, access] of Object.entries(r.attachments ?? {})) {
@@ -913,15 +936,15 @@ export async function handleApi(request, response, conversations, headers, resou
         };
         /* CHOWN AND CHMOD (#431): each conversation and each folder has an owner (a person; none: the administrators),
            a group with a level, and gifts to a person besides. */
-        const chown = /^\/api\/(conversations|resources)\/([a-z][a-z0-9-]{0,31})\/(owner|group|person)$/.exec(pathname);
+        const chown = /^\/api\/(conversations|resources)\/([a-z][a-z0-9-]{0,31})\/(owner|group|person)$/.exec(pathname) ?? /^\/api\/(secrets)\/([A-Z][A-Z0-9_]{0,39})\/(owner|group|person)$/.exec(pathname);
         if (chown && team?.people && team.grants) {
             const [, kind, name, what] = chown;
-            const isConv = kind === 'conversations';
-            const thing = isConv ? conversations.list().find((c) => c.name === name) : resources?.get(name);
-            if (!thing) throw new Refusal(404, isConv ? 'No such conversation.' : 'No such folder.');
-            if (!isConv && thing.type !== 'folder') throw new Refusal(400, 'Only a folder has an owner and a group here.');
-            const asset = `${isConv ? 'conversation' : 'folder'}:${name}`;
-            const rightsFrom = (b) => (isConv ? `${b.chat === 'write' ? 'rw' : b.chat === 'read' ? 'r' : ''}${b.terminal === true ? 'x' : ''}` : (b.access === 'write' ? 'rw' : b.access === 'read' ? 'r' : ''));
+            const isConv = kind === 'conversations'; const isKey = kind === 'secrets';
+            const thing = isConv ? conversations.list().find((c) => c.name === name) : isKey ? secrets?.record?.(name) : resources?.get(name);
+            if (!thing) throw new Refusal(404, isConv ? 'No such conversation.' : isKey ? 'No such key.' : 'No such folder.');
+            if (!isConv && !isKey && thing.type !== 'folder') throw new Refusal(400, 'Only a folder has an owner and a group here.');
+            const asset = `${isConv ? 'conversation' : isKey ? 'secret' : 'folder'}:${name}`;
+            const rightsFrom = (b) => (isConv ? `${b.chat === 'write' ? 'rw' : b.chat === 'read' ? 'r' : ''}${b.terminal === true ? 'x' : ''}` : isKey ? (b.use === true ? 'x' : '') : (b.access === 'write' ? 'rw' : b.access === 'read' ? 'r' : ''));
             if (what === 'owner') {
                 const owner = String(body.owner ?? '').trim().toLowerCase();
                 if (owner && !team.list().some((o) => o.email === owner)) throw new Refusal(404, 'No such account.');
@@ -939,7 +962,7 @@ export async function handleApi(request, response, conversations, headers, resou
                     /* The new owner has it whole; the one before keeps nothing of being its owner. */
                     if (thing.owner) team.grants.take(`person:${thing.owner}`, asset);
                     if (owner && team.people.roleOf(owner) === 'member') team.grants.give(`person:${owner}`, asset, 'rwx');
-                } else { resources.setOwner?.(name, owner || undefined); await reconcileFolders(name); }
+                } else if (isKey) { secrets.setOwner(name, owner || undefined); await reconcileKeys(); } else { resources.setOwner?.(name, owner || undefined); await reconcileFolders(name); }
                 /* The one before: its open terminal ends now, not at the next minute's look (audit 29-11). */
                 team.people.changed?.();
                 events?.fromRequest?.(pathname, body, identity, { owner });
@@ -953,7 +976,7 @@ export async function handleApi(request, response, conversations, headers, resou
                 if (before) team.grants.take(`group:${before}`, asset);
                 const rights = group ? rightsFrom(body) : '';
                 if (group && rights) team.grants.give(`group:${group}`, asset, rights);
-                if (isConv) conversations.setAccessGroup?.(name, group && rights ? group : undefined); else { resources.setAccessGroup?.(name, group && rights ? group : undefined); await reconcileFolders(name); }
+                if (isConv) conversations.setAccessGroup?.(name, group && rights ? group : undefined); else if (isKey) { secrets.setAccessGroup(name, group && rights ? group : undefined); await reconcileKeys(); } else { resources.setAccessGroup?.(name, group && rights ? group : undefined); await reconcileFolders(name); }
                 team.people.changed?.();
                 return send(200, { ok: true, group: group && rights ? group : null, rights }), true;
             }
@@ -988,6 +1011,7 @@ export async function handleApi(request, response, conversations, headers, resou
                 /* Its name on things goes too: no phantom group shown (audit 29-11). */
                 for (const c of conversations.list()) if (c.accessGroup === g) conversations.setAccessGroup?.(c.name, undefined);
                 for (const r of resources?.list?.() ?? []) if (r.accessGroup === g) resources.setAccessGroup?.(r.name, undefined);
+                for (const k of secrets?.list?.() ?? []) if (!k.hostOnly && secrets.record(k.name)?.accessGroup === g) secrets.setAccessGroup(k.name, undefined);
                 await reconcileFolders();
                 return send(200, { groups }), true;
             }
@@ -1166,7 +1190,8 @@ export async function handleApi(request, response, conversations, headers, resou
         if (handed && secrets) {
             const conversation = decodeURIComponent(handed[1]);
             /* A member: its own key to its own conversation (the table checked the conversation). */
-            if (request.member && !request.member.ownsKey(String(body.secret ?? ''))) return send(403, { error: 'Only your own keys, to your own conversations.' }), true;
+            /* Its own key, or one given to it or its group (#431); taking one off its own conversation is always allowed. */
+            if (request.member && body.attached === true && !request.member.mayUseKey(String(body.secret ?? ''))) return send(403, { error: 'Only your keys, or those given to you, to your own conversations.' }), true;
             await handSecret(conversation, String(body.secret ?? ''), body.attached === true);
             return send(200, { ok: true, secrets: secrets.of(conversation) }), true;
         }

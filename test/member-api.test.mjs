@@ -365,3 +365,24 @@ test('audit 29-11 (groups): a folder taken back is detached from the member\'s o
     /* Members never reach these routes. */
     for (const p of ['/api/groups', '/api/conversations/family/access']) assert.equal((await b.as(KID, p)).status, 403, p);
 });
+
+test('keys in the same block (#431): a key given to a group is used by its members on their own conversations, never shown, never replaced by them; taken back, it leaves their conversations', async (t) => {
+    const b = await bench(t, ROLES);
+    await b.as(OWNER, `/api/operators/${encodeURIComponent(KID)}/quota`, { body: { mb: 2048, diskGb: 20, cpus: 2 } });
+    assert.equal((await b.as(KID, '/api/conversations', { body: { title: 'Mine', tool: 'shell', memoryMb: 1024 } })).status, 201);
+    assert.equal((await b.as(OWNER, '/api/secrets', { body: { name: 'SHARED_KEY', value: 'v' } })).status, 201);
+    assert.equal((await b.as(KID, '/api/conversations/mine/secrets', { body: { secret: 'SHARED_KEY', attached: true } })).status, 403, 'not given yet');
+    await b.as(OWNER, '/api/groups', { body: { name: 'fam', people: [KID] } });
+    assert.equal((await b.as(OWNER, '/api/secrets/SHARED_KEY/group', { body: { group: 'fam', use: true } })).status, 200);
+    const keys = await (await b.as(KID, '/api/secrets')).json();
+    assert.deepEqual(keys.map((k) => [k.name, k.mine, 'value' in k]), [['SHARED_KEY', false, false]]);
+    assert.equal((await b.as(KID, '/api/conversations/mine/secrets', { body: { secret: 'SHARED_KEY', attached: true } })).status, 200);
+    assert.equal((await b.as(KID, '/api/secrets/SHARED_KEY/replace', { body: { value: 'x' } })).status, 403, 'not its own');
+    assert.equal((await (await b.as(OWNER, '/api/secrets/SHARED_KEY/access')).json()).groupRights, 'x');
+    /* Out of the group: the key leaves its conversation. */
+    await b.as(OWNER, '/api/groups', { body: { name: 'fam', people: [] } });
+    const after = (await (await b.as(OWNER, '/api/secrets')).json()).find((k) => k.name === 'SHARED_KEY');
+    assert.deepEqual((after.conversations ?? []).map((c) => (typeof c === 'string' ? c : c.name)), []);
+    /* A member never sets who has a key. */
+    assert.equal((await b.as(KID, '/api/secrets/SHARED_KEY/person', { body: { email: KID, use: true } })).status, 403);
+});

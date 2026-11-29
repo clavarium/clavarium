@@ -100,7 +100,7 @@ export class Secrets {
     #handed(conversation, name) { return this.#grants.can(conversationSubject(conversation), `secret:${name}`, 'x'); }
     /* Ephemeral: gone at its moment (minutes). Otherwise: gone from its day on. */
     #expired(s) { return s.expiresAt ? Date.parse(s.expiresAt) <= this.#now().getTime() : (Boolean(s.expires) && daysTo(s.expires, this.#now()) <= 0); }
-    #users(name) { return this.#grants.on(`secret:${name}`).map((g) => g.subject.slice('conversation:'.length)); }
+    #users(name) { return this.#grants.on(`secret:${name}`).filter((g) => g.subject.startsWith('conversation:')).map((g) => g.subject.slice('conversation:'.length)); }
     /* What is delivered to this conversation: handed, and not expired. */
     #given(conversation) { return this.#store.all().filter((s) => !s.hostOnly && this.#handed(conversation, s.name) && !this.#expired(s)); }
 
@@ -115,6 +115,10 @@ export class Secrets {
     }
     /* Past its expiry day: kept, not used (nor by dictation, voice.mjs). */
     ownerOf(name) { return this.#store.get(name)?.owner; }
+    /* CHOWN (#431): a key's owner (a person; none: the administrators'), and its group for use. Never a host-only one. */
+    setOwner(name, owner) { const k = this.#store.get(name); if (!k || k.hostOnly) throw new Refusal(404, 'No such key.'); const { owner: _o, ...rest } = k; this.#store.put(owner ? { ...rest, owner } : rest); }
+    setAccessGroup(name, group) { const k = this.#store.get(name); if (!k || k.hostOnly) throw new Refusal(404, 'No such key.'); const { accessGroup: _g, ...rest } = k; this.#store.put(group ? { ...rest, accessGroup: group } : rest); }
+    record(name) { const k = this.#store.get(name); return k && !k.hostOnly ? { name: k.name, owner: k.owner, accessGroup: k.accessGroup } : undefined; }
     isExpired(name) { const s = this.#store.get(name); return Boolean(s) && this.#expired(s); }
     /* Handed to it, expired or not (its Assets show both). */
     of(conversation) { return this.#store.all().filter((s) => this.#handed(conversation, s.name)).map((s) => s.name); }

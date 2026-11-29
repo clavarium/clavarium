@@ -6283,6 +6283,7 @@
             parts.push(KIT.AccessList(model, { key: KIT.rightsKey(chosen), kind: chosen.kind, name: chosen.name, onChange: (row, level, stored) => setAccess(chosen, row, level, stored), actions: [share] }));
             /* Who has access among people (#431): the same block as on a conversation's page. */
             if (chosen.kind === 'folder') parts.push(accessBlock('resources', chosen.name));
+            if (chosen.kind === 'secret') parts.push(accessBlock('secrets', chosen.name));
         }
         /* A CALENDAR'S AGENDA (16-11): its events, under who has it -- read through Tether as the owner's own read
            (agenda.mjs), so the calendar need not stay open elsewhere. The owner's page only: a device reads no calendar. */
@@ -8471,11 +8472,11 @@
     function accessBlock(kind, name) {
         const box = el('div', 'access-who'); box.dataset.kind = kind; box.dataset.name = name;
         if (MEMBER_PAGE || DEVICE) return box;
-        const isConv = kind === 'conversations';
-        const levels = isConv
+        const isConv = kind === 'conversations'; const isKey = kind === 'secrets';
+        const levels = isKey ? [['', uiSaid('set-who-none', 'Nothing')], ['x', uiSaid('set-who-use', 'Use')]] : isConv
             ? [['', uiSaid('set-who-none', 'Nothing')], ['r', uiSaid('set-give-read', 'Read only')], ['rw', uiSaid('set-give-chat', 'Chat')], ['rwx', uiSaid('set-give-both', 'Chat + terminal')], ['x', uiSaid('set-give-terminal', 'Terminal')]]
             : [['', uiSaid('set-who-none', 'Nothing')], ['r', uiSaid('set-who-read', 'Read')], ['rw', uiSaid('set-who-write', 'Write')]];
-        const bodyOf = (rights) => (isConv ? { chat: rights.includes('w') ? 'write' : rights.includes('r') ? 'read' : null, terminal: rights.includes('x') } : { access: rights.includes('w') ? 'write' : rights.includes('r') ? 'read' : null });
+        const bodyOf = (rights) => (isKey ? { use: rights.includes('x') } : isConv ? { chat: rights.includes('w') ? 'write' : rights.includes('r') ? 'read' : null, terminal: rights.includes('x') } : { access: rights.includes('w') ? 'write' : rights.includes('r') ? 'read' : null });
         const select = (pairs, value, aria) => { const sel = el('select'); sel.setAttribute('aria-label', aria); for (const [v, l] of pairs) { const o = el('option', '', l); o.value = v; sel.append(o); } sel.value = value; return sel; };
         const said = el('p', 'hint access-who-said');
         const fail = el('p', 'err'); fail.hidden = true;
@@ -8492,7 +8493,7 @@
             box.append(row(uiSaid('set-who-owner', 'Owner'), owner));
             /* Its group and that group's level. */
             const group = select([['', uiSaid('set-who-nogroup', 'No group')], ...got.groups.map((g) => [g, g])], got.group ?? '', `Group of ${name}`);
-            const level = select(levels.filter(([v]) => v !== ''), got.groupRights || (isConv ? 'rw' : 'r'), `What its group may do in ${name}`);
+            const level = select(levels.filter(([v]) => v !== ''), got.groupRights || (isKey ? 'x' : isConv ? 'rw' : 'r'), `What its group may do in ${name}`);
             level.hidden = !got.group;
             group.addEventListener('change', () => void act('group', group.value ? { group: group.value, ...bodyOf(level.value) } : { group: '' }));
             level.addEventListener('change', () => void act('group', { group: group.value, ...bodyOf(level.value) }));
@@ -8506,7 +8507,7 @@
             const others = members.filter((e) => e !== got.owner && !got.people.some((p) => p.email === e));
             if (others.length) {
                 const add = select([['', uiSaid('set-who-add', '+ Give to one person…')], ...others.map((e) => [e, e])], '', `Give ${name} to one person`);
-                add.addEventListener('change', () => { if (add.value) void act('person', { email: add.value, ...bodyOf(isConv ? 'rw' : 'r') }); });
+                add.addEventListener('change', () => { if (add.value) void act('person', { email: add.value, ...bodyOf(isKey ? 'x' : isConv ? 'rw' : 'r') }); });
                 box.append(row(uiSaid('set-who-besides', 'Besides'), add));
             }
             /* In plain words: who has what. */
