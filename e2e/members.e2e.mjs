@@ -49,8 +49,13 @@ test('an administrator gives a member one conversation; the member sees that one
     assert.deepEqual(admin.errors, []);
 
     /* The member, on a desktop and a phone, light and dark. */
-    for (const [viewport, scheme] of [[{ width: 1280, height: 800 }, 'light'], [{ width: 390, height: 800 }, 'dark']]) {
+    /* Its chat on, so that the pictures show what a member really uses (28-11). */
+    if (SHOTS) await admin.page.evaluate(async () => fetch('/api/conversations/family/talk', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ on: true }) }));
+    /* Every screen, both themes (28-11): computer, tablet, phone. */
+    const screens = [{ width: 1280, height: 800 }, { width: 820, height: 1100 }, { width: 390, height: 800 }];
+    for (const [viewport, scheme] of screens.flatMap((v) => [[v, 'light'], [v, 'dark']])) {
         const kid = await as(KID, viewport, scheme);
+        if (SHOTS) await kid.page.addInitScript((t) => { try { localStorage.setItem('clavarium-theme', t); } catch { /* none */ } }, scheme);
         await kid.page.goto(`${base}/`);
         await until('its own page', async () => new URL(kid.page.url()).pathname === '/m/');
         await until('Family shown', async () => /family|Family/.test(await kid.page.locator('#name').innerText()));
