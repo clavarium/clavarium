@@ -6426,6 +6426,7 @@
        an event opened says its time, place, link and organiser. Read only. Each read is journaled by Tether, which
        moves its count and paints the panel again: an answer is kept AGENDA_KEEP_MS here, so a paint reads no calendar. */
     const AGENDA_KEEP_MS = 5 * 60_000;
+    const AGENDA_FAIL_KEEP_MS = 60_000;
     const AGENDA_DAYS = 7;      /* one week; the pages follow each other, no day twice */
     const agendaKept = new Map();       /* `${target}|${from}` -> { at, answer } or { at, pending } */
     const agendaFrom = new Map();       /* target -> the first day shown, when moved from today */
@@ -6448,10 +6449,12 @@
         const calendar = agendaCal.get(target) ?? '';
         const key = `${target}|${calendar}|${from}`;
         const kept = agendaKept.get(key);
-        if (kept && !fresh && (kept.pending || Date.now() - kept.at < AGENDA_KEEP_MS)) return kept.pending ?? kept.answer;
+        if (kept && !fresh && (kept.pending || Date.now() - kept.at < (kept.answer?.error ? AGENDA_FAIL_KEEP_MS : AGENDA_KEEP_MS))) return kept.pending ?? kept.answer;
         const pending = post(`${API}/tether/agenda`, { target, from, to: dayAdd(from, AGENDA_DAYS), ...(calendar ? { calendar } : {}) })
             .then((answer) => { agendaKept.set(key, { at: Date.now(), answer }); return answer; })
-            .catch((error) => { agendaKept.delete(key); return { error: error.message || uiSaid('set-ag-failed', 'The calendar could not be read.') }; });
+            /* A failure is kept a while too (29-11): each read is journaled, which paints the panel again -- forgotten at
+               once, every paint read it again, without end. "Try again" reads it fresh. */
+            .catch((error) => { const answer = { error: error.message || uiSaid('set-ag-failed', 'The calendar could not be read.') }; agendaKept.set(key, { at: Date.now(), answer }); return answer; });
         agendaKept.set(key, { at: Date.now(), pending });
         return pending;
     }
@@ -6866,7 +6869,8 @@
         /* Which calendar: shown when the account has more than one (its own and those shared with it), as a mailbox's folder. */
         const pick = el('select', 'mv-folder ag-cal'); pick.hidden = true; pick.setAttribute('aria-label', uiSaid('set-ag-cal', 'Calendar'));
         pick.addEventListener('change', () => { if (pick.value) agendaCal.set(target.id, pick.value); else agendaCal.delete(target.id); void agendaFill(holder, target.id); });
-        void peekRead(`calendars|${target.id}`, 'calendars', { target: target.id }, '').then((got) => {
+        /* peekRead gives a kept answer as it is (not a promise) once read: always awaited (29-11, a paint threw here). */
+        void Promise.resolve(peekRead(`calendars|${target.id}`, 'calendars', { target: target.id }, '')).then((got) => {
             const cals = got?.calendars ?? [];
             if (cals.length < 2 || !pick.isConnected) return;
             for (const c of cals) {
@@ -6895,10 +6899,10 @@
     const peekKept = new Map();
     function peekRead(key, path, body, failed, { fresh = false } = {}) {
         const kept = peekKept.get(key);
-        if (kept && !fresh && (kept.pending || Date.now() - kept.at < PEEK_KEEP_MS)) return kept.pending ?? kept.answer;
+        if (kept && !fresh && (kept.pending || Date.now() - kept.at < (kept.answer?.error ? 60_000 : PEEK_KEEP_MS))) return kept.pending ?? kept.answer;
         const pending = post(`${API}/tether/${path}`, body)
             .then((answer) => { peekKept.set(key, { at: Date.now(), answer }); return answer; })
-            .catch((error) => { peekKept.delete(key); return { error: error.message || failed }; });
+            .catch((error) => { const answer = { error: error.message || failed }; peekKept.set(key, { at: Date.now(), answer }); return answer; });
         peekKept.set(key, { at: Date.now(), pending });
         return pending;
     }
