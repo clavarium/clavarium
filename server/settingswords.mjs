@@ -337,7 +337,7 @@ export const SETTINGS_WORDS_FR = {
     'set-ag-guests': 'Invités', 'set-ag-notes': 'Invitation', 'set-ag-shown': 'Affiché comme', 'set-ag-show-free': 'Libre', 'set-ag-show-tentative': 'Provisoire',
     'set-ag-show-away': 'Absent', 'set-ag-show-elsewhere': 'Ailleurs',
     /* A mailbox's mail, an address book's contacts, in their asset panel (mailview.mjs, contactview.mjs, 16-11). */
-    'set-mv-title': 'Courrier', 'set-mv-search': 'Chercher un message', 'set-mv-folder': 'Dossier', 'set-mv-again': 'Relire',
+    'set-mv-title': 'Courrier', 'set-mv-search': 'Chercher un message', 'set-mv-folder': 'Dossier', 'set-ag-cal': 'Agenda', 'set-ag-cal-main': 'principal', 'set-mv-again': 'Relire',
     'set-mv-failed': 'Boîte illisible pour le moment.', 'set-mv-failed-one': 'Message illisible pour le moment.',
     'set-mv-none': 'Aucun message', 'set-mv-nothing': 'Rien trouvé', 'set-mv-more': 'Les plus récents seulement',
     'set-mv-partial': 'Sans non lu ni pièces jointes, pour l\'instant', 'set-mv-unread': 'Non lu', 'set-mv-has-files': 'Pièces jointes',

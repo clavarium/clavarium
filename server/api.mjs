@@ -202,7 +202,7 @@ import { readRights, typeOf, nameOf } from './grants.mjs';
 import { VmUnknown } from './vm.mjs';
 import { list, download, importFile, page, PAGE_HEADERS, changeRoute, IMAGE_HEADERS, mailFile, mailPage } from './files.mjs';
 import { mailRoute } from './mailref.mjs';
-import { readAgenda } from './agenda.mjs';
+import { readAgenda, listCalendars } from './agenda.mjs';
 import { consoleJournal } from './sshconsole.mjs';
 import { readMailList, readMail } from './mailview.mjs';
 import { readContacts, readContact } from './contactview.mjs';
@@ -814,6 +814,8 @@ export async function handleApi(request, response, conversations, headers, resou
         /* A calendar's agenda, read now through Tether as the owner's own read (agenda.mjs, 16-11): seen in its asset
            panel, so the calendar need not stay open elsewhere. A POST, for this site's own pages only (checked above). */
         if (pathname === '/api/tether/agenda' && tethers) return send(200, await readAgenda(tethers, body ?? {}, { who: { id: `person:${identity || 'owner'}`, name: identity || 'Owner' } })), true;
+        /* The calendars of its account, to choose which one the agenda shows (29-11). */
+        if (pathname === '/api/tether/calendars' && tethers) return send(200, await listCalendars(tethers, body ?? {}, { who: { id: `person:${identity || 'owner'}`, name: identity || 'Owner' } })), true;
         /* A mailbox's latest messages and one as text, an address book's contacts and one, read the same way (16-11:
            mailview.mjs, contactview.mjs): never marked read, nothing changed. */
         const peek = { '/api/tether/mail-list': readMailList, '/api/tether/mail-read': readMail, '/api/tether/contacts': readContacts, '/api/tether/contact': readContact }[pathname];
