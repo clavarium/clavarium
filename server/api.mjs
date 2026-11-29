@@ -892,6 +892,25 @@ export async function handleApi(request, response, conversations, headers, resou
             team.people.changed?.();
             return send(200, { given: team.grants.of(`person:${email}`, 'conversation').map((g) => ({ name: g.name, rights: g.rights })) }), true;
         }
+        /* A FOLDER TAKEN BACK (audit 29-11): wherever a member had attached it to its own conversation, the attachment
+           follows what the member still has of it -- written down to read, or detached. Never left writing. */
+        const folderRightsOf = (email, folder) => {
+            if (resources?.get(folder)?.owner === email) return 'rw';
+            const subjects = [`person:${email}`, ...(team?.people?.groupsOf?.(email) ?? []).map((g) => `group:${g}`)];
+            return [...new Set(subjects.flatMap((s) => [...(team?.grants?.rightsOf(s, `folder:${folder}`) ?? '')]))].join('');
+        };
+        const reconcileFolders = async (only) => {
+            for (const r of resources?.list?.() ?? []) {
+                if (only && r.name !== only) continue;
+                for (const [c, access] of Object.entries(r.attachments ?? {})) {
+                    const owner = conversations.list().find((x) => x.name === c)?.owner;
+                    if (!owner || team?.people?.roleOf?.(owner) !== 'member') continue;
+                    const has = folderRightsOf(owner, r.name);
+                    const want = has.includes('w') ? access : has.includes('r') ? 'read' : 'none';
+                    if (want !== access) { try { await resources.attach(c, r.name, want); void guide?.changed(c).catch(() => {}); } catch { /* said by the next look */ } }
+                }
+            }
+        };
         /* CHOWN AND CHMOD (#431): each conversation and each folder has an owner (a person; none: the administrators),
            a group with a level, and gifts to a person besides. */
         const chown = /^\/api\/(conversations|resources)\/([a-z][a-z0-9-]{0,31})\/(owner|group|person)$/.exec(pathname);
@@ -906,23 +925,35 @@ export async function handleApi(request, response, conversations, headers, resou
             if (what === 'owner') {
                 const owner = String(body.owner ?? '').trim().toLowerCase();
                 if (owner && !team.list().some((o) => o.email === owner)) throw new Refusal(404, 'No such account.');
+                if (isConv && owner && team.people.roleOf(owner) === 'member') {
+                    /* Within the new owner's room (audit 29-11): its own conversations count there. */
+                    const q = team.people.quotaOf(owner); const others = conversations.list().filter((c) => c.owner === owner && c.name !== name);
+                    const used = { mb: others.reduce((n, c) => n + (c.memoryMb ?? 0), 0), diskGb: others.reduce((n, c) => n + (c.diskGb ?? 0), 0), cpus: others.reduce((n, c) => n + (c.cpus ?? 1), 0) };
+                    for (const [k, what, field, def] of [['mb', 'memory', 'memoryMb', 0], ['diskGb', 'disk', 'diskGb', 0], ['cpus', 'cores', 'cpus', 1]]) {
+                        if (k === 'mb' ? !(q.mb > 0) : false) throw new Refusal(409, `${owner} has no room for conversations of its own: give it some first (Settings > Accounts).`);
+                        if (q[k] > 0 && used[k] + (thing[field] ?? def) > q[k]) throw new Refusal(409, `Not enough ${what} left in ${owner}'s room for this conversation.`);
+                    }
+                }
                 if (isConv) {
                     conversations.setOwner?.(name, owner || undefined);
                     /* The new owner has it whole; the one before keeps nothing of being its owner. */
                     if (thing.owner) team.grants.take(`person:${thing.owner}`, asset);
                     if (owner && team.people.roleOf(owner) === 'member') team.grants.give(`person:${owner}`, asset, 'rwx');
-                } else resources.setOwner?.(name, owner || undefined);
+                } else { resources.setOwner?.(name, owner || undefined); await reconcileFolders(name); }
+                /* The one before: its open terminal ends now, not at the next minute's look (audit 29-11). */
+                team.people.changed?.();
                 events?.fromRequest?.(pathname, body, identity, { owner });
                 return send(200, { ok: true, owner: owner || null }), true;
             }
             if (what === 'group') {
                 const group = String(body.group ?? '');
-                const before = isConv ? thing.accessGroup : thing.accessGroup;
+                /* Checked before anything changes (audit 29-11): a wrong name leaves it as it was. */
+                if (group && !team.people.groups().some((g) => g.name === group)) throw new Refusal(404, 'No such group.');
+                const before = thing.accessGroup;
                 if (before) team.grants.take(`group:${before}`, asset);
                 const rights = group ? rightsFrom(body) : '';
-                if (group && !team.people.groups().some((g) => g.name === group)) throw new Refusal(404, 'No such group.');
                 if (group && rights) team.grants.give(`group:${group}`, asset, rights);
-                if (isConv) conversations.setAccessGroup?.(name, group && rights ? group : undefined); else resources.setAccessGroup?.(name, group && rights ? group : undefined);
+                if (isConv) conversations.setAccessGroup?.(name, group && rights ? group : undefined); else { resources.setAccessGroup?.(name, group && rights ? group : undefined); await reconcileFolders(name); }
                 team.people.changed?.();
                 return send(200, { ok: true, group: group && rights ? group : null, rights }), true;
             }
@@ -931,17 +962,35 @@ export async function handleApi(request, response, conversations, headers, resou
             if (team.people.roleOf(email) !== 'member') throw new Refusal(409, 'An administrator has everything already.');
             const rights = rightsFrom(body);
             if (rights) team.grants.give(`person:${email}`, asset, rights); else team.grants.take(`person:${email}`, asset);
+            if (!isConv) await reconcileFolders(name);
             team.people.changed?.();
             return send(200, { ok: true }), true;
         }
         /* GROUPS OF PEOPLE (#431 step 3): made, changed (their people), removed -- what was given to one goes with it;
            given a conversation (its chat and/or terminal) or taken back, as a member is. */
-        if (pathname === '/api/groups' && team?.people) return send(200, { groups: team.people.setGroup(String(body.name ?? ''), body.people ?? []) }), true;
+        if (pathname === '/api/groups' && team?.people) {
+            const gname = String(body.name ?? '');
+            const exists = team.people.groups().some((g) => g.name === gname);
+            /* A new group by a name in use: refused, never emptied (audit 29-11); a new one starts with no right left from before. */
+            if (body.create === true && exists) throw new Refusal(409, 'A group already has this name.');
+            const groups = team.people.setGroup(gname, body.people ?? []);
+            if (!exists) team.grants?.forgetSubject(`group:${gname}`);
+            await reconcileFolders();
+            return send(200, { groups }), true;
+        }
         const grouped = /^\/api\/groups\/([a-z][a-z0-9-]{0,31})\/(remove|give|take)$/.exec(pathname);
         if (grouped && team?.people && team.grants) {
             const g = grouped[1];
             if (!team.people.groups().some((x) => x.name === g)) throw new Refusal(404, 'No such group.');
-            if (grouped[2] === 'remove') { team.grants.forgetSubject(`group:${g}`); return send(200, { groups: team.people.removeGroup(g) }), true; }
+            if (grouped[2] === 'remove') {
+                const groups = team.people.removeGroup(g);
+                team.grants.forgetSubject(`group:${g}`);
+                /* Its name on things goes too: no phantom group shown (audit 29-11). */
+                for (const c of conversations.list()) if (c.accessGroup === g) conversations.setAccessGroup?.(c.name, undefined);
+                for (const r of resources?.list?.() ?? []) if (r.accessGroup === g) resources.setAccessGroup?.(r.name, undefined);
+                await reconcileFolders();
+                return send(200, { groups }), true;
+            }
             const name = String(body.conversation ?? '');
             if (!conversations.list().some((c) => c.name === name)) throw new Refusal(404, 'No such conversation.');
             const rights = grouped[2] === 'take' ? '' : `${body.chat === 'write' ? 'rw' : body.chat === 'read' ? 'r' : ''}${body.terminal === true ? 'x' : ''}`;

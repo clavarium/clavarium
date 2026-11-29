@@ -8559,7 +8559,7 @@
         const form = el('form', 'group-new'); const input = el('input'); input.placeholder = uiSaid('set-group-new-name', 'New group: its name'); input.setAttribute('aria-label', input.placeholder); input.maxLength = 32;
         const go = el('button', '', uiSaid('set-group-make', 'Make')); go.type = 'submit';
         form.append(input, go);
-        form.addEventListener('submit', async (event) => { event.preventDefault(); const name = input.value.trim().toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, ''); if (!name) return; try { await post(`${API}/groups`, { name, people: [] }); } catch (error) { fail(error); } await paintGroups(ops); });
+        form.addEventListener('submit', async (event) => { event.preventDefault(); const name = input.value.trim().toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, ''); if (!name) return; try { await post(`${API}/groups`, { name, people: [], create: true }); } catch (error) { fail(error); } await paintGroups(ops); });
         box.append(form);
     }
     /* API KEYS (server/apikeys.mjs): what a program or an AI elsewhere may read with a key. Made with no

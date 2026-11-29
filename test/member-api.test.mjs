@@ -318,7 +318,9 @@ test('chown / chmod: a folder given to a group (read) and to a person (write); a
     /* Out of the group: the kid has nothing of it. */
     await b.as(OWNER, '/api/groups', { body: { name: 'family', people: [AUNT] } });
     assert.equal((await b.as(KID, '/api/files?r=photos&p=')).status, 403);
-    /* A conversation's owner: the kid now owns family; then nobody (the administrators'). */
+    /* A conversation's owner: the kid now owns family (within its room); then nobody (the administrators'). */
+    assert.equal((await b.as(OWNER, '/api/conversations/family/owner', { body: { owner: KID } })).status, 409, 'no room yet');
+    await b.as(OWNER, `/api/operators/${encodeURIComponent(KID)}/quota`, { body: { mb: 2048, diskGb: 20, cpus: 2 } });
     assert.equal((await b.as(OWNER, '/api/conversations/family/owner', { body: { owner: KID } })).status, 200);
     let mine = (await (await b.as(KID, '/api/conversations')).json()).find((c) => c.name === 'family');
     assert.equal(mine.mine, true); assert.deepEqual(mine.parts, { terminal: true, chat: 'write' });
@@ -331,4 +333,35 @@ test('chown / chmod: a folder given to a group (read) and to a person (write); a
     assert.deepEqual((await (await b.as(AUNT, '/api/conversations')).json()).map((c) => c.parts), [{ terminal: false, chat: 'write' }]);
     assert.equal((await b.as(OWNER, '/api/conversations/family/group', { body: { group: '' } })).status, 200);
     assert.deepEqual(await (await b.as(AUNT, '/api/conversations')).json(), []);
+});
+
+test('audit 29-11 (groups): a folder taken back is detached from the member\'s own conversation (or written down to read); chown within the new owner\'s room; a wrong group changes nothing; a new group never empties one', async (t) => {
+    const b = await bench(t, ROLES);
+    mkdirSync(join(b.dir, 'resources', 'photos'), { recursive: true });
+    await b.as(OWNER, `/api/operators/${encodeURIComponent(KID)}/quota`, { body: { mb: 2048, diskGb: 20, cpus: 2 } });
+    assert.equal((await b.as(KID, '/api/conversations', { body: { title: 'Mine', tool: 'shell', memoryMb: 1024 } })).status, 201);
+    for (let i = 0; i < 100 && !(await (await b.as(OWNER, '/api/conversations')).json()).every((c) => c.phase === 'ready' || c.phase === 'failed'); i++) await new Promise((r) => setTimeout(r, 100));
+    await b.as(OWNER, '/api/resources/photos/person', { body: { email: KID, access: 'write' } });
+    assert.equal((await b.as(KID, '/api/conversations/mine/resources', { body: { resource: 'photos', access: 'write' } })).status, 200);
+    const attached = async () => (await (await b.as(OWNER, '/api/resources')).json()).find((r) => r.name === 'photos').attachments.mine;
+    assert.equal(await attached(), 'write');
+    await b.as(OWNER, '/api/resources/photos/person', { body: { email: KID, access: 'read' } });
+    assert.equal(await attached(), 'read', 'written down to read');
+    await b.as(OWNER, '/api/resources/photos/person', { body: { email: KID, access: '' } });
+    assert.equal(await attached(), undefined, 'detached');
+    /* Chown: not past the new owner's room (the aunt has none). */
+    assert.equal((await b.as(OWNER, '/api/conversations/family/owner', { body: { owner: AUNT } })).status, 409);
+    /* A wrong group: nothing changed. */
+    await b.as(OWNER, '/api/groups', { body: { name: 'fam', people: [KID] } });
+    await b.as(OWNER, '/api/conversations/family/group', { body: { group: 'fam', chat: 'write' } });
+    assert.equal((await b.as(OWNER, '/api/conversations/family/group', { body: { group: 'nope', chat: 'read' } })).status, 404);
+    assert.equal((await (await b.as(OWNER, '/api/conversations/family/access')).json()).groupRights, 'rw');
+    /* A new group by a name in use: refused, its people kept. */
+    assert.equal((await b.as(OWNER, '/api/groups', { body: { name: 'fam', people: [], create: true } })).status, 409);
+    assert.deepEqual((await (await b.as(OWNER, '/api/groups')).json()).groups[0].people, [KID]);
+    /* The group removed: its name goes from the things it had. */
+    await b.as(OWNER, '/api/groups/fam/remove', { body: {} });
+    assert.equal((await (await b.as(OWNER, '/api/conversations/family/access')).json()).group, null);
+    /* Members never reach these routes. */
+    for (const p of ['/api/groups', '/api/conversations/family/access']) assert.equal((await b.as(KID, p)).status, 403, p);
 });
