@@ -168,37 +168,7 @@ export async function handleDoor(request, response, { devices, conversations, re
             return send(200, { quota: person.quota(), used: person.used(), diskMinGb: DISK_GB, tools: conversations.tools().map((t) => ({ id: t.id, label: t.label, memoryMb: t.memoryMb })) });
         }
         if (person && request.method === 'POST' && route === '/conversations') {
-            const body = await readJson(request);
-            if (!person.still()) throw new Refusal(403, 'This account may not use this page now.');
-            const quota = person.quota();
-            if (!(quota.mb > 0)) throw new Refusal(403, 'An administrator has not let you make conversations.');
-            const tool = conversations.tools().find((t) => t.id === body.tool);
-            if (!tool) throw new Refusal(400, 'Choose an AI.');
-            const want = { mb: body.memoryMb === undefined ? tool.memoryMb : Number(body.memoryMb), diskGb: body.diskGb === undefined ? DISK_GB : Number(body.diskGb), cpus: body.cpus === undefined ? 1 : Number(body.cpus) };
-            /* Its own room said first (the server's memory after): what the member can act on. Counted again after
-               the wait, just before it is made: two at once never go past it together. */
-            const room = () => {
-                const used = person.used();
-                const over = [['mb', 'memory', 'MB'], ['diskGb', 'disk', 'GB'], ['cpus', 'cores', '']].find(([k]) => quota[k] > 0 && used[k] + want[k] > quota[k]);
-                if (over) { const [k, what, unit] = over; throw new Refusal(409, `Not enough ${what} left: ${quota[k] - used[k]}${unit ? ` ${unit}` : ''} of your ${quota[k]}${unit ? ` ${unit}` : ''}, this one needs ${want[k]}${unit ? ` ${unit}` : ''}.`); }
-            };
-            room();
-            await conversations.admit?.({ title: body.title, tool: tool.id, memoryMb: want.mb });
-            room();
-            const made = conversations.create({ title: String(body.title ?? '').trim() || undefined, tool: tool.id, memoryMb: want.mb, diskGb: want.diskGb, cpus: want.cpus, owner: person.email });
-            person.own(made.name);
-            /* Its chat on once it is built, as for one an administrator makes. */
-            if (talk) {
-                const until = Date.now() + 30 * 60_000;
-                const on = async () => {
-                    const c = conversations.list().find((x) => x.name === made.name);
-                    if (!c || Date.now() > until) return;
-                    if (c.phase === 'ready') { try { await talk.set(made.name, true); } catch { /* turned on from its settings */ } return; }
-                    setTimeout(() => { void on(); }, 2000).unref?.();
-                };
-                void on();
-            }
-            return send(201, { name: made.name, title: made.title, tool: made.tool, memoryMb: made.memoryMb });
+            return send(201, await memberCreate({ conversations, talk, person, body: await readJson(request) }));
         }
         if (request.method === 'GET' && route === '/me') {
             /* `conversations`: all this pairing may use. `shared`: what it was given for itself. */
@@ -325,4 +295,40 @@ export async function handleDoor(request, response, { devices, conversations, re
         if (error instanceof Refusal) return send(error.status, { error: error.message, ...(error.kind ? { kind: error.kind } : {}), ...(error.retry ? { retry: true } : {}) });
         return send(500, { error: 'Something failed on the server.' });
     }
+}
+
+/* A MEMBER MAKES A CONVERSATION OF ITS OWN (29-11), through its door or the application's route (#431): a
+   name and a tool, under the memory, disk and cores an administrator gave it for all of them together. It signs
+   in to its own AI account there; nothing else is set here (no folder, no key, no shared machine). */
+export async function memberCreate({ conversations, talk, person, body }) {
+    if (!person.still()) throw new Refusal(403, 'This account may not use this page now.');
+    const quota = person.quota();
+    if (!(quota.mb > 0)) throw new Refusal(403, 'An administrator has not let you make conversations.');
+    const tool = conversations.tools().find((t) => t.id === body.tool);
+    if (!tool) throw new Refusal(400, 'Choose an AI.');
+    const want = { mb: body.memoryMb === undefined ? tool.memoryMb : Number(body.memoryMb), diskGb: body.diskGb === undefined ? DISK_GB : Number(body.diskGb), cpus: body.cpus === undefined ? 1 : Number(body.cpus) };
+    /* Its own room said first (the server's memory after): what the member can act on. Counted again after
+       the wait, just before it is made: two at once never go past it together. */
+    const room = () => {
+        const used = person.used();
+        const over = [['mb', 'memory', 'MB'], ['diskGb', 'disk', 'GB'], ['cpus', 'cores', '']].find(([k]) => quota[k] > 0 && used[k] + want[k] > quota[k]);
+        if (over) { const [k, what, unit] = over; throw new Refusal(409, `Not enough ${what} left: ${quota[k] - used[k]}${unit ? ` ${unit}` : ''} of your ${quota[k]}${unit ? ` ${unit}` : ''}, this one needs ${want[k]}${unit ? ` ${unit}` : ''}.`); }
+    };
+    room();
+    await conversations.admit?.({ title: body.title, tool: tool.id, memoryMb: want.mb });
+    room();
+    const made = conversations.create({ title: String(body.title ?? '').trim() || undefined, tool: tool.id, memoryMb: want.mb, diskGb: want.diskGb, cpus: want.cpus, owner: person.email });
+    person.own(made.name);
+    /* Its chat on once it is built, as for one an administrator makes. */
+    if (talk) {
+        const until = Date.now() + 30 * 60_000;
+        const on = async () => {
+            const c = conversations.list().find((x) => x.name === made.name);
+            if (!c || Date.now() > until) return;
+            if (c.phase === 'ready') { try { await talk.set(made.name, true); } catch { /* turned on from its settings */ } return; }
+            setTimeout(() => { void on(); }, 2000).unref?.();
+        };
+        void on();
+    }
+    return { name: made.name, title: made.title, tool: made.tool, memoryMb: made.memoryMb };
 }

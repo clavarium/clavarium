@@ -1,0 +1,102 @@
+/* #431: A MEMBER REACHES THE SAME ROUTES AS AN ADMINISTRATOR, FILTERED BY THE SERVER, refused by default.
+   (Was: A MEMBER MAKES ITS OWN CONVERSATIONS (29-11, #419): under the memory, disk and cores an administrator gives it
+   for all of them together; each one marked as its own, and given to it whole. */
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync, mkdirSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import WebSocket from 'ws';
+import http from 'node:http';
+import { startHome, FILES } from '../server/main.mjs';
+import { People } from '../server/people.mjs';
+import { Grants } from '../server/grants.mjs';
+import { Operators } from '../server/operators.mjs';
+
+const OWNER = 'owner@example.com'; const KID = 'kid@example.com'; const AUNT = 'aunt@example.com';
+const ORIGIN = 'https://clav.example.com';
+
+async function bench(t, { accounts = [OWNER, KID, AUNT], roles } = {}) {
+    const dir = mkdtempSync(join(tmpdir(), 'clv-members-'));
+    writeFileSync(join(dir, 'conversations.json'), JSON.stringify([
+        { name: 'family', tool: 'shell', memoryMb: 768, phase: 'ready', work: 'kept' }, { name: 'work', tool: 'shell', memoryMb: 768, phase: 'ready', work: 'kept' }]));
+    mkdirSync(join(dir, 'resources', 'photos'), { recursive: true }); writeFileSync(join(dir, 'resources', 'photos', 'beach.txt'), 'sea');
+    mkdirSync(join(dir, 'resources', 'bank'), { recursive: true }); writeFileSync(join(dir, 'resources', 'bank', 'statement.txt'), 'money');
+    writeFileSync(join(dir, 'resources.json'), JSON.stringify([{ name: 'photos', type: 'folder', attachments: { family: 'write' } }, { name: 'bank', type: 'folder', attachments: { work: 'write' } }]));
+    /* `roles`: { email: 'member' } (the others administrators), or the lists as written ({ admins, members }). */
+    if (roles) writeFileSync(join(dir, 'people.json'), JSON.stringify(roles.admins ? roles : { admins: accounts.filter((e) => roles[e] !== 'member'), members: accounts.filter((e) => roles[e] === 'member') }));
+    const server = await startHome({ port: 0, host: ['true'], dataDir: dir, operators: accounts, publicOrigin: ORIGIN });
+    t.after(() => { server.close(); rmSync(dir, { recursive: true, force: true }); });
+    const base = `http://127.0.0.1:${server.address().port}`;
+    const as = (who, path, { body, method } = {}) => fetch(base + path, { method: method ?? (body === undefined ? 'GET' : 'POST'), redirect: 'manual',
+        headers: { ...(who ? { 'x-forwarded-email': who } : {}), origin: ORIGIN, 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
+    const terminal = (who, path) => new Promise((done) => {
+        const ws = new WebSocket(`${base.replace('http', 'ws')}${path}`, { headers: { origin: ORIGIN, ...(who ? { 'x-forwarded-email': who } : {}) } });
+        ws.on('open', () => { ws.close(); done('opened'); });
+        ws.on('error', () => done('refused'));
+    });
+    return { dir, base, as, terminal };
+}
+
+
+/* What it builds is done before the bench goes: nothing written once its folder is removed. */
+const settled = async (b) => {
+    for (let i = 0; i < 100; i++) {
+        const all = await (await b.as(OWNER, '/api/conversations')).json();
+        if (all.every((c) => c.phase === 'ready' || c.phase === 'failed')) return;
+        await new Promise((r) => setTimeout(r, 100));
+    }
+};
+const ROLES = { roles: { [KID]: 'member', [AUNT]: 'member' } };
+const give = (b, who, conversation, chat, terminal = false) => b.as(OWNER, `/api/operators/${encodeURIComponent(who)}/give`, { body: { conversation, chat, terminal } });
+
+test('its list on the common route: only what it was given, as the list draws it, nothing of the server', async (t) => {
+    const b = await bench(t, ROLES);
+    await give(b, KID, 'family', 'write');
+    const r = await b.as(KID, '/api/conversations');
+    assert.equal(r.status, 200);
+    const list = await r.json();
+    assert.deepEqual(list.map((c) => c.name), ['family']);
+    assert.deepEqual(list[0].parts, { terminal: false, chat: 'write' });
+    for (const k of ['secrets', 'resources', 'ephemeralSecrets', 'wakeups', 'answerer', 'machineUser', 'lists', 'health']) assert.equal(list[0][k], undefined, k);
+    assert.deepEqual(await (await b.as(AUNT, '/api/conversations')).json(), []);
+    /* The administrator's list is as before. */
+    const all = await (await b.as(OWNER, '/api/conversations')).json();
+    assert.ok(all.some((c) => c.name === 'work') && all[0].resources !== undefined);
+});
+
+test('refused by default: every route not in the members\' table, by any method', async (t) => {
+    const b = await bench(t, ROLES);
+    await give(b, KID, 'family', 'write', true);
+    for (const [path, method] of [['/api/resources'], ['/api/secrets'], ['/api/operators'], ['/api/conversations/family/docket'], ['/api/conversations/family/machine'], ['/api/rooms'], ['/api/server/logs'], ['/api/nothing-at-all'], ['/api/conversations/family/talk/react', 'POST'], ['/api/conversations/family/talk/invite', 'POST'], ['/api/conversations/family', 'DELETE']]) {
+        const r = await b.as(KID, path, method ? { method, body: method === 'DELETE' ? undefined : {} } : {});
+        assert.equal(r.status, 403, `${method ?? 'GET'} ${path}`);
+        assert.equal(r.headers.get('x-clavarium-role'), 'member');
+    }
+});
+
+test('a conversation\'s routes by its right on it: read, write, none; what it writes is marked as a member\'s; the chat not turned off by it', async (t) => {
+    const b = await bench(t, ROLES);
+    await give(b, KID, 'family', 'read');
+    assert.equal((await b.as(KID, '/api/conversations/family/talk')).status, 200);
+    assert.equal((await b.as(KID, '/api/conversations/work/talk')).status, 403, 'not given');
+    assert.equal((await b.as(KID, '/api/conversations/family/talk', { body: { text: 'hi' } })).status, 403, 'read only');
+    await give(b, KID, 'family', 'write');
+    await b.as(OWNER, '/api/conversations/family/talk', { body: { on: true } });
+    const said = await b.as(KID, '/api/conversations/family/talk', { body: { text: 'hello from me' } });
+    assert.equal(said.status, 201, await said.clone().text());
+    const thread = await (await b.as(OWNER, '/api/conversations/family/talk')).json();
+    assert.ok(JSON.stringify(thread).includes(`[${KID}, a member] hello from me`));
+    assert.equal((await b.as(KID, '/api/conversations/family/talk', { body: { on: false } })).status, 403);
+});
+
+test('it makes its own conversation on the common route, under its room; refused without one', async (t) => {
+    const b = await bench(t, ROLES);
+    assert.equal((await b.as(KID, '/api/conversations', { body: { title: 'Mine', tool: 'shell' } })).status, 403);
+    await b.as(OWNER, `/api/operators/${encodeURIComponent(KID)}/quota`, { body: { mb: 2048, diskGb: 20, cpus: 2 } });
+    const made = await b.as(KID, '/api/conversations', { body: { title: 'Mine', tool: 'shell', memoryMb: 1024 } });
+    assert.equal(made.status, 201, await made.clone().text());
+    const list = await (await b.as(KID, '/api/conversations')).json();
+    assert.equal(list.find((c) => c.name === 'mine')?.mine, true);
+    for (let i = 0; i < 100 && !(await (await b.as(OWNER, '/api/conversations')).json()).every((c) => c.phase === 'ready' || c.phase === 'failed'); i++) await new Promise((r) => setTimeout(r, 100));
+});

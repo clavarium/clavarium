@@ -1,0 +1,47 @@
+/* WHAT A MEMBER MAY CALL (#431, 29-11): the same routes as an administrator, filtered by the server -- never a
+ * second API to keep in step. One table, here, says which routes a member reaches at all; every other one is
+ * refused, so a route added one day stays closed to members until it is put here on purpose.
+ *
+ * Each line: a method, the route, and what it needs:
+ *   'any'     -- nothing of anyone's: the same answer for every account (the tools that can be chosen);
+ *   'list'    -- answered with what this member may see only (the handler filters, by `request.member`);
+ *   'create'  -- a conversation of its own, under the room an administrator gave it;
+ *   'r' / 'w' / 'x' -- a route of one conversation (its name is the route's first part): that right on it,
+ *                read from the one table of who may do what (grants.mjs), at each request.
+ * Administrators are not looked at here: they reach everything, as before. */
+
+const NAME = '([a-z][a-z0-9-]{0,31})';
+export const MEMBER_ROUTES = Object.freeze([
+    ['GET', /^\/api\/conversations$/, 'list'],
+    ['POST', /^\/api\/conversations$/, 'create'],
+    ['GET', /^\/api\/tools$/, 'any'],
+    ['GET', new RegExp(`^/api/conversations/${NAME}/talk$`), 'r'],
+    ['GET', new RegExp(`^/api/conversations/${NAME}/talk/search$`), 'r'],
+    ['POST', new RegExp(`^/api/conversations/${NAME}/talk$`), 'w'],
+    ['POST', new RegExp(`^/api/conversations/${NAME}/talk/remind$`), 'w'],
+    ['POST', new RegExp(`^/api/conversations/${NAME}/talk/file$`), 'w'],
+]);
+
+/* { ok: false } or { ok: true, need, conversation? }. `rightsOn(name)`: the member's rights on that conversation. */
+export function memberMay(method, pathname, rightsOn) {
+    for (const [m, route, need] of MEMBER_ROUTES) {
+        if (m !== method) continue;
+        const hit = route.exec(pathname);
+        if (!hit) continue;
+        if (need === 'any' || need === 'list' || need === 'create') return { ok: true, need };
+        const conversation = hit[1];
+        return String(rightsOn(conversation) ?? '').includes(need) ? { ok: true, need, conversation } : { ok: false, why: 'This conversation is not shared with you for that.' };
+    }
+    return { ok: false, why: 'This is for administrators.' };
+}
+
+/* What of a conversation a member's list shows: what the list draws, never what is the server's (its keys, its
+   folders, its machine's user, its wake-ups, its answerer). */
+export const MEMBER_FIELDS = Object.freeze(['name', 'title', 'chatName', 'group', 'tool', 'toolLabel', 'phase', 'step', 'progress', 'error', 'asleep', 'stopped', 'owner', 'memoryMb', 'cpus', 'diskGb', 'voiceMark', 'hidden']);
+export function memberView(c, rights, email) {
+    return {
+        ...Object.fromEntries(MEMBER_FIELDS.filter((k) => c[k] !== undefined).map((k) => [k, c[k]])),
+        mine: c.owner === email,
+        parts: { terminal: rights.includes('x'), chat: rights.includes('r') ? (rights.includes('w') ? 'write' : 'read') : null },
+    };
+}

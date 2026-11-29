@@ -189,6 +189,8 @@
  * A request that changes something must come from this site's own pages: the
  * Origin header is compared, and the body must be JSON, which a form on
  * another site cannot send. */
+import { memberView } from './access.mjs';
+import { memberCreate } from './door.mjs';
 import { addMachine } from './sshmachine.mjs';
 import { openCodeConfig } from './catalog.mjs';
 import { writeFileSync } from 'node:fs';
@@ -351,6 +353,15 @@ export async function handleApi(request, response, conversations, headers, resou
         }
         if (request.method === 'GET') {
             if (pathname === '/api/tools') return send(200, conversations.tools()), true;
+            if (pathname === '/api/conversations' && request.member) {
+                /* A member (#431): those it was given and those it made, as the list draws them, nothing of the server's. */
+                const m = request.member;
+                const names = new Set(m.grantsOf().map((g) => g.name));
+                return send(200, conversations.list().filter((c) => names.has(c.name)).map((c) => {
+                    const rights = m.rightsOn(m.key, c.name);
+                    return { ...memberView(c, rights, m.email), talk: rights.includes('r') ? (talk?.brief(c.name) ?? null) : null };
+                })), true;
+            }
             if (pathname === '/api/conversations') {
                 const lists = binders?.given() ?? {};
                 return send(200, conversations.list().map((c) => ({ ...c, lists: lists[c.name] ?? null, resources: resources?.of(c.name) ?? [], secrets: secrets?.of(c.name) ?? [], ephemeralSecrets: secrets?.liveFor(c.name) ?? [], answerer: answerer?.of(c.name) ?? null, wakeups: wakeups?.of(c.name) ?? null, health: health?.of(c.name) ?? null, talk: talk?.brief(c.name) ?? null }))), true;
@@ -574,7 +585,10 @@ export async function handleApi(request, response, conversations, headers, resou
         const attaching = /^\/api\/conversations\/([^/]+)\/talk\/file$/.exec(pathname);
         if (attaching && talk) {
             if (!originOk(request.headers) || request.headers['content-type'] !== 'application/octet-stream') return send(403, { error: 'This request does not come from this site.' }), true;
-            return send(201, await talk.attach(decodeURIComponent(attaching[1]), query.get('name') ?? '', request)), true;
+            const attached = await talk.attach(decodeURIComponent(attaching[1]), query.get('name') ?? '', request);
+            /* A member whose right went while its file came: not given back to it (#431, audit 10 of the door). */
+            if (request.member && !request.member.still()) return send(403, { error: 'This conversation is not shared with you any more.' }), true;
+            return send(201, attached), true;
         }
         /* A file the person attaches in a room (06-11): the same as in a chat, kept in the room. */
         const roomAttaching = /^\/api\/rooms\/([0-9a-f-]{36})\/talk\/file$/.exec(pathname);
@@ -605,6 +619,7 @@ export async function handleApi(request, response, conversations, headers, resou
             if (r && r[2] === '/remove') { rooms.remove(r[1]); return send(200, { removed: r[1] }), true; }
             if (r && r[2] === '/talk') return send(201, await rooms.say(r[1], body?.text, { to: body?.to, files: body?.files })), true;
         }
+        if (pathname === '/api/conversations' && request.member) return send(201, await memberCreate({ conversations, talk, person: request.member, body: body ?? {} })), true;
         if (pathname === '/api/conversations') {
             await conversations.admit?.(body);
             const made = conversations.create(body);
@@ -934,6 +949,18 @@ export async function handleApi(request, response, conversations, headers, resou
         const talking = /^\/api\/conversations\/([^/]+)\/talk(\/invite|\/remind|\/react|\/pin|\/split)?$/.exec(pathname);
         if (talking && talk) {
             const conversation = decodeURIComponent(talking[1]);
+            /* A member (#431): it writes, as a member, and reminds -- nothing else (turning the chat on or off,
+               reacting or answering for the owner, pins); its right looked at again once the body is read
+               (audits 6, 8, 10 of the member's door). */
+            if (request.member) {
+                if (!request.member.still()) return send(403, { error: 'This conversation is not shared with you any more.' }), true;
+                if (talking[2] === '/remind') return send(200, await talk.remind(conversation)), true;
+                if (talking[2] !== undefined || typeof body.on === 'boolean') return send(403, { error: 'This is for administrators.' }), true;
+                const mark = `[${request.member.email}, a member]`;
+                const clean = (t) => String(t ?? '').replace(/[\u200B-\u200F\u2060\uFEFF]/g, '').replace(/[[\uFF3B]/g, '(');
+                const files = Array.isArray(body.files) ? body.files.map((f) => (f && typeof f === 'object' ? { ...f, note: `${mark} ${clean(f.note)}`.trim() } : f)) : body.files;
+                return send(201, await talk.say(conversation, `${mark} ${clean(body.text)}`.trim(), undefined, files, undefined, { quick: false })), true;
+            }
             if (talking[2] === '/invite') return send(200, await talk.invite(conversation, typeof body.lang === 'string' ? body.lang : 'en')), true;
             if (talking[2] === '/remind') return send(200, await talk.remind(conversation, { urgent: body?.urgent === true })), true;
             if (talking[2] === '/react') return send(200, await talk.react(conversation, body.to, body.reaction ?? null)), true;

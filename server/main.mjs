@@ -33,6 +33,7 @@ import { Resources, WORK_TAB } from './resources.mjs';
 import { download } from './files.mjs';
 import { makeGate, makeOriginCheck, readOperators } from './gate.mjs';
 import { People } from './people.mjs';
+import { memberMay } from './access.mjs';
 import { Shortcuts } from './shortcuts.mjs';
 import { hearBox, Dictation } from './voice.mjs';
 import QRCode from 'qrcode';
@@ -280,6 +281,19 @@ function serve(port, conversations, resources, { gate = () => 'local', memberGat
             /* A MEMBER (people.mjs, #419): its own door, and nothing else of this server -- not a page, not an API,
                not a file. A page it held from before (an administrator then) is told, and goes to its own. */
             const member = memberGate(request.headers);
+            /* THE SAME ROUTES AS AN ADMINISTRATOR, FILTERED (#431, 29-11): a member reaches /api only through the one
+               table of access.mjs -- every other route refused -- and the handler is told who it is
+               (`request.member`) to answer with what it may see. */
+            if (member !== undefined && personOf && pathname.startsWith('/api/') && conversations) {
+                const person = personOf(member);
+                const may = memberMay(request.method, pathname, (name) => person.rightsOn(person.key, name));
+                if (!may.ok) { response.writeHead(403, { ...HEADERS, 'x-clavarium-role': 'member', 'content-type': 'application/json; charset=utf-8' }).end(JSON.stringify({ error: may.why })); return; }
+                request.member = { ...person, need: may.need, conversation: may.conversation, still: () => memberGate(request.headers) === member && (may.conversation === undefined || person.rightsOn(person.key, may.conversation).includes(may.need)) };
+                request.stillAllowed = request.member.still;
+                if (await handleApi(request, response, conversations, HEADERS, resources, originOk, shortcuts, voice, sharing, secrets, network, signin, mailboxes, gitReview, platform, answerer, wakeups, alerts, talk, gitAccess, gitKeeper, shelf, health, setup, repair, guide, capacity, updates, instance, certificate, team, reacting, machinesMove, serverLogs, history, events, bundles, wifi, binders, meshcentral, tethers, accounts, groups, catalogue, rooms, machineList)) return;
+                response.writeHead(404, { ...HEADERS, 'content-type': 'application/json; charset=utf-8' }).end(JSON.stringify({ error: 'Not found.' }));
+                return;
+            }
             if (member !== undefined && door && personOf) {
                 if (await handleDoor(request, response, { ...door, person: { ...personOf(member), still: () => memberGate(request.headers) === member } })) return;
                 if (pathname === '/m/manifest.webmanifest' && request.method === 'GET') { sendManifest(response, request.url); return; }
