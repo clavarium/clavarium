@@ -120,3 +120,19 @@ test('a member chooses no folder, key, machine or name of its own: only a title,
     assert.equal(c.owner, KID); assert.equal(c.sharedMachine, undefined); assert.equal(c.group, undefined);
     await settled(b);
 });
+
+test('#431 step 1: its list as the application draws it: its own and those given, with its parts; nothing of the server', async (t) => {
+    const b = await bench(t, ROLES);
+    await b.as(OWNER, `/api/operators/${encodeURIComponent(KID)}/give`, { body: { conversation: 'family', chat: 'write' } });
+    await kidQuota(b, { mb: 4096, diskGb: 40, cpus: 4 });
+    assert.equal((await b.as(KID, '/m/api/conversations', { body: { title: 'Homework', tool: 'shell' } })).status, 201);
+    const list = await (await b.as(KID, '/m/api/conversations')).json();
+    assert.deepEqual(list.map((c) => c.name).sort(), ['family', 'homework']);
+    const fam = list.find((c) => c.name === 'family'); const hw = list.find((c) => c.name === 'homework');
+    assert.deepEqual(fam.parts, { terminal: false, chat: 'write' }); assert.equal(fam.mine, false);
+    assert.deepEqual(hw.parts, { terminal: true, chat: 'write' }); assert.equal(hw.mine, true); assert.equal(hw.owner, KID);
+    for (const c of list) for (const k of ['secrets', 'resources', 'ephemeralSecrets', 'wakeups', 'answerer', 'machineUser', 'lists']) assert.equal(c[k], undefined, `${c.name}.${k}`);
+    /* Another member sees neither. */
+    assert.deepEqual(await (await b.as(AUNT, '/m/api/conversations')).json(), []);
+    await settled(b);
+});
