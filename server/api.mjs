@@ -1142,7 +1142,19 @@ export async function handleApi(request, response, conversations, headers, resou
             if (machine[2] === 'restart') return send(202, await conversations.restart(conversation)), true;
             /* A member, its own conversation (#431): start, stop or cut off (force) its machine -- not its size (that is counted
                against its room: later), its watchdog nor its way down. */
-            if (request.member && !(typeof body?.action === 'string' && ['start', 'stop', 'force'].includes(body.action))) return send(403, { error: 'This is for administrators.' }), true;
+            /* Its size (#431): memory, disk, cores, within the room an administrator gave it for all its own together. */
+            if (request.member && typeof body?.action !== 'string') {
+                const m = request.member; const c = conversations.list().find((x) => x.name === conversation);
+                if (!c || body?.machineMb !== undefined || body?.machineDiskGb !== undefined || body?.machineCpus !== undefined || body?.watchdog !== undefined || body?.escalate !== undefined) return send(403, { error: 'This is for administrators.' }), true;
+                const quota = m.quota(); const used = m.used();
+                const want = { mb: body.memoryMb ?? c.memoryMb ?? 0, diskGb: body.diskGb ?? c.diskGb ?? 0, cpus: body.cpus ?? c.cpus ?? 1 };
+                const was = { mb: c.memoryMb ?? 0, diskGb: c.diskGb ?? 0, cpus: c.cpus ?? 1 };
+                for (const [k, what, unit] of [['mb', 'memory', ' MB'], ['diskGb', 'disk', ' GB'], ['cpus', 'cores', '']]) {
+                    if (!Number.isFinite(Number(want[k]))) return send(400, { error: `Its ${what} is a number.` }), true;
+                    if (quota[k] > 0 && used[k] - was[k] + Number(want[k]) > quota[k]) return send(409, { error: `Not enough ${what} left: ${quota[k] - used[k] + was[k]}${unit} for this conversation, of your ${quota[k]}${unit}.` }), true;
+                }
+            }
+            if (request.member && typeof body?.action === 'string' && !['start', 'stop', 'force'].includes(body.action)) return send(403, { error: 'This is for administrators.' }), true;
             /* One action on its machine, or the owner's choice for its way down (conversations.mjs, machineAction). */
             if (typeof body?.action === 'string') return send(202, await conversations.machineAction(conversation, body.action)), true;
             if (typeof body?.escalate === 'boolean') return send(200, conversations.setStopEscalate(conversation, body.escalate)), true;
