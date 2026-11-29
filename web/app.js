@@ -8688,6 +8688,10 @@
        Chat & voice, Automatic, Diagnostics, Advanced: the same names in the same order on every settings page -- one
        shown at a time. The one last shown is kept on this device. A tab whose group has nothing to show is hidden,
        the order of the others unchanged. While a search is typed, every group is searched and shown (CSS). */
+    /* A MEMBER'S SETTINGS (#431): only what concerns it -- this screen of its own (theme, text, sounds); the
+       server's chapters are the administrators' (and refused to it by the server anyway). */
+    const MEMBER_CHAPTERS = new Set(['settings-ch-screen']);
+    if (MEMBER_PAGE) for (const d of document.querySelectorAll('#settings details.chapter')) if (!MEMBER_CHAPTERS.has(d.id)) d.hidden = true;
     function settingsTabs(sheet) {
         const nav = sheet?.querySelector('.settings-tabs'); if (!nav) return;
         const buttons = [...nav.querySelectorAll('button[data-group]')];
@@ -8704,7 +8708,9 @@
         /* Hidden: a tab whose chapters are all hidden (Usage, Administrators on this machine alone...). */
         const refresh = () => {
             if (sheet.dataset.searching === 'on') return;
-            for (const b of buttons) { const g = groupOf(b.dataset.group); b.hidden = !g || ![...g.querySelectorAll('details.chapter')].some((d) => !d.hidden); }
+            /* Written only when it changes: setting `hidden` again to the same value is a mutation too, and this runs
+               from the observer below -- a loop that froze a member's page (29-11). */
+            for (const b of buttons) { const g = groupOf(b.dataset.group); const h = !g || ![...g.querySelectorAll('details.chapter')].some((d) => !d.hidden); if (b.hidden !== h) b.hidden = h; }
             if (buttons.find((b) => b.dataset.group === sheet.dataset.tab)?.hidden) show(buttons.find((b) => !b.hidden)?.dataset.group ?? buttons[0].dataset.group, { keep: false });
         };
         for (const b of buttons) b.addEventListener('click', () => { show(b.dataset.group); b.focus(); });
@@ -8916,7 +8922,7 @@
         void paintChatWindow().catch(() => {});
         const [platform, saved] = await Promise.all([fetch(`${API}/platform`).then((r) => r.json()).catch(() => ({})), fetch(`${API}/shortcuts`).then((r) => r.json()).catch(() => [])]);
         const list = $('settings-shortcuts'); list.replaceChildren();
-        for (const shortcut of saved) {
+        for (const shortcut of Array.isArray(saved) ? saved : []) {
             const row = document.createElement('div'); row.className = 'list-item';
             const label = document.createElement('div'); label.className = 'set-what';
             const name = document.createElement('b'); name.textContent = shortcut.label;
