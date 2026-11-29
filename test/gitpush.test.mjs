@@ -726,3 +726,27 @@ test('the list known at once changes nothing of Send: it fetches afresh and refu
     /* Now the reference knows: the known list says the branch must be looked at again. */
     assert.equal((await b.review.known('site')).rows[0].state, 'unknown');
 });
+
+test('#430: sent automatically, the commit that was checked goes even when the agent committed again meanwhile; the newer ones wait their turn; shown to a person, not', async (t) => {
+    const b = bench(t);
+    b.commit('README.md', '# site\n', 'Start');
+    b.review.setRemote('site', { url: b.remote });
+    const base = (await b.review.outgoing('site')).head;
+    await b.review.push('site', { head: base });
+    const checked = b.commit('a.txt', 'a\n', 'Checked one');
+    assert.equal((await b.review.outgoing('site')).head, checked);
+    const newer = b.commit('b.txt', 'b\n', 'Came during its checks');
+    /* Shown to a person: what was shown, exactly, or nothing. */
+    await assert.rejects(b.review.push('site', { head: checked }), (e) => e.kind === 'agent-moved');
+    /* Automatic: the checked commit goes, the newer one stays for the next turn. */
+    const sent = await b.review.send('site', { branch: 'main', head: checked, target: 'main', remoteTip: base, auto: true, allow: () => true });
+    assert.equal(sent.ok, true);
+    assert.equal(git(b.remote, 'rev-parse', 'refs/heads/main'), checked, 'exactly the checked commit, not the newer one');
+    assert.notEqual(git(b.remote, 'rev-parse', 'refs/heads/main'), newer);
+    /* A commit no longer in the branch (rewritten by the agent) is never sent. */
+    git(b.work, 'reset', '--quiet', '--hard', checked);
+    const gone = b.commit('c.txt', 'c\n', 'Will be rewritten');
+    git(b.work, 'reset', '--quiet', '--hard', checked);
+    b.commit('d.txt', 'd\n', 'Another way');
+    await assert.rejects(b.review.send('site', { branch: 'main', head: gone, target: 'main', remoteTip: checked, auto: true, allow: () => true }), (e) => e.kind === 'agent-moved');
+});

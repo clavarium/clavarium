@@ -494,7 +494,7 @@ export async function handleApi(request, response, conversations, headers, resou
             if (pathname === '/api/wifi/scan' && wifi) return send(200, await wifi.scan()), true;
             if (pathname === '/api/meshcentral' && meshcentral) return send(200, await meshcentral.status()), true;
             /* Each account with its role and, for a member, the conversations it was given (#419). */
-            if (pathname === '/api/operators') return send(200, team ? { operators: team.list().map((o) => ({ ...o, role: team.people?.roleOf(o.email) ?? 'admin', ...(team.people?.roleOf(o.email) === 'member' ? { given: team.grants?.of(`person:${o.email}`, 'conversation').map((g) => ({ name: g.name, rights: g.rights })) ?? [] } : {}) })), me: identity, defaultRole: team.people?.defaultRole?.() ?? 'admin' } : { local: true }), true;
+            if (pathname === '/api/operators') return send(200, team ? { operators: team.list().map((o) => ({ ...o, role: team.people?.roleOf(o.email) ?? 'admin', ...(team.people?.roleOf(o.email) === 'member' ? { given: team.grants?.of(`person:${o.email}`, 'conversation').map((g) => ({ name: g.name, rights: g.rights })) ?? [], quota: team.people?.quotaOf?.(o.email) ?? null } : {}) })), me: identity, defaultRole: team.people?.defaultRole?.() ?? 'admin' } : { local: true }), true;
             if (pathname === '/api/binder/people' && binders) return send(200, { people: binders.people(identity), changes: `${BOOT}:${binders.changes()}` }), true;
             if (pathname === '/api/certificate' && certificate) return send(200, await certificate.about({ fresh: query.get('fresh') === '1' })), true;
             /* This server's disk and memory (capacity.mjs): everything for Settings; only whether it is high for the list. */
@@ -829,6 +829,14 @@ export async function handleApi(request, response, conversations, headers, resou
             else team.grants.give(`person:${email}`, `conversation:${name}`, rights);
             team.people.changed?.();
             return send(200, { given: team.grants.of(`person:${email}`, 'conversation').map((g) => ({ name: g.name, rights: g.rights })) }), true;
+        }
+        /* The memory a member's own conversations may take together (29-11): 0, it makes none. */
+        const quota = /^\/api\/operators\/([^/]{3,200})\/quota$/.exec(pathname);
+        if (quota && team?.people) {
+            const email = decodeURIComponent(quota[1]).trim().toLowerCase();
+            if (!team.list().some((o) => o.email === email)) throw new Refusal(404, 'No such account.');
+            team.people.setQuota(email, { mb: body.mb, diskGb: body.diskGb, cpus: body.cpus });
+            return send(200, { operators: team.people.list() }), true;
         }
         const op = /^\/api\/operators\/([^/]{3,200})\/(password|disable|enable|remove)$/.exec(pathname);
         if (op && team) {

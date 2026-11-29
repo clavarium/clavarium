@@ -715,6 +715,12 @@ export class GitKeeper {
            conversation to make them: asked again under the lock by the send. */
         if (!remoteTip && !s.create) return once('create', { what: `Not sent: ${b} does not exist on the remote, and ${conversation} may not create branches by itself.`, ai: `${plain(b)} was not sent: it does not exist on the remote, and only the owner can make it` }), false;
         if (s.checks) {
+            /* Said once per commit (#430): what is not online yet, and why -- the agent and its owner see the
+               true state instead of guessing; what comes meanwhile goes at the next turn. */
+            if (held.checking?.get(b) !== tip.id) {
+                (held.checking ??= new Map()).set(b, tip.id);
+                this.#say(name, [conversation], { kind: 'checking', text: `Not online yet: ${name} → ${b} (${tip.id.slice(0, 7)}) is being checked before it is sent; commits made meanwhile go next.`, topic: 'Checking', brief: b });
+            }
             const checks = await this.#check(name, { head: tip.id, branch: b, target: b, remoteTip }, conversation);
             if (checks.status !== 'passed') {
                 /* Its machine did not run them: tried again later, when it may. */
@@ -739,6 +745,8 @@ export class GitKeeper {
             if (sent.already) { this.#log(name, { branch: b, head: tip.id, conversation, ok: true, what: `Already on the remote: ${b}.` }, { sent: true, by: conversation }); return true; }
             this.#log(name, { branch: b, head: tip.id, conversation, ok: true, what: `Sent automatically for ${conversation}: ${sent.commits} commit(s) to ${sent.branch}${sent.made ? ' (a new branch)' : ''}, ${checked}.${sent.note ? ` ${sent.note}` : ''}` }, { sent: true, by: conversation });
             if (alert) this.#tell(`${name}: sent to ${sent.branch}`, `${sent.commits} commit(s), automatically for ${conversation}, ${checked}.`);
+            /* Its agent knows it is online (#430): one line, it no longer has to guess or look. */
+            this.#toAgent(name, `${sent.branch} is online: ${commitsOf(sent.commits)} sent (${tip.id.slice(0, 7)}), ${checked}`, conversation);
             this.#say(name, [conversation], { kind: 'sent', text: `Sent: ${name} → ${sent.branch}, ${commitsOf(sent.commits)}${sent.made ? ', a new branch' : ''}${s.checks ? '' : ', no checks'}.`, topic: 'Sent', brief: sent.branch, actions: seeCommits(name, sent.head, sent.base, sent.commits) });
             return true;
         } catch (error) {

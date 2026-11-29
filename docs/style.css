@@ -222,6 +222,8 @@ h2.sec{font-size:1rem;text-transform:uppercase;letter-spacing:.06em;color:var(--
 .play{position:relative;max-width:330px;margin:0 auto}
 .playbtn{position:absolute;inset:0;margin:auto;width:72px;height:72px;border-radius:50%;border:0;background:rgba(0,0,0,.6);color:#fff;font-size:28px;cursor:pointer}
 .play.on .playbtn{display:none}
+.pausebtn{display:none;position:absolute;top:4%;right:3%;z-index:2;padding:.5em .9em;border:0;border-radius:999px;background:rgba(0,0,0,.6);color:#fff;font:600 .95rem/1 inherit;font-family:inherit;cursor:pointer;gap:.4em;align-items:center}
+.play.on .pausebtn{display:flex}
 
 /* On a computer, the phone-format films sit in a phone's frame (21-11). */
 @media (min-width:700px){video.demo{box-sizing:border-box;border:10px solid #15171a;border-radius:34px;max-width:340px}}

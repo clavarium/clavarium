@@ -400,6 +400,10 @@ export async function startHome({ port, host, dataDir, mntDir = dataDir, gitRese
             grantsOf: () => grants.of(subject).filter((g) => g.type === 'conversation'),
             rightsOn: (_key, name) => grants.rightsOf(subject, `conversation:${name}`),
             conversationOf: (wanted) => { const m = mine(); if (wanted === undefined || wanted === '') return m[0]; return m.includes(wanted) ? wanted : undefined; },
+            /* ITS OWN CONVERSATIONS (29-11): the memory an administrator lets them take together, and what they take. */
+            quota: () => team.people?.quotaOf?.(email) ?? { mb: 0, diskGb: 0, cpus: 0 },
+            used: () => all.list().filter((c) => c.owner === email).reduce((n, c) => ({ mb: n.mb + (c.memoryMb ?? 0), diskGb: n.diskGb + (c.diskGb ?? 0), cpus: n.cpus + (c.cpus ?? 1) }), { mb: 0, diskGb: 0, cpus: 0 }),
+            own: (name) => grants.give(subject, `conversation:${name}`, 'rwx'),
         };
     } : null;
     /* Folder-style boxes the owner drops assets into, to tidy the views and hand a whole box at once (groups.mjs). */

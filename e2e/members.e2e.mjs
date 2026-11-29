@@ -49,8 +49,13 @@ test('an administrator gives a member one conversation; the member sees that one
     assert.deepEqual(admin.errors, []);
 
     /* The member, on a desktop and a phone, light and dark. */
-    for (const [viewport, scheme] of [[{ width: 1280, height: 800 }, 'light'], [{ width: 390, height: 800 }, 'dark']]) {
+    /* Its chat on, so that the pictures show what a member really uses (28-11). */
+    if (SHOTS) await admin.page.evaluate(async () => fetch('/api/conversations/family/talk', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ on: true }) }));
+    /* Every screen, both themes (28-11): computer, tablet, phone. */
+    const screens = [{ width: 1280, height: 800 }, { width: 820, height: 1100 }, { width: 390, height: 800 }];
+    for (const [viewport, scheme] of screens.flatMap((v) => [[v, 'light'], [v, 'dark']])) {
         const kid = await as(KID, viewport, scheme);
+        if (SHOTS) await kid.page.addInitScript((t) => { try { localStorage.setItem('clavarium-theme', t); } catch { /* none */ } }, scheme);
         await kid.page.goto(`${base}/`);
         await until('its own page', async () => new URL(kid.page.url()).pathname === '/m/');
         await until('Family shown', async () => /family|Family/.test(await kid.page.locator('#name').innerText()));
@@ -64,4 +69,74 @@ test('an administrator gives a member one conversation; the member sees that one
         assert.deepEqual(kid.errors, [], `${viewport.width} ${scheme}`);
         await kid.page.context().close();
     }
+});
+
+test('an administrator gives a member room; the member makes its own conversation, marked with its name for the administrator', { skip: SKIP }, async (t) => {
+    const { chromium } = await import(`${PW}/index.mjs`);
+    const dir = mkdtempSync(join(tmpdir(), 'clv-members-own-e2e-'));
+    writeFileSync(join(dir, 'conversations.json'), JSON.stringify([{ name: 'work', tool: 'shell', memoryMb: 768, phase: 'ready', work: 'kept', chatName: 'Work' }]));
+    writeFileSync(join(dir, 'people.json'), JSON.stringify({ admins: [OWNER], members: [KID] }));
+    const server = await startHome({ port: 0, host: ['true'], dataDir: dir, operators: [OWNER, KID] });
+    const base = `http://127.0.0.1:${server.address().port}`;
+    const browser = await chromium.launch();
+    t.after(async () => { await browser.close(); server.close(); rmSync(dir, { recursive: true, force: true }); });
+    const as = async (who, viewport = { width: 1280, height: 800 }, colorScheme = 'light') => {
+        const context = await browser.newContext({ viewport, colorScheme, extraHTTPHeaders: { 'x-forwarded-email': who } });
+        const page = await context.newPage();
+        const errors = []; page.on('pageerror', (e) => errors.push(e.message));
+        if (SHOTS) await page.addInitScript((th) => { try { localStorage.setItem('clavarium-theme', th); } catch { /* none */ } }, colorScheme);
+        return { page, errors };
+    };
+    const until = async (what, fn, ms = 15_000) => { const end = Date.now() + ms; for (;;) { if (await fn().catch(() => false)) return; if (Date.now() > end) throw new Error(`never happened: ${what}`); await new Promise((r) => setTimeout(r, 150)); } };
+
+    /* Nothing given, no room: told to ask. */
+    const first = await as(KID);
+    await first.page.goto(`${base}/m/`);
+    await until('told to ask', async () => /Ask an administrator/.test(await first.page.locator('body').innerText()));
+    await first.page.context().close();
+
+    /* The administrator gives it 4 GB, 40 GB, 2 cores. */
+    const admin = await as(OWNER);
+    await admin.page.goto(`${base}/?open=settings&at=operators`);
+    const row = admin.page.locator('#operators-rows .op-room');
+    await until('its room offered', async () => (await row.count()) === 1);
+    assert.equal(await row.locator('select.op-room-mb').inputValue(), '0');
+    assert.equal(await row.locator('select.op-room-disk').isVisible(), false, 'disk and cores only once it has memory');
+    await row.locator('select.op-room-mb').selectOption('4096');
+    await until('disk shown', async () => admin.page.locator('#operators-rows .op-room select.op-room-disk').isVisible());
+    await admin.page.locator('#operators-rows .op-room select.op-room-cpus').selectOption('2');
+    await until('kept', async () => (await (await admin.page.request.get(`${base}/api/operators`)).json()).operators.find((o) => o.email === KID).quota?.cpus === 2);
+    if (SHOTS) await admin.page.locator('#settings-ch-operators').screenshot({ path: join(SHOTS, 'own-admin-room.png') });
+
+    /* The member, with nothing yet: its form at once; on every screen it fits. */
+    const screens = [{ width: 1280, height: 800 }, { width: 820, height: 1100 }, { width: 390, height: 800 }];
+    for (const [viewport, scheme] of screens.flatMap((v) => [[v, 'light'], [v, 'dark']])) {
+        const kid = await as(KID, viewport, scheme);
+        await kid.page.goto(`${base}/m/`);
+        await until('its form', async () => kid.page.locator('#others-new').isVisible());
+        assert.match(await kid.page.locator('#new-left').innerText(), /4 GB RAM · 40 GB disk · 2 cores/);
+        assert.equal(await kid.page.locator('#others-add').isVisible(), false, 'no pasted link for a member');
+        assert.equal(await kid.page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, 'nothing wider than the screen');
+        if (SHOTS) await kid.page.screenshot({ path: join(SHOTS, `own-member-new-${viewport.width}-${scheme}.png`) });
+        assert.deepEqual(kid.errors, [], `${viewport.width} ${scheme}`);
+        await kid.page.context().close();
+    }
+    const kid = await as(KID, { width: 390, height: 800 });
+    await kid.page.goto(`${base}/m/`);
+    await until('its form', async () => kid.page.locator('#others-new').isVisible());
+    await kid.page.locator('#new-title').fill('My homework');
+    await kid.page.locator('#new-mb').selectOption({ index: 0 });
+    await kid.page.locator('#new-go').click();
+    await until('its conversation shown', async () => /my-homework|My homework/i.test(await kid.page.locator('#name').innerText()), 30_000);
+    if (SHOTS) await kid.page.screenshot({ path: join(SHOTS, 'own-member-made-390.png') });
+    assert.deepEqual(kid.errors, []);
+
+    /* The administrator sees it, with the member's name. */
+    await admin.page.goto(`${base}/`);
+    const mark = admin.page.locator('.kit-chip', { hasText: 'kid' });
+    await until('marked with its name', async () => (await mark.count()) > 0, 20_000);
+    if (SHOTS) await admin.page.screenshot({ path: join(SHOTS, 'own-admin-list.png') });
+    assert.deepEqual(admin.errors, []);
+    /* Built before the bench goes. */
+    await until('built', async () => (await (await admin.page.request.get(`${base}/api/conversations`)).json()).every((c) => c.phase === 'ready' || c.phase === 'failed'), 30_000);
 });

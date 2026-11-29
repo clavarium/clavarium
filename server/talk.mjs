@@ -164,6 +164,8 @@ export const LEVELS = Object.freeze(['needs-you', 'news', 'trace']);
 export const RESTART_ASKED = 'restart-asked';
 export const EVENT_LEVELS = Object.freeze({
     sent: 'news',
+    /* A branch waiting for its checks before it goes (#430, 29-11): a trace, shown when one asks. */
+    checking: 'trace',
     'room-hops': 'news',
     refused: 'needs-you',
     'sent-by-hand': 'news',

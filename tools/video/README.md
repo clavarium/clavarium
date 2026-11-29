@@ -37,6 +37,10 @@ Each film is played on a fresh end-to-end bench (`e2e/bench.mjs`): the real serv
 Parley and Tether. The VM manager and the agents are stand-ins, so a film says so on the site
 ("Demo: invented data, scripted agents").
 
+## Voice and sound
+
+Every film is checked by Inès, the voice and sound director: [personas/video/ines.md](../../personas/video/ines.md).
+
 ## At a release
 
 Run `make.mjs` with no name, watch each film once (the pointer lands on what is said, nothing overflows,
