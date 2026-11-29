@@ -195,3 +195,18 @@ test('step 2: its own folders -- made, listed (only its own, only its conversati
     assert.equal((await b.as(KID, '/api/resources/notes/remove', { body: {} })).status, 200);
     assert.equal((await (await b.as(OWNER, '/api/resources')).json()).some((r) => r.name === 'notes'), false);
 });
+
+test('step 2: the files of its own folder (listed, written); never another\'s folder nor a conversation\'s work it may not use', async (t) => {
+    const b = await bench(t, ROLES);
+    await give(b, KID, 'family', 'write');
+    assert.equal((await b.as(KID, '/api/resources', { body: { name: 'notes' } })).status, 201);
+    mkdirSync(join(b.dir, 'resources', 'notes'), { recursive: true }); /* the bench's stand-in host makes no folder */
+    assert.equal((await b.as(KID, '/api/files?r=notes&p=')).status, 200);
+    const up = await fetch(`${b.base}/api/files/import?r=notes&p=&name=a.txt`, { method: 'POST', headers: { 'x-forwarded-email': KID, origin: ORIGIN, 'content-type': 'application/octet-stream' }, body: 'hello' });
+    assert.equal(up.status, 201, await up.clone().text());
+    assert.ok(JSON.stringify(await (await b.as(KID, '/api/files?r=notes&p=')).json()).includes('a.txt'));
+    assert.equal((await b.as(KID, '/api/files?r=photos&p=')).status, 403, 'the administrators\' folder');
+    assert.equal((await b.as(AUNT, '/api/files?r=notes&p=')).status, 403, 'another member\'s');
+    assert.equal((await b.as(KID, '/api/files?r=work&c=family&p=')).status, 403, 'the chat alone is not the work folder');
+    assert.equal((await b.as(KID, '/api/files/download?r=photos&p=beach.txt')).status, 403);
+});

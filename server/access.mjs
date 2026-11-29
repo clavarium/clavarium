@@ -9,6 +9,7 @@
  *   'own'     -- what is kept per person (its desk), read and written under its own name only;
  *   'owner'   -- a route of one conversation it owns (it made it, or it was made its own);
  *   'asset-owner' -- a route of one asset it owns (its own folder);
+ *   'files'   -- the files of a folder: which folder it may reach is decided where it is chosen (api.mjs, attached);
  *   'r' / 'w' / 'x' -- a route of one conversation (its name is the route's first part): that right on it,
  *                read from the one table of who may do what (grants.mjs), at each request.
  * Administrators are not looked at here: they reach everything, as before. */
@@ -43,6 +44,10 @@ export const MEMBER_ROUTES = Object.freeze([
     ['POST', /^\/api\/resources$/, 'create'],
     ['POST', new RegExp(`^/api/resources/${NAME}/remove$`), 'asset-owner'],
     ['POST', new RegExp(`^/api/conversations/${NAME}/resources$`), 'owner'],
+    /* The files of its own folders and of its conversations' work (checked where the folder is chosen: api.mjs). */
+    ['GET', /^\/api\/files$/, 'files'],
+    ['GET', /^\/api\/files\/(download|page|thumb|text)$/, 'files'],
+    ['POST', /^\/api\/files\/(import|make|move|remove|rename|save)$/, 'files'],
 ]);
 
 /* { ok: false } or { ok: true, need, conversation? }. `rightsOn(name)`: the member's rights on that conversation. */
@@ -51,7 +56,7 @@ export function memberMay(method, pathname, rightsOn, owns = () => false, ownsAs
         if (m !== method) continue;
         const hit = route.exec(pathname);
         if (!hit) continue;
-        if (need === 'any' || need === 'list' || need === 'create' || need === 'own') return { ok: true, need };
+        if (need === 'any' || need === 'list' || need === 'create' || need === 'own' || need === 'files') return { ok: true, need };
         const conversation = hit[1];
         if (need === 'asset-owner') return ownsAsset(conversation) ? { ok: true, need, asset: conversation } : { ok: false, why: 'Only its owner does that.' };
         if (need === 'owner') return owns(conversation) ? { ok: true, need, conversation } : { ok: false, why: 'Only its owner does that.' };

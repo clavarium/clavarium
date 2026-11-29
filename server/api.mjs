@@ -248,6 +248,16 @@ export async function handleApi(request, response, conversations, headers, resou
     /* A sign-in, said once in a while for the same person (events.mjs). */
     events?.seen(identity);
     const attached = (need) => {
+        /* A MEMBER (#431 step 2): its own folders; the work folder of a conversation it owns or was given the terminal
+           of (its files are the terminal's anyway); nothing else, whatever the address says. */
+        if (request.member) {
+            const m = request.member;
+            if (query.get('r') === WORK_TAB) {
+                const c = conversations.list().find((x) => x.name === query.get('c'));
+                if (!c || !(c.owner === m.email || m.rightsOn(m.key, c.name).includes('x'))) throw new Refusal(403, 'This conversation\'s files are not yours.');
+            } else if (!m.ownsAsset(query.get('r') ?? '')) throw new Refusal(403, 'This folder is not yours.');
+            if (!m.still()) throw new Refusal(403, 'This account may not use this page now.');
+        }
         /* The conversation's own work folder, when the server keeps it. */
         if (query.get('r') === WORK_TAB && resources) {
             const c = conversations.list().find((x) => x.name === query.get('c'));
