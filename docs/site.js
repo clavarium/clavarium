@@ -103,6 +103,14 @@ document.querySelectorAll('.play').forEach(function (box) {
   /* Paused or ended: the big button comes back, so the state is plain; a tap on the film pauses it (phones hide their controls while it plays). */
   v.addEventListener('pause', function () { box.classList.remove('on'); });
   v.addEventListener('click', function (e) { if (!v.paused && box.classList.contains('explainer-play') && e.offsetY < v.clientHeight * 0.78) { e.preventDefault(); v.pause(); } });
+  /* A pause button of its own while it plays (29-11): on a tablet or a phone, the player's bar may have none,
+     and a tap only shows the bar. */
+  if (box.classList.contains('explainer-play')) {
+    var pz = document.createElement('button'); pz.type = 'button'; pz.className = 'pausebtn'; pz.setAttribute('aria-label', 'Pause the explainer');
+    pz.innerHTML = '<span aria-hidden="true">&#10074;&#10074;</span> Pause';
+    pz.addEventListener('click', function (e) { e.stopPropagation(); v.pause(); });
+    box.appendChild(pz);
+  }
 });
 
   /* Every film says what it is: invented data, scripted agents. */
