@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Tethers } from '../server/tethers.mjs';
 import { handleApi } from '../server/api.mjs';
-import { readAgenda, windowOf, startOf, todayIn, eventsOfText, eventOf, EVENTS_MAX, DAYS_MAX } from '../server/agenda.mjs';
+import { readAgenda, listCalendars, windowOf, startOf, todayIn, eventsOfText, eventOf, EVENTS_MAX, DAYS_MAX } from '../server/agenda.mjs';
 
 const CAL = { id: 'calendar-someone-example-com', title: 'Agenda — someone@example.com (Microsoft)', kind: 'calendar', connector: 'calendar', config: { provider: 'microsoft', user: 'someone@example.com' }, secrets: { refresh: 'oauth-microsoft-someone' } };
 const BOX = { id: 'mail-someone-example-com', title: 'Mail', kind: 'mail', connector: 'mail', config: { user: 'someone@example.com' } };
@@ -157,4 +157,16 @@ test('a cancelled meeting is marked: Tether says so, or its title does as calend
     assert.equal(eventOf({ ...at, title: 'Grooming', cancelled: true }).cancelled, true);
     assert.equal(eventOf({ ...at, title: 'Point de syncro', show: 'free' }).cancelled, false, 'free is not cancelled');
     assert.equal(eventOf({ ...at, title: 'Pourquoi un rendez-vous est annulé: retour' }).cancelled, false, 'only a leading word');
+});
+
+test('which calendar (29-11): the account\'s calendars listed; the agenda read from the one chosen; an older Tether: none, quietly', async (t) => {
+    const cals = [{ id: 'main@example.com', name: 'Me', main: true }, { id: 'team@example.org', name: 'Team', owner: 'boss@example.com' }, { name: 'no id' }];
+    const { tethers, asked } = world(t, (a) => (a.calendar === undefined && !('from' in a) ? { text: 'x', size: 1, data: { calendars: cals } } : { text: TEXT, size: TEXT.length }));
+    const got = await listCalendars(tethers, { target: CAL.id }, { who: OWNER });
+    assert.deepEqual(got.calendars.map((c) => [c.id, c.main]), [['main@example.com', true], ['team@example.org', false]]);
+    await readAgenda(tethers, { target: CAL.id, from: '2026-11-16', to: '2026-11-23', calendar: 'team@example.org' }, { who: OWNER });
+    assert.equal(asked.at(-1).verb, 'calendar.list'); assert.equal(asked.at(-1).a.calendar, 'team@example.org');
+    const old = world(t, () => { throw new Error('calendar.calendars is not done by this connector'); });
+    assert.deepEqual((await listCalendars(old.tethers, { target: CAL.id }, { who: OWNER })).calendars, []);
+    await assert.rejects(listCalendars(tethers, { target: BOX.id }, { who: OWNER }), (e) => e.status === 404);
 });

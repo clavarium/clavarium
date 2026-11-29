@@ -6442,11 +6442,14 @@
     };
     const dayWords = (day) => new Date(`${day}T12:00:00Z`).toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
     const hourOf = (time) => (time && time.length > 10 ? time.slice(11, 16) : '');
+    /* WHICH CALENDAR OF THE ACCOUNT (29-11): target -> a calendar id (its own or one shared with it); none: the main one. */
+    const agendaCal = new Map();
     async function agendaRead(target, from, { fresh = false } = {}) {
-        const key = `${target}|${from}`;
+        const calendar = agendaCal.get(target) ?? '';
+        const key = `${target}|${calendar}|${from}`;
         const kept = agendaKept.get(key);
         if (kept && !fresh && (kept.pending || Date.now() - kept.at < AGENDA_KEEP_MS)) return kept.pending ?? kept.answer;
-        const pending = post(`${API}/tether/agenda`, { target, from, to: dayAdd(from, AGENDA_DAYS) })
+        const pending = post(`${API}/tether/agenda`, { target, from, to: dayAdd(from, AGENDA_DAYS), ...(calendar ? { calendar } : {}) })
             .then((answer) => { agendaKept.set(key, { at: Date.now(), answer }); return answer; })
             .catch((error) => { agendaKept.delete(key); return { error: error.message || uiSaid('set-ag-failed', 'The calendar could not be read.') }; });
         agendaKept.set(key, { at: Date.now(), pending });
@@ -6860,7 +6863,19 @@
         /* Today: back to this week; already there, read again. */
         const today = btn(uiSaid('set-ag-today', 'Today'), uiSaid('set-ag-today', 'Today'), () => { const was = agendaFrom.has(target.id); agendaFrom.delete(target.id); void agendaFill(holder, target.id, { fresh: !was }); });
         const next = btn('›', uiSaid('set-ag-next', 'Next week'), () => move(7));
-        const bar = el('div', 'ag-bar'); bar.append(prev, today, next);
+        /* Which calendar: shown when the account has more than one (its own and those shared with it), as a mailbox's folder. */
+        const pick = el('select', 'mv-folder ag-cal'); pick.hidden = true; pick.setAttribute('aria-label', uiSaid('set-ag-cal', 'Calendar'));
+        pick.addEventListener('change', () => { if (pick.value) agendaCal.set(target.id, pick.value); else agendaCal.delete(target.id); void agendaFill(holder, target.id); });
+        void peekRead(`calendars|${target.id}`, 'calendars', { target: target.id }, '').then((got) => {
+            const cals = got?.calendars ?? [];
+            if (cals.length < 2 || !pick.isConnected) return;
+            for (const c of cals) {
+                const o = el('option', '', c.main ? `${c.name} (${uiSaid('set-ag-cal-main', 'main')})` : `${c.name}${c.owner && c.owner !== 'you' ? ` · ${c.owner}` : ''}`);
+                o.value = c.main ? '' : c.id; pick.append(o);
+            }
+            pick.value = agendaCal.get(target.id) ?? ''; pick.hidden = false;
+        });
+        const bar = el('div', 'ag-bar'); bar.append(pick, prev, today, next);
         queueMicrotask(() => { void agendaFill(holder, target.id); });
         return { title: uiSaid('set-ag-title', 'Agenda'), extra: [bar], body: [holder], cls: 'as-agenda-part' };
     }
