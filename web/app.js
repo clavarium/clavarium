@@ -791,6 +791,18 @@
         if (keyboardSeen && keyboardWanted) { keyboardSeen = false; keyboardWanted = false; applyKeyboard(); }
     };
     window.visualViewport?.addEventListener('resize', watchViewport);
+    /* THE PAGE HELD TO WHAT IS SEEN (30-11, a tablet): a browser that lays its keyboard OVER the page (it does not take
+       the "resizes-content" hint) left the page its full height and slid it up to show the field -- its top out of
+       sight, the field half under the keys. The page is then made as tall as what is seen, and kept at its top. */
+    const holdToSeen = () => {
+        const vv = window.visualViewport;
+        if (!vv || Math.abs(vv.scale - 1) > 0.01) return;
+        const covered = innerHeight - vv.height > 80;
+        if (covered) { document.documentElement.style.setProperty('--seen-h', `${Math.round(vv.height)}px`); if (scrollY || vv.offsetTop) scrollTo(0, 0); }
+        else document.documentElement.style.removeProperty('--seen-h');
+    };
+    window.visualViewport?.addEventListener('resize', holdToSeen);
+    window.visualViewport?.addEventListener('scroll', holdToSeen);
     watchViewport();
     applyKeyboard();
     $('kbd').addEventListener('click', () => {
