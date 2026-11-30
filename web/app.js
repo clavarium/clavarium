@@ -798,8 +798,11 @@
         const vv = window.visualViewport;
         if (!vv || Math.abs(vv.scale - 1) > 0.01) return;
         const covered = innerHeight - vv.height > 80;
-        if (covered) { document.documentElement.style.setProperty('--seen-h', `${Math.round(vv.height)}px`); if (scrollY || vv.offsetTop) scrollTo(0, 0); }
-        else document.documentElement.style.removeProperty('--seen-h');
+        const root = document.documentElement.style;
+        /* What is seen may also be slid down inside the page (a finger drags it, or the browser follows the field): the
+           page follows it, so nothing blank shows under it (30-11). */
+        if (covered) { root.setProperty('--seen-h', `${Math.round(vv.height)}px`); root.setProperty('--seen-top', `${Math.round(vv.offsetTop + scrollY)}px`); }
+        else { root.removeProperty('--seen-h'); root.removeProperty('--seen-top'); }
     };
     window.visualViewport?.addEventListener('resize', holdToSeen);
     window.visualViewport?.addEventListener('scroll', holdToSeen);

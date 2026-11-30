@@ -119,9 +119,11 @@ test('the chat screen: parley installed by the server from /tools, the tool asks
     const screen = await me.screen();
     assert.equal(screen.split('You have a new message').length - 1, 1, 'once, though two messages wait');
     assert.equal(screen.includes('Keep it under two pages'), false, 'what was written is not typed');
-    const sent = readFileSync(vmLog, 'utf8').split('\n').filter((l) => /^(info|exec) clv-helper/.test(l));
+    /* Since 0.2.484 the line is typed by ONE tmux command into its pane (a scrolled-back pane left first, the line and
+       its Enter together): that, and nothing else -- the machine is not asked about, nothing else is sent into it. */
+    const sent = readFileSync(vmLog, 'utf8').split('\n').filter((l) => /^(info|exec) clv-helper/.test(l)).filter((l) => !/^exec clv-helper -- tmux -L clavarium\b/.test(l));
     delete process.env.FAKE_VM_LOG;
-    assert.deepEqual(sent, [], 'the machine is not asked about, and nothing is sent into it, to type that line');
+    assert.deepEqual(sent, [], 'the machine is not asked about, and nothing but the typed line is sent into it');
     /* The tool reads: the answer to its question, and the message; then says what it does now. */
     await me.page.locator('#view-terminal').click();
     await me.type('clear; parley read; parley doing "counting the late orders"; echo doing');
