@@ -23,7 +23,7 @@ const AGENTS = {
     gemini: { bin: 'gemini', settings: '.gemini/settings.json' },
 };
 const CASES = ['all', 'missing', 'crashes', 'silent', 'broken'];
-const SECONDS = 15;
+const SECONDS = 25;
 /* A tool (MCP) made up: it says hello, and one tool. */
 const TOOL = `#!/usr/bin/env node
 require('readline').createInterface({ input: process.stdin }).on('line', (l) => { let m; try { m = JSON.parse(l); } catch { return; }
@@ -54,6 +54,8 @@ for (const [id, agent] of Object.entries(AGENTS)) {
             const tmux = (...a) => spawnSync('tmux', ['-L', sock, ...a], { encoding: 'utf8', env, timeout: 10_000 });
             tmux('-f', '/dev/null', 'new-session', '-d', '-s', 'main', '-x', '120', '-y', '40', '-c', work, `sh "${LAUNCH}/${id}.sh" ask ${agent.bin} 2>"${dir}/err"; echo "ENDED $?" > "${dir}/ended"; sleep 60`);
             for (let i = 0; i < SECONDS && !existsSync(join(dir, 'ended')); i += 1) await wait(1000);
+            /* Nothing on its screen yet: some lay out their own files at a first start (Codex, 20 s and more after a start refused). */
+            for (let i = 0; i < 45 && !existsSync(join(dir, 'ended')) && !String(tmux('capture-pane', '-p', '-t', 'main').stdout ?? '').trim(); i += 1) await wait(1000);
             const screen = String(tmux('capture-pane', '-p', '-t', 'main').stdout ?? '').split('\n').map((l) => l.trim()).filter(Boolean);
             const ended = existsSync(join(dir, 'ended')) ? readFileSync(join(dir, 'ended'), 'utf8').trim() : '';
             /* Up, but only to say that its settings cannot be read (Claude Code, Vibe): not started. */

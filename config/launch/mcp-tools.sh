@@ -56,3 +56,7 @@ mcp_warn() {
     fi
     return 0
 }
+# Every tool's name, and the JSON that takes them all out (the safety net of start-agent.sh).
+_name() { printf '%s ' "$1"; }
+mcp_names() { each_tool _name; }
+mcp_json_none() { _s=''; printf '{'; for _n in $(mcp_names); do printf '%s"%s":null' "$_s" "$_n"; _s=','; done; printf '}'; }

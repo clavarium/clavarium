@@ -9,6 +9,9 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadTools, readTools } from '../server/tools.mjs';
 
+/* Run on a machine of a conversation, a launcher told its REAL docket what these tests make fail (30-11). */
+process.env.DOCKET_DIR = join(tmpdir(), 'clv-no-docket');
+process.env.CLAVARIUM_START_SOON = '2';
 const LAUNCH = fileURLToPath(new URL('../config/launch', import.meta.url));
 function home(t) {
     const dir = mkdtempSync(join(tmpdir(), 'clv-launch-'));
@@ -314,3 +317,50 @@ test('a tool missing: the agent starts, and is told once in its docket, again on
     for (const f of readdirSync(LAUNCH)) writeFileSync(join(broken, f), f === 'mcp-tools.sh' ? 'each_tool() { if [' : readFileSync(join(LAUNCH, f)), { mode: 0o755 });
     for (const f of ['claude-code.sh', 'codex.sh', 'vibe.sh', 'opencode.sh', 'gemini.sh']) assert.match((await run(f, broken)).stderr, /starts without them/, f);
 });
+
+/* THE SAFETY NETS OF A START (30-11, config/launch/start-agent.sh): made-up agents, the five launchers. */
+const NETS = { 'claude-code': ['claude', '.claude.json'], codex: ['codex', '.codex/config.toml'], vibe: ['vibe', '.vibe/config.toml'], opencode: ['opencode', '.config/opencode/opencode.json'], gemini: ['gemini', '.gemini/settings.json'] };
+const netBench = (t, id) => {
+    const dir = home(t); const bin = join(dir, 'bin'); const docket = join(dir, '.docket'); const node = join(dir, 'node');
+    for (const d of [bin, docket, node]) mkdirSync(d); symlinkSync(process.execPath, join(node, 'node'));
+    const put = (n, body) => writeFileSync(join(bin, n), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+    put('tether-mcp', 'exit 0'); put('docket', `echo "$*" >> "${dir}/said"`); put('claude', 'exit 0');
+    const file = join(dir, NETS[id][1]); mkdirSync(dirname(file), { recursive: true });
+    const runs = () => (existsSync(join(dir, 'runs')) ? readFileSync(join(dir, 'runs'), 'utf8').split('\n').filter(Boolean) : []);
+    const start = (body, soon = '2') => { rmSync(join(dir, 'runs'), { force: true }); put('agent', `echo "run $*" >> "${dir}/runs"\nF="${file}"\n${body}`);
+        const r = spawnSync('sh', [join(LAUNCH, `${id}.sh`), 'full', 'agent', 'a b'], { env: { HOME: dir, PATH: `${bin}:${node}:/usr/bin:/bin`, PARLEY_DIR: join(dir, 'nochat'), DOCKET_DIR: docket, CLAVARIUM_START_SOON: soon }, encoding: 'utf8', timeout: 60_000 });
+        spawnSync('sleep', ['0.4']); return r; };
+    const said = () => (existsSync(join(dir, 'said')) ? readFileSync(join(dir, 'said'), 'utf8') : '');
+    const aside = () => readdirSync(dirname(file)).filter((f) => f.startsWith(`${file.split('/').pop()}.broken-`));
+    return { dir, file, start, runs, said, aside };
+};
+for (const id of Object.keys(NETS)) {
+    test(`${id}: a start that goes well, ends late, or is ended by somebody is run once, its exit code given as it is (30-11)`, (t) => {
+        const b = netBench(t, id);
+        for (const [body, code] of [['exit 0', 0], ['sleep 3; exit 7', 7], ['exit 143', 143]]) { const r = b.start(body); assert.equal(r.status, code, r.stderr); assert.deepEqual(b.runs(), ['run a b'], body); }
+        assert.equal(b.said(), ''); assert.deepEqual(b.aside(), []);
+    });
+    test(`${id}: in error at once with its tools, it is started again without them, and told; its settings untouched else (30-11)`, (t) => {
+        const b = netBench(t, id);
+        const r = b.start(id === 'claude-code' ? `[ $(wc -l < "${b.dir}/runs") -ge 2 ] || exit 5; sleep 3` : 'grep -q tether-mcp "$F" && exit 5; sleep 3');
+        assert.equal(r.status, 0, r.stderr); assert.equal(b.runs().length, 2); assert.match(b.said(), /started again without your tools/); assert.deepEqual(b.aside(), []);
+    });
+    test(`${id}: its settings the cause: the last good ones are back, the others kept beside; not the cause: they are put back (30-11)`, (t) => {
+        const b = netBench(t, id); const toml = b.file.endsWith('.toml');
+        writeFileSync(b.file, toml ? 'model = "mine"\n' : '{"model": "mine"}');
+        assert.equal(b.start('sleep 4').status, 0); assert.match(readFileSync(`${b.file}.good`, 'utf8'), /mine/, 'kept once it runs');
+        /* It refuses them, whatever the reason (here a word it does not know). */
+        writeFileSync(b.file, toml ? 'model = "BAD"\n' : '{"model": "BAD"}');
+        const r = b.start('grep -q BAD "$F" && exit 9; sleep 3');
+        assert.equal(r.status, 0, r.stderr); assert.match(readFileSync(b.file, 'utf8'), /mine/);
+        assert.equal(b.aside().length, 1); assert.match(readFileSync(join(dirname(b.file), b.aside()[0]), 'utf8'), /BAD/, 'never erased'); assert.match(b.said(), /last good copy is back/);
+        /* It fails whatever its settings: three starts, no more, and they are as they were. */
+        writeFileSync(b.file, toml ? 'model = "other"\n' : '{"model": "other"}');
+        assert.equal(b.start('exit 9').status, 9); assert.equal(b.runs().length, 3); assert.match(readFileSync(b.file, 'utf8'), /other/); assert.equal(b.aside().length, 1);
+    });
+    test(`${id}: settings that cannot be read, no good copy yet: it starts, they are kept beside (30-11)`, (t) => {
+        const b = netBench(t, id); writeFileSync(b.file, '{ "half": [ = \n');
+        const r = b.start('grep -q half "$F" 2>/dev/null && exit 1; sleep 3');
+        assert.equal(r.status, 0, r.stderr); assert.equal(b.aside().length, 1); assert.match(readFileSync(join(dirname(b.file), b.aside()[0]), 'utf8'), /half/);
+    });
+}

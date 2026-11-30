@@ -15,6 +15,9 @@ case "$mode" in
     *) echo "launch: the first argument is full or ask" >&2; exit 64 ;;
 esac
 [ $# -gt 0 ] || { echo "launch: no command to run" >&2; exit 64; }
+here="$(dirname "$0")"
+if sh -n "$here/start-agent.sh" 2>/dev/null; then . "$here/start-agent.sh"; settings_guard .claude.json json; fi   # its safety nets; without them, it starts all the same
+tools_off() { for n in $(mcp_names); do claude mcp remove --scope user "$n" >/dev/null 2>&1; done; }
 node "$(dirname "$0")/json-set.mjs" .claude/settings.json "$keys" \
     || echo "launch: the settings of Claude Code were not changed: it may ask before acting" >&2
 # ITS FIRST QUESTIONS ANSWERED BEFORE THEY ARE ASKED (02-11): the welcome (theme, tips) taken as seen, and its
@@ -26,7 +29,6 @@ node "$(dirname "$0")/json-set.mjs" .claude.json '{"hasCompletedOnboarding": tru
 # the session never restarted. Declared once, by Claude Code itself (its other servers kept); an older
 # declaration (the relay alone) is replaced.
 # Looked for in its settings first, since asking Claude Code takes seconds. Nothing stops the start.
-here="$(dirname "$0")"
 if sh -n "$here/mcp-tools.sh" 2>/dev/null; then . "$here/mcp-tools.sh"; fi   # the tools, the same for every agent; without it, the agent starts all the same
 tool() {   # NAME FOLDER COMMAND ARGS...
     [ $# -gt 1 ] || return 0   # not here: what it has is left as it is
@@ -60,4 +62,5 @@ node "$(dirname "$0")/screen-watch.mjs" \
     'notice:(update|updated|installed)[^\n]{0,80}restart=Your tool was updated: when nothing runs, touch /work/.parley/restart-asked to take it up.' \
     </dev/null >/dev/null 2>&1 &
 mcp_warn || echo "launch: its tools could not be read: it starts without them" >&2
+command -v start_agent >/dev/null 2>&1 && start_agent "$@"
 exec "$@"
