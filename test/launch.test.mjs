@@ -263,7 +263,54 @@ test('every AI of config/tools.json has its launcher, and each gives its tools t
     for (const x of agents) {
         assert.ok(x.launch, `${x.id}: no launcher -- its tools would not be given to it, nor taken up without a restart`);
         const text = readFileSync(join(LAUNCH, x.launch), 'utf8');
-        assert.match(text, /mcp-sock\.sh/, `${x.id}: its tools not through the relay`);
-        for (const tool of ['parley-mcp', 'docket-mcp', 'tether-mcp']) assert.ok(text.includes(tool), `${x.id}: ${tool} not given`);
+        assert.match(text, /^[^#]*\. "\$here\/mcp-tools\.sh"/m, `${x.id}: not the common list of tools`);
+        /* The list is in ONE place (30-11): no launcher names a tool's command itself. */
+        for (const line of text.split('\n').filter((l) => !l.trim().startsWith('#'))) assert.doesNotMatch(line, /(parley|docket|tether)-mcp/, `${x.id}: names a tool itself`);
     }
+    const list = readFileSync(join(LAUNCH, 'mcp-tools.sh'), 'utf8');
+    for (const tool of ['parley-mcp', 'docket-mcp', 'tether-mcp']) assert.ok(list.includes(tool), tool);
+});
+
+test('the list of tools missing: every agent starts all the same (30-11)', (t) => {
+    const dir = home(t); const alone = join(dir, 'launch'); mkdirSync(alone);
+    for (const f of readdirSync(LAUNCH)) if (f !== 'mcp-tools.sh') writeFileSync(join(alone, f), readFileSync(join(LAUNCH, f)), { mode: 0o755 });
+    for (const f of ['claude-code.sh', 'codex.sh', 'vibe.sh', 'opencode.sh', 'gemini.sh']) {
+        const r = spawnSync('sh', [join(alone, f), 'full', 'echo', 'started'], { env: { ...process.env, HOME: dir, PARLEY_DIR: join(dir, 'nochat') }, encoding: 'utf8' });
+        assert.match(r.stdout, /started/, `${f}: ${r.stderr}`);
+    }
+});
+
+test('json-set never writes a null, even in an object not there yet (30-11: OpenCode and Gemini refuse to start on one)', (t) => {
+    const dir = home(t);
+    assert.equal(jsonSet(dir, 'new.json', '{"mcp": {"a": null, "b": {"c": null, "d": 1}}}').status, 0);
+    assert.deepEqual(JSON.parse(readFileSync(join(dir, 'new.json'), 'utf8')), { mcp: { b: { d: 1 } } });
+    /* The launchers on a home with nothing in it and no tool installed: no null either. */
+    const nodeDir = join(dir, 'node'); mkdirSync(nodeDir); symlinkSync(process.execPath, join(nodeDir, 'node'));
+    for (const [f, file] of [['opencode.sh', '.config/opencode/opencode.json'], ['gemini.sh', '.gemini/settings.json']]) {
+        assert.equal(spawnSync('sh', [join(LAUNCH, f), 'full', 'true'], { env: { HOME: dir, PATH: `${nodeDir}:/usr/bin:/bin`, PARLEY_DIR: join(dir, 'nochat') } }).status, 0);
+        assert.doesNotMatch(readFileSync(join(dir, file), 'utf8'), /null/, f);
+    }
+});
+
+test('a tool missing: the agent starts, and is told once in its docket, again only when what is missing changes; a broken list too never stops it (30-11)', async (t) => {
+    const dir = home(t); const bin = join(dir, 'bin'); mkdirSync(bin); const nodeDir = join(dir, 'node'); mkdirSync(nodeDir); symlinkSync(process.execPath, join(nodeDir, 'node'));
+    const said = join(dir, 'said.txt'); const docket = join(dir, '.docket'); mkdirSync(docket);
+    const put = (n, body = 'exit 0') => writeFileSync(join(bin, n), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+    put('docket', `echo "$*" >> "${said}"`); put('claude');
+    const run = async (f, at = LAUNCH) => {
+        const r = spawnSync('sh', [join(at, f), 'full', 'echo', 'started'], { env: { HOME: dir, PATH: `${bin}:${nodeDir}:/usr/bin:/bin`, PARLEY_DIR: join(dir, 'nochat'), DOCKET_DIR: docket }, encoding: 'utf8' });
+        assert.match(r.stdout, /started/, `${f}: ${r.stderr}`); await new Promise((ok) => setTimeout(ok, 300)); return r;
+    };
+    const told = () => (existsSync(said) ? readFileSync(said, 'utf8').split('\n').filter(Boolean) : []);
+    for (const f of ['claude-code.sh', 'codex.sh', 'vibe.sh', 'opencode.sh', 'gemini.sh']) {
+        rmSync(said, { force: true }); rmSync(join(dir, '.clavarium-tools-missing'), { force: true }); rmSync(join(bin, 'tether-mcp'), { force: true });
+        assert.match((await run(f)).stderr, /starts without: tether/, f);
+        await run(f);
+        assert.equal(told().length, 1, `${f}: once`); assert.match(told()[0], /missing at your start: tether\./, f);
+        put('tether-mcp'); await run(f); assert.equal(told().length, 1, `${f}: back, nothing to say`);
+        rmSync(join(bin, 'tether-mcp')); await run(f); assert.equal(told().length, 2, `${f}: missing again, said again`);
+    }
+    const broken = join(dir, 'launch'); mkdirSync(broken);
+    for (const f of readdirSync(LAUNCH)) writeFileSync(join(broken, f), f === 'mcp-tools.sh' ? 'each_tool() { if [' : readFileSync(join(LAUNCH, f)), { mode: 0o755 });
+    for (const f of ['claude-code.sh', 'codex.sh', 'vibe.sh', 'opencode.sh', 'gemini.sh']) assert.match((await run(f, broken)).stderr, /starts without them/, f);
 });

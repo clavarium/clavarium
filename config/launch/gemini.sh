@@ -5,15 +5,11 @@
 mode="$1"; shift
 case "$mode" in full|ask) ;; *) echo "launch: the first argument is full or ask" >&2; exit 64 ;; esac
 [ $# -gt 0 ] || { echo "launch: no command to run" >&2; exit 64; }
-here="$(dirname "$0")"; relay="$here/mcp-sock.sh"
-chat="${PARLEY_DIR:-/work/.parley}"; docket="/work/.docket"; tether="/work/.tether"
+here="$(dirname "$0")"
+if sh -n "$here/mcp-tools.sh" 2>/dev/null; then . "$here/mcp-tools.sh"; fi   # the tools, the same for every agent; without it, the agent starts all the same
 # ITS TOOLS (MCP) in its settings (~/.gemini/settings.json, "mcpServers"), the rest kept, each through the relay;
 # a tool not installed is taken out.
-entry() { printf '{"command":"sh","args":["%s","%s","--dir","%s"]}' "$relay" "$1" "$2"; }
-p=null; d=null; t=null
-if [ -f "$chat/server.mjs" ] && command -v parley-mcp >/dev/null 2>&1; then p="$(entry parley-mcp "$chat")"; fi
-if [ -f "$chat/server.mjs" ] && command -v docket-mcp >/dev/null 2>&1; then d="$(entry docket-mcp "$docket")"; fi
-if command -v tether-mcp >/dev/null 2>&1; then t="$(entry tether-mcp "$tether")"; fi
-node "$here/json-set.mjs" .gemini/settings.json "{\"mcpServers\":{\"parley\":$p,\"docket\":$d,\"tether\":$t}}" \
+node "$here/json-set.mjs" .gemini/settings.json "{\"mcpServers\":$(mcp_json args)}" \
     || echo "launch: Gemini has not its tools (MCP): their commands still work" >&2
+mcp_warn || echo "launch: its tools could not be read: it starts without them" >&2
 exec "$@"

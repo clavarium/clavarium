@@ -26,8 +26,10 @@ node "$(dirname "$0")/json-set.mjs" .claude.json '{"hasCompletedOnboarding": tru
 # the session never restarted. Declared once, by Claude Code itself (its other servers kept); an older
 # declaration (the relay alone) is replaced.
 # Looked for in its settings first, since asking Claude Code takes seconds. Nothing stops the start.
-relay="$(dirname "$0")/mcp-sock.sh"
+here="$(dirname "$0")"
+if sh -n "$here/mcp-tools.sh" 2>/dev/null; then . "$here/mcp-tools.sh"; fi   # the tools, the same for every agent; without it, the agent starts all the same
 tool() {   # NAME FOLDER COMMAND ARGS...
+    [ $# -gt 1 ] || return 0   # not here: what it has is left as it is
     name="$1"; folder="$2"; shift 2
     if grep -q "\"$folder\"" "$HOME/.claude.json" 2>/dev/null && grep -q "mcp-sock.sh" "$HOME/.claude.json" 2>/dev/null \
         && node -e 'const d=require(process.argv[1]);const s=d.mcpServers?.[process.argv[2]];const a=JSON.stringify(s?.args??[]);process.exit(a.includes("mcp-sock.sh")&&a.includes(JSON.stringify(process.argv[3]))?0:1)' "$HOME/.claude.json" "$name" "$1" 2>/dev/null; then return 0; fi
@@ -35,18 +37,8 @@ tool() {   # NAME FOLDER COMMAND ARGS...
     claude mcp add --scope user "$name" -- sh "$relay" "$@" >/dev/null 2>&1 \
         || echo "launch: $name was not given to Claude Code as tools: the command $name still works" >&2
 }
-# Parley, the chat of the conversation, when it has one: the version installed on the machine (parley-mcp),
-# else the copy beside the chat.
 chat="${PARLEY_DIR:-/work/.parley}"
-if [ -f "$chat/server.mjs" ]; then
-    if command -v parley-mcp >/dev/null 2>&1; then tool parley "$chat" parley-mcp --dir "$chat"; else tool parley "$chat" node "$chat/server.mjs" --dir "$chat"; fi
-fi
-# Its docket, with its chat: what woke it, to say done or failed; the reminders it sets itself.
-docket="/work/.docket"
-if [ -f "$chat/server.mjs" ] && command -v docket-mcp >/dev/null 2>&1; then tool docket "$docket" docket-mcp --dir "$docket"; fi
-# Its tether: the accesses it was given (a mailbox, a calendar, a folder, a machine over SSH).
-tether="/work/.tether"
-if command -v tether-mcp >/dev/null 2>&1; then tool tether "$tether" tether-mcp --dir "$tether"; fi
+each_tool tool
 # ITS PULSE: Claude Code's own hooks say to the chat that it acts, and when its turn ends, so that
 # the person sees "Working..." while it works without a word (parley pulse; nothing posted).
 if [ -f "$chat/server.mjs" ]; then
@@ -67,4 +59,5 @@ node "$(dirname "$0")/screen-watch.mjs" \
     'code:Paste code here' \
     'notice:(update|updated|installed)[^\n]{0,80}restart=Your tool was updated: when nothing runs, touch /work/.parley/restart-asked to take it up.' \
     </dev/null >/dev/null 2>&1 &
+mcp_warn || echo "launch: its tools could not be read: it starts without them" >&2
 exec "$@"

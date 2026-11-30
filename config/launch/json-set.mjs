@@ -23,7 +23,9 @@ try { data = JSON.parse(readFileSync(at, 'utf8')); } catch (error) {
 if (!data || typeof data !== 'object' || Array.isArray(data)) { console.error(`json-set: ${file} is not a JSON object: left as it is`); process.exit(3); }
 const was = JSON.stringify(data);
 const plain = (v) => v && typeof v === 'object' && !Array.isArray(v);
-const merge = (into, from) => { for (const [k, v] of Object.entries(from)) { if (v === null) delete into[k]; else if (plain(v) && plain(into[k])) merge(into[k], v); else into[k] = v; } };
+const merge = (into, from) => { for (const [k, v] of Object.entries(from)) { if (v === null) delete into[k]; else if (plain(v)) { if (!plain(into[k])) into[k] = {}; merge(into[k], v); } else into[k] = v; } };
+/* (30-11) An object not there yet is merged too, never put as given: its nulls were written as they are, and OpenCode
+   and Gemini refuse to start on a null tool (tried on the real ones). */
 merge(data, keys);
 if (JSON.stringify(data) !== was) {
     mkdirSync(dirname(at), { recursive: true, mode: 0o700 });
