@@ -6,9 +6,10 @@ mode="$1"; shift
 case "$mode" in full|ask) ;; *) echo "launch: the first argument is full or ask" >&2; exit 64 ;; esac
 [ $# -gt 0 ] || { echo "launch: no command to run" >&2; exit 64; }
 here="$(dirname "$0")"
-if [ -f "$here/mcp-tools.sh" ]; then . "$here/mcp-tools.sh"; fi   # the tools, the same for every agent; without it, the agent starts all the same
+if sh -n "$here/mcp-tools.sh" 2>/dev/null; then . "$here/mcp-tools.sh"; fi   # the tools, the same for every agent; without it, the agent starts all the same
 # ITS TOOLS (MCP) in its settings (~/.gemini/settings.json, "mcpServers"), the rest kept, each through the relay;
 # a tool not installed is taken out.
 node "$here/json-set.mjs" .gemini/settings.json "{\"mcpServers\":$(mcp_json args)}" \
     || echo "launch: Gemini has not its tools (MCP): their commands still work" >&2
+mcp_warn || echo "launch: its tools could not be read: it starts without them" >&2
 exec "$@"

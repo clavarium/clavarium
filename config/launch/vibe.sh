@@ -6,7 +6,7 @@ mode="$1"; shift
 case "$mode" in full|ask) ;; *) echo "launch: the first argument is full or ask" >&2; exit 64 ;; esac
 [ $# -gt 0 ] || { echo "launch: no command to run" >&2; exit 64; }
 here="$(dirname "$0")"
-if [ -f "$here/mcp-tools.sh" ]; then . "$here/mcp-tools.sh"; fi   # the tools, the same for every agent; without it, the agent starts all the same
+if sh -n "$here/mcp-tools.sh" 2>/dev/null; then . "$here/mcp-tools.sh"; fi   # the tools, the same for every agent; without it, the agent starts all the same
 # ITS KEY: a secret named MISTRAL_API_KEY given to the conversation is in its environment; Vibe reads it
 # there, and asks nothing. Without it, Vibe asks for it in its terminal at its first start.
 # ITS TOOLS (MCP) in its settings (~/.vibe/config.toml), a block of their own, each through the relay.
@@ -19,4 +19,5 @@ node "$here/screen-watch.mjs" \
     --tool vibe \
     'notice:(new version|update) (is )?available[^\n]{0,120}=Your tool has an update: when nothing runs, touch /work/.parley/restart-asked to take it up.' \
     </dev/null >/dev/null 2>&1 &
+mcp_warn || echo "launch: its tools could not be read: it starts without them" >&2
 exec "$@"

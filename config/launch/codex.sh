@@ -6,7 +6,7 @@ mode="$1"; shift
 case "$mode" in full|ask) ;; *) echo "launch: the first argument is full or ask" >&2; exit 64 ;; esac
 [ $# -gt 0 ] || { echo "launch: no command to run" >&2; exit 64; }
 here="$(dirname "$0")"
-if [ -f "$here/mcp-tools.sh" ]; then . "$here/mcp-tools.sh"; fi   # the tools, the same for every agent; without it, the agent starts all the same
+if sh -n "$here/mcp-tools.sh" 2>/dev/null; then . "$here/mcp-tools.sh"; fi   # the tools, the same for every agent; without it, the agent starts all the same
 # ITS SETTINGS (~/.codex/config.toml), in a block of their own, the rest kept: its work folder trusted (no
 # question at its first start), and its tools (MCP) each through the relay -- a tool updated on the
 # machine taken up between two requests, never a restart.
@@ -24,4 +24,5 @@ node "$here/screen-watch.mjs" \
     'link:https://chatgpt\.com/\S*auth\S*' \
     'notice:update available[^\n]{0,120}=Your tool has an update: when nothing runs, touch /work/.parley/restart-asked to take it up.' \
     </dev/null >/dev/null 2>&1 &
+mcp_warn || echo "launch: its tools could not be read: it starts without them" >&2
 exec "$@"

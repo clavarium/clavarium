@@ -38,3 +38,21 @@ _toml() {
     printf 'command = "sh"\nargs = [%s]\n' "$(mcp_list "$relay" "$@")"
 }
 mcp_toml() { _shape="$1"; each_tool _toml; }
+# A TOOL MISSING NEVER KEEPS AN AGENT FROM STARTING (the owner, 30-11): it starts with the others, and is told, once per
+# change of what is missing -- in its docket, as an update is (and in its terminal). A chat that is off is not a missing tool.
+_absent() {
+    [ $# -eq 1 ] || return 0
+    case "$1" in parley) ;; docket) if [ -f "$chat/server.mjs" ]; then _gone="$_gone docket"; fi ;; *) _gone="$_gone $1" ;; esac
+}
+mcp_warn() {
+    _gone=''; each_tool _absent; _gone="${_gone# }"
+    _seen="$HOME/.clavarium-tools-missing"
+    if [ -z "$_gone" ]; then rm -f "$_seen" 2>/dev/null; return 0; fi
+    echo "launch: not here, the agent starts without: $_gone" >&2
+    [ "$(cat "$_seen" 2>/dev/null)" = "$_gone" ] && return 0
+    { printf '%s\n' "$_gone" > "$_seen"; } 2>/dev/null
+    if command -v docket >/dev/null 2>&1 && [ -d "${DOCKET_DIR:-/work/.docket}" ]; then
+        timeout 10 docket remind --in 1m "Tools missing at your start: $_gone. Work without; tell the person if you need them." --dir "${DOCKET_DIR:-/work/.docket}" </dev/null >/dev/null 2>&1 &
+    fi
+    return 0
+}

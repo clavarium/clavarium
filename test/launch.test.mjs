@@ -291,3 +291,26 @@ test('json-set never writes a null, even in an object not there yet (30-11: Open
         assert.doesNotMatch(readFileSync(join(dir, file), 'utf8'), /null/, f);
     }
 });
+
+test('a tool missing: the agent starts, and is told once in its docket, again only when what is missing changes; a broken list too never stops it (30-11)', async (t) => {
+    const dir = home(t); const bin = join(dir, 'bin'); mkdirSync(bin); const nodeDir = join(dir, 'node'); mkdirSync(nodeDir); symlinkSync(process.execPath, join(nodeDir, 'node'));
+    const said = join(dir, 'said.txt'); const docket = join(dir, '.docket'); mkdirSync(docket);
+    const put = (n, body = 'exit 0') => writeFileSync(join(bin, n), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+    put('docket', `echo "$*" >> "${said}"`); put('claude');
+    const run = async (f, at = LAUNCH) => {
+        const r = spawnSync('sh', [join(at, f), 'full', 'echo', 'started'], { env: { HOME: dir, PATH: `${bin}:${nodeDir}:/usr/bin:/bin`, PARLEY_DIR: join(dir, 'nochat'), DOCKET_DIR: docket }, encoding: 'utf8' });
+        assert.match(r.stdout, /started/, `${f}: ${r.stderr}`); await new Promise((ok) => setTimeout(ok, 300)); return r;
+    };
+    const told = () => (existsSync(said) ? readFileSync(said, 'utf8').split('\n').filter(Boolean) : []);
+    for (const f of ['claude-code.sh', 'codex.sh', 'vibe.sh', 'opencode.sh', 'gemini.sh']) {
+        rmSync(said, { force: true }); rmSync(join(dir, '.clavarium-tools-missing'), { force: true }); rmSync(join(bin, 'tether-mcp'), { force: true });
+        assert.match((await run(f)).stderr, /starts without: tether/, f);
+        await run(f);
+        assert.equal(told().length, 1, `${f}: once`); assert.match(told()[0], /missing at your start: tether\./, f);
+        put('tether-mcp'); await run(f); assert.equal(told().length, 1, `${f}: back, nothing to say`);
+        rmSync(join(bin, 'tether-mcp')); await run(f); assert.equal(told().length, 2, `${f}: missing again, said again`);
+    }
+    const broken = join(dir, 'launch'); mkdirSync(broken);
+    for (const f of readdirSync(LAUNCH)) writeFileSync(join(broken, f), f === 'mcp-tools.sh' ? 'each_tool() { if [' : readFileSync(join(LAUNCH, f)), { mode: 0o755 });
+    for (const f of ['claude-code.sh', 'codex.sh', 'vibe.sh', 'opencode.sh', 'gemini.sh']) assert.match((await run(f, broken)).stderr, /starts without them/, f);
+});
