@@ -7,6 +7,8 @@ mode="$1"; shift
 case "$mode" in full|ask) ;; *) echo "launch: the first argument is full or ask" >&2; exit 64 ;; esac
 [ $# -gt 0 ] || { echo "launch: no command to run" >&2; exit 64; }
 here="$(dirname "$0")"
+if sh -n "$here/start-agent.sh" 2>/dev/null; then . "$here/start-agent.sh"; settings_guard .config/opencode/opencode.json; fi   # its safety nets; without them, it starts all the same
+tools_off() { node "$here/json-set.mjs" .config/opencode/opencode.json "{\"mcp\":$(mcp_json_none)}"; }
 if sh -n "$here/mcp-tools.sh" 2>/dev/null; then . "$here/mcp-tools.sh"; fi   # the tools, the same for every agent; without it, the agent starts all the same
 # ITS TOOLS (MCP) in its settings (~/.config/opencode/opencode.json, "mcp"), the rest kept, each through the
 # relay: a tool updated on the machine taken up between two requests, never a restart. A tool not installed
@@ -17,4 +19,5 @@ node "$here/json-set.mjs" .config/opencode/opencode.json "{\"\$schema\":\"https:
 # ("signin.screen", --tool opencode).
 node "$here/screen-watch.mjs" --tool opencode </dev/null >/dev/null 2>&1 &
 mcp_warn || echo "launch: its tools could not be read: it starts without them" >&2
+command -v start_agent >/dev/null 2>&1 && start_agent "$@"
 exec "$@"

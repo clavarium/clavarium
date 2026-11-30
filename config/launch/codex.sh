@@ -6,6 +6,9 @@ mode="$1"; shift
 case "$mode" in full|ask) ;; *) echo "launch: the first argument is full or ask" >&2; exit 64 ;; esac
 [ $# -gt 0 ] || { echo "launch: no command to run" >&2; exit 64; }
 here="$(dirname "$0")"
+if sh -n "$here/start-agent.sh" 2>/dev/null; then . "$here/start-agent.sh"; settings_guard .codex/config.toml; fi   # its safety nets; without them, it starts all the same
+tools_off() { node "$here/toml-block.mjs" .codex/config.toml tools '[projects."/work"]
+trust_level = "trusted"'; }
 if sh -n "$here/mcp-tools.sh" 2>/dev/null; then . "$here/mcp-tools.sh"; fi   # the tools, the same for every agent; without it, the agent starts all the same
 # ITS SETTINGS (~/.codex/config.toml), in a block of their own, the rest kept: its work folder trusted (no
 # question at its first start), and its tools (MCP) each through the relay -- a tool updated on the
@@ -25,4 +28,5 @@ node "$here/screen-watch.mjs" \
     'notice:update available[^\n]{0,120}=Your tool has an update: when nothing runs, touch /work/.parley/restart-asked to take it up.' \
     </dev/null >/dev/null 2>&1 &
 mcp_warn || echo "launch: its tools could not be read: it starts without them" >&2
+command -v start_agent >/dev/null 2>&1 && start_agent "$@"
 exec "$@"
