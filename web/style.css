@@ -24,6 +24,9 @@ body { height: var(--seen-h, 100dvh); padding: env(safe-area-inset-top, 0) 0 env
 /* The page itself never wider than the screen (30-11, a tablet could be panned sideways): whatever is too wide scrolls or
    is cut inside its own box; clip makes no scroll box of its own, so nothing inside changes. */
 html, body { overflow-x: clip; }
+/* With a keyboard laid over the page, the document too is as tall as what is seen (30-11: the body was, the page under
+   it still scrolled the keyboard's height). */
+html[style*="--seen-h"] body { transform: translateY(var(--seen-top, 0px)); }
 [hidden] { display: none !important; }
 button { font: 600 .8125rem var(--sans); color: var(--ink); background: var(--button); border: 1px solid var(--line); border-radius: 8px; padding: 7px 11px; cursor: pointer; }
 /* The normal button (03-11, the charter, his choice "C"): an outline, its words grey -- the main one stays
