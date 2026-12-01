@@ -797,15 +797,26 @@
     const holdToSeen = () => {
         const vv = window.visualViewport;
         if (!vv || Math.abs(vv.scale - 1) > 0.01) return;
-        const covered = innerHeight - vv.height > 80;
+        /* While a field is written in on a touch screen, what is seen decides, to the pixel: a keyboard's row of suggestions
+           is only some 33 px (01-12: it was left under an 80 px threshold, and the field half under it), and the page's
+           own unit (dvh) may not have followed yet. Else, only a keyboard still there. */
+        const a = document.activeElement;
+        const writing = touchScreen && a && (a.matches('textarea, input, select') || a.isContentEditable);
+        const held = document.documentElement.style.getPropertyValue('--seen-h') !== '';
+        const covered = innerHeight - vv.height > (writing ? 1 : 80) || (writing && (held || document.body.getBoundingClientRect().height > vv.height + 1));
         const root = document.documentElement.style;
         /* What is seen may also be slid down inside the page (a finger drags it, or the browser follows the field): the
            page follows it, so nothing blank shows under it (30-11). */
-        if (covered) { root.setProperty('--seen-h', `${Math.round(vv.height)}px`); root.setProperty('--seen-top', `${Math.round(vv.offsetTop + scrollY)}px`); }
+        if (covered) { root.setProperty('--seen-h', `${Math.round(Math.min(vv.height, innerHeight))}px`); root.setProperty('--seen-top', `${Math.round(vv.offsetTop)}px`); if (scrollY) scrollTo(0, 0); }
         else { root.removeProperty('--seen-h'); root.removeProperty('--seen-top'); }
     };
     window.visualViewport?.addEventListener('resize', holdToSeen);
     window.visualViewport?.addEventListener('scroll', holdToSeen);
+    /* The keyboard comes after the field, its suggestions after the keyboard, not always said: looked at again. */
+    let holdTimers = [];
+    const holdSoon = () => { for (const x of holdTimers) clearTimeout(x); holdTimers = [0, 150, 400, 900, 1800].map((ms) => setTimeout(holdToSeen, ms)); };
+    addEventListener('focusin', holdSoon); addEventListener('focusout', holdSoon); addEventListener('resize', holdSoon);
+    addEventListener('input', holdToSeen, { passive: true });
     watchViewport();
     applyKeyboard();
     $('kbd').addEventListener('click', () => {
@@ -6888,8 +6899,10 @@
         void Promise.resolve(peekRead(`calendars|${target.id}`, 'calendars', { target: target.id }, '')).then((got) => {
             const cals = got?.calendars ?? [];
             if (cals.length < 2 || !pick.isConnected) return;
+            /* Whose it is: said of another person's only -- the account's own address is above, in the title. */
+            const own = String(cals.find((c) => c.main)?.owner ?? '').toLowerCase();
             for (const c of cals) {
-                const o = el('option', '', c.main ? `${c.name} (${uiSaid('set-ag-cal-main', 'main')})` : `${c.name}${c.owner && c.owner !== 'you' ? ` · ${c.owner}` : ''}`);
+                const o = el('option', '', c.main ? `${c.name} (${uiSaid('set-ag-cal-main', 'main')})` : `${c.name}${c.owner && c.owner !== 'you' && c.owner.toLowerCase() !== own ? ` · ${c.owner}` : ''}`);
                 o.value = c.main ? '' : c.id; pick.append(o);
             }
             pick.value = agendaCal.get(target.id) ?? ''; pick.hidden = false;

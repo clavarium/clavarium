@@ -1,0 +1,49 @@
+/* A KEYBOARD ON A TABLET (01-12): whatever part of the screen it takes -- all of it laid over the page, or its row of
+   suggestions alone, said late or not said by an event -- the bar stays in sight and the field whole above the keys.
+   What is seen (visualViewport) is made up: a real keyboard is the tablet's only. */
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { bench, SKIP } from './bench.mjs';
+
+test('the field stays whole above a keyboard: laid over the page, its suggestions only, said or not; given back after', { skip: SKIP }, async (t) => {
+    const b = await bench(t); const me = await b.person();
+    await me.create('notes'); await me.api('/api/conversations/notes/talk', { on: true });
+    const context = await me.page.context().browser().newContext({ viewport: { width: 660, height: 720 }, hasTouch: true, isMobile: true });
+    t.after(() => context.close());
+    await context.addCookies(await me.page.context().cookies());
+    const page = await context.newPage(); const errors = []; page.on('pageerror', (e) => errors.push(e.message));
+    await page.setExtraHTTPHeaders(me.headers ?? {});
+    await page.addInitScript(() => {
+        const vv = new EventTarget(); Object.assign(vv, { scale: 1, offsetTop: 0, offsetLeft: 0, width: innerWidth, height: innerHeight });
+        Object.defineProperty(window, 'visualViewport', { value: vv, configurable: true });
+        window.seen = (height, offsetTop = 0, say = true) => { vv.height = height; vv.offsetTop = offsetTop; if (say) vv.dispatchEvent(new Event('resize')); };
+    });
+    await page.goto(`${b.origin}/?c=notes`);
+    const field = page.locator('#simple-thread textarea:visible').last();
+    await field.waitFor({ state: 'visible', timeout: 30_000 });
+    const H = await page.evaluate(() => innerHeight);
+    /* The made-up view was measured before the page was laid out: its true height now (a taller one than the screen is never followed). */
+    await page.evaluate((h) => window.seen(h), H);
+    const at = () => page.evaluate(() => { const f = [...document.querySelectorAll('#simple-thread textarea')].filter((x) => x.offsetParent).pop().getBoundingClientRect(); const h = document.querySelector('#room > header').getBoundingClientRect(); const a = document.activeElement; return { active: a?.tagName + '.' + a?.className, coarse: matchMedia('(pointer: coarse)').matches, seen: document.documentElement.style.cssText, vv: visualViewport.height, field: Math.round(f.bottom), top: Math.round(h.top), app: Math.round(document.getElementById('app').getBoundingClientRect().bottom) }; });
+    await field.tap();
+    for (const [name, height, top, say] of [['suggestions only', H - 33, 0, true], ['laid over', 380, 0, true], ['slid', 380, 120, true], ['suggestions, not said', 347, 0, false]]) {
+        if (!say) await field.blur();
+        await page.evaluate(([h, o, s]) => window.seen(h, o, s), [height, top, say]);
+        if (!say) await field.tap();
+        await page.waitForTimeout(2100);
+        const r = await at();
+        assert.ok(r.field <= height + top + 1, `${name}: the field ends at ${r.field}, seen to ${height + top} ${JSON.stringify(r)}`);
+        assert.ok(r.top >= top - 1, `${name}: the bar at ${r.top}, seen from ${top}`);
+        assert.ok(Math.abs(r.app - (height + top)) <= 1, `${name}: nothing blank under it (${r.app})`);
+    }
+    /* The window says the same height as what is seen, the page's own unit late: held, and never let go and taken again. */
+    await field.blur();
+    await page.evaluate(() => { window.seen(347); window.own = Object.getOwnPropertyDescriptor(window, 'innerHeight'); Object.defineProperty(window, 'innerHeight', { configurable: true, get: () => 347 }); window.flips = []; new MutationObserver(() => window.flips.push(document.documentElement.style.getPropertyValue('--seen-h'))).observe(document.documentElement, { attributes: true, attributeFilter: ['style'] }); });
+    await field.tap(); await page.waitForTimeout(2300);
+    const r = await at(); assert.ok(r.field <= 348, `the page's unit late: the field ends at ${r.field}`);
+    assert.ok(!(await page.evaluate(() => window.flips)).includes(''), 'not let go while the field is written in');
+    await page.evaluate(() => { Object.defineProperty(window, 'innerHeight', window.own); });
+    await field.blur(); await page.evaluate((h) => window.seen(h), H); await page.waitForTimeout(2100);
+    assert.equal((await at()).app, H, 'the keyboard gone: the whole screen again');
+    assert.deepEqual(errors, []);
+});
