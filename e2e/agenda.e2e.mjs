@@ -129,3 +129,27 @@ test('a calendar asset with several calendars: chosen in a menu; one that fails 
     await pick.selectOption('');
     await me.until('back to its own', async () => (await agenda.locator('.ag-title').allInnerTexts()).includes('My meeting'), 20_000);
 });
+
+/* THE MENU OF THE CALENDARS NEVER WIDENS THE PANEL (01-12, a tablet held upright: long addresses pushed the page aside). */
+test('a calendar with long names: nothing wider than its panel, on a tablet and a phone; its own address is not repeated', { skip: SKIP }, async (t) => {
+    const me0 = 'someone.with-a-rather-long-name@a-long-domain.example.com';
+    const connector = { run: async (verb) => (verb === 'calendar.calendars'
+        ? { text: 'x', size: 1, data: { calendars: [{ id: 'm', name: 'Calendar', main: true, owner: me0 }, { id: 'h', name: 'Public holidays of somewhere', owner: me0 }, { id: 'o', name: 'Planning of the whole family and the house', owner: `other.${me0}` }] } }
+        : { text: 'x', size: 1, events: [] }) };
+    const b = await bench(t, { tetherTargets: [{ ...CAL, title: `Agenda — ${me0} (Microsoft)` }], tetherConnectors: { calendar: connector } });
+    const me = await b.person(); const page = me.page;
+    for (const [w, h] of [[1280, 800], [1056, 660], [660, 1056], [390, 844], [320, 700]]) {
+        await page.setViewportSize({ width: w, height: h });
+        await page.goto(`${b.origin}/?open=assets`);
+        const row = page.locator('#assets-rows .as-row[data-asset="connexion:work-calendar"]');
+        await me.until('its row', async () => (await row.count()) === 1, 20_000);
+        if (await row.isVisible()) await row.click();
+        const pick = page.locator('#assets-detail .ag-cal');
+        await me.until(`the menu ${w}`, async () => pick.isVisible(), 20_000);
+        await shot(page, `agenda-long-${w}`);
+        const wide = await page.evaluate(() => { const out = []; for (let n = document.querySelector('#assets-detail .ag-bar'); n && n !== document.body; n = n.parentElement) if (n.scrollWidth > n.clientWidth + 1) out.push(`${n.id || n.className} ${n.scrollWidth}>${n.clientWidth}`); return out; });
+        assert.deepEqual(wide, [], `${w}: wider than its box`);
+        for (const x of await page.locator('#assets-detail .ag-bar > :not([hidden])').all()) { const r = await x.boundingBox(); assert.ok(r.x >= 0 && r.x + r.width <= w + 1, `${w}: all in sight`); }
+        assert.deepEqual((await pick.locator('option').allInnerTexts()).map((x) => x.includes(me0)), [false, false, true], 'another\'s address only');
+    }
+});

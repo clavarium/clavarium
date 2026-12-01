@@ -6888,8 +6888,10 @@
         void Promise.resolve(peekRead(`calendars|${target.id}`, 'calendars', { target: target.id }, '')).then((got) => {
             const cals = got?.calendars ?? [];
             if (cals.length < 2 || !pick.isConnected) return;
+            /* Whose it is: said of another person's only -- the account's own address is above, in the title. */
+            const own = String(cals.find((c) => c.main)?.owner ?? '').toLowerCase();
             for (const c of cals) {
-                const o = el('option', '', c.main ? `${c.name} (${uiSaid('set-ag-cal-main', 'main')})` : `${c.name}${c.owner && c.owner !== 'you' ? ` · ${c.owner}` : ''}`);
+                const o = el('option', '', c.main ? `${c.name} (${uiSaid('set-ag-cal-main', 'main')})` : `${c.name}${c.owner && c.owner !== 'you' && c.owner.toLowerCase() !== own ? ` · ${c.owner}` : ''}`);
                 o.value = c.main ? '' : c.id; pick.append(o);
             }
             pick.value = agendaCal.get(target.id) ?? ''; pick.hidden = false;
