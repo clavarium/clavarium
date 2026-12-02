@@ -24,7 +24,7 @@ function bench(t) {
     const resources = { workFolder: () => work };
     const dockets = new Dockets({ store: new Store(join(dir, 'dockets.json')), resources, now: () => world.now, listenEveryMs: 10,
         say: async (name, line) => { said.push([name, line]); return world.types; },
-        event: (name, line) => lines.push([name, line.kind, line.text]), alert: (a) => alerts.push(a),
+        event: (name, line) => lines.push([name, line.kind, typeof line.text === 'object' ? line.text.t : line.text, line.text]), alert: (a) => alerts.push(a),
         idle: () => world.idle, awake: () => world.awake, chatOn: () => world.chat, zone: 'Europe/Paris' });
     t.after(() => dockets.stop());
     /* The tool, in its machine: the command, from its work folder. */
@@ -54,7 +54,7 @@ test('a wake-up where the chat is on is an event in its docket: told in one line
     assert.equal(b.said.length, TOLD_MAX);
     b.later(AGAIN_MS); await b.dockets.tick();
     assert.equal(b.said.length, TOLD_MAX, 'no more');
-    assert.deepEqual(b.lines.filter((l) => l[1] === 'docket-unhandled'), [['worker', 'docket-unhandled', `Not handled, told ${TOLD_MAX} times: New in handoff: a.md`]]);
+    assert.deepEqual(b.lines.filter((l) => l[1] === 'docket-unhandled').map((l) => l.slice(0, 3)), [['worker', 'docket-unhandled', `Not handled, told ${TOLD_MAX} times: New in handoff: a.md`]]);
     await b.dockets.tick();
     assert.equal(b.lines.filter((l) => l[1] === 'docket-unhandled').length, 1, 'said once');
     assert.equal(b.dockets.of('worker').events[0].told, TOLD_MAX);
@@ -180,4 +180,14 @@ test('a frozen tool: one « not handled » line, the next ones counted; once han
     assert.deepEqual(unhandled().slice(1), ['And 2 more not handled meanwhile.']);
     await b.dockets.tick();
     assert.equal(unhandled().length, 2, 'said once');
+});
+
+test('29-11: its lines are given in the reader\'s words (a word and its values), with their English for a page that has no such word', async (t) => {
+    const b = bench(t);
+    const a = b.dockets.post('worker', { kind: 'cron', text: 'Morning review' });
+    await b.dockets.tick();
+    assert.equal(b.tool('done', a.id.slice(0, 8), 'three PRs').code, 0);
+    await settle();
+    const done = b.lines.find((l) => l[1] === 'docket-done')[3];
+    assert.deepEqual(done, { k: 'line-docket-done-said', v: { text: 'Morning review', said: 'three PRs' }, t: 'Handled: Morning review -- three PRs' });
 });

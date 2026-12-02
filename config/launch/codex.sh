@@ -5,25 +5,18 @@
 mode="$1"; shift
 case "$mode" in full|ask) ;; *) echo "launch: the first argument is full or ask" >&2; exit 64 ;; esac
 [ $# -gt 0 ] || { echo "launch: no command to run" >&2; exit 64; }
-here="$(dirname "$0")"; relay="$here/mcp-sock.sh"
-chat="${PARLEY_DIR:-/work/.parley}"; docket="/work/.docket"; tether="/work/.tether"
+here="$(dirname "$0")"
+if sh -n "$here/start-agent.sh" 2>/dev/null; then . "$here/start-agent.sh"; settings_guard .codex/config.toml; fi   # its safety nets; without them, it starts all the same
+tools_off() { node "$here/toml-block.mjs" .codex/config.toml tools '[projects."/work"]
+trust_level = "trusted"'; }
+if sh -n "$here/mcp-tools.sh" 2>/dev/null; then . "$here/mcp-tools.sh"; fi   # the tools, the same for every agent; without it, the agent starts all the same
 # ITS SETTINGS (~/.codex/config.toml), in a block of their own, the rest kept: its work folder trusted (no
 # question at its first start), and its tools (MCP) each through the relay -- a tool updated on the
 # machine taken up between two requests, never a restart.
 block='[projects."/work"]
 trust_level = "trusted"'
-if [ -f "$chat/server.mjs" ] && command -v parley-mcp >/dev/null 2>&1; then block="$block
-[mcp_servers.parley]
-command = \"sh\"
-args = [\"$relay\", \"parley-mcp\", \"--dir\", \"$chat\"]"; fi
-if [ -f "$chat/server.mjs" ] && command -v docket-mcp >/dev/null 2>&1; then block="$block
-[mcp_servers.docket]
-command = \"sh\"
-args = [\"$relay\", \"docket-mcp\", \"--dir\", \"$docket\"]"; fi
-if command -v tether-mcp >/dev/null 2>&1; then block="$block
-[mcp_servers.tether]
-command = \"sh\"
-args = [\"$relay\", \"tether-mcp\", \"--dir\", \"$tether\"]"; fi
+block="$block
+$(mcp_toml table)"
 node "$here/toml-block.mjs" .codex/config.toml tools "$block" \
     || echo "launch: Codex may ask its first questions, and has not its tools (MCP)" >&2
 # WHAT ITS SCREEN ASKS, read by the generic screen-watch -- Codex's own words: its sign-in link (and the
@@ -34,4 +27,6 @@ node "$here/screen-watch.mjs" \
     'link:https://chatgpt\.com/\S*auth\S*' \
     'notice:update available[^\n]{0,120}=Your tool has an update: when nothing runs, touch /work/.parley/restart-asked to take it up.' \
     </dev/null >/dev/null 2>&1 &
+mcp_warn || echo "launch: its tools could not be read: it starts without them" >&2
+command -v start_agent >/dev/null 2>&1 && start_agent "$@"
 exec "$@"

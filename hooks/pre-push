@@ -19,6 +19,8 @@ echo "--- local guard: names (outside the repository, on purpose)"
 # What is being pushed is read on standard input, one line per ref.
 echo "--- no assistant signs the commits being pushed"
 pushing=0
+changed=""          # every file the pushed commits touch (#430: what the suite is needed for)
+whole=0             # a new branch, or a range git cannot diff: the whole suite
 while read -r local_ref local_sha remote_ref remote_sha; do
     [ -z "${local_sha:-}" ] && continue
     case "$local_sha" in *[!0]*) : ;; *) continue ;; esac   # a deletion
@@ -28,11 +30,67 @@ while read -r local_ref local_sha remote_ref remote_sha; do
         range="$remote_sha..$local_sha"     # what this push adds
     fi
     node "$(dirname "$0")/../tools/check-ai-names.mjs" range "$range" || exit 1
+    case "$range" in
+        *..*) changed="$changed$(git diff --name-only "$range" 2>/dev/null || echo '(whole)')
+" ;;
+        *) whole=1 ;;
+    esac
     pushing=1
 done
 # Nothing on standard input: we cannot conclude, so we look at everything.
 if [ "$pushing" = 0 ]; then
     node "$(dirname "$0")/../tools/check-ai-names.mjs" range HEAD || exit 1
+fi
+# TEXT ALONE (#430, 29-11, its owner's choice): commits that change only words -- the personas, the notes
+# (*.md outside server/ and toolbox/, which the program reads), the films and pictures of the site -- run
+# the quick guards above and the shapes, never the 1459 tests: no code changed. The site's pages (docs/)
+# run the shapes and the site's own test. Anything else, or a new branch: the whole suite, as before.
+[ "$pushing" = 0 ] && whole=1
+kind=code
+if [ "$whole" = 0 ] && [ -n "$(printf '%s' "$changed" | tr -d '[:space:]')" ]; then
+    kind=text
+    while IFS= read -r f; do
+        [ -z "$f" ] && continue
+        case "$f" in
+            personas/*|docs/shots/*) ;;
+            server/*|toolbox/*|web/*|deploy/*|relay/*) kind=code; break ;;
+            *.md) ;;
+            docs/*) [ "$kind" = text ] && kind=site ;;
+            *) kind=code; break ;;
+        esac
+    done <<< "$changed"
+fi
+if [ "$kind" != code ]; then
+    unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX GIT_COMMON_DIR
+    echo "--- words only ($kind): the shapes$([ "$kind" = site ] && echo ' and the site test'), not the whole suite"
+    node "$(dirname "$0")/../tools/check-shapes.mjs" || { echo "REFUSED: the shapes. Nothing goes out."; exit 1; }
+    if [ "$kind" = site ]; then
+        node --test test/site.test.mjs >/dev/null 2>&1 || { node --test test/site.test.mjs | tail -20; echo "REFUSED: the site test fails. Nothing goes out."; exit 1; }
+    fi
+    echo "--- all green"
+    exit 0
+fi
+# THE DEPENDENCIES OF THE MAIN FOLDER, when they are exactly those of this commit (#430): borrowed, not
+# installed again (1 to 3 min).
+main="${CLAVARIUM_CHECK_REPOSITORY:-}"
+# What is INSTALLED there is compared, not its lock file: a folder whose lock moved on without an install
+# has an older tree (npm writes what it installed in node_modules/.package-lock.json).
+same_tree() {
+    [ -f "$main/node_modules/.package-lock.json" ] || return 1
+    node -e '
+        const read = (f) => JSON.parse(require("fs").readFileSync(f, "utf8")).packages ?? {};
+        const want = read("package-lock.json"); const have = read(process.argv[1]);
+        const keys = (o) => Object.keys(o).filter((k) => k.startsWith("node_modules/") && !o[k].extraneous).sort();
+        const a = keys(want), b = keys(have);
+        const same = a.length === b.length && a.every((k, i) => k === b[i] && want[k].version === have[k].version && want[k].integrity === have[k].integrity);
+        process.exit(same ? 0 : 1);' "$main/node_modules/.package-lock.json"
+}
+if [ ! -d node_modules ] && [ -n "$main" ] && [ -d "$main/node_modules" ] && same_tree; then
+    echo "--- dependencies: those installed in the main folder are exactly this commit's, borrowed"
+    ln -s "$main/node_modules" node_modules
+    # The tools folder's archives are made for this commit (its lock file), never copied from the main
+    # folder, whose archives may be of another version.
+    npm run toolbox --silent >/dev/null || { echo "REFUSED: the tools folder could not be made. Nothing goes out."; exit 1; }
 fi
 # A copy made only to check what is sent (Clavarium makes one at the exact
 # commit, see server/gitchecks.mjs) has no installed dependencies: installed

@@ -17,6 +17,7 @@ import { createReadStream, constants, readFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { join, sep } from 'node:path';
 import { Refusal } from './conversations.mjs';
+import { blocksOf, applyBlocks, versionOf as textVersion } from 'clavarium-folio/edit';
 
 export const IMPORT_MAX = 50 * 1024 * 1024;
 export const LIST_MAX = 500;
@@ -31,7 +32,8 @@ export function isFileName(name) {
 
 /* The real path of `relative` under `root`, or a refusal. */
 export async function inside(root, relative) {
-    const base = await realpath(root);
+    /* A folder not made yet (a work folder before its first start): said as missing, not a failure (audit 29-11). */
+    const base = await realpath(root).catch(() => { throw new Refusal(404, 'No such file or folder.'); });
     let real;
     try { real = await realpath(join(base, String(relative ?? ''))); }
     catch { throw new Refusal(404, 'No such file or folder.'); }
@@ -154,7 +156,8 @@ export async function mailFile(root, relative) {
    is replaced; a folder never is), 'skip' (nothing written).
    `dir`: subfolders under `relative` to make first (a folder dropped whole).
    `batch`: an id the page gives one drop, bounded as a whole (see BATCH_MAX). */
-export async function importFile(root, relative, name, request, { exists = 'keep', dir = '', batch } = {}) {
+/* `ok()`: looked at once the file has come, before it is put in place (it throws when the sender lost its right). */
+export async function importFile(root, relative, name, request, { exists = 'keep', dir = '', batch, ok = () => {} } = {}) {
     if (!isFileName(name)) throw new Refusal(400, 'A file name has no slash, does not start with a dot, and is at most 120 characters.');
     if (!['keep', 'replace', 'skip'].includes(exists)) throw new Refusal(400, 'A name already taken is kept beside, replaced or skipped.');
     const declared = Number(request.headers['content-length']);
@@ -187,6 +190,7 @@ export async function importFile(root, relative, name, request, { exists = 'keep
             const [stem, ext] = dot > 0 ? [name.slice(0, dot), name.slice(dot)] : [name, ''];
             for (let i = 2; await lstat(join(folderPath, final)).then(() => true, () => false); i++) final = `${stem} (${i})${ext}`;
         } else if ((await lstat(join(folderPath, name)).catch(() => undefined))?.isDirectory()) throw new Refusal(409, `"${name}" is a folder here: it is not replaced by a file.`);
+        ok();
         await rename(partial, join(folderPath, final));
         return { name: final, size, ...(taken && exists === 'replace' && final === name ? { replaced: true } : {}) };
     } catch (error) { await unlink(partial).catch(() => {}); throw error; }
@@ -402,7 +406,7 @@ export async function readText(root, relative) {
    not at that version any more (the agent wrote it meanwhile), nothing is
    written and the answer says so (409, kind "changed"); 'any' writes over
    it all the same. `copy`: written beside it under a free name instead. */
-export async function saveText(root, relative, request, { version, copy = false } = {}) {
+export async function saveText(root, relative, request, { version, copy = false, ok = () => {} } = {}) {
     const parts = []; let size = 0;
     for await (const chunk of request) { size += chunk.length; if (size > EDIT_MAX) throw new Refusal(413, `A text edited here is ${EDIT_MAX / 1024 / 1024} MB at most.`); parts.push(chunk); }
     const bytes = Buffer.concat(parts);
@@ -423,9 +427,35 @@ export async function saveText(root, relative, request, { version, copy = false 
         /* Looked at again, the moment before: a write of the agent in between is not lost silently. */
         if (!copy && version !== 'any') { const now = await lstat(at.path).catch(() => undefined); if (!now?.isFile() || versionOf(now) !== version) throw changed(); }
         if (copy && await lstat(target).then(() => true, () => false)) throw new Refusal(409, `"${name}" was just made by someone else: try again.`);
+        ok();
         await rename(partial, target);
     } catch (error) { await unlink(partial).catch(() => {}); throw error; }
     return { name, version: versionOf(await lstat(target)), size: bytes.length };
+}
+
+/* A FILE EDITED BY BLOCKS (#456): a .md, .tex, .html, or a .json Boussole page, read and written by Folio. The
+   version is Folio's (a hash of the text); a kept block is written back byte for byte. Saved as an edited text is
+   (saveText: the same rights, size, atomic write and version guard). */
+const BLOCK_FORMATS = { md: 'md', markdown: 'md', tex: 'tex', json: 'json', html: 'html', htm: 'html' };
+export const blockFormat = (name) => BLOCK_FORMATS[/\.([^./]+)$/.exec(String(name))?.[1]?.toLowerCase()] ?? null;
+function folioRead(at, text) {
+    const format = blockFormat(at.name);
+    if (!format) throw new Refusal(415, 'This file is not edited by blocks.');
+    try { return { format, ...blocksOf(text, format) }; } catch (error) { throw new Refusal(415, `This file is not edited by blocks: ${error.message}`); }
+}
+export async function readBlocks(root, relative) {
+    const { text, size } = await readText(root, relative);
+    return { ...folioRead(await regular(root, relative), text), size };
+}
+export async function saveBlocks(root, relative, { version, list } = {}, ok = () => {}) {
+    const read = await readText(root, relative);
+    const at = await regular(root, relative);
+    const { format } = folioRead(at, read.text);
+    if (version !== textVersion(read.text)) throw Object.assign(new Refusal(409, 'This file changed since it was opened: the tool may have written it.'), { kind: 'changed' });
+    let next;
+    try { next = applyBlocks(read.text, format, list, version, { root, path: at.path }); } catch (error) { throw new Refusal(400, error.message); }
+    const saved = await saveText(root, relative, [Buffer.from(next, 'utf8')], { version: read.version, ok });
+    return { ...saved, version: textVersion(next) };
 }
 
 /* A PICTURE, for its thumbnail: only what its first bytes prove it is (never
@@ -469,6 +499,8 @@ export async function picture(root, relative) {
  * device (door.mjs), under their own prefix:
  *   GET  .../files/thumb?p=      a picture, for its thumbnail
  *   GET  .../files/text?p=       {text, version, size}: a text file to edit
+ *   GET  .../files/blocks?p=     {blocks, version, format}: a file to edit by blocks (Folio)
+ *   POST .../files/blocks?p=     {version, list}: its blocks saved
  *   POST .../files/save?p=&version=|&copy=1   the body IS the text (octet-stream)
  *   POST .../files/make?p=       {name, folder}: in the folder p
  *   POST .../files/rename?p=     {name}
@@ -494,8 +526,8 @@ async function bridgeFiles(root) {
     return here;
 }
 
-export const CHANGE_ROUTES = ['/files/thumb', '/files/text', '/files/save', '/files/make', '/files/rename', '/files/move', '/files/remove', '/files/taken'];
-export async function changeRoute(method, route, params, request, folder) {
+export const CHANGE_ROUTES = ['/files/thumb', '/files/text', '/files/blocks', '/files/save', '/files/make', '/files/rename', '/files/move', '/files/remove', '/files/taken'];
+export async function changeRoute(method, route, params, request, folder, ok = () => {}) {
     if (!CHANGE_ROUTES.includes(route)) return undefined;
     const p = params.get('p') ?? '';
     if (method === 'GET' && route === '/files/thumb') {
@@ -505,19 +537,23 @@ export async function changeRoute(method, route, params, request, folder) {
         return { picture: await picture(folder(), p) };
     }
     if (method === 'GET' && route === '/files/text') return [200, await readText(folder(), p)];
+    if (method === 'GET' && route === '/files/blocks') return [200, await readBlocks(folder(), p)];
     if (method !== 'POST') return [405, { error: 'Not this way.' }];
     const type = String(request.headers['content-type'] ?? '');
     if (route === '/files/save') {
         if (type !== 'application/octet-stream') return [400, { error: 'A text saved is sent as it is.' }];
-        return [200, await saveText(folder('write'), p, request, { version: params.get('version') ?? '', copy: params.get('copy') === '1' })];
+        return [200, await saveText(folder('write'), p, request, { version: params.get('version') ?? '', copy: params.get('copy') === '1', ok })];
     }
     if (!type.startsWith('application/json')) return [400, { error: 'The request is not JSON.' }];
     const chunks = []; let size = 0;
-    for await (const chunk of request) { size += chunk.length; if (size > 256 * 1024) throw new Refusal(413, 'Request too large.'); chunks.push(chunk); }
+    /* blocks saved: as large as an edited text may be (EDIT_MAX), with room for the JSON around it */
+    const most = route === '/files/blocks' ? 2 * EDIT_MAX : 256 * 1024;
+    for await (const chunk of request) { size += chunk.length; if (size > most) throw new Refusal(413, 'Request too large.'); chunks.push(chunk); }
     let body;
     try { body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}'); } catch { throw new Refusal(400, 'The request is not JSON.'); }
     if (!body || typeof body !== 'object') body = {};
     const root = folder('write');
+    if (route === '/files/blocks') return [200, await saveBlocks(root, p, { version: body.version, list: body.list }, ok)];
     if (route === '/files/make') return [201, await make(root, p, String(body.name ?? ''), body.folder === true)];
     if (route === '/files/rename') return [200, await renameIn(root, p, String(body.name ?? ''))];
     if (route === '/files/move') return [200, await move(root, p, String(body.to ?? ''))];

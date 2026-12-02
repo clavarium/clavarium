@@ -56,13 +56,14 @@ import { fileURLToPath } from 'node:url';
 import { fetchToolArchives, REGISTRY } from './parley-archive.mjs';
 import { ensureTunnel, tunnelUnit, relayOfUnit, TUNNEL_UNIT, TUNNEL_PROGRAM } from './tunnel.mjs';
 import { ensureGenericClientId } from './oidc.mjs';
+import { multipassTurn, MULTIPASS_UPDATING } from './multipass-refresh.mjs';
 /* The updater's run keeps the tunnel up to date: the same functions, from here too. */
 export { ensureTunnel, tunnelUnit, relayOfUnit, TUNNEL_UNIT, TUNNEL_PROGRAM };
 
 export const PATHS = { code: '/opt/clavarium', conf: '/etc/clavarium/update.conf', stateDir: '/var/lib/clavarium/update', data: '/home/clavarium', host: '/usr/local/sbin/clavarium-host', gitRead: '/usr/lib/clavarium/git-read', tunnel: '/usr/local/sbin/clavarium-tunnel' };
 export const NAME = 'clavarium';
 /* Where each package checked here must have been built: its provenance says so. */
-export const REPOS = { clavarium: 'https://github.com/clavarium/clavarium', 'clavarium-parley': 'https://github.com/clavarium/clavarium-parley', 'clavarium-docket': 'https://github.com/clavarium/clavarium-docket', 'clavarium-binder': 'https://github.com/clavarium/clavarium-binder' };
+export const REPOS = { clavarium: 'https://github.com/clavarium/clavarium', 'clavarium-parley': 'https://github.com/clavarium/clavarium-parley', 'clavarium-docket': 'https://github.com/clavarium/clavarium-docket', 'clavarium-binder': 'https://github.com/clavarium/clavarium-binder', 'clavarium-tether': 'https://github.com/clavarium/clavarium-tether', 'clavarium-folio': 'https://github.com/clavarium/clavarium-folio' };
 export const VERSION = /^\d{1,4}\.\d{1,4}\.\d{1,6}(-[0-9A-Za-z.-]{1,40})?$/;
 export const LOCAL = /^local-\d{8}-\d{6}$/;
 export const MODES = ['auto', 'asap', 'ask', 'off'];
@@ -408,8 +409,9 @@ export class Updater {
     #o; #run; #fetch;
     constructor({ code = PATHS.code, conf = PATHS.conf, stateDir = PATHS.stateDir, data = PATHS.data, hostTarget = PATHS.host, gitReadTarget = PATHS.gitRead, tunnelTarget = PATHS.tunnel, registry = REGISTRY, run = runCommand, fetcher = fetch, now = () => new Date(), log = (line) => console.log(line),
         verifySignatures, restart, health, backup, restoreData, installPrivileged, ensureNode, serviceState, answers, restarts, mainPid, pidCwd, diagnose, dropIn = DROP_IN,
+        bootId = () => { try { return readFileSync('/proc/sys/kernel/random/boot_id', 'utf8').trim(); } catch { return ''; } },
         clock = () => Date.now(), sleep = (ms) => new Promise((r) => setTimeout(r, ms)), minFreeMb = 1024, healthMs = 60_000, watchMs = 120_000, settleMs = 10_000, noticeMs = NOTICE_MS, releaseSettleMs = RELEASE_SETTLE_MS } = {}) {
-        this.#o = { code, conf, stateDir, data, hostTarget, gitReadTarget, tunnelTarget, registry: registry.replace(/\/$/, ''), now, log, minFreeMb, healthMs, watchMs, settleMs, noticeMs, releaseSettleMs, clock, sleep, dropIn };
+        this.#o = { code, conf, stateDir, data, hostTarget, gitReadTarget, tunnelTarget, registry: registry.replace(/\/$/, ''), now, log, bootId, minFreeMb, healthMs, watchMs, settleMs, noticeMs, releaseSettleMs, clock, sleep, dropIn };
         this.#run = run; this.#fetch = fetcher;
         this.verifySignatures = verifySignatures ?? ((dir) => this.#npm(['audit', 'signatures'], { cwd: dir, timeoutMs: 300_000 }));
         this.restart = restart ?? (() => this.#restart());
@@ -665,17 +667,46 @@ export class Updater {
         const live = busy.filter((c) => !stale.includes(c));
         return live.length ? `a machine is being built or restarted (${names(live)}): the update waits` : '';
     }
+    /* MEMBERS AND AN OLDER RELEASE (#419). A release from before accounts and rights takes every account for an
+       administrator: once accounts and rights were used here (people.json written, at the first member), going back to
+       one is refused, by hand and by the watchdog -- as for a release that cannot read the data. Undefined: allowed. */
+    #membersBlock(to) {
+        /* A release that reads the lists of today (0.2.526-next.1 wrote another form: refused too). */
+        try { if (readFileSync(join(to.app, 'server', 'people.mjs'), 'utf8').includes('export const PEOPLE_LISTS')) return undefined; } catch { /* none: from before accounts */ }
+        const file = join(this.#o.data, 'people.json');
+        return existsSync(file) || existsSync(`${file}.bak`) ? `${to.version} does not know these members: it would not read who is an administrator` : undefined;
+    }
     #dataFormat() { try { return JSON.parse(readFileSync(join(this.#o.data, 'data-format.json'), 'utf8')).format; } catch { return undefined; } }
 
+    /* Whether the lock is held by a process alive now -- of THIS start of the machine (25-11, on a test machine: frozen
+       in the middle of an update, started again; its lock and its "under way" stayed, and a number taken by another
+       process after the start would have looked alive for ever). */
+    #lockHeld() {
+        let text = '';
+        try { text = readFileSync(join(this.#o.stateDir, 'lock'), 'utf8').trim(); } catch { return false; }
+        const [pidText, boot] = text.split(/\s+/);
+        const pid = Number(pidText) || 0;
+        if (boot && boot !== this.#o.bootId()) return false;
+        let alive = false; try { if (pid) { process.kill(pid, 0); alive = true; } } catch (e) { alive = e.code === 'EPERM'; }
+        return alive;
+    }
+    /* An update or a return cut by the machine stopping: no longer said "under way"; written down as cut. */
+    clearCut() {
+        const running = this.#state().running;
+        if (!running || this.#lockHeld()) return false;
+        this.#o.log(`${running.action} ${running.version}: cut at "${running.step}" (the machine stopped): no longer under way`);
+        this.#history({ action: running.action === 'back' ? 'back' : 'update', to: running.version ?? null, result: 'failed', why: `cut at "${running.step}": the machine stopped in the middle; nothing was switched` });
+        return true;
+    }
     #lock() {
         mkdirSync(this.#o.stateDir, { recursive: true, mode: 0o755 });
         const file = join(this.#o.stateDir, 'lock');
         for (let i = 0; i < 2; i += 1) {
-            try { const fd = openSync(file, 'wx'); writeFileSync(fd, String(process.pid)); closeSync(fd); return () => rmSync(file, { force: true }); } catch (error) {
+            try { const fd = openSync(file, 'wx'); writeFileSync(fd, `${process.pid} ${this.#o.bootId()}`); closeSync(fd); return () => rmSync(file, { force: true }); } catch (error) {
                 if (error.code !== 'EEXIST') throw error;
-                const pid = Number(readFileSync(file, 'utf8')) || 0;
+                const pid = Number(readFileSync(file, 'utf8').trim().split(/\s+/)[0]) || 0;
                 /* A lock left by a process that is gone (killed, the machine stopped) is taken over. */
-                let alive = false; try { if (pid) { process.kill(pid, 0); alive = true; } } catch (e) { alive = e.code === 'EPERM'; }
+                const alive = this.#lockHeld();
                 if (!alive) this.#o.log(`a stale lock (process ${pid || '?'} is gone): taken over`);
                 if (alive) throw new Refused('an update or an installation is running already');
                 rmSync(file, { force: true });
@@ -700,6 +731,9 @@ export class Updater {
                 this.#history({ action: 'update', from: from?.version ?? null, to: version, result: 'failed', why: error.message, ...(fetched ? { fetch: true } : {}), ...(typeof error.log === 'string' && error.log ? { log: error.log.slice(-LOG_MAX) } : {}) });
                 throw error;
             }
+            /* Members here, and a release that would not read them (a newer number cut without them, say): not installed. */
+            const blocked = this.#membersBlock(release);
+            if (blocked) { rmSync(release.dir, { recursive: true, force: true }); this.#history({ action: 'update', from: from?.version ?? null, to: version, result: 'failed', why: blocked }); throw new Refused(blocked); }
             const before = this.#dataFormat();
             let archive;
             try {
@@ -741,6 +775,7 @@ export class Updater {
         if (to.current) throw new Refused(`${id} is the release that runs`);
         const format = this.#dataFormat();
         if (format !== undefined && to.dataFormat < format) throw new Refused(`${to.version} cannot read the data of this version (format ${format}; it reads ${to.dataFormat})`);
+        const members = this.#membersBlock(to); if (members) throw new Refused(members);
         const why = await this.busy(); if (why) throw new Refused(why);
         const unlock = this.#lock();
         try {
@@ -869,7 +904,7 @@ export class Updater {
             const recent = failed && current && last && last.action === 'update' && last.result === 'done' && last.to === current.version && now - new Date(last.at) < WATCH_RECENT_MS;
             const previous = recent ? this.releases().find((r) => !r.current && r.version === last.from) : undefined;
             const format = this.#dataFormat();
-            if (previous && (format === undefined || previous.dataFormat >= format)) {
+            if (previous && (format === undefined || previous.dataFormat >= format) && !this.#membersBlock(previous)) {
                 let why = `${current.version} did not stay up (its service ${state === 'active' ? 'did not answer' : `was ${state}`}) nor came back after a restart (${failed}): back to ${previous.version}`;
                 this.#o.log(`watchdog: ${why}`);
                 this.#step('update', current.version, 'Going back');
@@ -889,6 +924,7 @@ export class Updater {
 
     /* What the host program asked (a request file), or the timer's turn. */
     async runOnce() {
+        this.clearCut();
         const file = join(this.#o.stateDir, 'request');
         let request = '';
         try { request = readFileSync(file, 'utf8').trim(); rmSync(file, { force: true }); } catch { /* none */ }
@@ -1085,7 +1121,7 @@ async function main(argv) {
     const u = new Updater({ log: (line) => console.error(line) });
     const print = (x) => console.log(JSON.stringify(x, null, 2));
     switch (verb) {
-        case 'check': await u.check().catch(() => {}); return print(u.about());
+        case 'check': u.clearCut(); await u.check().catch(() => {}); return print(u.about());
         case 'status': return print(u.about());
         case 'run': {
             /* What this release sets up beside itself (the certificate timer), at its first turn: the
@@ -1122,6 +1158,13 @@ async function main(argv) {
                 if (m.edge) console.error('updater: the front serves the maintenance page while the server is down');
                 if (m.why) console.error(`updater: the maintenance page: ${m.why}`);
             } catch (error) { console.error(`updater: the maintenance page could not be set: ${error.message}`); }
+            try {
+                const conf = readConf(PATHS.conf);
+                const file = join(PATHS.stateDir, 'multipass-refresh.json');
+                const state = () => { try { return JSON.parse(readFileSync(file, 'utf8')); } catch { return {}; } };
+                const save = (change) => { writeFileSync(`${file}.new`, `${JSON.stringify({ ...state(), ...change })}\n`); renameSync(`${file}.new`, file); };
+                await multipassTurn({ run: runCommand, mode: conf.MODE, inWindow: inWindow(conf.WINDOW, new Date()), busy: () => u.busy(), state, save, log: (line) => console.error(`updater: ${line}`), mark: (on) => { const f = join(PATHS.data, MULTIPASS_UPDATING); if (on) writeFileSync(f, `${new Date().toISOString()}\n`, { mode: 0o644 }); else rmSync(f, { force: true }); } });
+            } catch (error) { console.error(`updater: Multipass could not be looked at: ${error.message}`); }
             const r = await u.runOnce(); console.log(typeof r === 'string' ? r : 'done'); return; }
         case 'set': if (rest.length !== 2) throw new Refused('set <mode|channel|window|port> <value>'); return print(u.set(rest[0], rest[1]));
         case 'prepare': { const r = await u.prepare({ version: value('--version'), fromDir: value('--from-dir') }); console.log(r.id); return; }

@@ -17,7 +17,7 @@
  *   GET  /c/api/<pairing>/shortcuts
  *   GET  /c/api/<pairing>/voice   POST .../voice
  *   GET  /c/api/<pairing>/files   GET .../files/download   GET .../files/machine   POST .../files/import
- *   GET  .../files/thumb|text   POST .../files/save|make|rename|move|remove|taken   (see files.mjs)
+ *   GET  .../files/thumb|text|blocks   POST .../files/save|blocks|make|rename|move|remove|taken   (see files.mjs)
  *   GET  .../mail/open?ref=   GET .../mail/page?ref=   a mail cited by its reference: only a mailbox it may read (mailref.mjs)
  *   POST /c/api/<pairing>/leave   the device removes this pairing itself
  *   GET  /c/api/<pairing>/talk/words?lang=
@@ -27,6 +27,7 @@
  *   POST /c/api/<pairing>/conversations/<any>/talk/react        {to, reaction}: a reaction to a message of the tool (null: taken back)
  *   POST /c/api/<pairing>/conversations/<any>/talk/file?name=   a file attached to a message
  *   POST /c/api/<pairing>/terminal/repair   its terminal does not come (see conversations.mjs)
+ *   POST /c/api/<pairing>/conversations/<any>/signin-code?c=<any>   {code}: only a device given its terminal, which could type it there (#405)
  *        the chat of its conversation, where it talks through the app (see
  *        talk.mjs): read, written to, reminded. Turning it on and inviting
  *        the tool stay the owner's.
@@ -46,7 +47,8 @@
  * given to the device for itself stay its own, whatever it was given of a
  * conversation.)
  */
-import { Refusal } from './conversations.mjs';
+import { Refusal, DISK_GB } from './conversations.mjs';
+import { identifierFrom } from './names.mjs';
 import { readCookie, sessionCookie, cookieNameOf, isPairingId } from './devices.mjs';
 import { WORK_TAB } from './resources.mjs';
 import { list, download, importFile, page, PAGE_HEADERS, changeRoute, CHANGE_ROUTES, IMAGE_HEADERS, mailFile, mailPage } from './files.mjs';
@@ -86,13 +88,18 @@ export function devicePairing(devices, headers, pairing) {
 }
 
 /* Returns true when the request was under /c/api/ (answered here). */
-export async function handleDoor(request, response, { devices, conversations, resources, shortcuts, voice, originOk, headers, secure, talk, repair, tethers, mailboxes }) {
+export async function handleDoor(request, response, { devices, conversations, resources, shortcuts, voice, originOk, headers, secure, talk, repair, tethers, mailboxes, signinCode, person }) {
     const url = new URL(request.url ?? '/', 'http://local');
-    if (!url.pathname.startsWith('/c/api/')) return false;
+    /* A MEMBER (people.mjs, #419) comes through the same door, at /m/api/, as the person the sign-in names: no
+       pairing, no code, no key, no session of its own -- who it is comes from the gate alone, never from the address.
+       What it was given is read from the same table as a device's, under `person:<email>`. */
+    const base = person ? '/m/api' : '/c/api';
+    if (!url.pathname.startsWith(`${base}/`)) return false;
     /* "/<pairing>/me" -> the pairing and "/me"; "/pair" has no pairing yet. */
-    const named = /^\/([0-9a-f-]{36})(\/.*)$/.exec(url.pathname.slice('/c/api'.length));
-    const pairing = named?.[1];
-    const route = named ? named[2] : url.pathname.slice('/c/api'.length);
+    const named = person ? null : /^\/([0-9a-f-]{36})(\/.*)$/.exec(url.pathname.slice(base.length));
+    const pairing = person ? person.key : named?.[1];
+    const route = named ? named[2] : url.pathname.slice(base.length);
+    const given_ = person ?? devices;
     const send = (status, body, extra = {}) => {
         response.writeHead(status, { ...headers, ...extra, 'content-type': 'application/json; charset=utf-8' }).end(JSON.stringify(body));
         return true;
@@ -100,7 +107,8 @@ export async function handleDoor(request, response, { devices, conversations, re
     try {
         if (request.method === 'POST' && !originOk(request.headers)) return send(403, { error: 'This request does not come from this site.' });
 
-        /* ---- pairing: no session yet ---- */
+        /* ---- pairing: no session yet (never for a member: 404) ---- */
+        if (person && ['/pair', '/challenge', '/session', '/leave'].includes(route)) return send(404, { error: 'Not found.' });
         if (request.method === 'POST' && route === '/pair') return send(201, devices.pair(await readJson(request)));
         if (request.method === 'POST' && route === '/challenge') return send(200, devices.challenge(String((await readJson(request)).device ?? '')));
         if (request.method === 'POST' && route === '/session') {
@@ -110,17 +118,21 @@ export async function handleDoor(request, response, { devices, conversations, re
         }
 
         /* ---- everything else: a device session, and its one conversation ---- */
-        if (devicePairing(devices, request.headers, pairing) === undefined) return send(401, { error: 'This device has no open session.' });
+        if (!person && devicePairing(devices, request.headers, pairing) === undefined) return send(401, { error: 'This device has no open session.' });
         /* What this pairing was given: conversations to use, and things of its own to read or write. */
-        const given = devices.grantsOf(pairing);
+        const given = given_.grantsOf(pairing);
         const names = given.filter((g) => g.type === 'conversation').map((g) => g.name);
         const own = given.filter((g) => g.type !== 'conversation').filter((g) => resources.get(g.name))
             .map((g) => ({ name: g.name, type: g.type, access: g.rights.includes('w') ? 'write' : 'read' }));
-        const name = deviceConversation(devices, request.headers, pairing, url.searchParams.get('c') ?? undefined);
+        const name = person ? person.conversationOf(url.searchParams.get('c') ?? undefined) : deviceConversation(devices, request.headers, pairing, url.searchParams.get('c') ?? undefined);
         const mine = name === undefined ? undefined : conversations.list().find((c) => c.name === name);
         /* The parts of that conversation this pairing was given. */
-        const rights = name === undefined ? '' : devices.rightsOn(pairing, name);
+        const rights = name === undefined ? '' : given_.rightsOn(pairing, name);
         const part = { terminal: rights.includes('x'), chat: rights.includes('r') ? (rights.includes('w') ? 'write' : 'read') : null };
+        /* A member, once a body is read: still let in, still given that right (audits 8 and 10). A device: as before. */
+        const stillMay = (right) => !person || (person.still() && given_.rightsOn(pairing, name).includes(right));
+        /* A member writing in a folder, once what it sends has come: still let in, still given it (audit 11). */
+        const writesStill = () => { if (person && !person.still()) throw new Refusal(403, 'This conversation is not shared with you any more.'); if (person && !given_.rightsOn(pairing, name).includes('x')) throw new Refusal(403, 'This conversation is not shared with you any more.'); };
         const need = (ok, what) => { if (!ok) throw new Refusal(403, `This device was not given ${what} of this conversation.`); };
         /* Its chat alone: what is reached through the conversation is only what its chat holds. */
         const chatOnly = mine !== undefined && !part.terminal;
@@ -150,12 +162,21 @@ export async function handleDoor(request, response, { devices, conversations, re
             return resources.folder(ways[0].name);
         };
 
+        /* A MEMBER MAKES A CONVERSATION OF ITS OWN (29-11): a name and a tool, under the memory an administrator
+           gave it for all of them together. It signs in to its own AI account there; nothing else is set here
+           (no folder, no key, no shared machine): an administrator gives those. */
+        if (person && request.method === 'GET' && route === '/tools') {
+            return send(200, { quota: person.quota(), used: person.used(), diskMinGb: DISK_GB, tools: conversations.tools().map((t) => ({ id: t.id, label: t.label, memoryMb: t.memoryMb })) });
+        }
+        if (person && request.method === 'POST' && route === '/conversations') {
+            return send(201, await memberCreate({ conversations, talk, person, body: await readJson(request) }));
+        }
         if (request.method === 'GET' && route === '/me') {
             /* `conversations`: all this pairing may use. `shared`: what it was given for itself. */
             /* `terminal` and `chat`: the parts it was given, for the page to show only those. */
             /* Each attached one with its type: the page draws it as the asset it is (assets step 6). */
             const about = mine ? { name: mine.name, toolLabel: mine.toolLabel, chatName: mine.chatName, voiceMark: mine.voiceMark, phase: mine.phase, step: mine.step, progress: mine.progress, error: mine.error, work: mine.work, resources: resources.of(name).map((r) => ({ ...r, type: resources.get(r.name)?.type ?? 'folder' })), ...part } : { name: null, resources: [] };
-            return send(200, { ...about, conversations: names.filter((n) => conversations.list().some((c) => c.name === n)), shared: own });
+            return send(200, { ...about, conversations: names.filter((n) => conversations.list().some((c) => c.name === n)), shared: own, ...(person ? { quota: person.quota(), used: person.used() } : {}) });
         }
         /* The files a device was given for itself need no conversation; everything else does. */
         const forFiles = route === '/files' || route === '/files/download' || route === '/files/page' || route === '/files/mail' || route === '/files/import' || CHANGE_ROUTES.includes(route) || route === '/leave' || route === '/mail/open' || route === '/mail/page';
@@ -182,13 +203,38 @@ export async function handleDoor(request, response, { devices, conversations, re
             if (request.method === 'GET' && talking[1] === '/search') return send(200, talk.search(name, url.searchParams.get('q') ?? ''));
             /* Reminding the tool and writing to it: a chat given to write in. Nothing else (turning it on, inviting the tool) is a device's. */
             if (request.method === 'POST' && (talking[1] === undefined || talking[1] === '/remind' || talking[1] === '/file' || talking[1] === '/react')) need(part.chat === 'write', 'the chat to write in');
+            /* A reaction or an answer to a question reaches the tool as its owner's choice: not a member's (audit 6). */
+            if (person && request.method === 'POST' && talking[1] === '/react') throw new Refusal(403, 'A member writes; it does not react for the owner.');
             if (request.method === 'POST' && talking[1] === '/react') { const body = await readJson(request); return send(200, await talk.react(name, body.to, body.reaction ?? null)); }
             if (request.method === 'POST' && talking[1] === '/remind') return send(200, await talk.remind(name));
             if (request.method === 'POST' && talking[1] === '/file') {
                 if (request.headers['content-type'] !== 'application/octet-stream') return send(400, { error: 'An attachment is a file.' });
-                return send(201, await talk.attach(name, url.searchParams.get('name') ?? '', request));
+                const attached = await talk.attach(name, url.searchParams.get('name') ?? '', request);
+                /* A member disabled while its file came: not given back to it (audit 10). */
+                if (!stillMay('w')) throw new Refusal(403, 'This conversation is not shared with you any more.');
+                return send(201, attached);
             }
-            if (request.method === 'POST' && talking[1] === undefined) { const body = await readJson(request); return send(201, await talk.say(name, body.text, body.answers, body.files, body.via, { quick: body.quick === true })); }
+            if (request.method === 'POST' && talking[1] === undefined) { const body = await readJson(request);
+                /* Its right looked at again once the message is read: taken back meanwhile, nothing said (audit 8). */
+                if (!stillMay('w')) throw new Refusal(403, 'This conversation is not shared with you any more.'); if (part.terminal && signinCode && conversations.signinHelp?.codeInChat(name, body.text, body.files)) return send(201, { ...(await signinCode(name, body.text)), told: 'signin' }); /* A member's words (#419): said as theirs, so that the tool never takes them for its owner's. */
+                if (person) {
+                    /* Every word of a member said as a member's: its text (a line of its own starting "[" cannot pass for
+                       another mark), the notes of its files; no answer to a question, no way through (audit 6). */
+                    const mark = `[${person.email}, a member]`;
+                    const clean = (t) => String(t ?? '').replace(/[\u200B-\u200F\u2060\uFEFF]/g, '').replace(/[[\uFF3B]/g, '(');
+                    const files = Array.isArray(body.files) ? body.files.map((f) => (f && typeof f === 'object' ? { ...f, note: `${mark} ${clean(f.note)}`.trim() } : f)) : body.files;
+                    return send(201, await talk.say(name, `${mark} ${clean(body.text)}`.trim(), undefined, files, undefined, { quick: false }));
+                }
+                return send(201, await talk.say(name, body.text, body.answers, body.files, body.via, { quick: body.quick === true })); }
+        }
+        /* A sign-in code (#405): a device given its terminal could type it there; no other. Named twice, never guessed. */
+        const codeFor = /^\/conversations\/([^/]+)\/signin-code$/.exec(route);
+        if (request.method === 'POST' && codeFor && signinCode) {
+            need(part.terminal, 'the terminal');
+            if (decodeURIComponent(codeFor[1]) !== name) throw new Refusal(403, 'This device was not given the terminal of this conversation.');
+            const code = (await readJson(request)).code;
+            if (!stillMay('x')) throw new Refusal(403, 'This conversation is not shared with you any more.');
+            return send(200, await signinCode(name, code));
         }
         /* Its terminal does not come: only a device given it asks for it to be repaired. */
         if (request.method === 'POST' && route === '/terminal/repair') { need(part.terminal, 'the terminal'); return send(200, await repair(name)); }
@@ -220,7 +266,7 @@ export async function handleDoor(request, response, { devices, conversations, re
         }
         /* A mail cited by its reference (mailref.mjs): only a mailbox this device was given to read. */
         if (request.method === 'GET' && (route === '/mail/open' || route === '/mail/page')) {
-            return await mailRoute(route, url.searchParams, response, { tethers, headers, who: { id: `pairing:${pairing}`, name: 'A device' }, may: (t) => deviceMayRead(t, own, mailboxes), offline: mine?.offline === true });
+            return await mailRoute(route, url.searchParams, response, { tethers, headers, who: person ? { id: `person:${person.email}`, name: person.email } : { id: `pairing:${pairing}`, name: 'A device' }, may: (t) => deviceMayRead(t, own, mailboxes), offline: mine?.offline === true });
         }
         if (request.method === 'GET' && route === '/files/download') {
             const file = await download(attached('read', 'open'), url.searchParams.get('p') ?? '');
@@ -232,13 +278,13 @@ export async function handleDoor(request, response, { devices, conversations, re
         if (request.method === 'POST' && route === '/files/import') {
             if (request.headers['content-type'] !== 'application/octet-stream') return send(400, { error: 'An import is a file.' });
             return send(201, await importFile(attached('write'), url.searchParams.get('p') ?? '', url.searchParams.get('name') ?? '', request,
-                { exists: url.searchParams.get('exists') ?? 'keep', dir: url.searchParams.get('dir') ?? '', batch: url.searchParams.get('batch') ?? undefined }));
+                { exists: url.searchParams.get('exists') ?? 'keep', dir: url.searchParams.get('dir') ?? '', batch: url.searchParams.get('batch') ?? undefined, ok: writesStill }));
         }
         /* Thumbnails, editing, making, renaming, moving, removing: as listing
            and importing are. A device given the chat alone has none of them
            (`attached` refuses all but opening a file of the chat). */
         /* A thumbnail is the file read, as opening it is: a device given the chat alone sees the pictures of its chat. */
-        const answer = await changeRoute(request.method, route, url.searchParams, request, (need) => attached(need, route === '/files/thumb' ? 'open' : undefined));
+        const answer = await changeRoute(request.method, route, url.searchParams, request, (need) => { if (need === 'write') writesStill(); return attached(need, route === '/files/thumb' ? 'open' : undefined); }, writesStill);
         if (answer?.picture) {
             response.writeHead(200, { ...headers, ...IMAGE_HEADERS, 'content-type': answer.picture.type, 'content-length': answer.picture.bytes.length });
             response.end(answer.picture.bytes);
@@ -250,4 +296,44 @@ export async function handleDoor(request, response, { devices, conversations, re
         if (error instanceof Refusal) return send(error.status, { error: error.message, ...(error.kind ? { kind: error.kind } : {}), ...(error.retry ? { retry: true } : {}) });
         return send(500, { error: 'Something failed on the server.' });
     }
+}
+
+/* A MEMBER MAKES A CONVERSATION OF ITS OWN (29-11), through its door or the application's route (#431): a
+   name and a tool, under the memory, disk and cores an administrator gave it for all of them together. It signs
+   in to its own AI account there; nothing else is set here (no folder, no key, no shared machine). */
+export async function memberCreate({ conversations, talk, person, body, kept = () => false }) {
+    if (!person.still()) throw new Refusal(403, 'This account may not use this page now.');
+    const quota = person.quota();
+    if (!(quota.mb > 0)) throw new Refusal(403, 'An administrator has not let you make conversations.');
+    const tool = conversations.tools().find((t) => t.id === body.tool);
+    if (!tool) throw new Refusal(400, 'Choose an AI.');
+    const want = { mb: body.memoryMb === undefined ? tool.memoryMb : Number(body.memoryMb), diskGb: body.diskGb === undefined ? DISK_GB : Number(body.diskGb), cpus: body.cpus === undefined ? 1 : Number(body.cpus) };
+    /* Its own room said first (the server's memory after): what the member can act on. Counted again after
+       the wait, just before it is made: two at once never go past it together. */
+    const room = () => {
+        const used = person.used();
+        const over = [['mb', 'memory', 'MB'], ['diskGb', 'disk', 'GB'], ['cpus', 'cores', '']].find(([k]) => quota[k] > 0 && used[k] + want[k] > quota[k]);
+        if (over) { const [k, what, unit] = over; throw new Refusal(409, `Not enough ${what} left: ${quota[k] - used[k]}${unit ? ` ${unit}` : ''} of your ${quota[k]}${unit ? ` ${unit}` : ''}, this one needs ${want[k]}${unit ? ` ${unit}` : ''}.`); }
+    };
+    room();
+    await conversations.admit?.({ title: body.title, tool: tool.id, memoryMb: want.mb });
+    room();
+    /* Its name: never one that an archived conversation's accesses, lists or shares are still kept under -- it would
+       inherit them (audit 29-11): the next free one instead ("homework-2"). */
+    const title = String(body.title ?? '').trim() || undefined;
+    const name = identifierFrom(title ?? tool.label, (id) => conversations.list().some((c) => c.name === id) || kept(id));
+    const made = conversations.create({ name, title, tool: tool.id, memoryMb: want.mb, diskGb: want.diskGb, cpus: want.cpus, owner: person.email });
+    person.own(made.name);
+    /* Its chat on once it is built, as for one an administrator makes. */
+    if (talk) {
+        const until = Date.now() + 30 * 60_000;
+        const on = async () => {
+            const c = conversations.list().find((x) => x.name === made.name);
+            if (!c || Date.now() > until) return;
+            if (c.phase === 'ready') { try { await talk.set(made.name, true); } catch { /* turned on from its settings */ } return; }
+            setTimeout(() => { void on(); }, 2000).unref?.();
+        };
+        void on();
+    }
+    return { name: made.name, title: made.title, tool: made.tool, memoryMb: made.memoryMb };
 }

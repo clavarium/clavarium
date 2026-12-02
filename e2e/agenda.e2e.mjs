@@ -17,8 +17,8 @@ test('a calendar asset shows its agenda: its week, an event opened, next week an
     const today = todayIn();
     const reads = [];
     const connector = { run: async (verb, target, a, ctx) => {
-        reads.push({ verb, from: a.from, by: ctx.person?.id });
         if (verb !== 'calendar.list') throw new Error(`${verb} is not done here`);
+        reads.push({ verb, from: a.from, by: ctx.person?.id });
         /* A calendar takes a moment to answer: the page shows it is reading (17-11). */
         await new Promise((ok) => setTimeout(ok, 1500));
         const at = (n, hm) => `${addDays(today, n)}T${hm}`;
@@ -89,4 +89,67 @@ test('a calendar asset shows its agenda: its week, an event opened, next week an
     await me.until('its week on a phone', async () => (await page.locator('#assets-detail .as-agenda .ag-event').count()) === 5, 20_000);
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'no sideways scroll');
     await shot(page, 'phone-agenda-light');
+});
+
+/* WHICH CALENDAR (29-11): the account's calendars in a menu (its own, one shared with it); one chosen is read; one
+   that cannot be read says so ONCE -- never read again and again by each paint (the page froze, 29-11). */
+test('a calendar asset with several calendars: chosen in a menu; one that fails is said once, never read in a loop', { skip: SKIP }, async (t) => {
+    const today = todayIn();
+    const reads = [];
+    const connector = { run: async (verb, target, a) => {
+        reads.push({ verb, calendar: a.calendar ?? '' });
+        if (verb === 'calendar.calendars') return { text: 'listed', size: 6, data: { calendars: [{ id: 'me@example.com', name: 'Me', main: true }, { id: 'flat@example.org', name: 'Flat', owner: 'dad@example.com' }, { id: 'broken@example.org', name: 'Broken' }] } };
+        if (a.calendar === 'broken@example.org') throw new Error('the calendar could not be read (403)');
+        const title = a.calendar ? 'Painting works' : 'My meeting';
+        return { text: 'listed', size: 6, events: [{ id: 'x', title, start: `${today}T10:00`, end: `${today}T11:00` }] };
+    } };
+    const b = await bench(t, { tetherTargets: [CAL], tetherConnectors: { calendar: connector } });
+    const me = await b.person();
+    const page = me.page;
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto(`${b.origin}/`);
+    await page.locator('#nav-assets').click();
+    await me.until('the Assets place', async () => page.locator('#assets').isVisible());
+    await page.locator('#assets-rows .as-row[data-asset="connexion:work-calendar"]').click();
+    const agenda = page.locator('#assets-detail .as-agenda');
+    const pick = page.locator('#assets-detail .ag-cal');
+    await me.until('its own calendar', async () => (await agenda.locator('.ag-title').allInnerTexts()).includes('My meeting'), 20_000);
+    await me.until('the menu', async () => pick.isVisible());
+    assert.equal(await pick.locator('option').count(), 3);
+    await pick.selectOption('flat@example.org');
+    await me.until('the shared one', async () => (await agenda.locator('.ag-title').allInnerTexts()).includes('Painting works'), 20_000);
+    await pick.selectOption('broken@example.org');
+    await me.until('its failure said', async () => (await agenda.locator('.error').count()) === 1, 20_000);
+    const before = reads.filter((r) => r.calendar === 'broken@example.org').length;
+    await page.waitForTimeout(4000);
+    assert.equal(reads.filter((r) => r.calendar === 'broken@example.org').length, before, 'not read again by the paints');
+    assert.ok(before <= 2, `read ${before} times`);
+    assert.equal(reads.filter((r) => r.verb === 'calendar.calendars').length, 1, 'the calendars listed once');
+    assert.ok(await pick.isVisible(), 'the menu stays, to choose another one');
+    await pick.selectOption('');
+    await me.until('back to its own', async () => (await agenda.locator('.ag-title').allInnerTexts()).includes('My meeting'), 20_000);
+});
+
+/* THE MENU OF THE CALENDARS NEVER WIDENS THE PANEL (01-12, a tablet held upright: long addresses pushed the page aside). */
+test('a calendar with long names: nothing wider than its panel, on a tablet and a phone; its own address is not repeated', { skip: SKIP }, async (t) => {
+    const me0 = 'someone.with-a-rather-long-name@a-long-domain.example.com';
+    const connector = { run: async (verb) => (verb === 'calendar.calendars'
+        ? { text: 'x', size: 1, data: { calendars: [{ id: 'm', name: 'Calendar', main: true, owner: me0 }, { id: 'h', name: 'Public holidays of somewhere', owner: me0 }, { id: 'o', name: 'Planning of the whole family and the house', owner: `other.${me0}` }] } }
+        : { text: 'x', size: 1, events: [] }) };
+    const b = await bench(t, { tetherTargets: [{ ...CAL, title: `Agenda — ${me0} (Microsoft)` }], tetherConnectors: { calendar: connector } });
+    const me = await b.person(); const page = me.page;
+    for (const [w, h] of [[1280, 800], [1056, 660], [660, 1056], [390, 844], [320, 700]]) {
+        await page.setViewportSize({ width: w, height: h });
+        await page.goto(`${b.origin}/?open=assets`);
+        const row = page.locator('#assets-rows .as-row[data-asset="connexion:work-calendar"]');
+        await me.until('its row', async () => (await row.count()) === 1, 20_000);
+        if (await row.isVisible()) await row.click();
+        const pick = page.locator('#assets-detail .ag-cal');
+        await me.until(`the menu ${w}`, async () => pick.isVisible(), 20_000);
+        await shot(page, `agenda-long-${w}`);
+        const wide = await page.evaluate(() => { const out = []; for (let n = document.querySelector('#assets-detail .ag-bar'); n && n !== document.body; n = n.parentElement) if (n.scrollWidth > n.clientWidth + 1) out.push(`${n.id || n.className} ${n.scrollWidth}>${n.clientWidth}`); return out; });
+        assert.deepEqual(wide, [], `${w}: wider than its box`);
+        for (const x of await page.locator('#assets-detail .ag-bar > :not([hidden])').all()) { const r = await x.boundingBox(); assert.ok(r.x >= 0 && r.x + r.width <= w + 1, `${w}: all in sight`); }
+        assert.deepEqual((await pick.locator('option').allInnerTexts()).map((x) => x.includes(me0)), [false, false, true], 'another\'s address only');
+    }
 });

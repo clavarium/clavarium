@@ -129,7 +129,7 @@
             <div id="rights-box" hidden>
             <div class="set-row"><div class="set-what"><b data-said="set-ask-first">Ask before acting</b><small id="rights-hint" class="tip" hidden>Off: <b>the tool acts without asking you</b>, inside its own machine. At its next start</small></div><div class="set-control"><div class="levels" id="ask-first" role="group" aria-label="Ask before acting"><button type="button" data-on="false" data-said="set-off">Off</button><button type="button" data-on="true" data-said="set-on">On</button></div></div></div>
             </div>
-            <div class="set-row" id="network-row"><div class="set-what"><b data-said="set-online">Online</b><small class="tip" hidden>Offline: its machine reaches nothing outside. The tool cannot undo it.</small></div><div class="set-control"><div class="levels" id="network" role="group" aria-label="Network of this conversation"><button type="button" data-online="true" data-said="set-online">Online</button><button type="button" data-online="false" data-said="set-offline-btn">Offline</button></div></div></div>
+            <div class="set-row" id="network-row"><div class="set-what"><b data-said="set-online">Online</b><small class="tip" hidden>Offline: its machine reaches nothing outside. The tool cannot undo it.</small><small id="network-shared" data-said="set-offline-shared" hidden>Needs its own machine</small></div><div class="set-control"><div class="levels" id="network" role="group" aria-label="Network of this conversation"><button type="button" data-online="true" data-said="set-online">Online</button><button type="button" data-online="false" data-said="set-offline-btn">Offline</button></div></div></div>
           </div>
           <div class="hand-acts" id="panel-actions">
             <button type="button" id="quick-wake" class="primary" hidden>Wake it</button>
@@ -167,6 +167,12 @@
           <summary><span class="chapter-title" data-said="set-ch-general">General</span><span class="chapter-about">Name, group, chat.</span></summary>
           <div class="chapter-body">
             <dl id="general-facts" class="facts"></dl>
+            <!-- ITS AI, changed in the same conversation (#404), the one before offered to go back. -->
+            <div id="ai-box" hidden>
+              <div class="set-row"><div class="set-what"><label for="ai-choice" data-said="set-ai">AI</label></div><div class="set-control"><select id="ai-choice"></select><button type="button" id="ai-back" hidden></button></div></div>
+              <div class="set-row" id="ai-sure" hidden><div class="set-what"><span id="ai-ask"></span></div><div class="set-control"><button type="button" id="ai-go" class="primary" data-said="set-ai-go">Change</button><button type="button" id="ai-no" data-said="set-ai-no">Cancel</button></div></div>
+              <p class="hint" id="ai-said" role="status" hidden></p>
+            </div>
             <div id="title-box" hidden>
             <form id="title-form" class="set-row" autocomplete="off"><div class="set-what"><label for="title-name">Name</label></div><div class="set-control"><input id="title-name" maxlength="60" spellcheck="false"><button type="submit">Save</button></div></form>
             </div>
@@ -234,7 +240,11 @@
             <form id="shared-size" autocomplete="off" hidden>
               <label for="shared-memory">Shared machine memory</label>
               <select id="shared-memory"></select>
-              <p class="hint" id="shared-size-hint">Restarts every conversation in it</p>
+              <label for="shared-cpus">Its cores</label>
+              <select id="shared-cpus"></select>
+              <label for="shared-disk">Its disk</label>
+              <select id="shared-disk"></select>
+              <p class="hint" id="shared-size-hint">Restarts every conversation in it · a disk only grows</p>
               <div class="row"><button type="submit" id="shared-size-apply">Change...</button></div>
             </form>
             <div id="work-box">
@@ -269,8 +279,10 @@
           <div class="chapter-body">
             <!-- ITS ASSETS (07-11, assets step 4): one line; what it was given lives in its Assets tab (Give…, its rights). -->
             <div class="row access-assets"><button type="button" id="access-assets" class="as-link"></button></div>
+            <!-- WHO HAS ACCESS among people (#431): owner, group and level, people besides (app.js, accessBlock). -->
+            <div id="access-who-conv"></div>
             <!-- ITS SIGN-IN COMPANION (15-11, #362): the conversation that signs its tool in, if not the general one. -->
-            <div class="set-row" id="companion-here-row"><div class="set-what"><label for="companion-here">Sign-in companion</label><small id="companion-here-hint">Signs its tool in with its browser</small></div><div class="set-control"><select id="companion-here"></select></div></div>
+            <div class="set-row" id="companion-here-row"><div class="set-what"><label for="companion-here">Sign-in companion</label><small id="companion-here-hint">Signs its tool in with its browser</small><small data-said="set-companion-yours">Your choice, your responsibility</small></div><div class="set-control"><select id="companion-here"></select></div></div>
             <div id="signin-setup" hidden>
             <div class="panel-top"><b>Sign-in mailbox</b></div>
             <p class="hint">Its sign-in links, beside the terminal</p><p class="hint tip" hidden>A mailbox for this tool's account, read only; its password never enters the machine.</p>
@@ -1050,6 +1062,7 @@
         <!-- SIGN-IN COMPANION (15-11, #362): the conversation whose browser signs the others' tools in. -->
         <div class="set-row"><div class="set-what"><label for="companion-general">Sign-in companion</label><small id="companion-general-hint">Signs the tools in with its browser</small></div><div class="set-control"><select id="companion-general"></select></div></div>
         <div class="set-row"><div class="set-what"><label for="companion-clicks">It clicks Authorize itself</label><small>You have nothing to do</small></div><div class="set-control"><input type="checkbox" id="companion-clicks"></div></div>
+        <p class="companion-yours" data-said="set-companion-yours">Your choice, your responsibility</p>
         <p class="error" id="companion-general-error" role="alert" hidden></p>
           </div>
         </details>
@@ -1156,10 +1169,12 @@
         <section class="settings-group" id="settings-group-access" data-group="access" role="tabpanel" aria-label="Access">
         <!-- WHO MAY SIGN IN (server/operators.mjs): hidden on this machine alone. -->
         <details class="chapter" id="settings-ch-operators" data-chapter="s-operators" hidden>
-          <summary><span class="chapter-title" data-said="set-ch-s-operators">Administrators</span><span class="chapter-about">Who may sign in.</span></summary>
+          <summary><span class="chapter-title" data-said="set-ch-s-operators">Accounts</span><span class="chapter-about" data-said="set-ch-s-operators-about">Who signs in, and what they see.</span></summary>
           <div class="chapter-body">
         <div id="operators-rows"></div>
-        <form id="operators-new" class="set-row" autocomplete="off"><div class="set-what"><label for="operators-email">Add an administrator</label><small>Email address</small><small class="tip" hidden>Locked 15 min after 5 failures. The last administrator is never locked or removed.</small></div><div class="set-control"><input id="operators-email" type="email" placeholder="someone@example.com" spellcheck="false" autocapitalize="off" required><button type="submit">Add</button></div></form>
+        <!-- GROUPS OF PEOPLE (#431 step 3): what is given to a group is each of its people's. -->
+        <div id="groups-box" class="groups-box" hidden></div>
+        <form id="operators-new" class="set-row" autocomplete="off"><div class="set-what"><label for="operators-email" data-said="set-add-account">Add an account</label><small>Email address</small><small class="tip" hidden>Locked 15 min after 5 failures. The last administrator is never locked or removed.</small></div><div class="set-control"><input id="operators-email" type="email" placeholder="someone@example.com" spellcheck="false" autocapitalize="off" required><select id="operators-role" aria-label="Role of the new account"><option value="member" data-said="set-role-member">Member</option><option value="admin" data-said="set-role-admin">Administrator</option></select><button type="submit">Add</button></div></form>
         <div id="operators-password" class="as-form" hidden><p><b id="operators-password-for"></b>: its password, shown <b>this once</b>. Give it to them yourself.</p><div class="row"><input id="operators-password-value" readonly spellcheck="false"><button type="button" id="operators-password-copy">Copy</button><button type="button" id="operators-password-done">Done</button></div></div>
         <p class="error" id="operators-error" role="alert" hidden></p>
           </div>
@@ -1410,6 +1425,7 @@
               <option value="24">the last 24 hours</option>
               <option value="168">the last 7 days</option>
               <option value="boot">since the server started</option>
+              <option value="prev">before the server last started</option>
             </select></label>
             <button type="button" id="logs-show">Show</button>
           </div>

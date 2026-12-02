@@ -49,9 +49,23 @@
         <div class="row"><button type="button" id="paste-send">Send to the terminal</button></div>
       </div>
       <div id="others-sheet" class="sheet" hidden>
-        <div class="panel-top"><b>Conversations on this device</b><button type="button" id="others-close">Close</button></div>
-        <p class="hint">Each conversation was shared with this device by a code of its own. To add another, scan its code. Removing one here takes it off this device only.</p>
+        <div class="panel-top"><b id="others-head">Conversations on this device</b><button type="button" id="others-close">Close</button></div>
+        <p class="hint" id="others-hint">Each conversation was shared with this device by a code of its own. To add another, scan its code. Removing one here takes it off this device only.</p>
         <div id="others-rows"></div>
+        <!-- A MEMBER MAKES ITS OWN (29-11): a name, an AI, its size, under the room an administrator gave. -->
+        <form id="others-new" autocomplete="off" hidden>
+          <b>New conversation</b>
+          <input id="new-title" maxlength="60" placeholder="Its name" aria-label="Its name" required>
+          <select id="new-tool" aria-label="AI"></select>
+          <div class="row new-sizes">
+            <select id="new-mb" aria-label="Memory"></select>
+            <select id="new-disk" aria-label="Disk"></select>
+            <select id="new-cpus" aria-label="Cores"></select>
+          </div>
+          <p id="new-left" class="hint"></p>
+          <div class="row"><button type="submit" class="primary" id="new-go">Create</button></div>
+          <p id="new-error" class="error" role="alert" hidden></p>
+        </form>
         <form id="others-add" autocomplete="off">
           <label for="others-link">Add a conversation: paste the link you were sent</label>
           <div class="row"><input id="others-link" inputmode="url" spellcheck="false" autocapitalize="off" placeholder="https://.../c/#..." required>

@@ -143,9 +143,10 @@ export class Dockets {
     #heard(name, e) {
         if (e.type === 'acked') { try { void Promise.resolve(this.#acked(name, { event: e.event, ack: e.ack })).catch(() => {}); } catch { /* a hook that fails stops nothing */ } }
         if (e.type === 'acked' && e.ack.kind === 'done' && hidden(e.event)) { this.#line(name, { kind: 'docket-done', text: 'Handled: a sign-in for another conversation.', topic: 'Handled', brief: 'Sign-in' }); return; }
-        if (e.type === 'acked' && e.ack.kind === 'done') this.#line(name, { kind: 'docket-done', text: `Handled: ${cut(e.event.text, 80)}${e.ack.note ? ` -- ${cut(e.ack.note, 120)}` : ''}`, topic: 'Handled', brief: e.event.text.slice(0, 60) });
+        /* In the reader's words (Parley's { k, v, t }, 29-11): its English `t` where a page has no such word. */
+        if (e.type === 'acked' && e.ack.kind === 'done') this.#line(name, { kind: 'docket-done', text: e.ack.note ? { k: 'line-docket-done-said', v: { text: cut(e.event.text, 80), said: cut(e.ack.note, 120) }, t: `Handled: ${cut(e.event.text, 80)} -- ${cut(e.ack.note, 120)}` } : { k: 'line-docket-done', v: { text: cut(e.event.text, 80) }, t: `Handled: ${cut(e.event.text, 80)}` }, topic: { k: 'line-topic-docket-done', t: 'Handled' }, brief: e.event.text.slice(0, 60) });
         if (e.type === 'acked' && e.ack.kind === 'failed') {
-            this.#line(name, { kind: 'docket-failed', text: `Could not be handled: ${e.event.text} -- ${e.ack.note}`, tone: 'warn', topic: 'Not handled' });
+            this.#line(name, { kind: 'docket-failed', text: { k: 'line-docket-failed', v: { text: e.event.text, said: e.ack.note }, t: `Could not be handled: ${e.event.text} -- ${e.ack.note}` }, tone: 'warn', topic: { k: 'line-topic-docket-failed', t: 'Not handled' } });
             try { this.#alert({ title: `${name}: could not be handled`, body: `${e.event.text}: ${e.ack.note}`, url: `/?c=${name}` }); } catch { /* as said */ }
         }
         if (e.type === 'planned') this.#line(name, { kind: 'docket-reminder', text: `Reminder set by ${this.#setBy.has(e.plan.id) ? `API key "${this.#setBy.get(e.plan.id)}"` : 'the tool'}: ${e.plan.text} (${e.plan.cron ? `"${e.plan.cron}", next ` : ''}${new Date(e.plan.next ?? e.plan.due).toISOString().slice(0, 16).replace('T', ' ')} UTC)`, topic: 'Reminder' });
@@ -182,7 +183,7 @@ export class Dockets {
                     const t = told[e.id];
                     if (t && t.count >= TOLD_MAX && !t.said && now - t.at >= AGAIN_MS) {
                         if (waiting.some((o) => told[o.id]?.said === true)) { t.said = 'grouped'; grouped += 1; continue; }
-                        this.#line(name, { kind: 'docket-unhandled', text: `Not handled, told ${t.count} times: ${e.text}`, tone: 'warn', topic: 'Not handled' });
+                        this.#line(name, { kind: 'docket-unhandled', text: { k: 'line-docket-unhandled', v: { count: t.count, text: e.text }, t: `Not handled, told ${t.count} times: ${e.text}` }, tone: 'warn', topic: { k: 'line-topic-docket-unhandled', t: 'Not handled' } });
                         t.said = true;
                     }
                 }

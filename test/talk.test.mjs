@@ -552,6 +552,18 @@ test('the one tmux command: the line as it is, a pause, Enter; a last ";" kept a
     assert.equal(typeCommand('a ; b')[TYPED_AT], 'a ; b');
 });
 
+test('an autonomy asked (#455): its card in the thread, and the owner\'s devices told with how long and why', async (t) => {
+    const b = bench(t);
+    await b.talk.set('helper', true);
+    const request = { kind: 'lease', title: '45 min of autonomy', why: 'Sort the invoices', lease: { lines: ['Mail pro · move'], minutes: [15, 30, 45] }, yes: { id: 'allow:x', label: 'Accept' } };
+    const line = b.talk.event('helper', { kind: 'tether-demande', text: 'lease', request });
+    assert.deepEqual(line.request, request);
+    assert.equal(b.alerted.length, 1);
+    assert.match(b.alerted[0].title, /helper.*45 min/); assert.equal(b.alerted[0].body, 'Sort the invoices'); assert.equal(b.alerted[0].url, '/?c=helper');
+    b.talk.event('helper', { kind: 'tether-demande', text: 'mail.send', request: { ...request, lease: undefined } });
+    assert.equal(b.alerted.length, 1, 'any other request: as before');
+});
+
 test('the thread\'s own lines: a level per kind of event, the owner\'s choice over it, only where the chat is on, never unread, bounded', async (t) => {
     const b = bench(t);
     b.world.clock = Date.now();
@@ -560,7 +572,7 @@ test('the thread\'s own lines: a level per kind of event, the owner\'s choice ov
     const sent = b.talk.event('helper', { kind: 'sent', text: 'Sent to preprod: 2 commits, checks passed.', topic: 'Sent', brief: 'preprod', actions: ['review:app', 'bad action!', 'x'.repeat(30)] });
     assert.deepEqual({ ...sent, id: 'id', at: 'at' }, { id: 'id', at: 'at', event: 'sent', text: 'Sent to preprod: 2 commits, checks passed.', level: 'news', topic: 'Sent', brief: 'preprod', actions: ['review:app'] });
     const levels = Object.fromEntries(Object.keys(EVENT_LEVELS).map((kind) => [kind, b.talk.event('helper', { kind, text: kind }).level]));
-    assert.deepEqual(levels, { sent: 'news', 'room-hops': 'news', refused: 'needs-you', 'sent-by-hand': 'news', origin: 'trace', wakeup: 'trace', 'machine-problem': 'needs-you', 'machine-ok': 'news', restarted: 'news', 'tools-updated': 'news', 'docket-done': 'trace', 'docket-failed': 'needs-you', 'docket-unhandled': 'needs-you', 'docket-reminder': 'trace', 'signin-help': 'news', 'tether-demande': 'needs-you', 'tether-done': 'trace', 'tether-notice': 'news' });
+    assert.deepEqual(levels, { sent: 'news', checking: 'trace', 'room-hops': 'news', refused: 'needs-you', 'sent-by-hand': 'news', origin: 'trace', wakeup: 'trace', 'machine-problem': 'needs-you', 'machine-ok': 'news', restarted: 'news', 'tools-updated': 'news', 'docket-done': 'trace', 'docket-failed': 'needs-you', 'docket-unhandled': 'needs-you', 'docket-reminder': 'trace', 'signin-help': 'news', 'tether-demande': 'needs-you', 'tether-done': 'trace', 'tether-notice': 'news' });
     assert.throws(() => b.talk.event('helper', { kind: 'gossip', text: 'x' }), /No such kind/);
     assert.equal(b.talk.event('helper', { kind: 'sent', text: '  ' }), null, 'nothing to say: no line');
     /* Bounds: topic, brief, text; a tone only of the two. */

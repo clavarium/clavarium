@@ -9,6 +9,9 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadTools, readTools } from '../server/tools.mjs';
 
+/* Run on a machine of a conversation, a launcher told its REAL docket what these tests make fail (30-11). */
+process.env.DOCKET_DIR = join(tmpdir(), 'clv-no-docket');
+process.env.CLAVARIUM_START_SOON = '2';
 const LAUNCH = fileURLToPath(new URL('../config/launch', import.meta.url));
 function home(t) {
     const dir = mkdtempSync(join(tmpdir(), 'clv-launch-'));
@@ -184,11 +187,11 @@ test('toml-block keeps its own block, every other line as it was; codex.sh and v
     writeFileSync(join(bin, 'tether-mcp'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
     const nodeDir = join(dir, 'node'); mkdirSync(nodeDir); symlinkSync(process.execPath, join(nodeDir, 'node'));
     const PATH = `${bin}:${nodeDir}:/usr/bin:/bin`;
-    for (const [launcher, file] of [['codex.sh', '.codex/config.toml'], ['vibe.sh', '.vibe/config.toml']]) {
+    for (const [launcher, file] of [['codex.sh', '.codex/config.toml'], ['vibe.sh', '.vibe/config.toml'], ['gemini.sh', '.gemini/settings.json']]) {
         const r = spawnSync('sh', [join(LAUNCH, launcher), 'full', 'true'], { env: { ...process.env, HOME: dir, PATH, PARLEY_DIR: join(dir, 'nochat') }, encoding: 'utf8' });
         assert.equal(r.status, 0, r.stderr);
         const text = readFileSync(join(dir, file), 'utf8');
-        assert.ok(text.includes(`command = "sh"\nargs = ["${join(LAUNCH, 'mcp-sock.sh')}", "tether-mcp"`), `${launcher}: Tether through the shared host\n${text}`);
+        assert.ok(text.includes(`command = "sh"\nargs = ["${join(LAUNCH, 'mcp-sock.sh')}", "tether-mcp"`) || text.includes(`"command": "sh",\n      "args": [\n        "${join(LAUNCH, 'mcp-sock.sh')}",\n        "tether-mcp"`), `${launcher}: Tether through the shared host\n${text}`);
         assert.doesNotMatch(text, /parley-mcp/, `${launcher}: no chat, no Parley`);
     }
     assert.match(readFileSync(join(dir, '.codex', 'config.toml'), 'utf8'), /\[projects\."\/work"\]\ntrust_level = "trusted"/);
@@ -224,4 +227,140 @@ test('claude code: signed out on the way, its sign-in started as at its start', 
         assert.deepEqual(actionsOn(said, rules, new Set()).map((a) => [a.kind, a.value]), [['type', '/login']], said);
     }
     assert.deepEqual(actionsOn('I ran /login yesterday', rules, new Set()), [], 'its words only');
+    /* Any reason Claude Code gives, on a line of its own that ends with it (23-11: « Login reached its time limit »). */
+    for (const said of ['\u25cf Login reached its time limit \u00b7 Please run /login', 'work\n  \u23bf  Some new reason \u00b7 Please run /login  \nmore']) {
+        assert.deepEqual(actionsOn(said, rules, new Set()).map((a) => a.kind), ['type'], said);
+    }
+    for (const quoted of ['It says \u00ab Session over \u00b7 Please run /login \u00bb on that screen', 'Please run /login when you can', 'Then \u00b7 Please run /login to go on']) {
+        assert.deepEqual(actionsOn(quoted, rules, new Set()), [], quoted);
+    }
 });
+
+test('opencode.sh gives its tools through the relay, its own settings kept; a tool gone is taken out (29-11)', (t) => {
+    const dir = home(t);
+    mkdirSync(join(dir, '.config', 'opencode'), { recursive: true });
+    writeFileSync(join(dir, '.config', 'opencode', 'opencode.json'), JSON.stringify({ model: 'mine/model', mcp: { theirs: { type: 'remote', url: 'https://example.com/mcp' } } }));
+    const bin = join(dir, 'bin'); mkdirSync(bin);
+    writeFileSync(join(bin, 'tether-mcp'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+    const nodeDir = join(dir, 'node'); mkdirSync(nodeDir); symlinkSync(process.execPath, join(nodeDir, 'node'));
+    const PATH = `${bin}:${nodeDir}:/usr/bin:/bin`;
+    const run = () => spawnSync('sh', [join(LAUNCH, 'opencode.sh'), 'full', 'echo', 'started'], { env: { ...process.env, HOME: dir, PATH, PARLEY_DIR: join(dir, 'nochat') }, encoding: 'utf8' });
+    let r = run();
+    assert.equal(r.status, 0, r.stderr); assert.match(r.stdout, /started/);
+    let got = JSON.parse(readFileSync(join(dir, '.config', 'opencode', 'opencode.json'), 'utf8'));
+    assert.equal(got.model, 'mine/model', 'its own settings kept');
+    assert.deepEqual(got.mcp.theirs, { type: 'remote', url: 'https://example.com/mcp' }, 'a server of the person kept');
+    assert.deepEqual(got.mcp.tether, { type: 'local', enabled: true, command: ['sh', join(LAUNCH, 'mcp-sock.sh'), 'tether-mcp', '--dir', '/work/.tether'] });
+    assert.equal(got.mcp.parley, undefined, 'no chat, no Parley');
+    rmSync(join(bin, 'tether-mcp'));
+    r = run(); assert.equal(r.status, 0, r.stderr);
+    got = JSON.parse(readFileSync(join(dir, '.config', 'opencode', 'opencode.json'), 'utf8'));
+    assert.equal(got.mcp.tether, undefined, 'a tool gone: taken out');
+});
+
+test('every AI of config/tools.json has its launcher, and each gives its tools through the relay (29-11: OpenCode had none)', () => {
+    const tools = loadTools();
+    /* The Guichet is not an agent: a fixed program whose model has no tool at all, on purpose (guichet.mjs). */
+    const agents = tools.filter((x) => x.instructions && x.id !== 'guichet');
+    assert.ok(agents.length >= 4, agents.map((x) => x.id).join(','));
+    for (const x of agents) {
+        assert.ok(x.launch, `${x.id}: no launcher -- its tools would not be given to it, nor taken up without a restart`);
+        const text = readFileSync(join(LAUNCH, x.launch), 'utf8');
+        assert.match(text, /^[^#]*\. "\$here\/mcp-tools\.sh"/m, `${x.id}: not the common list of tools`);
+        /* The list is in ONE place (30-11): no launcher names a tool's command itself. */
+        for (const line of text.split('\n').filter((l) => !l.trim().startsWith('#'))) assert.doesNotMatch(line, /(parley|docket|tether)-mcp/, `${x.id}: names a tool itself`);
+    }
+    const list = readFileSync(join(LAUNCH, 'mcp-tools.sh'), 'utf8');
+    for (const tool of ['parley-mcp', 'docket-mcp', 'tether-mcp']) assert.ok(list.includes(tool), tool);
+});
+
+test('the list of tools missing: every agent starts all the same (30-11)', (t) => {
+    const dir = home(t); const alone = join(dir, 'launch'); mkdirSync(alone);
+    for (const f of readdirSync(LAUNCH)) if (f !== 'mcp-tools.sh') writeFileSync(join(alone, f), readFileSync(join(LAUNCH, f)), { mode: 0o755 });
+    for (const f of ['claude-code.sh', 'codex.sh', 'vibe.sh', 'opencode.sh', 'gemini.sh']) {
+        const r = spawnSync('sh', [join(alone, f), 'full', 'echo', 'started'], { env: { ...process.env, HOME: dir, PARLEY_DIR: join(dir, 'nochat') }, encoding: 'utf8' });
+        assert.match(r.stdout, /started/, `${f}: ${r.stderr}`);
+    }
+});
+
+test('json-set never writes a null, even in an object not there yet (30-11: OpenCode and Gemini refuse to start on one)', (t) => {
+    const dir = home(t);
+    assert.equal(jsonSet(dir, 'new.json', '{"mcp": {"a": null, "b": {"c": null, "d": 1}}}').status, 0);
+    assert.deepEqual(JSON.parse(readFileSync(join(dir, 'new.json'), 'utf8')), { mcp: { b: { d: 1 } } });
+    /* The launchers on a home with nothing in it and no tool installed: no null either. */
+    const nodeDir = join(dir, 'node'); mkdirSync(nodeDir); symlinkSync(process.execPath, join(nodeDir, 'node'));
+    for (const [f, file] of [['opencode.sh', '.config/opencode/opencode.json'], ['gemini.sh', '.gemini/settings.json']]) {
+        assert.equal(spawnSync('sh', [join(LAUNCH, f), 'full', 'true'], { env: { HOME: dir, PATH: `${nodeDir}:/usr/bin:/bin`, PARLEY_DIR: join(dir, 'nochat') } }).status, 0);
+        assert.doesNotMatch(readFileSync(join(dir, file), 'utf8'), /null/, f);
+    }
+});
+
+test('a tool missing: the agent starts, and is told once in its docket, again only when what is missing changes; a broken list too never stops it (30-11)', async (t) => {
+    const dir = home(t); const bin = join(dir, 'bin'); mkdirSync(bin); const nodeDir = join(dir, 'node'); mkdirSync(nodeDir); symlinkSync(process.execPath, join(nodeDir, 'node'));
+    const said = join(dir, 'said.txt'); const docket = join(dir, '.docket'); mkdirSync(docket);
+    const put = (n, body = 'exit 0') => writeFileSync(join(bin, n), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+    put('docket', `echo "$*" >> "${said}"`); put('claude');
+    const run = async (f, at = LAUNCH) => {
+        const r = spawnSync('sh', [join(at, f), 'full', 'echo', 'started'], { env: { HOME: dir, PATH: `${bin}:${nodeDir}:/usr/bin:/bin`, PARLEY_DIR: join(dir, 'nochat'), DOCKET_DIR: docket }, encoding: 'utf8' });
+        assert.match(r.stdout, /started/, `${f}: ${r.stderr}`); await new Promise((ok) => setTimeout(ok, 300)); return r;
+    };
+    const told = () => (existsSync(said) ? readFileSync(said, 'utf8').split('\n').filter(Boolean) : []);
+    for (const f of ['claude-code.sh', 'codex.sh', 'vibe.sh', 'opencode.sh', 'gemini.sh']) {
+        rmSync(said, { force: true }); rmSync(join(dir, '.clavarium-tools-missing'), { force: true }); rmSync(join(bin, 'tether-mcp'), { force: true });
+        assert.match((await run(f)).stderr, /starts without: tether/, f);
+        await run(f);
+        assert.equal(told().length, 1, `${f}: once`); assert.match(told()[0], /missing at your start: tether\./, f);
+        put('tether-mcp'); await run(f); assert.equal(told().length, 1, `${f}: back, nothing to say`);
+        rmSync(join(bin, 'tether-mcp')); await run(f); assert.equal(told().length, 2, `${f}: missing again, said again`);
+    }
+    const broken = join(dir, 'launch'); mkdirSync(broken);
+    for (const f of readdirSync(LAUNCH)) writeFileSync(join(broken, f), f === 'mcp-tools.sh' ? 'each_tool() { if [' : readFileSync(join(LAUNCH, f)), { mode: 0o755 });
+    for (const f of ['claude-code.sh', 'codex.sh', 'vibe.sh', 'opencode.sh', 'gemini.sh']) assert.match((await run(f, broken)).stderr, /starts without them/, f);
+});
+
+/* THE SAFETY NETS OF A START (30-11, config/launch/start-agent.sh): made-up agents, the five launchers. */
+const NETS = { 'claude-code': ['claude', '.claude.json'], codex: ['codex', '.codex/config.toml'], vibe: ['vibe', '.vibe/config.toml'], opencode: ['opencode', '.config/opencode/opencode.json'], gemini: ['gemini', '.gemini/settings.json'] };
+const netBench = (t, id) => {
+    const dir = home(t); const bin = join(dir, 'bin'); const docket = join(dir, '.docket'); const node = join(dir, 'node');
+    for (const d of [bin, docket, node]) mkdirSync(d); symlinkSync(process.execPath, join(node, 'node'));
+    const put = (n, body) => writeFileSync(join(bin, n), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+    put('tether-mcp', 'exit 0'); put('docket', `echo "$*" >> "${dir}/said"`); put('claude', 'exit 0');
+    const file = join(dir, NETS[id][1]); mkdirSync(dirname(file), { recursive: true });
+    const runs = () => (existsSync(join(dir, 'runs')) ? readFileSync(join(dir, 'runs'), 'utf8').split('\n').filter(Boolean) : []);
+    const start = (body, soon = '2') => { rmSync(join(dir, 'runs'), { force: true }); put('agent', `echo "run $*" >> "${dir}/runs"\nF="${file}"\n${body}`);
+        const r = spawnSync('sh', [join(LAUNCH, `${id}.sh`), 'full', 'agent', 'a b'], { env: { HOME: dir, PATH: `${bin}:${node}:/usr/bin:/bin`, PARLEY_DIR: join(dir, 'nochat'), DOCKET_DIR: docket, CLAVARIUM_START_SOON: soon }, encoding: 'utf8', timeout: 60_000 });
+        spawnSync('sleep', ['0.4']); return r; };
+    const said = () => (existsSync(join(dir, 'said')) ? readFileSync(join(dir, 'said'), 'utf8') : '');
+    const aside = () => readdirSync(dirname(file)).filter((f) => f.startsWith(`${file.split('/').pop()}.broken-`));
+    return { dir, file, start, runs, said, aside };
+};
+for (const id of Object.keys(NETS)) {
+    test(`${id}: a start that goes well, ends late, or is ended by somebody is run once, its exit code given as it is (30-11)`, (t) => {
+        const b = netBench(t, id);
+        for (const [body, code] of [['exit 0', 0], ['sleep 3; exit 7', 7], ['exit 143', 143]]) { const r = b.start(body); assert.equal(r.status, code, r.stderr); assert.deepEqual(b.runs(), ['run a b'], body); }
+        assert.equal(b.said(), ''); assert.deepEqual(b.aside(), []);
+    });
+    test(`${id}: in error at once with its tools, it is started again without them, and told; its settings untouched else (30-11)`, (t) => {
+        const b = netBench(t, id);
+        const r = b.start(id === 'claude-code' ? `[ $(wc -l < "${b.dir}/runs") -ge 2 ] || exit 5; sleep 3` : 'grep -q tether-mcp "$F" && exit 5; sleep 3');
+        assert.equal(r.status, 0, r.stderr); assert.equal(b.runs().length, 2); assert.match(b.said(), /started again without your tools/); assert.deepEqual(b.aside(), []);
+    });
+    test(`${id}: its settings the cause: the last good ones are back, the others kept beside; not the cause: they are put back (30-11)`, (t) => {
+        const b = netBench(t, id); const toml = b.file.endsWith('.toml');
+        writeFileSync(b.file, toml ? 'model = "mine"\n' : '{"model": "mine"}');
+        assert.equal(b.start('sleep 4').status, 0); assert.match(readFileSync(`${b.file}.good`, 'utf8'), /mine/, 'kept once it runs');
+        /* It refuses them, whatever the reason (here a word it does not know). */
+        writeFileSync(b.file, toml ? 'model = "BAD"\n' : '{"model": "BAD"}');
+        const r = b.start('grep -q BAD "$F" && exit 9; sleep 3');
+        assert.equal(r.status, 0, r.stderr); assert.match(readFileSync(b.file, 'utf8'), /mine/);
+        assert.equal(b.aside().length, 1); assert.match(readFileSync(join(dirname(b.file), b.aside()[0]), 'utf8'), /BAD/, 'never erased'); assert.match(b.said(), /last good copy is back/);
+        /* It fails whatever its settings: three starts, no more, and they are as they were. */
+        writeFileSync(b.file, toml ? 'model = "other"\n' : '{"model": "other"}');
+        assert.equal(b.start('exit 9').status, 9); assert.equal(b.runs().length, 3); assert.match(readFileSync(b.file, 'utf8'), /other/); assert.equal(b.aside().length, 1);
+    });
+    test(`${id}: settings that cannot be read, no good copy yet: it starts, they are kept beside (30-11)`, (t) => {
+        const b = netBench(t, id); writeFileSync(b.file, '{ "half": [ = \n');
+        const r = b.start('grep -q half "$F" 2>/dev/null && exit 1; sleep 3');
+        assert.equal(r.status, 0, r.stderr); assert.equal(b.aside().length, 1); assert.match(readFileSync(join(dirname(b.file), b.aside()[0]), 'utf8'), /half/);
+    });
+}

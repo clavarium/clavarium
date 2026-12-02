@@ -17,6 +17,7 @@ const PARLEY_REPO = 'https://github.com/clavarium/clavarium-parley';
 const DOCKET_REPO = 'https://github.com/clavarium/clavarium-docket';
 const BINDER_REPO = 'https://github.com/clavarium/clavarium-binder';
 const TETHER_REPO = 'https://github.com/clavarium/clavarium-tether';
+const FOLIO_REPO = 'https://github.com/clavarium/clavarium-folio';
 
 async function setup(t, extra = {}) {
     const reg = await fakeRegistry();
@@ -26,15 +27,16 @@ async function setup(t, extra = {}) {
     const docket = reg.publish('clavarium-docket', '0.1.0', { 'bin/docket.mjs': 'console.log("0.1.0")\n' }, { repo: DOCKET_REPO });
     const binder = reg.publish('clavarium-binder', '0.1.0', { 'bin/binder.mjs': 'console.log("0.1.0")\n' }, { repo: BINDER_REPO });
     const tether = reg.publish('clavarium-tether', '0.1.0', { 'bin/cli.mjs': 'console.log("0.1.0")\n' }, { repo: TETHER_REPO });
-    const shrink = (version) => JSON.stringify({ name: 'clavarium', version, lockfileVersion: 3, requires: true, packages: { '': { name: 'clavarium', version, dependencies: { 'clavarium-parley': '0.9.0', 'clavarium-docket': '0.1.0', 'clavarium-binder': '0.1.0', 'clavarium-tether': '0.1.0' } },
-        'node_modules/clavarium-parley': { version: '0.9.0', resolved: parley.tarball, integrity: parley.integrity }, 'node_modules/clavarium-docket': { version: '0.1.0', resolved: docket.tarball, integrity: docket.integrity }, 'node_modules/clavarium-binder': { version: '0.1.0', resolved: binder.tarball, integrity: binder.integrity }, 'node_modules/clavarium-tether': { version: '0.1.0', resolved: tether.tarball, integrity: tether.integrity } } });
+    const folio = reg.publish('clavarium-folio', '0.1.0', { 'bin/folio.mjs': 'console.log("0.1.0")\n' }, { repo: FOLIO_REPO });
+    const shrink = (version) => JSON.stringify({ name: 'clavarium', version, lockfileVersion: 3, requires: true, packages: { '': { name: 'clavarium', version, dependencies: { 'clavarium-parley': '0.9.0', 'clavarium-docket': '0.1.0', 'clavarium-binder': '0.1.0', 'clavarium-tether': '0.1.0', 'clavarium-folio': '0.1.0' } },
+        'node_modules/clavarium-parley': { version: '0.9.0', resolved: parley.tarball, integrity: parley.integrity }, 'node_modules/clavarium-docket': { version: '0.1.0', resolved: docket.tarball, integrity: docket.integrity }, 'node_modules/clavarium-binder': { version: '0.1.0', resolved: binder.tarball, integrity: binder.integrity }, 'node_modules/clavarium-tether': { version: '0.1.0', resolved: tether.tarball, integrity: tether.integrity }, 'node_modules/clavarium-folio': { version: '0.1.0', resolved: folio.tarball, integrity: folio.integrity } } });
     /* A Clavarium as small as can be: its smoke test passes, or fails on purpose. */
     const publish = (version, { smoke = true, dataFormat = 1, repo, attest, tag, ref, time } = {}) => reg.publish('clavarium', version, {
         'npm-shrinkwrap.json': shrink(version),
         'server/smoke.mjs': smoke ? 'console.log("smoke: ok")\n' : 'console.error("broken on purpose"); process.exit(1);\n',
         'server/tools.mjs': "export const NODE_VERSION = 'v24.20.0';\n",
         'deploy/clavarium-host': '#!/bin/bash\n',
-    }, { packageJson: { clavarium: { dataFormat }, dependencies: { 'clavarium-parley': '0.9.0', 'clavarium-docket': '0.1.0', 'clavarium-binder': '0.1.0', 'clavarium-tether': '0.1.0' } }, repo, attest, ...(tag === undefined ? {} : { tag }), ...(ref === undefined ? {} : { ref }), time });
+    }, { packageJson: { clavarium: { dataFormat }, dependencies: { 'clavarium-parley': '0.9.0', 'clavarium-docket': '0.1.0', 'clavarium-binder': '0.1.0', 'clavarium-tether': '0.1.0', 'clavarium-folio': '0.1.0' } }, repo, attest, ...(tag === undefined ? {} : { tag }), ...(ref === undefined ? {} : { ref }), time });
     const dirs = { code: join(root, 'opt'), conf: join(root, 'etc', 'update.conf'), stateDir: join(root, 'state'), data: join(root, 'data') };
     mkdirSync(dirs.data, { recursive: true });
     const calls = []; const broken = new Set();
@@ -63,7 +65,7 @@ async function setup(t, extra = {}) {
         releaseSettleMs: 0,
         ...extra,
     });
-    return { reg, u, dirs, calls, broken, publish, parley, docket, binder, tether, service, hooks, at: (d) => { clock = d; }, current: () => basename(realpathSync(join(dirs.code, 'current'))) };
+    return { reg, u, dirs, calls, broken, publish, parley, docket, binder, tether, folio, service, hooks, at: (d) => { clock = d; }, current: () => basename(realpathSync(join(dirs.code, 'current'))) };
 }
 
 /* The first installation, as install.sh makes it: a release, then the link. */
@@ -109,6 +111,16 @@ test('a release: an exact version from the registry, checked before any of its c
     s.u.switchTo(r.id);
     assert.equal(s.current(), '1.0.0');
     assert.equal(s.u.about().version, '1.0.0');
+});
+
+test('Tether and Folio are checked like the other tools: one built from another repository is refused', async (t) => {
+    const s = await setup(t);
+    for (const name of ['clavarium-tether', 'clavarium-folio']) {
+        const fork = s.reg.publish(name, '0.1.1', { 'bin/x.mjs': '\n' }, { repo: 'https://github.com/someone/fork' });
+        await assert.rejects(s.u.provenance(name, '0.1.1', fork.integrity), new RegExp(`${name}@0\\.1\\.1 was built from https://github\\.com/someone/fork`));
+    }
+    await s.u.provenance('clavarium-tether', '0.1.0', s.tether.integrity);
+    await s.u.provenance('clavarium-folio', '0.1.0', s.folio.integrity);
 });
 
 test('refused before anything changes: built elsewhere, no provenance, a smoke test that fails', async (t) => {
@@ -268,10 +280,10 @@ test('for development, a release from a working tree: copied, installed from its
     mkdirSync(join(tree, 'server'), { recursive: true });
     writeFileSync(join(tree, 'server', 'smoke.mjs'), 'console.log("smoke: ok")\n');
     writeFileSync(join(tree, 'server', 'tools.mjs'), "export const NODE_VERSION = 'v24.20.0';\n");
-    const deps = { 'clavarium-parley': '0.9.0', 'clavarium-docket': '0.1.0', 'clavarium-binder': '0.1.0', 'clavarium-tether': '0.1.0' };
+    const deps = { 'clavarium-parley': '0.9.0', 'clavarium-docket': '0.1.0', 'clavarium-binder': '0.1.0', 'clavarium-tether': '0.1.0', 'clavarium-folio': '0.1.0' };
     writeFileSync(join(tree, 'package.json'), JSON.stringify({ name: 'clavarium', version: '1.1.0-dev', clavarium: { dataFormat: 1 }, dependencies: deps }));
     writeFileSync(join(tree, 'package-lock.json'), JSON.stringify({ name: 'clavarium', version: '1.1.0-dev', lockfileVersion: 3, requires: true, packages: { '': { name: 'clavarium', version: '1.1.0-dev', dependencies: deps },
-        'node_modules/clavarium-parley': { version: '0.9.0', resolved: s.parley.tarball, integrity: s.parley.integrity }, 'node_modules/clavarium-docket': { version: '0.1.0', resolved: s.docket.tarball, integrity: s.docket.integrity }, 'node_modules/clavarium-binder': { version: '0.1.0', resolved: s.binder.tarball, integrity: s.binder.integrity }, 'node_modules/clavarium-tether': { version: '0.1.0', resolved: s.tether.tarball, integrity: s.tether.integrity } } }));
+        'node_modules/clavarium-parley': { version: '0.9.0', resolved: s.parley.tarball, integrity: s.parley.integrity }, 'node_modules/clavarium-docket': { version: '0.1.0', resolved: s.docket.tarball, integrity: s.docket.integrity }, 'node_modules/clavarium-binder': { version: '0.1.0', resolved: s.binder.tarball, integrity: s.binder.integrity }, 'node_modules/clavarium-tether': { version: '0.1.0', resolved: s.tether.tarball, integrity: s.tether.integrity }, 'node_modules/clavarium-folio': { version: '0.1.0', resolved: s.folio.tarball, integrity: s.folio.integrity } } }));
     const r = await s.u.prepare({ fromDir: tree });
     assert.match(r.id, /^local-\d{8}-\d{6}$/);
     assert.equal(r.version, '1.1.0-dev'); assert.equal(r.source, 'local');
@@ -705,4 +717,71 @@ test('a version just out is installed by itself only once it has settled: since 
     writeFileSync(join(s.dirs.stateDir, 'request'), 'apply 1.0.4\n');
     await s.u.runOnce();
     assert.equal(s.current(), '1.0.4');
+});
+
+/* 25-11, on a test machine: frozen in the middle of an update, started again. */
+test('an update cut by the machine stopping: no longer "under way" at the next turn, written down as cut; a lock of an earlier start is not held, even if its number is taken', async (t) => {
+    let boot = 'boot-1';
+    const s = await setup(t, { bootId: () => boot });
+    await installed(s);
+    /* The state as it was left: under way, and a lock of that start with a number alive now (this test's). */
+    const state = JSON.parse(readFileSync(join(s.dirs.stateDir, 'state.json'), 'utf8'));
+    writeFileSync(join(s.dirs.stateDir, 'state.json'), JSON.stringify({ ...state, running: { action: 'prepare', version: '1.0.1', step: 'Fetching', since: '2026-11-25T07:19:01Z' } }));
+    writeFileSync(join(s.dirs.stateDir, 'lock'), `${process.pid} boot-0`);
+    assert.equal(s.u.about().running?.step, 'Fetching');
+    assert.equal(s.u.clearCut(), true);
+    assert.equal(s.u.about().running, null);
+    assert.match(s.u.about().history[0].why, /cut at "Fetching": the machine stopped/);
+    /* A lock of this start, alive: really under way, kept. */
+    writeFileSync(join(s.dirs.stateDir, 'state.json'), JSON.stringify({ ...JSON.parse(readFileSync(join(s.dirs.stateDir, 'state.json'), 'utf8')), running: { action: 'update', version: '1.0.1', step: 'Backing up' } }));
+    writeFileSync(join(s.dirs.stateDir, 'lock'), `${process.pid} boot-1`);
+    assert.equal(s.u.clearCut(), false);
+    assert.equal(s.u.about().running?.step, 'Backing up');
+    rmSync(join(s.dirs.stateDir, 'lock'));
+});
+
+/* #419: a release from before accounts takes every account for an administrator. */
+test('going back to a release from before accounts: as before with no member; refused once members were made, by hand and by the watchdog', async (t) => {
+    const s = await setup(t);
+    await installed(s, '1.0.0');
+    s.publish('1.1.0');
+    const r = await s.u.prepare({ version: '1.1.0' });
+    writeFileSync(join(s.dirs.code, 'releases', r.id, 'app', 'server', 'people.mjs'), 'export const PEOPLE_LISTS = 1;\n');
+    s.u.switchTo(r.id);
+    await s.u.rollback('1.0.0');
+    assert.equal(s.current(), '1.0.0', 'no member: as before');
+    await s.u.rollback('1.1.0');
+    writeFileSync(join(s.dirs.data, 'people.json'), JSON.stringify({ admins: ['owner@example.com'], members: ['kid@example.com'] }));
+    await assert.rejects(s.u.rollback('1.0.0'), /1\.0\.0 does not know these members/);
+    assert.equal(s.current(), '1.1.0');
+    /* Its last good copy alone counts too. */
+    rmSync(join(s.dirs.data, 'people.json')); writeFileSync(join(s.dirs.data, 'people.json.bak'), '{}');
+    await assert.rejects(s.u.rollback('1.0.0'), /does not know these members/);
+});
+
+test('the watchdog does not go back to a release from before accounts once members were made: it restarts, as for one that cannot read the data', async (t) => {
+    const s = await setup(t);
+    await installed(s);
+    s.publish('1.0.1');
+    await s.u.apply('1.0.1');
+    writeFileSync(join(s.dirs.data, 'people.json'), JSON.stringify({ admins: ['owner@example.com'], members: ['kid@example.com'] }));
+    s.service.state = 'failed'; s.broken.add('1.0.1');
+    s.at(new Date(2026, 9, 18, 13, 0));
+    assert.match((await s.u.watchdog()).said, /restarted by itself/);
+    assert.equal(s.current(), '1.0.1');
+    /* The control: with no member, it goes back. */
+    rmSync(join(s.dirs.data, 'people.json'));
+    s.at(new Date(2026, 9, 18, 15, 0));
+    assert.match((await s.u.watchdog()).said, /back to 1\.0\.0/);
+});
+
+test('audit 11: a newer number that would not read the members is not installed once members exist', async (t) => {
+    const s = await setup(t);
+    await installed(s, '1.0.0');
+    writeFileSync(join(s.dirs.code, 'current', 'app', 'server', 'people.mjs'), 'export const PEOPLE_LISTS = 1;\n');
+    writeFileSync(join(s.dirs.data, 'people.json'), JSON.stringify({ admins: ['owner@example.com'], members: ['kid@example.com'] }));
+    s.publish('1.0.1');
+    await assert.rejects(s.u.apply('1.0.1'), /does not know these members/);
+    assert.equal(s.current(), '1.0.0');
+    assert.equal(s.u.about().history[0].result, 'failed');
 });

@@ -62,6 +62,11 @@ export const noticeWarns = (kind) => !NOTICE_INFO.test(String(kind ?? ''));
 const said = (k, v, t) => ({ k, ...(v ? { v } : {}), t });
 const TOPIC_REQUEST = Object.freeze({ k: 'line-topic-request', t: 'Request' });
 const TOPIC_NOTICE = Object.freeze({ k: 'line-topic-notice', t: 'Later news' });
+/* AN AUTONOMY OVER (Tether's lease-end, #455): what it did, in one line. */
+export function leaseEndLine(l) {
+    const v = { count: Number(l?.count) || 0, failed: Number(l?.failed) || 0, minutes: Math.round((Number(l?.ms) || 0) / 60_000) };
+    return said('line-lease-end', v, `Autonomy over: ${v.count} actions, ${v.failed} failed, ${v.minutes} min`);
+}
 /* A call that ended without being done (not accepted): how it ended, by its outcome. */
 const ENDED = {
     no: ['line-refused', 'Refused'],
@@ -100,7 +105,9 @@ export function noticeRe(kind, targetId, messageId, text) {
 }
 
 export class Tethers {
-    #keeper; #resources; #conversations; #secrets; #dockets; #timers = []; #changes = 0; #seen = new Map(); #offered; #noticed; #ended = new Map(); #acting = [];
+    #keeper; #resources; #conversations; #secrets; #dockets; #timers = []; #changes = 0; #seen = new Map(); #offered; #noticed; #ended = new Map(); #granted = new Map(); #acting = []; #resumed = false;
+    /* Set by the server (main.mjs): whether a conversation is asleep or stopped -- its autonomy ends then. */
+    quiet = () => false;
     /* Set by the server once the thread is ready (main.mjs): (name, event) => talk.event(...).
        A call waiting for the owner is said in its conversation's thread when there is one. */
     announce = null;
@@ -132,7 +139,8 @@ export class Tethers {
             this.#changes++; this.#tellNew();
             /* An accepted call is said again once it was done, with how it went: Tether journals each act
                when it ends (ok, or its error). */
-            if (what?.journal) this.#tellResult(what.journal);
+            if (what?.journal?.op === 'lease-end') this.#say(what.journal.agent?.id, { kind: 'tether-notice', text: leaseEndLine(what.journal), topic: TOPIC_REQUEST });
+            else if (what?.journal) this.#tellResult(what.journal);
         });
         /* A browser connected, gone, or its granted tabs changed: the page reads again. */
         browsers?.onChange(() => { this.#changes++; });
@@ -158,7 +166,7 @@ export class Tethers {
             const who = r.agent?.id ?? '';
             if (!who.startsWith(AGENT)) continue;
             const name = who.slice(AGENT.length);
-            this.#seen.set(r.id, { name, verb: r.verb ?? 'action', agent: who, target: r.target?.id ?? '' });
+            this.#seen.set(r.id, { name, verb: r.verb === 'lease' ? 'autonomy' : r.verb ?? 'action', agent: who, target: r.target?.id ?? '', ...(r.verb === 'lease' ? { minutes: Number(r.card?.minutes) || 0 } : {}) });
             const what = [r.verb ?? 'action', r.detail].filter(Boolean).join(' ');
             const text = [what, r.target?.title ? `(${r.target.title})` : '', r.why ? `-- ${r.why}` : ''].filter(Boolean).join(' ');
             /* `request`: the card Parley draws (demandes.mjs); the text and its buttons stay for an older screen. */
@@ -191,8 +199,10 @@ export class Tethers {
             /* Accepted is not done (05-11: "Request handled (yes)" was said before the act, which could still
                fail): said as being done, and its result said when Tether journals it (#tellResult). */
             const accepted = outcome === 'yes' || outcome === 'always';
-            if (accepted) { this.#acting.push({ id, ...info }); if (this.#acting.length > ACTING_MAX) this.#acting.shift(); }
-            const text = endedLine(info.verb, outcome);
+            if (accepted && info.verb !== 'autonomy') { this.#acting.push({ id, ...info }); if (this.#acting.length > ACTING_MAX) this.#acting.shift(); }
+            /* an autonomy accepted says the time given (the person may have picked a shorter one), never "being done" */
+            const given = this.#granted.get(id) ?? info.minutes; this.#granted.delete(id);
+            const text = accepted && info.verb === 'autonomy' ? said('line-lease-given', { minutes: given }, `Autonomy given: ${given} min`) : endedLine(info.verb, outcome);
             const done = { kind: 'tether-done', text, topic: TOPIC_REQUEST, brief: id, ...(outcome ? { outcome } : {}) };
             try { this.announce(info.name, done); } catch { /* its chat is off */ }
             if (info.rooms) try { this.rooms?.closed(info.rooms, done); } catch { /* its rooms' */ }
@@ -289,8 +299,31 @@ export class Tethers {
         return out;
     }
 
+    /* A line in the thread of the conversation an agent id names (conversation:<name>); nothing for another. */
+    #say(agent, event) {
+        const who = String(agent ?? '');
+        if (!this.announce || !who.startsWith(AGENT)) return;
+        try { this.announce(who.slice(AGENT.length), event); } catch { /* its chat is off */ }
+    }
+
+    /* AUTONOMY FOR A WHILE (Tether's leases, #455): one that outlived a restart of this server is said once; a
+       conversation asleep or stopped ends its own. Its card is a request (demandes.mjs), its end a line (above). */
+    leaseOf(name) {
+        const [l] = this.#keeper.leases?.(`${AGENT}${name}`) ?? [];
+        return l ? { id: l.id, until: l.until, count: l.count, cap: l.cap } : null;
+    }
+    leaseTurn() {
+        for (const l of this.#keeper.leases?.() ?? []) {
+            const name = String(l.agent).slice(AGENT.length);
+            if (!String(l.agent).startsWith(AGENT)) continue;
+            if (this.quiet(name)) void this.act('lease-stop', { agent: l.agent, why: 'asleep' });
+            else if (!this.#resumed) this.#say(l.agent, { kind: 'tether-done', text: said('line-lease-kept', { until: { at: l.until } }, 'Autonomy kept after a restart'), topic: TOPIC_REQUEST });
+        }
+        if (this.announce) this.#resumed = true;
+    }
+
     start() {
-        this.#timers.push(setInterval(() => { try { this.#keeper.pump(); } catch { /* the next turn */ } }, PUMP_MS));
+        this.#timers.push(setInterval(() => { try { this.#keeper.pump(); this.leaseTurn(); } catch { /* the next turn */ } }, PUMP_MS));
         for (const t of this.#timers) t.unref?.();
         return () => { for (const t of this.#timers) clearInterval(t); this.#timers = []; };
     }
@@ -300,6 +333,8 @@ export class Tethers {
        call that waited. `identity` is who signed in ('' on a server without sign-in). */
     act(op, args, identity = '') {
         const who = { id: `person:${identity || 'owner'}`, kind: 'person', name: identity || 'Owner' };
+        /* the time picked on an autonomy's card, for the line that closes it */
+        if (op === 'decide' && Number.isInteger(args?.args?.minutes)) { this.#granted.set(String(args.id ?? ''), args.args.minutes); if (this.#granted.size > 50) this.#granted.delete(this.#granted.keys().next().value); }
         return this.#keeper.act(String(op ?? ''), args && typeof args === 'object' ? args : {}, who);
     }
 
@@ -342,6 +377,13 @@ export class Tethers {
             store.grant(t.id, `${AGENT}${to}`, g.level);
             for (const rule of g.rules ?? []) { try { store.allow(t.id, `${AGENT}${to}`, rule); } catch { /* a rule no longer valid: left out */ } }
         }
+    }
+
+    /* A conversation archived or deleted (audit 29-11): what it was given goes with it -- a new conversation of that
+       name (a member's own, say) never inherits its mail, calendar or other accesses. */
+    forgetConversation(name) {
+        const store = this.#keeper.store;
+        for (const t of store.targets()) if (t.grants?.[`${AGENT}${name}`]) { try { store.grant(t.id, `${AGENT}${name}`, null); } catch { /* gone meanwhile */ } }
     }
 
     /* WHAT IT WAS GIVEN, for a whole export (carry.mjs): each target by its id, with its level and its allow rules;

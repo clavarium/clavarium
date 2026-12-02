@@ -1,0 +1,388 @@
+/* #431: A MEMBER REACHES THE SAME ROUTES AS AN ADMINISTRATOR, FILTERED BY THE SERVER, refused by default.
+   (Was: A MEMBER MAKES ITS OWN CONVERSATIONS (29-11, #419): under the memory, disk and cores an administrator gives it
+   for all of them together; each one marked as its own, and given to it whole. */
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync, mkdirSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import WebSocket from 'ws';
+import http from 'node:http';
+import { startHome, FILES } from '../server/main.mjs';
+import { People } from '../server/people.mjs';
+import { Grants } from '../server/grants.mjs';
+import { Operators } from '../server/operators.mjs';
+
+const OWNER = 'owner@example.com'; const KID = 'kid@example.com'; const AUNT = 'aunt@example.com';
+const ORIGIN = 'https://clav.example.com';
+
+async function bench(t, { accounts = [OWNER, KID, AUNT], roles } = {}) {
+    const dir = mkdtempSync(join(tmpdir(), 'clv-members-'));
+    writeFileSync(join(dir, 'conversations.json'), JSON.stringify([
+        { name: 'family', tool: 'shell', memoryMb: 768, phase: 'ready', work: 'kept' }, { name: 'work', tool: 'shell', memoryMb: 768, phase: 'ready', work: 'kept' }]));
+    mkdirSync(join(dir, 'resources', 'photos'), { recursive: true }); writeFileSync(join(dir, 'resources', 'photos', 'beach.txt'), 'sea');
+    mkdirSync(join(dir, 'resources', 'bank'), { recursive: true }); writeFileSync(join(dir, 'resources', 'bank', 'statement.txt'), 'money');
+    writeFileSync(join(dir, 'resources.json'), JSON.stringify([{ name: 'photos', type: 'folder', attachments: { family: 'write' } }, { name: 'bank', type: 'folder', attachments: { work: 'write' } }]));
+    /* `roles`: { email: 'member' } (the others administrators), or the lists as written ({ admins, members }). */
+    if (roles) writeFileSync(join(dir, 'people.json'), JSON.stringify(roles.admins ? roles : { admins: accounts.filter((e) => roles[e] !== 'member'), members: accounts.filter((e) => roles[e] === 'member') }));
+    const server = await startHome({ port: 0, host: ['true'], dataDir: dir, operators: accounts, publicOrigin: ORIGIN });
+    t.after(() => { server.close(); rmSync(dir, { recursive: true, force: true }); });
+    const base = `http://127.0.0.1:${server.address().port}`;
+    const as = (who, path, { body, method, origin } = {}) => fetch(base + path, { method: method ?? (body === undefined ? 'GET' : 'POST'), redirect: 'manual',
+        headers: { ...(who ? { 'x-forwarded-email': who } : {}), origin: origin ?? ORIGIN, 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
+    const terminal = (who, path) => new Promise((done) => {
+        const ws = new WebSocket(`${base.replace('http', 'ws')}${path}`, { headers: { origin: ORIGIN, ...(who ? { 'x-forwarded-email': who } : {}) } });
+        ws.on('open', () => { ws.close(); done('opened'); });
+        ws.on('error', () => done('refused'));
+    });
+    return { dir, base, as, terminal };
+}
+
+
+/* What it builds is done before the bench goes: nothing written once its folder is removed. */
+const settled = async (b) => {
+    for (let i = 0; i < 100; i++) {
+        const all = await (await b.as(OWNER, '/api/conversations')).json();
+        if (all.every((c) => c.phase === 'ready' || c.phase === 'failed')) return;
+        await new Promise((r) => setTimeout(r, 100));
+    }
+};
+const ROLES = { roles: { [KID]: 'member', [AUNT]: 'member' } };
+const give = (b, who, conversation, chat, terminal = false) => b.as(OWNER, `/api/operators/${encodeURIComponent(who)}/give`, { body: { conversation, chat, terminal } });
+
+test('its list on the common route: only what it was given, as the list draws it, nothing of the server', async (t) => {
+    const b = await bench(t, ROLES);
+    await give(b, KID, 'family', 'write');
+    const r = await b.as(KID, '/api/conversations');
+    assert.equal(r.status, 200);
+    const list = await r.json();
+    assert.deepEqual(list.map((c) => c.name), ['family']);
+    assert.deepEqual(list[0].parts, { terminal: false, chat: 'write' });
+    for (const k of ['secrets', 'resources', 'ephemeralSecrets', 'wakeups', 'answerer', 'machineUser', 'lists', 'health']) assert.equal(list[0][k], undefined, k);
+    assert.deepEqual(await (await b.as(AUNT, '/api/conversations')).json(), []);
+    /* The administrator's list is as before. */
+    const all = await (await b.as(OWNER, '/api/conversations')).json();
+    assert.ok(all.some((c) => c.name === 'work') && all[0].resources !== undefined);
+});
+
+test('refused by default: every route not in the members\' table, by any method', async (t) => {
+    const b = await bench(t, ROLES);
+    await give(b, KID, 'family', 'write', true);
+    for (const [path, method] of [['/api/operators'], ['/api/conversations/family/docket'], ['/api/conversations/family/machine'], ['/api/rooms'], ['/api/server/logs'], ['/api/nothing-at-all'], ['/api/conversations/family/talk/react', 'POST'], ['/api/conversations/family/talk/invite', 'POST'], ['/api/conversations/family', 'DELETE']]) {
+        const r = await b.as(KID, path, method ? { method, body: method === 'DELETE' ? undefined : {} } : {});
+        assert.equal(r.status, 403, `${method ?? 'GET'} ${path}`);
+        assert.equal(r.headers.get('x-clavarium-role'), 'member');
+    }
+});
+
+test('a conversation\'s routes by its right on it: read, write, none; what it writes is marked as a member\'s; the chat not turned off by it', async (t) => {
+    const b = await bench(t, ROLES);
+    await give(b, KID, 'family', 'read');
+    assert.equal((await b.as(KID, '/api/conversations/family/talk')).status, 200);
+    assert.equal((await b.as(KID, '/api/conversations/work/talk')).status, 403, 'not given');
+    assert.equal((await b.as(KID, '/api/conversations/family/talk', { body: { text: 'hi' } })).status, 403, 'read only');
+    await give(b, KID, 'family', 'write');
+    await b.as(OWNER, '/api/conversations/family/talk', { body: { on: true } });
+    const said = await b.as(KID, '/api/conversations/family/talk', { body: { text: 'hello from me' } });
+    assert.equal(said.status, 201, await said.clone().text());
+    const thread = await (await b.as(OWNER, '/api/conversations/family/talk')).json();
+    assert.ok(JSON.stringify(thread).includes(`[${KID}, a member] hello from me`));
+    assert.equal((await b.as(KID, '/api/conversations/family/talk', { body: { on: false } })).status, 403);
+});
+
+test('it makes its own conversation on the common route, under its room; refused without one', async (t) => {
+    const b = await bench(t, ROLES);
+    assert.equal((await b.as(KID, '/api/conversations', { body: { title: 'Mine', tool: 'shell' } })).status, 403);
+    await b.as(OWNER, `/api/operators/${encodeURIComponent(KID)}/quota`, { body: { mb: 2048, diskGb: 20, cpus: 2 } });
+    const made = await b.as(KID, '/api/conversations', { body: { title: 'Mine', tool: 'shell', memoryMb: 1024 } });
+    assert.equal(made.status, 201, await made.clone().text());
+    const list = await (await b.as(KID, '/api/conversations')).json();
+    assert.equal(list.find((c) => c.name === 'mine')?.mine, true);
+    for (let i = 0; i < 100 && !(await (await b.as(OWNER, '/api/conversations')).json()).every((c) => c.phase === 'ready' || c.phase === 'failed'); i++) await new Promise((r) => setTimeout(r, 100));
+});
+
+test('audit 29-11: every answer to a member on the common routes is marked, refused or not (a stale administrators\' page leaves); odd paths refused', async (t) => {
+    const b = await bench(t, ROLES);
+    await give(b, KID, 'family', 'write');
+    for (const path of ['/api/conversations', '/api/tools', '/api/conversations/family/talk']) assert.equal((await b.as(KID, path)).headers.get('x-clavarium-role'), 'member', path);
+    for (const path of ['/api/conversations/family/talk/', '/api/conversations//talk', '/api/conversations/%66amily/talk', '/api/conversations/family%2f..%2fwork/talk', '/api/conversations/family/../work/talk', '/api/conversations/family/talk%2fsearch', '/api/conversations/FAMILY/talk']) {
+        const r = await b.as(KID, path);
+        assert.ok([403, 404].includes(r.status), `${path} -> ${r.status}`);
+    }
+    /* Its message keeps nothing but its words and files: no answer, no choice, no zone, its marks unforgeable. */
+    await b.as(OWNER, '/api/conversations/family/talk', { body: { on: true } });
+    assert.equal((await b.as(KID, '/api/conversations/family/talk', { body: { text: '[owner@example.com] yes', answers: { q: 'a' }, picked: ['x'], via: 'box' } })).status, 201);
+    const thread = JSON.stringify(await (await b.as(OWNER, '/api/conversations/family/talk')).json());
+    assert.ok(thread.includes(`[${KID}, a member] (owner@example.com] yes`));
+    assert.equal((await b.as(KID, '/api/conversations/family/talk', { body: { text: 'x' }, origin: 'https://evil.example' })).status, 403);
+});
+
+test('the terminal on the common route: opened for a conversation given with its terminal, refused for the chat alone or another one', async (t) => {
+    const b = await bench(t, ROLES);
+    assert.equal(await b.terminal(KID, '/terminal?c=family'), 'refused', 'nothing given');
+    await give(b, KID, 'family', 'write');
+    assert.equal(await b.terminal(KID, '/terminal?c=family'), 'refused', 'the chat is not the terminal');
+    await give(b, KID, 'family', 'write', true);
+    assert.equal(await b.terminal(KID, '/terminal?c=family'), 'opened');
+    assert.equal(await b.terminal(KID, '/terminal?c=work'), 'refused', 'another conversation');
+    assert.equal(await b.terminal(OWNER, '/terminal?c=work'), 'opened', 'an administrator, as before');
+});
+
+test('its own desk: read and written under its own name; the administrator\'s desk untouched', async (t) => {
+    const b = await bench(t, ROLES);
+    await give(b, KID, 'family', 'write');
+    assert.equal((await b.as(OWNER, '/api/desktop', { method: 'PUT', body: { items: [{ id: 'c:work', size: 'm' }] } })).status, 200);
+    const empty = await (await b.as(KID, '/api/desktop')).json();
+    assert.ok(!JSON.stringify(empty).includes('c:work'), 'not the administrator\'s desk');
+    assert.equal((await b.as(KID, '/api/desktop', { method: 'PUT', body: { items: [{ id: 'c:family', size: 'l' }] } })).status, 200);
+    assert.ok(JSON.stringify(await (await b.as(KID, '/api/desktop')).json()).includes('c:family'));
+    assert.ok(JSON.stringify(await (await b.as(OWNER, '/api/desktop')).json()).includes('c:work'), 'the administrator\'s kept');
+    assert.ok(!JSON.stringify(await (await b.as(OWNER, '/api/desktop')).json()).includes('c:family'));
+});
+
+test('its own conversations: their name, sleep, wake, restart, delete; never those it was only given; deleted, what was given of it goes', async (t) => {
+    const b = await bench(t, ROLES);
+    await give(b, KID, 'family', 'write', true);
+    await b.as(OWNER, `/api/operators/${encodeURIComponent(KID)}/quota`, { body: { mb: 2048, diskGb: 20, cpus: 2 } });
+    assert.equal((await b.as(KID, '/api/conversations', { body: { title: 'Mine', tool: 'shell', memoryMb: 1024 } })).status, 201);
+    for (let i = 0; i < 100 && !(await (await b.as(OWNER, '/api/conversations')).json()).every((c) => c.phase === 'ready' || c.phase === 'failed'); i++) await new Promise((r) => setTimeout(r, 100));
+    assert.equal((await b.as(KID, '/api/conversations/mine/title', { body: { title: 'My own' } })).status, 200);
+    assert.equal((await b.as(KID, '/api/conversations/family/title', { body: { title: 'Hijacked' } })).status, 403, 'given, not its own');
+    assert.equal((await b.as(KID, '/api/conversations/family/erase', { body: { confirm: 'family' } })).status, 403);
+    assert.equal((await b.as(AUNT, '/api/conversations/mine/erase', { body: { confirm: 'mine' } })).status, 403, 'another member');
+    /* Its own: let through to the deleting (the bench's stand-in VM manager may not answer it: never a 403). */
+    assert.notEqual((await b.as(KID, '/api/conversations/mine/sleep', { body: {} })).status, 403);
+    const erased = await b.as(KID, '/api/conversations/mine/erase', { body: { confirm: 'mine' } });
+    assert.notEqual(erased.status, 403, await erased.clone().text());
+});
+
+test('its own conversation\'s machine: start, stop, cut off; not its size; its chat on or off -- never on one only given', async (t) => {
+    const b = await bench(t, ROLES);
+    await give(b, KID, 'family', 'write', true);
+    await b.as(OWNER, `/api/operators/${encodeURIComponent(KID)}/quota`, { body: { mb: 2048, diskGb: 20, cpus: 2 } });
+    assert.equal((await b.as(KID, '/api/conversations', { body: { title: 'Mine', tool: 'shell', memoryMb: 1024 } })).status, 201);
+    for (let i = 0; i < 100 && !(await (await b.as(OWNER, '/api/conversations')).json()).every((c) => c.phase === 'ready' || c.phase === 'failed'); i++) await new Promise((r) => setTimeout(r, 100));
+    assert.notEqual((await b.as(KID, '/api/conversations/mine/machine', { body: { action: 'force' } })).status, 403);
+    /* Its size, within its room (2048 MB, 20 GB, 2 cores; this one has 1024 MB). */
+    const big = await b.as(KID, '/api/conversations/mine/machine', { body: { memoryMb: 8192 } });
+    assert.equal(big.status, 409, await big.clone().text());
+    assert.match((await big.json()).error, /Not enough memory left: 2048 MB for this conversation/);
+    assert.notEqual((await b.as(KID, '/api/conversations/mine/machine', { body: { memoryMb: 2048 } })).status, 409, 'within its room');
+    assert.equal((await b.as(KID, '/api/conversations/mine/machine', { body: { watchdog: { on: false } } })).status, 403, 'not its watchdog');
+    assert.equal((await b.as(KID, '/api/conversations/family/machine', { body: { action: 'stop' } })).status, 403, 'given only');
+    assert.equal((await b.as(KID, '/api/conversations/mine/talk', { body: { on: true } })).status, 200);
+    assert.equal((await b.as(KID, '/api/conversations/family/talk', { body: { on: false } })).status, 403);
+});
+
+test('step 2: its own folders -- made, listed (only its own, only its conversations named), given to its own conversation, removed; never another\'s', async (t) => {
+    const b = await bench(t, ROLES);
+    await give(b, KID, 'family', 'write', true);
+    await b.as(OWNER, `/api/operators/${encodeURIComponent(KID)}/quota`, { body: { mb: 2048, diskGb: 20, cpus: 2 } });
+    assert.equal((await b.as(KID, '/api/conversations', { body: { title: 'Mine', tool: 'shell', memoryMb: 1024 } })).status, 201);
+    for (let i = 0; i < 100 && !(await (await b.as(OWNER, '/api/conversations')).json()).every((c) => c.phase === 'ready' || c.phase === 'failed'); i++) await new Promise((r) => setTimeout(r, 100));
+    const made = await b.as(KID, '/api/resources', { body: { name: 'notes', type: 'git', from: 'https://example.com/x.git' } });
+    assert.equal(made.status, 201, await made.clone().text());
+    assert.equal((await made.json()).type, 'folder', 'a folder only, nothing cloned');
+    const list = await (await b.as(KID, '/api/resources')).json();
+    assert.deepEqual(list.map((r) => r.name), ['notes'], 'its own only: not photos, not bank');
+    assert.deepEqual((await (await b.as(AUNT, '/api/resources')).json()), [], 'another member sees none');
+    const given = await b.as(KID, '/api/conversations/mine/resources', { body: { resource: 'notes', access: 'write' } });
+    assert.equal(given.status, 200, await given.clone().text());
+    assert.equal((await b.as(KID, '/api/conversations/mine/resources', { body: { resource: 'photos', access: 'read' } })).status, 403, 'not its folder');
+    assert.equal((await b.as(KID, '/api/conversations/family/resources', { body: { resource: 'notes', access: 'read' } })).status, 403, 'not its conversation');
+    const after = (await (await b.as(KID, '/api/resources')).json())[0];
+    assert.deepEqual(Object.keys(after.attachments), ['mine']);
+    assert.equal((await b.as(AUNT, '/api/resources/notes/remove', { body: {} })).status, 403);
+    assert.equal((await b.as(KID, '/api/resources/photos/remove', { body: {} })).status, 403);
+    /* Given to a conversation, it is taken back first (as for an administrator), then removed. */
+    assert.equal((await b.as(KID, '/api/resources/notes/remove', { body: {} })).status, 409);
+    assert.equal((await b.as(KID, '/api/conversations/mine/resources', { body: { resource: 'notes', access: 'none' } })).status, 200);
+    assert.equal((await b.as(KID, '/api/resources/notes/remove', { body: {} })).status, 200);
+    assert.equal((await (await b.as(OWNER, '/api/resources')).json()).some((r) => r.name === 'notes'), false);
+});
+
+test('step 2: the files of its own folder (listed, written); never another\'s folder nor a conversation\'s work it may not use', async (t) => {
+    const b = await bench(t, ROLES);
+    await give(b, KID, 'family', 'write');
+    assert.equal((await b.as(KID, '/api/resources', { body: { name: 'notes' } })).status, 201);
+    mkdirSync(join(b.dir, 'resources', 'notes'), { recursive: true }); /* the bench's stand-in host makes no folder */
+    assert.equal((await b.as(KID, '/api/files?r=notes&p=')).status, 200);
+    const up = await fetch(`${b.base}/api/files/import?r=notes&p=&name=a.txt`, { method: 'POST', headers: { 'x-forwarded-email': KID, origin: ORIGIN, 'content-type': 'application/octet-stream' }, body: 'hello' });
+    assert.equal(up.status, 201, await up.clone().text());
+    assert.ok(JSON.stringify(await (await b.as(KID, '/api/files?r=notes&p=')).json()).includes('a.txt'));
+    assert.equal((await b.as(KID, '/api/files?r=photos&p=')).status, 403, 'the administrators\' folder');
+    assert.equal((await b.as(AUNT, '/api/files?r=notes&p=')).status, 403, 'another member\'s');
+    assert.equal((await b.as(KID, '/api/files?r=work&c=family&p=')).status, 403, 'the chat alone is not the work folder');
+    assert.equal((await b.as(KID, '/api/files/download?r=photos&p=beach.txt')).status, 403);
+});
+
+test('step 2: its own keys -- a new name only (never another\'s, never replacing one), names listed (never values), given to its own conversation, replaced, removed', async (t) => {
+    const b = await bench(t, ROLES);
+    await give(b, KID, 'family', 'write', true);
+    assert.equal((await b.as(OWNER, '/api/secrets', { body: { name: 'BANK_TOKEN', value: 'owner-secret' } })).status, 201);
+    assert.equal((await b.as(KID, '/api/secrets', { body: { name: 'BANK_TOKEN', value: 'hijack' } })).status, 409, 'never over another\'s');
+    assert.equal((await b.as(KID, '/api/secrets', { body: { name: 'MY_KEY', value: 's3cret-value' } })).status, 201);
+    const list = await (await b.as(KID, '/api/secrets')).json();
+    assert.deepEqual(list.map((x) => x.name), ['MY_KEY']);
+    assert.ok(!JSON.stringify(list).includes('s3cret-value'), 'never its value');
+    assert.deepEqual(await (await b.as(AUNT, '/api/secrets')).json(), []);
+    assert.equal((await b.as(KID, '/api/conversations/family/secrets', { body: { secret: 'MY_KEY', attached: true } })).status, 403, 'not its own conversation');
+    assert.equal((await b.as(KID, '/api/secrets/BANK_TOKEN/remove', { body: {} })).status, 403);
+    assert.equal((await b.as(KID, '/api/secrets/BANK_TOKEN/replace', { body: { value: 'x' } })).status, 403);
+    assert.equal((await b.as(KID, '/api/secrets/MY_KEY/replace', { body: { value: 'new-value' } })).status, 200);
+    assert.equal((await b.as(KID, '/api/secrets/MY_KEY/remove', { body: {} })).status, 200);
+    /* The administrator's key untouched. */
+    assert.ok((await (await b.as(OWNER, '/api/secrets')).json()).some((x) => x.name === 'BANK_TOKEN'));
+});
+
+test('audit 29-11: a key name a member took is not its own any more once the server or an administrator writes it -- taken from its conversations; the server\'s names are never a member\'s', async (t) => {
+    const b = await bench(t, ROLES);
+    await b.as(OWNER, `/api/operators/${encodeURIComponent(KID)}/quota`, { body: { mb: 2048, diskGb: 20, cpus: 2 } });
+    assert.equal((await b.as(KID, '/api/conversations', { body: { title: 'Mine', tool: 'shell', memoryMb: 1024 } })).status, 201);
+    for (let i = 0; i < 100 && !(await (await b.as(OWNER, '/api/conversations')).json()).every((c) => c.phase === 'ready' || c.phase === 'failed'); i++) await new Promise((r) => setTimeout(r, 100));
+    for (const name of ['OAUTH_GOOGLE_X', 'MCP_GMAIL_KEY', 'SECRET_A', 'CLAVARIUM_TOKEN']) assert.equal((await b.as(KID, '/api/secrets', { body: { name, value: 'v' } })).status, 409, name);
+    assert.equal((await b.as(KID, '/api/secrets', { body: { name: 'SHARED_NAME', value: 'mine' } })).status, 201);
+    assert.equal((await b.as(KID, '/api/conversations/mine/secrets', { body: { secret: 'SHARED_NAME', attached: true } })).status, 200);
+    assert.equal((await b.as(OWNER, '/api/secrets', { body: { name: 'SHARED_NAME', value: 'the administrator\'s' } })).status, 201);
+    const admin = (await (await b.as(OWNER, '/api/secrets')).json()).find((x) => x.name === 'SHARED_NAME');
+    assert.equal(admin.owner, undefined, 'no longer the member\'s');
+    assert.deepEqual(admin.conversations, [], 'handed to none of its conversations');
+    assert.deepEqual((await (await b.as(KID, '/api/secrets')).json()), [], 'not in its keys');
+    assert.equal((await b.as(KID, '/api/secrets/SHARED_NAME/replace', { body: { value: 'x' } })).status, 403);
+});
+
+test('audit 29-11: a delete that fails half-way still forgets what was given of the conversation, once its record is gone', async (t) => {
+    const b = await bench(t, ROLES);
+    await give(b, KID, 'family', 'write', true);
+    const r = await b.as(OWNER, '/api/conversations/family/erase', { body: { confirm: 'family' } });
+    const gone = !(await (await b.as(OWNER, '/api/conversations')).json()).some((c) => c.name === 'family');
+    if (gone) assert.ok(!readFileSync(join(b.dir, 'grants.json'), 'utf8').includes('conversation:family'), `forgotten (the delete answered ${r.status})`);
+    assert.deepEqual((await (await b.as(KID, '/api/conversations')).json()).filter((c) => c.name === 'family').length, gone ? 0 : 1);
+});
+
+test('audit 29-11: a member\'s new conversation never takes a name something is still kept under -- the next free one', async () => {
+    const { memberCreate } = await import('../server/door.mjs');
+    const made = [];
+    const conversations = { tools: () => [{ id: 'shell', label: 'Shell', memoryMb: 768 }], list: () => [], create: (c) => { made.push(c); return { ...c }; } };
+    const person = { email: KID, still: () => true, quota: () => ({ mb: 4096, diskGb: 40, cpus: 4 }), used: () => ({ mb: 0, diskGb: 0, cpus: 0 }), own: () => {} };
+    await memberCreate({ conversations, person, body: { title: 'Homework', tool: 'shell' }, kept: (id) => id === 'homework' });
+    assert.equal(made[0].name, 'homework-2');
+    await memberCreate({ conversations, person, body: { title: 'Lessons', tool: 'shell' } });
+    assert.equal(made[1].name, 'lessons');
+});
+
+test('step 3: a group of people -- what is given to it is each of theirs; out of the group, gone; the group removed, gone', async (t) => {
+    const b = await bench(t, ROLES);
+    assert.equal((await b.as(KID, '/api/groups', { body: { name: 'family', people: [KID] } })).status, 403, 'a member does not make groups');
+    const made = await b.as(OWNER, '/api/groups', { body: { name: 'family', people: [KID, AUNT] } });
+    assert.equal(made.status, 200, await made.clone().text());
+    assert.equal((await b.as(OWNER, '/api/groups', { body: { name: 'Bad Name', people: [] } })).status, 400);
+    assert.equal((await b.as(OWNER, '/api/groups', { body: { name: 'ghosts', people: ['nobody@example.com'] } })).status, 404);
+    assert.equal((await b.as(OWNER, '/api/groups/family/give', { body: { conversation: 'family', chat: 'write' } })).status, 200);
+    for (const who of [KID, AUNT]) {
+        const list = await (await b.as(who, '/api/conversations')).json();
+        assert.deepEqual(list.map((c) => [c.name, c.parts.chat, c.parts.terminal]), [['family', 'write', false]], who);
+    }
+    assert.equal(await b.terminal(KID, '/terminal?c=family'), 'refused', 'the group has the chat only');
+    /* Its own grant and its group's: the larger of the two. */
+    await give(b, KID, 'family', 'read', true);
+    assert.equal(await b.terminal(KID, '/terminal?c=family'), 'opened');
+    assert.equal((await (await b.as(KID, '/api/conversations')).json())[0].parts.chat, 'write');
+    /* The aunt out of the group: nothing of it any more. */
+    await b.as(OWNER, '/api/groups', { body: { name: 'family', people: [KID] } });
+    assert.deepEqual(await (await b.as(AUNT, '/api/conversations')).json(), []);
+    assert.equal((await b.as(AUNT, '/api/conversations/family/talk')).status, 403);
+    /* The group removed: what it gave goes; the kid keeps what it was given itself. */
+    assert.equal((await b.as(OWNER, '/api/groups/family/remove', { body: {} })).status, 200);
+    assert.deepEqual((await (await b.as(KID, '/api/conversations')).json()).map((c) => c.parts), [{ terminal: true, chat: 'read' }]);
+    const listed = await (await b.as(OWNER, '/api/groups')).json();
+    assert.deepEqual(listed.groups, []);
+});
+
+test('chown / chmod: a folder given to a group (read) and to a person (write); a conversation\'s owner changed; its group set; a member never does it', async (t) => {
+    const b = await bench(t, ROLES);
+    mkdirSync(join(b.dir, 'resources', 'photos'), { recursive: true });
+    await b.as(OWNER, '/api/groups', { body: { name: 'family', people: [KID, AUNT] } });
+    assert.equal((await b.as(KID, '/api/resources/photos/group', { body: { group: 'family', access: 'read' } })).status, 403, 'a member does not chmod');
+    assert.equal((await b.as(OWNER, '/api/resources/photos/group', { body: { group: 'family', access: 'read' } })).status, 200);
+    const list = await (await b.as(KID, '/api/resources')).json();
+    assert.deepEqual(list.map((r) => [r.name, r.access, r.mine]), [['photos', 'read', false]]);
+    assert.equal((await b.as(KID, '/api/files?r=photos&p=')).status, 200, 'read through its group');
+    const up = await fetch(`${b.base}/api/files/import?r=photos&p=&name=x.txt`, { method: 'POST', headers: { 'x-forwarded-email': KID, origin: ORIGIN, 'content-type': 'application/octet-stream' }, body: 'x' });
+    assert.equal(up.status, 403, 'read only through its group');
+    assert.equal((await b.as(KID, '/api/resources/photos/remove', { body: {} })).status, 403, 'not its own: never removed by it');
+    /* To the aunt besides: write. */
+    assert.equal((await b.as(OWNER, '/api/resources/photos/person', { body: { email: AUNT, access: 'write' } })).status, 200);
+    const up2 = await fetch(`${b.base}/api/files/import?r=photos&p=&name=y.txt`, { method: 'POST', headers: { 'x-forwarded-email': AUNT, origin: ORIGIN, 'content-type': 'application/octet-stream' }, body: 'y' });
+    assert.equal(up2.status, 201, await up2.clone().text());
+    /* Out of the group: the kid has nothing of it. */
+    await b.as(OWNER, '/api/groups', { body: { name: 'family', people: [AUNT] } });
+    assert.equal((await b.as(KID, '/api/files?r=photos&p=')).status, 403);
+    /* A conversation's owner: the kid now owns family (within its room); then nobody (the administrators'). */
+    assert.equal((await b.as(OWNER, '/api/conversations/family/owner', { body: { owner: KID } })).status, 409, 'no room yet');
+    await b.as(OWNER, `/api/operators/${encodeURIComponent(KID)}/quota`, { body: { mb: 2048, diskGb: 20, cpus: 2 } });
+    assert.equal((await b.as(OWNER, '/api/conversations/family/owner', { body: { owner: KID } })).status, 200);
+    let mine = (await (await b.as(KID, '/api/conversations')).json()).find((c) => c.name === 'family');
+    assert.equal(mine.mine, true); assert.deepEqual(mine.parts, { terminal: true, chat: 'write' });
+    assert.equal((await b.as(KID, '/api/conversations/family/title', { body: { title: 'Ours' } })).status, 200, 'its owner names it');
+    assert.equal((await b.as(OWNER, '/api/conversations/family/owner', { body: { owner: '' } })).status, 200);
+    mine = (await (await b.as(KID, '/api/conversations')).json()).find((c) => c.name === 'family');
+    assert.equal(mine, undefined, 'no longer its: nothing of it');
+    /* Its group: the aunt's group, chat only. */
+    assert.equal((await b.as(OWNER, '/api/conversations/family/group', { body: { group: 'family', chat: 'write' } })).status, 200);
+    assert.deepEqual((await (await b.as(AUNT, '/api/conversations')).json()).map((c) => c.parts), [{ terminal: false, chat: 'write' }]);
+    assert.equal((await b.as(OWNER, '/api/conversations/family/group', { body: { group: '' } })).status, 200);
+    assert.deepEqual(await (await b.as(AUNT, '/api/conversations')).json(), []);
+});
+
+test('audit 29-11 (groups): a folder taken back is detached from the member\'s own conversation (or written down to read); chown within the new owner\'s room; a wrong group changes nothing; a new group never empties one', async (t) => {
+    const b = await bench(t, ROLES);
+    mkdirSync(join(b.dir, 'resources', 'photos'), { recursive: true });
+    await b.as(OWNER, `/api/operators/${encodeURIComponent(KID)}/quota`, { body: { mb: 2048, diskGb: 20, cpus: 2 } });
+    assert.equal((await b.as(KID, '/api/conversations', { body: { title: 'Mine', tool: 'shell', memoryMb: 1024 } })).status, 201);
+    for (let i = 0; i < 100 && !(await (await b.as(OWNER, '/api/conversations')).json()).every((c) => c.phase === 'ready' || c.phase === 'failed'); i++) await new Promise((r) => setTimeout(r, 100));
+    await b.as(OWNER, '/api/resources/photos/person', { body: { email: KID, access: 'write' } });
+    assert.equal((await b.as(KID, '/api/conversations/mine/resources', { body: { resource: 'photos', access: 'write' } })).status, 200);
+    const attached = async () => (await (await b.as(OWNER, '/api/resources')).json()).find((r) => r.name === 'photos').attachments.mine;
+    assert.equal(await attached(), 'write');
+    await b.as(OWNER, '/api/resources/photos/person', { body: { email: KID, access: 'read' } });
+    assert.equal(await attached(), 'read', 'written down to read');
+    await b.as(OWNER, '/api/resources/photos/person', { body: { email: KID, access: '' } });
+    assert.equal(await attached(), undefined, 'detached');
+    /* Chown: not past the new owner's room (the aunt has none). */
+    assert.equal((await b.as(OWNER, '/api/conversations/family/owner', { body: { owner: AUNT } })).status, 409);
+    /* A wrong group: nothing changed. */
+    await b.as(OWNER, '/api/groups', { body: { name: 'fam', people: [KID] } });
+    await b.as(OWNER, '/api/conversations/family/group', { body: { group: 'fam', chat: 'write' } });
+    assert.equal((await b.as(OWNER, '/api/conversations/family/group', { body: { group: 'nope', chat: 'read' } })).status, 404);
+    assert.equal((await (await b.as(OWNER, '/api/conversations/family/access')).json()).groupRights, 'rw');
+    /* A new group by a name in use: refused, its people kept. */
+    assert.equal((await b.as(OWNER, '/api/groups', { body: { name: 'fam', people: [], create: true } })).status, 409);
+    assert.deepEqual((await (await b.as(OWNER, '/api/groups')).json()).groups[0].people, [KID]);
+    /* The group removed: its name goes from the things it had. */
+    await b.as(OWNER, '/api/groups/fam/remove', { body: {} });
+    assert.equal((await (await b.as(OWNER, '/api/conversations/family/access')).json()).group, null);
+    /* Members never reach these routes. */
+    for (const p of ['/api/groups', '/api/conversations/family/access']) assert.equal((await b.as(KID, p)).status, 403, p);
+});
+
+test('keys in the same block (#431): a key given to a group is used by its members on their own conversations, never shown, never replaced by them; taken back, it leaves their conversations', async (t) => {
+    const b = await bench(t, ROLES);
+    await b.as(OWNER, `/api/operators/${encodeURIComponent(KID)}/quota`, { body: { mb: 2048, diskGb: 20, cpus: 2 } });
+    assert.equal((await b.as(KID, '/api/conversations', { body: { title: 'Mine', tool: 'shell', memoryMb: 1024 } })).status, 201);
+    assert.equal((await b.as(OWNER, '/api/secrets', { body: { name: 'SHARED_KEY', value: 'v' } })).status, 201);
+    assert.equal((await b.as(KID, '/api/conversations/mine/secrets', { body: { secret: 'SHARED_KEY', attached: true } })).status, 403, 'not given yet');
+    await b.as(OWNER, '/api/groups', { body: { name: 'fam', people: [KID] } });
+    assert.equal((await b.as(OWNER, '/api/secrets/SHARED_KEY/group', { body: { group: 'fam', use: true } })).status, 200);
+    const keys = await (await b.as(KID, '/api/secrets')).json();
+    assert.deepEqual(keys.map((k) => [k.name, k.mine, 'value' in k]), [['SHARED_KEY', false, false]]);
+    assert.equal((await b.as(KID, '/api/conversations/mine/secrets', { body: { secret: 'SHARED_KEY', attached: true } })).status, 200);
+    assert.equal((await b.as(KID, '/api/secrets/SHARED_KEY/replace', { body: { value: 'x' } })).status, 403, 'not its own');
+    assert.equal((await (await b.as(OWNER, '/api/secrets/SHARED_KEY/access')).json()).groupRights, 'x');
+    /* Out of the group: the key leaves its conversation. */
+    await b.as(OWNER, '/api/groups', { body: { name: 'fam', people: [] } });
+    const after = (await (await b.as(OWNER, '/api/secrets')).json()).find((k) => k.name === 'SHARED_KEY');
+    assert.deepEqual((after.conversations ?? []).map((c) => (typeof c === 'string' ? c : c.name)), []);
+    /* A member never sets who has a key. */
+    assert.equal((await b.as(KID, '/api/secrets/SHARED_KEY/person', { body: { email: KID, use: true } })).status, 403);
+});

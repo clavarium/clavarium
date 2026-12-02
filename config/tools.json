@@ -74,16 +74,18 @@
         "anthropic.com"
       ],
       "screen": [
-        "type:(Not logged in|Login expired|OAuth token (has )?expired|Invalid API key)[^\\n]{0,24}/login=/login",
+        "type:((^|\\n)[ ●⎿]*[^\\n]{0,60} · Please run(?= /login *(\\n|$))|Not logged in|Login expired|OAuth token (has )?expired|Invalid API key)[^\\n]{0,24}/login=/login",
         "keys:Select login method:=Enter",
         "link:https://(claude\\.ai|claude\\.com|console\\.anthropic\\.com)/\\S*oauth\\S*",
         "code:Paste code here"
-      ]
+      ],
+      "refused": "OAuth error"
     }
   },
   {
     "id": "opencode",
     "instructions": ".config/opencode/AGENTS.md",
+    "launch": "opencode.sh",
     "logs": [
       ".local/share/opencode/log"
     ],
@@ -135,7 +137,7 @@
         "claude.com",
         "anthropic.com"
       ],
-      "note": "15-11: screen rules from its Anthropic sign-in plugin (opencode-anthropic-auth 0.0.13: the link, then \"Paste the authorization code here\"); not tried on a real OpenCode screen; OpenCode has no launcher yet, so nothing reads them.",
+      "note": "15-11: screen rules from its Anthropic sign-in plugin (opencode-anthropic-auth 0.0.13: the link, then \"Paste the authorization code here\"); not tried on a real OpenCode screen; read by its launcher (opencode.sh, 29-11).",
       "screen": [
         "link:https://(claude\\.ai|console\\.anthropic\\.com)/oauth/authorize\\S*",
         "code:Paste the authorization code here"
@@ -298,6 +300,7 @@
         "install",
         "-q",
         "--disable-pip-version-check",
+        "--force-reinstall",
         "mistral-vibe"
       ],
       [
@@ -325,6 +328,7 @@
   {
     "id": "gemini",
     "instructions": ".gemini/GEMINI.md",
+    "launch": "gemini.sh",
     "label": "Gemini CLI",
     "command": [
       "gemini"

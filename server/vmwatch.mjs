@@ -21,6 +21,14 @@ export const EVERY_MS = 60_000;
    has said nothing at all for this long: mute (30 s each) on three looks in a row. */
 export const STUCK_MS = 2 * 60_000;
 export const REVIVE_EVERY_MS = 6 * 3600_000;
+/* 25-11, on a real server: restarted once after an update of Multipass, it stayed mute for three hours -- one try was
+   not enough. While it stays mute: tried again every 10 minutes, a stronger restart from the second try, up to
+   SOON_TRIES; then every REVIVE_EVERY_MS. Each try said to its owner. */
+export const SOON_EVERY_MS = 10 * 60_000;
+export const SOON_TRIES = 6;
+/* After a cut, how long a machine is given to answer before it is restarted: 2 min. */
+export const ANSWER_TRIES = 5;
+export const ANSWER_EVERY_MS = 30_000;
 export const MANAGER_MODES = Object.freeze(['night', 'always', 'ask']);
 export const NIGHT_FROM = 0;
 export const NIGHT_UNTIL = 7;
@@ -29,11 +37,19 @@ const PING_MS = 40_000;
 
 const said = (r) => String(r?.stderr || r?.stdout || '').trim().split('\n').filter(Boolean).pop()?.slice(0, 200) || `exit ${r?.code}`;
 
+/* Name -> state, from `multipass list --format csv`. */
+export function statesOf(csv) {
+    const out = new Map();
+    for (const line of String(csv ?? '').split('\n').slice(1)) { const [name, state] = line.split(','); if (/^clv-[a-z0-9-]+$/.test(name ?? '') && state) out.set(name, state); }
+    return out;
+}
+
 export class VmWatch {
-    #run; #store; #now; #hour; #log; #alert; #stuckMs; #reviveEveryMs; #downSince = null; #reviving = null;
+    #run; #store; #now; #hour; #log; #alert; #stuckMs; #reviveEveryMs; #downSince = null; #reviving = null; #running = new Set(); #wait; #paused;
     ok = true;
     /* `hour()`: this server's local hour, 0-23 (injected for tests). */
-    constructor({ run, store, now = () => Date.now(), hour = () => new Date().getHours(), log = (line) => console.error(line), alert = () => {}, stuckMs = STUCK_MS, reviveEveryMs = REVIVE_EVERY_MS }) {
+    constructor({ run, store, now = () => Date.now(), hour = () => new Date().getHours(), log = (line) => console.error(line), alert = () => {}, stuckMs = STUCK_MS, reviveEveryMs = REVIVE_EVERY_MS, wait = (ms) => new Promise((r) => { setTimeout(r, ms).unref?.(); }), paused = () => false }) {
+        this.#wait = wait; this.#paused = paused;
         this.#run = run; this.#store = store; this.#now = now; this.#hour = hour; this.#log = log; this.#alert = alert; this.#stuckMs = stuckMs; this.#reviveEveryMs = reviveEveryMs;
     }
 
@@ -59,11 +75,17 @@ export class VmWatch {
 
     /* One look: 'ok', 'down', 'down; restarted already', 'asked', 'down; asked already', 'revived' or 'revive failed'. */
     async look() {
+        /* Its update runs, in the update window (deploy/multipass-refresh.mjs): busy on purpose, it brings its machines back itself. */
+        if (this.#paused()) { this.#downSince = null; return 'paused'; }
         const r = await this.#run(['vm', 'ping'], { timeoutMs: PING_MS }).catch((e) => ({ code: 1, stderr: e.message }));
         if (r.code === 0) {
-            if (!this.ok) this.#log('vm manager: it answers again');
+            const was = !this.ok;
+            if (was) this.#log('vm manager: it answers again');
             this.ok = true; this.#downSince = null;
             this.#store.remove?.('asked');
+            const states = statesOf(r.stdout);
+            if (was) await this.#bringBack(states);
+            else this.#running = new Set([...states].filter(([, s]) => s === 'Running').map(([n]) => n));
             return 'ok';
         }
         if (this.ok) this.#log(`vm manager: it does not answer (${said(r)})`);
@@ -83,11 +105,49 @@ export class VmWatch {
             return 'asked';
         }
         const before = this.#store.get('revive');
-        if (before?.at && this.#now() - Date.parse(before.at) < this.#reviveEveryMs) return 'down; restarted already';
-        this.#log(`vm manager: ${why}: its daemon is restarted, once`);
-        const result = await this.#revive(why, 'server');
-        this.#alert({ title: 'The machines could not be reached', body: `${why}: it was restarted (${result}).`, url: '/?open=settings&at=machines' });
+        /* Tries within the last REVIVE_EVERY_MS, mute all along or mute again: soon at first, then rarely -- never a loop. */
+        const tries = before?.at && this.#now() - Date.parse(before.at) < this.#reviveEveryMs ? (before.tries ?? 1) : 0;
+        const every = tries < SOON_TRIES ? SOON_EVERY_MS : this.#reviveEveryMs;
+        if (tries > 0 && before?.at && this.#now() - Date.parse(before.at) < every) return 'down; restarted already';
+        /* Mute again soon after a restart, or still mute: the stronger restart. */
+        const hard = tries >= 1;
+        this.#log(`vm manager: ${why}: its daemon is restarted${hard ? ', by force' : ''} (try ${tries + 1})`);
+        const result = await this.#revive(why, 'server', { hard, tries: tries + 1 });
+        const back = (await this.#run(['vm', 'ping'], { timeoutMs: PING_MS }).catch(() => ({ code: 1 }))).code === 0;
+        this.#alert({ title: back ? 'The machines answer again' : 'The machines still cannot be reached', body: `${why}: restarted${hard ? ' by force' : ''}, try ${tries + 1} (${result})${back ? '.' : `; tried again in ${Math.round((tries + 1 < SOON_TRIES ? SOON_EVERY_MS : this.#reviveEveryMs) / 60_000)} minutes. A restart of the whole server is the last resort.`}`, url: '/?open=settings&at=machines' });
         return result === 'done' ? 'revived' : 'revive failed';
+    }
+
+    /* BACK AFTER A CUT (23-11, on real machines: Multipass updated by snap left every machine suspended, and a machine
+       suspended reads as a conversation asleep; and Multipass can say « Running » of a machine whose process is gone,
+       which nothing can reach). Only those that ran at the last look before it: the suspended started again, then each
+       asked if it answers, for a while; one that never does is stopped for sure and started. */
+    async #bringBack(states) {
+        const ran = [...this.#running].filter((n) => states.has(n));
+        this.#running = new Set(ran);
+        if (!ran.length) return;
+        const failed = [];
+        const start = async (name) => {
+            const done = await this.#run(['vm', 'start', name], { timeoutMs: 300_000 }).catch((e) => ({ code: 1, stderr: e.message }));
+            if (done.code !== 0) { failed.push(name); this.#log(`vm manager: ${name} could not be started again (${said(done)})`); }
+            return done.code === 0;
+        };
+        const asleep = ran.filter((n) => states.get(n) === 'Suspended');
+        if (asleep.length) this.#log(`vm manager: ${asleep.length} machine(s) left suspended by the cut: started again`);
+        for (const name of asleep) await start(name);
+        let silent = ran.filter((n) => !failed.includes(n));
+        for (let i = 0; i < ANSWER_TRIES && silent.length; i += 1) {
+            if (i) await this.#wait(ANSWER_EVERY_MS);
+            const said_ = await Promise.all(silent.map(async (n) => (await this.#run(['vm', 'exec', n, '--', 'true'], { timeoutMs: 20_000 }).catch(() => ({ code: 1 }))).code === 0));
+            silent = silent.filter((_, k) => !said_[k]);
+        }
+        for (const name of silent) {
+            this.#log(`vm manager: ${name} does not answer after the cut: stopped for sure and started`);
+            await this.#run(['vm', 'halt', name, 'force', 'kill'], { timeoutMs: 180_000 }).catch(() => {});
+            await start(name);
+        }
+        for (const n of failed) this.#running.delete(n);
+        if (failed.length) this.#alert({ title: 'Machines still down', body: `After the machine manager was cut, ${failed.length} could not be started again: open them.`, url: '/?open=settings&at=machines' });
     }
 
     /* RESTARTED BY ITS OWNER (Settings, Machines; confirmed there): now, whatever the hour or the last one.
@@ -99,12 +159,12 @@ export class VmWatch {
         return this.about();
     }
 
-    #revive(why, by) {
+    #revive(why, by, { hard = false, tries = 1 } = {}) {
         this.#reviving = (async () => {
-            this.#store.put({ name: 'revive', at: new Date(this.#now()).toISOString(), why, result: null, by });
-            const done = await this.#run(['vm', 'revive'], { timeoutMs: 180_000 }).catch((e) => ({ code: 1, stderr: e.message }));
+            this.#store.put({ name: 'revive', at: new Date(this.#now()).toISOString(), why, result: null, by, tries });
+            const done = await this.#run(hard ? ['vm', 'revive', 'hard'] : ['vm', 'revive'], { timeoutMs: 240_000 }).catch((e) => ({ code: 1, stderr: e.message }));
             const result = done.code === 0 ? 'done' : `failed: ${said(done)}`;
-            this.#store.put({ name: 'revive', at: new Date(this.#now()).toISOString(), why, result, by });
+            this.#store.put({ name: 'revive', at: new Date(this.#now()).toISOString(), why, result, by, tries });
             this.#log(`vm manager: restart ${result}`);
             if (done.code === 0) { this.#store.remove?.('asked'); this.#downSince = null; }
             return result;

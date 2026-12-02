@@ -726,11 +726,13 @@ test('a list of automatic sending next to another writer of the same folder is c
 });
 
 test('what happens to a repository is said in the chat of the conversations it is attached to: a sending for the one it was for, a refusal with what to do, a send by hand, commits from the origin', async (t) => {
+    /* The checking notice (#430) has its own test: here, the rest. */
+    const said = (b) => b.lines.filter(([, e]) => e.kind !== 'checking');
     let verdict = 'passed';
     const b = await bench(t, { checks: () => verdict });
     await b.resources.attach('beta', 'site', 'read');
     await b.keeper.refresh('site');
-    assert.deepEqual(b.lines, [], 'the first fetch of the origin is not news');
+    assert.deepEqual(said(b), [], 'the first fetch of the origin is not news');
     git(b.work, 'checkout', '--quiet', '-b', 'try/one');
     b.commit('a.txt', 'a\n', 'one'); b.commit('b.txt', 'b\n', 'two');
     b.auto({ branches: 'try/*', quietSeconds: 0 });
@@ -739,23 +741,23 @@ test('what happens to a repository is said in the chat of the conversations it i
     /* The sending: alpha's alone, whose settings sent it; its own refresh brings nothing "new". */
     const tip = git(b.work, 'rev-parse', 'HEAD');
     /* The commit it names is its first seven characters (the page makes them a link); a new branch has no "See the commits". */
-    assert.deepEqual(b.lines, [['alpha', { kind: 'sent', text: 'Sent: site → try/one, 2 commits, a new branch.', topic: 'Sent', brief: 'try/one', actions: ['review:site'] }]]);
+    assert.deepEqual(said(b), [['alpha', { kind: 'sent', text: 'Sent: site → try/one, 2 commits, a new branch.', topic: 'Sent', brief: 'try/one', actions: ['review:site'] }]]);
     /* Refused: checks that failed, with what to do; once for that commit. */
     b.lines.length = 0; verdict = 'failed';
     b.commit('c.txt', 'c\n', 'three');
     await settle(b); b.later(1); await b.keeper.tick(); b.later(1); await b.keeper.tick();
-    assert.deepEqual(b.lines, [['alpha', { kind: 'refused', text: 'Not sent to try/one of site: the checks failed in the machine of alpha. The agent was told; see the checks in the review.', tone: 'warn', topic: 'Not sent', brief: 'try/one', actions: ['review:site'] }]]);
+    assert.deepEqual(said(b), [['alpha', { kind: 'refused', text: 'Not sent to try/one of site: the checks failed in the machine of alpha. The agent was told; see the checks in the review.', tone: 'warn', topic: 'Not sent', brief: 'try/one', actions: ['review:site'] }]]);
     /* A branch outside every list: nothing asked, nothing said. */
     b.lines.length = 0; verdict = 'passed';
     git(b.work, 'checkout', '--quiet', '-b', 'scratch');
     b.commit('d.txt', 'd\n', 'four');
     await settle(b); b.later(1); await b.keeper.tick();
-    assert.deepEqual(b.lines, []);
+    assert.deepEqual(said(b), []);
     /* A branch to create, not allowed: said with what to do. */
     b.auto({ branches: 'try/*, scratch', quietSeconds: 0, create: false });
     b.later(1); await b.keeper.tick(); b.later(1); await b.keeper.tick();
     /* (The new settings also let try/one go again, its checks passing now.) */
-    const scratch = b.lines.filter(([, e]) => e.brief === 'scratch');
+    const scratch = said(b).filter(([, e]) => e.brief === 'scratch');
     assert.deepEqual(scratch.map(([c, e]) => [c, e.kind]), [['alpha', 'refused']]);
     assert.match(scratch[0][1].text, /^Not sent to scratch of site: scratch does not exist on the remote, and alpha may not create branches by itself\. Make the branch on the remote/);
     /* Sent by hand from the review: said wherever it is attached, reading included. */
@@ -766,19 +768,19 @@ test('what happens to a repository is said in the chat of the conversations it i
     await b.review.outgoing('site');
     await b.keeper.send('site', { head, target: 'main' });
     const byHand = 'Sent by hand: site → main, 1 commit.';
-    assert.deepEqual(b.lines.map(([c, e]) => [c, e.kind, e.text, e.brief]), [['alpha', 'sent-by-hand', byHand, 'main'], ['beta', 'sent-by-hand', byHand, 'main']]);
+    assert.deepEqual(said(b).map(([c, e]) => [c, e.kind, e.text, e.brief]), [['alpha', 'sent-by-hand', byHand, 'main'], ['beta', 'sent-by-hand', byHand, 'main']]);
     /* "See the commit(s)": from the tip the remote had to the one sent. */
-    assert.deepEqual(b.lines[0][1].actions, [`commits:site.${head.slice(0, 12)}.${before.slice(0, 12)}.1`, 'review:site']);
+    assert.deepEqual(said(b)[0][1].actions, [`commits:site.${head.slice(0, 12)}.${before.slice(0, 12)}.1`, 'review:site']);
     /* The origin brings commits made elsewhere: said, for the record, wherever it is attached; detached, nothing. */
     b.lines.length = 0;
     b.theirs('main', 'x.txt'); b.theirs('main', 'y.txt'); b.theirs('try/one', 'z.txt');
     await b.resources.attach('beta', 'site', 'none');
     await b.keeper.refresh('site');
     const tipOf = (branch) => git(b.remote, 'rev-parse', `refs/heads/${branch}`).slice(0, 7);
-    assert.deepEqual(b.lines, [['alpha', { kind: 'origin', text: `Origin of site updated: 3 new commits (2 on main (up to ${tipOf('main')}), 1 on try/one (up to ${tipOf('try/one')})).`, topic: 'Origin updated', brief: 'site', actions: ['review:site'] }]]);
+    assert.deepEqual(said(b), [['alpha', { kind: 'origin', text: `Origin of site updated: 3 new commits (2 on main (up to ${tipOf('main')}), 1 on try/one (up to ${tipOf('try/one')})).`, topic: 'Origin updated', brief: 'site', actions: ['review:site'] }]]);
     b.lines.length = 0;
     await b.keeper.refresh('site');
-    assert.deepEqual(b.lines, [], 'nothing new: nothing said');
+    assert.deepEqual(said(b), [], 'nothing new: nothing said');
 });
 
 test('the last checks are kept per repository and target, outlive a restart, end with the newest output, say "outdated" once the branch moved, and run again on its tip', async (t) => {
@@ -936,4 +938,18 @@ test('Send from the page, refused by a talkative hook: the agent is given all it
     await assert.rejects(b.keeper.send('site', { head, target: 'main' }), (e) => e.kind === 'refused');
     await new Promise((r) => setTimeout(r, 20));
     assert.match(b.agentFull.at(-1) ?? '', /^check 1 ok\n[\s\S]*denied: tests missing$/);
+});
+
+test('#430: before an automatic sending, what is not online yet is said once per commit, with its commit', async (t) => {
+    const b = await bench(t, { checks: () => 'passed' });
+    await b.keeper.refresh('site');
+    git(b.work, 'checkout', '--quiet', '-b', 'try/one');
+    b.commit('a.txt', 'a\n', 'one');
+    b.auto({ branches: 'try/*', quietSeconds: 0 });
+    await settle(b); b.later(1); await b.keeper.tick();
+    const tip = git(b.work, 'rev-parse', 'HEAD');
+    const checking = b.lines.filter(([, e]) => e.kind === 'checking');
+    assert.deepEqual(checking, [['alpha', { kind: 'checking', text: `Not online yet: site → try/one (${tip.slice(0, 7)}) is being checked before it is sent; commits made meanwhile go next.`, topic: 'Checking', brief: 'try/one', actions: ['review:site'] }]]);
+    b.lines.length = 0; b.later(1); await b.keeper.tick();
+    assert.deepEqual(b.lines.filter(([, e]) => e.kind === 'checking'), [], 'once per commit');
 });

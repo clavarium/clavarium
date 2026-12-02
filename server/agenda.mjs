@@ -119,7 +119,7 @@ export function eventsOfText(text) {
 
 /* THE AGENDA OF A CALENDAR TARGET, read now. `tethers`: Tethers (tethers.mjs). `who`: { id, name }, said in
    Tether's journal. `wait`: how long the calendar is waited for. */
-export async function readAgenda(tethers, { target, from, to } = {}, { who, zone = ZONE, now = Date.now(), wait = READ_MS } = {}) {
+export async function readAgenda(tethers, { target, from, to, calendar } = {}, { who, zone = ZONE, now = Date.now(), wait = READ_MS } = {}) {
     if (!tethers) throw refused(503, 'unreachable', 'Calendars are not reached from this server.');
     const t = tethers.store().target(String(target ?? ''));
     if (!t || t.kind !== 'calendar') throw refused(404, 'gone', 'No such calendar.');
@@ -127,7 +127,9 @@ export async function readAgenda(tethers, { target, from, to } = {}, { who, zone
     let timer;
     const late = new Promise((resolve) => { timer = setTimeout(() => resolve(null), wait); timer.unref?.(); });
     let got;
-    try { got = await Promise.race([tethers.read('calendar.list', { target: t.id, from: startOf(w.from, zone), to: startOf(w.to, zone) }, who), late]); }
+    /* Another calendar of the account (one shared with it, 29-11): its id from listCalendars; the main one by default. */
+    const cal = typeof calendar === 'string' && calendar.trim() ? calendar.trim().slice(0, 1024) : undefined;
+    try { got = await Promise.race([tethers.read('calendar.list', { target: t.id, from: startOf(w.from, zone), to: startOf(w.to, zone), ...(cal ? { calendar: cal } : {}) }, who), late]); }
     finally { clearTimeout(timer); }
     if (got === null) throw refused(504, 'late', `${t.title} did not answer in time. Try again.`);
     if (!got?.ok) throw refused(502, 'unreachable', `${t.title} could not be read: ${line(got?.text, 300) || 'no answer'}.`);
@@ -136,5 +138,25 @@ export async function readAgenda(tethers, { target, from, to } = {}, { who, zone
     const all = (given ? got.data.events.map(eventOf).filter(Boolean) : eventsOfText(got.text))
         .sort((a, b) => a.start.localeCompare(b.start));
     const more = all.length > EVENTS_MAX || got.data?.more === true || /\(Showing the first \d+ events/.test(String(got.text ?? ''));
-    return { target: t.id, title: t.title, zone, from: w.from, to: w.to, events: all.slice(0, EVENTS_MAX), more, partial: !given };
+    return { target: t.id, title: t.title, zone, from: w.from, to: w.to, events: all.slice(0, EVENTS_MAX), more, partial: !given, ...(cal ? { calendar: cal } : {}) };
+}
+
+/* THE CALENDARS OF A CALENDAR TARGET'S ACCOUNT (29-11): its main one and those shared with it -- { calendars: [{ id,
+   name, main, owner?, write? }] }. A Tether too old to say (no calendar-calendars) answers none: the agenda keeps its
+   one calendar, nothing said. */
+export async function listCalendars(tethers, { target } = {}, { who, wait = READ_MS } = {}) {
+    if (!tethers) throw refused(503, 'unreachable', 'Calendars are not reached from this server.');
+    const t = tethers.store().target(String(target ?? ''));
+    if (!t || t.kind !== 'calendar') throw refused(404, 'gone', 'No such calendar.');
+    let timer;
+    const late = new Promise((resolve) => { timer = setTimeout(() => resolve(null), wait); timer.unref?.(); });
+    let got;
+    try { got = await Promise.race([tethers.read('calendar.calendars', { target: t.id }, who), late]); }
+    catch { got = null; }
+    finally { clearTimeout(timer); }
+    got = got?.ok ? handed(got) : null;
+    const list = Array.isArray(got?.data?.calendars) ? got.data.calendars : [];
+    const calendars = list.filter((c) => c && typeof c.id === 'string' && c.id).slice(0, 100)
+        .map((c) => ({ id: c.id.slice(0, 1024), name: line(c.name, 120) || c.id.slice(0, 120), main: c.main === true, ...(c.owner ? { owner: line(c.owner, 200) } : {}), ...(c.busyOnly ? { busyOnly: true } : {}) }));
+    return { target: t.id, calendars };
 }
