@@ -815,6 +815,20 @@
     /* The keyboard comes after the field, its suggestions after the keyboard, not always said: looked at again. */
     let holdTimers = [];
     const holdSoon = () => { for (const x of holdTimers) clearTimeout(x); holdTimers = [0, 150, 400, 900, 1800].map((ms) => setTimeout(holdToSeen, ms)); };
+    /* What was seen, told once per field written in on a touch screen, once the keyboard has settled (02-12: the field
+       stayed under a tablet's row of suggestions; the sizes the browser gives, read in the journal). */
+    let toldFor = null;
+    const tellSeen = () => {
+        const f = document.activeElement; const vv = window.visualViewport;
+        if (!touchScreen || !vv || !f || f === toldFor || !(f.matches('textarea, input') || f.isContentEditable)) return;
+        toldFor = f;
+        const k = navigator.virtualKeyboard?.boundingRect;
+        const said = { inner: innerHeight, vvH: vv.height, vvTop: vv.offsetTop, vvW: vv.width, bodyH: document.body.getBoundingClientRect().height,
+            boxBottom: f.getBoundingClientRect().bottom, screenH: screen.height, dpr: devicePixelRatio, kbdTop: k?.y, kbdH: k?.height,
+            held: document.documentElement.style.getPropertyValue('--seen-h') ? 1 : 0, late: 1 };
+        fetch('/api/seen-size', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(said), keepalive: true }).catch(() => {});
+    };
+    addEventListener('focusin', () => setTimeout(tellSeen, 2500));
     addEventListener('focusin', holdSoon); addEventListener('focusout', holdSoon); addEventListener('resize', holdSoon);
     addEventListener('input', holdToSeen, { passive: true });
     watchViewport();
