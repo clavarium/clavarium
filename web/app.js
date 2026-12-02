@@ -4094,7 +4094,7 @@
             const r = m.request;
             const id = /^allow:(.+)$/.exec(String(r.yes?.id ?? ''))?.[1] ?? '';
             const done = id ? settled.get(id) : null;
-            if (done) { const o = String(done.outcome ?? ''); return { ...r, state: { decision: o === 'yes' || o === 'always' ? 'yes' : o === 'no' ? 'no' : 'ended', at: String(done.at ?? ''), ...(r.kind === 'lease' && done.text ? { text: String(done.text) } : {}) } }; }
+            if (done) { const o = String(done.outcome ?? ''); return { ...r, state: { decision: o === 'yes' || o === 'always' ? 'yes' : o === 'no' ? 'no' : 'ended', at: String(done.at ?? ''), ...(r.kind === 'lease' && done.text ? { text: done.text } : {}) /* a said line ({ k, v, t }): Parley words it */ } }; }
             if (!may(String(r.yes?.id ?? ''))) { const { yes: _y, no: _n, others: _o, ...shown } = r; return shown; }
             return r;
         };
@@ -13049,8 +13049,10 @@
         const pick = (value, options, label) => { const s = el('select'); s.setAttribute('aria-label', label); for (const [k, t] of options) { const o = el('option', '', t); o.value = k; s.append(o); } s.value = String(value); form.append(s); return s; };
         const lines = (t) => t.split('\n').map((x) => x.trim()).filter(Boolean);
         if (b.type === 'header') {
-            const levels = fmt === 'html' ? [1, 2, 3, 4, 5, 6] : [2, 3, 4];
-            const lv = pick(d.level ?? 2, levels.map((n) => [String(n), `H${n}`]), uiSaid('fed-level', 'Level')); const t = input(d.text, uiSaid('fed-add-h', 'Heading'));
+            /* the levels each format has, named as it writes them: # to ####, H1 to H6, \section to \subsubsection; a page's are 2 to 4 */
+            const levels = { html: [1, 2, 3, 4, 5, 6], md: [1, 2, 3, 4], tex: [2, 3, 4] }[fmt] ?? [2, 3, 4];
+            const name = (n) => (fmt === 'md' ? '#'.repeat(n) : fmt === 'tex' ? `\\${['', '', 'section', 'subsection', 'subsubsection'][n]}` : `H${n}`);
+            const lv = pick(d.level ?? 2, levels.map((n) => [String(n), name(n)]), uiSaid('fed-level', 'Level')); const t = input(d.text, uiSaid('fed-add-h', 'Heading'));
             return () => ({ ...d, text: t.value, level: Number(lv.value) });
         }
         if (b.type === 'paragraph') { const t = area(d.text, uiSaid('fed-add-p', 'Paragraph'), 4); return () => ({ ...d, text: t.value }); }

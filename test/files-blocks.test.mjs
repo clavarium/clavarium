@@ -27,7 +27,7 @@ test('blocks are read with Folio\'s version and the format, by the file\'s exten
     const [status, md] = await get(root, 'report.md');
     assert.equal(status, 200);
     assert.equal(md.format, 'md');
-    assert.deepEqual(md.blocks.map((b) => b.type), ['raw', 'paragraph', 'list', 'paragraph'], 'a level-1 heading is kept raw');
+    assert.deepEqual(md.blocks.map((b) => b.type), ['header', 'paragraph', 'list', 'paragraph'], 'a level-1 heading is a heading (Folio 0.1.0-next.4)');
     assert.match(md.version, /^[0-9a-f]{12}$/);
     const [, tex] = await get(root, 'chapter.tex');
     assert.equal(tex.format, 'tex');
