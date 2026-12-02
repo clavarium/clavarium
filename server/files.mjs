@@ -17,6 +17,7 @@ import { createReadStream, constants, readFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { join, sep } from 'node:path';
 import { Refusal } from './conversations.mjs';
+import { blocksOf, applyBlocks, versionOf as textVersion } from 'clavarium-folio/edit';
 
 export const IMPORT_MAX = 50 * 1024 * 1024;
 export const LIST_MAX = 500;
@@ -432,6 +433,31 @@ export async function saveText(root, relative, request, { version, copy = false,
     return { name, version: versionOf(await lstat(target)), size: bytes.length };
 }
 
+/* A FILE EDITED BY BLOCKS (#456): a .md, .tex, .html, or a .json Boussole page, read and written by Folio. The
+   version is Folio's (a hash of the text); a kept block is written back byte for byte. Saved as an edited text is
+   (saveText: the same rights, size, atomic write and version guard). */
+const BLOCK_FORMATS = { md: 'md', markdown: 'md', tex: 'tex', json: 'json', html: 'html', htm: 'html' };
+export const blockFormat = (name) => BLOCK_FORMATS[/\.([^./]+)$/.exec(String(name))?.[1]?.toLowerCase()] ?? null;
+function folioRead(at, text) {
+    const format = blockFormat(at.name);
+    if (!format) throw new Refusal(415, 'This file is not edited by blocks.');
+    try { return { format, ...blocksOf(text, format) }; } catch (error) { throw new Refusal(415, `This file is not edited by blocks: ${error.message}`); }
+}
+export async function readBlocks(root, relative) {
+    const { text, size } = await readText(root, relative);
+    return { ...folioRead(await regular(root, relative), text), size };
+}
+export async function saveBlocks(root, relative, { version, list } = {}, ok = () => {}) {
+    const read = await readText(root, relative);
+    const at = await regular(root, relative);
+    const { format } = folioRead(at, read.text);
+    if (version !== textVersion(read.text)) throw Object.assign(new Refusal(409, 'This file changed since it was opened: the tool may have written it.'), { kind: 'changed' });
+    let next;
+    try { next = applyBlocks(read.text, format, list, version, { root, path: at.path }); } catch (error) { throw new Refusal(400, error.message); }
+    const saved = await saveText(root, relative, [Buffer.from(next, 'utf8')], { version: read.version, ok });
+    return { ...saved, version: textVersion(next) };
+}
+
 /* A PICTURE, for its thumbnail: only what its first bytes prove it is (never
    its name), never SVG, bounded; answered with rules that run nothing. */
 const SIGNATURES = [
@@ -473,6 +499,8 @@ export async function picture(root, relative) {
  * device (door.mjs), under their own prefix:
  *   GET  .../files/thumb?p=      a picture, for its thumbnail
  *   GET  .../files/text?p=       {text, version, size}: a text file to edit
+ *   GET  .../files/blocks?p=     {blocks, version, format}: a file to edit by blocks (Folio)
+ *   POST .../files/blocks?p=     {version, list}: its blocks saved
  *   POST .../files/save?p=&version=|&copy=1   the body IS the text (octet-stream)
  *   POST .../files/make?p=       {name, folder}: in the folder p
  *   POST .../files/rename?p=     {name}
@@ -498,7 +526,7 @@ async function bridgeFiles(root) {
     return here;
 }
 
-export const CHANGE_ROUTES = ['/files/thumb', '/files/text', '/files/save', '/files/make', '/files/rename', '/files/move', '/files/remove', '/files/taken'];
+export const CHANGE_ROUTES = ['/files/thumb', '/files/text', '/files/blocks', '/files/save', '/files/make', '/files/rename', '/files/move', '/files/remove', '/files/taken'];
 export async function changeRoute(method, route, params, request, folder, ok = () => {}) {
     if (!CHANGE_ROUTES.includes(route)) return undefined;
     const p = params.get('p') ?? '';
@@ -509,6 +537,7 @@ export async function changeRoute(method, route, params, request, folder, ok = (
         return { picture: await picture(folder(), p) };
     }
     if (method === 'GET' && route === '/files/text') return [200, await readText(folder(), p)];
+    if (method === 'GET' && route === '/files/blocks') return [200, await readBlocks(folder(), p)];
     if (method !== 'POST') return [405, { error: 'Not this way.' }];
     const type = String(request.headers['content-type'] ?? '');
     if (route === '/files/save') {
@@ -517,11 +546,14 @@ export async function changeRoute(method, route, params, request, folder, ok = (
     }
     if (!type.startsWith('application/json')) return [400, { error: 'The request is not JSON.' }];
     const chunks = []; let size = 0;
-    for await (const chunk of request) { size += chunk.length; if (size > 256 * 1024) throw new Refusal(413, 'Request too large.'); chunks.push(chunk); }
+    /* blocks saved: as large as an edited text may be (EDIT_MAX), with room for the JSON around it */
+    const most = route === '/files/blocks' ? 2 * EDIT_MAX : 256 * 1024;
+    for await (const chunk of request) { size += chunk.length; if (size > most) throw new Refusal(413, 'Request too large.'); chunks.push(chunk); }
     let body;
     try { body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}'); } catch { throw new Refusal(400, 'The request is not JSON.'); }
     if (!body || typeof body !== 'object') body = {};
     const root = folder('write');
+    if (route === '/files/blocks') return [200, await saveBlocks(root, p, { version: body.version, list: body.list }, ok)];
     if (route === '/files/make') return [201, await make(root, p, String(body.name ?? ''), body.folder === true)];
     if (route === '/files/rename') return [200, await renameIn(root, p, String(body.name ?? ''))];
     if (route === '/files/move') return [200, await move(root, p, String(body.to ?? ''))];

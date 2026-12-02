@@ -184,7 +184,7 @@
  *   POST /api/tether/console-journal        {target}: a machine's shared console, its short journal (sshconsole.mjs);
  *                                           the console itself is a WebSocket, /api/tether/console?target=ID
  *   POST /api/files/import?c=...&r=...&p=<folder>&name=<file name>[&dir=<subfolders>&exists=keep|replace|skip&batch=<id>]  the body IS the file
- *   GET  /api/files/thumb|text   POST /api/files/save|make|rename|move|remove|taken   ?c=...&r=...&p=...   (see files.mjs)
+ *   GET  /api/files/thumb|text|blocks   POST /api/files/save|blocks|make|rename|move|remove|taken   ?c=...&r=...&p=...   (see files.mjs)
  *
  * A request that changes something must come from this site's own pages: the
  * Origin header is compared, and the body must be JSON, which a form on
