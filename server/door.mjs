@@ -17,7 +17,7 @@
  *   GET  /c/api/<pairing>/shortcuts
  *   GET  /c/api/<pairing>/voice   POST .../voice
  *   GET  /c/api/<pairing>/files   GET .../files/download   GET .../files/machine   POST .../files/import
- *   GET  .../files/thumb|text   POST .../files/save|make|rename|move|remove|taken   (see files.mjs)
+ *   GET  .../files/thumb|text|blocks   POST .../files/save|blocks|make|rename|move|remove|taken   (see files.mjs)
  *   GET  .../mail/open?ref=   GET .../mail/page?ref=   a mail cited by its reference: only a mailbox it may read (mailref.mjs)
  *   POST /c/api/<pairing>/leave   the device removes this pairing itself
  *   GET  /c/api/<pairing>/talk/words?lang=

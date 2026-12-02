@@ -139,12 +139,14 @@ export class HostTally {
         const loop = this.#loop && this.#loop.count ? { p50: ms(this.#loop.percentile(50)), p99: ms(this.#loop.percentile(99)), max: ms(this.#loop.max) } : null;
         /* Its own processor time over the window (user + system, ms), with the loop: a stalled loop with it high is this server's own work. */
         if (loop && this.#cpu) { const c = process.cpuUsage(this.#cpu); loop.cpuMs = Math.round((c.user + c.system) / 1000); }
+        /* Its own memory at the window's end (MB): a server that grows over the hours shows it here (02-12: 1.9 GB after 19 h). */
+        if (loop && this.#cpu) { const m = process.memoryUsage(); const mb = (n) => Math.round(n / 1048576); loop.mem = { rss: mb(m.rss), heap: mb(m.heapUsed), external: mb(m.external), buffers: mb(m.arrayBuffers) }; }
         return { from: this.#from || now, to: now, commands: kinds.reduce((n, k) => n + k.count, 0), ms: kinds.reduce((n, k) => n + k.ms, 0), kinds, beats: { read: this.#beats[0], fallback: this.#beats[1] }, loop };
     }
     #close(now) {
         const w = this.#window(now);
         const beats = w.beats.read + w.beats.fallback ? `; beat read ${w.beats.read}x, fallback ${w.beats.fallback}x` : '';
-        const loop = w.loop ? `; loop p50 ${w.loop.p50}ms p99 ${w.loop.p99}ms${w.loop.cpuMs !== undefined ? ` cpu ${Math.round(w.loop.cpuMs / 1000)}s` : ''}` : '';
+        const loop = w.loop ? `; loop p50 ${w.loop.p50}ms p99 ${w.loop.p99}ms${w.loop.cpuMs !== undefined ? ` cpu ${Math.round(w.loop.cpuMs / 1000)}s` : ''}${w.loop.mem ? `; mem rss ${w.loop.mem.rss} MB heap ${w.loop.mem.heap} MB external ${w.loop.mem.external} MB` : ''}` : '';
         this.#log(`host: ${w.commands} commands in ${Math.round((now - w.from) / 60_000)} min, ${Math.round(w.ms / 1000)} s spent; ${w.kinds.slice(0, 8).map((k) => `${k.kind} ${k.count}x ${Math.round(k.ms / 1000)}s max ${Math.round(k.maxMs / 1000)}s`).join('; ')}${beats}${loop}`);
         this.#kept = [{ ...w, kinds: w.kinds.slice(0, 20) }, ...this.#kept].slice(0, LOAD_KEPT);
         this.#kinds = new Map(); this.#from = now; this.#beats = [0, 0]; this.#loop?.reset(); if (this.#cpu) this.#cpu = process.cpuUsage();

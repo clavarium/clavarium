@@ -380,6 +380,16 @@ export const SETTINGS_WORDS_FR = {
     'set-sc-risk-rights': 'Change les droits de tout le système.', 'set-sc-risk-other': 'Peut casser la machine.',
     'set-sc-send': 'Envoyer', 'set-sc-send-anyway': 'Envoyer quand même', 'set-sc-sure': 'Sûr ? Envoyer', 'set-sc-edit': 'Modifier', 'set-sc-refuse': 'Refuser',
     'set-sc-edit-line': 'La ligne à envoyer', 'set-sc-send-edited': 'Envoyer modifiée',
+    /* The block editor of a file (#456, app.js editBlocks). */
+    'fed-blocks': 'Blocs', 'fed-text': 'Texte', 'fed-loading': 'Chargement…', 'fed-save': 'Enregistrer', 'fed-cancel': 'Annuler',
+    'fed-changed-1': '1 bloc modifié', 'fed-changed-n': '{n} blocs modifiés', 'fed-none': 'Aucune modification', 'fed-saved': 'Enregistré à {time}',
+    'fed-not-saved': 'Pas enregistré', 'fed-changed-meanwhile': 'Modifié entre-temps : pas enregistré.',
+    'fed-reload': 'Charger sa nouvelle version', 'fed-keep': 'Continuer', 'fed-raw': 'gardé tel quel', 'fed-raw-text': 'Modifiable en Texte',
+    'fed-up': 'Monter', 'fed-down': 'Descendre', 'fed-delete': 'Supprimer le bloc', 'fed-more': 'Autres blocs',
+    'fed-add-p': 'Paragraphe', 'fed-add-h': 'Titre', 'fed-add-list': 'Liste', 'fed-add-math': 'Formule', 'fed-add-img': 'Image', 'fed-add-quote': 'Citation',
+    'fed-add-table': 'Tableau', 'fed-add-hr': 'Séparateur', 'fed-add-figures': 'Chiffres clés', 'fed-add-timeline': 'Frise', 'fed-add-cards': 'Cartes', 'fed-add-button': 'Bouton',
+    'fed-level': 'Niveau', 'fed-one-a-line': 'Un élément par ligne', 'fed-caption': 'Légende', 'fed-path': 'Fichier ou adresse', 'fed-alt': 'Description',
+    'fed-cells': 'Une ligne par rangée, cellules séparées par |', 'fed-link': 'Lien', 'fed-style': 'Style', 'fed-main': 'Principal', 'fed-second': 'Secondaire',
     'set-ml-short': 'Manque de mémoire', 'set-ml-short-what': 'La plus grosse machine', 'set-ml-force': 'Forcer l’arrêt', 'set-ml-sleep': 'Mettre en veille', 'set-ml-alert': 'Alerter seulement',
 };
 export const settingsWords = (lang) => (String(lang ?? '').toLowerCase().split('-')[0] === 'fr' ? { ...SETTINGS_WORDS_FR } : {});
