@@ -1,3 +1,4 @@
+import { handleSeenSize } from './seen-size.mjs';
 import { Rooms } from './rooms.mjs';
 import { Catalogue } from './catalog.mjs';
 /* The server. Loopback only: what faces the internet is the edge in front of it.
@@ -323,6 +324,8 @@ function serve(port, conversations, resources, { gate = () => 'local', memberGat
         }
         /* The desk (desktop.mjs): one per person, the gate's name for them. */
         if (desks && pathname === '/api/desktop' && await handleDesktop(request, response, desks, who, originOk, HEADERS)) return;
+        /* What a touch screen sees while a field is written in: one line in the journal (seen-size.mjs, 02-12). */
+        if (pathname === '/api/seen-size') { await handleSeenSize(request, response, { originOk, headers: HEADERS }); return; }
         /* What this Clavarium can do and its next step (features.mjs); an export of the setup is its backup's day. */
         if (features && pathname.startsWith('/api/features') && await handleFeatures(request, response, features, originOk, HEADERS)) return;
         if (features && ((request.method === 'POST' && pathname === '/api/setup/export') || (request.method === 'GET' && pathname === '/api/setup/bundle' && !request.url.includes('stats=1')))) response.once('finish', () => { if (response.statusCode === 200) features.exported(); });

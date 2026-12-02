@@ -155,7 +155,8 @@ test('the chat screen: parley installed by the server from /tools, the tool asks
     assert.deepEqual(await me.page.locator('#simple-thread .parley-trail[data-for=s1] .parley-step').allInnerTexts(), ['counting the late orders'], 'opened above it, as they came');
     /* The day, and the time of a message on hover; on a touch screen, a tap. */
     assert.ok((await me.page.locator('#simple-thread .parley-divider').allInnerTexts()).includes("Aujourd'hui"));
-    const mine = me.page.locator('#simple-thread .parley-said[data-from=person]').first();
+    /* A time is written once a minute, and never under a divider that says it (Parley 0.17.103): a message that has one. */
+    const mine = me.page.locator('#simple-thread .parley-said:has(.parley-time)').first();
     const opacity = () => mine.locator('.parley-time').evaluate((e) => getComputedStyle(e).opacity);
     assert.equal(await opacity(), '0', 'simple: not in the way');
     await mine.hover();
