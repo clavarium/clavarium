@@ -4094,7 +4094,7 @@
             const r = m.request;
             const id = /^allow:(.+)$/.exec(String(r.yes?.id ?? ''))?.[1] ?? '';
             const done = id ? settled.get(id) : null;
-            if (done) { const o = String(done.outcome ?? ''); return { ...r, state: { decision: o === 'yes' || o === 'always' ? 'yes' : o === 'no' ? 'no' : 'ended', at: String(done.at ?? '') } }; }
+            if (done) { const o = String(done.outcome ?? ''); return { ...r, state: { decision: o === 'yes' || o === 'always' ? 'yes' : o === 'no' ? 'no' : 'ended', at: String(done.at ?? ''), ...(r.kind === 'lease' && done.text ? { text: String(done.text) } : {}) } }; }
             if (!may(String(r.yes?.id ?? ''))) { const { yes: _y, no: _n, others: _o, ...shown } = r; return shown; }
             return r;
         };

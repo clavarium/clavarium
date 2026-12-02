@@ -20,7 +20,7 @@ test('an autonomy as a card: its lines to untick, its times, never in Accept all
     assert.equal(v.kind, 'lease');
     assert.deepEqual(v.title, { k: 'req-lease', v: { minutes: 45 }, t: '45 min of autonomy' });
     assert.deepEqual(v.lease, { lines: ['Mail pro · move, flag · Invoices', 'GitHub · create_issue'], minutes: [15, 30, 45] });
-    assert.equal(v.irreversible, true);
+    assert.equal(v.irreversible, undefined, 'kept out of Accept all by Parley, never called irreversible');
     assert.equal(v.why, 'Sort the invoices');
     assert.equal(v.yes.id, `allow:${request.id}`); assert.equal(v.no.id, `deny:${request.id}`);
     assert.equal(v.others, undefined);
@@ -47,8 +47,10 @@ test('its end in one line; one kept across a restart said once; a sleeping conve
     changed({});
     const ask = said.find((e) => e.kind === 'tether-demande');
     assert.equal(ask.request.kind, 'lease');
+    // the person picked 15 of the 45 minutes: the line that closes the card says the time given
+    await tethers.act('decide', { id: request.id, decision: 'yes', args: { lines: [0], minutes: 15 } });
     waiting = []; changed({ approvals: { op: 'end', id: request.id, decision: 'yes' } });
-    assert.deepEqual(said.at(-1).text, { k: 'line-accepted', v: { verb: 'autonomy' }, t: 'Accepted: autonomy — being done' });
+    assert.deepEqual(said.at(-1).text, { k: 'line-lease-given', v: { minutes: 15 }, t: 'Autonomy given: 15 min' });
     assert.deepEqual(tethers.leaseOf('alpha'), { id: request.id, until: leases[0].until, count: 3, cap: 180 });
     assert.equal(tethers.leaseOf('beta'), null);
 
@@ -56,9 +58,9 @@ test('its end in one line; one kept across a restart said once; a sleeping conve
     assert.equal(said.filter((e) => e.text?.k === 'line-lease-kept').length, 1, 'said once');
     tethers.quiet = (name) => name === 'alpha';
     tethers.leaseTurn();
-    assert.deepEqual(acts, [{ op: 'lease-stop', args: { agent: 'conversation:alpha', why: 'asleep' } }]);
+    assert.deepEqual(acts.slice(1), [{ op: 'lease-stop', args: { agent: 'conversation:alpha', why: 'asleep' } }]);
 
     changed({ journal: { op: 'lease-end', agent: { id: 'conversation:alpha' }, request: request.id, detail: 'time', count: 112, failed: 2, ms: 38 * 60_000 } });
-    assert.deepEqual(said.at(-1), { name: 'alpha', kind: 'tether-done', text: leaseEndLine({ count: 112, failed: 2, ms: 38 * 60_000 }), topic: { k: 'line-topic-request', t: 'Request' } });
+    assert.deepEqual(said.at(-1), { name: 'alpha', kind: 'tether-notice', text: leaseEndLine({ count: 112, failed: 2, ms: 38 * 60_000 }), topic: { k: 'line-topic-request', t: 'Request' } });
     assert.equal(said.at(-1).text.t, 'Autonomy over: 112 actions, 2 failed, 38 min');
 });

@@ -105,7 +105,7 @@ export function noticeRe(kind, targetId, messageId, text) {
 }
 
 export class Tethers {
-    #keeper; #resources; #conversations; #secrets; #dockets; #timers = []; #changes = 0; #seen = new Map(); #offered; #noticed; #ended = new Map(); #acting = []; #resumed = false;
+    #keeper; #resources; #conversations; #secrets; #dockets; #timers = []; #changes = 0; #seen = new Map(); #offered; #noticed; #ended = new Map(); #granted = new Map(); #acting = []; #resumed = false;
     /* Set by the server (main.mjs): whether a conversation is asleep or stopped -- its autonomy ends then. */
     quiet = () => false;
     /* Set by the server once the thread is ready (main.mjs): (name, event) => talk.event(...).
@@ -139,7 +139,7 @@ export class Tethers {
             this.#changes++; this.#tellNew();
             /* An accepted call is said again once it was done, with how it went: Tether journals each act
                when it ends (ok, or its error). */
-            if (what?.journal?.op === 'lease-end') this.#say(what.journal.agent?.id, { kind: 'tether-done', text: leaseEndLine(what.journal), topic: TOPIC_REQUEST });
+            if (what?.journal?.op === 'lease-end') this.#say(what.journal.agent?.id, { kind: 'tether-notice', text: leaseEndLine(what.journal), topic: TOPIC_REQUEST });
             else if (what?.journal) this.#tellResult(what.journal);
         });
         /* A browser connected, gone, or its granted tabs changed: the page reads again. */
@@ -166,7 +166,7 @@ export class Tethers {
             const who = r.agent?.id ?? '';
             if (!who.startsWith(AGENT)) continue;
             const name = who.slice(AGENT.length);
-            this.#seen.set(r.id, { name, verb: r.verb === 'lease' ? 'autonomy' : r.verb ?? 'action', agent: who, target: r.target?.id ?? '' });
+            this.#seen.set(r.id, { name, verb: r.verb === 'lease' ? 'autonomy' : r.verb ?? 'action', agent: who, target: r.target?.id ?? '', ...(r.verb === 'lease' ? { minutes: Number(r.card?.minutes) || 0 } : {}) });
             const what = [r.verb ?? 'action', r.detail].filter(Boolean).join(' ');
             const text = [what, r.target?.title ? `(${r.target.title})` : '', r.why ? `-- ${r.why}` : ''].filter(Boolean).join(' ');
             /* `request`: the card Parley draws (demandes.mjs); the text and its buttons stay for an older screen. */
@@ -200,7 +200,9 @@ export class Tethers {
                fail): said as being done, and its result said when Tether journals it (#tellResult). */
             const accepted = outcome === 'yes' || outcome === 'always';
             if (accepted && info.verb !== 'autonomy') { this.#acting.push({ id, ...info }); if (this.#acting.length > ACTING_MAX) this.#acting.shift(); }
-            const text = endedLine(info.verb, outcome);
+            /* an autonomy accepted says the time given (the person may have picked a shorter one), never "being done" */
+            const given = this.#granted.get(id) ?? info.minutes; this.#granted.delete(id);
+            const text = accepted && info.verb === 'autonomy' ? said('line-lease-given', { minutes: given }, `Autonomy given: ${given} min`) : endedLine(info.verb, outcome);
             const done = { kind: 'tether-done', text, topic: TOPIC_REQUEST, brief: id, ...(outcome ? { outcome } : {}) };
             try { this.announce(info.name, done); } catch { /* its chat is off */ }
             if (info.rooms) try { this.rooms?.closed(info.rooms, done); } catch { /* its rooms' */ }
@@ -331,6 +333,8 @@ export class Tethers {
        call that waited. `identity` is who signed in ('' on a server without sign-in). */
     act(op, args, identity = '') {
         const who = { id: `person:${identity || 'owner'}`, kind: 'person', name: identity || 'Owner' };
+        /* the time picked on an autonomy's card, for the line that closes it */
+        if (op === 'decide' && Number.isInteger(args?.args?.minutes)) { this.#granted.set(String(args.id ?? ''), args.args.minutes); if (this.#granted.size > 50) this.#granted.delete(this.#granted.keys().next().value); }
         return this.#keeper.act(String(op ?? ''), args && typeof args === 'object' ? args : {}, who);
     }
 
