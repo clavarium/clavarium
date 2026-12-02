@@ -17,6 +17,7 @@ const PARLEY_REPO = 'https://github.com/clavarium/clavarium-parley';
 const DOCKET_REPO = 'https://github.com/clavarium/clavarium-docket';
 const BINDER_REPO = 'https://github.com/clavarium/clavarium-binder';
 const TETHER_REPO = 'https://github.com/clavarium/clavarium-tether';
+const FOLIO_REPO = 'https://github.com/clavarium/clavarium-folio';
 
 async function setup(t, extra = {}) {
     const reg = await fakeRegistry();
@@ -26,15 +27,16 @@ async function setup(t, extra = {}) {
     const docket = reg.publish('clavarium-docket', '0.1.0', { 'bin/docket.mjs': 'console.log("0.1.0")\n' }, { repo: DOCKET_REPO });
     const binder = reg.publish('clavarium-binder', '0.1.0', { 'bin/binder.mjs': 'console.log("0.1.0")\n' }, { repo: BINDER_REPO });
     const tether = reg.publish('clavarium-tether', '0.1.0', { 'bin/cli.mjs': 'console.log("0.1.0")\n' }, { repo: TETHER_REPO });
-    const shrink = (version) => JSON.stringify({ name: 'clavarium', version, lockfileVersion: 3, requires: true, packages: { '': { name: 'clavarium', version, dependencies: { 'clavarium-parley': '0.9.0', 'clavarium-docket': '0.1.0', 'clavarium-binder': '0.1.0', 'clavarium-tether': '0.1.0' } },
-        'node_modules/clavarium-parley': { version: '0.9.0', resolved: parley.tarball, integrity: parley.integrity }, 'node_modules/clavarium-docket': { version: '0.1.0', resolved: docket.tarball, integrity: docket.integrity }, 'node_modules/clavarium-binder': { version: '0.1.0', resolved: binder.tarball, integrity: binder.integrity }, 'node_modules/clavarium-tether': { version: '0.1.0', resolved: tether.tarball, integrity: tether.integrity } } });
+    const folio = reg.publish('clavarium-folio', '0.1.0', { 'bin/folio.mjs': 'console.log("0.1.0")\n' }, { repo: FOLIO_REPO });
+    const shrink = (version) => JSON.stringify({ name: 'clavarium', version, lockfileVersion: 3, requires: true, packages: { '': { name: 'clavarium', version, dependencies: { 'clavarium-parley': '0.9.0', 'clavarium-docket': '0.1.0', 'clavarium-binder': '0.1.0', 'clavarium-tether': '0.1.0', 'clavarium-folio': '0.1.0' } },
+        'node_modules/clavarium-parley': { version: '0.9.0', resolved: parley.tarball, integrity: parley.integrity }, 'node_modules/clavarium-docket': { version: '0.1.0', resolved: docket.tarball, integrity: docket.integrity }, 'node_modules/clavarium-binder': { version: '0.1.0', resolved: binder.tarball, integrity: binder.integrity }, 'node_modules/clavarium-tether': { version: '0.1.0', resolved: tether.tarball, integrity: tether.integrity }, 'node_modules/clavarium-folio': { version: '0.1.0', resolved: folio.tarball, integrity: folio.integrity } } });
     /* A Clavarium as small as can be: its smoke test passes, or fails on purpose. */
     const publish = (version, { smoke = true, dataFormat = 1, repo, attest, tag, ref, time } = {}) => reg.publish('clavarium', version, {
         'npm-shrinkwrap.json': shrink(version),
         'server/smoke.mjs': smoke ? 'console.log("smoke: ok")\n' : 'console.error("broken on purpose"); process.exit(1);\n',
         'server/tools.mjs': "export const NODE_VERSION = 'v24.20.0';\n",
         'deploy/clavarium-host': '#!/bin/bash\n',
-    }, { packageJson: { clavarium: { dataFormat }, dependencies: { 'clavarium-parley': '0.9.0', 'clavarium-docket': '0.1.0', 'clavarium-binder': '0.1.0', 'clavarium-tether': '0.1.0' } }, repo, attest, ...(tag === undefined ? {} : { tag }), ...(ref === undefined ? {} : { ref }), time });
+    }, { packageJson: { clavarium: { dataFormat }, dependencies: { 'clavarium-parley': '0.9.0', 'clavarium-docket': '0.1.0', 'clavarium-binder': '0.1.0', 'clavarium-tether': '0.1.0', 'clavarium-folio': '0.1.0' } }, repo, attest, ...(tag === undefined ? {} : { tag }), ...(ref === undefined ? {} : { ref }), time });
     const dirs = { code: join(root, 'opt'), conf: join(root, 'etc', 'update.conf'), stateDir: join(root, 'state'), data: join(root, 'data') };
     mkdirSync(dirs.data, { recursive: true });
     const calls = []; const broken = new Set();
@@ -63,7 +65,7 @@ async function setup(t, extra = {}) {
         releaseSettleMs: 0,
         ...extra,
     });
-    return { reg, u, dirs, calls, broken, publish, parley, docket, binder, tether, service, hooks, at: (d) => { clock = d; }, current: () => basename(realpathSync(join(dirs.code, 'current'))) };
+    return { reg, u, dirs, calls, broken, publish, parley, docket, binder, tether, folio, service, hooks, at: (d) => { clock = d; }, current: () => basename(realpathSync(join(dirs.code, 'current'))) };
 }
 
 /* The first installation, as install.sh makes it: a release, then the link. */
@@ -109,6 +111,16 @@ test('a release: an exact version from the registry, checked before any of its c
     s.u.switchTo(r.id);
     assert.equal(s.current(), '1.0.0');
     assert.equal(s.u.about().version, '1.0.0');
+});
+
+test('Tether and Folio are checked like the other tools: one built from another repository is refused', async (t) => {
+    const s = await setup(t);
+    for (const name of ['clavarium-tether', 'clavarium-folio']) {
+        const fork = s.reg.publish(name, '0.1.1', { 'bin/x.mjs': '\n' }, { repo: 'https://github.com/someone/fork' });
+        await assert.rejects(s.u.provenance(name, '0.1.1', fork.integrity), new RegExp(`${name}@0\\.1\\.1 was built from https://github\\.com/someone/fork`));
+    }
+    await s.u.provenance('clavarium-tether', '0.1.0', s.tether.integrity);
+    await s.u.provenance('clavarium-folio', '0.1.0', s.folio.integrity);
 });
 
 test('refused before anything changes: built elsewhere, no provenance, a smoke test that fails', async (t) => {
@@ -268,10 +280,10 @@ test('for development, a release from a working tree: copied, installed from its
     mkdirSync(join(tree, 'server'), { recursive: true });
     writeFileSync(join(tree, 'server', 'smoke.mjs'), 'console.log("smoke: ok")\n');
     writeFileSync(join(tree, 'server', 'tools.mjs'), "export const NODE_VERSION = 'v24.20.0';\n");
-    const deps = { 'clavarium-parley': '0.9.0', 'clavarium-docket': '0.1.0', 'clavarium-binder': '0.1.0', 'clavarium-tether': '0.1.0' };
+    const deps = { 'clavarium-parley': '0.9.0', 'clavarium-docket': '0.1.0', 'clavarium-binder': '0.1.0', 'clavarium-tether': '0.1.0', 'clavarium-folio': '0.1.0' };
     writeFileSync(join(tree, 'package.json'), JSON.stringify({ name: 'clavarium', version: '1.1.0-dev', clavarium: { dataFormat: 1 }, dependencies: deps }));
     writeFileSync(join(tree, 'package-lock.json'), JSON.stringify({ name: 'clavarium', version: '1.1.0-dev', lockfileVersion: 3, requires: true, packages: { '': { name: 'clavarium', version: '1.1.0-dev', dependencies: deps },
-        'node_modules/clavarium-parley': { version: '0.9.0', resolved: s.parley.tarball, integrity: s.parley.integrity }, 'node_modules/clavarium-docket': { version: '0.1.0', resolved: s.docket.tarball, integrity: s.docket.integrity }, 'node_modules/clavarium-binder': { version: '0.1.0', resolved: s.binder.tarball, integrity: s.binder.integrity }, 'node_modules/clavarium-tether': { version: '0.1.0', resolved: s.tether.tarball, integrity: s.tether.integrity } } }));
+        'node_modules/clavarium-parley': { version: '0.9.0', resolved: s.parley.tarball, integrity: s.parley.integrity }, 'node_modules/clavarium-docket': { version: '0.1.0', resolved: s.docket.tarball, integrity: s.docket.integrity }, 'node_modules/clavarium-binder': { version: '0.1.0', resolved: s.binder.tarball, integrity: s.binder.integrity }, 'node_modules/clavarium-tether': { version: '0.1.0', resolved: s.tether.tarball, integrity: s.tether.integrity }, 'node_modules/clavarium-folio': { version: '0.1.0', resolved: s.folio.tarball, integrity: s.folio.integrity } } }));
     const r = await s.u.prepare({ fromDir: tree });
     assert.match(r.id, /^local-\d{8}-\d{6}$/);
     assert.equal(r.version, '1.1.0-dev'); assert.equal(r.source, 'local');
