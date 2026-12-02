@@ -3910,7 +3910,7 @@
             /* A message attached to a card (#180), from its menu: its id, as the card opens it again. */
             ...(!DEVICE ? { card: (m) => attachToCard({ kind: 'message', ref: m.id, title: String(m.short || m.text || '').replace(/\s+/g, ' ').trim().slice(0, 80) }) } : {}),
             /* The buttons of a line of the machine: what this screen may do. */
-            act: (id) => { if (id === 'seen-done') return; if (id.startsWith('salon:')) { void openSalon(id.slice('salon:'.length)); return; } if (id === 'seen') void markSeen(); else if (id === 'memory') void openMemory(); else if (id === 'disk') void openDisk(); else if (id === 'room') seeTerminal(); else if (id === 'restart') void restartMachine(false); else if (id === 'terminal') seeTerminal(); else if (id === 'signinlink') void signinLinkToMe(); else if (id === 'signincode') openSigninCode(); else if (tetherAct(id, () => thread?.refresh?.())) return; else if (id.startsWith('flash:')) void flashFromThread(id.slice('flash:'.length)); else if (id.startsWith('review:')) void openGit(id.slice('review:'.length)); else openCommits(id); },
+            act: (id, line) => { if (id === 'seen-done') return; if (id.startsWith('salon:')) { void openSalon(id.slice('salon:'.length)); return; } if (id === 'seen') void markSeen(); else if (id === 'memory') void openMemory(); else if (id === 'disk') void openDisk(); else if (id === 'room') seeTerminal(); else if (id === 'restart') void restartMachine(false); else if (id === 'terminal') seeTerminal(); else if (id === 'signinlink') void signinLinkToMe(); else if (id === 'signincode') openSigninCode(); else if (tetherAct(id, () => thread?.refresh?.(), line?.choice)) return; else if (id.startsWith('flash:')) void flashFromThread(id.slice('flash:'.length)); else if (id.startsWith('review:')) void openGit(id.slice('review:'.length)); else openCommits(id); },
             /* What it opens over the thread (a picture, its media, a search...) is a step of this page's: one Back closes it. */
             back: { open: (name, close) => nav.over(`chat-${name}`, () => close(), { stack: true }), closed: (step) => { if (step) nav.drop(step); } },
             /* Files attached to a message: wherever the chat may be written in. */
@@ -4051,7 +4051,12 @@
     const DEMANDE = /^(allow|deny|always|flash):[0-9a-f-]{36}$/;
     const DECISION = { allow: 'yes', deny: 'no', always: 'always' };
     /* Accept / Refuse a Tether call from a line that asks (a conversation's chat, a room): decided as the owner, then `after`. */
-    const tetherAct = (id, after) => { const m = /^(allow|deny|always):(.+)$/.exec(String(id)); if (!m) return false; void decideTether(m[2], DECISION[m[1]], after); return true; };
+    /* `choice`: what the person kept of an autonomy's card ({ lines, minutes }, Parley's lease), sent with yes. A `lease-stop:<id>`: its banner's Stop. */
+    const tetherAct = (id, after, choice) => {
+        const stop = /^lease-stop:(.+)$/.exec(String(id));
+        if (stop) { void post(`${API}/tether/lease-stop`, { id: stop[1] }).catch(sayAsErr).then(() => after?.()); return true; }
+        const m = /^(allow|deny|always):(.+)$/.exec(String(id)); if (!m) return false; void decideTether(m[2], DECISION[m[1]], after, m[1] === 'allow' ? choice : undefined); return true;
+    };
     const COMMIT = /^commit:([a-z0-9][a-z0-9-]*)\.([0-9a-f]{7,40})$/;
     function openCommits(id) {
         if (DEVICE) return;
@@ -4103,10 +4108,12 @@
         if (!c || !data || typeof data !== 'object') return data;
         const h = c.health ?? null;
         const state = c.asleep === true ? ['Asleep', ''] : h?.state === 'Running' ? (h.answering === false ? ['Not answering', 'bad'] : ['Running', 'ok']) : h?.state ? [h.state, 'warn'] : c.phase ? [String(c.phase), ''] : null;
+        /* An autonomy running (Tether's lease): Parley's banner, its Stop where this screen may decide. */
+        const lease = { lease: c.lease ? { ...c.lease, ...(DEVICE ? {} : { stop: `lease-stop:${c.lease.id}` }) } : null };
         const about = [...(state ? [{ label: 'State', text: state[0], tone: state[1] }] : []),
             ...(c.memoryMb ? [{ label: 'Memory', text: sizeWords(c.memoryMb) }] : []), ...(c.diskGb ? [{ label: 'Disk', text: `${c.diskGb} GB` }] : []),
             ...(h?.problems ?? []).filter((x) => x && (x.level === 'warn' || x.level === 'bad')).slice(0, 3).map((x) => ({ label: 'Problem', text: String(x.text ?? ''), tone: x.level }))];
-        return { ...data, about };
+        return { ...data, about, ...lease };
     }
     /* A file the person attaches: sent first, put where the tool finds it; the message then carries its path. */
     async function attachToChat(name, file) {
@@ -5829,7 +5836,7 @@
     let cardSteps = null;
     function demandesList(approvals, { withWho = false, after } = {}) {
         const box = el('div', 'demandes-box');
-        const act = (id) => { const m = /^(allow|deny|always):(.+)$/.exec(id); if (m) void decideTether(m[2], DECISION[m[1]], after); };
+        const act = (id, choice) => { tetherAct(id, after, choice); };
         void Promise.all([import(new URL('vendor/parley-ui.js', new URL('/', location.href)).href), readWords()]).then(([P, words]) => {
             if (typeof P.requestCard !== 'function') return;
             cardSteps ??= P.stepper({ open: (name, close) => nav.over(`demande-${name}`, () => close(), { stack: true }), closed: (step) => { if (step) nav.drop(step); } });
@@ -7402,7 +7409,7 @@
             diagram: drawDiagram, highlight: colourCode, touch: touchScreen,
             voice: chatVoice(), autoSend: chatAuto, autoSendMs: chatAutoMs, onAutoSendMs: keepAutoMs, onAutoSend: (on) => { chatAuto = on; try { localStorage.setItem('clavarium-chat-auto', on ? '1' : '0'); } catch { /* as above */ } },
             draft: `room:${id}`,
-            act: (action) => { tetherAct(action, () => salonThread?.refresh?.()); },
+            act: (action, line) => { tetherAct(action, () => salonThread?.refresh?.(), line?.choice); },
         });
         /* Looked at again by Parley's own clock (every 3 s, while the page is in sight): no second clock here. */
     }

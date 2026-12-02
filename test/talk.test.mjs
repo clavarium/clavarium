@@ -552,6 +552,18 @@ test('the one tmux command: the line as it is, a pause, Enter; a last ";" kept a
     assert.equal(typeCommand('a ; b')[TYPED_AT], 'a ; b');
 });
 
+test('an autonomy asked (#455): its card in the thread, and the owner\'s devices told with how long and why', async (t) => {
+    const b = bench(t);
+    await b.talk.set('helper', true);
+    const request = { kind: 'lease', title: '45 min of autonomy', why: 'Sort the invoices', lease: { lines: ['Mail pro · move'], minutes: [15, 30, 45] }, yes: { id: 'allow:x', label: 'Accept' } };
+    const line = b.talk.event('helper', { kind: 'tether-demande', text: 'lease', request });
+    assert.deepEqual(line.request, request);
+    assert.equal(b.alerted.length, 1);
+    assert.match(b.alerted[0].title, /helper.*45 min/); assert.equal(b.alerted[0].body, 'Sort the invoices'); assert.equal(b.alerted[0].url, '/?c=helper');
+    b.talk.event('helper', { kind: 'tether-demande', text: 'mail.send', request: { ...request, lease: undefined } });
+    assert.equal(b.alerted.length, 1, 'any other request: as before');
+});
+
 test('the thread\'s own lines: a level per kind of event, the owner\'s choice over it, only where the chat is on, never unread, bounded', async (t) => {
     const b = bench(t);
     b.world.clock = Date.now();

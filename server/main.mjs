@@ -739,6 +739,7 @@ export async function startHome({ port, host, dataDir, mntDir = dataDir, gitRese
     };
     /* A Tether call waiting for the owner is said in its conversation's thread, with Accept / Refuse. */
     tethers.announce = (name, event) => { try { return talk.event(name, event); } catch { return null; } };
+    tethers.quiet = (name) => { const c = all.get(name); return Boolean(c?.asleep || c?.stopped); };
     /* DELEGATED SIGN-IN (15-11, #362): a tool that must sign in is signed in by another conversation's browser
        (its companion), the code it reads typed back into that tool: see signinhelp.mjs. */
     signinHelp = new SigninHelp({ store: new JsonFile(`${dataDir}/signin-companion.json`, {}),

@@ -109,7 +109,25 @@ function browserCard(c, about, v, sub, where) {
     }
 }
 
+/* AUTONOMY FOR A WHILE (Tether's lease, #455): why, how long, how many actions, and the lines asked -- each one
+ * ticked at first, the person unticks some or picks a shorter time (Parley's `lease`), then Accepts. Never in
+ * Accept all (irreversible: amber), no Always. */
+const LEASE_MINUTES = [15, 30, 60];
+const leaseLine = (l) => `${String(l.title ?? l.target ?? '')} · ${(l.actions ?? []).map((x) => String(x).replace(/^[a-z]+\./, '')).join(', ')}${l.scope ? ` · ${l.scope}` : ''}`;
+function leaseView(q, c) {
+    const id = String(q?.id ?? ''); const asked = Number(c.minutes) || 0;
+    return {
+        kind: 'lease', title: said('req-lease', `${asked} min of autonomy`, { minutes: asked }),
+        sub: [said('req-lease-actions', `about ${c.estimate} actions, ${c.cap} at most`, { count: Number(c.estimate) || 0, cap: Number(c.cap) || 0 })],
+        ...(q?.why ? { why: String(q.why) } : {}), detail: [q?.verb, q?.detail].filter(Boolean).join(' — '),
+        lease: { lines: (c.lines ?? []).map(leaseLine), minutes: [...new Set([...LEASE_MINUTES.filter((m) => m < asked), asked])] },
+        irreversible: true,
+        yes: { id: `allow:${id}`, label: w('req-yes-accept') }, no: { id: `deny:${id}`, label: w('req-no') },
+    };
+}
+
 export function demandeView(q) {
+    if (q?.card?.kind === 'lease') return leaseView(q, q.card);
     const c = q?.card ?? {}; const about = c.about ?? {};
     const kind = KINDS.has(c.kind) ? c.kind : 'other';
     const own = String(c.self ?? '').split('@')[1] ?? '';

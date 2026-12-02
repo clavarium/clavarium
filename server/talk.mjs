@@ -692,6 +692,12 @@ export class Talk {
             /* How the call a line closes ended (tether-done): yes, always, no, timeout, withdrawn, stopped. */
             ...(OUTCOMES.includes(outcome) ? { outcome } : {}),
         };
+        /* An autonomy asked (Tether's lease, #455): the owner's devices told; the card opens with the alert. */
+        if (kind === 'tether-demande' && line.request?.lease) {
+            const words = texts(this.#lastLang, this.settings().own);
+            const minutes = line.request.lease.minutes.at(-1);
+            this.#alert({ title: fill(words['alert-lease'] ?? '{name} asks for {minutes} min of autonomy', { name, minutes }), body: String(line.request.why ?? ''), url: `/?c=${name}` });
+        }
         return this.#line(name, line);
     }
 
