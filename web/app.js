@@ -13020,6 +13020,7 @@
         ['table', 'fed-add-table', 'Table', { withHeadings: true, content: [['', '']] }], ['delimiter', 'fed-add-hr', 'Separator', {}], ['chiffres', 'fed-add-figures', 'Key figures', { items: [] }],
         ['frise', 'fed-add-timeline', 'Timeline', { items: [] }], ['cartes', 'fed-add-cards', 'Cards', { items: [] }], ['bouton', 'fed-add-button', 'Button', { texte: '', lien: '', style: 'principal' }]];
     /* One block, shown as it reads. */
+    let blockMath = null;
     function blockView(b) {
         const d = b.data ?? {}; const v = el('div', 'fb-view');
         const html = (h) => { v.innerHTML = h; return v; };
@@ -13027,7 +13028,12 @@
         if (b.type === 'paragraph') return html(inlineHtml(d.text) || '&nbsp;');
         if (b.type === 'list') { const l = el(d.style === 'ordered' ? 'ol' : 'ul'); for (const it of d.items ?? []) { const li = el('li'); li.innerHTML = inlineHtml(typeof it === 'string' ? it : it?.content); l.append(li); } v.append(l); return v; }
         if (b.type === 'quote') { v.className = 'fb-view fb-quote'; return html(inlineHtml(d.text) + (d.caption ? `<small>— ${inlineHtml(d.caption)}</small>` : '')); }
-        if (b.type === 'formule') { v.className = 'fb-view fb-math'; v.append(el('span', '', d.tex), el('small', '', uiSaid('fed-add-math', 'Formula'))); return v; }
+        if (b.type === 'formule') {
+            /* drawn as the chat draws it (Parley's KaTeX); its source shown if it cannot be drawn */
+            v.className = 'fb-view fb-math'; const shown = el('span', 'mono', d.tex); v.append(shown, el('small', '', uiSaid('fed-add-math', 'Formula')));
+            void parleyUi().then((P) => { blockMath ??= P.mathFrom({ url: new URL('vendor/katex/katex.mjs', new URL(DEVICE ? '/c/' : '/', location.href)).href }); return blockMath?.(d.tex, true); }).then((m) => { if (m) shown.replaceWith(m); }).catch(() => { /* its source stays */ });
+            return v;
+        }
         if (b.type === 'image') { v.className = 'fb-view fb-img'; v.textContent = `\u{1F5BC} ${d.chemin ?? ''}${d.legende ? ` — ${d.legende}` : ''}`; return v; }
         if (b.type === 'delimiter') { v.className = 'fb-view fb-hr'; v.append(el('hr')); return v; }
         if (b.type === 'table') { const t = el('table'); (d.content ?? []).forEach((r, i) => { const tr = el('tr'); for (const c of r) { const td = el(i === 0 && d.withHeadings !== false ? 'th' : 'td'); td.innerHTML = inlineHtml(c); tr.append(td); } t.append(tr); }); v.append(t); return v; }
