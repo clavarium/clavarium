@@ -284,7 +284,7 @@ export async function handleDoor(request, response, { devices, conversations, re
            and importing are. A device given the chat alone has none of them
            (`attached` refuses all but opening a file of the chat). */
         /* A thumbnail is the file read, as opening it is: a device given the chat alone sees the pictures of its chat. */
-        const answer = await changeRoute(request.method, route, url.searchParams, request, (need) => { if (need === 'write') writesStill(); return attached(need, route === '/files/thumb' ? 'open' : undefined); }, writesStill);
+        const answer = await changeRoute(request.method, route, url.searchParams, request, (need) => { if (need === 'write') writesStill(); return attached(need, route === '/files/thumb' ? 'open' : undefined); }, writesStill, { offline: mine?.offline === true });
         if (answer?.picture) {
             response.writeHead(200, { ...headers, ...IMAGE_HEADERS, 'content-type': answer.picture.type, 'content-length': answer.picture.bytes.length });
             response.end(answer.picture.bytes);
