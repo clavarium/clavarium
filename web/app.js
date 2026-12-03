@@ -13065,11 +13065,24 @@
             void parleyUi().then((P) => { blockMath ??= P.mathFrom({ url: new URL('vendor/katex/katex.mjs', new URL(DEVICE ? '/c/' : '/', location.href)).href }); return blockMath?.(d.tex, true); }).then((m) => { if (m) shown.replaceWith(m); }).catch(() => { /* its source stays */ });
             return v;
         }
-        if (b.type === 'image') { v.className = 'fb-view fb-img'; v.textContent = `\u{1F5BC} ${d.chemin ?? ''}${d.legende ? ` — ${d.legende}` : ''}`; return v; }
+        if (b.type === 'image') { v.className = 'fb-view fb-img'; const f = el('span'); f.append(el('span', '', `\u{1F5BC} ${d.chemin || '…'}`)); if (d.legende) f.append(el('small', '', d.legende)); v.append(f); return v; }
         if (b.type === 'delimiter') { v.className = 'fb-view fb-hr'; v.append(el('hr')); return v; }
         if (b.type === 'table') { const t = el('table'); (d.content ?? []).forEach((r, i) => { const tr = el('tr'); for (const c of r) { const td = el(i === 0 && d.withHeadings !== false ? 'th' : 'td'); td.innerHTML = inlineHtml(c); tr.append(td); } t.append(tr); }); v.append(t); return v; }
-        if (b.type === 'bouton') { v.append(el('span', `fb-button${d.style === 'secondaire' ? ' second' : ''}`, d.texte || '…')); return v; }
-        if (ITEM_FIELDS[b.type]) { v.className = 'fb-view fb-items'; for (const it of d.items ?? []) v.append(el('span', '', ITEM_FIELDS[b.type].map((f) => it[f]).filter(Boolean).join(' · '))); if (!d.items?.length) v.textContent = '…'; return v; }
+        if (b.type === 'bouton') { v.append(el('span', `fb-button${d.style === 'secondaire' ? ' second' : ''}`, d.texte || '…')); if (d.lien) v.append(el('small', 'fb-link', d.lien)); return v; }
+        /* Folio's rich blocks drawn as the page shows them: figures, a timeline, cards. */
+        if (ITEM_FIELDS[b.type]) {
+            const items = d.items ?? [];
+            if (!items.length) { v.className = 'fb-view fb-empty'; v.textContent = '…'; return v; }
+            v.className = `fb-view ${{ chiffres: 'fb-figures', frise: 'fb-timeline', cartes: 'fb-cards' }[b.type]}`;
+            for (const it of items) {
+                const one = el('span');
+                if (b.type === 'chiffres') one.append(el('b', '', it.valeur ?? ''), el('small', '', it.libelle ?? ''));
+                else if (b.type === 'frise') one.append(el('b', '', it.date ?? ''), el('span', '', it.texte ?? ''));
+                else { if (it.icone) one.append(el('span', 'ic', it.icone)); one.append(el('b', '', it.titre ?? '')); if (it.texte) one.append(el('small', '', it.texte)); if (it.lien) one.append(el('small', 'fb-link', it.lien)); }
+                v.append(one);
+            }
+            return v;
+        }
         v.className = 'fb-view fb-raw'; v.append(el('span', 'fb-tag', uiSaid('fed-raw', 'kept as is')), el('span', '', String(d.md ?? '').replace(/^`{3,}[a-z]*\n([\s\S]*)\n`{3,}$/, '$1'))); return v;
     }
     /* One block's form: a field per part of it, in plain text with the Markdown marks. → () => its data. */
