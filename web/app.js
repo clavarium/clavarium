@@ -13616,6 +13616,8 @@
     /* FROM THE CHAT (02-11): a folder named in a message is listed, as in Assets -- not an empty preview. */
     async function openFromChat(tab, inner) {
         const clean = String(inner).replace(/\/+$/, '');
+        /* a file sent in the chat is never a folder: not asked (it would answer 400 in the console) */
+        if (/^\.parley\/files\/[0-9a-f-]{36}\/[^/]+$/.test(clean)) { await preview(tab, clean, clean.split('/').pop(), 0); return; }
         const asFolder = await fetch(`${API}/files?${new URLSearchParams({ c: current, r: tab, p: clean })}`).catch(() => null);
         if (asFolder?.ok) {
             if (!DEVICE) { showInAssets(tab, clean); return; }
