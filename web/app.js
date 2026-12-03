@@ -9610,7 +9610,7 @@
         await paintUpdates();
         /* The answer to the click, said next to it. */
         const u = lastUpdates;
-        if (!failed && u && !u.checkError) { $('updates-news').textContent = u.available ? `${u.available} is out.` : `No new version: ${u.version} is the latest.`; $('updates-news').hidden = false; $('updates-news').dataset.tone = u.available ? 'warn' : 'ok'; }
+        if (!failed && u && !u.checkError) { $('updates-news').textContent = u.available ? `${u.available} is out.` : `Nothing newer to install: you have ${u.version}.`; $('updates-news').hidden = false; $('updates-news').dataset.tone = u.available ? 'warn' : 'ok'; }
     });
     async function applyUpdate() {
         updatesError();
