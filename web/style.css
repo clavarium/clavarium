@@ -2535,6 +2535,8 @@ body.as-dragging #assets-rows .as-row { touch-action: none; }
 .sheet-table th { position: sticky; background: var(--bar); color: var(--ink2); font-weight: 600; }
 .sheet-table thead th { top: 0; z-index: 1; } .sheet-table tbody th { left: 0; }
 .doc-frame { width: 100%; min-height: 70vh; border: 0; border-radius: 8px; background: transparent; }
+/* an HTML page edited where it is seen: the page fills the window, the bar under it */
+.fv-frame { display: block; min-height: 50vh; height: calc(100dvh - 190px); background: #fff; border: 1px solid var(--line); }
 
 /* A MAIL FILE (.eml), as a mail program shows it (app.js showMail): its head, its words, its attachments. */
 .mail-view { display: flex; flex-direction: column; gap: 10px; min-width: 0; }

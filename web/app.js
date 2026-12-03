@@ -12967,7 +12967,7 @@
     }
     async function editFile(tab, inner, name, mode) {
         const fmt = blockFmt(name);
-        if (fmt && mode !== 'text' && editMode(fmt) === 'blocks') return editBlocks(tab, inner, name);
+        if (fmt && mode !== 'text' && editMode(fmt) !== 'text') return openEditor(tab, inner, name, editMode(fmt));
         closePreview();
         const query = new URLSearchParams({ c: filesC(), r: tab, p: inner });
         $('preview-name').textContent = name;
@@ -12999,7 +12999,7 @@
         editing = { tab, inner, name, version: read.version, saved: read.text, area, info, ask };
         /* Blocs | Texte (#456): a JSON is offered blocks only when it is a page (a list of blocks). */
         let page = fmt !== 'json'; try { page = page || Array.isArray(JSON.parse(read.text)?.blocks); } catch { /* not JSON */ }
-        if (fmt && page) modeSwitch(fmt, 'text', () => editBlocks(tab, inner, name));
+        if (fmt && page) modeSwitch(fmt, 'text', (m) => openEditor(tab, inner, name, m));
         let told = '';
         const count = () => {
             let lines = 1; const text = area.value;
@@ -13032,18 +13032,20 @@
     const BLOCK_FMTS = { md: 'md', markdown: 'md', tex: 'tex', json: 'json', html: 'html', htm: 'html' };
     const blockFmt = (name) => BLOCK_FMTS[extOf(name)] ?? null;
     const FMT_NAMES = { md: 'Markdown', tex: 'LaTeX', json: 'Boussole', html: 'HTML' };
-    const editMode = (fmt) => { try { return localStorage.getItem(`clavarium-edit-${fmt}`) === 'text' ? 'text' : 'blocks'; } catch { return 'blocks'; } };
+    /* An HTML page is edited in its own page first (« Page »: seen as it is, its blocks written in it); the others by blocks. */
+    const editMode = (fmt) => { let m = null; try { m = localStorage.getItem(`clavarium-edit-${fmt}`); } catch { /* a private window */ } return m === 'text' || m === 'blocks' || (m === 'view' && fmt === 'html') ? m : fmt === 'html' ? 'view' : 'blocks'; };
+    const openEditor = (tab, inner, name, mode) => (mode === 'text' ? editFile(tab, inner, name, 'text') : mode === 'view' && blockFmt(name) === 'html' ? editView(tab, inner, name) : editBlocks(tab, inner, name));
     const setEditMode = (fmt, mode) => { try { localStorage.setItem(`clavarium-edit-${fmt}`, mode); } catch { /* a private window */ } };
     /* The head's Blocs | Texte switch, and the format beside the name (hidden on a phone). */
     function modeSwitch(fmt, now, go) {
         $('viewer-card').querySelector('.edit-mode')?.remove();
         const wrap = el('span', 'edit-mode');
         const seg = el('span', 'seg'); seg.setAttribute('role', 'group');
-        for (const [mode, label] of [['blocks', uiSaid('fed-blocks', 'Blocks')], ['text', uiSaid('fed-text', 'Text')]]) {
+        for (const [mode, label] of [...(fmt === 'html' ? [['view', uiSaid('fed-view', 'Page')]] : []), ['blocks', uiSaid('fed-blocks', 'Blocks')], ['text', uiSaid('fed-text', 'Text')]]) {
             const b = el('button', '', label); b.type = 'button'; b.dataset.mode = mode; b.setAttribute('aria-pressed', String(mode === now));
             b.addEventListener('click', () => {
                 if (mode === now) return;
-                const go2 = () => { setEditMode(fmt, mode); go(); };
+                const go2 = () => { setEditMode(fmt, mode); go(mode); };
                 if (dirty()) askDiscard(go2); else go2();
             });
             seg.append(b);
@@ -13189,6 +13191,123 @@
         }
         return null; /* a separator has nothing to write; a raw block is never written here */
     }
+    /* AN HTML PAGE EDITED WHERE IT IS SEEN (03-12, the operator's ask): the page as it shows, its colours, its slides,
+       its cards; each block Folio reads (a heading, a paragraph, a list) is written in it, a dotted line around it.
+       The rest is seen, not edited. The frame runs nothing of the page (no script: its rules, /files/view); this page
+       reaches into it to make those blocks writable. Saved as the blocks are: only the blocks changed are written. */
+    async function editView(tab, inner, name) {
+        closePreview();
+        const query = new URLSearchParams({ c: filesC(), r: tab, p: inner });
+        $('preview-name').textContent = name;
+        $('preview-download').href = `${API}/files/download?${query}`; $('preview-download').setAttribute('download', name);
+        $('preview-where').hidden = true; $('preview-edit').hidden = true;
+        $('preview-note').textContent = uiSaid('fed-loading', 'Loading...'); $('preview-note').hidden = false;
+        $('viewer').hidden = false;
+        let read;
+        try {
+            const r = await fetch(`${API}/files/blocks?${query}`); read = await r.json();
+            if (r.status === 415) { $('preview-note').hidden = true; return editFile(tab, inner, name, 'text'); }
+            if (!r.ok) throw new Error(read.error || 'The file could not be read.');
+        } catch (error) { $('preview-note').textContent = error.message; return; }
+        if ($('viewer').hidden || $('preview-name').textContent !== name) return;
+        $('preview-note').hidden = true;
+        $('viewer').dataset.editing = 'true';
+        modeSwitch('html', 'view', (m) => openEditor(tab, inner, name, m));
+        let version = read.version; let blocks = read.blocks; const changed = new Map();
+        const WRITTEN = new Set(['header', 'paragraph', 'list']);
+        const frame = document.createElement('iframe'); frame.className = 'doc-frame fv-frame'; frame.setAttribute('sandbox', 'allow-same-origin'); frame.title = name;
+        const ask = el('div', 'edit-ask files-card callout confirm'); ask.hidden = true; ask.setAttribute('role', 'alertdialog');
+        const bar = el('div', 'row edit-bar');
+        const save = el('button', 'primary', uiSaid('fed-save', 'Save')); save.type = 'button'; save.id = 'edit-save';
+        const cancel = el('button', '', uiSaid('fed-cancel', 'Cancel')); cancel.type = 'button'; cancel.id = 'edit-cancel';
+        const info = el('small', 'hint'); info.id = 'edit-info'; info.setAttribute('role', 'status');
+        bar.append(save, cancel, info);
+        $('preview-body').replaceChildren(ask, frame, bar);
+        let told = '';
+        const count = () => { const n = changed.size; info.textContent = n ? (n === 1 ? uiSaid('fed-changed-1', '1 block changed') : uiSaid('fed-changed-n', '{n} blocks changed', { n })) : told || uiSaid('fed-none', 'No change'); };
+        const dataOf = (e, b) => (b.type === 'list' ? { ...b.data, items: [...e.children].filter((li) => li.tagName === 'LI').map((li) => htmlInline(li)).filter((x) => x.trim()) } : { ...b.data, text: htmlInline(e) });
+        const noted = (e) => {
+            const i = Number(e.dataset.folio); const b = blocks[i]; if (!b) return;
+            const data = dataOf(e, b);
+            if (JSON.stringify(data) === JSON.stringify(b.data)) changed.delete(i); else changed.set(i, data);
+            told = ''; count();
+        };
+        /* the page, its blocks made writable; a box the page's own script would show (a slide) shown, as its shown sibling is */
+        const setup = () => {
+            const d = frame.contentDocument; if (!d?.documentElement) return;
+            const st = d.createElement('style');
+            st.textContent = '[data-folio][contenteditable]{outline:1px dashed rgba(184,134,11,.6);outline-offset:3px;cursor:text}[data-folio][contenteditable]:focus{outline:2px solid #b8860b}';
+            (d.head ?? d.documentElement).append(st);
+            const win = d.defaultView;
+            for (const e of d.querySelectorAll('[data-folio]')) {
+                for (let a = e.parentElement; a && a !== d.body; a = a.parentElement) {
+                    if (win.getComputedStyle(a).display !== 'none') continue;
+                    const twin = [...(a.parentElement?.children ?? [])].find((x) => x !== a && x.tagName === a.tagName && win.getComputedStyle(x).display !== 'none');
+                    a.style.setProperty('display', twin ? win.getComputedStyle(twin).display : 'block', 'important');
+                }
+                if (!WRITTEN.has(blocks[Number(e.dataset.folio)]?.type)) continue;
+                e.contentEditable = 'true'; e.spellcheck = true;
+            }
+            d.addEventListener('input', (event) => { const e = event.target.closest?.('[data-folio]'); if (e) noted(e); });
+            d.addEventListener('click', (event) => { if (event.target.closest?.('a')) event.preventDefault(); });
+            d.addEventListener('keydown', (event) => {
+                if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') { event.preventDefault(); void saveNow(); return; }
+                const e = event.target.closest?.('[data-folio]'); if (!e || event.key !== 'Enter' || event.isComposing) return;
+                const type = blocks[Number(e.dataset.folio)]?.type;
+                /* one block stays one block here: a heading takes no line break; a paragraph, one with Shift+Enter (new blocks: the Blocks view) */
+                if (type === 'header' || (type === 'paragraph' && !event.shiftKey)) event.preventDefault();
+                else if (type === 'paragraph') { event.preventDefault(); d.execCommand('insertLineBreak'); }
+            });
+            d.addEventListener('paste', (event) => {
+                if (!event.target.closest?.('[data-folio]')) return;
+                event.preventDefault();
+                const html = event.clipboardData?.getData('text/html'); const text = event.clipboardData?.getData('text/plain') ?? '';
+                const box = html ? new DOMParser().parseFromString(html, 'text/html').body : null;
+                d.execCommand('insertHTML', false, mdInline(box ? htmlInline(box) : text.replace(/\r/g, '').replace(/[\\*`[\]<]/g, (c) => `\\${c}`), true));
+            });
+        };
+        const load = () => new Promise((done) => { frame.onload = () => { setup(); done(); }; frame.src = `${API}/files/view?${query}&at=${Date.now()}`; });
+        await load();
+        count();
+        async function saveNow() {
+            if (!changed.size) return;
+            const list = blocks.map((b, i) => (changed.has(i) ? { type: b.type, data: changed.get(i), from: i } : { keep: i }));
+            ask.hidden = true;
+            let j;
+            try {
+                const r = await fetch(`${API}/files/blocks?${query}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ version, list }) });
+                j = await r.json().catch(() => ({}));
+                if (r.status === 409 && j.kind === 'changed') { changedNow(); return; }
+                if (!r.ok) throw new Error(j.error || 'It could not be saved.');
+            } catch (error) { told = `${uiSaid('fed-not-saved', 'Not saved')}: ${error.message}`; changed.clear(); count(); return; }
+            if (editing !== state) return;
+            filesChanged = true;
+            try { const r = await fetch(`${API}/files/blocks?${query}`); const again = await r.json(); if (r.ok) { version = again.version; blocks = again.blocks; } } catch { version = j.version; }
+            changed.clear();
+            const y = frame.contentWindow?.scrollY ?? 0;
+            await load(); frame.contentWindow?.scrollTo(0, y);
+            told = uiSaid('fed-saved', 'Saved at {time}', { time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) });
+            count();
+        }
+        function changedNow() {
+            ask.replaceChildren();
+            const reload = el('button', '', uiSaid('fed-reload', 'Load its new version')); reload.type = 'button';
+            reload.addEventListener('click', () => { state.saved = state.area.value; editing = null; void editView(tab, inner, name); });
+            const stay = el('button', 'primary', uiSaid('fed-keep', 'Keep editing')); stay.type = 'button';
+            stay.addEventListener('click', () => { ask.hidden = true; });
+            const row = el('div', 'action-row'); row.append(reload, stay);
+            ask.append(el('b', '', uiSaid('fed-changed-meanwhile', 'Changed meanwhile: not saved.')), row); ask.hidden = false;
+            told = uiSaid('fed-not-saved', 'Not saved'); count();
+        }
+        const state = { tab, inner, name, saved: '', ask, info, blocks: { save: saveNow },
+            area: { get value() { return changed.size ? 'changed' : ''; }, focus() { frame.focus(); } } };
+        editing = state;
+        save.addEventListener('click', () => { void saveNow(); });
+        cancel.addEventListener('click', () => {
+            const back = () => { editing = null; void preview(tab, inner, name, read.size ?? 0); };
+            if (dirty()) askDiscard(back); else back();
+        });
+    }
     async function editBlocks(tab, inner, name) {
         closePreview();
         const fmt = blockFmt(name);
@@ -13209,7 +13328,7 @@
         if ($('viewer').hidden || $('preview-name').textContent !== name) return;
         $('preview-note').hidden = true;
         $('viewer').dataset.editing = 'true';
-        modeSwitch(fmt, 'blocks', () => editFile(tab, inner, name, 'text'));
+        modeSwitch(fmt, 'blocks', (m) => openEditor(tab, inner, name, m));
         /* The list being edited: each item its block, where it came from (null: new), and whether it was changed. */
         let version = read.version;
         let items = read.blocks.map((b, i) => ({ ...b, from: i, changed: false }));

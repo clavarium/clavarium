@@ -363,6 +363,7 @@ export async function handleApi(request, response, conversations, headers, resou
                 response.end(answer.picture.bytes);
                 return true;
             }
+            if (answer?.page) { response.writeHead(200, answer.page.headers); response.end(answer.page.body); return true; }
             if (answer) return send(answer[0], answer[1]), true;
         }
         if (request.method === 'GET') {
