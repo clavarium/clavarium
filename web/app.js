@@ -12610,6 +12610,17 @@
         /* Text in a folder this conversation may write in: editable here. */
         $('preview-edit').hidden = Boolean(from) || !editable(name, size) || !canWrite(tab);
         $('preview-edit').onclick = () => { void editFile(tab, inner, name); };
+        /* SENT IN THE CHAT (03-12): kept as it was sent; the pencil puts a copy at the top of the folder and edits that. */
+        if (!from && /^\.parley\/files\/[0-9a-f-]{36}\/[^/]+$/.test(inner)) {
+            $('preview-edit').onclick = async () => {
+                try {
+                    const r = await fetch(`${API}/files/keep?${new URLSearchParams({ c: filesC(), r: tab, p: inner })}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+                    const said = await r.json().catch(() => ({}));
+                    if (!r.ok || !said.name) throw new Error(said.error || 'The copy could not be made.');
+                    void editFile(tab, said.name, said.name);
+                } catch (error) { $('preview-note').textContent = error.message; $('preview-note').hidden = false; }
+            };
+        }
         /* A file of the shared folders: attached to a card from here (#180). */
         $('preview-attach').hidden = (Boolean(from) && !opts.mailRef) || DEVICE;
         /* Full screen: the file takes the whole screen (the real API where granted, else a cover); kept while it is open. */

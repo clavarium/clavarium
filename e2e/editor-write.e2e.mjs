@@ -56,3 +56,20 @@ test('a paragraph written in place: bold, Enter, Backspace, a clean paste, saved
     assert.doesNotMatch(text, /javascript|onerror|script/);
     assert.deepEqual(me.errors, []);
 });
+
+test('a file sent in the chat, edited: a copy at the top of the folder, the one sent left as it was', { skip: SKIP }, async (t) => {
+    const b = await bench(t); const me = await b.person();
+    await me.create('pages');
+    const work = join(b.dir, 'kept-work', 'pages', 'work');
+    const id = '7f959a21-4899-43ab-b49e-f71a96c67ecb';
+    mkdirSync(join(work, '.parley', 'files', id), { recursive: true });
+    writeFileSync(join(work, '.parley', 'files', id, 'vision.md'), '## Vision\n\nVoir tôt.\n');
+    await me.files('work');
+    const got = await me.page.evaluate(async (p) => { const r = await fetch(`/api/files/keep?${new URLSearchParams({ c: 'pages', r: 'work', p })}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }); return [r.status, await r.json()]; }, `.parley/files/${id}/vision.md`);
+    assert.deepEqual(got, [201, { name: 'vision.md' }]);
+    const hidden = await me.page.evaluate(async () => (await fetch(`/api/files/keep?${new URLSearchParams({ c: 'pages', r: 'work', p: '.parley/to-agent.jsonl' })}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).status);
+    assert.equal(hidden, 400);
+    assert.equal(readFileSync(join(work, 'vision.md'), 'utf8'), '## Vision\n\nVoir tôt.\n');
+    assert.equal(readFileSync(join(work, '.parley', 'files', id, 'vision.md'), 'utf8'), '## Vision\n\nVoir tôt.\n');
+    assert.deepEqual(me.errors, []);
+});

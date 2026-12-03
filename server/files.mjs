@@ -526,7 +526,33 @@ async function bridgeFiles(root) {
     return here;
 }
 
-export const CHANGE_ROUTES = ['/files/thumb', '/files/text', '/files/blocks', '/files/save', '/files/make', '/files/rename', '/files/move', '/files/remove', '/files/taken'];
+/* A FILE THE PERSON SENT IN THE CHAT, TO EDIT (03-12): it stays as it was sent; a copy is put at the top of the folder,
+   under its name (or "name (2).ext" when taken), and that copy is what is edited. Only the attached shape, read from
+   the bridge folder, never through a link; at most what can be edited (EDIT_MAX). Answers { name }. */
+export async function keepAttached(root, relative) {
+    const attached = ATTACHED_PICTURE.exec(String(relative ?? ''));
+    if (!attached) throw new Refusal(400, 'Not a file sent in the chat.');
+    const from = await regular(await bridgeFiles(root), `${attached[1]}/${attached[2]}`);
+    if (from.info.size > EDIT_MAX) throw new Refusal(413, `This file is too large to be edited here (${EDIT_MAX / 1024 / 1024} MB at most).`);
+    const source = await open(from.path, constants.O_RDONLY | constants.O_NOFOLLOW);
+    let bytes;
+    try { const info = await source.stat(); if (!info.isFile() || info.size > EDIT_MAX) throw new Refusal(413, 'This file is too large to be edited here.'); bytes = await readAll(source, info.size); } finally { await source.close(); }
+    const base = await realpath(root);
+    const sent = attached[2]; segments(sent);
+    const dot = sent.lastIndexOf('.');
+    const [stem, ext] = dot > 0 ? [sent.slice(0, dot), sent.slice(dot)] : [sent, ''];
+    for (let i = 1; i <= 100; i++) {
+        const name = i === 1 ? sent : `${stem} (${i})${ext}`;
+        try {
+            const handle = await open(join(base, name), constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o644);
+            try { await handle.writeFile(bytes); } finally { await handle.close(); }
+            return { name };
+        } catch (error) { if (error.code !== 'EEXIST') throw error; }
+    }
+    throw new Refusal(409, 'No free name for the copy.');
+}
+
+export const CHANGE_ROUTES = ['/files/thumb', '/files/text', '/files/blocks', '/files/save', '/files/make', '/files/rename', '/files/move', '/files/remove', '/files/taken', '/files/keep'];
 export async function changeRoute(method, route, params, request, folder, ok = () => {}) {
     if (!CHANGE_ROUTES.includes(route)) return undefined;
     const p = params.get('p') ?? '';
@@ -555,6 +581,7 @@ export async function changeRoute(method, route, params, request, folder, ok = (
     const root = folder('write');
     if (route === '/files/blocks') return [200, await saveBlocks(root, p, { version: body.version, list: body.list }, ok)];
     if (route === '/files/make') return [201, await make(root, p, String(body.name ?? ''), body.folder === true)];
+    if (route === '/files/keep') return [201, await keepAttached(root, p)];
     if (route === '/files/rename') return [200, await renameIn(root, p, String(body.name ?? ''))];
     if (route === '/files/move') return [200, await move(root, p, String(body.to ?? ''))];
     if (route === '/files/remove') return [200, await remove(root, p)];

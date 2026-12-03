@@ -251,6 +251,30 @@ test('a picture the person attached in a chat has its thumbnail, by that one sha
     await assert.rejects(thumb(`.parley/files/${id}/shot.png`), /No such file/);
 });
 
+test('a file the person sent in the chat, to edit: copied to the top of the folder under a free name, the one sent left as it was; nothing else hidden, never through a link', async (t) => {
+    const root = mkdtempSync(join(tmpdir(), 'clv-keep-'));
+    t.after(() => rmSync(root, { recursive: true, force: true }));
+    const id = '7f959a21-4899-43ab-b49e-f71a96c67ecb';
+    mkdirSync(join(root, '.parley', 'files', id), { recursive: true });
+    writeFileSync(join(root, '.parley', 'files', id, 'vision.html'), '<h1>Vision</h1>');
+    writeFileSync(join(root, '.parley', 'to-agent.jsonl'), '{}');
+    const keep = (p) => changeRoute('POST', '/files/keep', new URLSearchParams({ p }), body('{}', { 'content-type': 'application/json' }), () => root);
+    assert.deepEqual(await keep(`.parley/files/${id}/vision.html`), [201, { name: 'vision.html' }]);
+    assert.equal(readFileSync(join(root, 'vision.html'), 'utf8'), '<h1>Vision</h1>');
+    assert.deepEqual(await keep(`.parley/files/${id}/vision.html`), [201, { name: 'vision (2).html' }]);
+    assert.equal(readFileSync(join(root, '.parley', 'files', id, 'vision.html'), 'utf8'), '<h1>Vision</h1>');
+    await assert.rejects(keep('.parley/to-agent.jsonl'), /Not a file sent/);
+    await assert.rejects(keep(`.parley/files/${id}/../../to-agent.jsonl`), /Not a file sent|hidden|leaves/);
+    await assert.rejects(keep('notes.md'), /Not a file sent/);
+    const other = mkdtempSync(join(tmpdir(), 'clv-elsewhere-'));
+    t.after(() => rmSync(other, { recursive: true, force: true }));
+    mkdirSync(join(other, 'files', id), { recursive: true });
+    writeFileSync(join(other, 'files', id, 'vision.html'), 'x');
+    rmSync(join(root, '.parley'), { recursive: true, force: true });
+    symlinkSync(other, join(root, '.parley'));
+    await assert.rejects(keep(`.parley/files/${id}/vision.html`), /No such file/);
+});
+
 test('a sound is served for the thread\'s player as a picture is: proved by its bytes', async (t) => {
     const { root } = folder(t);
     const wav = Buffer.alloc(64); wav.write('RIFF', 0, 'latin1'); wav.write('WAVE', 8, 'latin1');
