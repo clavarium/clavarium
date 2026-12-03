@@ -13193,8 +13193,9 @@
     }
     /* AN HTML PAGE EDITED WHERE IT IS SEEN (03-12, the operator's ask): the page as it shows, its colours, its slides,
        its cards; each block Folio reads (a heading, a paragraph, a list) is written in it, a dotted line around it.
-       The rest is seen, not edited. The frame runs nothing of the page (no script: its rules, /files/view); this page
-       reaches into it to make those blocks writable. Saved as the blocks are: only the blocks changed are written. */
+       The rest is seen, not edited. The page RUNS as any page shown here (its buttons, its slides), in the same box that
+       is nobody (/files/view); a listener the server adds in it makes those blocks writable and says, by message, what
+       is typed. Generic: nothing of the page is switched off. Saved as the blocks are: only the blocks changed. */
     async function editView(tab, inner, name) {
         closePreview();
         const query = new URLSearchParams({ c: filesC(), r: tab, p: inner });
@@ -13212,10 +13213,14 @@
         if ($('viewer').hidden || $('preview-name').textContent !== name) return;
         $('preview-note').hidden = true;
         $('viewer').dataset.editing = 'true';
+        /* a conversation that is offline runs no page: its blocks, edited in the Blocks view */
+        try { const r = await fetch(`${API}/files/view?${query}`); if (r.status === 403) { delete $('viewer').dataset.editing; return editBlocks(tab, inner, name); } } catch { /* tried again by the frame */ }
         modeSwitch('html', 'view', (m) => openEditor(tab, inner, name, m));
         let version = read.version; let blocks = read.blocks; const changed = new Map();
         const WRITTEN = new Set(['header', 'paragraph', 'list']);
-        const frame = document.createElement('iframe'); frame.className = 'doc-frame fv-frame'; frame.setAttribute('sandbox', 'allow-same-origin'); frame.title = name;
+        /* the page runs as any page shown here (its own scripts, in a box that is nobody); the listener the server adds
+           in it says what is typed, by message: only a written block of it, its text taken through the same reading */
+        const frame = document.createElement('iframe'); frame.className = 'doc-frame fv-frame'; frame.setAttribute('sandbox', 'allow-scripts'); frame.title = name;
         const ask = el('div', 'edit-ask files-card callout confirm'); ask.hidden = true; ask.setAttribute('role', 'alertdialog');
         const bar = el('div', 'row edit-bar');
         const save = el('button', 'primary', uiSaid('fed-save', 'Save')); save.type = 'button'; save.id = 'edit-save';
@@ -13225,48 +13230,27 @@
         $('preview-body').replaceChildren(ask, frame, bar);
         let told = '';
         const count = () => { const n = changed.size; info.textContent = n ? (n === 1 ? uiSaid('fed-changed-1', '1 block changed') : uiSaid('fed-changed-n', '{n} blocks changed', { n })) : told || uiSaid('fed-none', 'No change'); };
-        const dataOf = (e, b) => (b.type === 'list' ? { ...b.data, items: [...e.children].filter((li) => li.tagName === 'LI').map((li) => htmlInline(li)).filter((x) => x.trim()) } : { ...b.data, text: htmlInline(e) });
-        const noted = (e) => {
-            const i = Number(e.dataset.folio); const b = blocks[i]; if (!b) return;
-            const data = dataOf(e, b);
+        const inline = (html) => htmlInline(new DOMParser().parseFromString(String(html).slice(0, 200000), 'text/html').body);
+        let ready = null;
+        const heard = (event) => {
+            if (!frame.isConnected) { removeEventListener('message', heard); return; }
+            if (event.source !== frame.contentWindow || event.data?.folio !== 1) return;
+            const m = event.data;
+            if (m.ready) {
+                frame.contentWindow.postMessage({ folio: 1, writable: blocks.map((b, i) => [i, b.type]).filter(([, t]) => WRITTEN.has(t)) }, '*');
+                ready?.(); return;
+            }
+            if (m.save) { void saveNow(); return; }
+            const i = m.edit; const b = Number.isInteger(i) ? blocks[i] : null;
+            if (!b || !WRITTEN.has(b.type)) return;
+            let data;
+            if (b.type === 'list') { if (!Array.isArray(m.items)) return; data = { ...b.data, items: m.items.slice(0, 1000).map(inline).filter((x) => x.trim()) }; }
+            else { if (typeof m.html !== 'string') return; data = { ...b.data, text: inline(m.html) }; }
             if (JSON.stringify(data) === JSON.stringify(b.data)) changed.delete(i); else changed.set(i, data);
             told = ''; count();
         };
-        /* the page, its blocks made writable; a box the page's own script would show (a slide) shown, as its shown sibling is */
-        const setup = () => {
-            const d = frame.contentDocument; if (!d?.documentElement) return;
-            const st = d.createElement('style');
-            st.textContent = '[data-folio][contenteditable]{outline:1px dashed rgba(184,134,11,.6);outline-offset:3px;cursor:text}[data-folio][contenteditable]:focus{outline:2px solid #b8860b}';
-            (d.head ?? d.documentElement).append(st);
-            const win = d.defaultView;
-            for (const e of d.querySelectorAll('[data-folio]')) {
-                for (let a = e.parentElement; a && a !== d.body; a = a.parentElement) {
-                    if (win.getComputedStyle(a).display !== 'none') continue;
-                    const twin = [...(a.parentElement?.children ?? [])].find((x) => x !== a && x.tagName === a.tagName && win.getComputedStyle(x).display !== 'none');
-                    a.style.setProperty('display', twin ? win.getComputedStyle(twin).display : 'block', 'important');
-                }
-                if (!WRITTEN.has(blocks[Number(e.dataset.folio)]?.type)) continue;
-                e.contentEditable = 'true'; e.spellcheck = true;
-            }
-            d.addEventListener('input', (event) => { const e = event.target.closest?.('[data-folio]'); if (e) noted(e); });
-            d.addEventListener('click', (event) => { if (event.target.closest?.('a')) event.preventDefault(); });
-            d.addEventListener('keydown', (event) => {
-                if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') { event.preventDefault(); void saveNow(); return; }
-                const e = event.target.closest?.('[data-folio]'); if (!e || event.key !== 'Enter' || event.isComposing) return;
-                const type = blocks[Number(e.dataset.folio)]?.type;
-                /* one block stays one block here: a heading takes no line break; a paragraph, one with Shift+Enter (new blocks: the Blocks view) */
-                if (type === 'header' || (type === 'paragraph' && !event.shiftKey)) event.preventDefault();
-                else if (type === 'paragraph') { event.preventDefault(); d.execCommand('insertLineBreak'); }
-            });
-            d.addEventListener('paste', (event) => {
-                if (!event.target.closest?.('[data-folio]')) return;
-                event.preventDefault();
-                const html = event.clipboardData?.getData('text/html'); const text = event.clipboardData?.getData('text/plain') ?? '';
-                const box = html ? new DOMParser().parseFromString(html, 'text/html').body : null;
-                d.execCommand('insertHTML', false, mdInline(box ? htmlInline(box) : text.replace(/\r/g, '').replace(/[\\*`[\]<]/g, (c) => `\\${c}`), true));
-            });
-        };
-        const load = () => new Promise((done) => { frame.onload = () => { setup(); done(); }; frame.src = `${API}/files/view?${query}&at=${Date.now()}`; });
+        addEventListener('message', heard);
+        const load = () => new Promise((done) => { ready = done; frame.onload = () => setTimeout(done, 3000); frame.src = `${API}/files/view?${query}&at=${Date.now()}`; });
         await load();
         count();
         async function saveNow() {
@@ -13282,10 +13266,11 @@
             } catch (error) { told = `${uiSaid('fed-not-saved', 'Not saved')}: ${error.message}`; changed.clear(); count(); return; }
             if (editing !== state) return;
             filesChanged = true;
+            const had = blocks.length;
             try { const r = await fetch(`${API}/files/blocks?${query}`); const again = await r.json(); if (r.ok) { version = again.version; blocks = again.blocks; } } catch { version = j.version; }
+            /* the page already shows what was typed: it stays as it is (its slide, its place), unless the blocks moved */
             changed.clear();
-            const y = frame.contentWindow?.scrollY ?? 0;
-            await load(); frame.contentWindow?.scrollTo(0, y);
+            if (blocks.length !== had) await load();
             told = uiSaid('fed-saved', 'Saved at {time}', { time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) });
             count();
         }

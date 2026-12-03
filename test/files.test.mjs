@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync, mkdirSync, writeFileSync, symlinkSync, readFileSyn
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
-import { list, download, importFile, inside, isFileName, make, renameIn, move, remove, readText, saveText, picture, taken, walk, changeRoute, EDIT_MAX, THUMB_MAX, DEPTH_MAX, BATCH_FILES } from '../server/files.mjs';
+import { list, download, importFile, inside, isFileName, make, renameIn, move, remove, readText, saveText, picture, taken, walk, changeRoute, EDIT_MAX, THUMB_MAX, DEPTH_MAX, BATCH_FILES, PAGE_HEADERS, VIEW_LISTENER } from '../server/files.mjs';
 import { existsSync, statSync, utimesSync } from 'node:fs';
 
 function folder(t) {
@@ -275,18 +275,22 @@ test('a file the person sent in the chat, to edit: copied to the top of the fold
     await assert.rejects(keep(`.parley/files/${id}/vision.html`), /No such file/);
 });
 
-test('an HTML page edited where it is seen: its blocks marked, served in a frame that runs nothing of it', async (t) => {
+test('an HTML page edited where it is seen: its blocks marked, run in the box of any page, one listener added', async (t) => {
     const { root } = folder(t);
     writeFileSync(join(root, 'deck.html'), '<body><section class="s"><p class="a">x</p></section><script>go()</script></body>');
+    writeFileSync(join(root, 'bare.html'), '<p>y</p>');
     writeFileSync(join(root, 'notes.md'), '# x');
-    const view = (p) => changeRoute('GET', '/files/view', new URLSearchParams({ p }), {}, () => root);
+    const view = (p, o) => changeRoute('GET', '/files/view', new URLSearchParams({ p }), {}, () => root, undefined, o);
     const got = await view('deck.html');
-    assert.equal(got.page.body.toString(), '<body><section class="s"><p data-folio="0" class="a">x</p></section><script>go()</script></body>');
+    assert.equal(got.page.body.toString(), `<body><section class="s"><p data-folio="0" class="a">x</p></section><script>go()</script>${VIEW_LISTENER}</body>`);
+    assert.equal((await view('bare.html')).page.body.toString(), `<p data-folio="0">y</p>${VIEW_LISTENER}`);
+    assert.deepEqual({ ...got.page.headers, 'content-length': 0, 'x-folio-version': 0 }, { ...PAGE_HEADERS, 'content-length': 0, 'x-folio-version': 0 });
     const csp = got.page.headers['content-security-policy'];
-    assert.match(csp, /^sandbox allow-same-origin;/);
-    assert.doesNotMatch(csp, /allow-scripts/);
-    assert.match(csp, /script-src 'none'/);
+    assert.match(csp, /^sandbox allow-scripts;/);
+    assert.doesNotMatch(csp, /allow-same-origin/, 'its scripts are nobody: no cookie, no session, nothing asked of this server');
+    assert.match(csp, /default-src 'none'/);
     assert.match(got.page.headers['x-folio-version'], /^[0-9a-f]{12}$/);
+    await assert.rejects(view('deck.html', { offline: true }), (e) => e.status === 403);
     await assert.rejects(view('notes.md'), /Only an HTML file/);
     await assert.rejects(view('.hidden.html'), /hidden/);
 });

@@ -458,24 +458,38 @@ export async function saveBlocks(root, relative, { version, list } = {}, ok = ()
     return { ...saved, version: textVersion(next) };
 }
 
-/* AN HTML PAGE EDITED WHERE IT IS SEEN (03-12): the page as it is, each block Folio reads marked (viewOf), for the
-   editor to make those blocks writable in it. Shown in a frame that RUNS NOTHING: no script of the page (its rules:
-   sandbox without allow-scripts, script-src 'none'), nothing fetched, no form; same origin only so that this site's
-   own page may reach into it (a frame that runs no script cannot reach out). Its version: the text's, as /files/blocks. */
-export const VIEW_HEADERS = Object.freeze({
-    'content-type': 'text/html; charset=utf-8',
-    'content-security-policy': "sandbox allow-same-origin; default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; form-action 'none'; base-uri 'none'; frame-ancestors 'self'",
-    'x-content-type-options': 'nosniff',
-    'referrer-policy': 'no-referrer',
-    'cache-control': 'no-store',
-    'cross-origin-resource-policy': 'same-origin',
-});
+/* AN HTML PAGE EDITED WHERE IT IS SEEN (03-12, generic 03-12 evening): the page AS IT RUNS, its own scripts
+   included (its buttons, slides, animations), each block Folio reads marked (viewOf). In the same box as any page
+   shown here (PAGE_HEADERS: sandbox without same-origin, nothing fetched, no form), so its scripts are nobody.
+   One small listener is added at its end (VIEW_LISTENER): told by the editor which blocks are written, it makes them
+   writable, keeps the page's own keys and taps away from them, and sends what is typed to the editor by message.
+   Nothing else of the page is touched. Its version: the text's, as /files/blocks. */
+export const VIEW_HEADERS = PAGE_HEADERS;
+export const VIEW_LISTENER = `<script>(()=>{
+const P=parent,T=new Map();
+const tell=(m)=>P.postMessage(Object.assign({folio:1},m),'*');
+const box=(t)=>(t&&t.closest?t.closest('[data-folio][contenteditable="true"]'):null);
+const send=(e)=>{const i=Number(e.dataset.folio);tell(/^(UL|OL)$/.test(e.tagName)?{edit:i,items:[...e.children].filter((li)=>li.tagName==='LI').map((li)=>li.innerHTML)}:{edit:i,html:e.innerHTML});};
+addEventListener('message',(ev)=>{const d=ev.data;if(ev.source!==P||!d||d.folio!==1||!Array.isArray(d.writable))return;
+const st=document.createElement('style');st.textContent='[data-folio][contenteditable]{outline:1px dashed rgba(184,134,11,.6);outline-offset:3px;cursor:text}[data-folio][contenteditable]:focus{outline:2px solid #b8860b}';
+(document.head||document.documentElement).append(st);
+for(const [i,type] of d.writable)for(const e of document.querySelectorAll('[data-folio="'+Number(i)+'"]')){T.set(e,type);e.contentEditable='true';e.spellcheck=true;}});
+addEventListener('input',(ev)=>{const e=box(ev.target);if(e)send(e);},true);
+for(const k of ['keyup','keypress','mousedown','mouseup','pointerdown','pointerup','touchstart','touchend','dblclick'])addEventListener(k,(ev)=>{if(box(ev.target))ev.stopPropagation();},true);
+addEventListener('click',(ev)=>{const a=ev.target.closest&&ev.target.closest('a[href]');const e=box(ev.target);
+if(a&&(e||!/^#/.test(a.getAttribute('href')||'')))ev.preventDefault();if(e)ev.stopPropagation();},true);
+addEventListener('keydown',(ev)=>{if((ev.ctrlKey||ev.metaKey)&&ev.key.toLowerCase()==='s'){ev.preventDefault();ev.stopPropagation();tell({save:1});return;}
+const e=box(ev.target);if(!e)return;ev.stopPropagation();if(ev.key!=='Enter'||ev.isComposing)return;const type=T.get(e);
+if(type==='header'||(type==='paragraph'&&!ev.shiftKey))ev.preventDefault();else if(type==='paragraph'){ev.preventDefault();document.execCommand('insertLineBreak');}},true);
+addEventListener('paste',(ev)=>{if(!box(ev.target))return;ev.preventDefault();ev.stopPropagation();document.execCommand('insertText',false,(ev.clipboardData&&ev.clipboardData.getData('text/plain')||'').replace(/\\r/g,''));},true);
+tell({ready:1});})();</script>`;
 export async function viewPage(root, relative) {
     const at = await regular(root, relative);
     if (blockFormat(at.name) !== 'html') throw new Refusal(400, 'Only an HTML file is edited in its page.');
     const { text } = await readText(root, relative);
     const { html, version } = viewOf(text);
-    const body = Buffer.from(html, 'utf8');
+    const end = html.search(/<\/body\s*>(?![\s\S]*<\/body\s*>)/i);
+    const body = Buffer.from(end < 0 ? html + VIEW_LISTENER : html.slice(0, end) + VIEW_LISTENER + html.slice(end), 'utf8');
     return { body, headers: { ...VIEW_HEADERS, 'content-length': body.length, 'x-folio-version': version } };
 }
 
@@ -574,7 +588,7 @@ export async function keepAttached(root, relative) {
 }
 
 export const CHANGE_ROUTES = ['/files/thumb', '/files/text', '/files/blocks', '/files/view', '/files/save', '/files/make', '/files/rename', '/files/move', '/files/remove', '/files/taken', '/files/keep'];
-export async function changeRoute(method, route, params, request, folder, ok = () => {}) {
+export async function changeRoute(method, route, params, request, folder, ok = () => {}, { offline = false } = {}) {
     if (!CHANGE_ROUTES.includes(route)) return undefined;
     const p = params.get('p') ?? '';
     if (method === 'GET' && route === '/files/thumb') {
@@ -585,7 +599,11 @@ export async function changeRoute(method, route, params, request, folder, ok = (
     }
     if (method === 'GET' && route === '/files/text') return [200, await readText(folder(), p)];
     if (method === 'GET' && route === '/files/blocks') return [200, await readBlocks(folder(), p)];
-    if (method === 'GET' && route === '/files/view') return { page: await viewPage(folder(), p) };
+    if (method === 'GET' && route === '/files/view') {
+        /* the page runs its scripts, as a page shown here does: never for a conversation that is offline */
+        if (offline) throw new Refusal(403, 'This conversation is offline: its pages are shown as text, not run.');
+        return { page: await viewPage(folder(), p) };
+    }
     if (method !== 'POST') return [405, { error: 'Not this way.' }];
     const type = String(request.headers['content-type'] ?? '');
     if (route === '/files/save') {

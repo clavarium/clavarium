@@ -357,7 +357,7 @@ export async function handleApi(request, response, conversations, headers, resou
         }
         if (pathname.startsWith('/api/files/')) {
             if (request.method === 'POST' && !originOk(request.headers)) return send(403, { error: 'This request does not come from this site.' }), true;
-            const answer = await changeRoute(request.method, pathname.slice('/api'.length), query, request, attached);
+            const answer = await changeRoute(request.method, pathname.slice('/api'.length), query, request, attached, undefined, { offline: conversations.list().find((x) => x.name === query.get('c'))?.offline === true });
             if (answer?.picture) {
                 response.writeHead(200, { ...headers, ...IMAGE_HEADERS, 'content-type': answer.picture.type, 'content-length': answer.picture.bytes.length, etag: `"${answer.picture.version}"` });
                 response.end(answer.picture.bytes);
