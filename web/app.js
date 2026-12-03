@@ -13069,6 +13069,8 @@
                 if (c === '*' && end !== '*') { const at = i; i++; const inner = until('*'); if (inner !== null && inner !== '') { i++; out += `<em>${inner}</em>`; continue; } i = at + 1; out += '*'; continue; }
                 if (c === '`') { const close = src.indexOf('`', i + 1); if (close > i + 1) { out += `<code>${escHtml(src.slice(i + 1, close))}</code>`; i = close + 1; continue; } }
                 if (c === '[') { const m = /^\[((?:\\.|[^\]\\])+)\]\(([^)\s]*)\)/.exec(src.slice(i)); if (m) { const text = mdInline(m[1], live); out += live ? `<a href="${escHtml(m[2])}">${text}</a>` : `<u>${text}</u>`; i += m[0].length; continue; } }
+                /* a page's coloured word (Folio keeps it): its tag carried as it was, its text written */
+                if (c === '<') { const m = SPAN_OPEN.exec(src.slice(i)); if (m) { const at = i; i += m[0].length; const inner = until('</span>'); if (inner !== null) { i += 7; out += `<span data-folio-span="${escHtml(m[0])}">${inner}</span>`; continue; } i = at; } }
                 out += escHtml(c); i++;
             }
             return end ? null : out;
@@ -13076,8 +13078,11 @@
         return until('');
     }
     const inlineHtml = (t) => mdInline(t);
+    /* A coloured word of a page (Folio's one form): <span> with only the attributes of a look, double quotes. */
+    const SPAN_OPEN = /^<span(?:\s(?:class|style|lang|dir|title)="[^"<>]*")*>/;
+    const SPAN_KEPT = ['class', 'style', 'lang', 'dir', 'title'];
     /* The marks of what is written in a block: bold, italic, code, a link, a line break; anything else is its text. */
-    function htmlInline(node) {
+    function htmlInline(node, { spans = false } = {}) {
         const mark = (t) => t.replace(/[\\*`[\]<]/g, (c) => `\\${c}`);
         const walk = (n) => [...n.childNodes].map((c) => {
             if (c.nodeType === 3) return mark(c.textContent.replace(/\u00a0/g, ' '));
@@ -13092,6 +13097,13 @@
             if (tag === 'i' || tag === 'em' || slant === 'italic') return inner.trim() ? `*${inner}*` : inner;
             if (tag === 'a') { const h = c.getAttribute('href') ?? ''; return /^(https?:|mailto:|\/|#|\.{0,2}\/?[\w-])/i.test(h) && !/^\s*javascript:/i.test(h) ? `[${inner}](${h.replace(/[\s)]/g, encodeURIComponent)})` : inner; }
             if (/^(p|div|li|h[1-6]|tr|blockquote)$/.test(tag)) return `${inner}\n`;
+            /* a coloured word: written back as it was (carried by its tag, or, in the page itself, its own attributes) */
+            if (tag === 'span' && inner) {
+                const was = c.dataset?.folioSpan;
+                if (was && SPAN_OPEN.exec(was)?.[0] === was) return `${was}${inner}</span>`;
+                const names = [...c.attributes].map((a) => a.name);
+                if (spans && names.length && names.every((n) => SPAN_KEPT.includes(n))) return `<span${[...c.attributes].map((a) => ` ${a.name}="${escHtml(a.value)}"`).join('')}>${inner}</span>`;
+            }
             return inner;
         }).join('');
         return walk(node).replace(/\n+$/, '').replace(/\*\*\*\*/g, '');
@@ -13229,8 +13241,13 @@
         bar.append(save, cancel, info);
         $('preview-body').replaceChildren(ask, frame, bar);
         let told = '';
-        const count = () => { const n = changed.size; info.textContent = n ? (n === 1 ? uiSaid('fed-changed-1', '1 block changed') : uiSaid('fed-changed-n', '{n} blocks changed', { n })) : told || uiSaid('fed-none', 'No change'); };
-        const inline = (html) => htmlInline(new DOMParser().parseFromString(String(html).slice(0, 200000), 'text/html').body);
+        const count = () => {
+            const n = changed.size; const gone = [...changed].some(([i, d]) => spansIn(d) < spansIn(blocks[i]?.data ?? {}));
+            info.textContent = n ? (n === 1 ? uiSaid('fed-changed-1', '1 block changed') : uiSaid('fed-changed-n', '{n} blocks changed', { n })) + (gone ? ` · ${uiSaid('fed-span-gone', 'a coloured word was removed')}` : '') : told || uiSaid('fed-none', 'No change');
+        };
+        const inline = (html) => htmlInline(new DOMParser().parseFromString(String(html).slice(0, 200000), 'text/html').body, { spans: true });
+        /* a coloured word taken away: said, so that it is never lost unseen */
+        const spansIn = (d) => (JSON.stringify(d).match(/<span[\s>]/g) ?? []).length;
         let ready = null;
         const heard = (event) => {
             if (!frame.isConnected) { removeEventListener('message', heard); return; }
