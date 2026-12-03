@@ -381,7 +381,7 @@ export const SETTINGS_WORDS_FR = {
     'set-sc-send': 'Envoyer', 'set-sc-send-anyway': 'Envoyer quand même', 'set-sc-sure': 'Sûr ? Envoyer', 'set-sc-edit': 'Modifier', 'set-sc-refuse': 'Refuser',
     'set-sc-edit-line': 'La ligne à envoyer', 'set-sc-send-edited': 'Envoyer modifiée',
     /* The block editor of a file (#456, app.js editBlocks). */
-    'fed-blocks': 'Blocs', 'fed-text': 'Texte', 'fed-loading': 'Chargement…', 'fed-save': 'Enregistrer', 'fed-cancel': 'Annuler',
+    'fed-view': 'Page', 'fed-blocks': 'Blocs', 'fed-text': 'Texte', 'fed-loading': 'Chargement…', 'fed-save': 'Enregistrer', 'fed-cancel': 'Annuler',
     'fed-changed-1': '1 bloc modifié', 'fed-changed-n': '{n} blocs modifiés', 'fed-none': 'Aucune modification', 'fed-saved': 'Enregistré à {time}',
     'fed-not-saved': 'Pas enregistré', 'fed-changed-meanwhile': 'Modifié entre-temps : pas enregistré.',
     'fed-reload': 'Charger sa nouvelle version', 'fed-keep': 'Continuer', 'fed-raw': 'gardé tel quel', 'fed-raw-text': 'Modifiable en Texte',

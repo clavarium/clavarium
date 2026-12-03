@@ -290,6 +290,7 @@ export async function handleDoor(request, response, { devices, conversations, re
             response.end(answer.picture.bytes);
             return true;
         }
+        if (answer?.page) { response.writeHead(200, answer.page.headers); response.end(answer.page.body); return true; }
         if (answer) return send(answer[0], answer[1]);
         return send(404, { error: 'Not found.' });
     } catch (error) {

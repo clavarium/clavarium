@@ -17,7 +17,7 @@ import { createReadStream, constants, readFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { join, sep } from 'node:path';
 import { Refusal } from './conversations.mjs';
-import { blocksOf, applyBlocks, versionOf as textVersion } from 'clavarium-folio/edit';
+import { blocksOf, applyBlocks, viewOf, versionOf as textVersion } from 'clavarium-folio/edit';
 
 export const IMPORT_MAX = 50 * 1024 * 1024;
 export const LIST_MAX = 500;
@@ -458,6 +458,27 @@ export async function saveBlocks(root, relative, { version, list } = {}, ok = ()
     return { ...saved, version: textVersion(next) };
 }
 
+/* AN HTML PAGE EDITED WHERE IT IS SEEN (03-12): the page as it is, each block Folio reads marked (viewOf), for the
+   editor to make those blocks writable in it. Shown in a frame that RUNS NOTHING: no script of the page (its rules:
+   sandbox without allow-scripts, script-src 'none'), nothing fetched, no form; same origin only so that this site's
+   own page may reach into it (a frame that runs no script cannot reach out). Its version: the text's, as /files/blocks. */
+export const VIEW_HEADERS = Object.freeze({
+    'content-type': 'text/html; charset=utf-8',
+    'content-security-policy': "sandbox allow-same-origin; default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; form-action 'none'; base-uri 'none'; frame-ancestors 'self'",
+    'x-content-type-options': 'nosniff',
+    'referrer-policy': 'no-referrer',
+    'cache-control': 'no-store',
+    'cross-origin-resource-policy': 'same-origin',
+});
+export async function viewPage(root, relative) {
+    const at = await regular(root, relative);
+    if (blockFormat(at.name) !== 'html') throw new Refusal(400, 'Only an HTML file is edited in its page.');
+    const { text } = await readText(root, relative);
+    const { html, version } = viewOf(text);
+    const body = Buffer.from(html, 'utf8');
+    return { body, headers: { ...VIEW_HEADERS, 'content-length': body.length, 'x-folio-version': version } };
+}
+
 /* A PICTURE, for its thumbnail: only what its first bytes prove it is (never
    its name), never SVG, bounded; answered with rules that run nothing. */
 const SIGNATURES = [
@@ -526,7 +547,33 @@ async function bridgeFiles(root) {
     return here;
 }
 
-export const CHANGE_ROUTES = ['/files/thumb', '/files/text', '/files/blocks', '/files/save', '/files/make', '/files/rename', '/files/move', '/files/remove', '/files/taken'];
+/* A FILE THE PERSON SENT IN THE CHAT, TO EDIT (03-12): it stays as it was sent; a copy is put at the top of the folder,
+   under its name (or "name (2).ext" when taken), and that copy is what is edited. Only the attached shape, read from
+   the bridge folder, never through a link; at most what can be edited (EDIT_MAX). Answers { name }. */
+export async function keepAttached(root, relative) {
+    const attached = ATTACHED_PICTURE.exec(String(relative ?? ''));
+    if (!attached) throw new Refusal(400, 'Not a file sent in the chat.');
+    const from = await regular(await bridgeFiles(root), `${attached[1]}/${attached[2]}`);
+    if (from.info.size > EDIT_MAX) throw new Refusal(413, `This file is too large to be edited here (${EDIT_MAX / 1024 / 1024} MB at most).`);
+    const source = await open(from.path, constants.O_RDONLY | constants.O_NOFOLLOW);
+    let bytes;
+    try { const info = await source.stat(); if (!info.isFile() || info.size > EDIT_MAX) throw new Refusal(413, 'This file is too large to be edited here.'); bytes = await readAll(source, info.size); } finally { await source.close(); }
+    const base = await realpath(root);
+    const sent = attached[2]; segments(sent);
+    const dot = sent.lastIndexOf('.');
+    const [stem, ext] = dot > 0 ? [sent.slice(0, dot), sent.slice(dot)] : [sent, ''];
+    for (let i = 1; i <= 100; i++) {
+        const name = i === 1 ? sent : `${stem} (${i})${ext}`;
+        try {
+            const handle = await open(join(base, name), constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o644);
+            try { await handle.writeFile(bytes); } finally { await handle.close(); }
+            return { name };
+        } catch (error) { if (error.code !== 'EEXIST') throw error; }
+    }
+    throw new Refusal(409, 'No free name for the copy.');
+}
+
+export const CHANGE_ROUTES = ['/files/thumb', '/files/text', '/files/blocks', '/files/view', '/files/save', '/files/make', '/files/rename', '/files/move', '/files/remove', '/files/taken', '/files/keep'];
 export async function changeRoute(method, route, params, request, folder, ok = () => {}) {
     if (!CHANGE_ROUTES.includes(route)) return undefined;
     const p = params.get('p') ?? '';
@@ -538,6 +585,7 @@ export async function changeRoute(method, route, params, request, folder, ok = (
     }
     if (method === 'GET' && route === '/files/text') return [200, await readText(folder(), p)];
     if (method === 'GET' && route === '/files/blocks') return [200, await readBlocks(folder(), p)];
+    if (method === 'GET' && route === '/files/view') return { page: await viewPage(folder(), p) };
     if (method !== 'POST') return [405, { error: 'Not this way.' }];
     const type = String(request.headers['content-type'] ?? '');
     if (route === '/files/save') {
@@ -555,6 +603,7 @@ export async function changeRoute(method, route, params, request, folder, ok = (
     const root = folder('write');
     if (route === '/files/blocks') return [200, await saveBlocks(root, p, { version: body.version, list: body.list }, ok)];
     if (route === '/files/make') return [201, await make(root, p, String(body.name ?? ''), body.folder === true)];
+    if (route === '/files/keep') return [201, await keepAttached(root, p)];
     if (route === '/files/rename') return [200, await renameIn(root, p, String(body.name ?? ''))];
     if (route === '/files/move') return [200, await move(root, p, String(body.to ?? ''))];
     if (route === '/files/remove') return [200, await remove(root, p)];

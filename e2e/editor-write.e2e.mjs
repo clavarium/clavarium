@@ -56,3 +56,49 @@ test('a paragraph written in place: bold, Enter, Backspace, a clean paste, saved
     assert.doesNotMatch(text, /javascript|onerror|script/);
     assert.deepEqual(me.errors, []);
 });
+
+test('a file sent in the chat, edited: a copy at the top of the folder, the one sent left as it was', { skip: SKIP }, async (t) => {
+    const b = await bench(t); const me = await b.person();
+    await me.create('pages');
+    const work = join(b.dir, 'kept-work', 'pages', 'work');
+    const id = '7f959a21-4899-43ab-b49e-f71a96c67ecb';
+    mkdirSync(join(work, '.parley', 'files', id), { recursive: true });
+    writeFileSync(join(work, '.parley', 'files', id, 'vision.md'), '## Vision\n\nVoir tôt.\n');
+    await me.files('work');
+    const got = await me.page.evaluate(async (p) => { const r = await fetch(`/api/files/keep?${new URLSearchParams({ c: 'pages', r: 'work', p })}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }); return [r.status, await r.json()]; }, `.parley/files/${id}/vision.md`);
+    assert.deepEqual(got, [201, { name: 'vision.md' }]);
+    const hidden = await me.page.evaluate(async () => (await fetch(`/api/files/keep?${new URLSearchParams({ c: 'pages', r: 'work', p: '.parley/to-agent.jsonl' })}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).status);
+    assert.equal(hidden, 400);
+    assert.equal(readFileSync(join(work, 'vision.md'), 'utf8'), '## Vision\n\nVoir tôt.\n');
+    assert.equal(readFileSync(join(work, '.parley', 'files', id, 'vision.md'), 'utf8'), '## Vision\n\nVoir tôt.\n');
+    assert.deepEqual(me.errors, []);
+});
+
+test('an HTML page edited where it is seen: its slides shown, a paragraph and a list written in it, saved by its blocks; nothing of the page runs', { skip: SKIP }, async (t) => {
+    const b = await bench(t); const me = await b.person();
+    await me.create('pages');
+    const work = join(b.dir, 'kept-work', 'pages', 'work'); mkdirSync(work, { recursive: true });
+    const file = join(work, 'deck.html');
+    const deck = '<!doctype html>\n<html><head><style>.slide{display:none}.slide.on{display:flex}</style></head>\n<body>\n<section class="slide on">\n<h1>Vision <span class="k">produit</span></h1>\n<p class="sub">Où on va</p>\n</section>\n<section class="slide">\n<h2>Le problème</h2>\n<ul class="big">\n<li><b>Hybride</b> : intrusion</li>\n<li>Droits</li>\n</ul>\n</section>\n<script>document.body.dataset.ran = 1</script>\n</body>\n</html>\n';
+    writeFileSync(file, deck);
+    await me.files('work');
+    await me.page.locator('#files-rows .file', { hasText: 'deck.html' }).click();
+    await me.until('its pencil', async () => me.page.locator('#preview-edit').isVisible());
+    await me.page.locator('#preview-edit').click();
+    const view = me.page.frameLocator('.fv-frame');
+    await me.until('the page, its blocks writable', async () => (await view.locator('[contenteditable=true]').count().catch(() => 0)) === 3);
+    assert.equal(await me.page.locator('.edit-mode button[data-mode=view]').getAttribute('aria-pressed'), 'true');
+    /* nothing of the page ran; its second slide shown all the same */
+    assert.equal(await view.locator('body').getAttribute('data-ran'), null);
+    assert.equal(await view.locator('h2').isVisible(), true);
+    /* the title holds a coloured word: seen, not written */
+    assert.equal(await view.locator('h1').getAttribute('contenteditable'), null);
+    await view.locator('p.sub').click(); await me.page.keyboard.press('End'); await me.page.keyboard.type(' demain');
+    await view.locator('ul.big li').nth(1).click(); await me.page.keyboard.press('End'); await me.page.keyboard.type(' valides');
+    await me.until('two blocks changed', async () => /2 blocks changed/.test(await me.page.locator('#edit-info').innerText()));
+    await me.page.locator('#edit-save').click();
+    await me.until('saved', async () => /Saved/.test(await me.page.locator('#edit-info').innerText()));
+    const text = readFileSync(file, 'utf8');
+    assert.equal(text, deck.replace('<p class="sub">Où on va</p>', '<p class="sub">Où on va demain</p>').replace('<ul class="big">\n<li><b>Hybride</b> : intrusion</li>\n<li>Droits</li>\n</ul>', '<ul class="big">\n  <li><strong>Hybride</strong> : intrusion</li>\n  <li>Droits valides</li>\n</ul>'));
+    assert.deepEqual(me.errors, []);
+});
