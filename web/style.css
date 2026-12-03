@@ -1038,29 +1038,56 @@ svg.lk-links path.temp { stroke: var(--k-pick); stroke-dasharray: 4 4; }
     #viewer[data-editing="true"] #preview-download { display: none; }
 }
 #preview-body:has(> .fb-doc) { display: flex; flex-direction: column; gap: 8px; overflow: hidden; }
-.fb-doc { flex: 1 1 auto; min-height: 200px; overflow: auto; padding: 10px 12px 10px 30px; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; outline: none; }
-.fb-blk { position: relative; border-radius: 6px; padding: 3px 6px; margin: 0 0 6px; cursor: text; }
-.fb-blk:hover, .fb-blk.on { background: color-mix(in srgb, var(--brass) 9%, transparent); }
-.fb-blk.on { outline: 1px solid var(--brass); }
-.fb-blk.changed { box-shadow: inset 3px 0 0 var(--brass); }
+/* THE PAGE AS IT READS (03-12, the approved mockups): a reading column, the page's own type size, the block
+   chosen marked by a brass rule on its left -- never a frame around it. */
+.fb-doc { flex: 1 1 auto; min-height: 200px; overflow: auto; padding: 18px 22px 18px 46px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; outline: none; font-size: 1rem; line-height: 1.55; }
+.fb-doc > .fb-blk, .fb-doc > .fb-add { max-width: 46rem; margin-left: auto; margin-right: auto; }
+.fb-blk { position: relative; border-radius: 6px; padding: 2px 8px 2px 12px; margin-bottom: 4px; cursor: text; }
+.fb-blk.changed { box-shadow: inset 2px 0 0 color-mix(in srgb, var(--brass) 45%, transparent); }
+.fb-blk.on { box-shadow: inset 3px 0 0 var(--brass); }
 .fb-blk.drop { outline: 2px dashed var(--brass); }
-.fb-grip { position: absolute; left: -22px; top: 4px; color: var(--ink2); font-size: .8rem; opacity: 0; cursor: grab; user-select: none; touch-action: none; }
+.fb-grip { position: absolute; left: -26px; top: 6px; color: var(--ink2); font-size: .8rem; opacity: 0; cursor: grab; user-select: none; touch-action: none; }
 .fb-blk:hover .fb-grip, .fb-blk.on .fb-grip { opacity: 1; }
 .fb-view { overflow-wrap: anywhere; }
-.fb-view ul, .fb-view ol { margin: 0; padding-left: 20px; }
-.fb-h1 { font-size: 1.35rem; font-weight: 700; } .fb-h2 { font-size: 1.15rem; font-weight: 650; } .fb-h3 { font-size: 1.05rem; font-weight: 650; } .fb-h4 { font-weight: 650; }
-.fb-quote { border-left: 3px solid var(--line); padding-left: 10px; color: var(--ink2); } .fb-quote small { display: block; }
+.fb-view ul, .fb-view ol { margin: 0; padding-left: 1.4em; }
+.fb-h { line-height: 1.25; margin-top: .35em; }
+.fb-h1 { font-size: 1.6rem; font-weight: 700; } .fb-h2 { font-size: 1.3rem; font-weight: 700; } .fb-h3 { font-size: 1.12rem; font-weight: 650; } .fb-h4 { font-weight: 650; }
+.fb-quote { border-left: 3px solid var(--brass); padding-left: 12px; color: var(--ink2); } .fb-quote small { display: block; font-size: .85rem; }
 .fb-math { font-family: "Cambria Math", "STIX Two Math", Georgia, serif; font-style: italic; text-align: center; padding: 6px; }
 .fb-math small, .fb-raw .fb-tag { display: block; font: .7rem var(--sans); font-style: normal; color: var(--ink2); }
-.fb-img { border: 1px solid var(--line); border-radius: 6px; padding: 18px 10px; text-align: center; color: var(--ink2); font-size: .85rem; background: var(--panel); }
-.fb-hr hr { border: 0; border-top: 1px solid var(--line); margin: 8px 0; }
-.fb-view table { border-collapse: collapse; font-size: .88rem; } .fb-view :is(th, td) { border: 1px solid var(--line); padding: 2px 8px; text-align: left; }
-.fb-button { display: inline-block; background: var(--brass); color: var(--on-brass); border-radius: 8px; padding: 3px 12px; font-weight: 600; } .fb-button.second { background: var(--button); color: var(--ink); border: 1px solid var(--line); }
-.fb-items { display: flex; flex-direction: column; gap: 2px; font-size: .9rem; } .fb-items span { border-left: 2px solid var(--line); padding-left: 8px; }
+.fb-img { border: 1px solid var(--line); border-radius: 8px; min-height: 84px; display: grid; place-items: center; padding: 12px; text-align: center; color: var(--ink2); font-size: .85rem; background: var(--bg); }
+.fb-img small { display: block; margin-top: 2px; }
+.fb-hr hr { border: 0; border-top: 1px solid var(--line); margin: 12px 0; }
+.fb-view table { border-collapse: collapse; font-size: .94rem; } .fb-view :is(th, td) { border: 1px solid var(--line); padding: 4px 10px; text-align: left; } .fb-view th { background: var(--bg); }
+.fb-button { display: inline-block; background: var(--brass); color: var(--on-brass); border-radius: 8px; padding: 6px 14px; font-weight: 600; } .fb-button.second { background: var(--button); color: var(--ink); border: 1px solid var(--line); }
+.fb-link { display: block; font-size: .72rem; color: var(--ink2); overflow-wrap: anywhere; }
+/* Folio's rich blocks, drawn as the page shows them */
+.fb-figures { display: flex; flex-wrap: wrap; gap: 8px 26px; }
+.fb-figures > span { display: flex; flex-direction: column; }
+.fb-figures b { font-size: 1.6rem; line-height: 1.2; color: var(--brass-ink); }
+.fb-figures small { font-size: .85rem; color: var(--ink2); }
+.fb-timeline { display: flex; flex-direction: column; gap: 6px; border-left: 2px solid var(--brass); margin-left: 6px; padding-left: 16px; }
+.fb-timeline > span { position: relative; display: flex; gap: 14px; }
+.fb-timeline > span::before { content: ""; position: absolute; left: -22px; top: .5em; width: 10px; height: 10px; border-radius: 50%; background: var(--brass); }
+.fb-timeline b { min-width: 4.5em; }
+.fb-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+.fb-cards > span { display: flex; flex-direction: column; gap: 2px; min-width: 0; border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; }
+.fb-cards .ic { font-size: 1.3rem; } .fb-cards small { font-size: .85rem; }
+.fb-empty { color: var(--ink2); }
+@media (max-width: 600px) { .fb-doc { padding: 14px 12px 14px 32px; } .fb-grip { left: -22px; } }
 .fb-blk.raw { background: var(--panel); border: 1px dashed var(--line); cursor: default; }
 .fb-raw { font: .8rem/1.45 ui-monospace, Menlo, Consolas, monospace; color: var(--ink2); white-space: pre-wrap; max-height: 12em; overflow: hidden; }
 .fb-raw .fb-tag { color: var(--warn); margin-bottom: 3px; }
 .fb-form { display: flex; flex-wrap: wrap; gap: 6px; }
+/* a block written where it reads: no box, the brass rule says which one */
+.fb-live { flex: 1 1 100%; min-width: 0; min-height: 1.55em; outline: none; overflow-wrap: anywhere; cursor: text; }
+.fb-live:empty::before { content: attr(data-ph); color: var(--ink2); }
+ul.fb-live, ol.fb-live { margin: 0; padding-left: 1.4em; }
+.fb-form .fb-quote { flex: 1 1 100%; display: flex; flex-direction: column; gap: 2px; }
+.fb-live.fb-cap { font-size: .85rem; color: var(--ink2); }
+.fb-live a { color: var(--brass-ink); }
+.fb-view code, .fb-live code { font: .88em ui-monospace, Menlo, Consolas, monospace; background: var(--bg); border: 1px solid var(--line); border-radius: 4px; padding: 0 3px; }
+.fb-form .fb-level { margin-left: auto; font-size: .78rem; padding: 2px 4px; }
 .fb-form textarea, .fb-form input { flex: 1 1 100%; width: 100%; font: inherit; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; resize: vertical; }
 .fb-form select { flex: none; font: inherit; color: var(--ink); background: var(--button); border: 1px solid var(--line); border-radius: 6px; padding: 4px 6px; }
 .fb-form select + input { flex: 1 1 200px; width: auto; }
