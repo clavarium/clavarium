@@ -818,19 +818,50 @@
     /* What was seen, told once per field written in on a touch screen, once the keyboard has settled (02-12: the field
        stayed under a tablet's row of suggestions; the sizes the browser gives, read in the journal). */
     let toldFor = null;
-    const tellSeen = () => {
+    let toldLines = 0;
+    const lineCount = (f) => (f.matches?.('textarea') ? Math.round(f.scrollHeight / (parseFloat(getComputedStyle(f).lineHeight) || 20)) : 1);
+    const tellSeen = (force = false, guard = 0) => {
         const f = document.activeElement; const vv = window.visualViewport;
-        if (!touchScreen || !vv || !f || f === toldFor || !(f.matches('textarea, input') || f.isContentEditable)) return;
-        toldFor = f;
+        if (!touchScreen || !vv || !f || !(f.matches('textarea, input') || f.isContentEditable)) return;
+        if (f === toldFor && !force) return;
+        toldFor = f; toldLines = lineCount(f);
         const k = navigator.virtualKeyboard?.boundingRect;
+        const form = f.closest('form') ?? f; const sendKey = form.querySelector?.('button[type=submit], .parley-send');
+        const root = document.documentElement.style;
         const said = { inner: innerHeight, vvH: vv.height, vvTop: vv.offsetTop, vvW: vv.width, bodyH: document.body.getBoundingClientRect().height,
             boxBottom: f.getBoundingClientRect().bottom, screenH: screen.height, dpr: devicePixelRatio, kbdTop: k?.y, kbdH: k?.height,
-            held: document.documentElement.style.getPropertyValue('--seen-h') ? 1 : 0, late: 1 };
+            held: root.getPropertyValue('--seen-h') ? 1 : 0, late: force ? 0 : 1,
+            formBottom: form.getBoundingClientRect().bottom, sendBottom: sendKey?.getBoundingClientRect().bottom,
+            seenH: parseFloat(root.getPropertyValue('--seen-h')), seenTop: parseFloat(root.getPropertyValue('--seen-top')), lines: toldLines, guard };
         fetch('/api/seen-size', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(said), keepalive: true }).catch(() => {});
     };
+    /* A FIELD THAT GROWS WHILE WRITTEN IN (03-12, a tablet): a long message's box grew under the row of suggestions. Its
+       growth is no event of what is seen, and what the browser said was only trusted: after each growth, the form must end
+       inside what is seen -- else the page is made shorter by what is over, and the sizes are told. */
+    const keepFieldSeen = () => {
+        const vv = window.visualViewport; const a = document.activeElement;
+        if (!touchScreen || !vv || Math.abs(vv.scale - 1) > 0.01 || !a?.matches?.('textarea')) return;
+        holdToSeen();
+        const form = a.closest('form') ?? a;
+        const over = form.getBoundingClientRect().bottom - (vv.offsetTop + vv.height);
+        const root = document.documentElement.style;
+        if (over > 1) {
+            root.setProperty('--seen-h', `${Math.max(120, Math.round(document.body.getBoundingClientRect().height - over - 4))}px`);
+            root.setProperty('--seen-top', `${Math.round(vv.offsetTop)}px`);
+            tellSeen(true, Math.round(over));
+        } else if (a === toldFor && lineCount(a) !== toldLines) tellSeen(true);
+    };
+    const growth = typeof ResizeObserver === 'function' ? new ResizeObserver(() => requestAnimationFrame(keepFieldSeen)) : null;
+    let watched = null;
+    addEventListener('focusin', (e) => {
+        const f = e.target?.closest?.('form');
+        if (!growth || !touchScreen || !f || f === watched) return;
+        if (watched) growth.unobserve(watched);
+        watched = f; growth.observe(f);
+    });
     addEventListener('focusin', () => setTimeout(tellSeen, 2500));
     addEventListener('focusin', holdSoon); addEventListener('focusout', holdSoon); addEventListener('resize', holdSoon);
-    addEventListener('input', holdToSeen, { passive: true });
+    addEventListener('input', () => requestAnimationFrame(keepFieldSeen), { passive: true });
     watchViewport();
     applyKeyboard();
     $('kbd').addEventListener('click', () => {
