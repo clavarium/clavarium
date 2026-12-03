@@ -13040,10 +13040,49 @@
         wrap.append(el('span', 'kind', FMT_NAMES[fmt]), seg);
         $('preview-name').after(wrap);
     }
-    /* Inline marks shown as they read (bold, italic, code, a link's text); escaped first, never run. */
-    const inlineHtml = (t) => String(t ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))
-        .replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>').replace(/(^|[^*])\*([^*]+)\*/g, '$1<i>$2</i>')
-        .replace(/\[([^\]]+)\]\([^)]*\)/g, '<u>$1</u>').replace(/\n/g, '<br>');
+    /* INLINE MARKS (Folio's, the same for every format: **bold**, *italic*, `code`, [text](link), \\ before a mark
+       written as itself). Read into the page's own elements, escaped, never run; and written back from them. */
+    const escHtml = (t) => String(t ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+    function mdInline(t, live = false) {
+        const src = String(t ?? ''); let i = 0;
+        const until = (end) => { /* the html of the text up to `end` (not escaped), or null when it never comes */
+            let out = '';
+            while (i < src.length) {
+                if (src.startsWith(end, i) && end) return out;
+                const c = src[i];
+                if (c === '\\' && i + 1 < src.length) { out += escHtml(src[i + 1]); i += 2; continue; }
+                if (c === '\n') { out += '<br>'; i++; continue; }
+                if (src.startsWith('**', i) && end !== '**') { const at = i; i += 2; const inner = until('**'); if (inner !== null && inner !== '') { i += 2; out += `<strong>${inner}</strong>`; continue; } i = at; out += '**'; i += 2; continue; }
+                if (c === '*' && end !== '*') { const at = i; i++; const inner = until('*'); if (inner !== null && inner !== '') { i++; out += `<em>${inner}</em>`; continue; } i = at + 1; out += '*'; continue; }
+                if (c === '`') { const close = src.indexOf('`', i + 1); if (close > i + 1) { out += `<code>${escHtml(src.slice(i + 1, close))}</code>`; i = close + 1; continue; } }
+                if (c === '[') { const m = /^\[((?:\\.|[^\]\\])+)\]\(([^)\s]*)\)/.exec(src.slice(i)); if (m) { const text = mdInline(m[1], live); out += live ? `<a href="${escHtml(m[2])}">${text}</a>` : `<u>${text}</u>`; i += m[0].length; continue; } }
+                out += escHtml(c); i++;
+            }
+            return end ? null : out;
+        };
+        return until('');
+    }
+    const inlineHtml = (t) => mdInline(t);
+    /* The marks of what is written in a block: bold, italic, code, a link, a line break; anything else is its text. */
+    function htmlInline(node) {
+        const mark = (t) => t.replace(/[\\*`[\]<]/g, (c) => `\\${c}`);
+        const walk = (n) => [...n.childNodes].map((c) => {
+            if (c.nodeType === 3) return mark(c.textContent.replace(/\u00a0/g, ' '));
+            if (c.nodeType !== 1) return '';
+            const tag = c.tagName.toLowerCase();
+            if (/^(script|style|template|iframe|object|meta|title)$/.test(tag)) return '';
+            if (tag === 'br') return '\n';
+            if (tag === 'code') return c.textContent ? `\`${c.textContent.replace(/`/g, '')}\`` : '';
+            const inner = walk(c);
+            const weight = c.style?.fontWeight; const slant = c.style?.fontStyle;
+            if (tag === 'b' || tag === 'strong' || /^(bold|[6-9]00)$/.test(weight ?? '')) return inner.trim() ? `**${inner}**` : inner;
+            if (tag === 'i' || tag === 'em' || slant === 'italic') return inner.trim() ? `*${inner}*` : inner;
+            if (tag === 'a') { const h = c.getAttribute('href') ?? ''; return /^(https?:|mailto:|\/|#|\.{0,2}\/?[\w-])/i.test(h) && !/^\s*javascript:/i.test(h) ? `[${inner}](${h.replace(/[\s)]/g, encodeURIComponent)})` : inner; }
+            if (/^(p|div|li|h[1-6]|tr|blockquote)$/.test(tag)) return `${inner}\n`;
+            return inner;
+        }).join('');
+        return walk(node).replace(/\n+$/, '').replace(/\*\*\*\*/g, '');
+    }
     /* The rich blocks of Folio: one item a line, its fields split by « | ». */
     const ITEM_FIELDS = { chiffres: ['valeur', 'libelle'], frise: ['date', 'texte'], cartes: ['icone', 'titre', 'texte', 'lien'] };
     const ADDABLE = [['paragraph', 'fed-add-p', 'Paragraph', { text: '' }], ['header', 'fed-add-h', 'Heading', { text: '', level: 2 }], ['list', 'fed-add-list', 'List', { style: 'unordered', items: [] }],
@@ -13092,20 +13131,34 @@
         const input = (value, label) => { const i = el('input'); i.value = value ?? ''; i.setAttribute('aria-label', label); i.placeholder = label; form.append(i); return i; };
         const pick = (value, options, label) => { const s = el('select'); s.setAttribute('aria-label', label); for (const [k, t] of options) { const o = el('option', '', t); o.value = k; s.append(o); } s.value = String(value); form.append(s); return s; };
         const lines = (t) => t.split('\n').map((x) => x.trim()).filter(Boolean);
+        /* WRITTEN WHERE IT READS (03-12, batch 2 of the mockups): a heading, a paragraph, a list, a quote are written in
+           the block itself, bold seen as bold; Ctrl+B and Ctrl+I mark it. */
+        const live = (tag, value, label, cls = '') => { const e = el(tag, `fb-live ${cls}`.trim()); e.contentEditable = 'true'; e.innerHTML = mdInline(value, true); e.setAttribute('aria-label', label); e.dataset.ph = label; e.spellcheck = true; form.append(e); return e; };
         if (b.type === 'header') {
             /* the levels each format has, named as it writes them: # to ####, H1 to H6, \section to \subsubsection; a page's are 2 to 4 */
             const levels = { html: [1, 2, 3, 4, 5, 6], md: [1, 2, 3, 4], tex: [2, 3, 4] }[fmt] ?? [2, 3, 4];
             const name = (n) => (fmt === 'md' ? '#'.repeat(n) : fmt === 'tex' ? `\\${['', '', 'section', 'subsection', 'subsubsection'][n]}` : `H${n}`);
-            const lv = pick(d.level ?? 2, levels.map((n) => [String(n), name(n)]), uiSaid('fed-level', 'Level')); const t = input(d.text, uiSaid('fed-add-h', 'Heading'));
-            return () => ({ ...d, text: t.value, level: Number(lv.value) });
+            const t = live('div', d.text, uiSaid('fed-add-h', 'Heading'), `fb-h fb-h${Math.min(4, d.level || 2)}`);
+            const lv = pick(d.level ?? 2, levels.map((n) => [String(n), name(n)]), uiSaid('fed-level', 'Level')); lv.classList.add('fb-level');
+            lv.addEventListener('change', () => { t.className = `fb-live fb-h fb-h${Math.min(4, Number(lv.value))}`; });
+            return () => ({ ...d, text: htmlInline(t), level: Number(lv.value) });
         }
-        if (b.type === 'paragraph') { const t = area(d.text, uiSaid('fed-add-p', 'Paragraph'), 4); return () => ({ ...d, text: t.value }); }
+        if (b.type === 'paragraph') { const t = live('div', d.text, uiSaid('fed-add-p', 'Paragraph')); return () => ({ ...d, text: htmlInline(t) }); }
         if (b.type === 'list') {
-            const st = pick(d.style ?? 'unordered', [['unordered', '•'], ['ordered', '1.']], uiSaid('fed-add-list', 'List'));
-            const t = area((d.items ?? []).map((it) => (typeof it === 'string' ? it : it?.content ?? '')).join('\n'), uiSaid('fed-one-a-line', 'One item a line'), 4);
-            return () => ({ ...d, style: st.value, items: lines(t.value) });
+            const listNow = { node: el(d.style === 'ordered' ? 'ol' : 'ul', 'fb-live') };
+            listNow.node.contentEditable = 'true'; listNow.node.setAttribute('aria-label', uiSaid('fed-add-list', 'List'));
+            const items = (d.items ?? []).map((it) => (typeof it === 'string' ? it : it?.content ?? ''));
+            for (const it of items.length ? items : ['']) { const li = el('li'); li.innerHTML = mdInline(it, true) || '<br>'; listNow.node.append(li); }
+            form.append(listNow.node);
+            const st = pick(d.style ?? 'unordered', [['unordered', '•'], ['ordered', '1.']], uiSaid('fed-add-list', 'List')); st.classList.add('fb-level');
+            st.addEventListener('change', () => { const was = listNow.node; const n = el(st.value === 'ordered' ? 'ol' : 'ul', 'fb-live'); n.contentEditable = 'true'; n.setAttribute('aria-label', was.getAttribute('aria-label')); n.append(...was.childNodes); was.replaceWith(n); listNow.node = n; });
+            return () => ({ ...d, style: st.value, items: [...listNow.node.querySelectorAll('li')].map((li) => htmlInline(li)).filter((x) => x.trim()) });
         }
-        if (b.type === 'quote') { const t = area(d.text, uiSaid('fed-add-quote', 'Quote')); const c = input(d.caption, uiSaid('fed-caption', 'Caption')); return () => ({ ...d, text: t.value, caption: c.value }); }
+        if (b.type === 'quote') {
+            const t = live('div', d.text, uiSaid('fed-add-quote', 'Quote')); const c = live('small', d.caption, uiSaid('fed-caption', 'Caption'), 'fb-cap');
+            const box = el('div', 'fb-quote'); box.append(t, c); form.append(box);
+            return () => ({ ...d, text: htmlInline(t), caption: htmlInline(c) });
+        }
         if (b.type === 'formule') { const t = area(d.tex, 'LaTeX'); t.classList.add('mono'); return () => ({ ...d, tex: t.value }); }
         if (b.type === 'image') { const c = input(d.chemin, uiSaid('fed-path', 'File or address')); const a = input(d.alt, uiSaid('fed-alt', 'Description')); const l = input(d.legende, uiSaid('fed-caption', 'Caption')); return () => ({ ...d, chemin: c.value, alt: a.value, legende: l.value }); }
         if (b.type === 'table') {
@@ -13179,6 +13232,27 @@
             if (x && JSON.stringify(data) !== JSON.stringify(x.data)) { x.data = data; if (x.from !== null) x.changed = true; told = ''; }
         };
         const select = (i) => { close(); on = i; draw(); };
+        /* Where the caret goes in the block just drawn: where it was tapped, at a given offset of its text, or at its end. */
+        let caretAt = null;
+        const placeCaret = () => {
+            const f = doc.querySelector('.fb-blk.on .fb-live'); const want = caretAt; caretAt = null;
+            if (!f) return;
+            f.focus({ preventScroll: true });
+            const sel = getSelection(); let r = null;
+            if (want?.x !== undefined) {
+                const p = document.caretPositionFromPoint?.(want.x, want.y);
+                if (p && f.contains(p.offsetNode)) { r = document.createRange(); r.setStart(p.offsetNode, p.offset); }
+                else { const q = document.caretRangeFromPoint?.(want.x, want.y); if (q && f.contains(q.startContainer)) r = q; }
+            } else if (want?.offset !== undefined) {
+                let left = want.offset; const walker = document.createTreeWalker(f, NodeFilter.SHOW_TEXT);
+                for (let n = walker.nextNode(); n; n = walker.nextNode()) { if (left <= n.length) { r = document.createRange(); r.setStart(n, left); break; } left -= n.length; }
+            } else if (want?.start) { r = document.createRange(); r.setStart(f, 0); }
+            if (!r) { r = document.createRange(); r.selectNodeContents(f); r.collapse(false); }
+            r.collapse(true); sel.removeAllRanges(); sel.addRange(r);
+        };
+        const TEXTY = new Set(['paragraph', 'header']);
+        /* A new paragraph after block i, holding `text`; the caret at its start. */
+        const splitAfter = (i, text) => { close(); items.splice(i + 1, 0, { type: 'paragraph', data: { text }, from: null, changed: true }); on = i + 1; told = ''; caretAt = { start: true }; draw(); };
         const move = (i, j) => { close(); if (j < 0 || j >= items.length) return; const [x] = items.splice(i, 1); items.splice(j, 0, x); on = j; told = ''; draw(); };
         let dragged = -1;
         function draw() {
@@ -13208,7 +13282,7 @@
                     if (raw) tools.prepend(el('small', 'hint', uiSaid('fed-raw-text', 'Edit it in Text')));
                     blk.append(tools);
                 }
-                blk.addEventListener('click', () => { if (on !== i) select(i); });
+                blk.addEventListener('click', (event) => { if (on !== i) { caretAt = { x: event.clientX, y: event.clientY }; select(i); } });
                 doc.append(blk);
             });
             /* « + » chips: a block after the one selected (at the end when none is); the rarer ones behind « … ». */
@@ -13222,8 +13296,11 @@
             more.addEventListener('click', () => { for (const b of add.querySelectorAll('.more')) b.hidden = false; more.remove(); });
             add.append(more);
             doc.append(add);
-            doc.querySelector('.fb-blk.on')?.addEventListener('input', () => { const x = items[on]; if (x && commit) x.pending = JSON.stringify(commit()) !== JSON.stringify(x.data); told = ''; count(); });
+            const pend = () => { const x = items[on]; if (x && commit) x.pending = JSON.stringify(commit()) !== JSON.stringify(x.data); told = ''; count(); };
+            doc.querySelector('.fb-blk.on')?.addEventListener('input', pend);
+            doc.querySelector('.fb-blk.on')?.addEventListener('change', pend);
             count();
+            placeCaret();
         }
         /* The list sent: { keep: i } for a block as read, its data with from: i when changed. */
         async function saveNow() {
@@ -13266,7 +13343,49 @@
             const back = () => { editing = null; void preview(tab, inner, name, read.size ?? 0); };
             if (dirty()) askDiscard(back); else back();
         });
-        doc.addEventListener('keydown', (event) => { if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') { event.preventDefault(); void saveNow(); } });
+        doc.addEventListener('keydown', (event) => {
+            if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') { event.preventDefault(); void saveNow(); return; }
+            const f = event.target.closest?.('.fb-live'); const x = items[on];
+            if (!f || !x || event.isComposing) return;
+            const sel = getSelection(); if (!sel.rangeCount) return;
+            const range = sel.getRangeAt(0);
+            /* Enter in a heading, a paragraph or a quote's text: what follows the caret goes to a new paragraph. */
+            if (event.key === 'Enter' && !event.shiftKey && (TEXTY.has(x.type) || (x.type === 'quote' && !f.classList.contains('fb-cap')))) {
+                event.preventDefault();
+                range.deleteContents();
+                const tail = document.createRange(); tail.setStart(range.endContainer, range.endOffset); tail.setEnd(f, f.childNodes.length);
+                const box = el('div'); box.append(tail.extractContents());
+                splitAfter(on, htmlInline(box));
+                return;
+            }
+            /* Enter on an empty last item of a list: the list ends, a paragraph follows. */
+            if (event.key === 'Enter' && !event.shiftKey && x.type === 'list') {
+                const li = (range.startContainer.nodeType === 1 ? range.startContainer : range.startContainer.parentElement)?.closest('li');
+                if (li && !li.textContent.trim() && !li.nextElementSibling && f.querySelectorAll('li').length > 1) { event.preventDefault(); li.remove(); splitAfter(on, ''); }
+                return;
+            }
+            /* Backspace at the very start of a heading or a paragraph: it joins the one before, when that one is text too. */
+            if (event.key === 'Backspace' && TEXTY.has(x.type) && sel.isCollapsed) {
+                const before = document.createRange(); before.setStart(f, 0); before.setEnd(range.startContainer, range.startOffset);
+                if (before.toString().trim() || on === 0) return;
+                const prev = items[on - 1]; if (!prev || !TEXTY.has(prev.type)) return;
+                event.preventDefault();
+                close();
+                const here = items[on]; const joinAt = el('div'); joinAt.innerHTML = mdInline(prev.data.text, true);
+                const offset = joinAt.textContent.length;
+                prev.data = { ...prev.data, text: `${prev.data.text}${here.data.text}` }; if (prev.from !== null) prev.changed = true;
+                items.splice(on, 1); on -= 1; told = ''; caretAt = { offset }; draw();
+            }
+        });
+        /* What is pasted keeps only its bold, italic, code and links; the rest is its text. */
+        doc.addEventListener('paste', (event) => {
+            const f = event.target.closest?.('.fb-live'); if (!f) return;
+            event.preventDefault();
+            const html = event.clipboardData?.getData('text/html'); const text = event.clipboardData?.getData('text/plain') ?? '';
+            /* read in a document of its own, inert: nothing in it loads or runs */
+            const box = html ? new DOMParser().parseFromString(html, 'text/html').body : null;
+            document.execCommand('insertHTML', false, mdInline(html ? htmlInline(box) : text.replace(/\r/g, '').replace(/[\\*`[\]<]/g, (c) => `\\${c}`), true));
+        });
         draw();
     }
     /* `how`: undefined (at the version read), 'any' (over whatever is there), 'copy' (beside it). */

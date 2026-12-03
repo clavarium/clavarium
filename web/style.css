@@ -1079,6 +1079,15 @@ svg.lk-links path.temp { stroke: var(--k-pick); stroke-dasharray: 4 4; }
 .fb-raw { font: .8rem/1.45 ui-monospace, Menlo, Consolas, monospace; color: var(--ink2); white-space: pre-wrap; max-height: 12em; overflow: hidden; }
 .fb-raw .fb-tag { color: var(--warn); margin-bottom: 3px; }
 .fb-form { display: flex; flex-wrap: wrap; gap: 6px; }
+/* a block written where it reads: no box, the brass rule says which one */
+.fb-live { flex: 1 1 100%; min-width: 0; min-height: 1.55em; outline: none; overflow-wrap: anywhere; cursor: text; }
+.fb-live:empty::before { content: attr(data-ph); color: var(--ink2); }
+ul.fb-live, ol.fb-live { margin: 0; padding-left: 1.4em; }
+.fb-form .fb-quote { flex: 1 1 100%; display: flex; flex-direction: column; gap: 2px; }
+.fb-live.fb-cap { font-size: .85rem; color: var(--ink2); }
+.fb-live a { color: var(--brass-ink); }
+.fb-view code, .fb-live code { font: .88em ui-monospace, Menlo, Consolas, monospace; background: var(--bg); border: 1px solid var(--line); border-radius: 4px; padding: 0 3px; }
+.fb-form .fb-level { margin-left: auto; font-size: .78rem; padding: 2px 4px; }
 .fb-form textarea, .fb-form input { flex: 1 1 100%; width: 100%; font: inherit; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; resize: vertical; }
 .fb-form select { flex: none; font: inherit; color: var(--ink); background: var(--button); border: 1px solid var(--line); border-radius: 6px; padding: 4px 6px; }
 .fb-form select + input { flex: 1 1 200px; width: auto; }
