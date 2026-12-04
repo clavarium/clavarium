@@ -6,7 +6,8 @@ import { join } from 'node:path';
 import { bench, SKIP } from './bench.mjs';
 
 const MD = '## Titre\n\n<!-- note Toi : vérifier la date -->\nUn paragraphe à relire.\n\n- un\n- deux\n\n| A | B |\n|---|---|\n| 1 | 2 |\n';
-const TEX = '\\documentclass{article}\n\\begin{document}\n\\section{Titre}\n\nUn paragraphe à relire.\n\n\\begin{itemize}\n\\item un\n\\item deux\n\\end{itemize}\n\n\\begin{tabular}{ll}\nA & B \\\\\n1 & 2 \\\\\n\\end{tabular}\n\n\\end{document}\n';
+const TEX = '\\documentclass{article}\n\\begin{document}\n% note Toi : vérifier la date\n\\section{Titre}\n\nUn paragraphe à relire.\n\n\\begin{itemize}\n\\item un\n\\item deux\n\\end{itemize}\n\n\\begin{tabular}{ll}\nA & B \\\\\n1 & 2 \\\\\n\\end{tabular}\n\n\\end{document}\n';
+const PAGE_NOTES = JSON.stringify({ a1: [{ author: 'Toi', text: 'vérifier la date' }] });
 const JSON_PAGE = JSON.stringify({ time: 1, version: '2.28.0', blocks: [
     { id: 'a1', type: 'header', data: { text: 'Titre', level: 2 } },
     { id: 'a2', type: 'paragraph', data: { text: 'Un paragraphe à relire.' } },
@@ -22,6 +23,7 @@ test('audit: every feature, every format, every mode, on a tablet', { skip: SKIP
     await me.create('pages');
     const work = join(b.dir, 'kept-work', 'pages', 'work'); mkdirSync(work, { recursive: true });
     for (const [n, text] of FILES) writeFileSync(join(work, n), text);
+    writeFileSync(join(work, '.page.json.notes.json'), PAGE_NOTES);
     const page = me.page; const rows = [];
     const shot = async (n) => page.screenshot({ path: join(out, `${n}.png`) });
     const ok = async (f) => { try { return Boolean(await f()); } catch { return false; } };
@@ -64,11 +66,13 @@ test('audit: every feature, every format, every mode, on a tablet', { skip: SKIP
                 r.tableEditable = await ok(async () => (await fr.locator('td[contenteditable="true"], th[contenteditable="true"]').count()) > 0);
                 await p.evaluate((e) => { const n = e.firstChild; const g = document.createRange(); g.setStart(n, 3); g.setEnd(n, 12); const s = getSelection(); s.removeAllRanges(); s.addRange(g); });
                 await page.waitForTimeout(700);
-                r.bubble = await ok(() => fr.locator('#folio-ask').isVisible());
+                r.bubble = await ok(() => fr.locator('#folio-ask button[data-act="ask"]').isVisible());
+                r.bubbleNote = await ok(() => fr.locator('#folio-ask button[data-act="note"]').isVisible());
                 await shot(`${tag}-2-mots-choisis`);
                 await fr.locator('.card p', { hasText: 'premier' }).tap(); await page.waitForTimeout(400);
                 r.boxBar = await ok(() => fr.locator('#folio-bar').isVisible());
-                r.notesShown = 'none in Page mode';
+                r.notesShown = await page.locator('.fv-notes').isVisible() ? await page.locator('.fv-notes').innerText() : 0;
+                r.notedMark = await fr.locator('.folio-noted').count();
                 await shot(`${tag}-3-carte`);
             }
             rows.push(r);

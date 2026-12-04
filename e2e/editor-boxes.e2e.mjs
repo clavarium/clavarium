@@ -54,11 +54,20 @@ test('macro-blocks: a card copied, moved, removed from its page', { skip: SKIP }
     assert.match(readFileSync(file, 'utf8'), /<th>A<\/th>/);
     /* ✨ in Page mode: words chosen show « Ask the AI »; the request kept beside the file */
     await frame.locator('.card p', { hasText: 'premier' }).evaluate((e) => { const r = document.createRange(); r.setStart(e.firstChild, 0); r.setEnd(e.firstChild, 7); const x = getSelection(); x.removeAllRanges(); x.addRange(r); });
-    await me.until('its bubble', async () => frame.locator('#folio-ask').isVisible());
-    await frame.locator('#folio-ask').click();
+    await me.until('its bubble', async () => (await frame.locator('#folio-ask').getAttribute('data-quote')) === 'premier' && frame.locator('#folio-ask').isVisible());
+    await frame.locator('#folio-ask button[data-act="ask"]').click();
     await me.page.locator('.fb-ask-new input').fill('en gras');
     await me.page.locator('.fb-ask-new button[type="submit"]').click();
     await me.until('kept', async () => { try { return JSON.parse(readFileSync(join(work, '.offre.html.asks.json'), 'utf8'))[0].quote === 'premier'; } catch { return false; } });
     await me.until('counted', async () => /1\/1/.test(await me.page.locator('.fv-asks').innerText()));
+    /* 📌 in Page mode: a tap in a block shows 📌; the note written in the file as a hidden comment, listed, marked */
+    await frame.locator('h1').click();
+    await me.until('its bubble', async () => frame.locator('#folio-ask button[data-act="note"]').isVisible());
+    await frame.locator('#folio-ask button[data-act="note"]').click();
+    await me.page.locator('.edit-ask .fb-note-new input').fill('à revoir');
+    await me.page.locator('.edit-ask .fb-note-new button[type="submit"]').click();
+    await me.until('noted in the file', async () => readFileSync(file, 'utf8').includes('<!-- note Toi : à revoir -->\n<h1>'));
+    await me.until('counted', async () => (await me.page.locator('.fv-notes').innerText()) === '📌 1');
+    assert.equal(await frame.locator('h1.folio-noted').count(), 1);
     assert.deepEqual(me.errors, []);
 });
