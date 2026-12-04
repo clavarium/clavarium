@@ -1045,6 +1045,9 @@ svg.lk-links path.temp { stroke: var(--k-pick); stroke-dasharray: 4 4; }
 .fb-blk { position: relative; border-radius: 6px; padding: 2px 8px 2px 12px; margin-bottom: 4px; cursor: text; }
 .fb-blk.changed { box-shadow: inset 2px 0 0 color-mix(in srgb, var(--brass) 45%, transparent); }
 .fb-blk.on { box-shadow: inset 3px 0 0 var(--brass); }
+.fb-blk.ai { animation: fb-ai 1.2s ease-in-out 3; box-shadow: inset 3px 0 0 #7c5cff; }
+@keyframes fb-ai { 50% { background: color-mix(in srgb, #7c5cff 16%, transparent); } }
+@media (prefers-reduced-motion: reduce) { .fb-blk.ai { animation: none; background: color-mix(in srgb, #7c5cff 10%, transparent); } }
 .fb-blk.drop { outline: 2px dashed var(--brass); }
 .fb-grip { position: absolute; left: -26px; top: 6px; color: var(--ink2); font-size: .8rem; opacity: 0; cursor: grab; user-select: none; touch-action: none; }
 .fb-blk:hover .fb-grip, .fb-blk.on .fb-grip { opacity: 1; }

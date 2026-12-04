@@ -447,14 +447,15 @@ export async function readBlocks(root, relative) {
     const { text, size } = await readText(root, relative);
     return { ...folioRead(await regular(root, relative), text), size };
 }
-export async function saveBlocks(root, relative, { version, list } = {}, ok = () => {}) {
+export async function saveBlocks(root, relative, { version, list, copy = false } = {}, ok = () => {}) {
     const read = await readText(root, relative);
     const at = await regular(root, relative);
     const { format } = folioRead(at, read.text);
     if (version !== textVersion(read.text)) throw Object.assign(new Refusal(409, 'This file changed since it was opened: the tool may have written it.'), { kind: 'changed' });
     let next;
     try { next = applyBlocks(read.text, format, list, version, { root, path: at.path }); } catch (error) { throw new Refusal(400, error.message); }
-    const saved = await saveText(root, relative, [Buffer.from(next, 'utf8')], { version: read.version, ok });
+    /* `copy` (04-12): written beside it under a free name, the file left as its AI made it */
+    const saved = await saveText(root, relative, [Buffer.from(next, 'utf8')], { version: read.version, copy: copy === true, ok });
     return { ...saved, version: textVersion(next) };
 }
 
@@ -679,7 +680,7 @@ export async function changeRoute(method, route, params, request, folder, ok = (
     try { body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}'); } catch { throw new Refusal(400, 'The request is not JSON.'); }
     if (!body || typeof body !== 'object') body = {};
     const root = folder('write');
-    if (route === '/files/blocks') return [200, await saveBlocks(root, p, { version: body.version, list: body.list }, ok)];
+    if (route === '/files/blocks') return [200, await saveBlocks(root, p, { version: body.version, list: body.list, copy: body.copy === true }, ok)];
     if (route === '/files/asks') return [200, await saveAsk(root, p, body)];
     if (route === '/files/boxes') return [200, await saveBox(root, p, { version: body.version, box: body.box, op: body.op }, ok)];
     if (route === '/files/make') return [201, await make(root, p, String(body.name ?? ''), body.folder === true)];

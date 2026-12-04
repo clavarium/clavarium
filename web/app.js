@@ -13313,6 +13313,17 @@
         const load = () => new Promise((done) => { ready = done; frame.onload = () => setTimeout(done, 3000); frame.src = `${API}/files/view?${query}&at=${Date.now()}`; });
         await load();
         count();
+        /* its AI's changes (04-12, batch 6): the page shown again when nothing is changed here; otherwise asked at saving */
+        let looking = false;
+        const watching = setInterval(async () => {
+            if (editing !== state || !frame.isConnected) { clearInterval(watching); return; }
+            if (looking || document.hidden || changed.size) return;
+            looking = true;
+            try {
+                const r = await fetch(`${API}/files/blocks?${query}`); const now = await r.json();
+                if (r.ok && now.version !== version && !changed.size && editing === state) { version = now.version; blocks = now.blocks; await load(); told = uiSaid('fed-ai-changed', 'Changed by its AI: shown'); count(); }
+            } catch { /* looked at again later */ } finally { looking = false; }
+        }, 4000);
         async function saveNow() {
             if (!changed.size) return;
             const list = blocks.map((b, i) => (changed.has(i) ? { type: b.type, data: changed.get(i), from: i } : { keep: i }));
@@ -13377,6 +13388,7 @@
         /* The list being edited: each item its block, where it came from (null: new), and whether it was changed. */
         let version = read.version;
         let items = read.blocks.map((b, i) => ({ ...b, from: i, changed: false }));
+        let base = read.blocks;
         let count0 = read.blocks.length; let on = -1; let commit = null;
         const doc = el('div', 'fb-doc'); doc.tabIndex = -1;
         const ask = el('div', 'edit-ask files-card callout confirm'); ask.hidden = true; ask.setAttribute('role', 'alertdialog');
@@ -13554,7 +13566,7 @@
             doc.replaceChildren(bubble); bubble.hidden = true;
             items.forEach((x, i) => {
                 const raw = x.type === 'raw';
-                const blk = el('div', `fb-blk${raw ? ' raw' : ''}${i === on ? ' on' : ''}${x.changed || x.from === null ? ' changed' : ''}`);
+                const blk = el('div', `fb-blk${raw ? ' raw' : ''}${i === on ? ' on' : ''}${x.changed || x.from === null ? ' changed' : ''}${x.ai ? ' ai' : ''}`);
                 blk.dataset.i = String(i);
                 const grip = el('span', 'fb-grip', '⋮⋮'); grip.setAttribute('aria-hidden', 'true'); grip.draggable = true;
                 grip.addEventListener('dragstart', (event) => { close(); dragged = i; event.dataTransfer.effectAllowed = 'move'; try { event.dataTransfer.setData('text/plain', String(i)); } catch { /* old browser */ } });
@@ -13613,7 +13625,9 @@
             placeCaret();
         }
         /* The list sent: { keep: i } for a block as read, its data with from: i when changed. */
-        async function saveNow() {
+        /* while saving, the file is not looked at for its AI's changes: the save's own would look like one */
+        async function saveNow(again = false) { following = true; try { return await saveOnce(again); } finally { following = false; } }
+        async function saveOnce(again) {
             close(); draw();
             const list = items.map((x) => ({ ...(x.from !== null && !x.changed ? { keep: x.from } : { type: x.type, data: x.data, ...(x.from !== null ? { from: x.from } : {}) }), ...(x.notesChanged || (x.from === null && x.notes?.length) ? { notes: x.notes ?? [] } : {}) }));
             ask.hidden = true;
@@ -13621,7 +13635,8 @@
             try {
                 const r = await fetch(`${API}/files/blocks?${query}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ version, list }) });
                 j = await r.json().catch(() => ({}));
-                if (r.status === 409 && j.kind === 'changed') { changedNow(); return; }
+                /* changed meanwhile (by its AI): its changes taken in when they touch no block changed here, and saved again */
+                if (r.status === 409 && j.kind === 'changed') { const now = again ? null : await fetch(`${API}/files/blocks?${query}`).then((x) => x.json()).catch(() => null); if (now?.blocks && merge(now)) return saveOnce(true); if (now?.blocks) conflict(now); else changedNow(); return; }
                 if (!r.ok) throw new Error(j.error || 'It could not be saved.');
             } catch (error) { tell(`${uiSaid('fed-not-saved', 'Not saved')}: ${error.message}`); return; }
             if (editing !== state) return;
@@ -13629,10 +13644,70 @@
             /* Read again: the blocks as the file now holds them, all unchanged. */
             try {
                 const r = await fetch(`${API}/files/blocks?${query}`); const again = await r.json();
-                if (r.ok) { version = again.version; items = again.blocks.map((b, i) => ({ ...b, from: i, changed: false })); count0 = again.blocks.length; on = Math.min(on, items.length - 1); }
+                if (r.ok) { version = again.version; base = again.blocks; items = again.blocks.map((b, i) => ({ ...b, from: i, changed: false })); count0 = again.blocks.length; on = Math.min(on, items.length - 1); }
             } catch { version = j.version; }
             told = uiSaid('fed-saved', 'Saved at {time}', { time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) });
             draw();
+        }
+        /* THE AI'S CHANGES FOLLOWED (04-12, batch 6): the file looked at every few seconds; what its AI changed comes in,
+           marked, wherever nothing was changed here; a block changed on both sides (or blocks added or taken away while
+           something is changed here) asks: Overwrite with mine, Save mine as a copy, or Load its version. */
+        const same = (a, b) => JSON.stringify([a?.type, a?.data, a?.notes ?? []]) === JSON.stringify([b?.type, b?.data, b?.notes ?? []]);
+        const touched = (x) => x.changed || x.notesChanged || x.pending;
+        function merge(now) {
+            const nb = now.blocks;
+            if (nb.length === base.length) {
+                const theirs = nb.map((b, k) => !same(b, base[k]));
+                if (items.some((x) => x.from !== null && touched(x) && theirs[x.from])) return false;
+                close();
+                for (const x of items) if (x.from !== null && theirs[x.from]) { const b = nb[x.from]; x.type = b.type; x.data = b.data; x.notes = b.notes; x.ai = true; }
+            } else {
+                if (changes() || items.some((x) => x.pending)) return false;
+                close();
+                items = nb.map((b, i) => ({ ...b, from: i, changed: false, ai: !base.some((o) => same(o, b)) })); count0 = nb.length; on = Math.min(on, items.length - 1);
+            }
+            base = nb; version = now.version; told = uiSaid('fed-ai-changed', 'Changed by its AI: shown'); draw(); count();
+            setTimeout(() => { for (const x of items) delete x.ai; for (const b of doc.querySelectorAll('.fb-blk.ai')) b.classList.remove('ai'); }, 6000);
+            return true;
+        }
+        let following = false; let clashing = false;
+        async function follow() {
+            if (following || clashing || editing !== state) return;
+            following = true;
+            try { const r = await fetch(`${API}/files/blocks?${query}`); const now = await r.json(); if (r.ok && now.version !== version && editing === state && !merge(now)) conflict(now); }
+            catch { /* looked at again later */ } finally { following = false; }
+        }
+        const watching = setInterval(() => { if (editing !== state || !doc.isConnected) clearInterval(watching); else if (!document.hidden) void follow(); }, 4000);
+        /* mine, as a list against the file `now`: what is the same there kept as it is, the rest written */
+        const mineAgainst = (now) => {
+            const used = new Set();
+            return items.map((x) => {
+                const k = now.blocks.findIndex((b, i) => !used.has(i) && same(b, x));
+                if (k >= 0) { used.add(k); return { keep: k }; }
+                if (x.type === 'raw') throw new Error(uiSaid('fed-raw-text', 'Edit it in Text'));
+                return { type: x.type, data: x.data, ...(x.notes?.length ? { notes: x.notes } : {}) };
+            });
+        };
+        function conflict(now) {
+            clashing = true; close();
+            ask.replaceChildren();
+            const send = async (copy) => {
+                try {
+                    const r = await fetch(`${API}/files/blocks?${query}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ version: now.version, list: mineAgainst(now), ...(copy ? { copy: true } : {}) }) });
+                    const j = await r.json().catch(() => ({}));
+                    if (!r.ok) throw new Error(j.error || 'It could not be saved.');
+                    ask.hidden = true; clashing = false; filesChanged = true;
+                    if (copy) { tell(uiSaid('fed-copied', 'Saved as {name}', { name: j.name })); return; }
+                    state.saved = ''; editing = null; void editBlocks(tab, inner, name);
+                } catch (error) { tell(`${uiSaid('fed-not-saved', 'Not saved')}: ${error.message}`); }
+            };
+            const over = el('button', '', uiSaid('fed-overwrite', 'Overwrite with mine')); over.type = 'button'; over.addEventListener('click', () => { void send(false); });
+            const copy = el('button', '', uiSaid('fed-copy', 'Save mine as a copy')); copy.type = 'button'; copy.addEventListener('click', () => { void send(true); });
+            const theirs = el('button', 'primary', uiSaid('fed-reload', 'Load its new version')); theirs.type = 'button';
+            theirs.addEventListener('click', () => { state.saved = state.area.value; editing = null; void editBlocks(tab, inner, name); });
+            const row = el('div', 'action-row'); row.append(over, copy, theirs);
+            ask.append(el('b', '', uiSaid('fed-both-changed', 'Its AI changed what you changed')), row); ask.hidden = false;
+            tell(uiSaid('fed-not-saved', 'Not saved'));
         }
         function changedNow() {
             ask.replaceChildren();
