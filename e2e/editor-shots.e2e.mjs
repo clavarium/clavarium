@@ -37,7 +37,7 @@ test('the block editor, pictured on three screens, light and dark', { skip: SKIP
         for (const [device, width, height] of [['ordi', 1280, 900], ['tablette', 820, 1180], ['telephone', 390, 844]]) {
             await me.page.setViewportSize({ width, height });
             await open();
-            await me.page.locator('.fb-doc .fb-blk').nth(1).click();
+            await me.page.locator('.fb-doc .fb-blk').nth(1).click({ position: { x: 40, y: 10 } });
             await me.page.waitForTimeout(400);
             const tag = scheme === 'light' ? 'clair' : 'sombre';
             await me.page.screenshot({ path: join(shots, `editeur-${device}-${tag}.png`) });
