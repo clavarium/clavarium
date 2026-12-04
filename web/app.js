@@ -13263,7 +13263,7 @@
         try { const r = await fetch(`${API}/files/view?${query}`); if (r.status === 403) { delete $('viewer').dataset.editing; return editBlocks(tab, inner, name); } } catch { /* tried again by the frame */ }
         modeSwitch('html', 'view', (m) => openEditor(tab, inner, name, m));
         let version = read.version; let blocks = read.blocks; const changed = new Map();
-        const WRITTEN = new Set(['header', 'paragraph', 'list']);
+        const WRITTEN = new Set(['header', 'paragraph', 'list', 'table']);
         /* the page runs as any page shown here (its own scripts, in a box that is nobody); the listener the server adds
            in it says what is typed, by message: only a written block of it, its text taken through the same reading */
         const frame = document.createElement('iframe'); frame.className = 'doc-frame fv-frame'; frame.setAttribute('sandbox', 'allow-scripts'); frame.title = name;
@@ -13333,6 +13333,8 @@
             if (!b || !WRITTEN.has(b.type)) return;
             let data;
             if (b.type === 'list') { if (!Array.isArray(m.items)) return; data = { ...b.data, items: m.items.slice(0, 1000).map(inline).filter((x) => x.trim()) }; }
+            /* a table's cells (04-12): written in the page; its rows and columns stay as they are */
+            else if (b.type === 'table') { if (!Array.isArray(m.cells)) return; data = { ...b.data, content: m.cells.slice(0, 500).map((r) => (Array.isArray(r) ? r.slice(0, 50).map((c) => inline(String(c))) : [])) }; }
             else { if (typeof m.html !== 'string') return; data = { ...b.data, text: inline(m.html) }; }
             if (JSON.stringify(data) === JSON.stringify(b.data)) changed.delete(i); else changed.set(i, data);
             told = ''; count();
