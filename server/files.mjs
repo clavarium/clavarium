@@ -528,6 +528,17 @@ const place=()=>{if(!on||!B)return;const r=on.getBoundingClientRect();if(r.botto
 const pick=(e)=>{if(on)on.classList.remove('folio-on');on=e;if(e)e.classList.add('folio-on');const b=bar();for(const x of b.children){x.dataset.sure='';x.textContent={copy:'⧉',up:'↑',down:'↓',remove:'✕'}[x.dataset.op];}place();};
 addEventListener('scroll',place,true);addEventListener('resize',place);
 const send=(e)=>{const i=Number(e.dataset.folio);tell(/^(UL|OL)$/.test(e.tagName)?{edit:i,items:[...e.children].filter((li)=>li.tagName==='LI').map((li)=>li.innerHTML)}:{edit:i,html:e.innerHTML});};
+const ren=(sel,attr,marks)=>{const els=[...document.querySelectorAll('['+sel+']')];if(els.length!==marks.length)return false;els.forEach((e,k)=>e.setAttribute(attr,String(marks[k])));return true;};
+const sib=(e,dir)=>{let x=e[dir];while(x&&!(x.hasAttribute&&x.hasAttribute('data-folio-box')))x=x[dir];return x;};
+addEventListener('message',(ev)=>{const d=ev.data;if(ev.source!==P||!d||d.folio!==1||typeof d.apply!=='string')return;
+const e=on;if(!e){tell({reload:1});return;}let now=e;
+if(d.apply==='copy'){const c=e.cloneNode(true);c.classList.remove('folio-on');e.after(c);now=c;}
+else if(d.apply==='up'){const x=sib(e,'previousElementSibling');if(x)x.before(e);}
+else if(d.apply==='down'){const x=sib(e,'nextElementSibling');if(x)x.after(e);}
+else if(d.apply==='remove'){e.remove();now=null;}
+if(!ren('data-folio','data-folio',d.marks||[])||!ren('data-folio-box','data-folio-box',d.boxes||[])){tell({reload:1});return;}
+T.clear();for(const [i,type] of d.types||[])for(const x of document.querySelectorAll('[data-folio="'+Number(i)+'"]'))T.set(x,type);
+if(now){now.scrollIntoView({block:'nearest'});pick(now);}else{on=null;if(B)B.style.display='none';}});
 addEventListener('message',(ev)=>{const d=ev.data;if(ev.source!==P||!d||d.folio!==1||!Array.isArray(d.writable))return;
 if(document.querySelector('[data-folio-box]'))addEventListener('pointerdown',(e)=>{if(B&&B.contains(e.target))return;const x=e.target.closest&&e.target.closest('[data-folio-box]');if(x)pick(x);else if(B){if(on)on.classList.remove('folio-on');on=null;B.style.display='none';}},true);
 if(Number.isInteger(d.show)&&d.show>=0){const x=document.querySelector('[data-folio-box="'+d.show+'"]');if(x){x.scrollIntoView({block:'center'});pick(x);}}

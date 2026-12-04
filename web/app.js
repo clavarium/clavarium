@@ -13282,6 +13282,7 @@
             }
             if (m.save) { void saveNow(); return; }
             if (Number.isInteger(m.box) && ['copy', 'up', 'down', 'remove'].includes(m.op)) { void boxNow(m.box, m.op); return; }
+            if (m.reload) { void load(); return; }
             const i = m.edit; const b = Number.isInteger(i) ? blocks[i] : null;
             if (!b || !WRITTEN.has(b.type)) return;
             let data;
@@ -13302,11 +13303,19 @@
                 const j = await r.json().catch(() => ({}));
                 if (r.status === 409 && j.kind === 'changed') { changedNow(); return; }
                 if (!r.ok) throw new Error(j.error || 'It could not be saved.');
-                filesChanged = true; shown = j.box ?? -1;
+                filesChanged = true;
                 const again = await (await fetch(`${API}/files/blocks?${query}`)).json(); version = again.version; blocks = again.blocks;
             } catch (error) { told = `${uiSaid('fed-not-saved', 'Not saved')}: ${error.message}`; count(); return; }
             if (editing !== state) return;
-            await load();
+            /* done in the page as it is shown (its slide, its scroll kept): the box copied, moved or removed there, its marks
+               numbered as the file's new view numbers them; shown again only if they do not match */
+            try {
+                const view = await (await fetch(`${API}/files/view?${query}`)).text();
+                const d = new DOMParser().parseFromString(view, 'text/html');
+                const marks = [...d.querySelectorAll('[data-folio]')].map((x) => Number(x.dataset.folio));
+                const boxes = [...d.querySelectorAll('[data-folio-box]')].map((x) => Number(x.dataset.folioBox));
+                frame.contentWindow.postMessage({ folio: 1, apply: op, marks, boxes, types: blocks.map((b, i) => [i, b.type]).filter(([, t]) => WRITTEN.has(t)) }, '*');
+            } catch { await load(); }
             told = uiSaid('fed-saved', 'Saved at {time}', { time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) });
             count();
         }

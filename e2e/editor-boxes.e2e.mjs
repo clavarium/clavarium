@@ -7,7 +7,7 @@ import { mkdirSync, writeFileSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { bench, SKIP } from './bench.mjs';
 
-const PAGE = '<!doctype html>\n<html><head><style>.cards{display:flex;gap:8px}.card{border:1px solid #ccc;padding:8px}</style></head>\n<body>\n<h1>Offre</h1>\n<div class="cards">\n  <div class="card"><h3>Un</h3><p>premier</p></div>\n  <div class="card"><h3>Deux</h3><p>second</p></div>\n</div>\n</body>\n</html>\n';
+const PAGE = '<!doctype html>\n<html><head><style>.cards{display:flex;gap:8px}.card{border:1px solid #ccc;padding:8px}</style></head>\n<body>\n<h1>Offre</h1>\n<div class="cards">\n  <div class="card"><h3>Un</h3><p>premier</p></div>\n  <div class="card"><h3>Deux</h3><p>second</p></div>\n</div>\n<script>document.body.dataset.run = String(Math.random());</script>\n</body>\n</html>\n';
 
 test('macro-blocks: a card copied, moved, removed from its page', { skip: SKIP }, async (t) => {
     const b = await bench(t); const me = await b.person();
@@ -21,6 +21,8 @@ test('macro-blocks: a card copied, moved, removed from its page', { skip: SKIP }
     const frame = me.page.frameLocator('iframe[sandbox="allow-scripts"]');
     await me.until('its page', async () => (await frame.locator('[contenteditable="true"]').count()) === 5);
     const op = async (o) => frame.locator(`#folio-bar button[data-op="${o}"]`).click();
+    /* the page is never loaded again: the same run of its script throughout (its slide, its scroll kept) */
+    const run = await frame.locator('body').getAttribute('data-run');
     /* the first card chosen: its bar; copied */
     await frame.locator('.card p', { hasText: 'premier' }).click();
     await me.until('its bar', async () => frame.locator('#folio-bar').isVisible());
@@ -37,5 +39,11 @@ test('macro-blocks: a card copied, moved, removed from its page', { skip: SKIP }
     assert.equal((readFileSync(file, 'utf8').match(/premier/g) ?? []).length, 2, 'not on the first touch');
     await op('remove');
     await me.until('removed', async () => readFileSync(file, 'utf8') === PAGE);
+    assert.equal(await frame.locator('body').getAttribute('data-run'), run, 'not loaded again');
+    assert.equal(await frame.locator('.card').count(), 2);
+    /* still edited where it is, its marks matching the file: « second » written and saved */
+    await frame.locator('.card p', { hasText: 'second' }).click(); await me.page.keyboard.press('End'); await me.page.keyboard.type('!');
+    await me.page.locator('#edit-save').click();
+    await me.until('saved', async () => readFileSync(file, 'utf8').includes('<p>second!</p>'));
     assert.deepEqual(me.errors, []);
 });
