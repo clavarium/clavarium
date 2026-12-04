@@ -458,6 +458,43 @@ export async function saveBlocks(root, relative, { version, list } = {}, ok = ()
     return { ...saved, version: textVersion(next) };
 }
 
+/* REQUESTS TO THE AI ON A FILE (04-12, batch 5): « ✨ » on a selection in the editor: what to do, on which words of which
+   block. Kept beside the file, never in it (« .NAME.asks.json », hidden): [{ id, block, quote, text, at, done }];
+   the page also writes it in the conversation's chat, for its AI. Marked done (or opened again) by the person. */
+const asksOf = (at) => join(at.parent, `.${at.name}.asks.json`);
+async function asksRead(at) {
+    try { const list = JSON.parse(readFileSync(asksOf(at), 'utf8')); return Array.isArray(list) ? list : []; } catch { return []; }
+}
+export async function readAsks(root, relative) {
+    const at = await regular(root, relative);
+    return { asks: await asksRead(at) };
+}
+export async function saveAsk(root, relative, body = {}) {
+    const at = await regular(root, relative);
+    if (!blockFormat(at.name)) throw new Refusal(415, 'This file is not edited by blocks.');
+    const list = await asksRead(at);
+    const str = (x, most) => (typeof x === 'string' ? x.trim().slice(0, most) : '');
+    let one;
+    if (typeof body.id === 'string') {
+        one = list.find((x) => x.id === body.id);
+        if (!one) throw new Refusal(404, 'No such request.');
+        if (typeof body.done !== 'boolean') throw new Refusal(400, 'A request is marked done or not (done: true or false).');
+        one.done = body.done;
+    } else {
+        const text = str(body.text, 4000);
+        if (!text) throw new Refusal(400, 'Say what the AI should do.');
+        if (!Number.isInteger(body.block) || body.block < 0) throw new Refusal(400, 'A request is about a block (its place).');
+        if (list.length >= 500) throw new Refusal(409, 'This file has 500 requests: mark some done and remove them first.');
+        one = { id: randomBytes(4).toString('hex'), block: body.block, quote: str(body.quote, 1000), text, at: new Date().toISOString(), done: false };
+        list.push(one);
+    }
+    const partial = join(at.parent, `.${at.name}.asks.${randomBytes(4).toString('hex')}.saving`);
+    const handle = await open(partial, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o644);
+    try { await handle.writeFile(`${JSON.stringify(list, null, 1)}\n`); } finally { await handle.close(); }
+    try { await still(at.base, at.parent); await rename(partial, asksOf(at)); } catch (error) { await unlink(partial).catch(() => {}); throw error; }
+    return { ask: one };
+}
+
 /* A REPEATED BOX OF A PAGE (04-12, « macro-blocks »): a card, a slide copied, moved before or after its neighbour of
    the same kind, or removed, in Page mode; Folio does it (applyBox), the rest of the file byte for byte. */
 export async function saveBox(root, relative, { version, box, op } = {}, ok = () => {}) {
@@ -609,7 +646,7 @@ export async function keepAttached(root, relative) {
     throw new Refusal(409, 'No free name for the copy.');
 }
 
-export const CHANGE_ROUTES = ['/files/thumb', '/files/text', '/files/blocks', '/files/view', '/files/boxes', '/files/save', '/files/make', '/files/rename', '/files/move', '/files/remove', '/files/taken', '/files/keep'];
+export const CHANGE_ROUTES = ['/files/thumb', '/files/text', '/files/blocks', '/files/view', '/files/boxes', '/files/asks', '/files/save', '/files/make', '/files/rename', '/files/move', '/files/remove', '/files/taken', '/files/keep'];
 export async function changeRoute(method, route, params, request, folder, ok = () => {}, { offline = false } = {}) {
     if (!CHANGE_ROUTES.includes(route)) return undefined;
     const p = params.get('p') ?? '';
@@ -621,6 +658,7 @@ export async function changeRoute(method, route, params, request, folder, ok = (
     }
     if (method === 'GET' && route === '/files/text') return [200, await readText(folder(), p)];
     if (method === 'GET' && route === '/files/blocks') return [200, await readBlocks(folder(), p)];
+    if (method === 'GET' && route === '/files/asks') return [200, await readAsks(folder(), p)];
     if (method === 'GET' && route === '/files/view') {
         /* the page runs its scripts, as a page shown here does: never for a conversation that is offline */
         if (offline) throw new Refusal(403, 'This conversation is offline: its pages are shown as text, not run.');
@@ -642,6 +680,7 @@ export async function changeRoute(method, route, params, request, folder, ok = (
     if (!body || typeof body !== 'object') body = {};
     const root = folder('write');
     if (route === '/files/blocks') return [200, await saveBlocks(root, p, { version: body.version, list: body.list }, ok)];
+    if (route === '/files/asks') return [200, await saveAsk(root, p, body)];
     if (route === '/files/boxes') return [200, await saveBox(root, p, { version: body.version, box: body.box, op: body.op }, ok)];
     if (route === '/files/make') return [201, await make(root, p, String(body.name ?? ''), body.folder === true)];
     if (route === '/files/keep') return [201, await keepAttached(root, p)];
