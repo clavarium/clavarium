@@ -86,13 +86,15 @@ test('an HTML page edited where it is seen: it runs as it is (its button, its ke
     await me.until('its pencil', async () => me.page.locator('#preview-edit').isVisible());
     await me.page.locator('#preview-edit').click();
     const view = me.page.frameLocator('.fv-frame');
-    await me.until('the page, its blocks writable', async () => (await view.locator('[contenteditable=true]').count().catch(() => 0)) === 3);
+    await me.until('the page, its blocks writable', async () => (await view.locator('[contenteditable=true]').count().catch(() => 0)) === 4);
     assert.equal(await me.page.locator('.edit-mode button[data-mode=view]').getAttribute('aria-pressed'), 'true');
     /* the page ran, as it is; its scripts could not reach this site's page */
     assert.equal(await view.locator('body').getAttribute('data-ran'), '1');
     assert.equal(await view.locator('body').getAttribute('data-reach'), 'no');
-    /* the title holds a coloured word: seen, not written */
-    assert.equal(await view.locator('h1').getAttribute('contenteditable'), null);
+    /* the title holds a coloured word: written, the word keeping its look */
+    await view.locator('h1 .k').click();
+    await view.locator('h1 .k').evaluate((e) => { const d = e.ownerDocument; const r = d.createRange(); r.selectNodeContents(e.firstChild); r.collapse(false); const s = d.getSelection(); s.removeAllRanges(); s.addRange(r); });
+    await me.page.keyboard.type(' neuf');
     /* typed in: a space or an arrow stays in the text, the page's own keys do not turn the slide */
     await view.locator('p.sub').click(); await me.page.keyboard.press('End'); await me.page.keyboard.type(' demain'); await me.page.keyboard.press('ArrowRight');
     assert.equal(await view.locator('p.sub').isVisible(), true);
@@ -100,11 +102,11 @@ test('an HTML page edited where it is seen: it runs as it is (its button, its ke
     await view.locator('#next').click();
     await me.until('its second slide', async () => view.locator('h2').isVisible());
     await view.locator('ul.big li').nth(1).click(); await me.page.keyboard.press('End'); await me.page.keyboard.type(' valides');
-    await me.until('two blocks changed', async () => /2 blocks changed/.test(await me.page.locator('#edit-info').innerText()));
+    await me.until('three blocks changed', async () => /3 blocks changed/.test(await me.page.locator('#edit-info').innerText()));
     await me.page.locator('#edit-save').click();
     await me.until('saved', async () => /Saved/.test(await me.page.locator('#edit-info').innerText()));
     const text = readFileSync(file, 'utf8');
-    assert.equal(text, deck.replace('<p class="sub">Où on va</p>', '<p class="sub">Où on va demain</p>').replace('<ul class="big">\n<li><b>Hybride</b> : intrusion</li>\n<li>Droits</li>\n</ul>', '<ul class="big">\n  <li><strong>Hybride</strong> : intrusion</li>\n  <li>Droits valides</li>\n</ul>'));
+    assert.equal(text, deck.replace('<h1>Vision <span class="k">produit</span></h1>', '<h1>Vision <span class="k">produit neuf</span></h1>').replace('<p class="sub">Où on va</p>', '<p class="sub">Où on va demain</p>').replace('<ul class="big">\n<li><b>Hybride</b> : intrusion</li>\n<li>Droits</li>\n</ul>', '<ul class="big">\n  <li><strong>Hybride</strong> : intrusion</li>\n  <li>Droits valides</li>\n</ul>'));
     /* saved, the page stays where it was: its second slide */
     assert.equal(await view.locator('h2').isVisible(), true);
     /* Ctrl+S from inside the page saves too */
@@ -112,5 +114,14 @@ test('an HTML page edited where it is seen: it runs as it is (its button, its ke
     await me.until('one block changed', async () => /1 block changed/.test(await me.page.locator('#edit-info').innerText()));
     await me.page.keyboard.press('Control+s');
     await me.until('saved again', async () => readFileSync(file, 'utf8').includes('Droits valides!'));
+    /* the Blocks view keeps the coloured word too: shown as its text, written back as it was */
+    await me.page.locator('.edit-mode button[data-mode=blocks]').click();
+    await me.until('its blocks', async () => (await me.page.locator('.fb-doc .fb-blk').count()) > 3);
+    await me.page.locator('.fb-doc .fb-blk').first().click();
+    const title = me.page.locator('.fb-blk.on .fb-live');
+    assert.equal(await title.innerText(), 'Vision produit neuf');
+    await title.press('End'); await me.page.keyboard.type(' 2027');
+    await me.page.locator('#edit-save').click();
+    await me.until('the title saved, its word kept', async () => /<h1>Vision <span class="k">produit neuf(<\/span> 2027| 2027<\/span>)<\/h1>/.test(readFileSync(file, 'utf8')));
     assert.deepEqual(me.errors, []);
 });
