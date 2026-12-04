@@ -13110,6 +13110,9 @@
     }
     /* The rich blocks of Folio: one item a line, its fields split by « | ». */
     const ITEM_FIELDS = { chiffres: ['valeur', 'libelle'], frise: ['date', 'texte'], cartes: ['icone', 'titre', 'texte', 'lien'] };
+    /* The blocks of text whose type can be changed, and their names. */
+    const RETYPE = new Set(['paragraph', 'header', 'quote', 'list']);
+    const RETYPE_NAMES = [['paragraph', 'fed-add-p', 'Paragraph'], ['header', 'fed-add-h', 'Heading'], ['quote', 'fed-add-quote', 'Quote'], ['list', 'fed-add-list', 'List']];
     const ADDABLE = [['paragraph', 'fed-add-p', 'Paragraph', { text: '' }], ['header', 'fed-add-h', 'Heading', { text: '', level: 2 }], ['list', 'fed-add-list', 'List', { style: 'unordered', items: [] }],
         ['formule', 'fed-add-math', 'Formula', { tex: '' }], ['image', 'fed-add-img', 'Image', { chemin: '', alt: '', legende: '' }], ['quote', 'fed-add-quote', 'Quote', { text: '', caption: '' }],
         ['table', 'fed-add-table', 'Table', { withHeadings: true, content: [['', '']] }], ['delimiter', 'fed-add-hr', 'Separator', {}], ['chiffres', 'fed-add-figures', 'Key figures', { items: [] }],
@@ -13187,8 +13190,27 @@
         if (b.type === 'formule') { const t = area(d.tex, 'LaTeX'); t.classList.add('mono'); return () => ({ ...d, tex: t.value }); }
         if (b.type === 'image') { const c = input(d.chemin, uiSaid('fed-path', 'File or address')); const a = input(d.alt, uiSaid('fed-alt', 'Description')); const l = input(d.legende, uiSaid('fed-caption', 'Caption')); return () => ({ ...d, chemin: c.value, alt: a.value, legende: l.value }); }
         if (b.type === 'table') {
-            const t = area((d.content ?? []).map((r) => r.join(' | ')).join('\n'), uiSaid('fed-cells', 'One row a line, cells split by |'), 4);
-            return () => ({ ...d, content: t.value.split('\n').filter((x) => x.trim()).map((r) => r.split('|').map((c) => c.trim())) });
+            /* a grid (03-12, batch 3): each cell written where it reads; a row or a column added or taken away */
+            let rows = (d.content?.length ? d.content : [['', '']]).map((r) => [...r]);
+            let heads = d.withHeadings !== false;
+            const grid = el('table', 'fb-grid');
+            const read = () => { rows = [...grid.rows].map((tr) => [...tr.cells].map((c) => htmlInline(c))); };
+            const paint = () => {
+                grid.replaceChildren();
+                rows.forEach((r, k) => { const tr = el('tr'); for (const c of r) { const td = el(k === 0 && heads ? 'th' : 'td', 'fb-live'); td.contentEditable = 'true'; td.innerHTML = mdInline(c, true); tr.append(td); } grid.append(tr); });
+            };
+            paint(); form.append(grid);
+            const bar = el('div', 'fb-gridbar');
+            const act = (label, title, fn) => { const x = el('button', '', label); x.type = 'button'; x.title = title; x.setAttribute('aria-label', title); x.addEventListener('click', (event) => { event.stopPropagation(); read(); fn(); paint(); form.dispatchEvent(new Event('input', { bubbles: true })); }); bar.append(x); };
+            act(`+ ${uiSaid('fed-row', 'Row')}`, uiSaid('fed-row-add', 'Add a row'), () => rows.push(rows[0].map(() => '')));
+            act(`+ ${uiSaid('fed-col', 'Column')}`, uiSaid('fed-col-add', 'Add a column'), () => rows.forEach((r) => r.push('')));
+            act(`− ${uiSaid('fed-row', 'Row')}`, uiSaid('fed-row-del', 'Remove the last row'), () => { if (rows.length > 1) rows.pop(); });
+            act(`− ${uiSaid('fed-col', 'Column')}`, uiSaid('fed-col-del', 'Remove the last column'), () => { if (rows[0].length > 1) rows.forEach((r) => r.pop()); });
+            const hl = el('label', 'fb-heads'); const hc = el('input'); hc.type = 'checkbox'; hc.checked = heads;
+            hc.addEventListener('change', () => { read(); heads = hc.checked; paint(); });
+            hl.append(hc, document.createTextNode(` ${uiSaid('fed-heads', 'Header row')}`)); bar.append(hl);
+            form.append(bar);
+            return () => { read(); return { ...d, withHeadings: heads, content: rows }; };
         }
         if (b.type === 'bouton') {
             const t = input(d.texte, uiSaid('fed-add-button', 'Button')); const l = input(d.lien, uiSaid('fed-link', 'Link'));
@@ -13387,6 +13409,33 @@
         const splitAfter = (i, text) => { close(); items.splice(i + 1, 0, { type: 'paragraph', data: { text }, from: null, changed: true }); on = i + 1; told = ''; caretAt = { start: true }; draw(); };
         const move = (i, j) => { close(); if (j < 0 || j >= items.length) return; const [x] = items.splice(i, 1); items.splice(j, 0, x); on = j; told = ''; draw(); };
         let dragged = -1;
+        /* The chips of the blocks one can add at `at`; the rarer ones behind « … ». Folded behind « ＋ » under a block. */
+        const addMenu = (at, folded) => {
+            const add = el('div', `fb-add${folded ? ' fb-plus' : ''}`);
+            ADDABLE.forEach(([type, key, label, data], k) => {
+                const b = el('button', k > 4 ? 'more' : 'chip', `+ ${uiSaid(key, label)}`); b.type = 'button'; b.hidden = folded || k > 4;
+                b.addEventListener('click', (event) => { event.stopPropagation(); close(); items.splice(at, 0, { type, data: structuredClone(data), from: null, changed: true }); on = at; told = ''; caretAt = { start: true }; draw(); doc.querySelector('.fb-blk.on :is(.fb-live, textarea, input)')?.focus(); });
+                add.append(b);
+            });
+            const more = el('button', 'fb-more', '…'); more.type = 'button'; more.title = uiSaid('fed-more', 'More blocks'); more.setAttribute('aria-label', more.title); more.hidden = folded;
+            more.addEventListener('click', (event) => { event.stopPropagation(); for (const b of add.querySelectorAll('.more')) b.hidden = false; more.remove(); });
+            add.append(more);
+            if (folded) {
+                const plus = el('button', 'fb-plus-btn', '＋'); plus.type = 'button'; plus.title = uiSaid('fed-add-here', 'Add a block here'); plus.setAttribute('aria-label', plus.title);
+                plus.addEventListener('click', (event) => { event.stopPropagation(); plus.remove(); for (const b of add.querySelectorAll('.chip')) b.hidden = false; more.hidden = false; });
+                add.prepend(plus);
+            }
+            return add;
+        };
+        /* A block of text made another: its text kept; a list made of lines, and back, one block a line. */
+        const retype = (i, type) => {
+            close(); const x = items[i]; if (!x || x.type === type) return;
+            const texts = x.type === 'list' ? (x.data.items ?? []).map((it) => (typeof it === 'string' ? it : it?.content ?? '')) : [x.data.text ?? ''];
+            const made = type === 'list' ? [{ style: 'unordered', items: texts.filter((t) => t.trim()) }]
+                : texts.map((text) => (type === 'header' ? { text: text.replace(/\\\n/g, ' '), level: 2 } : type === 'quote' ? { text, caption: '' } : { text }));
+            const blocks = made.map((data, k) => ({ type, data, from: k ? null : x.from, changed: true }));
+            items.splice(i, 1, ...blocks); on = i; told = ''; draw();
+        };
         function draw() {
             doc.replaceChildren();
             items.forEach((x, i) => {
@@ -13399,6 +13448,15 @@
                 blk.addEventListener('dragleave', () => blk.classList.remove('drop'));
                 blk.addEventListener('drop', (event) => { event.preventDefault(); const from = dragged; dragged = -1; if (from >= 0 && from !== i) move(from, i); });
                 grip.addEventListener('dragend', () => { dragged = -1; });
+                /* by finger (03-12, batch 3): the grip followed with pointer events; the block under the finger marked, dropped there */
+                grip.addEventListener('pointerdown', (event) => {
+                    if (event.pointerType === 'mouse') return;
+                    event.preventDefault(); close(); try { grip.setPointerCapture(event.pointerId); } catch { /* followed on the grip anyway */ } let over = -1;
+                    const at = (e) => document.elementFromPoint(e.clientX, e.clientY)?.closest?.('.fb-doc .fb-blk');
+                    const moveTo = (e) => { const t = at(e); for (const b of doc.querySelectorAll('.fb-blk.drop')) b.classList.remove('drop'); over = t ? Number(t.dataset.i) : -1; if (t && over !== i) t.classList.add('drop'); };
+                    const end = (e) => { grip.removeEventListener('pointermove', moveTo); grip.removeEventListener('pointerup', end); grip.removeEventListener('pointercancel', end); for (const b of doc.querySelectorAll('.fb-blk.drop')) b.classList.remove('drop'); if (e.type === 'pointerup' && over >= 0 && over !== i) move(i, over); };
+                    grip.addEventListener('pointermove', moveTo); grip.addEventListener('pointerup', end); grip.addEventListener('pointercancel', end);
+                });
                 blk.append(grip);
                 if (i === on && !raw) {
                     const form = el('div', 'fb-form');
@@ -13412,22 +13470,24 @@
                     tool('↓', uiSaid('fed-down', 'Move down'), () => move(i, i + 1)).disabled = i === items.length - 1;
                     tool('✕', uiSaid('fed-delete', 'Delete block'), () => { commit = null; items.splice(i, 1); on = Math.min(i, items.length - 1); told = ''; draw(); });
                     if (raw) tools.prepend(el('small', 'hint', uiSaid('fed-raw-text', 'Edit it in Text')));
+                    /* its type changed (03-12, batch 3): a heading, a paragraph, a quote, a list -- the text kept */
+                    if (RETYPE.has(x.type)) {
+                        const kind = el('select', 'fb-type'); kind.setAttribute('aria-label', uiSaid('fed-type', 'Type'));
+                        for (const [t, key, label] of RETYPE_NAMES) { const o = el('option', '', uiSaid(key, label)); o.value = t; kind.append(o); }
+                        kind.value = x.type;
+                        kind.addEventListener('click', (event) => event.stopPropagation());
+                        kind.addEventListener('change', () => retype(i, kind.value));
+                        tools.prepend(kind);
+                    }
                     blk.append(tools);
                 }
                 blk.addEventListener('click', (event) => { if (on !== i) { caretAt = { x: event.clientX, y: event.clientY }; select(i); } });
                 doc.append(blk);
+                /* « ＋ » under the block chosen (03-12, batch 3): its menu of blocks, one added right after it */
+                if (i === on) doc.append(addMenu(i + 1, true));
             });
-            /* « + » chips: a block after the one selected (at the end when none is); the rarer ones behind « … ». */
-            const add = el('div', 'fb-add');
-            ADDABLE.forEach(([type, key, label, data], k) => {
-                const b = el('button', k > 4 ? 'more' : '', `+ ${uiSaid(key, label)}`); b.type = 'button'; b.hidden = k > 4;
-                b.addEventListener('click', () => { close(); const at = on >= 0 ? on + 1 : items.length; items.splice(at, 0, { type, data: structuredClone(data), from: null, changed: true }); on = at; told = ''; draw(); doc.querySelector('.fb-blk.on :is(textarea, input)')?.focus(); });
-                add.append(b);
-            });
-            const more = el('button', '', '…'); more.type = 'button'; more.title = uiSaid('fed-more', 'More blocks'); more.setAttribute('aria-label', more.title);
-            more.addEventListener('click', () => { for (const b of add.querySelectorAll('.more')) b.hidden = false; more.remove(); });
-            add.append(more);
-            doc.append(add);
+            /* at the end: the same chips, a block added at the end */
+            doc.append(addMenu(items.length, false));
             const pend = () => { const x = items[on]; if (x && commit) x.pending = JSON.stringify(commit()) !== JSON.stringify(x.data); told = ''; count(); };
             doc.querySelector('.fb-blk.on')?.addEventListener('input', pend);
             doc.querySelector('.fb-blk.on')?.addEventListener('change', pend);
@@ -13481,6 +13541,13 @@
             if (!f || !x || event.isComposing) return;
             const sel = getSelection(); if (!sel.rangeCount) return;
             const range = sel.getRangeAt(0);
+            /* a table's cell: Enter goes to the cell below (a new row at the end), never a line inside the cell */
+            if (event.key === 'Enter' && x.type === 'table' && f.matches('td, th')) {
+                event.preventDefault();
+                const tr = f.parentElement; const k = f.cellIndex; const below = tr.nextElementSibling;
+                if (below) { const c = below.cells[k]; c?.focus(); if (c) { const r = document.createRange(); r.selectNodeContents(c); r.collapse(false); sel.removeAllRanges(); sel.addRange(r); } }
+                return;
+            }
             /* Enter in a heading, a paragraph or a quote's text: what follows the caret goes to a new paragraph. */
             if (event.key === 'Enter' && !event.shiftKey && (TEXTY.has(x.type) || (x.type === 'quote' && !f.classList.contains('fb-cap')))) {
                 event.preventDefault();

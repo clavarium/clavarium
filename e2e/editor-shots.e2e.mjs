@@ -39,8 +39,18 @@ test('the block editor, pictured on three screens, light and dark', { skip: SKIP
             await open();
             await me.page.locator('.fb-doc .fb-blk').nth(1).click();
             await me.page.waitForTimeout(400);
-            await me.page.screenshot({ path: join(shots, `editeur-${device}-${scheme === 'light' ? 'clair' : 'sombre'}.png`) });
+            const tag = scheme === 'light' ? 'clair' : 'sombre';
+            await me.page.screenshot({ path: join(shots, `editeur-${device}-${tag}.png`) });
+            /* batch 3: the « ＋ » under the block opened; the table written in its cells */
+            await me.page.locator('.fb-plus .fb-plus-btn').click();
+            await me.page.waitForTimeout(200);
+            await me.page.screenshot({ path: join(shots, `editeur-${device}-${tag}-plus.png`) });
+            await me.page.locator('.fb-doc .fb-blk', { has: me.page.locator('table') }).first().click();
+            await me.page.locator('.fb-blk.on .fb-grid').scrollIntoViewIfNeeded();
+            await me.page.waitForTimeout(300);
+            await me.page.screenshot({ path: join(shots, `editeur-${device}-${tag}-tableau.png`) });
             await me.page.locator('#edit-cancel').click();
+            await me.page.locator('.edit-ask button', { hasText: /Discard|Drop|Leave/ }).click().catch(() => {});
             await me.page.locator('#preview-close').click().catch(() => {});
         }
     }
