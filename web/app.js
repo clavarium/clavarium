@@ -13313,7 +13313,7 @@
                 const again = await (await fetch(`${API}/files/blocks?${query}`)).json(); version = again.version; blocks = again.blocks;
             } catch (error) { told = `${uiSaid('fed-not-saved', 'Not saved')}: ${error.message}`; count(); return false; }
             told = uiSaid('fed-saved', 'Saved at {time}', { time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) });
-            count(); paintNotes(); return true;
+            count(); paintNotes(); lastView = await viewNow(); return true;
         }
         const writeOne = (label, done) => {
             const f = el('form', 'fb-note-new'); const t = el('input'); t.placeholder = label; t.setAttribute('aria-label', label); t.maxLength = 4000;
@@ -13371,11 +13371,14 @@
             if (event.source !== frame.contentWindow || event.data?.folio !== 1) return;
             const m = event.data;
             if (m.ready) {
-                frame.contentWindow.postMessage({ folio: 1, writable: blocks.map((b, i) => [i, b.type]).filter(([, t]) => WRITTEN.has(t)), show: shown }, '*');
+                frame.contentWindow.postMessage({ folio: 1, writable: blocks.map((b, i) => [i, b.type]).filter(([, t]) => WRITTEN.has(t)), show: shown, place }, '*');
+                place = null;
                 paintNotes();
                 shown = -1;
                 ready?.(); return;
             }
+            if (m.place) { placed?.(m.place); placed = null; return; }
+            if (typeof m.morphed === 'boolean') { morphed?.(m.morphed); morphed = null; return; }
             if (m.save) { void saveNow(); return; }
             if (Number.isInteger(m.box) && ['copy', 'up', 'down', 'remove'].includes(m.op)) { void boxNow(m.box, m.op); return; }
             if (m.reload) { void load(); return; }
@@ -13411,6 +13414,7 @@
                numbered as the file's new view numbers them; shown again only if they do not match */
             try {
                 const view = await (await fetch(`${API}/files/view?${query}`)).text();
+                lastView = view;
                 const d = new DOMParser().parseFromString(view, 'text/html');
                 const marks = [...d.querySelectorAll('[data-folio]')].map((x) => Number(x.dataset.folio));
                 const boxes = [...d.querySelectorAll('[data-folio-box]')].map((x) => Number(x.dataset.folioBox));
@@ -13420,8 +13424,13 @@
             told = uiSaid('fed-saved', 'Saved at {time}', { time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) });
             count();
         }
-        const load = () => new Promise((done) => { ready = done; frame.onload = () => setTimeout(done, 3000); frame.src = `${API}/files/view?${query}&at=${Date.now()}`; });
+        /* shown again where it was (04-12): its scroll and its slide asked first, given back when it is ready */
+        let place = null; let placed = null; let lastView = null;
+        const viewNow = async () => { try { const r = await fetch(`${API}/files/view?${query}`); return r.ok ? await r.text() : null; } catch { return null; } };
+        const where = () => new Promise((done) => { placed = done; try { frame.contentWindow?.postMessage({ folio: 1, where: 1 }, '*'); } catch { /* not ready */ } setTimeout(() => done(null), 400); });
+        const load = async () => { place = frame.src ? await where() : null; placed = null; return new Promise((done) => { ready = done; frame.onload = () => setTimeout(done, 3000); frame.src = `${API}/files/view?${query}&at=${Date.now()}`; }); };
         await load();
+        lastView = await viewNow();
         count();
         /* its AI's changes (04-12, batch 6): the page shown again when nothing is changed here; otherwise asked at saving */
         let looking = false;
@@ -13431,9 +13440,23 @@
             looking = true;
             try {
                 const r = await fetch(`${API}/files/blocks?${query}`); const now = await r.json();
-                if (r.ok && now.version !== version && !changed.size && editing === state) { version = now.version; blocks = now.blocks; await load(); told = uiSaid('fed-ai-changed', 'Changed by its AI: shown'); count(); }
+                if (r.ok && now.version !== version && !changed.size && editing === state) {
+                    version = now.version; blocks = now.blocks;
+                    if (!(await inPlace())) await load();
+                    paintNotes(); told = uiSaid('fed-ai-changed', 'Changed by its AI: shown'); count();
+                }
             } catch { /* looked at again later */ } finally { looking = false; }
         }, 4000);
+        /* ITS AI'S CHANGE PUT IN PLACE (04-12): when only the text of written blocks changed (the rest of the file the same,
+           its notes aside), that text is replaced in the page as it is shown: nothing else of it moves (its slide, an open
+           tab, its scroll). Anything else changed: shown again, where it was. */
+        let morphed = null;
+        async function inPlace() {
+            const before = lastView; const after = await viewNow(); lastView = after;
+            if (!before || !after || !frame.contentWindow) return false;
+            const types = blocks.map((b, i) => [i, b.type]).filter(([, t]) => WRITTEN.has(t));
+            return new Promise((done) => { morphed = done; frame.contentWindow.postMessage({ folio: 1, morph: [before, after], types }, '*'); setTimeout(() => { morphed = null; done(false); }, 3000); });
+        }
         async function saveNow() {
             if (!changed.size) return;
             const list = blocks.map((b, i) => (changed.has(i) ? { type: b.type, data: changed.get(i), from: i } : { keep: i }));
@@ -13452,6 +13475,7 @@
             /* the page already shows what was typed: it stays as it is (its slide, its place), unless the blocks moved */
             changed.clear();
             if (blocks.length !== had) await load(); else paintNotes();
+            lastView = await viewNow();
             told = uiSaid('fed-saved', 'Saved at {time}', { time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) });
             count();
         }

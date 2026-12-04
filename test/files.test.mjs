@@ -328,7 +328,9 @@ test('files: requests to the AI kept beside a file, never in it; marked done', a
 test('files: the listener put in a page is a script that runs (no quote left unescaped in it)', async () => {
     const { VIEW_LISTENER } = await import('../server/files.mjs');
     assert.match(VIEW_LISTENER, /^<script>[\s\S]*<\/script>$/);
-    assert.doesNotThrow(() => new Function(VIEW_LISTENER.slice('<script>'.length, -'</script>'.length)));
+    const scripts = VIEW_LISTENER.slice('<script>'.length, -'</script>'.length).split('</script><script>');
+    assert.equal(scripts.length, 2, 'the morph, then the listener');
+    for (const code of scripts) assert.doesNotThrow(() => new Function(code));
 });
 
 test("files: a page's notes kept beside it by block id; they follow a block moved; a new noted block gets an id", async () => {
