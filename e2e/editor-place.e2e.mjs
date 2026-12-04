@@ -12,7 +12,7 @@ const DECK = `<!doctype html>\n<html><head><style>.slide{display:none;height:90v
 const S=[...document.querySelectorAll('.slide')];let i=0;
 function go(k){i=Math.max(0,Math.min(S.length-1,k));S.forEach((s,j)=>s.classList.toggle('on',j===i));document.getElementById('c').textContent=(i+1)+' / '+S.length}
 document.getElementById('n').onclick=()=>go(i+1);
-document.addEventListener('keydown',e=>{if(e.key==='ArrowRight')go(i+1);if(e.key==='ArrowLeft')go(i-1)});go(0);
+document.addEventListener('keydown',e=>{if(e.key==='ArrowRight')go(i+1);if(e.key==='ArrowLeft')go(i-1)});go(0);document.body.dataset.run=String(Math.random());
 </script>\n</body>\n</html>\n`;
 
 test("the owner's path in a deck: notes and requests on slide 3, the AI's change shown at slide 3", { skip: SKIP }, async (t) => {
@@ -54,10 +54,17 @@ test("the owner's path in a deck: notes and requests on slide 3, the AI's change
     await page.locator('.fb-ask-new button[type="submit"]').tap();
     await me.until('asked', async () => { try { return JSON.parse(readFileSync(join(work, '.deck.html.asks.json'), 'utf8')).length === 1; } catch { return false; } });
     await shot('demande-envoyee');
-    /* its AI changes the file: shown again, at slide 3 */
+    /* its AI changes a text: replaced in place, the page never loaded again */
+    const run = await fr.locator('body').getAttribute('data-run');
     writeFileSync(file, readFileSync(file, 'utf8').replace('<h2>Diapo 3</h2>', '<h2>Diapo 3 (courte)</h2>'));
     await me.until('the change shown', async () => (await on().catch(() => '')) === 'Diapo 3 (courte)', 30000);
-    await shot('change-de-l-ia');
+    await shot('texte-change-sur-place');
+    assert.equal(await fr.locator('body').getAttribute('data-run'), run, 'replaced in place, not loaded again');
     assert.equal(await fr.locator('#c').innerText(), '3 / 4');
+    /* its AI adds a slide: shown again, back at slide 3 */
+    writeFileSync(file, readFileSync(file, 'utf8').replace('<section class="slide"><h2>Diapo 4', '<section class="slide"><h2>Nouvelle</h2><p>Ajoutée.</p></section>\n<section class="slide"><h2>Diapo 4'));
+    await me.until('shown again', async () => (await fr.locator('#c').innerText().catch(() => '')) === '3 / 5', 30000);
+    assert.equal(await on(), 'Diapo 3 (courte)');
+    await shot('diapo-ajoutee-meme-endroit');
     assert.deepEqual(me.errors, []);
 });

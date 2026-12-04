@@ -13313,7 +13313,7 @@
                 const again = await (await fetch(`${API}/files/blocks?${query}`)).json(); version = again.version; blocks = again.blocks;
             } catch (error) { told = `${uiSaid('fed-not-saved', 'Not saved')}: ${error.message}`; count(); return false; }
             told = uiSaid('fed-saved', 'Saved at {time}', { time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) });
-            count(); paintNotes(); return true;
+            count(); paintNotes(); lastView = await viewNow(); return true;
         }
         const writeOne = (label, done) => {
             const f = el('form', 'fb-note-new'); const t = el('input'); t.placeholder = label; t.setAttribute('aria-label', label); t.maxLength = 4000;
@@ -13413,6 +13413,7 @@
                numbered as the file's new view numbers them; shown again only if they do not match */
             try {
                 const view = await (await fetch(`${API}/files/view?${query}`)).text();
+                lastView = view;
                 const d = new DOMParser().parseFromString(view, 'text/html');
                 const marks = [...d.querySelectorAll('[data-folio]')].map((x) => Number(x.dataset.folio));
                 const boxes = [...d.querySelectorAll('[data-folio-box]')].map((x) => Number(x.dataset.folioBox));
@@ -13423,10 +13424,12 @@
             count();
         }
         /* shown again where it was (04-12): its scroll and its slide asked first, given back when it is ready */
-        let place = null; let placed = null;
+        let place = null; let placed = null; let lastView = null;
+        const viewNow = async () => { try { const r = await fetch(`${API}/files/view?${query}`); return r.ok ? await r.text() : null; } catch { return null; } };
         const where = () => new Promise((done) => { placed = done; try { frame.contentWindow?.postMessage({ folio: 1, where: 1 }, '*'); } catch { /* not ready */ } setTimeout(() => done(null), 400); });
         const load = async () => { place = frame.src ? await where() : null; placed = null; return new Promise((done) => { ready = done; frame.onload = () => setTimeout(done, 3000); frame.src = `${API}/files/view?${query}&at=${Date.now()}`; }); };
         await load();
+        lastView = await viewNow();
         count();
         /* its AI's changes (04-12, batch 6): the page shown again when nothing is changed here; otherwise asked at saving */
         let looking = false;
@@ -13436,9 +13439,31 @@
             looking = true;
             try {
                 const r = await fetch(`${API}/files/blocks?${query}`); const now = await r.json();
-                if (r.ok && now.version !== version && !changed.size && editing === state) { version = now.version; blocks = now.blocks; await load(); told = uiSaid('fed-ai-changed', 'Changed by its AI: shown'); count(); }
+                if (r.ok && now.version !== version && !changed.size && editing === state) {
+                    const was = blocks; version = now.version; blocks = now.blocks;
+                    if (!(await inPlace(was))) await load();
+                    paintNotes(); told = uiSaid('fed-ai-changed', 'Changed by its AI: shown'); count();
+                }
             } catch { /* looked at again later */ } finally { looking = false; }
         }, 4000);
+        /* ITS AI'S CHANGE PUT IN PLACE (04-12): when only the text of written blocks changed (the rest of the file the same,
+           its notes aside), that text is replaced in the page as it is shown: nothing else of it moves (its slide, an open
+           tab, its scroll). Anything else changed: shown again, where it was. */
+        async function inPlace(was) {
+            const before = lastView; const after = await viewNow(); lastView = after;
+            if (!before || !after || was.length !== blocks.length || blocks.some((b, i) => b.type !== was[i].type)) return false;
+            const parse = (t) => new DOMParser().parseFromString(t.replace(/<!--[\s\S]*?-->/g, ''), 'text/html');
+            const a = parse(before); const z = parse(after); const patch = [];
+            blocks.forEach((b, i) => {
+                if (JSON.stringify(b.data) === JSON.stringify(was[i].data)) return;
+                const x = a.querySelector(`[data-folio="${i}"]`); const y = z.querySelector(`[data-folio="${i}"]`);
+                if (!x || !y || !WRITTEN.has(b.type)) { patch.push(null); return; }
+                x.innerHTML = y.innerHTML; patch.push([i, y.innerHTML]);
+            });
+            if (patch.includes(null) || a.documentElement.outerHTML !== z.documentElement.outerHTML) return false;
+            if (patch.length) frame.contentWindow?.postMessage({ folio: 1, patch }, '*');
+            return true;
+        }
         async function saveNow() {
             if (!changed.size) return;
             const list = blocks.map((b, i) => (changed.has(i) ? { type: b.type, data: changed.get(i), from: i } : { keep: i }));
@@ -13457,6 +13482,7 @@
             /* the page already shows what was typed: it stays as it is (its slide, its place), unless the blocks moved */
             changed.clear();
             if (blocks.length !== had) await load(); else paintNotes();
+            lastView = await viewNow();
             told = uiSaid('fed-saved', 'Saved at {time}', { time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) });
             count();
         }

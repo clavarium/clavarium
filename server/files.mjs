@@ -577,6 +577,7 @@ const send=(e)=>{if(e.dataset.folioIn!==undefined){const t=e.closest('[data-foli
    after: scrolled there; a deck moved on by its own keys (→) until that slide shows */
 const outer=()=>[...document.querySelectorAll('[data-folio-box]')].filter((x)=>!x.parentElement.closest('[data-folio-box]'));
 const seen=()=>outer().findIndex((x)=>{const r=x.getBoundingClientRect();return r.width>0&&r.height>0&&r.bottom>0&&r.top<innerHeight;});
+addEventListener('message',(ev)=>{const d=ev.data;if(ev.source!==P||!d||d.folio!==1||!Array.isArray(d.patch))return;for(const [i,h] of d.patch){if(typeof h!=='string')continue;for(const x of document.querySelectorAll('[data-folio="'+Number(i)+'"]')){if(x.tagName==='TABLE'){const t=document.createElement('table');t.innerHTML=h;const c=[...t.querySelectorAll('td,th')];[...x.querySelectorAll('td,th')].forEach((y,k)=>{if(c[k])y.innerHTML=c[k].innerHTML;});}else x.innerHTML=h;}}});
 addEventListener('message',(ev)=>{const d=ev.data;if(ev.source!==P||!d||d.folio!==1||!d.where)return;tell({place:{y:scrollY,x:scrollX,box:seen()}});});
 const back=(w)=>{if(!w||typeof w!=='object')return;scrollTo(Number(w.x)||0,Number(w.y)||0);const want=Number(w.box);if(!Number.isInteger(want)||want<0||want>=outer().length)return;
 for(let k=0;k<200&&seen()!==want;k++){const at=seen();document.dispatchEvent(new KeyboardEvent('keydown',{key:at>want?'ArrowLeft':'ArrowRight',bubbles:true}));if(seen()===at)break;}scrollTo(Number(w.x)||0,Number(w.y)||0);};
