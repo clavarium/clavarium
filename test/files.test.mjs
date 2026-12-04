@@ -324,3 +324,30 @@ test('files: requests to the AI kept beside a file, never in it; marked done', a
         await assert.rejects(saveAsk(root, 'a.md', { id: 'nope', done: true }), /No such request/);
     } finally { rmSync(root, { recursive: true, force: true }); }
 });
+
+test('files: the listener put in a page is a script that runs (no quote left unescaped in it)', async () => {
+    const { VIEW_LISTENER } = await import('../server/files.mjs');
+    assert.match(VIEW_LISTENER, /^<script>[\s\S]*<\/script>$/);
+    assert.doesNotThrow(() => new Function(VIEW_LISTENER.slice('<script>'.length, -'</script>'.length)));
+});
+
+test("files: a page's notes kept beside it by block id; they follow a block moved; a new noted block gets an id", async () => {
+    const { mkdtempSync, writeFileSync, readFileSync, rmSync } = await import('node:fs');
+    const { tmpdir } = await import('node:os'); const { join: j } = await import('node:path');
+    const { readBlocks, saveBlocks } = await import('../server/files.mjs');
+    const root = mkdtempSync(j(tmpdir(), 'pnotes-'));
+    const page = `${JSON.stringify({ blocks: [{ id: 'aa', type: 'paragraph', data: { text: 'Un' } }, { id: 'bb', type: 'paragraph', data: { text: 'Deux' } }] }, null, 2)}\n`;
+    writeFileSync(j(root, 'p.json'), page);
+    try {
+        let r = await readBlocks(root, 'p.json');
+        await saveBlocks(root, 'p.json', { version: r.version, list: [{ keep: 0, notes: [{ author: 'Toi', text: 'à voir' }] }, { keep: 1 }] });
+        assert.equal(readFileSync(j(root, 'p.json'), 'utf8'), page, 'the page itself unchanged');
+        assert.deepEqual(JSON.parse(readFileSync(j(root, '.p.json.notes.json'), 'utf8')), { aa: [{ author: 'Toi', text: 'à voir', replies: [] }] });
+        r = await readBlocks(root, 'p.json');
+        assert.equal(r.blocks[0].notes[0].text, 'à voir');
+        await saveBlocks(root, 'p.json', { version: r.version, list: [{ keep: 1 }, { keep: 0 }, { type: 'paragraph', data: { text: 'Trois' }, notes: [{ author: 'Toi', text: 'neuf' }] }] });
+        r = await readBlocks(root, 'p.json');
+        assert.deepEqual(r.blocks.map((b) => b.notes?.[0]?.text ?? null), [null, 'à voir', 'neuf']);
+        assert.match(JSON.parse(readFileSync(j(root, 'p.json'), 'utf8')).blocks[2].id, /^[0-9a-f]{10}$/);
+    } finally { rmSync(root, { recursive: true, force: true }); }
+});

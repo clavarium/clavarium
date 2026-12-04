@@ -7,7 +7,7 @@ import { mkdirSync, writeFileSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { bench, SKIP } from './bench.mjs';
 
-const PAGE = '<!doctype html>\n<html><head><style>.cards{display:flex;gap:8px}.card{border:1px solid #ccc;padding:8px}</style></head>\n<body>\n<h1>Offre</h1>\n<div class="cards">\n  <div class="card"><h3>Un</h3><p>premier</p></div>\n  <div class="card"><h3>Deux</h3><p>second</p></div>\n</div>\n<script>document.body.dataset.run = String(Math.random());</script>\n</body>\n</html>\n';
+const PAGE = '<!doctype html>\n<html><head><style>.cards{display:flex;gap:8px}.card{border:1px solid #ccc;padding:8px}</style></head>\n<body>\n<h1>Offre</h1>\n<table><tr><th>A</th><th>B</th></tr><tr><td>1</td><td>2</td></tr></table>\n<div class="cards">\n  <div class="card"><h3>Un</h3><p>premier</p></div>\n  <div class="card"><h3>Deux</h3><p>second</p></div>\n</div>\n<script>document.body.dataset.run = String(Math.random());</script>\n</body>\n</html>\n';
 
 test('macro-blocks: a card copied, moved, removed from its page', { skip: SKIP }, async (t) => {
     const b = await bench(t); const me = await b.person();
@@ -19,7 +19,7 @@ test('macro-blocks: a card copied, moved, removed from its page', { skip: SKIP }
     await me.until('its pencil', async () => me.page.locator('#preview-edit').isVisible());
     await me.page.locator('#preview-edit').click();
     const frame = me.page.frameLocator('iframe[sandbox="allow-scripts"]');
-    await me.until('its page', async () => (await frame.locator('[contenteditable="true"]').count()) === 5);
+    await me.until('its page', async () => (await frame.locator('[contenteditable="true"]').count()) === 9);
     const op = async (o) => frame.locator(`#folio-bar button[data-op="${o}"]`).click();
     /* the page is never loaded again: the same run of its script throughout (its slide, its scroll kept) */
     const run = await frame.locator('body').getAttribute('data-run');
@@ -45,5 +45,29 @@ test('macro-blocks: a card copied, moved, removed from its page', { skip: SKIP }
     await frame.locator('.card p', { hasText: 'second' }).click(); await me.page.keyboard.press('End'); await me.page.keyboard.type('!');
     await me.page.locator('#edit-save').click();
     await me.until('saved', async () => readFileSync(file, 'utf8').includes('<p>second!</p>'));
+    /* a table's cell written in the page */
+    await me.until('its table there', async () => (await frame.locator('td[contenteditable="true"]').count()) === 2);
+    await frame.locator('td', { hasText: '2' }).click(); await me.page.keyboard.press('End'); await me.page.keyboard.type('b');
+    await me.page.keyboard.press('Enter');
+    await me.page.locator('#edit-save').click();
+    await me.until('the cell saved', async () => /<td>2b<\/td>/.test(readFileSync(file, 'utf8')));
+    assert.match(readFileSync(file, 'utf8'), /<th>A<\/th>/);
+    /* ✨ in Page mode: words chosen show « Ask the AI »; the request kept beside the file */
+    await frame.locator('.card p', { hasText: 'premier' }).evaluate((e) => { const r = document.createRange(); r.setStart(e.firstChild, 0); r.setEnd(e.firstChild, 7); const x = getSelection(); x.removeAllRanges(); x.addRange(r); });
+    await me.until('its bubble', async () => (await frame.locator('#folio-ask').getAttribute('data-quote')) === 'premier' && frame.locator('#folio-ask').isVisible());
+    await frame.locator('#folio-ask button[data-act="ask"]').click();
+    await me.page.locator('.fb-ask-new input').fill('en gras');
+    await me.page.locator('.fb-ask-new button[type="submit"]').click();
+    await me.until('kept', async () => { try { return JSON.parse(readFileSync(join(work, '.offre.html.asks.json'), 'utf8'))[0].quote === 'premier'; } catch { return false; } });
+    await me.until('counted', async () => /1\/1/.test(await me.page.locator('.fv-asks').innerText()));
+    /* 📌 in Page mode: a tap in a block shows 📌; the note written in the file as a hidden comment, listed, marked */
+    await frame.locator('h1').click();
+    await me.until('its bubble', async () => frame.locator('#folio-ask button[data-act="note"]').isVisible());
+    await frame.locator('#folio-ask button[data-act="note"]').click();
+    await me.page.locator('.edit-ask .fb-note-new input').fill('à revoir');
+    await me.page.locator('.edit-ask .fb-note-new button[type="submit"]').click();
+    await me.until('noted in the file', async () => readFileSync(file, 'utf8').includes('<!-- note Toi : à revoir -->\n<h1>'));
+    await me.until('counted', async () => (await me.page.locator('.fv-notes').innerText()) === '📌 1');
+    assert.equal(await frame.locator('h1.folio-noted').count(), 1);
     assert.deepEqual(me.errors, []);
 });
