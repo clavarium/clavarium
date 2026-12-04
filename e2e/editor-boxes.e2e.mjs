@@ -45,5 +45,13 @@ test('macro-blocks: a card copied, moved, removed from its page', { skip: SKIP }
     await frame.locator('.card p', { hasText: 'second' }).click(); await me.page.keyboard.press('End'); await me.page.keyboard.type('!');
     await me.page.locator('#edit-save').click();
     await me.until('saved', async () => readFileSync(file, 'utf8').includes('<p>second!</p>'));
+    /* ✨ in Page mode: words chosen show « Ask the AI »; the request kept beside the file */
+    await frame.locator('.card p', { hasText: 'premier' }).evaluate((e) => { const r = document.createRange(); r.setStart(e.firstChild, 0); r.setEnd(e.firstChild, 7); const x = getSelection(); x.removeAllRanges(); x.addRange(r); });
+    await me.until('its bubble', async () => frame.locator('#folio-ask').isVisible());
+    await frame.locator('#folio-ask').click();
+    await me.page.locator('.fb-ask-new input').fill('en gras');
+    await me.page.locator('.fb-ask-new button[type="submit"]').click();
+    await me.until('kept', async () => { try { return JSON.parse(readFileSync(join(work, '.offre.html.asks.json'), 'utf8'))[0].quote === 'premier'; } catch { return false; } });
+    await me.until('counted', async () => /1\/1/.test(await me.page.locator('.fv-asks').innerText()));
     assert.deepEqual(me.errors, []);
 });

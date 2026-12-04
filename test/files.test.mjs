@@ -324,3 +324,9 @@ test('files: requests to the AI kept beside a file, never in it; marked done', a
         await assert.rejects(saveAsk(root, 'a.md', { id: 'nope', done: true }), /No such request/);
     } finally { rmSync(root, { recursive: true, force: true }); }
 });
+
+test('files: the listener put in a page is a script that runs (no quote left unescaped in it)', async () => {
+    const { VIEW_LISTENER } = await import('../server/files.mjs');
+    assert.match(VIEW_LISTENER, /^<script>[\s\S]*<\/script>$/);
+    assert.doesNotThrow(() => new Function(VIEW_LISTENER.slice('<script>'.length, -'</script>'.length)));
+});
