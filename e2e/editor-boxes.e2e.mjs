@@ -1,0 +1,41 @@
+/* MACRO-BLOCKS (04-12, batch 3 of the approved mockups): in Page mode, a card among cards chosen shows a small bar;
+   ⧉ copies it right after itself, ↓ moves it after the next, ✕ (asked twice) removes it. The file keeps everything
+   else byte for byte; the page shown again at the box. */
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdirSync, writeFileSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { bench, SKIP } from './bench.mjs';
+
+const PAGE = '<!doctype html>\n<html><head><style>.cards{display:flex;gap:8px}.card{border:1px solid #ccc;padding:8px}</style></head>\n<body>\n<h1>Offre</h1>\n<div class="cards">\n  <div class="card"><h3>Un</h3><p>premier</p></div>\n  <div class="card"><h3>Deux</h3><p>second</p></div>\n</div>\n</body>\n</html>\n';
+
+test('macro-blocks: a card copied, moved, removed from its page', { skip: SKIP }, async (t) => {
+    const b = await bench(t); const me = await b.person();
+    await me.create('pages');
+    const work = join(b.dir, 'kept-work', 'pages', 'work'); mkdirSync(work, { recursive: true });
+    const file = join(work, 'offre.html'); writeFileSync(file, PAGE);
+    await me.files('work');
+    await me.page.locator('#files-rows .file', { hasText: 'offre.html' }).click();
+    await me.until('its pencil', async () => me.page.locator('#preview-edit').isVisible());
+    await me.page.locator('#preview-edit').click();
+    const frame = me.page.frameLocator('iframe[sandbox="allow-scripts"]');
+    await me.until('its page', async () => (await frame.locator('[contenteditable="true"]').count()) === 5);
+    const op = async (o) => frame.locator(`#folio-bar button[data-op="${o}"]`).click();
+    /* the first card chosen: its bar; copied */
+    await frame.locator('.card p', { hasText: 'premier' }).click();
+    await me.until('its bar', async () => frame.locator('#folio-bar').isVisible());
+    await op('copy');
+    await me.until('copied', async () => (readFileSync(file, 'utf8').match(/premier/g) ?? []).length === 2);
+    assert.equal(readFileSync(file, 'utf8'), PAGE.replace('  <div class="card"><h3>Un</h3><p>premier</p></div>\n', '  <div class="card"><h3>Un</h3><p>premier</p></div>\n  <div class="card"><h3>Un</h3><p>premier</p></div>\n'));
+    /* shown again at the copy, its bar there: moved after « Deux » */
+    await me.until('the bar on the copy', async () => frame.locator('#folio-bar').isVisible());
+    await op('down');
+    await me.until('moved', async () => /second[\s\S]*premier/.test(readFileSync(file, 'utf8')));
+    /* removed: asked once more first */
+    await me.until('the bar on it', async () => frame.locator('#folio-bar').isVisible());
+    await op('remove');
+    assert.equal((readFileSync(file, 'utf8').match(/premier/g) ?? []).length, 2, 'not on the first touch');
+    await op('remove');
+    await me.until('removed', async () => readFileSync(file, 'utf8') === PAGE);
+    assert.deepEqual(me.errors, []);
+});

@@ -17,7 +17,7 @@ import { createReadStream, constants, readFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { join, sep } from 'node:path';
 import { Refusal } from './conversations.mjs';
-import { blocksOf, applyBlocks, viewOf, versionOf as textVersion } from 'clavarium-folio/edit';
+import { blocksOf, applyBlocks, viewOf, applyBox, versionOf as textVersion } from 'clavarium-folio/edit';
 
 export const IMPORT_MAX = 50 * 1024 * 1024;
 export const LIST_MAX = 500;
@@ -458,6 +458,19 @@ export async function saveBlocks(root, relative, { version, list } = {}, ok = ()
     return { ...saved, version: textVersion(next) };
 }
 
+/* A REPEATED BOX OF A PAGE (04-12, « macro-blocks »): a card, a slide copied, moved before or after its neighbour of
+   the same kind, or removed, in Page mode; Folio does it (applyBox), the rest of the file byte for byte. */
+export async function saveBox(root, relative, { version, box, op } = {}, ok = () => {}) {
+    const read = await readText(root, relative);
+    const at = await regular(root, relative);
+    if (blockFormat(at.name) !== 'html') throw new Refusal(400, 'Only an HTML page has boxes to copy or move.');
+    if (version !== textVersion(read.text)) throw Object.assign(new Refusal(409, 'This file changed since it was opened: the tool may have written it.'), { kind: 'changed' });
+    let next;
+    try { next = applyBox(read.text, box, String(op ?? ''), version); } catch (error) { throw new Refusal(400, error.message); }
+    const saved = await saveText(root, relative, [Buffer.from(next.text, 'utf8')], { version: read.version, ok });
+    return { ...saved, version: textVersion(next.text), box: next.box };
+}
+
 /* AN HTML PAGE EDITED WHERE IT IS SEEN (03-12, generic 03-12 evening): the page AS IT RUNS, its own scripts
    included (its buttons, slides, animations), each block Folio reads marked (viewOf). In the same box as any page
    shown here (PAGE_HEADERS: sandbox without same-origin, nothing fetched, no form), so its scripts are nobody.
@@ -468,15 +481,24 @@ export const VIEW_HEADERS = PAGE_HEADERS;
 export const VIEW_LISTENER = `<script>(()=>{
 const P=parent,T=new Map();
 const tell=(m)=>P.postMessage(Object.assign({folio:1},m),'*');
-const box=(t)=>(t&&t.closest?t.closest('[data-folio][contenteditable="true"]'):null);
+const box=(t)=>(t&&t.closest?t.closest('[data-folio][contenteditable="true"],#folio-bar'):null);
+let B=null,on=null,barClick=null;const bar=()=>{if(B)return B;B=document.createElement('div');B.id='folio-bar';B.setAttribute('style','position:fixed;z-index:2147483647;display:none;gap:4px;padding:4px;background:#fffdf7;border:1px solid #b8860b;border-radius:8px;box-shadow:0 2px 8px rgba(0,0,0,.2);font:14px system-ui,sans-serif');
+for(const [op,l,t] of [['copy','⧉','Dupliquer'],['up','↑','Avant'],['down','↓','Après'],['remove','✕','Supprimer']]){const b=document.createElement('button');b.type='button';b.textContent=l;b.title=t;b.setAttribute('aria-label',t);b.dataset.op=op;b.setAttribute('style','min-width:32px;min-height:32px;border:1px solid #d9c9a3;border-radius:6px;background:#fff;color:#222;cursor:pointer;font:inherit');B.append(b);}
+barClick=(ev)=>{const b=ev.target.closest('button');if(!b||!on)return;ev.preventDefault();ev.stopPropagation();if(b.dataset.op==='remove'&&b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent='✕ ?';return;}tell({box:Number(on.dataset.folioBox),op:b.dataset.op});};
+document.body.append(B);return B;};
+const place=()=>{if(!on||!B)return;const r=on.getBoundingClientRect();if(r.bottom<0||r.top>innerHeight||!r.width){B.style.display='none';return;}B.style.display='flex';B.style.top=Math.max(4,r.top-42)+'px';B.style.left=Math.max(4,Math.min(innerWidth-B.offsetWidth-4,r.right-B.offsetWidth))+'px';};
+const pick=(e)=>{if(on)on.classList.remove('folio-on');on=e;if(e)e.classList.add('folio-on');const b=bar();for(const x of b.children){x.dataset.sure='';x.textContent={copy:'⧉',up:'↑',down:'↓',remove:'✕'}[x.dataset.op];}place();};
+addEventListener('scroll',place,true);addEventListener('resize',place);
 const send=(e)=>{const i=Number(e.dataset.folio);tell(/^(UL|OL)$/.test(e.tagName)?{edit:i,items:[...e.children].filter((li)=>li.tagName==='LI').map((li)=>li.innerHTML)}:{edit:i,html:e.innerHTML});};
 addEventListener('message',(ev)=>{const d=ev.data;if(ev.source!==P||!d||d.folio!==1||!Array.isArray(d.writable))return;
-const st=document.createElement('style');st.textContent='[data-folio][contenteditable]{outline:1px dashed rgba(184,134,11,.6);outline-offset:3px;cursor:text}[data-folio][contenteditable]:focus{outline:2px solid #b8860b}';
+if(document.querySelector('[data-folio-box]'))addEventListener('pointerdown',(e)=>{if(B&&B.contains(e.target))return;const x=e.target.closest&&e.target.closest('[data-folio-box]');if(x)pick(x);else if(B){if(on)on.classList.remove('folio-on');on=null;B.style.display='none';}},true);
+if(Number.isInteger(d.show)&&d.show>=0){const x=document.querySelector('[data-folio-box="'+d.show+'"]');if(x){x.scrollIntoView({block:'center'});pick(x);}}
+const st=document.createElement('style');st.textContent='[data-folio][contenteditable]{outline:1px dashed rgba(184,134,11,.6);outline-offset:3px;cursor:text}[data-folio][contenteditable]:focus{outline:2px solid #b8860b}.folio-on{outline:2px solid rgba(184,134,11,.8)!important;outline-offset:4px}';
 (document.head||document.documentElement).append(st);
 for(const [i,type] of d.writable)for(const e of document.querySelectorAll('[data-folio="'+Number(i)+'"]')){T.set(e,type);e.contentEditable='true';e.spellcheck=true;}});
 addEventListener('input',(ev)=>{const e=box(ev.target);if(e)send(e);},true);
 for(const k of ['keyup','keypress','mousedown','mouseup','pointerdown','pointerup','touchstart','touchend','dblclick'])addEventListener(k,(ev)=>{if(box(ev.target))ev.stopPropagation();},true);
-addEventListener('click',(ev)=>{const a=ev.target.closest&&ev.target.closest('a[href]');const e=box(ev.target);
+addEventListener('click',(ev)=>{if(B&&B.contains(ev.target)){barClick(ev);return;}const a=ev.target.closest&&ev.target.closest('a[href]');const e=box(ev.target);
 if(a&&(e||!/^#/.test(a.getAttribute('href')||'')))ev.preventDefault();if(e)ev.stopPropagation();},true);
 addEventListener('keydown',(ev)=>{if((ev.ctrlKey||ev.metaKey)&&ev.key.toLowerCase()==='s'){ev.preventDefault();ev.stopPropagation();tell({save:1});return;}
 const e=box(ev.target);if(!e)return;ev.stopPropagation();if(ev.key!=='Enter'||ev.isComposing)return;const type=T.get(e);
@@ -587,7 +609,7 @@ export async function keepAttached(root, relative) {
     throw new Refusal(409, 'No free name for the copy.');
 }
 
-export const CHANGE_ROUTES = ['/files/thumb', '/files/text', '/files/blocks', '/files/view', '/files/save', '/files/make', '/files/rename', '/files/move', '/files/remove', '/files/taken', '/files/keep'];
+export const CHANGE_ROUTES = ['/files/thumb', '/files/text', '/files/blocks', '/files/view', '/files/boxes', '/files/save', '/files/make', '/files/rename', '/files/move', '/files/remove', '/files/taken', '/files/keep'];
 export async function changeRoute(method, route, params, request, folder, ok = () => {}, { offline = false } = {}) {
     if (!CHANGE_ROUTES.includes(route)) return undefined;
     const p = params.get('p') ?? '';
@@ -620,6 +642,7 @@ export async function changeRoute(method, route, params, request, folder, ok = (
     if (!body || typeof body !== 'object') body = {};
     const root = folder('write');
     if (route === '/files/blocks') return [200, await saveBlocks(root, p, { version: body.version, list: body.list }, ok)];
+    if (route === '/files/boxes') return [200, await saveBox(root, p, { version: body.version, box: body.box, op: body.op }, ok)];
     if (route === '/files/make') return [201, await make(root, p, String(body.name ?? ''), body.folder === true)];
     if (route === '/files/keep') return [201, await keepAttached(root, p)];
     if (route === '/files/rename') return [200, await renameIn(root, p, String(body.name ?? ''))];

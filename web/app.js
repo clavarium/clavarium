@@ -13276,10 +13276,12 @@
             if (event.source !== frame.contentWindow || event.data?.folio !== 1) return;
             const m = event.data;
             if (m.ready) {
-                frame.contentWindow.postMessage({ folio: 1, writable: blocks.map((b, i) => [i, b.type]).filter(([, t]) => WRITTEN.has(t)) }, '*');
+                frame.contentWindow.postMessage({ folio: 1, writable: blocks.map((b, i) => [i, b.type]).filter(([, t]) => WRITTEN.has(t)), show: shown }, '*');
+                shown = -1;
                 ready?.(); return;
             }
             if (m.save) { void saveNow(); return; }
+            if (Number.isInteger(m.box) && ['copy', 'up', 'down', 'remove'].includes(m.op)) { void boxNow(m.box, m.op); return; }
             const i = m.edit; const b = Number.isInteger(i) ? blocks[i] : null;
             if (!b || !WRITTEN.has(b.type)) return;
             let data;
@@ -13289,6 +13291,25 @@
             told = ''; count();
         };
         addEventListener('message', heard);
+        /* a repeated box (a card, a slide) copied, moved, removed (04-12, « macro-blocks »): what was typed saved first; the
+           page shown again, at that box */
+        let shown = -1;
+        async function boxNow(box, op) {
+            if (changed.size) await saveNow();
+            if (changed.size) return;
+            try {
+                const r = await fetch(`${API}/files/boxes?${query}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ version, box, op }) });
+                const j = await r.json().catch(() => ({}));
+                if (r.status === 409 && j.kind === 'changed') { changedNow(); return; }
+                if (!r.ok) throw new Error(j.error || 'It could not be saved.');
+                filesChanged = true; shown = j.box ?? -1;
+                const again = await (await fetch(`${API}/files/blocks?${query}`)).json(); version = again.version; blocks = again.blocks;
+            } catch (error) { told = `${uiSaid('fed-not-saved', 'Not saved')}: ${error.message}`; count(); return; }
+            if (editing !== state) return;
+            await load();
+            told = uiSaid('fed-saved', 'Saved at {time}', { time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) });
+            count();
+        }
         const load = () => new Promise((done) => { ready = done; frame.onload = () => setTimeout(done, 3000); frame.src = `${API}/files/view?${query}&at=${Date.now()}`; });
         await load();
         count();
