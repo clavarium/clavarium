@@ -13378,6 +13378,7 @@
                 ready?.(); return;
             }
             if (m.place) { placed?.(m.place); placed = null; return; }
+            if (typeof m.morphed === 'boolean') { morphed?.(m.morphed); morphed = null; return; }
             if (m.save) { void saveNow(); return; }
             if (Number.isInteger(m.box) && ['copy', 'up', 'down', 'remove'].includes(m.op)) { void boxNow(m.box, m.op); return; }
             if (m.reload) { void load(); return; }
@@ -13440,8 +13441,8 @@
             try {
                 const r = await fetch(`${API}/files/blocks?${query}`); const now = await r.json();
                 if (r.ok && now.version !== version && !changed.size && editing === state) {
-                    const was = blocks; version = now.version; blocks = now.blocks;
-                    if (!(await inPlace(was))) await load();
+                    version = now.version; blocks = now.blocks;
+                    if (!(await inPlace())) await load();
                     paintNotes(); told = uiSaid('fed-ai-changed', 'Changed by its AI: shown'); count();
                 }
             } catch { /* looked at again later */ } finally { looking = false; }
@@ -13449,20 +13450,12 @@
         /* ITS AI'S CHANGE PUT IN PLACE (04-12): when only the text of written blocks changed (the rest of the file the same,
            its notes aside), that text is replaced in the page as it is shown: nothing else of it moves (its slide, an open
            tab, its scroll). Anything else changed: shown again, where it was. */
-        async function inPlace(was) {
+        let morphed = null;
+        async function inPlace() {
             const before = lastView; const after = await viewNow(); lastView = after;
-            if (!before || !after || was.length !== blocks.length || blocks.some((b, i) => b.type !== was[i].type)) return false;
-            const parse = (t) => new DOMParser().parseFromString(t.replace(/<!--[\s\S]*?-->/g, ''), 'text/html');
-            const a = parse(before); const z = parse(after); const patch = [];
-            blocks.forEach((b, i) => {
-                if (JSON.stringify(b.data) === JSON.stringify(was[i].data)) return;
-                const x = a.querySelector(`[data-folio="${i}"]`); const y = z.querySelector(`[data-folio="${i}"]`);
-                if (!x || !y || !WRITTEN.has(b.type)) { patch.push(null); return; }
-                x.innerHTML = y.innerHTML; patch.push([i, y.innerHTML]);
-            });
-            if (patch.includes(null) || a.documentElement.outerHTML !== z.documentElement.outerHTML) return false;
-            if (patch.length) frame.contentWindow?.postMessage({ folio: 1, patch }, '*');
-            return true;
+            if (!before || !after || !frame.contentWindow) return false;
+            const types = blocks.map((b, i) => [i, b.type]).filter(([, t]) => WRITTEN.has(t));
+            return new Promise((done) => { morphed = done; frame.contentWindow.postMessage({ folio: 1, morph: [before, after], types }, '*'); setTimeout(() => { morphed = null; done(false); }, 3000); });
         }
         async function saveNow() {
             if (!changed.size) return;

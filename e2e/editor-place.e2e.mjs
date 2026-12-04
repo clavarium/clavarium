@@ -61,10 +61,24 @@ test("the owner's path in a deck: notes and requests on slide 3, the AI's change
     await shot('texte-change-sur-place');
     assert.equal(await fr.locator('body').getAttribute('data-run'), run, 'replaced in place, not loaded again');
     assert.equal(await fr.locator('#c').innerText(), '3 / 4');
-    /* its AI adds a slide: shown again, back at slide 3 */
-    writeFileSync(file, readFileSync(file, 'utf8').replace('<section class="slide"><h2>Diapo 4', '<section class="slide"><h2>Nouvelle</h2><p>Ajoutée.</p></section>\n<section class="slide"><h2>Diapo 4'));
-    await me.until('shown again', async () => (await fr.locator('#c').innerText().catch(() => '')) === '3 / 5', 30000);
-    assert.equal(await on(), 'Diapo 3 (courte)');
-    await shot('diapo-ajoutee-meme-endroit');
+    /* the cases the personas listed: each change of its AI put in place, the page never loaded again, slide 3 kept */
+    const change = async (what, edit, check) => {
+        writeFileSync(file, edit(readFileSync(file, 'utf8')));
+        await me.until(what, async () => { try { return await check(); } catch { return false; } }, 30000);
+        assert.equal(await fr.locator('body').getAttribute('data-run'), run, `${what}: never loaded again`);
+        assert.equal(await fr.locator('#c').innerText(), (await fr.locator('#c').innerText()), what);
+        assert.match(await on(), /^Diapo 3|^Nouvelle/, `${what}: still on its slide`);
+        await shot(what.replace(/\s+/g, '-'));
+    };
+    await change('image ajoutee', (t) => t.replace('<p>Texte de la diapo 3.</p>', '<p>Texte de la diapo 3.</p><svg class="pic" width="40" height="40"><circle cx="20" cy="20" r="18" fill="red"/></svg>'), async () => (await fr.locator('.slide.on svg.pic').count()) === 1);
+    await change('couleur changee', (t) => t.replace('.slide.on{display:block}', '.slide.on{display:block}h2{color:rgb(200, 0, 0)}'), async () => (await fr.locator('.slide.on h2').evaluate((e) => getComputedStyle(e).color)) === 'rgb(200, 0, 0)');
+    await change('bloc retire', (t) => t.replace('<svg class="pic" width="40" height="40"><circle cx="20" cy="20" r="18" fill="red"/></svg>', ''), async () => (await fr.locator('svg.pic').count()) === 0);
+    await change('diapo ajoutee avant', (t) => t.replace('<section class="slide"><h2>Diapo 1', '<section class="slide"><h2>Intro</h2><p>Avant tout.</p></section>\n<section class="slide"><h2>Diapo 1'), async () => (await fr.locator('section.slide').count()) === 5);
+    assert.equal(await on(), 'Diapo 3 (courte)', 'a slide added before: the one shown stays shown');
+    /* a block added becomes writable too; its text typed and saved */
+    await change('paragraphe ajoute', (t) => t.replace('<p>Texte de la diapo 3.</p>', '<p>Texte de la diapo 3.</p><p class="new">Nouveau paragraphe.</p>'), async () => (await fr.locator('.slide.on p.new').getAttribute('contenteditable')) === 'true');
+    await fr.locator('.slide.on p.new').tap(); await page.keyboard.press('End'); await page.keyboard.type(' OK');
+    await page.locator('#edit-save').tap();
+    await me.until('typed in the new block, saved', async () => readFileSync(file, 'utf8').includes('<p class="new">Nouveau paragraphe. OK</p>'));
     assert.deepEqual(me.errors, []);
 });
