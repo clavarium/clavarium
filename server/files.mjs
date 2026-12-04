@@ -573,6 +573,13 @@ const place=()=>{if(!on||!B)return;const r=on.getBoundingClientRect();if(r.botto
 const pick=(e)=>{if(on)on.classList.remove('folio-on');on=e;if(e)e.classList.add('folio-on');const b=bar();for(const x of b.children){x.dataset.sure='';x.textContent={copy:'⧉',up:'↑',down:'↓',remove:'✕'}[x.dataset.op];}place();};
 addEventListener('scroll',place,true);addEventListener('resize',place);
 const send=(e)=>{if(e.dataset.folioIn!==undefined){const t=e.closest('[data-folio]');tell({edit:Number(t.dataset.folio),cells:[...t.rows].map((r)=>[...r.cells].map((c)=>c.innerHTML))});return;}const i=Number(e.dataset.folio);tell(/^(UL|OL)$/.test(e.tagName)?{edit:i,items:[...e.children].filter((li)=>li.tagName==='LI').map((li)=>li.innerHTML)}:{edit:i,html:e.innerHTML});};
+/* where the page is (04-12): its scroll and the outer box shown (a slide), told before it is shown again, and found back
+   after: scrolled there; a deck moved on by its own keys (→) until that slide shows */
+const outer=()=>[...document.querySelectorAll('[data-folio-box]')].filter((x)=>!x.parentElement.closest('[data-folio-box]'));
+const seen=()=>outer().findIndex((x)=>{const r=x.getBoundingClientRect();return r.width>0&&r.height>0&&r.bottom>0&&r.top<innerHeight;});
+addEventListener('message',(ev)=>{const d=ev.data;if(ev.source!==P||!d||d.folio!==1||!d.where)return;tell({place:{y:scrollY,x:scrollX,box:seen()}});});
+const back=(w)=>{if(!w||typeof w!=='object')return;scrollTo(Number(w.x)||0,Number(w.y)||0);const want=Number(w.box);if(!Number.isInteger(want)||want<0||want>=outer().length)return;
+for(let k=0;k<200&&seen()!==want;k++){const at=seen();document.dispatchEvent(new KeyboardEvent('keydown',{key:at>want?'ArrowLeft':'ArrowRight',bubbles:true}));if(seen()===at)break;}scrollTo(Number(w.x)||0,Number(w.y)||0);};
 const ren=(sel,attr,marks)=>{const els=[...document.querySelectorAll('['+sel+']')];if(els.length!==marks.length)return false;els.forEach((e,k)=>e.setAttribute(attr,String(marks[k])));return true;};
 const sib=(e,dir)=>{let x=e[dir];while(x&&!(x.hasAttribute&&x.hasAttribute('data-folio-box')))x=x[dir];return x;};
 addEventListener('message',(ev)=>{const d=ev.data;if(ev.source!==P||!d||d.folio!==1||typeof d.apply!=='string')return;
@@ -588,6 +595,7 @@ if(now){now.scrollIntoView({block:'nearest'});pick(now);}else{on=null;if(B)B.sty
 addEventListener('message',(ev)=>{const d=ev.data;if(ev.source!==P||!d||d.folio!==1||!Array.isArray(d.noted))return;for(const x of document.querySelectorAll('.folio-noted'))x.classList.remove('folio-noted');for(const i of d.noted)for(const x of document.querySelectorAll('[data-folio="'+Number(i)+'"]'))x.classList.add('folio-noted');});
 addEventListener('message',(ev)=>{const d=ev.data;if(ev.source!==P||!d||d.folio!==1||!Array.isArray(d.writable))return;
 if(document.querySelector('[data-folio-box]'))addEventListener('pointerdown',(e)=>{if(B&&B.contains(e.target))return;const x=e.target.closest&&e.target.closest('[data-folio-box]');if(x)pick(x);else if(B){if(on)on.classList.remove('folio-on');on=null;B.style.display='none';}},true);
+back(d.place);
 if(Number.isInteger(d.show)&&d.show>=0){const x=document.querySelector('[data-folio-box="'+d.show+'"]');if(x){x.scrollIntoView({block:'center'});pick(x);}}
 const st=document.createElement('style');st.textContent='[data-folio][contenteditable]{outline:1px dashed rgba(184,134,11,.6);outline-offset:3px;cursor:text}[data-folio][contenteditable]:focus{outline:2px solid #b8860b}.folio-on{outline:2px solid rgba(184,134,11,.8)!important;outline-offset:4px}.folio-noted{box-shadow:-6px 0 0 -3px #e0a100}.folio-noted::after{content:" 📌";font-size:.75em}';
 (document.head||document.documentElement).append(st);

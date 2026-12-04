@@ -13371,11 +13371,13 @@
             if (event.source !== frame.contentWindow || event.data?.folio !== 1) return;
             const m = event.data;
             if (m.ready) {
-                frame.contentWindow.postMessage({ folio: 1, writable: blocks.map((b, i) => [i, b.type]).filter(([, t]) => WRITTEN.has(t)), show: shown }, '*');
+                frame.contentWindow.postMessage({ folio: 1, writable: blocks.map((b, i) => [i, b.type]).filter(([, t]) => WRITTEN.has(t)), show: shown, place }, '*');
+                place = null;
                 paintNotes();
                 shown = -1;
                 ready?.(); return;
             }
+            if (m.place) { placed?.(m.place); placed = null; return; }
             if (m.save) { void saveNow(); return; }
             if (Number.isInteger(m.box) && ['copy', 'up', 'down', 'remove'].includes(m.op)) { void boxNow(m.box, m.op); return; }
             if (m.reload) { void load(); return; }
@@ -13420,7 +13422,10 @@
             told = uiSaid('fed-saved', 'Saved at {time}', { time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) });
             count();
         }
-        const load = () => new Promise((done) => { ready = done; frame.onload = () => setTimeout(done, 3000); frame.src = `${API}/files/view?${query}&at=${Date.now()}`; });
+        /* shown again where it was (04-12): its scroll and its slide asked first, given back when it is ready */
+        let place = null; let placed = null;
+        const where = () => new Promise((done) => { placed = done; try { frame.contentWindow?.postMessage({ folio: 1, where: 1 }, '*'); } catch { /* not ready */ } setTimeout(() => done(null), 400); });
+        const load = async () => { place = frame.src ? await where() : null; placed = null; return new Promise((done) => { ready = done; frame.onload = () => setTimeout(done, 3000); frame.src = `${API}/files/view?${query}&at=${Date.now()}`; }); };
         await load();
         count();
         /* its AI's changes (04-12, batch 6): the page shown again when nothing is changed here; otherwise asked at saving */
