@@ -163,11 +163,20 @@ test('its own conversation\'s machine: start, stop, cut off; not its size; its c
     assert.equal((await b.as(KID, '/api/conversations', { body: { title: 'Mine', tool: 'shell', memoryMb: 1024 } })).status, 201);
     for (let i = 0; i < 100 && !(await (await b.as(OWNER, '/api/conversations')).json()).every((c) => c.phase === 'ready' || c.phase === 'failed'); i++) await new Promise((r) => setTimeout(r, 100));
     assert.notEqual((await b.as(KID, '/api/conversations/mine/machine', { body: { action: 'force' } })).status, 403);
-    /* Its size, within its room (2048 MB, 20 GB, 2 cores; this one has 1024 MB). */
-    const big = await b.as(KID, '/api/conversations/mine/machine', { body: { memoryMb: 8192 } });
+    /* Its size, within its room (2048 MB, 20 GB, 2 cores; this one has 1024 MB). Asked once the machine is no longer
+       being changed (the force above may still run on a slow runner: « wait for the end of it », retry), as the page does. */
+    const sized = async (body) => {
+        for (let i = 0; ; i++) {
+            const r = await b.as(KID, '/api/conversations/mine/machine', { body });
+            if (r.status !== 409 || i >= 100 || !/being changed/.test(await r.clone().text())) return r;
+            await new Promise((done) => setTimeout(done, 100));
+        }
+    };
+    const big = await sized({ memoryMb: 8192 });
     assert.equal(big.status, 409, await big.clone().text());
     assert.match((await big.json()).error, /Not enough memory left: 2048 MB for this conversation/);
-    assert.notEqual((await b.as(KID, '/api/conversations/mine/machine', { body: { memoryMb: 2048 } })).status, 409, 'within its room');
+    const room = await sized({ memoryMb: 2048 });
+    assert.notEqual(room.status, 409, `within its room: ${await room.clone().text()}`);
     assert.equal((await b.as(KID, '/api/conversations/mine/machine', { body: { watchdog: { on: false } } })).status, 403, 'not its watchdog');
     assert.equal((await b.as(KID, '/api/conversations/family/machine', { body: { action: 'stop' } })).status, 403, 'given only');
     assert.equal((await b.as(KID, '/api/conversations/mine/talk', { body: { on: true } })).status, 200);

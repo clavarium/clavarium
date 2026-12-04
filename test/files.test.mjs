@@ -307,3 +307,20 @@ test('a sound is served for the thread\'s player as a picture is: proved by its 
     await assert.rejects(picture(root, 'fake.mp3'), (e) => e.status === 415);
     await assert.rejects(picture(root, 'png.wav'), (e) => e.status === 415, 'a picture named as a sound is not served as one');
 });
+
+test('files: requests to the AI kept beside a file, never in it; marked done', async () => {
+    const { mkdtempSync, writeFileSync, readFileSync, rmSync } = await import('node:fs');
+    const { tmpdir } = await import('node:os'); const { join: j } = await import('node:path');
+    const { saveAsk, readAsks } = await import('../server/files.mjs');
+    const root = mkdtempSync(j(tmpdir(), 'asks-')); writeFileSync(j(root, 'a.md'), 'Un.\n');
+    try {
+        const { ask } = await saveAsk(root, 'a.md', { block: 0, quote: 'Un', text: ' plus long ' });
+        assert.equal(ask.text, 'plus long'); assert.equal(ask.done, false);
+        assert.equal(readFileSync(j(root, 'a.md'), 'utf8'), 'Un.\n');
+        assert.deepEqual((await readAsks(root, 'a.md')).asks.map((a) => a.id), [ask.id]);
+        await saveAsk(root, 'a.md', { id: ask.id, done: true });
+        assert.equal((await readAsks(root, 'a.md')).asks[0].done, true);
+        await assert.rejects(saveAsk(root, 'a.md', { block: 0, text: ' ' }), /what the AI should do/);
+        await assert.rejects(saveAsk(root, 'a.md', { id: 'nope', done: true }), /No such request/);
+    } finally { rmSync(root, { recursive: true, force: true }); }
+});

@@ -12930,7 +12930,7 @@
     /* Outside the window, or Escape: closed too -- unless what is edited is not saved. */
     $('viewer').addEventListener('click', (event) => { if (event.target === $('viewer')) leavePreview(); });
     /* Escape, even from the text being edited: the window is left as with its button (asked first if not saved). */
-    document.addEventListener('keydown', (event) => { if (event.key === 'Escape' && !$('viewer').hidden && !event.defaultPrevented) { event.preventDefault(); event.stopPropagation(); leavePreview(); } }, true);
+    document.addEventListener('keydown', (event) => { if (event.key === 'Escape' && !$('viewer').hidden && !event.defaultPrevented && !event.target.closest?.('.fb-note-new')) { event.preventDefault(); event.stopPropagation(); leavePreview(); } }, true);
 
     /* ---------- a text file, edited here ---------- */
     /* A plain editor: the text, its lines, Save and Cancel. It is saved at the
@@ -13110,6 +13110,9 @@
     }
     /* The rich blocks of Folio: one item a line, its fields split by « | ». */
     const ITEM_FIELDS = { chiffres: ['valeur', 'libelle'], frise: ['date', 'texte'], cartes: ['icone', 'titre', 'texte', 'lien'] };
+    /* The blocks of text whose type can be changed, and their names. */
+    const RETYPE = new Set(['paragraph', 'header', 'quote', 'list']);
+    const RETYPE_NAMES = [['paragraph', 'fed-add-p', 'Paragraph'], ['header', 'fed-add-h', 'Heading'], ['quote', 'fed-add-quote', 'Quote'], ['list', 'fed-add-list', 'List']];
     const ADDABLE = [['paragraph', 'fed-add-p', 'Paragraph', { text: '' }], ['header', 'fed-add-h', 'Heading', { text: '', level: 2 }], ['list', 'fed-add-list', 'List', { style: 'unordered', items: [] }],
         ['formule', 'fed-add-math', 'Formula', { tex: '' }], ['image', 'fed-add-img', 'Image', { chemin: '', alt: '', legende: '' }], ['quote', 'fed-add-quote', 'Quote', { text: '', caption: '' }],
         ['table', 'fed-add-table', 'Table', { withHeadings: true, content: [['', '']] }], ['delimiter', 'fed-add-hr', 'Separator', {}], ['chiffres', 'fed-add-figures', 'Key figures', { items: [] }],
@@ -13187,8 +13190,27 @@
         if (b.type === 'formule') { const t = area(d.tex, 'LaTeX'); t.classList.add('mono'); return () => ({ ...d, tex: t.value }); }
         if (b.type === 'image') { const c = input(d.chemin, uiSaid('fed-path', 'File or address')); const a = input(d.alt, uiSaid('fed-alt', 'Description')); const l = input(d.legende, uiSaid('fed-caption', 'Caption')); return () => ({ ...d, chemin: c.value, alt: a.value, legende: l.value }); }
         if (b.type === 'table') {
-            const t = area((d.content ?? []).map((r) => r.join(' | ')).join('\n'), uiSaid('fed-cells', 'One row a line, cells split by |'), 4);
-            return () => ({ ...d, content: t.value.split('\n').filter((x) => x.trim()).map((r) => r.split('|').map((c) => c.trim())) });
+            /* a grid (03-12, batch 3): each cell written where it reads; a row or a column added or taken away */
+            let rows = (d.content?.length ? d.content : [['', '']]).map((r) => [...r]);
+            let heads = d.withHeadings !== false;
+            const grid = el('table', 'fb-grid');
+            const read = () => { rows = [...grid.rows].map((tr) => [...tr.cells].map((c) => htmlInline(c))); };
+            const paint = () => {
+                grid.replaceChildren();
+                rows.forEach((r, k) => { const tr = el('tr'); for (const c of r) { const td = el(k === 0 && heads ? 'th' : 'td', 'fb-live'); td.contentEditable = 'true'; td.innerHTML = mdInline(c, true); tr.append(td); } grid.append(tr); });
+            };
+            paint(); form.append(grid);
+            const bar = el('div', 'fb-gridbar');
+            const act = (label, title, fn) => { const x = el('button', '', label); x.type = 'button'; x.title = title; x.setAttribute('aria-label', title); x.addEventListener('click', (event) => { event.stopPropagation(); read(); fn(); paint(); form.dispatchEvent(new Event('input', { bubbles: true })); }); bar.append(x); };
+            act(`+ ${uiSaid('fed-row', 'Row')}`, uiSaid('fed-row-add', 'Add a row'), () => rows.push(rows[0].map(() => '')));
+            act(`+ ${uiSaid('fed-col', 'Column')}`, uiSaid('fed-col-add', 'Add a column'), () => rows.forEach((r) => r.push('')));
+            act(`− ${uiSaid('fed-row', 'Row')}`, uiSaid('fed-row-del', 'Remove the last row'), () => { if (rows.length > 1) rows.pop(); });
+            act(`− ${uiSaid('fed-col', 'Column')}`, uiSaid('fed-col-del', 'Remove the last column'), () => { if (rows[0].length > 1) rows.forEach((r) => r.pop()); });
+            const hl = el('label', 'fb-heads'); const hc = el('input'); hc.type = 'checkbox'; hc.checked = heads;
+            hc.addEventListener('change', () => { read(); heads = hc.checked; paint(); });
+            hl.append(hc, document.createTextNode(` ${uiSaid('fed-heads', 'Header row')}`)); bar.append(hl);
+            form.append(bar);
+            return () => { read(); return { ...d, withHeadings: heads, content: rows }; };
         }
         if (b.type === 'bouton') {
             const t = input(d.texte, uiSaid('fed-add-button', 'Button')); const l = input(d.lien, uiSaid('fed-link', 'Link'));
@@ -13254,10 +13276,13 @@
             if (event.source !== frame.contentWindow || event.data?.folio !== 1) return;
             const m = event.data;
             if (m.ready) {
-                frame.contentWindow.postMessage({ folio: 1, writable: blocks.map((b, i) => [i, b.type]).filter(([, t]) => WRITTEN.has(t)) }, '*');
+                frame.contentWindow.postMessage({ folio: 1, writable: blocks.map((b, i) => [i, b.type]).filter(([, t]) => WRITTEN.has(t)), show: shown }, '*');
+                shown = -1;
                 ready?.(); return;
             }
             if (m.save) { void saveNow(); return; }
+            if (Number.isInteger(m.box) && ['copy', 'up', 'down', 'remove'].includes(m.op)) { void boxNow(m.box, m.op); return; }
+            if (m.reload) { void load(); return; }
             const i = m.edit; const b = Number.isInteger(i) ? blocks[i] : null;
             if (!b || !WRITTEN.has(b.type)) return;
             let data;
@@ -13267,9 +13292,47 @@
             told = ''; count();
         };
         addEventListener('message', heard);
+        /* a repeated box (a card, a slide) copied, moved, removed (04-12, « macro-blocks »): what was typed saved first; the
+           page shown again, at that box */
+        let shown = -1;
+        async function boxNow(box, op) {
+            if (changed.size) await saveNow();
+            if (changed.size) return;
+            try {
+                const r = await fetch(`${API}/files/boxes?${query}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ version, box, op }) });
+                const j = await r.json().catch(() => ({}));
+                if (r.status === 409 && j.kind === 'changed') { changedNow(); return; }
+                if (!r.ok) throw new Error(j.error || 'It could not be saved.');
+                filesChanged = true;
+                const again = await (await fetch(`${API}/files/blocks?${query}`)).json(); version = again.version; blocks = again.blocks;
+            } catch (error) { told = `${uiSaid('fed-not-saved', 'Not saved')}: ${error.message}`; count(); return; }
+            if (editing !== state) return;
+            /* done in the page as it is shown (its slide, its scroll kept): the box copied, moved or removed there, its marks
+               numbered as the file's new view numbers them; shown again only if they do not match */
+            try {
+                const view = await (await fetch(`${API}/files/view?${query}`)).text();
+                const d = new DOMParser().parseFromString(view, 'text/html');
+                const marks = [...d.querySelectorAll('[data-folio]')].map((x) => Number(x.dataset.folio));
+                const boxes = [...d.querySelectorAll('[data-folio-box]')].map((x) => Number(x.dataset.folioBox));
+                frame.contentWindow.postMessage({ folio: 1, apply: op, marks, boxes, types: blocks.map((b, i) => [i, b.type]).filter(([, t]) => WRITTEN.has(t)) }, '*');
+            } catch { await load(); }
+            told = uiSaid('fed-saved', 'Saved at {time}', { time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) });
+            count();
+        }
         const load = () => new Promise((done) => { ready = done; frame.onload = () => setTimeout(done, 3000); frame.src = `${API}/files/view?${query}&at=${Date.now()}`; });
         await load();
         count();
+        /* its AI's changes (04-12, batch 6): the page shown again when nothing is changed here; otherwise asked at saving */
+        let looking = false;
+        const watching = setInterval(async () => {
+            if (editing !== state || !frame.isConnected) { clearInterval(watching); return; }
+            if (looking || document.hidden || changed.size) return;
+            looking = true;
+            try {
+                const r = await fetch(`${API}/files/blocks?${query}`); const now = await r.json();
+                if (r.ok && now.version !== version && !changed.size && editing === state) { version = now.version; blocks = now.blocks; await load(); told = uiSaid('fed-ai-changed', 'Changed by its AI: shown'); count(); }
+            } catch { /* looked at again later */ } finally { looking = false; }
+        }, 4000);
         async function saveNow() {
             if (!changed.size) return;
             const list = blocks.map((b, i) => (changed.has(i) ? { type: b.type, data: changed.get(i), from: i } : { keep: i }));
@@ -13334,6 +13397,7 @@
         /* The list being edited: each item its block, where it came from (null: new), and whether it was changed. */
         let version = read.version;
         let items = read.blocks.map((b, i) => ({ ...b, from: i, changed: false }));
+        let base = read.blocks;
         let count0 = read.blocks.length; let on = -1; let commit = null;
         const doc = el('div', 'fb-doc'); doc.tabIndex = -1;
         const ask = el('div', 'edit-ask files-card callout confirm'); ask.hidden = true; ask.setAttribute('role', 'alertdialog');
@@ -13345,7 +13409,7 @@
         $('preview-body').replaceChildren(ask, doc, bar);
         /* How many blocks differ from the file: changed or new, deleted, moved (out of order with the one before). */
         const changes = () => {
-            let n = items.filter((x) => x.from === null || x.changed).length + (count0 - new Set(items.map((x) => x.from).filter((f) => f !== null)).size);
+            let n = items.filter((x) => x.from === null || x.changed || x.notesChanged).length + (count0 - new Set(items.map((x) => x.from).filter((f) => f !== null)).size);
             let last = -1; for (const x of items) if (x.from !== null && !x.changed) { if (x.from < last) n++; last = Math.max(last, x.from); }
             /* the form open now, already typed in */
             const open = items[on]; if (open?.pending && open.from !== null && !open.changed) n++;
@@ -13387,11 +13451,131 @@
         const splitAfter = (i, text) => { close(); items.splice(i + 1, 0, { type: 'paragraph', data: { text }, from: null, changed: true }); on = i + 1; told = ''; caretAt = { start: true }; draw(); };
         const move = (i, j) => { close(); if (j < 0 || j >= items.length) return; const [x] = items.splice(i, 1); items.splice(j, 0, x); on = j; told = ''; draw(); };
         let dragged = -1;
+        /* The chips of the blocks one can add at `at`; the rarer ones behind « … ». Folded behind « ＋ » under a block. */
+        const addMenu = (at, folded) => {
+            const add = el('div', `fb-add${folded ? ' fb-plus' : ''}`);
+            ADDABLE.forEach(([type, key, label, data], k) => {
+                const b = el('button', k > 4 ? 'more' : 'chip', `+ ${uiSaid(key, label)}`); b.type = 'button'; b.hidden = folded || k > 4;
+                b.addEventListener('click', (event) => { event.stopPropagation(); close(); items.splice(at, 0, { type, data: structuredClone(data), from: null, changed: true }); on = at; told = ''; caretAt = { start: true }; draw(); doc.querySelector('.fb-blk.on :is(.fb-live, textarea, input)')?.focus(); });
+                add.append(b);
+            });
+            const more = el('button', 'fb-more', '…'); more.type = 'button'; more.title = uiSaid('fed-more', 'More blocks'); more.setAttribute('aria-label', more.title); more.hidden = folded;
+            more.addEventListener('click', (event) => { event.stopPropagation(); for (const b of add.querySelectorAll('.more')) b.hidden = false; more.remove(); });
+            add.append(more);
+            if (folded) {
+                const plus = el('button', 'fb-plus-btn', '＋'); plus.type = 'button'; plus.title = uiSaid('fed-add-here', 'Add a block here'); plus.setAttribute('aria-label', plus.title);
+                plus.addEventListener('click', (event) => { event.stopPropagation(); plus.remove(); for (const b of add.querySelectorAll('.chip')) b.hidden = false; more.hidden = false; });
+                add.prepend(plus);
+            }
+            return add;
+        };
+        /* NOTES (04-12, batch 4): a Markdown block's notes (« <!-- note … --> ») shown under it, each answered or removed; one
+           added with 📌. Written as « Toi », the file's word for the person (the AI answers as « IA »). */
+        let noting = -1;
+        const ME = 'Toi';
+        /* REQUESTS TO THE AI (04-12, batch 5): words chosen in a block, then « ✨ »: what the AI should do there. Kept beside
+           the file (never in it) and written in the conversation's chat for its AI; shown under the block, sent or done,
+           the person marking it done or opening it again. « 📌 » on the words: a note that quotes them. */
+        let asks = []; let asking = null;
+        const loadAsks = async () => { try { const r = await fetch(`${API}/files/asks?${query}`); if (r.ok) asks = (await r.json()).asks ?? []; } catch { /* none shown */ } };
+        const plainOf = (x) => String(x.data?.text ?? (x.data?.items ?? []).map((it) => (typeof it === 'string' ? it : it?.content ?? '')).join(' ')).replace(/<[^>]*>/g, '').replace(/[*_`]/g, '');
+        /* the requests of a block: its place in the file when asked, unless its words are now in another block */
+        const asksOn = (x, i) => asks.filter((a) => {
+            const where = a.quote ? items.findIndex((y) => plainOf(y).includes(a.quote)) : -1;
+            return where >= 0 ? where === i : x.from === a.block;
+        });
+        const asksBox = (x, i, mine) => {
+            const box = el('div', 'fb-asks');
+            box.addEventListener('click', (event) => event.stopPropagation());
+            for (const a of mine) {
+                const one = el('div', `fb-ask${a.done ? ' done' : ''}`);
+                one.append(el('div', 'fb-ask-text', `✨ ${a.text}`));
+                if (a.quote) one.append(el('div', 'fb-ask-quote', `« ${a.quote} »`));
+                const acts = el('div', 'fb-note-acts');
+                acts.append(el('small', 'fb-ask-state', a.done ? uiSaid('fed-ask-done', 'Done') : uiSaid('fed-ask-sent', 'Sent to the AI')));
+                const t = el('button', '', a.done ? uiSaid('fed-ask-reopen', 'Reopen') : uiSaid('fed-ask-mark', 'Mark done')); t.type = 'button';
+                t.addEventListener('click', async () => {
+                    try { const r = await fetch(`${API}/files/asks?${query}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: a.id, done: !a.done }) }); if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'Not saved.'); a.done = !a.done; } catch (error) { tell(error.message); }
+                    close(); draw();
+                });
+                acts.append(t); one.append(acts); box.append(one);
+            }
+            if (asking?.i === i) {
+                const f = el('form', 'fb-note-new fb-ask-new');
+                const label = asking.kind === 'note' ? uiSaid('fed-note-add', 'Add a note') : uiSaid('fed-ask-what', 'What should the AI do?');
+                if (asking.quote) f.append(el('div', 'fb-ask-quote', `« ${asking.quote} »`));
+                const t = el('input'); t.placeholder = label; t.setAttribute('aria-label', label); t.maxLength = 4000;
+                const ok = el('button', '', asking.kind === 'note' ? 'OK' : `✨ ${uiSaid('fed-ask-send', 'Send')}`); ok.type = 'submit';
+                t.addEventListener('keydown', (event) => { event.stopPropagation(); if (event.key === 'Escape') { asking = null; draw(); } });
+                f.addEventListener('submit', async (event) => {
+                    event.preventDefault(); const text = t.value.trim(); if (!text) return;
+                    const { quote, kind } = asking; asking = null;
+                    if (kind === 'note') { close(); x.notes = [...structuredClone(x.notes ?? []), { author: ME, text: quote ? `« ${quote} » ${text}` : text }]; x.notesChanged = true; told = ''; draw(); return; }
+                    const block = x.from ?? i;
+                    try {
+                        const r = await fetch(`${API}/files/asks?${query}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ block, quote, text }) });
+                        const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || 'Not sent.');
+                        asks.push(j.ask);
+                        await post(`${API}/conversations/${encodeURIComponent(filesC())}/talk`, { text: `✨ Request on ${tab}/${inner}, block ${block + 1}${quote ? ` « ${quote} »` : ''}: ${text} (kept in .${name}.asks.json; tell me when it is done)` });
+                        tell(uiSaid('fed-ask-told', 'Request sent to the AI'));
+                    } catch (error) { tell(`${uiSaid('fed-not-saved', 'Not saved')}: ${error.message}`); }
+                    close(); draw();
+                });
+                f.append(t, ok); box.append(f);
+            }
+            return box;
+        };
+        /* the bubble over words chosen in the block open: 📌 a note, ✨ a request */
+        const bubble = el('div', 'fb-bubble'); bubble.hidden = true;
+        const bub = (label, kind) => { const b = el('button', '', label); b.type = 'button'; b.addEventListener('pointerdown', (event) => event.preventDefault()); b.addEventListener('click', (event) => { event.stopPropagation(); const quote = bubble.dataset.quote; bubble.hidden = true; const i = on; close(); asking = { i, quote, kind }; draw(); doc.querySelector('.fb-ask-new input')?.focus(); }); bubble.append(b); };
+        bub(`📌 ${uiSaid('fed-note', 'Note')}`, 'note'); bub(`✨ ${uiSaid('fed-ask-ai', 'Ask the AI')}`, 'ask');
+        const chosen = () => {
+            const sel = getSelection(); const f = sel.rangeCount ? sel.anchorNode?.parentElement?.closest?.('.fb-blk.on') : null;
+            const text = sel.toString().replace(/\s+/g, ' ').trim();
+            if (!f || !text || sel.isCollapsed || !doc.contains(f)) { bubble.hidden = true; return; }
+            const r = sel.getRangeAt(0).getBoundingClientRect(); const d = doc.getBoundingClientRect();
+            bubble.dataset.quote = text.slice(0, 1000); bubble.hidden = false;
+            bubble.style.top = `${Math.max(0, r.top - d.top + doc.scrollTop - 48)}px`; bubble.style.left = `${Math.max(0, Math.min(d.width - 220, r.left - d.left))}px`;
+        };
+        document.addEventListener('selectionchange', () => { if (!doc.isConnected) return; clearTimeout(chosen.t); chosen.t = setTimeout(chosen, 250); });
+        const notesOf = (x, i) => {
+            const box = el('div', 'fb-notes');
+            box.addEventListener('click', (event) => event.stopPropagation());
+            const changedNotes = (fn) => { close(); x.notes = structuredClone(x.notes ?? []); fn(x.notes); x.notesChanged = true; told = ''; draw(); };
+            const write = (label, done) => {
+                const f = el('form', 'fb-note-new'); const t = el('input'); t.placeholder = label; t.setAttribute('aria-label', label); t.maxLength = 4000;
+                const ok = el('button', '', 'OK'); ok.type = 'submit';
+                f.addEventListener('submit', (event) => { event.preventDefault(); if (t.value.trim()) done(t.value.trim()); });
+                t.addEventListener('keydown', (event) => { event.stopPropagation(); if (event.key === 'Escape') { noting = -1; draw(); } });
+                f.append(t, ok); return f;
+            };
+            (x.notes ?? []).forEach((n, k) => {
+                const one = el('div', 'fb-note');
+                one.append(el('div', 'fb-note-text', `📌 ${n.author} : ${n.text}`));
+                for (const r of n.replies ?? []) one.append(el('div', 'fb-note-reply', `↳ ${r.author} : ${r.text}`));
+                const acts = el('div', 'fb-note-acts');
+                const act = (label, fn) => { const b = el('button', '', label); b.type = 'button'; b.addEventListener('click', fn); acts.append(b); return b; };
+                act(uiSaid('fed-note-reply', 'Reply'), () => { acts.replaceWith(write(uiSaid('fed-note-reply', 'Reply'), (text) => changedNotes((all) => { all[k].replies = [...(all[k].replies ?? []), { author: ME, text }]; }))); one.querySelector('input')?.focus(); });
+                act(uiSaid('fed-note-delete', 'Delete'), () => changedNotes((all) => { all.splice(k, 1); }));
+                one.append(acts); box.append(one);
+            });
+            if (noting === i) box.append(write(uiSaid('fed-note-add', 'Add a note'), (text) => { noting = -1; changedNotes((all) => { all.push({ author: ME, text }); }); }));
+            return box;
+        };
+        /* A block of text made another: its text kept; a list made of lines, and back, one block a line. */
+        const retype = (i, type) => {
+            close(); const x = items[i]; if (!x || x.type === type) return;
+            const texts = x.type === 'list' ? (x.data.items ?? []).map((it) => (typeof it === 'string' ? it : it?.content ?? '')) : [x.data.text ?? ''];
+            const made = type === 'list' ? [{ style: 'unordered', items: texts.filter((t) => t.trim()) }]
+                : texts.map((text) => (type === 'header' ? { text: text.replace(/\\\n/g, ' '), level: 2 } : type === 'quote' ? { text, caption: '' } : { text }));
+            const blocks = made.map((data, k) => ({ type, data, from: k ? null : x.from, changed: true }));
+            items.splice(i, 1, ...blocks); on = i; told = ''; draw();
+        };
         function draw() {
-            doc.replaceChildren();
+            doc.replaceChildren(bubble); bubble.hidden = true;
             items.forEach((x, i) => {
                 const raw = x.type === 'raw';
-                const blk = el('div', `fb-blk${raw ? ' raw' : ''}${i === on ? ' on' : ''}${x.changed || x.from === null ? ' changed' : ''}`);
+                const blk = el('div', `fb-blk${raw ? ' raw' : ''}${i === on ? ' on' : ''}${x.changed || x.from === null ? ' changed' : ''}${x.ai ? ' ai' : ''}`);
                 blk.dataset.i = String(i);
                 const grip = el('span', 'fb-grip', '⋮⋮'); grip.setAttribute('aria-hidden', 'true'); grip.draggable = true;
                 grip.addEventListener('dragstart', (event) => { close(); dragged = i; event.dataTransfer.effectAllowed = 'move'; try { event.dataTransfer.setData('text/plain', String(i)); } catch { /* old browser */ } });
@@ -13399,6 +13583,15 @@
                 blk.addEventListener('dragleave', () => blk.classList.remove('drop'));
                 blk.addEventListener('drop', (event) => { event.preventDefault(); const from = dragged; dragged = -1; if (from >= 0 && from !== i) move(from, i); });
                 grip.addEventListener('dragend', () => { dragged = -1; });
+                /* by finger (03-12, batch 3): the grip followed with pointer events; the block under the finger marked, dropped there */
+                grip.addEventListener('pointerdown', (event) => {
+                    if (event.pointerType === 'mouse') return;
+                    event.preventDefault(); close(); try { grip.setPointerCapture(event.pointerId); } catch { /* followed on the grip anyway */ } let over = -1;
+                    const at = (e) => document.elementFromPoint(e.clientX, e.clientY)?.closest?.('.fb-doc .fb-blk');
+                    const moveTo = (e) => { const t = at(e); for (const b of doc.querySelectorAll('.fb-blk.drop')) b.classList.remove('drop'); over = t ? Number(t.dataset.i) : -1; if (t && over !== i) t.classList.add('drop'); };
+                    const end = (e) => { grip.removeEventListener('pointermove', moveTo); grip.removeEventListener('pointerup', end); grip.removeEventListener('pointercancel', end); for (const b of doc.querySelectorAll('.fb-blk.drop')) b.classList.remove('drop'); if (e.type === 'pointerup' && over >= 0 && over !== i) move(i, over); };
+                    grip.addEventListener('pointermove', moveTo); grip.addEventListener('pointerup', end); grip.addEventListener('pointercancel', end);
+                });
                 blk.append(grip);
                 if (i === on && !raw) {
                     const form = el('div', 'fb-form');
@@ -13410,24 +13603,30 @@
                     const tool = (label, title, act) => { const b = el('button', 'fb-tool', label); b.type = 'button'; b.title = title; b.setAttribute('aria-label', title); b.addEventListener('click', (event) => { event.stopPropagation(); act(); }); tools.append(b); return b; };
                     tool('↑', uiSaid('fed-up', 'Move up'), () => move(i, i - 1)).disabled = i === 0;
                     tool('↓', uiSaid('fed-down', 'Move down'), () => move(i, i + 1)).disabled = i === items.length - 1;
+                    if (fmt === 'md') tool('📌', uiSaid('fed-note-add', 'Add a note'), () => { close(); noting = i; draw(); doc.querySelector('.fb-note-new input')?.focus(); });
                     tool('✕', uiSaid('fed-delete', 'Delete block'), () => { commit = null; items.splice(i, 1); on = Math.min(i, items.length - 1); told = ''; draw(); });
                     if (raw) tools.prepend(el('small', 'hint', uiSaid('fed-raw-text', 'Edit it in Text')));
+                    /* its type changed (03-12, batch 3): a heading, a paragraph, a quote, a list -- the text kept */
+                    if (RETYPE.has(x.type)) {
+                        const kind = el('select', 'fb-type'); kind.setAttribute('aria-label', uiSaid('fed-type', 'Type'));
+                        for (const [t, key, label] of RETYPE_NAMES) { const o = el('option', '', uiSaid(key, label)); o.value = t; kind.append(o); }
+                        kind.value = x.type;
+                        kind.addEventListener('click', (event) => event.stopPropagation());
+                        kind.addEventListener('change', () => retype(i, kind.value));
+                        tools.prepend(kind);
+                    }
                     blk.append(tools);
                 }
                 blk.addEventListener('click', (event) => { if (on !== i) { caretAt = { x: event.clientX, y: event.clientY }; select(i); } });
+                if (fmt === 'md' && (x.notes?.length || noting === i)) blk.append(notesOf(x, i));
+                const mine = asksOn(x, i);
+                if (mine.length || asking?.i === i) blk.append(asksBox(x, i, mine));
                 doc.append(blk);
+                /* « ＋ » under the block chosen (03-12, batch 3): its menu of blocks, one added right after it */
+                if (i === on) doc.append(addMenu(i + 1, true));
             });
-            /* « + » chips: a block after the one selected (at the end when none is); the rarer ones behind « … ». */
-            const add = el('div', 'fb-add');
-            ADDABLE.forEach(([type, key, label, data], k) => {
-                const b = el('button', k > 4 ? 'more' : '', `+ ${uiSaid(key, label)}`); b.type = 'button'; b.hidden = k > 4;
-                b.addEventListener('click', () => { close(); const at = on >= 0 ? on + 1 : items.length; items.splice(at, 0, { type, data: structuredClone(data), from: null, changed: true }); on = at; told = ''; draw(); doc.querySelector('.fb-blk.on :is(textarea, input)')?.focus(); });
-                add.append(b);
-            });
-            const more = el('button', '', '…'); more.type = 'button'; more.title = uiSaid('fed-more', 'More blocks'); more.setAttribute('aria-label', more.title);
-            more.addEventListener('click', () => { for (const b of add.querySelectorAll('.more')) b.hidden = false; more.remove(); });
-            add.append(more);
-            doc.append(add);
+            /* at the end: the same chips, a block added at the end */
+            doc.append(addMenu(items.length, false));
             const pend = () => { const x = items[on]; if (x && commit) x.pending = JSON.stringify(commit()) !== JSON.stringify(x.data); told = ''; count(); };
             doc.querySelector('.fb-blk.on')?.addEventListener('input', pend);
             doc.querySelector('.fb-blk.on')?.addEventListener('change', pend);
@@ -13435,15 +13634,18 @@
             placeCaret();
         }
         /* The list sent: { keep: i } for a block as read, its data with from: i when changed. */
-        async function saveNow() {
+        /* while saving, the file is not looked at for its AI's changes: the save's own would look like one */
+        async function saveNow(again = false) { following = true; try { return await saveOnce(again); } finally { following = false; } }
+        async function saveOnce(again) {
             close(); draw();
-            const list = items.map((x) => (x.from !== null && !x.changed ? { keep: x.from } : { type: x.type, data: x.data, ...(x.from !== null ? { from: x.from } : {}) }));
+            const list = items.map((x) => ({ ...(x.from !== null && !x.changed ? { keep: x.from } : { type: x.type, data: x.data, ...(x.from !== null ? { from: x.from } : {}) }), ...(x.notesChanged || (x.from === null && x.notes?.length) ? { notes: x.notes ?? [] } : {}) }));
             ask.hidden = true;
             let j;
             try {
                 const r = await fetch(`${API}/files/blocks?${query}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ version, list }) });
                 j = await r.json().catch(() => ({}));
-                if (r.status === 409 && j.kind === 'changed') { changedNow(); return; }
+                /* changed meanwhile (by its AI): its changes taken in when they touch no block changed here, and saved again */
+                if (r.status === 409 && j.kind === 'changed') { const now = again ? null : await fetch(`${API}/files/blocks?${query}`).then((x) => x.json()).catch(() => null); if (now?.blocks && merge(now)) return saveOnce(true); if (now?.blocks) conflict(now); else changedNow(); return; }
                 if (!r.ok) throw new Error(j.error || 'It could not be saved.');
             } catch (error) { tell(`${uiSaid('fed-not-saved', 'Not saved')}: ${error.message}`); return; }
             if (editing !== state) return;
@@ -13451,10 +13653,70 @@
             /* Read again: the blocks as the file now holds them, all unchanged. */
             try {
                 const r = await fetch(`${API}/files/blocks?${query}`); const again = await r.json();
-                if (r.ok) { version = again.version; items = again.blocks.map((b, i) => ({ ...b, from: i, changed: false })); count0 = again.blocks.length; on = Math.min(on, items.length - 1); }
+                if (r.ok) { version = again.version; base = again.blocks; items = again.blocks.map((b, i) => ({ ...b, from: i, changed: false })); count0 = again.blocks.length; on = Math.min(on, items.length - 1); }
             } catch { version = j.version; }
             told = uiSaid('fed-saved', 'Saved at {time}', { time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) });
             draw();
+        }
+        /* THE AI'S CHANGES FOLLOWED (04-12, batch 6): the file looked at every few seconds; what its AI changed comes in,
+           marked, wherever nothing was changed here; a block changed on both sides (or blocks added or taken away while
+           something is changed here) asks: Overwrite with mine, Save mine as a copy, or Load its version. */
+        const same = (a, b) => JSON.stringify([a?.type, a?.data, a?.notes ?? []]) === JSON.stringify([b?.type, b?.data, b?.notes ?? []]);
+        const touched = (x) => x.changed || x.notesChanged || x.pending;
+        function merge(now) {
+            const nb = now.blocks;
+            if (nb.length === base.length) {
+                const theirs = nb.map((b, k) => !same(b, base[k]));
+                if (items.some((x) => x.from !== null && touched(x) && theirs[x.from])) return false;
+                close();
+                for (const x of items) if (x.from !== null && theirs[x.from]) { const b = nb[x.from]; x.type = b.type; x.data = b.data; x.notes = b.notes; x.ai = true; }
+            } else {
+                if (changes() || items.some((x) => x.pending)) return false;
+                close();
+                items = nb.map((b, i) => ({ ...b, from: i, changed: false, ai: !base.some((o) => same(o, b)) })); count0 = nb.length; on = Math.min(on, items.length - 1);
+            }
+            base = nb; version = now.version; told = uiSaid('fed-ai-changed', 'Changed by its AI: shown'); draw(); count();
+            setTimeout(() => { for (const x of items) delete x.ai; for (const b of doc.querySelectorAll('.fb-blk.ai')) b.classList.remove('ai'); }, 6000);
+            return true;
+        }
+        let following = false; let clashing = false;
+        async function follow() {
+            if (following || clashing || editing !== state) return;
+            following = true;
+            try { const r = await fetch(`${API}/files/blocks?${query}`); const now = await r.json(); if (r.ok && now.version !== version && editing === state && !merge(now)) conflict(now); }
+            catch { /* looked at again later */ } finally { following = false; }
+        }
+        const watching = setInterval(() => { if (editing !== state || !doc.isConnected) clearInterval(watching); else if (!document.hidden) void follow(); }, 4000);
+        /* mine, as a list against the file `now`: what is the same there kept as it is, the rest written */
+        const mineAgainst = (now) => {
+            const used = new Set();
+            return items.map((x) => {
+                const k = now.blocks.findIndex((b, i) => !used.has(i) && same(b, x));
+                if (k >= 0) { used.add(k); return { keep: k }; }
+                if (x.type === 'raw') throw new Error(uiSaid('fed-raw-text', 'Edit it in Text'));
+                return { type: x.type, data: x.data, ...(x.notes?.length ? { notes: x.notes } : {}) };
+            });
+        };
+        function conflict(now) {
+            clashing = true; close();
+            ask.replaceChildren();
+            const send = async (copy) => {
+                try {
+                    const r = await fetch(`${API}/files/blocks?${query}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ version: now.version, list: mineAgainst(now), ...(copy ? { copy: true } : {}) }) });
+                    const j = await r.json().catch(() => ({}));
+                    if (!r.ok) throw new Error(j.error || 'It could not be saved.');
+                    ask.hidden = true; clashing = false; filesChanged = true;
+                    if (copy) { tell(uiSaid('fed-copied', 'Saved as {name}', { name: j.name })); return; }
+                    state.saved = ''; editing = null; void editBlocks(tab, inner, name);
+                } catch (error) { tell(`${uiSaid('fed-not-saved', 'Not saved')}: ${error.message}`); }
+            };
+            const over = el('button', '', uiSaid('fed-overwrite', 'Overwrite with mine')); over.type = 'button'; over.addEventListener('click', () => { void send(false); });
+            const copy = el('button', '', uiSaid('fed-copy', 'Save mine as a copy')); copy.type = 'button'; copy.addEventListener('click', () => { void send(true); });
+            const theirs = el('button', 'primary', uiSaid('fed-reload', 'Load its new version')); theirs.type = 'button';
+            theirs.addEventListener('click', () => { state.saved = state.area.value; editing = null; void editBlocks(tab, inner, name); });
+            const row = el('div', 'action-row'); row.append(over, copy, theirs);
+            ask.append(el('b', '', uiSaid('fed-both-changed', 'Its AI changed what you changed')), row); ask.hidden = false;
+            tell(uiSaid('fed-not-saved', 'Not saved'));
         }
         function changedNow() {
             ask.replaceChildren();
@@ -13481,6 +13743,13 @@
             if (!f || !x || event.isComposing) return;
             const sel = getSelection(); if (!sel.rangeCount) return;
             const range = sel.getRangeAt(0);
+            /* a table's cell: Enter goes to the cell below (a new row at the end), never a line inside the cell */
+            if (event.key === 'Enter' && x.type === 'table' && f.matches('td, th')) {
+                event.preventDefault();
+                const tr = f.parentElement; const k = f.cellIndex; const below = tr.nextElementSibling;
+                if (below) { const c = below.cells[k]; c?.focus(); if (c) { const r = document.createRange(); r.selectNodeContents(c); r.collapse(false); sel.removeAllRanges(); sel.addRange(r); } }
+                return;
+            }
             /* Enter in a heading, a paragraph or a quote's text: what follows the caret goes to a new paragraph. */
             if (event.key === 'Enter' && !event.shiftKey && (TEXTY.has(x.type) || (x.type === 'quote' && !f.classList.contains('fb-cap')))) {
                 event.preventDefault();
@@ -13519,6 +13788,7 @@
             document.execCommand('insertHTML', false, mdInline(html ? htmlInline(box) : text.replace(/\r/g, '').replace(/[\\*`[\]<]/g, (c) => `\\${c}`), true));
         });
         draw();
+        void loadAsks().then(() => { if (asks.length && editing === state) { close(); draw(); } });
     }
     /* `how`: undefined (at the version read), 'any' (over whatever is there), 'copy' (beside it). */
     async function saveEdit(how) {

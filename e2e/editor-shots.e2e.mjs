@@ -37,10 +37,29 @@ test('the block editor, pictured on three screens, light and dark', { skip: SKIP
         for (const [device, width, height] of [['ordi', 1280, 900], ['tablette', 820, 1180], ['telephone', 390, 844]]) {
             await me.page.setViewportSize({ width, height });
             await open();
-            await me.page.locator('.fb-doc .fb-blk').nth(1).click();
+            await me.page.locator('.fb-doc .fb-blk').nth(1).click({ position: { x: 40, y: 10 } });
             await me.page.waitForTimeout(400);
-            await me.page.screenshot({ path: join(shots, `editeur-${device}-${scheme === 'light' ? 'clair' : 'sombre'}.png`) });
+            const tag = scheme === 'light' ? 'clair' : 'sombre';
+            await me.page.screenshot({ path: join(shots, `editeur-${device}-${tag}.png`) });
+            /* batch 5: words chosen, their bubble */
+            await me.page.evaluate(() => { const f = document.querySelector('.fb-blk.on .fb-live'); const r = document.createRange(); r.setStart(f.firstChild, 4); r.setEnd(f.firstChild, 20); const s = getSelection(); s.removeAllRanges(); s.addRange(r); });
+            await me.page.waitForTimeout(500);
+            await me.page.screenshot({ path: join(shots, `editeur-${device}-${tag}-bulle.png`) });
+            await me.page.locator('.fb-bubble button', { hasText: 'Ask the AI' }).click();
+            await me.page.keyboard.type('Dire plutôt « association loi 1901 »');
+            await me.page.waitForTimeout(200);
+            await me.page.screenshot({ path: join(shots, `editeur-${device}-${tag}-demande.png`) });
+            await me.page.keyboard.press('Escape');
+            /* batch 3: the « ＋ » under the block opened; the table written in its cells */
+            await me.page.locator('.fb-plus .fb-plus-btn').click();
+            await me.page.waitForTimeout(200);
+            await me.page.screenshot({ path: join(shots, `editeur-${device}-${tag}-plus.png`) });
+            await me.page.locator('.fb-doc .fb-blk', { has: me.page.locator('table') }).first().click();
+            await me.page.locator('.fb-blk.on .fb-grid').scrollIntoViewIfNeeded();
+            await me.page.waitForTimeout(300);
+            await me.page.screenshot({ path: join(shots, `editeur-${device}-${tag}-tableau.png`) });
             await me.page.locator('#edit-cancel').click();
+            await me.page.locator('.edit-ask button', { hasText: /Discard|Drop|Leave/ }).click().catch(() => {});
             await me.page.locator('#preview-close').click().catch(() => {});
         }
     }
