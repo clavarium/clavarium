@@ -13267,7 +13267,9 @@
         const key = (await annotJson(`${API}/conversations/${encodeURIComponent(conv)}/annotepage/key`)).key;
         if (!annot.holder) annot.holder = el('div', 'fv-annot');
         const api = annot.box?.annotepage;
-        if (api && annot.conv === conv) { await api.configure({ key, page, version: String(version), frame }); return api; }
+        /* closed before it is pointed elsewhere (06-12, e2e): configured while open, Annotepage 2.38 rebuilds its panel but
+           keeps itself open, and its Close then closes nothing */
+        if (api && annot.conv === conv) { api.close(); await api.configure({ key, page, version: String(version), frame }); return annot.box?.annotepage ?? api; }
         if (api) api.destroy();
         annot.conv = conv;
         window.Annotepage = { labels: await annotJson(`${API}/annotepage/labels?${new URLSearchParams({ lang: deviceLang() })}`) };

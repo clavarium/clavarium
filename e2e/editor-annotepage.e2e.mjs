@@ -41,7 +41,7 @@ test('Page mode: « Ask the AI » opens Annotepage beside the page, its project 
     /* another page: the same tool, pointed at it (configure), never a second one */
     await open('b.html');
     await page.locator('#edit-annot').click();
-    await me.until('its panel again', async () => (await page.locator('.fv-stage > .fv-annot').count()) === 1);
+    await me.until('its panel again, open', async () => (await page.locator('.fv-stage > .fv-annot').count()) === 1 && (await page.locator('#edit-annot').getAttribute('aria-pressed')) === 'true');
     assert.equal(await page.locator('script[data-annotepage]').count(), 1, 'one Annotepage for the whole app');
     await shot('autre-page');
     /* off, by its own Close (the one way, 06-12): the panel goes, the page stays */
