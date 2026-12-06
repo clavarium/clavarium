@@ -83,6 +83,7 @@ test("the owner's path in a deck: notes and requests on slide 3, the AI's change
     await fr.locator('.slide.on p.new').tap(); await page.keyboard.press('End'); await page.keyboard.type(' OK');
     await page.locator('#edit-save').tap();
     await me.until('typed in the new block, saved', async () => readFileSync(file, 'utf8').includes('<p class="new">Nouveau paragraphe. OK</p>'));
+    assert.match(readFileSync(file, 'utf8'), /<meta name="version" content="[1-9]\d*">/, 'saved by a person: its version number written in it (#453)');
     assert.equal(await fr.locator('annotepage-notes#ap-layer').count(), 1, 'Annotepage\'s numbers stayed through its AI\'s changes');
     assert.deepEqual(me.errors, []);
 });

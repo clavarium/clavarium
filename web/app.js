@@ -13313,7 +13313,8 @@
                 const again = await (await fetch(`${API}/files/blocks?${query}`)).json(); version = again.version; blocks = again.blocks;
             } catch (error) { told = `${uiSaid('fed-not-saved', 'Not saved')}: ${error.message}`; count(); return false; }
             told = uiSaid('fed-saved', 'Saved at {time}', { time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) });
-            count(); paintNotes(); lastView = await viewNow(); return true;
+            /* the page shown follows the file again (its version number, #453, written by this save): put in place */
+            count(); paintNotes(); await inPlace(); return true;
         }
         const writeOne = (label, done) => {
             const f = el('form', 'fb-note-new'); const t = el('input'); t.placeholder = label; t.setAttribute('aria-label', label); t.maxLength = 4000;
@@ -13474,8 +13475,7 @@
             try { const r = await fetch(`${API}/files/blocks?${query}`); const again = await r.json(); if (r.ok) { version = again.version; blocks = again.blocks; } } catch { version = j.version; }
             /* the page already shows what was typed: it stays as it is (its slide, its place), unless the blocks moved */
             changed.clear();
-            if (blocks.length !== had) await load(); else paintNotes();
-            lastView = await viewNow();
+            if (blocks.length !== had) { await load(); lastView = await viewNow(); } else { paintNotes(); await inPlace(); }
             told = uiSaid('fed-saved', 'Saved at {time}', { time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) });
             count();
         }

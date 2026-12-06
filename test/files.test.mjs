@@ -287,7 +287,7 @@ test('an HTML page edited where it is seen: its blocks marked, run in the box of
     /* Annotepage's hands (#453): one script, the page's own mark (the morph passes over it), nothing closed early. */
     assert.match(annotateFrame(), /^<script data-folio-own>/);
     assert.equal(annotateFrame().match(/<\/script/gi).length, 1);
-    assert.deepEqual({ ...got.page.headers, 'content-length': 0, 'x-folio-version': 0 }, { ...PAGE_HEADERS, 'content-length': 0, 'x-folio-version': 0 });
+    assert.deepEqual({ ...got.page.headers, 'content-length': 0, 'x-folio-version': 0 }, { ...PAGE_HEADERS, 'content-length': 0, 'x-folio-version': 0, 'x-page-version': '0' });
     const csp = got.page.headers['content-security-policy'];
     assert.match(csp, /^sandbox allow-scripts;/);
     assert.doesNotMatch(csp, /allow-same-origin/, 'its scripts are nobody: no cookie, no session, nothing asked of this server');

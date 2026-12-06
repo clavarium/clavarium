@@ -19,6 +19,7 @@ import { join, sep, dirname } from 'node:path';
 import { Refusal } from './conversations.mjs';
 import { blocksOf, applyBlocks, viewOf, applyBox, versionOf as textVersion } from 'clavarium-folio/edit';
 import { annotateScript } from './annotations.mjs';
+import { savedByPerson, pageVersion } from './pageversion.mjs';
 
 export const IMPORT_MAX = 50 * 1024 * 1024;
 export const LIST_MAX = 500;
@@ -482,6 +483,8 @@ export async function saveBlocks(root, relative, { version, list, copy = false }
     }
     let next;
     try { next = applyBlocks(read.text, format, list, version, { root, path: at.path }); } catch (error) { throw new Refusal(400, error.message); }
+    /* an HTML page saved by a person: its version number one more (pageversion.mjs, #453) */
+    if (format === 'html') next = savedByPerson(read.text, next);
     if (pageNotes) {
         const page = JSON.parse(next); let added = false;
         page.blocks.forEach((b, k) => { if (pageNotes[k]?.length && typeof b.id !== 'string') { page.blocks[k] = { id: randomBytes(5).toString('hex'), ...b }; added = true; } });
@@ -545,6 +548,7 @@ export async function saveBox(root, relative, { version, box, op } = {}, ok = ()
     if (version !== textVersion(read.text)) throw Object.assign(new Refusal(409, 'This file changed since it was opened: the tool may have written it.'), { kind: 'changed' });
     let next;
     try { next = applyBox(read.text, box, String(op ?? ''), version); } catch (error) { throw new Refusal(400, error.message); }
+    next = { ...next, text: savedByPerson(read.text, next.text) };
     const saved = await saveText(root, relative, [Buffer.from(next.text, 'utf8')], { version: read.version, ok });
     return { ...saved, version: textVersion(next.text), box: next.box };
 }
@@ -625,7 +629,7 @@ export async function viewPage(root, relative) {
        the page around it (« ✨ Ask the AI »), never on the network (the same box forbids it). */
     const added = VIEW_LISTENER + annotateFrame();
     const body = Buffer.from(end < 0 ? html + added : html.slice(0, end) + added + html.slice(end), 'utf8');
-    return { body, headers: { ...VIEW_HEADERS, 'content-length': body.length, 'x-folio-version': version } };
+    return { body, headers: { ...VIEW_HEADERS, 'content-length': body.length, 'x-folio-version': version, 'x-page-version': String(pageVersion(text)) } };
 }
 
 /* A PICTURE, for its thumbnail: only what its first bytes prove it is (never

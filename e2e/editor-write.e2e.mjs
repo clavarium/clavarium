@@ -7,6 +7,9 @@ import { mkdirSync, writeFileSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { bench, SKIP } from './bench.mjs';
 
+/* a page saved by a person carries its version number (#453): compared without it */
+const plain = (t) => t.replace(/<meta name="version" content="\d+">/, '');
+
 test('a paragraph written in place: bold, Enter, Backspace, a clean paste, saved as Markdown', { skip: SKIP }, async (t) => {
     const b = await bench(t); const me = await b.person();
     await me.create('pages');
@@ -105,7 +108,7 @@ test('an HTML page edited where it is seen: it runs as it is (its button, its ke
     await me.until('three blocks changed', async () => /3 blocks changed/.test(await me.page.locator('#edit-info').innerText()));
     await me.page.locator('#edit-save').click();
     await me.until('saved', async () => /Saved/.test(await me.page.locator('#edit-info').innerText()));
-    const text = readFileSync(file, 'utf8');
+    const text = plain(readFileSync(file, 'utf8'));
     assert.equal(text, deck.replace('<h1>Vision <span class="k">produit</span></h1>', '<h1>Vision <span class="k">produit neuf</span></h1>').replace('<p class="sub">Où on va</p>', '<p class="sub">Où on va demain</p>').replace('<ul class="big">\n<li><b>Hybride</b> : intrusion</li>\n<li>Droits</li>\n</ul>', '<ul class="big">\n  <li><strong>Hybride</strong> : intrusion</li>\n  <li>Droits valides</li>\n</ul>'));
     /* saved, the page stays where it was: its second slide */
     assert.equal(await view.locator('h2').isVisible(), true);
