@@ -13330,14 +13330,15 @@
         };
         annotBtn.addEventListener('click', async () => {
             const on = annotBtn.getAttribute('aria-pressed') === 'true';
-            if (on) { annot.box?.annotepage?.close(); annot.holder?.remove(); annotBtn.setAttribute('aria-pressed', 'false'); return; }
+            if (on) { annot.box?.annotepage?.close(); annot.holder?.remove(); annotBtn.setAttribute('aria-pressed', 'false'); annotBtn.hidden = false; return; }
             annotBtn.disabled = true;
             try {
                 annotVersion = pageVersionOf(lastView);
                 if (!annot.holder) annot.holder = el('div', 'fv-annot');
                 stage.append(annot.holder);
                 const api = await annotPoint({ frame, page: `/${tab}/${inner}`, version: annotVersion });
-                api.open(); annotBtn.setAttribute('aria-pressed', 'true');
+                /* one way to close it (06-12, full-screen review 5): the panel's own Close; this button back when it is closed */
+                api.open(); annotBtn.setAttribute('aria-pressed', 'true'); annotBtn.hidden = true;
                 /* its panel takes the focus: the page and its bar kept in sight */
                 requestAnimationFrame(() => { $('preview-body').scrollTop = 0; });
             } catch (error) { annot.holder?.remove(); told = error.message; count(); }
@@ -13503,6 +13504,7 @@
         const watching = setInterval(async () => {
             if (editing !== state || !frame.isConnected) { clearInterval(watching); return; }
             /* the page's version, as it is now, given to Annotepage: a request corrected in it goes to its history */
+            if (annot.holder?.parentNode === stage && annot.box?.annotepage?.isOpen === false) { annot.holder.remove(); annotBtn.setAttribute('aria-pressed', 'false'); annotBtn.hidden = false; }
             if (annot.holder?.parentNode === stage && pageVersionOf(lastView) !== annotVersion) { annotVersion = pageVersionOf(lastView); void annot.box?.annotepage?.configure({ version: String(annotVersion) }).catch(() => {}); }
             if (looking || document.hidden || changed.size) return;
             looking = true;

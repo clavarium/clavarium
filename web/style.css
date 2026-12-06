@@ -2572,7 +2572,22 @@ body.as-dragging #assets-rows .as-row { touch-action: none; }
 .fv-stage > .fv-frame { flex: 1 1 auto; min-width: 0; width: 100%; }
 .fv-annot { flex: 0 0 340px; max-width: 340px; height: calc(100dvh - 190px); overflow: auto; border: 1px solid var(--line); border-radius: 8px; }
 .fv-annot-btn[aria-pressed="true"] { background: var(--accent-soft, var(--line)); }
-@media (max-width: 760px) { .fv-stage { flex-direction: column; } .fv-annot { flex-basis: auto; max-width: none; height: 50vh; } }
+/* Full-screen review (06-12): the page fills what the window leaves (1), the bar under it always in sight (2), the
+   panel exactly as high as the page (3); on a phone the panel rises from the bottom, under the page (4), and the
+   file's name gets a line of its own (7). */
+#preview-body:has(> .fv-stage) { display: flex; flex-direction: column; gap: 8px; overflow: hidden; }
+#preview-body:has(> .fv-stage) > .edit-bar { flex: none; }
+#preview-body > .fv-stage { flex: 1 1 auto; min-height: 0; }
+#preview-body .fv-stage > .fv-frame { height: auto; min-height: 0; align-self: stretch; }
+#preview-body .fv-stage > .fv-annot { height: auto; min-height: 0; }
+@media (max-width: 760px) {
+  .fv-stage { flex-direction: column; }
+  #preview-body .fv-stage > .fv-annot { flex: 0 0 55%; max-width: none; border-radius: 12px 12px 0 0; box-shadow: 0 -6px 18px rgba(0, 0, 0, .18); animation: fv-rise .2s ease-out; }
+  #viewer-card > .row:first-child:has(> #preview-name) { flex-wrap: wrap; }
+  #viewer-card > .row:first-child > #preview-name { flex: 1 0 100%; order: 9; white-space: normal; overflow-wrap: anywhere; }
+}
+@keyframes fv-rise { from { transform: translateY(40%); opacity: 0; } to { transform: none; opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { #preview-body .fv-stage > .fv-annot { animation: none; } }
 
 /* A MAIL FILE (.eml), as a mail program shows it (app.js showMail): its head, its words, its attachments. */
 .mail-view { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
