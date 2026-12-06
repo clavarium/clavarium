@@ -5606,6 +5606,8 @@
            connected (Tether), its binders -- shown at last, the same rows, each with its right. */
         const allTargets = Array.isArray(tether?.targets) ? tether.targets : [];
         for (const tgt of allTargets) {
+            /* requests to the AI (06-12): given with every conversation, not an access of its own */
+            if (tgt.connector === 'annotepage') continue;
             const level = tgt.grants?.[`conversation:${name}`]?.level;
             if (!level || level === 'none') continue;
             const acct = tetherAccount(tgt.id);
