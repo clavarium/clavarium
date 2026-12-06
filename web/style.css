@@ -2567,6 +2567,12 @@ body.as-dragging #assets-rows .as-row { touch-action: none; }
 .doc-frame { width: 100%; min-height: 70vh; border: 0; border-radius: 8px; background: transparent; }
 /* an HTML page edited where it is seen: the page fills the window, the bar under it */
 .fv-frame { display: block; min-height: 50vh; height: calc(100dvh - 190px); background: #fff; border: 1px solid var(--line); }
+/* Page mode: the page, and Annotepage's panel beside it when « Ask the AI » is on (06-12, #453); under it on a narrow screen */
+.fv-stage { display: flex; gap: 8px; align-items: stretch; min-width: 0; }
+.fv-stage > .fv-frame { flex: 1 1 auto; min-width: 0; width: 100%; }
+.fv-annot { flex: 0 0 340px; max-width: 340px; height: calc(100dvh - 190px); overflow: auto; border: 1px solid var(--line); border-radius: 8px; }
+.fv-annot-btn[aria-pressed="true"] { background: var(--accent-soft, var(--line)); }
+@media (max-width: 760px) { .fv-stage { flex-direction: column; } .fv-annot { flex-basis: auto; max-width: none; height: 50vh; } }
 
 /* A MAIL FILE (.eml), as a mail program shows it (app.js showMail): its head, its words, its attachments. */
 .mail-view { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
