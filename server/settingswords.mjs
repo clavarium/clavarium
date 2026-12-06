@@ -274,7 +274,7 @@ export const SETTINGS_WORDS_FR = {
     'set-files-list': 'Liste', 'set-files-icons': 'Icônes', 'set-files-empty': 'Ce dossier est vide.',
     'set-files-read-only': 'Lecture seule : rien ne peut y être changé.',
     'set-ai': 'IA', 'set-ai-back': 'Revenir à {name}', 'set-ai-ask': 'Passer à {name} ? Elle relira ce fil.', 'set-ai-go': 'Changer', 'set-ai-no': 'Annuler',
-    'set-this-conv': 'Cette conversation · {name}', 'set-ask-first': 'Demander avant d\'agir',
+    'set-this-conv': 'Cette conversation · {name}', 'set-ask-first': 'Demander avant d\'agir', 'set-own-tools': 'Outils de Clavarium seulement', 'set-own-tools-tip': 'Outils propres à l\'IA coupés, au démarrage',
     'set-online': 'En ligne', 'set-offline-btn': 'Hors ligne', 'set-offline-shared': 'Demande sa propre machine', 'set-sleep': 'Endormir',
     'set-room-name': 'Nom', 'set-room-welcomes': 'Accueille', 'set-room-ais': 'Ses IA',
     'set-room-find': 'Chercher une conversation', 'set-room-boxes': 'Boîtiers vocaux',

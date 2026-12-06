@@ -34,6 +34,7 @@
  *   POST /api/conversations/<name>/signin-link   its sign-in handed to a companion: shown to the person instead
  *   POST /api/conversations/<name>/signin-code   {code}: typed into its tool at its code prompt; kept nowhere (#405)
  *   POST /api/conversations/<name>/ask-first     {on}: its tool asks before acting (true), or acts without asking in its machine (false, the default), from its next start
+ *   POST /api/conversations/<name>/own-tools     {on}: its AI uses Clavarium's tools only (true, the default), or its own as well (false), from its next start
  *   POST /api/conversations/<name>/resume        {on}: its tool takes up its last session when it starts (true), or starts fresh
  *   POST /api/conversations/<name>/terminal/repair   its terminal does not come though its machine runs: repaired
  *   POST /api/conversations/<name>/talk          {text, answers?, files?, via?}: written in its chat; files from .../talk/file; via 'voice': dictated
@@ -1379,6 +1380,8 @@ export async function handleApi(request, response, conversations, headers, resou
         if (linkOf && conversations.signinHelp) return send(200, conversations.signinHelp.showLink(decodeURIComponent(linkOf[1]))), true;
         const asking = /^\/api\/conversations\/([^/]+)\/ask-first$/.exec(pathname);
         if (asking) return send(200, conversations.setAskFirst(decodeURIComponent(asking[1]), body.on)), true;
+        const owning = /^\/api\/conversations\/([^/]+)\/own-tools$/.exec(pathname);
+        if (owning) return send(200, conversations.setOwnTools(decodeURIComponent(owning[1]), body.on)), true;
         const changingAi = /^\/api\/conversations\/([^/]+)\/tool$/.exec(pathname);
         if (changingAi) return send(202, await conversations.switchTool(decodeURIComponent(changingAi[1]), body.tool)), true;
         const naming = /^\/api\/conversations\/([^/]+)\/chat-name$/.exec(pathname);

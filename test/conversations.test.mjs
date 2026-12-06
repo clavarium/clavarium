@@ -536,6 +536,13 @@ test('every right in its own machine by default, at EVERY start of its tool (fir
     assert.deepEqual(await tool(), resumeOrFresh(['bold', '--continue', ...FULL], ['bold', ...FULL]));
     assert.throws(() => all.setAskFirst('demo', 'yes'), /true/);
     assert.throws(() => all.setAskFirst('nobody', true), /No such conversation/);
+    /* Clavarium's tools only (06-12): the default, not written; its own given back is kept. */
+    assert.equal(all.get('demo').otherTools, undefined);
+    all.setOwnTools('demo', false);
+    assert.equal(all.get('demo').otherTools, true);
+    all.setOwnTools('demo', true);
+    assert.equal(all.get('demo').otherTools, undefined);
+    assert.throws(() => all.setOwnTools('demo', 'yes'), /true/);
     /* Built again: a new disk; still every right. */
     b.states.delete(vmName('demo'));
     await all.rebuild('demo'); await all.built;

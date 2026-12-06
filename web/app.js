@@ -3261,6 +3261,9 @@
         $('rights-box').hidden = DEVICE || !here?.rights;
         paintAi(here);
         for (const b of $('ask-first').children) b.setAttribute('aria-pressed', String((b.dataset.on === 'true') === (here?.askFirst === true)));
+        /* Its AI uses Clavarium's tools only (the default) -- for an AI, not a plain shell. */
+        $('own-tools-row').hidden = DEVICE || !here?.ai;
+        for (const b of $('own-tools').children) b.setAttribute('aria-pressed', String((b.dataset.on === 'true') === (here?.otherTools !== true)));
         void paintConvHand(here);
         paintConvStates(here);
     }
@@ -3367,6 +3370,13 @@
         b.addEventListener('click', async () => {
             $('panel-error').hidden = true;
             try { await post(`${API}/conversations/${encodeURIComponent(current)}/ask-first`, { on: b.dataset.on === 'true' }); await refresh(); paintMachine(conversations.find((x) => x.name === current)); }
+            catch (error) { $('panel-error').textContent = error.message; $('panel-error').hidden = false; }
+        });
+    }
+    for (const b of $('own-tools').children) {
+        b.addEventListener('click', async () => {
+            $('panel-error').hidden = true;
+            try { await post(`${API}/conversations/${encodeURIComponent(current)}/own-tools`, { on: b.dataset.on === 'true' }); await refresh(); paintMachine(conversations.find((x) => x.name === current)); }
             catch (error) { $('panel-error').textContent = error.message; $('panel-error').hidden = false; }
         });
     }
