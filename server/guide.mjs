@@ -42,11 +42,12 @@ export const COMMON_PATH = `${TOOLS_PATH}/${NOTES}`;
 export const OWN_PATH = '/etc/clavarium/conversation.md';
 export const MARK_START = '<!-- clavarium -->';
 export const MARK_END = '<!-- /clavarium -->';
-export const POINTER = `Read ${COMMON_PATH} and ${OWN_PATH} first: where you are, what you were given, what your owner asks.`;
+/* 06-12, the owner: so important to it that, at the least doubt, it reads them again. */
+export const POINTER = `Read ${COMMON_PATH} and ${OWN_PATH} first: where you are, what you were given, what your owner asks. They come before anything else: at the least doubt, and every time your memory was summarized, read them again.`;
 /* CLAVARIUM'S TOOLS ONLY (06-12, the default): in its instruction file, which every AI keeps in its system prompt
    (its memory summarized, it is still there), and in its own guide. Its tool's own are also turned off where it
    allows it (config/launch/own-tools.mjs). */
-export const OWN_RULE = `Use Clavarium's tools only: questions to the person with parley ask, reminders with docket remind, a document as a file in /work shown with parley show. Never your tool's own question box, scheduler, timers, cloud pages (artifacts, docs) or cloud connectors. When your memory was summarized, read ${COMMON_PATH} and ${OWN_PATH} again.`;
+export const OWN_RULE = `Use Clavarium's tools only: questions to the person with parley ask, reminders with docket remind, a document as a file in /work shown with parley show. Never your tool's own question box, scheduler, timers, cloud pages (artifacts, docs) or cloud connectors.`;
 /* Typed in its terminal when the owner asks (never by itself). */
 export const TELL_AGAIN = `Read ${COMMON_PATH} and ${OWN_PATH} again: your setup changed.`;
 /* The owner's own lines: so many, so long each, so long in all. */
