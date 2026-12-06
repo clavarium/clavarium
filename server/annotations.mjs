@@ -61,11 +61,13 @@ export const TOOL_REPLY = 'request_reply';
 export const TOOL_DONE = 'request_done';
 const ID = { type: 'integer', description: 'The number of the request.' };
 export const ANNOTATE_TOOLS = [
-    { name: TOOL_OPEN, description: "The person's requests to you still open, on the pages of your work folder (Page mode, « Ask the AI »): each with its number, its page, the element it points at (a CSS selector), its words and its replies.", inputSchema: { type: 'object', properties: {} }, annotations: { readOnlyHint: true } },
-    { name: TOOL_READ, description: 'One request and its replies, by its number.', inputSchema: { type: 'object', properties: { id: ID }, required: ['id'] }, annotations: { readOnlyHint: true } },
-    { name: TOOL_REPLY, description: 'Reply to a request (a question, or what you did); the person reads it beside the page.', inputSchema: { type: 'object', properties: { id: ID, text: { type: 'string' } }, required: ['id', 'text'] } },
-    { name: TOOL_DONE, description: 'Mark a request done in a version of the page: first raise <meta name="version"> in the page to that number. done: false opens it again.', inputSchema: { type: 'object', properties: { id: ID, version: { type: 'string', description: 'The version of the page that has the fix.' }, done: { type: 'boolean' } }, required: ['id'] } },
+    { name: TOOL_OPEN, description: "The person's requests to you still open, on the pages of your work folder (Page mode, « Ask the AI »): each with its number, its page, the element it points at (a CSS selector), its words and its replies.", inputSchema: { type: 'object', properties: {} }, annotations: { readOnlyHint: true, openWorldHint: false } },
+    { name: TOOL_READ, description: 'One request and its replies, by its number.', inputSchema: { type: 'object', properties: { id: ID }, required: ['id'] }, annotations: { readOnlyHint: true, openWorldHint: false } },
+    { name: TOOL_REPLY, description: 'Reply to a request (a question, or what you did); the person reads it beside the page.', inputSchema: { type: 'object', properties: { id: ID, text: { type: 'string' } }, required: ['id', 'text'] }, annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false } },
+    { name: TOOL_DONE, description: 'Mark a request done in a version of the page: first raise <meta name="version"> in the page to that number. done: false opens it again.', inputSchema: { type: 'object', properties: { id: ID, version: { type: 'string', description: 'The version of the page that has the fix.' }, done: { type: 'boolean' } }, required: ['id'] }, annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false } },
 ];
+/* Its replies and its « done » add to its own conversation's requests and erase nothing (Annotepage keeps every
+   line): writes, never destructive -- at the level "free" they go without asking the person (test-c 06-12). */
 /* A request as its AI reads it: plain lines. */
 const noteText = (n) => [
     `Request ${n.id}${n.resolved_at ? ` (done in version ${n.resolved_version || '?'})` : ''} on ${n.page || '?'}${n.selector ? `, element ${n.selector}` : ''}${n.author ? `, by ${n.author}` : ''}, ${n.created_at}:`,

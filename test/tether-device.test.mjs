@@ -37,6 +37,10 @@ test('requests to the AI (06-12, #453): one target, given to every conversation 
     await tethers.offerRequests();
     await tethers.act('state', {}, '');
     assert.deepEqual((tethers.store().target(REQUESTS).catalog?.tools ?? []).map((x) => x.name), ['requests_open'], 'its tools listed at once: an AI sees them');
+    /* a version that changes its tools: taken as they are at the next start, none held as "new" */
+    connector.discover = async () => [{ name: 'requests_open', inputSchema: { type: 'object' }, annotations: { readOnlyHint: true } }, { name: 'request_reply', inputSchema: { type: 'object' }, annotations: { destructiveHint: false } }];
+    await tethers.offerRequests();
+    assert.deepEqual(tethers.store().target(REQUESTS).catalog.tools.map((x) => [x.name, Boolean(x.fresh)]), [['requests_open', false], ['request_reply', false]]);
     const target = tethers.store().target(REQUESTS);
     assert.equal(target.kind, 'mcp'); assert.equal(target.connector, REQUESTS);
     assert.deepEqual(names.map((n) => target.grants[`conversation:${n}`]?.level), ['free', 'free']);

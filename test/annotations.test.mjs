@@ -117,4 +117,6 @@ test("a conversation's AI never reaches another's requests: the conversation is 
     assert.match((await conn.run('mcp.call', {}, { tool: 'requests_open', arguments: { conversation: 'alpha' } }, { agent: 'conversation:beta' })).content[0].text, /No open request/, 'a conversation named in the call changes nothing');
     await assert.rejects(conn.run('mcp.call', {}, { tool: 'requests_open' }, { agent: 'person:owner' }), /only a conversation/);
     assert.deepEqual((await conn.discover()).map((x) => x.name), ['requests_open', 'request_read', 'request_reply', 'request_done']);
+    const { classOf } = await import('clavarium-tether/rights');
+    assert.deepEqual((await conn.discover()).map((x) => classOf(x.annotations).class), ['read', 'read', 'write', 'write'], 'never "destructive": its AI is not stopped at each reply');
 });

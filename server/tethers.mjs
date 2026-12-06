@@ -292,7 +292,13 @@ export class Tethers {
     /* Requests to the AI: the target made once at the server's start (main.mjs), then given to each conversation. */
     #requests = false;
     offerRequests() {
-        try { this.#keeper.store.putTarget({ id: REQUESTS, title: 'Requests to the AI', kind: 'mcp', connector: REQUESTS, config: {} }); this.#requests = true; }
+        try {
+            const store = this.#keeper.store;
+            store.putTarget({ id: REQUESTS, title: 'Requests to the AI', kind: 'mcp', connector: REQUESTS, config: {} });
+            /* its tools are this server's own: a tool changed with a version is taken as it is, never held for approval */
+            if (store.target(REQUESTS).newTools !== 'all') store.setNewTools(REQUESTS, 'all', (mode) => mode === 'all');
+            this.#requests = true;
+        }
         catch (error) { console.error(`requests to the AI not offered: ${error.message}`); return Promise.resolve(); }
         /* its tools listed at each start (test-c 06-12: never listed, an AI saw none): the keeper lists only on a change */
         return Promise.resolve(this.#keeper.refresh?.(REQUESTS)).catch((error) => console.error(`requests to the AI not listed: ${error.message}`));
