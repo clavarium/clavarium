@@ -18,6 +18,7 @@ import { randomBytes } from 'node:crypto';
 import { join, sep, dirname } from 'node:path';
 import { Refusal } from './conversations.mjs';
 import { blocksOf, applyBlocks, viewOf, applyBox, versionOf as textVersion } from 'clavarium-folio/edit';
+import { annotateScript } from './annotations.mjs';
 
 export const IMPORT_MAX = 50 * 1024 * 1024;
 export const LIST_MAX = 500;
@@ -612,13 +613,18 @@ const e=box(ev.target);if(!e)return;ev.stopPropagation();if(ev.key!=='Enter'||ev
 if(type==='header'||(type==='paragraph'&&!ev.shiftKey))ev.preventDefault();else if(type==='paragraph'){ev.preventDefault();document.execCommand('insertLineBreak');}},true);
 addEventListener('paste',(ev)=>{if(!box(ev.target))return;ev.preventDefault();ev.stopPropagation();document.execCommand('insertText',false,(ev.clipboardData&&ev.clipboardData.getData('text/plain')||'').replace(/\\r/g,''));},true);
 tell({ready:1});})();</script>`;
+let FRAME;
+export const annotateFrame = () => (FRAME ??= `<script data-folio-own>${annotateScript('frame').toString('utf8').replace(/<\/script/gi, '<\\/script')}</script>`);
 export async function viewPage(root, relative) {
     const at = await regular(root, relative);
     if (blockFormat(at.name) !== 'html') throw new Refusal(400, 'Only an HTML file is edited in its page.');
     const { text } = await readText(root, relative);
     const { html, version } = viewOf(text);
     const end = html.search(/<\/body\s*>(?![\s\S]*<\/body\s*>)/i);
-    const body = Buffer.from(end < 0 ? html + VIEW_LISTENER : html.slice(0, end) + VIEW_LISTENER + html.slice(end), 'utf8');
+    /* And Annotepage's hands (#453): picking an element, its numbers, scrolling to one -- talked to by the client of
+       the page around it (« ✨ Ask the AI »), never on the network (the same box forbids it). */
+    const added = VIEW_LISTENER + annotateFrame();
+    const body = Buffer.from(end < 0 ? html + added : html.slice(0, end) + added + html.slice(end), 'utf8');
     return { body, headers: { ...VIEW_HEADERS, 'content-length': body.length, 'x-folio-version': version } };
 }
 

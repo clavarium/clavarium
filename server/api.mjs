@@ -201,6 +201,7 @@ import { withUpdates } from './jobs.mjs';
 import { readRights, typeOf, nameOf } from './grants.mjs';
 import { VmUnknown } from './vm.mjs';
 import { list, download, importFile, page, PAGE_HEADERS, changeRoute, IMAGE_HEADERS, mailFile, mailPage } from './files.mjs';
+import { annotateScript, annotateWords } from './annotations.mjs';
 import { mailRoute } from './mailref.mjs';
 import { readAgenda, listCalendars } from './agenda.mjs';
 import { consoleJournal } from './sshconsole.mjs';
@@ -234,7 +235,7 @@ function readBody(request, max = BODY_MAX) {
 /* This run of the server: a page's count of binder changes is of one run, and starts again with the next. */
 const BOOT = Math.random().toString(36).slice(2, 10);
 
-export async function handleApi(request, response, conversations, headers, resources, originOk = sameOrigin, shortcuts, voice, sharing, secrets, network, signin, mailboxes, gitReview, platform, answerer, wakeups, alerts, talk, gitAccess, gitKeeper, shelf, health, setup, repair, guide, capacity, updates, instance, certificate, team, reacting, machinesMove, serverLogs, history, events, bundles, wifi, binders, meshcentral, tethers, accounts, groups, catalogue, rooms, machineList) {
+export async function handleApi(request, response, conversations, headers, resources, originOk = sameOrigin, shortcuts, voice, sharing, secrets, network, signin, mailboxes, gitReview, platform, answerer, wakeups, alerts, talk, gitAccess, gitKeeper, shelf, health, setup, repair, guide, capacity, updates, instance, certificate, team, reacting, machinesMove, serverLogs, history, events, bundles, wifi, binders, meshcentral, tethers, accounts, groups, catalogue, rooms, machineList, annotations) {
     const { pathname } = new URL(request.url ?? '/', 'http://local');
     if (!pathname.startsWith('/api/')) return false;
     let send = (status, body) => {
@@ -354,6 +355,48 @@ export async function handleApi(request, response, conversations, headers, resou
             if (!originOk(request.headers) || request.headers['content-type'] !== 'application/octet-stream') return send(403, { error: 'This request does not come from this site.' }), true;
             /* ?replaceWork=1: a whole export may replace the work folder that holds files (asked first, on the page). */
             return send(200, await conversations.importState(decodeURIComponent(carry[1]), request, { replaceWork: query.get('replaceWork') === '1', reminders: query.get('reminders') === '1' })), true;
+        }
+        /* REQUESTS TO THE AI ON A PAGE, BY ANNOTEPAGE (#453, annotations.mjs): its client and the frame script, from
+           the installed package; a conversation's project (its key: only for whoever may use that conversation, behind
+           the sign-in); Annotepage's own api for it; its anonymous statistics, the owner's switch. A member: not yet
+           (Page mode is not its own either: access.mjs refuses these routes to it). */
+        if (annotations && request.method === 'GET' && (pathname === '/api/annotepage/client.js' || pathname === '/api/annotepage/frame.js')) {
+            const bytes = annotateScript(pathname.endsWith('frame.js') ? 'frame' : 'client');
+            response.writeHead(200, { ...headers, 'content-type': 'text/javascript; charset=utf-8', 'content-length': bytes.length, 'cache-control': 'no-cache' });
+            response.end(bytes);
+            return true;
+        }
+        if (annotations && request.method === 'GET' && pathname === '/api/annotepage/labels') return send(200, annotateWords(query.get('lang') ?? 'en')), true;
+        if (annotations && pathname === '/api/annotepage/settings') {
+            if (request.member) return send(403, { error: 'This setting is the owner\'s.' }), true;
+            if (request.method === 'GET') return send(200, { statistics: annotations.statistics() }), true;
+            if (request.method === 'POST') {
+                if (!originOk(request.headers)) return send(403, { error: 'This request does not come from this site.' }), true;
+                const body = await readBody(request);
+                if (typeof body?.statistics !== 'boolean') return send(400, { error: 'statistics: true or false.' }), true;
+                return send(200, annotations.setStatistics(body.statistics)), true;
+            }
+        }
+        const annotating = /^\/api\/conversations\/([^/]+)\/annotepage(?:\/(key|api\/?.*))?$/.exec(pathname);
+        if (annotations && annotating) {
+            const name = decodeURIComponent(annotating[1]);
+            if (request.member || !conversations.list().some((c) => c.name === name)) return send(404, { error: 'No such conversation.' }), true;
+            if (request.method === 'GET' && annotating[2] === 'key') return send(200, { key: annotations.key(name) }), true;
+            if (annotating[2]?.startsWith('api') && (request.method === 'GET' || request.method === 'POST')) {
+                if (request.method === 'POST' && !originOk(request.headers)) return send(403, { error: 'This request does not come from this site.' }), true;
+                let body;
+                if (request.method === 'POST') {
+                    const parts = []; let size = 0;
+                    for await (const chunk of request) { size += chunk.length; if (size > 256 * 1024) return send(413, { error: 'Too long.' }), true; parts.push(chunk); }
+                    body = Buffer.concat(parts);
+                }
+                const answer = await annotations.fetch(name, request, { rest: annotating[2].slice(3).replace(/^\//, ''), search: new URL(request.url ?? '/', 'http://local').search, body });
+                const bytes = Buffer.from(await answer.arrayBuffer());
+                response.writeHead(answer.status, { ...headers, 'content-type': answer.headers.get('content-type') ?? 'application/json; charset=utf-8', 'content-length': bytes.length, 'cache-control': 'no-store' });
+                response.end(bytes);
+                return true;
+            }
+            return send(405, { error: 'Not here.' }), true;
         }
         if (pathname.startsWith('/api/files/')) {
             if (request.method === 'POST' && !originOk(request.headers)) return send(403, { error: 'This request does not come from this site.' }), true;
@@ -1407,7 +1450,7 @@ export async function handleApi(request, response, conversations, headers, resou
             if (action[2] === 'archive') health?.forget(decodeURIComponent(action[1]));
             /* Its accesses to accounts and its lists: kept by an archive (it may come back), gone with a delete (its
                owner's choice, 29-11). A member's new conversation never takes a name that still has some (door.mjs). */
-            if (erased) { tethers?.forgetConversation?.(decodeURIComponent(action[1])); binders?.forgetConversation?.(decodeURIComponent(action[1])); }
+            if (erased) { tethers?.forgetConversation?.(decodeURIComponent(action[1])); binders?.forgetConversation?.(decodeURIComponent(action[1])); annotations?.forget(decodeURIComponent(action[1])); }
         };
         const erased = action[2] === 'erase';
         try { await conversations[action[2]](decodeURIComponent(action[1])); } finally { if (action[2] !== 'sleep') { action[2] = 'archive'; forget(); } }

@@ -4,11 +4,12 @@
    the file. Whatever the page's own scripts did to it (a slide shown, a tab open, a class added, its scroll) is never
    touched, because it is the same in both versions of the file. Nothing is run again (a script added is not run).
    → true when done; false when the page shown no longer follows the file (a script built it otherwise): then it is
-   shown again. Nodes the listener adds itself carry data-folio-own and are passed over. */
+   shown again. Nodes the listener adds itself carry data-folio-own and are passed over; so is Annotepage's layer
+   (<annotepage-notes>: the numbers on the page of « ✨ Ask the AI », #453), which is no part of the file. */
 window.folioMorph = (before, after) => {
     const parse = (t) => new DOMParser().parseFromString(t, 'text/html');
     const a = parse(before); const z = parse(after);
-    const own = (n) => n.nodeType === 1 && n.hasAttribute('data-folio-own');
+    const own = (n) => n.nodeType === 1 && (n.hasAttribute('data-folio-own') || n.tagName === 'ANNOTEPAGE-NOTES');
     // children that matter: elements and texts with something written; comments (a note) and blank space between
     // elements never count (a note written while the page was shown is in the file, not in the page), nor the
     // listener's own nodes
