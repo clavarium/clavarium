@@ -34,8 +34,9 @@ test('requests to the AI (06-12, #453): one target, given to every conversation 
     const resources = { workFolder: (name) => { const f = join(work, name); mkdirSync(f, { recursive: true }); return f; } };
     const connector = { discover: async () => [{ name: 'requests_open', inputSchema: { type: 'object' } }], run: async () => ({ content: [] }), close() {}, shutdown() {} };
     const tethers = new Tethers({ dataDir: dir, resources, conversations: () => names, secrets: { reveal: () => undefined }, connectors: { [REQUESTS]: connector } });
-    tethers.offerRequests();
+    await tethers.offerRequests();
     await tethers.act('state', {}, '');
+    assert.deepEqual((tethers.store().target(REQUESTS).catalog?.tools ?? []).map((x) => x.name), ['requests_open'], 'its tools listed at once: an AI sees them');
     const target = tethers.store().target(REQUESTS);
     assert.equal(target.kind, 'mcp'); assert.equal(target.connector, REQUESTS);
     assert.deepEqual(names.map((n) => target.grants[`conversation:${n}`]?.level), ['free', 'free']);

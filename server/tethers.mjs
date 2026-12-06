@@ -293,7 +293,9 @@ export class Tethers {
     #requests = false;
     offerRequests() {
         try { this.#keeper.store.putTarget({ id: REQUESTS, title: 'Requests to the AI', kind: 'mcp', connector: REQUESTS, config: {} }); this.#requests = true; }
-        catch (error) { console.error(`requests to the AI not offered: ${error.message}`); }
+        catch (error) { console.error(`requests to the AI not offered: ${error.message}`); return Promise.resolve(); }
+        /* its tools listed at each start (test-c 06-12: never listed, an AI saw none): the keeper lists only on a change */
+        return Promise.resolve(this.#keeper.refresh?.(REQUESTS)).catch((error) => console.error(`requests to the AI not listed: ${error.message}`));
     }
     #offerRequests(agent) {
         if (!this.#requests) return;
