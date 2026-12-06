@@ -42,7 +42,12 @@ export const COMMON_PATH = `${TOOLS_PATH}/${NOTES}`;
 export const OWN_PATH = '/etc/clavarium/conversation.md';
 export const MARK_START = '<!-- clavarium -->';
 export const MARK_END = '<!-- /clavarium -->';
-export const POINTER = `Read ${COMMON_PATH} and ${OWN_PATH} first: where you are, what you were given, what your owner asks.`;
+/* 06-12, the owner: so important to it that, at the least doubt, it reads them again. */
+export const POINTER = `Read ${COMMON_PATH} and ${OWN_PATH} first: where you are, what you were given, what your owner asks. They come before anything else: at the least doubt, and every time your memory was summarized, read them again.`;
+/* CLAVARIUM'S TOOLS ONLY (06-12, the default): in its instruction file, which every AI keeps in its system prompt
+   (its memory summarized, it is still there), and in its own guide. Its tool's own are also turned off where it
+   allows it (config/launch/own-tools.mjs). */
+export const OWN_RULE = `Use Clavarium's tools only: questions to the person with parley ask, reminders with docket remind, a document as a file in /work shown with parley show. Never your tool's own question box, scheduler, timers, cloud pages (artifacts, docs) or cloud connectors.`;
 /* Typed in its terminal when the owner asks (never by itself). */
 export const TELL_AGAIN = `Read ${COMMON_PATH} and ${OWN_PATH} again: your setup changed.`;
 /* The owner's own lines: so many, so long each, so long in all. */
@@ -102,7 +107,7 @@ const list = (items) => items.join(', ');
 /* THE PART OF ONE CONVERSATION, from its facts:
    { name, tool, workKept, resources: [{ name, access, type, origin }], chat, online, secrets: [names], lines, reread }
    `reread`: the command that reads the end of its chat after a restart (the owner's choice, talk.mjs). */
-export function ownText({ name, tool, shared, workKept, resources = [], chat, online, secrets = [], lines = [], reread }) {
+export function ownText({ name, tool, shared, workKept, resources = [], chat, online, secrets = [], lines = [], reread, ownTools = false }) {
     const out = [`# This conversation: ${plain(name, 40)}`, ''];
     if (tool) out.push(`- Tool running here: ${plain(tool, 40)}.`);
     /* #221: in a shared machine, its own user without sudo -- not what /tools/CLAVARIUM.md says of a machine of its own. */
@@ -136,6 +141,11 @@ export function ownText({ name, tool, shared, workKept, resources = [], chat, on
     out.push('- Lists kept with the person (batches, tasks, customers, people...; "classeur", "fiches" in French): the binder command, in your terminal, not an MCP tool. binder shows those you were given; binder new TEMPLATE "name" makes one (templates: simple, people, customers, development, batches, priorities, roadmap); add, note, attach, move cards; a gate waits for the person\'s tick. binder --help says all.');
     /* Its binder of batches is shown beside the chat (web/app.js): the person ticks there. */
     if (chat) out.push('- When you work in batches: keep them in a binder of batches, shown beside the chat. None yet: make it once (binder new batches; MCP: new-list, template batches). Then one card each (binder add Batches "title"), kept up to date; start only those the person ticked.');
+    /* Clavarium's tools only (06-12, the default): its tool's own that do the same are turned off where it allows it
+       (config/launch/own-tools.mjs); said here too, for what cannot be turned off. */
+    if (ownTools) out.push(`- ${OWN_RULE}`);
+    /* Requests to the AI on its pages (06-12, #453): Annotepage, its own conversation's only (tethers.mjs REQUESTS). */
+    out.push(`- The person's requests on your pages (Page mode, « Ask the AI »): tether mcp annotepage (requests_open, request_read, request_reply, request_done); the same among your tools. Mark one done only once the page has the fix and its version (the meta tag named version) was raised to it.`);
     out.push(online === false ? '- Internet: off.' : '- Internet: on.');
     if (secrets.length) out.push(`- Secrets given, by name only: ${list(secrets.map((s) => plain(s, 40)))}. Each value is the file /run/secrets/NAME, always the current one (updated within a minute when the person changes it); the variable $NAME holds the value your tool started with -- read the file when you use a key, so a key the person replaced works at once.`);
     /* A secret pasted in the chat is lifted out (talk.mjs, secret-scan.mjs): the message shows a marker, the value waits in /run/secrets. */
@@ -227,7 +237,7 @@ export class Guide {
             const type = this.#resources.get(r.name)?.type ?? 'folder';
             return { name: r.name, access: r.access, type, origin: type === 'git' && this.#resources.hasOrigin?.(r.name) ? originFolder(r.name) : undefined };
         });
-        return ownText({ name, tool: this.#tool(c)?.label ?? c.tool, shared: this.#vms.shared?.(name) === true, workKept: c.work === 'kept', resources, chat: Boolean(this.#chat(name)), online: c.offline !== true, secrets: (this.#secrets?.given ?? this.#secrets?.of)?.call(this.#secrets, name) ?? [], lines: this.lines(name), reread: this.#reread() });
+        return ownText({ name, tool: this.#tool(c)?.label ?? c.tool, shared: this.#vms.shared?.(name) === true, workKept: c.work === 'kept', resources, chat: Boolean(this.#chat(name)), online: c.offline !== true, secrets: (this.#secrets?.given ?? this.#secrets?.of)?.call(this.#secrets, name) ?? [], lines: this.lines(name), reread: this.#reread(), ownTools: Boolean(this.#tool(c)?.instructions) && c.otherTools !== true });
     }
 
     /* What the page shows: the exact texts, where each is, and the line in the tool's own file. */
@@ -273,7 +283,8 @@ export class Guide {
         const read = await this.#vms.exec(name, ['sh', '-c', READ_SCRIPT, SCRIPT_NAME, file], { timeoutMs: 30_000, maxBytes: INSTRUCTIONS_MAX * 4 });
         if (read.code !== 0 && read.code !== 9) throw new Error(`~/${file} was left alone: ${firstLine(read.stderr) || `exit ${read.code}`}`);
         const before = read.code === 9 ? null : read.stdout;
-        const after = withBlock(before ?? '', POINTER);
+        const c = this.#known(name);
+        const after = withBlock(before ?? '', c?.otherTools === true ? POINTER : `${POINTER} ${OWN_RULE}`);
         if (after === before) return 'same';
         const wrote = await this.#vms.exec(name, ['sh', '-c', WRITE_SCRIPT, SCRIPT_NAME, file, before === null ? 'none' : sha(before)], { input: after, timeoutMs: 30_000 });
         if (wrote.code !== 0) throw new Error(`~/${file} was left alone: ${firstLine(wrote.stderr) || `exit ${wrote.code}`}`);

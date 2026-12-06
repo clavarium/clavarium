@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync, mkdirSync, writeFileSync, symlinkSync, readFileSyn
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
-import { list, download, importFile, inside, isFileName, make, renameIn, move, remove, readText, saveText, picture, taken, walk, changeRoute, EDIT_MAX, THUMB_MAX, DEPTH_MAX, BATCH_FILES, PAGE_HEADERS, VIEW_LISTENER } from '../server/files.mjs';
+import { list, download, importFile, inside, isFileName, make, renameIn, move, remove, readText, saveText, picture, taken, walk, changeRoute, EDIT_MAX, THUMB_MAX, DEPTH_MAX, BATCH_FILES, PAGE_HEADERS, VIEW_LISTENER, annotateFrame } from '../server/files.mjs';
 import { existsSync, statSync, utimesSync } from 'node:fs';
 
 function folder(t) {
@@ -282,9 +282,12 @@ test('an HTML page edited where it is seen: its blocks marked, run in the box of
     writeFileSync(join(root, 'notes.md'), '# x');
     const view = (p, o) => changeRoute('GET', '/files/view', new URLSearchParams({ p }), {}, () => root, undefined, o);
     const got = await view('deck.html');
-    assert.equal(got.page.body.toString(), `<body><section class="s"><p data-folio="0" class="a">x</p></section><script>go()</script>${VIEW_LISTENER}</body>`);
-    assert.equal((await view('bare.html')).page.body.toString(), `<p data-folio="0">y</p>${VIEW_LISTENER}`);
-    assert.deepEqual({ ...got.page.headers, 'content-length': 0, 'x-folio-version': 0 }, { ...PAGE_HEADERS, 'content-length': 0, 'x-folio-version': 0 });
+    assert.equal(got.page.body.toString(), `<body><section class="s"><p data-folio="0" class="a">x</p></section><script>go()</script>${VIEW_LISTENER}${annotateFrame()}</body>`);
+    assert.equal((await view('bare.html')).page.body.toString(), `<p data-folio="0">y</p>${VIEW_LISTENER}${annotateFrame()}`);
+    /* Annotepage's hands (#453): one script, the page's own mark (the morph passes over it), nothing closed early. */
+    assert.match(annotateFrame(), /^<script data-folio-own>/);
+    assert.equal(annotateFrame().match(/<\/script/gi).length, 1);
+    assert.deepEqual({ ...got.page.headers, 'content-length': 0, 'x-folio-version': 0 }, { ...PAGE_HEADERS, 'content-length': 0, 'x-folio-version': 0, 'x-page-version': '0' });
     const csp = got.page.headers['content-security-policy'];
     assert.match(csp, /^sandbox allow-scripts;/);
     assert.doesNotMatch(csp, /allow-same-origin/, 'its scripts are nobody: no cookie, no session, nothing asked of this server');

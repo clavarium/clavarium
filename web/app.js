@@ -3261,6 +3261,9 @@
         $('rights-box').hidden = DEVICE || !here?.rights;
         paintAi(here);
         for (const b of $('ask-first').children) b.setAttribute('aria-pressed', String((b.dataset.on === 'true') === (here?.askFirst === true)));
+        /* Its AI uses Clavarium's tools only (the default) -- for an AI, not a plain shell. */
+        $('own-tools-row').hidden = DEVICE || !here?.ai;
+        for (const b of $('own-tools').children) b.setAttribute('aria-pressed', String((b.dataset.on === 'true') === (here?.otherTools !== true)));
         void paintConvHand(here);
         paintConvStates(here);
     }
@@ -3367,6 +3370,13 @@
         b.addEventListener('click', async () => {
             $('panel-error').hidden = true;
             try { await post(`${API}/conversations/${encodeURIComponent(current)}/ask-first`, { on: b.dataset.on === 'true' }); await refresh(); paintMachine(conversations.find((x) => x.name === current)); }
+            catch (error) { $('panel-error').textContent = error.message; $('panel-error').hidden = false; }
+        });
+    }
+    for (const b of $('own-tools').children) {
+        b.addEventListener('click', async () => {
+            $('panel-error').hidden = true;
+            try { await post(`${API}/conversations/${encodeURIComponent(current)}/own-tools`, { on: b.dataset.on === 'true' }); await refresh(); paintMachine(conversations.find((x) => x.name === current)); }
             catch (error) { $('panel-error').textContent = error.message; $('panel-error').hidden = false; }
         });
     }
@@ -13242,6 +13252,37 @@
         const r = await fetch(`${API}/files/asks?${query}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id, done }) });
         if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'Not saved.');
     }
+    /* REQUESTS TO THE AI BY ANNOTEPAGE (06-12, #453): in Page mode, « Requests to the AI » opens Annotepage's panel
+       beside the page; a request is pinned on an element of the page, kept encrypted in the conversation's own project
+       (server/annotations.mjs), and said in the conversation's chat. ONE tool for the whole app: loaded once, then
+       pointed at each page opened (configure: its key, page, version, frame); another conversation (another server)
+       starts it again. Its panel lives in one holder, moved into each page shown. */
+    const annot = { holder: null, box: null, conv: '', onAdded: null };
+    /* a page's version number, as written in it (server/pageversion.mjs): 0 when none */
+    const pageVersionOf = (html) => Number(/<meta\b(?=[^>]*\bname\s*=\s*["']?version["']?[\s/>])[^>]*\bcontent\s*=\s*["']?(\d{1,9})/i.exec(html ?? '')?.[1] ?? 0);
+    async function annotPoint({ frame, page, version }) {
+        const conv = filesC();
+        const key = (await annotJson(`${API}/conversations/${encodeURIComponent(conv)}/annotepage/key`)).key;
+        if (!annot.holder) annot.holder = el('div', 'fv-annot');
+        const api = annot.box?.annotepage;
+        if (api && annot.conv === conv) { await api.configure({ key, page, version: String(version), frame }); return api; }
+        if (api) api.destroy();
+        annot.conv = conv;
+        window.Annotepage = { labels: await annotJson(`${API}/annotepage/labels?${new URLSearchParams({ lang: deviceLang() })}`) };
+        /* With a tag, Annotepage reads its settings from the tag alone (a text setting also in annotepageConfig must say
+           the same); annotepageConfig carries what a tag cannot: the elements and the hook. */
+        window.annotepageConfig = { container: annot.holder, frame, onChange: (change) => { if (change.type === 'added') annot.onAdded?.(change); } };
+        const ready = new Promise((done) => { const t = setTimeout(() => done(null), 15_000); annot.holder.addEventListener('annotepage:ready', () => { clearTimeout(t); done(annot.holder.annotepage); }, { once: true }); });
+        const tag = document.createElement('script'); tag.src = `${API}/annotepage/client.js`;
+        Object.assign(tag.dataset, { server: `${API}/conversations/${encodeURIComponent(conv)}/annotepage/api/`, key, page, version: String(version), publicnotice: 'off', annotepage: conv });
+        document.querySelectorAll('script[data-annotepage]').forEach((x) => x.remove());
+        document.head.append(tag);
+        annot.box = annot.holder;
+        const got = await ready;
+        if (!got) throw new Error('Annotepage did not start.');
+        return got;
+    }
+    const annotJson = async (url) => { const r = await fetch(url); const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || 'Not read.'); return j; };
     async function editView(tab, inner, name) {
         closePreview();
         const query = new URLSearchParams({ c: filesC(), r: tab, p: inner });
@@ -13276,8 +13317,33 @@
         const asksBtn = el('button', 'fv-asks', '✨'); asksBtn.type = 'button'; asksBtn.title = uiSaid('fed-asks', 'Requests to the AI'); asksBtn.setAttribute('aria-label', asksBtn.title); asksBtn.hidden = true;
         /* 📌 (04-12): a note on a block, written in the file as a hidden comment (beside it for a page); listed here */
         const notesBtn = el('button', 'fv-notes', '📌'); notesBtn.type = 'button'; notesBtn.title = uiSaid('fed-notes', 'Notes'); notesBtn.setAttribute('aria-label', notesBtn.title); notesBtn.hidden = true;
-        bar.append(save, cancel, notesBtn, asksBtn, info);
-        $('preview-body').replaceChildren(ask, frame, bar);
+        /* ✨ Ask the AI by Annotepage (06-12, #453): its panel beside the page, a request pinned on an element of it */
+        const annotBtn = el('button', 'fv-annot-btn', `✨ ${uiSaid('fed-ask-ai', 'Ask the AI')}`); annotBtn.type = 'button'; annotBtn.id = 'edit-annot'; annotBtn.setAttribute('aria-pressed', 'false');
+        bar.append(save, cancel, notesBtn, asksBtn, annotBtn, info);
+        const stage = el('div', 'fv-stage'); stage.append(frame);
+        $('preview-body').replaceChildren(ask, stage, bar);
+        let annotVersion = -1;
+        annot.onAdded = (change) => {
+            if (!frame.isConnected) return;
+            const v = pageVersionOf(lastView);
+            void post(`${API}/conversations/${encodeURIComponent(filesC())}/talk`, { text: `✨ New request ${change.id ?? ''} on ${tab}/${inner} (page version ${v}), on the element « ${change.title} ». Read it: tether mcp annotepage request_read '{"id":${change.id ?? 0}}' (or requests_open). When you correct it, raise <meta name="version"> to ${v + 1} in the page, then request_done with version ${v + 1}.` }).catch(() => {});
+        };
+        annotBtn.addEventListener('click', async () => {
+            const on = annotBtn.getAttribute('aria-pressed') === 'true';
+            if (on) { annot.box?.annotepage?.close(); annot.holder?.remove(); annotBtn.setAttribute('aria-pressed', 'false'); annotBtn.hidden = false; return; }
+            annotBtn.disabled = true;
+            try {
+                annotVersion = pageVersionOf(lastView);
+                if (!annot.holder) annot.holder = el('div', 'fv-annot');
+                stage.append(annot.holder);
+                const api = await annotPoint({ frame, page: `/${tab}/${inner}`, version: annotVersion });
+                /* one way to close it (06-12, full-screen review 5): the panel's own Close; this button back when it is closed */
+                api.open(); annotBtn.setAttribute('aria-pressed', 'true'); annotBtn.hidden = true;
+                /* its panel takes the focus: the page and its bar kept in sight */
+                requestAnimationFrame(() => { $('preview-body').scrollTop = 0; });
+            } catch (error) { annot.holder?.remove(); told = error.message; count(); }
+            finally { annotBtn.disabled = false; }
+        });
         let asks = [];
         const paintAsks = () => { const open = asks.filter((a) => !a.done).length; asksBtn.hidden = !asks.length; asksBtn.textContent = `✨ ${open}/${asks.length}`; };
         void fetch(`${API}/files/asks?${query}`).then((r) => r.json()).then((j) => { asks = j.asks ?? []; paintAsks(); }).catch(() => {});
@@ -13313,7 +13379,8 @@
                 const again = await (await fetch(`${API}/files/blocks?${query}`)).json(); version = again.version; blocks = again.blocks;
             } catch (error) { told = `${uiSaid('fed-not-saved', 'Not saved')}: ${error.message}`; count(); return false; }
             told = uiSaid('fed-saved', 'Saved at {time}', { time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) });
-            count(); paintNotes(); lastView = await viewNow(); return true;
+            /* the page shown follows the file again (its version number, #453, written by this save): put in place */
+            count(); paintNotes(); await inPlace(); return true;
         }
         const writeOne = (label, done) => {
             const f = el('form', 'fb-note-new'); const t = el('input'); t.placeholder = label; t.setAttribute('aria-label', label); t.maxLength = 4000;
@@ -13436,6 +13503,9 @@
         let looking = false;
         const watching = setInterval(async () => {
             if (editing !== state || !frame.isConnected) { clearInterval(watching); return; }
+            /* the page's version, as it is now, given to Annotepage: a request corrected in it goes to its history */
+            if (annot.holder?.parentNode === stage && annot.box?.annotepage?.isOpen === false) { annot.holder.remove(); annotBtn.setAttribute('aria-pressed', 'false'); annotBtn.hidden = false; }
+            if (annot.holder?.parentNode === stage && pageVersionOf(lastView) !== annotVersion) { annotVersion = pageVersionOf(lastView); void annot.box?.annotepage?.configure({ version: String(annotVersion) }).catch(() => {}); }
             if (looking || document.hidden || changed.size) return;
             looking = true;
             try {
@@ -13474,8 +13544,7 @@
             try { const r = await fetch(`${API}/files/blocks?${query}`); const again = await r.json(); if (r.ok) { version = again.version; blocks = again.blocks; } } catch { version = j.version; }
             /* the page already shows what was typed: it stays as it is (its slide, its place), unless the blocks moved */
             changed.clear();
-            if (blocks.length !== had) await load(); else paintNotes();
-            lastView = await viewNow();
+            if (blocks.length !== had) { await load(); lastView = await viewNow(); } else { paintNotes(); await inPlace(); }
             told = uiSaid('fed-saved', 'Saved at {time}', { time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) });
             count();
         }

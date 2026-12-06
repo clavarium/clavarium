@@ -18,6 +18,8 @@ import { randomBytes } from 'node:crypto';
 import { join, sep, dirname } from 'node:path';
 import { Refusal } from './conversations.mjs';
 import { blocksOf, applyBlocks, viewOf, applyBox, versionOf as textVersion } from 'clavarium-folio/edit';
+import { annotateScript } from './annotations.mjs';
+import { savedByPerson, pageVersion } from './pageversion.mjs';
 
 export const IMPORT_MAX = 50 * 1024 * 1024;
 export const LIST_MAX = 500;
@@ -481,6 +483,8 @@ export async function saveBlocks(root, relative, { version, list, copy = false }
     }
     let next;
     try { next = applyBlocks(read.text, format, list, version, { root, path: at.path }); } catch (error) { throw new Refusal(400, error.message); }
+    /* an HTML page saved by a person: its version number one more (pageversion.mjs, #453) */
+    if (format === 'html') next = savedByPerson(read.text, next);
     if (pageNotes) {
         const page = JSON.parse(next); let added = false;
         page.blocks.forEach((b, k) => { if (pageNotes[k]?.length && typeof b.id !== 'string') { page.blocks[k] = { id: randomBytes(5).toString('hex'), ...b }; added = true; } });
@@ -544,6 +548,7 @@ export async function saveBox(root, relative, { version, box, op } = {}, ok = ()
     if (version !== textVersion(read.text)) throw Object.assign(new Refusal(409, 'This file changed since it was opened: the tool may have written it.'), { kind: 'changed' });
     let next;
     try { next = applyBox(read.text, box, String(op ?? ''), version); } catch (error) { throw new Refusal(400, error.message); }
+    next = { ...next, text: savedByPerson(read.text, next.text) };
     const saved = await saveText(root, relative, [Buffer.from(next.text, 'utf8')], { version: read.version, ok });
     return { ...saved, version: textVersion(next.text), box: next.box };
 }
@@ -599,7 +604,7 @@ addEventListener('message',(ev)=>{const d=ev.data;if(ev.source!==P||!d||d.folio!
 if(document.querySelector('[data-folio-box]'))addEventListener('pointerdown',(e)=>{if(B&&B.contains(e.target))return;const x=e.target.closest&&e.target.closest('[data-folio-box]');if(x)pick(x);else if(B){if(on)on.classList.remove('folio-on');on=null;B.style.display='none';}},true);
 back(d.place);
 if(Number.isInteger(d.show)&&d.show>=0){const x=document.querySelector('[data-folio-box="'+d.show+'"]');if(x){x.scrollIntoView({block:'center'});pick(x);}}
-const st=document.createElement('style');st.dataset.folioOwn='';st.textContent='[data-folio][contenteditable]{outline:1px dashed rgba(184,134,11,.6);outline-offset:3px;cursor:text}[data-folio][contenteditable]:focus{outline:2px solid #b8860b}.folio-on{outline:2px solid rgba(184,134,11,.8)!important;outline-offset:4px}.folio-noted{box-shadow:-6px 0 0 -3px #e0a100}.folio-noted::after{content:" 📌";font-size:.75em}';
+const st=document.createElement('style');st.dataset.folioOwn='';st.textContent='[data-folio][contenteditable]{outline:1px dotted rgba(184,134,11,.28);outline-offset:3px;cursor:text}[data-folio][contenteditable]:hover{outline:1px dashed rgba(184,134,11,.7)}[data-folio][contenteditable]:focus{outline:2px solid #b8860b}.folio-on{outline:2px solid rgba(184,134,11,.8)!important;outline-offset:4px}.folio-noted{box-shadow:-6px 0 0 -3px #e0a100}.folio-noted::after{content:" 📌";font-size:.75em}';
 (document.head||document.documentElement).append(st);
 mark(d.writable);});
 addEventListener('message',(ev)=>{const d=ev.data;if(ev.source!==P||!d||d.folio!==1||!Array.isArray(d.morph))return;let ok=false;try{ok=window.folioMorph(String(d.morph[0]),String(d.morph[1]));}catch(e){ok=false;}if(ok){T.clear();mark(d.types||[]);if(on&&!on.isConnected){on=null;if(B)B.style.display='none';}place();}tell({morphed:ok});});
@@ -612,14 +617,19 @@ const e=box(ev.target);if(!e)return;ev.stopPropagation();if(ev.key!=='Enter'||ev
 if(type==='header'||(type==='paragraph'&&!ev.shiftKey))ev.preventDefault();else if(type==='paragraph'){ev.preventDefault();document.execCommand('insertLineBreak');}},true);
 addEventListener('paste',(ev)=>{if(!box(ev.target))return;ev.preventDefault();ev.stopPropagation();document.execCommand('insertText',false,(ev.clipboardData&&ev.clipboardData.getData('text/plain')||'').replace(/\\r/g,''));},true);
 tell({ready:1});})();</script>`;
+let FRAME;
+export const annotateFrame = () => (FRAME ??= `<script data-folio-own>${annotateScript('frame').toString('utf8').replace(/<\/script/gi, '<\\/script')}</script>`);
 export async function viewPage(root, relative) {
     const at = await regular(root, relative);
     if (blockFormat(at.name) !== 'html') throw new Refusal(400, 'Only an HTML file is edited in its page.');
     const { text } = await readText(root, relative);
     const { html, version } = viewOf(text);
     const end = html.search(/<\/body\s*>(?![\s\S]*<\/body\s*>)/i);
-    const body = Buffer.from(end < 0 ? html + VIEW_LISTENER : html.slice(0, end) + VIEW_LISTENER + html.slice(end), 'utf8');
-    return { body, headers: { ...VIEW_HEADERS, 'content-length': body.length, 'x-folio-version': version } };
+    /* And Annotepage's hands (#453): picking an element, its numbers, scrolling to one -- talked to by the client of
+       the page around it (« ✨ Ask the AI »), never on the network (the same box forbids it). */
+    const added = VIEW_LISTENER + annotateFrame();
+    const body = Buffer.from(end < 0 ? html + added : html.slice(0, end) + added + html.slice(end), 'utf8');
+    return { body, headers: { ...VIEW_HEADERS, 'content-length': body.length, 'x-folio-version': version, 'x-page-version': String(pageVersion(text)) } };
 }
 
 /* A PICTURE, for its thumbnail: only what its first bytes prove it is (never

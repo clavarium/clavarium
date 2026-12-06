@@ -7,7 +7,7 @@ import { mkdtempSync, rmSync, mkdirSync, readFileSync, writeFileSync, symlinkSyn
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { Guide, commonText, ownText, withBlock, readLines, plain, POINTER, MARK_START, MARK_END, COMMON_PATH, OWN_PATH, TELL_AGAIN, LINES_MAX, LINE_MAX } from '../server/guide.mjs';
+import { Guide, commonText, ownText, withBlock, readLines, plain, POINTER, OWN_RULE, MARK_START, MARK_END, COMMON_PATH, OWN_PATH, TELL_AGAIN, LINES_MAX, LINE_MAX } from '../server/guide.mjs';
 import { Toolbox } from '../server/toolbox.mjs';
 import { Store } from '../server/store.mjs';
 import { readTools, loadTools } from '../server/tools.mjs';
@@ -177,14 +177,14 @@ test("into the machine: its own part root-owned and read-only, the pointer in th
     const install = b.sent.find((s) => s.argv.includes('install'));
     assert.deepEqual(install.argv, ['sudo', '-n', 'install', '-D', '-m', '0444', '-o', 'root', '-g', 'root', '/dev/stdin', OWN_PATH], 'its text on standard input, never in an argument');
     const file = join(b.home('writer'), '.claude/CLAUDE.md');
-    assert.equal(readFileSync(file, 'utf8'), `${MARK_START}\n${POINTER}\n${MARK_END}\n`);
+    assert.equal(readFileSync(file, 'utf8'), `${MARK_START}\n${POINTER} ${OWN_RULE}\n${MARK_END}\n`);
     /* Names are arguments of a fixed script, never spliced into it. */
     for (const s of b.sent.filter((x) => x.argv[0] === 'sh')) { assert.equal(s.argv[3], 'clavarium-guide'); assert.equal(s.argv[4], '.claude/CLAUDE.md'); assert.ok(!s.argv[2].includes('CLAUDE')); }
 
     /* The tool (or the person) wrote its own rules there: kept, the block refreshed. */
     writeFileSync(file, '# My rules\nBe brief.\n');
     assert.equal(await b.guide.pointer('writer'), 'written');
-    assert.equal(readFileSync(file, 'utf8'), `# My rules\nBe brief.\n\n${MARK_START}\n${POINTER}\n${MARK_END}\n`);
+    assert.equal(readFileSync(file, 'utf8'), `# My rules\nBe brief.\n\n${MARK_START}\n${POINTER} ${OWN_RULE}\n${MARK_END}\n`);
     const sent = b.sent.length;
     assert.equal(await b.guide.pointer('writer'), 'same');
     assert.equal(b.sent.length, sent + 1, 'read, and not written again');

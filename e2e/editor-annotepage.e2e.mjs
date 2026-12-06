@@ -1,0 +1,97 @@
+/* REQUESTS TO THE AI BY ANNOTEPAGE (06-12, #453), in Page mode: « ✨ Ask the AI » opens Annotepage's panel beside the
+   page, in the conversation's own project; a request pinned on an element of the page is said in the chat with the
+   page's version; another page opened points the same tool at it (configure), the panel kept. A picture at each step
+   when CLAVARIUM_EDITOR_AUDIT names a folder. */
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { bench, SKIP } from './bench.mjs';
+
+let installed = true;
+try { await import('annotepage-server'); } catch { installed = false; }
+const PAGE = (title) => `<!doctype html>\n<html><head><meta name="version" content="4"><title>${title}</title></head>\n<body>\n<h1>${title}</h1>\n<p>Un paragraphe à corriger.</p>\n</body>\n</html>\n`;
+
+test('Page mode: « Ask the AI » opens Annotepage beside the page, its project the conversation\'s; another page, the same tool', { skip: SKIP || (!installed && 'annotepage packages not installed') }, async (t) => {
+    const out = process.env.CLAVARIUM_EDITOR_AUDIT; if (out) mkdirSync(out, { recursive: true });
+    const b = await bench(t); const me = await b.person();
+    await me.create('pages');
+    const work = join(b.dir, 'kept-work', 'pages', 'work'); mkdirSync(work, { recursive: true });
+    writeFileSync(join(work, 'a.html'), PAGE('Première'));
+    writeFileSync(join(work, 'b.html'), PAGE('Seconde'));
+    const page = me.page; let step = 0;
+    const shot = async (what) => { if (out) await page.screenshot({ path: join(out, `annotepage-${String(++step).padStart(2, '0')}-${what}.png`) }); };
+    const open = async (name) => {
+        if (await page.locator('#preview-close').isVisible()) { await page.locator('#preview-close').click(); await me.until('closed', async () => !(await page.locator('#viewer').isVisible())); }
+        await me.files('work');
+        await page.locator('#files-rows .file', { hasText: name }).first().click();
+        await me.until('its pencil', async () => page.locator('#preview-edit').isVisible());
+        await page.locator('#preview-edit').click();
+        await me.until('its page', async () => (await page.frameLocator('iframe[sandbox="allow-scripts"]').locator('[contenteditable="true"]').count()) > 0);
+    };
+    await open('a.html');
+    await page.locator('#edit-annot').click();
+    await me.until('its panel beside the page', async () => (await page.locator('.fv-stage > .fv-annot').count()) === 1 && (await page.evaluate(() => Boolean(document.querySelector('.fv-annot')?.annotepage))));
+    assert.equal(await page.locator('#edit-annot').getAttribute('aria-pressed'), 'true');
+    /* its words are Clavarium's, in the page's language; its project is this conversation's */
+    /* its panel drawn in a shadow root (of the holder or of its own element): read through every one */
+    const said = await page.evaluate(() => { const all = (n) => [n.textContent ?? '', ...[...(n.querySelectorAll?.('*') ?? [])].map((x) => (x.shadowRoot ? all(x.shadowRoot) : ''))].join(' '); const h = document.querySelector('.fv-annot'); return all(h.shadowRoot ?? h) + all(document.querySelector('annotepage-notes')?.shadowRoot ?? document.createElement('i')); });
+    assert.match(said, /Requests to the AI|Demandes à l'IA/);
+    await shot('panneau');
+    /* another page: the same tool, pointed at it (configure), never a second one */
+    await open('b.html');
+    await page.locator('#edit-annot').click();
+    await me.until('its panel again', async () => (await page.locator('.fv-stage > .fv-annot').count()) === 1);
+    assert.equal(await page.locator('script[data-annotepage]').count(), 1, 'one Annotepage for the whole app');
+    await shot('autre-page');
+    /* off, by its own Close (the one way, 06-12): the panel goes, the page stays */
+    await page.evaluate(() => document.querySelector('.fv-annot')?.annotepage?.close());
+    await me.until('its panel gone', async () => (await page.locator('.fv-annot').count()) === 0);
+    assert.deepEqual(me.errors.filter((e) => !/favicon/.test(e)), []);
+});
+
+/* FULL SCREEN (06-12, the owner's 8 points): on a computer, a tablet and a phone, the page fills what the window leaves,
+   its bar always in sight, the panel as high as the page (under it on a phone), one way to close it, the name whole. */
+test('Page mode in full screen: the page fills the screen, the bar in sight, the panel the page\'s height, on three screens', { skip: SKIP || (!installed && 'annotepage packages not installed') }, async (t) => {
+    const out = process.env.CLAVARIUM_EDITOR_AUDIT; if (out) mkdirSync(out, { recursive: true });
+    const b = await bench(t); const me = await b.person();
+    await me.create('pages');
+    const work = join(b.dir, 'kept-work', 'pages', 'work'); mkdirSync(work, { recursive: true });
+    writeFileSync(join(work, 'plan-de-lancement.html'), PAGE('Plan de lancement'));
+    const page = me.page;
+    for (const [screen, width, height] of [['ordinateur', 1200, 760], ['tablette', 820, 1180], ['telephone', 390, 780]]) {
+        /* opened once, on the computer; the same page then seen on a tablet's and a phone's screen */
+        await page.setViewportSize({ width, height });
+        if (screen === 'ordinateur') {
+        await me.files('work');
+        await page.locator('#files-rows .file', { hasText: 'plan-de-lancement' }).first().click();
+        await me.until('its pencil', async () => page.locator('#preview-edit').isVisible());
+        await page.locator('#preview-edit').click();
+        await me.until('its page', async () => (await page.frameLocator('iframe[sandbox="allow-scripts"]').locator('[contenteditable="true"]').count()) > 0);
+        }
+        await page.locator('#preview-full').click();
+        await page.waitForTimeout(400);
+        const box = async (sel) => page.locator(sel).first().boundingBox();
+        const card = await box('#viewer-card'); const frame = await box('.fv-frame'); const bar = await box('.edit-bar');
+        assert.ok(bar.y + bar.height <= card.y + card.height + 1, `${screen}: the bar in sight`);
+        assert.ok(card.y + card.height - (bar.y + bar.height) < 40, `${screen}: no empty band under the bar (${Math.round(card.y + card.height - bar.y - bar.height)} px)`);
+        assert.ok(frame.y + frame.height <= bar.y + 1, `${screen}: the page above its bar`);
+        const name = await page.locator('#preview-name').evaluate((n) => n.scrollWidth <= n.clientWidth + 1);
+        assert.ok(name, `${screen}: the file's name whole`);
+        if (out) await page.screenshot({ path: join(out, `plein-ecran-${screen}-1.png`) });
+        await page.locator('#edit-annot').click();
+        await me.until('its panel', async () => (await page.locator('.fv-stage > .fv-annot').count()) === 1);
+        await page.waitForTimeout(400);
+        assert.equal(await page.locator('#edit-annot').isVisible(), false, `${screen}: one way to close the panel, its own`);
+        const panel = await box('.fv-annot'); const frame2 = await box('.fv-frame'); const bar2 = await box('.edit-bar');
+        if (width > 760) assert.ok(Math.abs(panel.height - frame2.height) <= 2 && Math.abs(panel.y - frame2.y) <= 2, `${screen}: the panel as high as the page`);
+        else assert.ok(panel.y >= frame2.y + frame2.height - 1, `${screen}: the panel under the page`);
+        assert.ok(bar2.y + bar2.height <= card.y + card.height + 1, `${screen}: the bar still in sight with the panel`);
+        if (out) await page.screenshot({ path: join(out, `plein-ecran-${screen}-2-panneau.png`) });
+        /* its own Close: the panel goes, the button comes back */
+        await page.evaluate(() => document.querySelector('.fv-annot')?.annotepage?.close());
+        await me.until('the button back', async () => page.locator('#edit-annot').isVisible(), 8000);
+        await page.locator('#preview-full').click();
+    }
+    assert.deepEqual(me.errors.filter((e) => !/favicon/.test(e)), []);
+});

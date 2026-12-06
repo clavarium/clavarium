@@ -43,7 +43,8 @@ test('the launcher of Claude Code: its settings file says the rights chosen, the
     mkdirSync(join(dir, '.claude'));
     writeFileSync(join(dir, '.claude', 'settings.json'), JSON.stringify({ theme: 'dark-ansi' }));
     /* No chat: this test is about the rights alone (where it runs may have a chat of its own). */
-    const run = (...args) => spawnSync('sh', [join(LAUNCH, 'claude-code.sh'), ...args], { env: { ...process.env, HOME: dir, PARLEY_DIR: join(dir, 'no-chat') }, encoding: 'utf8' });
+    /* Its own tools given back: this test is about the rights alone (own-tools has its own, below). */
+    const run = (...args) => spawnSync('sh', [join(LAUNCH, 'claude-code.sh'), ...args], { env: { ...process.env, HOME: dir, PARLEY_DIR: join(dir, 'no-chat'), CLAVARIUM_OTHER_TOOLS: '1' }, encoding: 'utf8' });
     const full = run('full', 'sh', '-c', 'echo "ran: $*"', 'x', '--dangerously-skip-permissions', 'a b');
     assert.equal(full.status, 0, full.stderr);
     assert.equal(full.stdout, 'ran: --dangerously-skip-permissions a b\n', 'its arguments, untouched');
@@ -110,7 +111,7 @@ test('the launcher of Claude Code gives the chat its pulse: hooks of Claude Code
     mkdirSync(join(dir, '.claude'));
     const theirs = { PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: 'echo mine' }] }], Notification: [{ hooks: [{ type: 'command', command: 'notify' }] }] };
     writeFileSync(join(dir, '.claude', 'settings.json'), JSON.stringify({ theme: 'dark-ansi', hooks: theirs }));
-    const run = () => spawnSync('sh', [join(LAUNCH, 'claude-code.sh'), 'full', 'true'], { env: { ...process.env, HOME: dir, PATH: `${bin}:${process.env.PATH}`, PARLEY_DIR: chat }, encoding: 'utf8' });
+    const run = () => spawnSync('sh', [join(LAUNCH, 'claude-code.sh'), 'full', 'true'], { env: { ...process.env, HOME: dir, PATH: `${bin}:${process.env.PATH}`, PARLEY_DIR: chat, CLAVARIUM_OTHER_TOOLS: '1' }, encoding: 'utf8' });
     assert.equal(run().status, 0);
     assert.deepEqual(settings(dir).hooks, theirs, 'no chat (no server in its folder): nothing added');
     writeFileSync(join(chat, 'server.mjs'), '');
@@ -134,7 +135,7 @@ test('the launcher of Claude Code gives the chat its pulse: hooks of Claude Code
     assert.deepEqual(settings(dir).hooks.Stop, wanted.Stop);
     /* Hooks that are not an object: left as they are, said, and the tool starts. */
     writeFileSync(join(dir, '.claude', 'settings.json'), JSON.stringify({ hooks: [] }));
-    const refused = spawnSync('sh', [join(LAUNCH, 'claude-code.sh'), 'full', 'echo', 'started'], { env: { ...process.env, HOME: dir, PATH: `${bin}:${process.env.PATH}`, PARLEY_DIR: chat }, encoding: 'utf8' });
+    const refused = spawnSync('sh', [join(LAUNCH, 'claude-code.sh'), 'full', 'echo', 'started'], { env: { ...process.env, HOME: dir, PATH: `${bin}:${process.env.PATH}`, PARLEY_DIR: chat, CLAVARIUM_OTHER_TOOLS: '1' }, encoding: 'utf8' });
     assert.equal(refused.stdout, 'started\n');
     assert.match(refused.stderr, /will not say when Claude Code works without a word/);
     assert.deepEqual(settings(dir).hooks, []);
@@ -364,3 +365,63 @@ for (const id of Object.keys(NETS)) {
         assert.equal(r.status, 0, r.stderr); assert.equal(b.aside().length, 1); assert.match(readFileSync(join(dirname(b.file), b.aside()[0]), 'utf8'), /half/);
     });
 }
+
+test("Clavarium's tools only (06-12): every AI's own question box, timers, cloud pages and connectors turned off, given back on demand, the person's settings kept", (t) => {
+    const own = (dir, tool, state) => spawnSync(process.execPath, [join(LAUNCH, 'own-tools.mjs'), tool, state], { env: { ...process.env, HOME: dir }, encoding: 'utf8' });
+    const read = (dir, file) => readFileSync(join(dir, file), 'utf8');
+    /* Claude Code: denied (held even when it acts without asking), its cloud off by its environment, its rules read again after a summary. */
+    const dir = home(t);
+    mkdirSync(join(dir, '.claude'));
+    writeFileSync(join(dir, '.claude', 'settings.json'), JSON.stringify({ theme: 'dark-ansi', permissions: { deny: ['Bash(rm:*)'], allow: ['Bash(parley:*)'] }, env: { MINE: '1' }, hooks: { SessionStart: [{ matcher: 'startup', hooks: [{ type: 'command', command: 'echo hi' }] }] } }));
+    assert.equal(own(dir, 'claude-code', 'on').status, 0);
+    const on = settings(dir);
+    assert.ok(['AskUserQuestion', 'CronCreate', 'ScheduleWakeup', 'Artifact', 'PushNotification'].every((n) => on.permissions.deny.includes(n)));
+    assert.ok(on.permissions.deny.includes('Bash(rm:*)') && on.permissions.allow.includes('Bash(parley:*)'), 'theirs kept');
+    assert.equal(on.env.ENABLE_CLAUDEAI_MCP_SERVERS, 'false'); assert.equal(on.env.MINE, '1'); assert.equal(on.disableClaudeAiConnectors, true);
+    assert.deepEqual(on.hooks.SessionStart.map((g) => g.matcher), ['startup', 'compact']);
+    assert.match(on.hooks.SessionStart[1].hooks[0].command, /^cat \/tools\/CLAVARIUM\.md \/etc\/clavarium\/conversation\.md/);
+    const once = read(dir, '.claude/settings.json');
+    assert.equal(own(dir, 'claude-code', 'on').status, 0);
+    assert.equal(read(dir, '.claude/settings.json'), once, 'again: the same, nothing doubled');
+    assert.equal(own(dir, 'claude-code', 'off').status, 0);
+    assert.deepEqual(settings(dir), { theme: 'dark-ansi', permissions: { deny: ['Bash(rm:*)'], allow: ['Bash(parley:*)'] }, env: { MINE: '1' }, hooks: { SessionStart: [{ matcher: 'startup', hooks: [{ type: 'command', command: 'echo hi' }] }] } }, 'given back: exactly as the person had it');
+    /* OpenCode: its question denied, no share link. */
+    mkdirSync(join(dir, '.config', 'opencode'), { recursive: true });
+    writeFileSync(join(dir, '.config/opencode/opencode.json'), JSON.stringify({ mcp: { a: {} }, permission: { bash: 'allow' } }));
+    assert.equal(own(dir, 'opencode', 'on').status, 0);
+    assert.deepEqual(JSON.parse(read(dir, '.config/opencode/opencode.json')), { mcp: { a: {} }, permission: { bash: 'allow', question: 'deny' }, share: 'disabled' });
+    assert.equal(own(dir, 'opencode', 'off').status, 0);
+    assert.deepEqual(JSON.parse(read(dir, '.config/opencode/opencode.json')), { mcp: { a: {} }, permission: { bash: 'allow' } });
+    /* Codex: its question to the user off, a table at the end; a [features] of the person's: left, said. */
+    mkdirSync(join(dir, '.codex'));
+    writeFileSync(join(dir, '.codex/config.toml'), 'model = "x"\n');
+    assert.equal(own(dir, 'codex', 'on').status, 0);
+    assert.equal(read(dir, '.codex/config.toml'), 'model = "x"\n\n# >>> clavarium own-tools\n[features]\ndefault_mode_request_user_input = false\n# <<< clavarium own-tools\n');
+    assert.equal(own(dir, 'codex', 'off').status, 0);
+    assert.equal(read(dir, '.codex/config.toml'), 'model = "x"\n');
+    writeFileSync(join(dir, '.codex/config.toml'), '[features]\nfoo = true\n');
+    const clash = own(dir, 'codex', 'on');
+    assert.equal(clash.status, 3); assert.match(clash.stderr, /sets it itself/);
+    assert.equal(read(dir, '.codex/config.toml'), '[features]\nfoo = true\n');
+    /* Vibe: keys at the TOP of its file (before any table: TOML would put them in the table above). */
+    mkdirSync(join(dir, '.vibe'));
+    writeFileSync(join(dir, '.vibe/config.toml'), 'active_model = "m"\n\n[[mcp_servers]]\nname = "parley"\n');
+    assert.equal(own(dir, 'vibe', 'on').status, 0);
+    assert.equal(read(dir, '.vibe/config.toml'), '# >>> clavarium own-tools\ndisabled_tools = ["ask_user_question"]\nenable_connectors = false\n# <<< clavarium own-tools\n\nactive_model = "m"\n\n[[mcp_servers]]\nname = "parley"\n');
+    assert.equal(own(dir, 'vibe', 'off').status, 0);
+    assert.equal(read(dir, '.vibe/config.toml'), 'active_model = "m"\n\n[[mcp_servers]]\nname = "parley"\n');
+    /* Gemini: a policy of its own that denies its question box. */
+    assert.equal(own(dir, 'gemini', 'on').status, 0);
+    assert.match(read(dir, '.gemini/policies/clavarium.toml'), /toolName = "ask_user"\ndecision = "deny"/);
+    assert.equal(own(dir, 'gemini', 'off').status, 0);
+    assert.equal(existsSync(join(dir, '.gemini/policies/clavarium.toml')), false);
+    assert.equal(own(dir, 'shell', 'on').status, 64);
+});
+
+test("every AI's launcher turns its own tools off by default, and gives them back when the owner chose so (06-12)", () => {
+    for (const tool of loadTools().filter((x) => x.launch && x.instructions)) {
+        const text = readFileSync(join(LAUNCH, tool.launch), 'utf8');
+        assert.match(text, new RegExp(`own-tools\\.mjs" ${tool.id} "\\$own"`), tool.id);
+        assert.match(text, /CLAVARIUM_OTHER_TOOLS:-}" = 1 \] && own=off/, tool.id);
+    }
+});

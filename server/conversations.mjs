@@ -767,7 +767,21 @@ export class Conversations {
         const rights = tool.rights ? (c.askFirst === true ? tool.rights.ask : tool.rights.full) : [];
         const run = resume ? resumeOrFresh([...tool.resume, ...rights], [...tool.command, ...rights]) : [...tool.command, ...rights];
         /* Through its launcher: told the rights chosen, it sets what the tool needs, then runs it. */
-        return tool.launch ? ['sh', `${TOOLS_PATH}/${LAUNCH}/${tool.launch}`, c.askFirst === true ? 'ask' : 'full', ...run] : run;
+        /* Its own tools that do what Clavarium's do (its questions, its reminders, its cloud pages and connectors)
+           turned off, and its rules read again after its memory is summarized: the default (06-12). The owner may
+           give them back (otherTools); the launcher is told by its environment (config/launch/own-tools.mjs). */
+        const launcher = ['sh', `${TOOLS_PATH}/${LAUNCH}/${tool.launch}`, c.askFirst === true ? 'ask' : 'full', ...run];
+        return tool.launch ? (c.otherTools === true ? ['env', 'CLAVARIUM_OTHER_TOOLS=1', ...launcher] : launcher) : run;
+    }
+
+    /* Whether its AI uses Clavarium's tools only (true, the default: its own questions, reminders, cloud pages
+       and connectors turned off) or keeps its own as well (false). From its next start. */
+    setOwnTools(name, on) {
+        const c = this.#store.get(name);
+        if (!c) throw new Refusal(404, 'No such conversation.');
+        if (typeof on !== 'boolean') throw new Refusal(400, "Say true (Clavarium's tools only) or false (its AI's own tools as well).");
+        this.#store.patch(name, { otherTools: on ? undefined : true });
+        return this.#store.get(name);
     }
 
     /* Whether its tool asks before acting (true), or acts without asking in

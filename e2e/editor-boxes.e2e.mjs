@@ -9,6 +9,9 @@ import { bench, SKIP } from './bench.mjs';
 
 const PAGE = '<!doctype html>\n<html><head><style>.cards{display:flex;gap:8px}.card{border:1px solid #ccc;padding:8px}</style></head>\n<body>\n<h1>Offre</h1>\n<table><tr><th>A</th><th>B</th></tr><tr><td>1</td><td>2</td></tr></table>\n<div class="cards">\n  <div class="card"><h3>Un</h3><p>premier</p></div>\n  <div class="card"><h3>Deux</h3><p>second</p></div>\n</div>\n<script>document.body.dataset.run = String(Math.random());</script>\n</body>\n</html>\n';
 
+/* a page saved by a person carries its version number (#453): compared without it */
+const plain = (t) => t.replace(/<meta name="version" content="\d+">/, '');
+
 test('macro-blocks: a card copied, moved, removed from its page', { skip: SKIP }, async (t) => {
     const b = await bench(t); const me = await b.person();
     await me.create('pages');
@@ -28,7 +31,7 @@ test('macro-blocks: a card copied, moved, removed from its page', { skip: SKIP }
     await me.until('its bar', async () => frame.locator('#folio-bar').isVisible());
     await op('copy');
     await me.until('copied', async () => (readFileSync(file, 'utf8').match(/premier/g) ?? []).length === 2);
-    assert.equal(readFileSync(file, 'utf8'), PAGE.replace('  <div class="card"><h3>Un</h3><p>premier</p></div>\n', '  <div class="card"><h3>Un</h3><p>premier</p></div>\n  <div class="card"><h3>Un</h3><p>premier</p></div>\n'));
+    assert.equal(plain(readFileSync(file, 'utf8')), PAGE.replace('  <div class="card"><h3>Un</h3><p>premier</p></div>\n', '  <div class="card"><h3>Un</h3><p>premier</p></div>\n  <div class="card"><h3>Un</h3><p>premier</p></div>\n'));
     /* shown again at the copy, its bar there: moved after « Deux » */
     await me.until('the bar on the copy', async () => frame.locator('#folio-bar').isVisible());
     await op('down');
@@ -38,7 +41,8 @@ test('macro-blocks: a card copied, moved, removed from its page', { skip: SKIP }
     await op('remove');
     assert.equal((readFileSync(file, 'utf8').match(/premier/g) ?? []).length, 2, 'not on the first touch');
     await op('remove');
-    await me.until('removed', async () => readFileSync(file, 'utf8') === PAGE);
+    await me.until('removed', async () => plain(readFileSync(file, 'utf8')) === PAGE);
+    assert.match(readFileSync(file, 'utf8'), /<meta name="version" content="3">/, 'copied, moved, removed: three saves of a person, version 3 (#453)');
     assert.equal(await frame.locator('body').getAttribute('data-run'), run, 'not loaded again');
     assert.equal(await frame.locator('.card').count(), 2);
     /* still edited where it is, its marks matching the file: « second » written and saved */

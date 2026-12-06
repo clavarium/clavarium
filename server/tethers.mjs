@@ -31,6 +31,11 @@ export const FOLDER = '.tether';
 export const PUMP_MS = 1000;
 const AGENT = 'conversation:';
 export const USB_DEVICE = 'usb-device';
+/* REQUESTS TO THE AI (06-12, #453): one target, its tools those of annotations.mjs, given to every conversation at
+   "free" -- each reaches only its own conversation's requests (the conversation is who asks, never the call). Not an
+   access worth listing or copying: offered with every conversation, as a voice box is. */
+export const REQUESTS = 'annotepage';
+export const offeredWith = (t) => t.kind === 'device' || t.kind === 'voicebox' || t.connector === REQUESTS;
 /* Accepted calls whose result is awaited, at most (an act that never ends is forgotten after these). */
 const ACTING_MAX = 200;
 /* Notices already said (their ids), at most: each said once, across restarts. */
@@ -284,6 +289,25 @@ export class Tethers {
         } catch { /* a Tether without devices */ }
     }
 
+    /* Requests to the AI: the target made once at the server's start (main.mjs), then given to each conversation. */
+    #requests = false;
+    offerRequests() {
+        try {
+            const store = this.#keeper.store;
+            store.putTarget({ id: REQUESTS, title: 'Requests to the AI', kind: 'mcp', connector: REQUESTS, config: {} });
+            /* its tools are this server's own: a tool changed with a version is taken as it is, never held for approval */
+            if (store.target(REQUESTS).newTools !== 'all') store.setNewTools(REQUESTS, 'all', (mode) => mode === 'all');
+            this.#requests = true;
+        }
+        catch (error) { console.error(`requests to the AI not offered: ${error.message}`); return Promise.resolve(); }
+        /* its tools listed at each start (test-c 06-12: never listed, an AI saw none): the keeper lists only on a change */
+        return Promise.resolve(this.#keeper.refresh?.(REQUESTS)).catch((error) => console.error(`requests to the AI not listed: ${error.message}`));
+    }
+    #offerRequests(agent) {
+        if (!this.#requests) return;
+        try { if (!this.#keeper.store.target(REQUESTS)?.grants?.[agent]) this.#keeper.store.grant(REQUESTS, agent, 'free'); } catch { /* offered again at the next look */ }
+    }
+
     /* Each conversation's folder, made when missing; one that is anything but a folder of its own is left out. */
     #sides() {
         const out = [];
@@ -295,6 +319,7 @@ export class Tethers {
             else if (!info.isDirectory() || info.isSymbolicLink()) continue;
             out.push({ dir, who: { id: `${AGENT}${name}`, kind: 'agent', name } });
             this.#offerDevice(`${AGENT}${name}`);
+            this.#offerRequests(`${AGENT}${name}`);
         }
         return out;
     }
@@ -371,7 +396,7 @@ export class Tethers {
     copyGrants(from, to) {
         const store = this.#keeper.store;
         for (const t of store.targets()) {
-            if (t.kind === 'device' || t.kind === 'voicebox') continue;
+            if (offeredWith(t)) continue;
             const g = t.grants?.[`${AGENT}${from}`];
             if (!g?.level) continue;
             store.grant(t.id, `${AGENT}${to}`, g.level);
@@ -389,11 +414,11 @@ export class Tethers {
     /* WHAT IT WAS GIVEN, for a whole export (carry.mjs): each target by its id, with its level and its allow rules;
        and the same given again, on an import, to those that exist here -> the ids not found. */
     grantsOf(name) {
-        return this.#keeper.store.targets().filter((t) => t.kind !== 'device' && t.kind !== 'voicebox' && t.grants?.[`${AGENT}${name}`]?.level)
+        return this.#keeper.store.targets().filter((t) => !offeredWith(t) && t.grants?.[`${AGENT}${name}`]?.level)
             .map((t) => ({ id: t.id, level: t.grants[`${AGENT}${name}`].level, ...(t.grants[`${AGENT}${name}`].rules?.length ? { rules: t.grants[`${AGENT}${name}`].rules } : {}) }));
     }
     regrant(name, given = []) {
-        const store = this.#keeper.store; const here = new Set(store.targets().filter((t) => t.kind !== 'device' && t.kind !== 'voicebox').map((t) => t.id));
+        const store = this.#keeper.store; const here = new Set(store.targets().filter((t) => !offeredWith(t)).map((t) => t.id));
         const missing = [];
         for (const g of given) {
             if (!here.has(g?.id) || !g.level) { missing.push(g?.id); continue; }
@@ -407,7 +432,7 @@ export class Tethers {
     given() {
         const out = {};
         for (const t of this.#keeper.store.targets()) {
-            if (t.kind === 'device' || t.kind === 'voicebox') continue;   /* offered with a conversation or a box: not an access worth counting */
+            if (offeredWith(t)) continue;   /* offered with a conversation or a box: not an access worth counting */
             for (const id of Object.keys(t.grants ?? {})) if (id.startsWith(AGENT)) out[id.slice(AGENT.length)] = (out[id.slice(AGENT.length)] ?? 0) + 1;
         }
         return out;
