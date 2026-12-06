@@ -41,6 +41,7 @@
 import { readFileSync, lstatSync, openSync, readSync, closeSync, fstatSync, realpathSync, constants } from 'node:fs';
 import { Refusal } from './conversations.mjs';
 import { isConversationName } from './names.mjs';
+import { offeredWith } from './tethers.mjs';
 import { isSecretName } from './secrets.mjs';
 import { cleanMessage, cron } from './wakeups.mjs';
 import { readLines, plain } from './guide.mjs';
@@ -306,7 +307,7 @@ export class Setup {
         const TCAT = { mail: 'mailbox', calendar: 'agenda', contacts: 'contacts' };
         for (const t of p.tethers?.store?.().targets() ?? []) {
             /* The USB device of the owner's browser is not an asset: nothing of it to show or carry. */
-            if (t.kind === 'device' || t.kind === 'voicebox') continue;
+            if (offeredWith(t)) continue;   /* offered with every conversation or a box (tethers.mjs): not an asset */
             const kind = TCAT[t.kind] ?? 'mailbox';
             nodes.push({ id: `connexion:${t.id}`, kind, name: t.title, sub: `${t.kind} (live)`, tether: true, record: t });
             for (const [agent, grant] of Object.entries(t.grants ?? {})) {

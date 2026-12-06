@@ -41,7 +41,7 @@ import QRCode from 'qrcode';
 import { Devices } from './devices.mjs';
 import { handleDoor, deviceTerminal } from './door.mjs';
 import { Vault } from './vault.mjs';
-import { Annotations } from './annotations.mjs';
+import { Annotations, annotateConnector } from './annotations.mjs';
 import { VERSION as BEAT_VERSION } from './beat.mjs';
 import { Secrets, RUNNER } from './secrets.mjs';
 import { scan, secretRef } from './secret-scan.mjs';
@@ -80,7 +80,7 @@ import { MachinesMove } from './machinesmove.mjs';
 import { Wifi } from './wifi.mjs';
 import { MeshCentral } from './meshcentral.mjs';
 import { Binders } from './binders.mjs';
-import { Tethers } from './tethers.mjs';
+import { Tethers, REQUESTS } from './tethers.mjs';
 import { McpOAuth } from './mcpoauth.mjs';
 import { Browsers } from './browsers.mjs';
 import { Accounts } from './accounts.mjs';
@@ -634,7 +634,9 @@ export async function startHome({ port, host, dataDir, mntDir = dataDir, gitRese
     /* A person's own browser, paired through the Tether extension, which connects out to this server (browsers.mjs). */
     let tethers = null;
     const browsers = new Browsers({ dataDir, store: () => tethers?.store(), log: (line) => console.log(line) });
-    tethers = new Tethers({ dataDir, resources: folders, conversations: () => all.list().map((c) => c.name), secrets, dockets, browsers, connectors: { voicebox: { run: (...a) => voiceboxConnector(boxes).run(...a) }, ...(tetherConnectors ?? {}) } });
+    tethers = new Tethers({ dataDir, resources: folders, conversations: () => all.list().map((c) => c.name), secrets, dockets, browsers, connectors: { voicebox: { run: (...a) => voiceboxConnector(boxes).run(...a) }, [REQUESTS]: annotateConnector(annotations), ...(tetherConnectors ?? {}) } });
+    /* Requests to the AI (#453): each conversation's AI reads, answers and marks done its own, through Tether. */
+    tethers.offerRequests();
     /* The SSH keys made here open machines too (sshmachine.mjs): Tether asks the private half by name; "used by" names them. */
     tethers.sshKeys = gitAccess;
     gitAccess.machinesUsing(machinesUsing(tethers));

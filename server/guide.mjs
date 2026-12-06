@@ -144,6 +144,8 @@ export function ownText({ name, tool, shared, workKept, resources = [], chat, on
     /* Clavarium's tools only (06-12, the default): its tool's own that do the same are turned off where it allows it
        (config/launch/own-tools.mjs); said here too, for what cannot be turned off. */
     if (ownTools) out.push(`- ${OWN_RULE}`);
+    /* Requests to the AI on its pages (06-12, #453): Annotepage, its own conversation's only (tethers.mjs REQUESTS). */
+    out.push(`- The person's requests on your pages (Page mode, « Ask the AI »): tether mcp annotepage (requests_open, request_read, request_reply, request_done); the same among your tools. Mark one done only once the page has the fix and its version (the meta tag named version) was raised to it.`);
     out.push(online === false ? '- Internet: off.' : '- Internet: on.');
     if (secrets.length) out.push(`- Secrets given, by name only: ${list(secrets.map((s) => plain(s, 40)))}. Each value is the file /run/secrets/NAME, always the current one (updated within a minute when the person changes it); the variable $NAME holds the value your tool started with -- read the file when you use a key, so a key the person replaced works at once.`);
     /* A secret pasted in the chat is lifted out (talk.mjs, secret-scan.mjs): the message shows a marker, the value waits in /run/secrets. */

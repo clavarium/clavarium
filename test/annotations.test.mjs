@@ -73,3 +73,48 @@ test('a conversation forgotten takes its key and its notes with it', { skip }, a
     assert.ok(!existsSync(join(dir, 'annotepage', 'alpha.sqlite')));
     assert.notEqual(annotations.key('alpha'), key, 'a new conversation of the same name starts with nothing');
 });
+
+/* A request the page's Annotepage would write: sealed with the conversation's key, on a page of its work folder. */
+let seal;
+try { ({ seal } = await import('annotepage-mcp/crypto')); } catch { /* not installed here */ }
+async function pin(annotations, conversation, text, page = '/work/deck.html') {
+    const keys = await derive(keyFromText(annotations.key(conversation)));
+    const index = await indexOfPath(keys.indexKey, page);
+    const payload = await seal(keys.encryptionKey, keys.id, index, 'note', { author: 'Toi', text, selector: '#p2', page });
+    const r = await annotations.fetch(conversation, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' } }, { search: '?action=add', body: new URLSearchParams({ project: keys.id, index, mode: 'encrypted', payload: typeof payload === 'string' ? payload : JSON.stringify(payload) }).toString() });
+    assert.equal(r.status, 200, await r.clone().text());
+    return (await r.json()).note.id;
+}
+
+test("its AI's four commands (06-12): its own requests read whole, answered, marked done in a version, opened again", { skip }, async (t) => {
+    const { annotations } = home(t);
+    const id = await pin(annotations, 'alpha', 'Ajoute un exemple chiffré');
+    const open = await annotations.tool('alpha', 'requests_open');
+    assert.match(open, new RegExp(`Request ${id} on /work/deck\\.html, element #p2, by Toi`));
+    assert.match(open, /Ajoute un exemple chiffré/, 'the words of the request, whole');
+    assert.match(await annotations.tool('alpha', 'request_reply', { id, text: 'Fait : 3 chiffres ajoutés.' }), /Replied/);
+    assert.match(await annotations.tool('alpha', 'request_read', { id }), /Reply \d+ by AI: Fait : 3 chiffres ajoutés\./);
+    assert.match(await annotations.tool('alpha', 'request_done', { id, version: '5' }), /done in version 5/);
+    assert.equal(await annotations.tool('alpha', 'requests_open'), 'No open request.');
+    assert.match(await annotations.tool('alpha', 'request_read', { id }), /done in version 5/);
+    await annotations.tool('alpha', 'request_done', { id, done: false });
+    assert.match(await annotations.tool('alpha', 'requests_open'), /Ajoute un exemple/);
+    await assert.rejects(annotations.tool('alpha', 'request_read', { id: 999 }), /No request 999/);
+});
+
+test("a conversation's AI never reaches another's requests: the conversation is who asks, never the call", { skip }, async (t) => {
+    const { annotations } = home(t);
+    const id = await pin(annotations, 'alpha', 'Secret de alpha');
+    annotations.key('beta');
+    assert.equal(await annotations.tool('beta', 'requests_open'), 'No open request.');
+    await assert.rejects(annotations.tool('beta', 'request_read', { id }), /No request/);
+    await assert.rejects(annotations.tool('beta', 'request_done', { id, version: '9' }), /No request/);
+    /* Through Tether: the connector reads the conversation from who asks; a person or anything else is refused. */
+    const { annotateConnector } = await import('../server/annotations.mjs');
+    const conn = annotateConnector(annotations);
+    const said = await conn.run('mcp.call', {}, { tool: 'requests_open', arguments: {} }, { agent: 'conversation:beta' });
+    assert.doesNotMatch(said.content[0].text, /Secret de alpha/);
+    assert.match((await conn.run('mcp.call', {}, { tool: 'requests_open', arguments: { conversation: 'alpha' } }, { agent: 'conversation:beta' })).content[0].text, /No open request/, 'a conversation named in the call changes nothing');
+    await assert.rejects(conn.run('mcp.call', {}, { tool: 'requests_open' }, { agent: 'person:owner' }), /only a conversation/);
+    assert.deepEqual((await conn.discover()).map((x) => x.name), ['requests_open', 'request_read', 'request_reply', 'request_done']);
+});

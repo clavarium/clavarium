@@ -24,3 +24,23 @@ test('the USB device is offered once to each conversation at "propose"; taken ba
     assert.equal(level(), undefined, 'taken back by the owner, not offered again');
     assert.equal(tethers.store().target(USB_DEVICE).grants['conversation:beta']?.level, 'propose');
 });
+
+test('requests to the AI (06-12, #453): one target, given to every conversation at "free", never counted, copied or exported as an access', async (t) => {
+    const { REQUESTS } = await import('../server/tethers.mjs');
+    const dir = mkdtempSync(join(tmpdir(), 'clv-treq-'));
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    const work = join(dir, 'work'); mkdirSync(work);
+    const names = ['alpha', 'beta'];
+    const resources = { workFolder: (name) => { const f = join(work, name); mkdirSync(f, { recursive: true }); return f; } };
+    const connector = { discover: async () => [{ name: 'requests_open', inputSchema: { type: 'object' } }], run: async () => ({ content: [] }), close() {}, shutdown() {} };
+    const tethers = new Tethers({ dataDir: dir, resources, conversations: () => names, secrets: { reveal: () => undefined }, connectors: { [REQUESTS]: connector } });
+    tethers.offerRequests();
+    await tethers.act('state', {}, '');
+    const target = tethers.store().target(REQUESTS);
+    assert.equal(target.kind, 'mcp'); assert.equal(target.connector, REQUESTS);
+    assert.deepEqual(names.map((n) => target.grants[`conversation:${n}`]?.level), ['free', 'free']);
+    assert.deepEqual(tethers.given(), {}, 'not counted as an access given');
+    assert.deepEqual(tethers.grantsOf('alpha'), [], 'not in an export');
+    tethers.copyGrants('alpha', 'gamma');
+    assert.equal(tethers.store().target(REQUESTS).grants['conversation:gamma'], undefined, 'not copied: a copy is offered its own at its first look');
+});
