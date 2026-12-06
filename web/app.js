@@ -13326,7 +13326,7 @@
         annot.onAdded = (change) => {
             if (!frame.isConnected) return;
             const v = pageVersionOf(lastView);
-            void post(`${API}/conversations/${encodeURIComponent(filesC())}/talk`, { text: `✨ Request on ${tab}/${inner} (page version ${v}): « ${change.title} ». When you correct it, raise <meta name="version"> to ${v + 1} in the page and say « corrected in version ${v + 1} ».` }).catch(() => {});
+            void post(`${API}/conversations/${encodeURIComponent(filesC())}/talk`, { text: `✨ New request on ${tab}/${inner} (page version ${v}) on the element « ${change.title} » (Annotepage gives the element, not the request: read the request itself in the panel's project). When you correct it, raise <meta name="version"> to ${v + 1} in the page and say « corrected in version ${v + 1} ».` }).catch(() => {});
         };
         annotBtn.addEventListener('click', async () => {
             const on = annotBtn.getAttribute('aria-pressed') === 'true';
