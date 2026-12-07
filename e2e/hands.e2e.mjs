@@ -292,8 +292,9 @@ test('what a tool committed is shown to the owner, then sent -- by the server, w
     await me.leaveAssets();
     /* The page closed: its Assets tab is there again, as it was left; the terminal is one tab away. */
     await me.page.locator('#view-terminal').click();
-    await me.type('grep -r "a-token-the-tool-never-sees" ../resources/site /work 2>/dev/null | wc -l');
-    await me.sees('\n0\n');
+    /* a marked count, given time: a whole /work looked through can be slow on a loaded host (1 run in 2) */
+    await me.type('echo "count=$(grep -r "a-token-the-tool-never-sees" ../resources/site /work 2>/dev/null | wc -l)"');
+    await me.sees('count=0', 60_000);
     assert.deepEqual(me.errors, []);
 });
 
