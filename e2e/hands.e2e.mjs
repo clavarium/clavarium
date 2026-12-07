@@ -89,6 +89,8 @@ test('dictation: what is said is typed at the cursor, phrase by phrase; with "au
     await me.page.locator('#simple-thread .parley-prefs-open').click();
     await me.page.locator('#simple-thread .parley-auto').click();
     assert.equal(await me.page.locator('#simple-thread .parley-auto').getAttribute('aria-pressed'), 'true');
+    /* Send ends the dictation by default (Parley's « stop on send »): it is started again, then speaks and sends itself. */
+    if ((await mic.getAttribute('aria-pressed')) !== 'true') await mic.click();
     await me.until('sent by itself', async () => (await said()) >= 2, 30_000);
     await mic.click();
     assert.equal(await mic.getAttribute('aria-pressed'), 'false');
