@@ -90,8 +90,13 @@ test('the order: Move up and down in General, dragged with a mouse, held then dr
     await me.until('listed', async () => (await names(me.page)).length === 4);
     assert.deepEqual(await names(me.page), ['three', 'two', 'one', 'four']);
     await me.page.locator('#items .item[data-name="one"]').click();
-    await me.page.locator('#folders').click();
-    await me.chapter('general');
+    /* its page opened first (its terminal starting may draw over a click given too soon: 1 run in 2 on a slow host) */
+    await me.until('one is open', async () => /^one$/i.test((await me.page.locator('#name').innerText()).trim()));
+    await me.until('its order buttons', async () => {
+        if ((await me.page.locator('#folders').getAttribute('aria-pressed')) !== 'true') await me.page.locator('#folders').click();
+        await me.chapter('general');
+        return me.page.locator('#move-up').isVisible();
+    });
     await me.page.locator('#move-up').click();
     await me.until('one moved up', async () => (await names(me.page)).join() === 'three,one,two,four');
     await me.page.locator('#move-down').click();

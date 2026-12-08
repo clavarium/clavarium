@@ -5606,6 +5606,8 @@
            connected (Tether), its binders -- shown at last, the same rows, each with its right. */
         const allTargets = Array.isArray(tether?.targets) ? tether.targets : [];
         for (const tgt of allTargets) {
+            /* requests to the AI (06-12): given with every conversation, not an access of its own */
+            if (tgt.connector === 'annotepage') continue;
             const level = tgt.grants?.[`conversation:${name}`]?.level;
             if (!level || level === 'none') continue;
             const acct = tetherAccount(tgt.id);
@@ -13265,7 +13267,9 @@
         const key = (await annotJson(`${API}/conversations/${encodeURIComponent(conv)}/annotepage/key`)).key;
         if (!annot.holder) annot.holder = el('div', 'fv-annot');
         const api = annot.box?.annotepage;
-        if (api && annot.conv === conv) { await api.configure({ key, page, version: String(version), frame }); return api; }
+        /* closed before it is pointed elsewhere (06-12, e2e): configured while open, Annotepage 2.38 rebuilds its panel but
+           keeps itself open, and its Close then closes nothing */
+        if (api && annot.conv === conv) { api.close(); await api.configure({ key, page, version: String(version), frame }); return annot.box?.annotepage ?? api; }
         if (api) api.destroy();
         annot.conv = conv;
         window.Annotepage = { labels: await annotJson(`${API}/annotepage/labels?${new URLSearchParams({ lang: deviceLang() })}`) };
