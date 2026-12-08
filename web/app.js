@@ -1312,7 +1312,9 @@
                 /* Its step, what is done and what can be done now (the steps and the buttons under it): never a vague wait. */
                 const mline = mstepLine(now?.machine);
                 paintMlive($('notice-mlive'), now);
-                $('notice-text').textContent = mline ? `${mline}. ${clock} so far.` : `${now?.step ?? c.step ?? 'Restarting its machine'}... ${clock} so far. The tool starts again by itself; its files and its chat are kept.`;
+                /* its step already says its time (« 0:16 / 3:00 »): no second clock that wraps onto a line of its own and back
+                   each second, moving the whole panel (08-12, the owner's screenshots) */
+                $('notice-text').textContent = mline ? `${mline}.` : `${now?.step ?? c.step ?? 'Restarting its machine'}... ${clock} so far. The tool starts again by itself; its files and its chat are kept.`;
             };
             show(''); tell(); $('notice-spin').hidden = false;
             clearInterval(restartTicking);

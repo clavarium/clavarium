@@ -103,6 +103,8 @@ main { position: relative; flex: 1; min-height: 0; }
 /* On a light screen the veil is light too: dark text on the dark veil could not be read (seen on the welcome of a device). */
 :root[data-theme="light"] #notice { background: color-mix(in srgb, var(--bg) 94%, transparent); }
 #notice p { margin: 0; max-width: 36ch; font-size: 1rem; }
+/* a text said again each second keeps its room: its figures as wide as each other, two lines kept, the panel still */
+#notice-text { font-variant-numeric: tabular-nums; min-height: 2.6em; }
 /* The wheel while a machine is built or its work moved; still for those who ask for less motion. */
 #notice .spin { width: 34px; height: 34px; border-radius: 50%; border: 3px solid rgba(255, 255, 255, .18); border-top-color: var(--brass); }
 @media (prefers-reduced-motion: no-preference) { #notice .spin { animation: notice-spin .9s linear infinite; } @keyframes notice-spin { to { transform: rotate(360deg); } } }
