@@ -95,3 +95,34 @@ test('Page mode in full screen: the page fills the screen, the bar in sight, the
     }
     assert.deepEqual(me.errors.filter((e) => !/favicon/.test(e)), []);
 });
+
+/* EVERY ELEMENT OF TEXT (08-12, the owner: « a span, a table cell… I cannot change them »): a span, a div of text and a
+   cell of a table with merged cells are editable in Page mode; a change saved keeps their own tags. */
+test('Page mode: a span, a div of text and a merged cell are edited where they are, their tags kept', { skip: SKIP }, async (t) => {
+    const b = await bench(t); const me = await b.person();
+    await me.create('spans');
+    const work = join(b.dir, 'kept-work', 'spans', 'work'); mkdirSync(work, { recursive: true });
+    const page = '<!doctype html>\n<html><head><meta name="version" content="1"><title>Prix</title></head><body>\n<div class="card">\n<span class="tag">Nouveau</span>\n<div class="price">12 <b>€</b></div>\n</div>\n<table class="t">\n<tr><td colspan="2" class="w">Total</td></tr>\n<tr><td>A</td><td>B</td></tr>\n</table>\n</body></html>\n';
+    writeFileSync(join(work, 'prix.html'), page);
+    const p = me.page;
+    await me.files('work');
+    await p.locator('#files-rows .file', { hasText: 'prix' }).first().click();
+    await me.until('its pencil', async () => p.locator('#preview-edit').isVisible());
+    await p.locator('#preview-edit').click();
+    const frame = p.frameLocator('iframe[sandbox="allow-scripts"]');
+    await me.until('its texts editable', async () => (await frame.locator('[contenteditable="true"]').count()) >= 5);
+    assert.equal(await frame.locator('span.tag').getAttribute('contenteditable'), 'true', 'the span');
+    assert.equal(await frame.locator('div.price').getAttribute('contenteditable'), 'true', 'the div of text');
+    assert.equal(await frame.locator('td.w').getAttribute('contenteditable'), 'true', 'the merged cell');
+    await frame.locator('span.tag').click(); await p.keyboard.press('End'); await p.keyboard.type(' !');
+    await frame.locator('td.w').click(); await p.keyboard.press('End'); await p.keyboard.type(' HT');
+    await me.until('a change to save', async () => p.locator('#edit-save').isEnabled());
+    await p.locator('#edit-save').click();
+    const { readFileSync } = await import('node:fs');
+    await me.until('saved', async () => readFileSync(join(work, 'prix.html'), 'utf8').includes('Total HT'));
+    const now = readFileSync(join(work, 'prix.html'), 'utf8');
+    assert.match(now, /<span class="tag">Nouveau !<\/span>/);
+    assert.match(now, /<td colspan="2" class="w">Total HT<\/td>/);
+    assert.match(now, /<div class="price">12 <b>€<\/b><\/div>/, 'what was not touched stays as it was');
+    assert.deepEqual(me.errors.filter((e) => !/favicon/.test(e)), []);
+});
