@@ -149,6 +149,10 @@ test('a calendar with long names: nothing wider than its panel, on a tablet and 
         await shot(page, `agenda-long-${w}`);
         const wide = await page.evaluate(() => { const out = []; for (let n = document.querySelector('#assets-detail .ag-bar'); n && n !== document.body; n = n.parentElement) if (n.scrollWidth > n.clientWidth + 1) out.push(`${n.id || n.className} ${n.scrollWidth}>${n.clientWidth}`); return out; });
         assert.deepEqual(wide, [], `${w}: wider than its box`);
+        /* ‹ Today › on one line, together (08-12) */
+        const navBox = await page.locator('#assets-detail .ag-nav').boundingBox(); const btns = await page.locator('#assets-detail .ag-nav button').all();
+        const ys = await Promise.all(btns.map(async (x) => Math.round((await x.boundingBox()).y)));
+        assert.ok(ys.every((y) => Math.abs(y - ys[0]) <= 1) && navBox.height < 50, `‹ Today › on one line (${ys.join(',')})`);
         for (const x of await page.locator('#assets-detail .ag-bar > :not([hidden])').all()) { const r = await x.boundingBox(); assert.ok(r.x >= 0 && r.x + r.width <= w + 1, `${w}: all in sight`); }
         assert.deepEqual((await pick.locator('option').allInnerTexts()).map((x) => x.includes(me0)), [false, false, true], 'another\'s address only');
     }

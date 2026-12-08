@@ -6971,7 +6971,9 @@
             }
             pick.value = agendaCal.get(target.id) ?? ''; pick.hidden = false;
         });
-        const bar = el('div', 'ag-bar'); bar.append(pick, prev, today, next);
+        /* ‹ Today › kept together, on one line, the calendar's menu beside them or above them on a narrow panel (08-12) */
+        const nav = el('div', 'ag-nav'); nav.append(prev, today, next);
+        const bar = el('div', 'ag-bar'); bar.append(pick, nav);
         queueMicrotask(() => { void agendaFill(holder, target.id); });
         return { title: uiSaid('set-ag-title', 'Agenda'), extra: [bar], body: [holder], cls: 'as-agenda-part' };
     }
