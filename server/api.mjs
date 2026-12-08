@@ -378,11 +378,13 @@ export async function handleApi(request, response, conversations, headers, resou
                 return send(200, annotations.setStatistics(body.statistics)), true;
             }
         }
-        const annotating = /^\/api\/conversations\/([^/]+)\/annotepage(?:\/(key|api\/?.*))?$/.exec(pathname);
+        const annotating = /^\/api\/conversations\/([^/]+)\/annotepage(?:\/(key|seq|api\/?.*))?$/.exec(pathname);
         if (annotations && annotating) {
             const name = decodeURIComponent(annotating[1]);
             if (request.member || !conversations.list().some((c) => c.name === name)) return send(404, { error: 'No such conversation.' }), true;
             if (request.method === 'GET' && annotating[2] === 'key') return send(200, { key: annotations.key(name) }), true;
+            /* its AI answered or closed a request (06-12): the page's panel reads them again (Annotepage refresh()) */
+            if (request.method === 'GET' && annotating[2] === 'seq') return send(200, { seq: annotations.seq(name) }), true;
             if (annotating[2]?.startsWith('api') && (request.method === 'GET' || request.method === 'POST')) {
                 if (request.method === 'POST' && !originOk(request.headers)) return send(403, { error: 'This request does not come from this site.' }), true;
                 let body;

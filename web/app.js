@@ -13343,6 +13343,9 @@
                 const api = await annotPoint({ frame, page: `/${tab}/${inner}`, version: annotVersion });
                 /* one way to close it (06-12, full-screen review 5): the panel's own Close; this button back when it is closed */
                 api.open(); annotBtn.setAttribute('aria-pressed', 'true'); annotBtn.hidden = true;
+                /* what its AI changed from now on is read again (the watching below); counted from the panel's opening */
+                annot.seq = undefined;
+                try { annot.seq = (await (await fetch(`${API}/conversations/${encodeURIComponent(filesC())}/annotepage/seq`)).json()).seq; } catch { /* counted at the next look */ }
                 /* its panel takes the focus: the page and its bar kept in sight */
                 requestAnimationFrame(() => { $('preview-body').scrollTop = 0; });
             } catch (error) { annot.holder?.remove(); told = error.message; count(); }
@@ -13510,6 +13513,10 @@
         const watching = setInterval(async () => {
             if (editing !== state || !frame.isConnected) { clearInterval(watching); return; }
             /* the page's version, as it is now, given to Annotepage: a request corrected in it goes to its history */
+            /* its AI answered or closed a request (06-12): read again, Annotepage marks what changed « new » (2.39) */
+            if (annot.holder?.parentNode === stage && typeof annot.box?.annotepage?.refresh === 'function') {
+                void fetch(`${API}/conversations/${encodeURIComponent(filesC())}/annotepage/seq`).then((r) => r.json()).then(({ seq }) => { if (annot.seq !== undefined && seq !== annot.seq) void annot.box.annotepage.refresh(); annot.seq = seq; }).catch(() => {});
+            }
             if (annot.holder?.parentNode === stage && annot.box?.annotepage?.isOpen === false) { annot.holder.remove(); annotBtn.setAttribute('aria-pressed', 'false'); annotBtn.hidden = false; }
             if (annot.holder?.parentNode === stage && pageVersionOf(lastView) !== annotVersion) { annotVersion = pageVersionOf(lastView); void annot.box?.annotepage?.configure({ version: String(annotVersion) }).catch(() => {}); }
             if (looking || document.hidden || changed.size) return;

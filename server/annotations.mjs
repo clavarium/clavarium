@@ -181,6 +181,10 @@ export class Annotations {
         const keys = await derive(keyFromText(this.key(conversation)));
         return { name: conversation, api: `${await this.#api()}/c/${encodeURIComponent(conversation)}/`, id: keys.id, mode: 'encrypted', keys, author: String(author || 'AI').slice(0, 60), read_only: false, inline: true };
     }
+    /* A count per conversation of what its AI changed in its requests (a reply, done, opened again): the page asks it
+       while its panel is open, and reads the requests again when it moved. Kept in memory: a restart shows them anew. */
+    #seq = new Map();
+    seq(conversation) { return this.#seq.get(conversation) ?? 0; }
     async tool(conversation, name, args = {}, author) {
         const project = await this.project(conversation, author);
         const state = await retrieve(project);
@@ -190,10 +194,10 @@ export class Annotations {
             return open.length ? open.map(noteText).join('\n\n') : 'No open request.';
         }
         if (name === TOOL_READ) return noteText(one());
-        if (name === TOOL_REPLY) { await reply(project, state, one().id, args.text); return `Replied to request ${args.id}.`; }
+        if (name === TOOL_REPLY) { await reply(project, state, one().id, args.text); this.#seq.set(conversation, this.seq(conversation) + 1); return `Replied to request ${args.id}.`; }
         if (name === TOOL_DONE) {
-            if (args.done === false) { await reopen(project, state, one().id); return `Request ${args.id} opened again.`; }
-            await markResolved(project, state, one().id, String(args.version ?? ''));
+            if (args.done === false) { await reopen(project, state, one().id); this.#seq.set(conversation, this.seq(conversation) + 1); return `Request ${args.id} opened again.`; }
+            await markResolved(project, state, one().id, String(args.version ?? '')); this.#seq.set(conversation, this.seq(conversation) + 1);
             return `Request ${args.id} marked done in version ${args.version ?? '(none)'}.`;
         }
         throw new Error(`No command ${name}.`);
