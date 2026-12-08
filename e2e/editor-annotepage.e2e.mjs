@@ -126,3 +126,27 @@ test('Page mode: a span, a div of text and a merged cell are edited where they a
     assert.match(now, /<div class="price">12 <b>€<\/b><\/div>/, 'what was not touched stays as it was');
     assert.deepEqual(me.errors.filter((e) => !/favicon/.test(e)), []);
 });
+
+/* On a real touch phone (no fine pointer), Annotepage 2.38.1 names its Close button, never the Escape key (08-12). */
+test('Page mode on a touch phone: the panel says to tap Close, never Escape', { skip: SKIP || (!installed && 'annotepage packages not installed') }, async (t) => {
+    const b = await bench(t); const me = await b.person({ phone: true });
+    await me.create('tel');
+    const work = join(b.dir, 'kept-work', 'tel', 'work'); mkdirSync(work, { recursive: true });
+    writeFileSync(join(work, 'p.html'), PAGE('Téléphone'));
+    const page = me.page;
+    await me.files('work');
+    await page.locator('#files-rows .file', { hasText: 'p.html' }).first().click();
+    await me.until('its pencil', async () => page.locator('#preview-edit').isVisible());
+    await page.locator('#preview-edit').click();
+    await me.until('its page', async () => (await page.frameLocator('iframe[sandbox="allow-scripts"]').locator('[contenteditable="true"]').count()) > 0);
+    await page.locator('#edit-annot').click();
+    await me.until('its panel', async () => (await page.locator('.fv-stage > .fv-annot').count()) === 1);
+    const said = async () => page.evaluate(() => { const all = (n) => [n.textContent ?? '', ...[...(n.querySelectorAll?.('*') ?? [])].map((x) => (x.shadowRoot ? all(x.shadowRoot) : ''))].join(' '); const h = document.querySelector('.fv-annot'); return all(h.shadowRoot ?? h) + all(document.querySelector('annotepage-notes')?.shadowRoot ?? document.createElement('i')); });
+    await me.until('its words', async () => /Close|Fermer/.test(await said()));
+    const text = await said();
+    assert.doesNotMatch(text, /Escape|Échap/, 'no keyboard on a phone');
+    await page.waitForTimeout(800);
+    const bar = await page.locator('.edit-bar').boundingBox(); const panel = await page.locator('.fv-annot').boundingBox();
+    assert.ok(panel.y + panel.height <= bar.y + 1, `the bar below the panel, never under it (${Math.round(panel.y + panel.height)} > ${Math.round(bar.y)})`);
+    if (process.env.CLAVARIUM_EDITOR_AUDIT) await page.screenshot({ path: join(process.env.CLAVARIUM_EDITOR_AUDIT, 'telephone-tactile-panneau-2.png') });
+});
