@@ -329,7 +329,7 @@ export const SETTINGS_WORDS_FR = {
     'set-ml-force-q': 'Forcer l’arrêt de {name} ? Rien n’est sauvé.',
     'set-ml-hang': 'S’il bloque', 'set-ml-hang-what': 'Nuit : de 0 h à 7 h', 'set-ml-night': 'La nuit', 'set-ml-always': 'Toujours', 'set-ml-ask': 'Me demander',
     /* A calendar's agenda, in its asset panel (agenda.mjs, 16-11). */
-    'set-ag-title': 'Agenda', 'set-ag-prev': 'Semaine précédente', 'set-ag-next': 'Semaine suivante', 'set-ag-today': 'Aujourd\'hui',
+    'set-ag-title': 'Agenda', 'set-ag-prev': 'Semaine précédente', 'set-ag-next': 'Semaine suivante', 'set-ag-today': 'Aujourd\'hui', 'set-ag-pick': 'Aller à une date',
     'set-ag-now': 'Maintenant', 'set-ag-allday': 'Journée', 'set-ag-reading': 'Lecture…', 'set-ag-again': 'Réessayer',
     'set-ag-failed': 'Agenda illisible pour le moment.', 'set-ag-none': 'Aucun événement cette semaine', 'set-ag-free-day': 'Rien aujourd\'hui',
     'set-ag-more': 'Certains événements ne sont pas affichés', 'set-ag-partial': 'Heures de début seules, pour l\'instant',

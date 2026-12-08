@@ -6575,7 +6575,7 @@
         return box;
     }
     /* The days of an answer, each with its events; an event of several days on each of them; today always, with « now ». */
-    function agendaDays(holder, answer) {
+    function agendaDays(holder, answer, target = null) {
         if (answer.zone) agendaZone = answer.zone;
         const now = wallNow(agendaZone); const today = now.slice(0, 10);
         const days = new Map();
@@ -6604,7 +6604,18 @@
             if (!evs.length) group.append(el('p', 'hint', uiSaid('set-ag-free-day', 'Nothing today')));
             list.append(group);
         }
-        const shown = el('p', 'hint ag-range', `${dayWords(answer.from)} – ${dayWords(dayAdd(answer.to, -1))}`);
+        /* THE WEEK SHOWN, a date to go to (08-12, the owner's choice): tapped, a calendar to pick the day; Today, beside the
+           arrows, goes back to this week in one tap */
+        const shown = el('p', 'hint ag-range');
+        const words2 = `${dayWords(answer.from)} – ${dayWords(dayAdd(answer.to, -1))}`;
+        if (target) {
+            const go = el('button', 'quiet ag-range-go', `📅 ${words2}`); go.type = 'button';
+            go.title = uiSaid('set-ag-pick', 'Go to a date'); go.setAttribute('aria-label', `${go.title} — ${words2}`);
+            const date = el('input', 'ag-date'); date.type = 'date'; date.value = String(answer.from).slice(0, 10); date.tabIndex = -1; date.setAttribute('aria-hidden', 'true');
+            date.addEventListener('change', () => { if (!/^\d{4}-\d{2}-\d{2}$/.test(date.value)) return; agendaFrom.set(target, date.value); void agendaFill(holder, target); });
+            go.addEventListener('click', () => { try { date.showPicker(); } catch { date.focus(); date.click(); } });
+            shown.append(go, date);
+        } else shown.textContent = words2;
         const notes = [];
         if (!(answer.events ?? []).length) notes.push(el('p', 'hint', uiSaid('set-ag-none', 'No event this week')));
         if (answer.more) notes.push(el('p', 'hint', uiSaid('set-ag-more', 'Some events not shown')));
@@ -6634,7 +6645,7 @@
             holder.replaceChildren(el('p', 'error', answer.error), again);
             return;
         }
-        agendaDays(holder, answer);
+        agendaDays(holder, answer, target);
     }
     /* A MACHINE'S SHARED CONSOLE (16-11): the live SSH console of a machine asset, under who has it -- ONE shell that
        the person and the conversations given the machine share (Tether's console.mjs, through sshconsole.mjs). Drawn by
