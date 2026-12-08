@@ -1381,7 +1381,11 @@ header .ic, #folders .ic { width: 18px; height: 18px; fill: none; stroke: curren
 /* The menu of the calendars takes the room there is, never more (01-12): a long name is cut, the panel keeps its width. */
 .ag-bar .ag-cal { flex: 0 1 18em; min-width: 0; max-width: 100%; text-overflow: ellipsis; }
 .as-chapter:has(.ag-cal) { flex-wrap: wrap; min-width: 0; }
-.ag-bar button { padding: 4px 10px; }
+.ag-bar { align-items: center; justify-content: flex-end; }
+.ag-nav { display: inline-flex; flex: none; align-items: stretch; gap: 0; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.ag-nav button { padding: 4px 10px; min-height: 36px; border: 0; border-radius: 0; }
+.ag-nav button + button { border-left: 1px solid var(--line); }
+.ag-bar .ag-cal { min-height: 38px; }
 .as-agenda { display: flex; flex-direction: column; gap: 6px; }
 .as-agenda[aria-busy="true"] .ag-days { opacity: .6; }
 .as-reading { display: flex; flex-direction: column; gap: 8px; padding: 10px 2px; }
