@@ -13349,7 +13349,8 @@
             finally { annotBtn.disabled = false; }
         });
         let asks = [];
-        const paintAsks = () => { const open = asks.filter((a) => !a.done).length; asksBtn.hidden = !asks.length; asksBtn.textContent = `✨ ${open}/${asks.length}`; };
+        /* the older requests' list (04-12) is no longer offered on a page: Annotepage holds them now (08-12) */
+        const paintAsks = () => { asksBtn.hidden = true; };
         void fetch(`${API}/files/asks?${query}`).then((r) => r.json()).then((j) => { asks = j.asks ?? []; paintAsks(); }).catch(() => {});
         const askHere = (block, quote) => {
             ask.replaceChildren();
@@ -13454,7 +13455,8 @@
             if (Number.isInteger(m.box) && ['copy', 'up', 'down', 'remove'].includes(m.op)) { void boxNow(m.box, m.op); return; }
             if (m.reload) { void load(); return; }
             if (Number.isInteger(m.note) && blocks[m.note]) { noteHere(m.note, typeof m.quote === 'string' ? m.quote.slice(0, 1000) : ''); return; }
-            if (Number.isInteger(m.ask) && blocks[m.ask]) { askHere(m.ask, typeof m.quote === 'string' ? m.quote.slice(0, 1000) : ''); return; }
+            /* ONE « Ask the AI » on a page (08-12, the owner's choice): the bubble's ✨ opens Annotepage, ready to point at the element */
+            if (Number.isInteger(m.ask) && blocks[m.ask]) { if (annotBtn.getAttribute('aria-pressed') !== 'true') annotBtn.click(); return; }
             const i = m.edit; const b = Number.isInteger(i) ? blocks[i] : null;
             if (!b || !WRITTEN.has(b.type)) return;
             let data;
