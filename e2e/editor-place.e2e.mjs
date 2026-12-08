@@ -49,11 +49,13 @@ test("the owner's path in a deck: notes and requests on slide 3, the AI's change
     /* a request ✨ on its title */
     await fr.locator('.slide.on h2').tap();
     await me.until('its bubble again', async () => fr.locator('#folio-ask button[data-act="ask"]').isVisible());
+    /* one way to ask (08-12): the bubble opens Annotepage's panel, the slide kept */
     await fr.locator('#folio-ask button[data-act="ask"]').tap();
-    await page.locator('.fb-ask-new input').fill('titre plus court');
-    await page.locator('.fb-ask-new button[type="submit"]').tap();
-    await me.until('asked', async () => { try { return JSON.parse(readFileSync(join(work, '.deck.html.asks.json'), 'utf8')).length === 1; } catch { return false; } });
-    await shot('demande-envoyee');
+    await me.until('Annotepage opened', async () => (await page.locator('#edit-annot').getAttribute('aria-pressed')) === 'true' || (await page.locator('.fv-annot').count()) === 1);
+    await shot('demande-annotepage');
+    /* closed by its own Close: the page's text is typed again (while it is open, a tap points at an element) */
+    await page.evaluate(() => document.querySelector('.fv-annot')?.annotepage?.close());
+    await me.until('Annotepage closed', async () => (await page.locator('.fv-annot').count()) === 0, 10_000);
     /* its AI changes a text: replaced in place, the page never loaded again */
     const run = await fr.locator('body').getAttribute('data-run');
     /* Annotepage's layer (« ✨ Ask the AI », #453): no part of the file, kept through every change of its AI */

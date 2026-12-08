@@ -94,7 +94,10 @@ test("its AI's four commands (06-12): its own requests read whole, answered, mar
     assert.match(open, /Ajoute un exemple chiffré/, 'the words of the request, whole');
     assert.match(await annotations.tool('alpha', 'request_reply', { id, text: 'Fait : 3 chiffres ajoutés.' }), /Replied/);
     assert.match(await annotations.tool('alpha', 'request_read', { id }), /Reply \d+ by AI: Fait : 3 chiffres ajoutés\./);
+    const before = annotations.seq('alpha');
     assert.match(await annotations.tool('alpha', 'request_done', { id, version: '5' }), /done in version 5/);
+    assert.equal(annotations.seq('alpha'), before + 1, 'counted: its page reads them again');
+    assert.equal(annotations.seq('beta'), 0, 'another conversation untouched');
     assert.equal(await annotations.tool('alpha', 'requests_open'), 'No open request.');
     assert.match(await annotations.tool('alpha', 'request_read', { id }), /done in version 5/);
     await annotations.tool('alpha', 'request_done', { id, done: false });

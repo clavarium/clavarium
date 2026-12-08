@@ -7,6 +7,9 @@ import { mkdirSync, writeFileSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { bench, SKIP } from './bench.mjs';
 
+let installed = true;
+try { await import('annotepage-server'); } catch { installed = false; }
+
 const PAGE = '<!doctype html>\n<html><head><style>.cards{display:flex;gap:8px}.card{border:1px solid #ccc;padding:8px}</style></head>\n<body>\n<h1>Offre</h1>\n<table><tr><th>A</th><th>B</th></tr><tr><td>1</td><td>2</td></tr></table>\n<div class="cards">\n  <div class="card"><h3>Un</h3><p>premier</p></div>\n  <div class="card"><h3>Deux</h3><p>second</p></div>\n</div>\n<script>document.body.dataset.run = String(Math.random());</script>\n</body>\n</html>\n';
 
 /* a page saved by a person carries its version number (#453): compared without it */
@@ -56,14 +59,13 @@ test('macro-blocks: a card copied, moved, removed from its page', { skip: SKIP }
     await me.page.locator('#edit-save').click();
     await me.until('the cell saved', async () => /<td>2b<\/td>/.test(readFileSync(file, 'utf8')));
     assert.match(readFileSync(file, 'utf8'), /<th>A<\/th>/);
-    /* ✨ in Page mode: words chosen show « Ask the AI »; the request kept beside the file */
+    /* ✨ in Page mode (08-12, one way): words chosen show « Ask the AI », which opens Annotepage's panel beside the page */
     await frame.locator('.card p', { hasText: 'premier' }).evaluate((e) => { const r = document.createRange(); r.setStart(e.firstChild, 0); r.setEnd(e.firstChild, 7); const x = getSelection(); x.removeAllRanges(); x.addRange(r); });
     await me.until('its bubble', async () => (await frame.locator('#folio-ask').getAttribute('data-quote')) === 'premier' && frame.locator('#folio-ask').isVisible());
     await frame.locator('#folio-ask button[data-act="ask"]').click();
-    await me.page.locator('.fb-ask-new input').fill('en gras');
-    await me.page.locator('.fb-ask-new button[type="submit"]').click();
-    await me.until('kept', async () => { try { return JSON.parse(readFileSync(join(work, '.offre.html.asks.json'), 'utf8'))[0].quote === 'premier'; } catch { return false; } });
-    await me.until('counted', async () => /1\/1/.test(await me.page.locator('.fv-asks').innerText()));
+    if (installed) await me.until('Annotepage opened', async () => (await me.page.locator('#edit-annot').getAttribute('aria-pressed')) === 'true');
+    assert.equal(await me.page.locator('.fv-asks').isVisible(), false, 'no second list of requests');
+    if (installed) { await me.page.evaluate(() => document.querySelector('.fv-annot')?.annotepage?.close()); await me.until('closed', async () => me.page.locator('#edit-annot').isVisible(), 10_000); }
     /* 📌 in Page mode: a tap in a block shows 📌; the note written in the file as a hidden comment, listed, marked */
     await frame.locator('h1').click();
     await me.until('its bubble', async () => frame.locator('#folio-ask button[data-act="note"]').isVisible());

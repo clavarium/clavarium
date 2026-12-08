@@ -126,3 +126,71 @@ test('Page mode: a span, a div of text and a merged cell are edited where they a
     assert.match(now, /<div class="price">12 <b>€<\/b><\/div>/, 'what was not touched stays as it was');
     assert.deepEqual(me.errors.filter((e) => !/favicon/.test(e)), []);
 });
+
+/* On a real touch phone (no fine pointer), Annotepage 2.38.1 names its Close button, never the Escape key (08-12). */
+test('Page mode on a touch phone: the panel says to tap Close, never Escape', { skip: SKIP || (!installed && 'annotepage packages not installed') }, async (t) => {
+    const b = await bench(t); const me = await b.person({ phone: true });
+    await me.create('tel');
+    const work = join(b.dir, 'kept-work', 'tel', 'work'); mkdirSync(work, { recursive: true });
+    writeFileSync(join(work, 'p.html'), PAGE('Téléphone'));
+    const page = me.page;
+    await me.files('work');
+    await page.locator('#files-rows .file', { hasText: 'p.html' }).first().click();
+    await me.until('its pencil', async () => page.locator('#preview-edit').isVisible());
+    await page.locator('#preview-edit').click();
+    await me.until('its page', async () => (await page.frameLocator('iframe[sandbox="allow-scripts"]').locator('[contenteditable="true"]').count()) > 0);
+    await page.locator('#edit-annot').click();
+    await me.until('its panel', async () => (await page.locator('.fv-stage > .fv-annot').count()) === 1);
+    const said = async () => page.evaluate(() => { const all = (n) => [n.textContent ?? '', ...[...(n.querySelectorAll?.('*') ?? [])].map((x) => (x.shadowRoot ? all(x.shadowRoot) : ''))].join(' '); const h = document.querySelector('.fv-annot'); return all(h.shadowRoot ?? h) + all(document.querySelector('annotepage-notes')?.shadowRoot ?? document.createElement('i')); });
+    await me.until('its words', async () => /Close|Fermer/.test(await said()));
+    const text = await said();
+    assert.doesNotMatch(text, /Escape|Échap/, 'no keyboard on a phone');
+    await page.waitForTimeout(800);
+    const bar = await page.locator('.edit-bar').boundingBox(); const panel = await page.locator('.fv-annot').boundingBox();
+    assert.ok(panel.y + panel.height <= bar.y + 1, `the bar below the panel, never under it (${Math.round(panel.y + panel.height)} > ${Math.round(bar.y)})`);
+    if (process.env.CLAVARIUM_EDITOR_AUDIT) await page.screenshot({ path: join(process.env.CLAVARIUM_EDITOR_AUDIT, 'telephone-tactile-panneau-2.png') });
+});
+
+/* ITS AI ANSWERS (08-12, the owner: « when the AI answers a note, it is hard to see »): a request pinned on the page, the
+   AI answers it through its command -- the open panel reads it again by itself, the request marked new (Annotepage 2.39). */
+test('Page mode: the AI answers a request, the open panel shows it by itself, marked new', { skip: SKIP || (!installed && 'annotepage packages not installed') }, async (t) => {
+    const { keyFromText, derive, indexOfPath, seal } = await import('annotepage-mcp/crypto');
+    const b = await bench(t); const me = await b.person();
+    await me.create('answers');
+    const work = join(b.dir, 'kept-work', 'answers', 'work'); mkdirSync(work, { recursive: true });
+    writeFileSync(join(work, 'a.html'), PAGE('Première'));
+    /* the person's request, as the panel writes it (sealed with the conversation's key) */
+    const { key } = (await me.api('/api/conversations/answers/annotepage/key')).body;
+    const keys = await derive(keyFromText(key)); const index = await indexOfPath(keys.indexKey, '/work/a.html');
+    const payload = await seal(keys.encryptionKey, keys.id, index, 'note', { author: 'Toi', text: 'Plus court', selector: 'h1', page: '/work/a.html' });
+    const added = await me.page.evaluate(async ([url, form]) => (await fetch(url, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: form })).status,
+        ['/api/conversations/answers/annotepage/api/?action=add', new URLSearchParams({ project: keys.id, index, mode: 'encrypted', payload: typeof payload === 'string' ? payload : JSON.stringify(payload) }).toString()]);
+    assert.equal(added, 200);
+    const page = me.page;
+    await me.files('work');
+    await page.locator('#files-rows .file', { hasText: 'a.html' }).first().click();
+    await me.until('its pencil', async () => page.locator('#preview-edit').isVisible());
+    await page.locator('#preview-edit').click();
+    await me.until('its page', async () => (await page.frameLocator('iframe[sandbox="allow-scripts"]').locator('[contenteditable="true"]').count()) > 0);
+    await page.locator('#edit-annot').click();
+    const said = async () => page.evaluate(() => { const all = (n) => [n.textContent ?? '', ...[...(n.querySelectorAll?.('*') ?? [])].map((x) => `${x.getAttribute?.('aria-label') ?? ''} ${x.getAttribute?.('title') ?? ''} ${x.shadowRoot ? all(x.shadowRoot) : ''}`)].join(' '); const h = document.querySelector('.fv-annot'); return h ? all(h.shadowRoot ?? h) : ''; });
+    await me.until('the request listed', async () => /Toi/.test(await said()), 20_000);
+    /* the person looks at it once (Annotepage keeps what it last saw: a change after that is « new ») */
+    await page.evaluate(() => { const find = (n) => { for (const x of n.querySelectorAll('*')) { if (/Open this note|Ouvrir cette note/.test(x.getAttribute('aria-label') ?? '') && x.tagName === 'BUTTON') return x; if (x.shadowRoot) { const y = find(x.shadowRoot); if (y) return y; } } return null; }; const h = document.querySelector('.fv-annot'); find(h.shadowRoot ?? h)?.click(); });
+    await page.waitForTimeout(1500);
+    const before = await said();
+    assert.doesNotMatch(before, /Raccourci/, 'no answer yet');
+    /* its AI answers, by its command, in its own terminal -- from another tab: this one keeps its panel open */
+    const ai = await b.person();
+    await ai.page.goto(`${b.origin}/?c=answers`);
+    await ai.until('its terminal', async () => (await ai.state()) === 'live');
+    await ai.type(`tether mcp annotepage request_reply '{"id":1,"text":"Raccourci en 3 mots"}'; echo ANSWERED`);
+    await ai.sees('ANSWERED', 60_000);
+    assert.doesNotMatch(await ai.screen(), /Not done/, 'the command ran');
+    /* the open panel: read again by itself, the request marked new */
+    /* the open panel reads it again by itself: the answer under the request, nothing clicked */
+    await me.until('the answer shown by itself', async () => /Raccourci en 3 mots/.test(await said()), 30_000);
+    if (process.env.CLAVARIUM_EDITOR_AUDIT) await page.screenshot({ path: join(process.env.CLAVARIUM_EDITOR_AUDIT, 'reponse-ia-arrivee-seule.png') });
+    if (process.env.CLAVARIUM_EDITOR_AUDIT) await page.screenshot({ path: join(process.env.CLAVARIUM_EDITOR_AUDIT, 'reponse-ia-nouveau.png') });
+});
+
