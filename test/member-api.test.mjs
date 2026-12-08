@@ -395,3 +395,66 @@ test('keys in the same block (#431): a key given to a group is used by its membe
     /* A member never sets who has a key. */
     assert.equal((await b.as(KID, '/api/secrets/SHARED_KEY/person', { body: { email: KID, use: true } })).status, 403);
 });
+
+test('#431 transverse: the old routes answer as the new one; a member never reaches either; levels by name; one person\'s access and why', async (t) => {
+    const b = await bench(t, ROLES);
+    await b.as(OWNER, '/api/groups', { body: { name: 'fam', people: [KID] } });
+    /* Set by the old route, read by both. */
+    assert.equal((await b.as(OWNER, '/api/resources/photos/group', { body: { group: 'fam', access: 'read' } })).status, 200);
+    assert.equal((await b.as(OWNER, '/api/resources/photos/person', { body: { email: AUNT, access: 'write' } })).status, 200);
+    const old = await (await b.as(OWNER, '/api/resources/photos/access')).json();
+    const now = await (await b.as(OWNER, '/api/assets/folder/photos/access')).json();
+    assert.deepEqual(old, now);
+    assert.equal(now.group, 'fam'); assert.equal(now.groupRights, 'r'); assert.equal(now.groupLevel, 'read');
+    assert.deepEqual(now.people, [{ email: AUNT, rights: 'rw' }]);
+    assert.deepEqual(now.levels.map((l) => l.id), ['none', 'read', 'write']);
+    /* Set by the new route (a level by name), read by the old. */
+    const put = (path, body) => fetch(b.base + path, { method: 'PUT', headers: { 'x-forwarded-email': OWNER, origin: ORIGIN, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    assert.equal((await put('/api/assets/folder/photos/access', { subject: `person:${AUNT}`, level: 'read' })).status, 200);
+    assert.equal((await put('/api/assets/folder/photos/group', { group: 'fam', level: 'write' })).status, 200);
+    assert.equal((await put('/api/assets/folder/photos/access', { subject: `person:${AUNT}`, level: 'chat' })).status, 400, 'not a folder\'s level');
+    const back = await (await b.as(OWNER, '/api/resources/photos/access')).json();
+    assert.deepEqual([back.groupRights, back.people], ['rw', [{ email: AUNT, rights: 'r' }]]);
+    /* One person's access, and why: given the chat of a conversation holding it, reached through the assistant. */
+    await give(b, KID, 'family', 'write');
+    const kid = await (await b.as(OWNER, `/api/assets/folder/photos/access?for=${encodeURIComponent(KID)}`)).json();
+    assert.equal(kid.direct, 'rw'); assert.deepEqual(kid.why, [{ kind: 'group', name: 'fam', level: 'write' }]);
+    assert.deepEqual(kid.through, [{ conversation: 'family', by: 'assistant', level: 'write' }], 'and through the conversation it is attached to');
+    /* A member: refused on both, whatever it owns. */
+    for (const p of ['/api/assets/folder/photos/access', '/api/resources/photos/access']) assert.equal((await b.as(KID, p)).status, 403, p);
+    const asKid = await fetch(b.base + '/api/assets/folder/photos/owner', { method: 'PUT', headers: { 'x-forwarded-email': KID, origin: ORIGIN, 'content-type': 'application/json' }, body: JSON.stringify({ owner: KID }) });
+    assert.equal(asKid.status, 403);
+    /* Names: one grammar per type. */
+    for (const p of ['/api/assets/folder/a:b/access', '/api/assets/folder/photos%2F..%2Fbank/access', '/api/assets/secret/model_key/access', '/api/assets/nothing/photos/access']) assert.equal((await b.as(OWNER, p)).status, 404, p);
+});
+
+test('#431 transverse: attaching needs the member\'s own right for that level (r to read, w to write); never given, refused; an administrator is told who will reach it', async (t) => {
+    const b = await bench(t, ROLES);
+    await b.as(OWNER, `/api/operators/${encodeURIComponent(KID)}/quota`, { body: { mb: 2048, diskGb: 20, cpus: 2 } });
+    assert.equal((await b.as(KID, '/api/conversations', { body: { title: 'Mine', tool: 'shell', memoryMb: 1024 } })).status, 201);
+    await settled(b);
+    assert.equal((await b.as(KID, '/api/conversations/mine/resources', { body: { resource: 'photos', access: 'read' } })).status, 403, 'never given');
+    await b.as(OWNER, '/api/resources/photos/person', { body: { email: KID, access: 'read' } });
+    assert.equal((await b.as(KID, '/api/conversations/mine/resources', { body: { resource: 'photos', access: 'write' } })).status, 403, 'r asks to write');
+    assert.equal((await b.as(KID, '/api/conversations/mine/resources', { body: { resource: 'photos', access: 'read' } })).status, 200);
+    /* Its own conversation, made by it: its owner in the registry, no line of the table. */
+    const access = await (await b.as(OWNER, '/api/assets/conversation/mine/access')).json();
+    assert.equal(access.owner, KID); assert.deepEqual(access.entries, []);
+    /* An administrator attaching to a conversation shared with someone: who will reach it, in the answer. */
+    await b.as(OWNER, `/api/operators/${encodeURIComponent(AUNT)}/give`, { body: { conversation: 'work', chat: 'write', terminal: true } });
+    const done = await (await b.as(OWNER, '/api/conversations/work/resources', { body: { resource: 'photos', access: 'read' } })).json();
+    assert.deepEqual(done.reach, { chat: [AUNT], terminal: [AUNT] });
+});
+
+test('#431 transverse: an account removed owns nothing more; a new account by its address inherits nothing', async (t) => {
+    const b = await bench(t, ROLES);
+    await b.as(OWNER, '/api/resources/photos/owner', { body: { owner: KID } });
+    await b.as(OWNER, '/api/resources/bank/person', { body: { email: KID, access: 'read' } });
+    assert.equal((await b.as(KID, '/api/files?r=photos&p=')).status, 200);
+    assert.equal((await b.as(OWNER, `/api/operators/${encodeURIComponent(KID)}/remove`, { body: {} })).status, 200);
+    assert.equal((await (await b.as(OWNER, '/api/assets/folder/photos/access')).json()).owner, null);
+    /* The stand-in host keeps the address signing in, as a new account of that address would: it has nothing. */
+    assert.equal((await b.as(KID, '/api/files?r=photos&p=')).status, 403);
+    assert.equal((await b.as(KID, '/api/files?r=bank&p=')).status, 403);
+    assert.deepEqual(await (await b.as(KID, '/api/resources')).json(), []);
+});

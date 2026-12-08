@@ -272,7 +272,10 @@ test('only a member is given conversations, and only conversations; an account r
     assert.equal((await b.as(OWNER, `/api/operators/${AUNT}/give`, { body: { conversation: 'family', chat: 'read' } })).status, 409, 'an administrator has them all');
     assert.equal((await b.as(OWNER, `/api/operators/${KID}/give`, { body: { conversation: 'nope', chat: 'read' } })).status, 404);
     const g = new Grants();
-    for (const asset of ['server:status', 'mailbox:box', 'git:repo']) assert.throws(() => g.give(`person:${KID}`, asset, asset.startsWith('secret') ? 'x' : 'r'), /./, asset);
+    /* The state of the server is an API key's only; what other types a person takes is said by each type
+       (ownership.mjs), no longer by a list of the table's own (08-12, the transverse access). */
+    assert.throws(() => g.give(`person:${KID}`, 'server:status', 'r'), /API key/);
+    for (const asset of ['mailbox:box', 'git:repo']) assert.equal(g.give(`person:${KID}`, asset, 'r'), 'r', asset);
     assert.throws(() => g.give(`person:${KID}`, 'conversation:family', 'rwm'), /API key only/);
     assert.equal(g.give(`person:${KID}`, 'conversation:family', 'rwx'), 'rwx');
     /* A member's role and its rights go when its account is removed. */

@@ -57,6 +57,8 @@ import { Guide, commonText } from './guide.mjs';
 import { SignInMailboxes } from './signin.mjs';
 import { Mailboxes, recentMessages } from './mailbox.mjs';
 import { Grants } from './grants.mjs';
+import { Ownership } from './ownership.mjs';
+import { declareCoreTypes } from './assettypes.mjs';
 import { Groups } from './groups.mjs';
 import { GitReview } from './gitpush.mjs';
 import { machinesUsing } from './sshmachine.mjs';
@@ -289,10 +291,11 @@ function serve(port, conversations, resources, { gate = () => 'local', memberGat
                (`request.member`) to answer with what it may see. */
             if (member !== undefined && personOf && pathname.startsWith('/api/') && conversations) {
                 const person = personOf(member);
-                const owns = (name) => conversations.list().some((c) => c.name === name && c.owner === person.email);
-                const ownsAsset = (name) => resources?.get(name)?.owner === person.email;
-                const folderRights = (name) => (ownsAsset(name) ? 'rw' : person.folderRights(name));
-                const ownsKey = (name) => secrets?.ownerOf?.(name) === person.email;
+                /* Who owns what: the one registry (ownership.mjs), never the old fields. */
+                const owns = (name) => Boolean(team?.ownership?.owns(person.email, `conversation:${name}`));
+                const ownsAsset = (name) => Boolean(team?.ownership?.owns(person.email, `folder:${name}`));
+                const folderRights = (name) => person.folderRights(name);
+                const ownsKey = (name) => Boolean(team?.ownership?.owns(person.email, `secret:${name}`));
                 const may = memberMay(request.method, pathname, (name) => person.rightsOn(person.key, name), owns, ownsAsset, ownsKey);
                 if (!may.ok) { response.writeHead(403, { ...HEADERS, 'x-clavarium-role': 'member', 'content-type': 'application/json; charset=utf-8' }).end(JSON.stringify({ error: may.why })); return; }
                 /* Every answer marked as a member's (audit 29-11): an administrators' page made stale by a change of role sees it. */
@@ -394,9 +397,11 @@ export async function startHome({ port, host, dataDir, mntDir = dataDir, gitRese
     if (team) {
         team.people = people;
         team.onChanged = () => {
-            people.prune();
+            const gone = people.prune();
             const here = new Set(team.list().map((o) => o.email));
             if (here.size && team.grants) for (const s of team.grants.subjects('person:')) if (!here.has(s.slice('person:'.length))) team.grants.forgetSubject(s);
+            /* What they owned goes to the administrators (#431). */
+            for (const e of gone) void team.ownership?.accountRemoved(e).catch((error) => console.error(`ownership: ${e}: ${error.message}`));
             people.changed();
         };
     }
@@ -423,33 +428,43 @@ export async function startHome({ port, host, dataDir, mntDir = dataDir, gitRese
     /* Who may do what with what: ONE table, shared by everything below. */
     const grants = new Grants(new Store(`${dataDir}/grants.json`));
     if (team) team.grants = grants;
+    /* WHO OWNS WHAT, AND THE ONE DECISION (ownership.mjs, #431): an owner and an access group per asset, in one
+       registry; may() for every type. Its types are declared below, once their stores are made. */
+    const ownership = new Ownership({ path: `${dataDir}/ownership.json`, grants, people, accounts: () => team?.list() ?? [],
+        tell: (title, body) => { try { void alerts?.tell?.({ title, body, url: '/?open=settings&at=operators' })?.catch?.(() => {}); } catch { /* said in the log */ } console.error(`ownership: ${title}: ${body}`); } });
+    ownership.useChanged(() => people?.changed());
+    if (team) team.ownership = ownership;
     /* A MEMBER, as the door sees it (door.mjs, #419): what the table gives `person:<email>`, conversations only. */
     const personOf = team ? (given) => {
         const email = String(given).trim().toLowerCase();
         const subject = `person:${email}`;
         /* Its own grants and its groups' (#431 step 3): the union, right by right, read at each call. */
         const subjects = () => [subject, ...(team.people?.groupsOf?.(email) ?? []).map((g) => `group:${g}`)];
+        /* Its own conversations (the registry says it owns them: no line of the table) and those given to it. */
         const merged = () => {
             const by = new Map();
-            for (const s of subjects()) for (const g of grants.of(s, 'conversation')) { const was = by.get(g.name); by.set(g.name, { ...g, rights: [...new Set([...(was?.rights ?? ''), ...g.rights])].join('') }); }
+            for (const name of ownership.ownedBy(email, 'conversation')) by.set(name, { asset: `conversation:${name}`, type: 'conversation', name, rights: 'rwx' });
+            for (const s of subjects()) for (const g of grants.of(s, 'conversation')) { const was = by.get(g.name); by.set(g.name, { ...g, rights: [...'rwx'].filter((r) => (was?.rights ?? '').includes(r) || g.rights.includes(r)).join('') }); }
             return [...by.values()];
         };
         const mine = () => merged().map((g) => g.name).filter((n) => all.list().some((c) => c.name === n));
         return {
             email, key: subject,
             grantsOf: () => merged(),
-            rightsOn: (_key, name) => [...new Set(subjects().flatMap((s) => [...grants.rightsOf(s, `conversation:${name}`)]))].join(''),
+            /* AT EACH CALL, THE ONE DECISION (ownership.mjs): owner, its own line, its groups' lines. */
+            rightsOn: (_key, name) => ownership.rightsOf(email, `conversation:${name}`),
             /* A folder's rights for it (#431): its own, given to it, or to one of its groups -- '', 'r' or 'rw'. */
-            folderRights: (name) => [...new Set(subjects().flatMap((s) => [...grants.rightsOf(s, `folder:${name}`)]))].join(''),
+            folderRights: (name) => ownership.rightsOf(email, `folder:${name}`),
             folders: () => [...new Set(subjects().flatMap((s) => grants.of(s, 'folder').map((g) => g.name)))],
             /* Keys it may hand to its own conversations (#431): given to it or to one of its groups ('x'). */
-            keyGiven: (name) => subjects().some((s) => grants.rightsOf(s, `secret:${name}`).includes('x')),
+            keyGiven: (name) => ownership.may(email, `secret:${name}`, 'x'),
             keys: () => [...new Set(subjects().flatMap((s) => grants.of(s, 'secret').map((g) => g.name)))],
             conversationOf: (wanted) => { const m = mine(); if (wanted === undefined || wanted === '') return m[0]; return m.includes(wanted) ? wanted : undefined; },
             /* ITS OWN CONVERSATIONS (29-11): the memory an administrator lets them take together, and what they take. */
             quota: () => team.people?.quotaOf?.(email) ?? { mb: 0, diskGb: 0, cpus: 0 },
-            used: () => all.list().filter((c) => c.owner === email).reduce((n, c) => ({ mb: n.mb + (c.memoryMb ?? 0), diskGb: n.diskGb + (c.diskGb ?? 0), cpus: n.cpus + (c.cpus ?? 1) }), { mb: 0, diskGb: 0, cpus: 0 }),
-            own: (name) => grants.give(subject, `conversation:${name}`, 'rwx'),
+            used: () => all.list().filter((c) => ownership.owns(email, `conversation:${c.name}`)).reduce((n, c) => ({ mb: n.mb + (c.memoryMb ?? 0), diskGb: n.diskGb + (c.diskGb ?? 0), cpus: n.cpus + (c.cpus ?? 1) }), { mb: 0, diskGb: 0, cpus: 0 }),
+            /* Made by it: its owner, in the registry (never a line of the table). */
+            own: (name) => ownership.adopt(`conversation:${name}`, email),
         };
     } : null;
     /* Folder-style boxes the owner drops assets into, to tidy the views and hand a whole box at once (groups.mjs). */
@@ -549,6 +564,17 @@ export async function startHome({ port, host, dataDir, mntDir = dataDir, gitRese
        `wakeups` are made below; only asked once the server runs. */
     const guide = new Guide({ store: new Store(`${dataDir}/guide.json`), vms, conversations: all, resources: folders, secrets, toolbox, tools,
         chat: (name) => Boolean(talk?.brief(name)), say: (name, line) => wakeups.say(name, line), reread: () => talk?.rereadCommand() ?? null });
+    /* THE TYPES OF ASSET, declared once (assettypes.mjs), then the old owners and groups taken in, once. */
+    declareCoreTypes(ownership, { conversations: all, resources: folders, secrets, people, guide: () => guide,
+        tell: (title, body) => { try { void alerts?.tell?.({ title, body })?.catch?.(() => {}); } catch { /* said in the log */ } console.error(`access: ${title}: ${body}`); } });
+    ownership.useEvents(events);
+    { const done = ownership.importOnce(); if (done.taken || done.dropped || done.cleared.length) console.log(`ownership: ${done.taken} owners and groups taken in, ${done.dropped} owner lines dropped, ${done.cleared.length} cleared`); }
+    /* A key: its owner is the registry's; a member's key written over by an administrator is no longer its; a key
+       gone takes its line; and a key reaches a machine only while the conversation's owner may use it. */
+    secrets.owned = (name) => ownership.ownerOf(`secret:${name}`) ?? undefined;
+    secrets.disowned = (name) => ownership.disown(`secret:${name}`);
+    secrets.gone = (name) => ownership.removed(`secret:${name}`);
+    secrets.mayDeliver = (conversation, name) => { const o = ownership.ownerOf(`conversation:${conversation}`); return !o || ownership.may(o, `secret:${name}`, 'x'); };
     /* Why Parley is not in a machine, said once in the log, not at each opening. */
     const parleySaid = new Map();
     /* ITS HEARTBEAT (beat.mjs): with CLAVARIUM_BEAT=health, its health read from its work folder instead of

@@ -47,7 +47,10 @@
  * Its binder lists (07-11) are not lines here: Binder keeps who was given a
  * list on the list itself, for a key as for a conversation (apikeys.mjs).
  *
- * No groups, no inheritance. One rule sits on top, in the door: whoever was
+ * Groups of people are subjects too ("group:<name>", #431); an asset's OWNER and
+ * ACCESS GROUP are kept in ownership.mjs, which also holds the one decision,
+ * may(): the owner is never a line here. Rights only add: no deny line.
+ * No inheritance. One rule sits on top, in the door: whoever was
  * given a conversation, its terminal or its chat, sees the files of that
  * conversation -- where its tool works, and what is attached to it (a file
  * the tool shows in its chat is opened from there).
@@ -114,11 +117,10 @@ export class Grants {
         /* A secret is handed to a conversation, never to a device: a device
            would be a way to read it. */
         if (typeOf(asset) === 'secret' && !/^(conversation|person|group):/.test(subject)) throw new Refusal(400, 'A secret is handed to a conversation (or given to a member or a group, to hand to their own), never shared with a device.');
-        /* A MEMBER (person:, people.mjs, #419) is given conversations only, in this version: its chat, its terminal. */
-        /* A MEMBER (person:, #419) is given conversations, and folders (#431: to read or write their files). */
-        if (subject.startsWith('person:') && !['conversation', 'folder', 'secret'].includes(typeOf(asset))) throw new Refusal(400, 'A member is given conversations, folders and keys only.');
-        /* A GROUP of people (#431 step 3): given conversations, as a member is; each of its people has them. */
-        if (subject.startsWith('group:') && !['conversation', 'folder', 'secret'].includes(typeOf(asset))) throw new Refusal(400, 'A group is given conversations, folders and keys only.');
+        /* A MEMBER (person:, #419) or a GROUP of people (#431): no list of types of its own any more (08-12, the
+           transverse access): what a type takes is said by the type (ownership.mjs, assettypes.mjs). What stays here
+           are the rules of safety -- no secret to a device, "m" to an API key only, never "x" to an API key -- and
+           the API key's own perimeter (the state of the server, rooms and boxes are an API key's only). */
         if (typeOf(asset) === 'conversation' && !subject.startsWith('pairing:') && !subject.startsWith('apikey:') && !subject.startsWith('person:') && !subject.startsWith('group:')) throw new Refusal(400, 'A conversation is shared with a device or an API key, not with another conversation.');
         /* The state of the server is given to an API key only; an API key is given only that, and
            conversations one by one -- their chat, to read or to write in, never their terminal. */

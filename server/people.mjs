@@ -87,6 +87,9 @@ export class People {
         if (this.#lists === null) return 'admin';
         return this.#lists.admins.includes(e) && !this.#lists.members.includes(e) ? 'admin' : 'member';
     }
+    /* Every address the lists name, administrators and members (none before the first member): an account the host
+       has not listed yet at a start is still known by them (ownership.mjs, its import). */
+    known() { return this.#lists ? [...new Set([...this.#lists.admins, ...this.#lists.members])] : []; }
     /* The enabled administrators. */
     admins() { const out = new Set([...this.#leaving()].map(low)); return this.#all().filter((a) => a.enabled && !out.has(a.email) && this.roleOf(a.email) === 'admin').map((a) => a.email); }
     /* Whether taking `email` out of the administrators (made a member, disabled, removed, locked out) leaves none. */
