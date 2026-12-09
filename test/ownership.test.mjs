@@ -157,7 +157,7 @@ test('the import: once, stamped; a second run changes nothing; an owner or group
     assert.deepEqual(h.grants.on('conversation:den').map((g) => g.subject).sort(), ['group:family', `person:${AUNT}`, `person:${KID}`], 'the owner\'s line kept: going back reads it');
     const file = JSON.parse(readFileSync(join(h.dir, 'ownership.json'), 'utf8'));
     assert.equal(file.version, 1);
-    assert.deepEqual(file.imported, ['conversation', 'folder', 'secret', 'git', 'mailbox', 'access', 'box', 'machine'].sort(), 'every type declared: those of step 2 have nothing to take in');
+    assert.deepEqual(file.imported, ['conversation', 'folder', 'secret', 'git', 'mailbox', 'access', 'box', 'machine', 'room', 'list'].sort(), 'every type declared: those of step 2 have nothing to take in');
     assert.deepEqual(file.assets['conversation:den'], { owner: KID, group: 'family', since: T0 });
     assert.equal(h.own.ownerOf('conversation:attic'), 'gone@example.com', 'kept: an account gone gives nothing');
     assert.equal(h.own.rightsOf('gone@example.com', 'conversation:attic'), '');

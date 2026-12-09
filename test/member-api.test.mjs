@@ -826,3 +826,34 @@ test('step 4: a member owner sets its own asset\'s access group (one of its grou
     const up = await fetch(`${b.base}/api/files/import?r=notes&p=&name=x.txt`, { method: 'POST', headers: { 'x-forwarded-email': AUNT, origin: ORIGIN, 'content-type': 'application/octet-stream' }, body: 'x' });
     assert.equal(up.status, 201, await up.clone().text());
 });
+
+/* #431 STEP 4, part 4: rooms and lists. */
+test('step 4: a member\'s own conversation brought into a room gives its owner the room; an administrators\' conversation gives nobody anything', async (t) => {
+    const b = await bench(t, ROLES);
+    await b.as(OWNER, `/api/operators/${encodeURIComponent(KID)}/quota`, { body: { mb: 2048, diskGb: 20, cpus: 2 } });
+    assert.equal((await b.as(KID, '/api/conversations', { body: { title: 'Mine', tool: 'shell', memoryMb: 1024 } })).status, 201);
+    await settled(b);
+    const made = await b.as(OWNER, '/api/rooms', { body: { name: 'Kitchen', conversations: ['family'] } });
+    assert.equal(made.status, 201, await made.clone().text());
+    const room = await made.json();
+    assert.deepEqual((await (await b.as(OWNER, `/api/assets/room/${room.id}/access`)).json()).people, [], 'an administrators\' conversation: nobody given it');
+    assert.equal((await b.as(OWNER, `/api/rooms/${room.id}`, { body: { add: { conversations: ['mine'] } } })).status, 200);
+    assert.deepEqual((await (await b.as(OWNER, `/api/assets/room/${room.id}/access`)).json()).people, [{ email: KID, rights: 'rw' }], 'its owner given it: read, post');
+});
+
+test('step 4: a list given to a member\'s own conversation past what its owner may: refused the keeper\'s way (200, ok false); deleted, its gifts go', async (t) => {
+    const b = await bench(t, ROLES);
+    await b.as(OWNER, `/api/operators/${encodeURIComponent(KID)}/quota`, { body: { mb: 2048, diskGb: 20, cpus: 2 } });
+    assert.equal((await b.as(KID, '/api/conversations', { body: { title: 'Mine', tool: 'shell', memoryMb: 1024 } })).status, 201);
+    await settled(b);
+    const made = await (await b.as(OWNER, '/api/binder', { body: { op: 'create-list', args: { template: 'simple', title: 'Budget' } } })).json();
+    const id = made.data?.id ?? made.id;
+    const refused = await b.as(OWNER, '/api/binder', { body: { op: 'grant', args: { list: id, to: 'conversation:mine', access: 'read' } } });
+    assert.equal(refused.status, 200);
+    const said = await refused.json();
+    assert.equal(said.ok, false); assert.match(said.text, /give it to them first/);
+    assert.equal((await b.as(OWNER, `/api/assets/list/${id}/access`, { method: 'PUT', body: { subject: `person:${KID}`, level: 'read' } })).status, 200);
+    assert.equal((await (await b.as(OWNER, '/api/binder', { body: { op: 'grant', args: { list: id, to: 'conversation:mine', access: 'read' } } })).json()).ok, true, 'given to its owner: allowed');
+    await b.as(OWNER, '/api/binder', { body: { op: 'delete-list', args: { list: 'Budget' } } });
+    assert.equal(JSON.parse(readFileSync(join(b.dir, 'grants.json'), 'utf8')).some((g) => g.asset === `list:${id}`), false, 'deleted by its title: its gifts gone');
+});

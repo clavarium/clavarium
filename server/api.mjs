@@ -882,7 +882,18 @@ export async function handleApi(request, response, conversations, headers, resou
             return send(201, made), true;
         }
         /* The lists: every answer is 200, a refusal said in it ({ ok: false, text }), as the keeper says it to a tool. */
-        if (pathname === '/api/binder' && binders) return send(200, binders.act(body.op, body.args, identity)), true;
+        if (pathname === '/api/binder' && binders) {
+            /* A list given to a member's own conversation past what its owner may: refused, said the keeper's way (200,
+               { ok: false, text }), as every answer of this route. */
+            const to = String(body?.args?.to ?? '');
+            if (body?.op === 'grant' && to.startsWith('conversation:') && ['read', 'write'].includes(String(body?.args?.access ?? ''))) { const why = team?.assetTypes?.attachRefusal(to.slice(13), 'list', String(body.args.list ?? ''), String(body.args.access)); if (why) return send(200, { ok: false, text: why }), true; }
+            /* (Its id, read before it goes: a list may be named by its title too.) */
+            const gone = body?.op === 'delete-list' ? (binders.lists().find((l) => l.id === String(body?.args?.list ?? '') || l.title === String(body?.args?.list ?? ''))?.id ?? null) : null;
+            const done = binders.act(body.op, body.args, identity);
+            /* A list deleted: what was given of it, and its owner, go with it. */
+            if (done?.ok !== false && gone) ownership?.removed(`list:${gone}`);
+            return send(200, done), true;
+        }
         /* Quick actions on a card: suggested from its content (suggest.mjs), done by the page. */
         if (pathname === '/api/binder/suggest' && binders) {
             const got = binders.act('get', { id: String(body?.id ?? '') }, identity);

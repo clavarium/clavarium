@@ -22,7 +22,7 @@ export const STEP2 = Object.freeze(['git', 'mailbox']);
 /* The types of step 2b (one level each, the owner's choice): a Tether access (Slack, MCP, a browser, a mail account...)
    "Can use it", a voice box "Can make it speak", a shared machine "Can put a conversation on it". The ceiling at the
    door only; nothing already there is cut. Tether keeps its own levels: "Can use it" says only who may give it. */
-export const STEP2B = Object.freeze(['access', 'box', 'machine']);
+export const STEP2B = Object.freeze(['access', 'box', 'machine', 'room', 'list']);
 const SLUG = /^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 /* A Tether target that is an access of its own: not a device nor a voice box (offered with a conversation), nor the
@@ -30,7 +30,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const isAccess = (t) => Boolean(t) && t.kind !== 'device' && t.kind !== 'voicebox' && t.connector !== 'annotepage';
 export const RETRIES = 3;
 
-export function declareCoreTypes(ownership, { conversations, resources, secrets, people, grants = null, guide = () => null, tell = () => {}, retryMs = 2000, tethers = () => null, boxes = () => null }) {
+export function declareCoreTypes(ownership, { conversations, resources, secrets, people, grants = null, guide = () => null, tell = () => {}, retryMs = 2000, tethers = () => null, boxes = () => null, rooms = () => null, binders = () => null }) {
     const isMember = (email) => Boolean(email) && people?.roleOf?.(email) === 'member';
     /* BLOCKED ATTACHMENTS (decision list 12): a step that still fails after its tries leaves no access through that
        attachment -- its line taken off the table (never mounted again, never delivered), and kept here as blocked
@@ -268,5 +268,30 @@ export function declareCoreTypes(ownership, { conversations, resources, secrets,
         if (!isMember(owner) || !ownership.thing(`machine:${machine}`)) return '';
         return ownership.may(owner, `machine:${machine}`, 'x') ? '' : `The shared machine ${machine} was not given to ${owner}: give it to them first.`;
     };
-    return { reconcileKeys, reconcileFolders, reconcileAll, ceiling, isBlocked, mayDeliver, overCeiling, attachRefusal, joinRefusal };
+    /* ---------- STEP 4: a room, a list -- the same design, the ceiling at the door only ---------- */
+    const roomList = () => { try { return rooms()?.list() ?? []; } catch { return []; } };
+    ownership.declare('room', {
+        name: /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/, letters: 'rw', missing: 'No such room.',
+        levels: [NONE, READ, { id: 'post', label: 'Post', word: 'set-who-post', letters: 'rw' }], attach: { post: 'w' },
+        find: (id) => roomList().find((r) => r.id === id), all: () => roomList(), nameOf: (r) => r.id, stamp: (r) => r.at,
+        attachedTo: (id) => (roomList().find((r) => r.id === id)?.members ?? []).filter((m) => m.kind === 'ai' && m.ref).map((m) => ({ conversation: m.ref, level: 'post' })),
+        reconcile: reconcileAll, reconcileAll,
+    });
+    const listList = () => { try { return binders()?.lists() ?? []; } catch { return []; } };
+    ownership.declare('list', {
+        name: SLUG, letters: 'rw', missing: 'No such list.', levels: [NONE, READ, WRITE], attach: { read: 'r', write: 'w' },
+        find: (id) => listList().find((l) => l.id === id), all: () => listList(), nameOf: (l) => l.id, stamp: (l) => l.created,
+        attachedTo: (id) => Object.entries(listList().find((l) => l.id === id)?.grants ?? {}).filter(([who]) => who.startsWith('conversation:')).map(([who, g]) => { const v = typeof g === 'string' ? g : g?.access ?? g?.level; return v === 'read' || v === 'write' ? { conversation: who.slice(13), level: v } : null; }).filter(Boolean),
+        reconcile: reconcileAll, reconcileAll,
+    });
+    /* A MEMBER'S OWN CONVERSATION COMES INTO A ROOM: its owner is given the room (read, post) -- the owner's word:
+       "access given automatically". Nothing taken when it leaves. */
+    const roomJoined = (id, convs) => {
+        for (const c of convs) {
+            const owner = ownership.ownerAtUse(`conversation:${c}`);
+            if (!isMember(owner) || ownership.may(owner, `room:${id}`, 'w')) continue;
+            try { grants?.give(`person:${owner}`, `room:${id}`, 'rw'); } catch { /* the type refuses it: none */ }
+        }
+    };
+    return { reconcileKeys, reconcileFolders, reconcileAll, ceiling, isBlocked, mayDeliver, overCeiling, attachRefusal, joinRefusal, roomJoined };
 }

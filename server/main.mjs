@@ -584,6 +584,7 @@ export async function startHome({ port, host, dataDir, mntDir = dataDir, gitRese
     /* THE TYPES OF ASSET, declared once (assettypes.mjs), then the old owners and groups taken in, once. */
     const assetTypes = declareCoreTypes(ownership, { conversations: all, resources: folders, secrets, people, grants, guide: () => guide,
         tethers: () => { try { return tethers; } catch { return null; } }, boxes: () => { try { return boxes; } catch { return null; } },
+        rooms: () => { try { return rooms; } catch { return null; } }, binders: () => { try { return binders; } catch { return null; } },
         tell: (title, body) => { tellAdmins({ title, body }); console.error(`access: ${title}: ${body}`); } });
     ownership.useEvents(events);
     if (team) team.assetTypes = assetTypes;
@@ -1087,7 +1088,7 @@ export async function startHome({ port, host, dataDir, mntDir = dataDir, gitRese
         log: (line) => events.add({ kind: 'server', text: line }) });
     /* Rooms (#268): a thread shared by several AIs, the person and boxes (rooms.mjs). */
     rooms = new Rooms({ file: new JsonFile(`${dataDir}/rooms.json`, []), dir: `${dataDir}/rooms`,
-        removed: (id) => grants.forgetAsset(`room:${id}`),
+        removed: (id) => ownership.removed(`room:${id}`),
         say: (name, text, extra, files) => talk.say(name, text, undefined, files, undefined, extra),
         /* A line in an AI's own chat, not a message (it wakes nothing): a hand-over of its not passed on. */
         note: (name, text) => talk.event(name, { kind: 'room-hops', text }),
@@ -1225,6 +1226,8 @@ export async function startHome({ port, host, dataDir, mntDir = dataDir, gitRese
     });
     /* A member's own AI and a voice box brought together in a room: only if its owner may make that box speak. */
     rooms.mayShare = (conversation, box) => assetTypes.attachRefusal(conversation, 'box', box, 'speak');
+    /* A member's own conversation brought into a room: its owner given the room (#431 step 4). */
+    rooms.joined = (id, conversations) => assetTypes.roomJoined(id, conversations);
     /* A voice box moved to a member's own conversation: only if its owner may make it speak (#431 step 2b). */
     boxes.stampOf = (conversation) => all.list().find((c) => c.name === conversation)?.createdAt ?? null;
     boxes.mayHold = (id, conversation) => {

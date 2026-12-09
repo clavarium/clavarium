@@ -6388,6 +6388,8 @@
             if (chosen.kind === 'secret') parts.push(accessBlock('secret', chosen.name));
             /* The types of step 2: a repository, a mailbox -- the same block. */
             if (!t && (chosen.kind === 'git' || chosen.kind === 'mailbox')) parts.push(accessBlock(chosen.kind, chosen.name));
+            /* A list (#431 step 4): the same block. */
+            if (chosen.kind === 'list' && chosen.list?.id) parts.push(accessBlock('list', chosen.list.id));
             /* Step 2b: a Tether access (who may give it), a voice box (who may make it speak). */
             if (t && t.kind === 'voicebox' && t.config?.box) parts.push(accessBlock('box', t.config.box));
             else if (t && t.kind !== 'device' && t.connector !== 'annotepage') parts.push(accessBlock('access', t.id));
@@ -7702,6 +7704,8 @@
         $('salon-new-boxes-card').hidden = salonBoxList.length === 0 && !editing;
         $('salon-new-box-add').hidden = !editing; closeSalonBoxNew();
         paintSalonMembers();
+        /* Who has access to the room (#431 step 4): the same block, for a room that is there. */
+        { let holder = document.getElementById('salon-access-who'); if (!holder) { holder = el('div'); holder.id = 'salon-access-who'; $('salon-limit-row').after(holder); } holder.replaceChildren(...(editing && !MEMBER_PAGE ? [accessBlock('room', editing.id)] : [])); }
         salonGive = null; void paintSalonAssets();
         if (!editing) $('salon-new-name').focus();
     }

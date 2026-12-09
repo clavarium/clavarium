@@ -137,10 +137,14 @@ export class Rooms {
         room.host = (ais.find((m) => m.ref === host) ?? ais[0]).id;
         this.#save([...list, room]);
         this.#thread(room.id);
+        this.#joined(room.id, ais.map((m) => m.ref));
         return this.get(room.id);
     }
     /* '' when that AI and that box may be together in a room; else why not (#431 step 2b, wired by main.mjs). */
     mayShare = () => '';
+    /* Told of the AIs that came into a room (#431 step 4: a member's own conversation brings it the room). */
+    joined = () => {};
+    #joined(id, conversations) { if (conversations.length) { try { this.joined(id, conversations); } catch { /* given at the next change */ } } }
     #add(room, conversations, boxes) {
         const known = new Set(this.#conversations().map((c) => c.name));
         const knownBoxes = new Map(this.#boxes().map((b) => [b.id, b]));
@@ -182,12 +186,14 @@ export class Rooms {
             room.name = n;
         }
         room.members = room.members.filter((m) => m.kind === 'person' || !(Array.isArray(remove) ? remove : []).includes(m.id));
+        const before = new Set(room.members.filter((m) => m.kind === 'ai').map((m) => m.ref));
         this.#add(room, add.conversations ?? [], add.boxes ?? []);
         const ais = room.members.filter((m) => m.kind === 'ai');
         if (!ais.length) throw new Refusal(400, 'A room keeps one AI at least: its host.');
         if (host !== undefined) { if (!ais.some((m) => m.id === host)) throw new Refusal(400, 'The host is one of its AIs.'); room.host = host; }
         if (!ais.some((m) => m.id === room.host)) room.host = ais[0].id;
         this.#save(list);
+        this.#joined(id, ais.map((m) => m.ref).filter((c) => !before.has(c)));
         return this.get(id);
     }
     remove(id) { this.#find(id); this.#save(this.#all().filter((r) => r.id !== id)); rmSync(`${this.#dir}/${id}`, { recursive: true, force: true }); try { this.#removed(id); } catch { /* the caller's */ } }

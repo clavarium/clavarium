@@ -47,7 +47,8 @@ test('step 2: only repositories and mailboxes are declared; may() for admin, own
     assert.deepEqual([...STEP2].sort(), ['git', 'mailbox']);
     for (const [type, asset] of Object.entries(ASSETS)) {
         const h = home(t);
-        for (const other of ['calendar', 'contacts', 'list', 'room']) assert.equal(h.own.type(other), undefined, other);
+        /* (Lists and rooms came back in step 4; calendars and address books are Tether accesses since step 2b.) */
+        for (const other of ['calendar', 'contacts']) assert.equal(h.own.type(other), undefined, other);
         const letters = h.own.type(type).letters;
         assert.equal(h.own.ownerOf(asset), null);
         for (const l of 'rwx') assert.equal(h.own.may(ADMIN, asset, l), letters.includes(l), `${type} admin ${l}`);

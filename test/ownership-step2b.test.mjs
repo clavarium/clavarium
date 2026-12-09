@@ -40,7 +40,7 @@ function home(t) {
 const ASSETS = { access: 'access:slack', box: `box:${BOX}`, machine: 'machine:pool' };
 
 test('step 2b: the three types declared, one level each; may() for admin, owner, group, person, stranger; none owned at first', async (t) => {
-    assert.deepEqual([...STEP2B], ['access', 'box', 'machine']);
+    assert.deepEqual([...STEP2B], ['access', 'box', 'machine', 'room', 'list'], 'with a room and a list since step 4');
     for (const [type, asset] of Object.entries(ASSETS)) {
         const h = home(t);
         const spec = h.own.type(type);
