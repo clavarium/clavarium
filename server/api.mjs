@@ -327,6 +327,13 @@ export async function handleApi(request, response, conversations, headers, resou
         if (subject.startsWith('group:') && ownership.groupOf(asset) === subject.slice(6)) { await ownership.setGroup(asset, subject.slice(6), level, { actor: identity }); return; }
         await ownership.setEntry(asset, subject, level, { actor: identity, confirm: true });
     };
+    /* WHAT A MEMBER HAS OF CONVERSATIONS, for the Members page: its lines, and its own conversations (marked `owned`)
+       at what it has of them -- never left out, so never offered again as one to share. */
+    const givenTo = (email) => {
+        const by = new Map((team?.grants?.of(`person:${email}`, 'conversation') ?? []).map((g) => [g.name, { name: g.name, rights: g.rights }]));
+        for (const name of ownership?.ownedBy(email, 'conversation') ?? []) by.set(name, { name, rights: ownership.rightsOf(email, `conversation:${name}`), owned: true });
+        return [...by.values()];
+    };
     /* WHO WILL REACH IT through a conversation, said where it is attached (an administrator's page only). */
     const reachOf = (conversation) => {
         if (!ownership || request.member) return undefined;
@@ -686,7 +693,7 @@ export async function handleApi(request, response, conversations, headers, resou
             /* WHO HAS ACCESS TO ONE THING (#431): one route for every type (and the old ones, one release), ownership.mjs. */
             if (ownership && assetRoute()) return await accessRoute(), true;
             if (pathname === '/api/groups' && team?.people) return send(200, { groups: team.people.groups().map((g) => ({ ...g, given: team.grants?.of(`group:${g.name}`, 'conversation').map((x) => ({ name: x.name, rights: x.rights })) ?? [] })) }), true;
-            if (pathname === '/api/operators') return send(200, team ? { operators: team.list().map((o) => ({ ...o, role: team.people?.roleOf(o.email) ?? 'admin', ...(team.people?.roleOf(o.email) === 'member' ? { given: team.grants?.of(`person:${o.email}`, 'conversation').map((g) => ({ name: g.name, rights: g.rights })) ?? [], quota: team.people?.quotaOf?.(o.email) ?? null } : {}) })), me: identity, defaultRole: team.people?.defaultRole?.() ?? 'admin' } : { local: true }), true;
+            if (pathname === '/api/operators') return send(200, team ? { operators: team.list().map((o) => ({ ...o, role: team.people?.roleOf(o.email) ?? 'admin', ...(team.people?.roleOf(o.email) === 'member' ? { given: givenTo(o.email), quota: team.people?.quotaOf?.(o.email) ?? null } : {}) })), me: identity, defaultRole: team.people?.defaultRole?.() ?? 'admin' } : { local: true }), true;
             if (pathname === '/api/binder/people' && binders) return send(200, { people: binders.people(identity), changes: `${BOOT}:${binders.changes()}` }), true;
             if (pathname === '/api/certificate' && certificate) return send(200, await certificate.about({ fresh: query.get('fresh') === '1' })), true;
             /* This server's disk and memory (capacity.mjs): everything for Settings; only whether it is high for the list. */
@@ -800,6 +807,7 @@ export async function handleApi(request, response, conversations, headers, resou
             if (r && r[2] === '/remove') { rooms.remove(r[1]); return send(200, { removed: r[1] }), true; }
             if (r && r[2] === '/talk') return send(201, await rooms.say(r[1], body?.text, { to: body?.to, files: body?.files })), true;
         }
+        if (pathname === '/api/conversations' && request.member && ownership?.mode === 'damaged') throw new Refusal(503, 'Conversations cannot be made just now: the file of who owns what must be repaired first.');
         if (pathname === '/api/conversations' && request.member) return send(201, await memberCreate({ conversations, talk, person: request.member, body: body ?? {}, kept: (id) => Boolean(tethers?.grantsOf?.(id)?.length || binders?.grantsOf?.(id)?.length || team?.grants?.on?.(`conversation:${id}`)?.length) })), true;
         if (pathname === '/api/conversations') {
             await conversations.admit?.(body);
@@ -1029,7 +1037,7 @@ export async function handleApi(request, response, conversations, headers, resou
             if (!conversations.list().some((c) => c.name === name)) throw new Refusal(404, 'No such conversation.');
             const rights = giving[2] === 'take' ? '' : `${body.chat === 'write' ? 'rw' : body.chat === 'read' ? 'r' : ''}${body.terminal === true ? 'x' : ''}`;
             await giveEntry(`conversation:${name}`, `person:${email}`, rights);
-            return send(200, { given: team.grants.of(`person:${email}`, 'conversation').map((g) => ({ name: g.name, rights: g.rights })) }), true;
+            return send(200, { given: givenTo(email) }), true;
         }
         /* CHOWN, CHGRP, ENTRIES (#431): one route for every type, and the old ones as aliases (ownership.mjs). */
         if (ownership && assetRoute()) return await accessRoute(body), true;
@@ -1235,6 +1243,7 @@ export async function handleApi(request, response, conversations, headers, resou
             /* Its own key, or one given to it or its group (#431); taking one off its own conversation is always allowed. */
             if (request.member && body.attached === true && !mayAttach('secret', String(body.secret ?? ''), 'use')) return send(403, { error: 'Only your keys, or those given to you, to your own conversations.' }), true;
             const key = String(body.secret ?? '');
+            if (!request.member && body.attached === true) { const why = team?.assetTypes?.attachRefusal(conversation, 'secret', key, 'use'); if (why) throw new Refusal(409, why); }
             await attachTurn(`secret:${key}`, async () => { await handSecret(conversation, key, body.attached === true); });
             return send(200, { ok: true, secrets: secrets.of(conversation), ...(body.attached === true && reachOf(conversation) ? { reach: reachOf(conversation) } : {}) }), true;
         }
@@ -1307,6 +1316,7 @@ export async function handleApi(request, response, conversations, headers, resou
                 if (!ok || body.shared === true) return send(403, { error: 'Only your folders, or those given to you (at most as given), to your own conversations.' }), true;
             }
             const folder = String(body.resource ?? '');
+            if (!request.member && ['read', 'write'].includes(String(body.access ?? ''))) { const why = team?.assetTypes?.attachRefusal(conversation, 'folder', folder, String(body.access)); if (why) throw new Refusal(409, why); }
             await attachTurn(`folder:${folder}`, async () => { await attachResource(conversation, folder, String(body.access ?? ''), body.shared === true); });
             return send(200, { ok: true, resources: resources.of(conversation), ...(['read', 'write'].includes(String(body.access ?? '')) && reachOf(conversation) ? { reach: reachOf(conversation) } : {}) }), true;
         }
@@ -1447,7 +1457,10 @@ export async function handleApi(request, response, conversations, headers, resou
             /* What a member was given of it goes with it: a new conversation of that name is nobody's but its maker's (29-11). */
             /* Archived, it may come back: its owner, group and gifts are kept, marked (ownership.mjs, gone); a new
                conversation of that name has nothing of them (created). Deleted for good: they go now. */
-            if (action[2] === 'archive' && (erased || !ownership)) { if (ownership) ownership.removed(`conversation:${decodeURIComponent(action[1])}`); else team?.grants?.forgetAsset(`conversation:${decodeURIComponent(action[1])}`); }
+            /* Archived: what was given of it goes, as before (in every mode: nothing carries over to a new one of that
+               name); only its owner and group stay, marked, in the registry (ownership.mjs, gone). Deleted for good:
+               those go too. */
+            if (action[2] === 'archive') { if (ownership && erased) ownership.removed(`conversation:${decodeURIComponent(action[1])}`); else team?.grants?.forgetAsset(`conversation:${decodeURIComponent(action[1])}`); }
             if (action[2] === 'archive') wakeups?.forget(decodeURIComponent(action[1]));
             if (action[2] === 'archive') talk?.forget(decodeURIComponent(action[1]));
             if (action[2] === 'archive') guide?.forget(decodeURIComponent(action[1]));

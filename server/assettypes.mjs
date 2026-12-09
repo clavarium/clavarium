@@ -92,6 +92,8 @@ export function declareCoreTypes(ownership, { conversations, resources, secrets,
 
     ownership.declare('conversation', {
         route: 'conversations', name: CONVERSATION, letters: 'rwx', missing: 'No such conversation.',
+        /* Its member owner's line in the table, written in step for one release (ownership.mjs). */
+        ownerLine: true,
         levels: [
             { id: 'none', label: 'Nothing', word: 'set-who-none', letters: '' },
             { id: 'read', label: 'Read only', word: 'set-give-read', letters: 'r' },
@@ -164,5 +166,24 @@ export function declareCoreTypes(ownership, { conversations, resources, secrets,
         const owner = ownership.ownerAtUse(`conversation:${conversation}`);
         return !owner || ownership.may(owner, `secret:${key}`, 'x');
     };
-    return { reconcileKeys, reconcileFolders, reconcileAll, ceiling, isBlocked, mayDeliver };
+    /* What the ceiling cuts now: [{ conversation, asset, holds, may }] -- said once at a start, before anything is cut. */
+    const overCeiling = () => {
+        const out = [];
+        for (const key of keyNames()) for (const c of holdersOf(key)) { const top = ceiling(c, `secret:${key}`); if (top !== null && !top.includes('x')) out.push({ conversation: c, asset: `secret:${key}`, holds: 'use', may: 'none' }); }
+        for (const r of resources?.list?.() ?? []) for (const [c, access] of Object.entries(r.attachments ?? {})) {
+            const top = ceiling(c, `folder:${r.name}`);
+            if (top !== null && !(access === 'write' ? top.includes('w') : top.includes('r'))) out.push({ conversation: c, asset: `folder:${r.name}`, holds: access, may: top.includes('r') ? 'read' : 'none' });
+        }
+        return out;
+    };
+    /* An administrator attaching something to a member's own conversation, past what its owner may have: refused,
+       and said why (never attached then silently taken off). */
+    const attachRefusal = (conversation, type, name, level) => {
+        const owner = ownership.ownerOf(`conversation:${conversation}`);
+        if (!isMember(owner)) return '';
+        const letter = ownership.type(type)?.attach?.[level];
+        if (!letter) return '';
+        return ownership.may(owner, `${type}:${name}`, letter) ? '' : `${conversation} belongs to ${owner}, who was not given ${name}${level === 'write' ? ' to write' : ''}: give it to them first.`;
+    };
+    return { reconcileKeys, reconcileFolders, reconcileAll, ceiling, isBlocked, mayDeliver, overCeiling, attachRefusal };
 }

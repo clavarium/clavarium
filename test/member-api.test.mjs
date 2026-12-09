@@ -16,7 +16,7 @@ import { Operators } from '../server/operators.mjs';
 const OWNER = 'owner@example.com'; const KID = 'kid@example.com'; const AUNT = 'aunt@example.com';
 const ORIGIN = 'https://clav.example.com';
 
-async function bench(t, { accounts = [OWNER, KID, AUNT], roles } = {}) {
+async function bench(t, { accounts = [OWNER, KID, AUNT], roles, prep } = {}) {
     const dir = mkdtempSync(join(tmpdir(), 'clv-members-'));
     writeFileSync(join(dir, 'conversations.json'), JSON.stringify([
         { name: 'family', tool: 'shell', memoryMb: 768, phase: 'ready', work: 'kept' }, { name: 'work', tool: 'shell', memoryMb: 768, phase: 'ready', work: 'kept' }]));
@@ -25,6 +25,7 @@ async function bench(t, { accounts = [OWNER, KID, AUNT], roles } = {}) {
     writeFileSync(join(dir, 'resources.json'), JSON.stringify([{ name: 'photos', type: 'folder', attachments: { family: 'write' } }, { name: 'bank', type: 'folder', attachments: { work: 'write' } }]));
     /* `roles`: { email: 'member' } (the others administrators), or the lists as written ({ admins, members }). */
     if (roles) writeFileSync(join(dir, 'people.json'), JSON.stringify(roles.admins ? roles : { admins: accounts.filter((e) => roles[e] !== 'member'), members: accounts.filter((e) => roles[e] === 'member') }));
+    prep?.(dir);
     const server = await startHome({ port: 0, host: ['true'], dataDir: dir, operators: accounts, publicOrigin: ORIGIN });
     t.after(() => { server.close(); rmSync(dir, { recursive: true, force: true }); });
     const base = `http://127.0.0.1:${server.address().port}`;
@@ -457,4 +458,63 @@ test('#431 transverse: an account removed owns nothing more; a new account by it
     assert.equal((await b.as(KID, '/api/files?r=photos&p=')).status, 403);
     assert.equal((await b.as(KID, '/api/files?r=bank&p=')).status, 403);
     assert.deepEqual(await (await b.as(KID, '/api/resources')).json(), []);
+});
+
+/* AUDIT 1 (#431, 09-12): what an administrator did before keeps working, in every mode; nothing silently undone. */
+test('audit 1: a damaged registry -- an administrator still gives and takes conversations from Members; a member makes none (its room could not be counted)', async (t) => {
+    const b = await bench(t, { ...ROLES, prep: (dir) => mkdirSync(join(dir, 'ownership.json')) });
+    await b.as(OWNER, `/api/operators/${encodeURIComponent(KID)}/quota`, { body: { mb: 2048, diskGb: 20, cpus: 2 } });
+    assert.equal((await give(b, KID, 'family', 'write')).status, 200);
+    assert.deepEqual((await (await b.as(OWNER, '/api/operators')).json()).operators.find((o) => o.email === KID).given, [{ name: 'family', rights: 'rw' }]);
+    assert.equal((await b.as(OWNER, `/api/operators/${encodeURIComponent(KID)}/take`, { body: { conversation: 'family' } })).status, 200);
+    assert.equal((await b.as(OWNER, '/api/groups', { body: { name: 'fam', people: [KID] } })).status, 200);
+    assert.equal((await b.as(OWNER, '/api/groups/fam/give', { body: { conversation: 'work', chat: 'read' } })).status, 200);
+    const made = await b.as(KID, '/api/conversations', { body: { title: 'Mine', tool: 'shell', memoryMb: 1024 } });
+    assert.equal(made.status, 503, 'refused, said why');
+    assert.match((await made.json()).error, /repaired/);
+});
+
+test('audit 1: an archived conversation takes what was given of it -- nothing left in Members, nor for a new one of its name, in any mode', async (t) => {
+    for (const prep of [undefined, (dir) => mkdirSync(join(dir, 'ownership.json'))]) {
+        const b = await bench(t, { ...ROLES, prep });
+        await give(b, KID, 'work', 'write', true);
+        /* (The stand-in host does not answer for its machine: the record goes all the same, and what follows it.) */
+        await b.as(OWNER, '/api/conversations/work/archive', { body: {} });
+        assert.equal((await (await b.as(OWNER, '/api/conversations')).json()).some((c) => c.name === 'work'), false);
+        const kid = (await (await b.as(OWNER, '/api/operators')).json()).operators.find((o) => o.email === KID);
+        assert.deepEqual(kid.given, [], prep ? 'damaged' : 'registry');
+        const lines = JSON.parse(readFileSync(join(b.dir, 'grants.json'), 'utf8'));
+        assert.equal(JSON.stringify(lines).includes('conversation:work'), false, 'no line left for a new "work"');
+    }
+});
+
+test('audit 1: a member\'s own conversation stays on the Members page, at what it has; restricting it there works as before (no 409)', async (t) => {
+    const b = await bench(t, ROLES);
+    await b.as(OWNER, `/api/operators/${encodeURIComponent(KID)}/quota`, { body: { mb: 2048, diskGb: 20, cpus: 2 } });
+    assert.equal((await b.as(KID, '/api/conversations', { body: { title: 'Mine', tool: 'shell', memoryMb: 1024 } })).status, 201);
+    await settled(b);
+    const givenOf = async () => (await (await b.as(OWNER, '/api/operators')).json()).operators.find((o) => o.email === KID).given;
+    assert.deepEqual(await givenOf(), [{ name: 'mine', rights: 'rwx', owned: true }]);
+    assert.equal((await give(b, KID, 'mine', 'read')).status, 200);
+    assert.deepEqual(await givenOf(), [{ name: 'mine', rights: 'r', owned: true }]);
+    assert.deepEqual((await (await b.as(KID, '/api/conversations')).json()).find((c) => c.name === 'mine').parts, { terminal: false, chat: 'read' });
+    assert.equal((await b.as(KID, '/api/conversations/mine/title', { body: { title: 'Still mine' } })).status, 200, 'still its owner for its settings');
+    assert.equal((await give(b, KID, 'mine', 'write', true)).status, 200);
+    assert.deepEqual(await givenOf(), [{ name: 'mine', rights: 'rwx', owned: true }]);
+    /* Its owner's line, kept in the table for a going back. */
+    assert.equal(JSON.parse(readFileSync(join(b.dir, 'grants.json'), 'utf8')).some((g) => g.subject === `person:${KID}` && g.asset === 'conversation:mine' && g.rights === 'rwx'), true);
+});
+
+test('audit 1: an administrator attaching to a member\'s own conversation what its owner was not given: refused, said why -- never attached then taken off with 200', async (t) => {
+    const b = await bench(t, ROLES);
+    await b.as(OWNER, `/api/operators/${encodeURIComponent(KID)}/quota`, { body: { mb: 2048, diskGb: 20, cpus: 2 } });
+    assert.equal((await b.as(KID, '/api/conversations', { body: { title: 'Mine', tool: 'shell', memoryMb: 1024 } })).status, 201);
+    await settled(b);
+    const r = await b.as(OWNER, '/api/conversations/mine/resources', { body: { resource: 'bank', access: 'read' } });
+    assert.equal(r.status, 409);
+    assert.match((await r.json()).error, /give it to them first/);
+    await b.as(OWNER, '/api/resources/bank/person', { body: { email: KID, access: 'read' } });
+    assert.equal((await b.as(OWNER, '/api/conversations/mine/resources', { body: { resource: 'bank', access: 'write' } })).status, 409, 'past its read');
+    assert.equal((await b.as(OWNER, '/api/conversations/mine/resources', { body: { resource: 'bank', access: 'read' } })).status, 200);
+    assert.equal((await (await b.as(OWNER, '/api/resources')).json()).find((x) => x.name === 'bank').attachments.mine, 'read', 'and it stays');
 });

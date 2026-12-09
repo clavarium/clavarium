@@ -144,7 +144,7 @@ test('"m" is never given to a person, a group, a conversation or a device; it st
     assert.equal(g.give('apikey:11111111-2222-4333-8444-555555555555', 'conversation:den', 'm'), 'rwm');
 });
 
-test('the import: once, stamped; a second run changes nothing; an owner or group no longer there is none; the owner\'s old line goes, nothing else', (t) => {
+test('the import: once, stamped; a second run changes nothing; an owner or group no longer there is none; nothing is taken from the table', (t) => {
     const h = home(t, { data: {
         conversations: [{ name: 'den', owner: KID, accessGroup: 'family' }, { name: 'attic', owner: 'gone@example.com' }, { name: 'hall', accessGroup: 'ghosts' }],
         folders: [{ name: 'photos', owner: AUNT }], keys: [{ name: 'MODEL_KEY', accessGroup: 'family' }] } });
@@ -154,9 +154,8 @@ test('the import: once, stamped; a second run changes nothing; an owner or group
     h.grants.give('group:family', 'secret:MODEL_KEY', 'x');
     const done = h.own.importOnce();
     assert.equal(done.taken, 3, 'den, photos, MODEL_KEY: attic and hall keep nothing that is still there');
-    assert.equal(done.dropped, 1);
     assert.equal(done.cleared.length, 2);
-    assert.deepEqual(h.grants.on('conversation:den').map((g) => g.subject).sort(), ['group:family', `person:${AUNT}`], 'only the owner\'s line went');
+    assert.deepEqual(h.grants.on('conversation:den').map((g) => g.subject).sort(), ['group:family', `person:${AUNT}`, `person:${KID}`], 'the owner\'s line kept: going back reads it');
     const file = JSON.parse(readFileSync(join(h.dir, 'ownership.json'), 'utf8'));
     assert.equal(file.version, 1);
     assert.deepEqual(file.imported, ['conversation', 'folder', 'secret']);
@@ -165,7 +164,7 @@ test('the import: once, stamped; a second run changes nothing; an owner or group
     assert.equal(h.own.ownerOf('conversation:attic'), null);
     assert.equal(h.own.groupOf('conversation:hall'), null);
     const before = readFileSync(join(h.dir, 'ownership.json'), 'utf8');
-    assert.deepEqual(h.own.importOnce(), { taken: 0, cleared: [], dropped: 0 });
+    assert.deepEqual(h.own.importOnce(), { taken: 0, caught: [], cleared: [] });
     /* A new start reads it, imports nothing. */
     const again = new Ownership({ path: join(h.dir, 'ownership.json'), grants: h.grants, people: h.people, accounts: () => ACCOUNTS.map((email) => ({ email })) });
     declareCoreTypes(again, { ...h, people: h.people });
@@ -212,7 +211,9 @@ test('on the shape of the real data: for every person, every asset and every let
     const h = home(t, {
         groups: { family: [KID, AUNT], cousins: [UNCLE] },
         data: {
-            conversations: [{ name: 'homework', owner: KID }, { name: 'family', accessGroup: 'family' }, { name: 'work' }, { name: 'garden', owner: AUNT, accessGroup: 'cousins' }],
+            conversations: [{ name: 'homework', owner: KID }, { name: 'family', accessGroup: 'family' }, { name: 'work' }, { name: 'garden', owner: AUNT, accessGroup: 'cousins' },
+                /* Restricted by an administrator on their own conversations: the uncle to read only, the stranger to nothing. */
+                { name: 'diary', owner: UNCLE }, { name: 'shed', owner: STRANGER }],
             folders: [{ name: 'kid-drawings', owner: KID, attachments: { homework: 'write' } }, { name: 'photos', accessGroup: 'family', attachments: { family: 'write' } }, { name: 'bank', attachments: { work: 'write' } }],
             keys: [{ name: 'KID_KEY', owner: KID }, { name: 'SHARED_KEY', accessGroup: 'family' }, { name: 'AUNT_ONLY' }, { name: 'MODEL_KEY' }],
         },
@@ -220,6 +221,7 @@ test('on the shape of the real data: for every person, every asset and every let
     const g = h.grants;
     g.give(`person:${KID}`, 'conversation:homework', 'rwx');
     g.give(`person:${AUNT}`, 'conversation:garden', 'rwx');
+    g.give(`person:${UNCLE}`, 'conversation:diary', 'r');
     g.give('group:cousins', 'conversation:garden', 'r');
     g.give('group:family', 'conversation:family', 'rw');
     g.give(`person:${KID}`, 'conversation:family', 'x');
@@ -242,8 +244,8 @@ test('on the shape of the real data: for every person, every asset and every let
     }
     /* The administrator: all of it. */
     for (const a of assets) for (const l of TYPES[a.split(':')[0]]) assert.equal(h.own.may(ADMIN, a, l), true);
-    /* The owners' old lines went; the owners have everything still. */
-    assert.equal(g.rightsOf(`person:${KID}`, 'conversation:homework'), '');
+    /* The owners' lines kept (a going back reads them); the owners have everything still. */
+    assert.equal(g.rightsOf(`person:${KID}`, 'conversation:homework'), 'rwx');
     assert.equal(h.own.rightsOf(KID, 'conversation:homework'), 'rwx');
 });
 
@@ -273,7 +275,7 @@ test('chown: a member\'s room counted for a conversation (409, nothing changed);
     await h.own.setOwner('conversation:den', KID, { actor: ADMIN });
     assert.equal(h.own.groupOf('conversation:den'), 'family');
     assert.equal(h.grants.rightsOf(`person:${UNCLE}`, 'conversation:den'), 'r');
-    assert.equal(h.grants.rightsOf(`person:${KID}`, 'conversation:den'), '', 'the owner is never a line');
+    assert.equal(h.grants.rightsOf(`person:${KID}`, 'conversation:den'), 'rwx', 'its owner\'s line, written in step for a going back');
     await assert.rejects(h.own.setGroup('conversation:den', 'nope', 'read', { actor: ADMIN }), /No such group/);
     assert.equal(h.own.groupOf('conversation:den'), 'family');
     assert.equal(h.grants.rightsOf('group:family', 'conversation:den'), 'rw');
@@ -407,21 +409,24 @@ test('every access route is the administrators\' in this step: none is in the me
     }
 });
 
-test('archived, not deleted: its owner, group and gifts kept, marked; the same record back owns them again; another of its name has nothing; an account gone never comes back with it', async (t) => {
+test('archived, not deleted: its owner and access group kept, marked; the same record back has them again; another of its name has nothing; an account gone never comes back with it', async (t) => {
     const h = home(t, { data: { conversations: [{ name: 'mine', owner: KID }, { name: 'den' }], folders: [], keys: [] } });
+    h.grants.give(`person:${KID}`, 'conversation:mine', 'rwx');
     h.own.importOnce();
     await h.own.setGroup('conversation:mine', 'family', 'chat', { actor: ADMIN });
     await h.own.setEntry('conversation:mine', `person:${UNCLE}`, 'read', { actor: ADMIN });
     const record = h.conversations.raw.get('mine');
-    /* Archived: its record gone from the store. */
-    h.conversations.remove('mine'); h.own.gone('conversation:mine', record.createdAt);
+    /* Archived: its record gone from the store, then what was given of it (api.mjs, as the server does). */
+    h.conversations.remove('mine'); h.own.gone('conversation:mine', record.createdAt); h.grants.forgetAsset('conversation:mine');
     assert.equal(h.own.ownerOf('conversation:mine'), null, 'nothing while it is away');
     assert.equal(h.own.may(KID, 'conversation:mine', 'r'), false);
     /* Restored: the same record. */
     h.conversations.raw.set('mine', record); h.own.created('conversation:mine', record.createdAt);
     assert.equal(h.own.ownerOf('conversation:mine'), KID);
     assert.equal(h.own.groupOf('conversation:mine'), 'family');
-    assert.equal(h.own.may(UNCLE, 'conversation:mine', 'r'), true, 'its gifts too');
+    assert.equal(h.own.may(AUNT, 'conversation:mine', 'w'), true, 'its access group at its level');
+    assert.equal(h.own.may(UNCLE, 'conversation:mine', 'r'), false, 'a gift besides went with the archive, as before');
+    assert.equal(h.grants.rightsOf(`person:${KID}`, 'conversation:mine'), 'rwx', 'its owner\'s line again');
     /* Archived again, then ANOTHER conversation made by that name: nobody's but its maker's. */
     h.conversations.remove('mine'); h.own.gone('conversation:mine', record.createdAt);
     const other = { name: 'mine', createdAt: '2026-12-01T00:00:00.000Z', memoryMb: 512 };
@@ -503,4 +508,49 @@ test('the sharing ceiling: a member\'s own conversation never holds more of an a
     assert.equal(h.resources.raw.get('photos').attachments.work, 'write');
     assert.equal(h.resources.raw.get('bank').attachments.mine, undefined, 'its owner has nothing of it: detached');
     assert.deepEqual(h.secrets.list().find((k) => k.name === 'MODEL_KEY').conversations, ['work'], 'a key its owner may not use: off');
+});
+
+/* AUDIT 1 (#431, 09-12): a going back to the release before, and forward again. */
+test('audit 1: the owner\'s line of a conversation is kept and written in step (import, made by a member, chown), so the release before still reads it', async (t) => {
+    const h = home(t, { data: { conversations: [{ name: 'mine', owner: KID }, { name: 'den' }], folders: [], keys: [] } });
+    h.grants.give(`person:${KID}`, 'conversation:mine', 'rwx');
+    h.own.importOnce();
+    assert.equal(h.grants.rightsOf(`person:${KID}`, 'conversation:mine'), 'rwx', 'not dropped by the import');
+    h.own.adopt('conversation:den', AUNT);
+    assert.equal(h.grants.rightsOf(`person:${AUNT}`, 'conversation:den'), 'rwx', 'made by a member: its line');
+    h.people.setQuota(UNCLE, { mb: 4096, diskGb: 50, cpus: 4 });
+    await h.own.setOwner('conversation:den', UNCLE, { actor: ADMIN });
+    assert.equal(h.grants.rightsOf(`person:${AUNT}`, 'conversation:den'), '', 'the one before: its line taken');
+    assert.equal(h.grants.rightsOf(`person:${UNCLE}`, 'conversation:den'), 'rwx');
+    assert.equal(h.conversations.raw.get('den').owner, UNCLE, 'and its field');
+});
+
+test('audit 1: what an older release changed since the last start is taken in at the next one -- never a right lost, nothing detached', async (t) => {
+    const h = home(t, { data: { conversations: [{ name: 'mine', owner: KID }, { name: 'b', owner: AUNT }], folders: [], keys: [] } });
+    h.grants.give(`person:${KID}`, 'conversation:mine', 'rwx'); h.grants.give(`person:${AUNT}`, 'conversation:b', 'rwx');
+    h.people.setQuota(UNCLE, { mb: 4096, diskGb: 50, cpus: 4 });
+    h.own.importOnce();
+    /* The release before, meanwhile: the kid makes a folder and a key of its own (their fields only) and attaches
+       them; an administrator gives "b" to the uncle (its field and lines); and restricts the kid on its own. */
+    h.resources.raw.set('docs', { name: 'docs', type: 'folder', createdAt: '2026-12-02T00:00:00.000Z', owner: KID, attachments: { mine: 'write' } });
+    h.secrets.raw.set('MY_KEY', { name: 'MY_KEY', createdAt: '2026-12-02T00:00:00.000Z', owner: KID });
+    h.secrets.attach('mine', 'MY_KEY', true);
+    h.conversations.raw.get('b').owner = UNCLE; h.grants.take(`person:${AUNT}`, 'conversation:b'); h.grants.give(`person:${UNCLE}`, 'conversation:b', 'rwx');
+    h.grants.give(`person:${KID}`, 'conversation:mine', 'r');
+    /* Forward again. */
+    const told = [];
+    const again = new Ownership({ path: join(h.dir, 'ownership.json'), grants: h.grants, people: h.people, accounts: () => ACCOUNTS.map((email) => ({ email })), tell: (a, b) => told.push(`${a}: ${b}`) });
+    const types = declareCoreTypes(again, { conversations: h.conversations, resources: h.resources, secrets: h.secrets, people: h.people, grants: h.grants });
+    const done = again.importOnce();
+    assert.equal(done.caught.length, 4);
+    assert.match(told.join('\n'), /older release/);
+    assert.equal(again.ownerOf('folder:docs'), KID);
+    assert.equal(again.ownerOf('secret:MY_KEY'), KID);
+    assert.equal(again.ownerOf('conversation:b'), UNCLE);
+    assert.equal(again.owns(AUNT, 'conversation:b'), false);
+    assert.equal(again.rightsOf(KID, 'conversation:mine'), 'r', 'its restriction kept');
+    await types.reconcileAll();
+    assert.equal(h.resources.raw.get('docs').attachments.mine, 'write', 'nothing detached');
+    assert.deepEqual(h.secrets.list().find((k) => k.name === 'MY_KEY').conversations, ['mine']);
+    assert.deepEqual(again.importOnce().caught, [], 'once');
 });

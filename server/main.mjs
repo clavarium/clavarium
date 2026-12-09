@@ -449,7 +449,7 @@ export async function startHome({ port, host, dataDir, mntDir = dataDir, gitRese
         /* Its own conversations (the registry says it owns them: no line of the table) and those given to it. */
         const merged = () => {
             const by = new Map();
-            for (const name of ownership.ownedBy(email, 'conversation')) by.set(name, { asset: `conversation:${name}`, type: 'conversation', name, rights: 'rwx' });
+            for (const name of ownership.ownedBy(email, 'conversation')) by.set(name, { asset: `conversation:${name}`, type: 'conversation', name, rights: ownership.rightsOf(email, `conversation:${name}`) });
             for (const s of subjects()) for (const g of grants.of(s, 'conversation')) { const was = by.get(g.name); by.set(g.name, { ...g, rights: [...'rwx'].filter((r) => (was?.rights ?? '').includes(r) || g.rights.includes(r)).join('') }); }
             return [...by.values()];
         };
@@ -468,7 +468,8 @@ export async function startHome({ port, host, dataDir, mntDir = dataDir, gitRese
             conversationOf: (wanted) => { const m = mine(); if (wanted === undefined || wanted === '') return m[0]; return m.includes(wanted) ? wanted : undefined; },
             /* ITS OWN CONVERSATIONS (29-11): the memory an administrator lets them take together, and what they take. */
             quota: () => team.people?.quotaOf?.(email) ?? { mb: 0, diskGb: 0, cpus: 0 },
-            used: () => all.list().filter((c) => ownership.owns(email, `conversation:${c.name}`)).reduce((n, c) => ({ mb: n.mb + (c.memoryMb ?? 0), diskGb: n.diskGb + (c.diskGb ?? 0), cpus: n.cpus + (c.cpus ?? 1) }), { mb: 0, diskGb: 0, cpus: 0 }),
+            /* Counted by its owner as the point of use reads it: a damaged registry reads the old field (never none). */
+            used: () => all.list().filter((c) => ownership.ownerAtUse(`conversation:${c.name}`) === email).reduce((n, c) => ({ mb: n.mb + (c.memoryMb ?? 0), diskGb: n.diskGb + (c.diskGb ?? 0), cpus: n.cpus + (c.cpus ?? 1) }), { mb: 0, diskGb: 0, cpus: 0 }),
             /* Made by it: its owner, in the registry (never a line of the table). */
             own: (name) => ownership.adopt(`conversation:${name}`, email),
         };
@@ -574,7 +575,11 @@ export async function startHome({ port, host, dataDir, mntDir = dataDir, gitRese
     const assetTypes = declareCoreTypes(ownership, { conversations: all, resources: folders, secrets, people, grants, guide: () => guide,
         tell: (title, body) => { try { void alerts?.tell?.({ title, body })?.catch?.(() => {}); } catch { /* said in the log */ } console.error(`access: ${title}: ${body}`); } });
     ownership.useEvents(events);
-    { const done = ownership.importOnce(); if (done.taken || done.dropped || done.cleared.length) console.log(`ownership: ${done.taken} owners and groups taken in, ${done.dropped} owner lines dropped, ${done.cleared.length} cleared`); }
+    if (team) team.assetTypes = assetTypes;
+    /* Taken in at every start (the first time, and what an older release changed since): before anything reconciles. */
+    { const done = ownership.importOnce(); if (done.taken || done.caught.length || done.cleared.length) console.log(`ownership: ${done.taken} owners and groups taken in, ${done.caught.length} older changes caught up, ${done.cleared.length} cleared`); }
+    /* What the sharing ceiling will cut (a member's own conversation holding more than its owner may): said once. */
+    { const over = assetTypes.overCeiling(); if (over.length) { const text = over.map((o) => `${o.asset} on ${o.conversation} (${o.holds} → ${o.may})`).join('; '); try { void alerts?.tell?.({ title: 'Some attachments go past their conversation\'s owner', body: `At the next change of access they are brought down to what the owner may have: ${text}. Give it to the owner to keep them.` })?.catch?.(() => {}); } catch { /* said in the log */ } console.error(`access: past the ceiling: ${text}`); } }
     /* A key: its owner is the registry's; a member's key written over by an administrator is no longer its; a key
        gone takes its line; and a key reaches a machine only while the conversation's owner may use it. */
     secrets.owned = (name) => ownership.ownerOf(`secret:${name}`) ?? undefined;

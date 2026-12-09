@@ -8661,7 +8661,7 @@
             }
             box.append(el('p', 'hint', uiSaid('set-who-others', 'Others: no access')));
             /* In plain words: who has what. */
-            const parts = [`${got.owner ? got.owner.split('@')[0] : uiSaid('set-who-admins', 'The administrators')} (${uiSaid('set-who-all', 'all')})`];
+            const parts = [`${got.owner ? got.owner.split('@')[0] : uiSaid('set-who-admins', 'The administrators')} (${got.ownerLevel ? nameOfLevel(got.ownerLevel) : uiSaid('set-who-all', 'all')})`];
             if (got.group) parts.push(`${got.group} (${nameOfLevel(got.groupLevel)})`);
             for (const e of got.entries) parts.push(`${e.name.split('@')[0]} (${nameOfLevel(e.level)})`);
             said.textContent = parts.join(' · ');
