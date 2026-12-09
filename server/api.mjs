@@ -1035,6 +1035,8 @@ export async function handleApi(request, response, conversations, headers, resou
             const email = decodeURIComponent(roleOf[1]).trim().toLowerCase();
             if (email === identity) throw new Refusal(409, 'You cannot change your own role: ask another administrator.');
             const changed = team.people.setRole(email, String(body.role ?? ''));
+            /* Made a member: what its own conversations hold comes down to what it may have (the ceiling). */
+            if (team.people.roleOf(email) === 'member') await ownership?.reconcileAll();
             /* Made an administrator: what it was given as a member is forgotten, not given back if it is a member again (audit 13). */
             if (team.people.roleOf(email) === 'admin') team.grants?.forgetSubject(`person:${email}`);
             return send(200, { operators: changed }), true;
@@ -1484,7 +1486,10 @@ export async function handleApi(request, response, conversations, headers, resou
             if (erased) { tethers?.forgetConversation?.(decodeURIComponent(action[1])); binders?.forgetConversation?.(decodeURIComponent(action[1])); annotations?.forget(decodeURIComponent(action[1])); }
         };
         const erased = action[2] === 'erase';
-        try { await conversations[action[2]](decodeURIComponent(action[1])); } finally { if (action[2] !== 'sleep') { action[2] = 'archive'; forget(); } }
+        /* Its name held while it goes (memberCreate): nothing of it -- its thread, its wake-ups -- passes to a new one. */
+        const going = action[2] !== 'sleep' ? decodeURIComponent(action[1]) : null;
+        if (going) (conversations.leaving ??= new Set()).add(going);
+        try { await conversations[action[2]](decodeURIComponent(action[1])); } finally { if (action[2] !== 'sleep') { action[2] = 'archive'; try { forget(); } finally { conversations.leaving?.delete(going); } } }
         return send(200, { ok: true }), true;
     } catch (error) {
         /* A git failure also says which (`kind`), and an fsck id the owner may waive (`offer`). */

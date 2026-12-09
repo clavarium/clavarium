@@ -308,7 +308,7 @@ export async function memberCreate({ conversations, talk, person, body, kept = (
        read its room could not be counted, nor the new one made its own (ownership.mjs). */
     if (person.registryDamaged?.()) throw new Refusal(503, 'Conversations cannot be made just now: the file of who owns what must be repaired first.');
     /* A name still holding what an archived conversation was given (accesses, lists, rights): never taken. */
-    const held = (id) => Boolean(kept(id) || person.kept?.(id));
+    const held = (id) => Boolean(kept(id) || person.kept?.(id) || conversations.leaving?.has(id));
     const quota = person.quota();
     if (!(quota.mb > 0)) throw new Refusal(403, 'An administrator has not let you make conversations.');
     const tool = conversations.tools().find((t) => t.id === body.tool);

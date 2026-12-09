@@ -449,10 +449,10 @@ export async function startHome({ port, host, dataDir, mntDir = dataDir, gitRese
         const subject = `person:${email}`;
         /* Its own grants and its groups' (#431 step 3): the union, right by right, read at each call. */
         const subjects = () => [subject, ...(team.people?.groupsOf?.(email) ?? []).map((g) => `group:${g}`)];
-        /* Its own conversations (the registry says it owns them: no line of the table) and those given to it. */
+        /* What it was given, as the table says -- its own conversations by their owner's line (taken by an
+           administrator, the conversation leaves its list, as always). */
         const merged = () => {
             const by = new Map();
-            for (const name of ownership.ownedBy(email, 'conversation')) by.set(name, { asset: `conversation:${name}`, type: 'conversation', name, rights: ownership.rightsOf(email, `conversation:${name}`) });
             for (const s of subjects()) for (const g of grants.of(s, 'conversation')) { const was = by.get(g.name); by.set(g.name, { ...g, rights: [...'rwx'].filter((r) => (was?.rights ?? '').includes(r) || g.rights.includes(r)).join('') }); }
             return [...by.values()];
         };

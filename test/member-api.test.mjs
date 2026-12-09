@@ -637,3 +637,38 @@ test('audit 4: a conversation or a key an administrator makes with an owner is t
     assert.equal((await (await b.as(OWNER, '/api/assets/secret/KID_KEY/access')).json()).owner, KID);
     await settled(b);
 });
+
+/* AUDIT 5 (#431, 09-12). */
+test('audit 5: made a member again, what its own conversations hold comes down to what it may have, at once', async (t) => {
+    const b = await bench(t, ROLES);
+    await b.as(OWNER, `/api/operators/${encodeURIComponent(KID)}/quota`, { body: { mb: 2048, diskGb: 20, cpus: 2 } });
+    assert.equal((await b.as(KID, '/api/conversations', { body: { title: 'Mine', tool: 'shell', memoryMb: 1024 } })).status, 201);
+    await settled(b);
+    assert.equal((await b.as(OWNER, `/api/operators/${encodeURIComponent(KID)}/role`, { body: { role: 'admin' } })).status, 200);
+    assert.equal((await b.as(OWNER, '/api/conversations/mine/resources', { body: { resource: 'bank', access: 'write' } })).status, 200, 'its owner an administrator: no ceiling');
+    assert.equal((await b.as(OWNER, `/api/operators/${encodeURIComponent(KID)}/role`, { body: { role: 'member' } })).status, 200);
+    assert.equal((await (await b.as(OWNER, '/api/resources')).json()).find((r) => r.name === 'bank').attachments.mine, undefined, 'taken off');
+});
+
+test('audit 5: its own conversation leaves a member\'s list when an administrator takes its line, as before', async (t) => {
+    const b = await bench(t, ROLES);
+    await b.as(OWNER, `/api/operators/${encodeURIComponent(KID)}/quota`, { body: { mb: 2048, diskGb: 20, cpus: 2 } });
+    assert.equal((await b.as(KID, '/api/conversations', { body: { title: 'Mine', tool: 'shell', memoryMb: 1024 } })).status, 201);
+    await settled(b);
+    assert.deepEqual((await (await b.as(KID, '/api/conversations')).json()).map((c) => c.name), ['mine']);
+    assert.equal((await b.as(OWNER, `/api/operators/${encodeURIComponent(KID)}/take`, { body: { conversation: 'mine' } })).status, 200);
+    assert.deepEqual((await (await b.as(KID, '/api/conversations')).json()).map((c) => c.name), []);
+    assert.deepEqual((await (await b.as(OWNER, '/api/operators')).json()).operators.find((o) => o.email === KID).given, [{ name: 'mine', rights: '', owned: true }], 'the Members page still shows it, to give it back');
+});
+
+test('audit 5: a name is held while its archive or deletion still runs: a member\'s new conversation never takes it', async () => {
+    const { memberCreate } = await import('../server/door.mjs');
+    const made = [];
+    const conversations = { leaving: new Set(['notes']), list: () => [], tools: () => [{ id: 'shell', label: 'Shell', memoryMb: 512 }], admit: async () => {}, create: (c) => { made.push(c.name); return { ...c }; } };
+    const person = { email: KID, still: () => true, quota: () => ({ mb: 4096, diskGb: 40, cpus: 4 }), used: () => ({ mb: 0, diskGb: 0, cpus: 0 }), own: () => {} };
+    const out = await memberCreate({ conversations, person, body: { title: 'notes', tool: 'shell' } });
+    assert.notEqual(out.name, 'notes');
+    const api = readFileSync(new URL('../server/api.mjs', import.meta.url), 'utf8');
+    assert.match(api, /\(conversations\.leaving \?\?= new Set\(\)\)\.add\(going\)/);
+    assert.match(api, /finally \{ conversations\.leaving\?\.delete\(going\); \}/);
+});
