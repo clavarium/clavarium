@@ -306,7 +306,7 @@ export async function handleApi(request, response, conversations, headers, resou
         if (!team?.people) throw new Refusal(409, 'Owners and groups need accounts: this server has none.');
         if (hit.kind === 'new') {
             if (hit.what === 'owner') { if (!ownership.mayChown(actor)) throw new Refusal(403, 'Only an administrator changes an owner.'); return send(200, await ownership.setOwner(asset, String(body.owner ?? ''), { actor })); }
-            if (hit.what === 'group') return send(200, await ownership.setGroup(asset, String(body.group ?? ''), body.level === undefined ? undefined : String(body.level), { actor }));
+            if (hit.what === 'group') return send(200, await ownership.setGroup(asset, String(body.group ?? ''), body.level === undefined ? undefined : String(body.level), { actor, confirm: body.confirm === true }));
             const subject = typeof body.subject === 'string' ? body.subject.trim() : body.email ? `person:${body.email}` : '';
             const clean = subject.startsWith('person:') ? `person:${subject.slice(7).trim().toLowerCase()}` : subject;
             return send(200, await ownership.setEntry(asset, clean, String(body.level ?? ''), { actor, confirm: body.confirm === true }));
@@ -316,18 +316,18 @@ export async function handleApi(request, response, conversations, headers, resou
             : hit.type === 'secret' ? (body.use === true ? 'x' : '') : (body.access === 'write' ? 'rw' : body.access === 'read' ? 'r' : '');
         const level = ownership.levelOfLetters(hit.type, letters)?.id ?? 'none';
         if (hit.what === 'owner') { const done = await ownership.setOwner(asset, String(body.owner ?? ''), { actor }); return send(200, { ok: true, owner: done.owner ?? null }); }
-        if (hit.what === 'group') { const done = await ownership.setGroup(asset, String(body.group ?? ''), level, { actor }); return send(200, { ok: true, group: done.group, rights: done.rights }); }
+        if (hit.what === 'group') { const done = await ownership.setGroup(asset, String(body.group ?? ''), level, { actor, confirm: body.confirm === true }); return send(200, { ok: true, group: done.group, rights: done.rights }); }
         const email = String(body.email ?? '').trim().toLowerCase();
         if (!team.list().some((o) => o.email === email)) throw new Refusal(404, 'No such account.');
-        await ownership.setEntry(asset, `person:${email}`, level, { actor, confirm: true });
+        await ownership.setEntry(asset, `person:${email}`, level, { actor, confirm: body.confirm === true });
         return send(200, { ok: true });
     };
     /* The old ways to give a conversation to a member or a group: the same entries, through the same code. */
-    const giveEntry = async (asset, subject, letters) => {
+    const giveEntry = async (asset, subject, letters, confirm = false) => {
         if (!ownership) { if (letters) team.grants.give(subject, asset, letters); else team.grants.take(subject, asset); team.people.changed?.(); return; }
         const level = ownership.levelOfLetters(asset.split(':')[0], letters)?.id ?? 'none';
-        if (subject.startsWith('group:') && ownership.groupOf(asset) === subject.slice(6)) { await ownership.setGroup(asset, subject.slice(6), level, { actor: identity }); return; }
-        await ownership.setEntry(asset, subject, level, { actor: identity, confirm: true });
+        if (subject.startsWith('group:') && ownership.groupOf(asset) === subject.slice(6)) { await ownership.setGroup(asset, subject.slice(6), level, { actor: identity, confirm }); return; }
+        await ownership.setEntry(asset, subject, level, { actor: identity, confirm });
     };
     /* WHAT A MEMBER HAS OF CONVERSATIONS, for the Members page: its lines, and its own conversations (marked `owned`)
        at what it has of them -- never left out, so never offered again as one to share. */
@@ -374,7 +374,8 @@ export async function handleApi(request, response, conversations, headers, resou
             const m = request.member;
             if (query.get('r') === WORK_TAB) {
                 const c = conversations.list().find((x) => x.name === query.get('c'));
-                if (!c || !m.rightsOn(m.key, c.name).includes('x')) throw new Refusal(403, 'This conversation\'s files are not yours.');
+                /* Its owner always reaches its work (its line narrowed to the chat or not), as before; else its terminal. */
+                if (!c || !(ownership?.owns(m.email, `conversation:${c.name}`) || m.rightsOn(m.key, c.name).includes('x'))) throw new Refusal(403, 'This conversation\'s files are not yours.');
             } else {
                 /* Its own folder, or one given to it or to one of its groups (#431): reading needs r, writing w. */
                 const has = m.folderRights(query.get('r') ?? '');
@@ -704,7 +705,7 @@ export async function handleApi(request, response, conversations, headers, resou
             /* WHO HAS ACCESS TO ONE THING (#431): one route for every type (and the old ones, one release), ownership.mjs. */
             if (ownership && assetRoute()) return await accessRoute(), true;
             if (pathname === '/api/groups' && team?.people) return send(200, { groups: team.people.groups().map((g) => ({ ...g, given: team.grants?.of(`group:${g.name}`, 'conversation').map((x) => ({ name: x.name, rights: x.rights })) ?? [] })) }), true;
-            if (pathname === '/api/operators') return send(200, team ? { operators: team.list().map((o) => ({ ...o, role: team.people?.roleOf(o.email) ?? 'admin', ...(team.people?.roleOf(o.email) === 'member' ? { given: givenTo(o.email), quota: team.people?.quotaOf?.(o.email) ?? null } : {}) })), me: identity, defaultRole: team.people?.defaultRole?.() ?? 'admin' } : { local: true }), true;
+            if (pathname === '/api/operators') return send(200, team ? { operators: team.list().map((o) => ({ ...o, role: team.people?.roleOf(o.email) ?? 'admin', ...(team.people?.roleOf(o.email) === 'member' ? { given: givenTo(o.email), quota: team.people?.quotaOf?.(o.email) ?? null } : {}) })), me: identity, defaultRole: team.people?.defaultRole?.() ?? 'admin', ...(ownership && ownership.mode !== 'registry' ? { accessMode: ownership.mode } : {}) } : { local: true }), true;
             if (pathname === '/api/binder/people' && binders) return send(200, { people: binders.people(identity), changes: `${BOOT}:${binders.changes()}` }), true;
             if (pathname === '/api/certificate' && certificate) return send(200, await certificate.about({ fresh: query.get('fresh') === '1' })), true;
             /* This server's disk and memory (capacity.mjs): everything for Settings; only whether it is high for the list. */
@@ -1047,7 +1048,7 @@ export async function handleApi(request, response, conversations, headers, resou
             const name = String(body.conversation ?? '');
             if (!conversations.list().some((c) => c.name === name)) throw new Refusal(404, 'No such conversation.');
             const rights = giving[2] === 'take' ? '' : `${body.chat === 'write' ? 'rw' : body.chat === 'read' ? 'r' : ''}${body.terminal === true ? 'x' : ''}`;
-            await giveEntry(`conversation:${name}`, `person:${email}`, rights);
+            await giveEntry(`conversation:${name}`, `person:${email}`, rights, body.confirm === true);
             return send(200, { given: givenTo(email) }), true;
         }
         /* CHOWN, CHGRP, ENTRIES (#431): one route for every type, and the old ones as aliases (ownership.mjs). */
@@ -1079,7 +1080,7 @@ export async function handleApi(request, response, conversations, headers, resou
             if (!conversations.list().some((c) => c.name === name)) throw new Refusal(404, 'No such conversation.');
             const rights = grouped[2] === 'take' ? '' : `${body.chat === 'write' ? 'rw' : body.chat === 'read' ? 'r' : ''}${body.terminal === true ? 'x' : ''}`;
             /* An alias of the entries (ownership.mjs, setEntry): one code for every way a right is given. */
-            await giveEntry(`conversation:${name}`, `group:${g}`, rights);
+            await giveEntry(`conversation:${name}`, `group:${g}`, rights, body.confirm === true);
             return send(200, { given: team.grants.of(`group:${g}`, 'conversation').map((x) => ({ name: x.name, rights: x.rights })) }), true;
         }
         /* The memory a member's own conversations may take together (29-11): 0, it makes none. */

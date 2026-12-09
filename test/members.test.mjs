@@ -201,7 +201,7 @@ test('a member sees what it was given and nothing else: its chat, its terminal, 
     assert.equal((await b.as(KID, '/m/api/files?c=work&r=photos&p=')).status, 404);
     assert.equal(await b.terminal(KID, '/m/terminal?c=work'), 'refused');
     /* Its terminal too. */
-    assert.equal((await b.as(OWNER, `/api/operators/${KID}/give`, { body: { conversation: 'family', chat: 'write', terminal: true } })).status, 200);
+    assert.equal((await b.as(OWNER, `/api/operators/${KID}/give`, { body: { conversation: 'family', chat: 'write', terminal: true, confirm: true } })).status, 200);
     assert.equal(await b.terminal(KID, '/m/terminal?c=family'), 'opened');
     assert.equal(await b.terminal(KID, '/m/terminal'), 'refused', 'never guessed: named only');
     /* Another member was given nothing of it. */
@@ -217,7 +217,7 @@ test('a member sees what it was given and nothing else: its chat, its terminal, 
 test('each level, by the server: read only cannot write, the chat is not the terminal, the terminal is not the chat; folders by the conversation only', async (t) => {
     const b = await bench(t, { roles: { admins: [OWNER, AUNT], members: [KID] } });
     assert.equal((await b.as(OWNER, '/api/conversations/family/talk', { body: { on: true } })).status, 200);
-    const give = (rights) => b.as(OWNER, `/api/operators/${KID}/give`, { body: { conversation: 'family', chat: rights.includes('w') ? 'write' : rights.includes('r') ? 'read' : null, terminal: rights.includes('x') } });
+    const give = (rights) => b.as(OWNER, `/api/operators/${KID}/give`, { body: { conversation: 'family', chat: rights.includes('w') ? 'write' : rights.includes('r') ? 'read' : null, terminal: rights.includes('x'), confirm: true } });
     /* Read only. */
     await give('r');
     assert.equal((await b.as(KID, '/m/api/conversations/family/talk?c=family')).status, 200);
@@ -251,7 +251,7 @@ test('each level, by the server: read only cannot write, the chat is not the ter
 
 test('a terminal held when its right goes, or when its administrator is made a member, ends at once', async (t) => {
     const b = await bench(t, { roles: { [KID]: 'member' } });
-    await b.as(OWNER, `/api/operators/${KID}/give`, { body: { conversation: 'family', terminal: true } });
+    await b.as(OWNER, `/api/operators/${KID}/give`, { body: { conversation: 'family', terminal: true, confirm: true } });
     const held = (who, path) => new Promise((done) => {
         const ws = new WebSocket(`${b.base.replace('http', 'ws')}${path}`, { headers: { origin: ORIGIN, 'x-forwarded-email': who } });
         ws.on('open', () => done(ws)); ws.on('error', () => done(null));
@@ -457,7 +457,7 @@ test('audit 11-12: the form one dev build (0.2.526-next.1) wrote is not guessed:
         assert.deepEqual([p.roleOf(OWNER), p.roleOf(AUNT), p.roleOf(KID)], ['admin', 'member', 'member'], 'never locked out, nobody promoted');
     } finally { rmSync(dir, { recursive: true, force: true }); }
     const b = await bench(t, { roles: { admins: [OWNER, AUNT], members: [KID] } });
-    await b.as(OWNER, `/api/operators/${KID}/give`, { body: { conversation: 'family', terminal: true } });
+    await b.as(OWNER, `/api/operators/${KID}/give`, { body: { conversation: 'family', terminal: true, confirm: true } });
     const r = await new Promise((done) => {
         const req = http.request(new URL('/m/api/files/import?c=family&r=photos&p=&name=late.txt', b.base), { method: 'POST', headers: { origin: ORIGIN, 'x-forwarded-email': KID, 'content-type': 'application/octet-stream' } }, (res) => { let s = ''; res.on('data', (c) => { s += c; }); res.on('end', () => done({ status: res.statusCode, body: s })); });
         req.write('late ');
@@ -469,7 +469,7 @@ test('audit 11-12: the form one dev build (0.2.526-next.1) wrote is not guessed:
 
 test('audit 13: made an administrator, what it was given is forgotten (not back if it is a member again); an add that fails leaves no role and no file', async (t) => {
     const b = await bench(t, { roles: { admins: [OWNER, AUNT], members: [KID] } });
-    await b.as(OWNER, `/api/operators/${KID}/give`, { body: { conversation: 'family', chat: 'write', terminal: true } });
+    await b.as(OWNER, `/api/operators/${KID}/give`, { body: { conversation: 'family', chat: 'write', terminal: true, confirm: true } });
     await b.as(OWNER, `/api/operators/${KID}/role`, { body: { role: 'admin' } });
     await b.as(OWNER, `/api/operators/${KID}/role`, { body: { role: 'member' } });
     const kid = (await (await b.as(OWNER, '/api/operators')).json()).operators.find((o) => o.email === KID);

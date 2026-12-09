@@ -8498,8 +8498,19 @@
         const set = async (name, rights) => {
             $('operators-error').hidden = true;
             const body = { conversation: name, chat: rights.includes('w') ? 'write' : rights.includes('r') ? 'read' : null, terminal: rights.includes('x') };
-            try { await post(`${API}/operators/${encodeURIComponent(o.email)}/${rights ? 'give' : 'take'}`, body); }
-            catch (error) { $('operators-error').textContent = error.message; $('operators-error').hidden = false; }
+            const send = async (more) => {
+                try { await post(`${API}/operators/${encodeURIComponent(o.email)}/${rights ? 'give' : 'take'}`, { ...body, ...more }); }
+                catch (error) {
+                    $('operators-error').textContent = error.message; $('operators-error').hidden = false;
+                    /* Its terminal reaches keys or folders this one was not given: said, confirmed by a button. */
+                    if (error.kind === 'confirm-exposed') {
+                        const yes = el('button', 'danger', uiSaid('set-who-confirm', 'Give it anyway')); yes.type = 'button';
+                        yes.addEventListener('click', async () => { $('operators-error').hidden = true; await send({ confirm: true }); await paintOperators(); });
+                        $('operators-error').append(' ', yes);
+                    }
+                }
+            };
+            await send({});
             await paintOperators();
         };
         const level = (name, rights) => {
@@ -8555,6 +8566,8 @@
         if (got.defaultRole && !$('operators-role').dataset.touched) $('operators-role').value = got.defaultRole;
         $('operators-role').onchange = () => { $('operators-role').dataset.touched = '1'; };
         const rows = $('operators-rows'); rows.replaceChildren();
+        /* The file of who owns what, not in good order: said here, in one line. */
+        if (got.accessMode && $('operators-error').hidden) { $('operators-error').textContent = got.accessMode === 'damaged' ? uiSaid('set-access-damaged', 'Access file unreadable: members refused.') : uiSaid('set-access-legacy', 'Access file not written: owners cannot change.'); $('operators-error').hidden = false; }
         const act = async (path) => {
             $('operators-error').hidden = true;
             try { const r = await post(`${API}/operators/${encodeURIComponent(path[0])}/${path[1]}`, {}); if (r?.password) showPassword(r.email, r.password); }

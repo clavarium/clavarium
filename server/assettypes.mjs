@@ -55,7 +55,7 @@ export function declareCoreTypes(ownership, { conversations, resources, secrets,
     };
     /* A registry that cannot be read: nothing is changed on what cannot be trusted -- members are refused at the point
        of use instead (may(), a key's delivery). */
-    const trusted = () => ownership.mode !== 'damaged';
+    const trusted = () => { if (ownership.mode !== 'damaged') return true; ownership.reconcileSkipped(); return false; };
 
     /* A KEY TAKEN BACK: off every member's own conversation whose owner may no longer use it. */
     const reconcileKeys = async () => {

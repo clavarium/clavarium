@@ -620,6 +620,85 @@ test('audit 2: a key an administrator attached to a member\'s conversation is st
 
 test('audit 2: the ceiling\'s alert is said after the accounts are first read (main.mjs), not before', () => {
     const main = readFileSync(new URL('../server/main.mjs', import.meta.url), 'utf8');
-    assert.match(main, /team\.refresh\(\)\.then\(\(\) => sayCeiling\(\)/);
+    assert.match(main, /team\.refresh\(\)\.then\(async \(\) => \{\s*sayCeiling\(\);/);
     assert.equal(/overCeiling\(\)[^\n]*\n[^\n]*importOnce/.test(main), false);
+});
+
+/* AUDIT 3 (#431, 09-12). */
+test('audit 3: a terminal given through an access group asks to be confirmed too when it reaches what the group was not given', async (t) => {
+    const h = home(t, { data: { conversations: [{ name: 'den' }], folders: [], keys: [{ name: 'MODEL_KEY' }] } });
+    h.own.importOnce();
+    h.secrets.attach('den', 'MODEL_KEY', true);
+    await assert.rejects(h.own.setGroup('conversation:den', 'family', 'chat-terminal', { actor: ADMIN }), (e) => e.kind === 'confirm-exposed' && e.exposed.includes('secret:MODEL_KEY'));
+    assert.equal(h.own.groupOf('conversation:den'), null, 'nothing given before it is confirmed');
+    await h.own.setGroup('conversation:den', 'family', 'chat-terminal', { actor: ADMIN, confirm: true });
+    assert.equal(h.grants.rightsOf('group:family', 'conversation:den'), 'rwx');
+    await h.own.setGroup('conversation:den', 'family', 'chat', { actor: ADMIN });
+});
+
+test('audit 3: a reconcile skipped while the registry was damaged is kept on disk, and asked for at the next start in good order', async (t) => {
+    const h = home(t, { data: { conversations: [{ name: 'mine', owner: KID }], folders: [], keys: [{ name: 'K' }] } });
+    h.own.importOnce();
+    const good = readFileSync(join(h.dir, 'ownership.json'), 'utf8');
+    writeFileSync(join(h.dir, 'ownership.json'), 'broken'); writeFileSync(join(h.dir, 'ownership.json.bak'), 'broken');
+    const broken = new Ownership({ path: join(h.dir, 'ownership.json'), grants: h.grants, people: h.people, accounts: () => ACCOUNTS.map((email) => ({ email })), tell: () => {} });
+    const types = declareCoreTypes(broken, { conversations: h.conversations, resources: h.resources, secrets: h.secrets, people: h.people, grants: h.grants });
+    await types.reconcileAll();
+    assert.equal(broken.reconcilePending(), true);
+    /* Repaired, a new start. */
+    writeFileSync(join(h.dir, 'ownership.json'), good);
+    const fixed = new Ownership({ path: join(h.dir, 'ownership.json'), grants: h.grants, people: h.people, accounts: () => ACCOUNTS.map((email) => ({ email })), tell: () => {} });
+    declareCoreTypes(fixed, { conversations: h.conversations, resources: h.resources, secrets: h.secrets, people: h.people, grants: h.grants });
+    assert.equal(fixed.mode, 'registry');
+    assert.equal(fixed.reconcilePending(), true);
+    fixed.reconcileDone();
+    assert.equal(fixed.reconcilePending(), false);
+    const main = readFileSync(new URL('../server/main.mjs', import.meta.url), 'utf8');
+    assert.match(main, /ownership\.reconcilePending\(\)\) \{ await assetTypes\.reconcileAll\(\); ownership\.reconcileDone\(\); \}/);
+});
+
+test('audit 3: a conversation made again by a name: what the older one held (its keys, its folders) goes too', (t) => {
+    const h = home(t, { data: { conversations: [], folders: [], keys: [{ name: 'K' }] } });
+    h.own.importOnce();
+    h.grants.give('conversation:notes', 'secret:K', 'x');
+    h.grants.give('conversation:notes', 'folder:photos', 'rw');
+    h.conversations.add({ name: 'notes' }); h.own.created('conversation:notes', h.conversations.raw.get('notes').createdAt);
+    assert.deepEqual(h.grants.of('conversation:notes'), []);
+    /* And after an archive mark of another record. */
+    h.own.gone('conversation:notes', h.conversations.raw.get('notes').createdAt); h.conversations.remove('notes');
+    h.grants.give('conversation:notes', 'secret:K', 'x');
+    h.conversations.add({ name: 'notes', createdAt: '2027-01-01T00:00:00.000Z' }); h.own.created('conversation:notes', '2027-01-01T00:00:00.000Z');
+    assert.deepEqual(h.grants.of('conversation:notes'), []);
+});
+
+test('audit 3: the import failing at a start is tried again when a change is asked; an account removed meanwhile leaves no owner in the old field', async (t) => {
+    if (process.getuid?.() === 0) return;
+    const h = home(t, { data: { conversations: [], folders: [{ name: 'photos', owner: KID }, { name: 'drawings' }], keys: [] } });
+    const ro = join(h.dir, 'ro'); mkdirSync(ro); chmodSync(ro, 0o500);
+    const own = new Ownership({ path: join(ro, 'ownership.json'), grants: h.grants, people: h.people, accounts: () => ACCOUNTS.map((email) => ({ email })), tell: () => {} });
+    declareCoreTypes(own, { conversations: h.conversations, resources: h.resources, secrets: h.secrets, people: h.people, grants: h.grants });
+    own.importOnce();
+    assert.equal(own.mode, 'legacy');
+    await own.accountRemoved(KID);
+    assert.equal(h.resources.raw.get('photos').owner, undefined, 'its old field cleared');
+    await assert.rejects(own.setOwner('folder:drawings', AUNT, { actor: ADMIN }), /free some room/);
+    chmodSync(ro, 0o700);
+    await own.setOwner('folder:drawings', AUNT, { actor: ADMIN });
+    assert.equal(own.mode, 'registry');
+    assert.equal(own.ownerOf('folder:drawings'), AUNT);
+    assert.equal(own.ownerOf('folder:photos'), null);
+});
+
+test('audit 3: an old field that cannot be written undoes the change (never undone the other way at the next start)', async (t) => {
+    const h = home(t, { data: { conversations: [], folders: [{ name: 'photos', owner: KID }], keys: [] } });
+    h.own.importOnce();
+    const write = h.resources.setOwner;
+    h.resources.setOwner = () => { throw new Error('no room left on the disk'); };
+    await assert.rejects(h.own.setOwner('folder:photos', AUNT, { actor: ADMIN }), /Not changed/);
+    h.resources.setOwner = write;
+    assert.equal(h.own.ownerOf('folder:photos'), KID);
+    assert.equal(h.resources.raw.get('photos').owner, KID);
+    const again = new Ownership({ path: join(h.dir, 'ownership.json'), grants: h.grants, people: h.people, accounts: () => ACCOUNTS.map((email) => ({ email })) });
+    declareCoreTypes(again, { conversations: h.conversations, resources: h.resources, secrets: h.secrets, people: h.people, grants: h.grants });
+    assert.deepEqual(again.importOnce().caught, []);
 });

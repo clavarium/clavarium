@@ -49,7 +49,8 @@ const settled = async (b) => {
     }
 };
 const ROLES = { roles: { [KID]: 'member', [AUNT]: 'member' } };
-const give = (b, who, conversation, chat, terminal = false) => b.as(OWNER, `/api/operators/${encodeURIComponent(who)}/give`, { body: { conversation, chat, terminal } });
+/* (The folders of these benches are attached to their conversations: a terminal given is confirmed, as the page does.) */
+const give = (b, who, conversation, chat, terminal = false) => b.as(OWNER, `/api/operators/${encodeURIComponent(who)}/give`, { body: { conversation, chat, terminal, ...(terminal ? { confirm: true } : {}) } });
 
 test('its list on the common route: only what it was given, as the list draws it, nothing of the server', async (t) => {
     const b = await bench(t, ROLES);
@@ -442,7 +443,7 @@ test('#431 transverse: attaching needs the member\'s own right for that level (r
     const access = await (await b.as(OWNER, '/api/assets/conversation/mine/access')).json();
     assert.equal(access.owner, KID); assert.deepEqual(access.entries, []);
     /* An administrator attaching to a conversation shared with someone: who will reach it, in the answer. */
-    await b.as(OWNER, `/api/operators/${encodeURIComponent(AUNT)}/give`, { body: { conversation: 'work', chat: 'write', terminal: true } });
+    await b.as(OWNER, `/api/operators/${encodeURIComponent(AUNT)}/give`, { body: { conversation: 'work', chat: 'write', terminal: true, confirm: true } });
     const done = await (await b.as(OWNER, '/api/conversations/work/resources', { body: { resource: 'photos', access: 'read' } })).json();
     assert.deepEqual(done.reach, { chat: [AUNT], terminal: [AUNT] });
 });
@@ -570,4 +571,45 @@ test('audit 2: a member attaching to its own conversation what someone else reac
     /* Given to the aunt too: no longer anyone it would reach by the back door. */
     await b.as(OWNER, '/api/resources/photos/person', { body: { email: AUNT, access: 'write' } });
     assert.equal((await b.as(KID, '/api/conversations/mine/resources', { body: { resource: 'photos', access: 'write' } })).status, 200);
+});
+
+/* AUDIT 3 (#431, 09-12). */
+test('audit 3: every way a terminal is given asks to be confirmed when it reaches a key or folder not given -- Members, Groups, the old alias, chgrp', async (t) => {
+    const b = await bench(t, ROLES);
+    /* "family" holds the photos folder (the bench); the kid and the aunt were given neither. */
+    await b.as(OWNER, '/api/groups', { body: { name: 'fam', people: [KID] } });
+    for (const [path, body, method] of [
+        [`/api/operators/${encodeURIComponent(KID)}/give`, { conversation: 'family', chat: 'write', terminal: true }],
+        ['/api/groups/fam/give', { conversation: 'family', chat: 'write', terminal: true }],
+        ['/api/conversations/family/person', { email: AUNT, chat: 'write', terminal: true }],
+        ['/api/assets/conversation/family/group', { group: 'fam', level: 'chat-terminal' }, 'PUT']]) {
+        const r = await b.as(OWNER, path, { body, method });
+        assert.equal(r.status, 409, path);
+        const j = await r.json();
+        assert.equal(j.kind, 'confirm-exposed', path);
+        assert.match(j.error, /photos/);
+        assert.equal((await b.as(OWNER, path, { body: { ...body, confirm: true }, method })).status, 200, `${path} confirmed`);
+    }
+});
+
+test('audit 3: what ownership says at a start (a damaged registry) reaches the administrators\' devices', async (t) => {
+    const sent = [];
+    const dir = mkdtempSync(join(tmpdir(), 'clv-members-'));
+    mkdirSync(join(dir, 'ownership.json'));
+    writeFileSync(join(dir, 'alerts.json'), JSON.stringify([{ name: 'phone', endpoint: 'https://push.example.com/a', keys: { p256dh: 'BNcRdreALRFXTkOOUHK1EtK2wtaz5Ry4YfYCA_0QTpQtUbVlUls0VJXg7A8u-Ts1XbjhazAkj7I99e8QcYP7DkM', auth: 'tBHItJI5svbpez7KI4CCXg' } }]));
+    const server = await startHome({ port: 0, host: ['true'], dataDir: dir, operators: [OWNER, KID], publicOrigin: ORIGIN, alertSend: async (_to, payload) => { sent.push(JSON.parse(payload)); } });
+    t.after(() => { server.close(); rmSync(dir, { recursive: true, force: true }); });
+    for (let i = 0; i < 50 && !sent.length; i++) await new Promise((r) => { setTimeout(r, 20); });
+    assert.ok(sent.some((p) => /who owns what cannot be read/i.test(p.title)), JSON.stringify(sent));
+});
+
+test('audit 3: a conversation\'s owner reaches its work files with its line narrowed to the chat, as before', async (t) => {
+    const b = await bench(t, ROLES);
+    await b.as(OWNER, `/api/operators/${encodeURIComponent(KID)}/quota`, { body: { mb: 2048, diskGb: 20, cpus: 2 } });
+    assert.equal((await b.as(KID, '/api/conversations', { body: { title: 'Mine', tool: 'shell', memoryMb: 1024 } })).status, 201);
+    await settled(b);
+    assert.equal((await give(b, KID, 'mine', 'write')).status, 200);
+    const { WORK_TAB } = await import('../server/resources.mjs');
+    assert.notEqual((await b.as(KID, `/api/files?r=${encodeURIComponent(WORK_TAB)}&c=mine&p=`)).status, 403);
+    assert.equal((await b.as(AUNT, `/api/files?r=${encodeURIComponent(WORK_TAB)}&c=mine&p=`)).status, 403);
 });

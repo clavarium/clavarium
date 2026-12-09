@@ -37,7 +37,7 @@
  * KEPT where nothing half-written is ever read, as people.json: a new file renamed over the old one, the good one
  * kept as `.bak`.
  */
-import { readFileSync, writeFileSync, renameSync, existsSync, copyFileSync, mkdirSync } from 'node:fs';
+import { readFileSync, writeFileSync, renameSync, existsSync, copyFileSync, mkdirSync, rmSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { Refusal } from './conversations.mjs';
 
@@ -51,7 +51,7 @@ const split = (asset) => { const s = String(asset ?? ''); const i = s.indexOf(':
 const ordered = (letters) => [...ORDER].filter((r) => String(letters ?? '').includes(r)).join('');
 
 export class Ownership {
-    #path; #grants; #people; #accounts; #tell; #events;
+    #path; #grants; #people; #accounts; #tell; #events; #pendingMem = false;
     #types = new Map(); #lines = {}; #imported = new Set();
     /* 'legacy' (no registry yet, or it could not be written: the old fields are read), 'registry', 'damaged'. */
     #mode = 'legacy';
@@ -128,8 +128,19 @@ export class Ownership {
     }
     #writable() {
         if (this.#mode === 'damaged') throw new Refusal(503, 'The file of who owns what cannot be read: repair it first.');
-        if (this.#mode === 'legacy') throw new Refusal(503, 'Who owns what could not be written yet: try again in a moment.');
+        /* Not written at the start (a full disk, say): tried again now, once per change asked. */
+        if (this.#mode === 'legacy') this.importOnce();
+        if (this.#mode === 'legacy') throw new Refusal(503, 'Who owns what cannot be written on this server\'s disk: free some room, then try again.');
     }
+
+    /* A RECONCILE SKIPPED while the registry could not be read: kept on disk (beside it), so that the next start in
+       good order runs one, whatever was taken away meanwhile. */
+    reconcileSkipped() {
+        if (!this.#path) { this.#pendingMem = true; return; }
+        try { writeFileSync(`${this.#path}.reconcile`, `${new Date().toISOString()}\n`, { mode: 0o600 }); } catch { /* said by the damaged registry's alert */ }
+    }
+    reconcilePending() { return this.#path ? existsSync(`${this.#path}.reconcile`) : this.#pendingMem; }
+    reconcileDone() { if (!this.#path) { this.#pendingMem = false; return; } try { rmSync(`${this.#path}.reconcile`, { force: true }); } catch { /* tried again next start */ } }
 
     /* AT EVERY START: the types never imported are taken in (a version stamp, the list of types done); for those
        already imported, the old fields are compared with the registry -- they are written in step, so a difference
@@ -363,11 +374,18 @@ export class Ownership {
         const line = { owner: now.owner, group: now.group, ...change };
         const out = { ...(line.owner ? { owner: line.owner } : {}), ...(line.group ? { group: line.group } : {}) };
         const stamp = spec.stamp(thing); if (stamp && (out.owner || out.group)) out.since = stamp;
+        const before = { ...this.#lines };
         const lines = { ...this.#lines };
         if (out.owner || out.group) lines[asset] = out; else delete lines[asset];
         this.#save(lines, this.#imported);
-        /* The old fields, written in step (going back a release reads them); never read here again. */
-        for (const k of Object.keys(change)) { try { spec.mirror?.(name, k, change[k] || undefined); } catch (error) { this.#tell('An old field could not be written', `${asset} ${k}: ${error.message}`); } }
+        /* The old fields, written in step (going back a release reads them); never read here again. One that cannot be
+           written undoes the change -- the next start would take the old field for an older release's change. */
+        const tried = [];
+        try { for (const k of Object.keys(change)) { tried.push(k); spec.mirror?.(name, k, change[k] || undefined); } } catch (error) {
+            for (const k of tried) { try { spec.mirror?.(name, k, (k === 'owner' ? now.owner : now.group) || undefined); } catch { /* as it was on disk */ } }
+            try { this.#save(before, this.#imported); } catch { /* the stamp and the catch-up read the old field */ }
+            throw new Refusal(500, `Not changed: ${error.message}`);
+        }
         /* AND, FOR A CONVERSATION, ITS OWNER'S LINE: a change of owner takes it from the one before and gives the new
            member owner everything (as chown always did). */
         if (spec.ownerLine && 'owner' in change && change.owner !== now.owner) this.#ownerLine(asset, now.owner, out.owner ?? null);
@@ -409,6 +427,13 @@ export class Ownership {
             return { owner: o || null };
         });
     }
+    /* EVERY WAY A TERMINAL IS GIVEN (an entry, an access group): when it reaches folders or keys the subject was not
+       given, it is said and must be confirmed (409, kind confirm-exposed, the list). */
+    #confirmExposed(type, asset, subject, letters, confirm) {
+        if (type !== 'conversation' || confirm) return;
+        const exposed = this.exposedBy(split(asset)[1], subject, letters);
+        if (exposed.length) throw Object.assign(new Refusal(409, `Its terminal reaches what ${split(subject)[1]} was not given: ${exposed.map((a) => split(a)[1]).join(', ')}. Confirm to give it.`), { kind: 'confirm-exposed', exposed });
+    }
     /* A thing just made by a member: its owner at once (no quota: counted where it was made). */
     adopt(asset, owner) {
         const o = low(owner);
@@ -423,7 +448,7 @@ export class Ownership {
         try { this.#line(asset, { owner: null }); } catch (error) { this.#tell('An owner could not be cleared', `${asset}: ${error.message}`); }
     }
     /* CHGRP: its access group and that group's level, by name. A group there is, or none ('' takes its line too). */
-    setGroup(asset, group, levelId, { actor = '' } = {}) {
+    setGroup(asset, group, levelId, { actor = '', confirm = false } = {}) {
         return this.#queued(asset, async () => {
             this.#writable();
             const { type, spec } = this.#need(asset);
@@ -431,6 +456,7 @@ export class Ownership {
             if (g && !this.#subjectThere(`group:${g}`)) throw new Refusal(404, 'No such group.');
             const level = g ? this.level(type, levelId ?? spec.group) : this.level(type, 'none');
             if (!level) throw new Refusal(400, `A ${type} takes these levels: ${spec.levels.map((l) => l.id).join(', ')}.`);
+            if (g) this.#confirmExposed(type, asset, `group:${g}`, level.letters, confirm);
             const before = this.groupOf(asset); const beforeRights = before ? this.#grants.rightsOf(`group:${before}`, asset) : '';
             const keep = g && level.letters ? g : null;
             /* The table first (it refuses what a type does not take), then the registry; undone if that fails. */
@@ -464,10 +490,7 @@ export class Ownership {
                else's owner has everything already. */
             if (s === `person:${this.ownerOf(asset)}` && !spec.ownerLine) throw new Refusal(409, 'Its owner has everything already.');
             if (s === `group:${this.groupOf(asset)}`) throw new Refusal(409, 'This is its access group: set its level there.');
-            if (type === 'conversation' && !confirm) {
-                const exposed = this.exposedBy(split(asset)[1], s, level.letters);
-                if (exposed.length) throw Object.assign(new Refusal(409, `Its terminal reaches what ${split(s)[1]} was not given: ${exposed.map((a) => split(a)[1]).join(', ')}. Confirm to give it.`), { kind: 'confirm-exposed', exposed });
-            }
+            this.#confirmExposed(type, asset, s, level.letters, confirm);
             const before = this.#grants.rightsOf(s, asset);
             if (level.letters) this.#grants.give(s, asset, level.letters); else this.#grants.take(s, asset);
             await this.#after(asset);
@@ -497,13 +520,14 @@ export class Ownership {
         if (this.#mode !== 'registry') return;
         const line = this.#lines[asset];
         /* None kept for it: nothing given on an older thing of that name carries over. */
-        if (!line) { if (this.#grants?.on(asset)?.length) this.#grants.forgetAsset(asset); return; }
+        /* What an older conversation of that name held (keys, folders: lines whose SUBJECT it is) goes too. */
+        if (!line) { if (this.#grants?.on(asset)?.length) this.#grants.forgetAsset(asset); this.#grants?.forgetSubject(asset); return; }
         const lines = { ...this.#lines };
         let restored = null;
         let groupRights = '';
         let ownerRights = '';
         if ((line.since ?? undefined) === (stamp ?? undefined)) { if (!line.archived) return; const { archived: _a, groupRights: g, ownerRights: o, ...rest } = line; groupRights = g ?? ''; ownerRights = o ?? ''; if (rest.owner || rest.group) lines[asset] = rest; else delete lines[asset]; restored = rest; }
-        else { this.#grants?.forgetAsset(asset); delete lines[asset]; }
+        else { this.#grants?.forgetAsset(asset); this.#grants?.forgetSubject(asset); delete lines[asset]; }
         try { this.#save(lines, this.#imported); } catch (error) { this.#tell('An old owner could not be cleared', `${asset}: ${error.message}`); return; }
         /* The same one back: its owner's line in the table again (its gifts went with the archive). */
         if (restored?.owner && ownerRights && this.#types.get(split(asset)[0])?.ownerLine) this.#ownerLine(asset, null, restored.owner, ownerRights);
@@ -530,6 +554,8 @@ export class Ownership {
         for (const [type, spec] of this.#types) for (const t of spec.all() ?? []) {
             const asset = `${type}:${spec.nameOf(t)}`;
             if (this.#mode === 'registry' && this.ownerOf(asset) === e) { try { this.#line(asset, { owner: null }); } catch (error) { this.#tell('An owner could not be cleared', `${asset}: ${error.message}`); } }
+            /* Not written yet: its old field, so that a later import never hands it to a new account of that address. */
+            else if (this.#mode === 'legacy' && spec.stored && low(spec.stored(t)?.owner) === e) { try { spec.mirror?.(spec.nameOf(t), 'owner', undefined); } catch (error) { this.#tell('An owner could not be cleared', `${asset}: ${error.message}`); } }
         }
         this.#archivedWithout('owner', e);
         await this.reconcileAll();

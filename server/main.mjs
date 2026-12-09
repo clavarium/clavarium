@@ -432,8 +432,11 @@ export async function startHome({ port, host, dataDir, mntDir = dataDir, gitRese
     if (team) team.grants = grants;
     /* WHO OWNS WHAT, AND THE ONE DECISION (ownership.mjs, #431): an owner and an access group per asset, in one
        registry; may() for every type. Its types are declared below, once their stores are made. */
+    /* Said to the administrators: before the alerts are made (a damaged registry, an import), kept and sent once they are. */
+    const early = [];
+    let tellAdmins = (said) => { early.push(said); };
     const ownership = new Ownership({ path: `${dataDir}/ownership.json`, grants, people, accounts: () => team?.list() ?? [],
-        tell: (title, body) => { try { void alerts?.tell?.({ title, body, url: '/?open=settings&at=operators' })?.catch?.(() => {}); } catch { /* said in the log */ } console.error(`ownership: ${title}: ${body}`); } });
+        tell: (title, body) => { tellAdmins({ title, body, url: '/?open=settings&at=operators' }); console.error(`ownership: ${title}: ${body}`); } });
     ownership.useChanged(() => people?.changed());
     if (team) team.ownership = ownership;
     ownershipSeen = (before, after) => {
@@ -573,7 +576,7 @@ export async function startHome({ port, host, dataDir, mntDir = dataDir, gitRese
         chat: (name) => Boolean(talk?.brief(name)), say: (name, line) => wakeups.say(name, line), reread: () => talk?.rereadCommand() ?? null });
     /* THE TYPES OF ASSET, declared once (assettypes.mjs), then the old owners and groups taken in, once. */
     const assetTypes = declareCoreTypes(ownership, { conversations: all, resources: folders, secrets, people, grants, guide: () => guide,
-        tell: (title, body) => { try { void alerts?.tell?.({ title, body })?.catch?.(() => {}); } catch { /* said in the log */ } console.error(`access: ${title}: ${body}`); } });
+        tell: (title, body) => { tellAdmins({ title, body }); console.error(`access: ${title}: ${body}`); } });
     ownership.useEvents(events);
     if (team) team.assetTypes = assetTypes;
     /* Taken in at every start (the first time, and what an older release changed since): before anything reconciles. */
@@ -642,6 +645,9 @@ export async function startHome({ port, host, dataDir, mntDir = dataDir, gitRese
     /* Several models answer a tool's simple questions in the owner's place, where the owner asked: see answerer.mjs. */
     /* The owner's devices are told when something waits for them: see alerts.mjs. */
     const alerts = new Alerts({ store: new Store(`${dataDir}/alerts.json`), keyFile: `${dataDir}/alerts-keys.json`, subject: publicOrigin, ...(alertSend ? { send: alertSend } : {}) });
+    /* What ownership said before this point, now; and from now on at once. */
+    tellAdmins = (said) => { try { void alerts.tell(said)?.catch?.(() => {}); } catch { /* said in the log */ } };
+    for (const said of early.splice(0)) tellAdmins(said);
     const answerer = new Answerer({ store: new Store(`${dataDir}/answerer.json`), vms, config: answererConfig(env), conversations: all, dataDir, ...(answerFetcher ? { fetcher: answerFetcher } : {}),
         onNeeds: (name, why) => { void alerts.tell({ title: `${instance.name()}: ${name} waits for you`, body: why, url: `/?c=${name}` }); } });
     const answerTimer = answerer.start(answerEveryMs);
@@ -1020,7 +1026,11 @@ export async function startHome({ port, host, dataDir, mntDir = dataDir, gitRese
     const meshcentral = new MeshCentral({ host: asHost, said: (text) => events.add({ kind: 'server', text }) });
     if (team) {
         team.useAlerts(alerts);
-        void team.refresh().then(() => sayCeiling(), (error) => console.error(`operators: ${error.message}`));
+        /* Once the accounts are read: the ceiling said; and a reconcile skipped while the registry was damaged, run now. */
+        void team.refresh().then(async () => {
+            sayCeiling();
+            if (ownership.mode === 'registry' && ownership.reconcilePending()) { await assetTypes.reconcileAll(); ownership.reconcileDone(); }
+        }, (error) => console.error(`operators: ${error.message}`));
         const watching = setInterval(() => { void team.watch().catch(() => {}); }, 60_000); watching.unref?.();
     }
     const speechLog = (line) => events.add({ kind: 'server', text: line });
