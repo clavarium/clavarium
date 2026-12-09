@@ -156,4 +156,6 @@ export class Grants {
     subjects(prefix) { return [...new Set(this.#store.all().map((g) => g.subject).filter((s) => s.startsWith(prefix)))]; }
     forgetSubject(subject) { for (const g of this.#store.all()) if (g.subject === subject) this.#store.remove(g.name); }
     forgetAsset(asset) { for (const g of this.#store.all()) if (g.asset === asset) this.#store.remove(g.name); }
+    /* The assets of one type that have a line. */
+    assets(type) { return [...new Set(this.#store.all().map((g) => g.asset).filter((a) => typeOf(a) === type))]; }
 }

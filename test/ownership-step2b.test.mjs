@@ -164,3 +164,37 @@ test('step 2b audit 2: a conversation archived or deleted lets its voice boxes w
     assert.match(main, /boxes\?\.speakersOf\?\.\(id\)\?\.length\); \} catch \{ return true; \} \},/);
     assert.match(main, /ownership\.gone\(`conversation:\$\{before\.name\}`, before\.createdAt\); try \{ boxes\?\.detachConversation\?\.\(before\.name\)/);
 });
+
+/* AUDIT 3 OF STEP 2b (10-12). */
+test('step 2b audit 3: a machine its only conversation is moving out of is checked as there; a level is never set by hand on what comes with a conversation', async (t) => {
+    const h = home(t);
+    h.conv.get('work').sharedMachine = undefined; h.conv.get('work').movingOutOf = 'pool';
+    assert.match(h.types.joinRefusal(KID, 'pool'), /give it to them first/, 'its check applied while it moves out');
+    h.tethers.store().putTarget({ id: 'box-kitchen', title: 'Voice box Kitchen', kind: 'voicebox', connector: 'voicebox', config: { box: BOX } });
+    const r = await h.tethers.act('level', { target: 'box-kitchen', agent: 'conversation:mine', level: 'free' }, '');
+    assert.equal(r.ok, false); assert.match(r.text, /comes with its conversation/);
+    assert.equal((await h.tethers.act('level', { target: 'box-kitchen', agent: 'conversation:work', level: null }, '')).ok, false, 'nor taken off by hand');
+});
+
+test('step 2b audit 3: a pairing code goes to the conversation it was made for, never to another that took its name', (t) => {
+    const h = home(t);
+    let stamp = '2026-11-01T10:00:00.000Z';
+    h.boxes.stampOf = () => stamp;
+    const { code } = h.boxes.code('mine', 'Hall');
+    stamp = '2026-12-10T00:00:00.000Z';   /* "mine" deleted, another made by that name */
+    assert.throws(() => h.boxes.pair({ code }), /no longer there/);
+    stamp = '2026-11-01T10:00:00.000Z';
+    const again = h.boxes.code('mine', 'Hall');
+    assert.ok(h.boxes.pair({ code: again.code }).id);
+});
+
+test('step 2b audit 3: at a start, gifts of an access or a shared machine no longer there go; others stay', async (t) => {
+    const h = home(t);
+    h.grants.give(`person:${KID}`, 'access:gone-one', 'x');
+    h.grants.give(`person:${KID}`, 'machine:old-pool', 'x');
+    h.grants.give(`person:${KID}`, 'access:slack', 'x');
+    h.own.forgetGone(['access', 'machine']);
+    assert.equal(h.grants.rightsOf(`person:${KID}`, 'access:gone-one'), '');
+    assert.equal(h.grants.rightsOf(`person:${KID}`, 'machine:old-pool'), '');
+    assert.equal(h.grants.rightsOf(`person:${KID}`, 'access:slack'), 'x', 'one still there: kept');
+});

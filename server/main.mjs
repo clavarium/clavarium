@@ -1044,6 +1044,9 @@ export async function startHome({ port, host, dataDir, mntDir = dataDir, gitRese
         /* Once the accounts are read (tried again each minute until they are: never skipped for the run): the ceiling
            said; and a reconcile skipped while the registry was damaged, run now. */
         const afterAccounts = () => void team.refresh().then(async () => {
+            /* Gifts of an access or a shared machine no longer there (gone while another release ran): they go. */
+            /* (Only from a store that reads something: an empty one, unread, never clears anything.) */
+            if (ownership.mode === 'registry') { let targets = 0; try { targets = tethers?.store()?.targets()?.length ?? 0; } catch { /* unread */ } ownership.forgetGone([...(targets ? ['access'] : []), ...(all.list().length ? ['machine'] : [])]); }
             sayCeiling();
             if (ownership.mode === 'registry' && ownership.reconcilePending()) { await assetTypes.reconcileAll(); ownership.reconcileDone(); }
         }, (error) => { console.error(`operators: ${error.message}`); const again = setTimeout(afterAccounts, 60_000); again.unref?.(); });
@@ -1217,6 +1220,7 @@ export async function startHome({ port, host, dataDir, mntDir = dataDir, gitRese
     /* A member's own AI and a voice box brought together in a room: only if its owner may make that box speak. */
     rooms.mayShare = (conversation, box) => assetTypes.attachRefusal(conversation, 'box', box, 'speak');
     /* A voice box moved to a member's own conversation: only if its owner may make it speak (#431 step 2b). */
+    boxes.stampOf = (conversation) => all.list().find((c) => c.name === conversation)?.createdAt ?? null;
     boxes.mayHold = (id, conversation) => {
         /* Into a room: the box then speaks with each AI of it -- each one's owner may make it speak. */
         if (String(conversation).startsWith('room:')) { for (const c of rooms?.ais?.(String(conversation).slice(5)) ?? []) { const why = assetTypes.attachRefusal(c, 'box', id, 'speak'); if (why) return why; } return ''; }

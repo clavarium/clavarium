@@ -312,7 +312,7 @@ export class Boxes {
         if (!this.#exists(conversation)) throw new Refusal(404, 'No such conversation.');
         const code = newCode();
         const label = String(name ?? '').trim().slice(0, NAME_MAX);
-        this.#codes.set(plainCode(code), { conversation, name: label, zone: zoneOf(zone), until: this.#now() + CODE_MINUTES * 60_000 });
+        this.#codes.set(plainCode(code), { conversation, since: this.stampOf(conversation), name: label, zone: zoneOf(zone), until: this.#now() + CODE_MINUTES * 60_000 });
         return { code, minutes: CODE_MINUTES };
     }
 
@@ -324,6 +324,8 @@ export class Boxes {
         for (const [c, v] of this.#codes) if (v.until < now) this.#codes.delete(c);
         const wanted = this.#codes.get(plainCode(body?.code));
         if (!wanted) throw new Refusal(403, 'Unknown or expired code.');
+        /* Made for one conversation: never paired with another that took its name meanwhile. */
+        if ((this.stampOf(wanted.conversation) ?? null) !== (wanted.since ?? null)) { this.#codes.delete(plainCode(body.code)); throw new Refusal(409, 'The conversation this code was made for is no longer there: make a new code.'); }
         this.#codes.delete(plainCode(body.code));
         const key = randomBytes(32).toString('base64url');
         const name = wanted.name || String(body.room ?? '').trim().slice(0, NAME_MAX) || 'Voice box';
@@ -525,6 +527,8 @@ export class Boxes {
 
     /* '' when it may speak for that conversation; else why not (#431 step 2b, wired by main.mjs). */
     mayHold = () => '';
+    /* A conversation's creation stamp (null: none), so that a pairing code goes to that one only (main.mjs). */
+    stampOf = () => null;
     move(id, conversation) {
         if (!this.#exists(conversation)) throw new Refusal(404, 'No such conversation.');
         { const why = this.mayHold(id, conversation); if (why) throw new Refusal(409, why); }
