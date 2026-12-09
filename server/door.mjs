@@ -327,7 +327,7 @@ export async function memberCreate({ conversations, talk, person, body, kept = (
     /* Its name: never one that an archived conversation's accesses, lists or shares are still kept under -- it would
        inherit them (audit 29-11): the next free one instead ("homework-2"). */
     const title = String(body.title ?? '').trim() || undefined;
-    const name = identifierFrom(title ?? tool.label, (id) => conversations.list().some((c) => c.name === id) || held(id));
+    const name = identifierFrom(title ?? tool.label, (id) => conversations.list().some((c) => c.name === id) || held(id) || Boolean(conversations.machineNames?.().includes(id)));
     const made = conversations.create({ name, title, tool: tool.id, memoryMb: want.mb, diskGb: want.diskGb, cpus: want.cpus, owner: person.email });
     person.own(made.name);
     /* Its chat on once it is built, as for one an administrator makes. */

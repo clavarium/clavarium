@@ -330,9 +330,14 @@ export class Conversations {
     /* A conversation is made from the name a person reads (`title`), its
        identifier drawn from it, or from an identifier alone (the advanced
        options, a blueprint). The identifier never changes afterwards. */
+    /* ONE NAMESPACE (audit, step 2b): the names of the shared machines -- lived in, moved to, moved out of. A
+       conversation never takes one (its machine would be that one's), nor a shared machine a conversation's. */
+    machineNames() { return [...new Set(this.#store.all().flatMap((c) => [c.sharedMachine, c.movingTo, c.movingOutOf]).filter((m) => typeof m === 'string' && m))]; }
     #naming({ name, title }) {
         if (title !== undefined) { const problem = titleProblem(title); if (problem) throw new Refusal(400, problem); }
-        const id = name || (title !== undefined ? identifierFrom(title, (x) => Boolean(this.#store.get(x))) : name);
+        const machines = new Set(this.machineNames());
+        const id = name || (title !== undefined ? identifierFrom(title, (x) => Boolean(this.#store.get(x)) || machines.has(x)) : name);
+        if (id && machines.has(id)) throw new Refusal(409, `${id} is the name of a shared machine: choose another one.`);
         return { name: id, title: title !== undefined && title !== id ? title : undefined };
     }
 
@@ -352,6 +357,8 @@ export class Conversations {
     /* `after`: a promise its build waits for (a copy reads its original first); resolving false, no build. */
     create({ name: given, title: read, tool, memoryMb, cpus, diskGb, workOnDisk, group, machine, machineMb, after, owner }) {
         const { name, title } = this.#naming({ name: given, title: read });
+        /* A shared machine never named like a conversation (one namespace, audit step 2b). */
+        if (machine !== undefined && (machine === name || this.#store.get(machine))) throw new Refusal(400, 'A shared machine has a name of its own, not a conversation\'s.');
         /* IN A SHARED MACHINE (#221), named: its work is always kept here (mounted into its place there). */
         if (machine !== undefined && (typeof machine !== 'string' || !isConversationName(machine))) throw new Refusal(400, 'A machine name is 1 to 32 lower-case letters, digits or hyphens; it starts with a letter.');
         if (machine !== undefined && owner) { const why = this.mayJoin({ owner }, machine); if (why) throw new Refusal(409, why); }
@@ -410,6 +417,8 @@ export class Conversations {
            copy -- an older VM manager without "clone", a copy that does not
            start -- and it is removed and the machine is built the long way,
            as if there were no shelf. */
+        /* Never built over a machine it did not make (one of another's name, a shared machine's): it fails instead. */
+        if ((await this.#vms.state(name, { fresh: true }).catch(() => undefined)) !== undefined) return fail('A machine of this name is there already, not made for it', { code: 1, stderr: 'not built over it' });
         const from = this.shelf.pick(tool);
         let readyMade = false;
         if (from) {
