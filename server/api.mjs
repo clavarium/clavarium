@@ -243,8 +243,9 @@ const BOOT = Math.random().toString(36).slice(2, 10);
    members' table, access.mjs; a test holds both lists together). 'new': /api/assets/<type>/<name>/...; 'old':
    the routes before, kept one release. */
 export const ASSET_ROUTES = Object.freeze([
-    ['GET', /^\/api\/assets\/([a-z]{2,16})\/([^/]{1,64})\/access$/, 'new', 'admin'],
-    ['PUT', /^\/api\/assets\/([a-z]{2,16})\/([^/]{1,64})\/(owner|group|access)$/, 'new', 'admin'],
+    /* (Since #431 step 4, a member's own asset too -- its access group, its entries: access.mjs 'thing-owner'.) */
+    ['GET', /^\/api\/assets\/([a-z]{2,16})\/([^/]{1,64})\/access$/, 'new', 'admin-or-owner'],
+    ['PUT', /^\/api\/assets\/([a-z]{2,16})\/([^/]{1,64})\/(owner|group|access)$/, 'new', 'admin-or-owner'],
     ['GET', /^\/api\/(conversations|resources)\/([a-z][a-z0-9-]{0,31})\/access$/, 'old', 'admin'],
     ['GET', /^\/api\/(secrets)\/([A-Z][A-Z0-9_]{0,39})\/access$/, 'old', 'admin'],
     /* (Not /api/conversations/<n>/group: that one moves a conversation into a folder of the list.) */
@@ -294,7 +295,7 @@ export async function handleApi(request, response, conversations, headers, resou
     const assetRoute = () => Boolean(assetHit());
     const accessRoute = async (body = {}) => {
         const hit = assetHit();
-        if (request.member) throw new Refusal(403, 'This is for administrators.');
+        if (request.member) return memberAccess(hit, body);
         const asset = ownership.assetOf(hit.type, hit.name);
         if (!asset) throw new Refusal(404, hit.type ? (ownership.type(hit.type)?.missing ?? 'No such thing.') : 'No such kind of thing.');
         const actor = identity;
@@ -321,6 +322,31 @@ export async function handleApi(request, response, conversations, headers, resou
         if (!team.list().some((o) => o.email === email)) throw new Refusal(404, 'No such account.');
         await ownership.setEntry(asset, `person:${email}`, level, { actor, confirm: body.confirm === true });
         return send(200, { ok: true });
+    };
+    /* A MEMBER'S OWN ASSET (#431 step 4): its block -- the subjects already on it, its own groups to choose an access
+       group from; its access group (one of its groups), its entries (accounts and groups there are, its type's levels).
+       Never its owner, never another person's view of it, never a conversation's in this step. */
+    const memberAccess = async (hit, body) => {
+        const m = request.member;
+        const asset = hit.kind === 'new' && hit.type !== 'conversation' ? ownership.assetOf(hit.type, hit.name) : '';
+        if (!asset || !ownership.owns(m.email, asset)) throw new Refusal(403, 'Only its owner does that.');
+        if (request.method === 'GET') {
+            if (query.get('for') !== null) throw new Refusal(403, 'This is for administrators.');
+            return send(200, { ...ownership.answer(asset, { admin: false }), groups: team?.people?.groupsOf?.(m.email) ?? [], accounts: [] });
+        }
+        if (hit.what === 'group') {
+            const group = String(body.group ?? '');
+            if (!ownership.mayChgrp(m.email, asset, group)) throw new Refusal(403, 'Only one of your own groups.');
+            return send(200, await ownership.setGroup(asset, group, body.level === undefined ? undefined : String(body.level), { actor: m.email }));
+        }
+        if (hit.what === 'access') {
+            const subject = typeof body.subject === 'string' ? body.subject.trim() : body.email ? `person:${body.email}` : '';
+            const clean = subject.startsWith('person:') ? `person:${subject.slice(7).trim().toLowerCase()}` : subject;
+            const level = String(body.level ?? '');
+            if (!ownership.mayEdit(m.email, asset, clean, level)) throw new Refusal(403, 'An account or a group there is, at one of its levels.');
+            return send(200, await ownership.setEntry(asset, clean, level, { actor: m.email }));
+        }
+        throw new Refusal(403, 'Only an administrator changes an owner.');
     };
     /* The old ways to give a conversation to a member or a group: the same entries, through the same code. */
     const giveEntry = async (asset, subject, letters, confirm = false) => {

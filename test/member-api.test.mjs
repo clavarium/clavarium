@@ -797,3 +797,32 @@ test('step 4: a member gives its assets to a conversation it may write in -- fol
     const r = await b.as(KID, '/api/conversations/hers/secrets', { body: { secret: 'KID_KEY', attached: true } });
     assert.equal(r.status, 409); assert.match((await r.json()).error, /give it to them first/);
 });
+
+/* #431 STEP 4, part 3: a member manages "Who has access" of what it owns. */
+test('step 4: a member owner sets its own asset\'s access group (one of its groups) and the people besides; never its owner, never another\'s asset, never a conversation\'s, never the list of accounts', async (t) => {
+    const b = await bench(t, ROLES);
+    await b.as(OWNER, '/api/groups', { body: { name: 'fam', people: [KID, AUNT] } });
+    await b.as(OWNER, '/api/groups', { body: { name: 'others', people: [AUNT] } });
+    assert.equal((await b.as(KID, '/api/resources', { body: { name: 'notes' } })).status, 201);
+    const block = await b.as(KID, '/api/assets/folder/notes/access');
+    assert.equal(block.status, 200);
+    const got = await block.json();
+    assert.deepEqual([got.owner, got.groups, got.accounts], [KID, ['fam'], []], 'its own groups only, no list of accounts');
+    const put = (who, path, body) => b.as(who, path, { method: 'PUT', body });
+    assert.equal((await put(KID, '/api/assets/folder/notes/group', { group: 'fam', level: 'read' })).status, 200);
+    assert.equal((await put(KID, '/api/assets/folder/notes/group', { group: 'others', level: 'read' })).status, 403, 'not one of its groups');
+    assert.equal((await put(KID, '/api/assets/folder/notes/access', { subject: `person:${AUNT}`, level: 'write' })).status, 200);
+    assert.equal((await put(KID, '/api/assets/folder/notes/access', { subject: 'person:nobody@example.com', level: 'read' })).status, 403, 'an account there is');
+    assert.equal((await put(KID, '/api/assets/folder/notes/owner', { owner: AUNT })).status, 403, 'never its owner');
+    assert.equal((await b.as(KID, `/api/assets/folder/notes/access?for=${encodeURIComponent(AUNT)}`)).status, 403);
+    assert.equal((await b.as(AUNT, '/api/assets/folder/notes/access')).status, 403, 'not its owner');
+    assert.equal((await b.as(KID, '/api/assets/folder/photos/access')).status, 403, 'not its asset');
+    await b.as(OWNER, `/api/operators/${encodeURIComponent(KID)}/quota`, { body: { mb: 2048, diskGb: 20, cpus: 2 } });
+    assert.equal((await b.as(KID, '/api/conversations', { body: { title: 'Mine', tool: 'shell', memoryMb: 1024 } })).status, 201);
+    await settled(b);
+    assert.equal((await b.as(KID, '/api/assets/conversation/mine/access')).status, 403, 'a conversation\'s: not in this step');
+    /* What it set holds: the aunt writes in it (the folder made as the host program would). */
+    mkdirSync(join(b.dir, 'resources', 'notes'), { recursive: true });
+    const up = await fetch(`${b.base}/api/files/import?r=notes&p=&name=x.txt`, { method: 'POST', headers: { 'x-forwarded-email': AUNT, origin: ORIGIN, 'content-type': 'application/octet-stream' }, body: 'x' });
+    assert.equal(up.status, 201, await up.clone().text());
+});

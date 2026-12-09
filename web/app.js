@@ -8630,7 +8630,8 @@
        by name, with their words; never a letter on the screen. Then who reaches it through a conversation. */
     function accessBlock(type, name) {
         const box = el('div', 'access-who'); box.dataset.kind = type; box.dataset.name = name;
-        if (MEMBER_PAGE || DEVICE) { box.hidden = true; return box; }
+        /* A device: never. A member: only for an asset it owns (the server answers it then, #431 step 4). */
+        if (DEVICE) { box.hidden = true; return box; }
         const base = `${API}/assets/${type}/${encodeURIComponent(name)}`;
         /* Room kept for the arrow drawn over a choice's right end: its whole text shows (a long group name, a long level). */
         const select = (pairs, value, aria) => { const sel = el('select'); sel.setAttribute('aria-label', aria); sel.style.paddingRight = '32px'; for (const [v, l] of pairs) { const o = el('option', '', l); o.value = v; sel.append(o); } sel.value = value; return sel; };
@@ -8667,10 +8668,13 @@
             const row = (label, ...controls) => { const r = el('div', 'access-who-row'); r.append(el('span', '', label), ...controls); return r; };
             /* Fixed: the administrators always; nobody else unless named below. */
             box.append(el('p', 'hint', uiSaid('set-who-admins-always', 'Administrators: always have access')));
-            /* Owner: a person, or the administrators. */
-            const owner = select([['', uiSaid('set-who-admins', 'The administrators')], ...got.accounts.map((a) => [a.email, a.email])], got.owner ?? '', `Owner of ${name}`);
-            owner.addEventListener('change', () => void act('owner', { owner: owner.value }));
-            box.append(row(uiSaid('set-who-owner', 'Owner'), owner));
+            /* Owner: a person, or the administrators (a member sees itself, never changes it). */
+            if (MEMBER_PAGE) box.append(row(uiSaid('set-who-owner', 'Owner'), el('span', 'access-who-you', uiSaid('set-who-you', 'You'))));
+            else {
+                const owner = select([['', uiSaid('set-who-admins', 'The administrators')], ...got.accounts.map((a) => [a.email, a.email])], got.owner ?? '', `Owner of ${name}`);
+                owner.addEventListener('change', () => void act('owner', { owner: owner.value }));
+                box.append(row(uiSaid('set-who-owner', 'Owner'), owner));
+            }
             /* Its access group and that group's level. */
             const group = select([['', uiSaid('set-who-nogroup', 'None')], ...got.groups.map((g) => [g, g])], got.group ?? '', `Access group of ${name}`);
             const level = select(levels.filter(([v]) => v !== 'none'), got.group ? got.groupLevel : got.groupDefault, `What its access group may do in ${name}`);
@@ -8685,7 +8689,13 @@
                 box.append(row(e.kind === 'group' ? `${uiSaid('set-who-group', 'Group')} ${e.name}` : e.name, lv));
             }
             const others = members.filter((e) => e !== got.owner && !got.entries.some((x) => x.subject === `person:${e}`));
-            if (others.length) {
+            /* A member names the person by address (the list of accounts stays the administrators'). */
+            if (MEMBER_PAGE) {
+                const form = el('form', 'access-who-add'); const input = el('input'); input.type = 'email'; input.placeholder = uiSaid('set-who-add-email', 'Give to (address)'); input.setAttribute('aria-label', input.placeholder);
+                const go = el('button', '', uiSaid('set-who-give', 'Give')); go.type = 'submit'; form.append(input, go);
+                form.addEventListener('submit', (event) => { event.preventDefault(); const e = input.value.trim().toLowerCase(); if (e) void act('access', { subject: `person:${e}`, level: got.groupDefault }); });
+                box.append(row(uiSaid('set-who-besides', 'Besides'), form));
+            } else if (others.length) {
                 const add = select([['', uiSaid('set-who-add', '+ Give to one person…')], ...others.map((e) => [e, e])], '', `Give ${name} to one person`);
                 add.addEventListener('change', () => { if (add.value) void act('access', { subject: `person:${add.value}`, level: got.groupDefault }); });
                 box.append(row(uiSaid('set-who-besides', 'Besides'), add));

@@ -3649,3 +3649,4 @@ html[data-role="member"] #assets .as-group-add, html[data-role="member"] #assets
 .access-who{display:grid;gap:6px;margin-top:10px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;min-width:0}
 .access-who-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}.access-who-row>span{flex:1 1 8em;min-width:0;overflow-wrap:anywhere}
 .access-who-row select{min-width:7em;max-width:100%;flex:0 0 auto;width:max-content}
+.access-who-add{display:flex;gap:6px;flex-wrap:wrap;min-width:0}.access-who-add input{flex:1 1 12em;min-width:0}

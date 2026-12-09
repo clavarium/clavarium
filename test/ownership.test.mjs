@@ -398,13 +398,14 @@ test('named entries: a group that is not the access group is shown besides, neve
     assert.equal(h.own.may(UNCLE, 'folder:photos', 'w'), true);
 });
 
-test('every access route is the administrators\' in this step: none is in the members\' table', () => {
+test('every access route is the administrators\', but a member owner\'s block of its own asset (step 4): never an owner\'s change, never an old route', () => {
     const samples = { GET: ['/api/assets/folder/photos/access', '/api/conversations/den/access', '/api/secrets/MODEL_KEY/access'], PUT: ['/api/assets/folder/photos/owner', '/api/assets/folder/photos/group', '/api/assets/folder/photos/access'], POST: ['/api/conversations/den/owner', '/api/resources/photos/group', '/api/secrets/MODEL_KEY/person'] };
+    const membersMay = new Set(['GET /api/assets/folder/photos/access', 'PUT /api/assets/folder/photos/group', 'PUT /api/assets/folder/photos/access']);
     for (const [method, route, , who] of ASSET_ROUTES) {
-        assert.ok(who === 'admin' || MEMBER_ROUTES.some(([m, r]) => m === method && String(r) === String(route)), `${method} ${route}: neither the members' nor marked the administrators'`);
+        assert.ok(['admin', 'admin-or-owner'].includes(who), `${method} ${route}: marked`);
         const hit = samples[method].filter((p) => route.test(p));
         assert.ok(hit.length > 0, `${method} ${route}: sampled`);
-        for (const p of hit) assert.ok(!MEMBER_ROUTES.some(([m, r]) => m === method && r.test(p)), `${method} ${p} reached by a member`);
+        for (const p of hit) assert.equal(MEMBER_ROUTES.some(([m, r]) => m === method && r.test(p)), membersMay.has(`${method} ${p}`), `${method} ${p}`);
     }
 });
 
