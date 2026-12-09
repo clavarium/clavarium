@@ -624,6 +624,9 @@ export class Boxes {
     }
 
     /* A conversation removed or renamed: its boxes follow, or are left without one. */
+    /* Its conversation archived or deleted: a box pointing at it waits to be moved to another (never handed to a new
+       conversation that takes the name). */
+    detachConversation(name) { for (const b of this.#all()) if (b.conversation === name) this.#change(b.id, { conversation: null }); }
     conversationRenamed(from, to) { for (const b of this.#all()) if (b.conversation === from) this.#change(b.id, { conversation: to }); }
 
     #change(id, changes) {
@@ -1191,8 +1194,8 @@ export function syncTargets(store, list) {
     for (const [id, b] of wanted) {
         const before = store.target(id);
         store.putTarget({ id, title: `Voice box ${b.name}${b.place ? ` (${b.place})` : ''}`, kind: 'voicebox', connector: 'voicebox', config: { box: b.id } });
-        const agent = `conversation:${b.conversation}`;
+        const agent = b.conversation ? `conversation:${b.conversation}` : '';
         for (const who of Object.keys(store.target(id)?.grants ?? {})) if (who !== agent) store.grant(id, who, null);
-        if (!before || !store.target(id)?.grants?.[agent]) store.grant(id, agent, 'free');
+        if (agent && (!before || !store.target(id)?.grants?.[agent])) store.grant(id, agent, 'free');
     }
 }

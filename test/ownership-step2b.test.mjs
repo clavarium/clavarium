@@ -92,9 +92,8 @@ test('step 2b: gone, its gifts and owner go -- a shared machine its last convers
     const h = home(t);
     await h.own.setOwner('machine:pool', KID, { actor: ADMIN });
     await h.own.setEntry('machine:pool', `person:${AUNT}`, 'use', { actor: ADMIN });
-    h.conv.get('work').sharedMachine = undefined;
-    h.own.sweep('machine');
-    h.conv.get('work').sharedMachine = 'pool';
+    /* Its last conversation out and its machine removed (conversations.mjs tells, main.mjs forgets that one machine). */
+    h.own.removed('machine:pool');
     assert.equal(h.own.ownerOf('machine:pool'), null);
     assert.equal(h.grants.rightsOf(`person:${AUNT}`, 'machine:pool'), '');
     await h.own.setOwner('access:slack', KID, { actor: ADMIN });
@@ -131,8 +130,37 @@ test('step 2b audit: a shared machine\'s lines go only when its machine is reall
     const { readFileSync } = await import('node:fs');
     const main = readFileSync(new URL('../server/main.mjs', import.meta.url), 'utf8');
     assert.equal(/before\?\.sharedMachine && before\.sharedMachine !== after\?\.sharedMachine\) ownership\.sweep/.test(main), false, 'not at every change of a record');
-    assert.match(main, /all\.machineGone = \(\) => ownership\.sweep\('machine'\)/);
+    assert.match(main, /all\.machineGone = \(name\) => ownership\.removed\(`machine:\$\{name\}`\)/);
+    assert.equal(/ownership\.sweep\(/.test(main), false, 'never a sweep of every machine');
     const conv = readFileSync(new URL('../server/conversations.mjs', import.meta.url), 'utf8');
     assert.match(conv, /await this\.#vms\.removeVm\(vmName\(shared\)\)\.catch\(\(\) => \{\}\); this\.#machineGone\(shared\);/);
     assert.match(conv, /if \(last && state !== undefined\) await this\.#vms\.removeVm\(`clv-\$\{shared\}`\);\n\s*if \(last\) this\.#machineGone\(shared\);/);
+});
+
+/* AUDIT 2 OF STEP 2b (10-12). */
+test('step 2b audit 2: a shared machine one conversation is moving out of is still there; a box in a room with a member\'s AI, only if its owner may make it speak', async (t) => {
+    const h = home(t);
+    h.conv.get('work').sharedMachine = undefined; h.conv.get('work').movingOutOf = 'pool';
+    assert.ok(h.own.thing('machine:pool'), 'still there while it moves out');
+    /* A room: the kid's AI and the box. */
+    const { Rooms } = await import('../server/rooms.mjs');
+    const rooms = new Rooms({ file: new JsonFile(null, []), dir: h.dir, say: async () => {}, conversations: () => [...h.conv.values()], boxes: () => h.boxes.all() });
+    rooms.mayShare = (c, b) => h.types.attachRefusal(c, 'box', b, 'speak');
+    assert.throws(() => rooms.create({ name: 'Kitchen', conversations: ['mine'], boxes: [BOX] }), /give it to them first/);
+    const room = rooms.create({ name: 'Hall', conversations: ['work'], boxes: [BOX] });
+    assert.throws(() => rooms.change(room.id, { add: { conversations: ['mine'] } }), /give it to them first/);
+    await h.own.setEntry(`box:${BOX}`, `person:${KID}`, 'speak', { actor: ADMIN });
+    rooms.change(room.id, { add: { conversations: ['mine'] } });
+    assert.ok(rooms.get(room.id).members.some((m) => m.ref === 'mine'));
+});
+
+test('step 2b audit 2: a conversation archived or deleted lets its voice boxes wait; a name still holding one is never reused (main.mjs)', async (t) => {
+    const h = home(t);
+    h.boxes.detachConversation('work');
+    assert.equal(h.boxes.all()[0].conversation, null, 'waits to be moved');
+    assert.deepEqual(h.boxes.speakersOf('work'), []);
+    const { readFileSync } = await import('node:fs');
+    const main = readFileSync(new URL('../server/main.mjs', import.meta.url), 'utf8');
+    assert.match(main, /boxes\?\.speakersOf\?\.\(id\)\?\.length\); \} catch \{ return true; \} \},/);
+    assert.match(main, /ownership\.gone\(`conversation:\$\{before\.name\}`, before\.createdAt\); try \{ boxes\?\.detachConversation\?\.\(before\.name\)/);
 });

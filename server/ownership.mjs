@@ -550,16 +550,6 @@ export class Ownership {
         const lines = { ...this.#lines }; delete lines[asset];
         try { this.#save(lines, this.#imported); } catch { /* its stamp keeps a new thing of that name apart */ }
     }
-    /* THINGS OF A TYPE THAT ARE GONE without a removal of their own (a shared machine its last conversation left): their
-       lines go, gifts and owner -- one made again by that name has nothing of them. */
-    sweep(type) {
-        if (!this.#types.has(type)) return;
-        for (const asset of this.#grants?.assets?.(type) ?? []) if (!this.thing(asset)) this.#grants.forgetAsset(asset);
-        const gone = Object.keys(this.#lines).filter((a) => split(a)[0] === type && !this.#lines[a].archived && !this.thing(a));
-        if (!gone.length || this.#mode !== 'registry') return;
-        const lines = { ...this.#lines }; for (const a of gone) delete lines[a];
-        try { this.#save(lines, this.#imported); } catch { /* tried again at the next change */ }
-    }
     /* A thing renamed (a key): its line follows it. */
     renamed(from, to) {
         const line = this.#lines[from]; if (!line) return;

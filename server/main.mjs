@@ -441,7 +441,7 @@ export async function startHome({ port, host, dataDir, mntDir = dataDir, gitRese
     if (team) team.ownership = ownership;
     ownershipSeen = (before, after) => {
         if (!before && after?.name) ownership.created(`conversation:${after.name}`, after.createdAt, after.owner);
-        else if (before?.name && !after) ownership.gone(`conversation:${before.name}`, before.createdAt);
+        else if (before?.name && !after) { ownership.gone(`conversation:${before.name}`, before.createdAt); try { boxes?.detachConversation?.(before.name); } catch { /* none yet */ } }
     };
     /* A MEMBER, as the door sees it (door.mjs, #419): what the table gives `person:<email>`, conversations only. */
     const personOf = team ? (given) => {
@@ -479,7 +479,7 @@ export async function startHome({ port, host, dataDir, mntDir = dataDir, gitRese
             own: (name) => ownership.adopt(`conversation:${name}`, email),
             /* For memberCreate, whatever the way in: a name an archived conversation still holds things under (its
                accesses, its lists, rights on it), and a registry that cannot be read. */
-            kept: (id) => { try { return Boolean(tethers?.grantsOf?.(id)?.length || binders?.grantsOf?.(id)?.length || grants.on(`conversation:${id}`).length); } catch { return true; } },
+            kept: (id) => { try { return Boolean(tethers?.grantsOf?.(id)?.length || binders?.grantsOf?.(id)?.length || grants.on(`conversation:${id}`).length || boxes?.speakersOf?.(id)?.length); } catch { return true; } },
             registryDamaged: () => ownership.mode === 'damaged',
         };
     } : null;
@@ -589,7 +589,7 @@ export async function startHome({ port, host, dataDir, mntDir = dataDir, gitRese
     /* Attaching past the ceiling, refused by the store itself, whatever the way in. */
     /* Into a shared machine, past what a member may: refused by the conversations themselves (moved, or made for it). */
     /* A shared machine really removed (its last conversation out): its gifts and owner go with it. */
-    all.machineGone = () => ownership.sweep('machine');
+    all.machineGone = (name) => ownership.removed(`machine:${name}`);
     all.mayJoin = ({ conversation, owner }, machine) => assetTypes.joinRefusal(owner ?? ownership.ownerAtUse(`conversation:${conversation}`), machine);
     folders.mayAttach = (conversation, name, access, kind) => assetTypes.attachRefusal(conversation, kind === 'git' || kind === 'mailbox' ? kind : 'folder', name, access);
     /* Taken in at every start (the first time, and what an older release changed since): before anything reconciles. */
@@ -1214,8 +1214,14 @@ export async function startHome({ port, host, dataDir, mntDir = dataDir, gitRese
         /* A member: a conversation whose terminal it was given, by name only (#419). */
         memberName: (headers, wanted) => { const m = memberGate(headers); if (m === undefined || !personOf) return undefined; const p = personOf(m); return p.conversationOf(wanted) === wanted && p.rightsOn(p.key, wanted).includes('x') ? wanted : undefined; },
     });
+    /* A member's own AI and a voice box brought together in a room: only if its owner may make that box speak. */
+    rooms.mayShare = (conversation, box) => assetTypes.attachRefusal(conversation, 'box', box, 'speak');
     /* A voice box moved to a member's own conversation: only if its owner may make it speak (#431 step 2b). */
-    boxes.mayHold = (id, conversation) => assetTypes.attachRefusal(conversation, 'box', id, 'speak');
+    boxes.mayHold = (id, conversation) => {
+        /* Into a room: the box then speaks with each AI of it -- each one's owner may make it speak. */
+        if (String(conversation).startsWith('room:')) { for (const c of rooms?.ais?.(String(conversation).slice(5)) ?? []) { const why = assetTypes.attachRefusal(c, 'box', id, 'speak'); if (why) return why; } return ''; }
+        return assetTypes.attachRefusal(conversation, 'box', id, 'speak');
+    };
     /* A role or a person's right changed: the terminals it held and lost go at once (#419). */
     people?.useChanged?.(() => { bridge.recheck(); consoles?.recheck?.(); });
     all.drop = (name) => bridge.drop(name);
