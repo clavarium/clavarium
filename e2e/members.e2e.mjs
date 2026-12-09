@@ -3,7 +3,7 @@
    and a phone, light and dark. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { startHome } from '../server/main.mjs';
@@ -164,4 +164,41 @@ test('an administrator gives a member room; the member makes its own conversatio
     assert.deepEqual(admin.errors, []);
     /* Built before the bench goes. */
     await until('built', async () => (await (await admin.page.request.get(`${base}/api/conversations`)).json()).every((c) => c.phase === 'ready' || c.phase === 'failed'), 30_000);
+});
+
+/* #431, 08-12: THE ONE BLOCK « WHO HAS ACCESS », the same for every type, read from /api/assets/<type>/<name>/access:
+   its access group set by the name of its level, someone besides, the fixed lines; never a letter on the screen. */
+test('the one "Who has access" block: a folder\'s access group and someone besides, by the levels\' names', { skip: SKIP }, async (t) => {
+    const { chromium } = await import(`${PW}/index.mjs`);
+    const dir = mkdtempSync(join(tmpdir(), 'clv-access-e2e-'));
+    writeFileSync(join(dir, 'conversations.json'), JSON.stringify([{ name: 'family', tool: 'shell', memoryMb: 768, phase: 'ready', work: 'kept', chatName: 'Family' }]));
+    mkdirSync(join(dir, 'resources', 'photos'), { recursive: true });
+    writeFileSync(join(dir, 'resources.json'), JSON.stringify([{ name: 'photos', type: 'folder', attachments: { family: 'read' } }]));
+    writeFileSync(join(dir, 'people.json'), JSON.stringify({ admins: [OWNER], members: [KID], groups: { fam: [KID] } }));
+    const server = await startHome({ port: 0, host: ['true'], dataDir: dir, operators: [OWNER, KID] });
+    const base = `http://127.0.0.1:${server.address().port}`;
+    const browser = await chromium.launch();
+    t.after(async () => { await browser.close(); server.close(); rmSync(dir, { recursive: true, force: true }); });
+    const until = async (what, fn, ms = 15_000) => { const end = Date.now() + ms; for (;;) { if (await fn().catch(() => false)) return; if (Date.now() > end) throw new Error(`never happened: ${what}`); await new Promise((r) => { setTimeout(r, 200); }); } };
+    const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, extraHTTPHeaders: { 'x-forwarded-email': OWNER } });
+    const page = await context.newPage();
+    const errors = []; page.on('pageerror', (e) => errors.push(e.message));
+    const state = async () => (await page.request.get(`${base}/api/assets/folder/photos/access`)).json();
+    await page.goto(`${base}/?open=assets&a=folder:photos`);
+    const block = page.locator('.access-who[data-kind="folder"]');
+    await until('the block', async () => /Access group/.test(await block.innerText()));
+    assert.match(await block.innerText(), /Administrators: always have access/);
+    assert.match(await block.innerText(), /Others: no access/);
+    await block.locator('select[aria-label="Access group of photos"]').selectOption('fam');
+    await until('its group set', async () => (await state()).group === 'fam');
+    await until('its level shown', async () => !(await block.locator('select[aria-label="What its access group may do in photos"]').isHidden()));
+    await block.locator('select[aria-label="What its access group may do in photos"]').selectOption('write');
+    await until('written by its name', async () => (await state()).groupLevel === 'write');
+    /* Reached through the conversation it is attached to. */
+    await page.request.post(`${base}/api/operators/${encodeURIComponent(KID)}/give`, { data: { conversation: 'family', chat: 'write', terminal: true }, headers: { origin: base } });
+    await page.goto(`${base}/?open=assets&a=folder:photos`);
+    await until('the way through Family', async () => /Through Family|Through family/.test(await block.innerText()));
+    const text = await block.innerText();
+    assert.doesNotMatch(text, /\b(rw|rwx|rx)\b/, 'no letters on the screen');
+    assert.deepEqual(errors, []);
 });
