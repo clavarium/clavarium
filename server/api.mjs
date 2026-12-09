@@ -378,7 +378,8 @@ export async function handleApi(request, response, conversations, headers, resou
                 if (!c || !(ownership?.owns(m.email, `conversation:${c.name}`) || m.rightsOn(m.key, c.name).includes('x'))) throw new Refusal(403, 'This conversation\'s files are not yours.');
             } else {
                 /* Its own folder, or one given to it or to one of its groups (#431): reading needs r, writing w. */
-                const has = m.folderRights(query.get('r') ?? '');
+                /* A folder, a repository or a mailbox (#431 step 2): its own type's rights. */
+                const has = (m.resourceRights ?? m.folderRights)(query.get('r') ?? '');
                 if (!has.includes(need === 'write' ? 'w' : 'r')) throw new Refusal(403, need === 'write' && has ? 'This folder is given to you to read only.' : 'This folder is not yours.');
             }
             if (!m.still()) throw new Refusal(403, 'This account may not use this page now.');
@@ -552,7 +553,8 @@ export async function handleApi(request, response, conversations, headers, resou
                 const mine = new Set(request.member.grantsOf().map((g) => g.name));
                 const given = new Set(request.member.folders());
                 const ownsIt = (r) => own(`folder:${r.name}`) === request.member.email;
-                return send(200, resources.list().filter((r) => ownsIt(r) || (r.type === 'folder' && given.has(r.name))).map((r) => ({ ...withOwner(r, 'folder'), mine: ownsIt(r), access: request.member.folderRights(r.name).includes('w') ? 'write' : 'read', attachments: Object.fromEntries(Object.entries(r.attachments ?? {}).filter(([c]) => mine.has(c))) }))), true;
+                const rightsOf = (r) => (request.member.resourceRights ?? request.member.folderRights)(r.name);
+                return send(200, resources.list().filter((r) => ownsIt(r) || (r.type === 'folder' && given.has(r.name)) || (r.type !== 'folder' && rightsOf(r))).map((r) => ({ ...withOwner(r, r.type === 'git' || r.type === 'mailbox' ? r.type : 'folder'), mine: ownsIt(r), access: rightsOf(r).includes('w') ? 'write' : 'read', attachments: Object.fromEntries(Object.entries(r.attachments ?? {}).filter(([c]) => mine.has(c))) }))), true;
             }
             if (pathname === '/api/resources' && resources) return send(200, resources.list().map((r) => withOwner(r, 'folder'))), true;
             if (pathname === '/api/shortcuts' && shortcuts) return send(200, shortcuts.list()), true;
@@ -914,7 +916,9 @@ export async function handleApi(request, response, conversations, headers, resou
             const gone = resources.get(unlisted[1]);
             await resources.remove(unlisted[1]); mailboxes?.forget(unlisted[1]); gitReview?.forget(unlisted[1]);
             /* What people and groups were given of it goes with it (#431): a folder made again by that name is nobody's but its maker's. */
-            if (ownership) ownership.removed(`folder:${unlisted[1]}`); else team?.grants?.forgetAsset(`folder:${unlisted[1]}`);
+            /* Under its own type's name (a repository, a mailbox, a folder). */
+            const asset = gone ? resources.assetOf(gone) : `folder:${unlisted[1]}`;
+            if (ownership) ownership.removed(asset); else team?.grants?.forgetAsset(asset);
             /* A device that had been given it loses it. */
             if (gone) sharing?.devices.forgetAsset(resources.assetOf(gone));
             return send(200, { ok: true }), true;
@@ -1022,8 +1026,10 @@ export async function handleApi(request, response, conversations, headers, resou
             const adding = String(body.email ?? '').trim().toLowerCase();
             /* An account there already keeps its role: changed by its own way, with its checks (audit 6, 24-11). */
             if (team.list().some((o) => o.email === adding)) throw new Refusal(409, 'This account exists already.');
-            /* Nothing of a past account of that address comes back with the new one. */
+            /* Nothing of a past account of that address comes back with the new one: its lines, and anything still
+               naming it as owner (an older release may have removed the account without clearing them). */
             team.grants?.forgetSubject(`person:${adding}`);
+            await ownership?.accountRemoved(adding);
             const undo = team.people?.adding(adding, role);
             let made;
             try { made = await team.add(body.email); } catch (error) { undo?.(); throw error; }
@@ -1035,10 +1041,10 @@ export async function handleApi(request, response, conversations, headers, resou
             const email = decodeURIComponent(roleOf[1]).trim().toLowerCase();
             if (email === identity) throw new Refusal(409, 'You cannot change your own role: ask another administrator.');
             const changed = team.people.setRole(email, String(body.role ?? ''));
-            /* Made a member: what its own conversations hold comes down to what it may have (the ceiling). */
-            if (team.people.roleOf(email) === 'member') await ownership?.reconcileAll();
             /* Made an administrator: what it was given as a member is forgotten, not given back if it is a member again (audit 13). */
             if (team.people.roleOf(email) === 'admin') team.grants?.forgetSubject(`person:${email}`);
+            /* Either way, its own conversations brought in line (folders and keys: the ceiling). */
+            await ownership?.reconcileAll();
             return send(200, { operators: changed }), true;
         }
         /* A conversation given to a member, or taken back: its chat (read or write) and/or its terminal (#419). */
@@ -1138,6 +1144,8 @@ export async function handleApi(request, response, conversations, headers, resou
            an access; a secret handed or taken back. A room's « give to all its AIs » calls the same, once for each. */
         const attachResource = async (conversation, name, access, shared) => {
             if (!conversations.list().some((c) => c.name === conversation && c.phase === 'ready')) throw new Refusal(404, 'No such conversation, or it is not ready.');
+            /* Refused before anything else changes (its automatic sending kept as it was). */
+            { const why = resources.refusal?.(conversation, name, access); if (why) throw new Refusal(409, why); }
             /* A second writer next to one that sends by itself: confirmed first. */
             if (access === 'write') gitKeeper?.beforeWriter(name, conversation, shared === true);
             /* Its automatic sending goes with the write attachment -- forgotten
@@ -1332,7 +1340,7 @@ export async function handleApi(request, response, conversations, headers, resou
                 if (['read', 'write'].includes(want)) { const why = exposure(conversation, 'folder', String(body.resource ?? ''), want === 'write' ? 'rw' : 'r'); if (why) return send(409, { error: why }), true; }
             }
             const folder = String(body.resource ?? '');
-            if (!request.member && ['read', 'write'].includes(String(body.access ?? ''))) { const why = team?.assetTypes?.attachRefusal(conversation, 'folder', folder, String(body.access)); if (why) throw new Refusal(409, why); }
+            /* (An administrator past the ceiling: refused by the store itself, on every way in -- resources.mjs, mayAttach.) */
             await attachTurn(`folder:${folder}`, async () => { await attachResource(conversation, folder, String(body.access ?? ''), body.shared === true); });
             return send(200, { ok: true, resources: resources.of(conversation), ...(['read', 'write'].includes(String(body.access ?? '')) && reachOf(conversation) ? { reach: reachOf(conversation) } : {}) }), true;
         }

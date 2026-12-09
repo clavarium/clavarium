@@ -464,6 +464,8 @@ export async function startHome({ port, host, dataDir, mntDir = dataDir, gitRese
             rightsOn: (_key, name) => ownership.rightsOf(email, `conversation:${name}`),
             /* A folder's rights for it (#431): its own, given to it, or to one of its groups -- '', 'r' or 'rw'. */
             folderRights: (name) => ownership.rightsOf(email, `folder:${name}`),
+            /* A repository's or a mailbox's rights too (#431 step 2), by the type of the resource of that name. */
+            resourceRights: (name) => { const kind = folders.get(name)?.type; return ownership.rightsOf(email, `${kind === 'git' || kind === 'mailbox' ? kind : 'folder'}:${name}`); },
             folders: () => [...new Set(subjects().flatMap((s) => grants.of(s, 'folder').map((g) => g.name)))],
             /* Keys it may hand to its own conversations (#431): given to it or to one of its groups ('x'). */
             keyGiven: (name) => ownership.may(email, `secret:${name}`, 'x'),
@@ -583,6 +585,8 @@ export async function startHome({ port, host, dataDir, mntDir = dataDir, gitRese
         tell: (title, body) => { tellAdmins({ title, body }); console.error(`access: ${title}: ${body}`); } });
     ownership.useEvents(events);
     if (team) team.assetTypes = assetTypes;
+    /* Attaching past the ceiling, refused by the store itself, whatever the way in. */
+    folders.mayAttach = (conversation, name, access, kind) => assetTypes.attachRefusal(conversation, kind === 'git' || kind === 'mailbox' ? kind : 'folder', name, access);
     /* Taken in at every start (the first time, and what an older release changed since): before anything reconciles. */
     { const done = ownership.importOnce(); if (done.taken || done.caught.length) console.log(`ownership: ${done.taken} owners and groups taken in, ${done.caught.length} older changes caught up`); }
     /* What the sharing ceiling will cut (a member's own conversation holding more than its owner may): said once,
@@ -1030,11 +1034,13 @@ export async function startHome({ port, host, dataDir, mntDir = dataDir, gitRese
     const meshcentral = new MeshCentral({ host: asHost, said: (text) => events.add({ kind: 'server', text }) });
     if (team) {
         team.useAlerts(alerts);
-        /* Once the accounts are read: the ceiling said; and a reconcile skipped while the registry was damaged, run now. */
-        void team.refresh().then(async () => {
+        /* Once the accounts are read (tried again each minute until they are: never skipped for the run): the ceiling
+           said; and a reconcile skipped while the registry was damaged, run now. */
+        const afterAccounts = () => void team.refresh().then(async () => {
             sayCeiling();
             if (ownership.mode === 'registry' && ownership.reconcilePending()) { await assetTypes.reconcileAll(); ownership.reconcileDone(); }
-        }, (error) => console.error(`operators: ${error.message}`));
+        }, (error) => { console.error(`operators: ${error.message}`); const again = setTimeout(afterAccounts, 60_000); again.unref?.(); });
+        afterAccounts();
         const watching = setInterval(() => { void team.watch().catch(() => {}); }, 60_000); watching.unref?.();
     }
     const speechLog = (line) => events.add({ kind: 'server', text: line });

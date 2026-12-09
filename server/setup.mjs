@@ -756,6 +756,8 @@ export class Setup {
         if (type === 'secret') { await this.#try(job, said, () => p.secrets.attach(conversation, name, true)); return; }
         const access = l.rights === 'rw' ? 'write' : 'read';
         const ok = await this.#try(job, said, async () => {
+            /* Refused before anything else changes (its automatic sending kept as it was). */
+            const why = p.resources.refusal?.(conversation, name, access); if (why) throw new Error(why);
             if (access === 'write') p.gitKeeper?.beforeWriter(name, conversation, l.confirmed === true);
             if (access !== 'write') p.gitKeeper?.forgetAttachment(name, conversation);
             await p.resources.attach(conversation, name, access);

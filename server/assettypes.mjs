@@ -17,6 +17,8 @@ import { Refusal } from './conversations.mjs';
 
 const CONVERSATION = /^[a-z][a-z0-9-]{0,31}$/;
 const KEY = /^[A-Z][A-Z0-9_]{0,39}$/;
+/* The types of step 2, in the resources store as folders are: no old fields (nothing to import). */
+export const STEP2 = Object.freeze(['git', 'mailbox']);
 export const RETRIES = 3;
 
 export function declareCoreTypes(ownership, { conversations, resources, secrets, people, grants = null, guide = () => null, tell = () => {}, retryMs = 2000 }) {
@@ -89,6 +91,10 @@ export function declareCoreTypes(ownership, { conversations, resources, secrets,
             }
         }
     };
+    /* STEP 2 TYPES (repositories, mailboxes): the ceiling at the door only -- an attachment past what a member's own
+       conversation may hold is refused when it is made or raised (the resources store); nothing already there is ever
+       cut by a reconcile: lowering or detaching is an administrator's or an owner's own act. The block shows who
+       reaches each through a conversation. */
     const reconcileAll = async () => { await reconcileKeys(); await reconcileFolders(); };
 
     /* What a member's own conversations take together, but one. */
@@ -128,6 +134,7 @@ export function declareCoreTypes(ownership, { conversations, resources, secrets,
 
     ownership.declare('folder', {
         route: 'resources', name: CONVERSATION, letters: 'rw', missing: 'No such folder.',
+        exposes: true,
         levels: [
             { id: 'none', label: 'Nothing', word: 'set-who-none', letters: '' },
             { id: 'read', label: 'Read', word: 'set-who-read', letters: 'r' },
@@ -147,6 +154,7 @@ export function declareCoreTypes(ownership, { conversations, resources, secrets,
 
     ownership.declare('secret', {
         route: 'secrets', name: KEY, letters: 'x', missing: 'No such key.',
+        exposes: true,
         levels: [
             { id: 'none', label: 'Nothing', word: 'set-who-none', letters: '' },
             { id: 'use', label: 'Use', word: 'set-who-use', letters: 'x' },
@@ -190,10 +198,28 @@ export function declareCoreTypes(ownership, { conversations, resources, secrets,
         if (!isMember(owner)) return '';
         /* Only what the registry knows: a folder (not a repository nor a mailbox), a key (not a pasted one). */
         if (type === 'folder' && resources?.get?.(name)?.type !== 'folder') return '';
+        if (STEP2.includes(type) && resources?.get?.(name)?.type !== type) return '';
         if (type === 'secret' && !ownKeys().includes(name)) return '';
         const letter = ownership.type(type)?.attach?.[level];
         if (!letter) return '';
         return ownership.may(owner, `${type}:${name}`, letter) ? '' : `${conversation} belongs to ${owner}, who was not given ${name}${level === 'write' ? ' to write' : ''}: give it to them first.`;
     };
+    /* ---------- STEP 2: each type declared once, through its own store ---------- */
+    const resourcesOf = (kind) => (resources?.list?.() ?? []).filter((r) => r.type === kind);
+    const resourceType = (kind, word, levels, attach) => ({
+        route: undefined, name: CONVERSATION, letters: levels.at(-1).letters, missing: `No such ${word}.`, levels, attach,
+        find: (name) => { const r = resources?.get?.(name); return r?.type === kind ? r : undefined; },
+        all: () => resourcesOf(kind),
+        stamp: (r) => r.createdAt,
+        attachedTo: (name) => Object.entries(resourcesOf(kind).find((r) => r.name === name)?.attachments ?? {}).map(([conversation, access]) => ({ conversation, level: access === 'write' ? 'write' : 'read' })),
+        /* (No reconcile of its own: nothing already attached is cut; folders and keys are brought in line as always.) */
+        reconcile: reconcileAll, reconcileAll,
+    });
+    const NONE = { id: 'none', label: 'Nothing', word: 'set-who-none', letters: '' };
+    const READ = { id: 'read', label: 'Read', word: 'set-who-read', letters: 'r' };
+    const WRITE = { id: 'write', label: 'Write', word: 'set-who-write', letters: 'rw' };
+    ownership.declare('git', resourceType('git', 'repository', [NONE, READ, WRITE], { read: 'r', write: 'w' }));
+    /* A mailbox is read only here (nothing sends or files from it). */
+    ownership.declare('mailbox', resourceType('mailbox', 'mailbox', [NONE, READ], { read: 'r' }));
     return { reconcileKeys, reconcileFolders, reconcileAll, ceiling, isBlocked, mayDeliver, overCeiling, attachRefusal };
 }

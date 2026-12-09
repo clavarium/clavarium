@@ -325,8 +325,9 @@ export class Ownership {
             return this.#grants?.rightsOf(subject, asset) ?? '';
         };
         const out = [];
+        /* The folders and keys a terminal reaches directly (the types that say so: `exposes`), as the design names them. */
         for (const [type, spec] of this.#types) {
-            if (!spec.attachedTo) continue;
+            if (!spec.attachedTo || !spec.exposes) continue;
             for (const t of spec.all() ?? []) {
                 const name = spec.nameOf(t); const asset = `${type}:${name}`;
                 const at = (spec.attachedTo(name) ?? []).find((x) => x.conversation === conversation);

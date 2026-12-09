@@ -6376,6 +6376,8 @@
             /* Who has access among people (#431): the same block as on a conversation's page. */
             if (chosen.kind === 'folder') parts.push(accessBlock('folder', chosen.name));
             if (chosen.kind === 'secret') parts.push(accessBlock('secret', chosen.name));
+            /* The types of step 2: a repository, a mailbox -- the same block. */
+            if (!t && (chosen.kind === 'git' || chosen.kind === 'mailbox')) parts.push(accessBlock(chosen.kind, chosen.name));
         }
         /* A CALENDAR'S AGENDA (16-11): its events, under who has it -- read through Tether as the owner's own read
            (agenda.mjs), so the calendar need not stay open elsewhere. The owner's page only: a device reads no calendar. */

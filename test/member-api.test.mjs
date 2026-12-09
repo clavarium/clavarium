@@ -672,3 +672,64 @@ test('audit 5: a name is held while its archive or deletion still runs: a member
     assert.match(api, /\(conversations\.leaving \?\?= new Set\(\)\)\.add\(going\)/);
     assert.match(api, /finally \{ conversations\.leaving\?\.delete\(going\); \}/);
 });
+
+/* #431 STEP 2 (09-12): a repository given to a member, through the common route and the block. */
+test('step 2: a repository given to a member (read) shows in its list and its files read; never written; its access through the common route', async (t) => {
+    const b = await bench(t, { ...ROLES, prep: (dir) => {
+        mkdirSync(join(dir, 'resources', 'site'), { recursive: true }); writeFileSync(join(dir, 'resources', 'site', 'README.md'), 'hello');
+        const list = JSON.parse(readFileSync(join(dir, 'resources.json'), 'utf8')); list.push({ name: 'site', type: 'git' }); writeFileSync(join(dir, 'resources.json'), JSON.stringify(list));
+    } });
+    assert.equal((await b.as(KID, '/api/files?r=site&p=')).status, 403, 'not given: nothing');
+    assert.equal((await b.as(OWNER, '/api/assets/git/site/access', { method: 'PUT', body: { subject: `person:${KID}`, level: 'read' } })).status, 200);
+    const block = await (await b.as(OWNER, '/api/assets/git/site/access')).json();
+    assert.deepEqual([block.type, block.owner, block.people], ['git', null, [{ email: KID, rights: 'r' }]]);
+    assert.deepEqual((await (await b.as(KID, '/api/resources')).json()).map((r) => [r.name, r.access]), [['site', 'read']]);
+    assert.equal((await b.as(KID, '/api/files?r=site&p=')).status, 200);
+    const up = await fetch(`${b.base}/api/files/import?r=site&p=&name=x.txt`, { method: 'POST', headers: { 'x-forwarded-email': KID, origin: ORIGIN, 'content-type': 'application/octet-stream' }, body: 'x' });
+    assert.equal(up.status, 403, 'read only');
+    assert.equal((await b.as(OWNER, '/api/assets/mailbox/site/access')).status, 404, 'one name, one type');
+});
+
+test('step 2: an administrator lowers a repository on a member\'s own conversation at any time; raising it past its owner is refused, its automatic sending untouched', async (t) => {
+    const b = await bench(t, { ...ROLES, prep: (dir) => {
+        mkdirSync(join(dir, 'resources', 'site'), { recursive: true });
+        const list = JSON.parse(readFileSync(join(dir, 'resources.json'), 'utf8')); list.push({ name: 'site', type: 'git' }); writeFileSync(join(dir, 'resources.json'), JSON.stringify(list));
+    } });
+    await b.as(OWNER, `/api/operators/${encodeURIComponent(KID)}/quota`, { body: { mb: 2048, diskGb: 20, cpus: 2 } });
+    assert.equal((await b.as(KID, '/api/conversations', { body: { title: 'Mine', tool: 'shell', memoryMb: 1024 } })).status, 201);
+    await settled(b);
+    assert.equal((await b.as(OWNER, '/api/conversations/mine/resources', { body: { resource: 'site', access: 'write' } })).status, 409, 'its owner was not given it');
+    await b.as(OWNER, '/api/assets/git/site/access', { method: 'PUT', body: { subject: `person:${KID}`, level: 'write' } });
+    assert.equal((await b.as(OWNER, '/api/conversations/mine/resources', { body: { resource: 'site', access: 'write' } })).status, 200);
+    /* Taken from the kid: the attachment stays (nothing cut), and lowering it is allowed. */
+    await b.as(OWNER, '/api/assets/git/site/access', { method: 'PUT', body: { subject: `person:${KID}`, level: 'none' } });
+    assert.equal((await (await b.as(OWNER, '/api/resources')).json()).find((r) => r.name === 'site').attachments.mine, 'write');
+    assert.equal((await b.as(OWNER, '/api/conversations/mine/resources', { body: { resource: 'site', access: 'read' } })).status, 200, 'lowered');
+    assert.equal((await b.as(OWNER, '/api/conversations/mine/resources', { body: { resource: 'site', access: 'write' } })).status, 409, 'raised again: refused');
+});
+
+/* STEP 2, AUDIT 4 (09-12): an address made again never inherits; a repository removed takes its gifts. */
+test('step 2 audit 4: an account made again by an address an older release removed owns nothing it owned', async (t) => {
+    const b = await bench(t, { ...ROLES, prep: (dir) => {
+        mkdirSync(join(dir, 'resources', 'site'), { recursive: true });
+        const list = JSON.parse(readFileSync(join(dir, 'resources.json'), 'utf8')); list.push({ name: 'site', type: 'git' }); writeFileSync(join(dir, 'resources.json'), JSON.stringify(list));
+        /* Left by an older release that removed the account without clearing what it owned. */
+        writeFileSync(join(dir, 'ownership.json'), JSON.stringify({ version: 1, imported: ['conversation', 'folder', 'secret', 'git', 'mailbox'], assets: { 'git:site': { owner: 'gone@example.com' } } }));
+    } });
+    assert.equal((await (await b.as(OWNER, '/api/assets/git/site/access')).json()).owner, 'gone@example.com', 'kept at the start: nothing cleared then');
+    await b.as(OWNER, '/api/operators', { body: { email: 'gone@example.com', role: 'member' } });
+    assert.equal((await (await b.as(OWNER, '/api/assets/git/site/access')).json()).owner, null);
+});
+
+test('step 2 audit 4: a repository removed takes what was given of it, under its own type', async (t) => {
+    const b = await bench(t, { ...ROLES, prep: (dir) => {
+        mkdirSync(join(dir, 'resources', 'site'), { recursive: true });
+        const list = JSON.parse(readFileSync(join(dir, 'resources.json'), 'utf8')); list.push({ name: 'site', type: 'git' }); writeFileSync(join(dir, 'resources.json'), JSON.stringify(list));
+    } });
+    assert.equal((await b.as(OWNER, '/api/assets/git/site/access', { method: 'PUT', body: { subject: `person:${KID}`, level: 'read' } })).status, 200);
+    assert.equal((await b.as(OWNER, '/api/assets/git/site/owner', { method: 'PUT', body: { owner: AUNT } })).status, 200);
+    const gone = await b.as(OWNER, '/api/resources/site/remove', { body: {} });
+    assert.equal(gone.status, 200, await gone.clone().text());
+    assert.equal(JSON.parse(readFileSync(join(b.dir, 'grants.json'), 'utf8')).some((g) => g.asset === 'git:site'), false);
+    assert.equal(JSON.parse(readFileSync(join(b.dir, 'ownership.json'), 'utf8')).assets['git:site'], undefined, 'its owner\'s line goes too');
+});
