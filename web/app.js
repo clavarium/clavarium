@@ -6016,7 +6016,8 @@
     /* Who has it: every conversation (the ready ones offered, any other that has it kept), then the devices given it. */
     function accessHolders(chosen) {
         const rows = [];
-        for (const c of conversations) {
+        /* A member: the conversations it manages (owns, or may write in), to give its assets to (#431 step 4). */
+        for (const c of conversations.filter((x) => !MEMBER_PAGE || x.manage === true)) {
             const value = memberCurrent(chosen, c.name);
             if (c.phase !== 'ready' && ['none', 'off'].includes(value)) continue;
             rows.push({ id: `conversation:${c.name}`, name: shownName(c) || c.name, sub: c.toolLabel ?? '', value, ready: c.phase === 'ready' });
@@ -6498,7 +6499,9 @@
                 parts.push({ title: 'Waiting for you', body: [box] });
             }
         }
-        if (inMenu && !own) {
+        /* A member deletes only what is its own (the server refuses the rest anyway). */
+        const mayDelete = !MEMBER_PAGE || chosen.resource?.mine === true || chosen.secret?.mine === true;
+        if (inMenu && !own && mayDelete) {
             /* Delete, out of the way; refused while it is used, and why (a secret goes even used). */
             const using = model ? model.given.filter((x) => x.holder === 'conversation').length : 0;
             const inUse = chosen.kind !== 'secret' && using > 0;
@@ -8627,7 +8630,7 @@
        by name, with their words; never a letter on the screen. Then who reaches it through a conversation. */
     function accessBlock(type, name) {
         const box = el('div', 'access-who'); box.dataset.kind = type; box.dataset.name = name;
-        if (MEMBER_PAGE || DEVICE) return box;
+        if (MEMBER_PAGE || DEVICE) { box.hidden = true; return box; }
         const base = `${API}/assets/${type}/${encodeURIComponent(name)}`;
         /* Room kept for the arrow drawn over a choice's right end: its whole text shows (a long group name, a long level). */
         const select = (pairs, value, aria) => { const sel = el('select'); sel.setAttribute('aria-label', aria); sel.style.paddingRight = '32px'; for (const [v, l] of pairs) { const o = el('option', '', l); o.value = v; sel.append(o); } sel.value = value; return sel; };

@@ -202,14 +202,16 @@ test('step 2: its own folders -- made, listed (only its own, only its conversati
     const given = await b.as(KID, '/api/conversations/mine/resources', { body: { resource: 'notes', access: 'write' } });
     assert.equal(given.status, 200, await given.clone().text());
     assert.equal((await b.as(KID, '/api/conversations/mine/resources', { body: { resource: 'photos', access: 'read' } })).status, 403, 'not its folder');
-    assert.equal((await b.as(KID, '/api/conversations/family/resources', { body: { resource: 'notes', access: 'read' } })).status, 403, 'not its conversation');
+    /* Since #431 step 4: a conversation it may write in takes what it has, as its own does. */
+    assert.equal((await b.as(KID, '/api/conversations/family/resources', { body: { resource: 'notes', access: 'read' } })).status, 200, 'one it may write in');
     const after = (await (await b.as(KID, '/api/resources')).json())[0];
-    assert.deepEqual(Object.keys(after.attachments), ['mine']);
+    assert.deepEqual(Object.keys(after.attachments).sort(), ['family', 'mine']);
     assert.equal((await b.as(AUNT, '/api/resources/notes/remove', { body: {} })).status, 403);
     assert.equal((await b.as(KID, '/api/resources/photos/remove', { body: {} })).status, 403);
     /* Given to a conversation, it is taken back first (as for an administrator), then removed. */
     assert.equal((await b.as(KID, '/api/resources/notes/remove', { body: {} })).status, 409);
     assert.equal((await b.as(KID, '/api/conversations/mine/resources', { body: { resource: 'notes', access: 'none' } })).status, 200);
+    assert.equal((await b.as(KID, '/api/conversations/family/resources', { body: { resource: 'notes', access: 'none' } })).status, 200);
     assert.equal((await b.as(KID, '/api/resources/notes/remove', { body: {} })).status, 200);
     assert.equal((await (await b.as(OWNER, '/api/resources')).json()).some((r) => r.name === 'notes'), false);
 });
@@ -239,7 +241,8 @@ test('step 2: its own keys -- a new name only (never another\'s, never replacing
     assert.deepEqual(list.map((x) => x.name), ['MY_KEY']);
     assert.ok(!JSON.stringify(list).includes('s3cret-value'), 'never its value');
     assert.deepEqual(await (await b.as(AUNT, '/api/secrets')).json(), []);
-    assert.equal((await b.as(KID, '/api/conversations/family/secrets', { body: { secret: 'MY_KEY', attached: true } })).status, 403, 'not its own conversation');
+    assert.equal((await b.as(KID, '/api/conversations/family/secrets', { body: { secret: 'MY_KEY', attached: true } })).status, 200, 'one it may write in (#431 step 4)');
+    assert.equal((await b.as(KID, '/api/conversations/family/secrets', { body: { secret: 'BANK_TOKEN', attached: true } })).status, 403, 'never one it was not given');
     assert.equal((await b.as(KID, '/api/secrets/BANK_TOKEN/remove', { body: {} })).status, 403);
     assert.equal((await b.as(KID, '/api/secrets/BANK_TOKEN/replace', { body: { value: 'x' } })).status, 403);
     assert.equal((await b.as(KID, '/api/secrets/MY_KEY/replace', { body: { value: 'new-value' } })).status, 200);
@@ -771,4 +774,26 @@ test('step 4: one who may write in a conversation changes its settings (name, ch
     for (const p of ['sleep', 'resume', 'restart', 'erase', 'machine']) assert.equal((await b.as(KID, `/api/conversations/family/${p}`, { body: {} })).status, 403, p);
     for (const p of ['title', 'chat-name', 'health/seen']) assert.equal((await b.as(AUNT, `/api/conversations/family/${p}`, { body: { title: 'x', name: 'x' } })).status, 403, `reading only: ${p}`);
     assert.equal((await b.as(AUNT, '/api/conversations/family/talk', { body: { on: false } })).status, 403);
+});
+
+/* #431 STEP 4, part 2: an asset given to a conversation the member manages, as far as it has it. */
+test('step 4: a member gives its assets to a conversation it may write in -- folders at its own level, keys it may use; never past them, never on one it only reads, never past another member\'s ceiling', async (t) => {
+    const b = await bench(t, ROLES);
+    await give(b, KID, 'family', 'write');
+    await give(b, AUNT, 'family', 'read');
+    await b.as(OWNER, '/api/resources/photos/person', { body: { email: KID, access: 'read' } });
+    assert.equal((await b.as(OWNER, '/api/secrets', { body: { name: 'KID_KEY', value: 'v' } })).status, 201);
+    await b.as(OWNER, '/api/secrets/KID_KEY/person', { body: { email: KID, use: true } });
+    assert.equal((await b.as(KID, '/api/conversations/family/resources', { body: { resource: 'photos', access: 'read' } })).status, 200);
+    assert.equal((await b.as(KID, '/api/conversations/family/resources', { body: { resource: 'photos', access: 'write' } })).status, 403, 'past its own read');
+    assert.equal((await b.as(KID, '/api/conversations/family/resources', { body: { resource: 'bank', access: 'read' } })).status, 403, 'never given');
+    assert.equal((await b.as(KID, '/api/conversations/family/secrets', { body: { secret: 'KID_KEY', attached: true } })).status, 200);
+    assert.equal((await b.as(AUNT, '/api/conversations/family/resources', { body: { resource: 'photos', access: 'none' } })).status, 403, 'reading only');
+    /* Another member's own conversation the kid may write in: never past what its owner (the aunt) may. */
+    await b.as(OWNER, `/api/operators/${encodeURIComponent(AUNT)}/quota`, { body: { mb: 2048, diskGb: 20, cpus: 2 } });
+    assert.equal((await b.as(AUNT, '/api/conversations', { body: { title: 'Hers', tool: 'shell', memoryMb: 1024 } })).status, 201);
+    await settled(b);
+    await give(b, KID, 'hers', 'write');
+    const r = await b.as(KID, '/api/conversations/hers/secrets', { body: { secret: 'KID_KEY', attached: true } });
+    assert.equal(r.status, 409); assert.match((await r.json()).error, /give it to them first/);
 });

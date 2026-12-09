@@ -1269,7 +1269,8 @@ export async function handleApi(request, response, conversations, headers, resou
             if (request.member && body.attached === true && !mayAttach('secret', String(body.secret ?? ''), 'use')) return send(403, { error: 'Only your keys, or those given to you, to your own conversations.' }), true;
             if (request.member && body.attached === true) { const why = exposure(conversation, 'secret', String(body.secret ?? ''), 'x'); if (why) return send(409, { error: why }), true; }
             const key = String(body.secret ?? '');
-            if (!request.member && body.attached === true) { const why = team?.assetTypes?.attachRefusal(conversation, 'secret', key, 'use'); if (why) throw new Refusal(409, why); }
+            /* Past what its owner may (another member's conversation it manages, or an administrator's act): refused. */
+            if (body.attached === true) { const why = team?.assetTypes?.attachRefusal(conversation, 'secret', key, 'use'); if (why) throw new Refusal(409, why); }
             await attachTurn(`secret:${key}`, async () => { await handSecret(conversation, key, body.attached === true); });
             return send(200, { ok: true, secrets: secrets.of(conversation), ...(body.attached === true && reachOf(conversation) ? { reach: reachOf(conversation) } : {}) }), true;
         }

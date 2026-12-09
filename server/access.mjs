@@ -48,12 +48,13 @@ export const MEMBER_ROUTES = Object.freeze([
     ['GET', /^\/api\/resources$/, 'list'],
     ['POST', /^\/api\/resources$/, 'create'],
     ['POST', new RegExp(`^/api/resources/${NAME}/remove$`), 'asset-owner'],
-    ['POST', new RegExp(`^/api/conversations/${NAME}/resources$`), 'owner'],
+    /* Its assets (#431 step 4): given to a conversation it manages, as far as it has them itself (api.mjs checks). */
+    ['POST', new RegExp(`^/api/conversations/${NAME}/resources$`), 'manage'],
     /* Its own keys: listed (names only), made under a new name, replaced, removed, given to its own conversations. */
     ['GET', /^\/api\/secrets$/, 'list'],
     ['POST', /^\/api\/secrets$/, 'create'],
     ['POST', /^\/api\/secrets\/([A-Z][A-Z0-9_]{0,39})\/(replace|remove)$/, 'key-owner'],
-    ['POST', new RegExp(`^/api/conversations/${NAME}/secrets$`), 'owner'],
+    ['POST', new RegExp(`^/api/conversations/${NAME}/secrets$`), 'manage'],
     /* The files of its own folders and of its conversations' work (checked where the folder is chosen: api.mjs). */
     ['GET', /^\/api\/files$/, 'files'],
     ['GET', /^\/api\/files\/(download|page|thumb|text)$/, 'files'],
