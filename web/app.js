@@ -8656,7 +8656,7 @@
             owner.addEventListener('change', () => void act('owner', { owner: owner.value }));
             box.append(row(uiSaid('set-who-owner', 'Owner'), owner));
             /* Its access group and that group's level. */
-            const group = select([['', uiSaid('set-who-nogroup', 'No group')], ...got.groups.map((g) => [g, g])], got.group ?? '', `Access group of ${name}`);
+            const group = select([['', uiSaid('set-who-nogroup', 'None')], ...got.groups.map((g) => [g, g])], got.group ?? '', `Access group of ${name}`);
             const level = select(levels.filter(([v]) => v !== 'none'), got.group ? got.groupLevel : got.groupDefault, `What its access group may do in ${name}`);
             level.hidden = !got.group;
             group.addEventListener('change', () => void act('group', group.value ? { group: group.value, level: level.value } : { group: '' }));

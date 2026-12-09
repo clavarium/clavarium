@@ -1322,6 +1322,7 @@ header .ic, #folders .ic { width: 18px; height: 18px; fill: none; stroke: curren
 .kit-groupchip.kit-chip { padding: 0; border: 0; overflow: visible; }
 .kit-groupchip-sel { font: inherit; font-size: .6875rem; line-height: 1.6; color: var(--ink2); background-color: transparent; border: 1px solid var(--line); border-radius: 999px; padding: 0 7px; min-height: 0 !important; max-width: 14rem; cursor: pointer; }
 .kit-groupchip-sel:hover { border-color: var(--brass); color: var(--ink); }
+.kit-groupchip-label { font-size: .6875rem; color: var(--ink2); margin-right: 5px; }
 .kit-groupchip-form { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 .kit-groupchip-form[hidden] { display: none; }
 .kit-groupchip-form input { width: 10rem; min-width: 0; padding: 3px 8px; border-radius: 8px; font-size: .8125rem; }
@@ -3642,4 +3643,4 @@ html[data-role="member"] #assets .as-group-add, html[data-role="member"] #assets
 /* WHO HAS ACCESS (#431): one block, on every conversation and folder. */
 .access-who{display:grid;gap:6px;margin-top:10px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;min-width:0}
 .access-who-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}.access-who-row>span{flex:1 1 8em;min-width:0;overflow-wrap:anywhere}
-.access-who-row select{min-width:7em;max-width:100%}
+.access-who-row select{min-width:7em;max-width:100%;flex:0 0 auto}

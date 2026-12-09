@@ -926,9 +926,11 @@ test('an asset\'s group, a chip: no group, its group, « New group… » made in
     const placed = []; const made = [];
     const chip = KIT.GroupChip({ groups: GROUPS, value: 'g1', name: 'photos', onPlace: (id) => { placed.push(id); }, onMake: async (label) => { made.push(label); return made.length > 1; } });
     const sel = chip.find('kit-groupchip-sel');
-    assert.deepEqual(sel.children.map((o) => [o.value, o.textContent]), [['', 'No group'], ['g1', 'Home'], ['g2', 'Empty'], ['+new', 'New group…']]);
+    /* Where it is sorted in the list (#431): never to be taken for its access group (« Who has access »). */
+    assert.deepEqual(sel.children.map((o) => [o.value, o.textContent]), [['', 'Not sorted'], ['g1', 'Home'], ['g2', 'Empty'], ['+new', 'New group…']]);
     assert.equal(sel.value, 'g1');
-    assert.equal(sel.getAttribute('aria-label'), 'Group of photos');
+    assert.equal(sel.getAttribute('aria-label'), 'Where photos is sorted in the list');
+    assert.equal(chip.find('kit-groupchip-label').textContent, 'Sorted in');
     const fire = async (node, type) => { for (const fn of node.listeners[type] ?? []) await fn({ preventDefault() {} }); };
     sel.value = ''; await fire(sel, 'change');
     assert.deepEqual(placed, [null], 'out of its group');
