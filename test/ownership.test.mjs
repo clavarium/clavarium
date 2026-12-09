@@ -714,3 +714,17 @@ test('audit 4: a record made with an owner is adopted at once; the next start se
     declareCoreTypes(again, { conversations: h.conversations, resources: h.resources, secrets: h.secrets, people: h.people, grants: h.grants });
     assert.deepEqual(again.importOnce().caught, []);
 });
+
+test('who reaches a thing through a conversation: its owner at what it really has -- a member owner restricted to the chat is not shown with the terminal', async (t) => {
+    const h = home(t, { data: { conversations: [{ name: 'den', owner: KID }], folders: [{ name: 'photos', attachments: { den: 'read' } }], keys: [] } });
+    h.grants.give(`person:${KID}`, 'conversation:den', 'rwx');
+    h.grants.give(`person:${KID}`, 'folder:photos', 'r');   /* its own conversation may hold it (the ceiling) */
+    h.own.importOnce();
+    await h.own.setEntry('conversation:den', `person:${KID}`, 'chat', { actor: ADMIN });
+    const reach = h.own.reachOf('den');
+    assert.deepEqual(reach.chat, [{ kind: 'owner', name: KID }]);
+    assert.deepEqual(reach.terminal, [], 'restricted to the chat: no terminal');
+    assert.deepEqual(h.own.answer('folder:photos').through[0].terminal, []);
+    await h.own.setEntry('conversation:den', `person:${KID}`, 'none', { actor: ADMIN });
+    assert.deepEqual(h.own.reachOf('den'), { chat: [], terminal: [] }, 'its line taken: it reaches nothing');
+});

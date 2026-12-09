@@ -280,7 +280,9 @@ export class Ownership {
         const chat = []; const terminal = [];
         const add = (who, rights) => { if (/[rw]/.test(rights)) chat.push(who); if (rights.includes('x')) terminal.push(who); };
         const owner = this.ownerOf(asset);
-        if (owner) add({ kind: 'owner', name: owner }, 'rwx');
+        /* Its owner, at what the one decision gives it (rightsOf): a conversation's chat and terminal are its owner's
+           line, restricted or not -- never shown as more. */
+        if (owner) add({ kind: 'owner', name: owner }, this.rightsOf(owner, asset));
         for (const g of this.#grants?.on(asset) ?? []) {
             const [kind, name] = split(g.subject);
             if (kind === 'person' && name === owner) continue;
