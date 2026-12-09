@@ -19,27 +19,47 @@ const CONVERSATION = /^[a-z][a-z0-9-]{0,31}$/;
 const KEY = /^[A-Z][A-Z0-9_]{0,39}$/;
 export const RETRIES = 3;
 
-export function declareCoreTypes(ownership, { conversations, resources, secrets, people, guide = () => null, tell = () => {}, retryMs = 2000 }) {
+export function declareCoreTypes(ownership, { conversations, resources, secrets, people, grants = null, guide = () => null, tell = () => {}, retryMs = 2000 }) {
     const isMember = (email) => Boolean(email) && people?.roleOf?.(email) === 'member';
-    /* A step tried now; failing, again later, a few times; then said. */
-    const attempt = async (what, step, tries = 0) => {
-        try { await step(); return true; } catch (error) {
-            if (tries + 1 >= RETRIES) { tell('Access could not be brought in line', `${what}: ${error.message}. Look at it in its conversation's panel.`); return false; }
-            const t = setTimeout(() => { void attempt(what, step, tries + 1); }, retryMs); t.unref?.();
+    /* BLOCKED ATTACHMENTS (decision list 12): a step that still fails after its tries leaves no access through that
+       attachment -- its line taken off the table (never mounted again, never delivered), and kept here as blocked
+       (a key is not delivered) until a later reconcile finds it in line. Said as an alert. */
+    const blocked = new Set();
+    const pair = (conversation, asset) => `${conversation}|${asset}`;
+    const attempt = async (what, conversation, asset, step, tries = 0) => {
+        try { await step(); blocked.delete(pair(conversation, asset)); return true; } catch (error) {
+            if (tries + 1 >= RETRIES) {
+                blocked.add(pair(conversation, asset));
+                try { grants?.take(`conversation:${conversation}`, asset); } catch { /* blocked here all the same */ }
+                tell('Access could not be brought in line', `${what}: ${error.message}. Blocked: nothing reaches it through ${conversation} until it is fixed.`);
+                return false;
+            }
+            const t = setTimeout(() => { void attempt(what, conversation, asset, step, tries + 1); }, retryMs); t.unref?.();
             return false;
         }
     };
-    const ownerOfConversation = (name) => ownership.ownerOf(`conversation:${name}`);
+    const isBlocked = (conversation, asset) => blocked.has(pair(conversation, asset));
     const keyNames = () => (secrets?.list?.() ?? []).filter((k) => !k.hostOnly).map((k) => k.name);
     const holdersOf = (key) => ((secrets?.list?.() ?? []).find((k) => k.name === key)?.conversations ?? []).map((c) => (typeof c === 'string' ? c : c?.name)).filter(Boolean);
 
+    /* THE SHARING CEILING: a member's own conversation never holds more of an asset than its owner may have of it
+       (an administrators' conversation: no ceiling). The letters it may hold, or null for no ceiling. */
+    const ceiling = (conversation, asset) => {
+        const owner = ownership.ownerOf(`conversation:${conversation}`);
+        return isMember(owner) ? ownership.rightsOf(owner, asset) : null;
+    };
+    /* A registry that cannot be read: nothing is changed on what cannot be trusted -- members are refused at the point
+       of use instead (may(), a key's delivery). */
+    const trusted = () => ownership.mode !== 'damaged';
+
     /* A KEY TAKEN BACK: off every member's own conversation whose owner may no longer use it. */
     const reconcileKeys = async () => {
+        if (!trusted()) return;
         for (const key of keyNames()) {
             for (const c of holdersOf(key)) {
-                const owner = ownerOfConversation(c);
-                if (!isMember(owner) || ownership.may(owner, `secret:${key}`, 'x')) continue;
-                await attempt(`key ${key} on ${c}`, async () => {
+                const top = ceiling(c, `secret:${key}`);
+                if (top === null || top.includes('x')) { blocked.delete(pair(c, `secret:${key}`)); continue; }
+                await attempt(`key ${key} on ${c}`, c, `secret:${key}`, async () => {
                     secrets.attach(c, key, false);
                     const now = conversations.list().find((x) => x.name === c);
                     if (now?.phase === 'ready' && !now.asleep) await secrets.deliver(c);
@@ -51,14 +71,16 @@ export function declareCoreTypes(ownership, { conversations, resources, secrets,
     /* A FOLDER TAKEN BACK: wherever a member had attached it to its own conversation, the attachment follows what the
        member still has of it -- written down to read, or detached. Never left writing. */
     const reconcileFolders = async (only) => {
+        if (!trusted()) return;
         for (const r of resources?.list?.() ?? []) {
             if (only && r.name !== only) continue;
+            const asset = resources.assetOf?.(r) ?? `folder:${r.name}`;
             for (const [c, access] of Object.entries(r.attachments ?? {})) {
-                const owner = ownerOfConversation(c);
-                if (!isMember(owner)) continue;
-                const has = ownership.rightsOf(owner, `folder:${r.name}`);
-                const want = has.includes('w') ? access : has.includes('r') ? 'read' : 'none';
-                if (want !== access) await attempt(`folder ${r.name} on ${c}`, async () => { await resources.attach(c, r.name, want); void guide()?.changed(c).catch(() => {}); });
+                const top = ceiling(c, `folder:${r.name}`);
+                if (top === null) { blocked.delete(pair(c, asset)); continue; }
+                const want = top.includes('w') ? access : top.includes('r') ? 'read' : 'none';
+                if (want === access) { blocked.delete(pair(c, asset)); continue; }
+                await attempt(`folder ${r.name} on ${c}`, c, asset, async () => { await resources.attach(c, r.name, want); void guide()?.changed(c).catch(() => {}); });
             }
         }
     };
@@ -135,5 +157,12 @@ export function declareCoreTypes(ownership, { conversations, resources, secrets,
         reconcile: reconcileKeys, reconcileAll,
     });
 
-    return { reconcileKeys, reconcileFolders, reconcileAll };
+    /* A KEY AT THE POINT OF USE (secrets.mjs, its delivery): not through a blocked attachment; and only while the
+       conversation's owner may use it -- a damaged registry reads the old field to refuse a member's conversation. */
+    const mayDeliver = (conversation, key) => {
+        if (isBlocked(conversation, `secret:${key}`)) return false;
+        const owner = ownership.ownerAtUse(`conversation:${conversation}`);
+        return !owner || ownership.may(owner, `secret:${key}`, 'x');
+    };
+    return { reconcileKeys, reconcileFolders, reconcileAll, ceiling, isBlocked, mayDeliver };
 }

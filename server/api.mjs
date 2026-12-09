@@ -1445,7 +1445,9 @@ export async function handleApi(request, response, conversations, headers, resou
             if (action[2] === 'archive') signin?.forget(decodeURIComponent(action[1]));
             if (action[2] === 'archive') answerer?.forget(decodeURIComponent(action[1]));
             /* What a member was given of it goes with it: a new conversation of that name is nobody's but its maker's (29-11). */
-            if (action[2] === 'archive') { if (ownership) ownership.removed(`conversation:${decodeURIComponent(action[1])}`); else team?.grants?.forgetAsset(`conversation:${decodeURIComponent(action[1])}`); }
+            /* Archived, it may come back: its owner, group and gifts are kept, marked (ownership.mjs, gone); a new
+               conversation of that name has nothing of them (created). Deleted for good: they go now. */
+            if (action[2] === 'archive' && (erased || !ownership)) { if (ownership) ownership.removed(`conversation:${decodeURIComponent(action[1])}`); else team?.grants?.forgetAsset(`conversation:${decodeURIComponent(action[1])}`); }
             if (action[2] === 'archive') wakeups?.forget(decodeURIComponent(action[1]));
             if (action[2] === 'archive') talk?.forget(decodeURIComponent(action[1]));
             if (action[2] === 'archive') guide?.forget(decodeURIComponent(action[1]));

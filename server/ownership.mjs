@@ -103,8 +103,8 @@ export class Ownership {
         const lines = {};
         for (const [asset, l] of Object.entries(data.assets)) {
             if (!l || typeof l !== 'object' || !split(asset)[0]) continue;
-            const line = { ...(typeof l.owner === 'string' && EMAIL.test(low(l.owner)) ? { owner: low(l.owner) } : {}), ...(typeof l.group === 'string' && GROUP.test(l.group) ? { group: l.group } : {}), ...(typeof l.since === 'string' ? { since: l.since } : {}) };
-            if (line.owner || line.group) lines[asset] = line;
+            const line = { ...(typeof l.owner === 'string' && EMAIL.test(low(l.owner)) ? { owner: low(l.owner) } : {}), ...(typeof l.group === 'string' && GROUP.test(l.group) ? { group: l.group } : {}), ...(typeof l.since === 'string' ? { since: l.since } : {}), ...(l.archived === true ? { archived: true } : {}) };
+            if (line.owner || line.group || line.archived) lines[asset] = line;
         }
         return { lines, imported: new Set(data.imported.filter((t) => typeof t === 'string')) };
     }
@@ -192,6 +192,15 @@ export class Ownership {
         return { owner: line.owner ?? null, group: line.group ?? null };
     }
     ownerOf(asset) { return this.record(asset)?.owner ?? null; }
+    /* ITS OWNER, FOR A REFUSAL AT THE POINT OF USE (a key delivered, a terminal): as ownerOf, but with a damaged
+       registry the thing's own old field is read -- a member's thing is then refused (may() says no to members),
+       an administrators' one goes on working. Never used to give anything. */
+    ownerAtUse(asset) {
+        if (this.#mode !== 'damaged') return this.ownerOf(asset);
+        const [type] = split(asset); const thing = this.thing(asset);
+        const s = thing ? this.#types.get(type)?.stored?.(thing) : null;
+        return s?.owner ? low(s.owner) : null;
+    }
     groupOf(asset) { return this.record(asset)?.group ?? null; }
     owns(email, asset) { const o = this.ownerOf(asset); return Boolean(o) && o === low(email); }
     /* The names of a type's things this person owns. */
@@ -439,6 +448,26 @@ export class Ownership {
 
     /* ---------- things, people and groups that go ---------- */
 
+    /* A THING'S RECORD GONE FROM ITS STORE (archived, moved), not deleted: its line is kept, marked, with the stamp of
+       the record that went -- the same record coming back (a restore, a move) finds its owner, its group and its
+       gifts again. */
+    gone(asset, stamp) {
+        if (this.#mode !== 'registry' || !split(asset)[0]) return;
+        const line = this.#lines[asset] ?? {};
+        if (line.archived && line.since === (stamp ?? line.since)) return;
+        const lines = { ...this.#lines, [asset]: { ...line, archived: true, ...(stamp ? { since: stamp } : {}) } };
+        try { this.#save(lines, this.#imported); } catch (error) { this.#tell('An archived owner could not be kept', `${asset}: ${error.message}`); }
+    }
+    /* A RECORD MADE IN ITS STORE: the same one coming back keeps what it had; ANOTHER by that name (a new
+       conversation where one was archived) has nothing of the old one -- its line and every gift of it go. */
+    created(asset, stamp) {
+        if (this.#mode !== 'registry') return;
+        const line = this.#lines[asset]; if (!line) return;
+        const lines = { ...this.#lines };
+        if ((line.since ?? undefined) === (stamp ?? undefined)) { if (!line.archived) return; const { archived: _a, ...rest } = line; if (rest.owner || rest.group) lines[asset] = rest; else delete lines[asset]; }
+        else { this.#grants?.forgetAsset(asset); delete lines[asset]; }
+        try { this.#save(lines, this.#imported); } catch (error) { this.#tell('An old owner could not be cleared', `${asset}: ${error.message}`); }
+    }
     /* A thing removed, of any type: what was given of it, and its line here, go with it -- a thing made again by that
        name is nobody's but its maker's. */
     removed(asset) {
@@ -461,6 +490,7 @@ export class Ownership {
             const asset = `${type}:${spec.nameOf(t)}`;
             if (this.#mode === 'registry' && this.ownerOf(asset) === e) { try { this.#line(asset, { owner: null }); } catch (error) { this.#tell('An owner could not be cleared', `${asset}: ${error.message}`); } }
         }
+        this.#archivedWithout('owner', e);
         await this.reconcileAll();
     }
     /* A group of people removed: its lines go, and its name from every thing whose access group it was. */
@@ -472,7 +502,15 @@ export class Ownership {
             /* Before the import (or failing): its old field too, never left showing a group that is gone. */
             else if (this.#mode !== 'registry' && spec.stored?.(t)?.group === group) { try { spec.mirror?.(spec.nameOf(t), 'group', undefined); } catch { /* gone meanwhile */ } }
         }
+        this.#archivedWithout('group', group);
         await this.reconcileAll();
+    }
+    /* An archived thing's line no longer names an account or a group that went: it never comes back with them. */
+    #archivedWithout(field, value) {
+        if (this.#mode !== 'registry') return;
+        const lines = { ...this.#lines }; let changed = false;
+        for (const [asset, line] of Object.entries(lines)) if (line.archived && line[field] === value) { const { [field]: _gone, ...rest } = line; lines[asset] = rest; changed = true; }
+        if (changed) { try { this.#save(lines, this.#imported); } catch (error) { this.#tell('An archived owner could not be cleared', error.message); } }
     }
     /* Every type's reconcile, then the terminals looked at again. */
     async reconcileAll() {

@@ -417,7 +417,9 @@ export async function startHome({ port, host, dataDir, mntDir = dataDir, gitRese
     const asHost = hostTally.wrap(hostRun);
     /* A conversation in a shared machine (#221) says which: the machine its VM operations reach. */
     const jobs = new Jobs({ path: `${dataDir}/jobs.json` });
-    const conversationStore = new Store(`${dataDir}/conversations.json`, { onChange: (before, after) => jobs.seen(before, after) });
+    /* A conversation's record made or gone: its owner kept through an archive, never handed to another of its name. */
+    let ownershipSeen = () => {};
+    const conversationStore = new Store(`${dataDir}/conversations.json`, { onChange: (before, after) => { jobs.seen(before, after); try { ownershipSeen(before, after); } catch { /* the stamp keeps them apart */ } } });
     const vms = new Vms(hostRun, host, { tally: hostTally,
         machineOf: (name) => { const m = conversationStore.get(name)?.sharedMachine; return typeof m === 'string' && m ? m : undefined; },
         userOf: (name) => { const u = conversationStore.get(name)?.machineUser; return u && Number.isInteger(u.uid) && Number.isInteger(u.gid) ? u : undefined; },
@@ -434,6 +436,10 @@ export async function startHome({ port, host, dataDir, mntDir = dataDir, gitRese
         tell: (title, body) => { try { void alerts?.tell?.({ title, body, url: '/?open=settings&at=operators' })?.catch?.(() => {}); } catch { /* said in the log */ } console.error(`ownership: ${title}: ${body}`); } });
     ownership.useChanged(() => people?.changed());
     if (team) team.ownership = ownership;
+    ownershipSeen = (before, after) => {
+        if (!before && after?.name) ownership.created(`conversation:${after.name}`, after.createdAt);
+        else if (before?.name && !after) ownership.gone(`conversation:${before.name}`, before.createdAt);
+    };
     /* A MEMBER, as the door sees it (door.mjs, #419): what the table gives `person:<email>`, conversations only. */
     const personOf = team ? (given) => {
         const email = String(given).trim().toLowerCase();
@@ -565,7 +571,7 @@ export async function startHome({ port, host, dataDir, mntDir = dataDir, gitRese
     const guide = new Guide({ store: new Store(`${dataDir}/guide.json`), vms, conversations: all, resources: folders, secrets, toolbox, tools,
         chat: (name) => Boolean(talk?.brief(name)), say: (name, line) => wakeups.say(name, line), reread: () => talk?.rereadCommand() ?? null });
     /* THE TYPES OF ASSET, declared once (assettypes.mjs), then the old owners and groups taken in, once. */
-    declareCoreTypes(ownership, { conversations: all, resources: folders, secrets, people, guide: () => guide,
+    const assetTypes = declareCoreTypes(ownership, { conversations: all, resources: folders, secrets, people, grants, guide: () => guide,
         tell: (title, body) => { try { void alerts?.tell?.({ title, body })?.catch?.(() => {}); } catch { /* said in the log */ } console.error(`access: ${title}: ${body}`); } });
     ownership.useEvents(events);
     { const done = ownership.importOnce(); if (done.taken || done.dropped || done.cleared.length) console.log(`ownership: ${done.taken} owners and groups taken in, ${done.dropped} owner lines dropped, ${done.cleared.length} cleared`); }
@@ -574,7 +580,9 @@ export async function startHome({ port, host, dataDir, mntDir = dataDir, gitRese
     secrets.owned = (name) => ownership.ownerOf(`secret:${name}`) ?? undefined;
     secrets.disowned = (name) => ownership.disown(`secret:${name}`);
     secrets.gone = (name) => ownership.removed(`secret:${name}`);
-    secrets.mayDeliver = (conversation, name) => { const o = ownership.ownerOf(`conversation:${conversation}`); return !o || ownership.may(o, `secret:${name}`, 'x'); };
+    /* Refused, too, when its attachment is blocked (a reconcile that failed), or its owner cannot be trusted (a damaged
+       registry: a member's conversation gets none). */
+    secrets.mayDeliver = (conversation, name) => assetTypes.mayDeliver(conversation, name);
     /* Why Parley is not in a machine, said once in the log, not at each opening. */
     const parleySaid = new Map();
     /* ITS HEARTBEAT (beat.mjs): with CLAVARIUM_BEAT=health, its health read from its work folder instead of
