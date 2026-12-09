@@ -707,3 +707,29 @@ test('step 2: an administrator lowers a repository on a member\'s own conversati
     assert.equal((await b.as(OWNER, '/api/conversations/mine/resources', { body: { resource: 'site', access: 'read' } })).status, 200, 'lowered');
     assert.equal((await b.as(OWNER, '/api/conversations/mine/resources', { body: { resource: 'site', access: 'write' } })).status, 409, 'raised again: refused');
 });
+
+/* STEP 2, AUDIT 4 (09-12): an address made again never inherits; a repository removed takes its gifts. */
+test('step 2 audit 4: an account made again by an address an older release removed owns nothing it owned', async (t) => {
+    const b = await bench(t, { ...ROLES, prep: (dir) => {
+        mkdirSync(join(dir, 'resources', 'site'), { recursive: true });
+        const list = JSON.parse(readFileSync(join(dir, 'resources.json'), 'utf8')); list.push({ name: 'site', type: 'git' }); writeFileSync(join(dir, 'resources.json'), JSON.stringify(list));
+        /* Left by an older release that removed the account without clearing what it owned. */
+        writeFileSync(join(dir, 'ownership.json'), JSON.stringify({ version: 1, imported: ['conversation', 'folder', 'secret', 'git', 'mailbox'], assets: { 'git:site': { owner: 'gone@example.com' } } }));
+    } });
+    assert.equal((await (await b.as(OWNER, '/api/assets/git/site/access')).json()).owner, 'gone@example.com', 'kept at the start: nothing cleared then');
+    await b.as(OWNER, '/api/operators', { body: { email: 'gone@example.com', role: 'member' } });
+    assert.equal((await (await b.as(OWNER, '/api/assets/git/site/access')).json()).owner, null);
+});
+
+test('step 2 audit 4: a repository removed takes what was given of it, under its own type', async (t) => {
+    const b = await bench(t, { ...ROLES, prep: (dir) => {
+        mkdirSync(join(dir, 'resources', 'site'), { recursive: true });
+        const list = JSON.parse(readFileSync(join(dir, 'resources.json'), 'utf8')); list.push({ name: 'site', type: 'git' }); writeFileSync(join(dir, 'resources.json'), JSON.stringify(list));
+    } });
+    assert.equal((await b.as(OWNER, '/api/assets/git/site/access', { method: 'PUT', body: { subject: `person:${KID}`, level: 'read' } })).status, 200);
+    assert.equal((await b.as(OWNER, '/api/assets/git/site/owner', { method: 'PUT', body: { owner: AUNT } })).status, 200);
+    const gone = await b.as(OWNER, '/api/resources/site/remove', { body: {} });
+    assert.equal(gone.status, 200, await gone.clone().text());
+    assert.equal(JSON.parse(readFileSync(join(b.dir, 'grants.json'), 'utf8')).some((g) => g.asset === 'git:site'), false);
+    assert.equal(JSON.parse(readFileSync(join(b.dir, 'ownership.json'), 'utf8')).assets['git:site'], undefined, 'its owner\'s line goes too');
+});

@@ -916,7 +916,9 @@ export async function handleApi(request, response, conversations, headers, resou
             const gone = resources.get(unlisted[1]);
             await resources.remove(unlisted[1]); mailboxes?.forget(unlisted[1]); gitReview?.forget(unlisted[1]);
             /* What people and groups were given of it goes with it (#431): a folder made again by that name is nobody's but its maker's. */
-            if (ownership) ownership.removed(`folder:${unlisted[1]}`); else team?.grants?.forgetAsset(`folder:${unlisted[1]}`);
+            /* Under its own type's name (a repository, a mailbox, a folder). */
+            const asset = gone ? resources.assetOf(gone) : `folder:${unlisted[1]}`;
+            if (ownership) ownership.removed(asset); else team?.grants?.forgetAsset(asset);
             /* A device that had been given it loses it. */
             if (gone) sharing?.devices.forgetAsset(resources.assetOf(gone));
             return send(200, { ok: true }), true;
@@ -1024,8 +1026,10 @@ export async function handleApi(request, response, conversations, headers, resou
             const adding = String(body.email ?? '').trim().toLowerCase();
             /* An account there already keeps its role: changed by its own way, with its checks (audit 6, 24-11). */
             if (team.list().some((o) => o.email === adding)) throw new Refusal(409, 'This account exists already.');
-            /* Nothing of a past account of that address comes back with the new one. */
+            /* Nothing of a past account of that address comes back with the new one: its lines, and anything still
+               naming it as owner (an older release may have removed the account without clearing them). */
             team.grants?.forgetSubject(`person:${adding}`);
+            await ownership?.accountRemoved(adding);
             const undo = team.people?.adding(adding, role);
             let made;
             try { made = await team.add(body.email); } catch (error) { undo?.(); throw error; }
