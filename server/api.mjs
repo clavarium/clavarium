@@ -1207,7 +1207,8 @@ export async function handleApi(request, response, conversations, headers, resou
                 if (!request.member.still()) return send(403, { error: 'This conversation is not shared with you any more.' }), true;
                 if (talking[2] === '/remind') return send(200, await talk.remind(conversation)), true;
                 /* Its own conversation's chat, on or off (#431); not one it was only given. */
-                if (talking[2] === undefined && typeof body.on === 'boolean' && ownership?.owns(request.member.email, `conversation:${conversation}`)) { const now = await talk.set(conversation, body.on); retell(conversation); return send(200, now), true; }
+                /* Its chat on or off: its owner, or one who may write in it (#431 step 4). */
+                if (talking[2] === undefined && typeof body.on === 'boolean' && (ownership?.owns(request.member.email, `conversation:${conversation}`) || request.member.rightsOn(request.member.key, conversation).includes('w'))) { const now = await talk.set(conversation, body.on); retell(conversation); return send(200, now), true; }
                 if (talking[2] !== undefined || typeof body.on === 'boolean') return send(403, { error: 'This is for administrators.' }), true;
                 /* A sign-in code pasted while its sign-in waits: typed into its tool, never in the thread (#405) -- by a
                    member given its terminal only, as on its door (audit 29-11). */

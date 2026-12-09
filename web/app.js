@@ -2105,6 +2105,10 @@
                 if (MEMBER_PAGE) deviceParts = conversations.find((x) => x.name === current)?.parts ?? { terminal: false, chat: null };
                 /* Its own conversation: its settings shown (its name, its machine, its health), not one only given. */
                 if (MEMBER_PAGE) document.documentElement.toggleAttribute('data-mine', conversations.find((x) => x.name === current)?.mine === true);
+                /* Its settings for one it may write in too (#431 step 4); its machine, its owner's alone. */
+                if (MEMBER_PAGE) document.documentElement.toggleAttribute('data-manage', conversations.find((x) => x.name === current)?.manage === true);
+                /* Its tabs follow: no empty « Resources » for one whose machine is its owner's. */
+                if (MEMBER_PAGE) { const own = conversations.find((x) => x.name === current)?.mine === true; const m = document.getElementById('chapter-machine'); if (m && m.hidden !== !own) m.hidden = !own; }
                 /* The rooms, for the list (their rows, Recent). */
                 try { await loadRooms(); } catch { /* not set up yet */ }
                 await readDevices();
@@ -2902,6 +2906,8 @@
     const openChapter = (key, { show = true } = {}) => {
         const chapter = document.querySelector(`details.chapter[data-chapter="${key}"]`);
         if (!chapter) return chapter;
+        /* A chapter not shown on this page (a member's): no tab is switched to an empty one for it. */
+        if (chapter.hidden) return chapter;
         /* In a tab not shown: that tab first. */
         const group = chapter.closest('.settings-group.tab-off');
         if (group) group.closest('.sheet')?.showTab?.(group.dataset.group);

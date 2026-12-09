@@ -3626,7 +3626,12 @@ html[data-role="member"] #nav-access, html[data-role="member"] #view-assets, htm
 html[data-role="member"] .set-row:has(#newconv-group), html[data-role="member"] #newconv-where-card { display: none !important; }
 html[data-role="member"] #settings details.chapter:not(#settings-ch-screen) { display: none !important; }
 html[data-role="member"] #settings-hand { display: none !important; }
-html[data-role="member"]:not([data-mine]) #folders { display: none !important; }
+html[data-role="member"]:not([data-mine]):not([data-manage]) #folders { display: none !important; }
+/* One it may write in but does not own (#431 step 4): its settings, never its machine -- its owner's. */
+/* What a member never changes (the administrators' list -- folders, order, hidden -- and the tool's guide lines): not
+   offered (the server refuses them anyway). */
+html[data-role="member"] :is(#group-box, #order-row, #hide-box, #guide-box) { display: none !important; }
+html[data-role="member"]:not([data-mine]) :is(#chapter-machine, #ai-box, #panel-actions, #m-confirm, #m-live, #m-danger, #network-row, #rights-box, #own-tools-row) { display: none !important; }
 html[data-role="member"] #panel details.chapter:not(#chapter-general):not(#chapter-machine):not(#chapter-health) { display: none !important; }
 html[data-role="member"] #assets-view { display: none !important; }
 html[data-role="member"] #assets .as-group-add, html[data-role="member"] #assets-detail .kit-groupchip { display: none !important; }

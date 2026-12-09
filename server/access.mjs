@@ -8,6 +8,8 @@
  *   'create'  -- a conversation of its own, under the room an administrator gave it;
  *   'own'     -- what is kept per person (its desk), read and written under its own name only;
  *   'owner'   -- a route of one conversation it owns (it made it, or it was made its own);
+ *   'manage'  -- a route of one conversation it owns or may write in (#431 step 4): its settings -- not its size, its
+ *                machine's life nor its deletion, which stay its owner's;
  *   'asset-owner' -- a route of one asset it owns (its own folder);
  *   'key-owner' -- a route of one key it owns;
  *   'files'   -- the files of a folder: which folder it may reach is decided where it is chosen (api.mjs, attached);
@@ -33,8 +35,10 @@ export const MEMBER_ROUTES = Object.freeze([
     ['GET', new RegExp(`^/api/conversations/${NAME}/health$`), 'r'],
     /* Its OWN conversations (it is their owner): their settings and their machine's life -- a name, sleep,
        wake, restart, delete. Not those it was only given. */
-    ['POST', new RegExp(`^/api/conversations/${NAME}/title$`), 'owner'],
-    ['POST', new RegExp(`^/api/conversations/${NAME}/chat-name$`), 'owner'],
+    /* Its SETTINGS (#431 step 4): for one it may write in too, not only its own. */
+    ['POST', new RegExp(`^/api/conversations/${NAME}/title$`), 'manage'],
+    ['POST', new RegExp(`^/api/conversations/${NAME}/chat-name$`), 'manage'],
+    ['POST', new RegExp(`^/api/conversations/${NAME}/health/seen$`), 'manage'],
     ['POST', new RegExp(`^/api/conversations/${NAME}/sleep$`), 'owner'],
     ['POST', new RegExp(`^/api/conversations/${NAME}/resume$`), 'owner'],
     ['POST', new RegExp(`^/api/conversations/${NAME}/restart$`), 'owner'],
@@ -67,6 +71,7 @@ export function memberMay(method, pathname, rightsOn, owns = () => false, ownsAs
         if (need === 'key-owner') return ownsKey(hit[1]) ? { ok: true, need, key: hit[1] } : { ok: false, why: 'Only its owner does that.' };
         if (need === 'asset-owner') return ownsAsset(conversation) ? { ok: true, need, asset: conversation } : { ok: false, why: 'Only its owner does that.' };
         if (need === 'owner') return owns(conversation) ? { ok: true, need, conversation } : { ok: false, why: 'Only its owner does that.' };
+        if (need === 'manage') return owns(conversation) || String(rightsOn(conversation) ?? '').includes('w') ? { ok: true, need, conversation } : { ok: false, why: 'Only those who may write in it change its settings.' };
         return String(rightsOn(conversation) ?? '').includes(need) ? { ok: true, need, conversation } : { ok: false, why: 'This conversation is not shared with you for that.' };
     }
     return { ok: false, why: 'This is for administrators.' };
@@ -79,6 +84,8 @@ export function memberView(c, rights, email) {
     return {
         ...Object.fromEntries(MEMBER_FIELDS.filter((k) => c[k] !== undefined).map((k) => [k, c[k]])),
         mine: c.owner === email,
+        /* Its settings for one it owns or may write in (#431 step 4). */
+        manage: c.owner === email || rights.includes('w'),
         parts: { terminal: rights.includes('x'), chat: rights.includes('r') ? (rights.includes('w') ? 'write' : 'read') : null },
     };
 }

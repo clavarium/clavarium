@@ -89,7 +89,8 @@ test('a conversation\'s routes by its right on it: read, write, none; what it wr
     assert.equal(said.status, 201, await said.clone().text());
     const thread = await (await b.as(OWNER, '/api/conversations/family/talk')).json();
     assert.ok(JSON.stringify(thread).includes(`[${KID}, a member] hello from me`));
-    assert.equal((await b.as(KID, '/api/conversations/family/talk', { body: { on: false } })).status, 403);
+    /* Since #431 step 4, one who may write in it turns its chat on or off (its settings); reading only, never. */
+    assert.equal((await b.as(KID, '/api/conversations/family/talk', { body: { on: false } })).status < 300, true);
 });
 
 test('it makes its own conversation on the common route, under its room; refused without one', async (t) => {
@@ -149,7 +150,8 @@ test('its own conversations: their name, sleep, wake, restart, delete; never tho
     assert.equal((await b.as(KID, '/api/conversations', { body: { title: 'Mine', tool: 'shell', memoryMb: 1024 } })).status, 201);
     for (let i = 0; i < 100 && !(await (await b.as(OWNER, '/api/conversations')).json()).every((c) => c.phase === 'ready' || c.phase === 'failed'); i++) await new Promise((r) => setTimeout(r, 100));
     assert.equal((await b.as(KID, '/api/conversations/mine/title', { body: { title: 'My own' } })).status, 200);
-    assert.equal((await b.as(KID, '/api/conversations/family/title', { body: { title: 'Hijacked' } })).status, 403, 'given, not its own');
+    /* Given to write in (#431 step 4): its name is among its settings; its deletion stays its owner's. */
+    assert.equal((await b.as(KID, '/api/conversations/family/title', { body: { title: 'Renamed' } })).status, 200, 'given to write in: its settings');
     assert.equal((await b.as(KID, '/api/conversations/family/erase', { body: { confirm: 'family' } })).status, 403);
     assert.equal((await b.as(AUNT, '/api/conversations/mine/erase', { body: { confirm: 'mine' } })).status, 403, 'another member');
     /* Its own: let through to the deleting (the bench's stand-in VM manager may not answer it: never a 403). */
@@ -182,7 +184,7 @@ test('its own conversation\'s machine: start, stop, cut off; not its size; its c
     assert.equal((await b.as(KID, '/api/conversations/mine/machine', { body: { watchdog: { on: false } } })).status, 403, 'not its watchdog');
     assert.equal((await b.as(KID, '/api/conversations/family/machine', { body: { action: 'stop' } })).status, 403, 'given only');
     assert.equal((await b.as(KID, '/api/conversations/mine/talk', { body: { on: true } })).status, 200);
-    assert.equal((await b.as(KID, '/api/conversations/family/talk', { body: { on: false } })).status, 403);
+    assert.equal((await b.as(KID, '/api/conversations/family/talk', { body: { on: false } })).status < 300, true, 'given to write in: its chat on or off (#431 step 4)');
 });
 
 test('step 2: its own folders -- made, listed (only its own, only its conversations named), given to its own conversation, removed; never another\'s', async (t) => {
@@ -752,4 +754,21 @@ test('step 2b: an administrator moving a member\'s own conversation into a share
     assert.equal((await b.as(OWNER, '/api/assets/machine/pool/access', { method: 'PUT', body: { subject: `person:${KID}`, level: 'use' } })).status, 200);
     const again = await b.as(OWNER, '/api/conversations/mine/into-machine', { body: { machine: 'pool' } });
     assert.doesNotMatch(again.status < 300 ? '' : (await again.json()).error, /give it to them first/, 'given: no longer refused by the ceiling (the stand-in host may refuse it for its own reasons)');
+});
+
+/* #431 STEP 4, part 1 (12-12): a member who may write in a conversation reaches its settings, not its machine. */
+test('step 4: one who may write in a conversation changes its settings (name, chat name, chat on/off, health seen); never its machine, size or deletion; reading only: nothing', async (t) => {
+    const b = await bench(t, ROLES);
+    await give(b, KID, 'family', 'write');
+    await give(b, AUNT, 'family', 'read');
+    const kid = (await (await b.as(KID, '/api/conversations')).json()).find((c) => c.name === 'family');
+    assert.equal(kid.manage, true); assert.equal(kid.mine, false);
+    assert.equal((await (await b.as(AUNT, '/api/conversations')).json()).find((c) => c.name === 'family').manage, false);
+    assert.equal((await b.as(KID, '/api/conversations/family/title', { body: { title: 'Ours' } })).status, 200);
+    assert.equal((await b.as(KID, '/api/conversations/family/chat-name', { body: { name: 'Home' } })).status < 300, true);
+    assert.equal((await b.as(KID, '/api/conversations/family/talk', { body: { on: true } })).status < 300, true);
+    assert.notEqual((await b.as(KID, '/api/conversations/family/health/seen', { body: { key: 'x' } })).status, 403);
+    for (const p of ['sleep', 'resume', 'restart', 'erase', 'machine']) assert.equal((await b.as(KID, `/api/conversations/family/${p}`, { body: {} })).status, 403, p);
+    for (const p of ['title', 'chat-name', 'health/seen']) assert.equal((await b.as(AUNT, `/api/conversations/family/${p}`, { body: { title: 'x', name: 'x' } })).status, 403, `reading only: ${p}`);
+    assert.equal((await b.as(AUNT, '/api/conversations/family/talk', { body: { on: false } })).status, 403);
 });
