@@ -624,7 +624,7 @@ export async function handleApi(request, response, conversations, headers, resou
             if (pathname === '/api/asset-groups' && groups) return send(200, groups.list()), true;
             /* Rooms (#268, rooms.mjs): a thread shared by several AIs, the person and boxes. */
             /* A member: the rooms it may read (#431 step 4). */
-            if (pathname === '/api/rooms' && rooms && request.member) return send(200, rooms.list().filter((r) => ownership?.may(request.member.email, `room:${r.id}`, 'r'))), true;
+            if (pathname === '/api/rooms' && rooms && request.member) return send(200, rooms.list().filter((r) => ownership?.may(request.member.email, `room:${r.id}`, 'r')).map((r) => ({ ...r, mayPost: Boolean(ownership?.may(request.member.email, `room:${r.id}`, 'w')) }))), true;
             if (pathname === '/api/rooms' && rooms) return send(200, rooms.list()), true;
             const roomTalk = /^\/api\/rooms\/([0-9a-f-]{36})\/talk$/.exec(pathname);
             /* A file attached in a room, opened from its thread. */
@@ -871,7 +871,7 @@ export async function handleApi(request, response, conversations, headers, resou
             if (request.member) {
                 const said = /^\/api\/rooms\/([0-9a-f-]{36})\/talk$/.exec(pathname);
                 if (!said || !request.member.still()) return send(403, { error: 'This is for administrators.' }), true;
-                return send(201, await rooms.say(said[1], `[${request.member.email}, a member] ${String(body?.text ?? '')}`, { to: body?.to })), true;
+                return send(201, await rooms.say(said[1], String(body?.text ?? ''), { to: body?.to, member: request.member.email })), true;
             }
             if (pathname === '/api/rooms') return send(201, rooms.create(body ?? {})), true;
             const r = /^\/api\/rooms\/([0-9a-f-]{36})(\/remove|\/talk)?$/.exec(pathname);

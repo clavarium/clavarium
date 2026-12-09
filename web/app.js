@@ -1528,6 +1528,53 @@
         document.addEventListener('click', (event) => { if (!wrap.contains(event.target)) close(); });
         wrap.append(open, list);
     }
+    /* A SEARCHABLE PICK (#431 step 4): a combobox drawn by the page, the same on every browser and theme -- typed to
+       filter, arrows to move, Enter to pick, Escape to close, a tap on an option; the ▾ opens them all. Only one of
+       `choices` ({ value, label, hint? }) is ever picked: nothing typed is sent. */
+    let pickSeq = 0;
+    function pickBox({ choices, placeholder, label, empty = 'Nothing matches.', onPick }) {
+        const wrap = el('span', 'chooser pick'); const id = `pick-${++pickSeq}`;
+        const input = el('input'); input.type = 'text'; input.autocomplete = 'off'; input.spellcheck = false; input.placeholder = placeholder;
+        input.setAttribute('role', 'combobox'); input.setAttribute('aria-label', label); input.setAttribute('aria-autocomplete', 'list');
+        input.setAttribute('aria-expanded', 'false'); input.setAttribute('aria-controls', `${id}-list`);
+        const open = el('button', 'chooser-open', '▾'); open.type = 'button'; open.tabIndex = -1; open.setAttribute('aria-label', label);
+        const list = el('div', 'chooser-list'); list.id = `${id}-list`; list.setAttribute('role', 'listbox'); list.hidden = true;
+        let shown = []; let at = -1;
+        const fold = (t) => String(t ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+        const mark = () => {
+            [...list.querySelectorAll('.chooser-option')].forEach((o, i) => o.setAttribute('aria-selected', String(i === at)));
+            const cur = list.querySelector(`#${id}-o${at}`);
+            if (cur) { input.setAttribute('aria-activedescendant', cur.id); cur.scrollIntoView({ block: 'nearest' }); } else input.removeAttribute('aria-activedescendant');
+        };
+        const close = () => { list.hidden = true; input.setAttribute('aria-expanded', 'false'); at = -1; input.removeAttribute('aria-activedescendant'); };
+        const pick = (c) => { close(); input.value = ''; onPick(c); };
+        const draw = () => {
+            const q = fold(input.value.trim());
+            shown = choices.filter((c) => !q || fold(c.label).includes(q) || fold(c.hint).includes(q));
+            at = shown.length ? 0 : -1;
+            list.replaceChildren(...(shown.length ? shown.map((c, i) => {
+                const o = el('div', 'chooser-option'); o.id = `${id}-o${i}`; o.setAttribute('role', 'option');
+                o.append(el('span', '', c.label), ...(c.hint ? [el('small', 'hint', c.hint)] : []));
+                /* Picked on pointer down: before the field loses its focus (a tap on a phone too). */
+                o.addEventListener('pointerdown', (event) => { event.preventDefault(); pick(c); });
+                o.addEventListener('pointermove', () => { if (at !== i) { at = i; mark(); } });
+                return o;
+            }) : [el('div', 'chooser-none', empty)]));
+            list.hidden = false; input.setAttribute('aria-expanded', 'true'); mark();
+        };
+        input.addEventListener('input', draw);
+        input.addEventListener('focus', draw);
+        input.addEventListener('blur', () => setTimeout(close, 0));
+        input.addEventListener('keydown', (event) => {
+            if (event.key === 'ArrowDown') { if (list.hidden) draw(); else if (at < shown.length - 1) { at += 1; mark(); } event.preventDefault(); }
+            else if (event.key === 'ArrowUp') { if (at > 0) { at -= 1; mark(); } event.preventDefault(); }
+            else if (event.key === 'Enter') { event.preventDefault(); if (!list.hidden && shown[at]) pick(shown[at]); }
+            else if (event.key === 'Escape') { if (!list.hidden) { close(); event.preventDefault(); event.stopPropagation(); } }
+        });
+        open.addEventListener('pointerdown', (event) => { event.preventDefault(); if (list.hidden) { input.focus(); draw(); } else close(); });
+        wrap.append(input, open, list);
+        return wrap;
+    }
     const groupsInOrder = () => [...new Set(conversations.filter((c) => c.group).sort((a, b) => (a.groupRank ?? 0) - (b.groupRank ?? 0)).map((c) => c.group))];
     groupChooser($('group-name'), groupsInOrder); groupChooser($('newconv-group'), groupsInOrder);
     /* WHEN IT WAS LAST USED: what was said in its chat, and what its agent said it does (Parley) -- never what
@@ -7432,6 +7479,8 @@
         /* The list marks this room, and no conversation, at once. */
         paint();
         salonHead(r);
+        /* A member who may only read it: no message box, one line says so. */
+        { const ro = MEMBER_PAGE && r.mayPost === false; $('salon-thread').toggleAttribute('data-read-only', ro); $('salon-read-only').hidden = !ro; }
         /* What the room before said of its AIs (« Chef is thinking… ») goes with it. */
         $('salon-thinking').hidden = true; $('salon-thinking').replaceChildren();
         if (step) foldOnOpen();
@@ -8701,24 +8750,14 @@
                administrator: every member and group; a member: its own groups and the people in them (never an
                address of its own). Nothing else is ever sent. */
             const choices = [
-                ...(MEMBER_PAGE ? (got.ownGroups ?? []) : got.groups).filter((g) => g !== got.group && !got.entries.some((x) => x.subject === `group:${g}`)).map((g) => ({ subject: `group:${g}`, label: `${uiSaid('set-who-group', 'Group')} ${g}` })),
-                ...members.filter((e) => e !== got.owner && !got.entries.some((x) => x.subject === `person:${e}`)).map((e) => ({ subject: `person:${e}`, label: e })),
+                ...(MEMBER_PAGE ? (got.ownGroups ?? []) : got.groups).filter((g) => g !== got.group && !got.entries.some((x) => x.subject === `group:${g}`)).map((g) => ({ subject: `group:${g}`, label: g, hint: uiSaid('set-who-group', 'Group') })),
+                ...members.filter((e) => e !== got.owner && !got.entries.some((x) => x.subject === `person:${e}`)).map((e) => ({ subject: `person:${e}`, label: e.split('@')[0], hint: e })),
             ];
             if (choices.length) {
-                const form = el('form', 'access-who-add'); const input = el('input'); input.type = 'search'; input.autocomplete = 'off';
-                input.placeholder = uiSaid('set-who-pick', 'Person or group…'); input.setAttribute('aria-label', `Give ${name} to one more`);
-                const listId = `who-pick-${type}-${String(name).replace(/[^a-zA-Z0-9_-]/g, '_')}`; input.setAttribute('list', listId);
-                const datalist = el('datalist'); datalist.id = listId;
-                for (const c of choices) { const o = el('option'); o.value = c.label; datalist.append(o); }
-                const go = el('button', '', uiSaid('set-who-give', 'Give')); go.type = 'submit';
-                form.append(input, datalist, go);
-                form.addEventListener('submit', (event) => {
-                    event.preventDefault();
-                    const picked = choices.find((c) => c.label.toLowerCase() === input.value.trim().toLowerCase());
-                    if (!picked) { fail.textContent = uiSaid('set-who-pick-one', 'Pick one from the list.'); fail.hidden = false; return; }
-                    void act('access', { subject: picked.subject, level: got.groupDefault });
-                });
-                box.append(row(uiSaid('set-who-besides', 'Besides'), form));
+                const pickIt = pickBox({ choices, placeholder: uiSaid('set-who-pick', 'Person or group…'), label: `Give ${name} to one more`, empty: uiSaid('set-who-pick-none', 'Nobody matches'),
+                    onPick: (c) => void act('access', { subject: c.subject, level: got.groupDefault }) });
+                pickIt.classList.add('access-who-add');
+                box.append(row(uiSaid('set-who-besides', 'Besides'), pickIt));
             }
             box.append(el('p', 'hint', uiSaid('set-who-others', 'Others: no access')));
             /* In plain words: who has what. */

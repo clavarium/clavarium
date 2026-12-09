@@ -950,11 +950,18 @@ test('step 4 decision: the rooms and lists screens serve a member what it was gi
     const other = await (await b.as(OWNER, '/api/rooms', { body: { name: 'Office', conversations: ['work'] } })).json();
     assert.equal((await b.as(OWNER, `/api/assets/room/${room.id}/access`, { method: 'PUT', body: { subject: `person:${KID}`, level: 'read' } })).status, 200);
     assert.deepEqual((await (await b.as(KID, '/api/rooms')).json()).map((r) => r.id), [room.id]);
+    assert.equal((await (await b.as(KID, '/api/rooms')).json())[0].mayPost, false, 'reading only: said to the page');
     assert.equal((await b.as(KID, `/api/rooms/${room.id}/talk`)).status, 200);
     assert.equal((await b.as(KID, `/api/rooms/${other.id}/talk`)).status, 403);
     assert.equal((await b.as(KID, `/api/rooms/${room.id}/talk`, { body: { text: 'hi' } })).status, 403, 'reading only');
     assert.equal((await b.as(OWNER, `/api/assets/room/${room.id}/access`, { method: 'PUT', body: { subject: `person:${KID}`, level: 'post' } })).status, 200);
     assert.equal((await b.as(KID, `/api/rooms/${room.id}/talk`, { body: { text: 'hi' } })).status, 201);
+    /* In its own name: a person of the room, never the owner's side. */
+    const thread = await (await b.as(OWNER, `/api/rooms/${room.id}/talk`)).json();
+    const said = thread.messages.at(-1);
+    assert.equal(said.text, 'hi'); assert.equal(said.by?.name, 'kid');
+    assert.ok((await (await b.as(OWNER, '/api/rooms')).json()).find((r) => r.id === room.id).members.some((m) => m.kind === 'person' && m.ref === `person:${KID}`));
+    assert.equal((await (await b.as(KID, '/api/rooms')).json())[0].mayPost, true);
     assert.equal((await b.as(KID, `/api/rooms/${room.id}`, { body: { name: 'Mine' } })).status, 403, 'never its settings');
     assert.equal((await b.as(KID, '/api/rooms', { body: { name: 'New' } })).status, 403);
     const list = async (title) => { const m = await (await b.as(OWNER, '/api/binder', { body: { op: 'create-list', args: { template: 'simple', title } } })).json(); return m.data?.id ?? m.id; };

@@ -292,7 +292,18 @@ export class Rooms {
        AIs named (to: their member ids). Its files (paths from attach): in the thread, and a copy to each of those AIs.
        `as`: an API key ({ id, name, kind, look }, apikeys.mjs), not a member: signed with its own name, never the
        person's -- and its `to` are the NAMES of the room's AIs (it is never told an id). */
-    async say(id, text, { by, box, to, files, as } = {}) {
+    async say(id, text, { by, box, to, files, as, member } = {}) {
+        /* A MEMBER GIVEN THE ROOM (#431 step 4): a person of the room in its own name -- its entry made the first time
+           it speaks (ref person:<address>), words only; never the owner's side. */
+        if (member) {
+            if (files !== undefined || box || by || as) throw new Refusal(400, 'A member says words only.');
+            const list = this.#all(); const r = list.find((x) => x.id === id);
+            if (!r) throw new Refusal(404, 'No such room.');
+            const ref = `person:${String(member).toLowerCase()}`;
+            let mine = r.members.find((m) => m.kind === 'person' && m.ref === ref);
+            if (!mine) { mine = { id: randomUUID(), kind: 'person', ref, name: String(member).split('@')[0].slice(0, 40) }; r.members.push(mine); this.#save(list); }
+            by = mine.id; member = undefined;
+        }
         const room = this.#find(id); const members = this.#shown(room);
         if (as && (files !== undefined || box || by)) throw new Refusal(400, 'An API key says words only.');
         if (as && (typeof as.id !== 'string' || !as.id.startsWith('apikey:') || !as.name)) throw new Refusal(400, 'Not an API key.');
