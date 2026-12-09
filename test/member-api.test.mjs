@@ -689,3 +689,17 @@ test('step 2: a repository given to a member (read) shows in its list and its fi
     assert.equal(up.status, 403, 'read only');
     assert.equal((await b.as(OWNER, '/api/assets/mailbox/site/access')).status, 404, 'one name, one type');
 });
+
+test('step 2 audit: a list deleted takes what was given of it; a new one of the same name has nothing', async (t) => {
+    const b = await bench(t, ROLES);
+    const made = await (await b.as(OWNER, '/api/binder', { body: { op: 'create-list', args: { template: 'simple', title: 'Budget' } } })).json();
+    const id = made.data?.id ?? made.id;
+    assert.ok(id, JSON.stringify(made));
+    assert.equal((await b.as(OWNER, `/api/assets/list/${id}/access`, { method: 'PUT', body: { subject: `person:${KID}`, level: 'read' } })).status, 200);
+    assert.equal((await b.as(OWNER, `/api/assets/list/${id}/owner`, { method: 'PUT', body: { owner: AUNT } })).status, 200);
+    await b.as(OWNER, '/api/binder', { body: { op: 'delete-list', args: { list: id } } });
+    const again = await (await b.as(OWNER, '/api/binder', { body: { op: 'create-list', args: { template: 'simple', title: 'Budget' } } })).json();
+    assert.equal(again.data?.id ?? again.id, id, 'the same id again');
+    const block = await (await b.as(OWNER, `/api/assets/list/${id}/access`)).json();
+    assert.deepEqual([block.owner, block.people], [null, []]);
+});

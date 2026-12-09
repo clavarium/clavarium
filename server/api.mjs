@@ -863,7 +863,10 @@ export async function handleApi(request, response, conversations, headers, resou
             /* A list given to a member's own conversation: only as far as its owner may have it (#431 step 2). */
             const to = String(body?.args?.to ?? '');
             if (body?.op === 'grant' && to.startsWith('conversation:') && ['read', 'write'].includes(String(body?.args?.access ?? ''))) { const why = team?.assetTypes?.attachRefusal(to.slice(13), 'list', String(body.args.list ?? ''), String(body.args.access)); if (why) throw new Refusal(409, why); }
-            return send(200, binders.act(body.op, body.args, identity)), true;
+            const done = binders.act(body.op, body.args, identity);
+            /* A list deleted: what was given of it, and its owner, go with it (decision 16). */
+            if (done?.ok !== false && ['delete-list', 'deleteList'].includes(String(body?.op ?? '')) && body?.args?.list) ownership?.removed(`list:${String(body.args.list)}`);
+            return send(200, done), true;
         }
         /* Quick actions on a card: suggested from its content (suggest.mjs), done by the page. */
         if (pathname === '/api/binder/suggest' && binders) {
@@ -979,11 +982,17 @@ export async function handleApi(request, response, conversations, headers, resou
         /* A browser taken away: its tokens and its socket go too. */
         if (tetherOp && tethers && mcpGone?.kind === 'browser') { const r = await tethers.act('remove-target', body, ''); if (!r.ok) throw new Refusal(400, r.text); tethers.browsers?.forget(mcpGone.id); return send(200, r.data ?? { ok: true }), true; }
         /* A calendar or an address book given to a member's own conversation: only as far as its owner may (#431 step 2). */
-        if (tetherOp?.[1] === 'level' && tethers && String(body?.agent ?? '').startsWith('conversation:') && body?.level) {
+        /* (Taking it off, "none", is never refused: lowering is always allowed.) */
+        if (tetherOp?.[1] === 'level' && tethers && String(body?.agent ?? '').startsWith('conversation:') && body?.level && body.level !== 'none') {
             const kind = tethers.store().target(String(body.target ?? ''))?.kind;
             if (kind === 'calendar' || kind === 'contacts') { const why = team?.assetTypes?.attachRefusal(String(body.agent).slice(13), kind, String(body.target), body.level === 'watch' ? 'read' : 'write'); if (why) throw new Refusal(409, why); }
         }
-        if (tetherOp && tethers) { const r = await tethers.act(tetherOp[1], body, ''); if (!r.ok) throw new Refusal(400, r.text); return send(200, r.data ?? { ok: true }), true; }
+        if (tetherOp && tethers) {
+            const r = await tethers.act(tetherOp[1], body, ''); if (!r.ok) throw new Refusal(400, r.text);
+            /* A calendar or an address book removed: what was given of it, and its owner, go with it (decision 16). */
+            if (tetherOp[1] === 'remove-target' && (mcpGone?.kind === 'calendar' || mcpGone?.kind === 'contacts')) ownership?.removed(`${mcpGone.kind}:${mcpGone.id}`);
+            return send(200, r.data ?? { ok: true }), true;
+        }
         /* A calendar's agenda, read now through Tether as the owner's own read (agenda.mjs, 16-11): seen in its asset
            panel, so the calendar need not stay open elsewhere. A POST, for this site's own pages only (checked above). */
         if (pathname === '/api/tether/agenda' && tethers) return send(200, await readAgenda(tethers, body ?? {}, { who: { id: `person:${identity || 'owner'}`, name: identity || 'Owner' } })), true;
@@ -1050,10 +1059,11 @@ export async function handleApi(request, response, conversations, headers, resou
             const email = decodeURIComponent(roleOf[1]).trim().toLowerCase();
             if (email === identity) throw new Refusal(409, 'You cannot change your own role: ask another administrator.');
             const changed = team.people.setRole(email, String(body.role ?? ''));
-            /* Made a member: what its own conversations hold comes down to what it may have (the ceiling). */
-            if (team.people.roleOf(email) === 'member') await ownership?.reconcileAll();
             /* Made an administrator: what it was given as a member is forgotten, not given back if it is a member again (audit 13). */
             if (team.people.roleOf(email) === 'admin') team.grants?.forgetSubject(`person:${email}`);
+            /* Either way, its own conversations brought in line: made a member, down to what it may have (what the
+               ceiling takes off a calendar, a list, a room is kept aside); made an administrator, put back. */
+            await ownership?.reconcileAll();
             return send(200, { operators: changed }), true;
         }
         /* A conversation given to a member, or taken back: its chat (read or write) and/or its terminal (#419). */

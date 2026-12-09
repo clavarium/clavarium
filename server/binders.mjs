@@ -167,7 +167,7 @@ export class Binders {
     }
     /* FOR API KEYS (apikeys.mjs): every list with who was given it, as a person sees them; a key given a list, or
        taken back, on the list's own access -- as a conversation is. `identity`: the person, as its history says. */
-    lists() { return this.#keeper.store.lists({ id: 'person:keeper', kind: 'person', name: 'keeper' }).map((l) => ({ id: l.id, title: l.title, archived: Boolean(l.archived), grants: { ...(l.grants ?? {}) } })); }
+    lists() { return this.#keeper.store.lists({ id: 'person:keeper', kind: 'person', name: 'keeper' }).map((l) => ({ id: l.id, title: l.title, archived: Boolean(l.archived), grants: { ...(l.grants ?? {}) }, ...(l.by ? { by: l.by } : {}), ...(l.created ? { created: l.created } : {}) })); }
     grant(list, subject, level, identity = '') {
         if (!/^apikey:[0-9a-f-]{36}$/.test(String(subject))) throw new Error('A list is given here to an API key only.');
         this.#keeper.store.grant(list, subject, level, { id: `person:${identity || 'owner'}`, kind: 'person', name: identity || 'Owner' });

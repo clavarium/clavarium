@@ -583,6 +583,7 @@ export async function startHome({ port, host, dataDir, mntDir = dataDir, gitRese
     /* THE TYPES OF ASSET, declared once (assettypes.mjs), then the old owners and groups taken in, once. */
     /* (Tether, Binder and the rooms are made below: read when asked, at run time.) */
     const assetTypes = declareCoreTypes(ownership, { conversations: all, resources: folders, secrets, people, grants, guide: () => guide,
+        parked: new JsonFile(`${dataDir}/access-parked.json`, {}),
         tethers: () => { try { return tethers; } catch { return null; } }, binders: () => { try { return binders; } catch { return null; } }, rooms: () => { try { return rooms; } catch { return null; } },
         tell: (title, body) => { tellAdmins({ title, body }); console.error(`access: ${title}: ${body}`); } });
     ownership.useEvents(events);

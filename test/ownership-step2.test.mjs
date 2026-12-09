@@ -4,7 +4,7 @@
    changed for what was there (owner none = the administrators; what conversations held, kept for their owners). */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Grants, MemoryStore } from '../server/grants.mjs';
@@ -17,13 +17,13 @@ const ACCOUNTS = [ADMIN, KID, AUNT, UNCLE, STRANGER];
 const T0 = '2026-11-01T10:00:00.000Z';
 const ROOM = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
 
-function home(t) {
+function home(t, { admins = [ADMIN] } = {}) {
     const dir = mkdtempSync(join(tmpdir(), 'clv-own2-'));
     t.after(() => rmSync(dir, { recursive: true, force: true }));
-    writeFileSync(join(dir, 'people.json'), JSON.stringify({ admins: [ADMIN], members: [KID, AUNT, UNCLE, STRANGER], groups: { family: [KID, AUNT], empty: [] } }));
+    writeFileSync(join(dir, 'people.json'), JSON.stringify({ admins, members: ACCOUNTS.filter((e) => !admins.includes(e)), groups: { family: [KID, AUNT], empty: [] } }));
     const people = new People({ path: join(dir, 'people.json'), accounts: () => ACCOUNTS.map((email) => ({ email })) });
     const grants = new Grants(new MemoryStore());
-    const conv = new Map([['mine', { name: 'mine', owner: KID, createdAt: T0 }], ['work', { name: 'work', createdAt: T0 }]]);
+    const conv = new Map([['mine', { name: 'mine', owner: KID, createdAt: T0 }], ['work', { name: 'work', createdAt: T0 }], ['ops', { name: 'ops', owner: UNCLE, createdAt: T0 }]]);
     const res = new Map([['site', { name: 'site', type: 'git', createdAt: T0 }], ['news', { name: 'news', type: 'mailbox', createdAt: T0 }]]);
     const att = new Map([['site', { mine: 'write', work: 'write' }], ['news', { mine: 'read' }]]);
     const targets = new Map([['agenda', { id: 'agenda', kind: 'calendar', created: T0, grants: { 'conversation:mine': { level: 'free' } } }], ['book', { id: 'book', kind: 'contacts', created: T0, grants: { 'conversation:mine': { level: 'watch' } } }]]);
@@ -37,16 +37,20 @@ function home(t) {
             attach: async (c, n, a) => { const m = att.get(n) ?? {}; if (a === 'none') delete m[c]; else m[c] = a; att.set(n, m); },
         },
         secrets: { list: () => [], record: () => undefined },
-        tethers: () => ({ store: () => ({ targets: () => [...targets.values()], target: (id) => targets.get(id) ?? null }), act: async (op, a) => { if (op !== 'level') return { ok: false }; const tt = targets.get(a.target); if (a.level) tt.grants[a.agent] = { level: a.level }; else delete tt.grants[a.agent]; return { ok: true }; } }),
+        tethers: () => ({ store: () => ({ targets: () => [...targets.values()], target: (id) => targets.get(id) ?? null }), act: async (op, a) => {
+            const tt = targets.get(a.target);
+            if (op === 'allow') { (tt.grants[a.agent].rules ??= []).push(a.rule); return { ok: true }; }
+            if (op !== 'level') return { ok: false };
+            if (a.level) tt.grants[a.agent] = { ...(tt.grants[a.agent] ?? {}), level: a.level, rules: tt.grants[a.agent]?.rules ?? [] }; else delete tt.grants[a.agent]; return { ok: true }; } }),
         binders: () => ({ lists: () => [...lists.values()].map((l) => ({ ...l, grants: { ...l.grants } })), setConversation: (id, c, level) => { const l = lists.get(id); if (level) l.grants[`conversation:${c}`] = level; else delete l.grants[`conversation:${c}`]; } }),
-        rooms: () => ({ list: () => [...rooms.values()].map((r) => ({ ...r, members: [...r.members] })), get: (id) => ({ ...rooms.get(id) }), change: (id, { remove }) => { const r = rooms.get(id); r.members = r.members.filter((m) => !remove.includes(m.id)); } }),
+        rooms: () => ({ list: () => [...rooms.values()].map((r) => ({ ...r, members: [...r.members] })), get: (id) => ({ ...rooms.get(id) }), change: (id, { remove = [], add }) => { const r = rooms.get(id); r.members = r.members.filter((m) => !remove.includes(m.id)); for (const c of add?.conversations ?? []) r.members.push({ id: `m-${c}`, kind: 'ai', ref: c }); } }),
     };
     const told = [];
     const own = new Ownership({ path: join(dir, 'ownership.json'), grants, people, accounts: () => ACCOUNTS.map((email) => ({ email })), tell: (a, b) => told.push(`${a}: ${b}`) });
     const types = declareCoreTypes(own, { ...fakes, people, grants, tell: (a, b) => told.push(`${a}: ${b}`), retryMs: 5 });
     grants.give(`person:${KID}`, 'conversation:mine', 'rwx');
     own.importOnce();
-    return { dir, people, grants, own, types, told, att, targets, lists, rooms };
+    return { dir, people, grants, own, types, told, att, targets, lists, rooms, res, conv };
 }
 
 const ASSETS = { git: 'git:site', mailbox: 'mailbox:news', calendar: 'calendar:agenda', contacts: 'contacts:book', list: 'list:tasks', room: `room:${ROOM}` };
@@ -129,4 +133,56 @@ test('step 2: who reaches a calendar through a conversation is shown; a person o
     assert.throws(() => h.grants.give(`person:${KID}`, 'box:aaaaaaaa-bbbb-4ccc-8ddd-ffffffffffff', 'r'), /API key only/);
     assert.equal(h.own.assetOf('list', 'Tasks'), '', 'one grammar per type');
     assert.equal(h.own.assetOf('room', 'kitchen'), '');
+});
+
+/* AUDIT 1 OF STEP 2 (09-12). */
+test('step 2 audit: a list its own AI made is its owner\'s, and the ceiling never takes it off', async (t) => {
+    const h = home(t);
+    h.types.preserveOnce();
+    h.lists.set('todo', { id: 'todo', title: 'Todo', by: 'conversation:mine', created: '2026-12-09T08:00:00.000Z', grants: { 'conversation:mine': 'write' } });
+    await h.types.reconcileAll();
+    assert.equal(h.lists.get('todo').grants['conversation:mine'], 'write');
+    assert.equal(h.own.ownerOf('list:todo'), KID);
+});
+
+test('step 2 audit: at every start, what an older release attached meanwhile to a member\'s conversation is kept for its owner; never what the ceiling took off', async (t) => {
+    const h = home(t);
+    h.types.preserveOnce();
+    /* An older release, meanwhile: another repository attached to the kid's conversation. */
+    h.res.set('docs', { name: 'docs', type: 'git', createdAt: T0 }); h.att.set('docs', { mine: 'write' });
+    h.types.preserveOnce();
+    await h.types.reconcileAll();
+    assert.equal(h.att.get('docs').mine, 'write');
+    /* An administrator takes it from the kid: off; a new start does not give it back. */
+    await h.own.setEntry('git:docs', `person:${KID}`, 'none', { actor: ADMIN });
+    assert.equal(h.att.get('docs').mine, undefined);
+    h.types.preserveOnce();
+    assert.equal(h.grants.rightsOf(`person:${KID}`, 'git:docs'), '');
+});
+
+test('step 2 audit: a role made member lowers through the ceiling, reversibly -- a calendar\'s level and rules, a room membership put back when made an administrator again', async (t) => {
+    const h = home(t, { admins: [ADMIN, UNCLE] });
+    h.targets.get('agenda').grants['conversation:ops'] = { level: 'frame', rules: [{ kind: 'verb', value: 'calendar.create' }] };
+    h.rooms.get(ROOM).members.push({ id: 'm3', kind: 'ai', ref: 'ops' });
+    h.types.preserveOnce();
+    h.people.setRole(UNCLE, 'member');
+    await h.own.reconcileAll();
+    assert.equal(h.targets.get('agenda').grants['conversation:ops'], undefined, 'off while a member');
+    assert.equal(h.rooms.get(ROOM).members.some((m) => m.ref === 'ops'), false);
+    h.people.setRole(UNCLE, 'admin');
+    await h.own.reconcileAll();
+    assert.deepEqual(h.targets.get('agenda').grants['conversation:ops'], { level: 'frame', rules: [{ kind: 'verb', value: 'calendar.create' }] }, 'its level and rules back');
+    assert.equal(h.rooms.get(ROOM).members.some((m) => m.ref === 'ops'), true, 'back in the room');
+});
+
+test('step 2 audit: a terminal given asks to be confirmed for folders and keys only, as the design says', async (t) => {
+    const h = home(t);
+    /* "work" holds the repository, the calendar is not on it; the aunt was given neither: no confirmation. */
+    await h.own.setEntry('conversation:work', `person:${AUNT}`, 'chat-terminal', { actor: ADMIN });
+    assert.equal(h.grants.rightsOf(`person:${AUNT}`, 'conversation:work'), 'rwx');
+});
+
+test('step 2 audit: taking a calendar off a member\'s conversation ("none") is never refused (api.mjs)', () => {
+    const api = readFileSync(new URL('../server/api.mjs', import.meta.url), 'utf8');
+    assert.match(api, /body\?\.level && body\.level !== 'none'/);
 });
