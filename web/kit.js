@@ -1043,9 +1043,10 @@
     function GroupChip({ groups = [], value = '', name = '', onPlace = () => {}, onMake = () => {} } = {}) {
         const box = node('span', 'kit-groupchip');
         const sel = node('select', 'kit-groupchip-sel');
-        sel.setAttribute('aria-label', say('set-group-of', 'Group of {name}').replace('{name}', name));
+        /* Where it is SORTED in the list (#431: never to be taken for its access group, set in « Who has access »). */
+        sel.setAttribute('aria-label', say('set-group-of', 'Where {name} is sorted in the list').replace('{name}', name));
         const opt = (v, text) => { const o = node('option', '', text); o.value = v; sel.append(o); return o; };
-        opt('', say('set-as-no-group', 'No group'));
+        opt('', say('set-as-not-sorted', 'Not sorted'));
         for (const g of groups ?? []) opt(g.id, g.label);
         opt('+new', say('set-group-new-dots', 'New group…'));
         const has = (groups ?? []).some((g) => g.id === value);
@@ -1070,7 +1071,7 @@
             add.disabled = true;
             try { if ((await onMake(label)) === false) add.disabled = false; } catch { add.disabled = false; }
         });
-        box.append(sel, form);
+        box.append(node('span', 'kit-groupchip-label', say('set-as-sorted-in', 'Sorted in')), sel, form);
         return box;
     }
 

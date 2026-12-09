@@ -280,7 +280,9 @@ export class Ownership {
         const chat = []; const terminal = [];
         const add = (who, rights) => { if (/[rw]/.test(rights)) chat.push(who); if (rights.includes('x')) terminal.push(who); };
         const owner = this.ownerOf(asset);
-        if (owner) add({ kind: 'owner', name: owner }, 'rwx');
+        /* Its owner, at what the one decision gives it (rightsOf): a conversation's chat and terminal are its owner's
+           line, restricted or not -- never shown as more. */
+        if (owner) add({ kind: 'owner', name: owner }, this.rightsOf(owner, asset));
         for (const g of this.#grants?.on(asset) ?? []) {
             const [kind, name] = split(g.subject);
             if (kind === 'person' && name === owner) continue;
@@ -549,6 +551,17 @@ export class Ownership {
         if (!this.#lines[asset]) return;
         const lines = { ...this.#lines }; delete lines[asset];
         try { this.#save(lines, this.#imported); } catch { /* its stamp keeps a new thing of that name apart */ }
+    }
+    /* AT A START, once the accounts are read: what was given of things of these types that are no longer there (an
+       access removed, a shared machine gone, while another release ran) goes -- gifts and owner. Only for types whose
+       things leave no removal of their own behind (step 2b: an access, a shared machine). */
+    forgetGone(types) {
+        for (const type of types) {
+            if (!this.#types.has(type)) continue;
+            for (const asset of this.#grants?.assets?.(type) ?? []) if (!this.thing(asset)) this.#grants.forgetAsset(asset);
+            const gone = Object.keys(this.#lines).filter((a) => split(a)[0] === type && !this.#lines[a].archived && !this.thing(a));
+            if (gone.length && this.#mode === 'registry') { const lines = { ...this.#lines }; for (const a of gone) delete lines[a]; try { this.#save(lines, this.#imported); } catch { /* the next start */ } }
+        }
     }
     /* A thing renamed (a key): its line follows it. */
     renamed(from, to) {

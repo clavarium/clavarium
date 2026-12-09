@@ -330,9 +330,17 @@ export class Conversations {
     /* A conversation is made from the name a person reads (`title`), its
        identifier drawn from it, or from an identifier alone (the advanced
        options, a blueprint). The identifier never changes afterwards. */
+    /* ONE NAMESPACE (audit, step 2b): the names of the shared machines -- lived in, moved to, moved out of. A
+       conversation never takes one (its machine would be that one's), nor a shared machine a conversation's. */
+    machineNames() { return [...new Set(this.#store.all().flatMap((c) => [c.sharedMachine, c.movingTo, c.movingOutOf?.sharedMachine]).filter((m) => typeof m === 'string' && m))]; }
+    /* DEFENCE IN DEPTH: the machine of a conversation of its own is never one another record lists as a shared machine
+       (a name taken before the namespace held): archiving, deleting, rebuilding or acting on it leaves that VM alone. */
+    #othersMachine(name) { const c = this.#store.get(name); return !c?.sharedMachine && this.#store.all().some((x) => x.name !== name && [x.sharedMachine, x.movingTo, x.movingOutOf?.sharedMachine].includes(name)); }
     #naming({ name, title }) {
         if (title !== undefined) { const problem = titleProblem(title); if (problem) throw new Refusal(400, problem); }
-        const id = name || (title !== undefined ? identifierFrom(title, (x) => Boolean(this.#store.get(x))) : name);
+        const machines = new Set(this.machineNames());
+        const id = name || (title !== undefined ? identifierFrom(title, (x) => Boolean(this.#store.get(x)) || machines.has(x)) : name);
+        if (id && machines.has(id)) throw new Refusal(409, `${id} is the name of a shared machine: choose another one.`);
         return { name: id, title: title !== undefined && title !== id ? title : undefined };
     }
 
@@ -352,8 +360,11 @@ export class Conversations {
     /* `after`: a promise its build waits for (a copy reads its original first); resolving false, no build. */
     create({ name: given, title: read, tool, memoryMb, cpus, diskGb, workOnDisk, group, machine, machineMb, after, owner }) {
         const { name, title } = this.#naming({ name: given, title: read });
+        /* A shared machine never named like a conversation (one namespace, audit step 2b). */
+        if (machine !== undefined && (machine === name || this.#store.get(machine))) throw new Refusal(400, 'A shared machine has a name of its own, not a conversation\'s.');
         /* IN A SHARED MACHINE (#221), named: its work is always kept here (mounted into its place there). */
         if (machine !== undefined && (typeof machine !== 'string' || !isConversationName(machine))) throw new Refusal(400, 'A machine name is 1 to 32 lower-case letters, digits or hyphens; it starts with a letter.');
+        if (machine !== undefined && owner) { const why = this.mayJoin({ owner }, machine); if (why) throw new Refusal(409, why); }
         if (machine !== undefined && machine === given) throw new Refusal(400, 'A shared machine has a name of its own, not a conversation\'s.');
         if (group !== undefined) { const problem = groupProblem(group); if (problem) throw new Refusal(400, problem); }
         if (!isConversationName(name)) throw new Refusal(400, 'A name is 1 to 32 lower-case letters, digits or hyphens; it starts with a letter and does not end with a hyphen.');
@@ -409,6 +420,8 @@ export class Conversations {
            copy -- an older VM manager without "clone", a copy that does not
            start -- and it is removed and the machine is built the long way,
            as if there were no shelf. */
+        /* Never built over a machine it did not make (one of another's name, a shared machine's): it fails instead. */
+        if ((await this.#vms.state(name, { fresh: true }).catch(() => undefined)) !== undefined) return fail('A machine of this name is there already, not made for it', { code: 1, stderr: 'not built over it' });
         const from = this.shelf.pick(tool);
         let readyMade = false;
         if (from) {
@@ -566,6 +579,7 @@ export class Conversations {
         this.#notChangingAi(name);
         const tool = this.#tools.find((t) => t.id === c.tool);
         if (!tool) throw new Refusal(400, 'The tool of this conversation is no longer offered.');
+        if (this.#othersMachine(name)) throw new Refusal(409, `${name} is also the name of a shared machine: rebuilding would go over it.`);
         const state = await this.#vms.state(name, { fresh: true });
         if (state !== undefined && c.phase !== 'failed' && !reset) throw new Refusal(409, 'This conversation has its machine: there is nothing to build again.');
         /* A reset replaces its own machine: the room it takes is given back first. */
@@ -1445,12 +1459,19 @@ export class Conversations {
        then its old machine deleted. Its work folder is kept by the server: it simply follows. One on its machine's
        own disk is refused (its files would stay behind): kept first (its settings, Its files).
        -> the record, at once; `this.built`: the end of it. */
+    /* '' when it may go into that shared machine; else why not (#431 step 2b, wired by main.mjs). */
+    mayJoin = () => '';
+    /* A shared machine really gone (its last conversation out, its machine removed): told, so what was given of it goes. */
+    machineGone = () => {};
+    #machineGone(name) { try { this.machineGone(name); } catch { /* said by the next look */ } }
     async moveToShared(name, { machine, machineMb } = {}) {
         if (this.#store.get(name)?.offline === true) throw new Refusal(409, 'It is offline, which needs its own machine: put it online first.');
         const c = this.#busyCheck(name);
         if (c.sharedMachine) throw new Refusal(409, `It lives in the shared machine ${c.sharedMachine} already.`);
         if (typeof machine !== 'string' || !isConversationName(machine)) throw new Refusal(400, 'A machine name is 1 to 32 lower-case letters, digits or hyphens; it starts with a letter.');
         if (machine === name || this.#store.get(machine)) throw new Refusal(400, 'A shared machine has a name of its own, not a conversation\'s.');
+        /* Into a shared machine there already: only if its owner may put a conversation on it (main.mjs wires it). */
+        { const why = this.mayJoin({ conversation: name }, machine); if (why) throw new Refusal(409, why); }
         if (c.work !== 'kept') throw new Refusal(409, 'Its work is on its own machine\'s disk: it would stay behind. Keep it here first (Its files), then move it.');
         const tool = this.#tools.find((t) => t.id === c.tool);
         if (!tool) throw new Refusal(400, 'The tool of this conversation is no longer offered.');
@@ -1653,7 +1674,7 @@ export class Conversations {
                     await there(['vm', 'exec', vmName(shared), '--', 'sudo', '-n', 'userdel', '--remove', `c-${name}`], { timeoutMs: 60_000 }).catch(() => {});
                     await there(['vm', 'exec', vmName(shared), '--', 'sudo', '-n', 'rm', '-f', `/etc/clavarium/limits/${name}`], { timeoutMs: 30_000 }).catch(() => {});
                 }
-            } else await this.#vms.removeVm(vmName(shared)).catch(() => {});
+            } else { await this.#vms.removeVm(vmName(shared)).catch(() => {}); this.#machineGone(shared); }
             this.renewed(name, lost
                 ? `Moved out of the shared machine ${shared} into a machine of its own, but ${tool.label}'s state did not come along (${lost}): it starts afresh.`
                 : `Moved out of the shared machine ${shared} into a machine of its own: its work folder${tool.state ? `, ${tool.label}'s state` : ''} and this chat came along.`, true);
@@ -2253,6 +2274,7 @@ export class Conversations {
     async machineAction(name, kind, { wait = false } = {}) {
         const c = this.#store.get(name);
         if (!c) throw new Refusal(404, 'No such conversation.');
+        if (this.#othersMachine(name)) throw new Refusal(409, `${name} is also the name of a shared machine: its machine is not this conversation's to act on.`);
         if (kind === 'force-now') return this.#forceNow(name);
         if (!MACHINE_KINDS.includes(kind)) throw new Refusal(400, 'Not an action of a machine.');
         if (kind === 'restart') { await this.restart(name); const done = this.restarted; this.acted = done; return wait ? done : this.machineState(name); }
@@ -2423,8 +2445,9 @@ export class Conversations {
         const kept = this.#store.get(name).work === 'kept';
         if (this.#store.get(name).sharedMachine) await this.#leaveShared(name, { erase: false });
         else {
+            const others = this.#othersMachine(name);
             this.#store.remove(name);
-            if (await this.#vms.state(name, { fresh: true }) !== undefined) await this.#vms.remove(name);
+            if (!others && await this.#vms.state(name, { fresh: true }) !== undefined) await this.#vms.remove(name);
         }
         /* Its work is moved aside on the server, not erased. */
         if (kept) await this.#vms.workAside(name);
@@ -2449,6 +2472,7 @@ export class Conversations {
         this.#store.remove(name);
         /* (Its name gone from the store, the VM manager is still reached through the machine's own name.) */
         if (last && state !== undefined) await this.#vms.removeVm(`clv-${shared}`);
+        if (last) this.#machineGone(shared);
     }
 
     /* DELETED FOR GOOD (01-11, its owner's ask, confirmed by typing its name): as archived, but its work is
@@ -2460,8 +2484,9 @@ export class Conversations {
         const kept = this.#store.get(name).work === 'kept';
         if (this.#store.get(name).sharedMachine) await this.#leaveShared(name, { erase: true });
         else {
+            const others = this.#othersMachine(name);
             this.#store.remove(name);
-            if (await this.#vms.state(name, { fresh: true }) !== undefined) await this.#vms.remove(name);
+            if (!others && await this.#vms.state(name, { fresh: true }) !== undefined) await this.#vms.remove(name);
         }
         if (kept) {
             const r = await this.#vms.workErase(name);

@@ -733,3 +733,23 @@ test('step 2 audit 4: a repository removed takes what was given of it, under its
     assert.equal(JSON.parse(readFileSync(join(b.dir, 'grants.json'), 'utf8')).some((g) => g.asset === 'git:site'), false);
     assert.equal(JSON.parse(readFileSync(join(b.dir, 'ownership.json'), 'utf8')).assets['git:site'], undefined, 'its owner\'s line goes too');
 });
+
+/* #431 STEP 2b (10-12): a member's conversation into a shared machine, only once its owner may use it. */
+test('step 2b: an administrator moving a member\'s own conversation into a shared machine is refused until its owner is given it', async (t) => {
+    const b = await bench(t, { ...ROLES, prep: (dir) => {
+        const list = JSON.parse(readFileSync(join(dir, 'conversations.json'), 'utf8'));
+        list.find((c) => c.name === 'work').sharedMachine = 'pool';
+        writeFileSync(join(dir, 'conversations.json'), JSON.stringify(list));
+    } });
+    await b.as(OWNER, `/api/operators/${encodeURIComponent(KID)}/quota`, { body: { mb: 2048, diskGb: 20, cpus: 2 } });
+    assert.equal((await b.as(KID, '/api/conversations', { body: { title: 'Mine', tool: 'shell', memoryMb: 1024 } })).status, 201);
+    await settled(b);
+    const r = await b.as(OWNER, '/api/conversations/mine/into-machine', { body: { machine: 'pool' } });
+    assert.equal(r.status, 409);
+    assert.match((await r.json()).error, /give it to them first/);
+    const block = await (await b.as(OWNER, '/api/assets/machine/pool/access')).json();
+    assert.deepEqual([block.type, block.owner, block.through.map((x) => x.conversation)], ['machine', null, ['work']]);
+    assert.equal((await b.as(OWNER, '/api/assets/machine/pool/access', { method: 'PUT', body: { subject: `person:${KID}`, level: 'use' } })).status, 200);
+    const again = await b.as(OWNER, '/api/conversations/mine/into-machine', { body: { machine: 'pool' } });
+    assert.doesNotMatch(again.status < 300 ? '' : (await again.json()).error, /give it to them first/, 'given: no longer refused by the ceiling (the stand-in host may refuse it for its own reasons)');
+});

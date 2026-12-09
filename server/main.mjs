@@ -82,7 +82,7 @@ import { MachinesMove } from './machinesmove.mjs';
 import { Wifi } from './wifi.mjs';
 import { MeshCentral } from './meshcentral.mjs';
 import { Binders } from './binders.mjs';
-import { Tethers, REQUESTS } from './tethers.mjs';
+import { Tethers, REQUESTS, offeredWith } from './tethers.mjs';
 import { McpOAuth } from './mcpoauth.mjs';
 import { Browsers } from './browsers.mjs';
 import { Accounts } from './accounts.mjs';
@@ -441,7 +441,7 @@ export async function startHome({ port, host, dataDir, mntDir = dataDir, gitRese
     if (team) team.ownership = ownership;
     ownershipSeen = (before, after) => {
         if (!before && after?.name) ownership.created(`conversation:${after.name}`, after.createdAt, after.owner);
-        else if (before?.name && !after) ownership.gone(`conversation:${before.name}`, before.createdAt);
+        else if (before?.name && !after) { ownership.gone(`conversation:${before.name}`, before.createdAt); try { boxes?.detachConversation?.(before.name); } catch { /* none yet */ } }
     };
     /* A MEMBER, as the door sees it (door.mjs, #419): what the table gives `person:<email>`, conversations only. */
     const personOf = team ? (given) => {
@@ -479,7 +479,7 @@ export async function startHome({ port, host, dataDir, mntDir = dataDir, gitRese
             own: (name) => ownership.adopt(`conversation:${name}`, email),
             /* For memberCreate, whatever the way in: a name an archived conversation still holds things under (its
                accesses, its lists, rights on it), and a registry that cannot be read. */
-            kept: (id) => { try { return Boolean(tethers?.grantsOf?.(id)?.length || binders?.grantsOf?.(id)?.length || grants.on(`conversation:${id}`).length); } catch { return true; } },
+            kept: (id) => { try { return Boolean(tethers?.grantsOf?.(id)?.length || binders?.grantsOf?.(id)?.length || grants.on(`conversation:${id}`).length || boxes?.speakersOf?.(id)?.length); } catch { return true; } },
             registryDamaged: () => ownership.mode === 'damaged',
         };
     } : null;
@@ -582,10 +582,15 @@ export async function startHome({ port, host, dataDir, mntDir = dataDir, gitRese
         chat: (name) => Boolean(talk?.brief(name)), say: (name, line) => wakeups.say(name, line), reread: () => talk?.rereadCommand() ?? null });
     /* THE TYPES OF ASSET, declared once (assettypes.mjs), then the old owners and groups taken in, once. */
     const assetTypes = declareCoreTypes(ownership, { conversations: all, resources: folders, secrets, people, grants, guide: () => guide,
+        tethers: () => { try { return tethers; } catch { return null; } }, boxes: () => { try { return boxes; } catch { return null; } },
         tell: (title, body) => { tellAdmins({ title, body }); console.error(`access: ${title}: ${body}`); } });
     ownership.useEvents(events);
     if (team) team.assetTypes = assetTypes;
     /* Attaching past the ceiling, refused by the store itself, whatever the way in. */
+    /* Into a shared machine, past what a member may: refused by the conversations themselves (moved, or made for it). */
+    /* A shared machine really removed (its last conversation out): its gifts and owner go with it. */
+    all.machineGone = (name) => ownership.removed(`machine:${name}`);
+    all.mayJoin = ({ conversation, owner }, machine) => assetTypes.joinRefusal(owner ?? ownership.ownerAtUse(`conversation:${conversation}`), machine);
     folders.mayAttach = (conversation, name, access, kind) => assetTypes.attachRefusal(conversation, kind === 'git' || kind === 'mailbox' ? kind : 'folder', name, access);
     /* Taken in at every start (the first time, and what an older release changed since): before anything reconciles. */
     { const done = ownership.importOnce(); if (done.taken || done.caught.length) console.log(`ownership: ${done.taken} owners and groups taken in, ${done.caught.length} older changes caught up`); }
@@ -695,6 +700,13 @@ export async function startHome({ port, host, dataDir, mntDir = dataDir, gitRese
     let tethers = null;
     const browsers = new Browsers({ dataDir, store: () => tethers?.store(), log: (line) => console.log(line) });
     tethers = new Tethers({ dataDir, resources: folders, conversations: () => all.list().map((c) => c.name), secrets, dockets, browsers, connectors: { voicebox: { run: (...a) => voiceboxConnector(boxes).run(...a) }, [REQUESTS]: annotateConnector(annotations), ...(tetherConnectors ?? {}) } });
+    /* A Tether access given to a member's own conversation: only if its owner may use it (#431 step 2b). */
+    tethers.mayGive = (conversation, target) => {
+        /* A voice box's target: who may make that box speak; a device, the requests to the AI: no level of this registry. */
+        const t = tethers.store().target(target);
+        if (t?.kind === 'voicebox') return t.config?.box ? assetTypes.attachRefusal(conversation, 'box', t.config.box, 'speak') : '';
+        return assetTypes.attachRefusal(conversation, 'access', target, 'use');
+    };
     /* Requests to the AI (#453): each conversation's AI reads, answers and marks done its own, through Tether. */
     tethers.offerRequests();
     /* The SSH keys made here open machines too (sshmachine.mjs): Tether asks the private half by name; "used by" names them. */
@@ -1037,6 +1049,9 @@ export async function startHome({ port, host, dataDir, mntDir = dataDir, gitRese
         /* Once the accounts are read (tried again each minute until they are: never skipped for the run): the ceiling
            said; and a reconcile skipped while the registry was damaged, run now. */
         const afterAccounts = () => void team.refresh().then(async () => {
+            /* Gifts of an access or a shared machine no longer there (gone while another release ran): they go. */
+            /* (Only from a store that reads something: an empty one, unread, never clears anything.) */
+            if (ownership.mode === 'registry') { let targets = 0; try { targets = (tethers?.store()?.targets() ?? []).filter((t) => !offeredWith(t)).length; } catch { /* unread */ } ownership.forgetGone([...(targets ? ['access'] : []), ...(all.list().length ? ['machine'] : [])]); }
             sayCeiling();
             if (ownership.mode === 'registry' && ownership.reconcilePending()) { await assetTypes.reconcileAll(); ownership.reconcileDone(); }
         }, (error) => { console.error(`operators: ${error.message}`); const again = setTimeout(afterAccounts, 60_000); again.unref?.(); });
@@ -1049,7 +1064,7 @@ export async function startHome({ port, host, dataDir, mntDir = dataDir, gitRese
         pocket: process.env.CLAVARIUM_POCKET === '0' ? null : new Pocket({ dir: `${dataDir}/voices`, log: speechLog }) });
     boxes = new Boxes({ file: new JsonFile(`${dataDir}/boxes.json`, []),
         /* A box withdrawn: what an API key was given of it goes with it. */
-        removed: (id) => grants.forgetAsset(`box:${id}`),
+        removed: (id) => ownership.removed(`box:${id}`),
         /* A box speaks in a conversation, or in a room ('room:<id>', #281). */
         exists: (name) => all.list().some((c) => c.name === name) || (/^room:/.test(name) && Boolean(rooms?.has(name.slice(5)))),
         /* A long recording (a meeting): transcribed in parts, kept beside the conversation for its assistant. */
@@ -1207,6 +1222,15 @@ export async function startHome({ port, host, dataDir, mntDir = dataDir, gitRese
         /* A member: a conversation whose terminal it was given, by name only (#419). */
         memberName: (headers, wanted) => { const m = memberGate(headers); if (m === undefined || !personOf) return undefined; const p = personOf(m); return p.conversationOf(wanted) === wanted && p.rightsOn(p.key, wanted).includes('x') ? wanted : undefined; },
     });
+    /* A member's own AI and a voice box brought together in a room: only if its owner may make that box speak. */
+    rooms.mayShare = (conversation, box) => assetTypes.attachRefusal(conversation, 'box', box, 'speak');
+    /* A voice box moved to a member's own conversation: only if its owner may make it speak (#431 step 2b). */
+    boxes.stampOf = (conversation) => all.list().find((c) => c.name === conversation)?.createdAt ?? null;
+    boxes.mayHold = (id, conversation) => {
+        /* Into a room: the box then speaks with each AI of it -- each one's owner may make it speak. */
+        if (String(conversation).startsWith('room:')) { for (const c of rooms?.ais?.(String(conversation).slice(5)) ?? []) { const why = assetTypes.attachRefusal(c, 'box', id, 'speak'); if (why) return why; } return ''; }
+        return assetTypes.attachRefusal(conversation, 'box', id, 'speak');
+    };
     /* A role or a person's right changed: the terminals it held and lost go at once (#419). */
     people?.useChanged?.(() => { bridge.recheck(); consoles?.recheck?.(); });
     all.drop = (name) => bridge.drop(name);

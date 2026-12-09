@@ -3237,6 +3237,9 @@
             if (sharers) $('where-now').append(' · ', uiSaid('set-where-stops', 'Stopping it stops them too'));
             for (const id of ['where-copy', 'where-move']) $(id).disabled = here.phase !== 'ready';
         }
+        /* Its shared machine: who may put a conversation on it (#431 step 2b), the same block as everywhere. */
+        { let holder = document.getElementById('machine-access-who'); if (!holder) { holder = el('div'); holder.id = 'machine-access-who'; $('where-row').after(holder); }
+            const m = sharedHere ? here.sharedMachine : ''; if (holder.dataset.name !== m) { holder.replaceChildren(...(m && !MEMBER_PAGE ? [accessBlock('machine', m)] : [])); holder.dataset.name = m; } }
         if (sharedHere && !['shared-memory', 'shared-cpus', 'shared-disk'].includes(document.activeElement?.id)) {
             const inIt = conversations.filter((x) => x.sharedMachine === here.sharedMachine);
             const floor = Math.max(1024, ...inIt.map((x) => x.memoryMb ?? 0)); const now = here.machineMb ?? floor;
@@ -6378,6 +6381,9 @@
             if (chosen.kind === 'secret') parts.push(accessBlock('secret', chosen.name));
             /* The types of step 2: a repository, a mailbox -- the same block. */
             if (!t && (chosen.kind === 'git' || chosen.kind === 'mailbox')) parts.push(accessBlock(chosen.kind, chosen.name));
+            /* Step 2b: a Tether access (who may give it), a voice box (who may make it speak). */
+            if (t && t.kind === 'voicebox' && t.config?.box) parts.push(accessBlock('box', t.config.box));
+            else if (t && t.kind !== 'device' && t.connector !== 'annotepage') parts.push(accessBlock('access', t.id));
         }
         /* A CALENDAR'S AGENDA (16-11): its events, under who has it -- read through Tether as the owner's own read
            (agenda.mjs), so the calendar need not stay open elsewhere. The owner's page only: a device reads no calendar. */
@@ -8617,7 +8623,8 @@
         const box = el('div', 'access-who'); box.dataset.kind = type; box.dataset.name = name;
         if (MEMBER_PAGE || DEVICE) return box;
         const base = `${API}/assets/${type}/${encodeURIComponent(name)}`;
-        const select = (pairs, value, aria) => { const sel = el('select'); sel.setAttribute('aria-label', aria); for (const [v, l] of pairs) { const o = el('option', '', l); o.value = v; sel.append(o); } sel.value = value; return sel; };
+        /* Room kept for the arrow drawn over a choice's right end: its whole text shows (a long group name, a long level). */
+        const select = (pairs, value, aria) => { const sel = el('select'); sel.setAttribute('aria-label', aria); sel.style.paddingRight = '32px'; for (const [v, l] of pairs) { const o = el('option', '', l); o.value = v; sel.append(o); } sel.value = value; return sel; };
         const said = el('p', 'hint access-who-said');
         const fail = el('p', 'err'); fail.hidden = true;
         const put = async (what, body) => {
@@ -8656,7 +8663,7 @@
             owner.addEventListener('change', () => void act('owner', { owner: owner.value }));
             box.append(row(uiSaid('set-who-owner', 'Owner'), owner));
             /* Its access group and that group's level. */
-            const group = select([['', uiSaid('set-who-nogroup', 'No group')], ...got.groups.map((g) => [g, g])], got.group ?? '', `Access group of ${name}`);
+            const group = select([['', uiSaid('set-who-nogroup', 'None')], ...got.groups.map((g) => [g, g])], got.group ?? '', `Access group of ${name}`);
             const level = select(levels.filter(([v]) => v !== 'none'), got.group ? got.groupLevel : got.groupDefault, `What its access group may do in ${name}`);
             level.hidden = !got.group;
             group.addEventListener('change', () => void act('group', group.value ? { group: group.value, level: level.value } : { group: '' }));
@@ -14672,7 +14679,7 @@
             const card = el('div', 'device card box-card'); card.dataset.box = b.id;
             const head = el('div', 'device-head');
             const conv = conversations.find((c) => c.name === b.conversation);
-            head.append(el('b', '', b.place ? `${b.name} \u00b7 ${b.place}` : b.name), el('small', b.online ? '' : 'warn', `${b.online ? 'online' : 'offline'} · ${conv ? shownName(conv) : String(b.conversation ?? '').startsWith('room:') ? `room ${rooms.find((r) => `room:${r.id}` === b.conversation)?.name ?? '?'}` : b.conversation}${b.firmware ? ` · firmware ${b.firmware}` : ''}${b.muted ? ' · muted' : ''}`));
+            head.append(el('b', '', b.place ? `${b.name} \u00b7 ${b.place}` : b.name), el('small', b.online ? '' : 'warn', `${b.online ? 'online' : 'offline'} · ${conv ? shownName(conv) : String(b.conversation ?? '').startsWith('room:') ? `room ${rooms.find((r) => `room:${r.id}` === b.conversation)?.name ?? '?'}` : (b.conversation ?? uiSaid('set-box-unplaced', 'not placed'))}${b.firmware ? ` · firmware ${b.firmware}` : ''}${b.muted ? ' · muted' : ''}`));
             const rename = el('button', '', 'Rename'); rename.type = 'button';
             rename.addEventListener('click', () => {
                 const field = el('input'); field.value = b.name; field.maxLength = 40; field.setAttribute('aria-label', 'Name of this voice box');

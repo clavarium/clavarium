@@ -58,6 +58,8 @@ test('creating a conversation launches its own VM, makes the work folder, instal
     assert.equal(made.phase, 'building');
     await all.built;
     assert.deepEqual(b.calls, [
+        /* No machine of that name there before: never built over another's (audit, step 2b). */
+        'states',
         'launch clv-demo 1024',
         'exec clv-demo -- sudo -n snap install multipass-sshfs',
         'work make demo',
@@ -88,8 +90,8 @@ test('a bad name, an unknown tool, too little memory and a name already taken ar
     }
     all.create({ name: 'demo', tool: 'tool' });
     assert.throws(() => all.create({ name: 'demo', tool: 'tool' }), /already/);
-    assert.equal(b.calls.filter((c) => c.startsWith('launch')).length, 1);
     await all.built;
+    assert.equal(b.calls.filter((c) => c.startsWith('launch')).length, 1);
 });
 
 test('a failed install is said in words, with the last line the machine gave', async (t) => {
@@ -407,6 +409,7 @@ test('with a ready-made machine, the build copies it, starts it, and passes the 
     all.create({ name: 'demo', tool: 'tool' });
     await all.built;
     assert.deepEqual(b.calls, [
+        'states',
         `clone ${SHELF} clv-demo 1024`,
         'start clv-demo',
         'exec clv-demo -- cloud-init status --wait',
@@ -454,7 +457,7 @@ test('without a ready-made machine, the build is exactly what it was', async (t)
     all.shelf = { pick: () => undefined };
     all.create({ name: 'demo', tool: 'tool' });
     await all.built;
-    assert.equal(b.calls[0], 'launch clv-demo 1024');
+    assert.deepEqual(b.calls.slice(0, 2), ['states', 'launch clv-demo 1024']);
     assert.ok(!b.calls.some((c) => c.startsWith('clone') || c.includes('cloud-init') || c.includes('which')));
 });
 
@@ -937,4 +940,55 @@ test('a machine put to sleep and woken by an opening: who woke it is said once; 
     assert.deepEqual(woken, ['demo a page asleep']);
     await all.open('demo'); all.attached('demo'); all.left('demo');
     assert.equal(woken.length, 1);
+});
+
+/* ONE NAMESPACE FOR CONVERSATIONS AND SHARED MACHINES (audit, step 2b, 10-12): a conversation never takes a shared
+   machine's name (its machine would be that one's), and a build never goes over a machine it did not make. */
+test('a conversation never takes a shared machine\'s name; a shared machine never a conversation\'s', async (t) => {
+    const b = bench(t);
+    b.store.put({ name: 'work', tool: 'tool', phase: 'ready', sharedMachine: 'pool', memoryMb: 1024, createdAt: '2026-11-01T00:00:00.000Z' });
+    b.store.put({ name: 'leaving', tool: 'tool', phase: 'ready', movingOutOf: { sharedMachine: 'yard', machineMb: 4096, memoryMb: 1024 }, memoryMb: 1024, createdAt: '2026-11-01T00:00:00.000Z' });
+    const all = b.make();
+    for (const name of ['pool', 'yard']) assert.throws(() => all.create({ name, tool: 'tool' }), /shared machine/, name);
+    const made = all.create({ title: 'Pool', tool: 'tool' });
+    assert.notEqual(made.name, 'pool', 'drawn from a title: the next free name');
+    assert.throws(() => all.create({ name: 'other', tool: 'tool', machine: 'work' }), /name of its own/);
+    assert.deepEqual(all.machineNames().sort(), ['pool', 'yard']);
+    await all.built;
+});
+
+test('a build never goes over a machine of that name it did not make: it fails, and removes nothing', async (t) => {
+    const b = bench(t);
+    b.states.set(vmName('demo'), 'Running');
+    const all = b.make();
+    all.create({ name: 'demo', tool: 'tool' });
+    await all.built;
+    assert.equal(all.list()[0].phase, 'failed');
+    assert.match(all.list()[0].error, /there already/);
+    assert.ok(!b.calls.some((c) => c.startsWith('delete') || c.startsWith('launch') || c.startsWith('clone')), b.calls.join('\n'));
+    assert.equal(b.states.get(vmName('demo')), 'Running');
+});
+
+test('a member\'s new conversation never takes a shared machine\'s name (one namespace)', async () => {
+    const { memberCreate } = await import('../server/door.mjs');
+    const conversations = { machineNames: () => ['pool'], list: () => [], tools: () => [{ id: 'shell', label: 'Shell', memoryMb: 512 }], admit: async () => {}, create: (c) => ({ ...c }) };
+    const person = { email: 'kid@example.com', still: () => true, quota: () => ({ mb: 4096, diskGb: 40, cpus: 4 }), used: () => ({ mb: 0, diskGb: 0, cpus: 0 }), own: () => {} };
+    assert.notEqual((await memberCreate({ conversations, person, body: { title: 'pool', tool: 'shell' } })).name, 'pool');
+});
+
+/* AUDIT 4 OF STEP 2b (11-12): "movingOutOf" is what moveToOwn writes -- an object naming the machine. */
+test('a machine whose only conversation is moving out keeps its name; a conversation of that name never touches it (archive, delete, rebuild, act)', async (t) => {
+    const b = bench(t);
+    b.store.put({ name: 'leaving', tool: 'tool', phase: 'building', memoryMb: 1024, createdAt: '2026-11-01T00:00:00.000Z', movingOutOf: { sharedMachine: 'pool', machineMb: 4096, machineUser: { uid: 2001, gid: 2001 }, memoryMb: 1024 } });
+    const all = b.make();
+    assert.deepEqual(all.machineNames(), ['pool']);
+    assert.throws(() => all.create({ name: 'pool', tool: 'tool' }), /shared machine/);
+    /* A record of that name from before the namespace held: never acts on the shared machine. */
+    b.store.put({ name: 'pool', tool: 'tool', phase: 'ready', memoryMb: 1024, createdAt: '2026-10-01T00:00:00.000Z' });
+    b.states.set(vmName('pool'), 'Running');
+    await assert.rejects(all.machineAction('pool', 'stop'), /shared machine/);
+    await assert.rejects(all.rebuild('pool', { reset: true }), /shared machine/);
+    await all.archive('pool').catch(() => {});
+    assert.ok(!b.calls.some((c) => c.startsWith(`delete ${vmName('pool')}`)), b.calls.join('\n'));
+    assert.equal(b.states.get(vmName('pool')), 'Running', 'the shared machine left alone');
 });
