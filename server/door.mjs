@@ -304,6 +304,11 @@ export async function handleDoor(request, response, { devices, conversations, re
    in to its own AI account there; nothing else is set here (no folder, no key, no shared machine). */
 export async function memberCreate({ conversations, talk, person, body, kept = () => false }) {
     if (!person.still()) throw new Refusal(403, 'This account may not use this page now.');
+    /* Checked here, whatever the way in (the door, the application's route): while the file of who owns what cannot be
+       read its room could not be counted, nor the new one made its own (ownership.mjs). */
+    if (person.registryDamaged?.()) throw new Refusal(503, 'Conversations cannot be made just now: the file of who owns what must be repaired first.');
+    /* A name still holding what an archived conversation was given (accesses, lists, rights): never taken. */
+    const held = (id) => Boolean(kept(id) || person.kept?.(id));
     const quota = person.quota();
     if (!(quota.mb > 0)) throw new Refusal(403, 'An administrator has not let you make conversations.');
     const tool = conversations.tools().find((t) => t.id === body.tool);
@@ -322,7 +327,7 @@ export async function memberCreate({ conversations, talk, person, body, kept = (
     /* Its name: never one that an archived conversation's accesses, lists or shares are still kept under -- it would
        inherit them (audit 29-11): the next free one instead ("homework-2"). */
     const title = String(body.title ?? '').trim() || undefined;
-    const name = identifierFrom(title ?? tool.label, (id) => conversations.list().some((c) => c.name === id) || kept(id));
+    const name = identifierFrom(title ?? tool.label, (id) => conversations.list().some((c) => c.name === id) || held(id));
     const made = conversations.create({ name, title, tool: tool.id, memoryMb: want.mb, diskGb: want.diskGb, cpus: want.cpus, owner: person.email });
     person.own(made.name);
     /* Its chat on once it is built, as for one an administrator makes. */

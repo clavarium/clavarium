@@ -819,8 +819,8 @@ export async function handleApi(request, response, conversations, headers, resou
             if (r && r[2] === '/remove') { rooms.remove(r[1]); return send(200, { removed: r[1] }), true; }
             if (r && r[2] === '/talk') return send(201, await rooms.say(r[1], body?.text, { to: body?.to, files: body?.files })), true;
         }
-        if (pathname === '/api/conversations' && request.member && ownership?.mode === 'damaged') throw new Refusal(503, 'Conversations cannot be made just now: the file of who owns what must be repaired first.');
-        if (pathname === '/api/conversations' && request.member) return send(201, await memberCreate({ conversations, talk, person: request.member, body: body ?? {}, kept: (id) => Boolean(tethers?.grantsOf?.(id)?.length || binders?.grantsOf?.(id)?.length || team?.grants?.on?.(`conversation:${id}`)?.length) })), true;
+        /* (The name held by an archive and a damaged registry are checked inside memberCreate, for every way in.) */
+        if (pathname === '/api/conversations' && request.member) return send(201, await memberCreate({ conversations, talk, person: request.member, body: body ?? {} })), true;
         if (pathname === '/api/conversations') {
             await conversations.admit?.(body);
             const made = conversations.create(body);
@@ -991,7 +991,7 @@ export async function handleApi(request, response, conversations, headers, resou
         }
         if (pathname === '/api/shortcuts' && shortcuts) return send(201, shortcuts.add(body)), true;
         if (pathname === '/api/secrets' && secrets && request.member) { const made = secrets.set({ name: body.name, value: body.value, expires: body.expires, owner: request.member.email }); ownership?.adopt(`secret:${made.name}`, request.member.email); return send(201, made), true; }
-        if (pathname === '/api/secrets' && secrets) { const made = secrets.set(body); setup?.secretAdded(made.name); return send(201, made), true; }
+        if (pathname === '/api/secrets' && secrets) { const made = secrets.set(body); if (typeof body.owner === 'string' && body.owner) ownership?.adopt(`secret:${made.name}`, body.owner); setup?.secretAdded(made.name); return send(201, made), true; }
         /* Asset groups (groups.mjs): a folder-style tidy-up, not a right. */
         if (pathname === '/api/asset-groups' && groups) return send(201, groups.create(body.label)), true;
         if (pathname === '/api/asset-groups/place' && groups) return send(200, groups.place(body.asset, body.group ?? null)), true;

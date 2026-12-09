@@ -516,22 +516,30 @@ export class Ownership {
     }
     /* A RECORD MADE IN ITS STORE: the same one coming back keeps what it had; ANOTHER by that name (a new
        conversation where one was archived) has nothing of the old one -- its line and every gift of it go. */
-    created(asset, stamp) {
+    created(asset, stamp, owner) {
         if (this.#mode !== 'registry') return;
+        let made = false;
         const line = this.#lines[asset];
         /* None kept for it: nothing given on an older thing of that name carries over. */
         /* What an older conversation of that name held (keys, folders: lines whose SUBJECT it is) goes too. */
-        if (!line) { if (this.#grants?.on(asset)?.length) this.#grants.forgetAsset(asset); this.#grants?.forgetSubject(asset); return; }
+        if (!line) { if (this.#grants?.on(asset)?.length) this.#grants.forgetAsset(asset); this.#grants?.forgetSubject(asset); this.#madeWith(asset, owner); return; }
         const lines = { ...this.#lines };
         let restored = null;
         let groupRights = '';
         let ownerRights = '';
         if ((line.since ?? undefined) === (stamp ?? undefined)) { if (!line.archived) return; const { archived: _a, groupRights: g, ownerRights: o, ...rest } = line; groupRights = g ?? ''; ownerRights = o ?? ''; if (rest.owner || rest.group) lines[asset] = rest; else delete lines[asset]; restored = rest; }
-        else { this.#grants?.forgetAsset(asset); this.#grants?.forgetSubject(asset); delete lines[asset]; }
+        else { this.#grants?.forgetAsset(asset); this.#grants?.forgetSubject(asset); delete lines[asset]; made = true; }
         try { this.#save(lines, this.#imported); } catch (error) { this.#tell('An old owner could not be cleared', `${asset}: ${error.message}`); return; }
+        if (made) this.#madeWith(asset, owner);
         /* The same one back: its owner's line in the table again (its gifts went with the archive). */
         if (restored?.owner && ownerRights && this.#types.get(split(asset)[0])?.ownerLine) this.#ownerLine(asset, null, restored.owner, ownerRights);
         if (restored?.group && groupRights && this.#subjectThere(`group:${restored.group}`)) { try { this.#grants.give(`group:${restored.group}`, asset, groupRights); } catch { /* none then */ } }
+    }
+    /* Made with an owner (an administrator naming it at once): its owner in the registry now, not at the next start. */
+    #madeWith(asset, owner) {
+        const o = low(owner);
+        if (!EMAIL.test(o) || !this.thing(asset)) return;
+        try { this.#line(asset, { owner: o }); } catch (error) { this.#tell('An owner could not be written', `${asset}: ${error.message}`); }
     }
     /* A thing removed, of any type: what was given of it, and its line here, go with it -- a thing made again by that
        name is nobody's but its maker's. */

@@ -702,3 +702,15 @@ test('audit 3: an old field that cannot be written undoes the change (never undo
     declareCoreTypes(again, { conversations: h.conversations, resources: h.resources, secrets: h.secrets, people: h.people, grants: h.grants });
     assert.deepEqual(again.importOnce().caught, []);
 });
+
+test('audit 4: a record made with an owner is adopted at once; the next start sees no "older release" change', (t) => {
+    const h = home(t, { data: { conversations: [], folders: [], keys: [] } });
+    h.own.importOnce();
+    h.conversations.add({ name: 'homework', owner: KID });
+    h.own.created('conversation:homework', h.conversations.raw.get('homework').createdAt, KID);
+    assert.equal(h.own.ownerOf('conversation:homework'), KID);
+    assert.equal(h.grants.rightsOf(`person:${KID}`, 'conversation:homework'), 'rwx', 'its owner\'s line');
+    const again = new Ownership({ path: join(h.dir, 'ownership.json'), grants: h.grants, people: h.people, accounts: () => ACCOUNTS.map((email) => ({ email })) });
+    declareCoreTypes(again, { conversations: h.conversations, resources: h.resources, secrets: h.secrets, people: h.people, grants: h.grants });
+    assert.deepEqual(again.importOnce().caught, []);
+});

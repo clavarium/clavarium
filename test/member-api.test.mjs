@@ -613,3 +613,27 @@ test('audit 3: a conversation\'s owner reaches its work files with its line narr
     assert.notEqual((await b.as(KID, `/api/files?r=${encodeURIComponent(WORK_TAB)}&c=mine&p=`)).status, 403);
     assert.equal((await b.as(AUNT, `/api/files?r=${encodeURIComponent(WORK_TAB)}&c=mine&p=`)).status, 403);
 });
+
+/* AUDIT 4 (#431, 09-12). */
+test('audit 4: through the member\'s own door too, a new conversation never takes a name an archived one still holds things under; refused while the registry is damaged', async (t) => {
+    const b = await bench(t, { ...ROLES, prep: (dir) => writeFileSync(join(dir, 'grants.json'), JSON.stringify([{ name: 'pairing:11111111-2222-4333-8444-555555555555|conversation:mail-helper', subject: 'pairing:11111111-2222-4333-8444-555555555555', asset: 'conversation:mail-helper', rights: 'rw' }])) });
+    await b.as(OWNER, `/api/operators/${encodeURIComponent(KID)}/quota`, { body: { mb: 4096, diskGb: 40, cpus: 4 } });
+    const made = await b.as(KID, '/m/api/conversations', { body: { title: 'mail-helper', tool: 'shell', memoryMb: 1024 } });
+    assert.equal(made.status, 201, await made.clone().text());
+    assert.notEqual((await made.json()).name, 'mail-helper', 'the archived one\'s name, still holding a gift: not taken');
+    await settled(b);
+    const broken = await bench(t, { ...ROLES, prep: (dir) => mkdirSync(join(dir, 'ownership.json')) });
+    await broken.as(OWNER, `/api/operators/${encodeURIComponent(KID)}/quota`, { body: { mb: 4096, diskGb: 40, cpus: 4 } });
+    assert.equal((await broken.as(KID, '/m/api/conversations', { body: { title: 'x', tool: 'shell', memoryMb: 1024 } })).status, 503);
+});
+
+test('audit 4: a conversation or a key an administrator makes with an owner is that owner\'s at once, in the registry', async (t) => {
+    const b = await bench(t, ROLES);
+    const c = await b.as(OWNER, '/api/conversations', { body: { title: 'homework', tool: 'shell', memoryMb: 768, owner: KID } });
+    assert.equal(c.status, 201, await c.clone().text());
+    const name = (await c.json()).name;
+    assert.equal((await (await b.as(OWNER, `/api/assets/conversation/${name}/access`)).json()).owner, KID);
+    assert.equal((await b.as(OWNER, '/api/secrets', { body: { name: 'KID_KEY', value: 'v', owner: KID } })).status, 201);
+    assert.equal((await (await b.as(OWNER, '/api/assets/secret/KID_KEY/access')).json()).owner, KID);
+    await settled(b);
+});

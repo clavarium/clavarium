@@ -440,7 +440,7 @@ export async function startHome({ port, host, dataDir, mntDir = dataDir, gitRese
     ownership.useChanged(() => people?.changed());
     if (team) team.ownership = ownership;
     ownershipSeen = (before, after) => {
-        if (!before && after?.name) ownership.created(`conversation:${after.name}`, after.createdAt);
+        if (!before && after?.name) ownership.created(`conversation:${after.name}`, after.createdAt, after.owner);
         else if (before?.name && !after) ownership.gone(`conversation:${before.name}`, before.createdAt);
     };
     /* A MEMBER, as the door sees it (door.mjs, #419): what the table gives `person:<email>`, conversations only. */
@@ -475,6 +475,10 @@ export async function startHome({ port, host, dataDir, mntDir = dataDir, gitRese
             used: () => all.list().filter((c) => ownership.ownerAtUse(`conversation:${c.name}`) === email).reduce((n, c) => ({ mb: n.mb + (c.memoryMb ?? 0), diskGb: n.diskGb + (c.diskGb ?? 0), cpus: n.cpus + (c.cpus ?? 1) }), { mb: 0, diskGb: 0, cpus: 0 }),
             /* Made by it: its owner, in the registry (never a line of the table). */
             own: (name) => ownership.adopt(`conversation:${name}`, email),
+            /* For memberCreate, whatever the way in: a name an archived conversation still holds things under (its
+               accesses, its lists, rights on it), and a registry that cannot be read. */
+            kept: (id) => { try { return Boolean(tethers?.grantsOf?.(id)?.length || binders?.grantsOf?.(id)?.length || grants.on(`conversation:${id}`).length); } catch { return true; } },
+            registryDamaged: () => ownership.mode === 'damaged',
         };
     } : null;
     /* Folder-style boxes the owner drops assets into, to tidy the views and hand a whole box at once (groups.mjs). */
