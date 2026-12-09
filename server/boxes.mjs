@@ -1197,9 +1197,13 @@ export function syncTargets(store, list) {
     for (const t of store.targets()) if (t.kind === 'voicebox' && !wanted.has(t.id)) store.removeTarget(t.id);
     for (const [id, b] of wanted) {
         const before = store.target(id);
-        store.putTarget({ id, title: `Voice box ${b.name}${b.place ? ` (${b.place})` : ''}`, kind: 'voicebox', connector: 'voicebox', config: { box: b.id } });
+        /* Where it was placed when last seen (kept with the target): "free" is offered when it is FIRST placed in a
+           conversation (paired to it, or moved to it) -- never just because the level is missing, so that an
+           administrator's take-back holds across restarts. A target from before this was kept: as placed already. */
+        const placed = before ? (before.config?.placed === undefined ? b.conversation ?? null : before.config.placed) : undefined;
+        store.putTarget({ id, title: `Voice box ${b.name}${b.place ? ` (${b.place})` : ''}`, kind: 'voicebox', connector: 'voicebox', config: { box: b.id, placed: b.conversation ?? null } });
         const agent = b.conversation ? `conversation:${b.conversation}` : '';
         for (const who of Object.keys(store.target(id)?.grants ?? {})) if (who !== agent) store.grant(id, who, null);
-        if (agent && (!before || !store.target(id)?.grants?.[agent])) store.grant(id, agent, 'free');
+        if (agent && (!before || placed !== b.conversation)) store.grant(id, agent, 'free');
     }
 }
