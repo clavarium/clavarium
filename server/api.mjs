@@ -815,12 +815,9 @@ export async function handleApi(request, response, conversations, headers, resou
         /* What was done, once it was done: said in What happened (events.mjs), for those worth saying. */
         if (events) { const answer = send; send = (status, out) => { if (status < 300) { try { events.fromRequest(pathname, body, identity, out); } catch { /* never in the way */ } } answer(status, out); }; }
         if (rooms && pathname.startsWith('/api/rooms')) {
-            /* A member's own conversation into a room: only once its owner may post there (the ceiling, #431 step 2). */
-            const roomRefusal = (id, names) => { for (const c of Array.isArray(names) ? names : []) { const why = id ? team?.assetTypes?.attachRefusal(String(c), 'room', id, 'post') : roomNew(String(c)); if (why) throw new Refusal(409, why); } };
-            const roomNew = (c) => { const owner = ownership?.ownerAtUse(`conversation:${c}`); return owner && team?.people?.roleOf(owner) === 'member' && ownership?.done('preserved:room') ? `${c} belongs to ${owner}: make the room, give it to them, then add their conversation.` : ''; };
-            if (pathname === '/api/rooms') { roomRefusal(null, body?.conversations); return send(201, rooms.create(body ?? {})), true; }
+            if (pathname === '/api/rooms') return send(201, rooms.create(body ?? {})), true;
             const r = /^\/api\/rooms\/([0-9a-f-]{36})(\/remove|\/talk)?$/.exec(pathname);
-            if (r && !r[2]) { roomRefusal(r[1], body?.add?.conversations); return send(200, rooms.change(r[1], body ?? {})), true; }
+            if (r && !r[2]) return send(200, rooms.change(r[1], body ?? {})), true;
             if (r && r[2] === '/remove') { rooms.remove(r[1]); return send(200, { removed: r[1] }), true; }
             if (r && r[2] === '/talk') return send(201, await rooms.say(r[1], body?.text, { to: body?.to, files: body?.files })), true;
         }
@@ -859,15 +856,7 @@ export async function handleApi(request, response, conversations, headers, resou
             return send(201, made), true;
         }
         /* The lists: every answer is 200, a refusal said in it ({ ok: false, text }), as the keeper says it to a tool. */
-        if (pathname === '/api/binder' && binders) {
-            /* A list given to a member's own conversation: only as far as its owner may have it (#431 step 2). */
-            const to = String(body?.args?.to ?? '');
-            if (body?.op === 'grant' && to.startsWith('conversation:') && ['read', 'write'].includes(String(body?.args?.access ?? ''))) { const why = team?.assetTypes?.attachRefusal(to.slice(13), 'list', String(body.args.list ?? ''), String(body.args.access)); if (why) throw new Refusal(409, why); }
-            const done = binders.act(body.op, body.args, identity);
-            /* A list deleted: what was given of it, and its owner, go with it (decision 16). */
-            if (done?.ok !== false && ['delete-list', 'deleteList'].includes(String(body?.op ?? '')) && body?.args?.list) ownership?.removed(`list:${String(body.args.list)}`);
-            return send(200, done), true;
-        }
+        if (pathname === '/api/binder' && binders) return send(200, binders.act(body.op, body.args, identity)), true;
         /* Quick actions on a card: suggested from its content (suggest.mjs), done by the page. */
         if (pathname === '/api/binder/suggest' && binders) {
             const got = binders.act('get', { id: String(body?.id ?? '') }, identity);
@@ -981,18 +970,7 @@ export async function handleApi(request, response, conversations, headers, resou
         if (tetherOp && tethers && mcpGone?.kind === 'mcp') { const r = await tethers.act('remove-target', body, ''); if (!r.ok) throw new Refusal(400, r.text); forgetKey(secrets, mcpGone); return send(200, r.data ?? { ok: true }), true; }
         /* A browser taken away: its tokens and its socket go too. */
         if (tetherOp && tethers && mcpGone?.kind === 'browser') { const r = await tethers.act('remove-target', body, ''); if (!r.ok) throw new Refusal(400, r.text); tethers.browsers?.forget(mcpGone.id); return send(200, r.data ?? { ok: true }), true; }
-        /* A calendar or an address book given to a member's own conversation: only as far as its owner may (#431 step 2). */
-        /* (Taking it off, "none", is never refused: lowering is always allowed.) */
-        if (tetherOp?.[1] === 'level' && tethers && String(body?.agent ?? '').startsWith('conversation:') && body?.level && body.level !== 'none') {
-            const kind = tethers.store().target(String(body.target ?? ''))?.kind;
-            if (kind === 'calendar' || kind === 'contacts') { const why = team?.assetTypes?.attachRefusal(String(body.agent).slice(13), kind, String(body.target), body.level === 'watch' ? 'read' : 'write'); if (why) throw new Refusal(409, why); }
-        }
-        if (tetherOp && tethers) {
-            const r = await tethers.act(tetherOp[1], body, ''); if (!r.ok) throw new Refusal(400, r.text);
-            /* A calendar or an address book removed: what was given of it, and its owner, go with it (decision 16). */
-            if (tetherOp[1] === 'remove-target' && (mcpGone?.kind === 'calendar' || mcpGone?.kind === 'contacts')) ownership?.removed(`${mcpGone.kind}:${mcpGone.id}`);
-            return send(200, r.data ?? { ok: true }), true;
-        }
+        if (tetherOp && tethers) { const r = await tethers.act(tetherOp[1], body, ''); if (!r.ok) throw new Refusal(400, r.text); return send(200, r.data ?? { ok: true }), true; }
         /* A calendar's agenda, read now through Tether as the owner's own read (agenda.mjs, 16-11): seen in its asset
            panel, so the calendar need not stay open elsewhere. A POST, for this site's own pages only (checked above). */
         if (pathname === '/api/tether/agenda' && tethers) return send(200, await readAgenda(tethers, body ?? {}, { who: { id: `person:${identity || 'owner'}`, name: identity || 'Owner' } })), true;
@@ -1062,7 +1040,7 @@ export async function handleApi(request, response, conversations, headers, resou
             /* Made an administrator: what it was given as a member is forgotten, not given back if it is a member again (audit 13). */
             if (team.people.roleOf(email) === 'admin') team.grants?.forgetSubject(`person:${email}`);
             /* Either way, its own conversations brought in line: made a member, down to what it may have (what the
-               ceiling takes off a calendar, a list, a room is kept aside); made an administrator, put back. */
+               ceiling takes off a repository is kept aside); made an administrator, put back. */
             await ownership?.reconcileAll();
             return send(200, { operators: changed }), true;
         }
@@ -1357,7 +1335,7 @@ export async function handleApi(request, response, conversations, headers, resou
                 if (['read', 'write'].includes(want)) { const why = exposure(conversation, 'folder', String(body.resource ?? ''), want === 'write' ? 'rw' : 'r'); if (why) return send(409, { error: why }), true; }
             }
             const folder = String(body.resource ?? '');
-            if (!request.member && ['read', 'write'].includes(String(body.access ?? ''))) { const kind = resources.get?.(folder)?.type; const why = team?.assetTypes?.attachRefusal(conversation, kind === 'git' || kind === 'mailbox' ? kind : 'folder', folder, String(body.access)); if (why) throw new Refusal(409, why); }
+            /* (An administrator past the ceiling: refused by the store itself, on every way in -- resources.mjs, mayAttach.) */
             await attachTurn(`folder:${folder}`, async () => { await attachResource(conversation, folder, String(body.access ?? ''), body.shared === true); });
             return send(200, { ok: true, resources: resources.of(conversation), ...(['read', 'write'].includes(String(body.access ?? '')) && reachOf(conversation) ? { reach: reachOf(conversation) } : {}) }), true;
         }

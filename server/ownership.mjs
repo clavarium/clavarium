@@ -180,12 +180,6 @@ export class Ownership {
         return done;
     }
     imported(type) { return this.#imported.has(type); }
-    /* A ONE-TIME STEP done (kept with the types imported, in the registry): `done('preserved:git')`. */
-    done(key) { return this.#imported.has(key); }
-    markDone(key) {
-        if (this.#mode !== 'registry' || this.#imported.has(key)) return this.#imported.has(key);
-        try { this.#save(this.#lines, new Set([...this.#imported, key])); return true; } catch (error) { this.#tell('A step could not be written', `${key}: ${error.message}`); return false; }
-    }
 
     /* ---------- reading ---------- */
 

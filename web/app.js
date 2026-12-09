@@ -6376,10 +6376,8 @@
             /* Who has access among people (#431): the same block as on a conversation's page. */
             if (chosen.kind === 'folder') parts.push(accessBlock('folder', chosen.name));
             if (chosen.kind === 'secret') parts.push(accessBlock('secret', chosen.name));
-            /* The types of step 2: a repository, a mailbox, a list, a calendar, an address book -- the same block. */
+            /* The types of step 2: a repository, a mailbox -- the same block. */
             if (!t && (chosen.kind === 'git' || chosen.kind === 'mailbox')) parts.push(accessBlock(chosen.kind, chosen.name));
-            if (chosen.kind === 'list' && chosen.list?.id) parts.push(accessBlock('list', chosen.list.id));
-            if (t && (t.kind === 'calendar' || t.kind === 'contacts')) parts.push(accessBlock(t.kind, t.id));
         }
         /* A CALENDAR'S AGENDA (16-11): its events, under who has it -- read through Tether as the owner's own read
            (agenda.mjs), so the calendar need not stay open elsewhere. The owner's page only: a device reads no calendar. */
@@ -7689,8 +7687,6 @@
         $('salon-new-boxes-card').hidden = salonBoxList.length === 0 && !editing;
         $('salon-new-box-add').hidden = !editing; closeSalonBoxNew();
         paintSalonMembers();
-        /* Who has access to the room (#431 step 2): the same block as everywhere, for a room that is there. */
-        { let holder = document.getElementById('salon-access-who'); if (!holder) { holder = el('div'); holder.id = 'salon-access-who'; $('salon-limit-row').after(holder); } holder.replaceChildren(...(editing && !MEMBER_PAGE ? [accessBlock('room', editing.id)] : [])); }
         salonGive = null; void paintSalonAssets();
         if (!editing) $('salon-new-name').focus();
     }

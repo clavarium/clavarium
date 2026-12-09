@@ -157,7 +157,7 @@ test('the import: once, stamped; a second run changes nothing; an owner or group
     assert.deepEqual(h.grants.on('conversation:den').map((g) => g.subject).sort(), ['group:family', `person:${AUNT}`, `person:${KID}`], 'the owner\'s line kept: going back reads it');
     const file = JSON.parse(readFileSync(join(h.dir, 'ownership.json'), 'utf8'));
     assert.equal(file.version, 1);
-    assert.deepEqual(file.imported, ['conversation', 'folder', 'secret', 'git', 'mailbox', 'calendar', 'contacts', 'list', 'room'].sort(), 'every type declared: those of step 2 have nothing to take in');
+    assert.deepEqual(file.imported, ['conversation', 'folder', 'secret', 'git', 'mailbox'].sort(), 'every type declared: those of step 2 have nothing to take in');
     assert.deepEqual(file.assets['conversation:den'], { owner: KID, group: 'family', since: T0 });
     assert.equal(h.own.ownerOf('conversation:attic'), 'gone@example.com', 'kept: an account gone gives nothing');
     assert.equal(h.own.rightsOf('gone@example.com', 'conversation:attic'), '');
@@ -620,7 +620,7 @@ test('audit 2: a key an administrator attached to a member\'s conversation is st
 
 test('audit 2: the ceiling\'s alert is said after the accounts are first read (main.mjs), not before', () => {
     const main = readFileSync(new URL('../server/main.mjs', import.meta.url), 'utf8');
-    assert.match(main, /team\.refresh\(\)\.then\(async \(\) => \{[^}]*?assetTypes\.preserveOnce\(\);\s*sayCeiling\(\);/s);
+    assert.match(main, /team\.refresh\(\)\.then\(async \(\) => \{[^}]*?assetTypes\.catchUp\(\);\s*sayCeiling\(\);/s);
     assert.equal(/overCeiling\(\)[^\n]*\n[^\n]*importOnce/.test(main), false);
 });
 

@@ -581,13 +581,13 @@ export async function startHome({ port, host, dataDir, mntDir = dataDir, gitRese
     const guide = new Guide({ store: new Store(`${dataDir}/guide.json`), vms, conversations: all, resources: folders, secrets, toolbox, tools,
         chat: (name) => Boolean(talk?.brief(name)), say: (name, line) => wakeups.say(name, line), reread: () => talk?.rereadCommand() ?? null });
     /* THE TYPES OF ASSET, declared once (assettypes.mjs), then the old owners and groups taken in, once. */
-    /* (Tether, Binder and the rooms are made below: read when asked, at run time.) */
     const assetTypes = declareCoreTypes(ownership, { conversations: all, resources: folders, secrets, people, grants, guide: () => guide,
-        parked: new JsonFile(`${dataDir}/access-parked.json`, {}),
-        tethers: () => { try { return tethers; } catch { return null; } }, binders: () => { try { return binders; } catch { return null; } }, rooms: () => { try { return rooms; } catch { return null; } },
+        parked: new JsonFile(`${dataDir}/access-parked.json`, {}), kept: new JsonFile(`${dataDir}/access-kept.json`, {}), version: BEAT_VERSION,
         tell: (title, body) => { tellAdmins({ title, body }); console.error(`access: ${title}: ${body}`); } });
     ownership.useEvents(events);
     if (team) team.assetTypes = assetTypes;
+    /* Attaching past the ceiling, refused by the store itself, whatever the way in. */
+    folders.mayAttach = (conversation, name, access, kind) => assetTypes.attachRefusal(conversation, kind === 'git' || kind === 'mailbox' ? kind : 'folder', name, access);
     /* Taken in at every start (the first time, and what an older release changed since): before anything reconciles. */
     { const done = ownership.importOnce(); if (done.taken || done.caught.length) console.log(`ownership: ${done.taken} owners and groups taken in, ${done.caught.length} older changes caught up`); }
     /* What the sharing ceiling will cut (a member's own conversation holding more than its owner may): said once,
@@ -1035,13 +1035,15 @@ export async function startHome({ port, host, dataDir, mntDir = dataDir, gitRese
     const meshcentral = new MeshCentral({ host: asHost, said: (text) => events.add({ kind: 'server', text }) });
     if (team) {
         team.useAlerts(alerts);
-        /* Once the accounts are read: the ceiling said; and a reconcile skipped while the registry was damaged, run now. */
-        void team.refresh().then(async () => {
-            /* What members' conversations held of the step 2 types, kept for their owners once (no change for existing data). */
-            assetTypes.preserveOnce();
+        /* Once the accounts are read (tried again each minute until they are: never skipped for the run): what was
+           there before this release left as it was, the ceiling said; and a reconcile skipped while the registry was
+           damaged, run now. */
+        const afterAccounts = () => void team.refresh().then(async () => {
+            assetTypes.catchUp();
             sayCeiling();
             if (ownership.mode === 'registry' && ownership.reconcilePending()) { await assetTypes.reconcileAll(); ownership.reconcileDone(); }
-        }, (error) => console.error(`operators: ${error.message}`));
+        }, (error) => { console.error(`operators: ${error.message}`); const again = setTimeout(afterAccounts, 60_000); again.unref?.(); });
+        afterAccounts();
         const watching = setInterval(() => { void team.watch().catch(() => {}); }, 60_000); watching.unref?.();
     }
     const speechLog = (line) => events.add({ kind: 'server', text: line });

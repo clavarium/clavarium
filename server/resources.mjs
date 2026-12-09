@@ -258,6 +258,8 @@ export class Resources {
     }
 
     /* access: 'read', 'write', or 'none' to detach. */
+    /* '' when it may be attached so; else why not (main.mjs wires the ceiling). */
+    mayAttach = () => '';
     async attach(conversation, name, access) {
         return this.#locked(conversation, name, () => this.#attach(conversation, name, access));
     }
@@ -272,6 +274,9 @@ export class Resources {
         const had = this.#grants.rightsOf(subject, asset);
         const before = had === '' ? undefined : had.includes('w') ? 'write' : 'read';
         if (before === access || (before === undefined && access === 'none')) return;
+        /* Given (never taken off): past what a member's own conversation may hold, refused here, on every way in --
+           the page, a room's give, an import (ownership.mjs, the ceiling; wired by main.mjs). */
+        if (access !== 'none') { const why = this.mayAttach(conversation, name, access, resource.type); if (why) throw new Refusal(409, why); }
         if (before !== undefined) {
             const r = await this.#vms.umount(conversation, name);
             if (r.code !== 0) throw new Refusal(502, `The folder could not be detached: ${firstLine(r.stderr)}`);
