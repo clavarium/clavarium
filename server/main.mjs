@@ -82,7 +82,7 @@ import { MachinesMove } from './machinesmove.mjs';
 import { Wifi } from './wifi.mjs';
 import { MeshCentral } from './meshcentral.mjs';
 import { Binders } from './binders.mjs';
-import { Tethers, REQUESTS } from './tethers.mjs';
+import { Tethers, REQUESTS, offeredWith } from './tethers.mjs';
 import { McpOAuth } from './mcpoauth.mjs';
 import { Browsers } from './browsers.mjs';
 import { Accounts } from './accounts.mjs';
@@ -701,7 +701,12 @@ export async function startHome({ port, host, dataDir, mntDir = dataDir, gitRese
     const browsers = new Browsers({ dataDir, store: () => tethers?.store(), log: (line) => console.log(line) });
     tethers = new Tethers({ dataDir, resources: folders, conversations: () => all.list().map((c) => c.name), secrets, dockets, browsers, connectors: { voicebox: { run: (...a) => voiceboxConnector(boxes).run(...a) }, [REQUESTS]: annotateConnector(annotations), ...(tetherConnectors ?? {}) } });
     /* A Tether access given to a member's own conversation: only if its owner may use it (#431 step 2b). */
-    tethers.mayGive = (conversation, target) => assetTypes.attachRefusal(conversation, 'access', target, 'use');
+    tethers.mayGive = (conversation, target) => {
+        /* A voice box's target: who may make that box speak; a device, the requests to the AI: no level of this registry. */
+        const t = tethers.store().target(target);
+        if (t?.kind === 'voicebox') return t.config?.box ? assetTypes.attachRefusal(conversation, 'box', t.config.box, 'speak') : '';
+        return assetTypes.attachRefusal(conversation, 'access', target, 'use');
+    };
     /* Requests to the AI (#453): each conversation's AI reads, answers and marks done its own, through Tether. */
     tethers.offerRequests();
     /* The SSH keys made here open machines too (sshmachine.mjs): Tether asks the private half by name; "used by" names them. */
@@ -1046,7 +1051,7 @@ export async function startHome({ port, host, dataDir, mntDir = dataDir, gitRese
         const afterAccounts = () => void team.refresh().then(async () => {
             /* Gifts of an access or a shared machine no longer there (gone while another release ran): they go. */
             /* (Only from a store that reads something: an empty one, unread, never clears anything.) */
-            if (ownership.mode === 'registry') { let targets = 0; try { targets = tethers?.store()?.targets()?.length ?? 0; } catch { /* unread */ } ownership.forgetGone([...(targets ? ['access'] : []), ...(all.list().length ? ['machine'] : [])]); }
+            if (ownership.mode === 'registry') { let targets = 0; try { targets = (tethers?.store()?.targets() ?? []).filter((t) => !offeredWith(t)).length; } catch { /* unread */ } ownership.forgetGone([...(targets ? ['access'] : []), ...(all.list().length ? ['machine'] : [])]); }
             sayCeiling();
             if (ownership.mode === 'registry' && ownership.reconcilePending()) { await assetTypes.reconcileAll(); ownership.reconcileDone(); }
         }, (error) => { console.error(`operators: ${error.message}`); const again = setTimeout(afterAccounts, 60_000); again.unref?.(); });

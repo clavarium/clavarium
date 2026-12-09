@@ -255,7 +255,7 @@ export function declareCoreTypes(ownership, { conversations, resources, secrets,
     });
     /* A shared machine is there while a conversation lives in it (its name); its lines go when the last one leaves. */
     /* (One moving out of it still counts: its machine is there until it is really removed.) */
-    const machineNames = () => [...new Set(conversations.list().flatMap((c) => [c.sharedMachine, c.movingOutOf]).filter((m) => typeof m === 'string' && m))];
+    const machineNames = () => [...new Set(conversations.list().flatMap((c) => [c.sharedMachine, c.movingOutOf?.sharedMachine]).filter((m) => typeof m === 'string' && m))];
     ownership.declare('machine', {
         name: CONVERSATION, letters: 'x', missing: 'No such shared machine.', levels: [NONE, { id: 'use', label: 'Can put a conversation on it', word: 'set-who-can-place', letters: 'x' }], attach: { use: 'x' },
         find: (name) => (machineNames().includes(name) ? { name } : undefined),

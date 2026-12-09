@@ -373,8 +373,6 @@ export class Tethers {
     }
     act(op, args, identity = '') {
         const who = { id: `person:${identity || 'owner'}`, kind: 'person', name: identity || 'Owner' };
-        /* One offered with each conversation (a device, a voice box, the requests to the AI): never set by hand. */
-        if (op === 'level' && offeredWith(this.#keeper.store.target(oneLine(args?.target, 100)) ?? {})) return { ok: false, text: 'This one comes with its conversation: it is not given here.' };
         if (op === 'level') { const why = this.#refused(args?.target, args?.agent, args?.level); if (why) return { ok: false, text: why }; }
         /* the time picked on an autonomy's card, for the line that closes it */
         if (op === 'decide' && Number.isInteger(args?.args?.minutes)) { this.#granted.set(String(args.id ?? ''), args.args.minutes); if (this.#granted.size > 50) this.#granted.delete(this.#granted.keys().next().value); }

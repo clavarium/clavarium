@@ -947,7 +947,7 @@ test('a machine put to sleep and woken by an opening: who woke it is said once; 
 test('a conversation never takes a shared machine\'s name; a shared machine never a conversation\'s', async (t) => {
     const b = bench(t);
     b.store.put({ name: 'work', tool: 'tool', phase: 'ready', sharedMachine: 'pool', memoryMb: 1024, createdAt: '2026-11-01T00:00:00.000Z' });
-    b.store.put({ name: 'leaving', tool: 'tool', phase: 'ready', movingOutOf: 'yard', memoryMb: 1024, createdAt: '2026-11-01T00:00:00.000Z' });
+    b.store.put({ name: 'leaving', tool: 'tool', phase: 'ready', movingOutOf: { sharedMachine: 'yard', machineMb: 4096, memoryMb: 1024 }, memoryMb: 1024, createdAt: '2026-11-01T00:00:00.000Z' });
     const all = b.make();
     for (const name of ['pool', 'yard']) assert.throws(() => all.create({ name, tool: 'tool' }), /shared machine/, name);
     const made = all.create({ title: 'Pool', tool: 'tool' });
@@ -974,4 +974,21 @@ test('a member\'s new conversation never takes a shared machine\'s name (one nam
     const conversations = { machineNames: () => ['pool'], list: () => [], tools: () => [{ id: 'shell', label: 'Shell', memoryMb: 512 }], admit: async () => {}, create: (c) => ({ ...c }) };
     const person = { email: 'kid@example.com', still: () => true, quota: () => ({ mb: 4096, diskGb: 40, cpus: 4 }), used: () => ({ mb: 0, diskGb: 0, cpus: 0 }), own: () => {} };
     assert.notEqual((await memberCreate({ conversations, person, body: { title: 'pool', tool: 'shell' } })).name, 'pool');
+});
+
+/* AUDIT 4 OF STEP 2b (11-12): "movingOutOf" is what moveToOwn writes -- an object naming the machine. */
+test('a machine whose only conversation is moving out keeps its name; a conversation of that name never touches it (archive, delete, rebuild, act)', async (t) => {
+    const b = bench(t);
+    b.store.put({ name: 'leaving', tool: 'tool', phase: 'building', memoryMb: 1024, createdAt: '2026-11-01T00:00:00.000Z', movingOutOf: { sharedMachine: 'pool', machineMb: 4096, machineUser: { uid: 2001, gid: 2001 }, memoryMb: 1024 } });
+    const all = b.make();
+    assert.deepEqual(all.machineNames(), ['pool']);
+    assert.throws(() => all.create({ name: 'pool', tool: 'tool' }), /shared machine/);
+    /* A record of that name from before the namespace held: never acts on the shared machine. */
+    b.store.put({ name: 'pool', tool: 'tool', phase: 'ready', memoryMb: 1024, createdAt: '2026-10-01T00:00:00.000Z' });
+    b.states.set(vmName('pool'), 'Running');
+    await assert.rejects(all.machineAction('pool', 'stop'), /shared machine/);
+    await assert.rejects(all.rebuild('pool', { reset: true }), /shared machine/);
+    await all.archive('pool').catch(() => {});
+    assert.ok(!b.calls.some((c) => c.startsWith(`delete ${vmName('pool')}`)), b.calls.join('\n'));
+    assert.equal(b.states.get(vmName('pool')), 'Running', 'the shared machine left alone');
 });

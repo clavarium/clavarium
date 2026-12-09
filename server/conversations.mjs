@@ -332,7 +332,10 @@ export class Conversations {
        options, a blueprint). The identifier never changes afterwards. */
     /* ONE NAMESPACE (audit, step 2b): the names of the shared machines -- lived in, moved to, moved out of. A
        conversation never takes one (its machine would be that one's), nor a shared machine a conversation's. */
-    machineNames() { return [...new Set(this.#store.all().flatMap((c) => [c.sharedMachine, c.movingTo, c.movingOutOf]).filter((m) => typeof m === 'string' && m))]; }
+    machineNames() { return [...new Set(this.#store.all().flatMap((c) => [c.sharedMachine, c.movingTo, c.movingOutOf?.sharedMachine]).filter((m) => typeof m === 'string' && m))]; }
+    /* DEFENCE IN DEPTH: the machine of a conversation of its own is never one another record lists as a shared machine
+       (a name taken before the namespace held): archiving, deleting, rebuilding or acting on it leaves that VM alone. */
+    #othersMachine(name) { const c = this.#store.get(name); return !c?.sharedMachine && this.#store.all().some((x) => x.name !== name && [x.sharedMachine, x.movingTo, x.movingOutOf?.sharedMachine].includes(name)); }
     #naming({ name, title }) {
         if (title !== undefined) { const problem = titleProblem(title); if (problem) throw new Refusal(400, problem); }
         const machines = new Set(this.machineNames());
@@ -576,6 +579,7 @@ export class Conversations {
         this.#notChangingAi(name);
         const tool = this.#tools.find((t) => t.id === c.tool);
         if (!tool) throw new Refusal(400, 'The tool of this conversation is no longer offered.');
+        if (this.#othersMachine(name)) throw new Refusal(409, `${name} is also the name of a shared machine: rebuilding would go over it.`);
         const state = await this.#vms.state(name, { fresh: true });
         if (state !== undefined && c.phase !== 'failed' && !reset) throw new Refusal(409, 'This conversation has its machine: there is nothing to build again.');
         /* A reset replaces its own machine: the room it takes is given back first. */
@@ -2270,6 +2274,7 @@ export class Conversations {
     async machineAction(name, kind, { wait = false } = {}) {
         const c = this.#store.get(name);
         if (!c) throw new Refusal(404, 'No such conversation.');
+        if (this.#othersMachine(name)) throw new Refusal(409, `${name} is also the name of a shared machine: its machine is not this conversation's to act on.`);
         if (kind === 'force-now') return this.#forceNow(name);
         if (!MACHINE_KINDS.includes(kind)) throw new Refusal(400, 'Not an action of a machine.');
         if (kind === 'restart') { await this.restart(name); const done = this.restarted; this.acted = done; return wait ? done : this.machineState(name); }
@@ -2440,8 +2445,9 @@ export class Conversations {
         const kept = this.#store.get(name).work === 'kept';
         if (this.#store.get(name).sharedMachine) await this.#leaveShared(name, { erase: false });
         else {
+            const others = this.#othersMachine(name);
             this.#store.remove(name);
-            if (await this.#vms.state(name, { fresh: true }) !== undefined) await this.#vms.remove(name);
+            if (!others && await this.#vms.state(name, { fresh: true }) !== undefined) await this.#vms.remove(name);
         }
         /* Its work is moved aside on the server, not erased. */
         if (kept) await this.#vms.workAside(name);
@@ -2478,8 +2484,9 @@ export class Conversations {
         const kept = this.#store.get(name).work === 'kept';
         if (this.#store.get(name).sharedMachine) await this.#leaveShared(name, { erase: true });
         else {
+            const others = this.#othersMachine(name);
             this.#store.remove(name);
-            if (await this.#vms.state(name, { fresh: true }) !== undefined) await this.#vms.remove(name);
+            if (!others && await this.#vms.state(name, { fresh: true }) !== undefined) await this.#vms.remove(name);
         }
         if (kept) {
             const r = await this.#vms.workErase(name);

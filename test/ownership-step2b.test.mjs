@@ -140,7 +140,7 @@ test('step 2b audit: a shared machine\'s lines go only when its machine is reall
 /* AUDIT 2 OF STEP 2b (10-12). */
 test('step 2b audit 2: a shared machine one conversation is moving out of is still there; a box in a room with a member\'s AI, only if its owner may make it speak', async (t) => {
     const h = home(t);
-    h.conv.get('work').sharedMachine = undefined; h.conv.get('work').movingOutOf = 'pool';
+    h.conv.get('work').sharedMachine = undefined; h.conv.get('work').movingOutOf = { sharedMachine: 'pool', machineMb: 4096, memoryMb: 768 };
     assert.ok(h.own.thing('machine:pool'), 'still there while it moves out');
     /* A room: the kid's AI and the box. */
     const { Rooms } = await import('../server/rooms.mjs');
@@ -166,14 +166,22 @@ test('step 2b audit 2: a conversation archived or deleted lets its voice boxes w
 });
 
 /* AUDIT 3 OF STEP 2b (10-12). */
-test('step 2b audit 3: a machine its only conversation is moving out of is checked as there; a level is never set by hand on what comes with a conversation', async (t) => {
+test('step 2b audit 3/4: a machine its only conversation is moving out of is checked as there; a voice box or a device by hand: taken back always, given within the ceiling', async (t) => {
     const h = home(t);
-    h.conv.get('work').sharedMachine = undefined; h.conv.get('work').movingOutOf = 'pool';
+    h.conv.get('work').sharedMachine = undefined; h.conv.get('work').movingOutOf = { sharedMachine: 'pool', machineMb: 4096, memoryMb: 768 };
     assert.match(h.types.joinRefusal(KID, 'pool'), /give it to them first/, 'its check applied while it moves out');
+    /* A voice box's target, by hand: an administrator takes it back or changes it as before; given to a member's own
+       conversation, only as far as the box may speak for it. */
     h.tethers.store().putTarget({ id: 'box-kitchen', title: 'Voice box Kitchen', kind: 'voicebox', connector: 'voicebox', config: { box: BOX } });
+    h.tethers.store().putTarget({ id: 'usb', title: 'USB device', kind: 'device', connector: 'device', config: {} });
+    h.tethers.store().grant('usb', 'conversation:mine', 'free');
+    h.tethers.mayGive = (c, target) => { const tt = h.tethers.store().target(target); return tt?.kind === 'voicebox' ? h.types.attachRefusal(c, 'box', tt.config.box, 'speak') : h.types.attachRefusal(c, 'access', target, 'use'); };
+    assert.equal((await h.tethers.act('level', { target: 'usb', agent: 'conversation:mine', level: null }, '')).ok, true, 'the USB device taken back');
+    assert.equal((await h.tethers.act('level', { target: 'usb', agent: 'conversation:mine', level: 'watch' }, '')).ok, true, 'and given again: no level of this registry');
     const r = await h.tethers.act('level', { target: 'box-kitchen', agent: 'conversation:mine', level: 'free' }, '');
-    assert.equal(r.ok, false); assert.match(r.text, /comes with its conversation/);
-    assert.equal((await h.tethers.act('level', { target: 'box-kitchen', agent: 'conversation:work', level: null }, '')).ok, false, 'nor taken off by hand');
+    assert.equal(r.ok, false); assert.match(r.text, /give it to them first/);
+    assert.equal((await h.tethers.act('level', { target: 'box-kitchen', agent: 'conversation:work', level: 'watch' }, '')).ok, true, 'an administrators\' conversation: as before');
+    assert.equal((await h.tethers.act('level', { target: 'box-kitchen', agent: 'conversation:work', level: null }, '')).ok, true, 'taken back: always');
 });
 
 test('step 2b audit 3: a pairing code goes to the conversation it was made for, never to another that took its name', (t) => {
@@ -197,4 +205,12 @@ test('step 2b audit 3: at a start, gifts of an access or a shared machine no lon
     assert.equal(h.grants.rightsOf(`person:${KID}`, 'access:gone-one'), '');
     assert.equal(h.grants.rightsOf(`person:${KID}`, 'machine:old-pool'), '');
     assert.equal(h.grants.rightsOf(`person:${KID}`, 'access:slack'), 'x', 'one still there: kept');
+});
+
+test('step 2b audit 4: at a start, an unread Tether store (only what the server makes itself) never clears gifts; a box not placed shows no "null"', async () => {
+    const { readFileSync } = await import('node:fs');
+    const main = readFileSync(new URL('../server/main.mjs', import.meta.url), 'utf8');
+    assert.match(main, /targets = \(tethers\?\.store\(\)\?\.targets\(\) \?\? \[\]\)\.filter\(\(t\) => !offeredWith\(t\)\)\.length/);
+    const app = readFileSync(new URL('../web/app.js', import.meta.url), 'utf8');
+    assert.match(app, /\(b\.conversation \?\? uiSaid\('set-box-unplaced', 'not placed'\)\)/);
 });
