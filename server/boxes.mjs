@@ -523,8 +523,11 @@ export class Boxes {
     }
         place(id, place) { this.#change(id, { place: String(place ?? '').trim().slice(0, NAME_MAX) }); }
 
+    /* '' when it may speak for that conversation; else why not (#431 step 2b, wired by main.mjs). */
+    mayHold = () => '';
     move(id, conversation) {
         if (!this.#exists(conversation)) throw new Refusal(404, 'No such conversation.');
+        { const why = this.mayHold(id, conversation); if (why) throw new Refusal(409, why); }
         this.#change(id, { conversation });
     }
 

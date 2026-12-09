@@ -354,6 +354,7 @@ export class Conversations {
         const { name, title } = this.#naming({ name: given, title: read });
         /* IN A SHARED MACHINE (#221), named: its work is always kept here (mounted into its place there). */
         if (machine !== undefined && (typeof machine !== 'string' || !isConversationName(machine))) throw new Refusal(400, 'A machine name is 1 to 32 lower-case letters, digits or hyphens; it starts with a letter.');
+        if (machine !== undefined && owner) { const why = this.mayJoin({ owner }, machine); if (why) throw new Refusal(409, why); }
         if (machine !== undefined && machine === given) throw new Refusal(400, 'A shared machine has a name of its own, not a conversation\'s.');
         if (group !== undefined) { const problem = groupProblem(group); if (problem) throw new Refusal(400, problem); }
         if (!isConversationName(name)) throw new Refusal(400, 'A name is 1 to 32 lower-case letters, digits or hyphens; it starts with a letter and does not end with a hyphen.');
@@ -1445,12 +1446,16 @@ export class Conversations {
        then its old machine deleted. Its work folder is kept by the server: it simply follows. One on its machine's
        own disk is refused (its files would stay behind): kept first (its settings, Its files).
        -> the record, at once; `this.built`: the end of it. */
+    /* '' when it may go into that shared machine; else why not (#431 step 2b, wired by main.mjs). */
+    mayJoin = () => '';
     async moveToShared(name, { machine, machineMb } = {}) {
         if (this.#store.get(name)?.offline === true) throw new Refusal(409, 'It is offline, which needs its own machine: put it online first.');
         const c = this.#busyCheck(name);
         if (c.sharedMachine) throw new Refusal(409, `It lives in the shared machine ${c.sharedMachine} already.`);
         if (typeof machine !== 'string' || !isConversationName(machine)) throw new Refusal(400, 'A machine name is 1 to 32 lower-case letters, digits or hyphens; it starts with a letter.');
         if (machine === name || this.#store.get(machine)) throw new Refusal(400, 'A shared machine has a name of its own, not a conversation\'s.');
+        /* Into a shared machine there already: only if its owner may put a conversation on it (main.mjs wires it). */
+        { const why = this.mayJoin({ conversation: name }, machine); if (why) throw new Refusal(409, why); }
         if (c.work !== 'kept') throw new Refusal(409, 'Its work is on its own machine\'s disk: it would stay behind. Keep it here first (Its files), then move it.');
         const tool = this.#tools.find((t) => t.id === c.tool);
         if (!tool) throw new Refusal(400, 'The tool of this conversation is no longer offered.');

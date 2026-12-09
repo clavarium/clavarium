@@ -19,9 +19,18 @@ const CONVERSATION = /^[a-z][a-z0-9-]{0,31}$/;
 const KEY = /^[A-Z][A-Z0-9_]{0,39}$/;
 /* The types of step 2, in the resources store as folders are: no old fields (nothing to import). */
 export const STEP2 = Object.freeze(['git', 'mailbox']);
+/* The types of step 2b (one level each, the owner's choice): a Tether access (Slack, MCP, a browser, a mail account...)
+   "Can use it", a voice box "Can make it speak", a shared machine "Can put a conversation on it". The ceiling at the
+   door only; nothing already there is cut. Tether keeps its own levels: "Can use it" says only who may give it. */
+export const STEP2B = Object.freeze(['access', 'box', 'machine']);
+const SLUG = /^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+/* A Tether target that is an access of its own: not a device nor a voice box (offered with a conversation), nor the
+   requests to the AI (annotepage). */
+const isAccess = (t) => Boolean(t) && t.kind !== 'device' && t.kind !== 'voicebox' && t.connector !== 'annotepage';
 export const RETRIES = 3;
 
-export function declareCoreTypes(ownership, { conversations, resources, secrets, people, grants = null, guide = () => null, tell = () => {}, retryMs = 2000 }) {
+export function declareCoreTypes(ownership, { conversations, resources, secrets, people, grants = null, guide = () => null, tell = () => {}, retryMs = 2000, tethers = () => null, boxes = () => null }) {
     const isMember = (email) => Boolean(email) && people?.roleOf?.(email) === 'member';
     /* BLOCKED ATTACHMENTS (decision list 12): a step that still fails after its tries leaves no access through that
        attachment -- its line taken off the table (never mounted again, never delivered), and kept here as blocked
@@ -200,6 +209,8 @@ export function declareCoreTypes(ownership, { conversations, resources, secrets,
         if (type === 'folder' && resources?.get?.(name)?.type !== 'folder') return '';
         if (STEP2.includes(type) && resources?.get?.(name)?.type !== type) return '';
         if (type === 'secret' && !ownKeys().includes(name)) return '';
+        /* A step 2b thing not there yet (a new shared machine, a box being paired): nobody can have been given it. */
+        if (STEP2B.includes(type) && !ownership.thing(`${type}:${name}`)) return '';
         const letter = ownership.type(type)?.attach?.[level];
         if (!letter) return '';
         return ownership.may(owner, `${type}:${name}`, letter) ? '' : `${conversation} belongs to ${owner}, who was not given ${name}${level === 'write' ? ' to write' : ''}: give it to them first.`;
@@ -221,5 +232,40 @@ export function declareCoreTypes(ownership, { conversations, resources, secrets,
     ownership.declare('git', resourceType('git', 'repository', [NONE, READ, WRITE], { read: 'r', write: 'w' }));
     /* A mailbox is read only here (nothing sends or files from it). */
     ownership.declare('mailbox', resourceType('mailbox', 'mailbox', [NONE, READ], { read: 'r' }));
-    return { reconcileKeys, reconcileFolders, reconcileAll, ceiling, isBlocked, mayDeliver, overCeiling, attachRefusal };
+    /* ---------- STEP 2b: one level each; the ceiling at the door only ---------- */
+    const USE = { id: 'use', label: 'Can use it', word: 'set-who-can-use', letters: 'x' };
+    const tetherOf = () => { try { return tethers()?.store() ?? null; } catch { return null; } };
+    ownership.declare('access', {
+        name: SLUG, letters: 'x', missing: 'No such access.', levels: [NONE, USE], attach: { use: 'x' },
+        find: (id) => { const t = tetherOf()?.target(id); return isAccess(t) ? t : undefined; },
+        all: () => (tetherOf()?.targets() ?? []).filter(isAccess),
+        nameOf: (t) => t.id, stamp: (t) => t.created,
+        /* What its conversations hold of it stays Tether's own (its levels); "use" says who may give it. */
+        attachedTo: (id) => Object.entries(tetherOf()?.target(id)?.grants ?? {}).filter(([who, g]) => who.startsWith('conversation:') && g?.level).map(([who]) => ({ conversation: who.slice(13), level: 'use' })),
+        reconcile: reconcileAll, reconcileAll,
+    });
+    const boxList = () => { try { return boxes()?.all() ?? []; } catch { return []; } };
+    ownership.declare('box', {
+        name: UUID, letters: 'rw', missing: 'No such voice box.', levels: [NONE, { id: 'speak', label: 'Can make it speak', word: 'set-who-can-speak', letters: 'rw' }], attach: { speak: 'w' },
+        find: (id) => boxList().find((b) => b.id === id),
+        all: () => boxList(),
+        nameOf: (b) => b.id, stamp: (b) => b.createdAt,
+        attachedTo: (id) => { const b = boxList().find((x) => x.id === id); return b?.conversation ? [{ conversation: b.conversation, level: 'speak' }] : []; },
+        reconcile: reconcileAll, reconcileAll,
+    });
+    /* A shared machine is there while a conversation lives in it (its name); its lines go when the last one leaves. */
+    const machineNames = () => [...new Set(conversations.list().map((c) => c.sharedMachine).filter((m) => typeof m === 'string' && m))];
+    ownership.declare('machine', {
+        name: CONVERSATION, letters: 'x', missing: 'No such shared machine.', levels: [NONE, { id: 'use', label: 'Can put a conversation on it', word: 'set-who-can-place', letters: 'x' }], attach: { use: 'x' },
+        find: (name) => (machineNames().includes(name) ? { name } : undefined),
+        all: () => machineNames().map((name) => ({ name })),
+        attachedTo: (name) => conversations.list().filter((c) => c.sharedMachine === name).map((c) => ({ conversation: c.name, level: 'use' })),
+        reconcile: reconcileAll, reconcileAll,
+    });
+    /* A conversation made for, or moved by, a member into a shared machine that is there: only if that member may use it. */
+    const joinRefusal = (owner, machine) => {
+        if (!isMember(owner) || !ownership.thing(`machine:${machine}`)) return '';
+        return ownership.may(owner, `machine:${machine}`, 'x') ? '' : `The shared machine ${machine} was not given to ${owner}: give it to them first.`;
+    };
+    return { reconcileKeys, reconcileFolders, reconcileAll, ceiling, isBlocked, mayDeliver, overCeiling, attachRefusal, joinRefusal };
 }

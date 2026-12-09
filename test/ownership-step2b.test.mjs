@@ -1,0 +1,107 @@
+/* #431 STEP 2b, 10-12: a Tether access ("Can use it"), a voice box ("Can make it speak") and a shared machine ("Can
+   put a conversation on it") get an owner, an access group and entries in the common layer; the ceiling at the door
+   only (giving one to a member's own conversation past what its owner may is refused, with a reason, on every way
+   in); nothing already there is ever cut; owner none = the administrators. Tether keeps its own levels. */
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { Grants, MemoryStore } from '../server/grants.mjs';
+import { People } from '../server/people.mjs';
+import { Ownership } from '../server/ownership.mjs';
+import { declareCoreTypes, STEP2B } from '../server/assettypes.mjs';
+import { Tethers } from '../server/tethers.mjs';
+import { Boxes } from '../server/boxes.mjs';
+import { JsonFile } from '../server/store.mjs';
+
+const ADMIN = 'admin@example.com'; const KID = 'kid@example.com'; const AUNT = 'aunt@example.com'; const STRANGER = 'stranger@example.com';
+const ACCOUNTS = [ADMIN, KID, AUNT, STRANGER];
+const BOX = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
+
+function home(t) {
+    const dir = mkdtempSync(join(tmpdir(), 'clv-own2b-'));
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    writeFileSync(join(dir, 'people.json'), JSON.stringify({ admins: [ADMIN], members: [KID, AUNT, STRANGER], groups: { family: [KID, AUNT] } }));
+    const people = new People({ path: join(dir, 'people.json'), accounts: () => ACCOUNTS.map((email) => ({ email })) });
+    const grants = new Grants(new MemoryStore());
+    const conv = new Map([['mine', { name: 'mine', owner: KID, createdAt: '2026-11-01T10:00:00.000Z' }], ['work', { name: 'work', sharedMachine: 'pool', createdAt: '2026-11-01T10:00:00.000Z' }]]);
+    const tethers = new Tethers({ dataDir: dir, resources: { workFolder: () => dir }, conversations: () => [...conv.keys()], secrets: { reveal: async () => null }, connectors: {} });
+    tethers.store().putTarget({ id: 'slack', title: 'Slack', kind: 'mcp', connector: 'mcp', config: { url: 'https://mcp.example.com' } });
+    tethers.store().grant('slack', 'conversation:work', 'free');
+    const boxes = new Boxes({ file: new JsonFile(null, [{ id: BOX, name: 'Kitchen', conversation: 'work', keyHash: '00', createdAt: '2026-11-01T10:00:00.000Z' }]), exists: (c) => conv.has(c) });
+    const own = new Ownership({ path: join(dir, 'ownership.json'), grants, people, accounts: () => ACCOUNTS.map((email) => ({ email })) });
+    const types = declareCoreTypes(own, { conversations: { list: () => [...conv.values()].map((c) => ({ ...c })), setOwner: () => {}, setAccessGroup: () => {} }, resources: { list: () => [], get: () => undefined }, secrets: { list: () => [], record: () => undefined }, people, grants, tethers: () => tethers, boxes: () => boxes });
+    own.importOnce();
+    tethers.mayGive = (c, target) => types.attachRefusal(c, 'access', target, 'use');
+    boxes.mayHold = (id, c) => types.attachRefusal(c, 'box', id, 'speak');
+    return { dir, people, grants, own, types, conv, tethers, boxes };
+}
+const ASSETS = { access: 'access:slack', box: `box:${BOX}`, machine: 'machine:pool' };
+
+test('step 2b: the three types declared, one level each; may() for admin, owner, group, person, stranger; none owned at first', async (t) => {
+    assert.deepEqual([...STEP2B], ['access', 'box', 'machine']);
+    for (const [type, asset] of Object.entries(ASSETS)) {
+        const h = home(t);
+        const spec = h.own.type(type);
+        assert.equal(spec.levels.filter((l) => l.letters).length, 1, `${type}: one level`);
+        assert.equal(h.own.ownerOf(asset), null, `${type}: the administrators'`);
+        assert.equal(h.own.rightsOf(ADMIN, asset), spec.letters);
+        assert.equal(h.own.rightsOf(KID, asset), '');
+        await h.own.setGroup(asset, 'family', spec.levels[1].id, { actor: ADMIN });
+        assert.equal(h.own.rightsOf(KID, asset), spec.letters, `${type}: its group`);
+        await h.own.setOwner(asset, STRANGER, { actor: ADMIN });
+        assert.equal(h.own.rightsOf(STRANGER, asset), spec.letters);
+        assert.deepEqual(h.own.answer(asset).through.map((x) => x.conversation), ['work'], `${type}: who reaches it, shown`);
+    }
+});
+
+test('step 2b: an access given to a member\'s own conversation past what its owner may use is refused, with a reason; Tether\'s own levels unchanged', async (t) => {
+    const h = home(t);
+    const r = await h.tethers.act('level', { target: 'slack', agent: 'conversation:mine', level: 'watch' }, '');
+    assert.equal(r.ok, false); assert.match(r.text, /give it to them first/);
+    assert.equal(h.tethers.store().target('slack').grants['conversation:mine'], undefined);
+    await h.own.setEntry('access:slack', `person:${KID}`, 'use', { actor: ADMIN });
+    assert.equal((await h.tethers.act('level', { target: 'slack', agent: 'conversation:mine', level: 'watch' }, '')).ok, true);
+    assert.equal(h.tethers.store().target('slack').grants['conversation:mine'].level, 'watch', 'its own level, as Tether keeps it');
+    /* Taken from the kid: nothing cut; taking it off the conversation is always allowed. */
+    await h.own.setEntry('access:slack', `person:${KID}`, 'none', { actor: ADMIN });
+    assert.equal(h.tethers.store().target('slack').grants['conversation:mine'].level, 'watch');
+    assert.equal((await h.tethers.act('level', { target: 'slack', agent: 'conversation:mine', level: null }, '')).ok, true);
+    /* A copy, an import: the same door. */
+    h.tethers.store().grant('slack', 'conversation:work', 'free');
+    h.tethers.copyGrants('work', 'mine');
+    assert.equal(h.tethers.store().target('slack').grants['conversation:mine'], undefined);
+    assert.deepEqual(h.tethers.regrant('mine', [{ id: 'slack', level: 'free' }]), ['slack']);
+});
+
+test('step 2b: a voice box moved to a member\'s own conversation, a member\'s conversation into a shared machine: refused unless given', async (t) => {
+    const h = home(t);
+    assert.throws(() => h.boxes.move(BOX, 'mine'), /give it to them first/);
+    await h.own.setEntry(`box:${BOX}`, `person:${KID}`, 'speak', { actor: ADMIN });
+    h.boxes.move(BOX, 'mine');
+    assert.equal(h.boxes.all()[0].conversation, 'mine');
+    assert.match(h.types.joinRefusal(KID, 'pool'), /give it to them first/);
+    assert.equal(h.types.joinRefusal(ADMIN, 'pool'), '', 'an administrator');
+    assert.equal(h.types.joinRefusal(KID, 'new-one'), '', 'a new shared machine: nobody can have been given it');
+    await h.own.setEntry('machine:pool', 'group:family', 'use', { actor: ADMIN });
+    assert.equal(h.types.joinRefusal(KID, 'pool'), '');
+});
+
+test('step 2b: gone, its gifts and owner go -- a shared machine its last conversation left, an access re-made under its id', async (t) => {
+    const h = home(t);
+    await h.own.setOwner('machine:pool', KID, { actor: ADMIN });
+    await h.own.setEntry('machine:pool', `person:${AUNT}`, 'use', { actor: ADMIN });
+    h.conv.get('work').sharedMachine = undefined;
+    h.own.sweep('machine');
+    h.conv.get('work').sharedMachine = 'pool';
+    assert.equal(h.own.ownerOf('machine:pool'), null);
+    assert.equal(h.grants.rightsOf(`person:${AUNT}`, 'machine:pool'), '');
+    await h.own.setOwner('access:slack', KID, { actor: ADMIN });
+    h.tethers.store().removeTarget('slack');
+    await new Promise((r) => { setTimeout(r, 5); });
+    h.tethers.store().putTarget({ id: 'slack', title: 'Slack', kind: 'mcp', connector: 'mcp', config: { url: 'https://other.example.com' } });
+    assert.equal(h.own.ownerOf('access:slack'), null, 'a new access of that id is nobody\'s (its creation stamp)');
+    assert.throws(() => h.grants.give('pairing:11111111-2222-4333-8444-555555555555', 'access:slack', 'x'), /member or a group only/);
+    assert.throws(() => h.grants.give('conversation:mine', `box:${BOX}`, 'r'), /API key only/);
+});

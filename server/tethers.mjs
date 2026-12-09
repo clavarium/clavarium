@@ -356,8 +356,16 @@ export class Tethers {
 
     /* The owner, from the page (Assets > Access): create and give targets, read the queue, decide a
        call that waited. `identity` is who signed in ('' on a server without sign-in). */
+    /* '' when that access may be given to that conversation; else why not (#431 step 2b, wired by main.mjs): asked
+       when it is GIVEN (a level other than none), never when taken off. */
+    mayGive = () => '';
+    #refused(target, agent, level) {
+        if (!level || level === 'none' || !String(agent ?? '').startsWith(AGENT)) return '';
+        try { return this.mayGive(String(agent).slice(AGENT.length), String(target ?? '')) || ''; } catch { return ''; }
+    }
     act(op, args, identity = '') {
         const who = { id: `person:${identity || 'owner'}`, kind: 'person', name: identity || 'Owner' };
+        if (op === 'level') { const why = this.#refused(args?.target, args?.agent, args?.level); if (why) return { ok: false, text: why }; }
         /* the time picked on an autonomy's card, for the line that closes it */
         if (op === 'decide' && Number.isInteger(args?.args?.minutes)) { this.#granted.set(String(args.id ?? ''), args.args.minutes); if (this.#granted.size > 50) this.#granted.delete(this.#granted.keys().next().value); }
         return this.#keeper.act(String(op ?? ''), args && typeof args === 'object' ? args : {}, who);
@@ -399,6 +407,7 @@ export class Tethers {
             if (offeredWith(t)) continue;
             const g = t.grants?.[`${AGENT}${from}`];
             if (!g?.level) continue;
+            if (this.#refused(t.id, `${AGENT}${to}`, g.level)) continue;
             store.grant(t.id, `${AGENT}${to}`, g.level);
             for (const rule of g.rules ?? []) { try { store.allow(t.id, `${AGENT}${to}`, rule); } catch { /* a rule no longer valid: left out */ } }
         }
@@ -421,7 +430,7 @@ export class Tethers {
         const store = this.#keeper.store; const here = new Set(store.targets().filter((t) => !offeredWith(t)).map((t) => t.id));
         const missing = [];
         for (const g of given) {
-            if (!here.has(g?.id) || !g.level) { missing.push(g?.id); continue; }
+            if (!here.has(g?.id) || !g.level || this.#refused(g.id, `${AGENT}${name}`, g.level)) { missing.push(g?.id); continue; }
             store.grant(g.id, `${AGENT}${name}`, g.level);
             for (const rule of g.rules ?? []) { try { store.allow(g.id, `${AGENT}${name}`, rule); } catch { /* a rule no longer valid: left out */ } }
         }
