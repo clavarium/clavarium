@@ -582,7 +582,6 @@ export async function startHome({ port, host, dataDir, mntDir = dataDir, gitRese
         chat: (name) => Boolean(talk?.brief(name)), say: (name, line) => wakeups.say(name, line), reread: () => talk?.rereadCommand() ?? null });
     /* THE TYPES OF ASSET, declared once (assettypes.mjs), then the old owners and groups taken in, once. */
     const assetTypes = declareCoreTypes(ownership, { conversations: all, resources: folders, secrets, people, grants, guide: () => guide,
-        parked: new JsonFile(`${dataDir}/access-parked.json`, {}), kept: new JsonFile(`${dataDir}/access-kept.json`, {}), version: BEAT_VERSION,
         tell: (title, body) => { tellAdmins({ title, body }); console.error(`access: ${title}: ${body}`); } });
     ownership.useEvents(events);
     if (team) team.assetTypes = assetTypes;
@@ -1035,11 +1034,9 @@ export async function startHome({ port, host, dataDir, mntDir = dataDir, gitRese
     const meshcentral = new MeshCentral({ host: asHost, said: (text) => events.add({ kind: 'server', text }) });
     if (team) {
         team.useAlerts(alerts);
-        /* Once the accounts are read (tried again each minute until they are: never skipped for the run): what was
-           there before this release left as it was, the ceiling said; and a reconcile skipped while the registry was
-           damaged, run now. */
+        /* Once the accounts are read (tried again each minute until they are: never skipped for the run): the ceiling
+           said; and a reconcile skipped while the registry was damaged, run now. */
         const afterAccounts = () => void team.refresh().then(async () => {
-            assetTypes.catchUp();
             sayCeiling();
             if (ownership.mode === 'registry' && ownership.reconcilePending()) { await assetTypes.reconcileAll(); ownership.reconcileDone(); }
         }, (error) => { console.error(`operators: ${error.message}`); const again = setTimeout(afterAccounts, 60_000); again.unref?.(); });

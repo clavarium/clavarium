@@ -19,27 +19,9 @@ const CONVERSATION = /^[a-z][a-z0-9-]{0,31}$/;
 const KEY = /^[A-Z][A-Z0-9_]{0,39}$/;
 /* The types of step 2, in the resources store as folders are: no old fields (nothing to import). */
 export const STEP2 = Object.freeze(['git', 'mailbox']);
-/* "0.3.1-beta.14" before "0.3.1"; a, b: versions. Negative when a is older. */
-export function compareVersions(a, b) {
-    const parts = (v) => { const [main, pre] = String(v ?? '').split('-'); return { n: main.split('.').map((x) => Number(x) || 0), pre: pre ?? null }; };
-    const x = parts(a); const y = parts(b);
-    for (let i = 0; i < 3; i++) if ((x.n[i] ?? 0) !== (y.n[i] ?? 0)) return (x.n[i] ?? 0) - (y.n[i] ?? 0);
-    if (x.pre === y.pre) return 0; if (x.pre === null) return 1; if (y.pre === null) return -1;
-    const [xs, xn] = [x.pre.replace(/\.?\d+$/, ''), Number(/(\d+)$/.exec(x.pre)?.[1] ?? 0)]; const [ys, yn] = [y.pre.replace(/\.?\d+$/, ''), Number(/(\d+)$/.exec(y.pre)?.[1] ?? 0)];
-    return xs === ys ? xn - yn : xs < ys ? -1 : 1;
-}
 export const RETRIES = 3;
 
-export function declareCoreTypes(ownership, { conversations, resources, secrets, people, grants = null, guide = () => null, tell = () => {}, retryMs = 2000, parked = null, kept = null, version = '' }) {
-    const memory = () => { let v = {}; return { get: () => structuredClone(v), set: (x) => { v = structuredClone(x); } }; };
-    /* WHAT THE CEILING TOOK OFF A REPOSITORY OR A MAILBOX, kept aside (a JsonFile; in memory for tests) with the
-       conversation's creation stamp: put back as it was as soon as the ceiling allows it again (its owner made an
-       administrator again, or given it) -- never onto a new conversation that took the name. */
-    const park = parked ?? memory();
-    /* WHAT WAS THERE BEFORE THIS RELEASE: attachments to members' own conversations past their owner, as found the
-       first time a release of step 2 ran after an older one -- left as they were (allowed through the ceiling, never
-       made a person's line: no direct access from them). { version, kept: { "conversation|asset": level } }. */
-    const allowed = kept ?? memory();
+export function declareCoreTypes(ownership, { conversations, resources, secrets, people, grants = null, guide = () => null, tell = () => {}, retryMs = 2000 }) {
     const isMember = (email) => Boolean(email) && people?.roleOf?.(email) === 'member';
     /* BLOCKED ATTACHMENTS (decision list 12): a step that still fails after its tries leaves no access through that
        attachment -- its line taken off the table (never mounted again, never delivered), and kept here as blocked
@@ -109,79 +91,11 @@ export function declareCoreTypes(ownership, { conversations, resources, secrets,
             }
         }
     };
-    /* STEP 2 TYPES (repositories, mailboxes): the same ceiling as folders, once what was there before was found
-       (catchUp, after the accounts are read). */
-    const others = () => (allowed.get().version ? STEP2.filter((type) => ownership.type(type)) : []);
-    const fitsLevel = (type, level, top) => [...(ownership.type(type).levels.find((l) => l.id === level)?.letters ?? 'rw')].every((r) => top.includes(r));
-    const fit = (type, level, top, c, asset) => {
-        if (fitsLevel(type, level, top)) return level;
-        /* Left as it was before this release. */
-        const was = c && allowed.get().kept?.[pair(c, asset)];
-        if (was && (was === level || (was === 'write' && level === 'read'))) return level;
-        if (ownership.type(type).attach?.read && top.includes('r')) return 'read';
-        return 'none';
-    };
-    const stampOf = (c) => conversations.list().find((x) => x.name === c)?.createdAt ?? null;
-    const reconcileOthers = async () => {
-        if (!trusted()) return;
-        const parkedNow = park.get(); const keptNow = allowed.get(); const seen = new Set();
-        for (const type of others()) {
-            const spec = ownership.type(type);
-            for (const thing of spec.all() ?? []) {
-                const name = spec.nameOf(thing); const asset = `${type}:${name}`;
-                for (const { conversation: c, level } of spec.attachedTo(name) ?? []) {
-                    seen.add(pair(c, asset));
-                    /* What was kept from before follows the attachment down, never up. */
-                    if (keptNow.kept?.[pair(c, asset)] === 'write' && level === 'read') keptNow.kept[pair(c, asset)] = 'read';
-                    const top = ceiling(c, asset);
-                    if (top === null) { blocked.delete(pair(c, asset)); continue; }
-                    const want = fit(type, level, top, c, asset);
-                    if (want === level) { blocked.delete(pair(c, asset)); continue; }
-                    if (!parkedNow[pair(c, asset)]) parkedNow[pair(c, asset)] = { type, name, conversation: c, level, since: stampOf(c) };
-                    park.set(parkedNow);
-                    await attempt(`${type} ${name} on ${c}`, c, asset, async () => { await spec.hold(c, name, want); void guide()?.changed(c).catch(() => {}); });
-                }
-            }
-        }
-        /* An attachment gone: what was kept of it goes too. */
-        if (keptNow.kept) { for (const key of Object.keys(keptNow.kept)) if (!seen.has(key)) delete keptNow.kept[key]; allowed.set(keptNow); }
-        /* Put back what the ceiling allows again -- on the same conversation only (its creation stamp). */
-        for (const [key, k] of Object.entries(park.get())) {
-            const spec = ownership.type(k.type); const asset = `${k.type}:${k.name}`;
-            const gone = !spec || !ownership.thing(asset) || stampOf(k.conversation) === null || (k.since ?? null) !== stampOf(k.conversation);
-            if (gone) { const now = park.get(); delete now[key]; park.set(now); continue; }
-            const top = ceiling(k.conversation, asset);
-            if (top !== null && !fitsLevel(k.type, k.level, top)) continue;
-            try { await spec.restore(k); const now = park.get(); delete now[key]; park.set(now); } catch (error) { tell('Access could not be put back', `${asset} on ${k.conversation}: ${error.message}`); }
-        }
-    };
-    /* THE FIRST RUN OF A STEP 2 RELEASE AFTER AN OLDER ONE (or ever): attachments of members' own conversations past
-       their owner, found as they are, left as they were -- never made a person's line. Run when the accounts are read;
-       the release that ran it is written, so a later start of the same release runs nothing. Returns what was kept. */
-    const catchUp = () => {
-        const now = allowed.get();
-        if (ownership.mode !== 'registry') return [];
-        if (now.version && compareVersions(now.version, version) >= 0) return [];
-        const found = [];
-        now.kept ??= {};
-        for (const type of STEP2) {
-            const spec = ownership.type(type); if (!spec) continue;
-            for (const thing of spec.all() ?? []) {
-                const name = spec.nameOf(thing); const asset = `${type}:${name}`;
-                for (const { conversation: c, level } of spec.attachedTo(name) ?? []) {
-                    const owner = ownership.ownerAtUse(`conversation:${c}`);
-                    if (!isMember(owner) || fitsLevel(type, level, ownership.rightsOf(owner, asset))) continue;
-                    if (now.kept[pair(c, asset)] !== 'write') now.kept[pair(c, asset)] = level;
-                    found.push(`${asset} on ${c}`);
-                }
-            }
-        }
-        now.version = version || '0';
-        allowed.set(now);
-        if (found.length) tell('Attachments from before were left as they were', `Members' own conversations keep these, as before this release (no direct access given): ${found.join('; ')}.`);
-        return found;
-    };
-    const reconcileAll = async () => { await reconcileKeys(); await reconcileFolders(); await reconcileOthers(); };
+    /* STEP 2 TYPES (repositories, mailboxes): the ceiling at the door only -- an attachment past what a member's own
+       conversation may hold is refused when it is made or raised (the resources store); nothing already there is ever
+       cut by a reconcile: lowering or detaching is an administrator's or an owner's own act. The block shows who
+       reaches each through a conversation. */
+    const reconcileAll = async () => { await reconcileKeys(); await reconcileFolders(); };
 
     /* What a member's own conversations take together, but one. */
     const usedBy = (owner, but) => conversations.list().filter((c) => c.name !== but && ownership.owns(owner, `conversation:${c.name}`))
@@ -271,10 +185,6 @@ export function declareCoreTypes(ownership, { conversations, resources, secrets,
     const overCeiling = () => {
         const out = [];
         for (const key of ownKeys()) for (const c of holdersOf(key)) { const top = ceiling(c, `secret:${key}`); if (top !== null && !top.includes('x')) out.push({ conversation: c, asset: `secret:${key}`, holds: 'use', may: 'none' }); }
-        for (const type of others()) {
-            const spec = ownership.type(type);
-            for (const thing of spec.all() ?? []) { const name = spec.nameOf(thing); for (const { conversation: c, level } of spec.attachedTo(name) ?? []) { const asset = `${type}:${name}`; const top = ceiling(c, asset); if (top !== null && fit(type, level, top, c, asset) !== level) out.push({ conversation: c, asset, holds: level, may: fit(type, level, top, c, asset) }); } }
-        }
         for (const r of folders()) for (const [c, access] of Object.entries(r.attachments ?? {})) {
             const top = ceiling(c, `folder:${r.name}`);
             if (top !== null && !(access === 'write' ? top.includes('w') : top.includes('r'))) out.push({ conversation: c, asset: `folder:${r.name}`, holds: access, may: top.includes('r') ? 'read' : 'none' });
@@ -288,7 +198,6 @@ export function declareCoreTypes(ownership, { conversations, resources, secrets,
         if (!isMember(owner)) return '';
         /* Only what the registry knows: a folder (not a repository nor a mailbox), a key (not a pasted one). */
         if (type === 'folder' && resources?.get?.(name)?.type !== 'folder') return '';
-        if (STEP2.includes(type) && !others().includes(type)) return '';
         if (STEP2.includes(type) && resources?.get?.(name)?.type !== type) return '';
         if (type === 'secret' && !ownKeys().includes(name)) return '';
         const letter = ownership.type(type)?.attach?.[level];
@@ -303,11 +212,8 @@ export function declareCoreTypes(ownership, { conversations, resources, secrets,
         all: () => resourcesOf(kind),
         stamp: (r) => r.createdAt,
         attachedTo: (name) => Object.entries(resourcesOf(kind).find((r) => r.name === name)?.attachments ?? {}).map(([conversation, access]) => ({ conversation, level: access === 'write' ? 'write' : 'read' })),
-        hold: (conversation, name, level) => resources.attach(conversation, name, level),
-        restore: (k) => resources.attach(k.conversation, k.name, k.level),
-        /* An administrator's decision on it (its owner, group, entries, an attachment): what was left from before no
-           longer stands for it -- the ceiling applies as for anything else. */
-        reconcile: async (name) => { const now = allowed.get(); if (now.kept) { for (const key of Object.keys(now.kept)) if (key.endsWith(`|${kind}:${name}`)) delete now.kept[key]; allowed.set(now); } await reconcileAll(); }, reconcileAll,
+        /* (No reconcile of its own: nothing already attached is cut; folders and keys are brought in line as always.) */
+        reconcile: reconcileAll, reconcileAll,
     });
     const NONE = { id: 'none', label: 'Nothing', word: 'set-who-none', letters: '' };
     const READ = { id: 'read', label: 'Read', word: 'set-who-read', letters: 'r' };
@@ -315,5 +221,5 @@ export function declareCoreTypes(ownership, { conversations, resources, secrets,
     ownership.declare('git', resourceType('git', 'repository', [NONE, READ, WRITE], { read: 'r', write: 'w' }));
     /* A mailbox is read only here (nothing sends or files from it). */
     ownership.declare('mailbox', resourceType('mailbox', 'mailbox', [NONE, READ], { read: 'r' }));
-    return { reconcileKeys, reconcileFolders, reconcileAll, ceiling, isBlocked, mayDeliver, overCeiling, attachRefusal, catchUp };
+    return { reconcileKeys, reconcileFolders, reconcileAll, ceiling, isBlocked, mayDeliver, overCeiling, attachRefusal };
 }

@@ -689,3 +689,21 @@ test('step 2: a repository given to a member (read) shows in its list and its fi
     assert.equal(up.status, 403, 'read only');
     assert.equal((await b.as(OWNER, '/api/assets/mailbox/site/access')).status, 404, 'one name, one type');
 });
+
+test('step 2: an administrator lowers a repository on a member\'s own conversation at any time; raising it past its owner is refused, its automatic sending untouched', async (t) => {
+    const b = await bench(t, { ...ROLES, prep: (dir) => {
+        mkdirSync(join(dir, 'resources', 'site'), { recursive: true });
+        const list = JSON.parse(readFileSync(join(dir, 'resources.json'), 'utf8')); list.push({ name: 'site', type: 'git' }); writeFileSync(join(dir, 'resources.json'), JSON.stringify(list));
+    } });
+    await b.as(OWNER, `/api/operators/${encodeURIComponent(KID)}/quota`, { body: { mb: 2048, diskGb: 20, cpus: 2 } });
+    assert.equal((await b.as(KID, '/api/conversations', { body: { title: 'Mine', tool: 'shell', memoryMb: 1024 } })).status, 201);
+    await settled(b);
+    assert.equal((await b.as(OWNER, '/api/conversations/mine/resources', { body: { resource: 'site', access: 'write' } })).status, 409, 'its owner was not given it');
+    await b.as(OWNER, '/api/assets/git/site/access', { method: 'PUT', body: { subject: `person:${KID}`, level: 'write' } });
+    assert.equal((await b.as(OWNER, '/api/conversations/mine/resources', { body: { resource: 'site', access: 'write' } })).status, 200);
+    /* Taken from the kid: the attachment stays (nothing cut), and lowering it is allowed. */
+    await b.as(OWNER, '/api/assets/git/site/access', { method: 'PUT', body: { subject: `person:${KID}`, level: 'none' } });
+    assert.equal((await (await b.as(OWNER, '/api/resources')).json()).find((r) => r.name === 'site').attachments.mine, 'write');
+    assert.equal((await b.as(OWNER, '/api/conversations/mine/resources', { body: { resource: 'site', access: 'read' } })).status, 200, 'lowered');
+    assert.equal((await b.as(OWNER, '/api/conversations/mine/resources', { body: { resource: 'site', access: 'write' } })).status, 409, 'raised again: refused');
+});

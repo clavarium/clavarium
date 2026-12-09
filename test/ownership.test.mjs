@@ -620,7 +620,7 @@ test('audit 2: a key an administrator attached to a member\'s conversation is st
 
 test('audit 2: the ceiling\'s alert is said after the accounts are first read (main.mjs), not before', () => {
     const main = readFileSync(new URL('../server/main.mjs', import.meta.url), 'utf8');
-    assert.match(main, /team\.refresh\(\)\.then\(async \(\) => \{[^}]*?assetTypes\.catchUp\(\);\s*sayCeiling\(\);/s);
+    assert.match(main, /team\.refresh\(\)\.then\(async \(\) => \{\s*sayCeiling\(\);/);
     assert.equal(/overCeiling\(\)[^\n]*\n[^\n]*importOnce/.test(main), false);
 });
 

@@ -1039,8 +1039,7 @@ export async function handleApi(request, response, conversations, headers, resou
             const changed = team.people.setRole(email, String(body.role ?? ''));
             /* Made an administrator: what it was given as a member is forgotten, not given back if it is a member again (audit 13). */
             if (team.people.roleOf(email) === 'admin') team.grants?.forgetSubject(`person:${email}`);
-            /* Either way, its own conversations brought in line: made a member, down to what it may have (what the
-               ceiling takes off a repository is kept aside); made an administrator, put back. */
+            /* Either way, its own conversations brought in line (folders and keys: the ceiling). */
             await ownership?.reconcileAll();
             return send(200, { operators: changed }), true;
         }
@@ -1141,6 +1140,8 @@ export async function handleApi(request, response, conversations, headers, resou
            an access; a secret handed or taken back. A room's « give to all its AIs » calls the same, once for each. */
         const attachResource = async (conversation, name, access, shared) => {
             if (!conversations.list().some((c) => c.name === conversation && c.phase === 'ready')) throw new Refusal(404, 'No such conversation, or it is not ready.');
+            /* Refused before anything else changes (its automatic sending kept as it was). */
+            { const why = resources.refusal?.(conversation, name, access); if (why) throw new Refusal(409, why); }
             /* A second writer next to one that sends by itself: confirmed first. */
             if (access === 'write') gitKeeper?.beforeWriter(name, conversation, shared === true);
             /* Its automatic sending goes with the write attachment -- forgotten
