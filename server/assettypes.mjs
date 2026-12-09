@@ -30,7 +30,13 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const isAccess = (t) => Boolean(t) && t.kind !== 'device' && t.kind !== 'voicebox' && t.connector !== 'annotepage';
 export const RETRIES = 3;
 
-export function declareCoreTypes(ownership, { conversations, resources, secrets, people, grants = null, guide = () => null, tell = () => {}, retryMs = 2000, tethers = () => null, boxes = () => null, rooms = () => null, binders = () => null }) {
+export function declareCoreTypes(ownership, { conversations, resources, secrets, people, grants = null, guide = () => null, tell = () => {}, retryMs = 2000, tethers = () => null, boxes = () => null, rooms = () => null, binders = () => null, attached = null }) {
+    /* WHO ATTACHED WHAT, when a member attached it to a conversation it does not own: { "conversation|asset": email }
+       (a JsonFile; in memory for tests). That attachment never holds more than that member may have of it. */
+    const by = attached ?? (() => { let v = {}; return { get: () => structuredClone(v), set: (x) => { v = structuredClone(x); } }; })();
+    const noteAttached = (c, asset, email) => { const v = by.get(); v[`${c}|${asset}`] = email; by.set(v); };
+    const forgetAttached = (c, asset) => { const v = by.get(); if (v[`${c}|${asset}`] !== undefined) { delete v[`${c}|${asset}`]; by.set(v); } };
+    const attachedBy = (c, asset) => by.get()[`${c}|${asset}`] ?? null;
     const isMember = (email) => Boolean(email) && people?.roleOf?.(email) === 'member';
     /* BLOCKED ATTACHMENTS (decision list 12): a step that still fails after its tries leaves no access through that
        attachment -- its line taken off the table (never mounted again, never delivered), and kept here as blocked
@@ -104,7 +110,32 @@ export function declareCoreTypes(ownership, { conversations, resources, secrets,
        conversation may hold is refused when it is made or raised (the resources store); nothing already there is ever
        cut by a reconcile: lowering or detaching is an administrator's or an owner's own act. The block shows who
        reaches each through a conversation. */
-    const reconcileAll = async () => { await reconcileKeys(); await reconcileFolders(); };
+    /* WHAT A MEMBER ATTACHED TO A CONVERSATION IT DOES NOT OWN: bounded by that member's own rights -- lowered or taken
+       off when it loses them (the one retroactive rule here, for these alone). Gone attachments forget who made them. */
+    const reconcileAttachedBy = async () => {
+        if (!trusted()) return;
+        const v = by.get(); let changed = false;
+        for (const [key, email] of Object.entries(v)) {
+            const [c, asset] = [key.slice(0, key.indexOf('|')), key.slice(key.indexOf('|') + 1)];
+            const [type, name] = [asset.slice(0, asset.indexOf(':')), asset.slice(asset.indexOf(':') + 1)];
+            if (type === 'secret') {
+                if (!holdersOf(name).includes(c)) { delete v[key]; changed = true; continue; }
+                if (ownership.may(email, asset, 'x')) continue;
+                await attempt(`key ${name} on ${c}`, c, asset, async () => { secrets.attach(c, name, false); const now = conversations.list().find((x) => x.name === c); if (now?.phase === 'ready' && !now.asleep) await secrets.deliver(c); });
+                delete v[key]; changed = true;
+            } else if (type === 'folder') {
+                const access = (resources?.list?.() ?? []).find((r) => r.name === name)?.attachments?.[c];
+                if (!access) { delete v[key]; changed = true; continue; }
+                const has = ownership.rightsOf(email, asset);
+                const want = has.includes('w') ? access : has.includes('r') ? 'read' : 'none';
+                if (want === access) continue;
+                await attempt(`folder ${name} on ${c}`, c, asset, async () => { await resources.attach(c, name, want); });
+                if (want === 'none') { delete v[key]; changed = true; }
+            }
+        }
+        if (changed) by.set(v);
+    };
+    const reconcileAll = async () => { await reconcileKeys(); await reconcileFolders(); await reconcileAttachedBy(); };
 
     /* What a member's own conversations take together, but one. */
     const usedBy = (owner, but) => conversations.list().filter((c) => c.name !== but && ownership.owns(owner, `conversation:${c.name}`))
@@ -158,7 +189,7 @@ export function declareCoreTypes(ownership, { conversations, resources, secrets,
         /* Attached at a level by name: "read" needs r, "write" needs w. */
         attach: { read: 'r', write: 'w' },
         attachedTo: (name) => Object.entries(folders().find((r) => r.name === name)?.attachments ?? {}).map(([conversation, access]) => ({ conversation, level: access === 'write' ? 'write' : 'read' })),
-        reconcile: async (name) => { await reconcileKeys(); await reconcileFolders(name); }, reconcileAll,
+        reconcile: async (name) => { await reconcileKeys(); await reconcileFolders(name); await reconcileAttachedBy(); }, reconcileAll,
     });
 
     ownership.declare('secret', {
@@ -177,7 +208,7 @@ export function declareCoreTypes(ownership, { conversations, resources, secrets,
         attach: { use: 'x' },
         /* Its terminal reads a key's value: whoever has it reaches the key. */
         attachedTo: (name) => holdersOf(name).map((conversation) => ({ conversation, level: 'use' })),
-        reconcile: reconcileKeys, reconcileAll,
+        reconcile: async () => { await reconcileKeys(); await reconcileAttachedBy(); }, reconcileAll,
     });
 
     /* A KEY AT THE POINT OF USE (secrets.mjs, its delivery): never through a blocked attachment; with a damaged
@@ -293,5 +324,5 @@ export function declareCoreTypes(ownership, { conversations, resources, secrets,
             try { grants?.give(`person:${owner}`, `room:${id}`, 'rw'); } catch { /* the type refuses it: none */ }
         }
     };
-    return { reconcileKeys, reconcileFolders, reconcileAll, ceiling, isBlocked, mayDeliver, overCeiling, attachRefusal, joinRefusal, roomJoined };
+    return { reconcileKeys, reconcileFolders, reconcileAll, ceiling, isBlocked, mayDeliver, overCeiling, attachRefusal, joinRefusal, roomJoined, noteAttached, forgetAttached, attachedBy };
 }

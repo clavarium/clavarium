@@ -297,11 +297,12 @@ function serve(port, conversations, resources, { gate = () => 'local', memberGat
                 const folderRights = (name) => person.folderRights(name);
                 const ownsKey = (name) => Boolean(team?.ownership?.owns(person.email, `secret:${name}`));
                 const ownsThing = (type, name) => { const asset = team?.ownership?.assetOf(type, name); return Boolean(asset) && Boolean(team.ownership.owns(person.email, asset)); };
-                const may = memberMay(request.method, pathname, (name) => person.rightsOn(person.key, name), owns, ownsAsset, ownsKey, ownsThing);
+                const mayRoom = (id, letter) => Boolean(team?.ownership?.may(person.email, `room:${id}`, letter));
+                const may = memberMay(request.method, pathname, (name) => person.rightsOn(person.key, name), owns, ownsAsset, ownsKey, ownsThing, mayRoom);
                 if (!may.ok) { response.writeHead(403, { ...HEADERS, 'x-clavarium-role': 'member', 'content-type': 'application/json; charset=utf-8' }).end(JSON.stringify({ error: may.why })); return; }
                 /* Every answer marked as a member's (audit 29-11): an administrators' page made stale by a change of role sees it. */
                 response.setHeader('x-clavarium-role', 'member');
-                request.member = { ...person, need: may.need, conversation: may.conversation, asset: may.asset, ownsAsset, ownsKey, folderRights, mayUseKey: (name) => ownsKey(name) || person.keyGiven(name), still: () => memberGate(request.headers) === member && ((may.conversation === undefined && may.asset === undefined && may.key === undefined && may.thing === undefined) || (may.need === 'key-owner' ? ownsKey(may.key) : false) || (may.need === 'thing-owner' ? ownsThing(...may.thing) : false) || (may.need === 'owner' ? owns(may.conversation) : may.need === 'manage' ? (owns(may.conversation) || person.rightsOn(person.key, may.conversation).includes('w')) : may.need === 'asset-owner' ? ownsAsset(may.asset) : person.rightsOn(person.key, may.conversation).includes(may.need))) };
+                request.member = { ...person, need: may.need, conversation: may.conversation, asset: may.asset, ownsAsset, ownsKey, folderRights, mayUseKey: (name) => ownsKey(name) || person.keyGiven(name), still: () => memberGate(request.headers) === member && ((may.conversation === undefined && may.asset === undefined && may.key === undefined && may.thing === undefined && may.room === undefined) || (may.need === 'key-owner' ? ownsKey(may.key) : false) || (may.need === 'thing-owner' ? ownsThing(...may.thing) : false) || (may.room !== undefined ? mayRoom(may.room, may.need.slice(5)) : false) || (may.need === 'owner' ? owns(may.conversation) : may.need === 'manage' ? (owns(may.conversation) || person.rightsOn(person.key, may.conversation).includes('w')) : may.need === 'asset-owner' ? ownsAsset(may.asset) : person.rightsOn(person.key, may.conversation).includes(may.need))) };
                 request.stillAllowed = request.member.still;
                 /* Its desk: under its own name, as an administrator's is under theirs. */
                 if (pathname === '/api/desktop' && desks) { await handleDesktop(request, response, desks, member, originOk, HEADERS); return; }
@@ -585,6 +586,7 @@ export async function startHome({ port, host, dataDir, mntDir = dataDir, gitRese
     const assetTypes = declareCoreTypes(ownership, { conversations: all, resources: folders, secrets, people, grants, guide: () => guide,
         tethers: () => { try { return tethers; } catch { return null; } }, boxes: () => { try { return boxes; } catch { return null; } },
         rooms: () => { try { return rooms; } catch { return null; } }, binders: () => { try { return binders; } catch { return null; } },
+        attached: new JsonFile(`${dataDir}/attached-by.json`, {}),
         tell: (title, body) => { tellAdmins({ title, body }); console.error(`access: ${title}: ${body}`); } });
     ownership.useEvents(events);
     if (team) team.assetTypes = assetTypes;
