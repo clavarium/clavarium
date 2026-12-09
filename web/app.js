@@ -1312,7 +1312,9 @@
                 /* Its step, what is done and what can be done now (the steps and the buttons under it): never a vague wait. */
                 const mline = mstepLine(now?.machine);
                 paintMlive($('notice-mlive'), now);
-                $('notice-text').textContent = mline ? `${mline}. ${clock} so far.` : `${now?.step ?? c.step ?? 'Restarting its machine'}... ${clock} so far. The tool starts again by itself; its files and its chat are kept.`;
+                /* its step already says its time (« 0:16 / 3:00 »): no second clock that wraps onto a line of its own and back
+                   each second, moving the whole panel (08-12, the owner's screenshots) */
+                $('notice-text').textContent = mline ? `${mline}.` : `${now?.step ?? c.step ?? 'Restarting its machine'}... ${clock} so far. The tool starts again by itself; its files and its chat are kept.`;
             };
             show(''); tell(); $('notice-spin').hidden = false;
             clearInterval(restartTicking);
@@ -2675,7 +2677,7 @@
        reads why, in words, and confirms with a button -- or does not. */
     const attachTo = async (conversation, name, access, errorId = 'panel-error', shared = false) => {
         $(errorId).hidden = true;
-        try { await post(`${API}/conversations/${encodeURIComponent(conversation)}/resources`, { resource: name, access, ...(shared ? { shared: true } : {}) }); }
+        try { const done = await post(`${API}/conversations/${encodeURIComponent(conversation)}/resources`, { resource: name, access, ...(shared ? { shared: true } : {}) }); reachLine($(errorId), done.reach, false); }
         catch (error) {
             $(errorId).textContent = error.message; $(errorId).hidden = false;
             if (error.kind === 'confirm-shared') {
@@ -2688,7 +2690,7 @@
     };
     const handTo = async (conversation, secret, attached, errorId = 'panel-error') => {
         $(errorId).hidden = true;
-        try { await post(`${API}/conversations/${encodeURIComponent(conversation)}/secrets`, { secret, attached }); }
+        try { const done = await post(`${API}/conversations/${encodeURIComponent(conversation)}/secrets`, { secret, attached }); reachLine($(errorId), done.reach, true); }
         catch (error) { $(errorId).textContent = error.message; $(errorId).hidden = false; }
         await refresh();
     };
@@ -2785,7 +2787,7 @@
         const n = givenCount(here);
         $('access-assets').textContent = uiSaid(n === 1 ? 'set-acc-assets-1' : 'set-acc-assets-n', n === 1 ? '1 asset · see' : '{n} assets · see', { n });
         /* Who has access among people (#431): the one block, for this conversation. */
-        { const holder = $('access-who-conv'); if (holder && (holder.dataset.name !== current || !holder.firstChild)) { holder.replaceChildren(accessBlock('conversations', current)); holder.dataset.name = current; } }
+        { const holder = $('access-who-conv'); if (holder && (holder.dataset.name !== current || !holder.firstChild)) { holder.replaceChildren(accessBlock('conversation', current)); holder.dataset.name = current; } }
         paintConvStates(here);
         /* Where the tool works, and the way to the other place. */
         const kept = here?.work === 'kept';
@@ -6372,8 +6374,8 @@
             if (share) { share.type = 'button'; share.addEventListener('click', () => { void openCompose([[chosen.key, 'r']]); }); }
             parts.push(KIT.AccessList(model, { key: KIT.rightsKey(chosen), kind: chosen.kind, name: chosen.name, onChange: (row, level, stored) => setAccess(chosen, row, level, stored), actions: [share] }));
             /* Who has access among people (#431): the same block as on a conversation's page. */
-            if (chosen.kind === 'folder') parts.push(accessBlock('resources', chosen.name));
-            if (chosen.kind === 'secret') parts.push(accessBlock('secrets', chosen.name));
+            if (chosen.kind === 'folder') parts.push(accessBlock('folder', chosen.name));
+            if (chosen.kind === 'secret') parts.push(accessBlock('secret', chosen.name));
         }
         /* A CALENDAR'S AGENDA (16-11): its events, under who has it -- read through Tether as the owner's own read
            (agenda.mjs), so the calendar need not stay open elsewhere. The owner's page only: a device reads no calendar. */
@@ -6575,7 +6577,7 @@
         return box;
     }
     /* The days of an answer, each with its events; an event of several days on each of them; today always, with « now ». */
-    function agendaDays(holder, answer) {
+    function agendaDays(holder, answer, target = null) {
         if (answer.zone) agendaZone = answer.zone;
         const now = wallNow(agendaZone); const today = now.slice(0, 10);
         const days = new Map();
@@ -6604,7 +6606,18 @@
             if (!evs.length) group.append(el('p', 'hint', uiSaid('set-ag-free-day', 'Nothing today')));
             list.append(group);
         }
-        const shown = el('p', 'hint ag-range', `${dayWords(answer.from)} – ${dayWords(dayAdd(answer.to, -1))}`);
+        /* THE WEEK SHOWN, a date to go to (08-12, the owner's choice): tapped, a calendar to pick the day; Today, beside the
+           arrows, goes back to this week in one tap */
+        const shown = el('p', 'hint ag-range');
+        const words2 = `${dayWords(answer.from)} – ${dayWords(dayAdd(answer.to, -1))}`;
+        if (target) {
+            const go = el('button', 'quiet ag-range-go', `📅 ${words2}`); go.type = 'button';
+            go.title = uiSaid('set-ag-pick', 'Go to a date'); go.setAttribute('aria-label', `${go.title} — ${words2}`);
+            const date = el('input', 'ag-date'); date.type = 'date'; date.value = String(answer.from).slice(0, 10); date.tabIndex = -1; date.setAttribute('aria-hidden', 'true');
+            date.addEventListener('change', () => { if (!/^\d{4}-\d{2}-\d{2}$/.test(date.value)) return; agendaFrom.set(target, date.value); void agendaFill(holder, target); });
+            go.addEventListener('click', () => { try { date.showPicker(); } catch { date.focus(); date.click(); } });
+            shown.append(go, date);
+        } else shown.textContent = words2;
         const notes = [];
         if (!(answer.events ?? []).length) notes.push(el('p', 'hint', uiSaid('set-ag-none', 'No event this week')));
         if (answer.more) notes.push(el('p', 'hint', uiSaid('set-ag-more', 'Some events not shown')));
@@ -6634,7 +6647,7 @@
             holder.replaceChildren(el('p', 'error', answer.error), again);
             return;
         }
-        agendaDays(holder, answer);
+        agendaDays(holder, answer, target);
     }
     /* A MACHINE'S SHARED CONSOLE (16-11): the live SSH console of a machine asset, under who has it -- ONE shell that
        the person and the conversations given the machine share (Tether's console.mjs, through sshconsole.mjs). Drawn by
@@ -8485,8 +8498,19 @@
         const set = async (name, rights) => {
             $('operators-error').hidden = true;
             const body = { conversation: name, chat: rights.includes('w') ? 'write' : rights.includes('r') ? 'read' : null, terminal: rights.includes('x') };
-            try { await post(`${API}/operators/${encodeURIComponent(o.email)}/${rights ? 'give' : 'take'}`, body); }
-            catch (error) { $('operators-error').textContent = error.message; $('operators-error').hidden = false; }
+            const send = async (more) => {
+                try { await post(`${API}/operators/${encodeURIComponent(o.email)}/${rights ? 'give' : 'take'}`, { ...body, ...more }); }
+                catch (error) {
+                    $('operators-error').textContent = error.message; $('operators-error').hidden = false;
+                    /* Its terminal reaches keys or folders this one was not given: said, confirmed by a button. */
+                    if (error.kind === 'confirm-exposed') {
+                        const yes = el('button', 'danger', uiSaid('set-who-confirm', 'Give it anyway')); yes.type = 'button';
+                        yes.addEventListener('click', async () => { $('operators-error').hidden = true; await send({ confirm: true }); await paintOperators(); });
+                        $('operators-error').append(' ', yes);
+                    }
+                }
+            };
+            await send({});
             await paintOperators();
         };
         const level = (name, rights) => {
@@ -8542,6 +8566,8 @@
         if (got.defaultRole && !$('operators-role').dataset.touched) $('operators-role').value = got.defaultRole;
         $('operators-role').onchange = () => { $('operators-role').dataset.touched = '1'; };
         const rows = $('operators-rows'); rows.replaceChildren();
+        /* The file of who owns what, not in good order: said here, in one line. */
+        if (got.accessMode && $('operators-error').hidden) { $('operators-error').textContent = got.accessMode === 'damaged' ? uiSaid('set-access-damaged', 'Access file unreadable: members refused.') : uiSaid('set-access-legacy', 'Access file not written: owners cannot change.'); $('operators-error').hidden = false; }
         const act = async (path) => {
             $('operators-error').hidden = true;
             try { const r = await post(`${API}/operators/${encodeURIComponent(path[0])}/${path[1]}`, {}); if (r?.password) showPassword(r.email, r.password); }
@@ -8582,56 +8608,102 @@
     /* WHO HAS ACCESS (#431): ONE component, the same on every conversation's and folder's page -- its owner (chown),
        its group and that group's level (chmod), people besides (as an ACL). `kind`: 'conversations' or 'resources'.
        The administrators' only (the server refuses it to anyone else). */
-    function accessBlock(kind, name) {
-        const box = el('div', 'access-who'); box.dataset.kind = kind; box.dataset.name = name;
+    /* WHO HAS ACCESS, ONE BLOCK FOR EVERY TYPE (#431, server/ownership.mjs): its owner, its access group and level,
+       the people or groups besides, read from /api/assets/<type>/<name>/access -- the levels are the type's own,
+       by name, with their words; never a letter on the screen. Then who reaches it through a conversation. */
+    function accessBlock(type, name) {
+        const box = el('div', 'access-who'); box.dataset.kind = type; box.dataset.name = name;
         if (MEMBER_PAGE || DEVICE) return box;
-        const isConv = kind === 'conversations'; const isKey = kind === 'secrets';
-        const levels = isKey ? [['', uiSaid('set-who-none', 'Nothing')], ['x', uiSaid('set-who-use', 'Use')]] : isConv
-            ? [['', uiSaid('set-who-none', 'Nothing')], ['r', uiSaid('set-give-read', 'Read only')], ['rw', uiSaid('set-give-chat', 'Chat')], ['rwx', uiSaid('set-give-both', 'Chat + terminal')], ['x', uiSaid('set-give-terminal', 'Terminal')]]
-            : [['', uiSaid('set-who-none', 'Nothing')], ['r', uiSaid('set-who-read', 'Read')], ['rw', uiSaid('set-who-write', 'Write')]];
-        const bodyOf = (rights) => (isKey ? { use: rights.includes('x') } : isConv ? { chat: rights.includes('w') ? 'write' : rights.includes('r') ? 'read' : null, terminal: rights.includes('x') } : { access: rights.includes('w') ? 'write' : rights.includes('r') ? 'read' : null });
+        const base = `${API}/assets/${type}/${encodeURIComponent(name)}`;
         const select = (pairs, value, aria) => { const sel = el('select'); sel.setAttribute('aria-label', aria); for (const [v, l] of pairs) { const o = el('option', '', l); o.value = v; sel.append(o); } sel.value = value; return sel; };
         const said = el('p', 'hint access-who-said');
         const fail = el('p', 'err'); fail.hidden = true;
-        const act = async (what, body) => { fail.hidden = true; try { await post(`${API}/${kind}/${encodeURIComponent(name)}/${what}`, body); } catch (error) { fail.textContent = error.message; fail.hidden = false; } await paint(); };
+        const put = async (what, body) => {
+            const r = await fetch(`${base}/${what}`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+            const j = await r.json().catch(() => ({}));
+            if (!r.ok) throw Object.assign(new Error(j.error || 'The request failed.'), { kind: j.kind });
+            return j;
+        };
+        const act = async (what, body) => {
+            fail.hidden = true;
+            try { await put(what, body); } catch (error) {
+                fail.textContent = error.message; fail.hidden = false;
+                /* Its terminal would reach folders or keys this one was not given: said, and confirmed by a button. */
+                if (error.kind === 'confirm-exposed') {
+                    const yes = el('button', 'danger', uiSaid('set-who-confirm', 'Give it anyway')); yes.type = 'button';
+                    yes.addEventListener('click', () => void act(what, { ...body, confirm: true }));
+                    fail.append(' ', yes);
+                    return;
+                }
+            }
+            await paint();
+        };
         const paint = async () => {
-            const got = await fetch(`${API}/${kind}/${encodeURIComponent(name)}/access`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+            const got = await fetch(`${base}/access`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
             if (!got) { box.hidden = true; return; }
+            const keep = fail.hidden ? null : fail;
             box.hidden = false; box.replaceChildren(el('b', '', uiSaid('set-who', 'Who has access')));
+            const levels = got.levels.map((l) => [l.id, uiSaid(l.word, l.label)]);
+            const nameOfLevel = (id) => levels.find(([v]) => v === id)?.[1] ?? id;
             const members = got.accounts.filter((a) => a.role === 'member').map((a) => a.email);
             const row = (label, ...controls) => { const r = el('div', 'access-who-row'); r.append(el('span', '', label), ...controls); return r; };
+            /* Fixed: the administrators always; nobody else unless named below. */
+            box.append(el('p', 'hint', uiSaid('set-who-admins-always', 'Administrators: always have access')));
             /* Owner: a person, or the administrators. */
             const owner = select([['', uiSaid('set-who-admins', 'The administrators')], ...got.accounts.map((a) => [a.email, a.email])], got.owner ?? '', `Owner of ${name}`);
             owner.addEventListener('change', () => void act('owner', { owner: owner.value }));
             box.append(row(uiSaid('set-who-owner', 'Owner'), owner));
-            /* Its group and that group's level. */
-            const group = select([['', uiSaid('set-who-nogroup', 'No group')], ...got.groups.map((g) => [g, g])], got.group ?? '', `Group of ${name}`);
-            const level = select(levels.filter(([v]) => v !== ''), got.groupRights || (isKey ? 'x' : isConv ? 'rw' : 'r'), `What its group may do in ${name}`);
+            /* Its access group and that group's level. */
+            const group = select([['', uiSaid('set-who-nogroup', 'No group')], ...got.groups.map((g) => [g, g])], got.group ?? '', `Access group of ${name}`);
+            const level = select(levels.filter(([v]) => v !== 'none'), got.group ? got.groupLevel : got.groupDefault, `What its access group may do in ${name}`);
             level.hidden = !got.group;
-            group.addEventListener('change', () => void act('group', group.value ? { group: group.value, ...bodyOf(level.value) } : { group: '' }));
-            level.addEventListener('change', () => void act('group', { group: group.value, ...bodyOf(level.value) }));
-            box.append(row(uiSaid('set-who-group', 'Group'), group, level));
-            /* People besides: each with its level (Nothing takes it back), one more from a list. */
-            for (const p of got.people) {
-                const lv = select(levels, p.rights, `What ${p.email} may do in ${name}`);
-                lv.addEventListener('change', () => void act('person', { email: p.email, ...bodyOf(lv.value) }));
-                box.append(row(p.email, lv));
+            group.addEventListener('change', () => void act('group', group.value ? { group: group.value, level: level.value } : { group: '' }));
+            level.addEventListener('change', () => void act('group', { group: group.value, level: level.value }));
+            box.append(row(uiSaid('set-who-access-group', 'Access group'), group, level));
+            /* Besides: each person or group with its level (Nothing takes it away), one more person from a list. */
+            for (const e of got.entries) {
+                const lv = select(levels, e.level, `What ${e.name} may do in ${name}`);
+                lv.addEventListener('change', () => void act('access', { subject: e.subject, level: lv.value }));
+                box.append(row(e.kind === 'group' ? `${uiSaid('set-who-group', 'Group')} ${e.name}` : e.name, lv));
             }
-            const others = members.filter((e) => e !== got.owner && !got.people.some((p) => p.email === e));
+            const others = members.filter((e) => e !== got.owner && !got.entries.some((x) => x.subject === `person:${e}`));
             if (others.length) {
                 const add = select([['', uiSaid('set-who-add', '+ Give to one person…')], ...others.map((e) => [e, e])], '', `Give ${name} to one person`);
-                add.addEventListener('change', () => { if (add.value) void act('person', { email: add.value, ...bodyOf(isKey ? 'x' : isConv ? 'rw' : 'r') }); });
+                add.addEventListener('change', () => { if (add.value) void act('access', { subject: `person:${add.value}`, level: got.groupDefault }); });
                 box.append(row(uiSaid('set-who-besides', 'Besides'), add));
             }
+            box.append(el('p', 'hint', uiSaid('set-who-others', 'Others: no access')));
             /* In plain words: who has what. */
-            const parts = [`${got.owner ? got.owner.split('@')[0] : uiSaid('set-who-admins', 'The administrators')} (${uiSaid('set-who-all', 'all')})`];
-            if (got.group) parts.push(`${got.group} (${levels.find(([v]) => v === got.groupRights)?.[1] ?? got.groupRights})`);
-            for (const p of got.people) parts.push(`${p.email.split('@')[0]} (${levels.find(([v]) => v === p.rights)?.[1] ?? p.rights})`);
+            const parts = [`${got.owner ? got.owner.split('@')[0] : uiSaid('set-who-admins', 'The administrators')} (${got.ownerLevel ? nameOfLevel(got.ownerLevel) : uiSaid('set-who-all', 'all')})`];
+            if (got.group) parts.push(`${got.group} (${nameOfLevel(got.groupLevel)})`);
+            for (const e of got.entries) parts.push(`${e.name.split('@')[0]} (${nameOfLevel(e.level)})`);
             said.textContent = parts.join(' · ');
-            box.append(said, fail);
+            box.append(said);
+            /* Reached through a conversation it is attached to: who has its chat, who its terminal. */
+            const who = (w) => (w.kind === 'group' ? w.name : w.kind === 'device' ? uiSaid('set-who-device', 'a device') : w.kind === 'apikey' ? uiSaid('set-who-apikey', 'an API key') : w.name.split('@')[0]);
+            for (const t of got.through ?? []) {
+                const label = t.title || t.conversation;
+                const bits = [];
+                if (t.terminal.length) bits.push(`${uiSaid('set-give-terminal', 'Terminal')}: ${t.terminal.map(who).join(', ')}`);
+                if (t.chat.length) bits.push(`${uiSaid('set-give-chat', 'Chat')}: ${t.chat.map(who).join(', ')}`);
+                box.append(el('p', 'hint access-who-through', `${uiSaid('set-who-through', 'Through {name}', { name: label })} · ${bits.length ? bits.join(' · ') : uiSaid('set-who-admins', 'The administrators')}`));
+            }
+            box.append(keep ?? fail);
         };
         void paint();
         return box;
+    }
+    /* WHO WILL REACH IT, said in one line where it is attached (the server's `reach`, an administrator's page). */
+    function reachLine(after, reach, isKey) {
+        after?.parentElement?.querySelector?.(':scope > .attach-reach')?.remove();
+        if (!after || !reach) return;
+        const people = [...new Set([...(reach.terminal ?? []), ...(reach.chat ?? [])])].map((w) => String(w).split('@')[0]);
+        if (!people.length) return;
+        const line = isKey && reach.terminal?.length
+            ? uiSaid('set-reach-key', 'Its value can be read by: {who}', { who: reach.terminal.map((w) => String(w).split('@')[0]).join(', ') })
+            : uiSaid('set-reach', 'Now also reached by: {who}', { who: people.join(', ') });
+        const p = el('p', `hint attach-reach${isKey && reach.terminal?.length ? ' warn' : ''}`, line);
+        after.after(p);
     }
     /* GROUPS OF PEOPLE (#431 step 3): each with its people (× to take one out, + to add), the conversations given
        to it (as to a member), and a new one by its name. */

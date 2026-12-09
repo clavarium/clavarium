@@ -78,6 +78,14 @@ test('a calendar asset shows its agenda: its week, an event opened, next week an
     await me.until('no today there', async () => (await agenda.locator('.ag-day[data-today]').count()) === 0);
     await page.locator('#assets-detail .ag-bar button').nth(1).click();
     await me.until('this week again', async () => (await agenda.locator('.ag-day[data-today]').count()) === 1);
+    /* A date to go to (08-12): the week line is a button; its calendar's day chosen, that week is read */
+    assert.match(await agenda.locator('.ag-range-go').innerText(), /📅/);
+    assert.equal(await agenda.locator('.ag-range-go').getAttribute('type'), 'button');
+    const before = reads.length;
+    await agenda.locator('.ag-date').evaluate((d) => { d.value = '2031-03-10'; d.dispatchEvent(new Event('change', { bubbles: true })); });
+    await me.until('that week read and shown', async () => reads.length > before && /Mar 10/.test(await agenda.locator('.ag-range').innerText()));
+    await page.locator('#assets-detail .ag-bar button').nth(1).click();
+    await me.until('this week again, by Today', async () => (await agenda.locator('.ag-day[data-today]').count()) === 1);
 
     /* A phone, light: the same, nothing wider than the screen. */
     await page.evaluate(() => localStorage.setItem('clavarium-theme', 'light'));

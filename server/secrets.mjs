@@ -93,7 +93,7 @@ export class Secrets {
             if (s.ephemeral !== true) continue;
             const who = this.#users(s.name)[0];
             const left = who ? Date.parse(s.expiresAt) - this.#now().getTime() : 0;
-            if (!who || !(left > 0)) { store.remove(s.name); this.#grants.forgetAsset(`secret:${s.name}`); }
+            if (!who || !(left > 0)) { store.remove(s.name); this.#grants.forgetAsset(`secret:${s.name}`); this.#gone(s.name); }
             else this.#schedule(who, s.name, left);
         }
     }
@@ -102,7 +102,11 @@ export class Secrets {
     #expired(s) { return s.expiresAt ? Date.parse(s.expiresAt) <= this.#now().getTime() : (Boolean(s.expires) && daysTo(s.expires, this.#now()) <= 0); }
     #users(name) { return this.#grants.on(`secret:${name}`).filter((g) => g.subject.startsWith('conversation:')).map((g) => g.subject.slice('conversation:'.length)); }
     /* What is delivered to this conversation: handed, and not expired. */
-    #given(conversation) { return this.#store.all().filter((s) => !s.hostOnly && this.#handed(conversation, s.name) && !this.#expired(s)); }
+    #given(conversation) { return this.#store.all().filter((s) => !s.hostOnly && this.#handed(conversation, s.name) && !this.#expired(s) && this.#mayDeliver(conversation, s.name, s.ephemeral === true)); }
+    /* AT THE POINT OF USE (#431): a key reaches a machine only while the conversation's owner may still use it
+       (ownership.mjs, may); a key a member lost is never delivered, even before it is taken off. */
+    #mayDeliver(conversation, name, ephemeral) { try { return this.mayDeliver(conversation, name, ephemeral) !== false; } catch { return false; } }
+    mayDeliver = () => true;
 
     /* Names, where they are attached, the expiry. Never a value. `days`: whole
        days left (null without an expiry); `expired`: no longer delivered. A
@@ -114,11 +118,13 @@ export class Secrets {
             ...(s.ephemeral ? { ephemeral: true, expiresAt: s.expiresAt, expiresInMs: Math.max(0, Date.parse(s.expiresAt) - this.#now().getTime()) } : {}) }));
     }
     /* Past its expiry day: kept, not used (nor by dictation, voice.mjs). */
-    ownerOf(name) { return this.#store.get(name)?.owner; }
+    ownerOf(name) { return this.owned(name); }
+    /* Its owner, as the one registry says (ownership.mjs, wired by main.mjs); alone, the field it was written with. */
+    owned = (name) => this.#store.get(name)?.owner;
     /* CHOWN (#431): a key's owner (a person; none: the administrators'), and its group for use. Never a host-only one. */
     setOwner(name, owner) { const k = this.#store.get(name); if (!k || k.hostOnly) throw new Refusal(404, 'No such key.'); const { owner: _o, ...rest } = k; this.#store.put(owner ? { ...rest, owner } : rest); }
     setAccessGroup(name, group) { const k = this.#store.get(name); if (!k || k.hostOnly) throw new Refusal(404, 'No such key.'); const { accessGroup: _g, ...rest } = k; this.#store.put(group ? { ...rest, accessGroup: group } : rest); }
-    record(name) { const k = this.#store.get(name); return k && !k.hostOnly ? { name: k.name, owner: k.owner, accessGroup: k.accessGroup } : undefined; }
+    record(name) { const k = this.#store.get(name); return k && !k.hostOnly ? { name: k.name, owner: k.owner, accessGroup: k.accessGroup, createdAt: k.createdAt } : undefined; }
     isExpired(name) { const s = this.#store.get(name); return Boolean(s) && this.#expired(s); }
     /* Handed to it, expired or not (its Assets show both). */
     of(conversation) { return this.#store.all().filter((s) => this.#handed(conversation, s.name)).map((s) => s.name); }
@@ -145,7 +151,8 @@ export class Secrets {
         let before = this.#store.get(name);
         /* A member's key written by an administrator or the server (audit 29-11): no longer the member's, and handed
            to none of its conversations any more -- a value it did not set never reaches its machines. */
-        if (before?.owner && before.owner !== owner) { for (const g of this.#grants.on(`secret:${name}`)) this.#grants.take(g.subject, `secret:${name}`); const { owner: _gone, ...rest } = before; before = rest; }
+        const was = before ? this.owned(name) : undefined;
+        if (was && was !== owner) { for (const g of this.#grants.on(`secret:${name}`)) this.#grants.take(g.subject, `secret:${name}`); const { owner: _gone, ...rest } = before; before = rest; this.#disowned(name); }
         /* hostOnly: a secret the server uses on the agent's behalf (an account token the
            keeper reveals by name). It is never attached to a conversation, so never
            delivered to a machine; attach() refuses it, so this cannot be undone by hand. */
@@ -156,6 +163,9 @@ export class Secrets {
     /* REPLACED in place, without being seen: a new value (empty keeps the
        one it has) and/or a new expiry ('' removes it). Its name and the
        conversations it is handed to stay; they get it at their next start. */
+    #disowned(name) { try { this.disowned(name); } catch { /* said by the next look */ } }
+    disowned = () => {};
+
     replace(name, { value, expires } = {}) {
         const before = this.#store.get(name);
         if (!before) throw new Refusal(404, 'No such secret.');
@@ -212,7 +222,11 @@ export class Secrets {
         if (!this.#store.get(name)) throw new Refusal(404, 'No such secret.');
         this.#store.remove(name);
         this.#grants.forgetAsset(`secret:${name}`);
+        this.#gone(name);
     }
+    /* Told when a key goes, whatever way (removed, run out): its owner and group go with it (ownership.mjs). */
+    #gone(name) { try { this.gone(name); } catch { /* its stamp keeps a new key of that name apart */ } }
+    gone = () => {};
 
     attach(conversation, name, attached) {
         const secret = this.#store.get(name);
@@ -262,7 +276,7 @@ export class Secrets {
     /* Remove it, then rewrite the machine's /run/secrets without it (a tmpfs
        already cleared if the machine is gone -- so a failure here is fine). */
     async #reap(conversation, name) {
-        if (this.#store.get(name)) { this.#store.remove(name); this.#grants.forgetAsset(`secret:${name}`); }
+        if (this.#store.get(name)) { this.#store.remove(name); this.#grants.forgetAsset(`secret:${name}`); this.#gone(name); }
         try { await this.deliver(conversation); } catch { /* machine asleep or busy: /run/secrets is tmpfs */ }
         try { this.reaped(conversation, name); } catch { /* told nowhere: never a reason to fail */ }
     }

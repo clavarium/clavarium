@@ -103,6 +103,8 @@ main { position: relative; flex: 1; min-height: 0; }
 /* On a light screen the veil is light too: dark text on the dark veil could not be read (seen on the welcome of a device). */
 :root[data-theme="light"] #notice { background: color-mix(in srgb, var(--bg) 94%, transparent); }
 #notice p { margin: 0; max-width: 36ch; font-size: 1rem; }
+/* a text said again each second keeps its room: its figures as wide as each other, two lines kept, the panel still */
+#notice-text { font-variant-numeric: tabular-nums; min-height: 2.6em; }
 /* The wheel while a machine is built or its work moved; still for those who ask for less motion. */
 #notice .spin { width: 34px; height: 34px; border-radius: 50%; border: 3px solid rgba(255, 255, 255, .18); border-top-color: var(--brass); }
 @media (prefers-reduced-motion: no-preference) { #notice .spin { animation: notice-spin .9s linear infinite; } @keyframes notice-spin { to { transform: rotate(360deg); } } }
@@ -1382,6 +1384,10 @@ header .ic, #folders .ic { width: 18px; height: 18px; fill: none; stroke: curren
 .ag-bar .ag-cal { flex: 0 1 18em; min-width: 0; max-width: 100%; text-overflow: ellipsis; }
 .as-chapter:has(.ag-cal) { flex-wrap: wrap; min-width: 0; }
 .ag-bar { align-items: center; justify-content: flex-end; }
+/* the week shown: a button that opens the browser's own calendar (its date field kept out of sight, under the button) */
+.ag-range { position: relative; margin: 0; }
+.ag-range-go { padding: 4px 8px; min-height: 36px; border-radius: 8px; color: inherit; font: inherit; text-decoration: underline dotted; text-underline-offset: 3px; }
+.ag-range .ag-date { position: absolute; left: 0; bottom: 0; width: 1px; height: 1px; opacity: 0; pointer-events: none; border: 0; padding: 0; }
 .ag-nav { display: inline-flex; flex: none; align-items: stretch; gap: 0; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
 .ag-nav button { padding: 4px 10px; min-height: 36px; border: 0; border-radius: 0; }
 .ag-nav button + button { border-left: 1px solid var(--line); }
