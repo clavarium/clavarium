@@ -108,8 +108,17 @@ export class Binders {
         const who = { id: `person:${identity || 'owner'}`, kind: 'person', name: identity || 'Owner' };
         return this.#keeper.act(String(op ?? ''), args && typeof args === 'object' ? args : {}, who);
     }
+    /* A MEMBER (#431 step 4): the same act, but the people it is told of are itself alone (a matrix's roster never
+       lists the other accounts). The checks of what it may do are the server's (api.mjs). */
+    #scoped = null;
+    memberAct(op, args, email) {
+        const me = String(email ?? '').toLowerCase();
+        this.#scoped = [{ id: `person:${me}`, kind: 'person', name: me, me: true }];
+        try { return this.act(op, args, me); } finally { this.#scoped = null; }
+    }
     /* Who may own a record, or be given a list. */
     people(identity = '') {
+        if (this.#scoped) return this.#scoped;
         /* Who signed in, as the store names their ownership ('me' resolves to this). The matrix
            colours a card "à moi" by matching this, so the page is told which entry is the viewer. */
         const meId = `person:${identity || 'owner'}`;

@@ -31,12 +31,27 @@ const isAccess = (t) => Boolean(t) && t.kind !== 'device' && t.kind !== 'voicebo
 export const RETRIES = 3;
 
 export function declareCoreTypes(ownership, { conversations, resources, secrets, people, grants = null, guide = () => null, tell = () => {}, retryMs = 2000, tethers = () => null, boxes = () => null, rooms = () => null, binders = () => null, attached = null }) {
-    /* WHO ATTACHED WHAT, when a member attached it to a conversation it does not own: { "conversation|asset": email }
-       (a JsonFile; in memory for tests). That attachment never holds more than that member may have of it. */
+    /* WHO ATTACHED WHAT, when a member attached it to a conversation it does not own -- and only when its act made
+       or raised it: { "conversation|asset": { by, level, floor } } (a JsonFile; in memory for tests). `level`: what
+       its act set; `floor`: what was there before it (a raise), never taken away by it or by a reconcile. That
+       attachment never holds more than that member may have of it, down to its floor. */
     const by = attached ?? (() => { let v = {}; return { get: () => structuredClone(v), set: (x) => { v = structuredClone(x); } }; })();
-    const noteAttached = (c, asset, email) => { const v = by.get(); v[`${c}|${asset}`] = email; by.set(v); };
+    const entryOf = (x) => (typeof x === 'string' ? { by: x, level: null, floor: null } : x && typeof x === 'object' ? { by: x.by ?? null, level: x.level ?? null, floor: x.floor ?? null } : null);
+    const noteAttached = (c, asset, email, { level = null, floor = null } = {}) => { const v = by.get(); v[`${c}|${asset}`] = { by: email, level, floor }; by.set(v); };
     const forgetAttached = (c, asset) => { const v = by.get(); if (v[`${c}|${asset}`] !== undefined) { delete v[`${c}|${asset}`]; by.set(v); } };
-    const attachedBy = (c, asset) => by.get()[`${c}|${asset}`] ?? null;
+    const attachment = (c, asset) => entryOf(by.get()[`${c}|${asset}`]);
+    const attachedBy = (c, asset) => attachment(c, asset)?.by ?? null;
+    /* A conversation gone: what was noted on it goes too (a new one by its name starts clean). */
+    const forgetConversation = (c) => { const v = by.get(); let n = 0; for (const k of Object.keys(v)) if (k.startsWith(`${c}|`)) { delete v[k]; n += 1; } if (n) by.set(v); };
+    /* ANY OTHER WAY IN (an administrator's room « give to all », a setup, an import...): whatever changes an
+       attachment through the stores clears who attached it -- only a member's own route notes it again after. */
+    const wrap = (store, method, assetOf) => {
+        if (!store || typeof store[method] !== 'function' || store[method].clearsAttachedBy) return;
+        const raw = store[method].bind(store);
+        store[method] = Object.assign((c, name, ...rest) => { forgetAttached(String(c), assetOf(name)); return raw(c, name, ...rest); }, { clearsAttachedBy: true });
+    };
+    wrap(secrets, 'attach', (n) => `secret:${n}`);
+    wrap(resources, 'attach', (n) => `folder:${n}`);
     const isMember = (email) => Boolean(email) && people?.roleOf?.(email) === 'member';
     /* BLOCKED ATTACHMENTS (decision list 12): a step that still fails after its tries leaves no access through that
        attachment -- its line taken off the table (never mounted again, never delivered), and kept here as blocked
@@ -115,25 +130,33 @@ export function declareCoreTypes(ownership, { conversations, resources, secrets,
     const reconcileAttachedBy = async () => {
         if (!trusted()) return;
         const v = by.get(); let changed = false;
-        for (const [key, email] of Object.entries(v)) {
+        const later = [];
+        for (const [key, raw] of Object.entries(v)) {
+            const e = entryOf(raw); const email = e?.by;
             const [c, asset] = [key.slice(0, key.indexOf('|')), key.slice(key.indexOf('|') + 1)];
             const [type, name] = [asset.slice(0, asset.indexOf(':')), asset.slice(asset.indexOf(':') + 1)];
+            if (!email) { delete v[key]; changed = true; continue; }
             if (type === 'secret') {
                 if (!holdersOf(name).includes(c)) { delete v[key]; changed = true; continue; }
                 if (ownership.may(email, asset, 'x')) continue;
-                await attempt(`key ${name} on ${c}`, c, asset, async () => { secrets.attach(c, name, false); const now = conversations.list().find((x) => x.name === c); if (now?.phase === 'ready' && !now.asleep) await secrets.deliver(c); });
                 delete v[key]; changed = true;
+                later.push(() => attempt(`key ${name} on ${c}`, c, asset, async () => { secrets.attach(c, name, false); const now = conversations.list().find((x) => x.name === c); if (now?.phase === 'ready' && !now.asleep) await secrets.deliver(c); }));
             } else if (type === 'folder') {
                 const access = (resources?.list?.() ?? []).find((r) => r.name === name)?.attachments?.[c];
-                if (!access) { delete v[key]; changed = true; continue; }
+                /* Not what its act left any more (changed by another way): not its to cut -- forgotten. */
+                if (!access || (e.level && access !== e.level)) { delete v[key]; changed = true; continue; }
                 const has = ownership.rightsOf(email, asset);
-                const want = has.includes('w') ? access : has.includes('r') ? 'read' : 'none';
+                const rank = { none: 0, read: 1, write: 2 };
+                let want = has.includes('w') ? access : has.includes('r') ? 'read' : 'none';
+                if (e.floor && rank[want] < rank[e.floor]) want = e.floor;
                 if (want === access) continue;
-                await attempt(`folder ${name} on ${c}`, c, asset, async () => { await resources.attach(c, name, want); });
-                if (want === 'none') { delete v[key]; changed = true; }
+                delete v[key]; changed = true;
+                const keep = want !== 'none' && want !== e.floor ? { by: email, level: want, floor: e.floor } : null;
+                later.push(async () => { await attempt(`folder ${name} on ${c}`, c, asset, async () => { await resources.attach(c, name, want); }); if (keep) noteAttached(c, asset, keep.by, keep); });
             }
         }
         if (changed) by.set(v);
+        for (const step of later) await step();
     };
     const reconcileAll = async () => { await reconcileKeys(); await reconcileFolders(); await reconcileAttachedBy(); };
 
@@ -324,5 +347,5 @@ export function declareCoreTypes(ownership, { conversations, resources, secrets,
             try { grants?.give(`person:${owner}`, `room:${id}`, 'rw'); } catch { /* the type refuses it: none */ }
         }
     };
-    return { reconcileKeys, reconcileFolders, reconcileAll, ceiling, isBlocked, mayDeliver, overCeiling, attachRefusal, joinRefusal, roomJoined, noteAttached, forgetAttached, attachedBy };
+    return { reconcileKeys, reconcileFolders, reconcileAll, ceiling, isBlocked, mayDeliver, overCeiling, attachRefusal, joinRefusal, roomJoined, noteAttached, forgetAttached, attachedBy, attachment, forgetConversation };
 }

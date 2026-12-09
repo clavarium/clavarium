@@ -344,10 +344,24 @@ export async function handleApi(request, response, conversations, headers, resou
             /* Its current access group shown even if it is not in it (set by an administrator): kept, never dropped. */
             return send(200, { ...got, through, groups: [...new Set([...ownGroups, ...(got.group ? [got.group] : [])])], ownGroups, people: got.people, accounts: peers.map((email) => ({ email, role: 'member' })) });
         }
+        /* ITS OWN CONVERSATION SHARED: never past its own line (an administrator may have kept its terminal back -- a
+           group of its own does not give it back), and never to one who was not given what is attached to it, by its
+           chat as by its terminal. No confirmation lets a member past that: an administrator's to give. */
+        const sharing = (subject, levelId) => {
+            if (hit.type !== 'conversation') return;
+            const letters = ownership.level('conversation', levelId)?.letters ?? '';
+            if (!letters) return;
+            const own = team?.grants?.rightsOf(`person:${m.email}`, asset) ?? '';
+            if ([...letters].some((l) => !own.includes(l))) throw new Refusal(403, 'At most what you have of it yourself.');
+            const lacking = ownership.exposedBy(hit.name, subject, 'x');
+            if (lacking.length) throw new Refusal(409, `It holds what they were not given: ${lacking.map((a) => a.slice(a.indexOf(':') + 1)).join(', ')}. Ask an administrator.`);
+        };
         if (hit.what === 'group') {
             const group = String(body.group ?? '');
             if (!ownership.mayChgrp(m.email, asset, group)) throw new Refusal(403, 'Only one of your own groups.');
-            return send(200, await ownership.setGroup(asset, group, body.level === undefined ? undefined : String(body.level), { actor: m.email, confirm: body.confirm === true }));
+            const levelId = body.level === undefined ? undefined : String(body.level);
+            if (group) sharing(`group:${group}`, levelId ?? ownership.type(hit.type)?.group);
+            return send(200, await ownership.setGroup(asset, group, levelId, { actor: m.email }));
         }
         if (hit.what === 'access') {
             const subject = typeof body.subject === 'string' ? body.subject.trim() : body.email ? `person:${body.email}` : '';
@@ -357,7 +371,8 @@ export async function handleApi(request, response, conversations, headers, resou
             const nameable = (clean.startsWith('group:') && ownGroups.includes(clean.slice(6))) || (clean.startsWith('person:') && peers.includes(clean.slice(7)));
             const already = (ownership.answer(asset, { admin: false }).entries ?? []).some((e) => e.subject === clean);
             if (!(nameable || already) || !ownership.mayEdit(m.email, asset, clean, level)) throw new Refusal(403, 'Only one of your groups, or someone in them.');
-            return send(200, await ownership.setEntry(asset, clean, level, { actor: m.email, confirm: body.confirm === true }));
+            sharing(clean, level);
+            return send(200, await ownership.setEntry(asset, clean, level, { actor: m.email }));
         }
         throw new Refusal(403, 'Only an administrator changes an owner.');
     };
@@ -405,12 +420,28 @@ export async function handleApi(request, response, conversations, headers, resou
        off or lower that one (and its own assets) -- the rest is the owner's -- and that attachment stays bounded by
        its own rights (assettypes.mjs). */
     const ownsConv = (c) => Boolean(request.member && ownership?.owns(request.member.email, `conversation:${c}`));
-    const mayTakeOff = (c, asset) => !request.member || ownsConv(c) || Boolean(ownership?.owns(request.member.email, asset)) || team?.assetTypes?.attachedBy?.(c, asset) === request.member.email;
-    const attachedNote = (c, asset, given) => {
-        if (!team?.assetTypes) return;
-        if (!given) { team.assetTypes.forgetAttached?.(c, asset); return; }
-        if (request.member && !ownsConv(c)) team.assetTypes.noteAttached?.(c, asset, request.member.email);
-        else team.assetTypes.forgetAttached?.(c, asset);
+    const RANK = { none: 0, '': 0, read: 1, use: 1, write: 2 };
+    /* Lowered to `want`: its own attachment only, and never below what was there before its act (its floor). */
+    const mayTakeOff = (c, asset, want = 'none') => {
+        if (!request.member || ownsConv(c) || ownership?.owns(request.member.email, asset)) return true;
+        const e = team?.assetTypes?.attachment?.(c, asset);
+        return Boolean(e && e.by === request.member.email && RANK[want] >= RANK[e.floor ?? 'none']);
+    };
+    /* What was held before a member's act, and who had made it: read before the stores change it (they clear it). */
+    const heldNow = (c, asset) => {
+        const [type, name] = [asset.slice(0, asset.indexOf(':')), asset.slice(asset.indexOf(':') + 1)];
+        const level = type === 'secret' ? (secrets?.of(c).includes(name) ? 'use' : 'none') : (resources?.of(c).find((r) => r.name === name)?.access ?? 'none');
+        return { level, entry: team?.assetTypes?.attachment?.(c, asset) ?? null };
+    };
+    /* NOTED ONLY WHEN ITS ACT MADE OR RAISED IT (a member, a conversation it does not own): never an attachment that
+       was there already at that level, never another's origin written over; the owner's and administrators' acts
+       carry none (the stores cleared it). */
+    const attachedNote = (c, asset, before, level) => {
+        const t = team?.assetTypes; if (!t || !request.member || ownsConv(c) || RANK[level] === 0) return;
+        const me = request.member.email; const e = before.entry;
+        if (e && e.by !== me) { t.noteAttached(c, asset, e.by, e); return; }
+        if (e) { if (RANK[level] > RANK[e.floor ?? 'none']) t.noteAttached(c, asset, me, { level, floor: e.floor }); return; }
+        if (RANK[level] > RANK[before.level]) t.noteAttached(c, asset, me, { level, floor: RANK[before.level] ? before.level : null });
     };
     /* One change at a time on an asset (owner, group, entries, attaching), then what it reaches brought in line. */
     const attachTurn = async (asset, work) => {
@@ -624,7 +655,7 @@ export async function handleApi(request, response, conversations, headers, resou
             if (pathname === '/api/asset-groups' && groups) return send(200, groups.list()), true;
             /* Rooms (#268, rooms.mjs): a thread shared by several AIs, the person and boxes. */
             /* A member: the rooms it may read (#431 step 4). */
-            if (pathname === '/api/rooms' && rooms && request.member) return send(200, rooms.list().filter((r) => ownership?.may(request.member.email, `room:${r.id}`, 'r')).map((r) => ({ ...r, mayPost: Boolean(ownership?.may(request.member.email, `room:${r.id}`, 'w')) }))), true;
+            if (pathname === '/api/rooms' && rooms && request.member) return send(200, rooms.list().filter((r) => ownership?.may(request.member.email, `room:${r.id}`, 'r')).map((r) => ({ ...r, unread: 0, mayPost: Boolean(ownership?.may(request.member.email, `room:${r.id}`, 'w')) }))), true;
             if (pathname === '/api/rooms' && rooms) return send(200, rooms.list()), true;
             const roomTalk = /^\/api\/rooms\/([0-9a-f-]{36})\/talk$/.exec(pathname);
             /* A file attached in a room, opened from its thread. */
@@ -668,7 +699,8 @@ export async function handleApi(request, response, conversations, headers, resou
                 const c = rooms.mailFrom(roomMail[1], query.get('ref') ?? '');
                 return await mailRoute(roomMail[2], query, response, { tethers, headers: { ...headers, 'x-mail-of': encodeURIComponent(c) }, who: { id: `person:${identity || 'owner'}`, name: identity || 'Owner' }, may: () => true, offline: conversations.list().find((x) => x.name === c)?.offline === true, of: c });
             }
-            if (roomTalk && rooms) { const last = Number(query.get('last')); return send(200, rooms.read(roomTalk[1], Number.isInteger(last) && last > 0 ? { last } : undefined)), true; }
+            /* (A member reading it: the room stays unread for its owner -- the read mark is the owner's.) */
+            if (roomTalk && rooms) { const last = Number(query.get('last')); return send(200, rooms.read(roomTalk[1], { ...(Number.isInteger(last) && last > 0 ? { last } : {}), ...(request.member ? { seen: false } : {}) })), true; }
             if (pathname === '/api/mailboxes' && mailboxes) return send(200, mailboxes.list()), true;
             /* Which providers and kinds an account can be connected for here. */
             if (pathname === '/api/accounts' && accounts) return send(200, { supported: accounts.supported() }), true;
@@ -920,13 +952,26 @@ export async function handleApi(request, response, conversations, headers, resou
             const m = request.member; const a = body?.args ?? {}; const op = String(body?.op ?? '');
             const no = (text = 'This list is not shared with you for that.') => send(200, { ok: false, text });
             const may = (id, letter) => Boolean(id) && Boolean(ownership?.may(m.email, `list:${id}`, letter));
-            const idOf = (given) => binders.lists().find((l) => l.id === String(given ?? '') || l.title === String(given ?? ''))?.id ?? null;
+            /* The list named, found as the store finds it (its id; else its title, any case, among lists not archived)
+               -- and that one id handed on, so the list checked is the list acted on. A title two lists share: refused. */
+            const idOf = (given) => {
+                const g = String(given ?? '').replace(/\s+/g, ' ').trim().slice(0, 100); const all = binders.lists();
+                const byId = all.find((l) => l.id === g); if (byId) return byId.id;
+                const named = all.filter((l) => !l.archived && l.title.toLowerCase() === g.toLowerCase());
+                return named.length === 1 ? named[0].id : null;
+            };
             const listOfRecord = (id) => { try { return binders.act('get', { id }, '')?.data?.list?.id ?? null; } catch { return null; } };
-            if (op === 'lists') { const r = binders.act('lists', {}, m.email); return send(200, { ...r, ...(Array.isArray(r?.data) ? { data: r.data.filter((l) => may(l.id, 'r')) } : {}) }), true; }
-            if (op === 'show') return (may(idOf(a.list), 'r') ? send(200, binders.act(op, a, m.email)) : no()), true;
-            if (op === 'get') return (may(listOfRecord(a.id), 'r') ? send(200, binders.act(op, a, m.email)) : no()), true;
-            if (op === 'add') return (may(idOf(a.list), 'w') ? send(200, binders.act(op, a, m.email)) : no()), true;
-            if (['edit', 'move', 'note', 'attach', 'detach', 'archive', 'approve', 'delete', 'edit-note'].includes(op)) return (may(listOfRecord(a.id), 'w') ? send(200, binders.act(op, a, m.email)) : no()), true;
+            /* What it is told: never who else holds a list (conversations, API keys, people). */
+            const bare = (x) => (Array.isArray(x) ? x.map(bare) : x && typeof x === 'object' ? Object.fromEntries(Object.entries(x).filter(([k]) => k !== 'grants').map(([k, v]) => [k, bare(v)])) : x);
+            /* Its own level on a list said as it is (the store sees a person as having all of it). */
+            const level = (l) => (l && typeof l === 'object' && typeof l.id === 'string' && 'access' in l ? { ...l, access: may(l.id, 'w') ? 'write' : 'read' } : l);
+            const told = (r) => { const b = bare(r); if (Array.isArray(b?.data)) b.data = b.data.map(level); else if (b?.data?.list) b.data.list = level(b.data.list); return b; };
+            const act = (args) => send(200, told(binders.memberAct(op, args, m.email)));
+            if (op === 'lists') { const r = binders.memberAct('lists', {}, m.email); return send(200, told({ ...r, ...(Array.isArray(r?.data) ? { data: r.data.filter((l) => may(l.id, 'r')) } : {}) })), true; }
+            if (op === 'show') { const id = idOf(a.list); return (may(id, 'r') ? act({ ...a, list: id }) : no()), true; }
+            if (op === 'get') return (may(listOfRecord(a.id), 'r') ? act(a) : no()), true;
+            if (op === 'add') { const id = idOf(a.list); return (may(id, 'w') ? act({ ...a, list: id }) : no()), true; }
+            if (['edit', 'move', 'note', 'attach', 'detach', 'archive', 'approve', 'delete', 'edit-note'].includes(op)) return (may(listOfRecord(a.id), 'w') ? act(a) : no()), true;
             return no('This is for administrators.'), true;
         }
         if (pathname === '/api/binder' && binders) {
@@ -1353,13 +1398,14 @@ export async function handleApi(request, response, conversations, headers, resou
             /* Its own key, or one given to it or its group (#431); taking one off its own conversation is always allowed. */
             if (request.member && body.attached === true && !mayAttach('secret', String(body.secret ?? ''), 'use')) return send(403, { error: 'Only your keys, or those given to you, to your own conversations.' }), true;
             /* Taken off a conversation it does not own: only what it attached itself, or a key it owns (#431 step 4). */
-            if (request.member && body.attached !== true && !mayTakeOff(conversation, `secret:${String(body.secret ?? '')}`)) return send(403, { error: 'Only what you attached yourself: the rest is its owner\'s.' }), true;
+            if (request.member && body.attached !== true && !mayTakeOff(conversation, `secret:${String(body.secret ?? '')}`, 'none')) return send(403, { error: 'Only what you attached yourself: the rest is its owner\'s.' }), true;
             if (request.member && body.attached === true) { const why = exposure(conversation, 'secret', String(body.secret ?? ''), 'x'); if (why) return send(409, { error: why }), true; }
             const key = String(body.secret ?? '');
             /* Past what its owner may (another member's conversation it manages, or an administrator's act): refused. */
             if (body.attached === true) { const why = team?.assetTypes?.attachRefusal(conversation, 'secret', key, 'use'); if (why) throw new Refusal(409, why); }
+            const before = heldNow(conversation, `secret:${key}`);
             await attachTurn(`secret:${key}`, async () => { await handSecret(conversation, key, body.attached === true); });
-            attachedNote(conversation, `secret:${key}`, body.attached === true);
+            attachedNote(conversation, `secret:${key}`, before, body.attached === true ? 'use' : 'none');
             return send(200, { ok: true, secrets: secrets.of(conversation), ...(body.attached === true && reachOf(conversation) ? { reach: reachOf(conversation) } : {}) }), true;
         }
         /* Forget an ephemeral secret now (its stars in the chat have a button): gone from the vault and the machine. */
@@ -1431,14 +1477,15 @@ export async function handleApi(request, response, conversations, headers, resou
                 /* Lowered or taken off a conversation it does not own: only what it attached itself, or its own folder. */
                 const held = resources.of(conversation).find((r) => r.name === String(body.resource ?? ''))?.access;
                 const lowering = held && (['none', ''].includes(want) || (held === 'write' && want === 'read'));
-                if (lowering && !mayTakeOff(conversation, `folder:${String(body.resource ?? '')}`)) return send(403, { error: 'Only what you attached yourself: the rest is its owner\'s.' }), true;
+                if (lowering && !mayTakeOff(conversation, `folder:${String(body.resource ?? '')}`, want || 'none')) return send(403, { error: 'Only what you attached yourself: the rest is its owner\'s.' }), true;
                 if (!ok || body.shared === true) return send(403, { error: 'Only your folders, or those given to you (at most as given), to your own conversations.' }), true;
                 if (['read', 'write'].includes(want)) { const why = exposure(conversation, 'folder', String(body.resource ?? ''), want === 'write' ? 'rw' : 'r'); if (why) return send(409, { error: why }), true; }
             }
             const folder = String(body.resource ?? '');
             /* (An administrator past the ceiling: refused by the store itself, on every way in -- resources.mjs, mayAttach.) */
+            const before = heldNow(conversation, `folder:${folder}`);
             await attachTurn(`folder:${folder}`, async () => { await attachResource(conversation, folder, String(body.access ?? ''), body.shared === true); });
-            attachedNote(conversation, `folder:${folder}`, ['read', 'write'].includes(String(body.access ?? '')));
+            attachedNote(conversation, `folder:${folder}`, before, ['read', 'write'].includes(String(body.access ?? '')) ? String(body.access) : 'none');
             return send(200, { ok: true, resources: resources.of(conversation), ...(['read', 'write'].includes(String(body.access ?? '')) && reachOf(conversation) ? { reach: reachOf(conversation) } : {}) }), true;
         }
         const moved = /^\/api\/conversations\/([^/]+)\/work$/.exec(pathname);
@@ -1582,6 +1629,7 @@ export async function handleApi(request, response, conversations, headers, resou
                name); only its owner and group stay, marked, in the registry (ownership.mjs, gone). Deleted for good:
                those go too. */
             if (action[2] === 'archive') { if (ownership && erased) ownership.removed(`conversation:${decodeURIComponent(action[1])}`); else team?.grants?.forgetAsset(`conversation:${decodeURIComponent(action[1])}`); }
+            if (action[2] === 'archive') team?.assetTypes?.forgetConversation?.(decodeURIComponent(action[1]));
             if (action[2] === 'archive') wakeups?.forget(decodeURIComponent(action[1]));
             if (action[2] === 'archive') talk?.forget(decodeURIComponent(action[1]));
             if (action[2] === 'archive') guide?.forget(decodeURIComponent(action[1]));

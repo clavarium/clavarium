@@ -302,7 +302,7 @@ export class Rooms {
             const ref = `person:${String(member).toLowerCase()}`;
             let mine = r.members.find((m) => m.kind === 'person' && m.ref === ref);
             if (!mine) { mine = { id: randomUUID(), kind: 'person', ref, name: String(member).split('@')[0].slice(0, 40) }; r.members.push(mine); this.#save(list); }
-            by = mine.id; member = undefined;
+            by = mine.id;
         }
         const room = this.#find(id); const members = this.#shown(room);
         if (as && (files !== undefined || box || by)) throw new Refusal(400, 'An API key says words only.');
@@ -341,7 +341,9 @@ export class Rooms {
         }
         /* Handed to its AIs: read, as a conversation's agent would say it (06-11: the clock stayed on every message). */
         try { t.seen?.(); } catch { /* an older Parley */ }
-        return missed.length ? { ...this.read(id), missed } : this.read(id);
+        /* (A member's words: the room is not marked read for its owner.) */
+        const back = this.read(id, member ? { seen: false } : undefined);
+        return missed.length ? { ...back, missed } : back;
     }
 
     /* AN AI ANSWERS IN A ROOM (what its own folder says, entry.room): only to a room it is in; signed by where it
