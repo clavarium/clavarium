@@ -1448,6 +1448,9 @@ export class Conversations {
        -> the record, at once; `this.built`: the end of it. */
     /* '' when it may go into that shared machine; else why not (#431 step 2b, wired by main.mjs). */
     mayJoin = () => '';
+    /* A shared machine really gone (its last conversation out, its machine removed): told, so what was given of it goes. */
+    machineGone = () => {};
+    #machineGone(name) { try { this.machineGone(name); } catch { /* said by the next look */ } }
     async moveToShared(name, { machine, machineMb } = {}) {
         if (this.#store.get(name)?.offline === true) throw new Refusal(409, 'It is offline, which needs its own machine: put it online first.');
         const c = this.#busyCheck(name);
@@ -1658,7 +1661,7 @@ export class Conversations {
                     await there(['vm', 'exec', vmName(shared), '--', 'sudo', '-n', 'userdel', '--remove', `c-${name}`], { timeoutMs: 60_000 }).catch(() => {});
                     await there(['vm', 'exec', vmName(shared), '--', 'sudo', '-n', 'rm', '-f', `/etc/clavarium/limits/${name}`], { timeoutMs: 30_000 }).catch(() => {});
                 }
-            } else await this.#vms.removeVm(vmName(shared)).catch(() => {});
+            } else { await this.#vms.removeVm(vmName(shared)).catch(() => {}); this.#machineGone(shared); }
             this.renewed(name, lost
                 ? `Moved out of the shared machine ${shared} into a machine of its own, but ${tool.label}'s state did not come along (${lost}): it starts afresh.`
                 : `Moved out of the shared machine ${shared} into a machine of its own: its work folder${tool.state ? `, ${tool.label}'s state` : ''} and this chat came along.`, true);
@@ -2454,6 +2457,7 @@ export class Conversations {
         this.#store.remove(name);
         /* (Its name gone from the store, the VM manager is still reached through the machine's own name.) */
         if (last && state !== undefined) await this.#vms.removeVm(`clv-${shared}`);
+        if (last) this.#machineGone(shared);
     }
 
     /* DELETED FOR GOOD (01-11, its owner's ask, confirmed by typing its name): as archived, but its work is

@@ -22,7 +22,8 @@
  */
 import { mkdirSync, lstatSync } from 'node:fs';
 import { keeper } from 'clavarium-tether/host';
-import { mailRef } from 'clavarium-tether/verbs';
+import { mailRef, oneLine } from 'clavarium-tether/verbs';
+import { LEVELS } from 'clavarium-tether/rights';
 import { JsonFile } from './store.mjs';
 import { demandeView } from './demandes.mjs';
 
@@ -360,8 +361,15 @@ export class Tethers {
        when it is GIVEN (a level other than none), never when taken off. */
     mayGive = () => '';
     #refused(target, agent, level) {
-        if (!level || level === 'none' || !String(agent ?? '').startsWith(AGENT)) return '';
-        try { return this.mayGive(String(agent).slice(AGENT.length), String(target ?? '')) || ''; } catch { return ''; }
+        if (!level || level === 'none') return '';
+        /* As Tether reads them: a target or an agent that its own cleaning would change is never let through unchecked. */
+        const t = oneLine(target, 100); const a = oneLine(agent, 100);
+        if (t !== String(target ?? '') || a !== String(agent ?? '')) return 'Not a target or an agent as this server names them.';
+        if (!a.startsWith(AGENT)) return 'An access is given here to a conversation.';
+        /* A level it holds already, or a lower one, is never refused: only a first gift, or a raise, is checked. */
+        const now = this.#keeper.store.target(t)?.grants?.[a]?.level;
+        if (now && LEVELS.indexOf(level) !== -1 && LEVELS.indexOf(level) <= LEVELS.indexOf(now)) return '';
+        try { return this.mayGive(a.slice(AGENT.length), t) || ''; } catch { return ''; }
     }
     act(op, args, identity = '') {
         const who = { id: `person:${identity || 'owner'}`, kind: 'person', name: identity || 'Owner' };

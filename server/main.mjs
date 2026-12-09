@@ -442,8 +442,6 @@ export async function startHome({ port, host, dataDir, mntDir = dataDir, gitRese
     ownershipSeen = (before, after) => {
         if (!before && after?.name) ownership.created(`conversation:${after.name}`, after.createdAt, after.owner);
         else if (before?.name && !after) ownership.gone(`conversation:${before.name}`, before.createdAt);
-        /* A shared machine its last conversation left: its gifts and owner go with it. */
-        if (before?.sharedMachine && before.sharedMachine !== after?.sharedMachine) ownership.sweep('machine');
     };
     /* A MEMBER, as the door sees it (door.mjs, #419): what the table gives `person:<email>`, conversations only. */
     const personOf = team ? (given) => {
@@ -590,6 +588,8 @@ export async function startHome({ port, host, dataDir, mntDir = dataDir, gitRese
     if (team) team.assetTypes = assetTypes;
     /* Attaching past the ceiling, refused by the store itself, whatever the way in. */
     /* Into a shared machine, past what a member may: refused by the conversations themselves (moved, or made for it). */
+    /* A shared machine really removed (its last conversation out): its gifts and owner go with it. */
+    all.machineGone = () => ownership.sweep('machine');
     all.mayJoin = ({ conversation, owner }, machine) => assetTypes.joinRefusal(owner ?? ownership.ownerAtUse(`conversation:${conversation}`), machine);
     folders.mayAttach = (conversation, name, access, kind) => assetTypes.attachRefusal(conversation, kind === 'git' || kind === 'mailbox' ? kind : 'folder', name, access);
     /* Taken in at every start (the first time, and what an older release changed since): before anything reconciles. */

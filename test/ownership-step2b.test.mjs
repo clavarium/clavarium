@@ -105,3 +105,34 @@ test('step 2b: gone, its gifts and owner go -- a shared machine its last convers
     assert.throws(() => h.grants.give('pairing:11111111-2222-4333-8444-555555555555', 'access:slack', 'x'), /member or a group only/);
     assert.throws(() => h.grants.give('conversation:mine', `box:${BOX}`, 'r'), /API key only/);
 });
+
+/* AUDIT 1 OF STEP 2b (10-12). */
+test('step 2b audit: an access a member\'s conversation holds already may be lowered or kept at its level; only a first gift or a raise is checked', async (t) => {
+    const h = home(t);
+    h.tethers.store().grant('slack', 'conversation:mine', 'free');   /* there before: nothing cut */
+    assert.equal((await h.tethers.act('level', { target: 'slack', agent: 'conversation:mine', level: 'watch' }, '')).ok, true, 'lowered');
+    assert.equal((await h.tethers.act('level', { target: 'slack', agent: 'conversation:mine', level: 'watch' }, '')).ok, true, 'the same level again');
+    const up = await h.tethers.act('level', { target: 'slack', agent: 'conversation:mine', level: 'free' }, '');
+    assert.equal(up.ok, false, 'raised past its owner: refused'); assert.match(up.text, /give it to them first/);
+    assert.equal(h.tethers.store().target('slack').grants['conversation:mine'].level, 'watch');
+});
+
+test('step 2b audit: a target or an agent that Tether\'s own cleaning would change is refused; an access goes to a conversation only', async (t) => {
+    const h = home(t);
+    for (const [target, agent] of [['slack', ' conversation:mine'], ['slack', 'conversation:mine\n'], [' slack', 'conversation:mine'], ['slack', 'conversation:mine​']]) {
+        const r = await h.tethers.act('level', { target, agent, level: 'watch' }, '');
+        assert.equal(r.ok, false, JSON.stringify([target, agent]));
+    }
+    assert.equal((await h.tethers.act('level', { target: 'slack', agent: 'person:kid@example.com', level: 'watch' }, '')).ok, false);
+    assert.equal(h.tethers.store().target('slack').grants['conversation:mine'], undefined);
+});
+
+test('step 2b audit: a shared machine\'s lines go only when its machine is really removed, never on a passing change of its conversations', async () => {
+    const { readFileSync } = await import('node:fs');
+    const main = readFileSync(new URL('../server/main.mjs', import.meta.url), 'utf8');
+    assert.equal(/before\?\.sharedMachine && before\.sharedMachine !== after\?\.sharedMachine\) ownership\.sweep/.test(main), false, 'not at every change of a record');
+    assert.match(main, /all\.machineGone = \(\) => ownership\.sweep\('machine'\)/);
+    const conv = readFileSync(new URL('../server/conversations.mjs', import.meta.url), 'utf8');
+    assert.match(conv, /await this\.#vms\.removeVm\(vmName\(shared\)\)\.catch\(\(\) => \{\}\); this\.#machineGone\(shared\);/);
+    assert.match(conv, /if \(last && state !== undefined\) await this\.#vms\.removeVm\(`clv-\$\{shared\}`\);\n\s*if \(last\) this\.#machineGone\(shared\);/);
+});
