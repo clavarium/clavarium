@@ -2108,7 +2108,8 @@
                 /* Its settings for one it may write in too (#431 step 4); its machine, its owner's alone. */
                 if (MEMBER_PAGE) document.documentElement.toggleAttribute('data-manage', conversations.find((x) => x.name === current)?.manage === true);
                 /* Its tabs follow: no empty « Resources » for one whose machine is its owner's. */
-                if (MEMBER_PAGE) { const own = conversations.find((x) => x.name === current)?.mine === true; const m = document.getElementById('chapter-machine'); if (m && m.hidden !== !own) m.hidden = !own; }
+                /* Its machine, and who has access to it (the owner's word, step 4): its owner's alone. */
+                if (MEMBER_PAGE) { const own = conversations.find((x) => x.name === current)?.mine === true; for (const id of ['chapter-machine', 'chapter-access']) { const m = document.getElementById(id); if (m && m.hidden !== !own) m.hidden = !own; } }
                 /* The rooms, for the list (their rows, Recent). */
                 try { await loadRooms(); } catch { /* not set up yet */ }
                 await readDevices();
@@ -7475,7 +7476,8 @@
                 return d;
             },
             /* A file attached in a room (06-11): as in a conversation's chat; kept in the room, a copy to each AI the message goes to. */
-            attach: { upload: async (file) => { const x = await fetch(`${API}/rooms/${id}/talk/file?${new URLSearchParams({ name: file.name })}`, { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: file }); const j = await x.json().catch(() => ({})); if (!x.ok) throw new Error(j.error || 'The file could not be sent.'); return j; } },
+            /* (A member: words only in a room, never a file.) */
+            attach: MEMBER_PAGE ? undefined : { upload: async (file) => { const x = await fetch(`${API}/rooms/${id}/talk/file?${new URLSearchParams({ name: file.name })}`, { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: file }); const j = await x.json().catch(() => ({})); if (!x.ok) throw new Error(j.error || 'The file could not be sent.'); return j; } },
             /* A file an AI of the room showed or cited (ai:<member>:work:a.png): read from its own conversation, in the same viewer as in its chat. */
             open: (file) => { const o = String(file.open ?? ''); if (o.startsWith('ai:')) { const at = o.split(':').slice(3).join(':'); void preview('', '', at.split('/').pop() || 'file', 0, `${API}/rooms/${id}/shown?${new URLSearchParams({ o })}`, { origin: '' }); return; } if (!o.startsWith('room:')) return; const inner = file.open.slice('room:'.length); void preview('room', inner, file.name || inner.split('/').pop(), file.size ?? 0, `${API}/rooms/${id}/file?${new URLSearchParams({ p: inner })}`, { within: r.name }); },
             /* Its pictures, as its chat shows them: those its AIs showed, read from their own conversations (type proved by the bytes). */
@@ -8684,7 +8686,10 @@
             const level = select(levels.filter(([v]) => v !== 'none'), got.group ? got.groupLevel : got.groupDefault, `What its access group may do in ${name}`);
             level.hidden = !got.group;
             group.addEventListener('change', () => void act('group', group.value ? { group: group.value, level: level.value } : { group: '' }));
-            level.addEventListener('change', () => void act('group', { group: group.value, level: level.value }));
+            /* A level changed alone: its group as it is (never a group dropped by a choice it could not see). */
+            level.addEventListener('change', () => void act('group', { group: got.group ?? group.value, level: level.value }));
+            /* A member: an access group set by an administrator, not one of its own -- shown, not changed by it. */
+            if (MEMBER_PAGE && got.group && !(got.ownGroups ?? []).includes(got.group)) { group.disabled = true; level.disabled = true; }
             box.append(row(uiSaid('set-who-access-group', 'Access group'), group, level));
             /* Besides: each person or group with its level (Nothing takes it away), one more person from a list. */
             for (const e of got.entries) {
@@ -8692,17 +8697,28 @@
                 lv.addEventListener('change', () => void act('access', { subject: e.subject, level: lv.value }));
                 box.append(row(e.kind === 'group' ? `${uiSaid('set-who-group', 'Group')} ${e.name}` : e.name, lv));
             }
-            const others = members.filter((e) => e !== got.owner && !got.entries.some((x) => x.subject === `person:${e}`));
-            /* A member names the person by address (the list of accounts stays the administrators'). */
-            if (MEMBER_PAGE) {
-                const form = el('form', 'access-who-add'); const input = el('input'); input.type = 'email'; input.placeholder = uiSaid('set-who-add-email', 'Give to (address)'); input.setAttribute('aria-label', input.placeholder);
-                const go = el('button', '', uiSaid('set-who-give', 'Give')); go.type = 'submit'; form.append(input, go);
-                form.addEventListener('submit', (event) => { event.preventDefault(); const e = input.value.trim().toLowerCase(); if (e) void act('access', { subject: `person:${e}`, level: got.groupDefault }); });
+            /* ONE MORE, PERSON OR GROUP: a searchable choice (typed, then picked) among those this page may name -- an
+               administrator: every member and group; a member: its own groups and the people in them (never an
+               address of its own). Nothing else is ever sent. */
+            const choices = [
+                ...(MEMBER_PAGE ? (got.ownGroups ?? []) : got.groups).filter((g) => g !== got.group && !got.entries.some((x) => x.subject === `group:${g}`)).map((g) => ({ subject: `group:${g}`, label: `${uiSaid('set-who-group', 'Group')} ${g}` })),
+                ...members.filter((e) => e !== got.owner && !got.entries.some((x) => x.subject === `person:${e}`)).map((e) => ({ subject: `person:${e}`, label: e })),
+            ];
+            if (choices.length) {
+                const form = el('form', 'access-who-add'); const input = el('input'); input.type = 'search'; input.autocomplete = 'off';
+                input.placeholder = uiSaid('set-who-pick', 'Person or group…'); input.setAttribute('aria-label', `Give ${name} to one more`);
+                const listId = `who-pick-${type}-${String(name).replace(/[^a-zA-Z0-9_-]/g, '_')}`; input.setAttribute('list', listId);
+                const datalist = el('datalist'); datalist.id = listId;
+                for (const c of choices) { const o = el('option'); o.value = c.label; datalist.append(o); }
+                const go = el('button', '', uiSaid('set-who-give', 'Give')); go.type = 'submit';
+                form.append(input, datalist, go);
+                form.addEventListener('submit', (event) => {
+                    event.preventDefault();
+                    const picked = choices.find((c) => c.label.toLowerCase() === input.value.trim().toLowerCase());
+                    if (!picked) { fail.textContent = uiSaid('set-who-pick-one', 'Pick one from the list.'); fail.hidden = false; return; }
+                    void act('access', { subject: picked.subject, level: got.groupDefault });
+                });
                 box.append(row(uiSaid('set-who-besides', 'Besides'), form));
-            } else if (others.length) {
-                const add = select([['', uiSaid('set-who-add', '+ Give to one person…')], ...others.map((e) => [e, e])], '', `Give ${name} to one person`);
-                add.addEventListener('change', () => { if (add.value) void act('access', { subject: `person:${add.value}`, level: got.groupDefault }); });
-                box.append(row(uiSaid('set-who-besides', 'Besides'), add));
             }
             box.append(el('p', 'hint', uiSaid('set-who-others', 'Others: no access')));
             /* In plain words: who has what. */
@@ -9016,7 +9032,7 @@
     const MEMBER_CHAPTERS = new Set(['settings-ch-screen']);
     if (MEMBER_PAGE) for (const d of document.querySelectorAll('#settings details.chapter')) if (!MEMBER_CHAPTERS.has(d.id)) d.hidden = true;
     /* Of its own conversation's settings: its name and tool, its machine, its health. */
-    const MEMBER_PANEL = new Set(['chapter-general', 'chapter-machine', 'chapter-health']);
+    const MEMBER_PANEL = new Set(['chapter-general', 'chapter-machine', 'chapter-health', 'chapter-access']);
     if (MEMBER_PAGE) for (const d of document.querySelectorAll('#panel details.chapter')) if (!MEMBER_PANEL.has(d.id)) d.hidden = true;
     function settingsTabs(sheet) {
         const nav = sheet?.querySelector('.settings-tabs'); if (!nav) return;

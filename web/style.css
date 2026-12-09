@@ -3620,7 +3620,10 @@ span.tile-spark { display: block; height: 22px; }
 .op-role{margin-right:6px}
 /* A MEMBER ON THE ADMINISTRATORS' PAGE (#431 step 1): the places that are the administrators' are not shown;
    the server refuses them anyway (access.mjs). Its conversations, their chat and terminal are its page. */
-html[data-role="member"] #nav-access, html[data-role="member"] #view-assets, html[data-role="member"] #view-lists { display: none !important; }
+html[data-role="member"] #nav-access, html[data-role="member"] #view-assets { display: none !important; }
+/* Its own conversation's access chapter (step 4): who has access to it, nothing of the administrators' there; a room
+   given to it: read and posted in, never set. */
+html[data-role="member"] :is(.access-assets, #companion-here-row, #signin-setup, #salon-settings) { display: none !important; }
 /* Its own conversation (#431): a name, a tool, a size within its room -- no folder of the administrators', no
    shared machine (the server sets neither for a member). */
 html[data-role="member"] .set-row:has(#newconv-group), html[data-role="member"] #newconv-where-card { display: none !important; }
@@ -3631,8 +3634,8 @@ html[data-role="member"]:not([data-mine]):not([data-manage]) #folders { display:
 /* What a member never changes (the administrators' list -- folders, order, hidden -- and the tool's guide lines): not
    offered (the server refuses them anyway). */
 html[data-role="member"] :is(#group-box, #order-row, #hide-box, #guide-box) { display: none !important; }
-html[data-role="member"]:not([data-mine]) :is(#chapter-machine, #ai-box, #panel-actions, #m-confirm, #m-live, #m-danger, #network-row, #rights-box, #own-tools-row) { display: none !important; }
-html[data-role="member"] #panel details.chapter:not(#chapter-general):not(#chapter-machine):not(#chapter-health) { display: none !important; }
+html[data-role="member"]:not([data-mine]) :is(#chapter-machine, #chapter-access, #ai-box, #panel-actions, #m-confirm, #m-live, #m-danger, #network-row, #rights-box, #own-tools-row) { display: none !important; }
+html[data-role="member"] #panel details.chapter:not(#chapter-general):not(#chapter-machine):not(#chapter-health):not(#chapter-access) { display: none !important; }
 html[data-role="member"] #assets-view { display: none !important; }
 html[data-role="member"] #assets .as-group-add, html[data-role="member"] #assets-detail .kit-groupchip { display: none !important; }
 /* GROUPS OF PEOPLE (#431 step 3). */
