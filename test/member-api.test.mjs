@@ -672,3 +672,20 @@ test('audit 5: a name is held while its archive or deletion still runs: a member
     assert.match(api, /\(conversations\.leaving \?\?= new Set\(\)\)\.add\(going\)/);
     assert.match(api, /finally \{ conversations\.leaving\?\.delete\(going\); \}/);
 });
+
+/* #431 STEP 2 (09-12): a repository given to a member, through the common route and the block. */
+test('step 2: a repository given to a member (read) shows in its list and its files read; never written; its access through the common route', async (t) => {
+    const b = await bench(t, { ...ROLES, prep: (dir) => {
+        mkdirSync(join(dir, 'resources', 'site'), { recursive: true }); writeFileSync(join(dir, 'resources', 'site', 'README.md'), 'hello');
+        const list = JSON.parse(readFileSync(join(dir, 'resources.json'), 'utf8')); list.push({ name: 'site', type: 'git' }); writeFileSync(join(dir, 'resources.json'), JSON.stringify(list));
+    } });
+    assert.equal((await b.as(KID, '/api/files?r=site&p=')).status, 403, 'not given: nothing');
+    assert.equal((await b.as(OWNER, '/api/assets/git/site/access', { method: 'PUT', body: { subject: `person:${KID}`, level: 'read' } })).status, 200);
+    const block = await (await b.as(OWNER, '/api/assets/git/site/access')).json();
+    assert.deepEqual([block.type, block.owner, block.people], ['git', null, [{ email: KID, rights: 'r' }]]);
+    assert.deepEqual((await (await b.as(KID, '/api/resources')).json()).map((r) => [r.name, r.access]), [['site', 'read']]);
+    assert.equal((await b.as(KID, '/api/files?r=site&p=')).status, 200);
+    const up = await fetch(`${b.base}/api/files/import?r=site&p=&name=x.txt`, { method: 'POST', headers: { 'x-forwarded-email': KID, origin: ORIGIN, 'content-type': 'application/octet-stream' }, body: 'x' });
+    assert.equal(up.status, 403, 'read only');
+    assert.equal((await b.as(OWNER, '/api/assets/mailbox/site/access')).status, 404, 'one name, one type');
+});

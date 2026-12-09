@@ -378,7 +378,8 @@ export async function handleApi(request, response, conversations, headers, resou
                 if (!c || !(ownership?.owns(m.email, `conversation:${c.name}`) || m.rightsOn(m.key, c.name).includes('x'))) throw new Refusal(403, 'This conversation\'s files are not yours.');
             } else {
                 /* Its own folder, or one given to it or to one of its groups (#431): reading needs r, writing w. */
-                const has = m.folderRights(query.get('r') ?? '');
+                /* A folder, a repository or a mailbox (#431 step 2): its own type's rights. */
+                const has = (m.resourceRights ?? m.folderRights)(query.get('r') ?? '');
                 if (!has.includes(need === 'write' ? 'w' : 'r')) throw new Refusal(403, need === 'write' && has ? 'This folder is given to you to read only.' : 'This folder is not yours.');
             }
             if (!m.still()) throw new Refusal(403, 'This account may not use this page now.');
@@ -552,7 +553,8 @@ export async function handleApi(request, response, conversations, headers, resou
                 const mine = new Set(request.member.grantsOf().map((g) => g.name));
                 const given = new Set(request.member.folders());
                 const ownsIt = (r) => own(`folder:${r.name}`) === request.member.email;
-                return send(200, resources.list().filter((r) => ownsIt(r) || (r.type === 'folder' && given.has(r.name))).map((r) => ({ ...withOwner(r, 'folder'), mine: ownsIt(r), access: request.member.folderRights(r.name).includes('w') ? 'write' : 'read', attachments: Object.fromEntries(Object.entries(r.attachments ?? {}).filter(([c]) => mine.has(c))) }))), true;
+                const rightsOf = (r) => (request.member.resourceRights ?? request.member.folderRights)(r.name);
+                return send(200, resources.list().filter((r) => ownsIt(r) || (r.type === 'folder' && given.has(r.name)) || (r.type !== 'folder' && rightsOf(r))).map((r) => ({ ...withOwner(r, r.type === 'git' || r.type === 'mailbox' ? r.type : 'folder'), mine: ownsIt(r), access: rightsOf(r).includes('w') ? 'write' : 'read', attachments: Object.fromEntries(Object.entries(r.attachments ?? {}).filter(([c]) => mine.has(c))) }))), true;
             }
             if (pathname === '/api/resources' && resources) return send(200, resources.list().map((r) => withOwner(r, 'folder'))), true;
             if (pathname === '/api/shortcuts' && shortcuts) return send(200, shortcuts.list()), true;
@@ -813,9 +815,12 @@ export async function handleApi(request, response, conversations, headers, resou
         /* What was done, once it was done: said in What happened (events.mjs), for those worth saying. */
         if (events) { const answer = send; send = (status, out) => { if (status < 300) { try { events.fromRequest(pathname, body, identity, out); } catch { /* never in the way */ } } answer(status, out); }; }
         if (rooms && pathname.startsWith('/api/rooms')) {
-            if (pathname === '/api/rooms') return send(201, rooms.create(body ?? {})), true;
+            /* A member's own conversation into a room: only once its owner may post there (the ceiling, #431 step 2). */
+            const roomRefusal = (id, names) => { for (const c of Array.isArray(names) ? names : []) { const why = id ? team?.assetTypes?.attachRefusal(String(c), 'room', id, 'post') : roomNew(String(c)); if (why) throw new Refusal(409, why); } };
+            const roomNew = (c) => { const owner = ownership?.ownerAtUse(`conversation:${c}`); return owner && team?.people?.roleOf(owner) === 'member' && ownership?.done('preserved:room') ? `${c} belongs to ${owner}: make the room, give it to them, then add their conversation.` : ''; };
+            if (pathname === '/api/rooms') { roomRefusal(null, body?.conversations); return send(201, rooms.create(body ?? {})), true; }
             const r = /^\/api\/rooms\/([0-9a-f-]{36})(\/remove|\/talk)?$/.exec(pathname);
-            if (r && !r[2]) return send(200, rooms.change(r[1], body ?? {})), true;
+            if (r && !r[2]) { roomRefusal(r[1], body?.add?.conversations); return send(200, rooms.change(r[1], body ?? {})), true; }
             if (r && r[2] === '/remove') { rooms.remove(r[1]); return send(200, { removed: r[1] }), true; }
             if (r && r[2] === '/talk') return send(201, await rooms.say(r[1], body?.text, { to: body?.to, files: body?.files })), true;
         }
@@ -854,7 +859,12 @@ export async function handleApi(request, response, conversations, headers, resou
             return send(201, made), true;
         }
         /* The lists: every answer is 200, a refusal said in it ({ ok: false, text }), as the keeper says it to a tool. */
-        if (pathname === '/api/binder' && binders) return send(200, binders.act(body.op, body.args, identity)), true;
+        if (pathname === '/api/binder' && binders) {
+            /* A list given to a member's own conversation: only as far as its owner may have it (#431 step 2). */
+            const to = String(body?.args?.to ?? '');
+            if (body?.op === 'grant' && to.startsWith('conversation:') && ['read', 'write'].includes(String(body?.args?.access ?? ''))) { const why = team?.assetTypes?.attachRefusal(to.slice(13), 'list', String(body.args.list ?? ''), String(body.args.access)); if (why) throw new Refusal(409, why); }
+            return send(200, binders.act(body.op, body.args, identity)), true;
+        }
         /* Quick actions on a card: suggested from its content (suggest.mjs), done by the page. */
         if (pathname === '/api/binder/suggest' && binders) {
             const got = binders.act('get', { id: String(body?.id ?? '') }, identity);
@@ -968,6 +978,11 @@ export async function handleApi(request, response, conversations, headers, resou
         if (tetherOp && tethers && mcpGone?.kind === 'mcp') { const r = await tethers.act('remove-target', body, ''); if (!r.ok) throw new Refusal(400, r.text); forgetKey(secrets, mcpGone); return send(200, r.data ?? { ok: true }), true; }
         /* A browser taken away: its tokens and its socket go too. */
         if (tetherOp && tethers && mcpGone?.kind === 'browser') { const r = await tethers.act('remove-target', body, ''); if (!r.ok) throw new Refusal(400, r.text); tethers.browsers?.forget(mcpGone.id); return send(200, r.data ?? { ok: true }), true; }
+        /* A calendar or an address book given to a member's own conversation: only as far as its owner may (#431 step 2). */
+        if (tetherOp?.[1] === 'level' && tethers && String(body?.agent ?? '').startsWith('conversation:') && body?.level) {
+            const kind = tethers.store().target(String(body.target ?? ''))?.kind;
+            if (kind === 'calendar' || kind === 'contacts') { const why = team?.assetTypes?.attachRefusal(String(body.agent).slice(13), kind, String(body.target), body.level === 'watch' ? 'read' : 'write'); if (why) throw new Refusal(409, why); }
+        }
         if (tetherOp && tethers) { const r = await tethers.act(tetherOp[1], body, ''); if (!r.ok) throw new Refusal(400, r.text); return send(200, r.data ?? { ok: true }), true; }
         /* A calendar's agenda, read now through Tether as the owner's own read (agenda.mjs, 16-11): seen in its asset
            panel, so the calendar need not stay open elsewhere. A POST, for this site's own pages only (checked above). */
@@ -1332,7 +1347,7 @@ export async function handleApi(request, response, conversations, headers, resou
                 if (['read', 'write'].includes(want)) { const why = exposure(conversation, 'folder', String(body.resource ?? ''), want === 'write' ? 'rw' : 'r'); if (why) return send(409, { error: why }), true; }
             }
             const folder = String(body.resource ?? '');
-            if (!request.member && ['read', 'write'].includes(String(body.access ?? ''))) { const why = team?.assetTypes?.attachRefusal(conversation, 'folder', folder, String(body.access)); if (why) throw new Refusal(409, why); }
+            if (!request.member && ['read', 'write'].includes(String(body.access ?? ''))) { const kind = resources.get?.(folder)?.type; const why = team?.assetTypes?.attachRefusal(conversation, kind === 'git' || kind === 'mailbox' ? kind : 'folder', folder, String(body.access)); if (why) throw new Refusal(409, why); }
             await attachTurn(`folder:${folder}`, async () => { await attachResource(conversation, folder, String(body.access ?? ''), body.shared === true); });
             return send(200, { ok: true, resources: resources.of(conversation), ...(['read', 'write'].includes(String(body.access ?? '')) && reachOf(conversation) ? { reach: reachOf(conversation) } : {}) }), true;
         }

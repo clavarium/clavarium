@@ -172,6 +172,12 @@ export class Binders {
         if (!/^apikey:[0-9a-f-]{36}$/.test(String(subject))) throw new Error('A list is given here to an API key only.');
         this.#keeper.store.grant(list, subject, level, { id: `person:${identity || 'owner'}`, kind: 'person', name: identity || 'Owner' });
     }
+    /* WHAT A CONVERSATION HOLDS OF A LIST, set by this server itself (ownership.mjs, the sharing ceiling): 'read',
+       'write' or null (taken back). Binder's own store, as the page writes it. */
+    setConversation(list, conversation, level) {
+        const keeper = { id: 'person:keeper', kind: 'person', name: 'keeper' };
+        this.#keeper.store.grant(list, `${AGENT}${conversation}`, level === 'read' || level === 'write' ? level : null, keeper);
+    }
     /* An API key asks, as an agent (never a person: Binder's gates hold). */
     asKey(op, args, who) {
         if (!who || who.kind !== 'agent' || !/^apikey:/.test(String(who.id))) throw new Error('Not an API key.');

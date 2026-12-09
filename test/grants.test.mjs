@@ -15,7 +15,7 @@ const DEVICE = pairingSubject('0f8fad5b-d9cb-469f-a165-70867728950e');
 const TALK = conversationSubject('family');
 
 test('each type of asset takes only the rights that mean something for it', () => {
-    assert.deepEqual(RIGHTS, { conversation: 'rwxm', folder: 'rw', mailbox: 'r', git: 'rw', secret: 'x', server: 'rw', room: 'rwm', box: 'rw' });
+    assert.deepEqual(RIGHTS, { conversation: 'rwxm', folder: 'rw', mailbox: 'r', git: 'rw', secret: 'x', server: 'rw', room: 'rwm', box: 'rw', calendar: 'rw', contacts: 'rw', list: 'rw' });
     /* The state of the server, read by an API key (apikeys.mjs); rooms made by one, never read. */
     assert.equal(readRights('server:status', 'r'), 'r');
     assert.throws(() => readRights('server:status', 'w'), /rights: r\./);

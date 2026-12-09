@@ -464,6 +464,8 @@ export async function startHome({ port, host, dataDir, mntDir = dataDir, gitRese
             rightsOn: (_key, name) => ownership.rightsOf(email, `conversation:${name}`),
             /* A folder's rights for it (#431): its own, given to it, or to one of its groups -- '', 'r' or 'rw'. */
             folderRights: (name) => ownership.rightsOf(email, `folder:${name}`),
+            /* A repository's or a mailbox's rights too (#431 step 2), by the type of the resource of that name. */
+            resourceRights: (name) => { const kind = folders.get(name)?.type; return ownership.rightsOf(email, `${kind === 'git' || kind === 'mailbox' ? kind : 'folder'}:${name}`); },
             folders: () => [...new Set(subjects().flatMap((s) => grants.of(s, 'folder').map((g) => g.name)))],
             /* Keys it may hand to its own conversations (#431): given to it or to one of its groups ('x'). */
             keyGiven: (name) => ownership.may(email, `secret:${name}`, 'x'),
@@ -579,7 +581,9 @@ export async function startHome({ port, host, dataDir, mntDir = dataDir, gitRese
     const guide = new Guide({ store: new Store(`${dataDir}/guide.json`), vms, conversations: all, resources: folders, secrets, toolbox, tools,
         chat: (name) => Boolean(talk?.brief(name)), say: (name, line) => wakeups.say(name, line), reread: () => talk?.rereadCommand() ?? null });
     /* THE TYPES OF ASSET, declared once (assettypes.mjs), then the old owners and groups taken in, once. */
+    /* (Tether, Binder and the rooms are made below: read when asked, at run time.) */
     const assetTypes = declareCoreTypes(ownership, { conversations: all, resources: folders, secrets, people, grants, guide: () => guide,
+        tethers: () => { try { return tethers; } catch { return null; } }, binders: () => { try { return binders; } catch { return null; } }, rooms: () => { try { return rooms; } catch { return null; } },
         tell: (title, body) => { tellAdmins({ title, body }); console.error(`access: ${title}: ${body}`); } });
     ownership.useEvents(events);
     if (team) team.assetTypes = assetTypes;
@@ -1032,6 +1036,8 @@ export async function startHome({ port, host, dataDir, mntDir = dataDir, gitRese
         team.useAlerts(alerts);
         /* Once the accounts are read: the ceiling said; and a reconcile skipped while the registry was damaged, run now. */
         void team.refresh().then(async () => {
+            /* What members' conversations held of the step 2 types, kept for their owners once (no change for existing data). */
+            assetTypes.preserveOnce();
             sayCeiling();
             if (ownership.mode === 'registry' && ownership.reconcilePending()) { await assetTypes.reconcileAll(); ownership.reconcileDone(); }
         }, (error) => console.error(`operators: ${error.message}`));
