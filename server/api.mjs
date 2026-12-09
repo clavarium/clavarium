@@ -247,7 +247,9 @@ export const ASSET_ROUTES = Object.freeze([
     ['PUT', /^\/api\/assets\/([a-z]{2,16})\/([^/]{1,64})\/(owner|group|access)$/, 'new', 'admin'],
     ['GET', /^\/api\/(conversations|resources)\/([a-z][a-z0-9-]{0,31})\/access$/, 'old', 'admin'],
     ['GET', /^\/api\/(secrets)\/([A-Z][A-Z0-9_]{0,39})\/access$/, 'old', 'admin'],
-    ['POST', /^\/api\/(conversations|resources)\/([a-z][a-z0-9-]{0,31})\/(owner|group|person)$/, 'old', 'admin'],
+    /* (Not /api/conversations/<n>/group: that one moves a conversation into a folder of the list.) */
+    ['POST', /^\/api\/(conversations)\/([a-z][a-z0-9-]{0,31})\/(owner|person)$/, 'old', 'admin'],
+    ['POST', /^\/api\/(resources)\/([a-z][a-z0-9-]{0,31})\/(owner|group|person)$/, 'old', 'admin'],
     ['POST', /^\/api\/(secrets)\/([A-Z][A-Z0-9_]{0,39})\/(owner|group|person)$/, 'old', 'admin'],
 ]);
 
@@ -350,6 +352,15 @@ export async function handleApi(request, response, conversations, headers, resou
         const letter = ownership.type(type)?.attach?.[level];
         const asset = ownership.assetOf(type, name);
         return Boolean(letter && asset) && ownership.may(request.member.email, asset, letter);
+    };
+    /* A member attaching to its own conversation hands the thing to whoever else reaches that conversation (its
+       terminal, its assistant): refused unless each of them has it already (said, by name). */
+    const exposure = (conversation, type, name, letters) => {
+        if (!request.member || !ownership) return '';
+        if (type === 'folder' && resources?.get?.(name)?.type !== 'folder') return '';
+        const asset = ownership.assetOf(type, name); if (!asset) return '';
+        const out = ownership.uncovered(conversation, asset, letters);
+        return out.length ? `Others reach ${conversation} by its terminal or its assistant and were not given ${name}: ${out.map((o) => o.label).join(', ')}. Ask an administrator.` : '';
     };
     /* One change at a time on an asset (owner, group, entries, attaching), then what it reaches brought in line. */
     const attachTurn = async (asset, work) => {
@@ -1242,6 +1253,7 @@ export async function handleApi(request, response, conversations, headers, resou
             /* A member: its own key to its own conversation (the table checked the conversation). */
             /* Its own key, or one given to it or its group (#431); taking one off its own conversation is always allowed. */
             if (request.member && body.attached === true && !mayAttach('secret', String(body.secret ?? ''), 'use')) return send(403, { error: 'Only your keys, or those given to you, to your own conversations.' }), true;
+            if (request.member && body.attached === true) { const why = exposure(conversation, 'secret', String(body.secret ?? ''), 'x'); if (why) return send(409, { error: why }), true; }
             const key = String(body.secret ?? '');
             if (!request.member && body.attached === true) { const why = team?.assetTypes?.attachRefusal(conversation, 'secret', key, 'use'); if (why) throw new Refusal(409, why); }
             await attachTurn(`secret:${key}`, async () => { await handSecret(conversation, key, body.attached === true); });
@@ -1314,6 +1326,7 @@ export async function handleApi(request, response, conversations, headers, resou
                 /* The same check for every type (ownership.mjs): "read" needs r, "write" needs w; taking it off, any right. */
                 const ok = ['none', ''].includes(want) ? Boolean(has) : mayAttach('folder', String(body.resource ?? ''), want);
                 if (!ok || body.shared === true) return send(403, { error: 'Only your folders, or those given to you (at most as given), to your own conversations.' }), true;
+                if (['read', 'write'].includes(want)) { const why = exposure(conversation, 'folder', String(body.resource ?? ''), want === 'write' ? 'rw' : 'r'); if (why) return send(409, { error: why }), true; }
             }
             const folder = String(body.resource ?? '');
             if (!request.member && ['read', 'write'].includes(String(body.access ?? ''))) { const why = team?.assetTypes?.attachRefusal(conversation, 'folder', folder, String(body.access)); if (why) throw new Refusal(409, why); }

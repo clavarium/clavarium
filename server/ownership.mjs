@@ -103,7 +103,7 @@ export class Ownership {
         const lines = {};
         for (const [asset, l] of Object.entries(data.assets)) {
             if (!l || typeof l !== 'object' || !split(asset)[0]) continue;
-            const line = { ...(typeof l.owner === 'string' && EMAIL.test(low(l.owner)) ? { owner: low(l.owner) } : {}), ...(typeof l.group === 'string' && GROUP.test(l.group) ? { group: l.group } : {}), ...(typeof l.since === 'string' ? { since: l.since } : {}), ...(l.archived === true ? { archived: true } : {}), ...(typeof l.limit === 'string' && /^r?w?x?$/.test(l.limit) ? { limit: l.limit } : {}), ...(l.archived === true && typeof l.groupRights === 'string' && /^r?w?x?$/.test(l.groupRights) ? { groupRights: l.groupRights } : {}) };
+            const line = { ...(typeof l.owner === 'string' && EMAIL.test(low(l.owner)) ? { owner: low(l.owner) } : {}), ...(typeof l.group === 'string' && GROUP.test(l.group) ? { group: l.group } : {}), ...(typeof l.since === 'string' ? { since: l.since } : {}), ...(l.archived === true ? { archived: true } : {}), ...(l.archived === true && typeof l.groupRights === 'string' && /^r?w?x?$/.test(l.groupRights) ? { groupRights: l.groupRights } : {}), ...(l.archived === true && typeof l.ownerRights === 'string' && /^r?w?x?$/.test(l.ownerRights) ? { ownerRights: l.ownerRights } : {}) };
             if (line.owner || line.group || line.archived) lines[asset] = line;
         }
         return { lines, imported: new Set(data.imported.filter((t) => typeof t === 'string')) };
@@ -131,66 +131,41 @@ export class Ownership {
         if (this.#mode === 'legacy') throw new Refusal(503, 'Who owns what could not be written yet: try again in a moment.');
     }
 
-    /* WHAT THE OLD FIELDS SAY OF A THING: its owner, its group, and for a conversation owned by a member the line
-       its owner has in the table when it is narrower than everything (an administrator restricted it: before this
-       registry, a conversation's chat and terminal came from that line alone) -- kept as a `limit`, never widened. */
-    #legacyView(type, spec, thing, known) {
-        const asset = `${type}:${spec.nameOf(thing)}`;
-        const was = spec.stored?.(thing) ?? {};
-        let owner = was.owner ? low(was.owner) : ''; let group = typeof was.group === 'string' ? was.group : '';
-        const cleared = [];
-        if (owner && (!EMAIL.test(owner) || (known.accounts.size && !known.accounts.has(owner)))) { cleared.push(`${asset}: owner ${owner}`); owner = ''; }
-        if (group && (!GROUP.test(group) || !known.groups.has(group))) { cleared.push(`${asset}: group ${group}`); group = ''; }
-        let limit;
-        if (owner && spec.ownerLine && this.#people?.roleOf(owner) === 'member') {
-            const line = ordered(this.#grants?.rightsOf(`person:${owner}`, asset) ?? '');
-            if (line !== 'rwx') limit = line;
-        }
-        return { asset, owner, group, limit, cleared, stamp: spec.stamp(thing) };
-    }
-    #known() {
-        /* Known: listed by the host now, or named by the roles (at a start, the host's list may not be read yet). */
-        return { accounts: new Set([...(this.#accounts() ?? []).map((a) => low(a.email)), ...(this.#people?.known?.() ?? []).map(low)]),
-            groups: this.#people ? new Set((this.#people.groups?.() ?? []).map((g) => g.name)) : new Set() };
-    }
     /* AT EVERY START: the types never imported are taken in (a version stamp, the list of types done); for those
        already imported, the old fields are compared with the registry -- they are written in step, so a difference
        means an older release changed them (a going back, then forward again): the older release's change is taken
-       in, said in the log. An owner or a group no longer there becomes none (said). Nothing is ever taken from the
-       table. Failing to write: nothing changes, the old fields go on being read. Returns { taken, caught, cleared }. */
+       in, said in the log. NOTHING IS EVER CLEARED HERE (at a start the accounts and groups are not all known yet):
+       an owner or a group that is no longer there simply gives nothing; it goes on a real removal only. Nothing is
+       taken from the table. Failing to write: nothing changes, the old fields go on being read. */
     importOnce() {
-        const done = { taken: 0, caught: [], cleared: [] };
+        const done = { taken: 0, caught: [] };
         if (this.#mode === 'damaged') return done;
-        const known = this.#known();
-        const lines = { ...this.#lines }; const imported = new Set(this.#imported); const fix = [];
+        const lines = { ...this.#lines }; const imported = new Set(this.#imported);
         for (const [type, spec] of this.#types) {
             if (!spec.stored) { imported.add(type); continue; }
             const first = !imported.has(type);
             for (const thing of spec.all() ?? []) {
-                const v = this.#legacyView(type, spec, thing, known);
-                const line = lines[v.asset];
-                const now = line && (line.since ?? undefined) === (v.stamp ?? undefined) ? line : {};
-                const same = (now.owner ?? '') === v.owner && (now.group ?? '') === v.group && (now.limit ?? undefined) === v.limit;
-                if (!first && same) continue;
-                if (!first) done.caught.push(`${v.asset}: owner ${now.owner ?? 'none'} → ${v.owner || 'none'}, group ${now.group ?? 'none'} → ${v.group || 'none'}${v.limit !== now.limit ? `, owner's line ${v.limit ?? 'all'}` : ''}`);
-                done.cleared.push(...v.cleared);
-                if (v.cleared.length) fix.push([spec, spec.nameOf(thing), v]);
-                if (!v.owner && !v.group) { delete lines[v.asset]; continue; }
-                lines[v.asset] = { ...(v.owner ? { owner: v.owner } : {}), ...(v.group ? { group: v.group } : {}), ...(v.limit !== undefined ? { limit: v.limit } : {}), ...(v.stamp ? { since: v.stamp } : {}) };
+                const asset = `${type}:${spec.nameOf(thing)}`;
+                const was = spec.stored(thing) ?? {};
+                const owner = was.owner && EMAIL.test(low(was.owner)) ? low(was.owner) : '';
+                const group = typeof was.group === 'string' && GROUP.test(was.group) ? was.group : '';
+                const stamp = spec.stamp(thing);
+                const line = lines[asset];
+                const now = line && (line.since ?? undefined) === (stamp ?? undefined) ? line : {};
+                if (!first && (now.owner ?? '') === owner && (now.group ?? '') === group) continue;
+                if (!first) done.caught.push(`${asset}: owner ${now.owner ?? 'none'} → ${owner || 'none'}, group ${now.group ?? 'none'} → ${group || 'none'}`);
+                if (!owner && !group) { delete lines[asset]; continue; }
+                lines[asset] = { ...(owner ? { owner } : {}), ...(group ? { group } : {}), ...(stamp ? { since: stamp } : {}) };
                 if (first) done.taken++;
             }
             imported.add(type);
         }
-        const changed = done.taken || done.caught.length || done.cleared.length || imported.size !== this.#imported.size || this.#mode !== 'registry';
-        if (!changed) return done;
+        if (!done.taken && !done.caught.length && imported.size === this.#imported.size && this.#mode === 'registry') return done;
         try { this.#save(lines, imported); } catch (error) {
             this.#tell('Who owns what could not be written', `${this.#path}: ${error.message}. Each thing's own owner and group are read meanwhile, as before.`);
-            return { taken: 0, caught: [], cleared: [] };
+            return { taken: 0, caught: [] };
         }
-        /* An owner or group cleared: its old field too, so that it is not taken for an older release's change. */
-        for (const [spec, name, v] of fix) for (const c of v.cleared) { try { spec.mirror?.(name, c.includes(': owner ') ? 'owner' : 'group', c.includes(': owner ') ? (v.owner || undefined) : (v.group || undefined)); } catch { /* said below */ } }
         if (done.caught.length) this.#tell('Changes made by an older release were taken in', done.caught.join('; '));
-        if (done.cleared.length) this.#tell('Some owners or groups were no longer there', `Set to none while taking them in: ${done.cleared.join('; ')}.`);
         return done;
     }
     imported(type) { return this.#imported.has(type); }
@@ -214,7 +189,7 @@ export class Ownership {
         }
         const line = this.#lines[asset];
         if (!line || (line.since ?? undefined) !== (spec.stamp(thing) ?? undefined)) return { owner: null, group: null };
-        return { owner: line.owner ?? null, group: line.group ?? null, ...(line.limit !== undefined ? { limit: line.limit } : {}) };
+        return { owner: line.owner ?? null, group: line.group ?? null };
     }
     ownerOf(asset) { return this.record(asset)?.owner ?? null; }
     /* ITS OWNER, FOR A REFUSAL AT THE POINT OF USE (a key delivered, a terminal): as ownerOf, but with a damaged
@@ -248,11 +223,10 @@ export class Ownership {
         if (this.#mode === 'damaged') return '';
         const e = low(email);
         if (!EMAIL.test(e) || !this.thing(asset)) return '';
-        /* 2. Its owner: all its type takes -- but a conversation whose owner's line was narrowed by an administrator
-           (`limit`), or any conversation while the registry is not written yet (as before it), is read from the
-           lines, as it always was. */
-        const rec = this.record(asset);
-        if (rec?.owner === e && !(spec.ownerLine && (rec.limit !== undefined || this.#mode === 'legacy'))) return spec.letters;
+        /* 2. Its owner: all its type takes. A CONVERSATION'S chat and terminal are the exception, in this step: they
+           are its owner's line in the table, as they always were (an administrator may restrict it, a change of
+           role forgets it -- audit 13), written in step with each change of owner. One source, never re-derived. */
+        if (!spec.ownerLine && this.owns(e, asset)) return spec.letters;
         /* 3. The union of its own line and its groups' lines. 4. Else nothing. */
         const got = this.subjectsOf(e).map((s) => this.#grants?.rightsOf(s, asset) ?? '').join('');
         return [...spec.letters].filter((r) => got.includes(r)).join('');
@@ -353,6 +327,22 @@ export class Ownership {
         return out;
     }
 
+    /* WHO WOULD BE GIVEN IT BY THE BACK DOOR: attaching `asset` (at `letters`) to a conversation hands it to every
+       subject besides its owner that reaches that conversation -- by its terminal (x) or through its assistant
+       (w). Those among them that do not have those letters of it already: [{ subject, label }]. */
+    uncovered(conversation, asset, letters) {
+        const conv = `conversation:${conversation}`; const owner = this.ownerOf(conv);
+        const out = [];
+        for (const g of this.#grants?.on(conv) ?? []) {
+            if (!/[xw]/.test(g.rights)) continue;
+            const [kind, name] = split(g.subject);
+            if (kind === 'person' && name === owner) continue;
+            const has = kind === 'person' ? this.rightsOf(name, asset) : (this.#grants?.rightsOf(g.subject, asset) ?? '');
+            if ([...letters].some((r) => !has.includes(r))) out.push({ subject: g.subject, label: kind === 'pairing' ? 'a device' : kind === 'apikey' ? 'an API key' : kind === 'group' ? `group ${name}` : name });
+        }
+        return out;
+    }
+
     /* ---------- changing: one at a time per asset, all or nothing ---------- */
 
     #queued(asset, work) {
@@ -370,25 +360,22 @@ export class Ownership {
     #line(asset, change) {
         const [type, name] = split(asset); const spec = this.#types.get(type); const thing = this.thing(asset);
         const now = this.record(asset);
-        const line = { owner: now.owner, group: now.group, limit: now.limit, ...change };
-        /* A new owner starts with everything: no limit of the one before. */
-        if ('owner' in change && change.owner !== now.owner && !('limit' in change)) line.limit = undefined;
-        const out = { ...(line.owner ? { owner: line.owner } : {}), ...(line.group ? { group: line.group } : {}), ...(line.owner && line.limit !== undefined ? { limit: line.limit } : {}) };
+        const line = { owner: now.owner, group: now.group, ...change };
+        const out = { ...(line.owner ? { owner: line.owner } : {}), ...(line.group ? { group: line.group } : {}) };
         const stamp = spec.stamp(thing); if (stamp && (out.owner || out.group)) out.since = stamp;
         const lines = { ...this.#lines };
         if (out.owner || out.group) lines[asset] = out; else delete lines[asset];
         this.#save(lines, this.#imported);
         /* The old fields, written in step (going back a release reads them); never read here again. */
-        for (const k of Object.keys(change)) { if (k === 'limit') continue; try { spec.mirror?.(name, k, change[k] || undefined); } catch (error) { this.#tell('An old field could not be written', `${asset} ${k}: ${error.message}`); } }
-        /* AND ITS OWNER'S LINE in the table, for a conversation, written in step for one release (going back to the
-           release before reads a member's own conversation from that line alone): taken from the one before, given
-           to a member owner at its limit (everything when none). may() never reads it for its owner. */
-        if (spec.ownerLine) this.#ownerLine(asset, now.owner, out.owner ?? null, out.limit);
+        for (const k of Object.keys(change)) { try { spec.mirror?.(name, k, change[k] || undefined); } catch (error) { this.#tell('An old field could not be written', `${asset} ${k}: ${error.message}`); } }
+        /* AND, FOR A CONVERSATION, ITS OWNER'S LINE: a change of owner takes it from the one before and gives the new
+           member owner everything (as chown always did). */
+        if (spec.ownerLine && 'owner' in change && change.owner !== now.owner) this.#ownerLine(asset, now.owner, out.owner ?? null);
     }
-    #ownerLine(asset, before, owner, limit) {
+    #ownerLine(asset, before, owner, rights = 'rwx') {
         try {
             if (before && before !== owner) this.#grants?.take(`person:${before}`, asset);
-            if (owner && this.#people?.roleOf(owner) === 'member') { const l = limit ?? 'rwx'; if (l) this.#grants?.give(`person:${owner}`, asset, l); else this.#grants?.take(`person:${owner}`, asset); }
+            if (owner && this.#people?.roleOf(owner) === 'member' && rights) this.#grants?.give(`person:${owner}`, asset, rights);
         } catch (error) { this.#tell('An owner\'s line could not be written', `${asset}: ${error.message}`); }
     }
     async #after(asset) {
@@ -427,7 +414,7 @@ export class Ownership {
         const o = low(owner);
         if (!EMAIL.test(o) || !this.thing(asset)) return;
         /* Not written yet: its own old field was written where it was made; its owner's line too, as before. */
-        if (this.#mode !== 'registry') { if (this.#types.get(split(asset)[0])?.ownerLine) this.#ownerLine(asset, null, o, undefined); return; }
+        if (this.#mode !== 'registry') { if (this.#types.get(split(asset)[0])?.ownerLine) this.#ownerLine(asset, null, o); return; }
         this.#line(asset, { owner: o });
     }
     /* A thing that stopped being its owner's by another way (a member's key written over by an administrator). */
@@ -473,17 +460,9 @@ export class Ownership {
             if (!level) throw new Refusal(400, `A ${type} takes these levels: ${spec.levels.map((l) => l.id).join(', ')}.`);
             if (!this.#subjectThere(s)) throw new Refusal(404, s.startsWith('group:') ? 'No such group.' : 'No such account.');
             if (s.startsWith('person:') && this.#people?.roleOf(s.slice(7)) !== 'member') throw new Refusal(409, 'An administrator has everything already.');
-            if (s === `person:${this.ownerOf(asset)}`) {
-                /* A conversation's member owner, from the Members page: its line is its chat and terminal, as always
-                   (a limit in the registry, its line in the table); anything else's owner has everything. */
-                if (!spec.ownerLine) throw new Refusal(409, 'Its owner has everything already.');
-                const before = this.#grants.rightsOf(s, asset);
-                if (this.#mode === 'registry') this.#line(asset, { limit: ordered(level.letters) === 'rwx' ? undefined : ordered(level.letters) });
-                else if (level.letters) this.#grants.give(s, asset, level.letters); else this.#grants.take(s, asset);
-                await this.#after(asset);
-                this.#say(asset, actor, `its owner ${s} ${this.levelOfLetters(type, before)?.id ?? (before || 'none')} → ${level.id}`);
-                return { subject: s, level: level.id, rights: this.#grants.rightsOf(s, asset) };
-            }
+            /* A conversation's owner: its line is its chat and terminal (set like anyone's, from Members too); anything
+               else's owner has everything already. */
+            if (s === `person:${this.ownerOf(asset)}` && !spec.ownerLine) throw new Refusal(409, 'Its owner has everything already.');
             if (s === `group:${this.groupOf(asset)}`) throw new Refusal(409, 'This is its access group: set its level there.');
             if (type === 'conversation' && !confirm) {
                 const exposed = this.exposedBy(split(asset)[1], s, level.letters);
@@ -508,7 +487,8 @@ export class Ownership {
         if (line.archived && line.since === (stamp ?? line.since)) return true;
         /* Its access group's level too: its gifts go with the archive (the table), the group comes back with it. */
         const groupRights = line.group ? (this.#grants?.rightsOf(`group:${line.group}`, asset) ?? '') : '';
-        const lines = { ...this.#lines, [asset]: { ...line, archived: true, ...(stamp ? { since: stamp } : {}), ...(groupRights ? { groupRights } : {}) } };
+        const ownerRights = line.owner && this.#types.get(split(asset)[0])?.ownerLine ? (this.#grants?.rightsOf(`person:${line.owner}`, asset) ?? '') : '';
+        const lines = { ...this.#lines, [asset]: { ...line, archived: true, ...(stamp ? { since: stamp } : {}), ...(groupRights ? { groupRights } : {}), ...(ownerRights ? { ownerRights } : {}) } };
         try { this.#save(lines, this.#imported); return true; } catch (error) { this.#tell('An archived owner could not be kept', `${asset}: ${error.message}`); return false; }
     }
     /* A RECORD MADE IN ITS STORE: the same one coming back keeps what it had; ANOTHER by that name (a new
@@ -521,11 +501,12 @@ export class Ownership {
         const lines = { ...this.#lines };
         let restored = null;
         let groupRights = '';
-        if ((line.since ?? undefined) === (stamp ?? undefined)) { if (!line.archived) return; const { archived: _a, groupRights: g, ...rest } = line; groupRights = g ?? ''; if (rest.owner || rest.group) lines[asset] = rest; else delete lines[asset]; restored = rest; }
+        let ownerRights = '';
+        if ((line.since ?? undefined) === (stamp ?? undefined)) { if (!line.archived) return; const { archived: _a, groupRights: g, ownerRights: o, ...rest } = line; groupRights = g ?? ''; ownerRights = o ?? ''; if (rest.owner || rest.group) lines[asset] = rest; else delete lines[asset]; restored = rest; }
         else { this.#grants?.forgetAsset(asset); delete lines[asset]; }
         try { this.#save(lines, this.#imported); } catch (error) { this.#tell('An old owner could not be cleared', `${asset}: ${error.message}`); return; }
         /* The same one back: its owner's line in the table again (its gifts went with the archive). */
-        if (restored?.owner && this.#types.get(split(asset)[0])?.ownerLine) this.#ownerLine(asset, null, restored.owner, restored.limit);
+        if (restored?.owner && ownerRights && this.#types.get(split(asset)[0])?.ownerLine) this.#ownerLine(asset, null, restored.owner, ownerRights);
         if (restored?.group && groupRights && this.#subjectThere(`group:${restored.group}`)) { try { this.#grants.give(`group:${restored.group}`, asset, groupRights); } catch { /* none then */ } }
     }
     /* A thing removed, of any type: what was given of it, and its line here, go with it -- a thing made again by that
@@ -593,7 +574,7 @@ export class Ownership {
         const entries = on.filter((g) => (g.subject.startsWith('person:') || g.subject.startsWith('group:')) && g.subject !== `person:${rec.owner}` && g.subject !== `group:${rec.group}`)
             .map((g) => ({ subject: g.subject, kind: split(g.subject)[0], name: split(g.subject)[1], level: levelOf(g.rights), rights: g.rights }));
         return {
-            type, name: split(asset)[1], owner: rec.owner, ...(rec.owner && rec.limit !== undefined ? { ownerLevel: levelOf(rec.limit) } : {}), group: rec.group, groupLevel: rec.group ? levelOf(groupRights) : 'none', groupRights,
+            type, name: split(asset)[1], owner: rec.owner, ...(rec.owner && spec.ownerLine && this.#people?.roleOf(rec.owner) === 'member' ? { ownerLevel: levelOf(this.#grants?.rightsOf(`person:${rec.owner}`, asset) ?? '') } : {}), group: rec.group, groupLevel: rec.group ? levelOf(groupRights) : 'none', groupRights,
             entries,
             /* As before (the old routes' answer): the people besides. */
             people: entries.filter((x) => x.kind === 'person').map((x) => ({ email: x.name, rights: x.rights })),

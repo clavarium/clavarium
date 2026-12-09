@@ -40,12 +40,17 @@ export function declareCoreTypes(ownership, { conversations, resources, secrets,
     };
     const isBlocked = (conversation, asset) => blocked.has(pair(conversation, asset));
     const keyNames = () => (secrets?.list?.() ?? []).filter((k) => !k.hostOnly).map((k) => k.name);
+    /* Keys the ceiling looks at: not a short-lived one pasted in a chat (made by the server for that conversation). */
+    const ownKeys = () => (secrets?.list?.() ?? []).filter((k) => !k.hostOnly && !k.ephemeral).map((k) => k.name);
+    /* Folders the ceiling looks at: a FOLDER only -- a repository or a mailbox is not a type of this registry yet, and
+       keeps exactly what it did (no owner, no ceiling). */
+    const folders = () => (resources?.list?.() ?? []).filter((r) => r.type === 'folder');
     const holdersOf = (key) => ((secrets?.list?.() ?? []).find((k) => k.name === key)?.conversations ?? []).map((c) => (typeof c === 'string' ? c : c?.name)).filter(Boolean);
 
     /* THE SHARING CEILING: a member's own conversation never holds more of an asset than its owner may have of it
        (an administrators' conversation: no ceiling). The letters it may hold, or null for no ceiling. */
     const ceiling = (conversation, asset) => {
-        const owner = ownership.ownerOf(`conversation:${conversation}`);
+        const owner = ownership.ownerAtUse(`conversation:${conversation}`);
         return isMember(owner) ? ownership.rightsOf(owner, asset) : null;
     };
     /* A registry that cannot be read: nothing is changed on what cannot be trusted -- members are refused at the point
@@ -55,7 +60,7 @@ export function declareCoreTypes(ownership, { conversations, resources, secrets,
     /* A KEY TAKEN BACK: off every member's own conversation whose owner may no longer use it. */
     const reconcileKeys = async () => {
         if (!trusted()) return;
-        for (const key of keyNames()) {
+        for (const key of ownKeys()) {
             for (const c of holdersOf(key)) {
                 const top = ceiling(c, `secret:${key}`);
                 if (top === null || top.includes('x')) { blocked.delete(pair(c, `secret:${key}`)); continue; }
@@ -72,9 +77,9 @@ export function declareCoreTypes(ownership, { conversations, resources, secrets,
        member still has of it -- written down to read, or detached. Never left writing. */
     const reconcileFolders = async (only) => {
         if (!trusted()) return;
-        for (const r of resources?.list?.() ?? []) {
+        for (const r of folders()) {
             if (only && r.name !== only) continue;
-            const asset = resources.assetOf?.(r) ?? `folder:${r.name}`;
+            const asset = `folder:${r.name}`;
             for (const [c, access] of Object.entries(r.attachments ?? {})) {
                 const top = ceiling(c, `folder:${r.name}`);
                 if (top === null) { blocked.delete(pair(c, asset)); continue; }
@@ -129,15 +134,14 @@ export function declareCoreTypes(ownership, { conversations, resources, secrets,
             { id: 'write', label: 'Write', word: 'set-who-write', letters: 'rw' },
         ],
         group: 'read',
-        find: (name) => resources?.get?.(name),
-        all: () => resources?.list?.() ?? [],
+        find: (name) => { const r = resources?.get?.(name); return r?.type === 'folder' ? r : undefined; },
+        all: () => folders(),
         stamp: (r) => r.createdAt,
         stored: (r) => ({ owner: r.owner, group: r.accessGroup }),
         mirror: (name, field, value) => (field === 'owner' ? resources.setOwner?.(name, value) : resources.setAccessGroup?.(name, value)),
-        only: (r) => (r.type === 'folder' ? '' : 'Only a folder has an owner and a group here.'),
         /* Attached at a level by name: "read" needs r, "write" needs w. */
         attach: { read: 'r', write: 'w' },
-        attachedTo: (name) => Object.entries((resources?.list?.() ?? []).find((r) => r.name === name)?.attachments ?? {}).map(([conversation, access]) => ({ conversation, level: access === 'write' ? 'write' : 'read' })),
+        attachedTo: (name) => Object.entries(folders().find((r) => r.name === name)?.attachments ?? {}).map(([conversation, access]) => ({ conversation, level: access === 'write' ? 'write' : 'read' })),
         reconcile: async (name) => { await reconcileKeys(); await reconcileFolders(name); }, reconcileAll,
     });
 
@@ -159,18 +163,21 @@ export function declareCoreTypes(ownership, { conversations, resources, secrets,
         reconcile: reconcileKeys, reconcileAll,
     });
 
-    /* A KEY AT THE POINT OF USE (secrets.mjs, its delivery): not through a blocked attachment; and only while the
-       conversation's owner may use it -- a damaged registry reads the old field to refuse a member's conversation. */
-    const mayDeliver = (conversation, key) => {
+    /* A KEY AT THE POINT OF USE (secrets.mjs, its delivery): never through a blocked attachment; with a damaged
+       registry, never to a member's conversation (its owner read from the old field); a key pasted in a chat, always,
+       as before. Otherwise as before: what a member no longer may have is taken off by the reconcile, at once. */
+    const mayDeliver = (conversation, key, ephemeral = false) => {
+        if (ephemeral) return true;
         if (isBlocked(conversation, `secret:${key}`)) return false;
+        if (ownership.mode !== 'damaged') return true;
         const owner = ownership.ownerAtUse(`conversation:${conversation}`);
-        return !owner || ownership.may(owner, `secret:${key}`, 'x');
+        return !owner || ownership.isAdmin(owner);
     };
     /* What the ceiling cuts now: [{ conversation, asset, holds, may }] -- said once at a start, before anything is cut. */
     const overCeiling = () => {
         const out = [];
-        for (const key of keyNames()) for (const c of holdersOf(key)) { const top = ceiling(c, `secret:${key}`); if (top !== null && !top.includes('x')) out.push({ conversation: c, asset: `secret:${key}`, holds: 'use', may: 'none' }); }
-        for (const r of resources?.list?.() ?? []) for (const [c, access] of Object.entries(r.attachments ?? {})) {
+        for (const key of ownKeys()) for (const c of holdersOf(key)) { const top = ceiling(c, `secret:${key}`); if (top !== null && !top.includes('x')) out.push({ conversation: c, asset: `secret:${key}`, holds: 'use', may: 'none' }); }
+        for (const r of folders()) for (const [c, access] of Object.entries(r.attachments ?? {})) {
             const top = ceiling(c, `folder:${r.name}`);
             if (top !== null && !(access === 'write' ? top.includes('w') : top.includes('r'))) out.push({ conversation: c, asset: `folder:${r.name}`, holds: access, may: top.includes('r') ? 'read' : 'none' });
         }
@@ -179,8 +186,11 @@ export function declareCoreTypes(ownership, { conversations, resources, secrets,
     /* An administrator attaching something to a member's own conversation, past what its owner may have: refused,
        and said why (never attached then silently taken off). */
     const attachRefusal = (conversation, type, name, level) => {
-        const owner = ownership.ownerOf(`conversation:${conversation}`);
+        const owner = ownership.ownerAtUse(`conversation:${conversation}`);
         if (!isMember(owner)) return '';
+        /* Only what the registry knows: a folder (not a repository nor a mailbox), a key (not a pasted one). */
+        if (type === 'folder' && resources?.get?.(name)?.type !== 'folder') return '';
+        if (type === 'secret' && !ownKeys().includes(name)) return '';
         const letter = ownership.type(type)?.attach?.[level];
         if (!letter) return '';
         return ownership.may(owner, `${type}:${name}`, letter) ? '' : `${conversation} belongs to ${owner}, who was not given ${name}${level === 'write' ? ' to write' : ''}: give it to them first.`;

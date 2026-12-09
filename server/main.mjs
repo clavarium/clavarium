@@ -577,17 +577,24 @@ export async function startHome({ port, host, dataDir, mntDir = dataDir, gitRese
     ownership.useEvents(events);
     if (team) team.assetTypes = assetTypes;
     /* Taken in at every start (the first time, and what an older release changed since): before anything reconciles. */
-    { const done = ownership.importOnce(); if (done.taken || done.caught.length || done.cleared.length) console.log(`ownership: ${done.taken} owners and groups taken in, ${done.caught.length} older changes caught up, ${done.cleared.length} cleared`); }
-    /* What the sharing ceiling will cut (a member's own conversation holding more than its owner may): said once. */
-    { const over = assetTypes.overCeiling(); if (over.length) { const text = over.map((o) => `${o.asset} on ${o.conversation} (${o.holds} → ${o.may})`).join('; '); try { void alerts?.tell?.({ title: 'Some attachments go past their conversation\'s owner', body: `At the next change of access they are brought down to what the owner may have: ${text}. Give it to the owner to keep them.` })?.catch?.(() => {}); } catch { /* said in the log */ } console.error(`access: past the ceiling: ${text}`); } }
+    { const done = ownership.importOnce(); if (done.taken || done.caught.length) console.log(`ownership: ${done.taken} owners and groups taken in, ${done.caught.length} older changes caught up`); }
+    /* What the sharing ceiling will cut (a member's own conversation holding more than its owner may): said once,
+       when the roles can be read -- after the first reading of the accounts (at a start, one account reads as an
+       administrator for everyone). */
+    const sayCeiling = () => {
+        const over = assetTypes.overCeiling(); if (!over.length) return;
+        const text = over.map((o) => `${o.asset} on ${o.conversation} (${o.holds} → ${o.may})`).join('; ');
+        try { void alerts?.tell?.({ title: 'Some attachments go past their conversation\'s owner', body: `At the next change of access they are brought down to what the owner may have (a key is then no longer delivered): ${text}. Give it to the owner to keep them.` })?.catch?.(() => {}); } catch { /* said in the log */ }
+        console.error(`access: past the ceiling: ${text}`);
+    };
     /* A key: its owner is the registry's; a member's key written over by an administrator is no longer its; a key
        gone takes its line; and a key reaches a machine only while the conversation's owner may use it. */
-    secrets.owned = (name) => ownership.ownerOf(`secret:${name}`) ?? undefined;
+    secrets.owned = (name) => ownership.ownerAtUse(`secret:${name}`) ?? undefined;
     secrets.disowned = (name) => ownership.disown(`secret:${name}`);
     secrets.gone = (name) => ownership.removed(`secret:${name}`);
     /* Refused, too, when its attachment is blocked (a reconcile that failed), or its owner cannot be trusted (a damaged
        registry: a member's conversation gets none). */
-    secrets.mayDeliver = (conversation, name) => assetTypes.mayDeliver(conversation, name);
+    secrets.mayDeliver = (conversation, name, ephemeral) => assetTypes.mayDeliver(conversation, name, ephemeral);
     /* Why Parley is not in a machine, said once in the log, not at each opening. */
     const parleySaid = new Map();
     /* ITS HEARTBEAT (beat.mjs): with CLAVARIUM_BEAT=health, its health read from its work folder instead of
@@ -1013,7 +1020,7 @@ export async function startHome({ port, host, dataDir, mntDir = dataDir, gitRese
     const meshcentral = new MeshCentral({ host: asHost, said: (text) => events.add({ kind: 'server', text }) });
     if (team) {
         team.useAlerts(alerts);
-        void team.refresh().catch((error) => console.error(`operators: ${error.message}`));
+        void team.refresh().then(() => sayCeiling(), (error) => console.error(`operators: ${error.message}`));
         const watching = setInterval(() => { void team.watch().catch(() => {}); }, 60_000); watching.unref?.();
     }
     const speechLog = (line) => events.add({ kind: 'server', text: line });

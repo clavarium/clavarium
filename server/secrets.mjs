@@ -102,10 +102,10 @@ export class Secrets {
     #expired(s) { return s.expiresAt ? Date.parse(s.expiresAt) <= this.#now().getTime() : (Boolean(s.expires) && daysTo(s.expires, this.#now()) <= 0); }
     #users(name) { return this.#grants.on(`secret:${name}`).filter((g) => g.subject.startsWith('conversation:')).map((g) => g.subject.slice('conversation:'.length)); }
     /* What is delivered to this conversation: handed, and not expired. */
-    #given(conversation) { return this.#store.all().filter((s) => !s.hostOnly && this.#handed(conversation, s.name) && !this.#expired(s) && this.#mayDeliver(conversation, s.name)); }
+    #given(conversation) { return this.#store.all().filter((s) => !s.hostOnly && this.#handed(conversation, s.name) && !this.#expired(s) && this.#mayDeliver(conversation, s.name, s.ephemeral === true)); }
     /* AT THE POINT OF USE (#431): a key reaches a machine only while the conversation's owner may still use it
        (ownership.mjs, may); a key a member lost is never delivered, even before it is taken off. */
-    #mayDeliver(conversation, name) { try { return this.mayDeliver(conversation, name) !== false; } catch { return false; } }
+    #mayDeliver(conversation, name, ephemeral) { try { return this.mayDeliver(conversation, name, ephemeral) !== false; } catch { return false; } }
     mayDeliver = () => true;
 
     /* Names, where they are attached, the expiry. Never a value. `days`: whole

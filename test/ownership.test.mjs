@@ -39,7 +39,7 @@ function stores(grants, { conversations = [], folders = [], keys = [] } = {}) {
         },
         secrets: {
             record: (n) => { const k = sec.get(n); return k ? { name: k.name, owner: k.owner, accessGroup: k.accessGroup, createdAt: k.createdAt } : undefined; },
-            list: () => [...sec.values()].map((k) => ({ name: k.name, conversations: grants.on(`secret:${k.name}`).filter((g) => g.subject.startsWith('conversation:')).map((g) => g.subject.slice(13)) })),
+            list: () => [...sec.values()].map((k) => ({ name: k.name, ...(k.ephemeral ? { ephemeral: true } : {}), conversations: grants.on(`secret:${k.name}`).filter((g) => g.subject.startsWith('conversation:')).map((g) => g.subject.slice(13)) })),
             setOwner: (n, v) => patch(sec, n, 'owner', v), setAccessGroup: (n, v) => patch(sec, n, 'accessGroup', v),
             attach: (c, n, on) => (on ? grants.give(`conversation:${c}`, `secret:${n}`, 'x') : grants.take(`conversation:${c}`, `secret:${n}`)),
             deliver: async () => {},
@@ -144,7 +144,7 @@ test('"m" is never given to a person, a group, a conversation or a device; it st
     assert.equal(g.give('apikey:11111111-2222-4333-8444-555555555555', 'conversation:den', 'm'), 'rwm');
 });
 
-test('the import: once, stamped; a second run changes nothing; an owner or group no longer there is none; nothing is taken from the table', (t) => {
+test('the import: once, stamped; a second run changes nothing; an owner or group no longer there is kept and gives nothing; nothing is taken from the table', (t) => {
     const h = home(t, { data: {
         conversations: [{ name: 'den', owner: KID, accessGroup: 'family' }, { name: 'attic', owner: 'gone@example.com' }, { name: 'hall', accessGroup: 'ghosts' }],
         folders: [{ name: 'photos', owner: AUNT }], keys: [{ name: 'MODEL_KEY', accessGroup: 'family' }] } });
@@ -153,18 +153,18 @@ test('the import: once, stamped; a second run changes nothing; an owner or group
     h.grants.give(`person:${AUNT}`, 'conversation:den', 'r');
     h.grants.give('group:family', 'secret:MODEL_KEY', 'x');
     const done = h.own.importOnce();
-    assert.equal(done.taken, 3, 'den, photos, MODEL_KEY: attic and hall keep nothing that is still there');
-    assert.equal(done.cleared.length, 2);
+    assert.equal(done.taken, 5, 'nothing cleared at a start');
     assert.deepEqual(h.grants.on('conversation:den').map((g) => g.subject).sort(), ['group:family', `person:${AUNT}`, `person:${KID}`], 'the owner\'s line kept: going back reads it');
     const file = JSON.parse(readFileSync(join(h.dir, 'ownership.json'), 'utf8'));
     assert.equal(file.version, 1);
     assert.deepEqual(file.imported, ['conversation', 'folder', 'secret']);
     assert.deepEqual(file.assets['conversation:den'], { owner: KID, group: 'family', since: T0 });
-    assert.equal(file.assets['conversation:attic'], undefined, 'an owner no longer there: none');
-    assert.equal(h.own.ownerOf('conversation:attic'), null);
-    assert.equal(h.own.groupOf('conversation:hall'), null);
+    assert.equal(h.own.ownerOf('conversation:attic'), 'gone@example.com', 'kept: an account gone gives nothing');
+    assert.equal(h.own.rightsOf('gone@example.com', 'conversation:attic'), '');
+    assert.equal(h.own.groupOf('conversation:hall'), 'ghosts');
+    assert.equal(h.own.may(KID, 'conversation:hall', 'r'), false, 'a group that is not there gives nobody anything');
     const before = readFileSync(join(h.dir, 'ownership.json'), 'utf8');
-    assert.deepEqual(h.own.importOnce(), { taken: 0, caught: [], cleared: [] });
+    assert.deepEqual(h.own.importOnce(), { taken: 0, caught: [] });
     /* A new start reads it, imports nothing. */
     const again = new Ownership({ path: join(h.dir, 'ownership.json'), grants: h.grants, people: h.people, accounts: () => ACCOUNTS.map((email) => ({ email })) });
     declareCoreTypes(again, { ...h, people: h.people });
@@ -235,8 +235,7 @@ test('on the shape of the real data: for every person, every asset and every let
     const assets = [...h.conversations.list().map((c) => `conversation:${c.name}`), ...h.resources.list().map((r) => `folder:${r.name}`), ...[...h.secrets.raw.keys()].map((k) => `secret:${k}`)];
     const before = {};
     for (const who of ACCOUNTS) for (const a of assets) for (const l of 'rwx') before[`${who} ${a} ${l}`] = oldMay(h, who, a, l);
-    const done = h.own.importOnce();
-    assert.equal(done.cleared.length, 0);
+    h.own.importOnce();
     for (const who of ACCOUNTS) for (const a of assets) for (const l of 'rwx') {
         const type = a.split(':')[0];
         if (!TYPES[type].includes(l)) continue;
@@ -542,7 +541,7 @@ test('audit 1: what an older release changed since the last start is taken in at
     const again = new Ownership({ path: join(h.dir, 'ownership.json'), grants: h.grants, people: h.people, accounts: () => ACCOUNTS.map((email) => ({ email })), tell: (a, b) => told.push(`${a}: ${b}`) });
     const types = declareCoreTypes(again, { conversations: h.conversations, resources: h.resources, secrets: h.secrets, people: h.people, grants: h.grants });
     const done = again.importOnce();
-    assert.equal(done.caught.length, 4);
+    assert.equal(done.caught.length, 3, 'a folder, a key, a chown (the restriction is its owner\'s line, read as it is)');
     assert.match(told.join('\n'), /older release/);
     assert.equal(again.ownerOf('folder:docs'), KID);
     assert.equal(again.ownerOf('secret:MY_KEY'), KID);
@@ -553,4 +552,74 @@ test('audit 1: what an older release changed since the last start is taken in at
     assert.equal(h.resources.raw.get('docs').attachments.mine, 'write', 'nothing detached');
     assert.deepEqual(h.secrets.list().find((k) => k.name === 'MY_KEY').conversations, ['mine']);
     assert.deepEqual(again.importOnce().caught, [], 'once');
+});
+
+/* AUDIT 2 (#431, 09-12). */
+test('audit 2: a start never clears anything -- an owner or group unknown then (people.json damaged, an account not listed yet) is kept, its old field too', (t) => {
+    const h = home(t, { data: { conversations: [{ name: 'c', accessGroup: 'team' }], folders: [{ name: 'docs', owner: 'someone@example.com' }], keys: [] } });
+    h.own.importOnce();
+    assert.equal(h.own.ownerOf('folder:docs'), 'someone@example.com');
+    assert.equal(h.own.groupOf('conversation:c'), 'team');
+    /* people.json gone bad, then a new start. */
+    writeFileSync(join(h.dir, 'people.json'), 'broken');
+    const people = new People({ path: join(h.dir, 'people.json'), accounts: () => [{ email: ADMIN }] });
+    const again = new Ownership({ path: join(h.dir, 'ownership.json'), grants: h.grants, people, accounts: () => [{ email: ADMIN }], tell: () => {} });
+    declareCoreTypes(again, { conversations: h.conversations, resources: h.resources, secrets: h.secrets, people, grants: h.grants });
+    assert.deepEqual(again.importOnce().caught, []);
+    assert.equal(again.ownerOf('folder:docs'), 'someone@example.com');
+    assert.equal(again.groupOf('conversation:c'), 'team');
+    assert.equal(h.resources.raw.get('docs').owner, 'someone@example.com', 'its old field untouched');
+    assert.equal(h.conversations.raw.get('c').accessGroup, 'team');
+});
+
+test('audit 2: the owner\'s own line is the one source of its chat and terminal -- kept across restarts on one- and many-operator installs; a role change keeps audit 13', async (t) => {
+    for (const install of ['one operator', 'several operators']) for (const roleChange of [false, true]) {
+        const h = home(t, { data: { conversations: [{ name: 'mine', owner: KID }], folders: [], keys: [] } });
+        h.grants.give(`person:${KID}`, 'conversation:mine', 'rwx');
+        h.own.importOnce();
+        /* An administrator restricts the kid to read only on its own conversation (Members page). */
+        await h.own.setEntry('conversation:mine', `person:${KID}`, 'read', { actor: ADMIN });
+        assert.equal(h.own.rightsOf(KID, 'conversation:mine'), 'r');
+        if (roleChange) { h.people.setRole(KID, 'admin'); h.grants.forgetSubject(`person:${KID}`); h.people.setRole(KID, 'member'); }
+        /* A new start: at first, only the accounts the server was installed with are known. */
+        const atStart = install === 'one operator' ? [{ email: ADMIN }] : ACCOUNTS.map((email) => ({ email }));
+        let list = atStart;
+        const people = new People({ path: join(h.dir, 'people.json'), accounts: () => list });
+        const again = new Ownership({ path: join(h.dir, 'ownership.json'), grants: h.grants, people, accounts: () => list, tell: () => {} });
+        declareCoreTypes(again, { conversations: h.conversations, resources: h.resources, secrets: h.secrets, people, grants: h.grants });
+        again.importOnce();
+        list = ACCOUNTS.map((email) => ({ email }));   /* the host's list read */
+        const want = roleChange ? '' : 'r';
+        assert.equal(again.rightsOf(KID, 'conversation:mine'), want, `${install}, role change ${roleChange}`);
+        assert.equal(again.owns(KID, 'conversation:mine'), true, 'still its owner for its settings');
+        assert.equal(h.grants.rightsOf(`person:${KID}`, 'conversation:mine'), want, 'the line a going back reads');
+    }
+});
+
+test('audit 2: a key pasted in the chat of a member\'s conversation is delivered and never taken off; a repository or a mailbox keeps what it did (no ceiling)', async (t) => {
+    const h = home(t, { data: { conversations: [{ name: 'mine', owner: KID }], folders: [{ name: 'site', type: 'git', attachments: { mine: 'read' } }, { name: 'news', type: 'mailbox', attachments: { mine: 'read' } }], keys: [{ name: 'EPH_ABC', ephemeral: true }] } });
+    h.grants.give(`person:${KID}`, 'conversation:mine', 'rwx');
+    h.own.importOnce();
+    h.secrets.attach('mine', 'EPH_ABC', true);
+    assert.equal(h.mayDeliver('mine', 'EPH_ABC', true), true);
+    await h.reconcileAll();
+    assert.deepEqual(h.secrets.list().find((k) => k.name === 'EPH_ABC').conversations, ['mine']);
+    assert.equal(h.resources.raw.get('site').attachments.mine, 'read');
+    assert.equal(h.resources.raw.get('news').attachments.mine, 'read');
+    assert.deepEqual(h.overCeiling(), []);
+    assert.equal(h.attachRefusal('mine', 'folder', 'site', 'read'), '');
+});
+
+test('audit 2: a key an administrator attached to a member\'s conversation is still delivered until a reconcile takes it off, as the alert says', (t) => {
+    const h = home(t, { data: { conversations: [{ name: 'mine', owner: KID }], folders: [], keys: [{ name: 'OPENAI_KEY' }] } });
+    h.own.importOnce();
+    h.secrets.attach('mine', 'OPENAI_KEY', true);
+    assert.equal(h.mayDeliver('mine', 'OPENAI_KEY', false), true);
+    assert.deepEqual(h.overCeiling().map((o) => o.asset), ['secret:OPENAI_KEY'], 'said at the start');
+});
+
+test('audit 2: the ceiling\'s alert is said after the accounts are first read (main.mjs), not before', () => {
+    const main = readFileSync(new URL('../server/main.mjs', import.meta.url), 'utf8');
+    assert.match(main, /team\.refresh\(\)\.then\(\(\) => sayCeiling\(\)/);
+    assert.equal(/overCeiling\(\)[^\n]*\n[^\n]*importOnce/.test(main), false);
 });
