@@ -5183,6 +5183,33 @@
         let sending = false; let checking = false;
         let sure = '';
         let reposDone = 0; let reading = true; const notLookedBy = new Map();
+        /* A SEND STILL UNDER WAY (started here before, the page left and came back): the server says it (`sending`,
+           gitkeeper.mjs); its row says "Sending…" and the page joins it until it ends, then says what became of it. */
+        const joining = new Map();
+        const flightKey = (name, head, target) => `${name}\n${head ?? ''}\n${target ?? ''}`;
+        const sentText = (sent) => (sent.already ? `✓ Already in ${sent.branch}` : sent.commits > 0 ? `✓ Sent to ${sent.branch}` : `✓ Made ${sent.branch}`);
+        const inFlight = (name, list) => {
+            for (const s of Array.isArray(list) ? list : []) {
+                const key = flightKey(name, s.head, s.target);
+                for (const r of rows) if (r.name === name && r.out?.head === s.head && (r.out?.target ?? '') === (s.target ?? '')) r.sending = true;
+                if (joining.has(key)) continue;
+                joining.set(key, (async () => {
+                    let result = null;
+                    try {
+                        let sent;
+                        do { sent = await post(`${API}/git/${name}/push`, { head: s.head, target: s.target, join: true }); } while (sent?.status === 'sending');
+                        if (sent?.status !== 'gone') result = { ok: true, text: sentText(sent) };
+                    } catch (error) { result = { ok: false, text: /^Not sent/.test(error.message) ? error.message : `Not sent: ${error.message}` }; }
+                    joining.delete(key);
+                    for (const r of rows) if (r.name === name && r.out?.head === s.head && (r.out?.target ?? '') === (s.target ?? '')) { r.sending = false; if (result) r.sent = result; }
+                    paint();
+                    await readRepo(name).catch(() => {});
+                    /* What went is unticked, as after a send from here: nothing is offered again for what is done. */
+                    if (result?.ok) { for (const r of rows) if (r.name === name && r.out?.head === s.head) r.picked = false; paint(); }
+                })());
+            }
+            paint();
+        };
         /* Known rows not read yet, or whose branch moved since, stay in sight until their read says. */
         const shownRow = (r) => filter === 'all' || kindOfRow(r.out) === filter || unread(r.out) || (r.known && (!r.out || r.out.state === 'unknown'));
         const picked = () => rows.filter((r) => r.picked && !r.known && r.out?.state === 'ahead' && shownRow(r));
@@ -5475,7 +5502,7 @@
                             : { head: r.out.head, target: r.out.target, join: true });
                         if (sent?.status !== 'sending') break;
                     }
-                    r.sent = { ok: true, text: sent.already ? `✓ Already in ${sent.branch}` : sent.commits > 0 ? `✓ Sent to ${sent.branch}` : `✓ Made ${sent.branch}` };
+                    r.sent = { ok: true, text: sentText(sent) };
                 } catch (error) { r.sent = { ok: false, text: /^Not sent/.test(error.message) ? error.message : `Not sent: ${error.message}` }; }
                 r.sending = false; paint();
             }
@@ -5517,7 +5544,10 @@
                 const known = before.filter((x) => x.branch);
                 fresh = (known.length && unread(out) ? known : [{ name, branch: '' }]).map((x) => ({ name, out: { ...out, branch: x.branch || null }, keep, branch: x.branch, target: '', picked: false, check: null, sent: x.sent ?? null, known: false }));
             }
+            /* One still being joined keeps saying so on its new row. */
+            for (const r of fresh) if (joining.has(flightKey(name, r.out?.head, r.out?.target))) r.sending = true;
             rows.splice(at < 0 ? rows.length : at, before.length, ...fresh);
+            inFlight(name, all.sending);
             paint();
         }
         /* AT ONCE: what is known here (the agent's branches as last read, the remote's as last fetched, the last review
@@ -5533,6 +5563,7 @@
                 if (x !== list[0] && x.state !== 'ahead' && x.state !== 'unknown') continue;
                 rows.push({ name, out, keep: null, branch: x.branch, target: x.target, picked: false, check: null, sent: null, movedAt: x.movedAt, known: true, asOf: x.state === 'unknown' ? k.readAt : (k.fetchedAt ?? x.lookedAt) });
             }
+            inFlight(name, k?.sending);
         }
         paint();
         /* THEN, IN THE BACKGROUND: each repository's branches listed, those that moved read again, a few at a time; its rows replaced as it comes. */
@@ -11255,6 +11286,9 @@
         /* Before Send is shown, the checks run in the machine: their result
            is shown, and Send waits for them (it is refused without them only
            if the owner asked for that). */
+        /* A send of this very commit to this branch still under way (started before, the page came back): said, and
+           joined until it ends. */
+        if (!commit && (out.sending ?? []).some((x) => x.head === gitHead && (x.target ?? '') === (gitTarget ?? ''))) { void gitJoin(name, gitHead, gitTarget); return; }
         if (!commit && out.state === 'ahead') await runChecks();
         else if (!commit) {
             /* Nothing to send now: the last checks kept for this branch and target, as they were. */
@@ -11320,21 +11354,33 @@
     const lookAtNew = () => { const wanted = $('gitview-newbranch').value.trim(); if (!wanted) return; gitAsked = wanted; void paintGit(); };
     $('gitview-newbranch-go').addEventListener('click', lookAtNew);
     $('gitview-newbranch').addEventListener('keydown', (event) => { if (event.key === 'Enter') { event.preventDefault(); lookAtNew(); } });
+    /* SENT IN THE BACKGROUND (gitkeeper.mjs): while it says "sending" the page asks again (join) until it ends. */
+    const gitSaid = (sent) => (sent.already ? `Already on the remote: ${sent.branch} has this commit.` : sent.commits > 0 ? `Sent: ${sent.commits} commit${sent.commits > 1 ? 's' : ''} to ${sent.branch}${sent.made ? ' (a new branch)' : ''}.` : `Made the branch ${sent.branch} on the remote.`);
+    let gitJoining = '';
+    async function gitJoin(name, head, target, first = null) {
+        const key = `${name}\n${head}\n${target ?? ''}`;
+        if (gitJoining === key && !first) return;
+        gitJoining = key;
+        const button = $('gitview-push');
+        button.hidden = false; button.disabled = true; button.textContent = uiSaid('set-git-sending', 'Sending…');
+        $('gitview-error').hidden = true;
+        try {
+            let sent = first ? await post(`${API}/git/${name}/push`, first) : { status: 'sending' };
+            while (sent?.status === 'sending') sent = await post(`${API}/git/${name}/push`, { head, target, join: true });
+            gitJoining = '';
+            if (gitShown !== name) return;
+            await paintGit();
+            if (sent?.status !== 'gone') $('gitview-state').textContent = `${gitSaid(sent)}${sent.note ? ` ${sent.note}` : ''} ${$('gitview-state').textContent}`;
+        } catch (error) { gitJoining = ''; $('gitview-error').textContent = error.message; $('gitview-error').hidden = false; }
+        button.disabled = false;
+    }
     $('gitview-push').addEventListener('click', async () => {
         const button = $('gitview-push');
         /* Two clicks: what leaves cannot be called back. Three when the page
            could not show it all (over 100 commits, or changes cut short). */
         if (!button.dataset.sure) { button.dataset.sure = 'yes'; button.textContent = `Yes, send to ${gitTarget}: this cannot be undone`; return; }
         if (gitConfirm && button.dataset.sure === 'yes') { button.dataset.sure = 'all'; button.textContent = `Not all of it could be shown here: send it all to ${gitTarget} anyway`; return; }
-        button.disabled = true; $('gitview-error').hidden = true;
-        try {
-            const sent = await post(`${API}/git/${gitShown}/push`, { head: gitHead, target: gitTarget, ...(gitConfirm ? { sure: true } : {}) });
-            await paintGit();
-            const said = sent.already ? `Already on the remote: ${sent.branch} has this commit.` : sent.commits > 0 ? `Sent: ${sent.commits} commit${sent.commits > 1 ? 's' : ''} to ${sent.branch}${sent.made ? ' (a new branch)' : ''}.` : `Made the branch ${sent.branch} on the remote.`;
-            $('gitview-state').textContent = `${said}${sent.note ? ` ${sent.note}` : ''} ${$('gitview-state').textContent}`;
-        }
-        catch (error) { $('gitview-error').textContent = error.message; $('gitview-error').hidden = false; }
-        button.disabled = false;
+        await gitJoin(gitShown, gitHead, gitTarget, { head: gitHead, target: gitTarget, ...(gitConfirm ? { sure: true } : {}) });
     });
     $('gitview-refresh').addEventListener('click', async () => {
         const button = $('gitview-refresh'); button.disabled = true; $('gitview-origin-state').textContent = 'Fetching the origin...';

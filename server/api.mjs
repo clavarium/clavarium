@@ -759,8 +759,11 @@ export async function handleApi(request, response, conversations, headers, resou
             const drawn = /^\/api\/git\/([a-z0-9-]{1,32})\/(graph|commit)$/.exec(pathname);
             if (drawn && gitReview) return send(200, drawn[2] === 'graph' ? await gitReview.graph(drawn[1]) : await gitReview.commit(drawn[1], query.get('id'), query.get('base'))), true;
             if (repo && repo[2] === '/keep' && gitKeeper) return send(200, gitKeeper.about(repo[1])), true;
-            if (repo && repo[2] === '/known' && gitReview) return send(200, await gitReview.known(repo[1])), true;
-            if (repo && repo[2] === '/outgoing-all' && gitReview) return send(200, await gitReview.outgoingAll(repo[1])), true;
+            /* With what is being sent now (gitkeeper.mjs): a page that left and came back says it, and joins it. */
+            const inFlight = (x) => (x && typeof x === 'object' && !Array.isArray(x) && gitKeeper?.sending ? { ...x, sending: gitKeeper.sending(repo[1]) } : x);
+            if (repo && repo[2] === '/known' && gitReview) return send(200, inFlight(await gitReview.known(repo[1]))), true;
+            if (repo && repo[2] === '/outgoing-all' && gitReview) return send(200, inFlight(await gitReview.outgoingAll(repo[1]))), true;
+            if (repo && repo[2] === '/outgoing' && gitReview) return send(200, inFlight(await gitReview.outgoing(repo[1], { target: query.get('target') ?? undefined, branch: query.get('branch') ?? undefined }))), true;
             if (repo && gitReview) return send(200, repo[2] ? await gitReview.outgoing(repo[1], { target: query.get('target') ?? undefined, branch: query.get('branch') ?? undefined }) : gitReview.settings(repo[1])), true;
             const watched = /^\/api\/conversations\/([^/]+)\/signin$/.exec(pathname);
             if (watched && signin) {

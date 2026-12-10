@@ -594,8 +594,10 @@ export class GitKeeper {
         const r = this.#repository(name);
         const key = `${r.name}\n${body?.head ?? ''}\n${body?.target ?? ''}`;
         let entry = this.#sending.get(key);
+        /* Joined (a page that came back to it): never a new send -- one gone long ago is said so. */
+        if (!entry && body?.join === true) return { status: 'gone' };
         if (!entry || (entry.done && body?.join !== true)) {
-            const made = { done: false, result: undefined, error: undefined };
+            const made = { done: false, result: undefined, error: undefined, head: String(body?.head ?? ''), target: String(body?.target ?? ''), since: new Date(this.#now()).toISOString() };
             made.run = this.#doSend(r.name, body)
                 .then((result) => { made.result = result; }, (error) => { made.error = error; })
                 .finally(() => { made.done = true; setTimeout(() => { if (this.#sending.get(key) === made) this.#sending.delete(key); }, SENDING_KEEP_MS).unref?.(); });
@@ -606,6 +608,13 @@ export class GitKeeper {
         if (!entry.done) return { status: 'sending' };
         if (entry.error) throw entry.error;
         return entry.result;
+    }
+    /* WHAT IS BEING SENT NOW for one repository (a page that left and came back says it, and joins it):
+       [{ head, target, since }]. */
+    sending(name) {
+        const out = [];
+        for (const [key, e] of this.#sending) if (key.startsWith(`${name}\n`) && !e.done) out.push({ head: e.head, target: e.target, since: e.since });
+        return out;
     }
     async #doSend(name, body) {
         const r = this.#repository(name);

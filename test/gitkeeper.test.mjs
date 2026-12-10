@@ -918,6 +918,25 @@ test('a slow send waits a moment, says it is still sending, then gives the resul
     assert.equal(done.ok, true);
 });
 
+test('a send under way is listed (head, branch, since) for a page that left and comes back; joining never starts a new one', async (t) => {
+    let release;
+    const held = new Promise((r) => { release = r; });
+    const b = await bench(t, { wrap: async (argv, options, run) => { if (argv.includes('push')) await held; return run(argv, options); } });
+    git(b.work, 'checkout', '--quiet', 'main');
+    const head = b.commit('slow.txt', 'slow\n', 'slow');
+    await b.review.outgoing('site');
+    assert.deepEqual(b.keeper.sending('site'), [], 'nothing under way');
+    assert.equal((await b.keeper.send('site', { head: 'f'.repeat(40), target: 'main', join: true })).status, 'gone', 'nothing to join: never a new send');
+    assert.equal((await b.keeper.send('site', { head, target: 'main', wait: 10 })).status, 'sending');
+    const listed = b.keeper.sending('site');
+    assert.deepEqual(listed.map((x) => [x.head, x.target]), [[head, 'main']]);
+    assert.ok(Date.parse(listed[0].since) > 0, 'since when');
+    assert.deepEqual(b.keeper.sending('other'), [], 'another repository: none');
+    release();
+    assert.equal((await b.keeper.send('site', { head, target: 'main', join: true })).branch, 'main');
+    assert.deepEqual(b.keeper.sending('site'), [], 'done: no longer under way');
+});
+
 test('Send from the page, refused by a hook of the remote: the agent is told what the hook said', async (t) => {
     const b = await bench(t, { checks: () => 'passed' });
     writeFileSync(join(b.remote, 'hooks', 'pre-receive'), '#!/bin/sh\necho "Commit messages must name a ticket." >&2\nexit 1\n');
