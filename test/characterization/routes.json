@@ -826,5 +826,125 @@
  {
   "method": "POST",
   "path": "/api/ext/mcp"
+ },
+ {
+  "method": "GET",
+  "path": "/api/boxes"
+ },
+ {
+  "method": "POST",
+  "path": "/api/boxes/code"
+ },
+ {
+  "method": "POST",
+  "path": "/api/boxes/<id>/rename"
+ },
+ {
+  "method": "POST",
+  "path": "/api/boxes/<id>/move"
+ },
+ {
+  "method": "POST",
+  "path": "/api/boxes/<id>/place"
+ },
+ {
+  "method": "POST",
+  "path": "/api/boxes/<id>/zone"
+ },
+ {
+  "method": "POST",
+  "path": "/api/boxes/<id>/test-sound"
+ },
+ {
+  "method": "POST",
+  "path": "/api/boxes/<id>/test-mic"
+ },
+ {
+  "method": "POST",
+  "path": "/api/boxes/<id>/test-result"
+ },
+ {
+  "method": "POST",
+  "path": "/api/boxes/<id>/revoke"
+ },
+ {
+  "method": "POST",
+  "path": "/api/boxes/<id>/volume"
+ },
+ {
+  "method": "POST",
+  "path": "/api/boxes/<id>/wifi-scan"
+ },
+ {
+  "method": "POST",
+  "path": "/api/boxes/<id>/wifi-join"
+ },
+ {
+  "method": "POST",
+  "path": "/api/boxes/<id>/wifi-known"
+ },
+ {
+  "method": "POST",
+  "path": "/api/boxes/<id>/wifi-forget"
+ },
+ {
+  "method": "POST",
+  "path": "/api/boxes/<id>/alert"
+ },
+ {
+  "method": "POST",
+  "path": "/api/boxes/<id>/reboot"
+ },
+ {
+  "method": "GET",
+  "path": "/api/boxes/<id>/wake"
+ },
+ {
+  "method": "POST",
+  "path": "/api/boxes/<id>/wake-mode"
+ },
+ {
+  "method": "POST",
+  "path": "/api/boxes/<id>/wake-erase"
+ },
+ {
+  "method": "POST",
+  "path": "/api/boxes/<id>/wake-improve"
+ },
+ {
+  "method": "GET",
+  "path": "/api/boxes/<id>/collect"
+ },
+ {
+  "method": "POST",
+  "path": "/api/boxes/<id>/collect"
+ },
+ {
+  "method": "GET",
+  "path": "/api/boxes/collect-export?tag=radio&day=YYYY-MM-DD"
+ },
+ {
+  "method": "POST",
+  "path": "/api/tether/level"
+ },
+ {
+  "method": "POST",
+  "path": "/api/tether/allow"
+ },
+ {
+  "method": "POST",
+  "path": "/api/tether/unallow"
+ },
+ {
+  "method": "POST",
+  "path": "/api/tether/decide"
+ },
+ {
+  "method": "POST",
+  "path": "/api/tether/remove-target"
+ },
+ {
+  "method": "GET",
+  "path": "/api/tether"
  }
 ]

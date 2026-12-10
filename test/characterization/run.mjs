@@ -15,7 +15,8 @@ const ACTORS = { admin: ADMIN, owner: OWNER, reader: READER, writer: WRITER, not
 const routes = JSON.parse(readFileSync(routesFile, 'utf8'));
 const DANGER = /update|vm-manager\/restart|server\/restart|reboot|shutdown|certificate|relay|wifi|meshcentral|network|platform/;
 
-const BODY = { name: 'x', label: 'x', title: 'Renamed', text: 'hello', resource: 'photos', access: 'read', secret: 'KEY_A', attached: true, conversation: 'family', chat: 'read', terminal: false, level: 'read', subject: `person:${READER}`, group: 'fam', on: true, op: 'lists', args: {}, to: [], people: [READER] };
+const BOXID = 'cccccccc-dddd-4eee-8fff-000000000000';
+const BODY = { target: 'slack', agent: 'conversation:family', name: 'x', label: 'x', title: 'Renamed', text: 'hello', resource: 'photos', access: 'read', secret: 'KEY_A', attached: true, conversation: 'family', chat: 'read', terminal: false, level: 'read', subject: `person:${READER}`, group: 'fam', on: true, op: 'lists', args: {}, to: [], people: [READER] };
 
 async function bench() {
     const dir = mkdtempSync(join(tmpdir(), 'clv-char-'));
@@ -25,6 +26,9 @@ async function bench() {
     for (const f of ['photos', 'notes']) mkdirSync(join(dir, 'resources', f), { recursive: true });
     writeFileSync(join(dir, 'resources', 'photos', 'a.txt'), 'a');
     writeFileSync(join(dir, 'resources.json'), JSON.stringify([{ name: 'photos', type: 'folder', attachments: { family: 'read' } }, { name: 'notes', type: 'folder', owner: OWNER, attachments: { mine: 'write' } }]));
+    writeFileSync(join(dir, 'boxes.json'), JSON.stringify([{ id: BOXID, name: 'Kitchen', conversation: null, keyHash: '00', createdAt: '2026-11-01T10:00:00.000Z' }]));
+    mkdirSync(join(dir, 'tether'), { recursive: true });
+    writeFileSync(join(dir, 'tether', 'state.json'), JSON.stringify({ v: 1, targets: { slack: { id: 'slack', title: 'Slack', kind: 'mcp', connector: 'mcp', config: { url: 'https://mcp.example.com' }, grants: {}, createdAt: '2026-11-01T10:00:00.000Z' } } }));
     writeFileSync(join(dir, 'people.json'), JSON.stringify({ admins: [ADMIN], members: [OWNER, READER, WRITER, NONE], groups: { fam: [READER, WRITER] }, quotas: { [OWNER]: { mb: 4096, diskGb: 40, cpus: 4 } } }));
     const server = await startHome({ port: 0, host: ['true'], dataDir: dir, operators: [ADMIN, OWNER, READER, WRITER, NONE], publicOrigin: ORIGIN });
     const base = `http://127.0.0.1:${server.address().port}`;
@@ -42,6 +46,9 @@ async function bench() {
     await call(ADMIN, 'POST', `/api/operators/${encodeURIComponent(OWNER)}/give`, { body: { conversation: 'mine', chat: 'write', terminal: true, confirm: true } });
     await call(ADMIN, 'POST', '/api/resources/photos/person', { body: { email: READER, access: 'read' } });
     await call(ADMIN, 'POST', '/api/resources/photos/person', { body: { email: WRITER, access: 'write' } });
+    /* The owner member owns the voice box and the Tether access. */
+    await call(ADMIN, 'PUT', `/api/assets/box/${BOXID}/owner`, { body: { owner: OWNER } });
+    await call(ADMIN, 'PUT', '/api/assets/access/slack/owner', { body: { owner: OWNER } });
     /* What the routes name: a key, a room, an API key, a list. */
     await call(ADMIN, 'POST', '/api/secrets', { body: { name: 'KEY_A', value: 'v' } });
     await call(ADMIN, 'POST', '/api/secrets/KEY_A/person', { body: { email: WRITER, use: true } });
@@ -59,7 +66,7 @@ const shape = (r) => {
     return `${r.status} ${sh}${ok}`;
 };
 const fill = (tpl, target, ids) => tpl.replace(/\[[^\]]*\]/g, '').replace(/<name>/g, target ?? 'family').replace(/<list>/g, ids.list)
-    .replace(/<id>/g, tpl.includes('/rooms/') ? ids.room : tpl.includes('/apikeys/') ? ids.key : '00000000-0000-4000-8000-000000000000')
+    .replace(/<id>/g, tpl.includes('/rooms/') ? ids.room : tpl.includes('/apikeys/') ? ids.key : tpl.includes('/boxes/') ? BOXID : '00000000-0000-4000-8000-000000000000')
     .replace(/<type>/g, 'folder').replace(/<[A-Z_]*key[A-Z_]*>|<secret>|<K>/gi, 'KEY_A').replace(/<[^>]+>/g, 'photos')
     .replace(/\/([a-z-]+)\|[a-z|-]+/g, '/$1');
 const out = {};
@@ -73,10 +80,10 @@ for (const { method, path } of routes) {
             out[`${row} | apikey`] = shape(await b.call(null, method, p, { bearer: b.ids.secret }));
             out[`${row} | anonymous`] = shape(await b.call(null, method, p));
         } else {
-            for (const actor of ['nothing', 'reader', 'writer', 'owner', 'admin']) {
-                if (actor === 'admin' && DANGER.test(path)) { out[`${row} | ${actor}`] = 'skipped'; continue; }
-                out[`${row} | ${actor}`] = shape(await b.call(ACTORS[actor], method, p));
-            }
+            for (const actor of ['nothing', 'reader', 'writer', 'owner']) out[`${row} | ${actor}`] = shape(await b.call(ACTORS[actor], method, p));
+            /* The administrator on a bench of its own: never after a member's act changed what is there. */
+            if (DANGER.test(path)) out[`${row} | admin`] = 'skipped';
+            else { const a = await bench(); out[`${row} | admin`] = shape(await a.call(ADMIN, method, fill(path, target, a.ids))); a.server.close(); await new Promise((r) => setTimeout(r, 30)); rmSync(a.dir, { recursive: true, force: true }); }
         }
         b.server.close(); await new Promise((r) => setTimeout(r, 30)); rmSync(b.dir, { recursive: true, force: true });
     }
