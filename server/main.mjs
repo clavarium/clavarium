@@ -23,7 +23,7 @@ import { fileURLToPath } from 'node:url';
 import pty from 'node-pty';
 import { attachBridge } from './bridge.mjs';
 import { attachCommand } from './tmux.mjs';
-import { handleApi } from './api.mjs';
+import { handleApi, readBody } from './api.mjs';
 import { Conversations, DRAWN_MS, Refusal } from './conversations.mjs';
 import { Store, JsonFile } from './store.mjs';
 import { Instance } from './instance.mjs';
@@ -34,7 +34,7 @@ import { Resources, WORK_TAB } from './resources.mjs';
 import { download } from './files.mjs';
 import { makeGate, makeOriginCheck, readOperators } from './gate.mjs';
 import { People } from './people.mjs';
-import { memberMay } from './access.mjs';
+import { memberRoute, doorTargets, gate as accessGate } from './access.mjs';
 import { Shortcuts } from './shortcuts.mjs';
 import { hearBox, Dictation } from './voice.mjs';
 import QRCode from 'qrcode';
@@ -214,6 +214,35 @@ const withoutTmux = (env) => Object.fromEntries(Object.entries(env).filter(([key
 
 const REFUSED = 'This Clavarium belongs to someone else: your account is not one of its operators.\n';
 
+/* WHAT THE GATE ASKS OF THE STORES (access.mjs, a member's targets): things named by a request, found as the stores
+   find them. Never a decision: that is the gate's. */
+function memberContext({ email, ownership, people, resources, rooms, binders, query }) {
+    const groups = people?.groupsOf?.(email) ?? [];
+    const peers = new Set(groups.flatMap((g) => people?.groups?.().find((x) => x.name === g)?.people ?? []).filter((e) => e !== email && people?.roleOf?.(e) === 'member'));
+    const record = (id) => { try { return binders?.act('get', { id }, '')?.data ?? null; } catch { return null; } };
+    const resourceAsset = (name) => { const kind = resources?.get?.(String(name ?? ''))?.type; return ownership?.assetOf(kind === 'git' || kind === 'mailbox' ? kind : 'folder', String(name ?? '')) ?? ''; };
+    return {
+        asset: (type, name) => ownership?.assetOf(type, name) ?? '',
+        resourceAsset,
+        subjectOf: (b) => { const s = typeof b?.subject === 'string' ? b.subject.trim() : b?.email ? `person:${b.email}` : ''; return s.startsWith('person:') ? `person:${s.slice(7).trim().toLowerCase()}` : s; },
+        onAsset: (asset, subject) => { try { const a = ownership.answer(asset, { admin: false }); return a.entries.some((e) => e.subject === subject) || (subject.startsWith('group:') && a.group === subject.slice(6)); } catch { return false; } },
+        mayName: (subject) => (subject.startsWith('group:') && groups.includes(subject.slice(6))) || (subject.startsWith('person:') && peers.has(subject.slice(7))),
+        peers: () => [...peers], groups: () => groups,
+        roomAIs: (id, to) => { try { const ais = rooms.get(id).members.filter((m) => m.kind === 'ai'); const named = Array.isArray(to) && to.length ? ais.filter((m) => to.includes(m.id)) : ais; return named.map((m) => m.ref); } catch { return []; } },
+        /* A list as Binder's store finds it: its id; else its title, any case, among lists not archived -- one only. */
+        listId: (given) => {
+            const g = String(given ?? '').replace(/\s+/g, ' ').trim().slice(0, 100); const all = binders?.lists?.() ?? [];
+            const byId = all.find((l) => l.id === g); if (byId) return byId.id;
+            const named = all.filter((l) => !l.archived && l.title.toLowerCase() === g.toLowerCase());
+            return named.length === 1 ? named[0].id : null;
+        },
+        recordList: (id) => record(id)?.list?.id ?? null,
+        recordOwners: (id) => (record(id)?.record?.owners ?? []).filter((o) => String(o).startsWith('conversation:')),
+        /* Files: a conversation's work folder (its terminal), else the folder, repository or mailbox named. */
+        filesTargets: (letter) => (query.get('r') === 'work' ? [{ asset: `conversation:${query.get('c') ?? ''}`, letter: 'x' }] : [{ asset: resourceAsset(query.get('r') ?? ''), letter: letter === 'w' && resources?.get?.(query.get('r') ?? '')?.type === 'mailbox' ? 'never' : letter, why: 'A mailbox is a copy of the mail: nothing can be added to it here.' }]),
+    };
+}
+
 function serve(port, conversations, resources, { gate = () => 'local', memberGate = () => undefined, personOf = null, originOk, shortcuts, voice, sharing, door, secrets, network, signin, mailboxes, gitReview, platform, answerer, wakeups, alerts, talk, gitAccess, gitKeeper, shelf, health, setup, guide, repair, capacity, updates, instance = new Instance(), certificate, team, reacting, machinesMove, serverLogs, history, events, bundles, wifi, binders, meshcentral, tethers, accounts, groups, boxes, catalogue, rooms, machineList, features, apikeys, relayJoin, desks, annotations } = {}) {
     /* Its manifest carries the name of this Clavarium, or the one a device chose (instance.mjs). */
     const sendManifest = (response, url) => response.writeHead(200, { ...HEADERS, 'content-type': 'application/manifest+json' }).end(instance.manifest(new URL(url ?? '/', 'http://local').searchParams.get('name') ?? undefined));
@@ -291,18 +320,28 @@ function serve(port, conversations, resources, { gate = () => 'local', memberGat
                (`request.member`) to answer with what it may see. */
             if (member !== undefined && personOf && pathname.startsWith('/api/') && conversations) {
                 const person = personOf(member);
-                /* Who owns what: the one registry (ownership.mjs), never the old fields. */
-                const owns = (name) => Boolean(team?.ownership?.owns(person.email, `conversation:${name}`));
-                const ownsAsset = (name) => Boolean(team?.ownership?.owns(person.email, `folder:${name}`));
-                const folderRights = (name) => person.folderRights(name);
-                const ownsKey = (name) => Boolean(team?.ownership?.owns(person.email, `secret:${name}`));
-                const ownsThing = (type, name) => { const asset = team?.ownership?.assetOf(type, name); return Boolean(asset) && Boolean(team.ownership.owns(person.email, asset)); };
-                const mayRoom = (id, letter) => Boolean(team?.ownership?.may(person.email, `room:${id}`, letter));
-                const may = memberMay(request.method, pathname, (name) => person.rightsOn(person.key, name), owns, ownsAsset, ownsKey, ownsThing, mayRoom);
-                if (!may.ok) { response.writeHead(403, { ...HEADERS, 'x-clavarium-role': 'member', 'content-type': 'application/json; charset=utf-8' }).end(JSON.stringify({ error: may.why })); return; }
+                /* ACCESS: ONE CHECK (access.mjs). The route it takes declares its targets; the gate checks each one
+                   against the one decision, before any handler runs -- once a JSON body it needs is read. */
+                const found = memberRoute(request.method, pathname);
+                /* (Binder's route answers every refusal the keeper's way: 200, { ok: false, text }.) */
+                const refuse = (why) => { if (pathname === '/api/binder' && request.method === 'POST') { response.writeHead(200, { ...HEADERS, 'x-clavarium-role': 'member', 'content-type': 'application/json; charset=utf-8' }).end(JSON.stringify({ ok: false, text: why })); return; } response.writeHead(403, { ...HEADERS, 'x-clavarium-role': 'member', 'content-type': 'application/json; charset=utf-8' }).end(JSON.stringify({ error: why })); };
+                if (!found) { refuse('This is for administrators.'); return; }
+                const o = team?.ownership;
+                const url = new URL(request.url, 'http://x');
+                const ctx = memberContext({ email: person.email, ownership: o, people: team?.people, resources, rooms, binders, query: url.searchParams });
+                const check = (t) => (t.letter === 'own' ? Boolean(o?.owns(person.email, t.asset)) : t.letter === 'self' ? t.asset === `person:${person.email}` : t.letter === 'name' ? ctx.mayName(t.asset) : Boolean(o?.may(person.email, t.asset, t.letter)));
+                let body;
+                if (found.needsBody) { try { body = await readBody(request); } catch (error) { response.writeHead(error.status ?? 400, { ...HEADERS, 'content-type': 'application/json; charset=utf-8' }).end(JSON.stringify({ error: error.message })); return; } request.readFirst = body; }
+                const targets = () => { try { return found.line[2](found.hit, body, ctx); } catch { return [{ asset: '', letter: 'never', why: 'This request is not understood.' }]; } };
+                const passed = accessGate(targets(), check);
+                if (!passed.ok) { refuse(passed.why); return; }
                 /* Every answer marked as a member's (audit 29-11): an administrators' page made stale by a change of role sees it. */
                 response.setHeader('x-clavarium-role', 'member');
-                request.member = { ...person, need: may.need, conversation: may.conversation, asset: may.asset, ownsAsset, ownsKey, folderRights, mayUseKey: (name) => ownsKey(name) || person.keyGiven(name), still: () => memberGate(request.headers) === member && ((may.conversation === undefined && may.asset === undefined && may.key === undefined && may.thing === undefined && may.room === undefined) || (may.need === 'key-owner' ? ownsKey(may.key) : false) || (may.need === 'thing-owner' ? ownsThing(...may.thing) : false) || (may.room !== undefined ? mayRoom(may.room, may.need.slice(5)) : false) || (may.need === 'owner' ? owns(may.conversation) : may.need === 'manage' ? (owns(may.conversation) || person.rightsOn(person.key, may.conversation).includes('w')) : may.need === 'asset-owner' ? ownsAsset(may.asset) : person.rightsOn(person.key, may.conversation).includes(may.need))) };
+                /* Looked at again once more is read or before a later step (a change of role, a right taken meanwhile): the same gate. */
+                const still = () => memberGate(request.headers) === member && accessGate(targets(), check).ok;
+                /* What an answer may show, or which way a request goes: asked of the same gate. */
+                const mayOne = (asset, letter) => accessGate([{ asset, letter }], check).ok;
+                request.member = { ...person, still, may: mayOne, mayRead: (asset) => mayOne(asset, 'r'), listId: ctx.listId };
                 request.stillAllowed = request.member.still;
                 /* Its desk: under its own name, as an administrator's is under theirs. */
                 if (pathname === '/api/desktop' && desks) { await handleDesktop(request, response, desks, member, originOk, HEADERS); return; }
@@ -311,6 +350,13 @@ function serve(port, conversations, resources, { gate = () => 'local', memberGat
                 return;
             }
             if (member !== undefined && door && personOf) {
+                /* Its older page's API: the same gate (access.mjs, doorTargets), before door.mjs answers. */
+                if (pathname.startsWith('/m/api/')) {
+                    const p = personOf(member); const url = new URL(request.url, 'http://x');
+                    const targets = doorTargets(request.method, pathname.slice('/m/api'.length), p.conversationOf(url.searchParams.get('c') ?? undefined));
+                    const passed = targets ? accessGate(targets, (t) => Boolean(team?.ownership?.may(p.email, t.asset, t.letter))) : { ok: false, why: 'Not found.' };
+                    if (!passed.ok) { response.writeHead(targets ? 403 : 404, { ...HEADERS, 'content-type': 'application/json; charset=utf-8' }).end(JSON.stringify({ error: passed.why })); return; }
+                }
                 if (await handleDoor(request, response, { ...door, person: { ...personOf(member), still: () => memberGate(request.headers) === member } })) return;
                 if (pathname === '/m/manifest.webmanifest' && request.method === 'GET') { sendManifest(response, request.url); return; }
                 if (pathname === '/m/' && (request.method === 'GET' || request.method === 'HEAD')) { response.writeHead(200, { ...HEADERS, 'content-type': 'text/html; charset=utf-8' }).end(memberPage()); return; }
@@ -586,35 +632,18 @@ export async function startHome({ port, host, dataDir, mntDir = dataDir, gitRese
     const assetTypes = declareCoreTypes(ownership, { conversations: all, resources: folders, secrets, people, grants, guide: () => guide,
         tethers: () => { try { return tethers; } catch { return null; } }, boxes: () => { try { return boxes; } catch { return null; } },
         rooms: () => { try { return rooms; } catch { return null; } }, binders: () => { try { return binders; } catch { return null; } },
-        attached: new JsonFile(`${dataDir}/attached-by.json`, {}),
         tell: (title, body) => { tellAdmins({ title, body }); console.error(`access: ${title}: ${body}`); } });
     ownership.useEvents(events);
     if (team) team.assetTypes = assetTypes;
-    /* Attaching past the ceiling, refused by the store itself, whatever the way in. */
-    /* Into a shared machine, past what a member may: refused by the conversations themselves (moved, or made for it). */
     /* A shared machine really removed (its last conversation out): its gifts and owner go with it. */
     all.machineGone = (name) => ownership.removed(`machine:${name}`);
-    all.mayJoin = ({ conversation, owner }, machine) => assetTypes.joinRefusal(owner ?? ownership.ownerAtUse(`conversation:${conversation}`), machine);
-    folders.mayAttach = (conversation, name, access, kind) => assetTypes.attachRefusal(conversation, kind === 'git' || kind === 'mailbox' ? kind : 'folder', name, access);
     /* Taken in at every start (the first time, and what an older release changed since): before anything reconciles. */
     { const done = ownership.importOnce(); if (done.taken || done.caught.length) console.log(`ownership: ${done.taken} owners and groups taken in, ${done.caught.length} older changes caught up`); }
-    /* What the sharing ceiling will cut (a member's own conversation holding more than its owner may): said once,
-       when the roles can be read -- after the first reading of the accounts (at a start, one account reads as an
-       administrator for everyone). */
-    const sayCeiling = () => {
-        const over = assetTypes.overCeiling(); if (!over.length) return;
-        const text = over.map((o) => `${o.asset} on ${o.conversation} (${o.holds} → ${o.may})`).join('; ');
-        try { void alerts?.tell?.({ title: 'Some attachments go past their conversation\'s owner', body: `At the next change of access they are brought down to what the owner may have (a key is then no longer delivered): ${text}. Give it to the owner to keep them.` })?.catch?.(() => {}); } catch { /* said in the log */ }
-        console.error(`access: past the ceiling: ${text}`);
-    };
     /* A key: its owner is the registry's; a member's key written over by an administrator is no longer its; a key
-       gone takes its line; and a key reaches a machine only while the conversation's owner may use it. */
+       gone takes its line. */
     secrets.owned = (name) => ownership.ownerAtUse(`secret:${name}`) ?? undefined;
     secrets.disowned = (name) => ownership.disown(`secret:${name}`);
     secrets.gone = (name) => ownership.removed(`secret:${name}`);
-    /* Refused, too, when its attachment is blocked (a reconcile that failed), or its owner cannot be trusted (a damaged
-       registry: a member's conversation gets none). */
-    secrets.mayDeliver = (conversation, name, ephemeral) => assetTypes.mayDeliver(conversation, name, ephemeral);
     /* Why Parley is not in a machine, said once in the log, not at each opening. */
     const parleySaid = new Map();
     /* ITS HEARTBEAT (beat.mjs): with CLAVARIUM_BEAT=health, its health read from its work folder instead of
@@ -704,13 +733,6 @@ export async function startHome({ port, host, dataDir, mntDir = dataDir, gitRese
     let tethers = null;
     const browsers = new Browsers({ dataDir, store: () => tethers?.store(), log: (line) => console.log(line) });
     tethers = new Tethers({ dataDir, resources: folders, conversations: () => all.list().map((c) => c.name), secrets, dockets, browsers, connectors: { voicebox: { run: (...a) => voiceboxConnector(boxes).run(...a) }, [REQUESTS]: annotateConnector(annotations), ...(tetherConnectors ?? {}) } });
-    /* A Tether access given to a member's own conversation: only if its owner may use it (#431 step 2b). */
-    tethers.mayGive = (conversation, target) => {
-        /* A voice box's target: who may make that box speak; a device, the requests to the AI: no level of this registry. */
-        const t = tethers.store().target(target);
-        if (t?.kind === 'voicebox') return t.config?.box ? assetTypes.attachRefusal(conversation, 'box', t.config.box, 'speak') : '';
-        return assetTypes.attachRefusal(conversation, 'access', target, 'use');
-    };
     /* Requests to the AI (#453): each conversation's AI reads, answers and marks done its own, through Tether. */
     tethers.offerRequests();
     /* The SSH keys made here open machines too (sshmachine.mjs): Tether asks the private half by name; "used by" names them. */
@@ -1056,8 +1078,6 @@ export async function startHome({ port, host, dataDir, mntDir = dataDir, gitRese
             /* Gifts of an access or a shared machine no longer there (gone while another release ran): they go. */
             /* (Only from a store that reads something: an empty one, unread, never clears anything.) */
             if (ownership.mode === 'registry') { let targets = 0; try { targets = (tethers?.store()?.targets() ?? []).filter((t) => !offeredWith(t)).length; } catch { /* unread */ } ownership.forgetGone([...(targets ? ['access'] : []), ...(all.list().length ? ['machine'] : [])]); }
-            sayCeiling();
-            if (ownership.mode === 'registry' && ownership.reconcilePending()) { await assetTypes.reconcileAll(); ownership.reconcileDone(); }
         }, (error) => { console.error(`operators: ${error.message}`); const again = setTimeout(afterAccounts, 60_000); again.unref?.(); });
         afterAccounts();
         const watching = setInterval(() => { void team.watch().catch(() => {}); }, 60_000); watching.unref?.();
@@ -1224,19 +1244,12 @@ export async function startHome({ port, host, dataDir, mntDir = dataDir, gitRese
         /* Only a pairing given that conversation's terminal opens it. */
         deviceName: (headers, pairing, wanted) => deviceTerminal(devices, headers, pairing, wanted),
         /* A member: a conversation whose terminal it was given, by name only (#419). */
-        memberName: (headers, wanted) => { const m = memberGate(headers); if (m === undefined || !personOf) return undefined; const p = personOf(m); return p.conversationOf(wanted) === wanted && p.rightsOn(p.key, wanted).includes('x') ? wanted : undefined; },
+        memberName: (headers, wanted) => { const m = memberGate(headers); if (m === undefined || !personOf) return undefined; const p = personOf(m); return accessGate([{ asset: `conversation:${wanted}`, letter: 'x' }], (t) => Boolean(team?.ownership?.may(p.email, t.asset, t.letter))).ok ? wanted : undefined; },
     });
-    /* A member's own AI and a voice box brought together in a room: only if its owner may make that box speak. */
-    rooms.mayShare = (conversation, box) => assetTypes.attachRefusal(conversation, 'box', box, 'speak');
     /* A member's own conversation brought into a room: its owner given the room (#431 step 4). */
     rooms.joined = (id, conversations) => assetTypes.roomJoined(id, conversations);
-    /* A voice box moved to a member's own conversation: only if its owner may make it speak (#431 step 2b). */
+    /* A pairing code made for a conversation: refused once that conversation is made again (a new one of its name). */
     boxes.stampOf = (conversation) => all.list().find((c) => c.name === conversation)?.createdAt ?? null;
-    boxes.mayHold = (id, conversation) => {
-        /* Into a room: the box then speaks with each AI of it -- each one's owner may make it speak. */
-        if (String(conversation).startsWith('room:')) { for (const c of rooms?.ais?.(String(conversation).slice(5)) ?? []) { const why = assetTypes.attachRefusal(c, 'box', id, 'speak'); if (why) return why; } return ''; }
-        return assetTypes.attachRefusal(conversation, 'box', id, 'speak');
-    };
     /* A role or a person's right changed: the terminals it held and lost go at once (#419). */
     people?.useChanged?.(() => { bridge.recheck(); consoles?.recheck?.(); });
     all.drop = (name) => bridge.drop(name);

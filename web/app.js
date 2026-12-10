@@ -8574,12 +8574,6 @@
                 try { await post(`${API}/operators/${encodeURIComponent(o.email)}/${rights ? 'give' : 'take'}`, { ...body, ...more }); }
                 catch (error) {
                     $('operators-error').textContent = error.message; $('operators-error').hidden = false;
-                    /* Its terminal reaches keys or folders this one was not given: said, confirmed by a button. */
-                    if (error.kind === 'confirm-exposed') {
-                        const yes = el('button', 'danger', uiSaid('set-who-confirm', 'Give it anyway')); yes.type = 'button';
-                        yes.addEventListener('click', async () => { $('operators-error').hidden = true; await send({ confirm: true }); await paintOperators(); });
-                        $('operators-error').append(' ', yes);
-                    }
                 }
             };
             await send({});
@@ -8702,13 +8696,6 @@
             fail.hidden = true;
             try { await put(what, body); } catch (error) {
                 fail.textContent = error.message; fail.hidden = false;
-                /* Its terminal would reach folders or keys this one was not given: said, and confirmed by a button. */
-                if (error.kind === 'confirm-exposed') {
-                    const yes = el('button', 'danger', uiSaid('set-who-confirm', 'Give it anyway')); yes.type = 'button';
-                    yes.addEventListener('click', () => void act(what, { ...body, confirm: true }));
-                    fail.append(' ', yes);
-                    return;
-                }
             }
             await paint();
         };

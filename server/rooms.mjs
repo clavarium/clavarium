@@ -140,21 +140,12 @@ export class Rooms {
         this.#joined(room.id, ais.map((m) => m.ref));
         return this.get(room.id);
     }
-    /* '' when that AI and that box may be together in a room; else why not (#431 step 2b, wired by main.mjs). */
-    mayShare = () => '';
     /* Told of the AIs that came into a room (#431 step 4: a member's own conversation brings it the room). */
     joined = () => {};
     #joined(id, conversations) { if (conversations.length) { try { this.joined(id, conversations); } catch { /* given at the next change */ } } }
     #add(room, conversations, boxes) {
         const known = new Set(this.#conversations().map((c) => c.name));
         const knownBoxes = new Map(this.#boxes().map((b) => [b.id, b]));
-        /* Each new pair of an AI and a box checked first (those already together stay as they are). */
-        const ais = room.members.filter((m) => m.kind === 'ai').map((m) => m.ref); const bx = room.members.filter((m) => m.kind === 'box').map((m) => m.ref);
-        const newAis = (Array.isArray(conversations) ? conversations : []).filter((c) => !ais.includes(c)); const newBoxes = (Array.isArray(boxes) ? boxes : []).filter((b) => !bx.includes(b));
-        for (const c of [...ais, ...newAis]) for (const b of [...bx, ...newBoxes]) {
-            if (!newAis.includes(c) && !newBoxes.includes(b)) continue;
-            const why = this.mayShare(c, b); if (why) throw new Refusal(409, why);
-        }
         for (const c of Array.isArray(conversations) ? conversations : []) {
             if (!known.has(c)) throw new Refusal(400, `No conversation is called ${String(c).slice(0, 40)}.`);
             if (!room.members.some((m) => m.kind === 'ai' && m.ref === c)) room.members.push({ id: randomUUID(), kind: 'ai', ref: c, name: c });

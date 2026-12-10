@@ -37,7 +37,7 @@
  * KEPT where nothing half-written is ever read, as people.json: a new file renamed over the old one, the good one
  * kept as `.bak`.
  */
-import { readFileSync, writeFileSync, renameSync, existsSync, copyFileSync, mkdirSync, rmSync } from 'node:fs';
+import { readFileSync, writeFileSync, renameSync, existsSync, copyFileSync, mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { Refusal } from './conversations.mjs';
 
@@ -51,7 +51,7 @@ const split = (asset) => { const s = String(asset ?? ''); const i = s.indexOf(':
 const ordered = (letters) => [...ORDER].filter((r) => String(letters ?? '').includes(r)).join('');
 
 export class Ownership {
-    #path; #grants; #people; #accounts; #tell; #events; #pendingMem = false;
+    #path; #grants; #people; #accounts; #tell; #events;
     #types = new Map(); #lines = {}; #imported = new Set();
     /* 'legacy' (no registry yet, or it could not be written: the old fields are read), 'registry', 'damaged'. */
     #mode = 'legacy';
@@ -132,15 +132,6 @@ export class Ownership {
         if (this.#mode === 'legacy') this.importOnce();
         if (this.#mode === 'legacy') throw new Refusal(503, 'Who owns what cannot be written on this server\'s disk: free some room, then try again.');
     }
-
-    /* A RECONCILE SKIPPED while the registry could not be read: kept on disk (beside it), so that the next start in
-       good order runs one, whatever was taken away meanwhile. */
-    reconcileSkipped() {
-        if (!this.#path) { this.#pendingMem = true; return; }
-        try { writeFileSync(`${this.#path}.reconcile`, `${new Date().toISOString()}\n`, { mode: 0o600 }); } catch { /* said by the damaged registry's alert */ }
-    }
-    reconcilePending() { return this.#path ? existsSync(`${this.#path}.reconcile`) : this.#pendingMem; }
-    reconcileDone() { if (!this.#path) { this.#pendingMem = false; return; } try { rmSync(`${this.#path}.reconcile`, { force: true }); } catch { /* tried again next start */ } }
 
     /* AT EVERY START: the types never imported are taken in (a version stamp, the list of types done); for those
        already imported, the old fields are compared with the registry -- they are written in step, so a difference
@@ -237,7 +228,12 @@ export class Ownership {
         /* 2. Its owner: all its type takes. A CONVERSATION'S chat and terminal are the exception, in this step: they
            are its owner's line in the table, as they always were (an administrator may restrict it, a change of
            role forgets it -- audit 13), written in step with each change of owner. One source, never re-derived. */
-        if (!spec.ownerLine && this.owns(e, asset)) return spec.letters;
+        if (this.owns(e, asset)) {
+            if (!spec.ownerLine) return spec.letters;
+            /* POSIX: its owner is its owner's line alone -- a group it is in never gives it more. */
+            const own = this.#grants?.rightsOf(`person:${e}`, asset) ?? '';
+            return [...spec.letters].filter((r) => own.includes(r)).join('');
+        }
         /* 3. The union of its own line and its groups' lines. 4. Else nothing. */
         const got = this.subjectsOf(e).map((s) => this.#grants?.rightsOf(s, asset) ?? '').join('');
         return [...spec.letters].filter((r) => got.includes(r)).join('');
@@ -317,46 +313,6 @@ export class Ownership {
         }
         return { direct: this.rightsOf(e, asset), why, through: via };
     }
-    /* What giving `letters` of a conversation to a subject would expose that it does not have itself: the folders and
-       keys attached to it ([asset]). Only the terminal exposes them directly. */
-    exposedBy(conversation, subject, letters) {
-        if (!String(letters).includes('x')) return [];
-        const has = (asset) => {
-            const [kind, name] = split(subject);
-            if (kind === 'person') return this.rightsOf(name, asset);
-            return this.#grants?.rightsOf(subject, asset) ?? '';
-        };
-        const out = [];
-        /* The folders and keys a terminal reaches directly (the types that say so: `exposes`), as the design names them. */
-        for (const [type, spec] of this.#types) {
-            if (!spec.attachedTo || !spec.exposes) continue;
-            for (const t of spec.all() ?? []) {
-                const name = spec.nameOf(t); const asset = `${type}:${name}`;
-                const at = (spec.attachedTo(name) ?? []).find((x) => x.conversation === conversation);
-                if (!at) continue;
-                const need = this.level(type, at.level)?.letters ?? spec.letters;
-                if ([...need].some((r) => !has(asset).includes(r))) out.push(asset);
-            }
-        }
-        return out;
-    }
-
-    /* WHO WOULD BE GIVEN IT BY THE BACK DOOR: attaching `asset` (at `letters`) to a conversation hands it to every
-       subject besides its owner that reaches that conversation -- by its terminal (x) or through its assistant
-       (w). Those among them that do not have those letters of it already: [{ subject, label }]. */
-    uncovered(conversation, asset, letters) {
-        const conv = `conversation:${conversation}`; const owner = this.ownerOf(conv);
-        const out = [];
-        for (const g of this.#grants?.on(conv) ?? []) {
-            if (!/[xw]/.test(g.rights)) continue;
-            const [kind, name] = split(g.subject);
-            if (kind === 'person' && name === owner) continue;
-            const has = kind === 'person' ? this.rightsOf(name, asset) : (this.#grants?.rightsOf(g.subject, asset) ?? '');
-            if ([...letters].some((r) => !has.includes(r))) out.push({ subject: g.subject, label: kind === 'pairing' ? 'a device' : kind === 'apikey' ? 'an API key' : kind === 'group' ? `group ${name}` : name });
-        }
-        return out;
-    }
-
     /* ---------- changing: one at a time per asset, all or nothing ---------- */
 
     #queued(asset, work) {
@@ -430,13 +386,6 @@ export class Ownership {
             return { owner: o || null };
         });
     }
-    /* EVERY WAY A TERMINAL IS GIVEN (an entry, an access group): when it reaches folders or keys the subject was not
-       given, it is said and must be confirmed (409, kind confirm-exposed, the list). */
-    #confirmExposed(type, asset, subject, letters, confirm) {
-        if (type !== 'conversation' || confirm) return;
-        const exposed = this.exposedBy(split(asset)[1], subject, letters);
-        if (exposed.length) throw Object.assign(new Refusal(409, `Its terminal reaches what ${split(subject)[1]} was not given: ${exposed.map((a) => split(a)[1]).join(', ')}. Confirm to give it.`), { kind: 'confirm-exposed', exposed });
-    }
     /* A thing just made by a member: its owner at once (no quota: counted where it was made). */
     adopt(asset, owner) {
         const o = low(owner);
@@ -451,7 +400,7 @@ export class Ownership {
         try { this.#line(asset, { owner: null }); } catch (error) { this.#tell('An owner could not be cleared', `${asset}: ${error.message}`); }
     }
     /* CHGRP: its access group and that group's level, by name. A group there is, or none ('' takes its line too). */
-    setGroup(asset, group, levelId, { actor = '', confirm = false } = {}) {
+    setGroup(asset, group, levelId, { actor = '' } = {}) {
         return this.#queued(asset, async () => {
             this.#writable();
             const { type, spec } = this.#need(asset);
@@ -459,7 +408,6 @@ export class Ownership {
             if (g && !this.#subjectThere(`group:${g}`)) throw new Refusal(404, 'No such group.');
             const level = g ? this.level(type, levelId ?? spec.group) : this.level(type, 'none');
             if (!level) throw new Refusal(400, `A ${type} takes these levels: ${spec.levels.map((l) => l.id).join(', ')}.`);
-            if (g) this.#confirmExposed(type, asset, `group:${g}`, level.letters, confirm);
             const before = this.groupOf(asset); const beforeRights = before ? this.#grants.rightsOf(`group:${before}`, asset) : '';
             const keep = g && level.letters ? g : null;
             /* The table first (it refuses what a type does not take), then the registry; undone if that fails. */
@@ -477,9 +425,8 @@ export class Ownership {
             return { group: keep, level: keep ? level.id : 'none', rights: keep ? this.#grants.rightsOf(`group:${keep}`, asset) : '' };
         });
     }
-    /* AN ENTRY BESIDES: a person or a group, at a level by name; "none" takes it away. Giving a terminal that would
-       expose folders or keys the subject does not have asks to be confirmed (409, kind confirm-exposed, the list). */
-    setEntry(asset, subject, levelId, { actor = '', confirm = false } = {}) {
+    /* AN ENTRY BESIDES: a person or a group, at a level by name; "none" takes it away. */
+    setEntry(asset, subject, levelId, { actor = '' } = {}) {
         return this.#queued(asset, async () => {
             /* Lines of the table only: an administrator gives and takes them back even while the registry cannot be
                written or read (as before it); only owner and group need it. */
@@ -493,7 +440,6 @@ export class Ownership {
                else's owner has everything already. */
             if (s === `person:${this.ownerOf(asset)}` && !spec.ownerLine) throw new Refusal(409, 'Its owner has everything already.');
             if (s === `group:${this.groupOf(asset)}`) throw new Refusal(409, 'This is its access group: set its level there.');
-            this.#confirmExposed(type, asset, s, level.letters, confirm);
             const before = this.#grants.rightsOf(s, asset);
             if (level.letters) this.#grants.give(s, asset, level.letters); else this.#grants.take(s, asset);
             await this.#after(asset);

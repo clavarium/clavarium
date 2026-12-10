@@ -198,7 +198,7 @@ test('a member sees what it was given and nothing else: its chat, its terminal, 
     assert.equal(await b.terminal(KID, '/m/terminal?c=family'), 'refused', 'the chat is not the terminal');
     const other = await (await b.as(KID, '/m/api/me?c=work')).json();
     assert.equal(other.name ?? null, null, 'a conversation it was not given: nothing of it'); assert.deepEqual(other.conversations, ['family']);
-    assert.equal((await b.as(KID, '/m/api/files?c=work&r=photos&p=')).status, 404);
+    assert.ok([403, 404].includes((await b.as(KID, '/m/api/files?c=work&r=photos&p=')).status));
     assert.equal(await b.terminal(KID, '/m/terminal?c=work'), 'refused');
     /* Its terminal too. */
     assert.equal((await b.as(OWNER, `/api/operators/${KID}/give`, { body: { conversation: 'family', chat: 'write', terminal: true, confirm: true } })).status, 200);
@@ -236,7 +236,7 @@ test('each level, by the server: read only cannot write, the chat is not the ter
     assert.equal(await b.terminal(KID, '/m/terminal?c=family'), 'opened');
     /* Folders: those of the conversation given, with its terminal; never those of another. */
     assert.equal((await b.as(KID, '/m/api/files?c=family&r=photos&p=')).status, 200);
-    assert.equal((await b.as(KID, '/m/api/files?c=work&r=bank&p=')).status, 404, 'work was not given, though it has a folder');
+    assert.ok([403, 404].includes((await b.as(KID, '/m/api/files?c=work&r=bank&p=')).status), 'work was not given, though it has a folder');
     for (const p of ['../bank/statement.txt', '..%2Fbank%2Fstatement.txt', '/../../bank/statement.txt']) {
         const r = await b.as(KID, `/m/api/files/download?c=family&r=photos&p=${p}`);
         assert.ok([400, 403, 404].includes(r.status), `${p} -> ${r.status}`);

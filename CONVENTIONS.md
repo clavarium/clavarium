@@ -89,3 +89,26 @@ The words follow the same rule: a setting is described, never narrated --
 not what it will do, nor what was done. State as "Name: value". Keep only
 the safety facts (never shown, cannot be undone), in a few words. If the
 title or its summary says it, the body does not say it again.
+
+## 9. Access: ONE check
+
+One component decides access, and nothing else does: `server/ownership.mjs`
+(its decision, `may`: administrator first, then the thing's owner, its access
+group at its level, its named entries; default no), in front of every API
+path by one gate, `server/access.mjs` (`gate`). It is small, simple, and
+tested by a large matrix (`test/access-gate.test.mjs`).
+
+- Every route and every feature declares its **targets** -- the things it
+  touches, each with the letter it needs -- and goes through the gate. No
+  other check, no per-route special case, no role test in a handler.
+- POSIX is between the person (or an API client) and **our things**: a
+  conversation, an asset.
+- A **link** between a conversation and something else (an asset attached, a
+  room's AI, a card's owner) is a **setting**: changing it needs rights on
+  what it modifies (w on the conversation, the asset's own letter).
+- A side effect that writes into another conversation is a request on it.
+- What a conversation's AI does with what is attached to it is out of scope:
+  no indirect reach, no warning, no ceiling.
+- Answers say only what the person may read.
+- The route-enumeration test fails when a route a member reaches runs
+  without the gate.

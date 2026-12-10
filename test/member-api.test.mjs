@@ -351,37 +351,6 @@ test('chown / chmod: a folder given to a group (read) and to a person (write); a
     assert.deepEqual(await (await b.as(AUNT, '/api/conversations')).json(), []);
 });
 
-test('audit 29-11 (groups): a folder taken back is detached from the member\'s own conversation (or written down to read); chown within the new owner\'s room; a wrong group changes nothing; a new group never empties one', async (t) => {
-    const b = await bench(t, ROLES);
-    mkdirSync(join(b.dir, 'resources', 'photos'), { recursive: true });
-    await b.as(OWNER, `/api/operators/${encodeURIComponent(KID)}/quota`, { body: { mb: 2048, diskGb: 20, cpus: 2 } });
-    assert.equal((await b.as(KID, '/api/conversations', { body: { title: 'Mine', tool: 'shell', memoryMb: 1024 } })).status, 201);
-    for (let i = 0; i < 100 && !(await (await b.as(OWNER, '/api/conversations')).json()).every((c) => c.phase === 'ready' || c.phase === 'failed'); i++) await new Promise((r) => setTimeout(r, 100));
-    await b.as(OWNER, '/api/resources/photos/person', { body: { email: KID, access: 'write' } });
-    assert.equal((await b.as(KID, '/api/conversations/mine/resources', { body: { resource: 'photos', access: 'write' } })).status, 200);
-    const attached = async () => (await (await b.as(OWNER, '/api/resources')).json()).find((r) => r.name === 'photos').attachments.mine;
-    assert.equal(await attached(), 'write');
-    await b.as(OWNER, '/api/resources/photos/person', { body: { email: KID, access: 'read' } });
-    assert.equal(await attached(), 'read', 'written down to read');
-    await b.as(OWNER, '/api/resources/photos/person', { body: { email: KID, access: '' } });
-    assert.equal(await attached(), undefined, 'detached');
-    /* Chown: not past the new owner's room (the aunt has none). */
-    assert.equal((await b.as(OWNER, '/api/conversations/family/owner', { body: { owner: AUNT } })).status, 409);
-    /* A wrong group: nothing changed. */
-    await b.as(OWNER, '/api/groups', { body: { name: 'fam', people: [KID] } });
-    await b.as(OWNER, '/api/assets/conversation/family/group', { method: 'PUT', body: { group: 'fam', level: 'chat' } });
-    assert.equal((await b.as(OWNER, '/api/assets/conversation/family/group', { method: 'PUT', body: { group: 'nope', level: 'read' } })).status, 404);
-    assert.equal((await (await b.as(OWNER, '/api/conversations/family/access')).json()).groupRights, 'rw');
-    /* A new group by a name in use: refused, its people kept. */
-    assert.equal((await b.as(OWNER, '/api/groups', { body: { name: 'fam', people: [], create: true } })).status, 409);
-    assert.deepEqual((await (await b.as(OWNER, '/api/groups')).json()).groups[0].people, [KID]);
-    /* The group removed: its name goes from the things it had. */
-    await b.as(OWNER, '/api/groups/fam/remove', { body: {} });
-    assert.equal((await (await b.as(OWNER, '/api/conversations/family/access')).json()).group, null);
-    /* Members never reach these routes. */
-    for (const p of ['/api/groups', '/api/conversations/family/access']) assert.equal((await b.as(KID, p)).status, 403, p);
-});
-
 test('keys in the same block (#431): a key given to a group is used by its members on their own conversations, never shown, never replaced by them; taken back, it leaves their conversations', async (t) => {
     const b = await bench(t, ROLES);
     await b.as(OWNER, `/api/operators/${encodeURIComponent(KID)}/quota`, { body: { mb: 2048, diskGb: 20, cpus: 2 } });
@@ -395,10 +364,10 @@ test('keys in the same block (#431): a key given to a group is used by its membe
     assert.equal((await b.as(KID, '/api/conversations/mine/secrets', { body: { secret: 'SHARED_KEY', attached: true } })).status, 200);
     assert.equal((await b.as(KID, '/api/secrets/SHARED_KEY/replace', { body: { value: 'x' } })).status, 403, 'not its own');
     assert.equal((await (await b.as(OWNER, '/api/secrets/SHARED_KEY/access')).json()).groupRights, 'x');
-    /* Out of the group: the key leaves its conversation. */
+    /* Out of the group: the link stays (a setting of its conversation; nothing cut by a reach). */
     await b.as(OWNER, '/api/groups', { body: { name: 'fam', people: [] } });
     const after = (await (await b.as(OWNER, '/api/secrets')).json()).find((k) => k.name === 'SHARED_KEY');
-    assert.deepEqual((after.conversations ?? []).map((c) => (typeof c === 'string' ? c : c.name)), []);
+    assert.deepEqual((after.conversations ?? []).map((c) => (typeof c === 'string' ? c : c.name)), ['mine']);
     /* A member never sets who has a key. */
     assert.equal((await b.as(KID, '/api/secrets/SHARED_KEY/person', { body: { email: KID, use: true } })).status, 403);
 });
@@ -504,25 +473,11 @@ test('audit 1: a member\'s own conversation stays on the Members page, at what i
     assert.equal((await give(b, KID, 'mine', 'read')).status, 200);
     assert.deepEqual(await givenOf(), [{ name: 'mine', rights: 'r', owned: true }]);
     assert.deepEqual((await (await b.as(KID, '/api/conversations')).json()).find((c) => c.name === 'mine').parts, { terminal: false, chat: 'read' });
-    assert.equal((await b.as(KID, '/api/conversations/mine/title', { body: { title: 'Still mine' } })).status, 200, 'still its owner for its settings');
+    assert.equal((await b.as(KID, '/api/conversations/mine/title', { body: { title: 'Still mine' } })).status, 403, 'its owner is its line: read only, no settings (POSIX)');
     assert.equal((await give(b, KID, 'mine', 'write', true)).status, 200);
     assert.deepEqual(await givenOf(), [{ name: 'mine', rights: 'rwx', owned: true }]);
     /* Its owner's line, kept in the table for a going back. */
     assert.equal(JSON.parse(readFileSync(join(b.dir, 'grants.json'), 'utf8')).some((g) => g.subject === `person:${KID}` && g.asset === 'conversation:mine' && g.rights === 'rwx'), true);
-});
-
-test('audit 1: an administrator attaching to a member\'s own conversation what its owner was not given: refused, said why -- never attached then taken off with 200', async (t) => {
-    const b = await bench(t, ROLES);
-    await b.as(OWNER, `/api/operators/${encodeURIComponent(KID)}/quota`, { body: { mb: 2048, diskGb: 20, cpus: 2 } });
-    assert.equal((await b.as(KID, '/api/conversations', { body: { title: 'Mine', tool: 'shell', memoryMb: 1024 } })).status, 201);
-    await settled(b);
-    const r = await b.as(OWNER, '/api/conversations/mine/resources', { body: { resource: 'bank', access: 'read' } });
-    assert.equal(r.status, 409);
-    assert.match((await r.json()).error, /give it to them first/);
-    await b.as(OWNER, '/api/resources/bank/person', { body: { email: KID, access: 'read' } });
-    assert.equal((await b.as(OWNER, '/api/conversations/mine/resources', { body: { resource: 'bank', access: 'write' } })).status, 409, 'past its read');
-    assert.equal((await b.as(OWNER, '/api/conversations/mine/resources', { body: { resource: 'bank', access: 'read' } })).status, 200);
-    assert.equal((await (await b.as(OWNER, '/api/resources')).json()).find((x) => x.name === 'bank').attachments.mine, 'read', 'and it stays');
 });
 
 /* AUDIT 2 (#431, 09-12). */
@@ -559,44 +514,7 @@ test('audit 2: a damaged registry -- an administrator writing over a member\'s k
     assert.equal(JSON.parse(readFileSync(join(b.dir, 'secrets.json'), 'utf8')).find((k) => k.name === 'KID_KEY').owner, undefined, 'no longer the member\'s');
 });
 
-test('audit 2: a member attaching to its own conversation what someone else reaching it (terminal, assistant) was not given: refused, by name', async (t) => {
-    const b = await bench(t, ROLES);
-    await b.as(OWNER, `/api/operators/${encodeURIComponent(KID)}/quota`, { body: { mb: 2048, diskGb: 20, cpus: 2 } });
-    assert.equal((await b.as(KID, '/api/conversations', { body: { title: 'Mine', tool: 'shell', memoryMb: 1024 } })).status, 201);
-    await settled(b);
-    assert.equal((await b.as(OWNER, '/api/assets/conversation/mine/access', { method: 'PUT', body: { subject: `person:${AUNT}`, level: 'terminal', confirm: true } })).status, 200);
-    await b.as(OWNER, '/api/resources/photos/person', { body: { email: KID, access: 'write' } });
-    assert.equal((await b.as(OWNER, '/api/secrets', { body: { name: 'KID_KEY', value: 'v' } })).status, 201);
-    await b.as(OWNER, '/api/secrets/KID_KEY/person', { body: { email: KID, use: true } });
-    for (const [path, body] of [['/api/conversations/mine/resources', { resource: 'photos', access: 'write' }], ['/api/conversations/mine/secrets', { secret: 'KID_KEY', attached: true }]]) {
-        const r = await b.as(KID, path, { body });
-        assert.equal(r.status, 409, path);
-        assert.match((await r.json()).error, /aunt@example\.com/);
-    }
-    /* Given to the aunt too: no longer anyone it would reach by the back door. */
-    await b.as(OWNER, '/api/resources/photos/person', { body: { email: AUNT, access: 'write' } });
-    assert.equal((await b.as(KID, '/api/conversations/mine/resources', { body: { resource: 'photos', access: 'write' } })).status, 200);
-});
-
 /* AUDIT 3 (#431, 09-12). */
-test('audit 3: every way a terminal is given asks to be confirmed when it reaches a key or folder not given -- Members, Groups, the old alias, chgrp', async (t) => {
-    const b = await bench(t, ROLES);
-    /* "family" holds the photos folder (the bench); the kid and the aunt were given neither. */
-    await b.as(OWNER, '/api/groups', { body: { name: 'fam', people: [KID] } });
-    for (const [path, body, method] of [
-        [`/api/operators/${encodeURIComponent(KID)}/give`, { conversation: 'family', chat: 'write', terminal: true }],
-        ['/api/groups/fam/give', { conversation: 'family', chat: 'write', terminal: true }],
-        ['/api/conversations/family/person', { email: AUNT, chat: 'write', terminal: true }],
-        ['/api/assets/conversation/family/group', { group: 'fam', level: 'chat-terminal' }, 'PUT']]) {
-        const r = await b.as(OWNER, path, { body, method });
-        assert.equal(r.status, 409, path);
-        const j = await r.json();
-        assert.equal(j.kind, 'confirm-exposed', path);
-        assert.match(j.error, /photos/);
-        assert.equal((await b.as(OWNER, path, { body: { ...body, confirm: true }, method })).status, 200, `${path} confirmed`);
-    }
-});
-
 test('audit 3: what ownership says at a start (a damaged registry) reaches the administrators\' devices', async (t) => {
     const sent = [];
     const dir = mkdtempSync(join(tmpdir(), 'clv-members-'));
@@ -606,17 +524,6 @@ test('audit 3: what ownership says at a start (a damaged registry) reaches the a
     t.after(() => { server.close(); rmSync(dir, { recursive: true, force: true }); });
     for (let i = 0; i < 50 && !sent.length; i++) await new Promise((r) => { setTimeout(r, 20); });
     assert.ok(sent.some((p) => /who owns what cannot be read/i.test(p.title)), JSON.stringify(sent));
-});
-
-test('audit 3: a conversation\'s owner reaches its work files with its line narrowed to the chat, as before', async (t) => {
-    const b = await bench(t, ROLES);
-    await b.as(OWNER, `/api/operators/${encodeURIComponent(KID)}/quota`, { body: { mb: 2048, diskGb: 20, cpus: 2 } });
-    assert.equal((await b.as(KID, '/api/conversations', { body: { title: 'Mine', tool: 'shell', memoryMb: 1024 } })).status, 201);
-    await settled(b);
-    assert.equal((await give(b, KID, 'mine', 'write')).status, 200);
-    const { WORK_TAB } = await import('../server/resources.mjs');
-    assert.notEqual((await b.as(KID, `/api/files?r=${encodeURIComponent(WORK_TAB)}&c=mine&p=`)).status, 403);
-    assert.equal((await b.as(AUNT, `/api/files?r=${encodeURIComponent(WORK_TAB)}&c=mine&p=`)).status, 403);
 });
 
 /* AUDIT 4 (#431, 09-12). */
@@ -644,17 +551,6 @@ test('audit 4: a conversation or a key an administrator makes with an owner is t
 });
 
 /* AUDIT 5 (#431, 09-12). */
-test('audit 5: made a member again, what its own conversations hold comes down to what it may have, at once', async (t) => {
-    const b = await bench(t, ROLES);
-    await b.as(OWNER, `/api/operators/${encodeURIComponent(KID)}/quota`, { body: { mb: 2048, diskGb: 20, cpus: 2 } });
-    assert.equal((await b.as(KID, '/api/conversations', { body: { title: 'Mine', tool: 'shell', memoryMb: 1024 } })).status, 201);
-    await settled(b);
-    assert.equal((await b.as(OWNER, `/api/operators/${encodeURIComponent(KID)}/role`, { body: { role: 'admin' } })).status, 200);
-    assert.equal((await b.as(OWNER, '/api/conversations/mine/resources', { body: { resource: 'bank', access: 'write' } })).status, 200, 'its owner an administrator: no ceiling');
-    assert.equal((await b.as(OWNER, `/api/operators/${encodeURIComponent(KID)}/role`, { body: { role: 'member' } })).status, 200);
-    assert.equal((await (await b.as(OWNER, '/api/resources')).json()).find((r) => r.name === 'bank').attachments.mine, undefined, 'taken off');
-});
-
 test('audit 5: its own conversation leaves a member\'s list when an administrator takes its line, as before', async (t) => {
     const b = await bench(t, ROLES);
     await b.as(OWNER, `/api/operators/${encodeURIComponent(KID)}/quota`, { body: { mb: 2048, diskGb: 20, cpus: 2 } });
@@ -695,24 +591,6 @@ test('step 2: a repository given to a member (read) shows in its list and its fi
     assert.equal((await b.as(OWNER, '/api/assets/mailbox/site/access')).status, 404, 'one name, one type');
 });
 
-test('step 2: an administrator lowers a repository on a member\'s own conversation at any time; raising it past its owner is refused, its automatic sending untouched', async (t) => {
-    const b = await bench(t, { ...ROLES, prep: (dir) => {
-        mkdirSync(join(dir, 'resources', 'site'), { recursive: true });
-        const list = JSON.parse(readFileSync(join(dir, 'resources.json'), 'utf8')); list.push({ name: 'site', type: 'git' }); writeFileSync(join(dir, 'resources.json'), JSON.stringify(list));
-    } });
-    await b.as(OWNER, `/api/operators/${encodeURIComponent(KID)}/quota`, { body: { mb: 2048, diskGb: 20, cpus: 2 } });
-    assert.equal((await b.as(KID, '/api/conversations', { body: { title: 'Mine', tool: 'shell', memoryMb: 1024 } })).status, 201);
-    await settled(b);
-    assert.equal((await b.as(OWNER, '/api/conversations/mine/resources', { body: { resource: 'site', access: 'write' } })).status, 409, 'its owner was not given it');
-    await b.as(OWNER, '/api/assets/git/site/access', { method: 'PUT', body: { subject: `person:${KID}`, level: 'write' } });
-    assert.equal((await b.as(OWNER, '/api/conversations/mine/resources', { body: { resource: 'site', access: 'write' } })).status, 200);
-    /* Taken from the kid: the attachment stays (nothing cut), and lowering it is allowed. */
-    await b.as(OWNER, '/api/assets/git/site/access', { method: 'PUT', body: { subject: `person:${KID}`, level: 'none' } });
-    assert.equal((await (await b.as(OWNER, '/api/resources')).json()).find((r) => r.name === 'site').attachments.mine, 'write');
-    assert.equal((await b.as(OWNER, '/api/conversations/mine/resources', { body: { resource: 'site', access: 'read' } })).status, 200, 'lowered');
-    assert.equal((await b.as(OWNER, '/api/conversations/mine/resources', { body: { resource: 'site', access: 'write' } })).status, 409, 'raised again: refused');
-});
-
 /* STEP 2, AUDIT 4 (09-12): an address made again never inherits; a repository removed takes its gifts. */
 test('step 2 audit 4: an account made again by an address an older release removed owns nothing it owned', async (t) => {
     const b = await bench(t, { ...ROLES, prep: (dir) => {
@@ -740,25 +618,6 @@ test('step 2 audit 4: a repository removed takes what was given of it, under its
 });
 
 /* #431 STEP 2b (10-12): a member's conversation into a shared machine, only once its owner may use it. */
-test('step 2b: an administrator moving a member\'s own conversation into a shared machine is refused until its owner is given it', async (t) => {
-    const b = await bench(t, { ...ROLES, prep: (dir) => {
-        const list = JSON.parse(readFileSync(join(dir, 'conversations.json'), 'utf8'));
-        list.find((c) => c.name === 'work').sharedMachine = 'pool';
-        writeFileSync(join(dir, 'conversations.json'), JSON.stringify(list));
-    } });
-    await b.as(OWNER, `/api/operators/${encodeURIComponent(KID)}/quota`, { body: { mb: 2048, diskGb: 20, cpus: 2 } });
-    assert.equal((await b.as(KID, '/api/conversations', { body: { title: 'Mine', tool: 'shell', memoryMb: 1024 } })).status, 201);
-    await settled(b);
-    const r = await b.as(OWNER, '/api/conversations/mine/into-machine', { body: { machine: 'pool' } });
-    assert.equal(r.status, 409);
-    assert.match((await r.json()).error, /give it to them first/);
-    const block = await (await b.as(OWNER, '/api/assets/machine/pool/access')).json();
-    assert.deepEqual([block.type, block.owner, block.through.map((x) => x.conversation)], ['machine', null, ['work']]);
-    assert.equal((await b.as(OWNER, '/api/assets/machine/pool/access', { method: 'PUT', body: { subject: `person:${KID}`, level: 'use' } })).status, 200);
-    const again = await b.as(OWNER, '/api/conversations/mine/into-machine', { body: { machine: 'pool' } });
-    assert.doesNotMatch(again.status < 300 ? '' : (await again.json()).error, /give it to them first/, 'given: no longer refused by the ceiling (the stand-in host may refuse it for its own reasons)');
-});
-
 /* #431 STEP 4, part 1 (12-12): a member who may write in a conversation reaches its settings, not its machine. */
 test('step 4: one who may write in a conversation changes its settings (name, chat name, chat on/off, health seen); never its machine, size or deletion; reading only: nothing', async (t) => {
     const b = await bench(t, ROLES);
@@ -784,20 +643,19 @@ test('step 4: a member gives its assets to a conversation it may write in -- fol
     await b.as(OWNER, '/api/resources/photos/person', { body: { email: KID, access: 'read' } });
     assert.equal((await b.as(OWNER, '/api/secrets', { body: { name: 'KID_KEY', value: 'v' } })).status, 201);
     await b.as(OWNER, '/api/secrets/KID_KEY/person', { body: { email: KID, use: true } });
-    /* (Taken off by the administrator first: what it attached, only it or the owner lowers.) */
-    assert.equal((await b.as(OWNER, '/api/conversations/family/resources', { body: { resource: 'photos', access: 'none' } })).status, 200);
+    /* Taken off: a setting of the conversation (w on it). */
+    assert.equal((await b.as(KID, '/api/conversations/family/resources', { body: { resource: 'photos', access: 'none' } })).status, 200);
     assert.equal((await b.as(KID, '/api/conversations/family/resources', { body: { resource: 'photos', access: 'read' } })).status, 200);
     assert.equal((await b.as(KID, '/api/conversations/family/resources', { body: { resource: 'photos', access: 'write' } })).status, 403, 'past its own read');
     assert.equal((await b.as(KID, '/api/conversations/family/resources', { body: { resource: 'bank', access: 'read' } })).status, 403, 'never given');
     assert.equal((await b.as(KID, '/api/conversations/family/secrets', { body: { secret: 'KID_KEY', attached: true } })).status, 200);
     assert.equal((await b.as(AUNT, '/api/conversations/family/resources', { body: { resource: 'photos', access: 'none' } })).status, 403, 'reading only');
-    /* Another member's own conversation the kid may write in: never past what its owner (the aunt) may. */
+    /* Another member's own conversation the kid may write in: the same rule -- its rights on both, nothing else. */
     await b.as(OWNER, `/api/operators/${encodeURIComponent(AUNT)}/quota`, { body: { mb: 2048, diskGb: 20, cpus: 2 } });
     assert.equal((await b.as(AUNT, '/api/conversations', { body: { title: 'Hers', tool: 'shell', memoryMb: 1024 } })).status, 201);
     await settled(b);
     await give(b, KID, 'hers', 'write');
-    const r = await b.as(KID, '/api/conversations/hers/secrets', { body: { secret: 'KID_KEY', attached: true } });
-    assert.equal(r.status, 409); assert.match((await r.json()).error, /give it to them first/);
+    assert.equal((await b.as(KID, '/api/conversations/hers/secrets', { body: { secret: 'KID_KEY', attached: true } })).status, 200);
 });
 
 /* #431 STEP 4, part 3: a member manages "Who has access" of what it owns. */
@@ -855,41 +713,6 @@ test('step 4: a list deleted, its gifts go', async (t) => {
 });
 
 /* #431 STEP 4, audit 1: who attached what; what a member is shown; the owner's three decisions. */
-test('step 4 audit 1: on a conversation it does not own, a member takes off or lowers only what it attached itself or owns; its owner and an administrator, anything', async (t) => {
-    const b = await bench(t, ROLES);
-    await give(b, KID, 'family', 'write');
-    await b.as(OWNER, '/api/secrets', { body: { name: 'OPS_KEY', value: 'v' } });
-    assert.equal((await b.as(OWNER, '/api/conversations/family/secrets', { body: { secret: 'OPS_KEY', attached: true } })).status, 200);
-    await b.as(OWNER, '/api/resources/photos/person', { body: { email: KID, access: 'read' } });
-    assert.equal((await b.as(KID, '/api/conversations/family/secrets', { body: { secret: 'OPS_KEY', attached: false } })).status, 403, 'the administrator\'s key');
-    assert.equal((await b.as(KID, '/api/conversations/family/resources', { body: { resource: 'photos', access: 'none' } })).status, 403, 'attached by the administrator');
-    assert.equal((await b.as(KID, '/api/conversations/family/resources', { body: { resource: 'photos', access: 'read' } })).status, 403, 'lowered: the same');
-    /* What it attached itself, it takes off. */
-    await b.as(OWNER, '/api/secrets', { body: { name: 'KID_KEY', value: 'v' } });
-    await b.as(OWNER, '/api/secrets/KID_KEY/person', { body: { email: KID, use: true } });
-    assert.equal((await b.as(KID, '/api/conversations/family/secrets', { body: { secret: 'KID_KEY', attached: true } })).status, 200);
-    assert.equal((await b.as(KID, '/api/conversations/family/secrets', { body: { secret: 'KID_KEY', attached: false } })).status, 200, 'its own attachment');
-    assert.equal((await b.as(OWNER, '/api/conversations/family/secrets', { body: { secret: 'OPS_KEY', attached: false } })).status, 200, 'the administrator: as before');
-});
-
-test('step 4 audit 1: what a member attached to a conversation it does not own goes when it loses the right on it', async (t) => {
-    const b = await bench(t, ROLES);
-    await give(b, KID, 'family', 'write');
-    await b.as(OWNER, '/api/groups', { body: { name: 'staff', people: [KID] } });
-    await b.as(OWNER, '/api/secrets', { body: { name: 'TEAM_KEY', value: 'v' } });
-    assert.equal((await b.as(OWNER, '/api/assets/secret/TEAM_KEY/group', { method: 'PUT', body: { group: 'staff', level: 'use' } })).status, 200);
-    assert.equal((await b.as(OWNER, '/api/assets/folder/bank/group', { method: 'PUT', body: { group: 'staff', level: 'read' } })).status, 200);
-    assert.equal((await b.as(KID, '/api/conversations/family/secrets', { body: { secret: 'TEAM_KEY', attached: true } })).status, 200);
-    assert.equal((await b.as(KID, '/api/conversations/family/resources', { body: { resource: 'bank', access: 'read' } })).status, 200);
-    /* The administrator's own attachment of the same folder elsewhere stays. */
-    assert.equal((await b.as(OWNER, '/api/groups', { body: { name: 'staff', people: [] } })).status, 200);
-    const family = (await (await b.as(OWNER, '/api/conversations')).json()).find((c) => c.name === 'family');
-    assert.equal((family.secrets ?? []).includes('TEAM_KEY'), false, 'its key gone');
-    assert.equal((family.resources ?? []).some((r) => r.name === 'bank'), false, 'its folder gone');
-    const work = (await (await b.as(OWNER, '/api/conversations')).json()).find((c) => c.name === 'work');
-    assert.ok(work.resources.some((r) => r.name === 'bank'), 'the administrator\'s attachment kept');
-});
-
 test('step 4 audit 1: a member\'s block on its own asset shows only conversations it reaches, and one refusal for an unknown address, an administrator or another group', async (t) => {
     const b = await bench(t, ROLES);
     await b.as(OWNER, '/api/groups', { body: { name: 'fam', people: [KID, AUNT] } });
@@ -907,16 +730,17 @@ test('step 4 audit 1: a member\'s block on its own asset shows only conversation
     assert.equal((await put(`person:${AUNT}`)).status, 200);
 });
 
-test('step 4 audit 1: an access group set by an administrator stays: its owner-member never drops it by changing the level', async (t) => {
+test('step 4 audit 1: an access group set by an administrator stays: its owner-member changes its level (a chmod), never drops it by that', async (t) => {
     const b = await bench(t, ROLES);
     await b.as(OWNER, '/api/groups', { body: { name: 'staff', people: [AUNT] } });
     assert.equal((await b.as(KID, '/api/resources', { body: { name: 'notes' } })).status, 201);
     assert.equal((await b.as(OWNER, '/api/assets/folder/notes/group', { method: 'PUT', body: { group: 'staff', level: 'write' } })).status, 200);
     const got = await (await b.as(KID, '/api/assets/folder/notes/access')).json();
     assert.ok(got.groups.includes('staff'), 'shown'); assert.deepEqual(got.ownGroups, []);
-    assert.equal((await b.as(KID, '/api/assets/folder/notes/group', { method: 'PUT', body: { group: 'staff', level: 'read' } })).status, 403);
+    assert.equal((await b.as(KID, '/api/assets/folder/notes/group', { method: 'PUT', body: { group: 'staff', level: 'read' } })).status, 200);
     const after = await (await b.as(OWNER, '/api/assets/folder/notes/access')).json();
-    assert.deepEqual([after.group, after.groupLevel], ['staff', 'write']);
+    assert.deepEqual([after.group, after.groupLevel], ['staff', 'read']);
+    assert.equal((await b.as(KID, '/api/assets/folder/notes/group', { method: 'PUT', body: { group: 'others', level: 'read' } })).status, 403, 'a group it is not in: never named');
 });
 
 test('step 4 audit 1: an administrator gives a list to a member\'s conversation as before', async (t) => {
@@ -955,6 +779,9 @@ test('step 4 decision: the rooms and lists screens serve a member what it was gi
     assert.equal((await b.as(KID, `/api/rooms/${other.id}/talk`)).status, 403);
     assert.equal((await b.as(KID, `/api/rooms/${room.id}/talk`, { body: { text: 'hi' } })).status, 403, 'reading only');
     assert.equal((await b.as(OWNER, `/api/assets/room/${room.id}/access`, { method: 'PUT', body: { subject: `person:${KID}`, level: 'post' } })).status, 200);
+    /* Its words go into the room's AI's conversation: w on it too. */
+    assert.equal((await b.as(KID, `/api/rooms/${room.id}/talk`, { body: { text: 'hi' } })).status, 403, 'not given the AI\'s conversation');
+    await give(b, KID, 'family', 'write');
     assert.equal((await b.as(KID, `/api/rooms/${room.id}/talk`, { body: { text: 'hi' } })).status, 201);
     /* In its own name: a person of the room, never the owner's side. */
     const thread = await (await b.as(OWNER, `/api/rooms/${room.id}/talk`)).json();
@@ -982,72 +809,7 @@ const ownConversation = async (b) => {
     assert.equal((await b.as(KID, '/api/conversations', { body: { title: 'Mine', tool: 'shell', memoryMb: 1024 } })).status, 201);
     await settled(b);
 };
-test('step 4 audit 2: a member shares its own conversation never past its own line, a group of its own included; no confirmation lets it', async (t) => {
-    const b = await bench(t, ROLES);
-    await ownConversation(b);
-    assert.equal((await b.as(OWNER, '/api/assets/conversation/mine/access', { method: 'PUT', body: { subject: `person:${KID}`, level: 'chat' } })).status, 200, 'its terminal kept back');
-    const put = (what, body) => b.as(KID, `/api/assets/conversation/mine/${what}`, { method: 'PUT', body });
-    assert.equal((await put('access', { subject: 'group:fam', level: 'chat-terminal', confirm: true })).status, 403);
-    assert.equal((await put('group', { group: 'fam', level: 'terminal', confirm: true })).status, 403);
-    assert.equal((await put('access', { subject: `person:${AUNT}`, level: 'read-terminal', confirm: true })).status, 403);
-    assert.equal((await put('access', { subject: `person:${AUNT}`, level: 'chat' })).status, 200, 'within its line');
-    assert.equal(ownershipRights(b, KID, 'mine').includes('x'), false);
-});
 const ownershipRights = (b, who, c) => JSON.parse(readFileSync(join(b.dir, 'grants.json'), 'utf8')).filter((g) => g.asset === `conversation:${c}` && (g.subject === `person:${who}` || g.subject === 'group:fam')).map((g) => g.rights).join('');
-
-test('step 4 audit 2: a member\'s own conversation holding a key: shared by chat or terminal only with those given it, no confirmation past that', async (t) => {
-    const b = await bench(t, ROLES);
-    await ownConversation(b);
-    await b.as(OWNER, '/api/secrets', { body: { name: 'KID_KEY', value: 'v' } });
-    await b.as(OWNER, '/api/secrets/KID_KEY/person', { body: { email: KID, use: true } });
-    assert.equal((await b.as(KID, '/api/conversations/mine/secrets', { body: { secret: 'KID_KEY', attached: true } })).status, 200);
-    const put = (body) => b.as(KID, '/api/assets/conversation/mine/access', { method: 'PUT', body });
-    const r = await put({ subject: `person:${AUNT}`, level: 'chat' });
-    assert.equal(r.status, 409); assert.match((await r.json()).error, /KID_KEY/);
-    assert.equal((await put({ subject: `person:${AUNT}`, level: 'chat-terminal', confirm: true })).status, 409);
-    assert.equal((await b.as(KID, '/api/assets/conversation/mine/group', { method: 'PUT', body: { group: 'fam', level: 'read' } })).status, 409);
-    await b.as(OWNER, '/api/secrets/KID_KEY/person', { body: { email: AUNT, use: true } });
-    assert.equal((await put({ subject: `person:${AUNT}`, level: 'chat' })).status, 200, 'given it: allowed');
-});
-
-test('step 4 audit 2: attaching again what the administrator attached makes it no member\'s: never taken off by it, never cut when it loses it; a raise keeps what was there', async (t) => {
-    const b = await bench(t, ROLES);
-    await give(b, KID, 'family', 'write');
-    await b.as(OWNER, '/api/secrets', { body: { name: 'OPS_KEY', value: 'v' } });
-    assert.equal((await b.as(OWNER, '/api/conversations/family/secrets', { body: { secret: 'OPS_KEY', attached: true } })).status, 200);
-    await b.as(OWNER, '/api/secrets/OPS_KEY/person', { body: { email: KID, use: true } });
-    await b.as(OWNER, '/api/resources/photos/person', { body: { email: KID, access: 'write' } });
-    assert.equal((await b.as(KID, '/api/conversations/family/secrets', { body: { secret: 'OPS_KEY', attached: true } })).status, 200);
-    assert.equal((await b.as(KID, '/api/conversations/family/resources', { body: { resource: 'photos', access: 'write' } })).status, 200);
-    assert.equal((await b.as(KID, '/api/conversations/family/secrets', { body: { secret: 'OPS_KEY', attached: false } })).status, 403);
-    assert.equal((await b.as(KID, '/api/conversations/family/resources', { body: { resource: 'photos', access: 'none' } })).status, 403);
-    await b.as(OWNER, '/api/secrets/OPS_KEY/person', { body: { email: KID, use: false } });
-    await b.as(OWNER, '/api/resources/photos/person', { body: { email: KID, access: 'none' } });
-    let family = (await (await b.as(OWNER, '/api/conversations')).json()).find((c) => c.name === 'family');
-    assert.ok(family.secrets.includes('OPS_KEY'), 'the administrator\'s key kept');
-    assert.equal(family.resources.find((r) => r.name === 'photos')?.access, 'write', 'the administrator\'s folder kept');
-    /* A raise: what was there before stays. */
-    assert.equal((await b.as(OWNER, '/api/conversations/family/resources', { body: { resource: 'bank', access: 'read' } })).status, 200);
-    await b.as(OWNER, '/api/resources/bank/person', { body: { email: KID, access: 'write' } });
-    assert.equal((await b.as(KID, '/api/conversations/family/resources', { body: { resource: 'bank', access: 'write' } })).status, 200);
-    assert.equal((await b.as(KID, '/api/conversations/family/resources', { body: { resource: 'bank', access: 'none' } })).status, 403, 'below what was there');
-    await b.as(OWNER, '/api/resources/bank/person', { body: { email: KID, access: 'none' } });
-    family = (await (await b.as(OWNER, '/api/conversations')).json()).find((c) => c.name === 'family');
-    assert.equal(family.resources.find((r) => r.name === 'bank')?.access, 'read', 'lowered to what was there, never taken off');
-});
-
-test('step 4 audit 2: an administrator\'s change by another way (a room\'s give to all) makes it no member\'s any more', async (t) => {
-    const b = await bench(t, ROLES);
-    await give(b, KID, 'family', 'write');
-    await b.as(OWNER, '/api/resources/bank/person', { body: { email: KID, access: 'read' } });
-    assert.equal((await b.as(KID, '/api/conversations/family/resources', { body: { resource: 'bank', access: 'read' } })).status, 200);
-    const room = await (await b.as(OWNER, '/api/rooms', { body: { name: 'Kitchen', conversations: ['family'] } })).json();
-    assert.equal((await b.as(OWNER, `/api/rooms/${room.id}/give`, { body: { asset: 'folder:bank', rights: 'rw' } })).status, 200);
-    assert.equal((await b.as(KID, '/api/conversations/family/resources', { body: { resource: 'bank', access: 'none' } })).status, 403);
-    await b.as(OWNER, '/api/resources/bank/person', { body: { email: KID, access: 'none' } });
-    const family = (await (await b.as(OWNER, '/api/conversations')).json()).find((c) => c.name === 'family');
-    assert.equal(family.resources.find((r) => r.name === 'bank')?.access, 'write');
-});
 
 test('step 4 audit 2: a member names a list as the store finds it (archived ones aside), and is never told who else holds it', async (t) => {
     const b = await bench(t, ROLES);
@@ -1072,6 +834,7 @@ test('step 4 audit 2: a member reading or writing in a room leaves it unread for
     const b = await bench(t, ROLES);
     const room = await (await b.as(OWNER, '/api/rooms', { body: { name: 'Kitchen', conversations: ['family'] } })).json();
     assert.equal((await b.as(OWNER, `/api/assets/room/${room.id}/access`, { method: 'PUT', body: { subject: `person:${KID}`, level: 'post' } })).status, 200);
+    await give(b, KID, 'family', 'write');
     assert.equal((await b.as(KID, `/api/rooms/${room.id}/talk`, { body: { text: 'hello' } })).status, 201);
     assert.equal((await b.as(KID, `/api/rooms/${room.id}/talk`)).status, 200);
     const mine = (await (await b.as(OWNER, '/api/rooms')).json()).find((r) => r.id === room.id);
