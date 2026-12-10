@@ -567,7 +567,7 @@ export async function handleApi(request, response, conversations, headers, resou
             if (pathname === '/api/asset-groups' && groups) return send(200, groups.list()), true;
             /* Rooms (#268, rooms.mjs): a thread shared by several AIs, the person and boxes. */
             /* A member: the rooms it may read (#431 step 4). */
-            if (pathname === '/api/rooms' && rooms && request.member) return send(200, rooms.list().filter((r) => request.member.mayRead(`room:${r.id}`)).map((r) => ({ ...roomTold(r), unread: 0, mayPost: request.member.may(`room:${r.id}`, 'w') && (r.members ?? []).filter((m) => m.kind === 'ai').every((m) => request.member.may(`conversation:${m.ref}`, 'w')) }))), true;
+            if (pathname === '/api/rooms' && rooms && request.member) return send(200, rooms.list().filter((r) => request.member.mayRead(`room:${r.id}`)).map((r) => ({ ...roomTold(r), unread: 0, mayPost: request.member.may(`room:${r.id}`, 'w') && (r.members ?? []).filter((m) => m.kind === 'ai' && m.host).every((m) => request.member.may(`conversation:${m.ref}`, 'w')) }))), true;
             if (pathname === '/api/rooms' && rooms) return send(200, rooms.list()), true;
             const roomTalk = /^\/api\/rooms\/([0-9a-f-]{36})\/talk$/.exec(pathname);
             /* A file attached in a room, opened from its thread. */
@@ -1484,6 +1484,7 @@ export async function handleApi(request, response, conversations, headers, resou
             if (action[2] === 'archive') resources?.forget(decodeURIComponent(action[1]));
             if (action[2] === 'archive') gitKeeper?.forgetConversation(decodeURIComponent(action[1]));
             if (action[2] === 'archive') sharing?.devices.forget(decodeURIComponent(action[1]));
+            if (action[2] === 'archive') rooms?.dropConversation?.(decodeURIComponent(action[1]));
             if (action[2] === 'archive') secrets?.forget(decodeURIComponent(action[1]));
             if (action[2] === 'archive') signin?.forget(decodeURIComponent(action[1]));
             if (action[2] === 'archive') answerer?.forget(decodeURIComponent(action[1]));

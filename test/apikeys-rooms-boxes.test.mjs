@@ -55,7 +55,7 @@ function home(t) {
         roomExists: (id) => rooms.has(id), boxExists: (id) => boxes.all().some((b) => b.id === id) });
     const opts = { keys, status: async () => ({}), chats: { list: () => [], chatOn: () => false, read: () => ({}), say: async () => ({}) },
         rooms: {
-            list: () => rooms.list().map((r) => ({ id: r.id, name: r.name, host: r.members.find((m) => m.host)?.name ?? null, members: r.members.map((m) => ({ ref: m.ref, name: m.name, kind: m.kind })) })),   /* (as main.mjs gives them: its AIs by their conversation) */
+            list: () => rooms.list().map((r) => ({ id: r.id, name: r.name, host: r.members.find((m) => m.host)?.name ?? null, members: r.members.map((m) => ({ ref: m.ref, name: m.name, kind: m.kind, ...(m.host ? { host: true } : {}) })) })),   /* (as main.mjs gives them: its AIs by their conversation) */
             read: (id, part) => rooms.read(id, { ...part, ...(part.last ? { last: Number(part.last) } : {}), seen: false }),
             say: (id, text, how) => rooms.say(id, text, how),
         },

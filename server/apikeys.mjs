@@ -818,7 +818,7 @@ export async function handleExternal(request, response, { keys, status, chats = 
     const roomSaying = async (id, room, text, to) => {
         keys.mayRoom(id, room, 'talk'); roomKnown(room);
         /* Its words go into its AIs' conversations: w on each one named, or on every AI of the room. */
-        { const ais = (rooms.list().find((r) => r.id === room)?.members ?? []).filter((m) => m.kind === 'ai'); const named = Array.isArray(to) && to.length ? ais.filter((m) => to.some((n) => String(n).trim().toLowerCase() === String(m.name ?? '').toLowerCase())) : ais; for (const m of named) keys.mayConversation(id, m.ref, 'talk'); }
+        { const ais = (rooms.list().find((r) => r.id === room)?.members ?? []).filter((m) => m.kind === 'ai'); const named = Array.isArray(to) && to.length ? ais.filter((m) => to.some((n) => String(n).trim().toLowerCase() === String(m.name ?? '').toLowerCase())) : ais.filter((m) => m.host); for (const m of named) keys.mayConversation(id, m.ref, 'talk'); }
         if (typeof text !== 'string' || !text.trim()) throw new Refusal(400, 'Say something: text.');
         if (text.length > SAY_MAX) throw new Refusal(400, `${SAY_MAX} characters at most.`);
         if (to !== undefined && to !== null && (!Array.isArray(to) || to.length > 20 || to.some((x) => typeof x !== 'string'))) throw new Refusal(400, 'to: the names of AIs of this room.');

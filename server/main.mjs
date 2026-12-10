@@ -15,7 +15,7 @@ import { Catalogue } from './catalog.mjs';
  *   node server/main.mjs --command "your-tool" --cwd /path/to/work
  *       no VM: one tool on this machine, at /?c=<name>. For development.
  */
-import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { readFileSync, readdirSync, statSync, rmSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
@@ -224,7 +224,9 @@ function memberContext({ email, ownership, people, resources, rooms, binders, te
         resourceAsset,
         subjectOf: (b) => { const s = typeof b?.subject === 'string' ? b.subject.trim() : b?.email ? `person:${b.email}` : ''; return s.startsWith('person:') ? `person:${s.slice(7).trim().toLowerCase()}` : s; },
         onAsset: (asset, subject) => { try { const a = ownership.answer(asset, { admin: false }); return a.entries.some((e) => e.subject === subject) || (subject.startsWith('group:') && a.group === subject.slice(6)); } catch { return false; } },
-        roomAIs: (id, to) => { try { const ais = rooms.get(id).members.filter((m) => m.kind === 'ai'); const named = Array.isArray(to) && to.length ? ais.filter((m) => to.includes(m.id)) : ais; return named.map((m) => m.ref); } catch { return []; } },
+        /* The AIs words go to, as rooms.say delivers them: those named (a name not an AI of it is refused there), or its
+           host alone. */
+        roomAIs: (id, to) => { try { const r = rooms.get(id); const ais = r.members.filter((m) => m.kind === 'ai'); const named = Array.isArray(to) && to.length ? ais.filter((m) => to.includes(m.id)) : []; return (named.length ? named : ais.filter((m) => m.id === r.host)).map((m) => m.ref); } catch { return []; } },
         /* A list as Binder's store finds it: its id; else its title, any case, among lists not archived -- one only. */
         listId: (given) => {
             const g = String(given ?? '').replace(/\s+/g, ' ').trim().slice(0, 100); const all = binders?.lists?.() ?? [];
@@ -343,7 +345,7 @@ function serve(port, conversations, resources, { gate = () => 'local', memberGat
                 request.member = { ...person, still, may: mayOne, mayRead: (asset) => mayOne(asset, 'r'), listId: ctx.listId };
                 request.stillAllowed = request.member.still;
                 /* Voice boxes: those it may see; its own managed (boxes.mjs answers, after the gate). */
-                if (boxes && pathname === '/api/boxes' && request.method === 'GET') { response.writeHead(200, { ...HEADERS, 'content-type': 'application/json; charset=utf-8' }).end(JSON.stringify(boxes.all().filter((x) => mayOne(`box:${x.id}`, 'r')).map((x) => ({ ...x, mine: Boolean(o?.owns(person.email, `box:${x.id}`)) })))); return; }
+                if (boxes && pathname === '/api/boxes' && request.method === 'GET') { response.writeHead(200, { ...HEADERS, 'content-type': 'application/json; charset=utf-8' }).end(JSON.stringify(boxes.all().filter((x) => mayOne(`box:${x.id}`, 'r')).map((x) => ({ ...x, conversation: x.conversation && mayOne(String(x.conversation).startsWith('room:') ? String(x.conversation) : `conversation:${x.conversation}`, 'r') ? x.conversation : null, mine: Boolean(o?.owns(person.email, `box:${x.id}`)) })))); return; }
                 if (boxes && pathname.startsWith('/api/boxes/') && await handleBoxes(request, response, boxes, originOk, HEADERS)) return;
                 /* Its desk: under its own name, as an administrator's is under theirs. */
                 if (pathname === '/api/desktop' && desks) { await handleDesktop(request, response, desks, member, originOk, HEADERS); return; }
@@ -485,6 +487,9 @@ export async function startHome({ port, host, dataDir, mntDir = dataDir, gitRese
     /* Said to the administrators: before the alerts are made (a damaged registry, an import), kept and sent once they are. */
     const early = [];
     let tellAdmins = (said) => { early.push(said); };
+    /* A full reconcile asked by the release before (its ceiling: a member's conversation cut down to what its owner
+       may have) is not this release's: its marker goes, so that going back to it does not cut at its first start. */
+    try { rmSync(`${dataDir}/ownership.json.reconcile`, { force: true }); } catch { /* none */ }
     const ownership = new Ownership({ path: `${dataDir}/ownership.json`, grants, people, accounts: () => team?.list() ?? [],
         tell: (title, body) => { tellAdmins({ title, body, url: '/?open=settings&at=operators' }); console.error(`ownership: ${title}: ${body}`); } });
     ownership.useChanged(() => people?.changed());
@@ -522,7 +527,7 @@ export async function startHome({ port, host, dataDir, mntDir = dataDir, gitRese
             own: (name) => ownership.adopt(`conversation:${name}`, email),
             /* For memberCreate, whatever the way in: a name an archived conversation still holds things under (its
                accesses, its lists, rights on it), and a registry that cannot be read. */
-            kept: (id) => { try { return Boolean(tethers?.grantsOf?.(id)?.length || binders?.grantsOf?.(id)?.length || grants.on(`conversation:${id}`).length || boxes?.speakersOf?.(id)?.length); } catch { return true; } },
+            kept: (id) => { try { return Boolean(tethers?.grantsOf?.(id)?.length || binders?.grantsOf?.(id)?.length || grants.on(`conversation:${id}`).length || boxes?.speakersOf?.(id)?.length || rooms?.list?.().some((r) => r.members.some((m) => m.kind === 'ai' && m.ref === id))); } catch { return true; } },
             registryDamaged: () => ownership.mode === 'damaged',
         };
     } : null;
@@ -641,6 +646,9 @@ export async function startHome({ port, host, dataDir, mntDir = dataDir, gitRese
     secrets.owned = (name) => ownership.ownerAtUse(`secret:${name}`) ?? undefined;
     secrets.disowned = (name) => ownership.disown(`secret:${name}`);
     secrets.gone = (name) => ownership.removed(`secret:${name}`);
+    /* Fail closed: while the registry cannot be read, a member's conversation gets no key (an administrators' one, as
+       before; a key pasted in its chat, always). */
+    secrets.mayDeliver = (conversation, name, ephemeral) => ephemeral || ownership.mode !== 'damaged' || (() => { const owner = ownership.ownerAtUse(`conversation:${conversation}`); return !owner || ownership.isAdmin(owner); })();
     /* Why Parley is not in a machine, said once in the log, not at each opening. */
     const parleySaid = new Map();
     /* ITS HEARTBEAT (beat.mjs): with CLAVARIUM_BEAT=health, its health read from its work folder instead of
@@ -1078,7 +1086,7 @@ export async function startHome({ port, host, dataDir, mntDir = dataDir, gitRese
         const afterAccounts = () => void team.refresh().then(async () => {
             /* Gifts of an access or a shared machine no longer there (gone while another release ran): they go. */
             /* (Only from a store that reads something: an empty one, unread, never clears anything.) */
-            if (ownership.mode === 'registry') { let targets = 0; try { targets = (tethers?.store()?.targets() ?? []).filter((t) => !offeredWith(t)).length; } catch { /* unread */ } ownership.forgetGone([...(targets ? ['access'] : []), ...(all.list().length ? ['machine'] : [])]); }
+            if (ownership.mode === 'registry') { let targets = 0; try { targets = (tethers?.store()?.targets() ?? []).filter((t) => !offeredWith(t)).length; } catch { /* unread */ } ownership.forgetGone([...(targets ? ['access'] : []), ...(all.list().length ? ['machine'] : []), ...(binders?.stored?.() ? ['list'] : [])]); }
         }, (error) => { console.error(`operators: ${error.message}`); const again = setTimeout(afterAccounts, 60_000); again.unref?.(); });
         afterAccounts();
         const watching = setInterval(() => { void team.watch().catch(() => {}); }, 60_000); watching.unref?.();

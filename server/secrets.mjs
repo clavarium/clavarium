@@ -102,7 +102,10 @@ export class Secrets {
     #expired(s) { return s.expiresAt ? Date.parse(s.expiresAt) <= this.#now().getTime() : (Boolean(s.expires) && daysTo(s.expires, this.#now()) <= 0); }
     #users(name) { return this.#grants.on(`secret:${name}`).filter((g) => g.subject.startsWith('conversation:')).map((g) => g.subject.slice('conversation:'.length)); }
     /* What is delivered to this conversation: handed, and not expired. */
-    #given(conversation) { return this.#store.all().filter((s) => !s.hostOnly && this.#handed(conversation, s.name) && !this.#expired(s)); }
+    #given(conversation) { return this.#store.all().filter((s) => !s.hostOnly && this.#handed(conversation, s.name) && !this.#expired(s) && this.#mayDeliver(conversation, s.name, s.ephemeral === true)); }
+    /* FAIL CLOSED (main.mjs wires it): with the file of who owns what unreadable, no key to a member's conversation. */
+    #mayDeliver(conversation, name, ephemeral) { try { return this.mayDeliver(conversation, name, ephemeral) !== false; } catch { return false; } }
+    mayDeliver = () => true;
 
     /* Names, where they are attached, the expiry. Never a value. `days`: whole
        days left (null without an expiry); `expired`: no longer delivered. A

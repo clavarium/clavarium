@@ -162,7 +162,7 @@ test('no other check: the handlers ask nothing of the registry for a member but 
     assert.ok(block.indexOf('accessGate(targets(), check)') > 0 && block.indexOf('accessGate(targets(), check)') < block.indexOf('handleApi('), 'the gate before any handler');
     assert.ok(block.indexOf('accessGate(targets(), check)') < block.indexOf('handleDesktop('));
     assert.match(main, /doorTargets\(request\.method, pathname\.slice\('\/m\/api'\.length\)/, 'its older page too');
-    for (const gone of ['attached-by.json', 'mayDeliver', 'mayGive', 'mayHold', 'mayShare', 'mayJoin', 'confirm-exposed']) assert.equal(main.includes(gone), false, `main.mjs: ${gone}`);
+    for (const gone of ['attached-by.json', 'mayGive', 'mayHold', 'mayShare', 'mayJoin', 'confirm-exposed']) assert.equal(main.includes(gone), false, `main.mjs: ${gone}`);
 });
 
 /* ---------- LINKS ARE SETTINGS: rights on both things ---------- */
@@ -213,7 +213,7 @@ test('a side effect into another conversation is a request on it: a card given t
     assert.equal(JSON.stringify(shown).includes('conversation:work'), false, JSON.stringify(shown).slice(0, 1500));
 });
 
-test('words in a room go into its AIs\' conversations: w on the room and on each AI they go to', async (t) => {
+test('words in a room go into its AIs\' conversations: w on the room and on each AI named, or its host', async (t) => {
     const b = await bench(t);
     const room = await (await b.as(ADMIN, '/api/rooms', { body: { name: 'Hall', conversations: ['family', 'work'] } })).json();
     await b.as(ADMIN, `/api/assets/room/${room.id}/access`, { method: 'PUT', body: { subject: `person:${KID}`, level: 'post' } });
@@ -223,11 +223,11 @@ test('words in a room go into its AIs\' conversations: w on the room and on each
     assert.equal((await say([fam])).status, 403, 'not given the AI\'s conversation');
     await b.give(KID, 'family', 'write');
     assert.equal((await say([fam])).status, 201, 'to the one it may write in');
-    assert.equal((await say()).status, 403, 'to all: one of them it may not write in');
+    assert.equal((await say()).status, 201, 'none named: its host alone (family), which it may write in');
     /* Told of the room: the AI of a conversation it may not read, by its name only. */
     const listed = (await (await b.as(KID, '/api/rooms')).json()).find((r) => r.id === room.id);
     assert.equal(listed.members.find((m) => m.kind === 'ai' && m.ref === 'work'), undefined);
-    assert.equal(listed.mayPost, false);
+    assert.equal(listed.mayPost, true, 'its host\'s conversation it may write in');
 });
 
 test('who has access to a thing: its owner\'s (a chmod), naming only its groups and the people in them; never its owner changed; no confirmation step', async (t) => {
@@ -311,4 +311,68 @@ test('a Tether access managed by its owner: seen, given to a conversation it may
     assert.equal((await level(KID, 'watch')).status, 200);
     assert.equal((await b.as(AUNT, '/api/tether/remove-target', { body: { target: 'slack' } })).status, 403);
     assert.equal((await b.as(KID, '/api/tether/remove-target', { body: { target: 'slack' } })).status, 200);
+});
+
+/* ---------- AUDIT OF THE ONE CHECK, round 1 ---------- */
+test('words in a room: the gate checks exactly what is delivered -- a `to` that is not an AI of the room refused; none: its host alone', async (t) => {
+    const b = await bench(t);
+    const room = await (await b.as(ADMIN, '/api/rooms', { body: { name: 'Hall', conversations: ['family', 'work'], host: 'family' } })).json();
+    await b.as(ADMIN, `/api/assets/room/${room.id}/access`, { method: 'PUT', body: { subject: `person:${KID}`, level: 'post' } });
+    const say = (body) => b.as(KID, `/api/rooms/${room.id}/talk`, { body: { text: 'hi', ...body } });
+    const host = (await (await b.as(ADMIN, '/api/rooms')).json()).find((r) => r.id === room.id).members.find((m) => m.host);
+    assert.equal(host.ref, 'family');
+    assert.equal((await say({ to: ['00000000-0000-4000-8000-000000000000'] })).status, 403, 'a made-up id: the host is checked, and refused');
+    await b.give(KID, 'family', 'write');
+    assert.equal((await say({ to: ['00000000-0000-4000-8000-000000000000'] })).status, 400, 'not an AI of the room');
+    assert.equal((await say({})).status, 201, 'none named: the host alone, which it may write in (not work)');
+    assert.equal((await (await b.as(KID, '/api/rooms')).json()).find((r) => r.id === room.id).mayPost, true);
+});
+
+test('a name still an AI\'s seat in a room is not given to a member\'s new conversation; a conversation archived leaves its rooms, its host replaced', async (t) => {
+    const { Rooms } = await import('../server/rooms.mjs');
+    const { JsonFile } = await import('../server/store.mjs');
+    const dir = mkdtempSync(join(tmpdir(), 'clv-seat-')); t.after(() => rmSync(dir, { recursive: true, force: true }));
+    const convs = [{ name: 'research', title: 'Research' }, { name: 'family', title: 'Family' }];
+    const rooms = new Rooms({ file: new JsonFile(join(dir, 'rooms.json'), []), dir: join(dir, 'rooms'), say: async () => {}, conversations: () => convs, boxes: () => [] });
+    const room = rooms.create({ name: 'Hall', conversations: ['research', 'family'] });
+    assert.equal(rooms.get(room.id).members.find((m) => m.id === rooms.get(room.id).host)?.ref, 'research');
+    assert.equal(rooms.dropConversation('research'), true);
+    const now = rooms.get(room.id);
+    assert.deepEqual(now.members.filter((m) => m.kind === 'ai').map((m) => m.ref), ['family']);
+    assert.equal(now.members.find((m) => m.id === now.host)?.ref, 'family', 'another host');
+    /* Through the server: a seat whose conversation is gone holds its name. */
+    const b = await bench(t);
+    const main = readFileSync(new URL('../server/main.mjs', import.meta.url), 'utf8');
+    assert.match(main, /rooms\?\.list\?\.\(\)\.some\(\(r\) => r\.members\.some\(\(m\) => m\.kind === 'ai' && m\.ref === id\)\)/);
+    const api = readFileSync(new URL('../server/api.mjs', import.meta.url), 'utf8');
+    assert.match(api, /if \(action\[2\] === 'archive'\) rooms\?\.dropConversation\?\.\(decodeURIComponent\(action\[1\]\)\);/);
+    assert.ok(b);
+});
+
+test('a member is told which conversation or room a voice box is bound to only if it may read it', async (t) => {
+    const b = await bench2(t);
+    await b.as(ADMIN, `/api/assets/box/${b.BOXID}/owner`, { method: 'PUT', body: { owner: KID } });
+    await b.as(ADMIN, `/api/boxes/${b.BOXID}/move`, { body: { conversation: 'family' } });
+    assert.equal((await (await b.as(KID, '/api/boxes')).json())[0].conversation, null, 'not its to read');
+    await b.give(KID, 'family', 'read');
+    assert.equal((await (await b.as(KID, '/api/boxes')).json())[0].conversation, 'family');
+});
+
+test('its older page: what its chat shows (a picture, a file attached) opens with the chat; the rest of its files with its terminal', () => {
+    for (const route of ['/files/thumb', '/files/download', '/files/page', '/files/text']) assert.deepEqual(doorTargets('GET', route, 'den'), [{ asset: 'conversation:den', letter: 'r' }], route);
+    for (const [m, route] of [['GET', '/files'], ['POST', '/files/save'], ['POST', '/files/import']]) assert.equal(doorTargets(m, route, 'den')[0].letter, 'x', route);
+});
+
+test('a list has its creation stamp (another list of the same id is another one), and lists gone are forgotten at a start; keys stay closed to a member\'s machine while the registry is unreadable', async (t) => {
+    const { Binders } = await import('../server/binders.mjs');
+    const dir = mkdtempSync(join(tmpdir(), 'clv-liststamp-')); t.after(() => rmSync(dir, { recursive: true, force: true }));
+    const binders = new Binders({ dataDir: dir, resources: { list: () => [] }, conversations: () => [] });
+    assert.equal(binders.stored(), false, 'nothing written yet: nothing cleared at a start');
+    binders.act('create-list', { template: 'simple', title: 'Clients' }, ADMIN);
+    const l = binders.lists().find((x) => x.title === 'Clients');
+    assert.ok(l.created, 'its stamp'); assert.equal(binders.stored(), true);
+    const main = readFileSync(new URL('../server/main.mjs', import.meta.url), 'utf8');
+    assert.match(main, /\.\.\.\(binders\?\.stored\?\.\(\) \? \['list'\] : \[\]\)/, 'lists gone: forgotten at a start');
+    assert.match(main, /secrets\.mayDeliver = \(conversation, name, ephemeral\) => ephemeral \|\| ownership\.mode !== 'damaged'/, 'fail closed');
+    assert.match(main, /rmSync\(`\$\{dataDir\}\/ownership\.json\.reconcile`/, 'the release before\'s reconcile marker goes');
 });

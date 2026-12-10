@@ -189,6 +189,9 @@ export function doorTargets(method, route, name) {
     if (route === '/shortcuts' && method === 'GET') return [{ ...c, letter: 'w' }];
     if (route === '/voice') return [{ ...c, letter: method === 'GET' ? 'r' : 'w' }];
     if (method === 'POST' && (/^\/conversations\/[^/]+\/signin-code$/.test(route) || route === '/terminal/repair')) return [{ ...c, letter: 'x' }];
+    /* What its chat shows (a picture, a file attached): read with the chat (door.mjs keeps it to what the chat
+       shows); the rest of its files, with its terminal. */
+    if (method === 'GET' && ['/files/thumb', '/files/download', '/files/page', '/files/text'].includes(route)) return [c];
     if (DOOR_FILES.includes(route)) return [{ ...c, letter: 'x' }];
     return null;
 }

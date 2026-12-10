@@ -69,8 +69,8 @@ const fill = (tpl, target, ids) => tpl.replace(/\[[^\]]*\]/g, '').replace(/<name
     .replace(/<id>/g, tpl.includes('/rooms/') ? ids.room : tpl.includes('/apikeys/') ? ids.key : tpl.includes('/boxes/') ? BOXID : '00000000-0000-4000-8000-000000000000')
     .replace(/<type>/g, 'folder').replace(/<[A-Z_]*key[A-Z_]*>|<secret>|<K>/gi, 'KEY_A').replace(/<[^>]+>/g, 'photos')
     .replace(/\/([a-z-]+)\|[a-z|-]+/g, '/$1');
-const out = {};
-for (const { method, path } of routes) {
+const out = process.env.SPECIAL_ONLY ? JSON.parse(readFileSync(outFile, 'utf8')) : {};
+for (const { method, path } of process.env.SPECIAL_ONLY ? [] : routes) {
     const targets = path.includes('<name>') ? ['family', 'mine'] : [null];
     for (const target of targets) {
         const b = await bench();
@@ -88,6 +88,31 @@ for (const { method, path } of routes) {
         b.server.close(); await new Promise((r) => setTimeout(r, 30)); rmSync(b.dir, { recursive: true, force: true });
     }
 }
+/* THE ROWS THE ROUTE LIST CANNOT SAY: links aimed at the member-owned conversation, its older page, an owner narrowed
+   to the chat, an API key given the room but not its AI's conversation. Each on a bench of its own. */
+const special = async (row, act) => { const b = await bench(); try { out[row] = await act(b); } catch (e) { out[row] = `error ${e.message}`; } b.server.close(); await new Promise((r) => setTimeout(r, 30)); rmSync(b.dir, { recursive: true, force: true }); };
+for (const who of ['admin', 'owner']) {
+    await special(`POST /api/tether/level -> conversation:mine | ${who}`, async (b) => shape(await b.call(ACTORS[who], 'POST', '/api/tether/level', { body: { target: 'slack', agent: 'conversation:mine', level: 'watch' } })));
+    await special(`POST /api/boxes/<id>/move -> mine | ${who}`, async (b) => shape(await b.call(ACTORS[who], 'POST', `/api/boxes/${BOXID}/move`, { body: { conversation: 'mine' } })));
+}
+/* The same, the owner of mine never given the box nor the access (both the administrators'). */
+const notGiven = async (b) => { await b.call(ADMIN, 'PUT', `/api/assets/box/${BOXID}/owner`, { body: { owner: '' } }); await b.call(ADMIN, 'PUT', '/api/assets/access/slack/owner', { body: { owner: '' } }); };
+await special('POST /api/tether/level -> conversation:mine (its owner not given it) | admin', async (b) => { await notGiven(b); return shape(await b.call(ADMIN, 'POST', '/api/tether/level', { body: { target: 'slack', agent: 'conversation:mine', level: 'watch' } })); });
+await special('POST /api/boxes/<id>/move -> mine (its owner not given it) | admin', async (b) => { await notGiven(b); return shape(await b.call(ADMIN, 'POST', `/api/boxes/${BOXID}/move`, { body: { conversation: 'mine' } })); });
+await special('POST /api/rooms (mine and the voice box, its owner not given it) | admin', async (b) => { await notGiven(b); return shape(await b.call(ADMIN, 'POST', '/api/rooms', { body: { name: 'Den', conversations: ['mine'], boxes: [BOXID] } })); });
+await special('POST /api/rooms (mine and the voice box) | admin', async (b) => shape(await b.call(ADMIN, 'POST', '/api/rooms', { body: { name: 'Den', conversations: ['mine'], boxes: [BOXID] } })));
+await special('POST /api/rooms/<id> add mine and the voice box | admin', async (b) => shape(await b.call(ADMIN, 'POST', `/api/rooms/${b.ids.room}`, { body: { add: { conversations: ['mine'], boxes: [BOXID] } } })));
+for (const [route, path] of [['GET /m/api/me', '/m/api/me?c=family'], ['GET /m/api/files/thumb (its chat\'s picture)', '/m/api/files/thumb?c=family&r=work&p=a.png'], ['GET /m/api/files/download (its chat\'s file)', '/m/api/files/download?c=family&r=work&p=a.txt'], ['GET /m/api/files (its folders)', '/m/api/files?c=family&r=photos&p=']]) {
+    for (const who of ['reader', 'writer']) await special(`${route} | ${who}`, async (b) => shape(await b.call(ACTORS[who], 'GET', path)));
+}
+await special('GET /api/files?r=work&c=mine (owner narrowed to the chat) | owner', async (b) => {
+    await b.call(ADMIN, 'POST', `/api/operators/${encodeURIComponent(OWNER)}/give`, { body: { conversation: 'mine', chat: 'write', terminal: false } });
+    return shape(await b.call(OWNER, 'GET', '/api/files?r=work&c=mine&p='));
+});
+await special('POST /api/ext/v1/rooms/<id>/messages (key: the room, not its AI) | apikey', async (b) => {
+    const k = (await b.call(ADMIN, 'POST', '/api/apikeys', { body: { label: 'roomonly', scopes: [], rooms: { [b.ids.room]: 'talk' } } })).json;
+    return shape(await b.call(null, 'POST', `/api/ext/v1/rooms/${b.ids.room}/messages`, { bearer: k?.secret, body: { text: 'hi' } }));
+});
 writeFileSync(outFile, `${JSON.stringify(out, null, 1)}\n`);
 console.log(`rows: ${Object.keys(out).length}`);
 process.exit(0);

@@ -187,6 +187,20 @@ export class Rooms {
         this.#joined(id, ais.map((m) => m.ref).filter((c) => !before.has(c)));
         return this.get(id);
     }
+    /* A conversation gone (archived, deleted): its seats as an AI leave every room, and a room whose host it was
+       gets another (its first AI left) -- a new conversation of that name never takes its place. */
+    dropConversation(name) {
+        const list = this.#all(); let changed = false;
+        for (const r of list) {
+            const before = r.members.length;
+            r.members = r.members.filter((m) => !(m.kind === 'ai' && m.ref === name));
+            if (r.members.length === before) continue;
+            changed = true;
+            if (!r.members.some((m) => m.id === r.host)) r.host = r.members.find((m) => m.kind === 'ai')?.id ?? null;
+        }
+        if (changed) this.#save(list);
+        return changed;
+    }
     remove(id) { this.#find(id); this.#save(this.#all().filter((r) => r.id !== id)); rmSync(`${this.#dir}/${id}`, { recursive: true, force: true }); try { this.#removed(id); } catch { /* the caller's */ } }
 
     /* ITS THREAD, as a screen reads it (Parley's read, the members' names of the moment). */
@@ -288,6 +302,8 @@ export class Rooms {
            it speaks (ref person:<address>), words only; never the owner's side. */
         if (member) {
             if (files !== undefined || box || by || as) throw new Refusal(400, 'A member says words only.');
+            /* `to`: ids of AIs of this room only -- what the gate checked is exactly what is delivered. */
+            if (to !== undefined && to !== null) { const ids = new Set(this.#shown(this.#find(id)).filter((m) => m.kind === 'ai').map((m) => m.id)); if (!Array.isArray(to) || to.some((x) => !ids.has(x))) throw new Refusal(400, 'to: the ids of AIs of this room.'); }
             const list = this.#all(); const r = list.find((x) => x.id === id);
             if (!r) throw new Refusal(404, 'No such room.');
             const ref = `person:${String(member).toLowerCase()}`;

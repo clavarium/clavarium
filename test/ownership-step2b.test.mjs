@@ -101,7 +101,7 @@ test('step 2b audit 2: a conversation archived or deleted lets its voice boxes w
     assert.deepEqual(h.boxes.speakersOf('work'), []);
     const { readFileSync } = await import('node:fs');
     const main = readFileSync(new URL('../server/main.mjs', import.meta.url), 'utf8');
-    assert.match(main, /boxes\?\.speakersOf\?\.\(id\)\?\.length\); \} catch \{ return true; \} \},/);
+    assert.match(main, /boxes\?\.speakersOf\?\.\(id\)\?\.length \|\| rooms\?\.list/);
     assert.match(main, /ownership\.gone\(`conversation:\$\{before\.name\}`, before\.createdAt\); try \{ boxes\?\.detachConversation\?\.\(before\.name\)/);
 });
 
