@@ -148,6 +148,7 @@ import { randomBytes, randomUUID, createHash, timingSafeEqual } from 'node:crypt
 import { appendFileSync, readFileSync, writeFileSync, renameSync, statSync } from 'node:fs';
 import { Refusal } from './conversations.mjs';
 import { Grants, apiKeySubject } from './grants.mjs';
+import { binderTargets, gate } from './access.mjs';
 import { isConversationName } from './names.mjs';
 import { masked, lookOf } from './rooms.mjs';
 
@@ -1002,6 +1003,13 @@ export async function handleExternal(request, response, { keys, status, chats = 
         let d;
         try { d = asked(id, 'get', { id: record }); } catch (error) { if (error instanceof Refusal && error.status === 400) throw new Refusal(404, 'No such record in this binder.'); throw error; }
         if (d?.record?.list !== list) throw new Refusal(404, 'No such record in this binder.');
+        /* Written: the same targets as a member's (access.mjs, binderTargets) -- the list, and every conversation the
+           card is given to (what it says reaches it) -- each asked of the one decision for this key. */
+        if (level === 'write') {
+            const owners = (Array.isArray(d.record.owners) ? d.record.owners : []).filter((o) => String(o).startsWith('conversation:'));
+            const passed = gate(binderTargets('edit', { id: record }, { recordList: () => list, recordOwners: () => owners, listId: () => list }), (t) => keys.decide(apiKeySubject(id), t.asset, t.letter));
+            if (!passed.ok) throw Object.assign(new Refusal(403, passed.missing?.asset?.startsWith('conversation:') ? 'This card is given to a conversation this key may not write in.' : 'This key may read this binder, not change it.'), { key: id });
+        }
         return d;
     };
     const recordRead = (id, list, record) => { const d = recordIn(id, list, record, 'read'); return { record: recordShown(d.record, d.list, true) }; };

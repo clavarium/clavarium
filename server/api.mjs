@@ -219,6 +219,7 @@ import { demandeView } from './demandes.mjs';
 import { mcpAdd, mcpImport, mcpRefresh, mcpRights, mcpSeen, mcpNewTools, forgetKey } from './mcpx.mjs';
 import { BACK_PATH, backPage } from './mcpoauth.mjs';
 import { say as binderSay } from 'clavarium-binder/host';
+import { roomOver } from './people.mjs';
 
 const BODY_MAX = 16 * 1024;
 /* A setup file travels inside the JSON of a request: room for it, escaped. */
@@ -1401,10 +1402,11 @@ export async function handleApi(request, response, conversations, headers, resou
                 const quota = m.quota(); const used = m.used();
                 const want = { mb: body.memoryMb ?? c.memoryMb ?? 0, diskGb: body.diskGb ?? c.diskGb ?? 0, cpus: body.cpus ?? c.cpus ?? 1 };
                 const was = { mb: c.memoryMb ?? 0, diskGb: c.diskGb ?? 0, cpus: c.cpus ?? 1 };
-                for (const [k, what, unit] of [['mb', 'memory', ' MB'], ['diskGb', 'disk', ' GB'], ['cpus', 'cores', '']]) {
-                    if (!Number.isFinite(Number(want[k]))) return send(400, { error: `Its ${what} is a number.` }), true;
-                    if (quota[k] > 0 && used[k] - was[k] + Number(want[k]) > quota[k]) return send(409, { error: `Not enough ${what} left: ${quota[k] - used[k] + was[k]}${unit} for this conversation, of your ${quota[k]}${unit}.` }), true;
-                }
+                for (const [k, what] of [['mb', 'memory'], ['diskGb', 'disk'], ['cpus', 'cores']]) if (!Number.isFinite(Number(want[k]))) return send(400, { error: `Its ${what} is a number.` }), true;
+                /* Its room (people.mjs, roomOver -- one rule with a new conversation): none, never grown; else within it. */
+                const over = roomOver(quota, { mb: used.mb - was.mb, diskGb: used.diskGb - was.diskGb, cpus: used.cpus - was.cpus }, want);
+                if (over?.none && ['mb', 'diskGb', 'cpus'].some((k) => Number(want[k]) > was[k])) return send(409, { error: 'An administrator has not given you room for conversations: it can only be made smaller.' }), true;
+                if (over && !over.none) { const u = over.unit ? ` ${over.unit}` : ''; return send(409, { error: `Not enough ${over.what} left: ${over.left}${u} for this conversation, of your ${over.of}${u}.` }), true; }
             }
             /* One action on its machine, or the owner's choice for its way down (conversations.mjs, machineAction). */
             if (typeof body?.action === 'string') return send(202, await conversations.machineAction(conversation, body.action)), true;

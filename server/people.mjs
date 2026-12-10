@@ -35,6 +35,17 @@ export const ROLES = Object.freeze(['admin', 'member']);
 export const PEOPLE_LISTS = 1;
 const low = (e) => String(e ?? '').trim().toLowerCase();
 
+/* A MEMBER'S ROOM (#419), one rule wherever it is counted (a new conversation, a resize, a conversation given to it):
+   a memory of 0 is no room at all; a disk or cores of 0, no limit of their own. `used`: what it holds already, the
+   conversation counted left out. Null when it fits; else { none } or what goes past it. */
+export function roomOver(quota, used, want) {
+    if (!(Number(quota?.mb) > 0)) return { none: true };
+    for (const [k, what, unit] of [['mb', 'memory', 'MB'], ['diskGb', 'disk', 'GB'], ['cpus', 'cores', '']]) {
+        if (quota[k] > 0 && Number(used[k] ?? 0) + Number(want[k] ?? 0) > quota[k]) return { k, what, unit, left: quota[k] - Number(used[k] ?? 0), of: quota[k], want: Number(want[k] ?? 0) };
+    }
+    return null;
+}
+
 export class People {
     #path; #lists = null; #damaged = false; #accounts; #tell; #install; #changed = () => {};
     /* `accounts()`: every account there is, enabled or not ([{ email, enabled }], operators.mjs).

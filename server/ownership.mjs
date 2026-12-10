@@ -40,6 +40,7 @@
 import { readFileSync, writeFileSync, renameSync, existsSync, copyFileSync, mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { Refusal } from './conversations.mjs';
+import { RIGHTS } from './grants.mjs';
 
 export const OWNERSHIP_VERSION = 1;
 const GROUP = /^[a-z][a-z0-9-]{0,31}$/;
@@ -255,10 +256,17 @@ export class Ownership {
          'self' -- `asset` names this person;
          'never' -- an administrator's act only.
        A device and an API client: their own line of the table, letter by letter (they own nothing, are in no group). */
-    decide(subject, asset, letter) {
+    decide(subject, asset, letter, target = {}) {
         const s = String(subject ?? ''); const a = String(asset ?? '');
         if (letter === 'never' || !a) return false;
-        if (/^(pairing|apikey):/.test(s)) return Boolean(this.#grants?.can?.(s, a, letter)) && Boolean(this.thing(a) || !this.#types.has(split(a)[0]));
+        /* A device, an API client: one letter its type takes, on a thing of a declared type that is there -- else no. */
+        if (/^(pairing|apikey):/.test(s)) {
+            const [type] = split(a);
+            if (typeof letter !== 'string' || letter.length !== 1 || !(RIGHTS[type] ?? '').includes(letter) || !this.#types.has(type) || !this.thing(a)) return false;
+            return Boolean(this.#grants?.can?.(s, a, letter));
+        }
+        if (letter === 'chgrp') return this.mayChgrp(s, a, target.group ?? '');
+        if (letter === 'edit') return this.mayEdit(s, a, target.subject, target.level);
         if (letter === 'own') return this.isAdmin(s) ? Boolean(this.thing(a)) : this.#mode === 'registry' && this.owns(s, a);
         if (letter === 'self') return a === `person:${low(s)}`;
         if (letter === 'name') return this.mayName(s, a);
@@ -290,15 +298,20 @@ export class Ownership {
        chown: an administrator only; chgrp: an administrator, or its owner to a group it is in; entries: an
        administrator, or its owner -- only accounts and groups there are, only its type's levels. */
     mayChown(actor) { return this.isAdmin(actor); }
+    /* (Both are what the routes ask, through decide: 'chgrp' and 'edit' -- the gate, access.mjs.) */
     mayChgrp(actor, asset, group) {
         if (this.isAdmin(actor)) return true;
-        return this.#mode === 'registry' && this.owns(actor, asset) && (!group || (this.#people?.groupsOf?.(low(actor)) ?? []).includes(group));
+        /* Its owner: none, its access group as it is (its level changed), or a group it is in -- never another. */
+        return this.#mode === 'registry' && this.owns(actor, asset) && (!group || group === this.groupOf(asset) || (this.#people?.groupsOf?.(low(actor)) ?? []).includes(group));
     }
     mayEdit(actor, asset, subject, levelId) {
         const [type] = split(asset);
         if (!this.level(type, levelId) || !this.#subjectThere(subject)) return false;
         if (this.isAdmin(actor)) return true;
-        return this.#mode === 'registry' && this.owns(actor, asset);
+        /* Its owner: one it may name (its groups, the people in them), or one already there (its level changed, taken
+           away) -- never an address of its own choosing. */
+        const there = (this.#grants?.on(asset) ?? []).some((g) => g.subject === String(subject));
+        return this.#mode === 'registry' && this.owns(actor, asset) && (there || this.mayName(actor, subject));
     }
     #subjectThere(subject) {
         const s = String(subject ?? '');
@@ -342,8 +355,10 @@ export class Ownership {
         if (!this.thing(asset)) return { direct: '', why, through: [] };
         if (this.isAdmin(e)) why.push({ kind: 'admin' });
         else if (this.#mode !== 'damaged') {
-            if (this.owns(e, asset)) why.push({ kind: 'owner' });
-            for (const s of this.subjectsOf(e)) { const r = this.#grants?.rightsOf(s, asset) ?? ''; if (r) why.push({ kind: s.startsWith('group:') ? 'group' : 'person', name: split(s)[1], level: this.levelOfLetters(type, r)?.id ?? r }); }
+            /* A conversation's owner: its own line alone, as rightsOf reads it (a group it is in gives it nothing). */
+            const ownerLine = this.owns(e, asset) && this.#types.get(type)?.ownerLine;
+            if (this.owns(e, asset)) why.push({ kind: 'owner', ...(ownerLine ? { level: this.levelOfLetters(type, this.#grants?.rightsOf(`person:${e}`, asset) ?? '')?.id ?? 'none' } : {}) });
+            if (!ownerLine) for (const s of this.subjectsOf(e)) { const r = this.#grants?.rightsOf(s, asset) ?? ''; if (r) why.push({ kind: s.startsWith('group:') ? 'group' : 'person', name: split(s)[1], level: this.levelOfLetters(type, r)?.id ?? r }); }
         }
         const via = [];
         for (const t of this.through(asset)) {

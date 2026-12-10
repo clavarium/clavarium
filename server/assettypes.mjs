@@ -12,6 +12,7 @@
  * conversation); never what a conversation's AI may reach through them (out of scope: access.mjs).
  */
 import { Refusal } from './conversations.mjs';
+import { roomOver } from './people.mjs';
 
 const CONVERSATION = /^[a-z][a-z0-9-]{0,31}$/;
 const KEY = /^[A-Z][A-Z0-9_]{0,39}$/;
@@ -57,12 +58,9 @@ export function declareCoreTypes(ownership, { conversations, resources, secrets,
         mirror: (name, field, value) => (field === 'owner' ? conversations.setOwner?.(name, value) : conversations.setAccessGroup?.(name, value)),
         /* Within the new owner's room (audit 29-11): its own conversations count there. */
         quota: (name, owner, thing) => {
-            const q = people?.quotaOf?.(owner) ?? { mb: 0, diskGb: 0, cpus: 0 };
-            if (!(q.mb > 0)) throw new Refusal(409, `${owner} has no room for conversations of its own: give it some first (Settings > Accounts).`);
-            const used = usedBy(owner, name);
-            for (const [k, what, field, def] of [['mb', 'memory', 'memoryMb', 0], ['diskGb', 'disk', 'diskGb', 0], ['cpus', 'cores', 'cpus', 1]]) {
-                if (q[k] > 0 && used[k] + (thing[field] ?? def) > q[k]) throw new Refusal(409, `Not enough ${what} left in ${owner}'s room for this conversation.`);
-            }
+            const over = roomOver(people?.quotaOf?.(owner) ?? { mb: 0, diskGb: 0, cpus: 0 }, usedBy(owner, name), { mb: thing.memoryMb ?? 0, diskGb: thing.diskGb ?? 0, cpus: thing.cpus ?? 1 });
+            if (over?.none) throw new Refusal(409, `${owner} has no room for conversations of its own: give it some first (Settings > Accounts).`);
+            if (over) throw new Refusal(409, `Not enough ${over.what} left in ${owner}'s room for this conversation.`);
         },
     });
 

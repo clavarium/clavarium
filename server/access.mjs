@@ -21,6 +21,7 @@
  *   'self'          -- `asset` names this member itself (a card's owner given in its own name);
  *   'name'          -- `asset` is a person or a group this member may name (its own groups, the people in them):
  *                      no address of its own choosing, so no account is ever revealed;
+ *   'chgrp' / 'edit' -- its owner's changes of who has access (`group`; `subject` at `level`), as ownership.mjs says;
  *   'never'         -- an administrator's act only (said by `why`).
  * Administrators are not looked at here: they reach everything, as before. */
 
@@ -82,10 +83,10 @@ export const MEMBER_ROUTES = Object.freeze([
     ['PUT', /^\/api\/assets\/([a-z]{2,16})\/([^/]{1,64})\/(group|access|owner)$/, (h, b, ctx) => {
         const asset = ctx.asset(h[1], h[2]);
         if (h[3] === 'owner') return never('Only an administrator changes an owner.');
-        const subject = h[3] === 'group' ? (b?.group ? `group:${String(b.group)}` : '') : ctx.subjectOf(b);
-        /* Already there (an administrator put it): its level changed or taken away by its owner, never named again. */
-        const there = subject && ctx.onAsset(asset, subject);
-        return [{ asset, letter: 'own' }, ...(subject && !there ? [{ asset: subject, letter: 'name' }] : [])];
+        /* Its owner's acts, as the component says them (ownership.mjs, mayChgrp, mayEdit): a group it is in or the one
+           it has; one it may name, or one already there. */
+        if (h[3] === 'group') return [{ asset, letter: 'chgrp', group: String(b?.group ?? '') }];
+        return [{ asset, letter: 'edit', subject: ctx.subjectOf(b), level: String(b?.level ?? '') }];
     }, true],
     /* ROOMS: listed (filtered), read (r), posted in (w) -- and the words handed to its AIs write into each of their
        conversations: w on each one named, or on every AI of the room when none is. */
@@ -121,7 +122,7 @@ const RECORD_WRITES = ['edit', 'move', 'note', 'attach', 'detach', 'archive', 'a
 /* A card's owners: itself by name ('me' too), or conversations -- each written into (w). */
 const ownersTargets = (owners) => (Array.isArray(owners) ? owners : owners === undefined || owners === null ? [] : [owners]).map((o) => String(o ?? '').trim()).filter((o) => o && o !== 'me')
     .map((o) => (o.startsWith('conversation:') ? { asset: o, letter: 'w' } : { asset: o, letter: 'self' }));
-function binderTargets(op, a, ctx) {
+export function binderTargets(op, a, ctx) {
     if (op === 'lists') return [];
     if (op === 'show') return [{ asset: `list:${ctx.listId(a.list) ?? ''}`, letter: 'r' }];
     if (op === 'get') return [{ asset: `list:${ctx.recordList(a.id) ?? ''}`, letter: 'r' }];

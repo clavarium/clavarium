@@ -282,7 +282,7 @@ test('chown: a member\'s room counted for a conversation (409, nothing changed);
     await assert.rejects(h.own.setOwner('conversation:den', 'nobody@example.com', { actor: ADMIN }), /No such account/);
 });
 
-test('who may change what: chown the administrators only; chgrp the owner to one of its own groups; entries the owner, existing people and groups, the type\'s levels', async (t) => {
+test('who may change what: chown the administrators only; chgrp the owner to one of its own groups; entries the owner, the people of its groups or those already there, the type\'s levels', async (t) => {
     const h = home(t, { data: DATA() });
     h.own.importOnce();
     await h.own.setOwner('folder:photos', KID, { actor: ADMIN });
@@ -290,9 +290,10 @@ test('who may change what: chown the administrators only; chgrp the owner to one
     assert.equal(h.own.mayChgrp(KID, 'folder:photos', 'family'), true);
     assert.equal(h.own.mayChgrp(KID, 'folder:photos', 'empty'), false, 'not one of its groups');
     assert.equal(h.own.mayChgrp(AUNT, 'folder:photos', 'family'), false, 'not its owner');
-    assert.equal(h.own.mayEdit(KID, 'folder:photos', `person:${UNCLE}`, 'read'), true);
+    assert.equal(h.own.mayEdit(KID, 'folder:photos', `person:${AUNT}`, 'read'), true, 'someone of its groups');
+    assert.equal(h.own.mayEdit(KID, 'folder:photos', `person:${UNCLE}`, 'read'), false, 'another account: never named by a member');
     assert.equal(h.own.mayEdit(KID, 'folder:photos', 'person:nobody@example.com', 'read'), false);
-    assert.equal(h.own.mayEdit(KID, 'folder:photos', `person:${UNCLE}`, 'chat'), false, 'not a folder\'s level');
+    assert.equal(h.own.mayEdit(KID, 'folder:photos', `person:${AUNT}`, 'chat'), false, 'not a folder\'s level');
     assert.equal(h.own.mayEdit(AUNT, 'folder:photos', `person:${UNCLE}`, 'read'), false);
     assert.equal(h.own.mayEdit(ADMIN, 'folder:photos', 'group:family', 'write'), true);
 });

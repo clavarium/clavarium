@@ -223,7 +223,6 @@ function memberContext({ email, ownership, people, resources, rooms, binders, te
         asset: (type, name) => ownership?.assetOf(type, name) ?? '',
         resourceAsset,
         subjectOf: (b) => { const s = typeof b?.subject === 'string' ? b.subject.trim() : b?.email ? `person:${b.email}` : ''; return s.startsWith('person:') ? `person:${s.slice(7).trim().toLowerCase()}` : s; },
-        onAsset: (asset, subject) => { try { const a = ownership.answer(asset, { admin: false }); return a.entries.some((e) => e.subject === subject) || (subject.startsWith('group:') && a.group === subject.slice(6)); } catch { return false; } },
         /* The AIs words go to, as rooms.say delivers them: those named (a name not an AI of it is refused there), or its
            host alone. */
         roomAIs: (id, to) => { try { const r = rooms.get(id); const ais = r.members.filter((m) => m.kind === 'ai'); const named = Array.isArray(to) && to.length ? ais.filter((m) => to.includes(m.id)) : []; return (named.length ? named : ais.filter((m) => m.id === r.host)).map((m) => m.ref); } catch { return []; } },
@@ -330,7 +329,7 @@ function serve(port, conversations, resources, { gate = () => 'local', memberGat
                 const url = new URL(request.url, 'http://x');
                 const ctx = memberContext({ email: person.email, ownership: o, people: team?.people, resources, rooms, binders, tethers, query: url.searchParams });
                 /* The one decision (ownership.mjs, decide), for every target. */
-                const check = (t) => Boolean(o?.decide(person.email, t.asset, t.letter));
+                const check = (t) => Boolean(o?.decide(person.email, t.asset, t.letter, t));
                 let body;
                 if (found.needsBody) { try { body = await readBody(request); } catch (error) { response.writeHead(error.status ?? 400, { ...HEADERS, 'content-type': 'application/json; charset=utf-8' }).end(JSON.stringify({ error: error.message })); return; } request.readFirst = body; }
                 const targets = () => { try { return found.line[2](found.hit, body, ctx); } catch { return [{ asset: '', letter: 'never', why: 'This request is not understood.' }]; } };
