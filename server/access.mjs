@@ -47,6 +47,8 @@ export const MEMBER_ROUTES = Object.freeze([
     ['POST', new RegExp(`^/api/conversations/${NAME}/talk$`), (h) => [{ asset: conv(h[1]), letter: 'w' }]],
     ['POST', new RegExp(`^/api/conversations/${NAME}/talk/remind$`), (h) => [{ asset: conv(h[1]), letter: 'w' }]],
     ['POST', new RegExp(`^/api/conversations/${NAME}/talk/file$`), (h) => [{ asset: conv(h[1]), letter: 'w' }]],
+    /* Its chat's other actions -- a reaction, a pin, a split, the tool invited: w on it, as writing. */
+    ['POST', new RegExp(`^/api/conversations/${NAME}/talk/(react|pin|split|invite)$`), (h) => [{ asset: conv(h[1]), letter: 'w' }]],
     ['GET', new RegExp(`^/api/conversations/${NAME}/health$`), (h) => [{ asset: conv(h[1]), letter: 'r' }]],
     /* Its settings: w on it. Its machine's life and its deletion: its owner's. */
     ['POST', new RegExp(`^/api/conversations/${NAME}/title$`), settings],
@@ -167,7 +169,8 @@ export function doorTargets(method, route, name) {
     if (talking) {
         if (method === 'GET' && (!talking[1] || talking[1] === '/search')) return [c];
         if (method === 'POST' && [undefined, '/remind', '/file'].includes(talking[1])) return [{ ...c, letter: 'w' }];
-        return never('A member writes; it does not react for the owner.');
+        if (method === 'POST' && talking[1] === '/react') return [{ ...c, letter: 'w' }];
+        return null;
     }
     if (route === '/shortcuts' && method === 'GET') return [{ ...c, letter: 'w' }];
     if (route === '/voice') return [{ ...c, letter: method === 'GET' ? 'r' : 'w' }];

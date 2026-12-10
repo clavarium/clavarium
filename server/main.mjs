@@ -217,8 +217,6 @@ const REFUSED = 'This Clavarium belongs to someone else: your account is not one
 /* WHAT THE GATE ASKS OF THE STORES (access.mjs, a member's targets): things named by a request, found as the stores
    find them. Never a decision: that is the gate's. */
 function memberContext({ email, ownership, people, resources, rooms, binders, query }) {
-    const groups = people?.groupsOf?.(email) ?? [];
-    const peers = new Set(groups.flatMap((g) => people?.groups?.().find((x) => x.name === g)?.people ?? []).filter((e) => e !== email && people?.roleOf?.(e) === 'member'));
     const record = (id) => { try { return binders?.act('get', { id }, '')?.data ?? null; } catch { return null; } };
     const resourceAsset = (name) => { const kind = resources?.get?.(String(name ?? ''))?.type; return ownership?.assetOf(kind === 'git' || kind === 'mailbox' ? kind : 'folder', String(name ?? '')) ?? ''; };
     return {
@@ -226,8 +224,6 @@ function memberContext({ email, ownership, people, resources, rooms, binders, qu
         resourceAsset,
         subjectOf: (b) => { const s = typeof b?.subject === 'string' ? b.subject.trim() : b?.email ? `person:${b.email}` : ''; return s.startsWith('person:') ? `person:${s.slice(7).trim().toLowerCase()}` : s; },
         onAsset: (asset, subject) => { try { const a = ownership.answer(asset, { admin: false }); return a.entries.some((e) => e.subject === subject) || (subject.startsWith('group:') && a.group === subject.slice(6)); } catch { return false; } },
-        mayName: (subject) => (subject.startsWith('group:') && groups.includes(subject.slice(6))) || (subject.startsWith('person:') && peers.has(subject.slice(7))),
-        peers: () => [...peers], groups: () => groups,
         roomAIs: (id, to) => { try { const ais = rooms.get(id).members.filter((m) => m.kind === 'ai'); const named = Array.isArray(to) && to.length ? ais.filter((m) => to.includes(m.id)) : ais; return named.map((m) => m.ref); } catch { return []; } },
         /* A list as Binder's store finds it: its id; else its title, any case, among lists not archived -- one only. */
         listId: (given) => {
@@ -329,7 +325,8 @@ function serve(port, conversations, resources, { gate = () => 'local', memberGat
                 const o = team?.ownership;
                 const url = new URL(request.url, 'http://x');
                 const ctx = memberContext({ email: person.email, ownership: o, people: team?.people, resources, rooms, binders, query: url.searchParams });
-                const check = (t) => (t.letter === 'own' ? Boolean(o?.owns(person.email, t.asset)) : t.letter === 'self' ? t.asset === `person:${person.email}` : t.letter === 'name' ? ctx.mayName(t.asset) : Boolean(o?.may(person.email, t.asset, t.letter)));
+                /* The one decision (ownership.mjs, decide), for every target. */
+                const check = (t) => Boolean(o?.decide(person.email, t.asset, t.letter));
                 let body;
                 if (found.needsBody) { try { body = await readBody(request); } catch (error) { response.writeHead(error.status ?? 400, { ...HEADERS, 'content-type': 'application/json; charset=utf-8' }).end(JSON.stringify({ error: error.message })); return; } request.readFirst = body; }
                 const targets = () => { try { return found.line[2](found.hit, body, ctx); } catch { return [{ asset: '', letter: 'never', why: 'This request is not understood.' }]; } };
@@ -354,7 +351,7 @@ function serve(port, conversations, resources, { gate = () => 'local', memberGat
                 if (pathname.startsWith('/m/api/')) {
                     const p = personOf(member); const url = new URL(request.url, 'http://x');
                     const targets = doorTargets(request.method, pathname.slice('/m/api'.length), p.conversationOf(url.searchParams.get('c') ?? undefined));
-                    const passed = targets ? accessGate(targets, (t) => Boolean(team?.ownership?.may(p.email, t.asset, t.letter))) : { ok: false, why: 'Not found.' };
+                    const passed = targets ? accessGate(targets, (t) => Boolean(team?.ownership?.decide(p.email, t.asset, t.letter))) : { ok: false, why: 'Not found.' };
                     if (!passed.ok) { response.writeHead(targets ? 403 : 404, { ...HEADERS, 'content-type': 'application/json; charset=utf-8' }).end(JSON.stringify({ error: passed.why })); return; }
                 }
                 if (await handleDoor(request, response, { ...door, person: { ...personOf(member), still: () => memberGate(request.headers) === member } })) return;
@@ -495,29 +492,22 @@ export async function startHome({ port, host, dataDir, mntDir = dataDir, gitRese
     const personOf = team ? (given) => {
         const email = String(given).trim().toLowerCase();
         const subject = `person:${email}`;
-        /* Its own grants and its groups' (#431 step 3): the union, right by right, read at each call. */
-        const subjects = () => [subject, ...(team.people?.groupsOf?.(email) ?? []).map((g) => `group:${g}`)];
-        /* What it was given, as the table says -- its own conversations by their owner's line (taken by an
-           administrator, the conversation leaves its list, as always). */
-        const merged = () => {
-            const by = new Map();
-            for (const s of subjects()) for (const g of grants.of(s, 'conversation')) { const was = by.get(g.name); by.set(g.name, { ...g, rights: [...'rwx'].filter((r) => (was?.rights ?? '').includes(r) || g.rights.includes(r)).join('') }); }
-            return [...by.values()];
-        };
-        const mine = () => merged().map((g) => g.name).filter((n) => all.list().some((c) => c.name === n));
+        /* EVERYTHING IT MAY, ASKED OF THE ONE DECISION (ownership.mjs, decide), letter by letter -- never read from the
+           table's lines. */
+        const letters = (asset, set) => [...set].filter((l) => ownership.decide(email, asset, l)).join('');
+        const kindOf = (name) => { const kind = folders.get(name)?.type; return kind === 'git' || kind === 'mailbox' ? kind : 'folder'; };
+        const merged = () => all.list().map((c) => ({ asset: `conversation:${c.name}`, type: 'conversation', name: c.name, rights: letters(`conversation:${c.name}`, 'rwx') })).filter((g) => g.rights);
+        const mine = () => merged().map((g) => g.name);
         return {
             email, key: subject,
             grantsOf: () => merged(),
-            /* AT EACH CALL, THE ONE DECISION (ownership.mjs): owner, its own line, its groups' lines. */
-            rightsOn: (_key, name) => ownership.rightsOf(email, `conversation:${name}`),
-            /* A folder's rights for it (#431): its own, given to it, or to one of its groups -- '', 'r' or 'rw'. */
-            folderRights: (name) => ownership.rightsOf(email, `folder:${name}`),
-            /* A repository's or a mailbox's rights too (#431 step 2), by the type of the resource of that name. */
-            resourceRights: (name) => { const kind = folders.get(name)?.type; return ownership.rightsOf(email, `${kind === 'git' || kind === 'mailbox' ? kind : 'folder'}:${name}`); },
-            folders: () => [...new Set(subjects().flatMap((s) => grants.of(s, 'folder').map((g) => g.name)))],
-            /* Keys it may hand to its own conversations (#431): given to it or to one of its groups ('x'). */
-            keyGiven: (name) => ownership.may(email, `secret:${name}`, 'x'),
-            keys: () => [...new Set(subjects().flatMap((s) => grants.of(s, 'secret').map((g) => g.name)))],
+            rightsOn: (_key, name) => letters(`conversation:${name}`, 'rwx'),
+            folderRights: (name) => letters(`folder:${name}`, 'rw'),
+            resourceRights: (name) => letters(`${kindOf(name)}:${name}`, 'rw'),
+            folders: () => folders.list().filter((r) => r.type === 'folder' && letters(`folder:${r.name}`, 'rw')).map((r) => r.name),
+            keyGiven: (name) => ownership.decide(email, `secret:${name}`, 'x'),
+            may: (_key, asset, letter) => ownership.decide(email, asset, letter),
+            keys: () => secrets.list().filter((k) => ownership.decide(email, `secret:${k.name}`, 'x')).map((k) => k.name),
             conversationOf: (wanted) => { const m = mine(); if (wanted === undefined || wanted === '') return m[0]; return m.includes(wanted) ? wanted : undefined; },
             /* ITS OWN CONVERSATIONS (29-11): the memory an administrator lets them take together, and what they take. */
             quota: () => team.people?.quotaOf?.(email) ?? { mb: 0, diskGb: 0, cpus: 0 },
@@ -591,6 +581,8 @@ export async function startHome({ port, host, dataDir, mntDir = dataDir, gitRese
        two parts keeps the chat it reached then (see devices.mjs). */
     const talkStore = new Store(`${dataDir}/talk.json`);
     const devices = new Devices(new Store(`${dataDir}/devices.json`), undefined, grants, { chatWas: (name) => talkStore.get(name)?.on === true });
+    /* What a paired device may: the one decision (CONVENTIONS.md "Access: ONE check"). */
+    devices.decide = (subject, asset, letter) => ownership.decide(subject, asset, letter);
     const sharing = {
         devices,
         /* Where a pairing address points: the declared public address, or in
@@ -1147,6 +1139,8 @@ export async function startHome({ port, host, dataDir, mntDir = dataDir, gitRese
         roomExists: (id) => rooms.has(id), boxExists: (id) => boxes.all().some((b) => b.id === id),
         /* Its binder lists, kept on each list by Binder (binders.mjs), as a conversation's are. */
         binders: { lists: () => binders.lists(), grant: (list, subject, level, who) => binders.grant(list, subject, level, who) } });
+    /* What an API client may: the one decision (CONVENTIONS.md "Access: ONE check"). */
+    apiKeys.decide = (subject, asset, letter) => ownership.decide(subject, asset, letter);
     /* What the host program says of the server is never waited for long: a key gets what is known. */
     const briefly = { brief: () => quick(capacity.brief(), 3000, null), room: () => quick(capacity.room(), 3000, null) };
     const apikeys = { keys: apiKeys, status: () => statusOf({ conversations: all, talk, health, answerer, capacity: briefly, history, platform, updates, components }),
@@ -1212,7 +1206,7 @@ export async function startHome({ port, host, dataDir, mntDir = dataDir, gitRese
     boxes.attach(server, WebSocketServer);
     browsers.attach(server, WebSocketServer); server.on('close', () => browsers.shutdown());
     /* A machine's shared SSH console, live in its asset panel (sshconsole.mjs): the same checks as the terminal. */
-    const consoles = attachConsole(server, { tethers, gate, originOk });
+    const consoles = attachConsole(server, { tethers, gate, decide: (who, asset, letter) => ownership.decide(who, asset, letter), originOk });
     /* The wake word's weekly threshold tuning (Sunday from 03:00, each box's own time): looked at every 10 minutes. */
     const wakeWeekly = setInterval(() => { try { boxes.wakeWeekly(); } catch (error) { console.error(`wake tuning: ${error.message}`); } }, 10 * 60_000); wakeWeekly.unref?.(); server.on('close', () => clearInterval(wakeWeekly));
     /* A collect session's clock: the stations asked, its end, the speaker told to stop (boxcollect.mjs). */
@@ -1220,6 +1214,7 @@ export async function startHome({ port, host, dataDir, mntDir = dataDir, gitRese
     for (const c of all.list()) talk.speakers(c.name, boxes.speakersOf(c.name));
     try { syncTargets(tethers.store(), boxes.all()); } catch (error) { console.error(`voice boxes in Tether: ${error.message}`); }
     bridge = attachBridge(server, {
+        decide: (who, asset, letter) => ownership.decide(who, asset, letter),
         onRejoin: (name) => all.rejoin(name),
         /* Put to sleep or stopped: a page that comes back by itself does not wake it (bridge.mjs, CLOSE_ASLEEP). */
         asleep: (name) => { const c = all.get(name); return c?.asleep === true || c?.stopped === true; },
@@ -1244,7 +1239,7 @@ export async function startHome({ port, host, dataDir, mntDir = dataDir, gitRese
         /* Only a pairing given that conversation's terminal opens it. */
         deviceName: (headers, pairing, wanted) => deviceTerminal(devices, headers, pairing, wanted),
         /* A member: a conversation whose terminal it was given, by name only (#419). */
-        memberName: (headers, wanted) => { const m = memberGate(headers); if (m === undefined || !personOf) return undefined; const p = personOf(m); return accessGate([{ asset: `conversation:${wanted}`, letter: 'x' }], (t) => Boolean(team?.ownership?.may(p.email, t.asset, t.letter))).ok ? wanted : undefined; },
+        memberName: (headers, wanted) => { const m = memberGate(headers); if (m === undefined || !personOf) return undefined; const p = personOf(m); return accessGate([{ asset: `conversation:${wanted}`, letter: 'x' }], (t) => Boolean(team?.ownership?.decide(p.email, t.asset, t.letter))).ok ? wanted : undefined; },
     });
     /* A member's own conversation brought into a room: its owner given the room (#431 step 4). */
     rooms.joined = (id, conversations) => assetTypes.roomJoined(id, conversations);

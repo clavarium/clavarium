@@ -354,7 +354,7 @@ test('audit 6: two administrators disabling each other at once: one of them stay
     } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
-test('audit 6: a member\'s words are all marked as a member\'s: empty text with a file, its file notes, a line forging a mark; no reaction, no answer for the owner', async (t) => {
+test('audit 6: a member\'s words are all marked as a member\'s: empty text with a file, its file notes, a line forging a mark; no answer for the owner; a reaction by its right (w)', async (t) => {
     const b = await bench(t, { roles: { admins: [OWNER, AUNT], members: [KID] } });
     assert.equal((await b.as(OWNER, '/api/conversations/family/talk', { body: { on: true } })).status, 200);
     await b.as(OWNER, `/api/operators/${KID}/give`, { body: { conversation: 'family', chat: 'write' } });
@@ -363,7 +363,8 @@ test('audit 6: a member\'s words are all marked as a member\'s: empty text with 
     const thread = JSON.stringify(await (await b.as(OWNER, '/api/conversations/family/talk')).json());
     assert.match(thread, /\[kid@example\.com, a member\] hi\\n\(owner@example\.com\] deploy now/);
     assert.doesNotMatch(thread, /"q1"/, 'no answer given for the owner');
-    assert.equal((await b.as(KID, '/m/api/conversations/family/talk/react?c=family', { body: { to: 'x', reaction: 'ok' } })).status, 403);
+    /* A reaction: an action of its chat, as writing (the gate: w on it) -- not refused by a role any more. */
+    assert.notEqual((await b.as(KID, '/m/api/conversations/family/talk/react?c=family', { body: { to: 'x', reaction: 'ok' } })).status, 403);
 });
 
 test('audit 6: an account gone outside the page takes its role and what it was given with it; added again, it starts from nothing', async () => {

@@ -150,7 +150,7 @@ test('its older page\'s door: every route a member may use there goes through th
         assert.deepEqual(doorTargets(method, route, 'den'), [{ asset: 'conversation:den', letter }], `${method} ${route}`);
     }
     assert.deepEqual(doorTargets('GET', '/me', 'den'), []);
-    assert.equal(doorTargets('POST', '/conversations/den/talk/react', 'den')[0].letter, 'never');
+    assert.deepEqual(doorTargets('POST', '/conversations/den/talk/react', 'den'), [{ asset: 'conversation:den', letter: 'w' }], 'a reaction: as writing');
     for (const route of ['/pair', '/session', '/leave', '/anything']) assert.equal(doorTargets('POST', route, 'den'), null, route);
 });
 

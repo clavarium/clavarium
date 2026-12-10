@@ -212,7 +212,8 @@ export class Ownership {
     }
 
     /* An administrator. Without the roles (no members yet), every account is one, as before members existed. */
-    isAdmin(email) { return !this.#people || this.#people.roleOf(low(email)) === 'admin'; }
+    /* ('local': a server without sign-in, its one person.) */
+    isAdmin(email) { return !this.#people || low(email) === 'local' || this.#people.roleOf(low(email)) === 'admin'; }
     /* Who a person is, for the table: itself and each of its groups (a group with nobody in it is nobody's). */
     subjectsOf(email) { const e = low(email); return EMAIL.test(e) ? [`person:${e}`, ...(this.#people?.groupsOf?.(e) ?? []).filter((g) => GROUP.test(g)).map((g) => `group:${g}`)] : []; }
 
@@ -246,6 +247,34 @@ export class Ownership {
         return this.rightsOf(email, asset).includes(letter);
     }
 
+    /* THE ONE DECISION FOR EVERY CHANNEL (CONVENTIONS.md "Access: ONE check"): a person (its address), a paired device
+       (pairing:<id>) or an API client (apikey:<id>), on a thing, for a letter of its type -- or:
+         'own'  -- its owner's acts (who has access to it, its machine's life, its deletion): an administrator, or its
+                   owner while the registry can be written;
+         'name' -- `asset` is a person or a group this person may name (its own groups, the members in them);
+         'self' -- `asset` names this person;
+         'never' -- an administrator's act only.
+       A device and an API client: their own line of the table, letter by letter (they own nothing, are in no group). */
+    decide(subject, asset, letter) {
+        const s = String(subject ?? ''); const a = String(asset ?? '');
+        if (letter === 'never' || !a) return false;
+        if (/^(pairing|apikey):/.test(s)) return Boolean(this.#grants?.can?.(s, a, letter)) && Boolean(this.thing(a) || !this.#types.has(split(a)[0]));
+        if (letter === 'own') return this.isAdmin(s) ? Boolean(this.thing(a)) : this.#mode === 'registry' && this.owns(s, a);
+        if (letter === 'self') return a === `person:${low(s)}`;
+        if (letter === 'name') return this.mayName(s, a);
+        return this.may(s, a, letter);
+    }
+    /* Whom a person may name in "Who has access": its own groups, and the members in them -- never an address of its
+       own choosing (no account, no administrator ever revealed). An administrator: any account or group there is. */
+    mayName(actor, subject) {
+        const s = String(subject ?? '');
+        if (this.isAdmin(actor)) return this.#subjectThere(s);
+        const groups = this.#people?.groupsOf?.(low(actor)) ?? [];
+        if (s.startsWith('group:')) return groups.includes(s.slice(6));
+        if (!s.startsWith('person:')) return false;
+        const p = low(s.slice(7));
+        return p !== low(actor) && this.#people?.roleOf?.(p) === 'member' && groups.some((g) => (this.#people?.groups?.().find((x) => x.name === g)?.people ?? []).map(low).includes(p));
+    }
     /* WHO MAY CHANGE WHAT (coded and tested now; the routes stay the administrators' in step 1):
        chown: an administrator only; chgrp: an administrator, or its owner to a group it is in; entries: an
        administrator, or its owner -- only accounts and groups there are, only its type's levels. */

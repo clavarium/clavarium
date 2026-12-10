@@ -27,7 +27,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
    requests to the AI (annotepage). */
 const isAccess = (t) => Boolean(t) && t.kind !== 'device' && t.kind !== 'voicebox' && t.connector !== 'annotepage';
 
-export function declareCoreTypes(ownership, { conversations, resources, secrets, people, grants = null, tethers = () => null, boxes = () => null, rooms = () => null, binders = () => null }) {
+export function declareCoreTypes(ownership, { conversations, resources, secrets, people, tethers = () => null, boxes = () => null, rooms = () => null, binders = () => null }) {
     const isMember = (email) => Boolean(email) && people?.roleOf?.(email) === 'member';
     const keyNames = () => (secrets?.list?.() ?? []).filter((k) => !k.hostOnly).map((k) => k.name);
     const folders = () => (resources?.list?.() ?? []).filter((r) => r.type === 'folder');
@@ -165,7 +165,8 @@ export function declareCoreTypes(ownership, { conversations, resources, secrets,
         for (const c of convs) {
             const owner = ownership.ownerAtUse(`conversation:${c}`);
             if (!isMember(owner) || ownership.may(owner, `room:${id}`, 'w')) continue;
-            try { grants?.give(`person:${owner}`, `room:${id}`, 'rw'); } catch { /* the type refuses it: none */ }
+            /* Through the one component's own writer: queued per room, said in What happened. */
+            void ownership.setEntry(`room:${id}`, `person:${owner}`, 'post', { actor: 'clavarium' }).catch(() => { /* the type refuses it: none */ });
         }
     };
     return { roomJoined };

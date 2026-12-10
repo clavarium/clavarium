@@ -55,7 +55,7 @@ function home(t) {
         roomExists: (id) => rooms.has(id), boxExists: (id) => boxes.all().some((b) => b.id === id) });
     const opts = { keys, status: async () => ({}), chats: { list: () => [], chatOn: () => false, read: () => ({}), say: async () => ({}) },
         rooms: {
-            list: () => rooms.list().map((r) => ({ id: r.id, name: r.name, host: r.members.find((m) => m.host)?.name ?? null, members: r.members.map((m) => ({ name: m.name, kind: m.kind })) })),
+            list: () => rooms.list().map((r) => ({ id: r.id, name: r.name, host: r.members.find((m) => m.host)?.name ?? null, members: r.members.map((m) => ({ ref: m.ref, name: m.name, kind: m.kind })) })),   /* (as main.mjs gives them: its AIs by their conversation) */
             read: (id, part) => rooms.read(id, { ...part, ...(part.last ? { last: Number(part.last) } : {}), seen: false }),
             say: (id, text, how) => rooms.say(id, text, how),
         },
@@ -108,7 +108,8 @@ test('the door, rooms: none given -> 403; read-only cannot talk; another room ->
     const { keys, house, office, toAi, opts } = home(t);
     const none = keys.create({ label: 'Nothing' });
     const reader = keys.create({ label: 'Reader', rooms: { [house.id]: 'read' } });
-    const talker = keys.create({ label: 'Home automation', rooms: { [house.id]: 'talk' } });
+    /* (Its words go into the room's AIs' conversations: talk on each.) */
+    const talker = keys.create({ label: 'Home automation', rooms: { [house.id]: 'talk' }, conversations: { hugo: 'talk', compta: 'talk' } });
     const messages = (id = house.id) => `/api/ext/v1/rooms/${id}/messages`;
 
     assert.deepEqual((await call(opts, { path: '/api/ext/v1/rooms', secret: none.secret })).body, { rooms: [] });
@@ -235,7 +236,7 @@ test('MCP: the tools listed; rooms and boxes refused as the API refuses them; jo
 
 test('every room and box call is journaled for its key: the route, the answer -- never what was said', async (t) => {
     const { dir, keys, house, kitchen, opts } = home(t);
-    const key = keys.create({ label: 'Doorbell', rooms: { [house.id]: 'talk' }, boxes: { [kitchen.id]: 'speak' } });
+    const key = keys.create({ label: 'Doorbell', rooms: { [house.id]: 'talk' }, boxes: { [kitchen.id]: 'speak' }, conversations: { hugo: 'talk', compta: 'talk' } });
     await call(opts, { path: '/api/ext/v1/rooms', secret: key.secret });
     await call(opts, { method: 'POST', path: `/api/ext/v1/rooms/${house.id}/messages`, secret: key.secret, body: { text: 'Private words here' } });
     await call(opts, { path: '/api/ext/v1/boxes', secret: key.secret });

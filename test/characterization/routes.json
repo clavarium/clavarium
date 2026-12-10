@@ -1,0 +1,830 @@
+[
+ {
+  "method": "GET",
+  "path": "/api/tools"
+ },
+ {
+  "method": "GET",
+  "path": "/api/conversations"
+ },
+ {
+  "method": "POST",
+  "path": "/api/conversations"
+ },
+ {
+  "method": "POST",
+  "path": "/api/conversations/<name>/sleep"
+ },
+ {
+  "method": "POST",
+  "path": "/api/conversations/<name>/restart"
+ },
+ {
+  "method": "GET",
+  "path": "/api/conversations/<name>/export[?all=1]"
+ },
+ {
+  "method": "POST",
+  "path": "/api/conversations/<name>/machine"
+ },
+ {
+  "method": "GET",
+  "path": "/api/conversations/<name>/machine"
+ },
+ {
+  "method": "POST",
+  "path": "/api/conversations/<name>/machine/cancel"
+ },
+ {
+  "method": "GET",
+  "path": "/api/conversations/<name>/health"
+ },
+ {
+  "method": "POST",
+  "path": "/api/conversations/<name>/health"
+ },
+ {
+  "method": "POST",
+  "path": "/api/conversations/<name>/health/seen"
+ },
+ {
+  "method": "POST",
+  "path": "/api/conversations/<name>/exit-report"
+ },
+ {
+  "method": "POST",
+  "path": "/api/conversations/<name>/archive"
+ },
+ {
+  "method": "POST",
+  "path": "/api/binder/suggest"
+ },
+ {
+  "method": "POST",
+  "path": "/api/mailboxes/<name>/live"
+ },
+ {
+  "method": "POST",
+  "path": "/api/conversations/<name>/erase"
+ },
+ {
+  "method": "POST",
+  "path": "/api/conversations/<name>/into-machine"
+ },
+ {
+  "method": "POST",
+  "path": "/api/conversations/<name>/copy"
+ },
+ {
+  "method": "POST",
+  "path": "/api/conversations/<name>/rebuild"
+ },
+ {
+  "method": "POST",
+  "path": "/api/signin-companion"
+ },
+ {
+  "method": "POST",
+  "path": "/api/conversations/<name>/signin-companion"
+ },
+ {
+  "method": "POST",
+  "path": "/api/conversations/<name>/signin-link"
+ },
+ {
+  "method": "POST",
+  "path": "/api/conversations/<name>/signin-code"
+ },
+ {
+  "method": "POST",
+  "path": "/api/conversations/<name>/ask-first"
+ },
+ {
+  "method": "POST",
+  "path": "/api/conversations/<name>/own-tools"
+ },
+ {
+  "method": "POST",
+  "path": "/api/conversations/<name>/resume"
+ },
+ {
+  "method": "POST",
+  "path": "/api/conversations/<name>/terminal/repair"
+ },
+ {
+  "method": "POST",
+  "path": "/api/conversations/<name>/talk"
+ },
+ {
+  "method": "POST",
+  "path": "/api/conversations/<name>/talk/react"
+ },
+ {
+  "method": "POST",
+  "path": "/api/conversations/<name>/talk/pin"
+ },
+ {
+  "method": "POST",
+  "path": "/api/conversations/<name>/talk/split"
+ },
+ {
+  "method": "POST",
+  "path": "/api/conversations/<name>/tool"
+ },
+ {
+  "method": "POST",
+  "path": "/api/conversations/<name>/chat-name"
+ },
+ {
+  "method": "POST",
+  "path": "/api/conversations/<name>/tasks-binder"
+ },
+ {
+  "method": "POST",
+  "path": "/api/conversations/<name>/voice-mark"
+ },
+ {
+  "method": "POST",
+  "path": "/api/conversations/<name>/talk/file?name=<file"
+ },
+ {
+  "method": "GET",
+  "path": "/api/conversations/<name>/talk?last=|days=|before=|from=|since="
+ },
+ {
+  "method": "GET",
+  "path": "/api/conversations/<name>/talk/search?q="
+ },
+ {
+  "method": "GET",
+  "path": "/api/talk/window"
+ },
+ {
+  "method": "POST",
+  "path": "/api/talk/window"
+ },
+ {
+  "method": "GET",
+  "path": "/api/talk/thread"
+ },
+ {
+  "method": "POST",
+  "path": "/api/talk/thread"
+ },
+ {
+  "method": "GET",
+  "path": "/api/conversations/<name>/guide"
+ },
+ {
+  "method": "POST",
+  "path": "/api/conversations/<name>/guide"
+ },
+ {
+  "method": "POST",
+  "path": "/api/conversations/<name>/guide/tell"
+ },
+ {
+  "method": "POST",
+  "path": "/api/conversations/<name>/group"
+ },
+ {
+  "method": "POST",
+  "path": "/api/conversations/<name>/move"
+ },
+ {
+  "method": "POST",
+  "path": "/api/groups/rename"
+ },
+ {
+  "method": "POST",
+  "path": "/api/groups/move"
+ },
+ {
+  "method": "POST",
+  "path": "/api/order"
+ },
+ {
+  "method": "GET",
+  "path": "/api/instance"
+ },
+ {
+  "method": "POST",
+  "path": "/api/instance"
+ },
+ {
+  "method": "GET",
+  "path": "/api/resources"
+ },
+ {
+  "method": "POST",
+  "path": "/api/resources"
+ },
+ {
+  "method": "GET",
+  "path": "/api/git-keys"
+ },
+ {
+  "method": "POST",
+  "path": "/api/git-keys"
+ },
+ {
+  "method": "POST",
+  "path": "/api/git-keys/<name>/remove"
+ },
+ {
+  "method": "GET",
+  "path": "/api/git-hosts"
+ },
+ {
+  "method": "POST",
+  "path": "/api/git-hosts/forget"
+ },
+ {
+  "method": "GET",
+  "path": "/api/shelf"
+ },
+ {
+  "method": "POST",
+  "path": "/api/shelf/rebuild"
+ },
+ {
+  "method": "GET",
+  "path": "/api/updates"
+ },
+ {
+  "method": "POST",
+  "path": "/api/updates/check"
+ },
+ {
+  "method": "POST",
+  "path": "/api/updates/settings"
+ },
+ {
+  "method": "POST",
+  "path": "/api/updates/apply"
+ },
+ {
+  "method": "POST",
+  "path": "/api/updates/back"
+ },
+ {
+  "method": "GET",
+  "path": "/api/git/<name>/outgoing?target=<branch>&branch=<branch>"
+ },
+ {
+  "method": "GET",
+  "path": "/api/git/<name>/known"
+ },
+ {
+  "method": "GET",
+  "path": "/api/git/<name>/outgoing-all"
+ },
+ {
+  "method": "GET",
+  "path": "/api/git/<name>/graph"
+ },
+ {
+  "method": "GET",
+  "path": "/api/git/<name>/commit?id=<sha>"
+ },
+ {
+  "method": "POST",
+  "path": "/api/git/<name>/push"
+ },
+ {
+  "method": "GET",
+  "path": "/api/git/<name>/keep"
+ },
+ {
+  "method": "POST",
+  "path": "/api/git/<name>/keep"
+ },
+ {
+  "method": "GET",
+  "path": "/api/conversations/<c>/git/<name>/auto"
+ },
+ {
+  "method": "POST",
+  "path": "/api/conversations/<c>/git/<name>/auto"
+ },
+ {
+  "method": "POST",
+  "path": "/api/git/<name>/refresh"
+ },
+ {
+  "method": "POST",
+  "path": "/api/git/<name>/check"
+ },
+ {
+  "method": "GET",
+  "path": "/api/binder/people"
+ },
+ {
+  "method": "POST",
+  "path": "/api/binder"
+ },
+ {
+  "method": "POST",
+  "path": "/api/resources/<name>/remove"
+ },
+ {
+  "method": "POST",
+  "path": "/api/conversations/<name>/resources"
+ },
+ {
+  "method": "POST",
+  "path": "/api/conversations/<name>/share"
+ },
+ {
+  "method": "GET",
+  "path": "/api/conversations/<name>/devices"
+ },
+ {
+  "method": "POST",
+  "path": "/api/devices/<id>/revoke"
+ },
+ {
+  "method": "POST",
+  "path": "/api/conversations/<name>/network"
+ },
+ {
+  "method": "GET",
+  "path": "/api/conversations/<name>/signin"
+ },
+ {
+  "method": "POST",
+  "path": "/api/conversations/<name>/signin"
+ },
+ {
+  "method": "GET",
+  "path": "/api/secrets"
+ },
+ {
+  "method": "POST",
+  "path": "/api/secrets"
+ },
+ {
+  "method": "POST",
+  "path": "/api/secrets/<NAME>/replace"
+ },
+ {
+  "method": "POST",
+  "path": "/api/secrets/<NAME>/remove"
+ },
+ {
+  "method": "POST",
+  "path": "/api/secrets/<NAME>/rename"
+ },
+ {
+  "method": "GET",
+  "path": "/api/assets/<type>/<name>/access"
+ },
+ {
+  "method": "PUT",
+  "path": "/api/assets/<type>/<name>/owner"
+ },
+ {
+  "method": "PUT",
+  "path": "/api/assets/<type>/<name>/group"
+ },
+ {
+  "method": "PUT",
+  "path": "/api/assets/<type>/<name>/access"
+ },
+ {
+  "method": "GET",
+  "path": "/api/asset-groups"
+ },
+ {
+  "method": "POST",
+  "path": "/api/asset-groups"
+ },
+ {
+  "method": "POST",
+  "path": "/api/asset-groups/place"
+ },
+ {
+  "method": "POST",
+  "path": "/api/asset-groups/<id>/rename"
+ },
+ {
+  "method": "POST",
+  "path": "/api/asset-groups/<id>/remove"
+ },
+ {
+  "method": "GET",
+  "path": "/api/rooms"
+ },
+ {
+  "method": "POST",
+  "path": "/api/rooms"
+ },
+ {
+  "method": "POST",
+  "path": "/api/rooms/<id>"
+ },
+ {
+  "method": "POST",
+  "path": "/api/rooms/<id>/remove"
+ },
+ {
+  "method": "POST",
+  "path": "/api/rooms/<id>/give"
+ },
+ {
+  "method": "GET",
+  "path": "/api/rooms/<id>/talk?last="
+ },
+ {
+  "method": "POST",
+  "path": "/api/rooms/<id>/talk"
+ },
+ {
+  "method": "POST",
+  "path": "/api/rooms/<id>/talk/file?name="
+ },
+ {
+  "method": "GET",
+  "path": "/api/rooms/<id>/file?p=<id>/<name>"
+ },
+ {
+  "method": "GET",
+  "path": "/api/rooms/<id>/shown?o=ai:<member>:<r>:<p>[&thumb=1]"
+ },
+ {
+  "method": "GET",
+  "path": "/api/rooms/<id>/mail/open|page?ref=mail:..."
+ },
+ {
+  "method": "GET",
+  "path": "/api/conversations/<name>/health-react"
+ },
+ {
+  "method": "GET",
+  "path": "/api/machines/places"
+ },
+ {
+  "method": "POST",
+  "path": "/api/machines/forget-old:"
+ },
+ {
+  "method": "POST",
+  "path": "/api/machines/grow"
+ },
+ {
+  "method": "GET",
+  "path": "/api/machines/disks:"
+ },
+ {
+  "method": "GET",
+  "path": "/api/wifi:"
+ },
+ {
+  "method": "POST",
+  "path": "/api/wifi/join"
+ },
+ {
+  "method": "POST",
+  "path": "/api/wifi/forget"
+ },
+ {
+  "method": "POST",
+  "path": "/api/wifi/handover:"
+ },
+ {
+  "method": "GET",
+  "path": "/api/meshcentral:"
+ },
+ {
+  "method": "GET",
+  "path": "/api/events?kind=&conversation=&q=&before=&limit="
+ },
+ {
+  "method": "GET",
+  "path": "/api/jobs"
+ },
+ {
+  "method": "GET",
+  "path": "/api/jobs/log?id="
+ },
+ {
+  "method": "GET",
+  "path": "/api/history?of=server|<name>&span=1h|24h|7d"
+ },
+ {
+  "method": "GET",
+  "path": "/api/history/all?span=1h|24h|7d"
+ },
+ {
+  "method": "POST",
+  "path": "/api/server/pressure"
+ },
+ {
+  "method": "GET",
+  "path": "/api/server/machines"
+ },
+ {
+  "method": "POST",
+  "path": "/api/server/machines/<name>/force"
+ },
+ {
+  "method": "POST",
+  "path": "/api/server/vm-manager"
+ },
+ {
+  "method": "POST",
+  "path": "/api/server/vm-manager/restart"
+ },
+ {
+  "method": "GET",
+  "path": "/api/server/load"
+ },
+ {
+  "method": "POST",
+  "path": "/api/server/profile"
+ },
+ {
+  "method": "GET",
+  "path": "/api/server/logs?source=&span="
+ },
+ {
+  "method": "GET",
+  "path": "/api/operators"
+ },
+ {
+  "method": "POST",
+  "path": "/api/operators/<email>/password"
+ },
+ {
+  "method": "POST",
+  "path": "/api/conversations/<name>/secrets"
+ },
+ {
+  "method": "GET",
+  "path": "/api/shortcuts"
+ },
+ {
+  "method": "POST",
+  "path": "/api/shortcuts"
+ },
+ {
+  "method": "POST",
+  "path": "/api/shortcuts/<id>/remove"
+ },
+ {
+  "method": "GET",
+  "path": "/api/features"
+ },
+ {
+  "method": "GET",
+  "path": "/api/voice"
+ },
+ {
+  "method": "POST",
+  "path": "/api/voice?lang="
+ },
+ {
+  "method": "GET",
+  "path": "/api/dictation"
+ },
+ {
+  "method": "POST",
+  "path": "/api/dictation"
+ },
+ {
+  "method": "GET",
+  "path": "/api/dictation/models?provider=&secret="
+ },
+ {
+  "method": "GET",
+  "path": "/api/dictation/suggestions"
+ },
+ {
+  "method": "POST",
+  "path": "/api/dictation/off"
+ },
+ {
+  "method": "POST",
+  "path": "/api/dictation/try?provider=&url=&model=&secret=&language=&lang="
+ },
+ {
+  "method": "GET",
+  "path": "/api/files?c=<conversation>&r=<resource>&p=<path>"
+ },
+ {
+  "method": "GET",
+  "path": "/api/flows"
+ },
+ {
+  "method": "POST",
+  "path": "/api/flows/name"
+ },
+ {
+  "method": "POST",
+  "path": "/api/setup/export"
+ },
+ {
+  "method": "POST",
+  "path": "/api/setup/preview"
+ },
+ {
+  "method": "POST",
+  "path": "/api/setup/import"
+ },
+ {
+  "method": "GET",
+  "path": "/api/setup/bundle?flow="
+ },
+ {
+  "method": "POST",
+  "path": "/api/setup/bundle"
+ },
+ {
+  "method": "POST",
+  "path": "/api/setup/pair"
+ },
+ {
+  "method": "POST",
+  "path": "/api/setup/drop"
+ },
+ {
+  "method": "GET",
+  "path": "/api/files/download?c=...&r=...&p=<path>"
+ },
+ {
+  "method": "GET",
+  "path": "/api/mail/open?ref=mail:...&c="
+ },
+ {
+  "method": "POST",
+  "path": "/api/tether/agenda"
+ },
+ {
+  "method": "POST",
+  "path": "/api/tether/mail-list|mail-read"
+ },
+ {
+  "method": "POST",
+  "path": "/api/tether/contacts|contact"
+ },
+ {
+  "method": "POST",
+  "path": "/api/tether/ssh-add"
+ },
+ {
+  "method": "POST",
+  "path": "/api/tether/console-journal"
+ },
+ {
+  "method": "POST",
+  "path": "/api/files/import?c=...&r=...&p=<folder>&name=<file"
+ },
+ {
+  "method": "GET",
+  "path": "/api/files/thumb|text|blocks"
+ },
+ {
+  "method": "GET",
+  "path": "/api/apikeys"
+ },
+ {
+  "method": "POST",
+  "path": "/api/apikeys"
+ },
+ {
+  "method": "POST",
+  "path": "/api/apikeys/<id>/conversations"
+ },
+ {
+  "method": "POST",
+  "path": "/api/apikeys/<id>/scopes"
+ },
+ {
+  "method": "POST",
+  "path": "/api/apikeys/<id>/rooms"
+ },
+ {
+  "method": "POST",
+  "path": "/api/apikeys/<id>/boxes"
+ },
+ {
+  "method": "POST",
+  "path": "/api/apikeys/<id>/binders"
+ },
+ {
+  "method": "POST",
+  "path": "/api/apikeys/<id>/revoke"
+ },
+ {
+  "method": "GET",
+  "path": "/api/apikeys/<id>/journal"
+ },
+ {
+  "method": "GET",
+  "path": "/api/ext/v1/status"
+ },
+ {
+  "method": "GET",
+  "path": "/api/ext/v1/jobs"
+ },
+ {
+  "method": "GET",
+  "path": "/api/ext/v1/jobs/<id>"
+ },
+ {
+  "method": "GET",
+  "path": "/api/ext/v1/conversations"
+ },
+ {
+  "method": "GET",
+  "path": "/api/ext/v1/conversations/<name>/messages"
+ },
+ {
+  "method": "POST",
+  "path": "/api/ext/v1/conversations/<name>/messages"
+ },
+ {
+  "method": "POST",
+  "path": "/api/ext/v1/conversations/<name>/wake|sleep|stop"
+ },
+ {
+  "method": "GET",
+  "path": "/api/ext/v1/rooms"
+ },
+ {
+  "method": "GET",
+  "path": "/api/ext/v1/rooms/<id>/messages"
+ },
+ {
+  "method": "POST",
+  "path": "/api/ext/v1/rooms/<id>/messages"
+ },
+ {
+  "method": "POST",
+  "path": "/api/ext/v1/rooms"
+ },
+ {
+  "method": "POST",
+  "path": "/api/ext/v1/rooms/<id>"
+ },
+ {
+  "method": "POST",
+  "path": "/api/ext/v1/rooms/<id>/remove"
+ },
+ {
+  "method": "GET",
+  "path": "/api/ext/v1/boxes"
+ },
+ {
+  "method": "POST",
+  "path": "/api/ext/v1/boxes/<id>/say"
+ },
+ {
+  "method": "GET",
+  "path": "/api/ext/v1/conversations/<name>/reminders"
+ },
+ {
+  "method": "POST",
+  "path": "/api/ext/v1/conversations/<name>/reminders"
+ },
+ {
+  "method": "POST",
+  "path": "/api/ext/v1/conversations/<name>/reminders/<id>/cancel"
+ },
+ {
+  "method": "GET",
+  "path": "/api/ext/v1/binders"
+ },
+ {
+  "method": "GET",
+  "path": "/api/ext/v1/binders/<list>/records"
+ },
+ {
+  "method": "GET",
+  "path": "/api/ext/v1/binders/<list>/records/<id>"
+ },
+ {
+  "method": "POST",
+  "path": "/api/ext/v1/binders/<list>/records"
+ },
+ {
+  "method": "POST",
+  "path": "/api/ext/v1/binders/<list>/records/<id>"
+ },
+ {
+  "method": "POST",
+  "path": "/api/ext/v1/binders/<list>/records/<id>/move"
+ },
+ {
+  "method": "POST",
+  "path": "/api/ext/v1/binders/<list>/records/<id>/notes"
+ },
+ {
+  "method": "POST",
+  "path": "/api/ext/v1/binders/<list>/records/<id>/archive|restore"
+ },
+ {
+  "method": "POST",
+  "path": "/api/ext/mcp"
+ }
+]

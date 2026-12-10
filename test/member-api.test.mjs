@@ -70,7 +70,7 @@ test('its list on the common route: only what it was given, as the list draws it
 test('refused by default: every route not in the members\' table, by any method', async (t) => {
     const b = await bench(t, ROLES);
     await give(b, KID, 'family', 'write', true);
-    for (const [path, method] of [['/api/operators'], ['/api/conversations/family/docket'], ['/api/conversations/family/machine'], ['/api/server/logs'], ['/api/nothing-at-all'], ['/api/conversations/family/talk/react', 'POST'], ['/api/conversations/family/talk/invite', 'POST'], ['/api/conversations/family', 'DELETE']]) {
+    for (const [path, method] of [['/api/operators'], ['/api/conversations/family/docket'], ['/api/conversations/family/machine'], ['/api/server/logs'], ['/api/nothing-at-all'], ['/api/conversations/family', 'DELETE']]) {
         const r = await b.as(KID, path, method ? { method, body: method === 'DELETE' ? undefined : {} } : {});
         assert.equal(r.status, 403, `${method ?? 'GET'} ${path}`);
         assert.equal(r.headers.get('x-clavarium-role'), 'member');

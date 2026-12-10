@@ -337,8 +337,8 @@ export async function handleApi(request, response, conversations, headers, resou
             const got = ownership.answer(asset, { admin: false });
             /* Through a conversation: only those it may read itself, and never who else reaches them. */
             const through = got.through.filter((x) => m.mayRead(`conversation:${x.conversation}`)).map((x) => ({ conversation: x.conversation, title: x.title, level: x.level, chat: [], terminal: [] }));
-            const ownGroups = team?.people?.groupsOf?.(m.email) ?? [];
-            const peers = [...new Set(ownGroups.flatMap((g) => team?.people?.groups?.().find((x) => x.name === g)?.people ?? []))].filter((e) => e !== m.email && team?.people?.roleOf?.(e) === 'member');
+            const ownGroups = (team?.people?.groups?.() ?? []).map((g) => g.name).filter((g) => ownership.mayName(m.email, `group:${g}`));
+            const peers = (team?.list?.() ?? []).map((a) => String(a.email ?? '').toLowerCase()).filter((e) => ownership.mayName(m.email, `person:${e}`));
             /* Whom it may name: its own groups and the people in them; its access group shown even if not its own. */
             return send(200, { ...got, through, groups: [...new Set([...ownGroups, ...(got.group ? [got.group] : [])])], ownGroups, accounts: peers.map((email) => ({ email, role: 'member' })) });
         }
@@ -1217,13 +1217,8 @@ export async function handleApi(request, response, conversations, headers, resou
         const talking = /^\/api\/conversations\/([^/]+)\/talk(\/invite|\/remind|\/react|\/pin|\/split)?$/.exec(pathname);
         if (talking && talk) {
             const conversation = decodeURIComponent(talking[1]);
-            /* A member (#431): it writes, as a member, and reminds -- nothing else (turning the chat on or off,
-               reacting or answering for the owner, pins); its right looked at again once the body is read
-               (audits 6, 8, 10 of the member's door). */
-            if (request.member) {
-                if (talking[2] === '/remind') return send(200, await talk.remind(conversation)), true;
-                /* Its chat on or off: a setting (the gate: w on it). */
-                if (typeof body.on === 'boolean') { const now = await talk.set(conversation, body.on); retell(conversation); return send(200, now), true; }
+            /* A member's words (the gate checked w on it, as for every action of its chat): marked as a member's. */
+            if (request.member && talking[2] === undefined && typeof body.on !== 'boolean') {
                 /* A sign-in code pasted while its sign-in waits: typed into its tool, never in the thread (#405) -- the
                    gate asked its terminal for that (access.mjs). */
                 if (request.member.may(`conversation:${conversation}`, 'x') && conversations.signinHelp?.codeInChat(conversation, body.text, body.files)) return send(201, { ...(await conversations.signinHelp.enterCode(conversation, body.text)), told: 'signin' }), true;

@@ -120,17 +120,19 @@ export async function handleDoor(request, response, { devices, conversations, re
         /* ---- everything else: a device session, and its one conversation ---- */
         if (!person && devicePairing(devices, request.headers, pairing) === undefined) return send(401, { error: 'This device has no open session.' });
         /* What this pairing was given: conversations to use, and things of its own to read or write. */
+        /* (Each asked of the one decision, ownership.mjs: a device's line, a member's rights.) */
         const given = given_.grantsOf(pairing);
         const names = given.filter((g) => g.type === 'conversation').map((g) => g.name);
-        const own = given.filter((g) => g.type !== 'conversation').filter((g) => resources.get(g.name))
-            .map((g) => ({ name: g.name, type: g.type, access: g.rights.includes('w') ? 'write' : 'read' }));
+        const kindOf = (r) => (r.type === 'git' || r.type === 'mailbox' ? r.type : 'folder');
+        const own = (resources.list?.() ?? []).filter((r) => given_.may(pairing, `${kindOf(r)}:${r.name}`, 'r'))
+            .map((r) => ({ name: r.name, type: r.type, access: given_.may(pairing, `${kindOf(r)}:${r.name}`, 'w') ? 'write' : 'read' }));
         const name = person ? person.conversationOf(url.searchParams.get('c') ?? undefined) : deviceConversation(devices, request.headers, pairing, url.searchParams.get('c') ?? undefined);
         const mine = name === undefined ? undefined : conversations.list().find((c) => c.name === name);
         /* The parts of that conversation this pairing was given. */
         const rights = name === undefined ? '' : given_.rightsOn(pairing, name);
         const part = { terminal: rights.includes('x'), chat: rights.includes('r') ? (rights.includes('w') ? 'write' : 'read') : null };
         /* A member, once a body is read: still let in, still given that right (audits 8 and 10). A device: as before. */
-        const stillMay = (right) => !person || (person.still() && given_.rightsOn(pairing, name).includes(right));
+        const stillMay = (right) => (!person || person.still()) && given_.may(pairing, `conversation:${name}`, right);
         /* A member writing in a folder, once what it sends has come: still let in, still given it (audit 11). */
         const writesStill = () => { if (person && !person.still()) throw new Refusal(403, 'This conversation is not shared with you any more.'); if (person && !given_.rightsOn(pairing, name).includes('x')) throw new Refusal(403, 'This conversation is not shared with you any more.'); };
         const need = (ok, what) => { if (!ok) throw new Refusal(403, `This device was not given ${what} of this conversation.`); };
@@ -203,8 +205,6 @@ export async function handleDoor(request, response, { devices, conversations, re
             if (request.method === 'GET' && talking[1] === '/search') return send(200, talk.search(name, url.searchParams.get('q') ?? ''));
             /* Reminding the tool and writing to it: a chat given to write in. Nothing else (turning it on, inviting the tool) is a device's. */
             if (request.method === 'POST' && (talking[1] === undefined || talking[1] === '/remind' || talking[1] === '/file' || talking[1] === '/react')) need(part.chat === 'write', 'the chat to write in');
-            /* A reaction or an answer to a question reaches the tool as its owner's choice: not a member's (audit 6). */
-            if (person && request.method === 'POST' && talking[1] === '/react') throw new Refusal(403, 'A member writes; it does not react for the owner.');
             if (request.method === 'POST' && talking[1] === '/react') { const body = await readJson(request); return send(200, await talk.react(name, body.to, body.reaction ?? null)); }
             if (request.method === 'POST' && talking[1] === '/remind') return send(200, await talk.remind(name));
             if (request.method === 'POST' && talking[1] === '/file') {
