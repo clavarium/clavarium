@@ -2678,6 +2678,9 @@ body.as-dragging #assets-rows .as-row { touch-action: none; }
 #salon-thread { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 0 14px 12px; --parley-risk: var(--warn); --parley-bg: var(--bg); --parley-text: var(--ink); --parley-dim: var(--ink2); --parley-line: var(--line); --parley-agent: var(--panel); --parley-person: var(--bar); --parley-ask: var(--brass-ink); --parley-wait: var(--wait); --parley-ok: var(--ok); --parley-action: var(--brass-ink); --parley-on-action: var(--on-brass); --parley-live: var(--danger); }
 
 .salon-thinking { display: flex; align-items: center; gap: 6px; margin: 0; padding: 0 14px 8px; font-size: .75rem; color: var(--ink2); order: 2; }
+/* A room a member may only read (#431 step 4): no message box, one line in its place. */
+#salon-thread[data-read-only] .parley-composer { display: none !important; }
+.salon-read-only { margin: 0; padding: 10px 14px 14px; text-align: center; order: 3; }
 #salon-new { display: flex; flex-direction: column; }
 #salon-new[hidden] { display: none; }
 
@@ -3620,14 +3623,22 @@ span.tile-spark { display: block; height: 22px; }
 .op-role{margin-right:6px}
 /* A MEMBER ON THE ADMINISTRATORS' PAGE (#431 step 1): the places that are the administrators' are not shown;
    the server refuses them anyway (access.mjs). Its conversations, their chat and terminal are its page. */
-html[data-role="member"] #nav-access, html[data-role="member"] #view-assets, html[data-role="member"] #view-lists { display: none !important; }
+html[data-role="member"] #nav-access, html[data-role="member"] #view-assets { display: none !important; }
+/* Its own conversation's access chapter (step 4): who has access to it, nothing of the administrators' there; a room
+   given to it: read and posted in, never set. */
+html[data-role="member"] :is(.access-assets, #companion-here-row, #signin-setup, #salon-settings) { display: none !important; }
 /* Its own conversation (#431): a name, a tool, a size within its room -- no folder of the administrators', no
    shared machine (the server sets neither for a member). */
 html[data-role="member"] .set-row:has(#newconv-group), html[data-role="member"] #newconv-where-card { display: none !important; }
 html[data-role="member"] #settings details.chapter:not(#settings-ch-screen) { display: none !important; }
 html[data-role="member"] #settings-hand { display: none !important; }
-html[data-role="member"]:not([data-mine]) #folders { display: none !important; }
-html[data-role="member"] #panel details.chapter:not(#chapter-general):not(#chapter-machine):not(#chapter-health) { display: none !important; }
+html[data-role="member"]:not([data-mine]):not([data-manage]) #folders { display: none !important; }
+/* One it may write in but does not own (#431 step 4): its settings, never its machine -- its owner's. */
+/* What a member never changes (the administrators' list -- folders, order, hidden -- and the tool's guide lines): not
+   offered (the server refuses them anyway). */
+html[data-role="member"] :is(#group-box, #order-row, #hide-box, #guide-box) { display: none !important; }
+html[data-role="member"]:not([data-mine]) :is(#chapter-machine, #chapter-access, #ai-box, #panel-actions, #m-confirm, #m-live, #m-danger, #network-row, #rights-box, #own-tools-row) { display: none !important; }
+html[data-role="member"] #panel details.chapter:not(#chapter-general):not(#chapter-machine):not(#chapter-health):not(#chapter-access) { display: none !important; }
 html[data-role="member"] #assets-view { display: none !important; }
 html[data-role="member"] #assets .as-group-add, html[data-role="member"] #assets-detail .kit-groupchip { display: none !important; }
 /* GROUPS OF PEOPLE (#431 step 3). */
@@ -3644,3 +3655,12 @@ html[data-role="member"] #assets .as-group-add, html[data-role="member"] #assets
 .access-who{display:grid;gap:6px;margin-top:10px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;min-width:0}
 .access-who-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}.access-who-row>span{flex:1 1 8em;min-width:0;overflow-wrap:anywhere}
 .access-who-row select{min-width:7em;max-width:100%;flex:0 0 auto;width:max-content}
+.pick.access-who-add { flex: 0 1 18em; min-width: 12em; }
+.pick { align-items: stretch; }
+.pick > input, .pick > .chooser-open { height: 40px; min-height: 40px; box-sizing: border-box; margin: 0; }
+.pick > input { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.pick > .chooser-open { border-top-left-radius: 0; border-bottom-left-radius: 0; border-left: 0; }
+.pick .chooser-option { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; cursor: pointer; min-height: 40px; align-items: center; touch-action: manipulation; }
+.pick .chooser-option small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pick .chooser-option[aria-selected="true"] { background: var(--bar); font-weight: normal; }
+.pick .chooser-open { cursor: pointer; }

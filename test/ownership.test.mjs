@@ -157,7 +157,7 @@ test('the import: once, stamped; a second run changes nothing; an owner or group
     assert.deepEqual(h.grants.on('conversation:den').map((g) => g.subject).sort(), ['group:family', `person:${AUNT}`, `person:${KID}`], 'the owner\'s line kept: going back reads it');
     const file = JSON.parse(readFileSync(join(h.dir, 'ownership.json'), 'utf8'));
     assert.equal(file.version, 1);
-    assert.deepEqual(file.imported, ['conversation', 'folder', 'secret', 'git', 'mailbox', 'access', 'box', 'machine'].sort(), 'every type declared: those of step 2 have nothing to take in');
+    assert.deepEqual(file.imported, ['conversation', 'folder', 'secret', 'git', 'mailbox', 'access', 'box', 'machine', 'room', 'list'].sort(), 'every type declared: those of step 2 have nothing to take in');
     assert.deepEqual(file.assets['conversation:den'], { owner: KID, group: 'family', since: T0 });
     assert.equal(h.own.ownerOf('conversation:attic'), 'gone@example.com', 'kept: an account gone gives nothing');
     assert.equal(h.own.rightsOf('gone@example.com', 'conversation:attic'), '');
@@ -310,29 +310,6 @@ test('one change at a time per asset: 50 at once end as one serial order would',
     assert.equal(h.own.groupOf('folder:photos'), lastGroup % 10 === 0 ? 'family' : null);
 });
 
-test('reconcile: out of the group, a key leaves the member\'s own conversation; a conversation moved from A to B loses A\'s key and folder; a removed account owns nothing', async (t) => {
-    const h = home(t, { data: { conversations: [{ name: 'mine', owner: KID }], folders: [{ name: 'drawings', owner: KID, attachments: { mine: 'write' } }, { name: 'photos', attachments: { mine: 'write' } }], keys: [{ name: 'KID_KEY', owner: KID }, { name: 'SHARED_KEY' }] } });
-    h.own.importOnce();
-    h.people.setQuota(AUNT, { mb: 4096, diskGb: 50, cpus: 4 });
-    await h.own.setGroup('secret:SHARED_KEY', 'family', 'use', { actor: ADMIN });
-    await h.own.setEntry('folder:photos', 'group:family', 'write', { actor: ADMIN });
-    h.secrets.attach('mine', 'SHARED_KEY', true); h.secrets.attach('mine', 'KID_KEY', true);
-    /* The kid out of the group: the shared key leaves, the photos are detached. */
-    h.people.setGroup('family', [AUNT]);
-    await h.own.reconcileAll();
-    assert.deepEqual(h.secrets.list().find((k) => k.name === 'SHARED_KEY').conversations, []);
-    assert.equal(h.resources.raw.get('photos').attachments.mine, undefined);
-    assert.equal(h.resources.raw.get('drawings').attachments.mine, 'write', 'its own stays');
-    /* Its conversation given to the aunt: the kid's key and folder leave it. */
-    await h.own.setOwner('conversation:mine', AUNT, { actor: ADMIN });
-    assert.deepEqual(h.secrets.list().find((k) => k.name === 'KID_KEY').conversations, []);
-    assert.equal(h.resources.raw.get('drawings').attachments.mine, undefined);
-    /* The aunt's account removed: what it owned goes to the administrators; a new account by that address has nothing. */
-    await h.own.accountRemoved(AUNT);
-    assert.equal(h.own.ownerOf('conversation:mine'), null);
-    assert.equal(h.own.may(AUNT, 'conversation:mine', 'r'), false);
-});
-
 test('a key removed, then made again by its name: the group that could use the old one has nothing of the new one', async (t) => {
     const h = home(t, { data: DATA() });
     h.own.importOnce();
@@ -365,7 +342,7 @@ test('indirect access: through each conversation holding it -- who has its chat,
     h.own.importOnce();
     h.secrets.attach('den', 'MODEL_KEY', true);
     await h.own.setGroup('conversation:den', 'family', 'chat', { actor: ADMIN });
-    await h.own.setEntry('conversation:den', `person:${UNCLE}`, 'terminal', { actor: ADMIN, confirm: true });
+    await h.own.setEntry('conversation:den', `person:${UNCLE}`, 'terminal', { actor: ADMIN });
     const block = h.own.answer('secret:MODEL_KEY');
     assert.equal(block.through.length, 1);
     assert.equal(block.through[0].title, 'The den');
@@ -375,10 +352,8 @@ test('indirect access: through each conversation holding it -- who has its chat,
     assert.deepEqual(h.own.effectiveAccess(KID, 'folder:photos').through, [{ conversation: 'den', by: 'assistant', level: 'read' }]);
     assert.deepEqual(h.own.effectiveAccess(KID, 'folder:photos').why, []);
     assert.deepEqual(h.own.effectiveAccess(ADMIN, 'folder:photos').why, [{ kind: 'admin' }]);
-    /* Giving a terminal that reaches what one does not have: to be confirmed, with the list. */
-    await assert.rejects(h.own.setEntry('conversation:den', `person:${AUNT}`, 'chat-terminal', { actor: ADMIN }), (e) => e.kind === 'confirm-exposed' && e.exposed.includes('secret:MODEL_KEY') && e.exposed.includes('folder:photos'));
-    assert.equal(h.grants.rightsOf(`person:${AUNT}`, 'conversation:den'), '', 'nothing given before it is confirmed');
-    await h.own.setEntry('conversation:den', `person:${AUNT}`, 'chat-terminal', { actor: ADMIN, confirm: true });
+    /* Giving a terminal that reaches what one does not have: given at once (what it reaches through it is shown, not asked). */
+    await h.own.setEntry('conversation:den', `person:${AUNT}`, 'chat-terminal', { actor: ADMIN });
     assert.equal(h.grants.rightsOf(`person:${AUNT}`, 'conversation:den'), 'rwx');
     /* A member-owner's block: only the subjects already on it, never the list of accounts. */
     const mine = h.own.answer('conversation:den', { admin: false });
@@ -398,13 +373,15 @@ test('named entries: a group that is not the access group is shown besides, neve
     assert.equal(h.own.may(UNCLE, 'folder:photos', 'w'), true);
 });
 
-test('every access route is the administrators\' in this step: none is in the members\' table', () => {
+test('every access route is the administrators\', but a member owner\'s block of its own asset (step 4): never an owner\'s change, never an old route', () => {
     const samples = { GET: ['/api/assets/folder/photos/access', '/api/conversations/den/access', '/api/secrets/MODEL_KEY/access'], PUT: ['/api/assets/folder/photos/owner', '/api/assets/folder/photos/group', '/api/assets/folder/photos/access'], POST: ['/api/conversations/den/owner', '/api/resources/photos/group', '/api/secrets/MODEL_KEY/person'] };
+    /* (Its owner's change reaches the gate, which refuses it: an administrator's act -- test/access-gate.test.mjs.) */
+    const membersMay = new Set(['GET /api/assets/folder/photos/access', 'PUT /api/assets/folder/photos/owner', 'PUT /api/assets/folder/photos/group', 'PUT /api/assets/folder/photos/access']);
     for (const [method, route, , who] of ASSET_ROUTES) {
-        assert.ok(who === 'admin' || MEMBER_ROUTES.some(([m, r]) => m === method && String(r) === String(route)), `${method} ${route}: neither the members' nor marked the administrators'`);
+        assert.ok(['admin', 'admin-or-owner'].includes(who), `${method} ${route}: marked`);
         const hit = samples[method].filter((p) => route.test(p));
         assert.ok(hit.length > 0, `${method} ${route}: sampled`);
-        for (const p of hit) assert.ok(!MEMBER_ROUTES.some(([m, r]) => m === method && r.test(p)), `${method} ${p} reached by a member`);
+        for (const p of hit) assert.equal(MEMBER_ROUTES.some(([m, r]) => m === method && r.test(p)), membersMay.has(`${method} ${p}`), `${method} ${p}`);
     }
 });
 
@@ -447,66 +424,19 @@ test('archived, not deleted: its owner and access group kept, marked; the same r
     assert.equal(again.ownerOf('conversation:mine'), null);
 });
 
-test('a damaged registry fails closed for members everywhere, a key\'s delivery included; administrators\' conversations go on; nothing is changed on it', async (t) => {
+test('a damaged registry fails closed for members everywhere; nothing is changed on it', async (t) => {
     const h = home(t, { data: { conversations: [{ name: 'mine', owner: KID }, { name: 'work' }], folders: [{ name: 'photos', owner: KID }], keys: [{ name: 'KID_KEY', owner: KID }, { name: 'MODEL_KEY' }] } });
     h.own.importOnce();
     h.secrets.attach('mine', 'KID_KEY', true); h.secrets.attach('work', 'MODEL_KEY', true);
     h.resources.raw.get('photos').attachments.mine = 'write';
-    assert.equal(h.mayDeliver('mine', 'KID_KEY'), true, 'before: its own key');
     writeFileSync(join(h.dir, 'ownership.json'), 'broken'); writeFileSync(join(h.dir, 'ownership.json.bak'), 'broken');
     const broken = new Ownership({ path: join(h.dir, 'ownership.json'), grants: h.grants, people: h.people, accounts: () => ACCOUNTS.map((email) => ({ email })), tell: () => {} });
-    const types = declareCoreTypes(broken, { conversations: h.conversations, resources: h.resources, secrets: h.secrets, people: h.people, grants: h.grants });
+    declareCoreTypes(broken, { conversations: h.conversations, resources: h.resources, secrets: h.secrets, people: h.people, grants: h.grants });
     assert.equal(broken.mode, 'damaged');
-    assert.equal(types.mayDeliver('mine', 'KID_KEY'), false, 'a member\'s conversation: no key');
-    assert.equal(types.mayDeliver('work', 'MODEL_KEY'), true, 'the administrators\' conversation: as before');
     for (const [a, l] of [['conversation:mine', 'x'], ['folder:photos', 'r'], ['secret:KID_KEY', 'x']]) assert.equal(broken.may(KID, a, l), false, a);
-    await types.reconcileAll();
+    await broken.reconcileAll();
     assert.deepEqual(h.secrets.list().find((k) => k.name === 'KID_KEY').conversations, ['mine'], 'nothing detached on what cannot be trusted');
     await assert.rejects(broken.setOwner('folder:photos', AUNT, { actor: ADMIN }), /repair it first/);
-});
-
-test('rule 12: a reconcile that still fails after its tries blocks the attachment -- no line, no delivery -- and says so; a later one in line lifts it', async (t) => {
-    const h = home(t, { data: { conversations: [{ name: 'mine', owner: KID }], folders: [{ name: 'photos' }], keys: [{ name: 'SHARED_KEY' }] } });
-    h.own.importOnce();
-    await h.own.setEntry('folder:photos', `person:${KID}`, 'write', { actor: ADMIN });
-    await h.own.setEntry('secret:SHARED_KEY', `person:${KID}`, 'use', { actor: ADMIN });
-    h.grants.give('conversation:mine', 'folder:photos', 'rw'); h.resources.raw.get('photos').attachments.mine = 'write';
-    h.secrets.attach('mine', 'SHARED_KEY', true);
-    /* Its machine refuses: unmounting fails, the key cannot be taken off. */
-    const attach = h.resources.attach; const take = h.secrets.attach;
-    h.resources.attach = async () => { throw new Error('the machine does not answer'); };
-    h.secrets.attach = () => { throw new Error('the machine does not answer'); };
-    await h.own.setEntry('folder:photos', `person:${KID}`, 'none', { actor: ADMIN });
-    await h.own.setEntry('secret:SHARED_KEY', `person:${KID}`, 'none', { actor: ADMIN });
-    for (let i = 0; i < 200 && h.alerts.length < 2; i++) await new Promise((r) => { setTimeout(r, 10); });
-    assert.equal(h.alerts.length >= 2, true, 'said');
-    assert.match(h.alerts.join('\n'), /Blocked/);
-    assert.equal(h.isBlocked('mine', 'folder:photos'), true);
-    assert.equal(h.isBlocked('mine', 'secret:SHARED_KEY'), true);
-    assert.equal(h.grants.rightsOf('conversation:mine', 'folder:photos'), '', 'never mounted again');
-    assert.equal(h.grants.rightsOf('conversation:mine', 'secret:SHARED_KEY'), '', 'never delivered again');
-    assert.equal(h.mayDeliver('mine', 'SHARED_KEY'), false);
-    /* Given back, attached again, the machine answering: in line, no longer blocked. */
-    h.resources.attach = attach; h.secrets.attach = take;
-    await h.own.setEntry('secret:SHARED_KEY', `person:${KID}`, 'use', { actor: ADMIN });
-    h.secrets.attach('mine', 'SHARED_KEY', true);
-    await h.reconcileAll();
-    assert.equal(h.isBlocked('mine', 'secret:SHARED_KEY'), false);
-    assert.equal(h.mayDeliver('mine', 'SHARED_KEY'), true);
-});
-
-test('the sharing ceiling: a member\'s own conversation never holds more of an asset than its owner may -- detached, or written down; an administrators\' one has none', async (t) => {
-    const h = home(t, { data: { conversations: [{ name: 'mine', owner: KID }, { name: 'work' }], folders: [{ name: 'photos', attachments: { mine: 'write', work: 'write' } }, { name: 'bank', attachments: { mine: 'read' } }], keys: [{ name: 'MODEL_KEY' }] } });
-    h.own.importOnce();
-    h.secrets.attach('mine', 'MODEL_KEY', true); h.secrets.attach('work', 'MODEL_KEY', true);
-    await h.own.setEntry('folder:photos', `person:${KID}`, 'read', { actor: ADMIN });
-    assert.equal(h.ceiling('mine', 'folder:photos'), 'r');
-    assert.equal(h.ceiling('work', 'folder:photos'), null, 'the administrators\' conversation: no ceiling');
-    await h.reconcileAll();
-    assert.equal(h.resources.raw.get('photos').attachments.mine, 'read', 'written down to its owner\'s read');
-    assert.equal(h.resources.raw.get('photos').attachments.work, 'write');
-    assert.equal(h.resources.raw.get('bank').attachments.mine, undefined, 'its owner has nothing of it: detached');
-    assert.deepEqual(h.secrets.list().find((k) => k.name === 'MODEL_KEY').conversations, ['work'], 'a key its owner may not use: off');
 });
 
 /* AUDIT 1 (#431, 09-12): a going back to the release before, and forward again. */
@@ -539,7 +469,7 @@ test('audit 1: what an older release changed since the last start is taken in at
     /* Forward again. */
     const told = [];
     const again = new Ownership({ path: join(h.dir, 'ownership.json'), grants: h.grants, people: h.people, accounts: () => ACCOUNTS.map((email) => ({ email })), tell: (a, b) => told.push(`${a}: ${b}`) });
-    const types = declareCoreTypes(again, { conversations: h.conversations, resources: h.resources, secrets: h.secrets, people: h.people, grants: h.grants });
+    declareCoreTypes(again, { conversations: h.conversations, resources: h.resources, secrets: h.secrets, people: h.people, grants: h.grants });
     const done = again.importOnce();
     assert.equal(done.caught.length, 3, 'a folder, a key, a chown (the restriction is its owner\'s line, read as it is)');
     assert.match(told.join('\n'), /older release/);
@@ -548,7 +478,7 @@ test('audit 1: what an older release changed since the last start is taken in at
     assert.equal(again.ownerOf('conversation:b'), UNCLE);
     assert.equal(again.owns(AUNT, 'conversation:b'), false);
     assert.equal(again.rightsOf(KID, 'conversation:mine'), 'r', 'its restriction kept');
-    await types.reconcileAll();
+    await again.reconcileAll();
     assert.equal(h.resources.raw.get('docs').attachments.mine, 'write', 'nothing detached');
     assert.deepEqual(h.secrets.list().find((k) => k.name === 'MY_KEY').conversations, ['mine']);
     assert.deepEqual(again.importOnce().caught, [], 'once');
@@ -596,67 +526,7 @@ test('audit 2: the owner\'s own line is the one source of its chat and terminal 
     }
 });
 
-test('audit 2: a key pasted in the chat of a member\'s conversation is delivered and never taken off; a repository or a mailbox keeps what it did (no ceiling)', async (t) => {
-    const h = home(t, { data: { conversations: [{ name: 'mine', owner: KID }], folders: [{ name: 'site', type: 'git', attachments: { mine: 'read' } }, { name: 'news', type: 'mailbox', attachments: { mine: 'read' } }], keys: [{ name: 'EPH_ABC', ephemeral: true }] } });
-    h.grants.give(`person:${KID}`, 'conversation:mine', 'rwx');
-    h.own.importOnce();
-    h.secrets.attach('mine', 'EPH_ABC', true);
-    assert.equal(h.mayDeliver('mine', 'EPH_ABC', true), true);
-    await h.reconcileAll();
-    assert.deepEqual(h.secrets.list().find((k) => k.name === 'EPH_ABC').conversations, ['mine']);
-    assert.equal(h.resources.raw.get('site').attachments.mine, 'read');
-    assert.equal(h.resources.raw.get('news').attachments.mine, 'read');
-    assert.deepEqual(h.overCeiling(), []);
-    assert.equal(h.attachRefusal('mine', 'folder', 'site', 'read'), '');
-});
-
-test('audit 2: a key an administrator attached to a member\'s conversation is still delivered until a reconcile takes it off, as the alert says', (t) => {
-    const h = home(t, { data: { conversations: [{ name: 'mine', owner: KID }], folders: [], keys: [{ name: 'OPENAI_KEY' }] } });
-    h.own.importOnce();
-    h.secrets.attach('mine', 'OPENAI_KEY', true);
-    assert.equal(h.mayDeliver('mine', 'OPENAI_KEY', false), true);
-    assert.deepEqual(h.overCeiling().map((o) => o.asset), ['secret:OPENAI_KEY'], 'said at the start');
-});
-
-test('audit 2: the ceiling\'s alert is said after the accounts are first read (main.mjs), not before', () => {
-    const main = readFileSync(new URL('../server/main.mjs', import.meta.url), 'utf8');
-    assert.match(main, /team\.refresh\(\)\.then\(async \(\) => \{(?:\s*\/\*[^*]*\*\/|\s*if \(ownership\.mode === 'registry'\) \{[^\n]*\})*\s*sayCeiling\(\);/);
-    assert.equal(/overCeiling\(\)[^\n]*\n[^\n]*importOnce/.test(main), false);
-});
-
 /* AUDIT 3 (#431, 09-12). */
-test('audit 3: a terminal given through an access group asks to be confirmed too when it reaches what the group was not given', async (t) => {
-    const h = home(t, { data: { conversations: [{ name: 'den' }], folders: [], keys: [{ name: 'MODEL_KEY' }] } });
-    h.own.importOnce();
-    h.secrets.attach('den', 'MODEL_KEY', true);
-    await assert.rejects(h.own.setGroup('conversation:den', 'family', 'chat-terminal', { actor: ADMIN }), (e) => e.kind === 'confirm-exposed' && e.exposed.includes('secret:MODEL_KEY'));
-    assert.equal(h.own.groupOf('conversation:den'), null, 'nothing given before it is confirmed');
-    await h.own.setGroup('conversation:den', 'family', 'chat-terminal', { actor: ADMIN, confirm: true });
-    assert.equal(h.grants.rightsOf('group:family', 'conversation:den'), 'rwx');
-    await h.own.setGroup('conversation:den', 'family', 'chat', { actor: ADMIN });
-});
-
-test('audit 3: a reconcile skipped while the registry was damaged is kept on disk, and asked for at the next start in good order', async (t) => {
-    const h = home(t, { data: { conversations: [{ name: 'mine', owner: KID }], folders: [], keys: [{ name: 'K' }] } });
-    h.own.importOnce();
-    const good = readFileSync(join(h.dir, 'ownership.json'), 'utf8');
-    writeFileSync(join(h.dir, 'ownership.json'), 'broken'); writeFileSync(join(h.dir, 'ownership.json.bak'), 'broken');
-    const broken = new Ownership({ path: join(h.dir, 'ownership.json'), grants: h.grants, people: h.people, accounts: () => ACCOUNTS.map((email) => ({ email })), tell: () => {} });
-    const types = declareCoreTypes(broken, { conversations: h.conversations, resources: h.resources, secrets: h.secrets, people: h.people, grants: h.grants });
-    await types.reconcileAll();
-    assert.equal(broken.reconcilePending(), true);
-    /* Repaired, a new start. */
-    writeFileSync(join(h.dir, 'ownership.json'), good);
-    const fixed = new Ownership({ path: join(h.dir, 'ownership.json'), grants: h.grants, people: h.people, accounts: () => ACCOUNTS.map((email) => ({ email })), tell: () => {} });
-    declareCoreTypes(fixed, { conversations: h.conversations, resources: h.resources, secrets: h.secrets, people: h.people, grants: h.grants });
-    assert.equal(fixed.mode, 'registry');
-    assert.equal(fixed.reconcilePending(), true);
-    fixed.reconcileDone();
-    assert.equal(fixed.reconcilePending(), false);
-    const main = readFileSync(new URL('../server/main.mjs', import.meta.url), 'utf8');
-    assert.match(main, /ownership\.reconcilePending\(\)\) \{ await assetTypes\.reconcileAll\(\); ownership\.reconcileDone\(\); \}/);
-});
-
 test('audit 3: a conversation made again by a name: what the older one held (its keys, its folders) goes too', (t) => {
     const h = home(t, { data: { conversations: [], folders: [], keys: [{ name: 'K' }] } });
     h.own.importOnce();

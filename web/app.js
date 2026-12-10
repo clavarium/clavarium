@@ -1528,6 +1528,53 @@
         document.addEventListener('click', (event) => { if (!wrap.contains(event.target)) close(); });
         wrap.append(open, list);
     }
+    /* A SEARCHABLE PICK (#431 step 4): a combobox drawn by the page, the same on every browser and theme -- typed to
+       filter, arrows to move, Enter to pick, Escape to close, a tap on an option; the ▾ opens them all. Only one of
+       `choices` ({ value, label, hint? }) is ever picked: nothing typed is sent. */
+    let pickSeq = 0;
+    function pickBox({ choices, placeholder, label, empty = 'Nothing matches.', onPick }) {
+        const wrap = el('span', 'chooser pick'); const id = `pick-${++pickSeq}`;
+        const input = el('input'); input.type = 'text'; input.autocomplete = 'off'; input.spellcheck = false; input.placeholder = placeholder;
+        input.setAttribute('role', 'combobox'); input.setAttribute('aria-label', label); input.setAttribute('aria-autocomplete', 'list');
+        input.setAttribute('aria-expanded', 'false'); input.setAttribute('aria-controls', `${id}-list`);
+        const open = el('button', 'chooser-open', '▾'); open.type = 'button'; open.tabIndex = -1; open.setAttribute('aria-label', label);
+        const list = el('div', 'chooser-list'); list.id = `${id}-list`; list.setAttribute('role', 'listbox'); list.hidden = true;
+        let shown = []; let at = -1;
+        const fold = (t) => String(t ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+        const mark = () => {
+            [...list.querySelectorAll('.chooser-option')].forEach((o, i) => o.setAttribute('aria-selected', String(i === at)));
+            const cur = list.querySelector(`#${id}-o${at}`);
+            if (cur) { input.setAttribute('aria-activedescendant', cur.id); cur.scrollIntoView({ block: 'nearest' }); } else input.removeAttribute('aria-activedescendant');
+        };
+        const close = () => { list.hidden = true; input.setAttribute('aria-expanded', 'false'); at = -1; input.removeAttribute('aria-activedescendant'); };
+        const pick = (c) => { close(); input.value = ''; onPick(c); };
+        const draw = () => {
+            const q = fold(input.value.trim());
+            shown = choices.filter((c) => !q || fold(c.label).includes(q) || fold(c.hint).includes(q));
+            at = shown.length ? 0 : -1;
+            list.replaceChildren(...(shown.length ? shown.map((c, i) => {
+                const o = el('div', 'chooser-option'); o.id = `${id}-o${i}`; o.setAttribute('role', 'option');
+                o.append(el('span', '', c.label), ...(c.hint ? [el('small', 'hint', c.hint)] : []));
+                /* Picked on pointer down: before the field loses its focus (a tap on a phone too). */
+                o.addEventListener('pointerdown', (event) => { event.preventDefault(); pick(c); });
+                o.addEventListener('pointermove', () => { if (at !== i) { at = i; mark(); } });
+                return o;
+            }) : [el('div', 'chooser-none', empty)]));
+            list.hidden = false; input.setAttribute('aria-expanded', 'true'); mark();
+        };
+        input.addEventListener('input', draw);
+        input.addEventListener('focus', draw);
+        input.addEventListener('blur', () => setTimeout(close, 0));
+        input.addEventListener('keydown', (event) => {
+            if (event.key === 'ArrowDown') { if (list.hidden) draw(); else if (at < shown.length - 1) { at += 1; mark(); } event.preventDefault(); }
+            else if (event.key === 'ArrowUp') { if (at > 0) { at -= 1; mark(); } event.preventDefault(); }
+            else if (event.key === 'Enter') { event.preventDefault(); if (!list.hidden && shown[at]) pick(shown[at]); }
+            else if (event.key === 'Escape') { if (!list.hidden) { close(); event.preventDefault(); event.stopPropagation(); } }
+        });
+        open.addEventListener('pointerdown', (event) => { event.preventDefault(); if (list.hidden) { input.focus(); draw(); } else close(); });
+        wrap.append(input, open, list);
+        return wrap;
+    }
     const groupsInOrder = () => [...new Set(conversations.filter((c) => c.group).sort((a, b) => (a.groupRank ?? 0) - (b.groupRank ?? 0)).map((c) => c.group))];
     groupChooser($('group-name'), groupsInOrder); groupChooser($('newconv-group'), groupsInOrder);
     /* WHEN IT WAS LAST USED: what was said in its chat, and what its agent said it does (Parley) -- never what
@@ -2105,6 +2152,11 @@
                 if (MEMBER_PAGE) deviceParts = conversations.find((x) => x.name === current)?.parts ?? { terminal: false, chat: null };
                 /* Its own conversation: its settings shown (its name, its machine, its health), not one only given. */
                 if (MEMBER_PAGE) document.documentElement.toggleAttribute('data-mine', conversations.find((x) => x.name === current)?.mine === true);
+                /* Its settings for one it may write in too (#431 step 4); its machine, its owner's alone. */
+                if (MEMBER_PAGE) document.documentElement.toggleAttribute('data-manage', conversations.find((x) => x.name === current)?.manage === true);
+                /* Its tabs follow: no empty « Resources » for one whose machine is its owner's. */
+                /* Its machine, and who has access to it (the owner's word, step 4): its owner's alone. */
+                if (MEMBER_PAGE) { const own = conversations.find((x) => x.name === current)?.mine === true; for (const id of ['chapter-machine', 'chapter-access']) { const m = document.getElementById(id); if (m && m.hidden !== !own) m.hidden = !own; } }
                 /* The rooms, for the list (their rows, Recent). */
                 try { await loadRooms(); } catch { /* not set up yet */ }
                 await readDevices();
@@ -2902,6 +2954,8 @@
     const openChapter = (key, { show = true } = {}) => {
         const chapter = document.querySelector(`details.chapter[data-chapter="${key}"]`);
         if (!chapter) return chapter;
+        /* A chapter not shown on this page (a member's): no tab is switched to an empty one for it. */
+        if (chapter.hidden) return chapter;
         /* In a tab not shown: that tab first. */
         const group = chapter.closest('.settings-group.tab-off');
         if (group) group.closest('.sheet')?.showTab?.(group.dataset.group);
@@ -5129,6 +5183,33 @@
         let sending = false; let checking = false;
         let sure = '';
         let reposDone = 0; let reading = true; const notLookedBy = new Map();
+        /* A SEND STILL UNDER WAY (started here before, the page left and came back): the server says it (`sending`,
+           gitkeeper.mjs); its row says "Sending…" and the page joins it until it ends, then says what became of it. */
+        const joining = new Map();
+        const flightKey = (name, head, target) => `${name}\n${head ?? ''}\n${target ?? ''}`;
+        const sentText = (sent) => (sent.already ? `✓ Already in ${sent.branch}` : sent.commits > 0 ? `✓ Sent to ${sent.branch}` : `✓ Made ${sent.branch}`);
+        const inFlight = (name, list) => {
+            for (const s of Array.isArray(list) ? list : []) {
+                const key = flightKey(name, s.head, s.target);
+                for (const r of rows) if (r.name === name && r.out?.head === s.head && (r.out?.target ?? '') === (s.target ?? '')) r.sending = true;
+                if (joining.has(key)) continue;
+                joining.set(key, (async () => {
+                    let result = null;
+                    try {
+                        let sent;
+                        do { sent = await post(`${API}/git/${name}/push`, { head: s.head, target: s.target, join: true }); } while (sent?.status === 'sending');
+                        if (sent?.status !== 'gone') result = { ok: true, text: sentText(sent) };
+                    } catch (error) { result = { ok: false, text: /^Not sent/.test(error.message) ? error.message : `Not sent: ${error.message}` }; }
+                    joining.delete(key);
+                    for (const r of rows) if (r.name === name && r.out?.head === s.head && (r.out?.target ?? '') === (s.target ?? '')) { r.sending = false; if (result) r.sent = result; }
+                    paint();
+                    await readRepo(name).catch(() => {});
+                    /* What went is unticked, as after a send from here: nothing is offered again for what is done. */
+                    if (result?.ok) { for (const r of rows) if (r.name === name && r.out?.head === s.head) r.picked = false; paint(); }
+                })());
+            }
+            paint();
+        };
         /* Known rows not read yet, or whose branch moved since, stay in sight until their read says. */
         const shownRow = (r) => filter === 'all' || kindOfRow(r.out) === filter || unread(r.out) || (r.known && (!r.out || r.out.state === 'unknown'));
         const picked = () => rows.filter((r) => r.picked && !r.known && r.out?.state === 'ahead' && shownRow(r));
@@ -5421,7 +5502,7 @@
                             : { head: r.out.head, target: r.out.target, join: true });
                         if (sent?.status !== 'sending') break;
                     }
-                    r.sent = { ok: true, text: sent.already ? `✓ Already in ${sent.branch}` : sent.commits > 0 ? `✓ Sent to ${sent.branch}` : `✓ Made ${sent.branch}` };
+                    r.sent = { ok: true, text: sentText(sent) };
                 } catch (error) { r.sent = { ok: false, text: /^Not sent/.test(error.message) ? error.message : `Not sent: ${error.message}` }; }
                 r.sending = false; paint();
             }
@@ -5463,7 +5544,10 @@
                 const known = before.filter((x) => x.branch);
                 fresh = (known.length && unread(out) ? known : [{ name, branch: '' }]).map((x) => ({ name, out: { ...out, branch: x.branch || null }, keep, branch: x.branch, target: '', picked: false, check: null, sent: x.sent ?? null, known: false }));
             }
+            /* One still being joined keeps saying so on its new row. */
+            for (const r of fresh) if (joining.has(flightKey(name, r.out?.head, r.out?.target))) r.sending = true;
             rows.splice(at < 0 ? rows.length : at, before.length, ...fresh);
+            inFlight(name, all.sending);
             paint();
         }
         /* AT ONCE: what is known here (the agent's branches as last read, the remote's as last fetched, the last review
@@ -5479,6 +5563,7 @@
                 if (x !== list[0] && x.state !== 'ahead' && x.state !== 'unknown') continue;
                 rows.push({ name, out, keep: null, branch: x.branch, target: x.target, picked: false, check: null, sent: null, movedAt: x.movedAt, known: true, asOf: x.state === 'unknown' ? k.readAt : (k.fetchedAt ?? x.lookedAt) });
             }
+            inFlight(name, k?.sending);
         }
         paint();
         /* THEN, IN THE BACKGROUND: each repository's branches listed, those that moved read again, a few at a time; its rows replaced as it comes. */
@@ -6010,7 +6095,8 @@
     /* Who has it: every conversation (the ready ones offered, any other that has it kept), then the devices given it. */
     function accessHolders(chosen) {
         const rows = [];
-        for (const c of conversations) {
+        /* A member: the conversations it manages (owns, or may write in), to give its assets to (#431 step 4). */
+        for (const c of conversations.filter((x) => !MEMBER_PAGE || x.manage === true)) {
             const value = memberCurrent(chosen, c.name);
             if (c.phase !== 'ready' && ['none', 'off'].includes(value)) continue;
             rows.push({ id: `conversation:${c.name}`, name: shownName(c) || c.name, sub: c.toolLabel ?? '', value, ready: c.phase === 'ready' });
@@ -6381,6 +6467,8 @@
             if (chosen.kind === 'secret') parts.push(accessBlock('secret', chosen.name));
             /* The types of step 2: a repository, a mailbox -- the same block. */
             if (!t && (chosen.kind === 'git' || chosen.kind === 'mailbox')) parts.push(accessBlock(chosen.kind, chosen.name));
+            /* A list (#431 step 4): the same block. */
+            if (chosen.kind === 'list' && chosen.list?.id) parts.push(accessBlock('list', chosen.list.id));
             /* Step 2b: a Tether access (who may give it), a voice box (who may make it speak). */
             if (t && t.kind === 'voicebox' && t.config?.box) parts.push(accessBlock('box', t.config.box));
             else if (t && t.kind !== 'device' && t.connector !== 'annotepage') parts.push(accessBlock('access', t.id));
@@ -6492,7 +6580,9 @@
                 parts.push({ title: 'Waiting for you', body: [box] });
             }
         }
-        if (inMenu && !own) {
+        /* A member deletes only what is its own (the server refuses the rest anyway). */
+        const mayDelete = !MEMBER_PAGE || chosen.resource?.mine === true || chosen.secret?.mine === true;
+        if (inMenu && !own && mayDelete) {
             /* Delete, out of the way; refused while it is used, and why (a secret goes even used). */
             const using = model ? model.given.filter((x) => x.holder === 'conversation').length : 0;
             const inUse = chosen.kind !== 'secret' && using > 0;
@@ -7420,6 +7510,8 @@
         /* The list marks this room, and no conversation, at once. */
         paint();
         salonHead(r);
+        /* A member who may only read it: no message box, one line says so. */
+        { const ro = MEMBER_PAGE && r.mayPost === false; $('salon-thread').toggleAttribute('data-read-only', ro); $('salon-read-only').hidden = !ro; }
         /* What the room before said of its AIs (« Chef is thinking… ») goes with it. */
         $('salon-thinking').hidden = true; $('salon-thinking').replaceChildren();
         if (step) foldOnOpen();
@@ -7464,7 +7556,8 @@
                 return d;
             },
             /* A file attached in a room (06-11): as in a conversation's chat; kept in the room, a copy to each AI the message goes to. */
-            attach: { upload: async (file) => { const x = await fetch(`${API}/rooms/${id}/talk/file?${new URLSearchParams({ name: file.name })}`, { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: file }); const j = await x.json().catch(() => ({})); if (!x.ok) throw new Error(j.error || 'The file could not be sent.'); return j; } },
+            /* (A member: words only in a room, never a file.) */
+            attach: MEMBER_PAGE ? undefined : { upload: async (file) => { const x = await fetch(`${API}/rooms/${id}/talk/file?${new URLSearchParams({ name: file.name })}`, { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: file }); const j = await x.json().catch(() => ({})); if (!x.ok) throw new Error(j.error || 'The file could not be sent.'); return j; } },
             /* A file an AI of the room showed or cited (ai:<member>:work:a.png): read from its own conversation, in the same viewer as in its chat. */
             open: (file) => { const o = String(file.open ?? ''); if (o.startsWith('ai:')) { const at = o.split(':').slice(3).join(':'); void preview('', '', at.split('/').pop() || 'file', 0, `${API}/rooms/${id}/shown?${new URLSearchParams({ o })}`, { origin: '' }); return; } if (!o.startsWith('room:')) return; const inner = file.open.slice('room:'.length); void preview('room', inner, file.name || inner.split('/').pop(), file.size ?? 0, `${API}/rooms/${id}/file?${new URLSearchParams({ p: inner })}`, { within: r.name }); },
             /* Its pictures, as its chat shows them: those its AIs showed, read from their own conversations (type proved by the bytes). */
@@ -7693,6 +7786,8 @@
         $('salon-new-boxes-card').hidden = salonBoxList.length === 0 && !editing;
         $('salon-new-box-add').hidden = !editing; closeSalonBoxNew();
         paintSalonMembers();
+        /* Who has access to the room (#431 step 4): the same block, for a room that is there. */
+        { let holder = document.getElementById('salon-access-who'); if (!holder) { holder = el('div'); holder.id = 'salon-access-who'; $('salon-limit-row').after(holder); } holder.replaceChildren(...(editing && !MEMBER_PAGE ? [accessBlock('room', editing.id)] : [])); }
         salonGive = null; void paintSalonAssets();
         if (!editing) $('salon-new-name').focus();
     }
@@ -8510,12 +8605,6 @@
                 try { await post(`${API}/operators/${encodeURIComponent(o.email)}/${rights ? 'give' : 'take'}`, { ...body, ...more }); }
                 catch (error) {
                     $('operators-error').textContent = error.message; $('operators-error').hidden = false;
-                    /* Its terminal reaches keys or folders this one was not given: said, confirmed by a button. */
-                    if (error.kind === 'confirm-exposed') {
-                        const yes = el('button', 'danger', uiSaid('set-who-confirm', 'Give it anyway')); yes.type = 'button';
-                        yes.addEventListener('click', async () => { $('operators-error').hidden = true; await send({ confirm: true }); await paintOperators(); });
-                        $('operators-error').append(' ', yes);
-                    }
                 }
             };
             await send({});
@@ -8621,7 +8710,8 @@
        by name, with their words; never a letter on the screen. Then who reaches it through a conversation. */
     function accessBlock(type, name) {
         const box = el('div', 'access-who'); box.dataset.kind = type; box.dataset.name = name;
-        if (MEMBER_PAGE || DEVICE) return box;
+        /* A device: never. A member: only for an asset it owns (the server answers it then, #431 step 4). */
+        if (DEVICE) { box.hidden = true; return box; }
         const base = `${API}/assets/${type}/${encodeURIComponent(name)}`;
         /* Room kept for the arrow drawn over a choice's right end: its whole text shows (a long group name, a long level). */
         const select = (pairs, value, aria) => { const sel = el('select'); sel.setAttribute('aria-label', aria); sel.style.paddingRight = '32px'; for (const [v, l] of pairs) { const o = el('option', '', l); o.value = v; sel.append(o); } sel.value = value; return sel; };
@@ -8637,13 +8727,6 @@
             fail.hidden = true;
             try { await put(what, body); } catch (error) {
                 fail.textContent = error.message; fail.hidden = false;
-                /* Its terminal would reach folders or keys this one was not given: said, and confirmed by a button. */
-                if (error.kind === 'confirm-exposed') {
-                    const yes = el('button', 'danger', uiSaid('set-who-confirm', 'Give it anyway')); yes.type = 'button';
-                    yes.addEventListener('click', () => void act(what, { ...body, confirm: true }));
-                    fail.append(' ', yes);
-                    return;
-                }
             }
             await paint();
         };
@@ -8658,16 +8741,22 @@
             const row = (label, ...controls) => { const r = el('div', 'access-who-row'); r.append(el('span', '', label), ...controls); return r; };
             /* Fixed: the administrators always; nobody else unless named below. */
             box.append(el('p', 'hint', uiSaid('set-who-admins-always', 'Administrators: always have access')));
-            /* Owner: a person, or the administrators. */
-            const owner = select([['', uiSaid('set-who-admins', 'The administrators')], ...got.accounts.map((a) => [a.email, a.email])], got.owner ?? '', `Owner of ${name}`);
-            owner.addEventListener('change', () => void act('owner', { owner: owner.value }));
-            box.append(row(uiSaid('set-who-owner', 'Owner'), owner));
+            /* Owner: a person, or the administrators (a member sees itself, never changes it). */
+            if (MEMBER_PAGE) box.append(row(uiSaid('set-who-owner', 'Owner'), el('span', 'access-who-you', uiSaid('set-who-you', 'You'))));
+            else {
+                const owner = select([['', uiSaid('set-who-admins', 'The administrators')], ...got.accounts.map((a) => [a.email, a.email])], got.owner ?? '', `Owner of ${name}`);
+                owner.addEventListener('change', () => void act('owner', { owner: owner.value }));
+                box.append(row(uiSaid('set-who-owner', 'Owner'), owner));
+            }
             /* Its access group and that group's level. */
             const group = select([['', uiSaid('set-who-nogroup', 'None')], ...got.groups.map((g) => [g, g])], got.group ?? '', `Access group of ${name}`);
             const level = select(levels.filter(([v]) => v !== 'none'), got.group ? got.groupLevel : got.groupDefault, `What its access group may do in ${name}`);
             level.hidden = !got.group;
             group.addEventListener('change', () => void act('group', group.value ? { group: group.value, level: level.value } : { group: '' }));
-            level.addEventListener('change', () => void act('group', { group: group.value, level: level.value }));
+            /* A level changed alone: its group as it is (never a group dropped by a choice it could not see). */
+            level.addEventListener('change', () => void act('group', { group: got.group ?? group.value, level: level.value }));
+            /* A member: an access group set by an administrator, not one of its own -- shown, not changed by it. */
+            if (MEMBER_PAGE && got.group && !(got.ownGroups ?? []).includes(got.group)) { group.disabled = true; level.disabled = true; }
             box.append(row(uiSaid('set-who-access-group', 'Access group'), group, level));
             /* Besides: each person or group with its level (Nothing takes it away), one more person from a list. */
             for (const e of got.entries) {
@@ -8675,11 +8764,18 @@
                 lv.addEventListener('change', () => void act('access', { subject: e.subject, level: lv.value }));
                 box.append(row(e.kind === 'group' ? `${uiSaid('set-who-group', 'Group')} ${e.name}` : e.name, lv));
             }
-            const others = members.filter((e) => e !== got.owner && !got.entries.some((x) => x.subject === `person:${e}`));
-            if (others.length) {
-                const add = select([['', uiSaid('set-who-add', '+ Give to one person…')], ...others.map((e) => [e, e])], '', `Give ${name} to one person`);
-                add.addEventListener('change', () => { if (add.value) void act('access', { subject: `person:${add.value}`, level: got.groupDefault }); });
-                box.append(row(uiSaid('set-who-besides', 'Besides'), add));
+            /* ONE MORE, PERSON OR GROUP: a searchable choice (typed, then picked) among those this page may name -- an
+               administrator: every member and group; a member: its own groups and the people in them (never an
+               address of its own). Nothing else is ever sent. */
+            const choices = [
+                ...(MEMBER_PAGE ? (got.ownGroups ?? []) : got.groups).filter((g) => g !== got.group && !got.entries.some((x) => x.subject === `group:${g}`)).map((g) => ({ subject: `group:${g}`, label: g, hint: uiSaid('set-who-group', 'Group') })),
+                ...members.filter((e) => e !== got.owner && !got.entries.some((x) => x.subject === `person:${e}`)).map((e) => ({ subject: `person:${e}`, label: e.split('@')[0], hint: e })),
+            ];
+            if (choices.length) {
+                const pickIt = pickBox({ choices, placeholder: uiSaid('set-who-pick', 'Person or group…'), label: `Give ${name} to one more`, empty: uiSaid('set-who-pick-none', 'Nobody matches'),
+                    onPick: (c) => void act('access', { subject: c.subject, level: got.groupDefault }) });
+                pickIt.classList.add('access-who-add');
+                box.append(row(uiSaid('set-who-besides', 'Besides'), pickIt));
             }
             box.append(el('p', 'hint', uiSaid('set-who-others', 'Others: no access')));
             /* In plain words: who has what. */
@@ -8993,7 +9089,7 @@
     const MEMBER_CHAPTERS = new Set(['settings-ch-screen']);
     if (MEMBER_PAGE) for (const d of document.querySelectorAll('#settings details.chapter')) if (!MEMBER_CHAPTERS.has(d.id)) d.hidden = true;
     /* Of its own conversation's settings: its name and tool, its machine, its health. */
-    const MEMBER_PANEL = new Set(['chapter-general', 'chapter-machine', 'chapter-health']);
+    const MEMBER_PANEL = new Set(['chapter-general', 'chapter-machine', 'chapter-health', 'chapter-access']);
     if (MEMBER_PAGE) for (const d of document.querySelectorAll('#panel details.chapter')) if (!MEMBER_PANEL.has(d.id)) d.hidden = true;
     function settingsTabs(sheet) {
         const nav = sheet?.querySelector('.settings-tabs'); if (!nav) return;
@@ -11190,6 +11286,9 @@
         /* Before Send is shown, the checks run in the machine: their result
            is shown, and Send waits for them (it is refused without them only
            if the owner asked for that). */
+        /* A send of this very commit to this branch still under way (started before, the page came back): said, and
+           joined until it ends. */
+        if (!commit && (out.sending ?? []).some((x) => x.head === gitHead && (x.target ?? '') === (gitTarget ?? ''))) { void gitJoin(name, gitHead, gitTarget); return; }
         if (!commit && out.state === 'ahead') await runChecks();
         else if (!commit) {
             /* Nothing to send now: the last checks kept for this branch and target, as they were. */
@@ -11255,21 +11354,33 @@
     const lookAtNew = () => { const wanted = $('gitview-newbranch').value.trim(); if (!wanted) return; gitAsked = wanted; void paintGit(); };
     $('gitview-newbranch-go').addEventListener('click', lookAtNew);
     $('gitview-newbranch').addEventListener('keydown', (event) => { if (event.key === 'Enter') { event.preventDefault(); lookAtNew(); } });
+    /* SENT IN THE BACKGROUND (gitkeeper.mjs): while it says "sending" the page asks again (join) until it ends. */
+    const gitSaid = (sent) => (sent.already ? `Already on the remote: ${sent.branch} has this commit.` : sent.commits > 0 ? `Sent: ${sent.commits} commit${sent.commits > 1 ? 's' : ''} to ${sent.branch}${sent.made ? ' (a new branch)' : ''}.` : `Made the branch ${sent.branch} on the remote.`);
+    let gitJoining = '';
+    async function gitJoin(name, head, target, first = null) {
+        const key = `${name}\n${head}\n${target ?? ''}`;
+        if (gitJoining === key && !first) return;
+        gitJoining = key;
+        const button = $('gitview-push');
+        button.hidden = false; button.disabled = true; button.textContent = uiSaid('set-git-sending', 'Sending…');
+        $('gitview-error').hidden = true;
+        try {
+            let sent = first ? await post(`${API}/git/${name}/push`, first) : { status: 'sending' };
+            while (sent?.status === 'sending') sent = await post(`${API}/git/${name}/push`, { head, target, join: true });
+            gitJoining = '';
+            if (gitShown !== name) return;
+            await paintGit();
+            if (sent?.status !== 'gone') $('gitview-state').textContent = `${gitSaid(sent)}${sent.note ? ` ${sent.note}` : ''} ${$('gitview-state').textContent}`;
+        } catch (error) { gitJoining = ''; $('gitview-error').textContent = error.message; $('gitview-error').hidden = false; }
+        button.disabled = false;
+    }
     $('gitview-push').addEventListener('click', async () => {
         const button = $('gitview-push');
         /* Two clicks: what leaves cannot be called back. Three when the page
            could not show it all (over 100 commits, or changes cut short). */
         if (!button.dataset.sure) { button.dataset.sure = 'yes'; button.textContent = `Yes, send to ${gitTarget}: this cannot be undone`; return; }
         if (gitConfirm && button.dataset.sure === 'yes') { button.dataset.sure = 'all'; button.textContent = `Not all of it could be shown here: send it all to ${gitTarget} anyway`; return; }
-        button.disabled = true; $('gitview-error').hidden = true;
-        try {
-            const sent = await post(`${API}/git/${gitShown}/push`, { head: gitHead, target: gitTarget, ...(gitConfirm ? { sure: true } : {}) });
-            await paintGit();
-            const said = sent.already ? `Already on the remote: ${sent.branch} has this commit.` : sent.commits > 0 ? `Sent: ${sent.commits} commit${sent.commits > 1 ? 's' : ''} to ${sent.branch}${sent.made ? ' (a new branch)' : ''}.` : `Made the branch ${sent.branch} on the remote.`;
-            $('gitview-state').textContent = `${said}${sent.note ? ` ${sent.note}` : ''} ${$('gitview-state').textContent}`;
-        }
-        catch (error) { $('gitview-error').textContent = error.message; $('gitview-error').hidden = false; }
-        button.disabled = false;
+        await gitJoin(gitShown, gitHead, gitTarget, { head: gitHead, target: gitTarget, ...(gitConfirm ? { sure: true } : {}) });
     });
     $('gitview-refresh').addEventListener('click', async () => {
         const button = $('gitview-refresh'); button.disabled = true; $('gitview-origin-state').textContent = 'Fetching the origin...';

@@ -103,8 +103,7 @@ export class Secrets {
     #users(name) { return this.#grants.on(`secret:${name}`).filter((g) => g.subject.startsWith('conversation:')).map((g) => g.subject.slice('conversation:'.length)); }
     /* What is delivered to this conversation: handed, and not expired. */
     #given(conversation) { return this.#store.all().filter((s) => !s.hostOnly && this.#handed(conversation, s.name) && !this.#expired(s) && this.#mayDeliver(conversation, s.name, s.ephemeral === true)); }
-    /* AT THE POINT OF USE (#431): a key reaches a machine only while the conversation's owner may still use it
-       (ownership.mjs, may); a key a member lost is never delivered, even before it is taken off. */
+    /* FAIL CLOSED (main.mjs wires it): with the file of who owns what unreadable, no key to a member's conversation. */
     #mayDeliver(conversation, name, ephemeral) { try { return this.mayDeliver(conversation, name, ephemeral) !== false; } catch { return false; } }
     mayDeliver = () => true;
 

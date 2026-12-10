@@ -137,20 +137,15 @@ export class Rooms {
         room.host = (ais.find((m) => m.ref === host) ?? ais[0]).id;
         this.#save([...list, room]);
         this.#thread(room.id);
+        this.#joined(room.id, ais.map((m) => m.ref));
         return this.get(room.id);
     }
-    /* '' when that AI and that box may be together in a room; else why not (#431 step 2b, wired by main.mjs). */
-    mayShare = () => '';
+    /* Told of the AIs that came into a room (#431 step 4: a member's own conversation brings it the room). */
+    joined = () => {};
+    #joined(id, conversations) { if (conversations.length) { try { this.joined(id, conversations); } catch { /* given at the next change */ } } }
     #add(room, conversations, boxes) {
         const known = new Set(this.#conversations().map((c) => c.name));
         const knownBoxes = new Map(this.#boxes().map((b) => [b.id, b]));
-        /* Each new pair of an AI and a box checked first (those already together stay as they are). */
-        const ais = room.members.filter((m) => m.kind === 'ai').map((m) => m.ref); const bx = room.members.filter((m) => m.kind === 'box').map((m) => m.ref);
-        const newAis = (Array.isArray(conversations) ? conversations : []).filter((c) => !ais.includes(c)); const newBoxes = (Array.isArray(boxes) ? boxes : []).filter((b) => !bx.includes(b));
-        for (const c of [...ais, ...newAis]) for (const b of [...bx, ...newBoxes]) {
-            if (!newAis.includes(c) && !newBoxes.includes(b)) continue;
-            const why = this.mayShare(c, b); if (why) throw new Refusal(409, why);
-        }
         for (const c of Array.isArray(conversations) ? conversations : []) {
             if (!known.has(c)) throw new Refusal(400, `No conversation is called ${String(c).slice(0, 40)}.`);
             if (!room.members.some((m) => m.kind === 'ai' && m.ref === c)) room.members.push({ id: randomUUID(), kind: 'ai', ref: c, name: c });
@@ -182,13 +177,29 @@ export class Rooms {
             room.name = n;
         }
         room.members = room.members.filter((m) => m.kind === 'person' || !(Array.isArray(remove) ? remove : []).includes(m.id));
+        const before = new Set(room.members.filter((m) => m.kind === 'ai').map((m) => m.ref));
         this.#add(room, add.conversations ?? [], add.boxes ?? []);
         const ais = room.members.filter((m) => m.kind === 'ai');
         if (!ais.length) throw new Refusal(400, 'A room keeps one AI at least: its host.');
         if (host !== undefined) { if (!ais.some((m) => m.id === host)) throw new Refusal(400, 'The host is one of its AIs.'); room.host = host; }
         if (!ais.some((m) => m.id === room.host)) room.host = ais[0].id;
         this.#save(list);
+        this.#joined(id, ais.map((m) => m.ref).filter((c) => !before.has(c)));
         return this.get(id);
+    }
+    /* A conversation gone (archived, deleted): its seats as an AI leave every room, and a room whose host it was
+       gets another (its first AI left) -- a new conversation of that name never takes its place. */
+    dropConversation(name) {
+        const list = this.#all(); let changed = false;
+        for (const r of list) {
+            const before = r.members.length;
+            r.members = r.members.filter((m) => !(m.kind === 'ai' && m.ref === name));
+            if (r.members.length === before) continue;
+            changed = true;
+            if (!r.members.some((m) => m.id === r.host)) r.host = r.members.find((m) => m.kind === 'ai')?.id ?? null;
+        }
+        if (changed) this.#save(list);
+        return changed;
     }
     remove(id) { this.#find(id); this.#save(this.#all().filter((r) => r.id !== id)); rmSync(`${this.#dir}/${id}`, { recursive: true, force: true }); try { this.#removed(id); } catch { /* the caller's */ } }
 
@@ -286,7 +297,20 @@ export class Rooms {
        AIs named (to: their member ids). Its files (paths from attach): in the thread, and a copy to each of those AIs.
        `as`: an API key ({ id, name, kind, look }, apikeys.mjs), not a member: signed with its own name, never the
        person's -- and its `to` are the NAMES of the room's AIs (it is never told an id). */
-    async say(id, text, { by, box, to, files, as } = {}) {
+    async say(id, text, { by, box, to, files, as, member } = {}) {
+        /* A MEMBER GIVEN THE ROOM (#431 step 4): a person of the room in its own name -- its entry made the first time
+           it speaks (ref person:<address>), words only; never the owner's side. */
+        if (member) {
+            if (files !== undefined || box || by || as) throw new Refusal(400, 'A member says words only.');
+            /* `to`: ids of AIs of this room only -- what the gate checked is exactly what is delivered. */
+            if (to !== undefined && to !== null) { const ids = new Set(this.#shown(this.#find(id)).filter((m) => m.kind === 'ai').map((m) => m.id)); if (!Array.isArray(to) || to.some((x) => !ids.has(x))) throw new Refusal(400, 'to: the ids of AIs of this room.'); }
+            const list = this.#all(); const r = list.find((x) => x.id === id);
+            if (!r) throw new Refusal(404, 'No such room.');
+            const ref = `person:${String(member).toLowerCase()}`;
+            let mine = r.members.find((m) => m.kind === 'person' && m.ref === ref);
+            if (!mine) { mine = { id: randomUUID(), kind: 'person', ref, name: String(member).split('@')[0].slice(0, 40) }; r.members.push(mine); this.#save(list); }
+            by = mine.id;
+        }
         const room = this.#find(id); const members = this.#shown(room);
         if (as && (files !== undefined || box || by)) throw new Refusal(400, 'An API key says words only.');
         if (as && (typeof as.id !== 'string' || !as.id.startsWith('apikey:') || !as.name)) throw new Refusal(400, 'Not an API key.');
@@ -324,7 +348,9 @@ export class Rooms {
         }
         /* Handed to its AIs: read, as a conversation's agent would say it (06-11: the clock stayed on every message). */
         try { t.seen?.(); } catch { /* an older Parley */ }
-        return missed.length ? { ...this.read(id), missed } : this.read(id);
+        /* (A member's words: the room is not marked read for its owner.) */
+        const back = this.read(id, member ? { seen: false } : undefined);
+        return missed.length ? { ...back, missed } : back;
     }
 
     /* AN AI ANSWERS IN A ROOM (what its own folder says, entry.room): only to a room it is in; signed by where it

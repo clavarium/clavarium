@@ -525,13 +525,10 @@ export class Boxes {
     }
         place(id, place) { this.#change(id, { place: String(place ?? '').trim().slice(0, NAME_MAX) }); }
 
-    /* '' when it may speak for that conversation; else why not (#431 step 2b, wired by main.mjs). */
-    mayHold = () => '';
     /* A conversation's creation stamp (null: none), so that a pairing code goes to that one only (main.mjs). */
     stampOf = () => null;
     move(id, conversation) {
         if (!this.#exists(conversation)) throw new Refusal(404, 'No such conversation.');
-        { const why = this.mayHold(id, conversation); if (why) throw new Refusal(409, why); }
         this.#change(id, { conversation });
     }
 
@@ -1129,9 +1126,9 @@ export async function handleBoxes(request, response, boxes, originOk, headers = 
         }
         if (request.method !== 'POST') return false;
         if (!originOk(request.headers)) return send(403, { error: 'This request does not come from this site.' });
-        let text = '';
-        for await (const piece of request) { text += piece; if (text.length > 8192) return send(413, { error: 'Too long.' }); }
-        const body = text ? JSON.parse(text) : {};
+        /* (A member's body: read once already, before the gate -- main.mjs.) */
+        let body = request.readFirst;
+        if (body === undefined) { let text = ''; for await (const piece of request) { text += piece; if (text.length > 8192) return send(413, { error: 'Too long.' }); } body = text ? JSON.parse(text) : {}; }
         if (pathname === '/api/boxes/code') {
             const made = boxes.code(String(body.conversation ?? ''), body.name, body.zone);
             /* With this page's address: the key, and a link (its QR code) that opens the box's page filled in. */
@@ -1197,9 +1194,13 @@ export function syncTargets(store, list) {
     for (const t of store.targets()) if (t.kind === 'voicebox' && !wanted.has(t.id)) store.removeTarget(t.id);
     for (const [id, b] of wanted) {
         const before = store.target(id);
-        store.putTarget({ id, title: `Voice box ${b.name}${b.place ? ` (${b.place})` : ''}`, kind: 'voicebox', connector: 'voicebox', config: { box: b.id } });
+        /* Where it was placed when last seen (kept with the target): "free" is offered when it is FIRST placed in a
+           conversation (paired to it, or moved to it) -- never just because the level is missing, so that an
+           administrator's take-back holds across restarts. A target from before this was kept: as placed already. */
+        const placed = before ? (before.config?.placed === undefined ? b.conversation ?? null : before.config.placed) : undefined;
+        store.putTarget({ id, title: `Voice box ${b.name}${b.place ? ` (${b.place})` : ''}`, kind: 'voicebox', connector: 'voicebox', config: { box: b.id, placed: b.conversation ?? null } });
         const agent = b.conversation ? `conversation:${b.conversation}` : '';
         for (const who of Object.keys(store.target(id)?.grants ?? {})) if (who !== agent) store.grant(id, who, null);
-        if (agent && (!before || !store.target(id)?.grants?.[agent])) store.grant(id, agent, 'free');
+        if (agent && (!before || placed !== b.conversation)) store.grant(id, agent, 'free');
     }
 }

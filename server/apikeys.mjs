@@ -282,7 +282,9 @@ export class ApiKeys {
        not given, archived, or not there. */
     mayBinder(id, list, level = 'read') {
         const l = typeof list === 'string' && LIST_ID.test(list) ? this.#lists().find((x) => x.id === list && !x.archived) : undefined;
-        const has = l?.grants?.[apiKeySubject(id)];
+        /* The one decision (ownership.mjs, decide): the key's line of the table, kept in step with Binder's. */
+        const letters = l ? this.#letters(id, `list:${l.id}`, 'rw') : '';
+        const has = letters.includes('w') ? 'write' : letters.includes('r') ? 'read' : undefined;
         if (!Object.hasOwn(BINDER_LEVELS, has ?? '')) throw Object.assign(new Refusal(403, 'This key was not given this binder.'), { key: id });
         if (level === 'write' && has !== 'write') throw Object.assign(new Refusal(403, 'This key may read this binder, not change it.'), { key: id });
         return has;
@@ -398,8 +400,11 @@ export class ApiKeys {
 
     /* Whether a key (already checked) may read ('read') or talk in ('talk') one conversation; throws 403
        if not -- the same answer for a conversation not given and one that is not there. */
+    /* THE ONE DECISION (ownership.mjs, decide; main.mjs wires it): the key's letters on a thing. */
+    decide = (subject, asset, letter) => this.#grants.can(subject, asset, letter);
+    #letters(id, asset, set) { return [...set].filter((l) => this.decide(apiKeySubject(id), asset, l)).join(''); }
     mayConversation(id, name, level = 'read') {
-        const rights = isConversationName(name) ? this.#grants.rightsOf(apiKeySubject(id), `conversation:${name}`) : '';
+        const rights = isConversationName(name) ? this.#letters(id, `conversation:${name}`, 'rwxm') : '';
         if (!rights.includes('r')) throw Object.assign(new Refusal(403, 'This key was not given this conversation.'), { key: id });
         if (level === 'talk' && !rights.includes('w')) throw Object.assign(new Refusal(403, 'This key may read this conversation, not talk in it.'), { key: id });
         if (level === 'act' && !rights.includes('m')) throw Object.assign(new Refusal(403, 'This key may not act on this conversation (wake, sleep, stop).'), { key: id });
@@ -409,7 +414,7 @@ export class ApiKeys {
     /* Whether a key (already checked) may read ('read') or post in ('talk') one room; 403 if not, the same for one
        not given and one not there. */
     mayRoom(id, room, level = 'read') {
-        const rights = typeof room === 'string' && UUID.test(room) && this.#kinds.room.exists(room) ? this.#grants.rightsOf(apiKeySubject(id), `room:${room}`) : '';
+        const rights = typeof room === 'string' && UUID.test(room) && this.#kinds.room.exists(room) ? this.#letters(id, `room:${room}`, 'rwm') : '';
         if (!rights.includes('r')) throw Object.assign(new Refusal(403, 'This key was not given this room.'), { key: id });
         if (level === 'talk' && !rights.includes('w')) throw Object.assign(new Refusal(403, 'This key may read this room, not talk in it.'), { key: id });
         if (level === 'manage' && !rights.includes('m')) throw Object.assign(new Refusal(403, 'This key may not manage this room.'), { key: id });
@@ -426,7 +431,7 @@ export class ApiKeys {
     }
     /* Whether a key may see the state of ('state') or make speak ('speak') one voice box; 403 if not. */
     mayBox(id, box, level = 'state') {
-        const rights = typeof box === 'string' && UUID.test(box) && this.#kinds.box.exists(box) ? this.#grants.rightsOf(apiKeySubject(id), `box:${box}`) : '';
+        const rights = typeof box === 'string' && UUID.test(box) && this.#kinds.box.exists(box) ? this.#letters(id, `box:${box}`, 'rw') : '';
         if (!rights.includes('r')) throw Object.assign(new Refusal(403, 'This key was not given this voice box.'), { key: id });
         if (level === 'speak' && !rights.includes('w')) throw Object.assign(new Refusal(403, 'This key may see this voice box, not make it speak.'), { key: id });
         return boxLevelOf(rights);
@@ -812,6 +817,8 @@ export async function handleExternal(request, response, { keys, status, chats = 
     };
     const roomSaying = async (id, room, text, to) => {
         keys.mayRoom(id, room, 'talk'); roomKnown(room);
+        /* Its words go into its AIs' conversations: w on each one named, or on every AI of the room. */
+        { const ais = (rooms.list().find((r) => r.id === room)?.members ?? []).filter((m) => m.kind === 'ai'); const named = Array.isArray(to) && to.length ? ais.filter((m) => to.some((n) => String(n).trim().toLowerCase() === String(m.name ?? '').toLowerCase())) : ais.filter((m) => m.host); for (const m of named) keys.mayConversation(id, m.ref, 'talk'); }
         if (typeof text !== 'string' || !text.trim()) throw new Refusal(400, 'Say something: text.');
         if (text.length > SAY_MAX) throw new Refusal(400, `${SAY_MAX} characters at most.`);
         if (to !== undefined && to !== null && (!Array.isArray(to) || to.length > 20 || to.some((x) => typeof x !== 'string'))) throw new Refusal(400, 'to: the names of AIs of this room.');
@@ -866,9 +873,9 @@ export async function handleExternal(request, response, { keys, status, chats = 
         if (other.length) throw new Refusal(400, `Not a field here: ${other[0].slice(0, 40)}. Only: ${fields.join(', ')}.`);
     };
     const givenMembers = (id, { conversations, boxes: bs }) => {
-        const convs = new Set(keys.conversationsOf(id).map((c) => c.name));
+        /* A conversation put in a room (or taken out): room traffic goes into it -- w on it (talk). */
         const there = new Set((chats?.list() ?? []).map((c) => c.id));
-        for (const c of conversations) if (!convs.has(c) || !there.has(c)) throw Object.assign(new Refusal(403, 'This key was not given this conversation.'), { key: id });
+        for (const c of conversations) { if (!there.has(c)) throw Object.assign(new Refusal(403, 'This key was not given this conversation.'), { key: id }); keys.mayConversation(id, c, 'talk'); }
         const given = new Set(keys.boxesOf(id).map((b) => b.id));
         const boxesThere = new Set((boxes?.list() ?? []).map((b) => b.id));
         for (const b of bs) if (!given.has(b) || !boxesThere.has(b)) throw Object.assign(new Refusal(403, 'This key was not given this voice box.'), { key: id });

@@ -229,6 +229,20 @@ test('the volume is kept and given to the box; each box is a Tether target of it
     const run = voiceboxConnector(boxes).run('voicebox.volume', t, { level: 70 });
     const v = s.sent.at(-1); s.box({ t: 'ack', id: v.id, ok: true });
     assert.match((await run).text, /Volume set to 70/);
+    /* An administrator takes its level back: a sync (the next start) never gives it back. */
+    store.grant(t.id, 'conversation:kitchen-help', null);
+    syncTargets(store, boxes.all());
+    assert.deepEqual(store.target(t.id).grants, {}, 'a take-back holds across restarts');
+    /* Placed in another conversation: offered there, once. */
+    syncTargets(store, boxes.all().map((b) => ({ ...b, conversation: 'living-room' })));
+    assert.deepEqual(store.target(t.id).grants, { 'conversation:living-room': { level: 'free' } }, 'a fresh placement: free');
+    store.grant(t.id, 'conversation:living-room', null);
+    syncTargets(store, boxes.all().map((b) => ({ ...b, conversation: 'living-room' })));
+    assert.deepEqual(store.target(t.id).grants, {}, 'and taken back there too: it holds');
+    /* A target written before this was kept (no "placed"): taken as placed already, never given back. */
+    store.putTarget({ ...store.target(t.id), config: { box: boxes.all()[0].id } });
+    syncTargets(store, boxes.all().map((b) => ({ ...b, conversation: 'living-room' })));
+    assert.deepEqual(store.target(t.id).grants, {});
     syncTargets(store, []);
     assert.equal(store.targets().length, 0, 'a box gone: its target too');
 });

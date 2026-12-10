@@ -25,7 +25,7 @@
  * staying "Échéance : ...". Binder keeps what it gave, so a restart says
  * nothing again; a due date or a lead moved says it again when its time comes.
  */
-import { mkdirSync, lstatSync } from 'node:fs';
+import { mkdirSync, lstatSync, readFileSync, statSync, existsSync } from 'node:fs';
 import { keeper } from 'clavarium-binder/host';
 
 export const FOLDER = '.binder';
@@ -33,6 +33,8 @@ export const PUMP_MS = 1000;
 export const DUE_MS = 30_000;
 export const DUE_KIND = 'binder/due';
 const AGENT = 'conversation:';
+/* What Binder writes that changes who holds a list. */
+const GRANTS_OPS = ['grant', 'create-list', 'new-list', 'delete-list', 'retype', 'archive-list'];
 const PERSON = 'person:';
 /* A lead time in words: "Dans 1 jour", "Dans 7 jours". */
 const ahead = (days) => `Dans ${days} jour${days > 1 ? 's' : ''}`;
@@ -45,8 +47,9 @@ export class Binders {
        the owner's devices (optional), told of a card a person owns that came due. */
     constructor({ dataDir, resources, conversations, dockets = null, team = null, alert = null, now = () => Date.now() }) {
         this.#resources = resources; this.#conversations = conversations; this.#dockets = dockets; this.#team = team; this.#alert = alert;
+        this.#state = `${dataDir}/binder/state.json`;
         this.#keeper = keeper(`${dataDir}/binder`, { sides: () => this.#sides(), now, people: () => this.people() });
-        this.#keeper.store.onChange((line) => { this.#changes++; this.#heard(line); });
+        this.#keeper.store.onChange((line) => { this.#changes++; this.#heard(line); if (GRANTS_OPS.includes(line?.op)) { try { this.grantsChanged(); } catch { /* brought in step at the next start */ } } });
     }
 
     /* Each conversation's folder, made when missing; one that is anything but a folder of its own is left out. */
@@ -85,6 +88,8 @@ export class Binders {
         }
         return told;
     }
+    /* Told when who holds a list may have changed (main.mjs: the one table brought in step). */
+    grantsChanged = () => {};
     #heard(line) {
         if (line.by?.kind !== 'person' || !line.record) return;
         let r;
@@ -108,8 +113,17 @@ export class Binders {
         const who = { id: `person:${identity || 'owner'}`, kind: 'person', name: identity || 'Owner' };
         return this.#keeper.act(String(op ?? ''), args && typeof args === 'object' ? args : {}, who);
     }
+    /* A MEMBER (#431 step 4): the same act, but the people it is told of are itself alone (a matrix's roster never
+       lists the other accounts). The checks of what it may do are the server's (api.mjs). */
+    #scoped = null;
+    memberAct(op, args, email) {
+        const me = String(email ?? '').toLowerCase();
+        this.#scoped = [{ id: `person:${me}`, kind: 'person', name: me, me: true }];
+        try { return this.act(op, args, me); } finally { this.#scoped = null; }
+    }
     /* Who may own a record, or be given a list. */
     people(identity = '') {
+        if (this.#scoped) return this.#scoped;
         /* Who signed in, as the store names their ownership ('me' resolves to this). The matrix
            colours a card "à moi" by matching this, so the page is told which entry is the viewer. */
         const meId = `person:${identity || 'owner'}`;
@@ -167,7 +181,16 @@ export class Binders {
     }
     /* FOR API KEYS (apikeys.mjs): every list with who was given it, as a person sees them; a key given a list, or
        taken back, on the list's own access -- as a conversation is. `identity`: the person, as its history says. */
-    lists() { return this.#keeper.store.lists({ id: 'person:keeper', kind: 'person', name: 'keeper' }).map((l) => ({ id: l.id, title: l.title, archived: Boolean(l.archived), grants: { ...(l.grants ?? {}) } })); }
+    lists() { const made = this.#createdAll(); return this.#keeper.store.lists({ id: 'person:keeper', kind: 'person', name: 'keeper' }).map((l) => ({ id: l.id, title: l.title, archived: Boolean(l.archived), grants: { ...(l.grants ?? {}) }, ...((l.created ?? made[l.id]) ? { created: l.created ?? made[l.id] } : {}) })); }
+    /* Whether Binder's store has been written at all (an unread one never clears anything). */
+    stored() { return existsSync(this.#state); }
+    /* EACH LIST'S CREATION STAMP, read from Binder's own state (its answers do not carry it): a list deleted and made
+       again under the same id is another one (#431, the registry's stamp). Read again when the file changes. */
+    #state; #made = { at: 0, by: {} };
+    #createdAll() {
+        try { const at = statSync(this.#state).mtimeMs; if (at !== this.#made.at) { const s = JSON.parse(readFileSync(this.#state, 'utf8')); this.#made = { at, by: Object.fromEntries(Object.values(s?.lists ?? {}).filter((l) => l?.id && l.created).map((l) => [l.id, l.created])) }; } } catch { /* none yet */ }
+        return this.#made.by;
+    }
     grant(list, subject, level, identity = '') {
         if (!/^apikey:[0-9a-f-]{36}$/.test(String(subject))) throw new Error('A list is given here to an API key only.');
         this.#keeper.store.grant(list, subject, level, { id: `person:${identity || 'owner'}`, kind: 'person', name: identity || 'Owner' });
