@@ -830,6 +830,25 @@ test('step 4 audit 2: a member names a list as the store finds it (archived ones
     assert.equal(JSON.stringify(lists).includes('grants'), false);
 });
 
+test('a member\'s Binder answers: their text names only what it may see -- the lists, a list, a card', async (t) => {
+    const b = await bench(t, ROLES);
+    const make = async (title) => { const m = await (await b.as(OWNER, '/api/binder', { body: { op: 'create-list', args: { template: 'simple', title } } })).json(); return m.data?.id ?? m.id; };
+    const given = await make('Shopping'); const kept = await make('Payroll secret');
+    await b.as(OWNER, '/api/binder', { body: { op: 'add', args: { list: kept, title: 'Salaries of everyone' } } });
+    assert.equal((await b.as(OWNER, `/api/assets/list/${given}/access`, { method: 'PUT', body: { subject: `person:${KID}`, level: 'read' } })).status, 200);
+    const kid = async (op, args) => (await b.as(KID, '/api/binder', { body: { op, args } })).json();
+    const lists = await kid('lists', {});
+    assert.match(lists.text, /Shopping/, 'its list named');
+    assert.doesNotMatch(lists.text, /Payroll|you may change it/, 'never another list, nor a level it does not have');
+    assert.deepEqual(lists.data.map((l) => l.id), [given]);
+    for (const [op, args] of [['show', { list: given }], ['show', { list: kept }], ['get', { id: '1' }], ['search', { text: 'Salaries' }], ['people', {}]]) {
+        const r = await kid(op, args);
+        assert.doesNotMatch(JSON.stringify(r), /Payroll|Salaries/, `${op}: nothing of a list it may not read`);
+    }
+    /* None given at all: said so, nothing named. */
+    assert.equal((await (await b.as(AUNT, '/api/binder', { body: { op: 'lists', args: {} } })).json()).text, 'You were given no list.');
+});
+
 test('step 4 audit 2: a member reading or writing in a room leaves it unread for the administrator', async (t) => {
     const b = await bench(t, ROLES);
     const room = await (await b.as(OWNER, '/api/rooms', { body: { name: 'Kitchen', conversations: ['family'] } })).json();

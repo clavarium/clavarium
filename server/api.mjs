@@ -218,6 +218,7 @@ import { FILE_MAX } from './setup.mjs';
 import { demandeView } from './demandes.mjs';
 import { mcpAdd, mcpImport, mcpRefresh, mcpRights, mcpSeen, mcpNewTools, forgetKey } from './mcpx.mjs';
 import { BACK_PATH, backPage } from './mcpoauth.mjs';
+import { say as binderSay } from 'clavarium-binder/host';
 
 const BODY_MAX = 16 * 1024;
 /* A setup file travels inside the JSON of a request: room for it, escaped. */
@@ -879,7 +880,8 @@ export async function handleApi(request, response, conversations, headers, resou
             const level = (l) => (l && typeof l === 'object' && typeof l.id === 'string' && 'access' in l ? { ...l, access: may(`list:${l.id}`, 'w') ? 'write' : 'read' } : l);
             /* (Its text too: a conversation it may not read is not named there.) */
             const hide = (text) => (typeof text === 'string' ? text.replace(/conversation:([a-z][a-z0-9-]{0,31})/g, (whole) => (may(whole, 'r') ? whole : 'conversation:…')) : text);
-            const told = (r) => { const b = shown(r); if (b && typeof b.text === 'string') b.text = hide(b.text); if (Array.isArray(b?.data)) b.data = b.data.filter((l) => may(`list:${l.id}`, 'r')).map(level); else if (b?.data?.list) b.data.list = level(b.data.list); return b; };
+            /* Its lists: their text made again from what it may see (the keeper's own names every list, as a person's). */
+            const told = (r) => { const b = shown(r); if (b && typeof b.text === 'string') b.text = hide(b.text); if (Array.isArray(b?.data)) { b.data = b.data.filter((l) => may(`list:${l.id}`, 'r')).map(level); if (op === 'lists') b.text = binderSay('lists', b.data); } else if (b?.data?.list) b.data.list = level(b.data.list); return b; };
             const args = ['show', 'add'].includes(op) ? { ...a, list: m.listId(a.list) } : a;
             return send(200, told(binders.memberAct(op, args, m.email))), true;
         }
