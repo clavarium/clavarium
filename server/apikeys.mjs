@@ -282,7 +282,9 @@ export class ApiKeys {
        not given, archived, or not there. */
     mayBinder(id, list, level = 'read') {
         const l = typeof list === 'string' && LIST_ID.test(list) ? this.#lists().find((x) => x.id === list && !x.archived) : undefined;
-        const has = l?.grants?.[apiKeySubject(id)];
+        /* The one decision (ownership.mjs, decide): the key's line of the table, kept in step with Binder's. */
+        const letters = l ? this.#letters(id, `list:${l.id}`, 'rw') : '';
+        const has = letters.includes('w') ? 'write' : letters.includes('r') ? 'read' : undefined;
         if (!Object.hasOwn(BINDER_LEVELS, has ?? '')) throw Object.assign(new Refusal(403, 'This key was not given this binder.'), { key: id });
         if (level === 'write' && has !== 'write') throw Object.assign(new Refusal(403, 'This key may read this binder, not change it.'), { key: id });
         return has;

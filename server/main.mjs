@@ -216,7 +216,7 @@ const REFUSED = 'This Clavarium belongs to someone else: your account is not one
 
 /* WHAT THE GATE ASKS OF THE STORES (access.mjs, a member's targets): things named by a request, found as the stores
    find them. Never a decision: that is the gate's. */
-function memberContext({ email, ownership, people, resources, rooms, binders, query }) {
+function memberContext({ email, ownership, people, resources, rooms, binders, tethers, query }) {
     const record = (id) => { try { return binders?.act('get', { id }, '')?.data ?? null; } catch { return null; } };
     const resourceAsset = (name) => { const kind = resources?.get?.(String(name ?? ''))?.type; return ownership?.assetOf(kind === 'git' || kind === 'mailbox' ? kind : 'folder', String(name ?? '')) ?? ''; };
     return {
@@ -232,6 +232,8 @@ function memberContext({ email, ownership, people, resources, rooms, binders, qu
             const named = all.filter((l) => !l.archived && l.title.toLowerCase() === g.toLowerCase());
             return named.length === 1 ? named[0].id : null;
         },
+        /* A Tether target as the registry names it: a voice box's, its box; a device or the requests to the AI, none. */
+        tetherAsset: (id) => { const t = (() => { try { return tethers?.store?.().target(String(id ?? '')); } catch { return undefined; } })(); if (!t) return ''; if (t.kind === 'voicebox') return t.config?.box ? `box:${t.config.box}` : ''; if (t.kind === 'device' || t.connector === 'annotepage') return ''; return ownership?.assetOf('access', t.id) ?? ''; },
         recordList: (id) => record(id)?.list?.id ?? null,
         recordOwners: (id) => (record(id)?.record?.owners ?? []).filter((o) => String(o).startsWith('conversation:')),
         /* Files: a conversation's work folder (its terminal), else the folder, repository or mailbox named. */
@@ -324,7 +326,7 @@ function serve(port, conversations, resources, { gate = () => 'local', memberGat
                 if (!found) { refuse('This is for administrators.'); return; }
                 const o = team?.ownership;
                 const url = new URL(request.url, 'http://x');
-                const ctx = memberContext({ email: person.email, ownership: o, people: team?.people, resources, rooms, binders, query: url.searchParams });
+                const ctx = memberContext({ email: person.email, ownership: o, people: team?.people, resources, rooms, binders, tethers, query: url.searchParams });
                 /* The one decision (ownership.mjs, decide), for every target. */
                 const check = (t) => Boolean(o?.decide(person.email, t.asset, t.letter));
                 let body;
@@ -340,6 +342,9 @@ function serve(port, conversations, resources, { gate = () => 'local', memberGat
                 const mayOne = (asset, letter) => accessGate([{ asset, letter }], check).ok;
                 request.member = { ...person, still, may: mayOne, mayRead: (asset) => mayOne(asset, 'r'), listId: ctx.listId };
                 request.stillAllowed = request.member.still;
+                /* Voice boxes: those it may see; its own managed (boxes.mjs answers, after the gate). */
+                if (boxes && pathname === '/api/boxes' && request.method === 'GET') { response.writeHead(200, { ...HEADERS, 'content-type': 'application/json; charset=utf-8' }).end(JSON.stringify(boxes.all().filter((x) => mayOne(`box:${x.id}`, 'r')).map((x) => ({ ...x, mine: Boolean(o?.owns(person.email, `box:${x.id}`)) })))); return; }
+                if (boxes && pathname.startsWith('/api/boxes/') && await handleBoxes(request, response, boxes, originOk, HEADERS)) return;
                 /* Its desk: under its own name, as an administrator's is under theirs. */
                 if (pathname === '/api/desktop' && desks) { await handleDesktop(request, response, desks, member, originOk, HEADERS); return; }
                 if (await handleApi(request, response, conversations, HEADERS, resources, originOk, shortcuts, voice, sharing, secrets, network, signin, mailboxes, gitReview, platform, answerer, wakeups, alerts, talk, gitAccess, gitKeeper, shelf, health, setup, repair, guide, capacity, updates, instance, certificate, team, reacting, machinesMove, serverLogs, history, events, bundles, wifi, binders, meshcentral, tethers, accounts, groups, catalogue, rooms, machineList, annotations)) return;
@@ -717,6 +722,10 @@ export async function startHome({ port, host, dataDir, mntDir = dataDir, gitRese
     const binders = new Binders({ dataDir, resources: folders, conversations: () => all.list().map((c) => c.name), dockets, team,
         alert: (message) => alerts.tell({ ...message, title: `${instance.name()}: ${message.title}` }) });
     const stopBinders = binders.start();
+    /* Who holds each list (its conversations, its API keys): in the one table too, brought in step now and after each
+       change Binder makes -- Binder keeps its own lines as well, for the release before. */
+    binders.grantsChanged = () => assetTypes.syncLists();
+    try { const n = assetTypes.syncLists(); if (n) console.log(`lists: ${n} brought in step in the table of who may do what`); } catch (error) { console.error(`lists: ${error.message}`); }
     /* The accesses an agent was given -- a machine over SSH, an online folder, a
        mailbox, a calendar, an address book -- held here with their secrets read from
        the vault by name, never in a machine: see tethers.mjs. */
@@ -1206,7 +1215,8 @@ export async function startHome({ port, host, dataDir, mntDir = dataDir, gitRese
     boxes.attach(server, WebSocketServer);
     browsers.attach(server, WebSocketServer); server.on('close', () => browsers.shutdown());
     /* A machine's shared SSH console, live in its asset panel (sshconsole.mjs): the same checks as the terminal. */
-    const consoles = attachConsole(server, { tethers, gate, decide: (who, asset, letter) => ownership.decide(who, asset, letter), originOk });
+    /* (A member too: its address, for the one decision -- an access it may use.) */
+    const consoles = attachConsole(server, { tethers, gate: (headers) => { const who = gate(headers); if (who !== undefined) return who; const m = memberGate(headers); return m !== undefined && personOf ? personOf(m).email : undefined; }, decide: (who, asset, letter) => ownership.decide(who, asset, letter), originOk });
     /* The wake word's weekly threshold tuning (Sunday from 03:00, each box's own time): looked at every 10 minutes. */
     const wakeWeekly = setInterval(() => { try { boxes.wakeWeekly(); } catch (error) { console.error(`wake tuning: ${error.message}`); } }, 10 * 60_000); wakeWeekly.unref?.(); server.on('close', () => clearInterval(wakeWeekly));
     /* A collect session's clock: the stations asked, its end, the speaker told to stop (boxcollect.mjs). */

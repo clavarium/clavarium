@@ -264,6 +264,17 @@ export class Ownership {
         if (letter === 'name') return this.mayName(s, a);
         return this.may(s, a, letter);
     }
+    /* LINKS KEPT ELSEWHERE TOO (a list's conversations and API keys, kept by Binder as well): the table's lines of
+       those kinds of subject on one thing brought to `wanted` ({ subject: letters }). Only those kinds are touched. */
+    links(asset, kinds, wanted) {
+        if (!this.#grants || !this.thing(asset)) return false;
+        let changed = false;
+        const of = (s) => kinds.some((k) => s.startsWith(`${k}:`));
+        for (const g of this.#grants.on(asset)) if (of(g.subject) && !wanted[g.subject]) { this.#grants.take(g.subject, asset); changed = true; }
+        for (const [s, letters] of Object.entries(wanted)) if (of(s) && letters && this.#grants.rightsOf(s, asset) !== letters) { try { this.#grants.take(s, asset); this.#grants.give(s, asset, letters); changed = true; } catch { /* a subject the table refuses: none */ } }
+        if (changed) { try { this.#changed(); } catch { /* the minute's recheck sees it */ } }
+        return changed;
+    }
     /* Whom a person may name in "Who has access": its own groups, and the members in them -- never an address of its
        own choosing (no account, no administrator ever revealed). An administrator: any account or group there is. */
     mayName(actor, subject) {

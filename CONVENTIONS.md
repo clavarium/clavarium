@@ -112,3 +112,11 @@ tested by a large matrix (`test/access-gate.test.mjs`).
 - Answers say only what the person may read.
 - The route-enumeration test fails when a route a member reaches runs
   without the gate.
+
+Known limits, kept on purpose:
+
+- API keys are made by an administrator and have no owner: a key's rights
+  are its own line, not bounded by anyone's.
+- A paired device, and a member's older page (`/m/`), reach the folders
+  attached to their conversation through that link. Temporary, to be
+  replaced by member accounts.

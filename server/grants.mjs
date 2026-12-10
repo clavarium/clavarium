@@ -130,8 +130,10 @@ export class Grants {
         if (typeOf(asset) === 'room' && !/^(apikey|person|group):/.test(subject)) throw new Refusal(400, 'A room or a voice box is given to an API key only.');
         if (typeOf(asset) === 'box' && !/^(apikey|person|group):/.test(subject)) throw new Refusal(400, 'A room or a voice box is given to an API key only.');
         /* A Tether access, a shared machine: to a member or a group only (who may give it, put a conversation on it). */
-        if (['access', 'machine', 'list'].includes(typeOf(asset)) && !/^(person|group):/.test(subject)) throw new Refusal(400, 'An access or a shared machine is given here to a member or a group only.');
-        if (subject.startsWith('apikey:') && !['server', 'conversation', 'room', 'box'].includes(typeOf(asset))) throw new Refusal(400, 'An API key is given the state of the server, conversations, rooms and voice boxes, nothing else.');
+        if (['access', 'machine'].includes(typeOf(asset)) && !/^(person|group):/.test(subject)) throw new Refusal(400, 'An access or a shared machine is given here to a member or a group only.');
+        /* A list: to a member or a group, and to a conversation or an API key (its lines kept by Binder too, #431). */
+        if (typeOf(asset) === 'list' && !/^(person|group|conversation|apikey):/.test(subject)) throw new Refusal(400, 'A list is given to a member, a group, a conversation or an API key.');
+        if (subject.startsWith('apikey:') && !['server', 'conversation', 'room', 'box', 'list'].includes(typeOf(asset))) throw new Refusal(400, 'An API key is given the state of the server, conversations, rooms, voice boxes and lists, nothing else.');
         if (clean.includes('m') && !subject.startsWith('apikey:')) throw new Refusal(400, 'Acting on a conversation, managing a room: given to an API key only.');
         if (subject.startsWith('apikey:') && clean.includes('x')) throw new Refusal(400, 'An API key reads a conversation or talks in it, never uses its terminal.');
         this.#store.put({ name: this.#key(subject, asset), subject, asset, rights: clean });

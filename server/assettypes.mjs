@@ -27,7 +27,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
    requests to the AI (annotepage). */
 const isAccess = (t) => Boolean(t) && t.kind !== 'device' && t.kind !== 'voicebox' && t.connector !== 'annotepage';
 
-export function declareCoreTypes(ownership, { conversations, resources, secrets, people, tethers = () => null, boxes = () => null, rooms = () => null, binders = () => null }) {
+export function declareCoreTypes(ownership, { conversations, resources, secrets, people, grants = null, tethers = () => null, boxes = () => null, rooms = () => null, binders = () => null }) {
     const isMember = (email) => Boolean(email) && people?.roleOf?.(email) === 'member';
     const keyNames = () => (secrets?.list?.() ?? []).filter((k) => !k.hostOnly).map((k) => k.name);
     const folders = () => (resources?.list?.() ?? []).filter((r) => r.type === 'folder');
@@ -157,7 +157,8 @@ export function declareCoreTypes(ownership, { conversations, resources, secrets,
     ownership.declare('list', {
         name: SLUG, letters: 'rw', missing: 'No such list.', levels: [NONE, READ, WRITE], attach: { read: 'r', write: 'w' },
         find: (id) => listList().find((l) => l.id === id), all: () => listList(), nameOf: (l) => l.id, stamp: (l) => l.created,
-        attachedTo: (id) => Object.entries(listList().find((l) => l.id === id)?.grants ?? {}).filter(([who]) => who.startsWith('conversation:')).map(([who, g]) => { const v = typeof g === 'string' ? g : g?.access ?? g?.level; return v === 'read' || v === 'write' ? { conversation: who.slice(13), level: v } : null; }).filter(Boolean),
+        /* (Its conversations: the table's lines, the one component's.) */
+        attachedTo: (id) => (grants?.on?.(`list:${id}`) ?? []).filter((g) => g.subject.startsWith('conversation:')).map((g) => ({ conversation: g.subject.slice(13), level: g.rights.includes('w') ? 'write' : 'read' })),
     });
     /* A MEMBER'S OWN CONVERSATION COMES INTO A ROOM: its owner is given the room (read, post) -- the owner's word:
        "access given automatically". Nothing taken when it leaves. */
@@ -169,5 +170,17 @@ export function declareCoreTypes(ownership, { conversations, resources, secrets,
             void ownership.setEntry(`room:${id}`, `person:${owner}`, 'post', { actor: 'clavarium' }).catch(() => { /* the type refuses it: none */ });
         }
     };
-    return { roomJoined };
+    /* A LIST'S CONVERSATIONS AND API KEYS (#431): kept by Binder on each list (its own store, read by an older release
+       and by its keeper), and in the one table, so that the one component decides -- brought in step at a start and
+       after every change Binder makes (binders.mjs, grantsChanged). */
+    const syncLists = () => {
+        let n = 0;
+        for (const l of listList()) {
+            const wanted = {};
+            for (const [who, g] of Object.entries(l.grants ?? {})) { const v = typeof g === 'string' ? g : g?.access ?? g?.level; if (/^(conversation|apikey):/.test(who) && (v === 'read' || v === 'write')) wanted[who] = v === 'write' ? 'rw' : 'r'; }
+            if (ownership.links(`list:${l.id}`, ['conversation', 'apikey'], wanted)) n += 1;
+        }
+        return n;
+    };
+    return { roomJoined, syncLists };
 }

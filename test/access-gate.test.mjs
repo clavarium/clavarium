@@ -119,7 +119,7 @@ const SAMPLE = (route) => {
     const src = route.source;
     return src.replace(/\\\//g, '/').replace(/^\^|\$$/g, '').replace('([a-z][a-z0-9-]{0,31})', 'family').replace('([A-Z][A-Z0-9_]{0,39})', 'SOME_KEY')
         .replace('([0-9a-f-]{36})', '00000000-0000-4000-8000-000000000000').replace('([a-z]{2,16})', 'folder').replace('([^/]{1,64})', 'photos')
-        .replace(/\(([a-z|]+)\)/, (m, g) => g.split('|')[0]);
+        .replace(/\(([a-z|-]+)\)/, (m, g) => g.split('|')[0]);
 };
 const BODY = { op: 'show', args: { list: 'none' }, resource: 'photos', access: 'read', secret: 'SOME_KEY', attached: true, group: 'fam', subject: `person:${AUNT}`, level: 'read', text: 'hi', name: 'x', title: 'x' };
 
@@ -132,7 +132,7 @@ test('every route of the members\' table runs the gate before its handler -- a m
         const query = path.startsWith('/api/files') ? '?r=photos&p=' : '';
         const r = await b.as(KID, path + query, method === 'GET' ? {} : { method, body: BODY });
         assert.ok(gateLog.length > before, `${method} ${path}: through the gate`);
-        const named = targets(route.exec(path), BODY, { asset: () => 'folder:photos', resourceAsset: () => 'folder:photos', subjectOf: () => `person:${AUNT}`, onAsset: () => false, roomAIs: () => [], listId: () => null, recordList: () => null, recordOwners: () => [], filesTargets: () => [{ asset: 'folder:photos', letter: 'r' }] });
+        const named = targets(route.exec(path), BODY, { asset: () => 'folder:photos', resourceAsset: () => 'folder:photos', subjectOf: () => `person:${AUNT}`, onAsset: () => false, roomAIs: () => [], listId: () => null, recordList: () => null, recordOwners: () => [], filesTargets: () => [{ asset: 'folder:photos', letter: 'r' }], tetherAsset: () => 'access:slack' });
         if (named.length) assert.ok(r.status === 403 || (path === '/api/binder' && (await r.json()).ok === false), `${method} ${path}: refused by the gate (${r.status})`);
     }
 });
@@ -248,4 +248,67 @@ test('who has access to a thing: its owner\'s (a chmod), naming only its groups 
     assert.equal(shared.status, 200, await shared.clone().text());
     /* (What it builds is done before the bench goes.) */
     for (let i = 0; i < 100; i++) { const all = await (await b.as(ADMIN, '/api/conversations')).json(); if (all.every((c) => c.phase === 'ready' || c.phase === 'failed')) break; await new Promise((r) => setTimeout(r, 100)); }
+});
+
+/* ---------- OWNER'S DECISIONS, step 4 audit 3: lists in the table; voice boxes and accesses managed by their owner ---------- */
+async function bench2(t) {
+    const dir = mkdtempSync(join(tmpdir(), 'clv-gate-own-'));
+    const BOXID = 'cccccccc-dddd-4eee-8fff-000000000000';
+    writeFileSync(join(dir, 'conversations.json'), JSON.stringify([{ name: 'family', tool: 'shell', memoryMb: 768, phase: 'ready', work: 'kept' }]));
+    writeFileSync(join(dir, 'people.json'), JSON.stringify({ admins: [ADMIN], members: [KID, AUNT] }));
+    writeFileSync(join(dir, 'boxes.json'), JSON.stringify([{ id: BOXID, name: 'Kitchen', conversation: null, keyHash: '00', createdAt: T0 }]));
+    mkdirSync(join(dir, 'tether'), { recursive: true });
+    writeFileSync(join(dir, 'tether', 'state.json'), JSON.stringify({ v: 1, targets: { slack: { id: 'slack', title: 'Slack', kind: 'mcp', connector: 'mcp', config: { url: 'https://mcp.example.com' }, grants: {}, createdAt: T0 } } }));
+    const server = await startHome({ port: 0, host: ['true'], dataDir: dir, operators: [ADMIN, KID, AUNT], publicOrigin: 'https://clav.example.com' });
+    t.after(() => { server.close(); rmSync(dir, { recursive: true, force: true }); });
+    const base = `http://127.0.0.1:${server.address().port}`;
+    const as = (who, path, { body, method, bearer } = {}) => fetch(base + path, { method: method ?? (body === undefined ? 'GET' : 'POST'), redirect: 'manual',
+        headers: { ...(who ? { 'x-forwarded-email': who } : {}), ...(bearer ? { authorization: `Bearer ${bearer}` } : {}), origin: 'https://clav.example.com', 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
+    return { dir, as, BOXID, give: (who, conversation, chat) => as(ADMIN, `/api/operators/${encodeURIComponent(who)}/give`, { body: { conversation, chat } }) };
+}
+
+test('a list\'s conversations and API keys are in the one table too: an API key\'s list is decided there; Binder keeps its own lines as well', async (t) => {
+    const b = await bench2(t);
+    const made = await (await b.as(ADMIN, '/api/binder', { body: { op: 'create-list', args: { template: 'simple', title: 'Todo' } } })).json();
+    const list = made.data?.id ?? made.id;
+    const key = await (await b.as(ADMIN, '/api/apikeys', { body: { label: 'bot', scopes: [], binders: { [list]: 'read' } } })).json();
+    const table = () => JSON.parse(readFileSync(join(b.dir, 'grants.json'), 'utf8')).filter((g) => g.asset === `list:${list}`).map((g) => `${g.subject.split(':')[0]} ${g.rights}`).sort();
+    assert.deepEqual(table(), ['apikey r'], 'the key\'s line in the table');
+    assert.equal((await b.as(null, `/api/ext/v1/binders/${list}/records`, { bearer: key.secret })).status, 200);
+    /* A conversation given the list: in the table too, and shown through it. */
+    await b.as(ADMIN, '/api/binder', { body: { op: 'grant', args: { list, to: 'conversation:family', access: 'write' } } });
+    assert.deepEqual(table(), ['apikey r', 'conversation rw']);
+    assert.deepEqual((await (await b.as(ADMIN, `/api/assets/list/${list}/access`)).json()).through.map((x) => [x.conversation, x.level]), [['family', 'write']]);
+    /* Taken back: gone from both, and refused. */
+    await b.as(ADMIN, `/api/apikeys/${key.key.id}/binders`, { body: { binder: list, level: null } });
+    assert.deepEqual(table(), ['conversation rw']);
+    assert.equal((await b.as(null, `/api/ext/v1/binders/${list}/records`, { bearer: key.secret })).status, 403);
+});
+
+test('a voice box managed by its owner: seen, renamed, moved to a conversation it may write in; never by another member', async (t) => {
+    const b = await bench2(t);
+    assert.equal((await b.as(ADMIN, `/api/assets/box/${b.BOXID}/owner`, { method: 'PUT', body: { owner: KID } })).status, 200);
+    const seen = await (await b.as(KID, '/api/boxes')).json();
+    assert.deepEqual(seen.map((x) => [x.id, x.mine]), [[b.BOXID, true]]);
+    assert.deepEqual(await (await b.as(AUNT, '/api/boxes')).json(), [], 'not its box: not shown');
+    assert.equal((await b.as(KID, `/api/boxes/${b.BOXID}/rename`, { body: { name: 'Hall' } })).status, 200);
+    assert.equal((await b.as(AUNT, `/api/boxes/${b.BOXID}/rename`, { body: { name: 'Mine' } })).status, 403);
+    assert.equal((await b.as(KID, `/api/boxes/${b.BOXID}/move`, { body: { conversation: 'family' } })).status, 403, 'a conversation it may not write in');
+    await b.give(KID, 'family', 'write');
+    assert.equal((await b.as(KID, `/api/boxes/${b.BOXID}/move`, { body: { conversation: 'family' } })).status, 200);
+    assert.equal((await b.as(KID, '/api/boxes/code', { body: { conversation: 'family' } })).status, 403, 'pairing a new box: an administrator\'s');
+});
+
+test('a Tether access managed by its owner: seen, given to a conversation it may write in, removed; never by another member; the console by its use', async (t) => {
+    const b = await bench2(t);
+    assert.equal((await b.as(ADMIN, '/api/assets/access/slack/owner', { method: 'PUT', body: { owner: KID } })).status, 200);
+    const state = await (await b.as(KID, '/api/tether')).json();
+    assert.deepEqual(state.targets.map((x) => [x.id, x.mine]), [['slack', true]]);
+    assert.deepEqual((await (await b.as(AUNT, '/api/tether')).json()).targets, []);
+    const level = (who, lv) => b.as(who, '/api/tether/level', { body: { target: 'slack', agent: 'conversation:family', level: lv } });
+    assert.equal((await level(KID, 'watch')).status, 403, 'a conversation it may not write in');
+    await b.give(KID, 'family', 'write');
+    assert.equal((await level(KID, 'watch')).status, 200);
+    assert.equal((await b.as(AUNT, '/api/tether/remove-target', { body: { target: 'slack' } })).status, 403);
+    assert.equal((await b.as(KID, '/api/tether/remove-target', { body: { target: 'slack' } })).status, 200);
 });

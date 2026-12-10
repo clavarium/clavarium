@@ -1126,9 +1126,9 @@ export async function handleBoxes(request, response, boxes, originOk, headers = 
         }
         if (request.method !== 'POST') return false;
         if (!originOk(request.headers)) return send(403, { error: 'This request does not come from this site.' });
-        let text = '';
-        for await (const piece of request) { text += piece; if (text.length > 8192) return send(413, { error: 'Too long.' }); }
-        const body = text ? JSON.parse(text) : {};
+        /* (A member's body: read once already, before the gate -- main.mjs.) */
+        let body = request.readFirst;
+        if (body === undefined) { let text = ''; for await (const piece of request) { text += piece; if (text.length > 8192) return send(413, { error: 'Too long.' }); } body = text ? JSON.parse(text) : {}; }
         if (pathname === '/api/boxes/code') {
             const made = boxes.code(String(body.conversation ?? ''), body.name, body.zone);
             /* With this page's address: the key, and a link (its QR code) that opens the box's page filled in. */

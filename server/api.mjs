@@ -620,6 +620,17 @@ export async function handleApi(request, response, conversations, headers, resou
             /* Assets > Access: the targets, who was given each at which level, the
                calls waiting, and the recent journal -- all the page needs to read. */
             /* Each call waiting carries `view`: the card Parley draws for it (demandes.mjs), the same as in the thread. */
+            /* A member: the accesses it may use or owns, given to conversations it may read -- nothing else of Tether's. */
+            if (pathname === '/api/tether' && tethers && request.member) {
+                const m = request.member;
+                const data = (await tethers.act('state', {}, ''))?.data ?? {};
+                const assetOf = (t) => (t.kind === 'voicebox' ? (t.config?.box ? `box:${t.config.box}` : '') : t.kind === 'device' || t.connector === 'annotepage' ? '' : ownership?.assetOf('access', t.id) ?? '');
+                const sees = (t) => { const a = assetOf(t); return Boolean(a) && (m.may(a, 'own') || m.may(a, a.startsWith('box:') ? 'r' : 'x')); };
+                const targets = (Array.isArray(data.targets) ? data.targets : []).filter(sees).map((t) => ({ ...t, mine: m.may(assetOf(t), 'own'), grants: Object.fromEntries(Object.entries(t.grants ?? {}).filter(([who]) => who.startsWith('conversation:') && m.mayRead(who))) }));
+                const ids = new Set(targets.map((t) => t.id));
+                const given = Object.fromEntries(Object.entries(tethers.given() ?? {}).filter(([c]) => m.mayRead(`conversation:${c}`)).map(([c, v]) => [c, Array.isArray(v) ? v.filter((x) => ids.has(x?.id ?? x?.target ?? x)) : v]));
+                return send(200, { given, changes: 0, targets, approvals: [] }), true;
+            }
             if (pathname === '/api/tether' && tethers) {
                 const r = await tethers.act('state', { agent: query.get('agent') ?? undefined }, '');
                 const data = r.data ?? {};

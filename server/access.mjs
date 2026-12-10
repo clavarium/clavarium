@@ -93,6 +93,20 @@ export const MEMBER_ROUTES = Object.freeze([
     ['GET', new RegExp(`^/api/rooms/${UUID}/talk$`), (h) => [{ asset: `room:${h[1]}`, letter: 'r' }]],
     ['GET', new RegExp(`^/api/rooms/${UUID}/file$`), (h) => [{ asset: `room:${h[1]}`, letter: 'r' }]],
     ['POST', new RegExp(`^/api/rooms/${UUID}/talk$`), (h, b, ctx) => [{ asset: `room:${h[1]}`, letter: 'w' }, ...ctx.roomAIs(h[1], b?.to).map((c) => ({ asset: conv(c), letter: 'w' }))], true],
+    /* TETHER ACCESSES AND VOICE BOXES (#431, the owner's word): the same screens, filtered -- the accesses it may use
+       or owns, given to a conversation (a link: the access used, w on the conversation; taken back, w on it), removed
+       by its owner; a voice box managed by its owner, moved to a conversation it may write in. */
+    ['GET', /^\/api\/tether$/, () => []],
+    ['POST', /^\/api\/tether\/level$/, (h, b, ctx) => {
+        const agent = String(b?.agent ?? '');
+        if (!agent.startsWith('conversation:')) return never('An access is given here to a conversation.');
+        return [{ asset: agent, letter: 'w' }, ...(b?.level ? [{ asset: ctx.tetherAsset(b?.target), letter: ctx.tetherAsset(b?.target).startsWith('box:') ? 'w' : 'x' }] : [])];
+    }, true],
+    ['POST', /^\/api\/tether\/remove-target$/, (h, b, ctx) => [{ asset: ctx.tetherAsset(b?.target), letter: 'own' }], true],
+    ['GET', /^\/api\/boxes$/, () => []],
+    ['GET', new RegExp(`^/api/boxes/${UUID}/wake$`), (h) => [{ asset: `box:${h[1]}`, letter: 'own' }]],
+    ['POST', new RegExp(`^/api/boxes/${UUID}/(rename|place|zone|volume|revoke|reboot|alert|wifi-scan|wifi-join|wifi-known|wifi-forget|wake-mode|wake-erase|test-sound|test-mic|test-result)$`), (h) => [{ asset: `box:${h[1]}`, letter: 'own' }]],
+    ['POST', new RegExp(`^/api/boxes/${UUID}/move$`), (h, b) => [{ asset: `box:${h[1]}`, letter: 'own' }, ...(b?.conversation ? [{ asset: conv(String(b.conversation)), letter: 'w' }] : [])], true],
     /* LISTS, by Binder's own route: each op on the list it acts on (found as the store finds it), and the
        conversations a card's owners name (a card given to a conversation tells it: w on it). */
     ['POST', /^\/api\/binder$/, (h, b, ctx) => binderTargets(String(b?.op ?? ''), b?.args && typeof b.args === 'object' ? b.args : {}, ctx), true],

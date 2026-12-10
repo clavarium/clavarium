@@ -33,6 +33,8 @@ export const PUMP_MS = 1000;
 export const DUE_MS = 30_000;
 export const DUE_KIND = 'binder/due';
 const AGENT = 'conversation:';
+/* What Binder writes that changes who holds a list. */
+const GRANTS_OPS = ['grant', 'create-list', 'new-list', 'delete-list', 'retype', 'archive-list'];
 const PERSON = 'person:';
 /* A lead time in words: "Dans 1 jour", "Dans 7 jours". */
 const ahead = (days) => `Dans ${days} jour${days > 1 ? 's' : ''}`;
@@ -46,7 +48,7 @@ export class Binders {
     constructor({ dataDir, resources, conversations, dockets = null, team = null, alert = null, now = () => Date.now() }) {
         this.#resources = resources; this.#conversations = conversations; this.#dockets = dockets; this.#team = team; this.#alert = alert;
         this.#keeper = keeper(`${dataDir}/binder`, { sides: () => this.#sides(), now, people: () => this.people() });
-        this.#keeper.store.onChange((line) => { this.#changes++; this.#heard(line); });
+        this.#keeper.store.onChange((line) => { this.#changes++; this.#heard(line); if (GRANTS_OPS.includes(line?.op)) { try { this.grantsChanged(); } catch { /* brought in step at the next start */ } } });
     }
 
     /* Each conversation's folder, made when missing; one that is anything but a folder of its own is left out. */
@@ -85,6 +87,8 @@ export class Binders {
         }
         return told;
     }
+    /* Told when who holds a list may have changed (main.mjs: the one table brought in step). */
+    grantsChanged = () => {};
     #heard(line) {
         if (line.by?.kind !== 'person' || !line.record) return;
         let r;
