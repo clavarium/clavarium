@@ -921,7 +921,7 @@
     function AccessList(model, { key = '', kind = '', name = '', levels = null, onChange = () => {}, actions = [], title, give: giving = true } = {}) {
         const box = node('section', 'kit-access');
         const head = node('div', 'as-chapter kit-access-head');
-        const heading = title ?? say('set-acc-title', 'Who has it');
+        const heading = title ?? say('set-acc-title', 'Used by (conversations)');
         if (heading) head.append(node('h3', '', heading));
         const picker = node('div', 'as-users as-picker kit-access-pick'); picker.hidden = true;
         const give = node('button', 'as-add kit-access-give', '+'); give.type = 'button';

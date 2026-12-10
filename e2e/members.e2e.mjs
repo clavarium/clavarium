@@ -168,7 +168,7 @@ test('an administrator gives a member room; the member makes its own conversatio
 
 /* #431, 08-12: THE ONE BLOCK « WHO HAS ACCESS », the same for every type, read from /api/assets/<type>/<name>/access:
    its access group set by the name of its level, someone besides, the fixed lines; never a letter on the screen. */
-test('the one "Who has access" block: a folder\'s access group and someone besides, by the levels\' names', { skip: SKIP }, async (t) => {
+test('the one "People with access" block: a folder\'s access group and someone besides, by the levels\' names', { skip: SKIP }, async (t) => {
     const { chromium } = await import(`${PW}/index.mjs`);
     const dir = mkdtempSync(join(tmpdir(), 'clv-access-e2e-'));
     writeFileSync(join(dir, 'conversations.json'), JSON.stringify([{ name: 'family', tool: 'shell', memoryMb: 768, phase: 'ready', work: 'kept', chatName: 'Family' }]));
@@ -188,7 +188,7 @@ test('the one "Who has access" block: a folder\'s access group and someone besid
     const block = page.locator('.access-who[data-kind="folder"]');
     await until('the block', async () => /Access group/.test(await block.innerText()));
     assert.match(await block.innerText(), /Administrators: always have access/);
-    assert.match(await block.innerText(), /Others: no access/);
+    assert.match(await block.innerText(), /Everyone else\s+no access/);
     await block.locator('select[aria-label="Access group of photos"]').selectOption('fam');
     await until('its group set', async () => (await state()).group === 'fam');
     await until('its level shown', async () => !(await block.locator('select[aria-label="What its access group may do in photos"]').isHidden()));
@@ -197,7 +197,7 @@ test('the one "Who has access" block: a folder\'s access group and someone besid
     /* Reached through the conversation it is attached to. */
     await page.request.post(`${base}/api/operators/${encodeURIComponent(KID)}/give`, { data: { conversation: 'family', chat: 'write', terminal: true }, headers: { origin: base } });
     await page.goto(`${base}/?open=assets&a=folder:photos`);
-    await until('the way through Family', async () => /Through Family|Through family/.test(await block.innerText()));
+    await until('the way through Family', async () => /chat \+ terminal on (Family|family)/.test(await block.innerText()));
     const text = await block.innerText();
     assert.doesNotMatch(text, /\b(rw|rwx|rx)\b/, 'no letters on the screen');
     assert.deepEqual(errors, []);

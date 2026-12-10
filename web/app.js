@@ -1572,6 +1572,13 @@
             else if (event.key === 'Escape') { if (!list.hidden) { close(); event.preventDefault(); event.stopPropagation(); } }
         });
         open.addEventListener('pointerdown', (event) => { event.preventDefault(); if (list.hidden) { input.focus(); draw(); } else close(); });
+        /* An Add button beside it (#505): the highlighted choice, else the first that matches what is typed, else the list opened. */
+        wrap.pickNow = () => {
+            if (!list.hidden && shown[at]) { pick(shown[at]); return; }
+            const q = fold(input.value.trim());
+            const hit = q ? choices.find((c) => fold(c.label).includes(q) || fold(c.hint).includes(q)) : null;
+            if (hit) pick(hit); else { input.focus(); draw(); }
+        };
         wrap.append(input, open, list);
         return wrap;
     }
@@ -8677,7 +8684,7 @@
             const word = o.locked ? `Locked until ${new Date(o.locked).toLocaleTimeString([], { timeStyle: 'short' })}` : o.enabled ? (o.email === got.me ? 'You' : '') : 'Disabled';
             if (word) name.append(el('small', '', word));
             const buttons = [['password', 'New password']];
-            if (o.email !== got.me) buttons.push(o.enabled ? ['disable', 'Disable'] : ['enable', 'Enable'], ['remove', 'Remove']);
+            if (o.email !== got.me) buttons.push(o.enabled ? ['disable', 'Disable'] : ['enable', 'Enable']);
             const acts = el('div', 'set-control');
             /* ITS ROLE (#419): an administrator does everything; a member sees only what it is given. Never one's own. */
             if (o.email !== got.me) {
@@ -8692,11 +8699,30 @@
                 });
                 acts.append(role);
             } else name.append(el('small', '', o.role === 'member' ? uiSaid('set-role-member', 'Member') : uiSaid('set-role-admin', 'Administrator')));
-            acts.append(...buttons.map(([verb, label]) => { const b = el('button', verb === 'remove' ? 'danger' : '', label); b.type = 'button'; b.dataset.act = verb; b.addEventListener('click', () => void act([o.email, verb])); return b; }));
+            acts.append(...buttons.map(([verb, label]) => { const b = el('button', '', label); b.type = 'button'; b.dataset.act = verb; b.addEventListener('click', () => void act([o.email, verb])); return b; }));
             row.append(name, acts);
             rows.append(row);
             /* WHAT A MEMBER WAS GIVEN (#419): each conversation, its chat and/or its terminal; one more added from a list. */
             if (o.role === 'member') rows.append(memberGiven(o));
+            /* REMOVED, ON ITS OWN ROW at the bottom of the account (#505), far from New password and Disable: asked in
+               the page first, naming what it loses -- its own conversations (they go to the administrators), its groups. */
+            if (o.email !== got.me) {
+                const end = el('div', 'op-remove'); end.dataset.of = o.email;
+                const gone = el('button', 'danger', uiSaid('set-op-remove', 'Remove this account…')); gone.type = 'button'; gone.dataset.act = 'remove';
+                gone.addEventListener('click', async () => {
+                    const groups = ((await fetch(`${API}/groups`).then((r) => (r.ok ? r.json() : null)).catch(() => null))?.groups ?? []).filter((g) => g.people.includes(o.email)).map((g) => g.name);
+                    const owned = (o.given ?? []).filter((g) => g.owned).length;
+                    const lost = [];
+                    if (owned) lost.push(owned === 1 ? uiSaid('set-op-loses-conv-1', 'its conversation') : uiSaid('set-op-loses-conv-n', 'its {n} conversations', { n: owned }));
+                    if (groups.length) lost.push(uiSaid('set-op-loses-groups', 'its place in {groups}', { groups: groups.join(', ') }));
+                    const who = o.email.split('@')[0];
+                    const question = `${uiSaid('set-op-remove-q', 'Remove {name}?', { name: who })} ${lost.length ? uiSaid('set-op-loses', 'It loses {what}.', { what: lost.join(uiSaid('set-op-and', ' and ')) }) : uiSaid('set-op-loses-nothing', 'It can no longer sign in.')}`;
+                    if (!gone.isConnected) return;
+                    KIT.InlineConfirm(gone, { question, keep: uiSaid('set-op-cancel', 'Cancel'), yes: uiSaid('set-op-remove-yes', 'Remove'), onYes: () => act([o.email, 'remove']) });
+                });
+                end.append(gone);
+                rows.append(end);
+            }
         }
         /* Its line in the chapter's head: counted once the rows are there (#419). */
         void paintSettingsStates().catch(() => {});
@@ -8715,7 +8741,6 @@
         const base = `${API}/assets/${type}/${encodeURIComponent(name)}`;
         /* Room kept for the arrow drawn over a choice's right end: its whole text shows (a long group name, a long level). */
         const select = (pairs, value, aria) => { const sel = el('select'); sel.setAttribute('aria-label', aria); sel.style.paddingRight = '32px'; for (const [v, l] of pairs) { const o = el('option', '', l); o.value = v; sel.append(o); } sel.value = value; return sel; };
-        const said = el('p', 'hint access-who-said');
         const fail = el('p', 'err'); fail.hidden = true;
         const put = async (what, body) => {
             const r = await fetch(`${base}/${what}`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
@@ -8734,7 +8759,7 @@
             const got = await fetch(`${base}/access`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
             if (!got) { box.hidden = true; return; }
             const keep = fail.hidden ? null : fail;
-            box.hidden = false; box.replaceChildren(el('b', '', uiSaid('set-who', 'Who has access')));
+            box.hidden = false; box.replaceChildren(el('b', '', uiSaid('set-who', 'People with access')));
             const levels = got.levels.map((l) => [l.id, uiSaid(l.word, l.label)]);
             const nameOfLevel = (id) => levels.find(([v]) => v === id)?.[1] ?? id;
             const members = got.accounts.filter((a) => a.role === 'member').map((a) => a.email);
@@ -8758,13 +8783,13 @@
             /* A member: an access group set by an administrator, not one of its own -- shown, not changed by it. */
             if (MEMBER_PAGE && got.group && !(got.ownGroups ?? []).includes(got.group)) { group.disabled = true; level.disabled = true; }
             box.append(row(uiSaid('set-who-access-group', 'Access group'), group, level));
-            /* Besides: each person or group with its level (Nothing takes it away), one more person from a list. */
+            /* Other people: each person or group with its level (Nothing takes it away), one more from a list + Add. */
             for (const e of got.entries) {
                 const lv = select(levels, e.level, `What ${e.name} may do in ${name}`);
                 lv.addEventListener('change', () => void act('access', { subject: e.subject, level: lv.value }));
                 box.append(row(e.kind === 'group' ? `${uiSaid('set-who-group', 'Group')} ${e.name}` : e.name, lv));
             }
-            /* ONE MORE, PERSON OR GROUP: a searchable choice (typed, then picked) among those this page may name -- an
+            /* ONE MORE, PERSON OR GROUP: a searchable choice (typed, then picked, or Add) among those this page may name -- an
                administrator: every member and group; a member: its own groups and the people in them (never an
                address of its own). Nothing else is ever sent. */
             const choices = [
@@ -8775,24 +8800,36 @@
                 const pickIt = pickBox({ choices, placeholder: uiSaid('set-who-pick', 'Person or group…'), label: `Give ${name} to one more`, empty: uiSaid('set-who-pick-none', 'Nobody matches'),
                     onPick: (c) => void act('access', { subject: c.subject, level: got.groupDefault }) });
                 pickIt.classList.add('access-who-add');
-                box.append(row(uiSaid('set-who-besides', 'Besides'), pickIt));
+                const add = el('button', 'access-who-add-go', uiSaid('set-who-add-go', 'Add')); add.type = 'button';
+                add.setAttribute('aria-label', `Add to ${name}`);
+                /* On pointer down: the field keeps its focus and its highlighted choice; Enter or Space on the button too. */
+                add.addEventListener('pointerdown', (event) => { event.preventDefault(); pickIt.pickNow(); });
+                add.addEventListener('click', (event) => { if (event.detail === 0) pickIt.pickNow(); });
+                const line = el('div', 'access-who-others');
+                const pickRow = el('div', 'access-who-pick'); pickRow.append(pickIt, add);
+                line.append(el('span', '', uiSaid('set-who-besides', 'Other people')), pickRow);
+                box.append(line);
             }
-            box.append(el('p', 'hint', uiSaid('set-who-others', 'Others: no access')));
-            /* In plain words: who has what. */
-            const parts = [`${got.owner ? got.owner.split('@')[0] : uiSaid('set-who-admins', 'The administrators')} (${got.ownerLevel ? nameOfLevel(got.ownerLevel) : uiSaid('set-who-all', 'all')})`];
-            if (got.group) parts.push(`${got.group} (${nameOfLevel(got.groupLevel)})`);
-            for (const e of got.entries) parts.push(`${e.name.split('@')[0]} (${nameOfLevel(e.level)})`);
-            said.textContent = parts.join(' · ');
-            box.append(said);
+            /* WHO CAN REACH IT, AND WHY: one row each, its reason on the right -- the same data as before, readable. */
+            const why = el('div', 'access-who-why');
+            why.append(el('small', 'hint', uiSaid('set-who-why', 'Who can reach it, and why')));
+            const reason = (label, text) => { const r = el('div', 'access-who-reason'); r.append(el('span', '', label), el('small', 'hint', text)); why.append(r); };
+            const lv = (id) => ` · ${nameOfLevel(id)}`;
+            reason(uiSaid('set-who-admins', 'The administrators'), got.owner ? uiSaid('set-who-r-admins', 'administrators') : `${uiSaid('set-who-r-admins', 'administrators')} · ${uiSaid('set-who-r-owner', 'owner')}`);
+            if (got.owner) reason(got.owner.split('@')[0], `${uiSaid('set-who-r-owner', 'owner')}${got.ownerLevel ? lv(got.ownerLevel) : ''}`);
+            if (got.group) reason(got.group, `${uiSaid('set-who-r-group', 'access group')}${lv(got.groupLevel)}`);
+            for (const e of got.entries) reason(e.name.split('@')[0], `${uiSaid('set-who-r-named', 'named')}${lv(e.level)}`);
             /* Reached through a conversation it is attached to: who has its chat, who its terminal. */
             const who = (w) => (w.kind === 'group' ? w.name : w.kind === 'device' ? uiSaid('set-who-device', 'a device') : w.kind === 'apikey' ? uiSaid('set-who-apikey', 'an API key') : w.name.split('@')[0]);
             for (const t of got.through ?? []) {
                 const label = t.title || t.conversation;
-                const bits = [];
-                if (t.terminal.length) bits.push(`${uiSaid('set-give-terminal', 'Terminal')}: ${t.terminal.map(who).join(', ')}`);
-                if (t.chat.length) bits.push(`${uiSaid('set-give-chat', 'Chat')}: ${t.chat.map(who).join(', ')}`);
-                box.append(el('p', 'hint access-who-through', `${uiSaid('set-who-through', 'Through {name}', { name: label })} · ${bits.length ? bits.join(' · ') : uiSaid('set-who-admins', 'The administrators')}`));
+                const by = new Map();
+                for (const w of t.chat) by.set(who(w), { chat: true, terminal: false });
+                for (const w of t.terminal) by.set(who(w), { chat: by.get(who(w))?.chat ?? false, terminal: true });
+                for (const [n, h] of by) reason(n, uiSaid(h.chat && h.terminal ? 'set-who-r-both' : h.chat ? 'set-who-r-chat' : 'set-who-r-terminal', h.chat && h.terminal ? 'chat + terminal on {name}' : h.chat ? 'chat on {name}' : 'terminal on {name}', { name: label }));
             }
+            reason(uiSaid('set-who-r-else', 'Everyone else'), uiSaid('set-who-r-none', 'no access'));
+            box.append(why);
             box.append(keep ?? fail);
         };
         void paint();
@@ -8828,7 +8865,9 @@
             const people = el('div', 'group-people');
             for (const p of g.people) {
                 const chip = el('button', 'group-chip', `${p.split('@')[0]} ×`); chip.type = 'button'; chip.title = p; chip.setAttribute('aria-label', `Take ${p} out of ${g.name}`);
-                chip.addEventListener('click', async () => { try { await post(`${API}/groups`, { name: g.name, people: g.people.filter((x) => x !== p) }); } catch (error) { fail(error); } await paintGroups(ops); });
+                /* Asked in the page first (#505): never out of a group by a stray tap. */
+                chip.addEventListener('click', () => KIT.InlineConfirm(chip, { question: uiSaid('set-group-out-q', 'Take {name} out of {group}?', { name: p.split('@')[0], group: g.name }), keep: uiSaid('set-op-cancel', 'Cancel'), yes: uiSaid('set-group-out', 'Take out'),
+                    onYes: async () => { try { await post(`${API}/groups`, { name: g.name, people: g.people.filter((x) => x !== p) }); } catch (error) { fail(error); } await paintGroups(ops); } }));
                 people.append(chip);
             }
             const others = accounts.filter((a) => !g.people.includes(a));

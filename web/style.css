@@ -3617,6 +3617,10 @@ span.tile-spark { display: block; height: 22px; }
 .op-given{display:flex;flex-direction:column;gap:6px;margin:-4px 0 10px 18px;padding-left:10px;border-left:2px solid var(--line, #ccc)}
 .op-given-line{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
 .op-given-line span{min-width:0;overflow-wrap:anywhere}
+/* An account's Remove, alone at its bottom (#505): asked in the page, never next to New password or Disable. */
+.op-remove{display:flex;justify-content:flex-end;margin:0 0 14px 18px;padding:8px 0 0 10px;border-top:1px dashed var(--line)}
+.op-remove .kit-confirm{justify-content:flex-end}
+.group-people .kit-confirm{flex:1 1 100%;font-size:.875rem}
 .op-room{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding-bottom:6px;border-bottom:1px solid var(--line)}
 .op-room>span{flex:1 1 100%;font-size:.9em;color:var(--ink2)}
 .op-room select{flex:0 1 auto;min-width:0}
@@ -3655,7 +3659,16 @@ html[data-role="member"] #assets .as-group-add, html[data-role="member"] #assets
 .access-who{display:grid;gap:6px;margin-top:10px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;min-width:0}
 .access-who-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}.access-who-row>span{flex:1 1 8em;min-width:0;overflow-wrap:anywhere}
 .access-who-row select{min-width:7em;max-width:100%;flex:0 0 auto;width:max-content}
-.pick.access-who-add { flex: 0 1 18em; min-width: 12em; }
+.pick.access-who-add { flex: 1 1 12em; min-width: 0; gap: 0; }
+/* Other people (#505): its word, then the picker and its Add button on one line. */
+.access-who-others{display:grid;gap:6px;min-width:0}
+.access-who-pick{display:flex;gap:6px;align-items:stretch;min-width:0}
+.access-who-add-go{flex:0 0 auto;min-height:40px}
+/* Who can reach it, and why (#505): one row each, its reason on the right. */
+.access-who-why{display:grid;gap:0;margin-top:4px;min-width:0}
+.access-who-reason{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:6px 0;border-top:1px solid var(--line);min-width:0}
+.access-who-reason>span{min-width:0;overflow-wrap:anywhere}
+.access-who-reason>small{text-align:right;min-width:0;overflow-wrap:anywhere}
 .pick { align-items: stretch; }
 .pick > input, .pick > .chooser-open { height: 40px; min-height: 40px; box-sizing: border-box; margin: 0; }
 .pick > input { border-top-right-radius: 0; border-bottom-right-radius: 0; }
