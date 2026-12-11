@@ -75,11 +75,19 @@ test('an administrator gives a member one conversation; the member sees that one
         const listed = await (await kid.page.request.get(`${base}/api/conversations`)).json();
         assert.deepEqual(listed.map((c) => c.name), ['family'], 'its list: what it was given only');
         if (SHOTS) await kid.page.screenshot({ path: join(SHOTS, `accounts-member-${viewport.width}-${scheme}.png`) });
-        /* Its Access (#506): the same page, kept to what it may read -- Family there, never « No conversation yet »; nothing to make. */
-        await kid.page.goto(`${base}/?open=access`);
+        /* Its Access (#506): the same entry as the administrators', on every screen (in the list's places on a wide one, the
+           bottom bar on a phone); the same page, kept to what it may read -- Family there, never « No conversation yet »; nothing to make. */
+        await kid.page.goto(`${base}/`);
+        /* The list folded by the conversation opened (as for anybody, kept on this device): opened again, its places under it. */
+        await until('its page again', async () => (await kid.page.evaluate(() => document.documentElement.dataset.role)) === 'member');
+        await kid.page.evaluate(() => { if (document.getElementById('app')?.dataset.list === 'folded' && innerWidth > 700) document.getElementById('fold').click(); });
+        await until('its Access entry, on this screen', async () => kid.page.locator('#nav-access').isVisible());
+        if (SHOTS) { await kid.page.waitForTimeout(600); } if (SHOTS) await kid.page.screenshot({ path: join(SHOTS, `access-entry-member-${viewport.width}-${scheme}.png`) });
+        await kid.page.locator('#nav-access').click();
         await until('its Access', async () => (await kid.page.locator('#access-board .ab-row[data-id="conversation:family"]').count()) === 1);
         assert.doesNotMatch(await kid.page.locator('#access-board').innerText(), /\bWork\b|No conversation yet/);
         assert.equal(await kid.page.locator('#access-board [data-add]:visible, #map-new-device:visible').count(), 0, 'nothing to make there');
+        if (SHOTS) await kid.page.screenshot({ path: join(SHOTS, `access-member-${viewport.width}-${scheme}.png`) });
         assert.deepEqual(kid.errors, [], `${viewport.width} ${scheme}`);
         await kid.page.context().close();
     }

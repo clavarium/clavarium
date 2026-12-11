@@ -90,3 +90,9 @@ test('a group and a device touched: their people, their lines; the chain a phone
     assert.equal(d.lit.get('conversation:maison').kind, 'device');
     assert.deepEqual(plain(M.chain(DATA, 'conversation:cuisine')), [[`person:${LEA}`, `person:${PAUL}`], ['conversation:cuisine'], ['folder:recettes', 'folder:photos']]);
 });
+
+test('one entry for everybody: no rule hides Access from a member, on any screen (its view is kept to what it may read)', () => {
+    const css = readFileSync(new URL('../web/style.css', import.meta.url), 'utf8');
+    const hiding = css.split('}').filter((rule) => /data-role="member"\][^{]*#nav-access/.test(rule) && /display:\s*none/.test(rule));
+    assert.deepEqual(hiding, []);
+});
