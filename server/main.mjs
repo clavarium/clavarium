@@ -242,6 +242,10 @@ function memberContext({ email, ownership, people, resources, rooms, binders, te
         approval: (id) => { try { return tethers?.waiting?.(String(id ?? '')) ?? null; } catch { return null; } },
         /* The conversation an address names (?c=). */
         conversationAsked: () => String(query.get('c') ?? ''),
+        /* The room an address names (?room=): dictation said in it (#515). */
+        roomAsked: () => String(query.get('room') ?? ''),
+        /* An autonomy running (Tether's lease), by its id: who holds it, and what it uses (#515). */
+        lease: (id) => { try { return tethers?.lease?.(String(id ?? '')) ?? null; } catch { return null; } },
         recordOwners: (id) => (record(id)?.record?.owners ?? []).filter((o) => String(o).startsWith('conversation:')),
         /* Files: a conversation's work folder (its terminal), else the folder, repository or mailbox named. */
         filesTargets: (letter) => (query.get('r') === 'work' ? [{ asset: `conversation:${query.get('c') ?? ''}`, letter: 'x' }] : [{ asset: resourceAsset(query.get('r') ?? ''), letter: letter === 'w' && resources?.get?.(query.get('r') ?? '')?.type === 'mailbox' ? 'never' : letter, why: 'A mailbox is a copy of the mail: nothing can be added to it here.' }]),

@@ -389,7 +389,9 @@ export class Tethers {
     }
 
     /* A call waiting for a person, by its id (#510: who may decide it is asked of the one gate): { agent, target, verb } or null. */
-    waiting(id) { const q = (this.#keeper.approvals?.() ?? []).find((x) => x.id === id); return q ? { id: q.id, agent: q.agent, target: q.target, verb: q.verb } : null; }
+    /* An autonomy running, by its id (#515): { id, agent, lines } or null. */
+    lease(id) { const l = (this.#keeper.leases?.() ?? []).find((x) => x.id === id); return l ? { id: l.id, agent: l.agent, lines: l.lines } : null; }
+        waiting(id) { const q = (this.#keeper.approvals?.() ?? []).find((x) => x.id === id); return q ? { id: q.id, agent: q.agent, target: q.target, verb: q.verb } : null; }
 
     /* The store behind it, for the Assets page to create/give/remove targets. */
     store() { return this.#keeper.store; }

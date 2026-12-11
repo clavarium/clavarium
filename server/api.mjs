@@ -548,7 +548,8 @@ export async function handleApi(request, response, conversations, headers, resou
                 const lettersOf = (name) => ['r', 'w', 'x'].filter((l) => m.may(`conversation:${name}`, l)).join('');
                 return send(200, conversations.list().filter((c) => lettersOf(c.name)).map((c) => {
                     const rights = lettersOf(c.name);
-                    return { ...memberView({ ...c, owner: own(`conversation:${c.name}`) ?? undefined }, rights, m.email), talk: rights.includes('r') ? (talk?.brief(c.name) ?? null) : null };
+                    /* An autonomy running in it (#515): its banner, and its Stop -- decided by the gate when tapped. */
+                    return { ...memberView({ ...c, owner: own(`conversation:${c.name}`) ?? undefined }, rights, m.email), talk: rights.includes('r') ? (talk?.brief(c.name) ?? null) : null, lease: rights.includes('r') ? (tethers?.leaseOf(c.name) ?? null) : null };
                 })), true;
             }
             /* THE ACCESS PAGE (#506): who owns what, who reaches what, what is linked -- from the one component; a
@@ -759,7 +760,9 @@ export async function handleApi(request, response, conversations, headers, resou
             const looked = /^\/api\/conversations\/([^/]+)\/health$/.exec(pathname);
             if (looked && health) return send(200, health.of(decodeURIComponent(looked[1]))), true;
             /* The words of the chat screen, for a screen whose language is `lang`; and the owner's choice of them. */
-            if (pathname === '/api/talk/words' && talk) return send(200, talk.words(query.get('lang') ?? 'en')), true;
+            if (pathname === '/api/talk/words' && talk) return send(200, talk.words(query.get('lang') ?? 'en', team?.langOf?.(identity) ?? null)), true;
+            /* Its own page's language (#515): what this account chose, and the server's. */
+            if (pathname === '/api/me/lang') return send(200, { lang: team?.langOf?.(identity) ?? null, server: talk?.settings().lang ?? 'device', accounts: Boolean(team) }), true;
             if (pathname === '/api/talk/settings' && talk) return send(200, talk.settings()), true;
             if (pathname === '/api/talk/thread' && talk) return send(200, talk.thread()), true;
             if (pathname === '/api/talk/window' && talk) return send(200, talk.window()), true;
@@ -1091,6 +1094,10 @@ export async function handleApi(request, response, conversations, headers, resou
             try { made = await team.add(body.email); } catch (error) { undo?.(); throw error; }
             return send(201, { ...made, role: team.people?.roleOf(made.email) ?? 'admin' }), true;
         }
+        /* ITS PAGE'S LANGUAGE (#515): its own, by anyone signed in; any account's, by an administrator (Accounts). */
+        if (pathname === '/api/me/lang' && team) return send(200, team.setLang(identity, String(body.lang ?? ''))), true;
+        const langOf = /^\/api\/operators\/([^/]{3,200})\/lang$/.exec(pathname);
+        if (langOf && team) return send(200, team.setLang(decodeURIComponent(langOf[1]), String(body.lang ?? ''))), true;
         /* An account made an administrator or a member (#419): never oneself, never the last administrator. */
         const roleOf = /^\/api\/operators\/([^/]{3,200})\/role$/.exec(pathname);
         if (roleOf && team?.people) {

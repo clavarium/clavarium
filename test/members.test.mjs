@@ -162,7 +162,7 @@ test('EVERY route of this server, by every method, is refused to a member BY THE
     /* Since #431 (29-11): only the routes of the members' table get through (access.mjs), filtered there (a create
        without room is refused by its own rule, marked as well);
        every other one is refused by the gate itself, tagged. */
-    assert.deepEqual(open.map((x) => x.replace(/ -> \d+$/, '')).sort(), ['GET /api/access/overview', 'GET /api/boxes', 'GET /api/conversations', 'GET /api/desktop', 'GET /api/resources', 'GET /api/rooms', 'GET /api/secrets', 'GET /api/talk/words', 'GET /api/tether', 'GET /api/tools', 'GET /api/voice', 'POST /api/binder', 'POST /api/resources', 'POST /api/secrets', 'PUT /api/desktop'], 'only the members\' table gets through');
+    assert.deepEqual(open.map((x) => x.replace(/ -> \d+$/, '')).sort(), ['GET /api/access/overview', 'GET /api/boxes', 'GET /api/conversations', 'GET /api/desktop', 'GET /api/me/lang', 'GET /api/resources', 'GET /api/rooms', 'GET /api/secrets', 'GET /api/talk/words', 'GET /api/tether', 'GET /api/tools', 'GET /api/voice', 'POST /api/binder', 'POST /api/me/lang', 'POST /api/resources', 'POST /api/secrets', 'PUT /api/desktop'], 'only the members\' table gets through');
     /* The control: the same bench answers an administrator. */
     assert.equal((await b.as(AUNT, '/api/conversations')).status, 200);
     /* Since #431: the page's files are a member's too (the same page, its API filtered); paths nobody serves are refused. */
@@ -488,4 +488,30 @@ test('audit 13: made an administrator, what it was given is forgotten (not back 
         undo2();
         assert.deepEqual(JSON.parse(readFileSync(join(dir, 'people.json'), 'utf8')), { admins: [OWNER], members: [AUNT] });
     } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+/* ---------- #515: A LANGUAGE PER ACCOUNT ---------- */
+test('each account its page\'s language (French, English, its device\'s), the server\'s by default; set by itself, or by an administrator in Accounts', async (t) => {
+    const b = await bench(t, { roles: { [KID]: 'member' } });
+    const nav = async (who, device = 'en-US') => (await (await b.as(who, `/api/talk/words?lang=${device}`)).json())['set-nav-access'];
+    /* None chosen: the server's (each device its own, by default). */
+    assert.equal(await nav(KID), undefined, 'an English device: English');
+    assert.equal(await nav(KID, 'fr-FR'), 'Accès');
+    /* The member, from its own page: French, whatever its device says; « like the device » again; never another's. */
+    assert.equal((await b.as(KID, '/api/me/lang', { body: { lang: 'fr' } })).status, 200);
+    assert.equal(await nav(KID), 'Accès', 'its own choice before its device');
+    assert.equal((await (await b.as(KID, '/api/me/lang')).json()).lang, 'fr');
+    assert.equal(await nav(AUNT), undefined, 'not another account\'s');
+    assert.equal((await b.as(KID, '/api/me/lang', { body: { lang: 'device' } })).status, 200);
+    assert.equal(await nav(KID, 'fr-FR'), 'Accès'); assert.equal(await nav(KID), undefined);
+    assert.equal((await b.as(KID, '/api/me/lang', { body: { lang: 'klingon' } })).status, 400);
+    assert.equal((await b.as(KID, `/api/operators/${encodeURIComponent(AUNT)}/lang`, { body: { lang: 'fr' } })).status, 403, 'another account: an administrator\'s');
+    /* The administrator, in Accounts: any account's, shown there. */
+    assert.equal((await b.as(OWNER, `/api/operators/${encodeURIComponent(KID)}/lang`, { body: { lang: 'en' } })).status, 200);
+    assert.equal(await nav(KID, 'fr-FR'), undefined, 'English, though its device is French');
+    assert.equal((await (await b.as(OWNER, '/api/operators')).json()).operators.find((o) => o.email === KID).lang, 'en');
+    /* Back to the server's: the server set to French, it follows. */
+    assert.equal((await b.as(OWNER, `/api/operators/${encodeURIComponent(KID)}/lang`, { body: { lang: '' } })).status, 200);
+    await b.as(OWNER, '/api/talk/settings', { body: { lang: 'fr' } });
+    assert.equal(await nav(KID), 'Accès', 'the server\'s, by default');
 });

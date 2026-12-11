@@ -70,6 +70,8 @@ export const SETTINGS_WORDS_FR = {
     /* The Access page (#506): People, Conversations, Assets by owner; a touched one lights its links, and why. */
     'set-ab-search': 'Chercher', 'set-ab-owner': 'Propriétaire', 'set-ab-all': 'Tous', 'set-ab-admins': 'Les administrateurs',
     'set-ab-own-admins': 'Aux administrateurs', 'set-ab-own': 'À {name}', 'set-ab-owned-by': 'propriétaire : {name}',
+    /* A language per account (#515). */
+    'set-lang-server': 'Comme le serveur', 'set-lang-this-device': 'Comme cet appareil', 'set-lang-mine': 'Langue de ma page', 'set-lang-mine-hint': 'Pour ce compte, sur chaque appareil',
     /* The plain screen of a conversation (#510). */
     'set-sv-st-chat-off': 'chat éteint', 'set-sv-st-chat': 'chat', 'set-sv-st-building': 'en construction', 'set-sv-st-restarting': 'redémarre', 'set-sv-st-moving': 'déménage',
     'set-sv-st-stopped': 'arrêté', 'set-sv-st-asleep': 'endormi', 'set-sv-st-failed': 'en échec', 'set-sv-st-ended': 'terminé',

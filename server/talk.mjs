@@ -315,9 +315,10 @@ export class Talk {
         return this.thread();
     }
     /* The words for a screen whose own language is `device`. */
-    words(device) {
+    /* `chosen`: the account's own choice (#515: 'fr', 'en', 'device'), before the server's. */
+    words(device, chosen = null) {
         const s = this.settings();
-        const lang = s.lang === 'device' ? String(device ?? 'en') : s.lang;
+        const lang = chosen === 'device' ? String(device ?? 'en') : chosen || (s.lang === 'device' ? String(device ?? 'en') : s.lang);
         const words = texts(lang, s.own);
         this.#lastLang = words.lang;
         /* The words of Features (features.mjs) and of the settings pages (settingswords.mjs) for this language, the owner's own over them as over the others. */
