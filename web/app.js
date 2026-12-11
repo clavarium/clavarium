@@ -1290,6 +1290,8 @@
     /* `keepSheets`: the same conversation, looked at again (its state changed):
        a sheet the owner has open is not shut under their fingers. */
     function enter(keepSheets = false) {
+        /* Dictation says which conversation it is for (#510: a member's phrase is for one it may write in). */
+        document.documentElement.dataset.conversation = current;
         if (welcoming) return;
         const c = conversations.find((x) => x.name === current);
         $('name').textContent = (c ? shownName(c) : current) || uiSaid('set-no-conv', 'No conversation');
@@ -3906,16 +3908,20 @@
         /* Where the tool talks through the app, the plain screen is its chat. */
         const chatting = talk.on && talkOf === current;
         $('simple-toggle').hidden = DEVICE && (!chatting || noTerminal());
-        $('simple-toggle').textContent = simple ? (chatting ? 'Terminal' : 'Its screen') : chatting ? 'Chat' : 'Simple';
+        $('simple-toggle').textContent = simple ? (chatting ? uiSaid('set-sv-terminal', 'Terminal') : uiSaid('set-sv-its-screen', 'Its screen')) : chatting ? uiSaid('set-sv-chat', 'Chat') : uiSaid('set-sv-simple', 'Simple');
         paintViews();
         if (!simple) return;
         const c = conversations.find((x) => x.name === current);
         const state = $('state').textContent;
-        $('simple-state').textContent = c?.answerer?.needs ? `It stopped and waits for you. ${c.answerer.needs.why}`
-            : c?.asleep ? 'It is asleep.'
-                : state === 'live' ? 'It is there. Below: what is ready, and what it says now.' : `Its screen: ${state}.`;
+        /* In the screen's language (#510: a member's page said all of this in English). */
+        const SCREEN = { 'chat off': ['set-sv-st-chat-off', 'chat off'], chat: ['set-sv-st-chat', 'chat'], connecting: ['set-sc-connecting', 'connecting…'], building: ['set-sv-st-building', 'building'],
+            restarting: ['set-sv-st-restarting', 'restarting'], moving: ['set-sv-st-moving', 'moving'], stopped: ['set-sv-st-stopped', 'stopped'], asleep: ['set-sv-st-asleep', 'asleep'], failed: ['set-sv-st-failed', 'failed'], ended: ['set-sv-st-ended', 'ended'] };
+        const stateWord = SCREEN[state] ? uiSaid(...SCREEN[state]) : state;
+        $('simple-state').textContent = c?.answerer?.needs ? `${uiSaid('set-sv-waits', 'It stopped and waits for you.')} ${c.answerer.needs.why}`
+            : c?.asleep ? uiSaid('set-sv-asleep', 'It is asleep.')
+                : state === 'live' ? uiSaid('set-sv-live', 'It is there. Below: what is ready, and what it says now.') : uiSaid('set-sv-screen', 'Its screen: {state}.', { state: stateWord });
         $('simple-state').dataset.needs = String(Boolean(c?.answerer?.needs));
-        $('simple-says').textContent = saysNow() || 'Nothing on its screen yet.';
+        $('simple-says').textContent = saysNow() || uiSaid('set-sv-nothing', 'Nothing on its screen yet.');
         /* Its files are under the plain screen: not read while the chat covers it. */
         if (Date.now() - simpleFilesAt > 8000 && !$('simple-plain').hidden) void paintSimpleFiles();
     }
@@ -4034,7 +4040,7 @@
         if (offer) {
             const possible = !(talkOf === current && talk.possible === false);
             $('chat-turn-on').hidden = !possible;
-            $('chat-turn-why').textContent = possible ? 'Turned on, its tool talks with you here, as in a messaging app. Its terminal stays one click away.' : 'This conversation works on the disk of its machine: its chat needs its work folder kept here.';
+            $('chat-turn-why').textContent = possible ? uiSaid('set-sv-turn-why', 'Turned on, its tool talks with you here, as in a messaging app. Its terminal stays one click away.') : uiSaid('set-sv-turn-disk', 'This conversation works on the disk of its machine: its chat needs its work folder kept here.');
         }
         $('simple').toggleAttribute('data-chat', wanted);
         /* The ready-made answers type into the terminal: not under a chat. */
@@ -6024,7 +6030,8 @@
     async function decideTether(id, decision, after, args) {
         $(asErrId()).hidden = true;
         try { await post(`${API}/tether/decide`, { id, decision, ...(args ? { args } : {}) }); }
-        catch (error) { sayAsErr(error); }
+        /* Refused (#510: a member's Send that did nothing): said where it was tapped -- a chat, a room -- never silence. */
+        catch (error) { if (after && after !== repaintAsset) flash(error.message, undefined, 6000); else sayAsErr(error); }
         if (after) await after(); else await repaintAsset();
     }
     /* Every call waiting for the owner, on one surface. `withWho`: name who asks. */
@@ -12033,13 +12040,13 @@
     let flashTimer = null;
     /* A word said for a moment; with `action`, a small menu: what was selected
        is offered for what it is, and stays a little longer. */
-    const flash = (text, action) => {
+    const flash = (text, action, ms) => {
         $('flash-text').textContent = text;
         $('flash-act').hidden = !action;
         if (action) { $('flash-act').textContent = action.label; $('flash-act').onclick = () => { $('flash').hidden = true; action.run(); }; }
         $('flash').dataset.menu = String(Boolean(action));
         $('flash').hidden = false;
-        clearTimeout(flashTimer); flashTimer = setTimeout(() => { $('flash').hidden = true; }, action ? 7000 : 1800);
+        clearTimeout(flashTimer); flashTimer = setTimeout(() => { $('flash').hidden = true; }, ms ?? (action ? 7000 : 1800));
     };
     /* WHAT A SELECTION IS, when it is one thing: a web address, or a file.
        Nothing is ever opened by itself; the button says where it leads.

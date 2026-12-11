@@ -70,6 +70,14 @@ export const SETTINGS_WORDS_FR = {
     /* The Access page (#506): People, Conversations, Assets by owner; a touched one lights its links, and why. */
     'set-ab-search': 'Chercher', 'set-ab-owner': 'Propriétaire', 'set-ab-all': 'Tous', 'set-ab-admins': 'Les administrateurs',
     'set-ab-own-admins': 'Aux administrateurs', 'set-ab-own': 'À {name}', 'set-ab-owned-by': 'propriétaire : {name}',
+    /* The plain screen of a conversation (#510). */
+    'set-sv-st-chat-off': 'chat éteint', 'set-sv-st-chat': 'chat', 'set-sv-st-building': 'en construction', 'set-sv-st-restarting': 'redémarre', 'set-sv-st-moving': 'déménage',
+    'set-sv-st-stopped': 'arrêté', 'set-sv-st-asleep': 'endormi', 'set-sv-st-failed': 'en échec', 'set-sv-st-ended': 'terminé',
+    'set-sv-waits': 'Il s\'est arrêté et vous attend.', 'set-sv-asleep': 'Il dort.', 'set-sv-live': 'Il est là : ce qui est prêt, ce qu\'il dit.', 'set-sv-screen': 'Son écran : {state}.',
+    'set-sv-nothing': 'Rien sur son écran pour l\'instant.', 'set-sv-terminal': 'Terminal', 'set-sv-its-screen': 'Son écran', 'set-sv-chat': 'Chat', 'set-sv-simple': 'Simple',
+    'set-sv-turn-why': 'Allumé, il vous parle ici. Terminal à un clic.', 'set-sv-turn-disk': 'Son chat demande un dossier gardé ici.',
+    'set-sv-off-title': 'Le chat est éteint pour cette conversation.', 'set-sv-say': 'Dites ce que vous voulez', 'set-sv-placeholder': 'Écrivez ici, ou dictez plus bas', 'set-sv-send': 'Envoyer',
+    'set-sv-ready': 'Prêt à lire', 'set-sv-none-yet': 'Rien pour l\'instant.', 'set-sv-says': 'Ce qu\'il dit maintenant',
     'set-ab-col-people': 'Personnes', 'set-ab-col-convs': 'Conversations', 'set-ab-col-assets': 'Ressources', 'set-ab-devices': 'Appareils et boîtiers',
     'set-ab-admin': 'administrateur', 'set-ab-member': 'membre', 'set-ab-group-of': 'groupe · {n} personnes',
     'set-ab-assets-1': '1 ressource', 'set-ab-assets-n': '{n} ressources', 'set-ab-nothing-linked': 'rien de relié', 'set-ab-unused': 'pas utilisé',

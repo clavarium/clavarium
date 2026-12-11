@@ -22,7 +22,9 @@
  *   'name'          -- `asset` is a person or a group this member may name (its own groups, the people in them):
  *                      no address of its own choosing, so no account is ever revealed;
  *   'chgrp' / 'edit' -- its owner's changes of who has access (`group`; `subject` at `level`), as ownership.mjs says;
- *   'never'         -- an administrator's act only (said by `why`).
+ *   'never'         -- an administrator's act only (said by `why`);
+ *   'any'           -- one of `of` (each a target as above, each asked of the same decision): a call waiting for a
+ *                      person, decided by the owner of its conversation or of the access it uses (#510).
  * Administrators are not looked at here: they reach everything, as before. */
 
 const NAME = '([a-z][a-z0-9-]{0,31})';
@@ -44,6 +46,9 @@ export const MEMBER_ROUTES = Object.freeze([
     ['GET', /^\/api\/desktop$/, () => []],
     ['PUT', /^\/api\/desktop$/, () => []],
     ['GET', /^\/api\/talk\/words$/, () => []],
+    /* DICTATION (#510): whether it is there, for anyone; a phrase made text, for the conversation it is said in (?c=): w on it. */
+    ['GET', /^\/api\/voice$/, () => []],
+    ['POST', /^\/api\/voice$/, (h, b, ctx) => (ctx.conversationAsked?.() ? [{ asset: conv(ctx.conversationAsked()), letter: 'w' }] : never('Dictation is for a conversation: name it.'))],
     /* A conversation: its chat read (r), written in (w); its health read. */
     ['GET', new RegExp(`^/api/conversations/${NAME}/talk$`), (h) => [{ asset: conv(h[1]), letter: 'r' }]],
     ['GET', new RegExp(`^/api/conversations/${NAME}/talk/search$`), (h) => [{ asset: conv(h[1]), letter: 'r' }]],
@@ -108,6 +113,15 @@ export const MEMBER_ROUTES = Object.freeze([
         if (!agent.startsWith('conversation:')) return never('An access is given here to a conversation.');
         return [{ asset: agent, letter: 'w' }, ...(b?.level ? [{ asset: ctx.tetherAsset(b?.target), letter: ctx.tetherAsset(b?.target).startsWith('box:') ? 'w' : 'x' }] : [])];
     }, true],
+    /* A CALL WAITING FOR A PERSON (#510: the Send of a mail its AI wrote, any act of an access that asks first): decided
+       by the owner of the conversation that asks, or of the access it uses -- nobody else. */
+    ['POST', /^\/api\/tether\/decide$/, (h, b, ctx) => {
+        const q = ctx.approval?.(String(b?.id ?? ''));
+        if (!q) return never('This request is no longer waiting.');
+        const asset = q.target?.id ? ctx.tetherAsset(q.target.id) : '';
+        const agent = String(q.agent?.id ?? '');
+        return [{ asset: '', letter: 'any', of: [...(agent.startsWith('conversation:') ? [{ asset: agent, letter: 'own' }] : []), ...(asset ? [{ asset, letter: 'own' }] : [])], why: 'Only the owner of this conversation, or of what it uses, decides this.' }];
+    }, true],
     ['POST', /^\/api\/tether\/remove-target$/, (h, b, ctx) => [{ asset: ctx.tetherAsset(b?.target), letter: 'own' }], true],
     ['GET', /^\/api\/boxes$/, () => []],
     ['GET', new RegExp(`^/api/boxes/${UUID}/wake$`), (h) => [{ asset: `box:${h[1]}`, letter: 'own' }]],
@@ -153,6 +167,7 @@ export function gate(targets, check) {
     gateLog.push(targets); if (gateLog.length > 500) gateLog.shift();
     for (const t of targets) {
         if (t.letter === 'never') return { ok: false, why: t.why ?? 'This is for administrators.' };
+        if (t.letter === 'any') { if (!(t.of ?? []).some((x) => x.asset && check(x))) return { ok: false, why: t.why ?? 'This is for administrators.', missing: t }; continue; }
         if (!t.asset || !check(t)) return { ok: false, why: refusalOf(t), missing: t };
     }
     return { ok: true };

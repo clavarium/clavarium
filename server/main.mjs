@@ -238,6 +238,10 @@ function memberContext({ email, ownership, people, resources, rooms, binders, te
         /* A Tether target as the registry names it: a voice box's, its box; a device or the requests to the AI, none. */
         tetherAsset: (id) => { const t = (() => { try { return tethers?.store?.().target(String(id ?? '')); } catch { return undefined; } })(); if (!t) return ''; if (t.kind === 'voicebox') return t.config?.box ? `box:${t.config.box}` : ''; if (t.kind === 'device' || t.connector === 'annotepage') return ''; return ownership?.assetOf('access', t.id) ?? ''; },
         recordList: (id) => record(id)?.list?.id ?? null,
+        /* A call waiting for a person (Tether), by its id: who asks, and what it uses. */
+        approval: (id) => { try { return tethers?.waiting?.(String(id ?? '')) ?? null; } catch { return null; } },
+        /* The conversation an address names (?c=). */
+        conversationAsked: () => String(query.get('c') ?? ''),
         recordOwners: (id) => (record(id)?.record?.owners ?? []).filter((o) => String(o).startsWith('conversation:')),
         /* Files: a conversation's work folder (its terminal), else the folder, repository or mailbox named. */
         filesTargets: (letter) => (query.get('r') === 'work' ? [{ asset: `conversation:${query.get('c') ?? ''}`, letter: 'x' }] : [{ asset: resourceAsset(query.get('r') ?? ''), letter: letter === 'w' && resources?.get?.(query.get('r') ?? '')?.type === 'mailbox' ? 'never' : letter, why: 'A mailbox is a copy of the mail: nothing can be added to it here.' }]),

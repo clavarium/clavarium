@@ -3632,7 +3632,8 @@ span.tile-spark { display: block; height: 22px; }
 .op-role{margin-right:6px}
 /* A MEMBER ON THE ADMINISTRATORS' PAGE (#431 step 1): the places that are the administrators' are not shown;
    the server refuses them anyway (access.mjs). Its conversations, their chat and terminal are its page. */
-html[data-role="member"] #view-assets, html[data-role="member"] #access-board .ab-admin { display: none !important; }
+/* Its Assets tab (#510): there for one it owns or may write in -- its own things given to it there (the server checks each). */
+html[data-role="member"]:not([data-mine]):not([data-manage]) #view-assets, html[data-role="member"] #access-board .ab-admin { display: none !important; }
 /* Its own conversation's access chapter (step 4): who has access to it, nothing of the administrators' there; a room
    given to it: read and posted in, never set. */
 html[data-role="member"] :is(.access-assets, #companion-here-row, #signin-setup, #salon-settings) { display: none !important; }
