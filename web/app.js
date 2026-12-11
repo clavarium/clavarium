@@ -2654,7 +2654,7 @@
        open in the one before, and anything over the screen. */
     let panelShown = false;
     const tabNow = () => (assetsShown ? 'assets' : listsShown ? 'lists' : panelShown ? 'settings' : simple ? 'chat' : 'terminal');
-    const TAB_WORD = { chat: 'Chat', terminal: 'Terminal', assets: 'Assets', get lists() { return LISTS_WORD.many; }, settings: 'Settings' };
+    const TAB_WORD = { chat: 'Chat', terminal: 'Terminal', get assets() { return uiSaid('set-as-assets', 'Assets'); }, get lists() { return LISTS_WORD.many; }, settings: 'Settings' };
     function openPanelZone() { closeRoomLists(); if (panelShown) return; panelShown = true; $('panel').hidden = false; paintViews(); }
     function closePanelZone() { if (!panelShown) return; panelShown = false; $('panel').hidden = true; paintViews(); }
     function showTab(which, pick) {
@@ -11410,7 +11410,7 @@
         const name = gitShown;
         const commit = gitCommit;
         $('gitview-name').textContent = name;
-        $('gitview-back').textContent = gitBack?.label ?? 'Assets';
+        $('gitview-back').textContent = gitBack?.label ?? uiSaid('set-as-assets', 'Assets');
         $('gitview-error').hidden = true; $('gitview-push').hidden = true; $('gitview-check').hidden = true; $('gitview-checks').hidden = true;
         $('gitview-offer-row').hidden = true; $('gitview-guards').hidden = true; $('gitview-dropped').hidden = true; $('gitview-remote-go').hidden = true;
         $('gitview-state').textContent = commit ? 'Looking at this commit...' : 'Looking at what was committed...';
@@ -14786,7 +14786,7 @@
                 enterPlace('access');
             } else {
                 const from = place === 'assets' ? 'assets' : accessTab === 'devices' ? 'devices' : 'map';
-                back = { assets: 'Assets', devices: 'All devices', map: 'Access' }[from];
+                back = { assets: uiSaid('set-as-assets', 'Assets'), devices: 'All devices', map: uiSaid('set-nav-access', 'Access') }[from];
                 if (place !== 'access') showPlace('access');
                 accessTab = 'devices';
                 nav.push('compose', ({ quiet }) => {
