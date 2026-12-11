@@ -806,7 +806,9 @@ svg.lk-links path.temp { stroke: var(--k-pick); stroke-dasharray: 4 4; }
 /* Wide enough, the four places two by two (17-11: a lighter block under the list); narrow, one a line. */
 @media (min-width: 701px) {
   #nav { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 6.5rem), 1fr)); }
-  #nav button { gap: 8px; padding-inline: 8px; min-width: 0; }
+  #nav { padding-inline: 8px; column-gap: 2px; }
+  /* « Ressources » (11-12) fits whole in a column of 260 px: a tighter gap and edge, no ellipsis on the four words. */
+  #nav button { gap: 5px; padding-inline: 4px; min-width: 0; }
   #nav button > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 }
 @media (max-width: 700px) {
