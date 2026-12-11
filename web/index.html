@@ -85,18 +85,18 @@
       <div id="simple" hidden>
         <div id="simple-thread" hidden></div>
         <!-- ITS CHAT TURNED OFF: said, with the one button that turns it on (and asks its tool to use it). -->
-        <div id="chat-turn" hidden><p><b>The chat is off for this conversation.</b></p><p id="chat-turn-why">Turned on, its tool talks with you here, as in a messaging app. Its terminal stays one click away.</p><button type="button" class="primary" id="chat-turn-on">Turn the chat on</button><p class="hint" id="chat-turn-said" role="status"></p></div>
+        <div id="chat-turn" hidden><p><b data-said="set-sv-off-title">The chat is off for this conversation.</b></p><p id="chat-turn-why">Turned on, its tool talks with you here, as in a messaging app. Its terminal stays one click away.</p><button type="button" class="primary" id="chat-turn-on">Turn the chat on</button><p class="hint" id="chat-turn-said" role="status"></p></div>
         <div id="simple-plain">
         <p id="simple-state" role="status"></p>
         <form id="simple-say" autocomplete="off">
-          <label for="simple-text">Say what you want</label>
-          <textarea id="simple-text" rows="2" maxlength="2000" placeholder="Write it here, or use Dictate below"></textarea>
-          <div class="row"><button type="submit" class="primary">Send</button><span class="hint" id="simple-sent" role="status"></span></div>
+          <label for="simple-text" data-said="set-sv-say">Say what you want</label>
+          <textarea id="simple-text" rows="2" maxlength="2000" placeholder="Write it here, or use Dictate below" data-said-placeholder="set-sv-placeholder"></textarea>
+          <div class="row"><button type="submit" class="primary" data-said="set-sv-send">Send</button><span class="hint" id="simple-sent" role="status"></span></div>
         </form>
-        <div class="panel-top"><b>Ready to read</b></div>
+        <div class="panel-top"><b data-said="set-sv-ready">Ready to read</b></div>
         <div id="simple-files"></div>
-        <p id="simple-files-empty" class="hint" hidden>Nothing yet.</p>
-        <div class="panel-top"><b>What it says now</b></div>
+        <p id="simple-files-empty" class="hint" hidden data-said="set-sv-none-yet">Nothing yet.</p>
+        <div class="panel-top"><b data-said="set-sv-says">What it says now</b></div>
         <pre id="simple-says" aria-live="off"></pre>
         </div>
       </div>

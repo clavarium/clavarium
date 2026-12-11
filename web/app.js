@@ -36,10 +36,16 @@
        refuses the others whatever this page does. Nothing until the server said (/me): a
        terminal button shown before that was a terminal the device had not been given. */
     let deviceParts = { terminal: false, chat: null };
+    let partsMoved = false;
     /* What Parley mounted for the chat screen, and for which conversation. */
     let thread = null;
     let threadOf = '';
     const noTerminal = () => (DEVICE || MEMBER_PAGE) && !deviceParts.terminal;
+    /* A MEMBER'S PARTS ARE THOSE OF THE ONE OPEN, at once (#510): taken from the list when it is opened -- never the
+       last one's, nor « nothing » until the next look at the list 10 s later (its chat said off for 15 s, its
+       terminal never opened). `null`: not known yet (the list not read). */
+    const memberParts = (name) => { const c = conversations.find((x) => x.name === name); return c ? (c.parts ?? { terminal: false, chat: null }) : null; };
+    let partsKnown = !MEMBER_PAGE;
     /* A phone: what needs a wide screen (the Machine chapter's sizes) is not offered there. */
     const narrow = () => matchMedia('(max-width: 700px)').matches;
     /* THE LIST'S WIDTH, on this device: between LIST_MIN and LIST_MAX (never more than half the window). */
@@ -1284,6 +1290,8 @@
     /* `keepSheets`: the same conversation, looked at again (its state changed):
        a sheet the owner has open is not shut under their fingers. */
     function enter(keepSheets = false) {
+        /* Dictation says which conversation it is for (#510: a member's phrase is for one it may write in). */
+        document.documentElement.dataset.conversation = current;
         if (welcoming) return;
         const c = conversations.find((x) => x.name === current);
         $('name').textContent = (c ? shownName(c) : current) || uiSaid('set-no-conv', 'No conversation');
@@ -1352,7 +1360,10 @@
         if (c && c.phase === 'moving') { disconnect(); say('moving', 'connecting'); show(`Moving its work: ${c.step ?? 'working'}... The tool is stopped meanwhile and starts again by itself.`); $('notice-spin').hidden = false; return; }
         if (c && c.phase === 'failed') { disconnect(); say('failed', 'ended'); show(c.error ?? 'This conversation could not be built.', DEVICE ? undefined : 'Build it again', () => void rebuild()); return; }
         /* Given its chat and not its terminal: the chat is the whole page, and no terminal is ever opened. */
+        /* A member's parts not known yet (#510): nothing opened, nothing said off -- the list read, it is entered again. */
+        if (MEMBER_PAGE && !partsKnown) { disconnect(); say('', 'connecting'); return; }
         if (noTerminal()) { chatAlone(); return; }
+        $('room').removeAttribute('data-no-terminal');
         /* Asleep because somebody asked: it stays asleep until somebody asks. */
         if (c && c.asleep === true && !socket) { say('asleep', 'waiting'); show(`${uiSaid('set-asleep-page', 'Asleep. It wakes only when you wake it.')}${c.sizeAtWake ? ` When it wakes, its machine is restarted with its new size (${laterWords(c.sizeAtWake)}), and the tool takes up its session.` : ''}`, uiSaid('set-wake-it', 'Wake it'), connect); mascot('asleep'); return; }
         if (!socket) { terminal.reset(); connect(); }
@@ -1377,6 +1388,7 @@
         /* Another one: the chat of the one before goes at once -- never shown under this one's name while its own loads. */
         if (name !== current) { disconnect(); terminal.reset(); thread?.destroy(); thread = null; threadOf = ''; }
         current = name;
+        if (MEMBER_PAGE) { const p = memberParts(name); partsKnown = p !== null; deviceParts = p ?? { terminal: false, chat: null }; }
         /* The strip over the terminal is the one of the conversation now open, at once -- never the last one's until the next look. */
         paintHealth();
         /* What was open over the one before -- its tab, an asset, a review,
@@ -2166,7 +2178,12 @@
                 if (!r.ok) throw new Error('no api');
                 conversations = await r.json();
                 /* A member (#431): the parts it was given of the one shown, as a device's (its chat, its terminal). */
-                if (MEMBER_PAGE) deviceParts = conversations.find((x) => x.name === current)?.parts ?? { terminal: false, chat: null };
+                if (MEMBER_PAGE) {
+                    const was = partsKnown ? JSON.stringify(deviceParts) : '';
+                    const p = memberParts(current); partsKnown = p !== null; deviceParts = p ?? { terminal: false, chat: null };
+                    /* Given more, or less, meanwhile (or known only now): the page follows at once -- its terminal opened, or taken away. */
+                    if (current && partsKnown && was !== JSON.stringify(deviceParts)) partsMoved = true;
+                }
                 /* Its own conversation: its settings shown (its name, its machine, its health), not one only given. */
                 if (MEMBER_PAGE) document.documentElement.toggleAttribute('data-mine', conversations.find((x) => x.name === current)?.mine === true);
                 /* Its settings for one it may write in too (#431 step 4); its machine, its owner's alone. */
@@ -2191,7 +2208,7 @@
             if (!DEVICE) void keepChats();
             const now = mark(conversations.find((x) => x.name === current));
             paintActions();
-            if (before !== now || now.startsWith('building') || now.startsWith('restarting') || now.startsWith('moving')) enter(true);
+            if (partsMoved) { partsMoved = false; enter(true); void chatFirst(); } else if (before !== now || now.startsWith('building') || now.startsWith('restarting') || now.startsWith('moving')) enter(true);
         } catch { /* a server without VMs has no list: the page is one terminal */ }
         /* The panel is open: what the answerer did meanwhile is said there. */
         if (!DEVICE && panelShown) { void paintAnswerer(); paintWakeups(); paintMachine(conversations.find((x) => x.name === current)); }
@@ -3891,16 +3908,20 @@
         /* Where the tool talks through the app, the plain screen is its chat. */
         const chatting = talk.on && talkOf === current;
         $('simple-toggle').hidden = DEVICE && (!chatting || noTerminal());
-        $('simple-toggle').textContent = simple ? (chatting ? 'Terminal' : 'Its screen') : chatting ? 'Chat' : 'Simple';
+        $('simple-toggle').textContent = simple ? (chatting ? uiSaid('set-sv-terminal', 'Terminal') : uiSaid('set-sv-its-screen', 'Its screen')) : chatting ? uiSaid('set-sv-chat', 'Chat') : uiSaid('set-sv-simple', 'Simple');
         paintViews();
         if (!simple) return;
         const c = conversations.find((x) => x.name === current);
         const state = $('state').textContent;
-        $('simple-state').textContent = c?.answerer?.needs ? `It stopped and waits for you. ${c.answerer.needs.why}`
-            : c?.asleep ? 'It is asleep.'
-                : state === 'live' ? 'It is there. Below: what is ready, and what it says now.' : `Its screen: ${state}.`;
+        /* In the screen's language (#510: a member's page said all of this in English). */
+        const SCREEN = { 'chat off': ['set-sv-st-chat-off', 'chat off'], chat: ['set-sv-st-chat', 'chat'], connecting: ['set-sc-connecting', 'connecting…'], building: ['set-sv-st-building', 'building'],
+            restarting: ['set-sv-st-restarting', 'restarting'], moving: ['set-sv-st-moving', 'moving'], stopped: ['set-sv-st-stopped', 'stopped'], asleep: ['set-sv-st-asleep', 'asleep'], failed: ['set-sv-st-failed', 'failed'], ended: ['set-sv-st-ended', 'ended'] };
+        const stateWord = SCREEN[state] ? uiSaid(...SCREEN[state]) : state;
+        $('simple-state').textContent = c?.answerer?.needs ? `${uiSaid('set-sv-waits', 'It stopped and waits for you.')} ${c.answerer.needs.why}`
+            : c?.asleep ? uiSaid('set-sv-asleep', 'It is asleep.')
+                : state === 'live' ? uiSaid('set-sv-live', 'It is there. Below: what is ready, and what it says now.') : uiSaid('set-sv-screen', 'Its screen: {state}.', { state: stateWord });
         $('simple-state').dataset.needs = String(Boolean(c?.answerer?.needs));
-        $('simple-says').textContent = saysNow() || 'Nothing on its screen yet.';
+        $('simple-says').textContent = saysNow() || uiSaid('set-sv-nothing', 'Nothing on its screen yet.');
         /* Its files are under the plain screen: not read while the chat covers it. */
         if (Date.now() - simpleFilesAt > 8000 && !$('simple-plain').hidden) void paintSimpleFiles();
     }
@@ -3986,6 +4007,8 @@
     const windowFor = (choice) => { const [kind, n] = choice.split(':'); return kind === 'days' ? { days: Number(n) } : { messages: Number(n) }; };
     async function readTalk() {
         /* A device not given the chat does not ask for it: the server would refuse. */
+        /* A member whose parts are not known yet (#510): nothing concluded -- its chat is neither on nor off. */
+        if (current && MEMBER_PAGE && !partsKnown) return talk;
         if (!current || ((DEVICE || MEMBER_PAGE) && deviceParts.chat === null)) { talk = { on: false, messages: [] }; talkOf = current; return talk; }
         /* Whether it is on, nothing of the thread: asked every few seconds. */
         /* No answer (the network cut for a moment, the server restarting): what was known is kept. Taken
@@ -4017,14 +4040,15 @@
         if (offer) {
             const possible = !(talkOf === current && talk.possible === false);
             $('chat-turn-on').hidden = !possible;
-            $('chat-turn-why').textContent = possible ? 'Turned on, its tool talks with you here, as in a messaging app. Its terminal stays one click away.' : 'This conversation works on the disk of its machine: its chat needs its work folder kept here.';
+            $('chat-turn-why').textContent = possible ? uiSaid('set-sv-turn-why', 'Turned on, its tool talks with you here, as in a messaging app. Its terminal stays one click away.') : uiSaid('set-sv-turn-disk', 'This conversation works on the disk of its machine: its chat needs its work folder kept here.');
         }
         $('simple').toggleAttribute('data-chat', wanted);
         /* The ready-made answers type into the terminal: not under a chat. */
         $('room').toggleAttribute('data-chat', (wanted || offer) && simple);
         /* Its chat alone was given, and the owner has not turned it on: said, not left blank. */
-        $('chat-off').hidden = !(noTerminal() && !wanted);
-        if (noTerminal()) { $('room').setAttribute('data-chat', ''); keysForChat(); say(wanted ? 'chat' : 'chat off', wanted ? 'live' : 'waiting'); }
+        const partsUnknown = MEMBER_PAGE && !partsKnown;
+        $('chat-off').hidden = partsUnknown || !(noTerminal() && !wanted);
+        if (noTerminal() && !partsUnknown) { $('room').setAttribute('data-chat', ''); keysForChat(); say(wanted ? 'chat' : 'chat off', wanted ? 'live' : 'waiting'); }
         /* The bar's dictation types into the terminal: not while the chat is in front, which has its own. */
         if ((wanted || offer) && simple && stopListening) stopVoice();
         paintSimple();
@@ -6006,7 +6030,8 @@
     async function decideTether(id, decision, after, args) {
         $(asErrId()).hidden = true;
         try { await post(`${API}/tether/decide`, { id, decision, ...(args ? { args } : {}) }); }
-        catch (error) { sayAsErr(error); }
+        /* Refused (#510: a member's Send that did nothing): said where it was tapped -- a chat, a room -- never silence. */
+        catch (error) { if (after && after !== repaintAsset) flash(error.message, undefined, 6000); else sayAsErr(error); }
         if (after) await after(); else await repaintAsset();
     }
     /* Every call waiting for the owner, on one surface. `withWho`: name who asks. */
@@ -12015,13 +12040,13 @@
     let flashTimer = null;
     /* A word said for a moment; with `action`, a small menu: what was selected
        is offered for what it is, and stays a little longer. */
-    const flash = (text, action) => {
+    const flash = (text, action, ms) => {
         $('flash-text').textContent = text;
         $('flash-act').hidden = !action;
         if (action) { $('flash-act').textContent = action.label; $('flash-act').onclick = () => { $('flash').hidden = true; action.run(); }; }
         $('flash').dataset.menu = String(Boolean(action));
         $('flash').hidden = false;
-        clearTimeout(flashTimer); flashTimer = setTimeout(() => { $('flash').hidden = true; }, action ? 7000 : 1800);
+        clearTimeout(flashTimer); flashTimer = setTimeout(() => { $('flash').hidden = true; }, ms ?? (action ? 7000 : 1800));
     };
     /* WHAT A SELECTION IS, when it is one thing: a web address, or a file.
        Nothing is ever opened by itself; the button says where it leads.

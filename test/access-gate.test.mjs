@@ -440,3 +440,32 @@ test('who has access, by its owner: the route asks mayChgrp and mayEdit -- never
     assert.equal((await put('group', { group: 'fam', level: 'read' })).status, 200);
     assert.equal((await put('group', { group: 'fam', level: 'write' })).status, 200, 'its access group\'s level');
 });
+
+/* ---------- #510: a member's own things, used from its page ---------- */
+test('a call waiting for a person (Tether) is decided by the owner of its conversation or of the access it uses -- through the one gate; nobody else', () => {
+    const line = MEMBER_ROUTES.find(([m, r]) => m === 'POST' && r.test('/api/tether/decide'));
+    assert.ok(line, 'a member\'s route');
+    const waiting = { 'q-1': { id: 'q-1', agent: { id: 'conversation:den' }, target: { id: 'slack' }, verb: 'mail.send' }, 'q-2': { id: 'q-2', agent: { id: 'conversation:den' }, verb: 'lease' } };
+    const ctx = { approval: (id) => waiting[id] ?? null, tetherAsset: (id) => (id === 'slack' ? 'access:slack' : '') };
+    const targets = (body) => line[2](line[1].exec('/api/tether/decide'), body, ctx);
+    assert.deepEqual(targets({ id: 'q-1', decision: 'yes' }), [{ asset: '', letter: 'any', of: [{ asset: 'conversation:den', letter: 'own' }, { asset: 'access:slack', letter: 'own' }], why: 'Only the owner of this conversation, or of what it uses, decides this.' }]);
+    assert.deepEqual(targets({ id: 'q-2', decision: 'no' })[0].of, [{ asset: 'conversation:den', letter: 'own' }], 'an autonomy: its conversation\'s owner');
+    assert.equal(targets({ id: 'gone', decision: 'yes' })[0].letter, 'never', 'no longer waiting');
+    /* The gate: one of them is enough, each asked of the one decision. */
+    const owns = (who) => (t) => (who === 'conv' ? t.asset === 'conversation:den' : who === 'access' ? t.asset === 'access:slack' : false) && t.letter === 'own';
+    assert.equal(gate(targets({ id: 'q-1', decision: 'yes' }), owns('conv')).ok, true, 'its conversation\'s owner');
+    assert.equal(gate(targets({ id: 'q-1', decision: 'yes' }), owns('access')).ok, true, 'the owner of the access it uses');
+    const no = gate(targets({ id: 'q-1', decision: 'yes' }), owns('nobody'));
+    assert.equal(no.ok, false); assert.match(no.why, /owner of this conversation/);
+});
+
+test('dictation for a member: whether it is there, for anyone; a phrase, for a conversation it may write in (?c=)', async (t) => {
+    const b = await bench2(t);
+    assert.equal((await b.as(KID, '/api/voice')).status, 200, 'is it there');
+    const phrase = (q) => b.as(KID, `/api/voice${q}`, { body: {} });
+    assert.equal((await phrase('')).status, 403, 'no conversation named');
+    assert.match((await (await phrase('?c=family')).json()).error, /Not shared with you/, 'one it may not write in: the gate');
+    await b.give(KID, 'family', 'write');
+    /* Past the gate: the handler's own word (a JSON body is no recording). */
+    assert.match((await (await phrase('?c=family')).json()).error, /does not come from this site/);
+});

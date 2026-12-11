@@ -388,6 +388,9 @@ export class Tethers {
         return this.#keeper.console(String(target ?? ''), by, onEvent);
     }
 
+    /* A call waiting for a person, by its id (#510: who may decide it is asked of the one gate): { agent, target, verb } or null. */
+    waiting(id) { const q = (this.#keeper.approvals?.() ?? []).find((x) => x.id === id); return q ? { id: q.id, agent: q.agent, target: q.target, verb: q.verb } : null; }
+
     /* The store behind it, for the Assets page to create/give/remove targets. */
     store() { return this.#keeper.store; }
 

@@ -56,7 +56,7 @@ export const tmuxOf = (name) => `${process.env.FAKE_TMUX_PREFIX ?? 'e2e-'}clv-${
 /* Starts everything; `t.after` takes it all down, tmux servers included. */
 /* `tools`: other tools than the two plain shells (the pictures of the site are
    taken on this bench, with the names a reader knows). */
-export async function bench(t, { stopDelayMs = 60_000, launchSeconds = '1', microphone, mailReader, tools, answerFetcher, alertSend, serverRoomMs, historyEveryMs, tetherTargets, tetherConnectors, sshProbe } = {}) {
+export async function bench(t, { stopDelayMs = 60_000, launchSeconds = '1', microphone, mailReader, tools, answerFetcher, alertSend, serverRoomMs, historyEveryMs, tetherTargets, tetherConnectors, sshProbe, operators, members } = {}) {
     const dir = mkdtempSync(join(tmpdir(), 'clv-e2e-'));
     /* A speech-to-text engine that hears the same sentence whatever it is sent. */
     /* `engineKeys`: the authorization each request carried (Settings' key reaches the engine, and only it). */
@@ -98,7 +98,11 @@ export async function bench(t, { stopDelayMs = 60_000, launchSeconds = '1', micr
         const targets = Object.fromEntries(tetherTargets.map((x) => [x.id, { secrets: {}, config: {}, grants: {}, created: new Date().toISOString(), ...x }]));
         writeFileSync(join(dir, 'data', 'tether', 'state.json'), JSON.stringify({ v: 1, targets, stopped: {} }));
     }
+    /* `operators`: accounts (an authenticating proxy in front: the page sends x-forwarded-email); `members`: those of them
+       made members (people.json, as the page writes it). */
+    if (members) writeFileSync(join(dir, 'data', 'people.json'), JSON.stringify({ admins: operators.filter((o) => !members.includes(o)), members }));
     const server = await startHome({
+        ...(operators ? { operators } : {}),
         port: 0, dataDir: join(dir, 'data'), tools: tools ? readTools(JSON.stringify(tools)) : TOOLS, stopDelayMs, mailReader, gitLocalRemotes: true, gitSsh,
         /* A test machine may have little free disk: no reserve beyond the cap. */
         gitReserveBytes: 0,
@@ -145,8 +149,8 @@ export async function bench(t, { stopDelayMs = 60_000, launchSeconds = '1', micr
     /* `locale`: the language the browser says it reads (a French device: 'fr-FR'). */
     /* `chapters`: what this tab opened before, among the folding chapters (all are folded at first):
        by default the ones most tests work in, kept open as a person who uses them would. `{}`: a new device. */
-    async function person({ phone = false, at = '/', context: given, locale, chapters = { general: true, machine: true, access: true } } = {}) {
-        const context = given ?? await browser.newContext({ ...(microphone ? { viewport: { width: 1200, height: 760 }, permissions: ['microphone'] } : phone ? { viewport: { width: 390, height: 780 }, isMobile: true, hasTouch: true } : { viewport: { width: 1200, height: 760 }, acceptDownloads: true }), ...(locale ? { locale } : {}) });
+    async function person({ phone = false, at = '/', context: given, locale, as, chapters = { general: true, machine: true, access: true } } = {}) {
+        const context = given ?? await browser.newContext({ ...(microphone ? { viewport: { width: 1200, height: 760 }, permissions: ['microphone'] } : phone ? { viewport: { width: 390, height: 780 }, isMobile: true, hasTouch: true } : { viewport: { width: 1200, height: 760 }, acceptDownloads: true }), ...(locale ? { locale } : {}), ...(as ? { extraHTTPHeaders: { 'x-forwarded-email': as } } : {}) });
         contexts.push(context);
         await context.addInitScript((open) => { try { if (sessionStorage.getItem('clavarium-chapters') === null) sessionStorage.setItem('clavarium-chapters', open); if (localStorage.getItem('clavarium-list') === null) localStorage.setItem('clavarium-list', 'open'); if (localStorage.getItem('clavarium-list-pin') === null) localStorage.setItem('clavarium-list-pin', 'on'); } catch { /* an opaque page */ } }, JSON.stringify(chapters));
         const page = await context.newPage();
