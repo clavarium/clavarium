@@ -29,6 +29,7 @@ export function newPassword() {
     return [...randomBytes(24)].map((b) => set[b % set.length]).join('').replace(/(.{6})(?=.)/g, '$1-');
 }
 
+const LANGS = ['fr', 'en', 'device'];
 export class Operators {
     #host; #store; #alerts; #now; #list; #said = new Map();
     /* `initial`: the operators the server was started with (--operators), until the host says. */
@@ -38,9 +39,20 @@ export class Operators {
     }
     /* Those who may come in now: for the gate. */
     allowed() { return this.#list.filter((o) => o.enabled).map((o) => o.email); }
+    /* ITS PAGE'S LANGUAGE (#515): 'fr', 'en', 'device' (its device's), or none -- the server's. Kept with the account. */
+    langOf(email) { const l = (this.#store.get('langs') ?? {})[String(email ?? '').trim().toLowerCase()]; return LANGS.includes(l) ? l : null; }
+    setLang(email, lang) {
+        const e = this.#email(email);
+        if (!this.#list.some((o) => o.email === e)) throw new Refusal(404, 'No such account.');
+        if (lang !== '' && !LANGS.includes(lang)) throw new Refusal(400, `A language is one of: ${LANGS.join(', ')} (or none: the server's).`);
+        const langs = { ...(this.#store.get('langs') ?? {}) }; delete langs.name;
+        if (lang) langs[e] = lang; else delete langs[e];
+        this.#store.put({ name: 'langs', ...langs });
+        return { email: e, lang: lang || null };
+    }
     list() {
         const locks = this.#store.get('locks') ?? {};
-        return this.#list.map((o) => ({ ...o, locked: locks[o.email]?.until && new Date(locks[o.email].until) > this.#now() ? locks[o.email].until : null }));
+        return this.#list.map((o) => ({ ...o, lang: this.langOf(o.email), locked: locks[o.email]?.until && new Date(locks[o.email].until) > this.#now() ? locks[o.email].until : null }));
     }
     async refresh() {
         const r = await this.#host(['operator', 'list']);

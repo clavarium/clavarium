@@ -1291,7 +1291,7 @@
        a sheet the owner has open is not shut under their fingers. */
     function enter(keepSheets = false) {
         /* Dictation says which conversation it is for (#510: a member's phrase is for one it may write in). */
-        document.documentElement.dataset.conversation = current;
+        document.documentElement.dataset.conversation = current; delete document.documentElement.dataset.room;
         if (welcoming) return;
         const c = conversations.find((x) => x.name === current);
         $('name').textContent = (c ? shownName(c) : current) || uiSaid('set-no-conv', 'No conversation');
@@ -2606,6 +2606,8 @@
         $('mic').hidden = $('auto').hidden = !voiceOn;
         keysForChat();
         if (thread) thread.voice = chatVoice();
+        /* A room's chat too (#515): opened before the answer came, it gets its microphone now. */
+        try { if (salonThread) salonThread.voice = chatVoice(); } catch { /* not set up yet */ }
     }
     /* The chat alone: no row of keys at all; its dictation is the chat's own button. */
     function keysForChat() { if (noTerminal()) $('keys').hidden = true; }
@@ -2832,7 +2834,7 @@
         form.append(fields);
         fields.append(field(uiSaid('set-auto-branches', 'Branches it may send to by itself (one per line or comma, "try/*" allowed). Empty: never.'), branches), hint,
             field(uiSaid('set-auto-quiet', 'Quiet delay, in seconds'), quiet), field(uiSaid('set-auto-hour', 'Sendings an hour, at most (0: no cap)'), perHour),
-            check(uiSaid('set-auto-create', 'It may create a branch the remote does not have'), create), check(uiSaid('set-auto-checks', 'Only after the checks passed in its machine'), checks), unknown, shared, asking, actions);
+            check(uiSaid('set-auto-create', 'It may create a branch the remote does not have'), create), check(uiSaid('set-auto-checks', 'After its checks pass, if any are set'), checks), unknown, shared, asking, actions);
         box.append(summary, form);
         const fill = (about) => {
             const s = about.settings;
@@ -4268,7 +4270,8 @@
     /* `choice`: what the person kept of an autonomy's card ({ lines, minutes }, Parley's lease), sent with yes. A `lease-stop:<id>`: its banner's Stop. */
     const tetherAct = (id, after, choice) => {
         const stop = /^lease-stop:(.+)$/.exec(String(id));
-        if (stop) { void post(`${API}/tether/lease-stop`, { id: stop[1] }).catch(sayAsErr).then(() => after?.()); return true; }
+        /* Refused (#515): said where it was tapped, never silence. */
+        if (stop) { void post(`${API}/tether/lease-stop`, { id: stop[1] }).catch((error) => flash(error.message, undefined, 6000)).then(() => after?.()); return true; }
         const m = /^(allow|deny|always):(.+)$/.exec(String(id)); if (!m) return false; void decideTether(m[2], DECISION[m[1]], after, m[1] === 'allow' ? choice : undefined); return true;
     };
     const COMMIT = /^commit:([a-z0-9][a-z0-9-]*)\.([0-9a-f]{7,40})$/;
@@ -7601,7 +7604,7 @@
         const rows = ['person', 'ai', 'box'].map((k) => { const of = r.members.filter((m) => m.kind === k); if (!of.length) return null; const row = el('div', 'salon-members-row'); row.append(el('span', 'hint', k === 'person' ? uiSaid('set-room-people', 'People') : k === 'ai' ? uiSaid('set-room-ais-of', 'AIs') : uiSaid('set-room-boxes-of', 'Boxes')), ...of.map((m) => { const x = el('span', 'salon-member'); x.append(memberChips([m], 1), document.createTextNode(m.name)); if (m.host) x.append(el('span', 'salon-host', uiSaid('set-room-host-mark', 'host'))); return x; })); return row; }).filter(Boolean);
         $('salon-members').replaceChildren(...rows);
     }
-    function salonLeft() { salonThread?.destroy(); salonThread = null; salonId = ''; }
+    function salonLeft() { salonThread?.destroy(); salonThread = null; salonId = ''; delete document.documentElement.dataset.room; }
     /* `step`: picked by the owner (the list, the deck): as a conversation picked, the list folds. */
     async function openSalon(id, push = true, { step = false } = {}) {
         if (DEVICE) return;
@@ -7625,6 +7628,8 @@
         if (step && place === 'conversations' && current) select('');
         enterPlace('salon', push);
         salonLeft(); salonId = id;
+        /* Dictation in it says so (#515: a member's phrase is for a room it may post in). */
+        document.documentElement.dataset.room = id;
         /* Its address names it: a reload, Back and Forward find it again. */
         remember();
         /* The list marks this room, and no conversation, at once. */
@@ -8876,6 +8881,18 @@
                 });
                 acts.append(role);
             } else name.append(el('small', '', o.role === 'member' ? uiSaid('set-role-member', 'Member') : uiSaid('set-role-admin', 'Administrator')));
+            /* ITS PAGE'S LANGUAGE (#515): chosen here for any account; the server's when none. */
+            {
+                const lang = langPick(o.lang ?? '', `Language of ${o.email}`);
+                lang.classList.add('op-lang');
+                lang.addEventListener('change', async () => {
+                    $('operators-error').hidden = true;
+                    try { await post(`${API}/operators/${encodeURIComponent(o.email)}/lang`, { lang: lang.value }); if (o.email === got.me) { location.reload(); return; } }
+                    catch (error) { $('operators-error').textContent = error.message; $('operators-error').hidden = false; }
+                    await paintOperators();
+                });
+                acts.append(lang);
+            }
             acts.append(...buttons.map(([verb, label]) => { const b = el('button', '', label); b.type = 'button'; b.dataset.act = verb; b.addEventListener('click', () => void act([o.email, verb])); return b; }));
             row.append(name, acts);
             rows.append(row);
@@ -9303,6 +9320,20 @@
     /* A MEMBER'S SETTINGS (#431): only what concerns it -- this screen of its own (theme, text, sounds); the
        server's chapters are the administrators' (and refused to it by the server anyway). */
     const MEMBER_CHAPTERS = new Set(['settings-ch-screen']);
+    /* THE LANGUAGE OF ONE'S PAGE (#515): a choice of the account, kept by the server -- the server's when none. */
+    function langPick(value, aria) {
+        const sel = el('select'); sel.setAttribute('aria-label', aria);
+        for (const [v, l] of [['', uiSaid('set-lang-server', 'Like the server')], ['fr', 'Français'], ['en', 'English'], ['device', uiSaid('set-lang-this-device', 'Like this device')]]) { const o = el('option', '', l); o.value = v; sel.append(o); }
+        sel.value = value;
+        return sel;
+    }
+    if (!DEVICE && document.getElementById('me-lang-slot')) void getJson('/me/lang', null).then((got) => {
+        /* No accounts (this machine only): the server's own setting says it all. */
+        if (!got?.accounts) return;
+        const sel = langPick(got.lang ?? '', uiSaid('set-lang-mine', 'Language of my page')); sel.id = 'me-lang';
+        sel.addEventListener('change', async () => { try { await post(`${API}/me/lang`, { lang: sel.value }); location.reload(); } catch (error) { flash(error.message, undefined, 6000); } });
+        $('me-lang-slot').replaceChildren(sel); $('me-lang-row').hidden = false;
+    });
     if (MEMBER_PAGE) for (const d of document.querySelectorAll('#settings details.chapter')) if (!MEMBER_CHAPTERS.has(d.id)) d.hidden = true;
     /* Of its own conversation's settings: its name and tool, its machine, its health. */
     const MEMBER_PANEL = new Set(['chapter-general', 'chapter-machine', 'chapter-health', 'chapter-access']);
@@ -11265,7 +11296,7 @@
         const where = result.machine ? ` (machine of ${result.machine})` : '';
         state.textContent = result.status === 'passed' ? `Checks passed in the agent's machine${where}.`
             : result.status === 'failed' ? `Checks FAILED in the agent's machine${where}.`
-                : result.status === 'none' ? 'Nothing was checked: no pre-push hook, no check command.' : 'The checks could not run.';
+                : result.status === 'none' ? uiSaid('gv-checks-none', 'No checks set: sent without them.') : 'The checks could not run.';
         if (result.status === 'passed' || result.status === 'failed') state.className = result.status;
         /* Said again in the numbers line and on the tab: the checks at a glance. */
         $('gitview-n-checks').textContent = result.status === 'passed' ? '\u2713' : result.status === 'failed' ? '\u2717' : '';
@@ -15376,11 +15407,11 @@
             catch (error) { $('panel-error').textContent = error.message; $('panel-error').hidden = false; }
         });
     }
-    /* ITS WATCHDOG (server/watchdog.mjs): Off, 30 min, 1 h (the default), 2 h, or minutes of its own. */
-    const DOG_CHOICES = [30, 60, 120];
+    /* ITS WATCHDOG (server/watchdog.mjs): Off, 15 min (the default, #512), 30 min, 1 h, or minutes of its own. */
+    const DOG_CHOICES = [15, 30, 60];
     function paintWatchdog(here) {
         const on = here?.watchdog?.on !== false;
-        const min = Number.isInteger(here?.watchdog?.delayMin) ? here.watchdog.delayMin : 60;
+        const min = Number.isInteger(here?.watchdog?.delayMin) ? here.watchdog.delayMin : 15;
         const custom = on && !DOG_CHOICES.includes(min);
         if ($('m-dog').dataset.of !== (here?.name ?? '')) { $('m-dog').dataset.of = here?.name ?? ''; $('m-dog').dataset.custom = 'false'; }
         const choosing = $('m-dog').dataset.custom === 'true';
@@ -15400,7 +15431,7 @@
         b.addEventListener('click', () => {
             const m = b.dataset.min;
             $('m-dog').dataset.custom = String(m === 'custom');
-            if (m === 'custom') { paintWatchdog({ ...conversations.find((x) => x.name === current), watchdog: { on: true, delayMin: Number($('m-dog-min').value) || 60 } }); $('m-dog-min').focus(); return; }
+            if (m === 'custom') { paintWatchdog({ ...conversations.find((x) => x.name === current), watchdog: { on: true, delayMin: Number($('m-dog-min').value) || 15 } }); $('m-dog-min').focus(); return; }
             void setWatchdog(m === '0' ? { on: false } : { on: true, delayMin: Number(m) });
         });
     }

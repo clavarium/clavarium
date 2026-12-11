@@ -242,6 +242,10 @@ function memberContext({ email, ownership, people, resources, rooms, binders, te
         approval: (id) => { try { return tethers?.waiting?.(String(id ?? '')) ?? null; } catch { return null; } },
         /* The conversation an address names (?c=). */
         conversationAsked: () => String(query.get('c') ?? ''),
+        /* The room an address names (?room=): dictation said in it (#515). */
+        roomAsked: () => String(query.get('room') ?? ''),
+        /* An autonomy running (Tether's lease), by its id: who holds it, and what it uses (#515). */
+        lease: (id) => { try { return tethers?.lease?.(String(id ?? '')) ?? null; } catch { return null; } },
         recordOwners: (id) => (record(id)?.record?.owners ?? []).filter((o) => String(o).startsWith('conversation:')),
         /* Files: a conversation's work folder (its terminal), else the folder, repository or mailbox named. */
         filesTargets: (letter) => (query.get('r') === 'work' ? [{ asset: `conversation:${query.get('c') ?? ''}`, letter: 'x' }] : [{ asset: resourceAsset(query.get('r') ?? ''), letter: letter === 'w' && resources?.get?.(query.get('r') ?? '')?.type === 'mailbox' ? 'never' : letter, why: 'A mailbox is a copy of the mail: nothing can be added to it here.' }]),
@@ -950,7 +954,7 @@ export async function startHome({ port, host, dataDir, mntDir = dataDir, gitRese
     const problemsSaid = new Map();
     /* ITS WATCHDOG (watchdog.mjs): mute or full for as long as its owner set, forced off then started, once;
        its AI told in its chat, its owner alerted with the report. */
-    const watchdog = new Watchdog({ conversations: all, store: new Store(`${dataDir}/watchdog.json`),
+    const watchdog = new Watchdog({ conversations: all, store: new Store(`${dataDir}/watchdog.json`), actedAt: (name) => all.machineActedAt(name),
         act: async (name) => {
             events.add({ kind: 'machine', text: `Machine of ${name}: mute or full for too long, forced off and started by its watchdog`, conversation: name });
             const forced = await all.machineAction(name, 'force', { wait: true });

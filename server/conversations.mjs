@@ -97,7 +97,7 @@ const STEP_WORDS = Object.freeze({ polite: 'polite stop', force: 'forced stop', 
 const KIND_DOING = Object.freeze({ start: 'starting', stop: 'stopping', restart: 'restarting', sleep: 'going to sleep', force: 'being forced off', resize: 'being resized', move: 'moving to a shared machine', tool: 'changing its AI' });
 /* THE WATCHDOG of a machine (watchdog.mjs), as its owner set it: on, with how long it may stay mute or
    full before it is forced off and started again. The defaults, and what may be chosen (minutes). */
-export const WATCHDOG_DELAY_MIN = 60;
+export const WATCHDOG_DELAY_MIN = 15;
 export const WATCHDOG_MIN = 10;
 export const WATCHDOG_MAX = 24 * 60;
 const KIND_WORDS = Object.freeze({ start: ['Started', 'Not started'], stop: ['Stopped', 'Not stopped'], restart: ['Restarted', 'Not restarted'], sleep: ['Asleep', 'Not asleep'], force: ['Stopped by force', 'Not stopped by force'], resize: ['Resized', 'Not resized'] });
@@ -124,6 +124,8 @@ export class Conversations {
        sleep, a resize, a force stop. A second one is refused while it runs; Force stop ends it and
        takes its place. */
     #acts = new Map();
+    /* When an action on each machine last began or ended (#512: the watchdog never takes it for its own). */
+    #actedAt = new Map();
     /* Set by the server: an action's outcome, in words -- written in the journal (events.mjs), and
        said in its chat when `chat` (a restart says it already, through `renewed`). */
     machineSaid = () => {};
@@ -2245,15 +2247,18 @@ export class Conversations {
         act.done = new Promise((r) => { finish = r; });
         act.finish = finish;
         this.#acts.set(name, act);
+        this.#actedAt.set(name, Date.now());
         return act;
     }
+    /* Infinity while an action runs on its machine; else when the last one began or ended (ms), 0 if none. */
+    machineActedAt(name) { return this.#acts.has(name) ? Infinity : this.#actedAt.get(name) ?? 0; }
     /* Refused while another action runs: which one, since when, and what can be done. */
     #busy(name) {
         const act = this.#acts.get(name);
         const s = act ? Math.max(0, Math.round((Date.now() - Date.parse(act.since)) / 1000)) : 0;
         return new Refusal(409, `Its machine is busy: ${KIND_DOING[act?.kind] ?? 'another action'} for ${s} s. Wait, or force it off.`, { retry: true });
     }
-    #give(name, act) { if (this.#acts.get(name) === act) this.#acts.delete(name); act.finish(); }
+    #give(name, act) { if (this.#acts.get(name) === act) { this.#acts.delete(name); this.#actedAt.set(name, Date.now()); } act.finish(); }
     /* The steps the page shows, in order: done, running, to come (`todo`). */
     #plan(name, act, ids) {
         act.steps = ids.map((id) => ({ id, state: 'todo' }));

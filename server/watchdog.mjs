@@ -12,9 +12,16 @@
  *   - NEVER A LOOP: not again on the same machine within AGAIN_MS, nor before it was seen well once
  *     since. Stuck again within that time: its owner is told, once, and nothing else is done.
  *   - A machine that is starting, being restarted or moved is not judged (health says it busy).
+ *   - #512: NEVER IN SOMEONE ELSE'S PLACE. An action on its machine (its owner's from the page, its AI's,
+ *     a force) running now keeps the watchdog off, and one done since the trouble began starts the count
+ *     again from it: what the owner restarted is never told as "restarted automatically".
+ *   - #512: NOT WHEN THE HOST IS THE TROUBLE. Mute while no other machine of this server answered for
+ *     HOST_QUIET_MS (the host short of memory or processor): held, restarted once another answers again --
+ *     a restart then would only add to the load. Alone on the host: nothing to compare, it acts.
  */
 export const FULL_PERCENT = 5;
 export const AGAIN_MS = 6 * 3600_000;
+export const HOST_QUIET_MS = 10 * 60_000;
 
 /* "1 h", "30 min", "1 h 30". */
 export function delayWords(minutes) {
@@ -33,14 +40,17 @@ export function lookOf(record) {
 }
 
 export class Watchdog {
-    #conversations; #store; #act; #tell; #alert; #now; #trouble = new Map(); #acting = new Set();
+    #conversations; #store; #act; #tell; #alert; #now; #actedAt; #trouble = new Map(); #acting = new Set();
+    /* Each machine seen running: when it last answered (to tell a stuck machine from a stuck host). */
+    #answered = new Map();
 
     /* `conversations`: get(name), watchdog(name). `store`: the last time each machine was restarted
        (kept across a restart of this server, so that it never loops). `act(name)`: forced off then
        started, resolves with { ok, said }. `tell(name, text, started)`: its chat, read by its AI.
-       `alert(payload)`: its owner's alerts. */
-    constructor({ conversations, store, act, tell = () => {}, alert = () => {}, now = () => Date.now() }) {
-        this.#conversations = conversations; this.#store = store; this.#act = act; this.#tell = tell; this.#alert = alert; this.#now = now;
+       `alert(payload)`: its owner's alerts. `actedAt(name)`: when an action on its machine last began or
+       ended (ms), Infinity while one runs, 0 if none (conversations.mjs, machineActedAt). */
+    constructor({ conversations, store, act, tell = () => {}, alert = () => {}, now = () => Date.now(), actedAt = () => 0 }) {
+        this.#conversations = conversations; this.#store = store; this.#act = act; this.#tell = tell; this.#alert = alert; this.#now = now; this.#actedAt = actedAt;
     }
 
     /* What is known of one machine: since when it is mute or full, its last restart by the watchdog. */
@@ -49,11 +59,20 @@ export class Watchdog {
         const last = this.#store.get(name);
         return { trouble: t ? { kind: t.kind, since: new Date(t.since).toISOString() } : null, last: last ? { at: last.at, ok: last.ok, why: last.why } : null, acting: this.#acting.has(name) };
     }
-    forget(name) { this.#trouble.delete(name); this.#store.remove?.(name); }
+    forget(name) { this.#trouble.delete(name); this.#answered.delete(name); this.#store.remove?.(name); }
+    /* Did another machine of this host answer lately? Alone on the host: yes (nothing says the host is stuck). */
+    #hostAnswers(name, now) {
+        const others = [...this.#answered].filter(([n]) => n !== name);
+        return !others.length || others.some(([, at]) => at !== null && now - at < HOST_QUIET_MS);
+    }
 
     /* One look of health.mjs. Resolves with what was done: null, 'watching', 'restarted', 'failed',
        'held' (stuck again too soon: said, not done). */
     async judged(name, record) {
+        if (record?.state === 'Running' && !record.busy) {
+            if (record.answering === true) this.#answered.set(name, this.#now());
+            else if (!this.#answered.has(name)) this.#answered.set(name, null);
+        } else if (record && !record.busy) this.#answered.delete(name);
         const c = this.#conversations.get(name);
         const set = c ? this.#conversations.watchdog(name) : null;
         const look = lookOf(record);
@@ -69,7 +88,11 @@ export class Watchdog {
         const t = this.#trouble.get(name) ?? { since: now, kind: look, full: false };
         t.kind = look; t.full ||= look === 'full';
         this.#trouble.set(name, t);
+        /* Someone acted on it since the trouble began (or acts now): counted from that action. */
+        const acted = Number(this.#actedAt(name)) || 0;
+        if (acted > t.since) t.since = Math.min(now, acted);
         if (now - t.since < set.delayMin * 60_000) return 'watching';
+        if (look === 'mute' && !this.#hostAnswers(name, now)) return 'host-busy';
         const last = this.#store.get(name);
         if (last && (now - Date.parse(last.at) < AGAIN_MS || !last.wellSince)) {
             if (last.held) return null;
@@ -89,7 +112,7 @@ export class Watchdog {
             const report = await Promise.resolve(this.#act(name)).catch((error) => ({ ok: false, said: String(error?.message ?? error) }));
             const when = hhmm(this.#now());
             const head = t.kind === 'mute' ? `Your machine did not answer for ${delayWords(set.delayMin)}${t.full ? ' (memory full)' : ''}` : `Your machine's memory stayed full for ${delayWords(set.delayMin)}`;
-            const text = report?.ok ? `${head}: it was restarted automatically at ${when}.` : `${head}: it was forced off at ${when} but did not start again. ${report?.said ?? ''}`.trim();
+            const text = report?.ok ? `${head}: its watchdog forced it off and started it again at ${when}.` : `${head}: its watchdog forced it off at ${when} but it did not start again. ${report?.said ?? ''}`.trim();
             this.#store.put({ name, at: new Date(at).toISOString(), why, ok: Boolean(report?.ok) });
             try { this.#tell(name, text, Boolean(report?.ok)); } catch { /* its chat may be off */ }
             this.#alert({ title: report?.ok ? `${name}: restarted by its watchdog` : `${name}: its watchdog could not restart it`, body: `${text}${report?.said ? ` ${report.said}` : ''}`.slice(0, 200), url: `/?c=${encodeURIComponent(name)}&open=settings` });

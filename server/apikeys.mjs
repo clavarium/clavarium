@@ -151,6 +151,7 @@ import { Grants, apiKeySubject } from './grants.mjs';
 import { binderTargets, gate } from './access.mjs';
 import { isConversationName } from './names.mjs';
 import { masked, lookOf } from './rooms.mjs';
+import { PROFILE_MAX_S } from './profile.mjs';
 
 export const KEY_PREFIX = 'clv_';
 export const DEFAULT_DAYS = 90;
@@ -598,8 +599,8 @@ export const LOAD_TOOL = {
 export const PROFILE_TOOL = {
     name: 'clavarium_profile',
     title: 'What holds this Clavarium',
-    description: 'Read-only: this server sampled by its own profiler for a few seconds (2 to 30, 10 by default): the functions that took the most time themselves (self) and with what they called (total), idle, garbage collection, processor time. Waits that long.',
-    inputSchema: { type: 'object', properties: { seconds: { type: 'integer', minimum: 2, maximum: 30 } }, additionalProperties: false },
+    description: 'Read-only: this server sampled by its own profiler for a few seconds (2 to 20, 10 by default): the functions that took the most time themselves (self) and with what they called (total), idle, garbage collection, processor time. Waits that long.',
+    inputSchema: { type: 'object', properties: { seconds: { type: 'integer', minimum: 2, maximum: PROFILE_MAX_S } }, additionalProperties: false },
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: false, openWorldHint: false },
 };
 export const LOGS_TOOL = {

@@ -723,6 +723,10 @@ export class GitKeeper {
         /* Only branches the remote has, unless the owner allowed this
            conversation to make them: asked again under the lock by the send. */
         if (!remoteTip && !s.create) return once('create', { what: `Not sent: ${b} does not exist on the remote, and ${conversation} may not create branches by itself.`, ai: `${plain(b)} was not sent: it does not exist on the remote, and only the owner can make it` }), false;
+        /* #520: NO CHECK SET (no pre-push hook, no check command) does not block: a repository just cloned,
+           often not its owner's, has none. Sent, and said once per repository how to add one. A check that is
+           set and fails still refuses. */
+        let unchecked = false;
         if (s.checks) {
             /* Said once per commit (#430): what is not online yet, and why -- the agent and its owner see the
                true state instead of guessing; what comes meanwhile goes at the next turn. */
@@ -731,10 +735,12 @@ export class GitKeeper {
                 this.#say(name, [conversation], { kind: 'checking', text: `Not online yet: ${name} → ${b} (${tip.id.slice(0, 7)}) is being checked before it is sent; commits made meanwhile go next.`, topic: 'Checking', brief: b });
             }
             const checks = await this.#check(name, { head: tip.id, branch: b, target: b, remoteTip }, conversation);
-            if (checks.status !== 'passed') {
+            if (checks.status === 'none') unchecked = true;
+            else if (checks.status === 'passed' || checks.status === 'failed') { if (this.#record(name).noChecksSaid) this.#patch(name, { noChecksSaid: undefined }); }
+            if (checks.status !== 'passed' && checks.status !== 'none') {
                 /* Its machine did not run them: tried again later, when it may. */
                 if (checks.status !== 'unavailable') held.done.set(b, tip.id);
-                const why = checks.status === 'failed' ? `the checks failed in the machine of ${conversation}` : checks.status === 'none' ? 'automatic sending needs passing checks, and none is set (no pre-push hook, no check command)' : `the checks could not run: the machine of ${conversation} does not run`;
+                const why = checks.status === 'failed' ? `the checks failed in the machine of ${conversation}` : `the checks could not run: the machine of ${conversation} does not run`;
                 /* On a failure the agent is given the END OF THE CHECK OUTPUT, not only
                    that it failed: it is the one that can fix it, and guessing without the
                    output wastes its time. */
@@ -742,7 +748,7 @@ export class GitKeeper {
                 return once(`checks-${checks.status}`, { what: `Not sent: ${why}.`, tell: true, ...(checks.status === 'failed' ? { ai: `the checks failed for ${plain(b)}, it was not sent${tail ? `. The end of the output:\n\n${tail}` : ''}` } : {}) }), false;
             }
         }
-        const checked = s.checks ? 'checks passed' : 'no checks asked for';
+        const checked = !s.checks ? 'no checks asked for' : unchecked ? 'no checks set' : 'checks passed';
         try {
             /* auto: no owner was shown a remote tip; the remote's tip of the
                moment is the lease, and "has it all" the guard. */
@@ -753,10 +759,15 @@ export class GitKeeper {
             held.done.set(b, tip.id); held.said.delete(b); held.retry.delete(b);
             if (sent.already) { this.#log(name, { branch: b, head: tip.id, conversation, ok: true, what: `Already on the remote: ${b}.` }, { sent: true, by: conversation }); return true; }
             this.#log(name, { branch: b, head: tip.id, conversation, ok: true, what: `Sent automatically for ${conversation}: ${sent.commits} commit(s) to ${sent.branch}${sent.made ? ' (a new branch)' : ''}, ${checked}.${sent.note ? ` ${sent.note}` : ''}` }, { sent: true, by: conversation });
-            if (alert) this.#tell(`${name}: sent to ${sent.branch}`, `${sent.commits} commit(s), automatically for ${conversation}, ${checked}.`);
+            /* Without checks (#520): said once per repository, to its owner, its agent and in the chat. */
+            const warn = unchecked && !this.#record(name).noChecksSaid;
+            if (warn) this.#patch(name, { noChecksSaid: true });
+            const how = 'Add a check command (its Git page, Checks) or a pre-push hook to have them.';
+            if (warn) this.#tell(`${name}: sent without checks`, `No check is set for ${name}: ${sent.branch} went without. ${how}`);
+            else if (alert) this.#tell(`${name}: sent to ${sent.branch}`, `${sent.commits} commit(s), automatically for ${conversation}, ${checked}.`);
             /* Its agent knows it is online (#430): one line, it no longer has to guess or look. */
-            this.#toAgent(name, `${sent.branch} is online: ${commitsOf(sent.commits)} sent (${tip.id.slice(0, 7)}), ${checked}`, conversation);
-            this.#say(name, [conversation], { kind: 'sent', text: `Sent: ${name} → ${sent.branch}, ${commitsOf(sent.commits)}${sent.made ? ', a new branch' : ''}${s.checks ? '' : ', no checks'}.`, topic: 'Sent', brief: sent.branch, actions: seeCommits(name, sent.head, sent.base, sent.commits) });
+            this.#toAgent(name, `${sent.branch} is online: ${commitsOf(sent.commits)} sent (${tip.id.slice(0, 7)}), ${checked}${warn ? `; sent without checks: none is set for this repository (a check command in its Git page, or a pre-push hook, would run them)` : ''}`, conversation);
+            this.#say(name, [conversation], { kind: 'sent', text: `Sent: ${name} → ${sent.branch}, ${commitsOf(sent.commits)}${sent.made ? ', a new branch' : ''}${s.checks ? (unchecked ? ', no checks set' : '') : ', no checks'}.${warn ? ` No check is set for this repository: it went without. ${how}` : ''}`, topic: 'Sent', brief: sent.branch, actions: seeCommits(name, sent.head, sent.base, sent.commits) });
             return true;
         } catch (error) {
             const kind = error instanceof GitFailure ? error.kind : 'error';

@@ -469,3 +469,29 @@ test('dictation for a member: whether it is there, for anyone; a phrase, for a c
     /* Past the gate: the handler's own word (a JSON body is no recording). */
     assert.match((await (await phrase('?c=family')).json()).error, /does not come from this site/);
 });
+
+/* ---------- #515 ---------- */
+test('an autonomy stopped by the owner of the conversation that holds it, or of an access it uses -- the one gate; nobody else', () => {
+    const line = MEMBER_ROUTES.find(([m, r]) => m === 'POST' && r.test('/api/tether/lease-stop'));
+    assert.ok(line, 'a member\'s route');
+    const leases = { 'l-1': { id: 'l-1', agent: 'conversation:den', lines: [{ target: 'slack', actions: ['post'] }] } };
+    const ctx = { lease: (id) => leases[id] ?? null, tetherAsset: (id) => (id === 'slack' ? 'access:slack' : '') };
+    const targets = (body) => line[2](line[1].exec('/api/tether/lease-stop'), body, ctx);
+    assert.deepEqual(targets({ id: 'l-1' })[0].of, [{ asset: 'conversation:den', letter: 'own' }, { asset: 'access:slack', letter: 'own' }]);
+    assert.equal(targets({ id: 'gone' })[0].letter, 'never', 'no longer running');
+    assert.equal(targets({})[0].letter, 'never', 'every autonomy at once: an administrator\'s');
+    assert.equal(gate(targets({ id: 'l-1' }), (t) => t.asset === 'access:slack' && t.letter === 'own').ok, true);
+    const no = gate(targets({ id: 'l-1' }), () => false);
+    assert.equal(no.ok, false); assert.match(no.why, /owner of this conversation/);
+});
+
+test('dictation in a room: a member, for a room it may post in (?room=); not for one it may only read', async (t) => {
+    const b = await bench2(t);
+    const room = await (await b.as(ADMIN, '/api/rooms', { body: { name: 'Hall', conversations: ['family'], host: 'family' } })).json();
+    const phrase = () => b.as(KID, `/api/voice?room=${room.id}`, { body: {} });
+    assert.match((await (await phrase()).json()).error, /Not shared with you/, 'nothing given: the gate');
+    await b.as(ADMIN, `/api/assets/room/${room.id}/access`, { method: 'PUT', body: { subject: `person:${KID}`, level: 'read' } });
+    assert.match((await (await phrase()).json()).error, /Not shared with you/, 'read only: the gate');
+    await b.as(ADMIN, `/api/assets/room/${room.id}/access`, { method: 'PUT', body: { subject: `person:${KID}`, level: 'post' } });
+    assert.match((await (await phrase()).json()).error, /does not come from this site/, 'past the gate');
+});

@@ -46,9 +46,13 @@ export const MEMBER_ROUTES = Object.freeze([
     ['GET', /^\/api\/desktop$/, () => []],
     ['PUT', /^\/api\/desktop$/, () => []],
     ['GET', /^\/api\/talk\/words$/, () => []],
+    /* Its own page's language (#515): its own account's only -- nothing of anyone's. */
+    ['GET', /^\/api\/me\/lang$/, () => []],
+    ['POST', /^\/api\/me\/lang$/, () => []],
     /* DICTATION (#510): whether it is there, for anyone; a phrase made text, for the conversation it is said in (?c=): w on it. */
     ['GET', /^\/api\/voice$/, () => []],
-    ['POST', /^\/api\/voice$/, (h, b, ctx) => (ctx.conversationAsked?.() ? [{ asset: conv(ctx.conversationAsked()), letter: 'w' }] : never('Dictation is for a conversation: name it.'))],
+    ['POST', /^\/api\/voice$/, (h, b, ctx) => (ctx.roomAsked?.() ? [{ asset: `room:${ctx.roomAsked()}`, letter: 'w' }]
+        : ctx.conversationAsked?.() ? [{ asset: conv(ctx.conversationAsked()), letter: 'w' }] : never('Dictation is for a conversation or a room: name it.'))],
     /* A conversation: its chat read (r), written in (w); its health read. */
     ['GET', new RegExp(`^/api/conversations/${NAME}/talk$`), (h) => [{ asset: conv(h[1]), letter: 'r' }]],
     ['GET', new RegExp(`^/api/conversations/${NAME}/talk/search$`), (h) => [{ asset: conv(h[1]), letter: 'r' }]],
@@ -121,6 +125,16 @@ export const MEMBER_ROUTES = Object.freeze([
         const asset = q.target?.id ? ctx.tetherAsset(q.target.id) : '';
         const agent = String(q.agent?.id ?? '');
         return [{ asset: '', letter: 'any', of: [...(agent.startsWith('conversation:') ? [{ asset: agent, letter: 'own' }] : []), ...(asset ? [{ asset, letter: 'own' }] : [])], why: 'Only the owner of this conversation, or of what it uses, decides this.' }];
+    }, true],
+    /* AN AUTONOMY STOPPED (#515, its banner's Stop): as a call waiting is decided -- the owner of the conversation that
+       holds it, or of an access it uses. Every autonomy at once (no id): an administrator's. */
+    ['POST', /^\/api\/tether\/lease-stop$/, (h, b, ctx) => {
+        if (!b?.id) return never('Stopping every autonomy is for administrators.');
+        const l = ctx.lease?.(String(b.id));
+        if (!l) return never('This autonomy is no longer running.');
+        const agent = String(l.agent ?? '');
+        const assets = [...new Set((l.lines ?? []).map((x) => ctx.tetherAsset(String(x?.target ?? ''))).filter(Boolean))];
+        return [{ asset: '', letter: 'any', of: [...(agent.startsWith('conversation:') ? [{ asset: agent, letter: 'own' }] : []), ...assets.map((a) => ({ asset: a, letter: 'own' }))], why: 'Only the owner of this conversation, or of what it uses, stops this.' }];
     }, true],
     ['POST', /^\/api\/tether\/remove-target$/, (h, b, ctx) => [{ asset: ctx.tetherAsset(b?.target), letter: 'own' }], true],
     ['GET', /^\/api\/boxes$/, () => []],

@@ -10,7 +10,11 @@ import { Session } from 'node:inspector/promises';
 import { fileURLToPath } from 'node:url';
 
 export const PROFILE_MIN_S = 2;
-export const PROFILE_MAX_S = 30;
+/* #513: the sign-in proxy in front of this server (oauth2-proxy) waits FRONT_WAIT_S for an answer (its
+   default), then the front says "being updated or restarted" -- a 30 s measure never came back. Kept
+   well under it; a longer one asked is shortened, and said so. */
+export const FRONT_WAIT_S = 30;
+export const PROFILE_MAX_S = 20;
 export const PROFILE_TOP = 15;
 export const SAMPLE_US = 10_000;
 const APP = fileURLToPath(new URL('..', import.meta.url));
@@ -64,7 +68,9 @@ export class Profiler {
     #running = null; #session; #wait;
     constructor({ session = () => new Session(), wait = (ms) => new Promise((ok) => { setTimeout(ok, ms); }) } = {}) { this.#session = session; this.#wait = wait; }
     profile(seconds = 10) {
-        const s = Math.min(PROFILE_MAX_S, Math.max(PROFILE_MIN_S, Math.round(Number(seconds) || 10)));
+        const asked = Math.round(Number(seconds) || 10);
+        const s = Math.min(PROFILE_MAX_S, Math.max(PROFILE_MIN_S, asked));
+        const capped = asked > PROFILE_MAX_S ? `${asked} s asked: ${PROFILE_MAX_S} s at most (a longer measure would not come back through the sign-in proxy, which waits ${FRONT_WAIT_S} s)` : undefined;
         if (this.#running) return this.#running;
         this.#running = (async () => {
             const session = this.#session();
@@ -78,7 +84,7 @@ export class Profiler {
                 await this.#wait(s * 1000);
                 const { profile } = await session.post('Profiler.stop');
                 const cpu = process.cpuUsage(began);
-                return { ...summarize(profile, s), cpuMs: Math.round((cpu.user + cpu.system) / 1000) };
+                return { ...summarize(profile, s), cpuMs: Math.round((cpu.user + cpu.system) / 1000), ...(capped ? { capped } : {}) };
             } finally {
                 try { await session.post('Profiler.disable'); } catch { /* closing anyway */ }
                 session.disconnect();
