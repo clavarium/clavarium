@@ -189,7 +189,15 @@ export function judge(record) {
             else add('info', 'server-disk', `disk:${path}`, `Its work folder (${path}) is kept on this server, whose disk is almost full: ${d.availableMb} MB left of ${d.sizeMb} MB.`);
         }
         for (const path of record.remounted ?? []) add('info', 'mount', `remounted:${path}`, `${path} had come loose in the machine: it was mounted again.`);
-        for (const { path, why } of record.failed ?? []) add('bad', 'mount', `failed:${path}`, `${path} is not reachable in the machine and could not be mounted again${why ? `: ${why}` : ''}.`);
+        /* Several at once (11-12: a frozen machine, 20 folders « already mounted »): ONE line, the paths named
+           once, each reason once -- never a wall of the same sentence. */
+        const failed = record.failed ?? [];
+        if (failed.length === 1) add('bad', 'mount', `failed:${failed[0].path}`, `${failed[0].path} is not reachable in the machine and could not be mounted again${failed[0].why ? `: ${failed[0].why}` : ''}.`);
+        else if (failed.length > 1) {
+            const whys = [...new Set(failed.map((f) => (f.why ?? '').replace(/"[^"]*"/g, '…').trim()).filter(Boolean))];
+            const shown = failed.slice(0, 4).map((f) => f.path).join(', ') + (failed.length > 4 ? ` and ${failed.length - 4} more` : '');
+            add('bad', 'mount', 'failed:many', `${failed.length} folders are not reachable in the machine and could not be mounted again (${shown})${whys.length ? `: ${whys.slice(0, 2).join('; ')}` : ''}.`);
+        }
         for (const path of record.missing ?? []) if (!(record.failed ?? []).some((f) => f.path === path)) add('warn', 'mount', `missing:${path}`, `${path} is not reachable in the machine.`);
         if (record.stuckWork) add('bad', 'mount', 'stuck-work', 'Its work folder cannot be mounted again in its machine: its machine is restarted, its work picks up where it was.');
         if (record.stale) add('bad', 'mount', 'stale-tool', 'Its tool is still in a folder that came loose: it is restarted, its work picks up where it was.');
