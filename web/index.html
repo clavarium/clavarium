@@ -625,6 +625,40 @@
           <button type="button" id="access-close" class="as-link place-back">&lsaquo; Conversations</button>
         </div>
         <div id="access-map" class="pane">
+          <!-- THE ACCESS PAGE (#506, accessboard.js): People, Conversations, Assets -- grouped by owner; lines only for
+               what is touched; its detail the same as everywhere (app.js). -->
+          <div id="access-board" class="ab">
+            <div class="ab-bar">
+              <input type="search" id="ab-q" placeholder="Search" aria-label="Search a person, a conversation, an asset" data-said-placeholder="set-ab-search" autocomplete="off">
+              <div id="ab-owners" class="ab-owners" role="group" aria-label="Owner"></div>
+              <span class="ab-sp"></span>
+              <button type="button" id="map-all-devices" class="as-link ab-admin">Devices and voice boxes</button>
+              <button type="button" id="map-new-device" class="ab-admin">+ New device</button>
+            </div>
+            <p id="ab-error" class="error" role="alert" hidden></p>
+            <p id="ab-said" class="ab-said" aria-live="polite"></p>
+            <div id="ab-tabs" class="ab-tabs" role="tablist" aria-label="What to show">
+              <button type="button" role="tab" data-col="people" aria-selected="false" data-said="set-ab-col-people">People</button>
+              <button type="button" role="tab" data-col="convs" aria-selected="true" data-said="set-ab-col-convs">Conversations</button>
+              <button type="button" role="tab" data-col="assets" aria-selected="false" data-said="set-ab-col-assets">Assets</button>
+            </div>
+            <div class="ab-main">
+              <div id="ab-board" class="ab-board">
+                <svg id="ab-wires" class="ab-wires" aria-hidden="true"></svg>
+                <section class="ab-col" data-col="people" aria-labelledby="ab-h-people"><h3 id="ab-h-people" class="ab-colh"><span data-said="set-ab-col-people">People</span><button type="button" class="ab-add ab-admin" data-add="device" aria-label="New device" title="New device" data-said-label="set-ab-new-device">+</button></h3><div id="ab-people" class="ab-list"></div></section>
+                <section class="ab-col ab-shown" data-col="convs" aria-labelledby="ab-h-convs"><h3 id="ab-h-convs" class="ab-colh"><span data-said="set-ab-col-convs">Conversations</span><span id="ab-n-convs" class="ab-count"></span><button type="button" class="ab-add ab-admin" data-add="conversation" aria-label="New conversation" title="New conversation" data-said-label="set-ab-new-conv">+</button></h3><div id="ab-convs" class="ab-list"></div></section>
+                <section class="ab-col" data-col="assets" aria-labelledby="ab-h-assets"><h3 id="ab-h-assets" class="ab-colh"><span data-said="set-ab-col-assets">Assets</span><span id="ab-n-assets" class="ab-count"></span><button type="button" class="ab-add ab-admin" data-add="asset" aria-label="New asset" title="New asset" data-said-label="set-ab-new-asset">+</button></h3><div id="ab-assets" class="ab-list"></div></section>
+              </div>
+              <aside id="ab-detail" class="ab-detail" aria-label="Detail" aria-live="polite">
+                <div class="ab-grab" aria-hidden="true"></div>
+                <button type="button" id="ab-close" class="ab-close" aria-label="Close the detail">&times;</button>
+                <div id="ab-chain" class="ab-chain" aria-label="Its links"></div>
+                <div id="ab-detail-body"></div>
+              </aside>
+            </div>
+          </div>
+          <!-- The former map (links.js), no longer shown since #506: kept hidden while its flows serve a setup's import. -->
+          <div id="access-old-map" hidden>
           <div class="row map-bar">
             <div class="levels map-mode" id="map-mode" role="group" aria-label="Map or flows"><button type="button" data-mode="map" aria-pressed="true">Who gets what</button><button type="button" data-mode="flows" aria-pressed="false">Flows</button></div>
             <div id="links-tabs" class="lk-tabs" role="tablist" aria-label="What the map shows">
@@ -634,9 +668,9 @@
               <button type="button" role="tab" data-view="devices">Devices</button>
             </div>
             <label class="lk-switch"><input type="checkbox" id="links-all"> All links at once</label>
-            <button type="button" id="map-all-devices" class="as-link">All devices</button>
+            
             <button type="button" id="map-voice-boxes" class="as-link">Voice boxes</button>
-            <button type="button" id="map-new-device">+ New device</button>
+            
           </div>
         <!-- THE MAP (once "Who gets what"): every device, conversation and asset, and the rights between them (links.js). -->
         <div id="links" class="pane">
@@ -653,6 +687,7 @@
           <div id="links-scroller" class="lk-scroller"><div id="links-board" class="lk-board"><svg id="links-svg" class="lk-links" aria-hidden="true"></svg></div></div>
           <div id="links-phone" class="lk-phone"></div>
         </div>
+          </div>
         <!-- FLOWS: the trace of one box, every flow apart, a setup to a file and back (links.js, server/setup.mjs). -->
         <div id="flows" class="pane" hidden>
           <p id="flows-error" class="error" role="alert" hidden></p>
@@ -1561,6 +1596,7 @@
 <script src="/vendor/diff2html.js"></script>
 <script src="/gitgraph.js"></script>
 <script src="/links.js"></script>
+<script src="/accessboard.js"></script>
 <div id="jobs" class="jobs-pop" role="dialog" aria-label="Under way" hidden></div>
 <!-- COPY OR MOVE (#221, 14-11): a two-screen wizard over the page -- what and where, then what it does. Confirmed,
      it closes at once and the job goes on in « under way »; its end said by the toast below. -->

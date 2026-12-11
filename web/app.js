@@ -2403,7 +2403,7 @@
                 nav.push('create', ({ quiet }) => {
                     if (quiet || place !== 'new') return;
                     showPlace('access'); paintTabs(); remember();
-                    void (mapMode === 'flows' ? links?.openFlows() : links?.open({ pin: accessFor ? `conversation:${accessFor}` : null }));
+                    void (mapMode === 'flows' ? links?.openFlows() : board?.open({ pin: accessFor ? `conversation:${accessFor}` : null }));
                 }, { address: placeAddress() });
                 $('newconv-close').textContent = '‹ Access';
             } else {
@@ -7308,15 +7308,9 @@
         return String(chosen.sub ?? '').toLowerCase() === word.toLowerCase() ? [] : [{ text: word }];
     }
     let assetsPainting = 0;
-    async function paintAssets() {
-        if (place !== 'assets' || DEVICE) return;
-        watchTether();
-        const mine = ++assetsPainting;
+    /* EVERY ASSET AS THE ASSETS PAGE READS IT: its items (the same detail opens from Access, #506), and what came with them. */
+    async function assetItems() {
         const [all, boxes, secrets, keys, lists, tether, assetGroups] = await Promise.all([getJson('/resources', []), getJson('/mailboxes', []), getJson('/secrets', []), getJson('/git-keys', []), binderCall('lists', {}), getJson('/tether', {}), getJson('/asset-groups', []), readDevices()]);
-        /* A later paint asked meanwhile: it draws, with what it read (never this older reading over it). */
-        if (place !== 'assets' || mine !== assetsPainting) return;
-        paintKeys(keys);
-        markSecrets(secrets);
         const items = [];
         for (const r of all) {
             const kind = kindOf(r);
@@ -7337,10 +7331,21 @@
         }
         /* Binder's lists: given to a conversation (read, write) in Binder itself. */
         const shownLists = lists.ok && Array.isArray(lists.data) ? lists.data.filter((l) => !l.archived) : [];
-        listsSig = binderSig(lists.data);
         for (const l of shownLists) {
             items.push({ key: `list:${l.id}`, kind: 'list', name: l.title, list: l, ...usedBy(givenTo(l).map((id) => id.slice('conversation:'.length)), `list:${l.id}`), sub: cardsSub(l.count) });
         }
+        return { items, tether, assetGroups, keys, secrets, lists };
+    }
+    async function paintAssets() {
+        if (place !== 'assets' || DEVICE) return;
+        watchTether();
+        const mine = ++assetsPainting;
+        const { items, tether, assetGroups, keys, secrets, lists } = await assetItems();
+        /* A later paint asked meanwhile: it draws, with what it read (never this older reading over it). */
+        if (place !== 'assets' || mine !== assetsPainting) return;
+        paintKeys(keys);
+        markSecrets(secrets);
+        listsSig = binderSig(lists.data);
         const chosen = assetsAdding ? null : items.find((i) => i.key === assetOpen) ?? null;
         if (justMade && !justMade.to && justMade.key !== chosen?.key) justMade = null;
         /* A group can be the open thing too (its own detail: give it, rename it). */
@@ -7402,7 +7407,7 @@
         nav.push('compose', ({ quiet }) => {
             assetsAdding = ''; assetsFromMap = false;
             if (quiet) return;
-            showPlace('access'); accessTab = 'map'; paintTabs(); void links?.open({ pin: accessFor ? `conversation:${accessFor}` : null });
+            showPlace('access'); accessTab = 'map'; paintTabs(); void board?.open({ pin: accessFor ? `conversation:${accessFor}` : null });
         });
         $('assets-error').hidden = true;
         void paintAssets();
@@ -8166,6 +8171,62 @@
         pairNew: async (grants, label) => { await openCompose(grants.map((g) => [g.asset, g.rights])); $('sharing-label').value = label; sayChoice(); },
     });
 
+    /* ---------- THE ACCESS PAGE (#506): see accessboard.js ---------- */
+    /* Its detail is the page's own, the same as everywhere: an asset's panel (as Assets opens it), a conversation's
+       "People with access" and what it uses, a device's card, a shared machine's block. Nothing is set elsewhere. */
+    const assetKeyOf = (id, items) => {
+        const [type, ...rest] = id.split(':'); const name = rest.join(':');
+        if (type === 'access') return `connexion:${name}`;
+        if (type === 'box') return items.find((i) => i.target?.kind === 'voicebox' && i.target?.config?.box === name)?.key ?? '';
+        return id;
+    };
+    async function accessDetail(n, host, data) {
+        const [type, ...rest] = n.id.split(':'); const name = rest.join(':');
+        if (type === 'pairing') {
+            await readDevices();
+            const d = sharedDevices.find((x) => x.id === name);
+            host.append(d ? devicePanel(d, '', true) : el('p', 'hint', uiSaid('set-ab-gone', 'It is no longer there.')));
+            return '';
+        }
+        if (type === 'conversation') {
+            host.append(accessBlock('conversation', name));
+            const uses = (data.links ?? []).filter((l) => l.from === n.id && l.kind === 'attached');
+            const box = el('div', 'ab-uses');
+            box.append(el('h4', '', uiSaid('set-ab-uses', 'Uses')));
+            if (!uses.length) box.append(el('p', 'hint', uiSaid('set-ab-nothing-linked', 'nothing linked')));
+            for (const l of uses) {
+                const t = (data.things ?? []).find((x) => x.id === l.to);
+                const lv = (data.levels?.[l.to.split(':')[0]] ?? []).find((x) => x.id === l.level);
+                const r = el('div', 'ab-reason'); r.append(el('span', '', t?.title ?? l.to), el('small', 'hint', lv ? uiSaid(lv.word, lv.label) : ''));
+                box.append(r);
+            }
+            if (conversations.some((c) => c.name === name)) {
+                const go = el('button', '', uiSaid('set-ab-its-assets', 'Its assets…')); go.type = 'button';
+                go.addEventListener('click', () => { select(name, { step: true }); goTab('assets'); });
+                box.append(go);
+            }
+            host.append(box);
+            return '';
+        }
+        if (type === 'machine') { host.append(accessBlock('machine', name)); return ''; }
+        const got = await assetItems();
+        const key = assetKeyOf(n.id, got.items);
+        const chosen = got.items.find((i) => i.key === key);
+        if (!chosen) { host.append(accessBlock(type, name)); return ''; }
+        await assetPanel(host, chosen, { tether: got.tether, groups: got.assetGroups });
+        return 'head';
+    }
+    const board = DEVICE ? undefined : window.clavariumAccessBoard?.({
+        API: () => API,
+        say: (key, en, vars) => uiSaid(key, en, vars),
+        detail: (n, host, data) => accessDetail(n, host, data),
+        actions: { add: MEMBER_PAGE ? null : (kind) => { if (kind === 'device') newDevice(''); else if (kind === 'conversation') createFromMap(); else newAssetFromMap(); },
+            account: MEMBER_PAGE ? null : (email) => { void openSettings().then(() => { openChapter('s-operators')?.scrollIntoView({ block: 'start' }); document.querySelector(`#operators-rows [data-email="${CSS.escape(email)}"]`)?.scrollIntoView({ block: 'center' }); }); } },
+        /* Its detail rising from the bottom on a phone or a tablet: over the screen, closed by Back. */
+        sheetOpened: (close) => { nav.over('access-sheet', () => close()); },
+        sheetClosed: () => { nav.dropOver('access-sheet'); },
+    });
+
     /* ---------- THE PLACES OF THE MENU: Assets, Access, Settings ---------- */
     /* Each fills the screen beside the list (the whole screen on a phone),
        with an address of its own (?open=access&tab=flows&for=garden): a
@@ -8252,9 +8313,11 @@
         if (list && !nav.close('room')) view('list');
     }
     /* How many devices were given something: said on the link of the map that lists them. */
-    function paintDeviceCount() { $('map-all-devices').textContent = sharedDevices.length > 0 ? `All devices (${sharedDevices.length})` : 'All devices'; }
+    function paintDeviceCount() { $('map-all-devices').textContent = uiSaid('set-ab-devices', 'Devices and voice boxes'); }
     function paintTabs() {
         $('access-map').hidden = accessTab !== 'map';
+        /* The page itself, or (a setup being imported, from Settings) its flows over it. */
+        $('access-board').hidden = mapMode === 'flows';
         $('sharing').hidden = accessTab !== 'devices';
         for (const b of $('map-mode').querySelectorAll('[data-mode]')) b.setAttribute('aria-pressed', String(b.dataset.mode === mapMode));
         if (accessFor && !conversations.some((c) => c.name === accessFor)) accessFor = '';
@@ -8269,7 +8332,7 @@
             if (sub >= 0) nav.cut(sub + 1);
             else nav.push('sub', ({ quiet }) => {
                 accessTab = 'map'; mapMode = 'map'; face('manage');
-                if (!quiet && place === 'access') { paintTabs(); remember(); void links?.open({ pin: accessFor ? `conversation:${accessFor}` : null }); }
+                if (!quiet && place === 'access') { paintTabs(); remember(); void board?.open({ pin: accessFor ? `conversation:${accessFor}` : null }); }
             }, { address: placeAddress() });
         } else if (sub >= 0) nav.cut(sub);
         remember();
@@ -8552,7 +8615,7 @@
         if (arriving) void readDevices().then(paintDeviceCount);
         if (accessTab === 'map') {
             if (mapMode === 'flows') await links?.openFlows();
-            else await links?.open({ pin: pin ?? (accessFor ? `conversation:${accessFor}` : null) });
+            else { $('flows').hidden = true; await board?.open({ pin: pin ?? (accessFor ? `conversation:${accessFor}` : null) }); }
         } else if (shown === 'compose') { paintCompose(); face('compose'); }
         else { face('manage'); await paintManage(); }
     }
@@ -14642,7 +14705,7 @@
                     if (quiet) return;
                     if (from === 'assets') { showPlace('assets'); void paintAssets(); return; }
                     accessTab = from === 'devices' ? 'devices' : 'map'; paintTabs();
-                    if (from === 'devices') void paintManage(); else void links?.open({ pin: accessFor ? `conversation:${accessFor}` : null });
+                    if (from === 'devices') void paintManage(); else void board?.open({ pin: accessFor ? `conversation:${accessFor}` : null });
                 });
             }
             $('sharing-close').textContent = `‹ ${back}`;
@@ -14675,7 +14738,7 @@
     /* After a change to a device: its list (the Devices pane) or the map, drawn again. */
     async function repaintDevices() {
         if (place === 'access' && accessTab === 'devices') { await paintManage(); return; }
-        await readDevices(); await links?.changed();
+        await readDevices(); if (mapMode === 'flows') await links?.changed(); else await board?.changed();
     }
     const thingsSaid = (n) => (n === 1 ? uiSaid('set-dev-things-1', '1 thing') : uiSaid('set-dev-things-n', '{n} things', { n }));
     /* ONE DEVICE OPENED (07-11, assets step 6): the asset panel -- its head (its name, how many things, when it was
@@ -15143,7 +15206,7 @@
                 /* Back where it was opened, on that device's card when that is the map. */
                 const device = shareTarget;
                 await readDevices(); leaveCompose();
-                if (place === 'access' && accessTab === 'map') void links?.open({ pin: `device:${device}` });
+                if (place === 'access' && accessTab === 'map') void board?.open({ pin: `pairing:${device}` });
                 return;
             }
             const label = $('sharing-label').value.trim();

@@ -75,6 +75,11 @@ test('an administrator gives a member one conversation; the member sees that one
         const listed = await (await kid.page.request.get(`${base}/api/conversations`)).json();
         assert.deepEqual(listed.map((c) => c.name), ['family'], 'its list: what it was given only');
         if (SHOTS) await kid.page.screenshot({ path: join(SHOTS, `accounts-member-${viewport.width}-${scheme}.png`) });
+        /* Its Access (#506): the same page, kept to what it may read -- Family there, never « No conversation yet »; nothing to make. */
+        await kid.page.goto(`${base}/?open=access`);
+        await until('its Access', async () => (await kid.page.locator('#access-board .ab-row[data-id="conversation:family"]').count()) === 1);
+        assert.doesNotMatch(await kid.page.locator('#access-board').innerText(), /\bWork\b|No conversation yet/);
+        assert.equal(await kid.page.locator('#access-board [data-add]:visible, #map-new-device:visible').count(), 0, 'nothing to make there');
         assert.deepEqual(kid.errors, [], `${viewport.width} ${scheme}`);
         await kid.page.context().close();
     }
@@ -200,5 +205,13 @@ test('the one "People with access" block: a folder\'s access group and someone b
     await until('the way through Family', async () => /chat \+ terminal on (Family|family)/.test(await block.innerText()));
     const text = await block.innerText();
     assert.doesNotMatch(text, /\b(rw|rwx|rx)\b/, 'no letters on the screen');
+    /* The same block in Access (#506): photos touched there, its group and the way through Family, said the same. */
+    await page.goto(`${base}/?open=access`);
+    const row = page.locator('#access-board .ab-row[data-id="folder:photos"]');
+    await until('photos in Access', async () => (await row.count()) === 1);
+    await row.click();
+    const there = page.locator('#ab-detail .access-who[data-kind="folder"]');
+    await until('the same block there', async () => /chat \+ terminal on (Family|family)/.test(await there.innerText()));
+    assert.match(await page.locator('#access-board .ab-row[data-id="group:fam"] .ab-why').innerText(), /access group · Write/);
     assert.deepEqual(errors, []);
 });

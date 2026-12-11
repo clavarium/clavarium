@@ -3627,7 +3627,7 @@ span.tile-spark { display: block; height: 22px; }
 .op-role{margin-right:6px}
 /* A MEMBER ON THE ADMINISTRATORS' PAGE (#431 step 1): the places that are the administrators' are not shown;
    the server refuses them anyway (access.mjs). Its conversations, their chat and terminal are its page. */
-html[data-role="member"] #nav-access, html[data-role="member"] #view-assets { display: none !important; }
+html[data-role="member"] #view-assets, html[data-role="member"] #access-board .ab-admin { display: none !important; }
 /* Its own conversation's access chapter (step 4): who has access to it, nothing of the administrators' there; a room
    given to it: read and posted in, never set. */
 html[data-role="member"] :is(.access-assets, #companion-here-row, #signin-setup, #salon-settings) { display: none !important; }
@@ -3677,3 +3677,89 @@ html[data-role="member"] #assets .as-group-add, html[data-role="member"] #assets
 .pick .chooser-option small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pick .chooser-option[aria-selected="true"] { background: var(--bar); font-weight: normal; }
 .pick .chooser-open { cursor: pointer; }
+/* THE ACCESS PAGE (#506, accessboard.js): People | Conversations | Assets, grouped by owner; a line only for what is
+   touched; the detail beside it on a wide screen, rising from the bottom on a tablet or a phone. */
+#access-board { --ab-read: var(--ok); --ab-write: var(--danger); --ab-strong: #8a5cd6; padding: 0 0 24px; }
+#access-board[hidden] { display: none; }
+.ab-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 10px 14px; }
+.ab-bar input[type=search] { flex: 0 1 16rem; min-width: 0; }
+.ab-owners { display: flex; align-items: center; gap: 6px; overflow-x: auto; scrollbar-width: none; min-width: 0; max-width: 100%; }
+.ab-owners > .hint { white-space: nowrap; }
+.ab-chip { display: inline-flex; align-items: center; gap: 6px; border-radius: 99px; padding: 4px 12px 4px 6px; min-height: 36px; white-space: nowrap; font-weight: 500; }
+.ab-chip:not(:has(.ab-av)) { padding-left: 12px; }
+.ab-chip[aria-pressed="true"] { border-color: var(--brass); background: color-mix(in srgb, var(--brass) 16%, var(--panel)); font-weight: 600; }
+.ab-sp { flex: 1; }
+.ab-said { margin: 0 14px; min-height: 0; font-size: .8rem; color: var(--ink2); position: absolute; left: -9999px; }
+.ab-av { display: inline-grid; place-items: center; flex: none; width: 24px; height: 24px; border-radius: 50%; background: var(--ink2); color: #fff; font-size: .75rem; font-weight: 700; }
+.ab-tabs { display: none; }
+.ab-main { display: grid; grid-template-columns: minmax(0, 1fr) 360px; align-items: start; }
+.ab-board { position: relative; display: grid; grid-template-columns: minmax(150px, .8fr) minmax(0, 1fr) minmax(0, 1fr); column-gap: 28px; padding: 4px 14px 14px; min-width: 0; }
+.ab-wires { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+.ab-wire { fill: none; stroke-width: 2.5; }
+.ab-w-read { stroke: var(--ab-read); } .ab-w-write { stroke: var(--ab-write); } .ab-w-strong { stroke: var(--ab-strong); stroke-dasharray: 6 4; }
+.ab-col { min-width: 0; }
+.ab-colh { display: flex; align-items: center; gap: 8px; margin: 6px 0 8px; font-size: .75rem; letter-spacing: .08em; text-transform: uppercase; color: var(--ink2); }
+.ab-own { display: flex; align-items: center; gap: 6px; margin: 10px 0 6px; font-size: .8rem; color: var(--ink2); }
+.ab-own .ab-av { width: 20px; height: 20px; font-size: .7rem; }
+.ab-row { position: relative; z-index: 1; display: flex; align-items: center; gap: 8px; width: 100%; min-height: 48px; margin: 0 0 8px; padding: 6px 10px; text-align: left; font-weight: normal;
+    background: var(--panel); border: 1px solid var(--line); border-left: 4px solid var(--ab-o, var(--line)); border-radius: 10px; transition: opacity 90ms linear; }
+.ab-row .ab-t { flex: 1; min-width: 0; display: grid; }
+.ab-n { font-weight: 600; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ab-s, .ab-why { font-size: .78rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ab-s { color: var(--ink2); }
+.ab-why { display: none; color: var(--brass-ink, var(--brass)); font-weight: 600; }
+.ab-why::before { content: "↳ "; }
+.ab-row.ab-lit .ab-why { display: block; } .ab-row.ab-lit .ab-s { display: none; }
+.ab-row.ab-on { box-shadow: 0 0 0 2px var(--brass); }
+.ab-row.ab-dim { opacity: .32; }
+.ab-ic { display: inline-grid; place-items: center; width: 24px; flex: none; color: var(--ink2); }
+.ab-ic svg { width: 18px; height: 18px; }
+.ab-empty { margin: 8px 0; }
+.ab-colh > span:first-child { flex: 1; }
+.ab-add { min-height: 32px; min-width: 32px; padding: 0 8px; border-radius: 8px; font-size: 1.1rem; line-height: 1; }
+.ab-detail { position: sticky; top: 8px; max-height: calc(100vh - 140px); overflow: auto; margin: 4px 14px 14px 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); min-width: 0; }
+.ab-detail[hidden] { display: none; }
+.ab-grab, .ab-close, .ab-chain:empty { display: none; }
+.ab-head { display: flex; gap: 10px; align-items: center; margin-bottom: 8px; }
+.ab-head h3 { margin: 0; font-size: 1.1rem; }
+.ab-detail h4 { margin: 14px 0 6px; font-size: .75rem; letter-spacing: .06em; text-transform: uppercase; color: var(--ink2); }
+.ab-reason { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; width: 100%; padding: 6px 0; border: 0; border-top: 1px solid var(--line); border-radius: 0; background: none; text-align: left; font-weight: normal; color: var(--ink); min-height: 0; }
+.ab-reason > span { min-width: 0; overflow-wrap: anywhere; display: inline-flex; align-items: center; gap: 6px; }
+.ab-reason > small { text-align: right; }
+.ab-go { cursor: pointer; }
+.ab-uses { margin-top: 10px; }
+.ab-uses > button { margin-top: 8px; }
+.ab-shared .kit-asset-panel, .ab-shared > * { min-width: 0; }
+/* Tablet and phone: the detail rises from the bottom, over the board. */
+@media (max-width: 1099px) {
+    .ab-main { grid-template-columns: minmax(0, 1fr); }
+    .ab-detail { position: fixed; left: 0; right: 0; bottom: 0; top: auto; z-index: 40; margin: 0; max-height: 72vh; border-radius: 16px 16px 0 0; box-shadow: 0 -10px 30px rgba(0, 0, 0, .25);
+        transform: translateY(105%); visibility: hidden; transition: transform 100ms ease-out; padding-bottom: calc(14px + env(safe-area-inset-bottom)); }
+    .ab-detail.ab-open { transform: none; visibility: visible; }
+    .ab-grab { display: block; width: 40px; height: 4px; border-radius: 2px; background: var(--line); margin: 0 auto 6px; }
+    .ab-close { display: grid; place-items: center; position: sticky; top: 0; margin-left: auto; width: 40px; height: 40px; border-radius: 50%; font-size: 1.3rem; z-index: 2; }
+    .ab-chain { display: grid; gap: 4px; justify-items: center; margin: -32px 0 10px; }
+    .ab-step { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; }
+    .ab-step-name { font-size: .75rem; }
+    .ab-arrow { color: var(--ink2); line-height: 1; }
+    .ab-pill { border-left: 4px solid var(--ab-o, var(--line)); border-radius: 8px; min-height: 40px; padding: 4px 12px; font-weight: 500; }
+    .ab-pill.ab-me { box-shadow: 0 0 0 2px var(--brass); font-weight: 700; }
+}
+/* Phone: one column at a time. */
+@media (max-width: 600px) {
+    .ab-bar { padding: 8px 12px; }
+    .ab-bar input[type=search] { flex: 1 1 100%; }
+    .ab-owners { flex: 1 1 100%; }
+    .ab-tabs { display: flex; position: sticky; top: 0; z-index: 3; padding: 4px 12px 8px; background: var(--bg); }
+    .ab-tabs button { flex: 1; min-height: 44px; border-radius: 0; font-weight: 500; }
+    .ab-tabs button:first-child { border-radius: 8px 0 0 8px; } .ab-tabs button:last-child { border-radius: 0 8px 8px 0; }
+    .ab-tabs button + button { border-left: 0; }
+    .ab-tabs button[aria-selected="true"] { background: color-mix(in srgb, var(--brass) 16%, var(--panel)); border-color: var(--brass); font-weight: 700; }
+    .ab-board { display: block; padding: 0 12px 12px; }
+    .ab-col { display: none; } .ab-col.ab-shown { display: block; }
+    .ab-colh { margin: 0 0 6px; } .ab-colh > span:first-child { visibility: hidden; } .ab-count { display: none; }
+    .ab-add { min-height: 44px; min-width: 44px; }
+    .ab-wires { display: none; }
+    .ab-row.ab-dim { opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) { .ab-row, .ab-detail { transition: none; } }

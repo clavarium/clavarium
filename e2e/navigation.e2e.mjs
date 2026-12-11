@@ -254,28 +254,28 @@ async function walk(t, { phone }) {
     /* Access: all the devices, a step over the map. */
     await listOut();
     await page.locator('#nav-access').click();
-    await until('the map', async () => (await page.locator('#links-board .lk-node, #links-phone .lk-item').count()) > 0 || await shown('#map-all-devices'));
+    await until('Access', async () => (await page.locator('#access-board .ab-row').count()) > 0 || await shown('#map-all-devices'));
     await shot(page, `${tag}-access-map`);
     await bothWays(() => page.locator('#map-all-devices').click(), () => shown('#share-manage'), async () => (await shown('#access-map')) && !(await shown('#share-manage')), 'all devices');
     await page.locator('#map-all-devices').click();
     assert.equal(await page.locator('#share-manage-close').innerText(), '‹ Access');
     await page.locator('#share-manage-close').click();
     await until('"< Access": the map', () => shown('#access-map'));
-    /* EACH COLUMN OF THE MAP HAS ITS "+", with things in it already: a new device, a new conversation, a new asset; Back, the map. */
+    /* EACH COLUMN OF ACCESS HAS ITS "+", with things in it already: a new device, a new conversation, a new asset; Back, Access. */
     const onMap = async () => (await shown('#access-map')) && !(await shown('#sharing')) && !(await shown('#newconv')) && !(await shown('#assets'));
     for (const [kind, title, word, opened] of [
         ['device', 'Devices', 'New device', () => shown('#share-compose')],
         ['conversation', 'Conversations', 'New conversation', () => shown('#newconv')],
         ['asset', 'Assets', 'New asset', async () => (await shown('#assets')) && (await page.locator('#assets-detail .as-kinds button').count()) === 12],
     ]) {
-        if (phone) await page.locator('#links-phone .lk-kinds button', { hasText: title }).click();
-        const plus = page.locator(`#links [data-add="${kind}"] >> visible=true`);
+        if (phone) await page.locator('#ab-tabs button', { hasText: title === 'Devices' ? 'People' : title }).click();
+        const plus = page.locator(`#access-board [data-add="${kind}"] >> visible=true`);
         await until(`the "+" of ${title}`, async () => (await plus.count()) === 1);
         assert.equal(await plus.getAttribute('aria-label'), word);
         await bothWays(() => plus.click(), opened, onMap, `${word}, from the map`);
     }
     /* A new asset: which kind, then its form; still one step over the map. */
-    await page.locator('#links [data-add="asset"] >> visible=true').click();
+    await page.locator('#access-board [data-add="asset"] >> visible=true').click();
     await page.locator('#assets-detail .as-kinds button[data-kind="folder"]').click();
     await until('the form of a new folder', () => shown('#folder-box'));
     await page.goBack();

@@ -37,6 +37,8 @@ const settings = (hit) => [{ asset: conv(hit[1]), letter: 'w' }];
    handler to what this member may read (its list), or what is kept per person under its own name (its desk). */
 export const MEMBER_ROUTES = Object.freeze([
     ['GET', /^\/api\/conversations$/, () => []],
+    /* The Access page's overview (#506): answered with what this member may read only (accessmap.mjs). */
+    ['GET', /^\/api\/access\/overview$/, () => []],
     ['POST', /^\/api\/conversations$/, () => []],
     ['GET', /^\/api\/tools$/, () => []],
     ['GET', /^\/api\/desktop$/, () => []],
