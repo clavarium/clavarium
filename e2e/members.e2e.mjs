@@ -75,6 +75,19 @@ test('an administrator gives a member one conversation; the member sees that one
         const listed = await (await kid.page.request.get(`${base}/api/conversations`)).json();
         assert.deepEqual(listed.map((c) => c.name), ['family'], 'its list: what it was given only');
         if (SHOTS) await kid.page.screenshot({ path: join(SHOTS, `accounts-member-${viewport.width}-${scheme}.png`) });
+        /* Its Access (#506): the same entry as the administrators', on every screen (in the list's places on a wide one, the
+           bottom bar on a phone); the same page, kept to what it may read -- Family there, never « No conversation yet »; nothing to make. */
+        await kid.page.goto(`${base}/`);
+        /* The list folded by the conversation opened (as for anybody, kept on this device): opened again, its places under it. */
+        await until('its page again', async () => (await kid.page.evaluate(() => document.documentElement.dataset.role)) === 'member');
+        await kid.page.evaluate(() => { if (document.getElementById('app')?.dataset.list === 'folded' && innerWidth > 700) document.getElementById('fold').click(); });
+        await until('its Access entry, on this screen', async () => kid.page.locator('#nav-access').isVisible());
+        if (SHOTS) { await kid.page.waitForTimeout(600); } if (SHOTS) await kid.page.screenshot({ path: join(SHOTS, `access-entry-member-${viewport.width}-${scheme}.png`) });
+        await kid.page.locator('#nav-access').click();
+        await until('its Access', async () => (await kid.page.locator('#access-board .ab-row[data-id="conversation:family"]').count()) === 1);
+        assert.doesNotMatch(await kid.page.locator('#access-board').innerText(), /\bWork\b|No conversation yet/);
+        assert.equal(await kid.page.locator('#access-board [data-add]:visible, #map-new-device:visible').count(), 0, 'nothing to make there');
+        if (SHOTS) await kid.page.screenshot({ path: join(SHOTS, `access-member-${viewport.width}-${scheme}.png`) });
         assert.deepEqual(kid.errors, [], `${viewport.width} ${scheme}`);
         await kid.page.context().close();
     }
@@ -168,7 +181,7 @@ test('an administrator gives a member room; the member makes its own conversatio
 
 /* #431, 08-12: THE ONE BLOCK « WHO HAS ACCESS », the same for every type, read from /api/assets/<type>/<name>/access:
    its access group set by the name of its level, someone besides, the fixed lines; never a letter on the screen. */
-test('the one "Who has access" block: a folder\'s access group and someone besides, by the levels\' names', { skip: SKIP }, async (t) => {
+test('the one "People with access" block: a folder\'s access group and someone besides, by the levels\' names', { skip: SKIP }, async (t) => {
     const { chromium } = await import(`${PW}/index.mjs`);
     const dir = mkdtempSync(join(tmpdir(), 'clv-access-e2e-'));
     writeFileSync(join(dir, 'conversations.json'), JSON.stringify([{ name: 'family', tool: 'shell', memoryMb: 768, phase: 'ready', work: 'kept', chatName: 'Family' }]));
@@ -188,7 +201,7 @@ test('the one "Who has access" block: a folder\'s access group and someone besid
     const block = page.locator('.access-who[data-kind="folder"]');
     await until('the block', async () => /Access group/.test(await block.innerText()));
     assert.match(await block.innerText(), /Administrators: always have access/);
-    assert.match(await block.innerText(), /Others: no access/);
+    assert.match(await block.innerText(), /Everyone else\s+no access/);
     await block.locator('select[aria-label="Access group of photos"]').selectOption('fam');
     await until('its group set', async () => (await state()).group === 'fam');
     await until('its level shown', async () => !(await block.locator('select[aria-label="What its access group may do in photos"]').isHidden()));
@@ -197,8 +210,16 @@ test('the one "Who has access" block: a folder\'s access group and someone besid
     /* Reached through the conversation it is attached to. */
     await page.request.post(`${base}/api/operators/${encodeURIComponent(KID)}/give`, { data: { conversation: 'family', chat: 'write', terminal: true }, headers: { origin: base } });
     await page.goto(`${base}/?open=assets&a=folder:photos`);
-    await until('the way through Family', async () => /Through Family|Through family/.test(await block.innerText()));
+    await until('the way through Family', async () => /chat \+ terminal on (Family|family)/.test(await block.innerText()));
     const text = await block.innerText();
     assert.doesNotMatch(text, /\b(rw|rwx|rx)\b/, 'no letters on the screen');
+    /* The same block in Access (#506): photos touched there, its group and the way through Family, said the same. */
+    await page.goto(`${base}/?open=access`);
+    const row = page.locator('#access-board .ab-row[data-id="folder:photos"]');
+    await until('photos in Access', async () => (await row.count()) === 1);
+    await row.click();
+    const there = page.locator('#ab-detail .access-who[data-kind="folder"]');
+    await until('the same block there', async () => /chat \+ terminal on (Family|family)/.test(await there.innerText()));
+    assert.match(await page.locator('#access-board .ab-row[data-id="group:fam"] .ab-why').innerText(), /access group · Write/);
     assert.deepEqual(errors, []);
 });

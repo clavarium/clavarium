@@ -54,6 +54,7 @@ import { WORK_TAB } from './resources.mjs';
 import { list, download, importFile, page, PAGE_HEADERS, changeRoute, CHANGE_ROUTES, IMAGE_HEADERS, mailFile, mailPage } from './files.mjs';
 import { transcribe, AUDIO_MAX } from './voice.mjs';
 import { mailRoute, deviceMayRead } from './mailref.mjs';
+import { roomOver } from './people.mjs';
 
 const BODY_MAX = 16 * 1024;
 
@@ -317,9 +318,9 @@ export async function memberCreate({ conversations, talk, person, body, kept = (
     /* Its own room said first (the server's memory after): what the member can act on. Counted again after
        the wait, just before it is made: two at once never go past it together. */
     const room = () => {
-        const used = person.used();
-        const over = [['mb', 'memory', 'MB'], ['diskGb', 'disk', 'GB'], ['cpus', 'cores', '']].find(([k]) => quota[k] > 0 && used[k] + want[k] > quota[k]);
-        if (over) { const [k, what, unit] = over; throw new Refusal(409, `Not enough ${what} left: ${quota[k] - used[k]}${unit ? ` ${unit}` : ''} of your ${quota[k]}${unit ? ` ${unit}` : ''}, this one needs ${want[k]}${unit ? ` ${unit}` : ''}.`); }
+        const over = roomOver(quota, person.used(), want);
+        if (over?.none) throw new Refusal(403, 'An administrator has not let you make conversations.');
+        if (over) { const u = over.unit ? ` ${over.unit}` : ''; throw new Refusal(409, `Not enough ${over.what} left: ${over.left}${u} of your ${over.of}${u}, this one needs ${over.want}${u}.`); }
     };
     room();
     await conversations.admit?.({ title: body.title, tool: tool.id, memoryMb: want.mb });

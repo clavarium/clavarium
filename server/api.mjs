@@ -219,6 +219,8 @@ import { demandeView } from './demandes.mjs';
 import { mcpAdd, mcpImport, mcpRefresh, mcpRights, mcpSeen, mcpNewTools, forgetKey } from './mcpx.mjs';
 import { BACK_PATH, backPage } from './mcpoauth.mjs';
 import { say as binderSay } from 'clavarium-binder/host';
+import { roomOver } from './people.mjs';
+import { accessOverview } from './accessmap.mjs';
 
 const BODY_MAX = 16 * 1024;
 /* A setup file travels inside the JSON of a request: room for it, escaped. */
@@ -258,7 +260,7 @@ export const ASSET_ROUTES = Object.freeze([
 ]);
 
 
-export async function handleApi(request, response, conversations, headers, resources, originOk = sameOrigin, shortcuts, voice, sharing, secrets, network, signin, mailboxes, gitReview, platform, answerer, wakeups, alerts, talk, gitAccess, gitKeeper, shelf, health, setup, repair, guide, capacity, updates, instance, certificate, team, reacting, machinesMove, serverLogs, history, events, bundles, wifi, binders, meshcentral, tethers, accounts, groups, catalogue, rooms, machineList, annotations) {
+export async function handleApi(request, response, conversations, headers, resources, originOk = sameOrigin, shortcuts, voice, sharing, secrets, network, signin, mailboxes, gitReview, platform, answerer, wakeups, alerts, talk, gitAccess, gitKeeper, shelf, health, setup, repair, guide, capacity, updates, instance, certificate, team, reacting, machinesMove, serverLogs, history, events, bundles, wifi, binders, meshcentral, tethers, accounts, groups, catalogue, rooms, machineList, annotations, theOwnership = null) {
     const { pathname } = new URL(request.url ?? '/', 'http://local');
     if (!pathname.startsWith('/api/')) return false;
     let send = (status, body) => {
@@ -273,6 +275,8 @@ export async function handleApi(request, response, conversations, headers, resou
     events?.seen(identity);
     /* WHO OWNS WHAT (#431): the one registry (ownership.mjs). A list shows its owner from there, not the old field. */
     const ownership = team?.ownership ?? null;
+    /* The Access page (#506) reads the one component even with no accounts (one person alone: every thing the administrators'). */
+    const accessOwnership = ownership ?? theOwnership;
     const own = (asset) => (ownership ? ownership.ownerOf(asset) : undefined);
     const withOwner = (thing, type) => {
         if (!ownership) return thing;
@@ -538,6 +542,13 @@ export async function handleApi(request, response, conversations, headers, resou
                     const rights = lettersOf(c.name);
                     return { ...memberView({ ...c, owner: own(`conversation:${c.name}`) ?? undefined }, rights, m.email), talk: rights.includes('r') ? (talk?.brief(c.name) ?? null) : null };
                 })), true;
+            }
+            /* THE ACCESS PAGE (#506): who owns what, who reaches what, what is linked -- from the one component; a
+               member's, kept to what it may read (accessmap.mjs). */
+            if (pathname === '/api/access/overview' && accessOwnership) {
+                const title = (type, thing, name) => (type === 'conversation' ? thing.title || name : type === 'box' ? thing.name : type === 'access' || type === 'list' ? thing.title : name);
+                return send(200, accessOverview({ ownership: accessOwnership, accounts: () => team?.list?.() ?? [], people: team?.people ?? null, devices: () => (request.member ? [] : sharing?.devices?.all?.() ?? []), title,
+                    member: request.member ? { email: request.member.email, may: (asset, letter) => request.member.may(asset, letter) } : null })), true;
             }
             if (pathname === '/api/conversations') {
                 const lists = binders?.given() ?? {};
@@ -1401,10 +1412,11 @@ export async function handleApi(request, response, conversations, headers, resou
                 const quota = m.quota(); const used = m.used();
                 const want = { mb: body.memoryMb ?? c.memoryMb ?? 0, diskGb: body.diskGb ?? c.diskGb ?? 0, cpus: body.cpus ?? c.cpus ?? 1 };
                 const was = { mb: c.memoryMb ?? 0, diskGb: c.diskGb ?? 0, cpus: c.cpus ?? 1 };
-                for (const [k, what, unit] of [['mb', 'memory', ' MB'], ['diskGb', 'disk', ' GB'], ['cpus', 'cores', '']]) {
-                    if (!Number.isFinite(Number(want[k]))) return send(400, { error: `Its ${what} is a number.` }), true;
-                    if (quota[k] > 0 && used[k] - was[k] + Number(want[k]) > quota[k]) return send(409, { error: `Not enough ${what} left: ${quota[k] - used[k] + was[k]}${unit} for this conversation, of your ${quota[k]}${unit}.` }), true;
-                }
+                for (const [k, what] of [['mb', 'memory'], ['diskGb', 'disk'], ['cpus', 'cores']]) if (!Number.isFinite(Number(want[k]))) return send(400, { error: `Its ${what} is a number.` }), true;
+                /* Its room (people.mjs, roomOver -- one rule with a new conversation): none, never grown; else within it. */
+                const over = roomOver(quota, { mb: used.mb - was.mb, diskGb: used.diskGb - was.diskGb, cpus: used.cpus - was.cpus }, want);
+                if (over?.none && ['mb', 'diskGb', 'cpus'].some((k) => Number(want[k]) > was[k])) return send(409, { error: 'An administrator has not given you room for conversations: it can only be made smaller.' }), true;
+                if (over && !over.none) { const u = over.unit ? ` ${over.unit}` : ''; return send(409, { error: `Not enough ${over.what} left: ${over.left}${u} for this conversation, of your ${over.of}${u}.` }), true; }
             }
             /* One action on its machine, or the owner's choice for its way down (conversations.mjs, machineAction). */
             if (typeof body?.action === 'string') return send(202, await conversations.machineAction(conversation, body.action)), true;

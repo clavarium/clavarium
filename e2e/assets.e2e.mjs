@@ -163,7 +163,7 @@ test('a conversation\'s bar, its Assets, the branch diagram and the review page'
     await page.locator('#gitview-close').click();
     await me.until('the repository again', async () => !(await page.locator('#gitview').isVisible()) && await page.locator('#assets-detail').isVisible());
     await me.nav('access');
-    await me.until('the map', async () => await page.locator('#links').isVisible());
+    await me.until('Access', async () => await page.locator('#access-board').isVisible());
     for (const gone of ['#tab-devices', '#tab-assets', '#flows-export']) assert.equal(await page.locator(gone).isVisible(), false, gone);
     assert.equal(await page.locator('#map-new-device').isVisible(), true);
     await shot(page, 'tablet-access');

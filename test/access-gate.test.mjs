@@ -112,7 +112,7 @@ async function bench(t) {
     const as = (who, path, { body, method } = {}) => fetch(base + path, { method: method ?? (body === undefined ? 'GET' : 'POST'), redirect: 'manual',
         headers: { 'x-forwarded-email': who, origin: 'https://clav.example.com', 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
     const give = (who, conversation, chat, terminal = false) => as(ADMIN, `/api/operators/${encodeURIComponent(who)}/give`, { body: { conversation, chat, terminal } });
-    return { dir, as, give };
+    return { dir, as, give, base };
 }
 /* A sample of each route of the table, and a body that names things. */
 const SAMPLE = (route) => {
@@ -375,4 +375,68 @@ test('a list has its creation stamp (another list of the same id is another one)
     assert.match(main, /\.\.\.\(binders\?\.stored\?\.\(\) \? \['list'\] : \[\]\)/, 'lists gone: forgotten at a start');
     assert.match(main, /secrets\.mayDeliver = \(conversation, name, ephemeral\) => ephemeral \|\| ownership\.mode !== 'damaged'/, 'fail closed');
     assert.match(main, /rmSync\(`\$\{dataDir\}\/ownership\.json\.reconcile`/, 'the release before\'s reconcile marker goes');
+});
+
+/* ---------- FINAL AUDIT (beta.17) ---------- */
+test('a member\'s room: a memory of 0 is no room -- its own conversation is never grown then, only made smaller', async (t) => {
+    const b = await bench(t);
+    await b.as(ADMIN, `/api/operators/${encodeURIComponent(KID)}/quota`, { body: { mb: 4096, diskGb: 40, cpus: 4 } });
+    assert.equal((await b.as(ADMIN, '/api/assets/conversation/family/owner', { method: 'PUT', body: { owner: KID } })).status, 200);
+    await b.as(ADMIN, `/api/operators/${encodeURIComponent(KID)}/give`, { body: { conversation: 'family', chat: 'write', terminal: true } });
+    await b.as(ADMIN, `/api/operators/${encodeURIComponent(KID)}/quota`, { body: { mb: 0, diskGb: 0, cpus: 0 } });
+    const grow = await b.as(KID, '/api/conversations/family/machine', { body: { memoryMb: 65536, cpus: 16, diskGb: 2000 } });
+    assert.equal(grow.status, 409, await grow.clone().text());
+    assert.match((await grow.json()).error, /room/);
+    assert.notEqual((await b.as(KID, '/api/conversations/family/machine', { body: { memoryMb: 512 } })).status, 409, 'made smaller: not a matter of room');
+});
+
+test('an API key writes a card only if it may write in every conversation the card is given to (the same targets as a member\'s)', async (t) => {
+    const b = await bench(t);
+    const made = await (await b.as(ADMIN, '/api/binder', { body: { op: 'create-list', args: { template: 'simple', title: 'Todo' } } })).json();
+    const list = made.data?.id ?? made.id;
+    const card = await (await b.as(ADMIN, '/api/binder', { body: { op: 'add', args: { list, title: 'For work', owners: ['conversation:work'] } } })).json();
+    const id = String(card.data?.id ?? card.data?.record?.id);
+    const key = await (await b.as(ADMIN, '/api/apikeys', { body: { label: 'bot', scopes: [], binders: { [list]: 'write' } } })).json();
+    const edit = () => fetch(`${b.base}/api/ext/v1/binders/${list}/records/${id}`, { method: 'POST', headers: { authorization: `Bearer ${key.secret}`, 'content-type': 'application/json' }, body: JSON.stringify({ title: 'Do this now' }) });
+    assert.equal((await edit()).status, 403, 'given to a conversation it may not write in');
+    await b.as(ADMIN, `/api/apikeys/${key.key.id}/conversations`, { body: { conversation: 'work', level: 'talk' } });
+    assert.equal((await edit()).status, 200);
+});
+
+test('why a conversation\'s owner has what it has: its own line alone, as the decision reads it', async (t) => {
+    const { own, grants, people } = registry(t);
+    await own.setOwner('conversation:den', OWNER, { actor: ADMIN });
+    people.setGroup('both', [OWNER]);
+    grants.take(`person:${OWNER}`, 'conversation:den');   /* its line taken by an administrator */
+    grants.give('group:both', 'conversation:den', 'rwx');
+    const seen = own.effectiveAccess(OWNER, 'conversation:den');
+    assert.equal(seen.direct, '');
+    assert.deepEqual(seen.why, [{ kind: 'owner', level: 'none' }], 'never the group it is in');
+    grants.give(`person:${OWNER}`, 'conversation:den', 'rw');
+    assert.deepEqual(own.effectiveAccess(OWNER, 'conversation:den').why, [{ kind: 'owner', level: 'chat' }]);
+});
+
+test('a device or an API key: one letter its type takes, on a thing of a declared type -- an empty letter, two letters or another type are no', (t) => {
+    const { own, grants } = registry(t);
+    const dev = 'pairing:11111111-2222-4333-8444-555555555555'; const key = 'apikey:11111111-2222-4333-8444-555555555555';
+    grants.give(dev, 'conversation:den', 'r'); grants.give(key, 'conversation:den', 'rw');
+    for (const who of [dev, key]) {
+        assert.equal(own.decide(who, 'conversation:den', 'r'), true, who);
+        for (const letter of ['', 'rw', undefined, 'z']) assert.equal(own.decide(who, 'conversation:den', letter), false, `${who} ${JSON.stringify(letter)}`);
+        assert.equal(own.decide(who, 'whatever:x', ''), false, 'an undeclared type');
+        assert.equal(own.decide(who, 'server:status', 'r'), false, 'a scope is not a thing of the registry');
+    }
+});
+
+test('who has access, by its owner: the route asks mayChgrp and mayEdit -- never a group it is not in, even one already given an entry', async (t) => {
+    const b = await bench(t);
+    await b.as(ADMIN, '/api/groups', { body: { name: 'fam', people: [KID, AUNT] } });
+    await b.as(ADMIN, '/api/groups', { body: { name: 'others', people: [AUNT] } });
+    assert.equal((await b.as(KID, '/api/resources', { body: { name: 'notes' } })).status, 201);
+    assert.equal((await b.as(ADMIN, '/api/assets/folder/notes/access', { method: 'PUT', body: { subject: 'group:others', level: 'read' } })).status, 200);
+    const put = (what, body) => b.as(KID, `/api/assets/folder/notes/${what}`, { method: 'PUT', body });
+    assert.equal((await put('group', { group: 'others', level: 'read' })).status, 403, 'a group it is not in, though given an entry');
+    assert.equal((await put('access', { subject: 'group:others', level: 'write' })).status, 200, 'an entry already there: its level changed');
+    assert.equal((await put('group', { group: 'fam', level: 'read' })).status, 200);
+    assert.equal((await put('group', { group: 'fam', level: 'write' })).status, 200, 'its access group\'s level');
 });

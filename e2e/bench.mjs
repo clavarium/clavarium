@@ -225,7 +225,7 @@ export async function bench(t, { stopDelayMs = 60_000, launchSeconds = '1', micr
             const pane = () => spawnSync('tmux', ['-L', tmuxOf(name), 'list-panes', '-a', '-F', '#{pane_width}x#{pane_height}'], { encoding: 'utf8' }).stdout.trim();
             await until(`the terminal of ${name} has the page's size`, async () => pane() === await page.evaluate(() => `${window.clavariumTerminal.cols}x${window.clavariumTerminal.rows}`));
         }
-        /* A place at the bottom left: 'assets' (the server's Assets), or 'map' (Access, the map alone; 'devices' too: devices are on the map). */
+        /* A place at the bottom left: 'assets' (the server's Assets), or 'map' (Access: people, conversations, assets; devices among the people). */
         async function openAccess(tab = 'map') {
             await unfold();
             if (tab === 'assets') {
@@ -234,18 +234,20 @@ export async function bench(t, { stopDelayMs = 60_000, launchSeconds = '1', micr
                 return;
             }
             await page.locator('#nav-access').click();
-            await until('the map of Access is shown', async () => (await page.locator('#access').isVisible()) && page.locator('#links').isVisible());
+            await until('Access is shown', async () => (await page.locator('#access').isVisible()) && (await page.locator('#access-board').isVisible()));
         }
-        /* A device's own card, from its box on the map: rename, revoke, what it has. */
+        /* A device's own card: touched among the people of Access (#506), its detail the same card as everywhere. */
         async function openDevice(label) {
             await openAccess('map');
-            const box = page.locator('#links .lk-node[data-id^="device:"]', { hasText: label }).first();
-            await until(`${label} is on the map`, async () => (await box.count()) === 1);
-            /* Already shown (the map opened on it): a second tap would put it away. */
-            const shown = async () => (await page.locator('#links-card').isVisible()) && (await page.locator('#links-card .device-panel', { hasText: label }).count()) === 1;
-            if (!(await shown())) await box.click();
+            const phone = (page.viewportSize()?.width ?? 1000) <= 600;
+            if (phone) await page.locator('#ab-tabs [data-col="people"]').click();
+            const row = page.locator('#access-board .ab-row[data-id^="pairing:"]', { hasText: label }).first();
+            await until(`${label} is among the people`, async () => (await row.count()) === 1);
+            /* Already shown (Access opened on it): a second tap would put it away. */
+            const shown = async () => (await page.locator('#ab-detail').isVisible()) && (await page.locator('#ab-detail .device-panel', { hasText: label }).count()) === 1;
+            if (!(await shown())) await row.click();
             await until(`the card of ${label}`, shown);
-            return page.locator('#links-card .device-panel');
+            return page.locator('#ab-detail .device-panel');
         }
         /* In the server's Assets: the one "+ New", its kind, then its form. */
         async function addAsset(kind) {

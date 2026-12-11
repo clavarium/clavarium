@@ -10,7 +10,7 @@ async function pairDevice(me, origin, grants, label) {
     const r = await fetch(`${origin}/c/api/pair`, { method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: JSON.stringify({ code: new URL(shared.url).hash.slice(1), key: publicKey.export({ format: 'jwk' }), label }) });
     assert.equal(r.status, 201);
 }
-test('three places at the bottom left -- Assets, Access, Settings; Access is the map alone, a device is a card on it; Export and Import are in Settings; a conversation opens its own Assets; old addresses lead to their place; Back walks them', { skip: SKIP }, async (t) => {
+test('three places at the bottom left -- Assets, Access, Settings; Access is people, conversations and assets, a device among the people with its card; Export and Import are in Settings; a conversation opens its own Assets; old addresses lead to their place; Back walks them', { skip: SKIP }, async (t) => {
     const b = await bench(t);
     const me = await b.person();
     const page = me.page;
@@ -23,20 +23,17 @@ test('three places at the bottom left -- Assets, Access, Settings; Access is the
     const navBox = await page.locator('#nav').boundingBox(); const listBox = await page.locator('#list').boundingBox();
     assert.ok(navBox.x < 5 && navBox.y >= listBox.y + listBox.height - 1, 'under the list, bottom left');
     for (const id of ['#links-open', '#assets-open', '#sharing-open', '#settings-open', '#access-tabs', '#tab-devices']) assert.equal(await page.locator(id).count(), 0, `${id} is gone`);
-    /* Access: the map alone; a device is a card on it; a new device starts there. */
+    /* Access: people, conversations, assets (#506); a device among the people, its card; a new device starts there. */
     await page.locator('#nav-access').click();
     assert.equal(await page.locator('#nav-access').getAttribute('aria-current'), 'page');
-    await me.until('the map is drawn', async () => (await page.locator('#links-board .lk-node').count()) === 3);
+    await me.until('Access is drawn', async () => (await page.locator('#access-board .ab-row[data-id="conversation:garden"]').count()) === 1 && (await page.locator('#access-board .ab-row[data-id="folder:seeds"]').count()) === 1);
     assert.equal(await page.locator('#map-new-device').isVisible(), true);
     assert.equal(await page.locator('#flows-export').isVisible(), false, 'Export is in Settings now');
     const card = await me.openDevice('Kitchen tablet');
     assert.deepEqual(await card.locator('.kit-aspanel-foot button').allInnerTexts(), ['+ Give more', 'Rename', 'Revoke device']);
     assert.equal(await card.locator('.given-row').count(), 1, 'what it has');
-    await page.locator('#map-mode [data-mode=flows]').click();
-    await me.until('the flows are shown', async () => (await page.locator('#flows').isVisible()) && !(await page.locator('#links').isVisible()));
-    assert.match(page.url(), /open=access&tab=flows/);
-    await page.goBack();
-    await me.until('back on the map', async () => (await page.locator('#links').isVisible()) && !(await page.locator('#flows').isVisible()));
+    assert.equal(await page.locator('#map-mode').isVisible(), false, 'no Flows on this page');
+    assert.equal(await page.locator('#ab-wires path').count(), 1, 'a line only for what is touched: the device\'s own, to seeds');
     await page.locator('#access-close').click();
     await me.until('Access is closed, and its address with it', async () => !(await page.locator('#access').isVisible()) && new URL(page.url()).searchParams.get('open') === null);
     /* Assets, a place of its own, with its address. Access folded the list (14-11): it is opened first. */
@@ -64,7 +61,7 @@ test('three places at the bottom left -- Assets, Access, Settings; Access is the
     await page.locator('#folders').click();
     await me.chapter('sharing');
     await page.locator('#access-devices-here').click();
-    await me.until('the map, on garden', async () => (await page.locator('#links-card').isVisible()) && /garden/.test(await page.locator('#links-card h3').innerText()));
+    await me.until('Access, on garden', async () => (await page.locator('#ab-detail').isVisible()) && /garden/.test(await page.locator('#ab-detail h3').first().innerText()) && (await page.locator('#access-board .ab-row.ab-on[data-id="conversation:garden"]').count()) === 1);
     /* The addresses of the screens that came before lead to their place; Settings has its own. */
     for (const [old, where, flows] of [['links', 'access', false], ['who-gets-what', 'access', false], ['flows', 'access', true], ['sharing', 'access', false], ['devices', 'access', false], ['assets', 'assets', false]]) {
         await page.goto(`${b.origin}/?c=garden&open=${old}`);
@@ -83,7 +80,7 @@ test('three places at the bottom left -- Assets, Access, Settings; Access is the
     assert.deepEqual(me.errors, []);
 });
 
-test('on a phone: the list first, a bar along the bottom with its items, Access on the whole screen, a box of the map rises from the bottom with its links and Edit', { skip: SKIP }, async (t) => {
+test('on a phone: the list first, a bar along the bottom with its items, Access on the whole screen, one column at a time, a touched one rises from the bottom with its chain and its detail', { skip: SKIP }, async (t) => {
     const b = await bench(t);
     const me = await b.person({ phone: true });
     const page = me.page;
@@ -111,21 +108,22 @@ test('on a phone: the list first, a bar along the bottom with its items, Access 
     assert.equal(await page.locator('#nav').isVisible(), false);
     await page.locator('#back').click();
     await me.until('the bar again', async () => page.locator('#nav').isVisible());
-    /* Access, the whole screen: no bar of a conversation over it; the map alone. */
+    /* Access, the whole screen: no bar of a conversation over it. */
     await page.locator('#nav-access').click();
     await me.until('Access', async () => page.locator('#access').isVisible());
     assert.equal(await page.locator('#room > header').isVisible(), false);
     assert.equal(await page.locator('#nav').isVisible(), true);
-    /* A box touched: its links, from the bottom, and Edit. */
-    await page.locator('#links-phone .lk-kinds button', { hasText: 'Conversations' }).click();
-    await page.locator('#links-phone .lk-item[data-id="conversation:garden"]').click();
-    await me.until('the sheet rises', async () => page.locator('#links-sheet').isVisible());
-    assert.match(await page.locator('#links-sheet').innerText(), /its agent: read and write of seeds/);
-    const sheet = await page.locator('#links-sheet').boundingBox();
-    assert.ok(Math.abs(sheet.y + sheet.height - height) <= 1, 'from the bottom');
-    await page.locator('#links-sheet-edit').click();
-    await me.until('its links as rows', async () => (await page.locator('#links-phone .lk-ptitle').innerText().catch(() => '')) === 'garden');
-    assert.equal(await page.locator('#links-phone .lk-prow[data-to="folder:seeds"]').count(), 1);
+    /* One column at a time; a conversation touched: from the bottom, its chain (seeds after it), then its detail. */
+    await page.locator('#ab-tabs [data-col="convs"]').click();
+    assert.equal(await page.locator('#access-board .ab-row[data-id="folder:seeds"]').isVisible(), false, 'its assets in their own tab');
+    await page.locator('#access-board .ab-row[data-id="conversation:garden"]').click();
+    await me.until('the sheet rises', async () => (await page.locator('#ab-detail.ab-open').isVisible()) && (await page.locator('#ab-detail .ab-uses').count()) === 1);
+    assert.deepEqual((await page.locator('#ab-chain .ab-pill').allInnerTexts()).slice(-2), ['garden', 'seeds'], 'its people, then it, then its assets');
+    assert.match(await page.locator('#ab-detail .ab-uses').innerText(), /seeds\s*Write/i);
+    await me.until('risen', async () => { const sheet = await page.locator('#ab-detail').boundingBox(); return Math.abs(sheet.y + sheet.height - height) <= 1; });
+    /* Back puts it away. */
+    await page.goBack();
+    await me.until('the sheet goes', async () => !(await page.locator('#ab-detail.ab-open').count()) && await page.locator('#access-board').isVisible());
     /* Settings, then the list again, from the bar. */
     await page.locator('#nav-settings').click();
     await me.until('settings', async () => page.locator('#settings').isVisible());

@@ -88,8 +88,11 @@ test('chmod/07.t: only the owner or root changes who has access (a chmod) -- nev
     assert.equal(h.own.decide(U, 'folder:data', 'own'), true, 'the owner');
     assert.equal(h.own.decide(ROOT, 'folder:data', 'own'), true, 'root');
     for (const who of [G, N, O]) assert.equal(h.own.decide(who, 'folder:data', 'own'), false, who);
-    assert.equal(h.own.mayEdit(U, 'folder:data', `person:${O}`, 'read'), true);
-    assert.equal(h.own.mayEdit(G, 'folder:data', `person:${O}`, 'read'), false);
+    /* Who its owner may name (the route asks the same): someone of its groups, never an address of its own choosing. */
+    assert.equal(h.own.mayEdit(U, 'folder:data', `person:${G}`, 'read'), true, 'someone of its groups');
+    assert.equal(h.own.mayEdit(U, 'folder:data', `person:${O}`, 'read'), false, 'another account');
+    assert.equal(h.own.mayEdit(U, 'folder:data', `person:${N}`, 'write'), true, 'one already there: its level changed');
+    assert.equal(h.own.mayEdit(G, 'folder:data', `person:${O}`, 'read'), false, 'not its owner');
 });
 
 test('chown/07.t: only root changes an owner; the owner changes the group to one it is in, never to another', async (t) => {
