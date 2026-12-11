@@ -2192,11 +2192,12 @@ export class Conversations {
         } finally { this.#workResizing.delete(name); }
     }
 
-    /* What it takes of a member's disk room beyond its machine (people.mjs, roomOver): the gigabytes its kept
-       folder was given beyond the host's own size -- the size every conversation has, counted for none. */
-    workExtraGb(c) {
-        if (c?.work !== 'kept' || !Number.isInteger(c?.workMb)) return 0;
-        return Math.max(0, c.workMb - this.workDefaultMb) / 1024;
+    /* What its kept work folder takes of a member's disk room (people.mjs, roomUsed): its WHOLE size, in gigabytes
+       (the owner's choice, #509) -- the host's own size when none was given to it. On its machine's disk: nothing
+       more than its machine's. */
+    workGb(c) {
+        if (c?.work !== 'kept') return 0;
+        return (Number.isInteger(c?.workMb) ? c.workMb : this.workDefaultMb) / 1024;
     }
 
     /* Whether its machine is being given the size kept for its wake just now (it stops and starts meanwhile). */

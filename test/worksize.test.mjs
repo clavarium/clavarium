@@ -83,12 +83,12 @@ test('a size is a whole number of megabytes within the bounds; the same size cha
     assert.equal(WORK_MB, 10240);
 });
 
-test("a member's room: only what it is given beyond the host's own size counts, in GB of disk", (t) => {
+test("a member's room: its kept work folder counts whole, in GB of disk (the owner's choice)", (t) => {
     const b = bench(t);
-    assert.equal(b.all.workExtraGb({ work: 'kept' }), 0);
-    assert.equal(b.all.workExtraGb({ work: 'kept', workMb: 4096 }), 0);
-    assert.equal(b.all.workExtraGb({ work: 'kept', workMb: 30720 }), 20);
-    assert.equal(b.all.workExtraGb({ work: 'disk', workMb: 30720 }), 0);
+    assert.equal(b.all.workGb({ work: 'kept' }), 10);
+    assert.equal(b.all.workGb({ work: 'kept', workMb: 4096 }), 4);
+    assert.equal(b.all.workGb({ work: 'kept', workMb: 30720 }), 30);
+    assert.equal(b.all.workGb({ work: 'disk', workMb: 30720 }), 0);
 });
 
 /* THROUGH THE API, the one gate: its owner (a member within its room), an administrator free, nobody else. */
@@ -146,20 +146,20 @@ test('an administrator reads and changes any; a member its own within its disk r
     const smaller = await b.as(OWNER, '/api/conversations/family/work-size', { sizeMb: 4096 });
     assert.equal(smaller.status, 409); assert.match((await smaller.json()).error, /stop the conversation first/i);
 
-    /* A member: its own conversation, 10 GB of disk room; 8 GB taken by its machine. */
-    assert.equal((await b.as(OWNER, `/api/operators/${encodeURIComponent(KID)}/quota`, { mb: 2048, diskGb: 10, cpus: 2 })).status, 200);
+    /* A member: its own conversation, 20 GB of disk room; 18 taken by its machine (8) and its work folder (10). */
+    assert.equal((await b.as(OWNER, `/api/operators/${encodeURIComponent(KID)}/quota`, { mb: 2048, diskGb: 20, cpus: 2 })).status, 200);
     const made = await b.as(KID, '/m/api/conversations', { title: 'Homework', tool: 'shell', memoryMb: 1024 });
     assert.equal(made.status, 201, await made.clone().text());
     const { name } = await made.json();
     await settled(b);
     assert.equal((await b.as(KID, `/api/conversations/${name}/work-size`)).status, 200);
-    /* 1 GB more fits (8 + 1 <= 10); 3 GB more does not. */
+    /* 1 GB more fits (8 + 11 <= 20); 3 GB more does not. */
     const grew = await b.as(KID, `/api/conversations/${name}/work-size`, { sizeMb: 11264 }); assert.equal(grew.status, 200, await grew.clone().text());
     const over = await b.as(KID, `/api/conversations/${name}/work-size`, { sizeMb: 13312 });
     assert.equal(over.status, 409); assert.match((await over.json()).error, /Not enough disk left/);
     /* Counted in what it uses: its machine and the GB beyond the host's size. */
     const me = await (await b.as(KID, `/m/api/me?c=${name}`)).json();
-    assert.equal(me.used.diskGb, 9);
+    assert.equal(me.used.diskGb, 19);
     /* Not its own: refused by the gate, whatever it asks. */
     assert.equal((await b.as(AUNT, `/api/conversations/${name}/work-size`)).status, 403);
     assert.equal((await b.as(AUNT, `/api/conversations/${name}/work-size`, { sizeMb: 10240 })).status, 403);

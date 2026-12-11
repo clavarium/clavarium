@@ -1711,6 +1711,7 @@ select.pill { appearance: auto; }
 #machine-size[data-waiting] select { color: var(--ink2); border-style: dashed; }
 #machine-size-wait { color: var(--brass-ink); font-weight: 600; }
 #work-size { margin-top: 10px; }
+.op-room-past { display: block; color: var(--brass-ink); font-weight: 600; }
 #work-size-said[data-bad], #work-size-used[data-bad] { color: var(--brass-ink); font-weight: 600; }
 
 /* Something is being fetched: a small turning ring before the words (a still ring without motion). */

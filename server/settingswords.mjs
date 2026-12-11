@@ -32,6 +32,8 @@ export const SETTINGS_WORDS_FR = {
     'set-fold-off': 'Machine arrêtée : liens seuls vérifiés', 'set-fold-none': 'Aucun dossier partagé',
     'set-link-loop': 'boucle', 'set-link-dangling': 'cible absente', 'set-link-absolute': 'cible en chemin absolu', 'set-link-outside': 'cible hors du dossier',
     'set-memory': 'Mémoire', 'set-disk': 'Disque', 'set-cpu': 'Processeur',
+    /* A member's room, its work folders whole (#509): what it uses, and past it. */
+    'set-room-used': 'Utilise {mem} · {disk} Go disque · {cores} cœurs', 'set-room-past': 'Au-delà ({what}) : marche, ne grandit pas',
     /* Its kept work folder's size (#509). */
     'set-work-size': 'Dossier de travail', 'set-work-size-hint': 'Agrandi aussitôt · réduit une fois arrêtée', 'set-work-size-apply': 'Appliquer',
     'set-work-used': '{used} utilisés sur {size}', 'set-work-unknown': 'Occupation inconnue pour le moment', 'set-work-now': '(actuel)', 'set-work-stop-first': '(arrêtez-la d\'abord)',

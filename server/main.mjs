@@ -33,7 +33,7 @@ import { Vms, runner, HostTally } from './vm.mjs';
 import { Resources, WORK_TAB } from './resources.mjs';
 import { download } from './files.mjs';
 import { makeGate, makeOriginCheck, readOperators } from './gate.mjs';
-import { People } from './people.mjs';
+import { People, roomUsed } from './people.mjs';
 import { memberRoute, doorTargets, gate as accessGate } from './access.mjs';
 import { Shortcuts } from './shortcuts.mjs';
 import { hearBox, Dictation } from './voice.mjs';
@@ -524,7 +524,7 @@ export async function startHome({ port, host, dataDir, mntDir = dataDir, gitRese
             quota: () => team.people?.quotaOf?.(email) ?? { mb: 0, diskGb: 0, cpus: 0 },
             /* Counted by its owner as the point of use reads it: a damaged registry reads the old field (never none). */
             /* Its disk: its machines', and what their kept work folders were given beyond the host's own size (#509). */
-            used: () => all.list().filter((c) => ownership.ownerAtUse(`conversation:${c.name}`) === email).reduce((n, c) => ({ mb: n.mb + (c.memoryMb ?? 0), diskGb: n.diskGb + (c.diskGb ?? 0) + (all.workExtraGb?.(c) ?? 0), cpus: n.cpus + (c.cpus ?? 1) }), { mb: 0, diskGb: 0, cpus: 0 }),
+            used: () => roomUsed(all.list().filter((c) => ownership.ownerAtUse(`conversation:${c.name}`) === email), (c) => all.workGb?.(c) ?? 0),
             /* Made by it: its owner, in the registry (never a line of the table). */
             own: (name) => ownership.adopt(`conversation:${name}`, email),
             /* For memberCreate, whatever the way in: a name an archived conversation still holds things under (its

@@ -47,14 +47,14 @@
  * given to the device for itself stay its own, whatever it was given of a
  * conversation.)
  */
-import { Refusal, DISK_GB } from './conversations.mjs';
+import { Refusal, DISK_GB, WORK_MB } from './conversations.mjs';
 import { identifierFrom } from './names.mjs';
 import { readCookie, sessionCookie, cookieNameOf, isPairingId } from './devices.mjs';
 import { WORK_TAB } from './resources.mjs';
 import { list, download, importFile, page, PAGE_HEADERS, changeRoute, CHANGE_ROUTES, IMAGE_HEADERS, mailFile, mailPage } from './files.mjs';
 import { transcribe, AUDIO_MAX } from './voice.mjs';
 import { mailRoute, deviceMayRead } from './mailref.mjs';
-import { roomOver } from './people.mjs';
+import { growOver, roomRefusal, overRoom } from './people.mjs';
 
 const BODY_MAX = 16 * 1024;
 
@@ -169,7 +169,7 @@ export async function handleDoor(request, response, { devices, conversations, re
            gave it for all of them together. It signs in to its own AI account there; nothing else is set here
            (no folder, no key, no shared machine): an administrator gives those. */
         if (person && request.method === 'GET' && route === '/tools') {
-            return send(200, { quota: person.quota(), used: person.used(), diskMinGb: DISK_GB, tools: conversations.tools().map((t) => ({ id: t.id, label: t.label, memoryMb: t.memoryMb })) });
+            return send(200, { quota: person.quota(), used: person.used(), over: overRoom(person.quota(), person.used()), diskMinGb: DISK_GB, workGb: (conversations.workDefaultMb ?? WORK_MB) / 1024, tools: conversations.tools().map((t) => ({ id: t.id, label: t.label, memoryMb: t.memoryMb })) });
         }
         if (person && request.method === 'POST' && route === '/conversations') {
             return send(201, await memberCreate({ conversations, talk, person, body: await readJson(request) }));
@@ -179,7 +179,7 @@ export async function handleDoor(request, response, { devices, conversations, re
             /* `terminal` and `chat`: the parts it was given, for the page to show only those. */
             /* Each attached one with its type: the page draws it as the asset it is (assets step 6). */
             const about = mine ? { name: mine.name, toolLabel: mine.toolLabel, chatName: mine.chatName, voiceMark: mine.voiceMark, phase: mine.phase, step: mine.step, progress: mine.progress, error: mine.error, work: mine.work, resources: resources.of(name).map((r) => ({ ...r, type: resources.get(r.name)?.type ?? 'folder' })), ...part } : { name: null, resources: [] };
-            return send(200, { ...about, conversations: names.filter((n) => conversations.list().some((c) => c.name === n)), shared: own, ...(person ? { quota: person.quota(), used: person.used() } : {}) });
+            return send(200, { ...about, conversations: names.filter((n) => conversations.list().some((c) => c.name === n)), shared: own, ...(person ? { quota: person.quota(), used: person.used(), over: overRoom(person.quota(), person.used()) } : {}) });
         }
         /* The files a device was given for itself need no conversation; everything else does. */
         const forFiles = route === '/files' || route === '/files/download' || route === '/files/page' || route === '/files/mail' || route === '/files/import' || CHANGE_ROUTES.includes(route) || route === '/leave' || route === '/mail/open' || route === '/mail/page';
@@ -315,11 +315,14 @@ export async function memberCreate({ conversations, talk, person, body, kept = (
     const tool = conversations.tools().find((t) => t.id === body.tool);
     if (!tool) throw new Refusal(400, 'Choose an AI.');
     const want = { mb: body.memoryMb === undefined ? tool.memoryMb : Number(body.memoryMb), diskGb: body.diskGb === undefined ? DISK_GB : Number(body.diskGb), cpus: body.cpus === undefined ? 1 : Number(body.cpus) };
+    /* Its disk in its room: its machine's and its kept work folder's whole size (#509). */
+    const work = (conversations.workDefaultMb ?? WORK_MB) / 1024;
     /* Its own room said first (the server's memory after): what the member can act on. Counted again after
        the wait, just before it is made: two at once never go past it together. */
     const room = () => {
-        const over = roomOver(quota, person.used(), want);
+        const over = growOver(quota, person.used(), { mb: 0, diskGb: 0, cpus: 0 }, { ...want, diskGb: want.diskGb + work });
         if (over?.none) throw new Refusal(403, 'An administrator has not let you make conversations.');
+        if (over?.past) throw new Refusal(409, roomRefusal(over));
         if (over) { const u = over.unit ? ` ${over.unit}` : ''; throw new Refusal(409, `Not enough ${over.what} left: ${over.left}${u} of your ${over.of}${u}, this one needs ${over.want}${u}.`); }
     };
     room();

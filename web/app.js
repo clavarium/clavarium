@@ -8794,6 +8794,12 @@
         });
         room.append(mem, disk, cores);
         box.append(room);
+        /* What it takes now, its work folders whole (#509); past its room, said: it keeps working, grows nothing. */
+        if (o.used && q.mb > 0) {
+            const u = o.used; const past = Array.isArray(o.over) ? o.over : [];
+            box.append(el('small', 'hint op-room-used', uiSaid('set-room-used', 'Uses {mem} · {disk} GB disk · {cores} cores', { mem: sizeWords(u.mb), disk: Math.round(u.diskGb * 10) / 10, cores: u.cpus })));
+            if (past.length) box.append(el('small', 'op-room-past', uiSaid('set-room-past', 'Past its room ({what}): keeps working, grows nothing', { what: past.map((p) => `${p.what} ${Math.round(p.used * 10) / 10}/${p.of}${p.unit ? ` ${p.unit}` : ''}`).join(', ') })));
+        }
         if (given.size === 0) box.append(el('small', '', uiSaid('set-given-none', 'Nothing shared yet.')));
         /* What a chat or a terminal really gives (audit 24-11): what its AI can reach -- its folders, mail, keys. */
         else box.append(el('small', 'hint', uiSaid('set-given-ai', 'Chat and terminal: all its AI can reach.')));
@@ -15547,21 +15553,27 @@
         form.hidden = !got || !(got.quota?.mb > 0);
         if (form.hidden) return false;
         const left = { mb: got.quota.mb - got.used.mb, diskGb: got.quota.diskGb > 0 ? got.quota.diskGb - got.used.diskGb : Infinity, cpus: got.quota.cpus > 0 ? got.quota.cpus - got.used.cpus : Infinity };
+        /* Its disk holds its machine's and its kept work folder's whole size (#509): the machine gets what is left after that. */
+        const workGb = Number(got.workGb) || 0;
         const fill = (sel, values, word) => { const was = sel.value; sel.replaceChildren(...values.map((v) => { const o = document.createElement('option'); o.value = String(v); o.textContent = word(v); return o; })); if (values.map(String).includes(was)) sel.value = was; sel.disabled = values.length === 0; };
         const tools = got.tools.filter((t) => t.memoryMb <= left.mb);
         fill($('new-tool'), tools.map((t) => t.id), (id) => tools.find((t) => t.id === id).label);
         const sizes = () => {
             const min = tools.find((t) => t.id === $('new-tool').value)?.memoryMb ?? 1024;
             fill($('new-mb'), [...new Set([min, 2048, 4096, 8192, 16384])].filter((v) => v >= min && v <= left.mb && v <= 16384).sort((a, b) => a - b), (v) => `${gbWords(v)} RAM`);
-            fill($('new-disk'), [got.diskMinGb, 20, 40, 80].filter((v, i, a) => v >= got.diskMinGb && v <= left.diskGb && a.indexOf(v) === i), (v) => `${v} GB disk`);
+            fill($('new-disk'), [got.diskMinGb, 20, 40, 80].filter((v, i, a) => v >= got.diskMinGb && v + workGb <= left.diskGb && a.indexOf(v) === i), (v) => `${v} GB disk`);
             fill($('new-cpus'), [1, 2, 4].filter((v) => v <= left.cpus), (v) => (v === 1 ? '1 core' : `${v} cores`));
         };
         $('new-tool').onchange = sizes; sizes();
         const room = [`${gbWords(Math.max(0, left.mb))} RAM`, Number.isFinite(left.diskGb) ? `${Math.max(0, left.diskGb)} GB disk` : '', Number.isFinite(left.cpus) ? `${Math.max(0, left.cpus)} ${left.cpus === 1 ? 'core' : 'cores'}` : ''].filter(Boolean).join(' · ');
         $('new-left').textContent = `Left for you: ${room}`;
-        const none = !tools.length || $('new-mb').disabled || $('new-disk').disabled || $('new-cpus').disabled;
+        if (workGb) $('new-left').textContent += ` (each takes ${workGb} GB more for its work folder)`;
+        /* Past its room (a room lowered, or its work folders counted whole): it keeps working, grows nothing -- said. */
+        const past = Array.isArray(got.over) ? got.over : [];
+        const none = past.length > 0 || !tools.length || $('new-mb').disabled || $('new-disk').disabled || $('new-cpus').disabled;
         $('new-go').disabled = none;
-        if (none) $('new-left').textContent = `No room left (${room}). Ask an administrator for more.`;
+        if (past.length) $('new-left').textContent = `You are past your room: ${past.map((o) => `${o.used}${o.unit ? ` ${o.unit}` : ''} of ${o.what} used of ${o.of}${o.unit ? ` ${o.unit}` : ''}`).join(', ')}. Everything keeps working; nothing new or larger until you are back under it.`;
+        else if (none) $('new-left').textContent = `No room left (${room}). Ask an administrator for more.`;
         return true;
     }
     $('others-new').addEventListener('submit', async (event) => {
