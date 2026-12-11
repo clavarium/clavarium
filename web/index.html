@@ -629,7 +629,7 @@
   <section id="places" hidden>
       <div id="access" class="sheet" hidden>
         <div class="panel-top access-top">
-          <b>Access</b>
+          <b data-said="set-nav-access">Access</b>
           <span id="access-for" class="for-badge" hidden><span class="hint">Only</span> <b id="access-for-name"></b><button type="button" id="access-for-clear" aria-label="Show everything, not only this conversation" title="Show everything">&times;</button></span>
           <button type="button" id="access-close" class="as-link place-back">&lsaquo; Conversations</button>
         </div>
@@ -640,9 +640,10 @@
             <div class="ab-bar">
               <input type="search" id="ab-q" placeholder="Search" aria-label="Search a person, a conversation, an asset" data-said-placeholder="set-ab-search" autocomplete="off">
               <div id="ab-owners" class="ab-owners" role="group" aria-label="Owner"></div>
+              <button type="button" id="ab-only" class="ab-chip ab-only" aria-pressed="false" hidden><span data-said="set-ab-only">Only the linked</span> <small id="ab-only-n" class="ab-only-n"></small></button>
               <span class="ab-sp"></span>
               <button type="button" id="map-all-devices" class="as-link ab-admin">Devices and voice boxes</button>
-              <button type="button" id="map-new-device" class="ab-admin">+ New device</button>
+              <button type="button" id="map-new-device" class="ab-admin" data-said="set-ab-new-device-plus">+ New device</button>
             </div>
             <p id="ab-error" class="error" role="alert" hidden></p>
             <p id="ab-said" class="ab-said" aria-live="polite"></p>
@@ -654,9 +655,9 @@
             <div class="ab-main">
               <div id="ab-board" class="ab-board">
                 <svg id="ab-wires" class="ab-wires" aria-hidden="true"></svg>
-                <section class="ab-col" data-col="people" aria-labelledby="ab-h-people"><h3 id="ab-h-people" class="ab-colh"><span data-said="set-ab-col-people">People</span><button type="button" class="ab-add ab-admin" data-add="device" aria-label="New device" title="New device" data-said-label="set-ab-new-device">+</button></h3><div id="ab-people" class="ab-list"></div></section>
-                <section class="ab-col ab-shown" data-col="convs" aria-labelledby="ab-h-convs"><h3 id="ab-h-convs" class="ab-colh"><span data-said="set-ab-col-convs">Conversations</span><span id="ab-n-convs" class="ab-count"></span><button type="button" class="ab-add ab-admin" data-add="conversation" aria-label="New conversation" title="New conversation" data-said-label="set-ab-new-conv">+</button></h3><div id="ab-convs" class="ab-list"></div></section>
-                <section class="ab-col" data-col="assets" aria-labelledby="ab-h-assets"><h3 id="ab-h-assets" class="ab-colh"><span data-said="set-ab-col-assets">Assets</span><span id="ab-n-assets" class="ab-count"></span><button type="button" class="ab-add ab-admin" data-add="asset" aria-label="New asset" title="New asset" data-said-label="set-ab-new-asset">+</button></h3><div id="ab-assets" class="ab-list"></div></section>
+                <section class="ab-col" data-col="people" aria-labelledby="ab-h-people"><h3 id="ab-h-people" class="ab-colh"><span data-said="set-ab-col-people">People</span><button type="button" class="ab-add ab-admin" data-add="device" aria-label="New device" title="New device" data-said-label="set-ab-new-device">+</button></h3><button type="button" class="ab-more ab-more-up" hidden></button><div id="ab-people" class="ab-list"></div><button type="button" class="ab-more ab-more-down" hidden></button></section>
+                <section class="ab-col ab-shown" data-col="convs" aria-labelledby="ab-h-convs"><h3 id="ab-h-convs" class="ab-colh"><span data-said="set-ab-col-convs">Conversations</span><span id="ab-n-convs" class="ab-count"></span><button type="button" class="ab-add ab-admin" data-add="conversation" aria-label="New conversation" title="New conversation" data-said-label="set-ab-new-conv">+</button></h3><button type="button" class="ab-more ab-more-up" hidden></button><div id="ab-convs" class="ab-list"></div><button type="button" class="ab-more ab-more-down" hidden></button></section>
+                <section class="ab-col" data-col="assets" aria-labelledby="ab-h-assets"><h3 id="ab-h-assets" class="ab-colh"><span data-said="set-ab-col-assets">Assets</span><span id="ab-n-assets" class="ab-count"></span><button type="button" class="ab-add ab-admin" data-add="asset" aria-label="New asset" title="New asset" data-said-label="set-ab-new-asset">+</button></h3><button type="button" class="ab-more ab-more-up" hidden></button><div id="ab-assets" class="ab-list"></div><button type="button" class="ab-more ab-more-down" hidden></button></section>
               </div>
               <aside id="ab-detail" class="ab-detail" aria-label="Detail" aria-live="polite">
                 <div class="ab-grab" aria-hidden="true"></div>

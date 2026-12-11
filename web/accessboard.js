@@ -90,11 +90,9 @@
         }
         /* A group, a device (or a person without its reach): its own lines, then what comes with a conversation. */
         if (n.kind === 'group') for (const m of n.members ?? []) light(`person:${m}`, { kind: 'member' });
-        for (const l of out.get(id) ?? []) {
-            light(l.to, { kind: n.kind === 'device' ? 'device' : l.kind, level: l.level, type: typeOf(l.to), ...(l.kind === 'group' ? { name: n.name } : {}) });
-            line(l);
-            if (typeOf(l.to) === 'conversation' && handsOn(data, l)) throughOf(id, l.to);
-        }
+        /* Its own lines first (a reason of its own wins over one through a conversation: #508), then the ways through. */
+        for (const l of out.get(id) ?? []) { light(l.to, { kind: n.kind === 'device' ? 'device' : l.kind, level: l.level, type: typeOf(l.to), ...(l.kind === 'group' ? { name: n.name } : {}) }); line(l); }
+        for (const l of out.get(id) ?? []) if (typeOf(l.to) === 'conversation' && handsOn(data, l)) throughOf(id, l.to);
         return { lit, lines };
     }
 
@@ -105,7 +103,41 @@
         return ['people', 'convs', 'assets'].map((c) => ids.filter((x) => colOf(x) === c)).filter((l) => l.length);
     }
 
-    const MODEL = { index, owners, colourOf, columns, related, chain, colOf, kindOfId };
+    /* « ONLY THE LINKED » (#508): the columns kept to the touched one and what it lights -- nothing else, not faded but
+       out of the way -- the touched one first in its column; and how many were put away. */
+    function onlyLinked(cols, data, focus) {
+        if (!focus) return { cols, hidden: 0 };
+        const { lit } = related(data, focus);
+        let hidden = 0;
+        const keep = (x) => { const k = x.id === focus || lit.has(x.id); if (!k) hidden += 1; return k; };
+        const people = cols.people.filter(keep);
+        const grouped = (groups) => {
+            const out = groups.map((g) => ({ owner: g.owner, items: g.items.filter(keep) })).filter((g) => g.items.length);
+            const at = out.findIndex((g) => g.items.some((t) => t.id === focus));
+            if (at < 0) return out;
+            const [g] = out.splice(at, 1);
+            return [{ owner: g.owner, items: [...g.items.filter((t) => t.id === focus), ...g.items.filter((t) => t.id !== focus)] }, ...out];
+        };
+        return { cols: { people: [...people.filter((p) => p.id === focus), ...people.filter((p) => p.id !== focus)], convs: grouped(cols.convs), assets: grouped(cols.assets) }, hidden };
+    }
+    /* What of a column's lit rows is out of its sight (#508): above, below -- by their place in the column, its seen part
+       from `top` to `bottom` (a row more than half out counts as out). */
+    function offscreen(rows, top, bottom) {
+        const above = []; const below = [];
+        for (const r of rows) {
+            const mid = (r.top + r.bottom) / 2;
+            if (mid < top) above.push(r.id); else if (mid > bottom) below.push(r.id);
+        }
+        return { above, below };
+    }
+    /* Who has a conversation besides its owner, named (#508: never a bare « +2 »). */
+    function alsoWith(data, id) {
+        const { nodes, into } = index(data);
+        const n = nodes.get(id);
+        return (into.get(id) ?? []).filter((l) => l.kind !== 'owner' && l.kind !== 'attached' && l.from !== `person:${n?.owner}`).map((l) => nodes.get(l.from)?.name ?? l.from);
+    }
+
+    const MODEL = { index, owners, colourOf, columns, related, chain, colOf, kindOfId, onlyLinked, offscreen, alsoWith };
     root.clavariumAccessModel = MODEL;
 
     /* ---------- the page ---------- */
@@ -128,6 +160,9 @@
         let data = { people: [], things: [], links: [], reach: {}, levels: {} };
         let focus = null; let owner = null; let query = ''; let tab = 'convs'; let loaded = false; let errorText = '';
         let detailFor = ''; let sheetOpen = false;
+        /* « Only the linked » (#508): on by itself on a tablet or a computer, the person's choice kept while the page lives. */
+        let onlyOn = null; let hiddenNow = 0;
+        const onlyShown = () => Boolean(focus) && !phone() && (onlyOn ?? true);
         const narrow = () => matchMedia('(max-width: 1099px)').matches;
         const phone = () => matchMedia('(max-width: 600px)').matches;
         const nodeOf = (id) => index(data).nodes.get(id);
@@ -162,22 +197,26 @@
             const { out, into } = index(data);
             if (n.col === 'convs') {
                 const k = (out.get(n.id) ?? []).filter((l) => l.kind === 'attached').length;
-                const also = (into.get(n.id) ?? []).filter((l) => l.kind !== 'owner' && l.from !== `person:${n.owner}`).length;
-                return [k ? say(k === 1 ? 'set-ab-assets-1' : 'set-ab-assets-n', k === 1 ? '1 asset' : '{n} assets', { n: k }) : say('set-ab-nothing-linked', 'nothing linked'), also ? say('set-ab-also', '+{n} with access', { n: also }) : ''].filter(Boolean).join(' · ');
+                const also = MODEL.alsoWith(data, n.id);
+                const names = also.length > 3 ? `${also.slice(0, 2).join(', ')} +${also.length - 2}` : also.join(', ');
+                return [k ? say(k === 1 ? 'set-ab-assets-1' : 'set-ab-assets-n', k === 1 ? '1 asset' : '{n} assets', { n: k }) : say('set-ab-nothing-linked', 'nothing linked'), also.length ? say('set-ab-with', 'with {names}', { names }) : ''].filter(Boolean).join(' · ');
             }
             const by = (into.get(n.id) ?? []).filter((l) => l.kind === 'attached').map((l) => nameOf(l.from));
             return [kindWord(n.type), by.length ? by.join(', ') : say('set-ab-unused', 'not used')].join(' · ');
         }
         function row(n) {
             const o = n.col === 'people' ? null : (n.owner ?? '');
-            const b = h('button', { type: 'button', class: 'ab-row', 'data-id': n.id, 'aria-pressed': 'false', style: o ? `--ab-o:${MODEL.colourOf(data, o)}` : '', onclick: () => pick(n.id) },
+            const sub = subOf(n);
+            const b = h('button', { type: 'button', class: 'ab-row', 'data-id': n.id, 'aria-pressed': 'false', title: `${n.title ?? n.name} — ${sub}`, style: o ? `--ab-o:${MODEL.colourOf(data, o)}` : '', onclick: () => pick(n.id) },
                 n.kind === 'person' ? avatar(n.email) : icon(n.kind),
-                h('span', { class: 'ab-t' }, h('span', { class: 'ab-n', text: n.title ?? n.name }), h('span', { class: 'ab-s', text: subOf(n) }), h('span', { class: 'ab-why', text: '' })),
+                h('span', { class: 'ab-t' }, h('span', { class: 'ab-n', text: n.title ?? n.name }), h('span', { class: 'ab-s', text: sub }), h('span', { class: 'ab-why', text: '' })),
                 o ? avatar(o) : null);
             return b;
         }
         function paintColumns() {
-            const cols = MODEL.columns(data, { owner, query });
+            const all = MODEL.columns(data, { owner, query });
+            const only = onlyShown() ? MODEL.onlyLinked(all, data, focus) : { cols: all, hidden: 0 };
+            const cols = only.cols; hiddenNow = only.hidden;
             const nodes = index(data).nodes;
             const fill = (box, groups, empty) => {
                 box.replaceChildren();
@@ -193,17 +232,67 @@
             fill($('ab-assets'), cols.assets, loaded ? (query || owner !== null ? say('set-ab-none', 'Nothing here.') : say('set-ab-no-asset', 'No asset yet.')) : '');
             $('ab-n-convs').textContent = String(cols.convs.reduce((a, g) => a + g.items.length, 0));
             $('ab-n-assets').textContent = String(cols.assets.reduce((a, g) => a + g.items.length, 0));
+            paintOnly();
             $('ab-error').textContent = errorText; $('ab-error').hidden = !errorText;
         }
         function paintOwners() {
             const box = $('ab-owners');
             const list = [null, ...MODEL.owners(data)];
             box.replaceChildren(h('span', { class: 'hint', text: say('set-ab-owner', 'Owner') }), ...list.map((o) => h('button', { type: 'button', class: 'ab-chip', 'aria-pressed': String(owner === o),
-                onclick: () => { owner = owner === o ? null : o; paintOwners(); paintColumns(); light(); } }, o ? avatar(o) : null, o === null ? say('set-ab-all', 'All') : ownerName(o))));
+                onclick: () => { owner = owner === o ? null : o; paintOwners(); paintColumns(); light(); redraw(); } }, o ? avatar(o) : null, o === null ? say('set-ab-all', 'All') : ownerName(o))));
         }
         function paintTabs() {
             for (const b of document.querySelectorAll('#ab-tabs [data-col]')) b.setAttribute('aria-selected', String(b.dataset.col === tab));
             for (const c of document.querySelectorAll('#access-board .ab-col')) c.classList.toggle('ab-shown', c.dataset.col === tab);
+        }
+        /* The « only the linked » button: there once something is touched (a tablet or a computer), with how many it put away. */
+        function paintOnly() {
+            const b = $('ab-only');
+            b.hidden = !focus || phone();
+            const on = onlyShown();
+            b.setAttribute('aria-pressed', String(on));
+            $('ab-only-n').textContent = on && hiddenNow ? say('set-ab-hidden', '{n} hidden', { n: hiddenNow }) : '';
+        }
+        /* EACH COLUMN SCROLLS ON ITS OWN (#508, a tablet or a computer): the page itself stays; a lit row out of a column's
+           sight is said at its edge (« 3 more ↓ », a tap brings it), and a line to it ends there. */
+        const lists = () => ['ab-people', 'ab-convs', 'ab-assets'].map((x) => $(x));
+        function edges() {
+            const out = new Map();
+            for (const list of lists()) {
+                const col = list.closest('.ab-col'); const up = col.querySelector('.ab-more-up'); const down = col.querySelector('.ab-more-down');
+                const lb = list.getBoundingClientRect();
+                const lit = [...list.querySelectorAll('.ab-row.ab-lit, .ab-row.ab-on')].map((e) => { const r = e.getBoundingClientRect(); return { id: e.dataset.id, top: r.top, bottom: r.bottom, e }; });
+                const { above, below } = phone() || !focus ? { above: [], below: [] } : MODEL.offscreen(lit, lb.top, lb.bottom);
+                const tell = (btn, ids, word, en) => { btn.hidden = !ids.length; btn.textContent = ids.length ? say(word, en, { n: ids.length }) : ''; btn.dataset.to = ids[word === 'set-ab-more-up' ? ids.length - 1 : 0] ?? ''; };
+                tell(up, above, 'set-ab-more-up', '{n} more ↑'); tell(down, below, 'set-ab-more-down', '{n} more ↓');
+                up.style.top = `${list.offsetTop + 4}px`;
+                for (const id of above) out.set(id, up); for (const id of below) out.set(id, down);
+            }
+            return out;
+        }
+        /* Touched: each column brought to its first lit row, when none is in sight (at once: no animation). */
+        function bringLit() {
+            if (phone() || !focus) return;
+            for (const list of lists()) {
+                const rows = [...list.querySelectorAll('.ab-row.ab-lit, .ab-row.ab-on')];
+                if (!rows.length) continue;
+                const lb = list.getBoundingClientRect();
+                if (rows.some((e) => { const r = e.getBoundingClientRect(); return r.bottom > lb.top && r.top < lb.bottom; })) continue;
+                list.scrollTop += rows[0].getBoundingClientRect().top - lb.top - 36;
+            }
+        }
+        let frame = 0;
+        const redraw = () => { if (frame) return; frame = requestAnimationFrame(() => { frame = 0; if (!$('access-board').hidden) wires(focus ? related(data, focus) : null); }); };
+        /* The page's own height on a tablet or a computer: what is left under its bar (its columns scroll, not it). */
+        function fit() {
+            const b = $('access-board');
+            if (phone() || b.hidden || !b.offsetParent) { b.style.removeProperty('--ab-avail'); return; }
+            const top = b.getBoundingClientRect().top + (b.closest('.sheet')?.scrollTop ?? 0);
+            const avail = Math.max(320, Math.floor(innerHeight - top - 8));
+            b.style.setProperty('--ab-avail', `${avail}px`);
+            /* What its place adds under it (a margin, a padding) taken off too: the page itself never scrolls. */
+            const sheet = b.closest('.sheet'); const over = sheet ? sheet.scrollHeight - sheet.clientHeight : 0;
+            if (over > 0) b.style.setProperty('--ab-avail', `${Math.max(320, avail - over)}px`);
         }
         /* Lit, faded, the reasons written; then the lines, then the detail. */
         function light() {
@@ -214,15 +303,17 @@
                 r.setAttribute('aria-pressed', String(on));
                 r.querySelector('.ab-why').textContent = why ? because(why) : '';
             }
-            $('ab-said').textContent = focus ? say('set-ab-said', '{name}: {n} linked', { name: nameOf(focus), n: rel.lit.size }) : '';
+            $('ab-said').textContent = focus ? [say('set-ab-said', '{name}: {n} linked', { name: nameOf(focus), n: rel.lit.size }), onlyShown() && hiddenNow ? say('set-ab-hidden', '{n} hidden', { n: hiddenNow }) : ''].filter(Boolean).join(' · ') : '';
             wires(rel);
         }
         function wires(rel) {
             const svg = $('ab-wires'); svg.replaceChildren();
-            if (!rel || phone()) return;
+            if (!rel || phone()) { edges(); return; }
             const board = $('ab-board').getBoundingClientRect();
+            const away = edges();
             const at = (id, side) => {
-                const e = document.querySelector(`#access-board .ab-row[data-id="${CSS.escape(id)}"]`);
+                const row = document.querySelector(`#access-board .ab-row[data-id="${CSS.escape(id)}"]`);
+                const e = away.get(id) ?? row;
                 if (!e || !e.offsetParent) return null;
                 const r = e.getBoundingClientRect(); return { x: (side === 'r' ? r.right : r.left) - board.left, y: r.top + r.height / 2 - board.top };
             };
@@ -253,6 +344,12 @@
             const part = h('div', { class: 'ab-shared' }); host.append(part);
             const mine = focus;
             try { if (await env.detail(n, part, data) === 'head') head.remove(); } catch (e) { if (focus === mine) part.append(h('p', { class: 'error', text: e.message })); }
+            /* Far down a long detail, « who has access »: one tap to it, from its head (kept in sight). */
+            const who = part.querySelector('.access-who');
+            const top = host.querySelector('.kit-aspanel-top') ?? host.querySelector('.ab-head');
+            if (who && top && who.getBoundingClientRect().top - host.getBoundingClientRect().top > 360) {
+                top.append(h('button', { type: 'button', class: 'as-link ab-jump', onclick: () => who.scrollIntoView({ block: 'start', behavior: 'instant' }) }, say('set-ab-jump-who', 'Who has access ↓')));
+            }
         }
         function summary() {
             const rows = MODEL.owners(data).map((o) => {
@@ -292,7 +389,7 @@
         function closeSheet() { if (!sheetOpen) return; sheetOpen = false; $('ab-detail').classList.remove('ab-open'); env.sheetClosed?.(); }
         function pick(id) {
             focus = id && (id !== focus || narrow()) ? id : null;
-            light(); void paintDetail();
+            paintColumns(); light(); bringLit(); redraw(); void paintDetail();
             if (focus) { openSheet(); if (narrow()) $('ab-detail').scrollTop = 0; } else closeSheet();
         }
         async function load() {
@@ -311,23 +408,29 @@
             await load();
             if (pin && nodeOf(pin)) { focus = pin; tab = colOf(pin); }
             detailFor = '';
-            paintOwners(); paintTabs(); paintColumns(); light(); await paintDetail();
+            paintOwners(); paintTabs(); paintColumns(); fit(); light(); bringLit(); redraw(); await paintDetail();
             if (focus) openSheet();
         }
         /* Something changed (in the detail, or elsewhere): read again, the same thing kept touched, its detail left as is. */
         let again = 0;
         async function changed() {
             const was = focus ? nameOf(focus) : '';
-            await load(); paintOwners(); paintColumns(); light();
+            await load(); paintOwners(); paintColumns(); light(); redraw();
             /* Gone, or renamed in its detail (a device): its detail drawn again; otherwise left as it is, mid-change. */
             if (!focus || nameOf(focus) !== was) { detailFor = ''; await paintDetail(); } else paintChain();
         }
         const soon = () => { clearTimeout(again); again = setTimeout(() => { if (!$('access-board').hidden) void changed(); }, 700); };
         $('ab-detail-body').addEventListener('change', soon);
         $('ab-detail-body').addEventListener('click', (e) => { if (e.target.closest('button')) soon(); });
-        $('ab-q').addEventListener('input', () => { query = $('ab-q').value; paintColumns(); light(); });
+        $('ab-q').addEventListener('input', () => { query = $('ab-q').value; paintColumns(); light(); redraw(); });
         for (const b of document.querySelectorAll('#ab-tabs [data-col]')) b.addEventListener('click', () => { tab = b.dataset.col; paintTabs(); });
         $('ab-close').addEventListener('click', () => pick(null));
+        $('ab-only').addEventListener('click', () => { onlyOn = !onlyShown(); paintColumns(); light(); bringLit(); redraw(); });
+        for (const list of lists()) list.addEventListener('scroll', redraw, { passive: true });
+        for (const b of document.querySelectorAll('#access-board .ab-more')) b.addEventListener('click', () => {
+            const row = document.querySelector(`#access-board .ab-row[data-id="${CSS.escape(b.dataset.to ?? '')}"]`);
+            row?.scrollIntoView({ block: 'nearest', behavior: 'instant' }); redraw();
+        });
         for (const b of document.querySelectorAll('#access-board [data-add]')) b.addEventListener('click', () => env.actions.add?.(b.dataset.add));
         /* Escape lets the touched one go first (from the page, or nowhere in particular: a button of its detail gone), Access
            itself only after. */
@@ -337,7 +440,7 @@
             if (at && at !== document.body && !$('access-board').contains(at)) return;
             e.stopPropagation(); e.preventDefault(); pick(null);
         }, true);
-        addEventListener('resize', () => { if (!$('access-board').hidden && loaded) { light(); paintChain(); if (!focus) $('ab-detail').hidden = narrow(); } });
+        addEventListener('resize', () => { if (!$('access-board').hidden && loaded) { fit(); paintColumns(); light(); paintChain(); redraw(); if (!focus) $('ab-detail').hidden = narrow(); } });
         return { open, changed, pick, close: () => pick(null) };
     };
 })(typeof window !== 'undefined' ? window : globalThis);

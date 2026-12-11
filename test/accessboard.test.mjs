@@ -96,3 +96,35 @@ test('one entry for everybody: no rule hides Access from a member, on any screen
     const hiding = css.split('}').filter((rule) => /data-role="member"\][^{]*#nav-access/.test(rule) && /display:\s*none/.test(rule));
     assert.deepEqual(hiding, []);
 });
+
+/* ---------- #508 ---------- */
+test('« only the linked »: the touched one and what it lights, nothing else; it first in its column; how many were put away', () => {
+    const cols = M.columns(DATA);
+    const { cols: kept, hidden } = M.onlyLinked(cols, DATA, 'folder:photos');
+    assert.deepEqual(plain(kept.assets.map((g) => g.items.map((t) => t.id))), [['folder:photos']]);
+    assert.deepEqual(plain(kept.convs.flatMap((g) => g.items.map((t) => t.id))).sort(), ['conversation:cuisine', 'conversation:maison']);
+    assert.deepEqual(plain(kept.people.map((p) => p.id)).sort(), [`person:${LEA}`, `person:${PAUL}`, 'group:famille'].sort());
+    const all = cols.people.length + cols.convs.flatMap((g) => g.items).length + cols.assets.flatMap((g) => g.items).length;
+    const left = kept.people.length + kept.convs.flatMap((g) => g.items).length + kept.assets.flatMap((g) => g.items).length;
+    assert.equal(hidden, all - left);
+    /* Lea's own conversation touched: its owner's group comes first, it first in it. */
+    const lea = M.onlyLinked(cols, DATA, 'conversation:devoirs-lea').cols;
+    assert.equal(lea.convs[0].items[0].id, 'conversation:devoirs-lea');
+    /* Nothing touched: everything, nothing put away. */
+    assert.equal(M.onlyLinked(cols, DATA, null).hidden, 0);
+});
+
+test('what of a column\'s lit rows is out of sight, above and below (the badge « 3 more »)', () => {
+    const rows = [{ id: 'a', top: -80, bottom: -30 }, { id: 'b', top: -20, bottom: 30 }, { id: 'c', top: 100, bottom: 150 }, { id: 'd', top: 380, bottom: 430 }, { id: 'e', top: 900, bottom: 950 }];
+    assert.deepEqual(plain(M.offscreen(rows, 0, 400)), { above: ['a'], below: ['d', 'e'] });
+    assert.deepEqual(plain(M.offscreen([], 0, 400)), { above: [], below: [] });
+});
+
+test('who else has a conversation, by name (never a bare « +2 »); a group\'s own reason wins over one through a conversation', () => {
+    assert.deepEqual(plain(M.alsoWith(DATA, 'conversation:cuisine')), ['lea']);
+    assert.deepEqual(plain(M.alsoWith(DATA, 'conversation:maison')).sort(), ['Tablette', 'tom']);
+    /* famille reaches photos by its own access group, and also through Cuisine: its own reason is said. */
+    const data = { ...DATA, links: [...DATA.links, { from: 'group:famille', to: 'conversation:cuisine', kind: 'group', level: 'chat' }] };
+    data.links.sort((a, b) => (a.to.startsWith('conversation:') ? -1 : 1) - (b.to.startsWith('conversation:') ? -1 : 1));
+    assert.equal(M.related(data, 'group:famille').lit.get('folder:photos').kind, 'group');
+});
