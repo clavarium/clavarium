@@ -15376,11 +15376,11 @@
             catch (error) { $('panel-error').textContent = error.message; $('panel-error').hidden = false; }
         });
     }
-    /* ITS WATCHDOG (server/watchdog.mjs): Off, 30 min, 1 h (the default), 2 h, or minutes of its own. */
-    const DOG_CHOICES = [30, 60, 120];
+    /* ITS WATCHDOG (server/watchdog.mjs): Off, 15 min (the default, #512), 30 min, 1 h, or minutes of its own. */
+    const DOG_CHOICES = [15, 30, 60];
     function paintWatchdog(here) {
         const on = here?.watchdog?.on !== false;
-        const min = Number.isInteger(here?.watchdog?.delayMin) ? here.watchdog.delayMin : 60;
+        const min = Number.isInteger(here?.watchdog?.delayMin) ? here.watchdog.delayMin : 15;
         const custom = on && !DOG_CHOICES.includes(min);
         if ($('m-dog').dataset.of !== (here?.name ?? '')) { $('m-dog').dataset.of = here?.name ?? ''; $('m-dog').dataset.custom = 'false'; }
         const choosing = $('m-dog').dataset.custom === 'true';
@@ -15400,7 +15400,7 @@
         b.addEventListener('click', () => {
             const m = b.dataset.min;
             $('m-dog').dataset.custom = String(m === 'custom');
-            if (m === 'custom') { paintWatchdog({ ...conversations.find((x) => x.name === current), watchdog: { on: true, delayMin: Number($('m-dog-min').value) || 60 } }); $('m-dog-min').focus(); return; }
+            if (m === 'custom') { paintWatchdog({ ...conversations.find((x) => x.name === current), watchdog: { on: true, delayMin: Number($('m-dog-min').value) || 15 } }); $('m-dog-min').focus(); return; }
             void setWatchdog(m === '0' ? { on: false } : { on: true, delayMin: Number(m) });
         });
     }

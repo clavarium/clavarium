@@ -950,7 +950,7 @@ export async function startHome({ port, host, dataDir, mntDir = dataDir, gitRese
     const problemsSaid = new Map();
     /* ITS WATCHDOG (watchdog.mjs): mute or full for as long as its owner set, forced off then started, once;
        its AI told in its chat, its owner alerted with the report. */
-    const watchdog = new Watchdog({ conversations: all, store: new Store(`${dataDir}/watchdog.json`),
+    const watchdog = new Watchdog({ conversations: all, store: new Store(`${dataDir}/watchdog.json`), actedAt: (name) => all.machineActedAt(name),
         act: async (name) => {
             events.add({ kind: 'machine', text: `Machine of ${name}: mute or full for too long, forced off and started by its watchdog`, conversation: name });
             const forced = await all.machineAction(name, 'force', { wait: true });
