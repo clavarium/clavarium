@@ -802,6 +802,10 @@
        sight, the field half under the keys. The page is then made as tall as what is seen, and kept at its top. */
     let seenState = null;
     let seenKept = 0;
+    let foldedLook = null;
+    let typedAt = 0;
+    addEventListener('keydown', () => { typedAt = Date.now(); }, true);
+    addEventListener('input', () => { typedAt = Date.now(); holdToSeen(); }, true);
     const holdToSeen = () => {
         const vv = window.visualViewport;
         if (!vv || Math.abs(vv.scale - 1) > 0.01) return;
@@ -813,9 +817,12 @@
         /* A keyboard seen for this field, and the browser now saying there is none or a smaller one (#507, seen.js):
            the smallest height seen with it is kept, until the field is left. Not the terminal: its own keyboard,
            closed by the system, is followed (watchViewport). */
-        const said = window.clavariumSeen?.step(seenState, { field: a, writing: Boolean(writing) && a !== terminal.textarea, width: innerWidth, inner: innerHeight, vvH: vv.height });
+        const said = window.clavariumSeen?.step(seenState, { field: a, writing: Boolean(writing) && a !== terminal.textarea, width: innerWidth, inner: innerHeight, vvH: vv.height, now: Date.now(), typedAt });
         if (said) seenState = said.state;
         seenKept = said?.keep ?? 0;
+        /* Held against a full height the browser says (#523): looked at again once it may be believed (folded by its key). */
+        clearTimeout(foldedLook);
+        if (seenKept && vv.height > seenKept) foldedLook = setTimeout(holdToSeen, (window.clavariumSeen?.FOLDED_MS ?? 1000) + 50);
         const held = document.documentElement.style.getPropertyValue('--seen-h') !== '';
         const covered = seenKept > 0 || innerHeight - vv.height > (writing ? 1 : 80) || (writing && (held || document.body.getBoundingClientRect().height > vv.height + 1));
         const root = document.documentElement.style;
