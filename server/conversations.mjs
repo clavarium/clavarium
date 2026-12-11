@@ -53,6 +53,12 @@ export const MEMORY_MAX_MB = 16384;
 export const DISK_MAX_GB = 256;
 /* A machine is made with this disk (DISK in deploy/clavarium-host). */
 export const DISK_GB = 8;
+/* A KEPT WORK FOLDER'S SIZE (#509), in megabytes: the host's own unless one is given to the conversation
+   (WORK_MB in /etc/clavarium/host.conf, read by main.mjs); each within these bounds, the host program's own
+   (WORK_MIN_MB, WORK_MAX_MB in deploy/clavarium-host). */
+export const WORK_MB = 10240;
+export const WORK_MIN_MB = 64;
+export const WORK_MAX_MB = 262144;
 /* Repairs made once on machines built before they were part of the recipe
    (see tools.mjs, "npm-writable"): the number goes up when one is added. */
 export const FIXES = 1;
@@ -150,6 +156,8 @@ export class Conversations {
     /* A size kept for its wake being applied, by name: a second opening waits
        for it, and a restart, a resize or a move is refused meanwhile. */
     #resizing = new Map();
+    /* Its kept work folder being given another size (#509): one at a time. */
+    #workResizing = new Set();
     /* Set by the server: told when its machine was restarted or built again
        by this server, in words for its chat, and whether the tool runs again
        (its chat says it, and the tool is told to read it again: talk.mjs). */
@@ -177,7 +185,8 @@ export class Conversations {
     /* `uid`/`gid`: the account this server runs as; files the tool writes in
        its kept work folder belong to it on the host. */
     #startingMs; #answerMs; #pollMs;
-    constructor({ store, vms, tools, layout = new JsonFile(undefined, {}), stopDelayMs = STOP_DELAY_MS, uid = process.getuid(), gid = process.getgid(), startingMs = STARTING_MS, answerMs = ANSWER_MS, pollMs = POLL_MS }) {
+    constructor({ store, vms, tools, layout = new JsonFile(undefined, {}), stopDelayMs = STOP_DELAY_MS, uid = process.getuid(), gid = process.getgid(), startingMs = STARTING_MS, answerMs = ANSWER_MS, pollMs = POLL_MS, workMb = WORK_MB }) {
+        this.workDefaultMb = Number.isInteger(workMb) && workMb >= WORK_MIN_MB ? workMb : WORK_MB;
         this.#layout = layout; this.#store = store; this.#vms = vms; this.#tools = tools; this.#stopDelayMs = stopDelayMs; this.#uid = uid; this.#gid = gid;
         this.#startingMs = startingMs; this.#answerMs = answerMs; this.#pollMs = pollMs;
         /* A build interrupted by a restart of this server cannot be resumed
@@ -460,7 +469,7 @@ export class Conversations {
                makes there is seen from the page (Files) and outlives the
                machine. Asked for by the owner, who could not find a file his
                tool had just made. */
-            const kept = await this.#vms.workMake(name);
+            const kept = await this.#vms.workMake(name, this.#store.get(name)?.workMb);
             const shown = kept.code === 0 ? await this.#vms.workMount(name, this.#uid, this.#gid) : kept;
             if (shown.code !== 0) return fail('The work folder could not be shown in the machine', shown);
         } else {
@@ -538,7 +547,7 @@ export class Conversations {
         const limits = await this.#vms.execMachine(name, ['sudo', '-n', 'install', '-D', '-m', '0644', '-o', 'root', '-g', 'root', '/dev/stdin', `/etc/clavarium/limits/${name}`],
             { input: `mem=${Number(c.memoryMb) || tool.memoryMb}\nprocs=${SHARED_PROCS}\n`, timeoutMs: STEP_MS });
         if (limits.code !== 0) return fail('Its limits could not be set in the shared machine', limits);
-        const kept = await this.#vms.workMake(name);
+        const kept = await this.#vms.workMake(name, this.#store.get(name)?.workMb);
         const shown = kept.code === 0 ? await this.#vms.workMount(name, this.#uid, this.#gid) : kept;
         if (shown.code !== 0) return fail('The work folder could not be shown in the shared machine', shown);
         /* Its tool: there already (another conversation installed it), or installed -- a step as root for the
@@ -2064,7 +2073,7 @@ export class Conversations {
             const link = await inVm(['find', WORK, '-type', 'l', '(', '-lname', '/*', '-o', '-lname', '*..*', ')', '-print', '-quit'], MOVE_MS);
             if (link.code !== 0) throw new Refusal(502, `The work folder could not be looked through: ${said(link)}`);
             if (link.stdout.trim() !== '') throw new Refusal(409, `Not moved: its work holds symbolic links that point upwards or outside (the first: ${firstLine(link.stdout)}). A folder kept here refuses those: this project stays on the disk of its machine.`);
-            const made = await this.#vms.workMake(name);
+            const made = await this.#vms.workMake(name, this.#store.get(name)?.workMb);
             if (made.code !== 0) throw new Refusal(502, `The kept folder could not be made: ${said(made)}`);
             const room = await this.#vms.workRoom(name);
             const short = !room ? 'the room left could not be read' : size + ROOM_MB > room.disk ? `it holds ${size} MB and its kept folder has ${room.disk} MB` : size + ROOM_MB > room.host ? `it holds ${size} MB and the server has ${room.host} MB left` : undefined;
@@ -2137,9 +2146,57 @@ export class Conversations {
     async ensureWork() {
         const failed = [];
         for (const c of this.#store.all()) {
-            if (c.work === 'kept' && c.phase === 'ready' && (await this.#vms.workMake(c.name)).code !== 0) failed.push(c.name);
+            if (c.work === 'kept' && c.phase === 'ready' && (await this.#vms.workMake(c.name, c.workMb)).code !== 0) failed.push(c.name);
         }
         return failed;
+    }
+
+    /* THE SIZE OF ITS KEPT WORK FOLDER (#509). Kept with the conversation (`workMb`; none: the host's own), so
+       that its disk made again (a reset, a host restarted) has the size its owner chose. Read from the host as
+       it is: { sizeMb, usedMb (null: not known), hostMb, mounted, minMb, maxMb, defaultMb, running }. */
+    async workSize(name) {
+        const c = this.#store.get(name);
+        if (!c) throw new Refusal(404, 'No such conversation.');
+        if (c.work !== 'kept') throw new Refusal(409, 'Its work is on the disk of its machine: it has no kept folder to size.');
+        const [seen, state] = await Promise.all([this.#vms.workSize(name), this.#vms.state(name).catch(() => undefined)]);
+        return {
+            sizeMb: seen?.sizeMb ?? c.workMb ?? this.workDefaultMb, usedMb: seen?.usedMb ?? null, hostMb: seen?.hostMb ?? null, mounted: seen?.mounted ?? null,
+            minMb: WORK_MIN_MB, maxMb: WORK_MAX_MB, defaultMb: this.workDefaultMb, running: state !== 'Stopped',
+        };
+    }
+
+    /* Given another size. Larger: at once, running or not (the host refuses what it has not the room for).
+       Smaller: only with its machine stopped -- a folder taken from under a running machine would leave it
+       writing beside its disk -- and only as far as what it holds allows (the host program checks both, again). */
+    async resizeWork(name, sizeMb) {
+        const c = this.#store.get(name);
+        if (!c) throw new Refusal(404, 'No such conversation.');
+        if (!Number.isInteger(sizeMb) || sizeMb < WORK_MIN_MB || sizeMb > WORK_MAX_MB) throw new Refusal(400, `A work folder is ${WORK_MIN_MB} MB to ${WORK_MAX_MB / 1024} GB, in whole megabytes.`);
+        if (c.work !== 'kept') throw new Refusal(409, 'Its work is on the disk of its machine: it has no kept folder to size.');
+        this.#busyCheck(name);
+        if (this.#workResizing.has(name)) throw new Refusal(409, 'Its work folder is being resized already.', { retry: true });
+        this.#workResizing.add(name);
+        try {
+            const now = await this.workSize(name);
+            if (sizeMb === now.sizeMb) return now;
+            if (sizeMb < now.sizeMb && (await this.#vms.state(name, { fresh: true }).catch(() => undefined)) !== 'Stopped') {
+                throw new Refusal(409, 'Stop the conversation first to make its work folder smaller: it is taken out of its machine for that.');
+            }
+            const r = await this.#vms.workResize(name, sizeMb);
+            if (r.code !== 0) {
+                const why = (firstLine(r.stderr) || firstLine(r.stdout) || `exit ${r.code}`).replace(/^REFUSED: /, '').replace(/\.$/, '');
+                throw new Refusal(r.code === 78 ? 409 : 502, `Not changed: ${why}.`);
+            }
+            this.#store.patch(name, { workMb: sizeMb });
+            return await this.workSize(name);
+        } finally { this.#workResizing.delete(name); }
+    }
+
+    /* What it takes of a member's disk room beyond its machine (people.mjs, roomOver): the gigabytes its kept
+       folder was given beyond the host's own size -- the size every conversation has, counted for none. */
+    workExtraGb(c) {
+        if (c?.work !== 'kept' || !Number.isInteger(c?.workMb)) return 0;
+        return Math.max(0, c.workMb - this.workDefaultMb) / 1024;
     }
 
     /* Whether its machine is being given the size kept for its wake just now (it stops and starts meanwhile). */

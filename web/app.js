@@ -2878,6 +2878,7 @@
                     catch (error) { show(error.message, 'Back to the terminal', enter); }
                 }, () => { notice.hidden = true; focusTerminal(); });
         };
+        paintWorkSize(here, kept);
         /* Its tool's memory, exported as one file, or put back from one (#351): the person's own act, from here. */
         $('carry-box').hidden = DEVICE || !here;
         /* Its machine must run to be read: stopped or asleep, said there, with the one button that starts it
@@ -2988,6 +2989,69 @@
     /* ---------- the machine: its health, its size, a restart ---------- */
     const sizeWords = (mb) => (mb >= 1024 ? `${Number.isInteger(mb / 1024) ? mb / 1024 : (mb / 1024).toFixed(1)} GB` : `${mb} MB`);
     /* The size kept for its wake, in the words the server uses for a size. */
+    /* ITS KEPT WORK FOLDER'S SIZE (#509): what it has and holds, read from the server now and then (not at each
+       paint); larger at once, smaller once its machine is stopped and never below what it holds (the server and the
+       host refuse it all the same, said here). */
+    const WORK_CHOICES_GB = [1, 2, 5, 10, 20, 50, 100, 200];
+    let workSizeSeen = { name: '', at: 0, data: null, asking: false };
+    function paintWorkSize(here, kept) {
+        const form = $('work-size');
+        form.hidden = DEVICE || !here || !kept || here.phase === 'failed';
+        if (form.hidden) return;
+        const name = here.name;
+        if ((workSizeSeen.name !== name || Date.now() - workSizeSeen.at > 60_000) && !workSizeSeen.asking) {
+            if (workSizeSeen.name !== name) { workSizeSeen = { name, at: 0, data: null, asking: false }; $('work-size-said').hidden = true; }
+            workSizeSeen.asking = true;
+            void fetch(`${API}/conversations/${encodeURIComponent(name)}/work-size`).then((r) => (r.ok ? r.json() : null)).catch(() => null).then((data) => {
+                if (workSizeSeen.name !== name) return;
+                workSizeSeen = { name, at: Date.now(), data, asking: false };
+                drawWorkSize(here);
+            });
+        }
+        drawWorkSize(here);
+    }
+    function drawWorkSize(here) {
+        const d = workSizeSeen.data; const pick = $('work-size-mb');
+        /* Almost full (90 %): said here, by the size that fixes it -- its chat lives there and stops when it is full. */
+        const pct = d && d.usedMb !== null && d.sizeMb > 0 ? Math.min(100, Math.round((100 * d.usedMb) / d.sizeMb)) : null;
+        const full = pct !== null && pct >= 90;
+        $('work-size-used').textContent = pct !== null ? `${uiSaid('set-work-used', '{used} used of {size}', { used: sizeWords(d.usedMb), size: sizeWords(d.sizeMb) })} · ${pct} %${full ? ` · ${pct >= 99 ? uiSaid('set-work-is-full', 'full') : uiSaid('set-work-full', 'almost full')}` : ''}` : uiSaid('set-work-unknown', 'What it holds is not known yet');
+        $('work-size-used').toggleAttribute('data-bad', full);
+        const busy = !d || here.phase !== 'ready';
+        pick.disabled = busy; $('work-size-apply').disabled = busy;
+        if (!d) { pick.replaceChildren(); return; }
+        const of = `${here.name}/${d.sizeMb}/${d.usedMb}/${d.running}`;
+        if (pick.dataset.of === of || document.activeElement === pick) return;
+        pick.dataset.of = of;
+        /* Never below what it holds, with the margin the host keeps (64 MB and a tenth). */
+        const least = d.usedMb === null ? d.sizeMb : d.usedMb + 64 + Math.floor(d.usedMb / 10);
+        const sizes = [...new Set([d.sizeMb, ...WORK_CHOICES_GB.map((g) => g * 1024)])].filter((m) => m >= d.minMb && m <= d.maxMb).sort((a, b) => a - b);
+        pick.replaceChildren(...sizes.map((m) => {
+            const o = document.createElement('option'); o.value = String(m);
+            const why = m === d.sizeMb ? uiSaid('set-work-now', '(now)') : m < least ? uiSaid('set-work-too-small', '(too small)') : m < d.sizeMb && d.running ? uiSaid('set-work-stop-first', '(stop it first)') : '';
+            o.textContent = why ? `${sizeWords(m)} ${why}` : sizeWords(m);
+            o.disabled = m !== d.sizeMb && (m < least || (m < d.sizeMb && d.running));
+            return o;
+        }));
+        pick.value = String(d.sizeMb);
+    }
+    $('work-size').addEventListener('submit', async (event) => {
+        event.preventDefault();
+        const name = workSizeSeen.name; const d = workSizeSeen.data; const said = $('work-size-said');
+        const sizeMb = Number($('work-size-mb').value);
+        const tell = (text, bad) => { said.textContent = text; said.hidden = false; said.toggleAttribute('data-bad', bad); };
+        if (!d || !name) return;
+        if (sizeMb === d.sizeMb) { tell(uiSaid('set-work-same', 'Choose another size first.'), true); return; }
+        $('work-size-apply').disabled = true;
+        try {
+            const now = await post(`${API}/conversations/${encodeURIComponent(name)}/work-size`, { sizeMb });
+            workSizeSeen = { name, at: Date.now(), data: now, asking: false }; $('work-size-mb').dataset.of = '';
+            tell(uiSaid('set-work-done', 'It now has {size}.', { size: sizeWords(now.sizeMb) }), false);
+        } catch (error) { tell(error.message, true); workSizeSeen.at = 0; }
+        $('work-size-apply').disabled = false;
+        const here = conversations.find((x) => x.name === name);
+        if (here) drawWorkSize(here);
+    });
     function laterWords(w) { return `${w.memoryMb} MB, ${w.cpus} core${w.cpus > 1 ? 's' : ''}, ${w.diskGb} GB`; }
     /* `brief`: over a wait, only what to know -- figures stay in the Machine chapter. */
     function healthLines(list, record, { all = true, brief = false } = {}) {
@@ -3050,8 +3114,17 @@
         if (DEVICE || !current) return;
         await openAccess(false);
         openChapter('machine');
+        /* Its kept work folder full or almost (#509): its size, the next one up picked, applied only once asked. */
+        const here = conversations.find((x) => x.name === current);
+        if ((here?.health?.problems ?? []).some((p) => p.key === 'work-full' || p.key === 'work-low') && !$('work-size').hidden) {
+            const pick = $('work-size-mb'); const has = workSizeSeen.data?.sizeMb ?? 0;
+            const up = [...pick.options].filter((o) => !o.disabled).map((o) => Number(o.value)).find((mb) => mb > has);
+            if (up) pick.value = String(up);
+            pick.scrollIntoView({ block: 'center' }); pick.focus({ preventScroll: true });
+            return;
+        }
         const disk = $('machine-disk');
-        const now = conversations.find((x) => x.name === current)?.diskGb ?? 8;
+        const now = here?.diskGb ?? 8;
         const bigger = [...disk.options].map((o) => Number(o.value)).find((gb) => gb > now);
         if (bigger) disk.value = String(bigger);
         disk.scrollIntoView({ block: 'center' });

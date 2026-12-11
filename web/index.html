@@ -253,6 +253,15 @@
             <p id="work-now" class="hint"><span><span id="work-now-text"></span></span><span id="work-now-why" class="tip" hidden></span></p>
             <p id="work-moved" class="hint" hidden></p>
             <button type="button" id="work-move"></button>
+            <!-- ITS KEPT FOLDER'S SIZE (#509): larger at once; smaller with its machine stopped, never below what it holds. -->
+            <form id="work-size" autocomplete="off" hidden>
+              <label for="work-size-mb" data-said="set-work-size">Work folder</label>
+              <select id="work-size-mb"></select>
+              <p class="hint" id="work-size-used" role="status"></p>
+              <p class="hint" id="work-size-hint" data-said="set-work-size-hint">Larger at once · smaller once stopped</p>
+              <p class="hint" id="work-size-said" role="status" hidden></p>
+              <div class="row"><button type="submit" id="work-size-apply" data-said="set-work-size-apply">Apply</button></div>
+            </form>
             </div>
             <!-- CARRIED ELSEWHERE (#351): its tool's state (memory, sessions, settings), or everything of it (its home, its work, its accesses), as one file; put back here. -->
             <div id="carry-box">

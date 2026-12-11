@@ -36,7 +36,7 @@ export function declareCoreTypes(ownership, { conversations, resources, secrets,
 
     /* What a member's own conversations take together, but one. */
     const usedBy = (owner, but) => conversations.list().filter((c) => c.name !== but && ownership.owns(owner, `conversation:${c.name}`))
-        .reduce((n, c) => ({ mb: n.mb + (c.memoryMb ?? 0), diskGb: n.diskGb + (c.diskGb ?? 0), cpus: n.cpus + (c.cpus ?? 1) }), { mb: 0, diskGb: 0, cpus: 0 });
+        .reduce((n, c) => ({ mb: n.mb + (c.memoryMb ?? 0), diskGb: n.diskGb + (c.diskGb ?? 0) + (conversations.workExtraGb?.(c) ?? 0), cpus: n.cpus + (c.cpus ?? 1) }), { mb: 0, diskGb: 0, cpus: 0 });
 
     ownership.declare('conversation', {
         route: 'conversations', name: CONVERSATION, letters: 'rwx', missing: 'No such conversation.',
@@ -58,7 +58,7 @@ export function declareCoreTypes(ownership, { conversations, resources, secrets,
         mirror: (name, field, value) => (field === 'owner' ? conversations.setOwner?.(name, value) : conversations.setAccessGroup?.(name, value)),
         /* Within the new owner's room (audit 29-11): its own conversations count there. */
         quota: (name, owner, thing) => {
-            const over = roomOver(people?.quotaOf?.(owner) ?? { mb: 0, diskGb: 0, cpus: 0 }, usedBy(owner, name), { mb: thing.memoryMb ?? 0, diskGb: thing.diskGb ?? 0, cpus: thing.cpus ?? 1 });
+            const over = roomOver(people?.quotaOf?.(owner) ?? { mb: 0, diskGb: 0, cpus: 0 }, usedBy(owner, name), { mb: thing.memoryMb ?? 0, diskGb: (thing.diskGb ?? 0) + (conversations.workExtraGb?.(thing) ?? 0), cpus: thing.cpus ?? 1 });
             if (over?.none) throw new Refusal(409, `${owner} has no room for conversations of its own: give it some first (Settings > Accounts).`);
             if (over) throw new Refusal(409, `Not enough ${over.what} left in ${owner}'s room for this conversation.`);
         },

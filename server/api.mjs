@@ -401,6 +401,9 @@ export async function handleApi(request, response, conversations, headers, resou
         return resources.folder(any.name);
     };
     try {
+        /* ITS KEPT WORK FOLDER'S SIZE (#509): read; changed below (POST). Its owner's, as its machine's size (access.mjs). */
+        const workSizeOf = /^\/api\/conversations\/([^/]+)\/work-size$/.exec(pathname);
+        if (workSizeOf && request.method === 'GET') return send(200, await conversations.workSize(decodeURIComponent(workSizeOf[1]))), true;
         if (request.method === 'GET' && pathname === '/api/voice') return send(200, { available: voice?.current() !== undefined, engine: voice?.model ?? null }), true;
         if (request.method === 'GET' && pathname === '/api/dictation' && voice) return send(200, voice.about()), true;
         if (request.method === 'GET' && pathname === '/api/dictation/models' && voice) return send(200, await voice.models(query.get('provider') ?? '', query.get('secret') ?? '')), true;
@@ -1369,6 +1372,22 @@ export async function handleApi(request, response, conversations, headers, resou
             const folder = String(body.resource ?? '');
             await attachTurn(`folder:${folder}`, async () => { await attachResource(conversation, folder, String(body.access ?? ''), body.shared === true); });
             return send(200, { ok: true, resources: resources.of(conversation), ...(['read', 'write'].includes(String(body.access ?? '')) && reachOf(conversation) ? { reach: reachOf(conversation) } : {}) }), true;
+        }
+        if (workSizeOf) {
+            const conversation = decodeURIComponent(workSizeOf[1]);
+            const c = conversations.list().find((x) => x.name === conversation);
+            if (!c) throw new Refusal(404, 'No such conversation.');
+            const sizeMb = body?.sizeMb;
+            /* A member grows it within the disk room an administrator gave it (people.mjs, roomOver -- the one rule
+               of its machine's size): what it takes beyond the host's own size is counted there. Smaller: always. */
+            if (request.member && Number.isInteger(sizeMb) && sizeMb > (c.workMb ?? conversations.workDefaultMb)) {
+                const quota = request.member.quota(); const used = request.member.used();
+                const was = conversations.workExtraGb(c); const want = conversations.workExtraGb({ ...c, workMb: sizeMb });
+                const over = roomOver(quota, { mb: 0, diskGb: used.diskGb - was, cpus: 0 }, { mb: 0, diskGb: want, cpus: 0 });
+                if (over?.none) return send(409, { error: 'An administrator has not given you room for conversations: its work folder can only be made smaller.' }), true;
+                if (over) return send(409, { error: `Not enough disk left: this work folder can have ${Math.floor(conversations.workDefaultMb / 1024 + Math.max(0, over.left))} GB at most, of your ${over.of} GB.` }), true;
+            }
+            return send(200, await conversations.resizeWork(conversation, sizeMb)), true;
         }
         const moved = /^\/api\/conversations\/([^/]+)\/work$/.exec(pathname);
         if (moved) return send(202, await conversations.moveWork(decodeURIComponent(moved[1]), body.to)), true;

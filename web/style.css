@@ -512,9 +512,9 @@ details.chapter.reached { outline: 2px solid var(--brass); outline-offset: 2px; 
 .facts { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; margin: 0; }
 .facts dt { color: var(--ink2); }
 .facts dd { margin: 0; overflow-wrap: anywhere; }
-#machine-size, #shared-size { display: flex; flex-direction: column; gap: 6px; max-width: 30rem; }
-#machine-size label, #shared-size label { font-size: .8125rem; color: var(--ink2); }
-#machine-size select, #shared-size select, #cm :is(select, input:not([type=checkbox])) { width: 100%; min-height: 40px; font: .875rem var(--sans); color: var(--ink); background-color: var(--bg); border: 1px solid var(--line); border-radius: 7px; padding: 6px 8px; }
+#machine-size, #shared-size, #work-size { display: flex; flex-direction: column; gap: 6px; max-width: 30rem; }
+#machine-size label, #shared-size label, #work-size label { font-size: .8125rem; color: var(--ink2); }
+#machine-size select, #shared-size select, #work-size select, #cm :is(select, input:not([type=checkbox])) { width: 100%; min-height: 40px; font: .875rem var(--sans); color: var(--ink); background-color: var(--bg); border: 1px solid var(--line); border-radius: 7px; padding: 6px 8px; }
 .health-lines { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
 .health-lines li { padding-left: 1.3em; position: relative; }
 .health-lines li::before { content: ""; position: absolute; left: .2em; top: .45em; width: .55em; height: .55em; border-radius: 50%; background: var(--ok); }
@@ -1710,6 +1710,8 @@ select.pill { appearance: auto; }
 .group-head .caret { font-size: 1.125rem; line-height: 1; text-align: center; }
 #machine-size[data-waiting] select { color: var(--ink2); border-style: dashed; }
 #machine-size-wait { color: var(--brass-ink); font-weight: 600; }
+#work-size { margin-top: 10px; }
+#work-size-said[data-bad], #work-size-used[data-bad] { color: var(--brass-ink); font-weight: 600; }
 
 /* Something is being fetched: a small turning ring before the words (a still ring without motion). */
 .busy::before { content: ""; display: inline-block; width: .95em; height: .95em; margin-right: .5em; vertical-align: -.17em; border-radius: 50%; border: 2px solid color-mix(in srgb, currentColor 25%, transparent); border-top-color: var(--brass); }
@@ -2160,10 +2162,10 @@ button.tip-btn:hover, button.tip-btn[aria-expanded="true"] { color: var(--brass-
 :is(#settings, #panel) .chapter-body .panel-top { border: 0; }
 :is(#settings, #panel) .chapter-body .panel-top > b { font-size: .6875rem; letter-spacing: .06em; text-transform: uppercase; color: var(--ink2); }
 /* The machine's size: each a row, its name on the left, its choice on the right. */
-#panel :is(#machine-size, #shared-size) { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 16rem); gap: 10px 16px; align-items: center; max-width: none; }
-#panel :is(#machine-size, #shared-size) > label { font-size: .875rem; font-weight: 600; color: var(--ink); }
-#panel :is(#machine-size, #shared-size) > :is(p, .row) { grid-column: 1 / -1; }
-#panel :is(#machine-size, #shared-size) > .row { justify-content: flex-end; }
+#panel :is(#machine-size, #shared-size, #work-size) { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 16rem); gap: 10px 16px; align-items: center; max-width: none; }
+#panel :is(#machine-size, #shared-size, #work-size) > label { font-size: .875rem; font-weight: 600; color: var(--ink); }
+#panel :is(#machine-size, #shared-size, #work-size) > :is(p, .row) { grid-column: 1 / -1; }
+#panel :is(#machine-size, #shared-size, #work-size) > .row { justify-content: flex-end; }
 #shared-size[hidden] { display: none; }
 @media (max-width: 560px) { #panel #machine-size { grid-template-columns: minmax(0, 1fr); } }
 /* A chapter whose body is one block (Updates, Network): its pieces are the rows, not the block. */

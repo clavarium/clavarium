@@ -28,6 +28,7 @@ import { WHY } from './linkguard.mjs';
 import { SOCKET } from './tmux.mjs';
 import { SESSION } from './conversations.mjs';
 import { SECRETS_DIR } from './secrets.mjs';
+import { statfsSync } from 'node:fs';
 
 /* A FILE OUTSIDE /work where its tool may ask to be restarted when /work itself is dead (16-11): the
    one in its chat's folder (talk.mjs, RESTART_ASKED) cannot be written then. Read by the probe. */
@@ -90,6 +91,18 @@ const LOOK_MS = 60_000;
 /* Below this, memory or disk is said to be almost full. */
 const MEMORY_LOW_MB = 120;
 const DISK_LOW_MB = 1024;
+/* ITS KEPT WORK FOLDER (#509): almost full from this much used, full with this little left. */
+export const WORK_LOW_PERCENT = 90;
+export const WORK_FULL_MB = 16;
+/* Its kept work folder as this server sees it (its own disk, mounted here): { sizeMb, availableMb, own: true }, or
+   undefined. Read with no command: the share's own « df /work » in the machine is not trusted to say it. */
+export function workDisk(path) {
+    try {
+        const f = statfsSync(path);
+        const mb = (blocks) => Math.floor((Number(blocks) * Number(f.bsize)) / 1048576);
+        return f.blocks > 0 ? { sizeMb: mb(f.blocks), availableMb: mb(f.bavail), own: true } : undefined;
+    } catch { return undefined; }
+}
 
 /* WHAT THE PROBE PRINTS IS THE AGENT'S TO WRITE: it is root in its machine,
    and awk, df or sh there are whatever it put there. So only what was asked
@@ -160,6 +173,15 @@ export function judge(record) {
         if (!kinds && record.oomKills > 0) add('info', 'memory', 'oom', `${record.oomKills} program${record.oomKills === 1 ? ' was' : 's were'} stopped for lack of memory since it started (whether the machine or a limit of their own, it could not be told). Its files are safe.`);
         if (record.memory && record.memory.totalMb > 0 && record.memory.availableMb < Math.max(MEMORY_LOW_MB, record.memory.totalMb * 0.05)) add('warn', 'memory', 'memory-low', `Its memory is almost full: ${record.memory.availableMb} MB free of ${record.memory.totalMb} MB.`);
         for (const [path, d] of Object.entries(record.disks ?? {})) {
+            /* ITS KEPT WORK FOLDER, read on this server (#509: workDisk below): its own disk, of the size its owner
+               chose. Full, a write in it fails in the machine with « Input/output error » (the share cannot say
+               « no space left »): said as full, with the way out. */
+            if (path === '/work' && d.own) {
+                const used = Math.round(100 * (d.sizeMb - d.availableMb) / d.sizeMb);
+                if (d.availableMb <= WORK_FULL_MB) add('bad', 'disk', 'work-full', `Its work folder is full (${d.sizeMb} MB): writing in it fails with « Input/output error ». Make it larger (Machine, Work folder) or remove files.`);
+                else if (used >= WORK_LOW_PERCENT) add('warn', 'disk', 'work-low', `Its work folder is ${used}% full: ${d.availableMb} MB left of ${d.sizeMb} MB. Make it larger (Machine, Work folder) or remove files.`);
+                continue;
+            }
             if (!(d.sizeMb > 0 && d.availableMb < Math.max(DISK_LOW_MB, d.sizeMb * 0.1))) continue;
             /* A work folder kept here is on THIS SERVER's disk: short of room, every conversation that keeps
                one would say it at once. Noted quietly; the server's own gauge says it, once. */
@@ -258,6 +280,11 @@ export class Health {
             if (beating) void Promise.resolve().then(() => this.#beat.ensure?.(name)).catch(() => {});
         }
         this.#quiet.delete(name);
+        /* Its kept work folder: read here, on its own disk (#509), in place of what the share says of it. */
+        if (c.work === 'kept' && typeof this.#resources?.workFolder === 'function') {
+            const own = workDisk(this.#resources.workFolder(name));
+            if (own) facts = { ...facts, disks: { ...(facts.disks ?? {}), '/work': own } };
+        }
         try { void Promise.resolve(this.probed(name, facts)).catch(() => {}); } catch { /* told, nothing more */ }
         const loose = () => paths.filter((p) => facts.mounts[p] !== 'ok');
         const remounted = []; const failed = [];

@@ -91,6 +91,10 @@ VM_ID="1000"
 # /etc/clavarium/host.conf says otherwise (WORK_MB=...). Room on the host is
 # taken only as the disk is filled, and given back when files are removed.
 WORK_MB="10240"
+# What a conversation's work disk may be given, one by one (#509, "work resize"): from 64 MB to 256 GB,
+# the same top as a machine's disk (DISK_MAX_GB); the server keeps the same (WORK_MAX_MB in server/conversations.mjs).
+WORK_MIN_MB="64"
+WORK_MAX_MB="262144"
 # THE READY-MADE MACHINE ("shelf"): a machine prepared in advance -- system
 # updated, shared folders possible, Node.js and the tools installed -- then
 # stopped, and COPIED for each new conversation with `multipass clone`
@@ -432,6 +436,58 @@ grow_room() {
     local has="$1" wants="$2" free="$3" need
     need=$(( (wants > has ? wants - has : 0) * 1024 + SHELF_MIN_FREE_MB ))
     [ "$free" -ge "$need" ] || refuse "only ${free} MB free for machines; growing this disk from ${has} to ${wants} GB needs ${need} MB"
+}
+# The same rule for a work disk, in megabytes: what it grows by may all be filled, and the same floor
+# must stay free where the work disks' files grow.
+work_grow_room() {
+    local has="$1" wants="$2" free="$3" need
+    need=$(( (wants > has ? wants - has : 0) + SHELF_MIN_FREE_MB ))
+    [ "$free" -ge "$need" ] || refuse "only ${free} MB free for work folders; growing this one from ${has} to ${wants} MB needs ${need} MB"
+}
+# A work disk's size in megabytes, as asked: a whole number within WORK_MIN_MB..WORK_MAX_MB.
+work_mb_ok() { [[ "${1:-}" =~ ^[0-9]{2,7}$ ]] && [ "$1" -ge "$WORK_MIN_MB" ] && [ "$1" -le "$WORK_MAX_MB" ] || refuse "a work folder is ${WORK_MIN_MB} to ${WORK_MAX_MB} MB: ${1:-<empty>}"; }
+# A conversation's work disk, there and a plain file (never a link, even only said): its path.
+work_disk_of() {
+    is_name "${1:-}" || refuse "not a conversation name: ${1:-<empty>}"
+    local img="$MNT/work-disks/$1.img"
+    [ ! -L "$img" ] && [ ! -L "$MNT/work/$1" ] || refuse "the work folder of $1 is not what it should be"
+    [ -f "$img" ] || refuse "$1 has no work disk"
+    printf '%s\n' "$img"
+}
+# Megabytes in use in an ext4 image that is not mounted: (blocks - free blocks) x block size, as its own
+# header says. Nothing when it cannot be read.
+ext4_used_mb() {
+    local head count free bsize
+    head="$(dumpe2fs -h "$1" 2>/dev/null)" || return 0
+    count="$(sed -n 's/^Block count:[[:space:]]*\([0-9]*\)$/\1/p' <<< "$head")"
+    free="$(sed -n 's/^Free blocks:[[:space:]]*\([0-9]*\)$/\1/p' <<< "$head")"
+    bsize="$(sed -n 's/^Block size:[[:space:]]*\([0-9]*\)$/\1/p' <<< "$head")"
+    [ -n "$count" ] && [ -n "$free" ] && [ -n "$bsize" ] || return 0
+    echo $(( (count - free) * bsize / 1048576 ))
+}
+# The loop device a work disk is mounted through, proven: one /dev/loopN, backed by that very file.
+work_loop_of() {
+    local dev
+    dev="$(losetup --list --noheadings --output NAME -j "$1" 2>/dev/null)" || dev=""
+    [[ "$dev" =~ ^/dev/loop[0-9]{1,4}$ ]] || refuse "the loop device of $1 is not one known device: ${dev:-<none>}"
+    printf '%s\n' "$dev"
+}
+# One change of a work disk at a time (#509): made, resized, put aside or erased -- a start that mounts it
+# never meets a resize half done. "-n": refused at once; else waited for, a bounded time.
+work_lock() {
+    install -d -o root -g root -m 0700 "$LOCKS"
+    exec 9>"$LOCKS/work-$1.lock"
+    if [ "${2:-}" = "-n" ]; then flock -n 9 || refuse "the work folder of $1 is being resized already"
+    else flock -w 100 9 || refuse "the work folder of $1 is being resized: try again in a moment"; fi
+}
+# Something holds this work folder: its machine's qemu, or a process (a mount's server) named with the path.
+work_in_use() {
+    local name="$1" at="$2" f
+    [ -n "$(vm_qemu_pids "clv-$name")" ] && return 0
+    for f in /proc/[0-9]*/cmdline; do
+        tr '\0' '\n' 2>/dev/null < "$f" | grep -qxF -- "$at" && return 0
+    done
+    return 1
 }
 
 # HELD: the path cannot be bent by anyone but root. Every component from /
@@ -910,7 +966,7 @@ AREA="$1"; VERB="$2"; shift 2
 # the server's account (its probes every few seconds made some 800 lines in ten minutes, 31-10). Reading
 # verbs, and commands run inside a machine (the server's own probes, mostly), are not written.
 case "$AREA $VERB" in
-    "vm exec"|"vm ping"|"vm states"|"vm info"|"server logs"|"server room"|"server usage"|"shelf info"|"shelf room"|"shelf list"|"shelf size"|"shelf exec"|"git read"|"work room"|"disks list"|"disks room"|"machines places"|"machines moving"|"machines old"|"net taps"|"net leases"|"wifi status"|"wifi scan"|"path held"|"disk room"|"update check"|"meshcentral status"|"operator "*) : ;;
+    "vm exec"|"vm ping"|"vm states"|"vm info"|"server logs"|"server room"|"server usage"|"shelf info"|"shelf room"|"shelf list"|"shelf size"|"shelf exec"|"git read"|"work room"|"work size"|"disks list"|"disks room"|"machines places"|"machines moving"|"machines old"|"net taps"|"net leases"|"wifi status"|"wifi scan"|"path held"|"disk room"|"update check"|"meshcentral status"|"operator "*) : ;;
     # A one-time code is not written down, even spent.
     "relay join") [ "$SAY" = yes ] || logger -t clavarium-host -- "relay join (a home asks to join the relay)" 2>/dev/null || true ;;
     *) [ "$SAY" = yes ] || logger -t clavarium-host -- "$AREA $VERB$(printf ' %.80s' "$@" | head -c 400)" 2>/dev/null || true ;;
@@ -1409,10 +1465,13 @@ OOMScoreAdjust=-900'
         #
         # Asked again at each start of the server and for a machine built
         # again: what is already in place is left as it is.
-        [ $# -eq 1 ] || usage; is_name "$1" || refuse "not a conversation name: $1"
+        # <conversation> [<megabytes>]: a size of its own (#509, given by its owner), else the host's.
+        [ $# -eq 1 ] || [ $# -eq 2 ] || usage; is_name "$1" || refuse "not a conversation name: $1"
+        if [ $# -eq 2 ]; then work_mb_ok "$2"; WORK_MB="$2"; fi
         img="$MNT/work-disks/$1.img"; at="$MNT/work/$1"
         if [ "$SAY" = "yes" ]; then printf 'disk %s %sM mounted at %s\n' "$img" "$WORK_MB" "$at"; exit 0; fi
         kept work; kept work-disks
+        work_lock "$1"
         [ ! -L "$at" ] && [ ! -L "$img" ] || refuse "the work folder of $1 is not what it should be"
         [ ! -e "$img" ] || [ -f "$img" ] || refuse "the work disk of $1 is not a plain file"
         owner="$(stat -c %u:%g "$DATA")"
@@ -1448,6 +1507,88 @@ OOMScoreAdjust=-900'
         # "host": the room left where the disks' files grow.
         printf 'disk %s host %s\n' "$(df -m --output=avail "$at" | tail -1 | tr -d ' ')" "$(df -m --output=avail "$MNT/work-disks" | tail -1 | tr -d ' ')"
         exit 0 ;;
+    "work size")
+        # Its size and what it holds, in megabytes, and the room left where the disks' files grow (#509):
+        #   size <MB> used <MB, or "?"> host <MB> mounted <yes|no>
+        [ $# -eq 1 ] || usage
+        img="$(work_disk_of "$1")"; at="$MNT/work/$1"
+        has=$(( $(stat -c %s -- "$img") / 1048576 ))
+        if [ "$SAY" = "yes" ]; then printf 'size %s of %s; used: df %s (mounted) or dumpe2fs -h %s; host: df %s\n' "$has" "$img" "$at" "$img" "$MNT/work-disks"; exit 0; fi
+        kept work; kept work-disks
+        img="$(work_disk_of "$1")"
+        if mountpoint -q "$at"; then on="yes"; used="$(df -m --output=used "$at" | tail -1 | tr -d ' ')"
+        else on="no"; used="$(ext4_used_mb "$img")"; fi
+        printf 'size %s used %s host %s mounted %s\n' "$has" "${used:-?}" "$(df -m --output=avail "$MNT/work-disks" | tail -1 | tr -d ' ')" "$on"
+        exit 0 ;;
+    "work resize")
+        # <conversation> <megabytes>: its work disk given another size (#509), its files kept.
+        #
+        # LARGER: at once, even in use -- the file made longer (it takes room only as it is filled), the
+        # loop device told, the file system grown where it is mounted (resize2fs grows ext4 online).
+        # Refused when the host has not the room for what it grows by, and the floor (work_grow_room).
+        #
+        # SMALLER: never in use. ext4 only shrinks unmounted, and a folder taken from under a running
+        # machine would leave it writing into the empty directory beneath. So: refused while its
+        # machine's qemu runs or a process names the folder (a mount's server), then unmounted -- which
+        # the kernel refuses itself while anything holds it open -- checked (e2fsck), and refused unless
+        # what it holds, with a margin, and resize2fs's own minimum fit in the new size. Mounted again
+        # as it was, whatever happened.
+        [ $# -eq 2 ] || usage
+        img="$(work_disk_of "$1")"; at="$MNT/work/$1"; work_mb_ok "$2"; want="$2"
+        has=$(( $(stat -c %s -- "$img") / 1048576 ))
+        if [ "$want" -eq "$has" ]; then echo "$img has $has MB already"; exit 0; fi
+        if [ "$SAY" = "yes" ]; then
+            if [ "$want" -gt "$has" ]; then
+                printf '%s\n' "grow $img from $has to $want MB: room on the host for $((want - has)) MB and $SHELF_MIN_FREE_MB MB more" \
+                    "truncate -s ${want}M $img" "mounted: losetup -c <its loop device>; resize2fs <its loop device>" "not mounted: e2fsck -f -p $img; resize2fs $img ${want}M"
+            else
+                printf '%s\n' "shrink $img from $has to $want MB: refused while its machine runs or anything uses $at" \
+                    "umount $at" "e2fsck -f -p $img" "what it holds and resize2fs -P $img fit in $want MB with a margin" \
+                    "resize2fs $img ${want}M" "truncate -s ${want}M $img" "mount -o loop,nosuid,nodev,discard $img $at (if it was)"
+            fi
+            exit 0
+        fi
+        kept work; kept work-disks
+        img="$(work_disk_of "$1")"; held "$at"
+        work_lock "$1" -n
+        if [ "$want" -gt "$has" ]; then
+            work_grow_room "$has" "$want" "$(df -m --output=avail "$MNT/work-disks" | tail -1 | tr -d ' ')"
+            if mountpoint -q "$at"; then
+                dev="$(work_loop_of "$img")"
+                truncate -s "${want}M" -- "$img"
+                losetup -c "$dev"
+                resize2fs "$dev" >/dev/null 2>&1 || refuse "$1: the disk was made longer but its files could not be given the room (resize2fs on $dev): tell an administrator"
+            else
+                e2fsck -f -p "$img" >/dev/null 2>&1 || [ $? -le 1 ] || refuse "$1: its work disk needs a repair first (e2fsck): tell an administrator"
+                truncate -s "${want}M" -- "$img"
+                resize2fs "$img" "${want}M" >/dev/null 2>&1 || refuse "$1: the disk was made longer but its files could not be given the room (resize2fs): tell an administrator"
+            fi
+            echo "$1: its work folder now has $want MB"; exit 0
+        fi
+        # Smaller.
+        ! work_in_use "$1" "$at" || refuse "$1 is running: stop the conversation first to make its work folder smaller"
+        was="no"
+        if mountpoint -q "$at"; then
+            was="yes"
+            umount "$at" 2>/dev/null || refuse "its work folder is in use: stop the conversation first to make it smaller"
+        fi
+        back() { if [ "$was" = "yes" ] && ! mountpoint -q "$at"; then mount -o loop,nosuid,nodev,discard "$img" "$at" || true; fi; }
+        fsck_rc=0; e2fsck -f -p "$img" >/dev/null 2>&1 || fsck_rc=$?
+        [ "$fsck_rc" -le 1 ] || { back; refuse "$1: its work disk needs a repair first (e2fsck said $fsck_rc): tell an administrator"; }
+        used="$(ext4_used_mb "$img")"
+        [ -n "$used" ] || { back; refuse "$1: what its work disk holds could not be read"; }
+        # A margin for the file system's own needs and what is written next: 64 MB and a tenth of it.
+        margin=$(( 64 + used / 10 ))
+        [ $((used + margin)) -le "$want" ] || { back; refuse "it holds ${used} MB: its work folder cannot be made smaller than $((used + margin)) MB"; }
+        bsize="$(dumpe2fs -h "$img" 2>/dev/null | sed -n 's/^Block size:[[:space:]]*\([0-9]*\)$/\1/p')"
+        min="$(resize2fs -P "$img" 2>/dev/null | sed -n 's/^Estimated minimum size of the filesystem: \([0-9]*\)$/\1/p')"
+        [ -n "$bsize" ] && [ -n "$min" ] || { back; refuse "$1: the smallest size of its work disk could not be read"; }
+        [ $(( min * bsize / 1048576 + 1 )) -le "$want" ] || { back; refuse "it holds too much: its work folder cannot be made smaller than $(( min * bsize / 1048576 + 1 )) MB"; }
+        resize2fs "$img" "${want}M" >/dev/null 2>&1 || { back; refuse "$1: its files could not be moved within ${want} MB (resize2fs): nothing was cut, it keeps ${has} MB"; }
+        truncate -s "${want}M" -- "$img"
+        back
+        [ "$was" = "no" ] || mountpoint -q "$at" || refuse "$1: made smaller, but its work disk could not be mounted again: start the conversation again"
+        echo "$1: its work folder now has $want MB"; exit 0 ;;
     "work aside")
         # The conversation is archived: its work is PUT ASIDE, never erased --
         # as its disk, which root can mount again to read it.
@@ -1455,6 +1596,7 @@ OOMScoreAdjust=-900'
         img="$MNT/work-disks/$1.img"; at="$MNT/work/$1"
         if [ "$SAY" = "yes" ]; then printf 'disk %s put aside in %s\n' "$img" "$MNT/removed"; exit 0; fi
         kept work; kept work-disks; kept removed
+        work_lock "$1"
         if mountpoint -q "$at"; then umount "$at"; fi
         if [ -d "$at" ] && [ ! -L "$at" ]; then rmdir "$at" 2>/dev/null || true; fi
         if [ -f "$img" ] && [ ! -L "$img" ]; then mv -n "$img" "$MNT/removed/$1-work-$(date -u +%Y%m%dT%H%M%SZ)-$$.img"; fi
@@ -1466,6 +1608,7 @@ OOMScoreAdjust=-900'
         img="$MNT/work-disks/$1.img"; at="$MNT/work/$1"
         if [ "$SAY" = "yes" ]; then printf 'disk %s erased\n' "$img"; exit 0; fi
         kept work; kept work-disks
+        work_lock "$1"
         if mountpoint -q "$at"; then umount "$at" || refuse "the work disk of $1 is in use"; fi
         if [ -d "$at" ] && [ ! -L "$at" ]; then rmdir "$at" 2>/dev/null || true; fi
         if [ -f "$img" ] && [ ! -L "$img" ]; then rm -f -- "$img"; fi

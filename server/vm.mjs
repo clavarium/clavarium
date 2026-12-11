@@ -303,7 +303,7 @@ export class Vms {
 
     /* The work folder of a conversation: kept on the host, shown in its
        machine at /work. Made (or found again) before it is mounted. */
-    workMake(conversation) { this.vmOf(conversation); return this.run(['work', 'make', conversation]); }
+    workMake(conversation, sizeMb) { this.vmOf(conversation); return this.run(['work', 'make', conversation, ...(sizeMb === undefined ? [] : [String(sizeMb)])]); }
     workMount(conversation, uid, gid) {
         if (this.shared(conversation)) { const u = this.#userOf(conversation); if (!u) throw new Error('its own user in the shared machine is not known yet'); return this.run(['vm', 'smount', this.vmOf(conversation), conversation, 'work', conversation, String(uid), String(gid), String(u.uid), String(u.gid)], { timeoutMs: 600_000 }); }
         return this.run(['vm', 'mount', this.vmOf(conversation), 'work', conversation, String(uid), String(gid)], { timeoutMs: 600_000 });
@@ -319,6 +319,15 @@ export class Vms {
         const m = /^disk (\d+) host (\d+)$/m.exec(r.stdout ?? '');
         return r.code === 0 && m ? { disk: Number(m[1]), host: Number(m[2]) } : undefined;
     }
+    /* ITS SIZE (#509): { sizeMb, usedMb (null: not known), hostMb, mounted }, or undefined if it cannot be told. */
+    async workSize(conversation) {
+        this.vmOf(conversation);
+        const r = await this.run(['work', 'size', conversation]);
+        const m = /^size (\d+) used (\d+|\?) host (\d+) mounted (yes|no)$/m.exec(r.stdout ?? '');
+        return r.code === 0 && m ? { sizeMb: Number(m[1]), usedMb: m[2] === '?' ? null : Number(m[2]), hostMb: Number(m[3]), mounted: m[4] === 'yes' } : undefined;
+    }
+    /* Given another size: larger at once, smaller only with its machine stopped (the host program says why not). */
+    workResize(conversation, sizeMb) { this.vmOf(conversation); return this.run(['work', 'resize', conversation, String(sizeMb)], { timeoutMs: 900_000 }); }
     workAside(conversation) { this.vmOf(conversation); return this.run(['work', 'aside', conversation]); }
     /* Deleted for good, or reset, by its owner: its work disk erased, not put aside. */
     workErase(conversation) { this.vmOf(conversation); return this.run(['work', 'erase', conversation]); }

@@ -32,6 +32,10 @@ export const SETTINGS_WORDS_FR = {
     'set-fold-off': 'Machine arrêtée : liens seuls vérifiés', 'set-fold-none': 'Aucun dossier partagé',
     'set-link-loop': 'boucle', 'set-link-dangling': 'cible absente', 'set-link-absolute': 'cible en chemin absolu', 'set-link-outside': 'cible hors du dossier',
     'set-memory': 'Mémoire', 'set-disk': 'Disque', 'set-cpu': 'Processeur',
+    /* Its kept work folder's size (#509). */
+    'set-work-size': 'Dossier de travail', 'set-work-size-hint': 'Agrandi aussitôt · réduit une fois arrêtée', 'set-work-size-apply': 'Appliquer',
+    'set-work-used': '{used} utilisés sur {size}', 'set-work-unknown': 'Occupation inconnue pour le moment', 'set-work-now': '(actuel)', 'set-work-stop-first': '(arrêtez-la d\'abord)',
+    'set-work-too-small': '(trop petit)', 'set-work-done': 'Il a maintenant {size}.', 'set-work-same': 'Choisissez une autre taille.', 'set-work-full': 'presque plein', 'set-work-is-full': 'plein',
     'set-free-of': '{free} libres sur {total}', 'set-left-of': '{free} restants sur {total}', 'set-highest': 'au plus {n} % en 1 h',
     'set-core': '1 cœur', 'set-cores': '{n} cœurs',
     'set-update-out': '{v} est sortie', 'set-up-to-date': 'À jour · {v}', 'set-wifi-on': 'Wi-Fi · {name}', 'set-wifi-off': 'Wi-Fi non utilisé', 'set-cable': 'Câble',
