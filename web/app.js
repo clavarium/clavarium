@@ -2834,7 +2834,7 @@
         form.append(fields);
         fields.append(field(uiSaid('set-auto-branches', 'Branches it may send to by itself (one per line or comma, "try/*" allowed). Empty: never.'), branches), hint,
             field(uiSaid('set-auto-quiet', 'Quiet delay, in seconds'), quiet), field(uiSaid('set-auto-hour', 'Sendings an hour, at most (0: no cap)'), perHour),
-            check(uiSaid('set-auto-create', 'It may create a branch the remote does not have'), create), check(uiSaid('set-auto-checks', 'Only after the checks passed in its machine'), checks), unknown, shared, asking, actions);
+            check(uiSaid('set-auto-create', 'It may create a branch the remote does not have'), create), check(uiSaid('set-auto-checks', 'After its checks pass, if any are set'), checks), unknown, shared, asking, actions);
         box.append(summary, form);
         const fill = (about) => {
             const s = about.settings;
@@ -11296,7 +11296,7 @@
         const where = result.machine ? ` (machine of ${result.machine})` : '';
         state.textContent = result.status === 'passed' ? `Checks passed in the agent's machine${where}.`
             : result.status === 'failed' ? `Checks FAILED in the agent's machine${where}.`
-                : result.status === 'none' ? 'Nothing was checked: no pre-push hook, no check command.' : 'The checks could not run.';
+                : result.status === 'none' ? uiSaid('gv-checks-none', 'No checks set: sent without them.') : 'The checks could not run.';
         if (result.status === 'passed' || result.status === 'failed') state.className = result.status;
         /* Said again in the numbers line and on the tab: the checks at a glance. */
         $('gitview-n-checks').textContent = result.status === 'passed' ? '\u2713' : result.status === 'failed' ? '\u2717' : '';

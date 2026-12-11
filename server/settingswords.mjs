@@ -49,7 +49,9 @@ export const SETTINGS_WORDS_FR = {
     'set-auto-quiet': 'Délai de calme, en secondes',
     'set-auto-hour': 'Envois par heure, au plus (0 : sans limite)',
     'set-auto-create': 'Peut créer une branche absente du distant',
-    'set-auto-checks': 'Seulement après les vérifications',
+    'set-auto-checks': 'Après ses vérifications, s\'il y en a',
+    /* #520: no check set does not block an automatic sending (server/gitkeeper.mjs). */
+    'gv-checks-none': 'Aucune vérification réglée : envoyé sans.',
     'set-auto-off': 'désactivé',
     'set-auto-on': 'activé : {list}',
     'set-auto-saved': 'Enregistré.',

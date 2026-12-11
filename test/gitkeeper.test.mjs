@@ -311,11 +311,14 @@ test('automatic sending: only to a listed branch, only after the quiet delay, on
     assert.equal(b.log().filter((l) => /checks failed/.test(l.what)).length, 1, 'said once');
     assert.equal(b.ran.filter((r) => r.head === third).length, 1, 'run once for that commit');
     assert.ok(b.agent.some((l) => /the checks failed for try\/one, it was not sent\. The end of the output:/.test(l) && /stand-in/.test(l)), 'the agent is given the end of the check output, not only that it failed');
-    /* Checks that cannot be run (no hook, no command) are not a pass. */
+    /* No check set at all (no hook, no command): sent anyway, said so (#520: a repository just cloned, often not
+       the owner's, has none -- that must not block). A check set that fails still refuses (above). */
     verdict = 'none';
-    b.commit('d.txt', 'd\n', 'four');
+    const fourth = b.commit('d.txt', 'd\n', 'four');
     await settle(b); b.later(11); await b.keeper.tick();
-    assert.match(b.log()[0].what, /needs passing checks, and none is set/);
+    assert.equal(git(b.remote, 'rev-parse', 'refs/heads/try/one'), fourth, 'sent without checks');
+    assert.match(b.log()[0].what, /Sent automatically for alpha: 2 commit\(s\) to try\/one, no checks set/);
+    assert.ok(b.told.some((m) => m.title === 'site: sent without checks' && /check command/.test(m.body) && /pre-push hook/.test(m.body)), 'its owner told how to add one');
     /* A branch outside the list: never, said once. */
     verdict = 'passed';
     git(b.work, 'checkout', '--quiet', '-b', 'main-copy');
@@ -971,4 +974,25 @@ test('#430: before an automatic sending, what is not online yet is said once per
     assert.deepEqual(checking, [['alpha', { kind: 'checking', text: `Not online yet: site → try/one (${tip.slice(0, 7)}) is being checked before it is sent; commits made meanwhile go next.`, topic: 'Checking', brief: 'try/one', actions: ['review:site'] }]]);
     b.lines.length = 0; b.later(1); await b.keeper.tick();
     assert.deepEqual(b.lines.filter(([, e]) => e.kind === 'checking'), [], 'once per commit');
+});
+
+test('#520: no check set -- every commit is sent, and the warning (owner, agent, chat) comes once per repository, not at every sending', async (t) => {
+    const b = await bench(t, { checks: () => 'none' });
+    git(b.work, 'checkout', '--quiet', '-b', 'try/one');
+    b.auto({ branches: 'try/*', quietSeconds: 600, perHour: 0 });
+    const tips = [];
+    for (const n of [1, 2, 3]) {
+        tips.push(b.commit(`n${n}.txt`, `${n}\n`, `n${n}`));
+        await settle(b); b.later(11); await b.keeper.tick();
+        assert.equal(git(b.remote, 'rev-parse', 'refs/heads/try/one'), tips.at(-1), `sending ${n}: sent`);
+    }
+    const warned = (texts) => texts.filter((x) => /without checks/i.test(x)).length;
+    assert.equal(warned(b.told.map((m) => m.title)), 1, 'its owner: once');
+    assert.equal(warned(b.agent), 1, 'its agent: once');
+    assert.ok(b.agent.some((l) => /sent without checks: none is set for this repository/.test(l)));
+    const chat = b.lines.map(([, e]) => e.text);
+    assert.equal(chat.filter((x) => /Add a check command/.test(x)).length, 1, 'the chat: once, with how');
+    assert.equal(chat.filter((x) => /^Sent: site → try\/one/.test(x)).length, 3, 'each sending still said');
+    assert.ok(!b.log().some((l) => /needs passing checks/.test(l.what)), 'never refused for it');
+    /* A check set later that fails: refused, as before. */
 });
