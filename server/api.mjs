@@ -219,7 +219,7 @@ import { demandeView } from './demandes.mjs';
 import { mcpAdd, mcpImport, mcpRefresh, mcpRights, mcpSeen, mcpNewTools, forgetKey } from './mcpx.mjs';
 import { BACK_PATH, backPage } from './mcpoauth.mjs';
 import { say as binderSay } from 'clavarium-binder/host';
-import { roomOver } from './people.mjs';
+import { growOver, roomRefusal, overRoom, roomUsed } from './people.mjs';
 import { accessOverview } from './accessmap.mjs';
 
 const BODY_MAX = 16 * 1024;
@@ -360,6 +360,11 @@ export async function handleApi(request, response, conversations, headers, resou
     };
     /* WHAT A MEMBER HAS OF CONVERSATIONS, for the Members page: its lines, and its own conversations (marked `owned`)
        at what it has of them -- never left out, so never offered again as one to share. */
+    /* A member's room as its administrator sees it (#509): what its own conversations take, and what is past it. */
+    const roomOf = (email) => {
+        const used = roomUsed(conversations.list().filter((c) => ownership?.ownerAtUse?.(`conversation:${c.name}`) === email), (c) => conversations.workGb?.(c) ?? 0);
+        return { used, over: overRoom(team?.people?.quotaOf?.(email), used) };
+    };
     const givenTo = (email) => {
         const by = new Map((team?.grants?.of(`person:${email}`, 'conversation') ?? []).map((g) => [g.name, { name: g.name, rights: g.rights }]));
         for (const name of ownership?.ownedBy(email, 'conversation') ?? []) by.set(name, { name, rights: ownership.rightsOf(email, `conversation:${name}`), owned: true });
@@ -401,6 +406,9 @@ export async function handleApi(request, response, conversations, headers, resou
         return resources.folder(any.name);
     };
     try {
+        /* ITS KEPT WORK FOLDER'S SIZE (#509): read; changed below (POST). Its owner's, as its machine's size (access.mjs). */
+        const workSizeOf = /^\/api\/conversations\/([^/]+)\/work-size$/.exec(pathname);
+        if (workSizeOf && request.method === 'GET') return send(200, await conversations.workSize(decodeURIComponent(workSizeOf[1]))), true;
         if (request.method === 'GET' && pathname === '/api/voice') return send(200, { available: voice?.current() !== undefined, engine: voice?.model ?? null }), true;
         if (request.method === 'GET' && pathname === '/api/dictation' && voice) return send(200, voice.about()), true;
         if (request.method === 'GET' && pathname === '/api/dictation/models' && voice) return send(200, await voice.models(query.get('provider') ?? '', query.get('secret') ?? '')), true;
@@ -727,7 +735,7 @@ export async function handleApi(request, response, conversations, headers, resou
             /* WHO HAS ACCESS TO ONE THING (#431): one route for every type (and the old ones, one release), ownership.mjs. */
             if (ownership && assetRoute()) return await accessRoute(), true;
             if (pathname === '/api/groups' && team?.people) return send(200, { groups: team.people.groups().map((g) => ({ ...g, given: team.grants?.of(`group:${g.name}`, 'conversation').map((x) => ({ name: x.name, rights: x.rights })) ?? [] })) }), true;
-            if (pathname === '/api/operators') return send(200, team ? { operators: team.list().map((o) => ({ ...o, role: team.people?.roleOf(o.email) ?? 'admin', ...(team.people?.roleOf(o.email) === 'member' ? { given: givenTo(o.email), quota: team.people?.quotaOf?.(o.email) ?? null } : {}) })), me: identity, defaultRole: team.people?.defaultRole?.() ?? 'admin', ...(ownership && ownership.mode !== 'registry' ? { accessMode: ownership.mode } : {}) } : { local: true }), true;
+            if (pathname === '/api/operators') return send(200, team ? { operators: team.list().map((o) => ({ ...o, role: team.people?.roleOf(o.email) ?? 'admin', ...(team.people?.roleOf(o.email) === 'member' ? { given: givenTo(o.email), quota: team.people?.quotaOf?.(o.email) ?? null, ...roomOf(o.email) } : {}) })), me: identity, defaultRole: team.people?.defaultRole?.() ?? 'admin', ...(ownership && ownership.mode !== 'registry' ? { accessMode: ownership.mode } : {}) } : { local: true }), true;
             if (pathname === '/api/binder/people' && binders) return send(200, { people: binders.people(identity), changes: `${BOOT}:${binders.changes()}` }), true;
             if (pathname === '/api/certificate' && certificate) return send(200, await certificate.about({ fresh: query.get('fresh') === '1' })), true;
             /* This server's disk and memory (capacity.mjs): everything for Settings; only whether it is high for the list. */
@@ -1370,6 +1378,23 @@ export async function handleApi(request, response, conversations, headers, resou
             await attachTurn(`folder:${folder}`, async () => { await attachResource(conversation, folder, String(body.access ?? ''), body.shared === true); });
             return send(200, { ok: true, resources: resources.of(conversation), ...(['read', 'write'].includes(String(body.access ?? '')) && reachOf(conversation) ? { reach: reachOf(conversation) } : {}) }), true;
         }
+        if (workSizeOf) {
+            const conversation = decodeURIComponent(workSizeOf[1]);
+            const c = conversations.list().find((x) => x.name === conversation);
+            if (!c) throw new Refusal(404, 'No such conversation.');
+            const sizeMb = body?.sizeMb;
+            /* A member grows it within the disk room an administrator gave it (people.mjs, roomOver -- the one rule
+               of its machine's size): what it takes beyond the host's own size is counted there. Smaller: always. */
+            if (request.member && Number.isInteger(sizeMb)) {
+                const quota = request.member.quota(); const used = request.member.used();
+                const was = conversations.workGb(c); const want = conversations.workGb({ ...c, workMb: sizeMb });
+                const over = growOver(quota, { ...used, diskGb: used.diskGb - was }, { mb: 0, diskGb: was, cpus: 0 }, { mb: 0, diskGb: want, cpus: 0 });
+                if (over?.none) return send(409, { error: 'An administrator has not given you room for conversations: its work folder can only be made smaller.' }), true;
+                if (over?.past) return send(409, { error: roomRefusal(over) }), true;
+                if (over) return send(409, { error: `Not enough disk left: this work folder can have ${Math.floor(Math.max(0, over.left))} GB at most, of your ${over.of} GB.` }), true;
+            }
+            return send(200, await conversations.resizeWork(conversation, sizeMb)), true;
+        }
         const moved = /^\/api\/conversations\/([^/]+)\/work$/.exec(pathname);
         if (moved) return send(202, await conversations.moveWork(decodeURIComponent(moved[1]), body.to)), true;
         /* Why its tool ended: read now in its machine when it runs, else the last kept at its end. */
@@ -1413,10 +1438,13 @@ export async function handleApi(request, response, conversations, headers, resou
                 const want = { mb: body.memoryMb ?? c.memoryMb ?? 0, diskGb: body.diskGb ?? c.diskGb ?? 0, cpus: body.cpus ?? c.cpus ?? 1 };
                 const was = { mb: c.memoryMb ?? 0, diskGb: c.diskGb ?? 0, cpus: c.cpus ?? 1 };
                 for (const [k, what] of [['mb', 'memory'], ['diskGb', 'disk'], ['cpus', 'cores']]) if (!Number.isFinite(Number(want[k]))) return send(400, { error: `Its ${what} is a number.` }), true;
-                /* Its room (people.mjs, roomOver -- one rule with a new conversation): none, never grown; else within it. */
-                const over = roomOver(quota, { mb: used.mb - was.mb, diskGb: used.diskGb - was.diskGb, cpus: used.cpus - was.cpus }, want);
-                if (over?.none && ['mb', 'diskGb', 'cpus'].some((k) => Number(want[k]) > was[k])) return send(409, { error: 'An administrator has not given you room for conversations: it can only be made smaller.' }), true;
-                if (over && !over.none) { const u = over.unit ? ` ${over.unit}` : ''; return send(409, { error: `Not enough ${over.what} left: ${over.left}${u} for this conversation, of your ${over.of}${u}.` }), true; }
+                /* Its room (people.mjs, growOver -- one rule with a new conversation): none, never grown; past it, nothing
+                   grows (smaller always passes); else within it. Its work folder counts with its disk, unchanged here. */
+                const work = conversations.workGb?.(c) ?? 0;
+                const over = growOver(quota, { mb: used.mb - was.mb, diskGb: used.diskGb - was.diskGb - work, cpus: used.cpus - was.cpus }, { ...was, diskGb: was.diskGb + work }, { ...want, diskGb: Number(want.diskGb) + work });
+                if (over?.none) return send(409, { error: 'An administrator has not given you room for conversations: it can only be made smaller.' }), true;
+                if (over?.past) return send(409, { error: roomRefusal(over) }), true;
+                if (over) { const u = over.unit ? ` ${over.unit}` : ''; return send(409, { error: `Not enough ${over.what} left: ${over.left}${u} for this conversation, of your ${over.of}${u}.` }), true; }
             }
             /* One action on its machine, or the owner's choice for its way down (conversations.mjs, machineAction). */
             if (typeof body?.action === 'string') return send(202, await conversations.machineAction(conversation, body.action)), true;

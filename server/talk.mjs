@@ -72,6 +72,9 @@ import { SOCKET } from './tmux.mjs';
 import { isConversationName } from './names.mjs';
 
 export const FOLDER = '.parley';
+/* ITS KEPT WORK FOLDER FULL (#509): its chat lives there, so nothing more can be written to it -- said as such, never
+   as a folder that went (the owner saw it as a disk « disconnected »). */
+export const WORK_FULL = 'Its work folder is full: this message could not be written. Make it larger (its settings, Work folder) or remove files from it.';
 /* What the owner may choose for archiving a thread (setSplit): messages from 500 to 100,000, days from half a day to a year. */
 export const SPLIT_MESSAGES = Object.freeze([500, 100_000]);
 export const SPLIT_DAYS = Object.freeze([0.5, 365]);
@@ -574,7 +577,7 @@ export class Talk {
            never lose a message: on any trouble the text is sent as it came. */
         let said = text ?? '';
         if (this.#screen && said) { try { said = await this.#screen(name, said); } catch { said = text ?? ''; } }
-        try { this.#parley(name).say(said, answers, attached, { via: via === 'voice' ? 'voice' : undefined, ...(extra && typeof extra === 'object' ? { picked: extra.picked, replies: extra.replies, about: extra.about, by: extra.by, room: extra.room } : {}) }); } catch (error) { if (error instanceof RangeError) throw new Refusal(400, error.message); throw error; }
+        try { this.#parley(name).say(said, answers, attached, { via: via === 'voice' ? 'voice' : undefined, ...(extra && typeof extra === 'object' ? { picked: extra.picked, replies: extra.replies, about: extra.about, by: extra.by, room: extra.room } : {}) }); } catch (error) { if (error instanceof RangeError) throw new Refusal(400, error.message); if (error?.code === 'ENOSPC') throw new Refusal(507, WORK_FULL); throw error; }
         if (extra?.quick === true) { void this.#wake(name).catch(() => {}); return { ok: true, told: 'later' }; }
         const told = await this.#wake(name);
         return { ...this.of(name), told };

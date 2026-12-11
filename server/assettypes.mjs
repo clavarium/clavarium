@@ -12,7 +12,7 @@
  * conversation); never what a conversation's AI may reach through them (out of scope: access.mjs).
  */
 import { Refusal } from './conversations.mjs';
-import { roomOver } from './people.mjs';
+import { growOver, roomUsed } from './people.mjs';
 
 const CONVERSATION = /^[a-z][a-z0-9-]{0,31}$/;
 const KEY = /^[A-Z][A-Z0-9_]{0,39}$/;
@@ -35,8 +35,7 @@ export function declareCoreTypes(ownership, { conversations, resources, secrets,
     const holdersOf = (key) => ((secrets?.list?.() ?? []).find((k) => k.name === key)?.conversations ?? []).map((c) => (typeof c === 'string' ? c : c?.name)).filter(Boolean);
 
     /* What a member's own conversations take together, but one. */
-    const usedBy = (owner, but) => conversations.list().filter((c) => c.name !== but && ownership.owns(owner, `conversation:${c.name}`))
-        .reduce((n, c) => ({ mb: n.mb + (c.memoryMb ?? 0), diskGb: n.diskGb + (c.diskGb ?? 0), cpus: n.cpus + (c.cpus ?? 1) }), { mb: 0, diskGb: 0, cpus: 0 });
+    const usedBy = (owner, but) => roomUsed(conversations.list().filter((c) => c.name !== but && ownership.owns(owner, `conversation:${c.name}`)), (c) => conversations.workGb?.(c) ?? 0);
 
     ownership.declare('conversation', {
         route: 'conversations', name: CONVERSATION, letters: 'rwx', missing: 'No such conversation.',
@@ -58,8 +57,10 @@ export function declareCoreTypes(ownership, { conversations, resources, secrets,
         mirror: (name, field, value) => (field === 'owner' ? conversations.setOwner?.(name, value) : conversations.setAccessGroup?.(name, value)),
         /* Within the new owner's room (audit 29-11): its own conversations count there. */
         quota: (name, owner, thing) => {
-            const over = roomOver(people?.quotaOf?.(owner) ?? { mb: 0, diskGb: 0, cpus: 0 }, usedBy(owner, name), { mb: thing.memoryMb ?? 0, diskGb: thing.diskGb ?? 0, cpus: thing.cpus ?? 1 });
+            /* Given to it whole: nothing of it counted there before (growOver from nothing), its work folder at its full size. */
+            const over = growOver(people?.quotaOf?.(owner) ?? { mb: 0, diskGb: 0, cpus: 0 }, usedBy(owner, name), { mb: 0, diskGb: 0, cpus: 0 }, { mb: thing.memoryMb ?? 0, diskGb: (thing.diskGb ?? 0) + (conversations.workGb?.(thing) ?? 0), cpus: thing.cpus ?? 1 });
             if (over?.none) throw new Refusal(409, `${owner} has no room for conversations of its own: give it some first (Settings > Accounts).`);
+            if (over?.past) throw new Refusal(409, `${owner} is past its room already (${over.used}${over.unit ? ` ${over.unit}` : ''} of ${over.what} used of ${over.of}${over.unit ? ` ${over.unit}` : ''}): nothing more can be given to it until it is back under.`);
             if (over) throw new Refusal(409, `Not enough ${over.what} left in ${owner}'s room for this conversation.`);
         },
     });

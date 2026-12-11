@@ -28,6 +28,14 @@ test('Access: people, conversations, assets by owner; a touched one lights its l
     assert.match(await row('git:site-a').locator('.ab-why').innerText(), /Write/i);
     assert.match(await row('folder:brand').locator('.ab-why').innerText(), /Read/i);
     assert.equal((await row('secret:DEPLOY_A').getAttribute('class')).includes('ab-lit'), true);
+    /* « Only the linked » (#508): on by itself on a computer -- the rest put away, said how many; off: the rest faded. */
+    assert.equal(await page.locator('#ab-only').getAttribute('aria-pressed'), 'true');
+    assert.equal(await row('conversation:client-b').count() + await row('git:site-b').count(), 0);
+    assert.equal(await page.locator('#ab-only-n').innerText(), '2 hidden');
+    assert.match(await page.locator('#ab-said').innerText(), /2 hidden/);
+    await page.locator('#ab-only').click();
+    await me.until('everything back', async () => (await row('git:site-b').count()) === 1);
+    assert.equal(await page.locator('#ab-only').getAttribute('aria-pressed'), 'false');
     assert.deepEqual(await page.locator('#access-board .ab-row.ab-dim').evaluateAll((l) => l.map((x) => x.dataset.id).sort()), ['conversation:client-b', 'git:site-b']);
     assert.equal(await page.locator('#ab-wires path').count(), 3, 'its own lines alone');
     assert.equal(await row('conversation:client-a').getAttribute('aria-pressed'), 'true');
@@ -71,5 +79,62 @@ test('Access: people, conversations, assets by owner; a touched one lights its l
     assert.equal(await page.locator('#flows-preview img').count(), 0);
     assert.equal((await me.api('/api/conversations')).body.length, 2, 'nothing made yet');
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    assert.deepEqual(me.errors, []);
+});
+
+test('Access with many things (#508): the page stays, each column scrolls on its own, its heads kept; touched, a column brings its linked one; one out of sight said at the edge, its line ending there', { skip: SKIP }, async (t) => {
+    const b = await bench(t);
+    const me = await b.person();
+    for (let i = 1; i <= 24; i += 1) await me.api('/api/conversations', { name: `c${String(i).padStart(2, '0')}`, tool: 'shell' });
+    for (let i = 1; i <= 36; i += 1) await me.api('/api/resources', { name: `f${String(i).padStart(2, '0')}` });
+    /* c24 (last of its column) uses f01 (first) and f36 (last). */
+    await me.api('/api/conversations/c24/resources', { resource: 'f01', access: 'read' });
+    await me.api('/api/conversations/c24/resources', { resource: 'f36', access: 'write' });
+    const page = me.page;
+    await page.setViewportSize({ width: 1408, height: 880 });
+    await page.locator('#nav-access').click();
+    const row = (id) => page.locator(`#access-board .ab-row[data-id="${id}"]`);
+    await me.until('Access is drawn', async () => (await page.locator('#ab-convs .ab-row').count()) === 24 && (await page.locator('#ab-assets .ab-row').count()) === 36);
+    const sizes = () => page.evaluate(() => {
+        const s = document.getElementById('access'); const l = (id) => document.getElementById(id);
+        return { page: s.scrollHeight - s.clientHeight, convs: l('ab-convs').scrollHeight - l('ab-convs').clientHeight, assets: l('ab-assets').scrollHeight - l('ab-assets').clientHeight,
+            head: l('ab-h-convs').getBoundingClientRect().top, own: document.querySelector('#ab-convs .ab-own').getBoundingClientRect().top, bottom: l('ab-convs').getBoundingClientRect().bottom };
+    });
+    const at = await sizes();
+    assert.ok(at.page <= 1, `the page itself does not scroll (${at.page})`);
+    assert.ok(at.convs > 200 && at.assets > 200, 'its columns do');
+    assert.ok(at.bottom <= 880, 'a column ends on the screen');
+    /* A column scrolled: the others stay, its heads stay. */
+    await page.locator('#ab-convs').evaluate((e) => { e.scrollTop = 600; });
+    const after = await sizes();
+    assert.equal(after.head, at.head); assert.ok(Math.abs(after.own - at.own) <= 1, 'its owner heading sticks');
+    assert.equal(await page.locator('#ab-assets').evaluate((e) => e.scrollTop), 0);
+    /* Touched (c24, far down): only it and what it uses -- nothing out of sight. */
+    await page.locator('#ab-convs').evaluate((e) => { e.scrollTop = e.scrollHeight; });
+    await row('conversation:c24').click();
+    await me.until('only its own', async () => (await page.locator('#ab-assets .ab-row').count()) === 2 && (await page.locator('#ab-only').getAttribute('aria-pressed')) === 'true');
+    assert.equal(await page.locator('#ab-only-n').innerText(), '57 hidden');
+    assert.equal(await page.locator('#access-board .ab-more:not([hidden])').count(), 0);
+    /* Everything back: its column brought to its first linked one; the other, out of sight, said at the bottom edge. */
+    await page.locator('#ab-only').click();
+    await me.until('everything back', async () => (await page.locator('#ab-assets .ab-row').count()) === 36);
+    const seen = (id) => page.evaluate((id) => { const e = document.querySelector(`#access-board .ab-row[data-id="${id}"]`); const r = e.getBoundingClientRect(); const l = e.closest('.ab-list').getBoundingClientRect(); return r.top >= l.top - 1 && r.bottom <= l.bottom + 1; }, id);
+    await me.until('f01 in sight', async () => seen('folder:f01'));
+    assert.equal(await seen('conversation:c24'), true);
+    const down = page.locator('.ab-col[data-col="assets"] .ab-more-down');
+    await me.until('the edge says one more', async () => (await down.isVisible()) && (await down.innerText()) === '1 more ↓');
+    /* Its line ends on that badge, not off the screen. */
+    const ends = await page.evaluate(() => {
+        const box = document.getElementById('ab-board').getBoundingClientRect(); const d = document.querySelector('.ab-col[data-col="assets"] .ab-more-down').getBoundingClientRect();
+        return [...document.querySelectorAll('#ab-wires path')].map((p) => { const m = p.getAttribute('d').match(/([\d.]+),([\d.]+)$/); return { x: +m[1] + box.left, y: +m[2] + box.top }; }).map((e) => Math.abs(e.y - (d.top + d.height / 2)) < 2 && Math.abs(e.x - d.left) < 2);
+    });
+    assert.ok(ends.includes(true), 'a line ends on the badge');
+    /* The badge brings it. */
+    await down.click();
+    await me.until('f36 in sight', async () => seen('folder:f36'));
+    await me.until('no badge left below', async () => !(await down.isVisible()));
+    /* Escape: everything, nothing touched. */
+    await page.keyboard.press('Escape');
+    await me.until('let go', async () => (await page.locator('#ab-wires path').count()) === 0 && (await page.locator('#ab-only').isHidden()));
     assert.deepEqual(me.errors, []);
 });

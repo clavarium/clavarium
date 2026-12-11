@@ -64,6 +64,9 @@ export const MEMBER_ROUTES = Object.freeze([
     /* Its machine: its owner starts, stops or cuts it off, or sizes it within its room; the rest is an administrator's. */
     ['POST', new RegExp(`^/api/conversations/${NAME}/machine$`), (h, b) => [{ asset: conv(h[1]), letter: 'own' },
         ...((typeof b?.action === 'string' && !['start', 'stop', 'force'].includes(b.action)) || ['machineMb', 'machineDiskGb', 'machineCpus', 'watchdog', 'escalate'].some((k) => b?.[k] !== undefined) ? never('This is for administrators.') : [])], true],
+    /* Its kept work folder's size (#509): its owner's, as its machine's size (within its room: api.mjs). */
+    ['GET', new RegExp(`^/api/conversations/${NAME}/work-size$`), (h) => [{ asset: conv(h[1]), letter: 'own' }]],
+    ['POST', new RegExp(`^/api/conversations/${NAME}/work-size$`), (h) => [{ asset: conv(h[1]), letter: 'own' }]],
     /* Its folders and keys: listed (filtered), made (its own), removed or replaced (its owner). */
     ['GET', /^\/api\/resources$/, () => []],
     ['POST', /^\/api\/resources$/, () => []],

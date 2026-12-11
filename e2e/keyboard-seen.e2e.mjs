@@ -58,6 +58,15 @@ test('the field stays whole above a keyboard: laid over the page, its suggestion
     const r = await at(); assert.ok(r.field <= 348, `the page's unit late: the field ends at ${r.field}`);
     assert.ok(!(await page.evaluate(() => window.flips)).includes(''), 'not let go while the field is written in');
     await page.evaluate(() => { Object.defineProperty(window, 'innerHeight', window.own); });
+    /* #507 (a Samsung tablet, split keyboard): the keyboard still there, the browser says at times there is none -- the
+       whole height -- or leaves its row of tools out: while the same field is written in, neither is believed. */
+    await field.tap(); await page.evaluate(() => window.seen(380)); await page.waitForTimeout(600);
+    for (const [name, height] of [['its row of tools left out', 420], ['no keyboard said, one there', H]]) {
+        await page.evaluate((h) => window.seen(h), height); await page.waitForTimeout(600);
+        await field.press('End'); await page.keyboard.type(' z'); await page.waitForTimeout(300);
+        const r = await at();
+        assert.ok(r.field <= 381, `${name}: the field ends at ${r.field}, the keyboard from 380`);
+    }
     await field.blur(); await page.evaluate((h) => window.seen(h), H); await page.waitForTimeout(2100);
     assert.equal((await at()).app, H, 'the keyboard gone: the whole screen again');
     assert.deepEqual(errors, []);

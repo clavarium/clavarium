@@ -794,6 +794,8 @@
     /* THE PAGE HELD TO WHAT IS SEEN (30-11, a tablet): a browser that lays its keyboard OVER the page (it does not take
        the "resizes-content" hint) left the page its full height and slid it up to show the field -- its top out of
        sight, the field half under the keys. The page is then made as tall as what is seen, and kept at its top. */
+    let seenState = null;
+    let seenKept = 0;
     const holdToSeen = () => {
         const vv = window.visualViewport;
         if (!vv || Math.abs(vv.scale - 1) > 0.01) return;
@@ -802,12 +804,19 @@
            own unit (dvh) may not have followed yet. Else, only a keyboard still there. */
         const a = document.activeElement;
         const writing = touchScreen && a && (a.matches('textarea, input, select') || a.isContentEditable);
+        /* A keyboard seen for this field, and the browser now saying there is none or a smaller one (#507, seen.js):
+           the smallest height seen with it is kept, until the field is left. Not the terminal: its own keyboard,
+           closed by the system, is followed (watchViewport). */
+        const said = window.clavariumSeen?.step(seenState, { field: a, writing: Boolean(writing) && a !== terminal.textarea, width: innerWidth, inner: innerHeight, vvH: vv.height });
+        if (said) seenState = said.state;
+        seenKept = said?.keep ?? 0;
         const held = document.documentElement.style.getPropertyValue('--seen-h') !== '';
-        const covered = innerHeight - vv.height > (writing ? 1 : 80) || (writing && (held || document.body.getBoundingClientRect().height > vv.height + 1));
+        const covered = seenKept > 0 || innerHeight - vv.height > (writing ? 1 : 80) || (writing && (held || document.body.getBoundingClientRect().height > vv.height + 1));
         const root = document.documentElement.style;
+        const seenH = Math.min(vv.height, innerHeight, seenKept || Infinity);
         /* What is seen may also be slid down inside the page (a finger drags it, or the browser follows the field): the
            page follows it, so nothing blank shows under it (30-11). */
-        if (covered) { root.setProperty('--seen-h', `${Math.round(Math.min(vv.height, innerHeight))}px`); root.setProperty('--seen-top', `${Math.round(vv.offsetTop)}px`); if (scrollY) scrollTo(0, 0); }
+        if (covered) { root.setProperty('--seen-h', `${Math.round(seenH)}px`); root.setProperty('--seen-top', `${Math.round(vv.offsetTop)}px`); if (scrollY) scrollTo(0, 0); }
         else { root.removeProperty('--seen-h'); root.removeProperty('--seen-top'); }
     };
     window.visualViewport?.addEventListener('resize', holdToSeen);
@@ -832,7 +841,8 @@
             boxBottom: f.getBoundingClientRect().bottom, screenH: screen.height, dpr: devicePixelRatio, kbdTop: k?.y, kbdH: k?.height,
             held: root.getPropertyValue('--seen-h') ? 1 : 0, late: force ? 0 : 1,
             formBottom: form.getBoundingClientRect().bottom, sendBottom: sendKey?.getBoundingClientRect().bottom,
-            seenH: parseFloat(root.getPropertyValue('--seen-h')), seenTop: parseFloat(root.getPropertyValue('--seen-top')), lines: toldLines, guard };
+            seenH: parseFloat(root.getPropertyValue('--seen-h')), seenTop: parseFloat(root.getPropertyValue('--seen-top')), lines: toldLines, guard,
+            kept: seenKept, kbdSeen: seenState?.kbdH ?? 0, vk: 'virtualKeyboard' in navigator ? 1 : 0 };
         fetch('/api/seen-size', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(said), keepalive: true }).catch(() => {});
     };
     /* A FIELD THAT GROWS WHILE WRITTEN IN (03-12, a tablet): a long message's box grew under the row of suggestions. Its
@@ -843,7 +853,7 @@
         if (!touchScreen || !vv || Math.abs(vv.scale - 1) > 0.01 || !a?.matches?.('textarea')) return;
         holdToSeen();
         const form = a.closest('form') ?? a;
-        const over = form.getBoundingClientRect().bottom - (vv.offsetTop + vv.height);
+        const over = form.getBoundingClientRect().bottom - (vv.offsetTop + Math.min(vv.height, seenKept || Infinity));
         const root = document.documentElement.style;
         if (over > 1) {
             root.setProperty('--seen-h', `${Math.max(120, Math.round(document.body.getBoundingClientRect().height - over - 4))}px`);
@@ -2644,7 +2654,7 @@
        open in the one before, and anything over the screen. */
     let panelShown = false;
     const tabNow = () => (assetsShown ? 'assets' : listsShown ? 'lists' : panelShown ? 'settings' : simple ? 'chat' : 'terminal');
-    const TAB_WORD = { chat: 'Chat', terminal: 'Terminal', assets: 'Assets', get lists() { return LISTS_WORD.many; }, settings: 'Settings' };
+    const TAB_WORD = { chat: 'Chat', terminal: 'Terminal', get assets() { return uiSaid('set-as-assets', 'Assets'); }, get lists() { return LISTS_WORD.many; }, settings: 'Settings' };
     function openPanelZone() { closeRoomLists(); if (panelShown) return; panelShown = true; $('panel').hidden = false; paintViews(); }
     function closePanelZone() { if (!panelShown) return; panelShown = false; $('panel').hidden = true; paintViews(); }
     function showTab(which, pick) {
@@ -2868,6 +2878,7 @@
                     catch (error) { show(error.message, 'Back to the terminal', enter); }
                 }, () => { notice.hidden = true; focusTerminal(); });
         };
+        paintWorkSize(here, kept);
         /* Its tool's memory, exported as one file, or put back from one (#351): the person's own act, from here. */
         $('carry-box').hidden = DEVICE || !here;
         /* Its machine must run to be read: stopped or asleep, said there, with the one button that starts it
@@ -2978,6 +2989,69 @@
     /* ---------- the machine: its health, its size, a restart ---------- */
     const sizeWords = (mb) => (mb >= 1024 ? `${Number.isInteger(mb / 1024) ? mb / 1024 : (mb / 1024).toFixed(1)} GB` : `${mb} MB`);
     /* The size kept for its wake, in the words the server uses for a size. */
+    /* ITS KEPT WORK FOLDER'S SIZE (#509): what it has and holds, read from the server now and then (not at each
+       paint); larger at once, smaller once its machine is stopped and never below what it holds (the server and the
+       host refuse it all the same, said here). */
+    const WORK_CHOICES_GB = [1, 2, 5, 10, 20, 50, 100, 200];
+    let workSizeSeen = { name: '', at: 0, data: null, asking: false };
+    function paintWorkSize(here, kept) {
+        const form = $('work-size');
+        form.hidden = DEVICE || !here || !kept || here.phase === 'failed';
+        if (form.hidden) return;
+        const name = here.name;
+        if ((workSizeSeen.name !== name || Date.now() - workSizeSeen.at > 60_000) && !workSizeSeen.asking) {
+            if (workSizeSeen.name !== name) { workSizeSeen = { name, at: 0, data: null, asking: false }; $('work-size-said').hidden = true; }
+            workSizeSeen.asking = true;
+            void fetch(`${API}/conversations/${encodeURIComponent(name)}/work-size`).then((r) => (r.ok ? r.json() : null)).catch(() => null).then((data) => {
+                if (workSizeSeen.name !== name) return;
+                workSizeSeen = { name, at: Date.now(), data, asking: false };
+                drawWorkSize(here);
+            });
+        }
+        drawWorkSize(here);
+    }
+    function drawWorkSize(here) {
+        const d = workSizeSeen.data; const pick = $('work-size-mb');
+        /* Almost full (90 %): said here, by the size that fixes it -- its chat lives there and stops when it is full. */
+        const pct = d && d.usedMb !== null && d.sizeMb > 0 ? Math.min(100, Math.round((100 * d.usedMb) / d.sizeMb)) : null;
+        const full = pct !== null && pct >= 90;
+        $('work-size-used').textContent = pct !== null ? `${uiSaid('set-work-used', '{used} used of {size}', { used: sizeWords(d.usedMb), size: sizeWords(d.sizeMb) })} · ${pct} %${full ? ` · ${pct >= 99 ? uiSaid('set-work-is-full', 'full') : uiSaid('set-work-full', 'almost full')}` : ''}` : uiSaid('set-work-unknown', 'What it holds is not known yet');
+        $('work-size-used').toggleAttribute('data-bad', full);
+        const busy = !d || here.phase !== 'ready';
+        pick.disabled = busy; $('work-size-apply').disabled = busy;
+        if (!d) { pick.replaceChildren(); return; }
+        const of = `${here.name}/${d.sizeMb}/${d.usedMb}/${d.running}`;
+        if (pick.dataset.of === of || document.activeElement === pick) return;
+        pick.dataset.of = of;
+        /* Never below what it holds, with the margin the host keeps (64 MB and a tenth). */
+        const least = d.usedMb === null ? d.sizeMb : d.usedMb + 64 + Math.floor(d.usedMb / 10);
+        const sizes = [...new Set([d.sizeMb, ...WORK_CHOICES_GB.map((g) => g * 1024)])].filter((m) => m >= d.minMb && m <= d.maxMb).sort((a, b) => a - b);
+        pick.replaceChildren(...sizes.map((m) => {
+            const o = document.createElement('option'); o.value = String(m);
+            const why = m === d.sizeMb ? uiSaid('set-work-now', '(now)') : m < least ? uiSaid('set-work-too-small', '(too small)') : m < d.sizeMb && d.running ? uiSaid('set-work-stop-first', '(stop it first)') : '';
+            o.textContent = why ? `${sizeWords(m)} ${why}` : sizeWords(m);
+            o.disabled = m !== d.sizeMb && (m < least || (m < d.sizeMb && d.running));
+            return o;
+        }));
+        pick.value = String(d.sizeMb);
+    }
+    $('work-size').addEventListener('submit', async (event) => {
+        event.preventDefault();
+        const name = workSizeSeen.name; const d = workSizeSeen.data; const said = $('work-size-said');
+        const sizeMb = Number($('work-size-mb').value);
+        const tell = (text, bad) => { said.textContent = text; said.hidden = false; said.toggleAttribute('data-bad', bad); };
+        if (!d || !name) return;
+        if (sizeMb === d.sizeMb) { tell(uiSaid('set-work-same', 'Choose another size first.'), true); return; }
+        $('work-size-apply').disabled = true;
+        try {
+            const now = await post(`${API}/conversations/${encodeURIComponent(name)}/work-size`, { sizeMb });
+            workSizeSeen = { name, at: Date.now(), data: now, asking: false }; $('work-size-mb').dataset.of = '';
+            tell(uiSaid('set-work-done', 'It now has {size}.', { size: sizeWords(now.sizeMb) }), false);
+        } catch (error) { tell(error.message, true); workSizeSeen.at = 0; }
+        $('work-size-apply').disabled = false;
+        const here = conversations.find((x) => x.name === name);
+        if (here) drawWorkSize(here);
+    });
     function laterWords(w) { return `${w.memoryMb} MB, ${w.cpus} core${w.cpus > 1 ? 's' : ''}, ${w.diskGb} GB`; }
     /* `brief`: over a wait, only what to know -- figures stay in the Machine chapter. */
     function healthLines(list, record, { all = true, brief = false } = {}) {
@@ -3040,8 +3114,17 @@
         if (DEVICE || !current) return;
         await openAccess(false);
         openChapter('machine');
+        /* Its kept work folder full or almost (#509): its size, the next one up picked, applied only once asked. */
+        const here = conversations.find((x) => x.name === current);
+        if ((here?.health?.problems ?? []).some((p) => p.key === 'work-full' || p.key === 'work-low') && !$('work-size').hidden) {
+            const pick = $('work-size-mb'); const has = workSizeSeen.data?.sizeMb ?? 0;
+            const up = [...pick.options].filter((o) => !o.disabled).map((o) => Number(o.value)).find((mb) => mb > has);
+            if (up) pick.value = String(up);
+            pick.scrollIntoView({ block: 'center' }); pick.focus({ preventScroll: true });
+            return;
+        }
         const disk = $('machine-disk');
-        const now = conversations.find((x) => x.name === current)?.diskGb ?? 8;
+        const now = here?.diskGb ?? 8;
         const bigger = [...disk.options].map((o) => Number(o.value)).find((gb) => gb > now);
         if (bigger) disk.value = String(bigger);
         disk.scrollIntoView({ block: 'center' });
@@ -8711,6 +8794,12 @@
         });
         room.append(mem, disk, cores);
         box.append(room);
+        /* What it takes now, its work folders whole (#509); past its room, said: it keeps working, grows nothing. */
+        if (o.used && q.mb > 0) {
+            const u = o.used; const past = Array.isArray(o.over) ? o.over : [];
+            box.append(el('small', 'hint op-room-used', uiSaid('set-room-used', 'Uses {mem} · {disk} GB disk · {cores} cores', { mem: sizeWords(u.mb), disk: Math.round(u.diskGb * 10) / 10, cores: u.cpus })));
+            if (past.length) box.append(el('small', 'op-room-past', uiSaid('set-room-past', 'Past its room ({what}): keeps working, grows nothing', { what: past.map((p) => `${p.what} ${Math.round(p.used * 10) / 10}/${p.of}${p.unit ? ` ${p.unit}` : ''}`).join(', ') })));
+        }
         if (given.size === 0) box.append(el('small', '', uiSaid('set-given-none', 'Nothing shared yet.')));
         /* What a chat or a terminal really gives (audit 24-11): what its AI can reach -- its folders, mail, keys. */
         else box.append(el('small', 'hint', uiSaid('set-given-ai', 'Chat and terminal: all its AI can reach.')));
@@ -11321,7 +11410,7 @@
         const name = gitShown;
         const commit = gitCommit;
         $('gitview-name').textContent = name;
-        $('gitview-back').textContent = gitBack?.label ?? 'Assets';
+        $('gitview-back').textContent = gitBack?.label ?? uiSaid('set-as-assets', 'Assets');
         $('gitview-error').hidden = true; $('gitview-push').hidden = true; $('gitview-check').hidden = true; $('gitview-checks').hidden = true;
         $('gitview-offer-row').hidden = true; $('gitview-guards').hidden = true; $('gitview-dropped').hidden = true; $('gitview-remote-go').hidden = true;
         $('gitview-state').textContent = commit ? 'Looking at this commit...' : 'Looking at what was committed...';
@@ -14697,7 +14786,7 @@
                 enterPlace('access');
             } else {
                 const from = place === 'assets' ? 'assets' : accessTab === 'devices' ? 'devices' : 'map';
-                back = { assets: 'Assets', devices: 'All devices', map: 'Access' }[from];
+                back = { assets: uiSaid('set-as-assets', 'Assets'), devices: 'All devices', map: uiSaid('set-nav-access', 'Access') }[from];
                 if (place !== 'access') showPlace('access');
                 accessTab = 'devices';
                 nav.push('compose', ({ quiet }) => {
@@ -15464,21 +15553,27 @@
         form.hidden = !got || !(got.quota?.mb > 0);
         if (form.hidden) return false;
         const left = { mb: got.quota.mb - got.used.mb, diskGb: got.quota.diskGb > 0 ? got.quota.diskGb - got.used.diskGb : Infinity, cpus: got.quota.cpus > 0 ? got.quota.cpus - got.used.cpus : Infinity };
+        /* Its disk holds its machine's and its kept work folder's whole size (#509): the machine gets what is left after that. */
+        const workGb = Number(got.workGb) || 0;
         const fill = (sel, values, word) => { const was = sel.value; sel.replaceChildren(...values.map((v) => { const o = document.createElement('option'); o.value = String(v); o.textContent = word(v); return o; })); if (values.map(String).includes(was)) sel.value = was; sel.disabled = values.length === 0; };
         const tools = got.tools.filter((t) => t.memoryMb <= left.mb);
         fill($('new-tool'), tools.map((t) => t.id), (id) => tools.find((t) => t.id === id).label);
         const sizes = () => {
             const min = tools.find((t) => t.id === $('new-tool').value)?.memoryMb ?? 1024;
             fill($('new-mb'), [...new Set([min, 2048, 4096, 8192, 16384])].filter((v) => v >= min && v <= left.mb && v <= 16384).sort((a, b) => a - b), (v) => `${gbWords(v)} RAM`);
-            fill($('new-disk'), [got.diskMinGb, 20, 40, 80].filter((v, i, a) => v >= got.diskMinGb && v <= left.diskGb && a.indexOf(v) === i), (v) => `${v} GB disk`);
+            fill($('new-disk'), [got.diskMinGb, 20, 40, 80].filter((v, i, a) => v >= got.diskMinGb && v + workGb <= left.diskGb && a.indexOf(v) === i), (v) => `${v} GB disk`);
             fill($('new-cpus'), [1, 2, 4].filter((v) => v <= left.cpus), (v) => (v === 1 ? '1 core' : `${v} cores`));
         };
         $('new-tool').onchange = sizes; sizes();
         const room = [`${gbWords(Math.max(0, left.mb))} RAM`, Number.isFinite(left.diskGb) ? `${Math.max(0, left.diskGb)} GB disk` : '', Number.isFinite(left.cpus) ? `${Math.max(0, left.cpus)} ${left.cpus === 1 ? 'core' : 'cores'}` : ''].filter(Boolean).join(' · ');
         $('new-left').textContent = `Left for you: ${room}`;
-        const none = !tools.length || $('new-mb').disabled || $('new-disk').disabled || $('new-cpus').disabled;
+        if (workGb) $('new-left').textContent += ` (each takes ${workGb} GB more for its work folder)`;
+        /* Past its room (a room lowered, or its work folders counted whole): it keeps working, grows nothing -- said. */
+        const past = Array.isArray(got.over) ? got.over : [];
+        const none = past.length > 0 || !tools.length || $('new-mb').disabled || $('new-disk').disabled || $('new-cpus').disabled;
         $('new-go').disabled = none;
-        if (none) $('new-left').textContent = `No room left (${room}). Ask an administrator for more.`;
+        if (past.length) $('new-left').textContent = `You are past your room: ${past.map((o) => `${o.used}${o.unit ? ` ${o.unit}` : ''} of ${o.what} used of ${o.of}${o.unit ? ` ${o.unit}` : ''}`).join(', ')}. Everything keeps working; nothing new or larger until you are back under it.`;
+        else if (none) $('new-left').textContent = `No room left (${room}). Ask an administrator for more.`;
         return true;
     }
     $('others-new').addEventListener('submit', async (event) => {

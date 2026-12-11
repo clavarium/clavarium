@@ -75,7 +75,8 @@ test('a member makes one: it is its own (chat and terminal), marked with its nam
     const me = await (await b.as(KID, `/m/api/me?c=${name}`)).json();
     assert.ok(me.conversations.includes(name));
     assert.equal(me.terminal, true); assert.equal(me.chat, 'write');
-    assert.deepEqual(me.used, { mb: 1024, diskGb: 8, cpus: 1 });
+    /* Its disk: its machine's 8 GB and its kept work folder's whole 10 GB (#509). */
+    assert.deepEqual(me.used, { mb: 1024, diskGb: 18, cpus: 1 });
     const all = await (await b.as(OWNER, '/api/conversations')).json();
     assert.equal(all.find((c) => c.name === name).owner, KID);
     /* The other member does not see it. */
@@ -90,9 +91,10 @@ test('past its room, refused with what is left: memory, disk, cores; nothing mad
     assert.equal((await b.as(KID, '/m/api/conversations', { body: { title: 'One', tool: 'shell', memoryMb: 1536 } })).status, 201);
     const mem = await b.as(KID, '/m/api/conversations', { body: { title: 'Two', tool: 'shell', memoryMb: 1024 } });
     assert.equal(mem.status, 409); assert.match((await mem.json()).error, /Not enough memory left: 512 MB of your 2048 MB/);
-    await kidQuota(b, { mb: 8192, diskGb: 20, cpus: 2 });
+    /* Its disk: each machine's and each kept work folder's whole size (#509) -- 18 taken, 22 left, 26 asked. */
+    await kidQuota(b, { mb: 8192, diskGb: 40, cpus: 2 });
     const disk = await b.as(KID, '/m/api/conversations', { body: { title: 'Three', tool: 'shell', memoryMb: 1024, diskGb: 16 } });
-    assert.equal(disk.status, 409); assert.match((await disk.json()).error, /Not enough disk left: 12 GB/);
+    assert.equal(disk.status, 409); assert.match((await disk.json()).error, /Not enough disk left: 22 GB of your 40 GB, this one needs 26 GB/);
     const cores = await b.as(KID, '/m/api/conversations', { body: { title: 'Four', tool: 'shell', memoryMb: 1024, cpus: 2 } });
     assert.equal(cores.status, 409); assert.match((await cores.json()).error, /Not enough cores left: 1 of your 2/);
     const names = (await (await b.as(OWNER, '/api/conversations')).json()).map((c) => c.name);

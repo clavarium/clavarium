@@ -24,6 +24,10 @@
  *   forget(name)
  */
 export const DISK_LEVELS = [85, 95];
+/* Its kept work folder, read on this server (#509): almost full, then full -- a write in it then fails in the machine
+   with « Input/output error », which its agent cannot tell from a broken folder. (Full, its docket, in that folder,
+   may not be writable: tried again at each look, and its owner is told by its health either way.) */
+export const WORK_LEVELS = [90, 99];
 export const MEMORY_LEVELS = [90, 97];
 /* Below this many points under a level, it may be posted again. */
 export const REARM = 5;
@@ -38,7 +42,12 @@ const reached = (percent, levels) => levels.reduce((n, l, i) => (percent >= l ? 
 /* What is kept of `before` once at `percent`: a level stays posted until it is REARM under it. */
 const kept = (before, percent, levels) => { let n = before; while (n > 0 && percent < levels[n - 1] - REARM) n -= 1; return n; };
 
-export function diskText(path, percent) {
+export function diskText(path, percent, d) {
+    if (d?.own) {
+        return percent >= WORK_LEVELS[1]
+            ? `Work folder full (${path}, ${d.sizeMb} MB): writes there fail with "Input/output error" -- it is NOT a broken mount. Remove files, or ask your owner to make it larger (its settings, Machine, Work folder), ${ACK}.`
+            : `Work folder at ${percent}% (${path}, ${d.availableMb} MB left of ${d.sizeMb} MB): when full, writes there fail with "Input/output error". Free space -- caches, build outputs -- or ask your owner to make it larger (its settings, Machine, Work folder), ${ACK}.`;
+    }
     return path === '/'
         ? `Disk of your machine at ${percent}% (/): free space -- caches, temporary files, build outputs -- ${ACK}.`
         : `Work folder of your machine at ${percent}% (${path}): free space without losing work -- caches, build outputs -- ${ACK}.`;
@@ -73,9 +82,10 @@ export class HealthDocket {
         for (const [path, d] of Object.entries(record.disks ?? {})) {
             if (!(d.sizeMb > 0)) continue;
             const percent = Math.round(100 * (d.sizeMb - d.availableMb) / d.sizeMb);
-            const was = kept(r.disks[path] ?? 0, percent, DISK_LEVELS);
-            const now = reached(percent, DISK_LEVELS);
-            r.disks[path] = now > was && post(diskText(path, percent), { health: 'disk', path, percent, level: DISK_LEVELS[now - 1] }) ? now : was;
+            const levels = d.own ? WORK_LEVELS : DISK_LEVELS;
+            const was = kept(r.disks[path] ?? 0, percent, levels);
+            const now = reached(percent, levels);
+            r.disks[path] = now > was && post(diskText(path, percent, d), { health: 'disk', path, percent, level: levels[now - 1] }) ? now : was;
         }
 
         const m = record.memory;
