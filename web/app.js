@@ -11691,9 +11691,10 @@
     });
     /* New mailbox: IMAP and SMTP, connected live (02-11). Gmail and Microsoft sign in instead (token kept on
        the server): "Sign in with them" jumps to that form. */
-    const MAILBOX_PROVIDER = { google: 'Google', microsoft: 'Microsoft', classic: 'your host' };
+    const MAILBOX_PROVIDER = { google: 'Google', microsoft: 'Microsoft', nextcloud: 'Nextcloud', classic: 'your host' };
     /* Which kinds each provider can be connected for (from the server). */
-    let accountSupported = { google: ['mail', 'calendar', 'contacts'], microsoft: ['mail'], classic: ['mail', 'calendar', 'contacts'] };
+    const ACCOUNT_OWN = { classic: ['mail', 'calendar', 'contacts', 'files'], nextcloud: ['files', 'calendar', 'contacts'] };
+    let accountSupported = { google: ['mail', 'calendar', 'contacts'], microsoft: ['mail'], ...ACCOUNT_OWN };
     /* From New mailbox: the account form, on the host's kind ("Other") with what was typed here, unless it is Gmail or Microsoft. */
     /* The kind of mailbox, in plain sight (02-11): Google or Microsoft sign in (the account form, on that
        provider); any other is the IMAP + SMTP form right here. */
@@ -11711,14 +11712,25 @@
        copy-pastable http://127.0.0.1 address. */
     const setConnexionProvider = (provider) => {
         const form = $('connexion-new');
+        const was = form.dataset.provider;
         form.dataset.provider = provider;
         for (const b of $('connexion-provider').querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.provider === provider));
         const classic = provider === 'classic';
+        /* Nextcloud (#521): its server instead of an email, its files instead of mail, all three ticked at first. */
+        const nextcloud = provider === 'nextcloud';
+        if (!nextcloud) ncStop();
+        for (const id of ['connexion-email', 'connexion-email-label', 'connexion-mail-label']) $(id).hidden = nextcloud;
+        for (const id of ['connexion-server', 'connexion-server-label', 'connexion-nextcloud']) $(id).hidden = !nextcloud;
+        /* Files: a Nextcloud's, or any WebDAV folder of a classic account (#521). */
+        $('connexion-files-label').hidden = !(nextcloud || classic);
+        if (classic && was !== 'classic') $('connexion-files').checked = false;
+        if (!classic) { $('connexion-email-label').textContent = 'Email address'; $('connexion-email').type = 'email'; }
+        if (nextcloud && was !== 'nextcloud') for (const id of ['connexion-files', 'connexion-calendar', 'connexion-contacts']) $(id).checked = true;
         $('connexion-classic').hidden = !classic;
-        $('connexion-open-row').hidden = classic;
-        $('connexion-notice').hidden = classic;
+        $('connexion-open-row').hidden = classic || nextcloud;
+        $('connexion-notice').hidden = classic || nextcloud;
         if (classic) showClassicFields();
-        const kinds = classic ? ['mail', 'calendar', 'contacts'] : accountSupported[provider] ?? ['mail'];
+        const kinds = ACCOUNT_OWN[provider] ?? accountSupported[provider] ?? ['mail'];
         for (const [id, k] of [['connexion-calendar', 'calendar'], ['connexion-contacts', 'contacts']]) { const c = $(id); const ok = kinds.includes(k); if (!ok) c.checked = false; c.disabled = !ok; $(`${id}-label`).classList.toggle('off', !ok); }
         $('connexion-paste').hidden = true;
         $('connexion-error').hidden = true;
@@ -11735,9 +11747,13 @@
        filled from the address when known. Only the servers of the kinds ticked show. */
     function showClassicFields() {
         const on = (k) => $(`connexion-${k}`).checked;
-        for (const [f, k] of [['imap', 'mail'], ['smtp', 'mail'], ['caldav', 'calendar'], ['carddav', 'contacts']]) { $(`connexion-${f}`).hidden = !on(k); $(`connexion-${f}-label`).hidden = !on(k); }
+        for (const [f, k] of [['imap', 'mail'], ['smtp', 'mail'], ['caldav', 'calendar'], ['carddav', 'contacts'], ['webdav', 'files']]) { $(`connexion-${f}`).hidden = !on(k); $(`connexion-${f}-label`).hidden = !on(k); }
+        /* A folder alone: its user name, which need not be an address. */
+        const filesOnly = on('files') && !['mail', 'calendar', 'contacts'].some(on);
+        $('connexion-email-label').textContent = filesOnly ? 'User name' : 'Email address';
+        $('connexion-email').type = filesOnly ? 'text' : 'email';
     }
-    for (const id of ['connexion-mail', 'connexion-calendar', 'connexion-contacts']) $(id).addEventListener('change', () => { if ($('connexion-new').dataset.provider === 'classic') showClassicFields(); });
+    for (const id of ['connexion-files', 'connexion-mail', 'connexion-calendar', 'connexion-contacts']) $(id).addEventListener('change', () => { if ($('connexion-new').dataset.provider === 'classic') showClassicFields(); });
     let lookedUp = '';
     $('connexion-email').addEventListener('change', async () => {
         const user = $('connexion-email').value.trim();
@@ -11751,11 +11767,11 @@
     $('connexion-classic-connect').addEventListener('click', async () => {
         $('connexion-error').hidden = true;
         const kinds = connexionKinds();
-        if (!kinds.length) { $('connexion-error').textContent = 'Choose at least mail, calendar or contacts.'; $('connexion-error').hidden = false; return; }
+        if (!kinds.length) { $('connexion-error').textContent = 'Choose at least mail, calendar, contacts or files.'; $('connexion-error').hidden = false; return; }
         const btn = $('connexion-classic-connect'); const was = btn.textContent; btn.disabled = true; btn.textContent = 'Trying the account…';
         try {
             const made = await post(`${API}/accounts/classic`, { user: $('connexion-email').value.trim(), password: $('connexion-password').value, kinds,
-                imap: $('connexion-imap').value.trim(), smtp: $('connexion-smtp').value.trim(), caldav: $('connexion-caldav').value.trim(), carddav: $('connexion-carddav').value.trim() });
+                imap: $('connexion-imap').value.trim(), smtp: $('connexion-smtp').value.trim(), caldav: $('connexion-caldav').value.trim(), carddav: $('connexion-carddav').value.trim(), webdav: $('connexion-webdav').value.trim() });
             const user = $('connexion-email').value.trim();
             lookedUp = '';
             $('connexion-new').reset(); setConnexionProvider('google');
@@ -11764,6 +11780,63 @@
         $('connexion-password').value = '';
         btn.disabled = false; btn.textContent = was;
         await paintAssets();
+    });
+    /* NEXTCLOUD (#521): Login Flow v2. The server asks the Nextcloud for its sign-in page, opened here in a new tab
+       (opened at the click, before the answer, so no popup blocker stops it); then this page asks the server every
+       few seconds, and the server polls the Nextcloud, until the app password reaches the server -- never this page.
+       Or a user and an app password typed, for a server without the sign-in. */
+    let ncPoll = null;
+    function ncStop() { if (ncPoll) clearTimeout(ncPoll.timer); ncPoll = null; $('connexion-nc-wait').hidden = true; $('connexion-nc-signin').disabled = false; }
+    const ncSay = (text) => { $('connexion-error').textContent = text; $('connexion-error').hidden = false; };
+    const ncMade = async (made) => {
+        $('connexion-new').reset(); setConnexionProvider('google');
+        await assetMade($('connexion-box'), targetsMade(made, made?.user ?? ''));
+        await paintAssets();
+    };
+    const ncAsk = () => {
+        $('connexion-error').hidden = true;
+        const kinds = connexionKinds();
+        if (!kinds.length) { ncSay('Choose at least files, calendar or contacts.'); return null; }
+        const server = $('connexion-server').value.trim();
+        if (!server) { ncSay('Type the server address.'); $('connexion-server').focus(); return null; }
+        return { server, kinds };
+    };
+    $('connexion-nc-signin').addEventListener('click', async () => {
+        const asked = ncAsk();
+        if (!asked) return;
+        ncStop();
+        const tab = window.open('about:blank', '_blank');
+        $('connexion-nc-signin').disabled = true;
+        let started;
+        try { started = await post(`${API}/accounts/nextcloud/start`, asked); }
+        catch (error) { try { tab?.close(); } catch { /* gone */ } ncSay(error.message); $('connexion-nc-signin').disabled = false; $('connexion-nc-manual').open = true; return; }
+        if (tab) { try { tab.opener = null; tab.location.href = started.login; } catch { /* the link below */ } }
+        $('connexion-nc-link').href = started.login;
+        $('connexion-nc-wait').hidden = false;
+        const run = { until: Date.now() + 20 * 60_000 };
+        ncPoll = run;
+        const tick = async () => {
+            if (ncPoll !== run) return;
+            if (Date.now() > run.until) { ncStop(); ncSay('The sign-in expired. Start again.'); return; }
+            let r;
+            try { r = await post(`${API}/accounts/nextcloud/poll`, { id: started.id }); }
+            catch (error) { if (ncPoll === run) { ncStop(); ncSay(error.message); } return; }
+            if (ncPoll !== run) return;
+            if (r?.state === 'done') { ncStop(); await ncMade(r); return; }
+            run.timer = setTimeout(tick, 2500);
+        };
+        run.timer = setTimeout(tick, 2500);
+    });
+    $('connexion-nc-cancel').addEventListener('click', () => ncStop());
+    $('connexion-nc-connect').addEventListener('click', async () => {
+        const asked = ncAsk();
+        if (!asked) return;
+        ncStop();
+        const btn = $('connexion-nc-connect'); const was = btn.textContent; btn.disabled = true; btn.textContent = 'Trying the account…';
+        try { await ncMade(await post(`${API}/accounts/nextcloud`, { ...asked, user: $('connexion-nc-user').value.trim(), password: $('connexion-nc-password').value })); }
+        catch (error) { ncSay(error.message); }
+        $('connexion-nc-password').value = '';
+        btn.disabled = false; btn.textContent = was;
     });
     /* ADD AN MCP SERVER (mcpx.mjs): the block the service gives, pasted -- its name, address and key read from it, shown
        ticked, the key masked; or filled in by hand. The key goes to the server's vault on Add, never shown again. A block
@@ -11918,7 +11991,7 @@
         try { await navigator.clipboard.writeText($('browser-config').value); $('browser-copy').textContent = uiSaid('set-br-copied', 'Copied'); }
         catch { $('browser-config').select(); }
     });
-    const connexionKinds = () => [['connexion-mail', 'mail'], ['connexion-calendar', 'calendar'], ['connexion-contacts', 'contacts']].filter(([id]) => $(id).checked && !$(id).disabled).map(([, k]) => k);
+    const connexionKinds = () => [['connexion-files', 'files'], ['connexion-mail', 'mail'], ['connexion-calendar', 'calendar'], ['connexion-contacts', 'contacts']].filter(([id]) => $(id).checked && !$(id).disabled && !$(`${id}-label`).hidden).map(([, k]) => k);
     $('connexion-open').addEventListener('click', async () => {
         $('connexion-error').hidden = true;
         const kinds = connexionKinds();
@@ -11957,7 +12030,7 @@
         await paintAssets();
     });
     setConnexionProvider('google');
-    if (!DEVICE) getJson('/accounts', null).then((d) => { if (d?.supported) { accountSupported = { ...d.supported, classic: ['mail', 'calendar', 'contacts'] }; setConnexionProvider($('connexion-new').dataset.provider || 'google'); } });
+    if (!DEVICE) getJson('/accounts', null).then((d) => { if (d?.supported) { accountSupported = { ...d.supported, ...ACCOUNT_OWN }; setConnexionProvider($('connexion-new').dataset.provider || 'google'); } });
     $('list-new').addEventListener('submit', async (event) => {
         event.preventDefault();
         $('assets-error').hidden = true; $('cassets-error').hidden = true;

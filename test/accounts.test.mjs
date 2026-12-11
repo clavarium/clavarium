@@ -197,3 +197,104 @@ test('lookup asks the Thunderbird provider database for an unknown host', async 
     const { accounts } = classicBench(t, { ispdb: '<clientConfig><emailProvider><incomingServer type="imap"><hostname>imap.mail.example</hostname><port>993</port><socketType>SSL</socketType></incomingServer><outgoingServer type="smtp"><hostname>smtp.mail.example</hostname><port>465</port><socketType>SSL</socketType></outgoingServer><outgoingServer type="smtp"><hostname>smtp.mail.example</hostname><port>587</port><socketType>STARTTLS</socketType></outgoingServer></emailProvider></clientConfig>' });
     assert.deepEqual(await accounts.lookup({ user: 'me@example.org' }), { imap: 'imap.mail.example', smtp: 'smtp.mail.example', caldav: '', carddav: '' }, 'the IMAP over TLS and the SMTP with STARTTLS');
 });
+
+/* ---------- a Nextcloud account (#521): files, calendar and contacts in one sign-in ---------- */
+function nextcloudBench(t, { pollAnswers = [], probeFails = null, start = null } = {}) {
+    const b = bench(t);
+    const tried = []; const asked = [];
+    const answers = [...pollAnswers];
+    const fetch = async (url, init = {}) => {
+        asked.push({ url, init });
+        if (url === 'https://cloud.example.com/sub/index.php/login/v2') {
+            if (start) return start();
+            return new Response(JSON.stringify({ poll: { token: 'poll-token-1', endpoint: 'https://cloud.example.com/sub/login/v2/poll' }, login: 'https://cloud.example.com/sub/login/v2/flow/abc' }), { status: 200 });
+        }
+        if (url === 'https://cloud.example.com/sub/login/v2/poll') return answers.shift() ?? new Response('', { status: 404 });
+        return new Response('', { status: 404 });
+    };
+    const accounts = new Accounts({ secrets: b.secrets, targets: b.targets, fetch, probe: async (target, password) => { tried.push({ target, password }); if (probeFails === target.connector) throw new Error(`${target.title}: not authorized — check its password`); } });
+    return { ...b, accounts, tried, asked };
+}
+const granted = () => new Response(JSON.stringify({ server: 'https://cloud.example.com/sub', loginName: 'alice', appPassword: 'App-Pass-xyz' }), { status: 200 });
+
+test('Nextcloud Login Flow v2: the page gets the login page and an id, never the poll token', async (t) => {
+    const { accounts, asked } = nextcloudBench(t);
+    const r = await accounts.nextcloudStart({ server: 'cloud.example.com/sub/index.php/apps/files', kinds: ['files', 'calendar', 'contacts'] });
+    assert.equal(r.login, 'https://cloud.example.com/sub/login/v2/flow/abc');
+    assert.ok(r.id && !JSON.stringify(r).includes('poll-token-1'), 'the poll token stays on the server');
+    assert.equal(asked[0].init.method, 'POST');
+    assert.equal(asked[0].init.headers['User-Agent'], 'Clavarium');
+});
+
+test('Nextcloud Login Flow v2: polled until the app password comes, then one host-only secret and a target per kind', async (t) => {
+    const { accounts, made, secrets, tried, asked } = nextcloudBench(t, { pollAnswers: [new Response('', { status: 404 }), granted()] });
+    const { id } = await accounts.nextcloudStart({ server: 'https://cloud.example.com/sub/', kinds: ['files', 'calendar', 'contacts'] });
+    assert.deepEqual(await accounts.nextcloudPoll({ id }), { state: 'waiting' });
+    assert.equal(made.size, 0);
+    const done = await accounts.nextcloudPoll({ id });
+    assert.equal(done.state, 'done');
+    assert.equal(done.provider, 'nextcloud');
+    assert.deepEqual(done.authorized, ['files', 'calendar', 'contacts']);
+    assert.ok(!JSON.stringify(done).includes('App-Pass-xyz'), 'the app password is not returned to the page');
+    const poll = asked.filter((a) => a.url.endsWith('/login/v2/poll'));
+    assert.equal(poll[0].init.body, 'token=poll-token-1');
+    assert.deepEqual(tried.map((x) => [x.target.connector, x.password]), [['webdav', 'App-Pass-xyz'], ['calendar', 'App-Pass-xyz'], ['contacts', 'App-Pass-xyz']]);
+    const files = made.get('files-nextcloud-alice-cloud-example-com');
+    assert.equal(files.kind, 'files');
+    assert.equal(files.connector, 'webdav');
+    assert.deepEqual(files.config, { url: 'https://cloud.example.com/sub/remote.php/dav/files/alice', user: 'alice' });
+    assert.deepEqual(made.get('calendar-nextcloud-alice-cloud-example-com').config, { user: 'alice', caldav: 'https://cloud.example.com/sub/remote.php/dav' });
+    assert.deepEqual(made.get('contacts-nextcloud-alice-cloud-example-com').config, { user: 'alice', carddav: 'https://cloud.example.com/sub/remote.php/dav' });
+    const name = files.secrets.password;
+    assert.ok([...made.values()].every((x) => x.secrets.password === name), 'one secret for the account');
+    assert.equal(secrets.reveal(name), 'App-Pass-xyz');
+    assert.ok(!JSON.stringify([...made.values()]).includes('App-Pass-xyz'), 'the app password is in no target');
+    await assert.rejects(accounts.nextcloudPoll({ id }), /expired/, 'the poll token is used once');
+});
+
+test('Nextcloud: only the kinds ticked; a kind that refuses keeps nothing', async (t) => {
+    const one = nextcloudBench(t, { pollAnswers: [granted()] });
+    const { id } = await one.accounts.nextcloudStart({ server: 'https://cloud.example.com/sub', kinds: ['files'] });
+    const r = await one.accounts.nextcloudPoll({ id });
+    assert.deepEqual([...one.made.keys()], ['files-nextcloud-alice-cloud-example-com']);
+    assert.deepEqual(r.authorized, ['files']);
+    const bad = nextcloudBench(t, { probeFails: 'contacts' });
+    await assert.rejects(bad.accounts.nextcloud({ server: 'https://cloud.example.com/sub', user: 'bob', password: 'Pw-9', kinds: ['files', 'contacts'] }), /Contacts: wrong user or app password\./);
+    assert.equal(bad.made.size, 0);
+});
+
+test('Nextcloud by hand: a user and an app password; wrong servers and answers are said', async (t) => {
+    const { accounts, made } = nextcloudBench(t, { start: () => new Response('<html>not here</html>', { status: 200 }) });
+    const r = await accounts.nextcloud({ server: 'https://cloud.example.com/sub', user: 'carol', password: 'Pw-1' });
+    assert.deepEqual(r.authorized, ['files', 'calendar', 'contacts'], 'all three by default');
+    assert.equal(made.get('files-nextcloud-carol-cloud-example-com').config.url, 'https://cloud.example.com/sub/remote.php/dav/files/carol');
+    await assert.rejects(accounts.nextcloud({ server: 'http://cloud.example.com', user: 'carol', password: 'x' }), /https address/);
+    await assert.rejects(accounts.nextcloud({ server: 'https://cloud.example.com', user: '', password: 'x' }), /user name/);
+    await assert.rejects(accounts.nextcloud({ server: 'https://cloud.example.com', user: 'carol', password: '' }), /app password/);
+    await assert.rejects(accounts.nextcloud({ server: 'https://cloud.example.com', user: 'carol', password: 'x', kinds: ['mail'] }), /files, calendar or contacts/);
+    await assert.rejects(accounts.nextcloudStart({ server: 'https://cloud.example.com/sub' }), /No Nextcloud sign-in at https:\/\/cloud\.example\.com\/sub\. Use an app password\./);
+    await assert.rejects(accounts.nextcloudPoll({ id: 'nope' }), /expired/);
+    await assert.rejects(accounts.connect({ redirected: 'http://127.0.0.1:47813/?code=c&state=nextcloud:nope' }), /expired/);
+});
+
+test('a classic account with an online folder: any WebDAV server, the same password, a files target (#521)', async (t) => {
+    const { accounts, made, tried } = classicBench(t);
+    const r = await accounts.classic({ user: 'artisan@example.com', password: 'Pw-7', kinds: ['calendar', 'files'], caldav: 'https://dav.example.com', webdav: 'dav.example.com/files/artisan/' });
+    assert.deepEqual(r.authorized, ['calendar', 'files']);
+    assert.deepEqual(tried.map((x) => [x.target.connector, x.password]), [['calendar', 'Pw-7'], ['webdav', 'Pw-7']]);
+    const files = made.get('files-classic-artisan-example-com');
+    assert.equal(files.kind, 'files');
+    assert.deepEqual(files.config, { user: 'artisan@example.com', url: 'https://dav.example.com/files/artisan' });
+    assert.equal(files.secrets.password, made.get('calendar-classic-artisan-example-com').secrets.password);
+});
+
+test('a WebDAV folder alone: a user name that is not an address; refusals said, nothing kept', async (t) => {
+    const { accounts, made } = classicBench(t);
+    await accounts.classic({ user: 'drive-user', password: 'Pw-8', kinds: ['files'], webdav: 'https://drive.example.net/remote.php/webdav' });
+    assert.deepEqual(made.get('files-classic-drive-user').config, { user: 'drive-user', url: 'https://drive.example.net/remote.php/webdav' });
+    await assert.rejects(accounts.classic({ user: 'drive-user', password: 'x', kinds: ['files', 'mail'], imap: 'm.example.com' }), /email address/);
+    await assert.rejects(accounts.classic({ user: 'drive-user', password: 'x', kinds: ['files'], webdav: 'http://drive.example.net' }), /files \(WebDAV\) address is an https address/);
+    const bad = classicBench(t, { probeFails: 'webdav' });
+    await assert.rejects(bad.accounts.classic({ user: 'a@example.com', password: 'secret-Pw', kinds: ['files'], webdav: 'https://dav.example.com' }), (e) => /^Files: /.test(e.message) && !e.message.includes('secret-Pw'));
+    assert.equal(bad.made.size, 0);
+});

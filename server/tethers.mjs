@@ -397,12 +397,12 @@ export class Tethers {
     store() { return this.#keeper.store; }
 
     /* A first read of a target not saved yet, its password given here: does the account
-       answer? Used when a classic account is connected, before anything is kept. */
+       answer? Used when a classic or Nextcloud account is connected, before anything is kept. */
     async probe(target, password) {
-        const verb = { mail: 'mail.list', calendar: 'calendar.list', contacts: 'contacts.list' }[target.connector];
+        const verb = { mail: 'mail.list', calendar: 'calendar.list', contacts: 'contacts.list', webdav: 'files.list' }[target.connector];
         const conn = this.#keeper.connectors?.[target.connector];
         if (!verb || !conn) throw new Error(`no ${target.connector} connector`);
-        await conn.run(verb, target, {}, { agent: 'person:owner', secret: async () => password });
+        await conn.run(verb, target, target.connector === 'webdav' ? { path: '/' } : {}, { agent: 'person:owner', secret: async () => password });
     }
 
     /* A COPY of a conversation (#221) is given what its original was given: each target at the same level, with

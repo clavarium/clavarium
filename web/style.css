@@ -1476,6 +1476,11 @@ header .ic, #folders .ic { width: 18px; height: 18px; fill: none; stroke: curren
 .as-form { display: flex; flex-direction: column; gap: 8px; }
 .as-form h3 { margin: 0; font-size: 1.125rem; }
 .as-form form, #connexion-classic:not([hidden]) { display: flex; flex-direction: column; gap: 6px; }
+/* Nextcloud (#521): the sign-in first; an app password, folded, for a server without it. */
+#connexion-nextcloud:not([hidden]), #connexion-nc-manual .nc-manual { display: flex; flex-direction: column; gap: 6px; }
+#connexion-nc-manual .nc-manual { margin-top: 8px; }
+#connexion-nc-wait { flex-wrap: wrap; font-size: .8125rem; color: var(--ink2); margin: 0; }
+#connexion-nc-link { color: var(--brass-ink); }
 /* Add an MCP server: the service's block pasted, what was read from it ticked. */
 .mcp-drop { position: relative; border: 1.5px dashed var(--line); border-radius: 10px; background: var(--bar); transition: border-color .2s; }
 .mcp-drop:focus-within { border-color: var(--brass); }

@@ -939,12 +939,16 @@
             <div id="connexion-provider" class="choices" role="group" aria-label="Kind of account">
               <button type="button" data-provider="google" aria-pressed="true">Google</button>
               <button type="button" data-provider="microsoft">Microsoft</button>
+              <button type="button" data-provider="nextcloud">Nextcloud</button>
               <button type="button" data-provider="classic">Other (OVH, Infomaniak…)</button>
             </div>
-            <label for="connexion-email">Email address</label>
+            <label for="connexion-email" id="connexion-email-label">Email address</label>
             <input id="connexion-email" type="email" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="your email address">
+            <label for="connexion-server" id="connexion-server-label" hidden>Server address</label>
+            <input id="connexion-server" type="url" inputmode="url" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="https://cloud.example.com" hidden>
             <div id="connexion-kinds" class="choices" role="group" aria-label="What to connect">
-              <label class="check"><input type="checkbox" id="connexion-mail" checked> Mail</label>
+              <label class="check" id="connexion-files-label" hidden><input type="checkbox" id="connexion-files"> Files</label>
+              <label class="check" id="connexion-mail-label"><input type="checkbox" id="connexion-mail" checked> Mail</label>
               <label class="check" id="connexion-calendar-label"><input type="checkbox" id="connexion-calendar"> Calendar</label>
               <label class="check" id="connexion-contacts-label"><input type="checkbox" id="connexion-contacts"> Contacts</label>
             </div>
@@ -959,8 +963,21 @@
               <input id="connexion-caldav" spellcheck="false" autocapitalize="off" placeholder="https://dav.example.com">
               <label for="connexion-carddav" id="connexion-carddav-label">Contacts address (CardDAV)</label>
               <input id="connexion-carddav" spellcheck="false" autocapitalize="off" placeholder="https://dav.example.com">
+              <label for="connexion-webdav" id="connexion-webdav-label">Files address (WebDAV)</label>
+              <input id="connexion-webdav" spellcheck="false" autocapitalize="off" placeholder="https://dav.example.com/files">
               <p class="hint">Filled from the email address when known; your host's help pages give them otherwise. The password stays on the server and never enters a machine.</p>
               <div class="row"><button type="button" id="connexion-classic-connect" class="primary">Create</button></div>
+            </div>
+            <div id="connexion-nextcloud" hidden>
+              <div class="row"><button type="button" id="connexion-nc-signin" class="primary">Sign in to Nextcloud</button></div>
+              <p class="status-line" id="connexion-nc-wait" data-tone="warn" role="status" hidden><span>Waiting for your sign-in…</span> <a id="connexion-nc-link" href="#" target="_blank" rel="noopener">Open it again</a> <button type="button" id="connexion-nc-cancel">Cancel</button></p>
+              <details id="connexion-nc-manual"><summary>Use an app password</summary><div class="nc-manual">
+                <label for="connexion-nc-user">User name</label>
+                <input id="connexion-nc-user" spellcheck="false" autocapitalize="off" autocomplete="off">
+                <label for="connexion-nc-password">App password</label>
+                <input id="connexion-nc-password" type="password" autocomplete="new-password">
+                <div class="row"><button type="button" id="connexion-nc-connect" class="primary">Create</button></div>
+              </div></details>
             </div>
             <p class="hint" id="connexion-notice"></p>
             <div class="row" id="connexion-open-row"><button type="button" id="connexion-open" class="primary">Open the sign-in page</button></div>
