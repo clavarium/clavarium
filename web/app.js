@@ -794,6 +794,8 @@
     /* THE PAGE HELD TO WHAT IS SEEN (30-11, a tablet): a browser that lays its keyboard OVER the page (it does not take
        the "resizes-content" hint) left the page its full height and slid it up to show the field -- its top out of
        sight, the field half under the keys. The page is then made as tall as what is seen, and kept at its top. */
+    let seenState = null;
+    let seenKept = 0;
     const holdToSeen = () => {
         const vv = window.visualViewport;
         if (!vv || Math.abs(vv.scale - 1) > 0.01) return;
@@ -802,12 +804,19 @@
            own unit (dvh) may not have followed yet. Else, only a keyboard still there. */
         const a = document.activeElement;
         const writing = touchScreen && a && (a.matches('textarea, input, select') || a.isContentEditable);
+        /* A keyboard seen for this field, and the browser now saying there is none or a smaller one (#507, seen.js):
+           the smallest height seen with it is kept, until the field is left. Not the terminal: its own keyboard,
+           closed by the system, is followed (watchViewport). */
+        const said = window.clavariumSeen?.step(seenState, { field: a, writing: Boolean(writing) && a !== terminal.textarea, width: innerWidth, inner: innerHeight, vvH: vv.height });
+        if (said) seenState = said.state;
+        seenKept = said?.keep ?? 0;
         const held = document.documentElement.style.getPropertyValue('--seen-h') !== '';
-        const covered = innerHeight - vv.height > (writing ? 1 : 80) || (writing && (held || document.body.getBoundingClientRect().height > vv.height + 1));
+        const covered = seenKept > 0 || innerHeight - vv.height > (writing ? 1 : 80) || (writing && (held || document.body.getBoundingClientRect().height > vv.height + 1));
         const root = document.documentElement.style;
+        const seenH = Math.min(vv.height, innerHeight, seenKept || Infinity);
         /* What is seen may also be slid down inside the page (a finger drags it, or the browser follows the field): the
            page follows it, so nothing blank shows under it (30-11). */
-        if (covered) { root.setProperty('--seen-h', `${Math.round(Math.min(vv.height, innerHeight))}px`); root.setProperty('--seen-top', `${Math.round(vv.offsetTop)}px`); if (scrollY) scrollTo(0, 0); }
+        if (covered) { root.setProperty('--seen-h', `${Math.round(seenH)}px`); root.setProperty('--seen-top', `${Math.round(vv.offsetTop)}px`); if (scrollY) scrollTo(0, 0); }
         else { root.removeProperty('--seen-h'); root.removeProperty('--seen-top'); }
     };
     window.visualViewport?.addEventListener('resize', holdToSeen);
@@ -832,7 +841,8 @@
             boxBottom: f.getBoundingClientRect().bottom, screenH: screen.height, dpr: devicePixelRatio, kbdTop: k?.y, kbdH: k?.height,
             held: root.getPropertyValue('--seen-h') ? 1 : 0, late: force ? 0 : 1,
             formBottom: form.getBoundingClientRect().bottom, sendBottom: sendKey?.getBoundingClientRect().bottom,
-            seenH: parseFloat(root.getPropertyValue('--seen-h')), seenTop: parseFloat(root.getPropertyValue('--seen-top')), lines: toldLines, guard };
+            seenH: parseFloat(root.getPropertyValue('--seen-h')), seenTop: parseFloat(root.getPropertyValue('--seen-top')), lines: toldLines, guard,
+            kept: seenKept, kbdSeen: seenState?.kbdH ?? 0, vk: 'virtualKeyboard' in navigator ? 1 : 0 };
         fetch('/api/seen-size', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(said), keepalive: true }).catch(() => {});
     };
     /* A FIELD THAT GROWS WHILE WRITTEN IN (03-12, a tablet): a long message's box grew under the row of suggestions. Its
@@ -843,7 +853,7 @@
         if (!touchScreen || !vv || Math.abs(vv.scale - 1) > 0.01 || !a?.matches?.('textarea')) return;
         holdToSeen();
         const form = a.closest('form') ?? a;
-        const over = form.getBoundingClientRect().bottom - (vv.offsetTop + vv.height);
+        const over = form.getBoundingClientRect().bottom - (vv.offsetTop + Math.min(vv.height, seenKept || Infinity));
         const root = document.documentElement.style;
         if (over > 1) {
             root.setProperty('--seen-h', `${Math.max(120, Math.round(document.body.getBoundingClientRect().height - over - 4))}px`);

@@ -130,6 +130,7 @@ export const FILES = {
     '/accessboard.js': ['web/accessboard.js', 'text/javascript; charset=utf-8'],
     '/features.js': ['web/features.js', 'text/javascript; charset=utf-8'],
     '/kit.js': ['web/kit.js', 'text/javascript; charset=utf-8'],
+    '/seen.js': ['web/seen.js', 'text/javascript; charset=utf-8'],
     /* The desk, the home page (desktop.mjs keeps its places). */
     '/desk.js': ['web/desk.js', 'text/javascript; charset=utf-8'],
     /* A mail file (.eml) read as a mail program shows it (the file viewer, app.js showMail). */
