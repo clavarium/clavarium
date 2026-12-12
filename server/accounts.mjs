@@ -32,6 +32,16 @@
  * the token until the Nextcloud hands it an app password. The poll token and the app
  * password never reach the browser. Fallback: the person types a user and an app
  * password. Either way the app password is kept as a classic one: host-only.
+ *
+ * MICROSOFT FILES (#521): OneDrive and SharePoint document libraries, on the same sign-in
+ * as mail, calendar and contacts (Files.ReadWrite.All + Sites.ReadWrite.All). Which drive
+ * is not known at sign-in, so the connection leaves a pick open here: the page lists what
+ * the account reaches (its OneDrive, the sites' libraries), the person ticks some, and
+ * each becomes a files target of Tether's graph connector, tried first. Tether's graph
+ * connector takes a bearer token the host keeps fresh: its target names `msgraph:<the
+ * refresh token's name>`, and the keeper's reveal (tethers.mjs) asks graphAccess() here,
+ * which mints an access token from the host-only refresh token when the last one is near
+ * its end. Neither token reaches the page or a log.
  */
 import { Refusal } from './conversations.mjs';
 import { createHash } from 'node:crypto';
@@ -58,7 +68,17 @@ const KIND = {
     files: { connector: 'webdav', kind: 'files', title: 'Files', needsUser: true },
 };
 /* What each provider's built-in (Thunderbird) client grants a refresh token for. */
-const SUPPORTED = { google: ['mail', 'calendar', 'contacts'], microsoft: ['mail', 'calendar', 'contacts'] };
+const SUPPORTED = { google: ['mail', 'calendar', 'contacts'], microsoft: ['mail', 'calendar', 'contacts', 'files'] };
+/* Microsoft Graph, where the drives are listed and the files read. */
+const GRAPH = 'https://graph.microsoft.com/v1.0';
+/* An access token is minted again this long before its end. */
+const EARLY_MS = 2 * 60_000;
+/* Sites looked at for their libraries, at most. */
+const SITES_MAX = 60;
+/* A pick of drives stays open this long after the sign-in. */
+const PICK_MS = 20 * 60_000;
+/* The secret name a Microsoft files target gives Tether: its access token, minted here from that refresh token. */
+export const MSGRAPH = 'msgraph:';
 
 /* Servers of common classic hosts, by the address's domain (what ISPDB lacks: the
    calendar and contacts addresses). */
@@ -105,10 +125,13 @@ export function nextcloudBase(value) {
     const path = u.pathname.replace(/\/(index\.php|remote\.php|apps|login|ocs)(\/.*)?$/, '').replace(/\/+$/, '');
     return `${u.origin}${path}`;
 }
+/* A drive's target: the OneDrive by its account, a library by its title and a short hash of its id. */
+const driveTargetId = (user, d) => d.kind === 'onedrive' ? targetId('files', 'microsoft', user)
+    : `${targetId('files', 'sharepoint', d.title.replace(/^SharePoint · /, '')).slice(0, 52).replace(/-+$/, '')}-${createHash('sha256').update(d.id).digest('hex').slice(0, 6)}`;
 const targetId = (kind, provider, user) => `${kind}-${provider}-${user.toLowerCase().normalize('NFD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')}`.slice(0, 60);
 
 export class Accounts {
-    #secrets; #targets; #fetch; #pending = new Map();
+    #secrets; #targets; #fetch; #pending = new Map(); #tokens = new Map(); #minting = new Map();
 
     /* `secrets`: the vault (set host-only, by name). `targets`: { put(spec) } onto
        the Tether store. `fetch`: injected for tests. */
@@ -289,13 +312,13 @@ export class Accounts {
         let state;
         try { state = new URL(String(redirected ?? '').trim()).searchParams.get('state'); } catch { throw new Refusal(400, 'Paste the whole address from the bar, after you allow.'); }
         const p = state && this.#pending.get(state);
-        if (!p || p.nextcloud) throw new Refusal(400, 'This connection has expired or was already used; start it again.');
+        if (!p || p.nextcloud || p.msfiles) throw new Refusal(400, 'This connection has expired or was already used; start it again.');
         this.#pending.delete(state);
         let code;
         try { code = extractCode(redirected, { state }); } catch (e) { throw new Refusal(400, e.message); }
         const { clientId, clientSecret } = thunderbird(p.provider);
-        let refreshToken, grantedScope;
-        try { ({ refreshToken, scope: grantedScope } = await exchangeCode(p.provider, { clientId, clientSecret, redirectUri: redirectFor(p.provider), code, codeVerifier: p.verifier, fetch: this.#fetch })); }
+        let refreshToken, grantedScope, accessToken, expiresAt;
+        try { ({ refreshToken, scope: grantedScope, accessToken, expiresAt } = await exchangeCode(p.provider, { clientId, clientSecret, redirectUri: redirectFor(p.provider), code, codeVerifier: p.verifier, fetch: this.#fetch })); }
         catch (e) { throw new Refusal(502, `The connection could not be completed: ${e.message}`); }
         if (!refreshToken) throw new Refusal(502, 'The account returned no lasting token; allow offline access and try again.');
         /* What was actually allowed. A provider may grant fewer kinds than asked
@@ -314,6 +337,8 @@ export class Accounts {
         const label = PROVIDERS[p.provider].label;
         const made = [];
         for (const k of authorized) {
+            /* Microsoft files: no target yet -- the drives are picked next (pickDrives). */
+            if (k === 'files') continue;
             const spec = KIND[k];
             /* Pin the client that minted the token onto the target, so the keeper
                refreshes with the same one -- a refresh token is bound to its client,
@@ -328,7 +353,117 @@ export class Accounts {
             });
             made.push({ id: target?.id ?? targetId(k, p.provider, p.user), title: target?.title, kind: spec.kind });
         }
-        return { provider: p.provider, user: p.user, targets: made, authorized, denied };
+        let files = null;
+        if (p.provider === 'microsoft' && authorized.includes('files')) {
+            files = newState();
+            /* The access token just given lists the drives: no refresh for that. */
+            if (accessToken) this.#tokens.set(name, { value: accessToken, exp: expiresAt });
+            this.#pending.set(`msfiles:${files}`, { msfiles: true, user: p.user, refresh: name, clientId, authorized, at: Date.now() });
+        }
+        return { provider: p.provider, user: p.user, targets: made, authorized, denied, ...(files ? { files } : {}) };
+    }
+
+    /* MICROSOFT FILES, after the sign-in: what the account reaches -- its OneDrive, then each SharePoint site's
+       document libraries (the sites found by a search, and those it follows). The page gets titles and drive ids,
+       never a token; the list is kept with the pick, and only a drive of it may be made a target. */
+    async drives({ pick } = {}) {
+        const p = this.#pick(pick);
+        const token = await this.#mint(p.refresh, p.clientId);
+        const get = async (path) => {
+            let r;
+            try { r = await this.#fetch(`${GRAPH}${path}`, { headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' } }); }
+            catch { throw new Refusal(502, 'No answer from Microsoft; try again.'); }
+            if (r.status === 401 || r.status === 403) return { refused: true };
+            if (!r.ok) return null;
+            try { return await r.json(); } catch { return null; }
+        };
+        const out = [];
+        const me = await get('/me/drive?$select=id,name,driveType');
+        if (me?.refused) throw new Refusal(403, 'Files are not allowed for this account; sign in again and allow them.');
+        if (me?.id) out.push({ id: String(me.id), title: `OneDrive — ${p.user}`, kind: 'onedrive' });
+        /* SharePoint: a personal account has none, and an account may not search -- then only what it follows. */
+        const sites = new Map();
+        for (const path of ['/sites?search=*&$select=id,displayName,name&$top=50', '/me/followedSites?$select=id,displayName,name']) {
+            const got = await get(path);
+            for (const s of Array.isArray(got?.value) ? got.value : []) if (s?.id && sites.size < SITES_MAX && !sites.has(s.id)) sites.set(String(s.id), String(s.displayName || s.name || 'Site'));
+        }
+        const libs = await Promise.all([...sites].map(async ([id, site]) => {
+            const got = await get(`/sites/${encodeURIComponent(id)}/drives?$select=id,name,driveType`);
+            return (Array.isArray(got?.value) ? got.value : []).filter((d) => d?.id && (!d.driveType || d.driveType === 'documentLibrary'))
+                .map((d) => ({ id: String(d.id), title: `SharePoint · ${site} · ${String(d.name || 'Documents')}`, kind: 'sharepoint' }));
+        }));
+        for (const d of libs.flat()) if (!out.some((x) => x.id === d.id)) out.push(d);
+        p.drives = out;
+        return { user: p.user, drives: out };
+    }
+
+    /* The drives ticked, each tried (its root listed) before anything is kept, then a files target each: Tether's
+       graph connector, its token minted here at each use (graphAccess). Nothing is kept if one fails. */
+    async pickDrives({ pick, drives } = {}) {
+        const p = this.#pick(pick);
+        const listed = Array.isArray(p.drives) ? p.drives : [];
+        const wanted = (Array.isArray(drives) ? drives : []).map(String);
+        const chosen = listed.filter((d) => wanted.includes(d.id));
+        if (!chosen.length) throw new Refusal(400, 'Choose at least one.');
+        const specs = chosen.map((d) => ({
+            id: driveTargetId(p.user, d),
+            title: d.title, kind: 'files', connector: 'graph',
+            config: { provider: 'microsoft', clientId: p.clientId, user: p.user, drive: d.id, authorizedKinds: p.authorized },
+            secrets: { token: `${MSGRAPH}${p.refresh}`, refresh: p.refresh },
+        }));
+        if (this.#probe) {
+            const token = await this.#mint(p.refresh, p.clientId);
+            for (const t of specs) {
+                try { await this.#probe(t, token); }
+                catch (e) { throw new Refusal(400, `${t.title}: ${plainWhy(e, token, 'not allowed.')}`); }
+            }
+        }
+        const made = specs.map((t) => { const saved = this.#targets.put(t); return { id: saved?.id ?? t.id, title: saved?.title ?? t.title, kind: t.kind }; });
+        this.#pending.delete(`msfiles:${String(pick)}`);
+        return { provider: 'microsoft', user: p.user, targets: made, authorized: ['files'], denied: [] };
+    }
+
+    /* THE KEEPER'S REVEAL (tethers.mjs) for a Microsoft files target: an access token minted from the account's
+       host-only refresh token, again when near its end or at once when asked (`fresh`); undefined for any other
+       name (revealed as it is). */
+    async graphAccess(name, { fresh = false } = {}) {
+        if (!String(name).startsWith(MSGRAPH)) return undefined;
+        const refresh = String(name).slice(MSGRAPH.length);
+        const t = (this.#targets.all?.() ?? []).find((x) => x.secrets?.refresh === refresh && x.config?.provider === 'microsoft');
+        if (!t) throw new Error('this account is no longer connected');
+        try { return await this.#mint(refresh, t.config?.clientId || thunderbird('microsoft').clientId, { fresh }); }
+        catch { throw new Error('the account must be signed in again'); }
+    }
+
+    #pick(pick) {
+        this.#sweep();
+        const p = this.#pending.get(`msfiles:${String(pick ?? '')}`);
+        if (!p) throw new Refusal(400, 'This sign-in has expired; sign in again.');
+        return p;
+    }
+
+    /* A Graph access token from a refresh token kept by name: cached until near its end, one refresh at a time, a
+       rotated refresh token kept in its place. */
+    async #mint(refreshName, clientId, { fresh = false } = {}) {
+        const cached = this.#tokens.get(refreshName);
+        if (!fresh && cached && cached.exp - EARLY_MS > Date.now()) return cached.value;
+        let running = this.#minting.get(refreshName);
+        if (!running) {
+            running = (async () => {
+                try {
+                    const refreshToken = this.#secrets.reveal(refreshName);
+                    if (!refreshToken) throw new Refusal(404, 'The account token is gone; connect it again.');
+                    let got;
+                    try { got = await refreshAccess('microsoft', { clientId, clientSecret: thunderbird('microsoft').clientSecret, refreshToken, fetch: this.#fetch }); }
+                    catch { throw new Refusal(502, 'Microsoft refused the account; sign in again.'); }
+                    if (got.refreshToken && got.refreshToken !== refreshToken) this.#secrets.set({ name: refreshName, value: got.refreshToken, hostOnly: true });
+                    this.#tokens.set(refreshName, { value: got.accessToken, exp: got.expiresAt });
+                    return got.accessToken;
+                } finally { this.#minting.delete(refreshName); }
+            })();
+            this.#minting.set(refreshName, running);
+        }
+        return running;
     }
 
     /* Check, live, what a connected account is really authorized for right now --
@@ -351,11 +486,11 @@ export class Accounts {
         try { ({ scope, refreshToken: fresh } = await refreshAccess(provider, { clientId, clientSecret: def.clientSecret, refreshToken, fetch: this.#fetch })); }
         catch (e) { throw new Refusal(502, `The account could not be checked: ${e.message}`); }
         /* Keep the token current if the provider rotated it on the refresh. */
-        if (fresh && fresh !== refreshToken) this.#secrets.set({ name: secretRef, value: fresh, hostOnly: true });
+        if (fresh && fresh !== refreshToken) { this.#secrets.set({ name: secretRef, value: fresh, hostOnly: true }); this.#tokens.delete(secretRef); }
         const authorized = kindsGranted(provider, scope);
         for (const t of all.filter((x) => x.secrets?.refresh === secretRef)) this.#targets.put({ ...t, config: { ...t.config, authorizedKinds: authorized } });
         return { id, provider, all: SUPPORTED[provider], authorized };
     }
 
-    #sweep() { const now = Date.now(); for (const [k, v] of this.#pending) if (now - v.at > (v.nextcloud ? FLOW_MS : PENDING_MS)) this.#pending.delete(k); }
+    #sweep() { const now = Date.now(); for (const [k, v] of this.#pending) if (now - v.at > (v.nextcloud ? FLOW_MS : v.msfiles ? PICK_MS : PENDING_MS)) this.#pending.delete(k); }
 }

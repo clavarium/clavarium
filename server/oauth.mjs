@@ -85,6 +85,9 @@ export const PROVIDERS = {
             mail: 'mail.readwrite mail.send',
             calendar: 'calendars.readwrite',
             contacts: 'contacts.readwrite',
+            /* OneDrive and SharePoint document libraries (#521): the person's files and
+               the sites' libraries they may reach; Thunderbird's client takes both. */
+            files: 'files.readwrite.all sites.readwrite.all',
         },
         /* Thunderbird's built-in Microsoft client (open source, public, no secret;
            comm-central OAuth2Providers.sys.mjs). It registered the loopback

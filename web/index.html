@@ -985,6 +985,11 @@
               <label for="connexion-code">After you allow, the page will not load — copy its full address and paste it here</label>
               <div class="row"><input id="connexion-code" spellcheck="false" autocapitalize="off" placeholder="Paste the whole address from the bar"><button type="button" id="connexion-connect" class="primary">Create</button></div>
             </div>
+            <div id="connexion-drives" hidden>
+              <p class="hint" id="connexion-drives-said" role="status"></p>
+              <div id="connexion-drives-list" role="group" aria-label="Files to add"></div>
+              <div class="action-row"><button type="button" id="connexion-drives-skip">Skip</button><button type="button" id="connexion-drives-add" class="primary">Add</button></div>
+            </div>
             <p id="connexion-error" class="error" role="alert" hidden></p>
           </form>
           </div>

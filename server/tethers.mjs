@@ -128,6 +128,8 @@ export class Tethers {
     /* Set by the server (main.mjs): the OAuth sign-ins of external MCP servers (mcpoauth.mjs), whose tokens the
        keeper reveals fresh. */
     oauth = null;
+    /* Set by the server: (name, opts) => a Microsoft files target's access token, or undefined (accounts.mjs). */
+    msGraph = null;
     constructor({ dataDir, resources, conversations, secrets, connectors, browsers = null, dockets = null, now = () => Date.now(), make = keeper }) {
         if (browsers) { connectors = { ...(connectors ?? {}), browser: browsers.connector }; this.browsers = browsers; }
         this.#resources = resources; this.#conversations = conversations; this.#secrets = secrets; this.#dockets = dockets;
@@ -267,6 +269,9 @@ export class Tethers {
            at once when Tether says the server refused the one it had (opts.fresh, 16-11). */
         const fresh = await this.oauth?.access?.(name, { fresh: opts?.fresh === true });
         if (fresh !== undefined) return fresh;
+        /* A Microsoft files target (accounts.mjs, #521): an access token minted from the account's refresh token. */
+        const graph = await this.msGraph?.(name, { fresh: opts?.fresh === true });
+        if (graph !== undefined) return graph;
         /* A machine's SSH key made here (sshmachine.mjs): its private half, from the keys of git access. */
         if (String(name).startsWith('sshkey:')) {
             const key = this.sshKeys?.privateKeyOf?.(String(name).slice('sshkey:'.length));
@@ -397,12 +402,13 @@ export class Tethers {
     store() { return this.#keeper.store; }
 
     /* A first read of a target not saved yet, its password given here: does the account
-       answer? Used when a classic or Nextcloud account is connected, before anything is kept. */
+       answer? Used when a classic or Nextcloud account is connected, before anything is kept; for a Microsoft
+       drive (graph), `password` is the access token. */
     async probe(target, password) {
-        const verb = { mail: 'mail.list', calendar: 'calendar.list', contacts: 'contacts.list', webdav: 'files.list' }[target.connector];
+        const verb = { mail: 'mail.list', calendar: 'calendar.list', contacts: 'contacts.list', webdav: 'files.list', graph: 'files.list' }[target.connector];
         const conn = this.#keeper.connectors?.[target.connector];
         if (!verb || !conn) throw new Error(`no ${target.connector} connector`);
-        await conn.run(verb, target, target.connector === 'webdav' ? { path: '/' } : {}, { agent: 'person:owner', secret: async () => password });
+        await conn.run(verb, target, verb === 'files.list' ? { path: '/' } : {}, { agent: 'person:owner', secret: async () => password });
     }
 
     /* A COPY of a conversation (#221) is given what its original was given: each target at the same level, with

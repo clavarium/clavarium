@@ -1481,6 +1481,14 @@ header .ic, #folders .ic { width: 18px; height: 18px; fill: none; stroke: curren
 #connexion-nc-manual .nc-manual { margin-top: 8px; }
 #connexion-nc-wait { flex-wrap: wrap; font-size: .8125rem; color: var(--ink2); margin: 0; }
 #connexion-nc-link { color: var(--brass-ink); }
+/* Microsoft files (#521): the drives the account reaches, one per line, ticked to add. */
+#connexion-drives:not([hidden]) { display: flex; flex-direction: column; gap: 8px; }
+#connexion-drives-said { margin: 0; font-size: .875rem; color: var(--ink2); }
+/* While the drives are picked, the sign-in's fields are done with: only the list and what it says. */
+#connexion-new[data-step="drives"] > :not(#connexion-drives):not(#connexion-error) { display: none; }
+#connexion-drives-list { display: flex; flex-direction: column; gap: 2px; max-height: 50vh; overflow-y: auto; }
+#connexion-drives-list label.check { display: flex; gap: .5rem; align-items: center; min-height: 40px; padding: 0 4px; font-size: .875rem; color: var(--ink); cursor: pointer; overflow-wrap: anywhere; }
+#connexion-drives-list input { flex: none; }
 /* Add an MCP server: the service's block pasted, what was read from it ticked. */
 .mcp-drop { position: relative; border: 1.5px dashed var(--line); border-radius: 10px; background: var(--bar); transition: border-color .2s; }
 .mcp-drop:focus-within { border-color: var(--brass); }

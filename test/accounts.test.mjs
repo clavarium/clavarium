@@ -298,3 +298,111 @@ test('a WebDAV folder alone: a user name that is not an address; refusals said, 
     await assert.rejects(bad.accounts.classic({ user: 'a@example.com', password: 'secret-Pw', kinds: ['files'], webdav: 'https://dav.example.com' }), (e) => /^Files: /.test(e.message) && !e.message.includes('secret-Pw'));
     assert.equal(bad.made.size, 0);
 });
+
+/* MICROSOFT FILES (#521): a mocked Graph -- the token service, the person's OneDrive, two sites with libraries. */
+function msBench(t, { scope = 'https://graph.microsoft.com/Mail.ReadWrite https://graph.microsoft.com/Files.ReadWrite.All https://graph.microsoft.com/Sites.ReadWrite.All offline_access', expiresIn = 3600, rotate = false, refuse = '' } = {}) {
+    const b = bench(t);
+    const seen = []; let minted = 0;
+    const fetch = async (url, init = {}) => {
+        const u = String(url);
+        seen.push({ url: u, auth: init.headers?.Authorization ?? '' });
+        const json = (status, body) => ({ ok: status < 300, status, json: async () => body });
+        if (u.includes('/oauth2/v2.0/token')) { minted += 1; const first = String(init.body).includes('grant_type=authorization_code'); return json(200, { access_token: `access-${minted}`, refresh_token: first ? 'refresh-abc-123' : rotate ? `refresh-${minted}` : undefined, expires_in: expiresIn, scope }); }
+        if (u.endsWith('/me/drive?$select=id,name,driveType')) return json(200, { id: 'b!own', name: 'OneDrive', driveType: 'business' });
+        if (u.includes('/sites?search=')) return json(200, { value: [{ id: 'host,site1,web1', displayName: 'Team' }] });
+        if (u.includes('/me/followedSites')) return json(200, { value: [{ id: 'host,site1,web1', displayName: 'Team' }, { id: 'host,site2,web2', displayName: 'Sales' }] });
+        if (u.includes(encodeURIComponent('host,site1,web1'))) return json(200, { value: [{ id: 'b!team-docs', name: 'Documents', driveType: 'documentLibrary' }, { id: 'b!list', name: 'A list', driveType: 'other' }] });
+        if (u.includes(encodeURIComponent('host,site2,web2'))) return json(200, { value: [{ id: 'b!sales', name: 'Contracts', driveType: 'documentLibrary' }] });
+        return json(404, {});
+    };
+    const tried = [];
+    const probe = async (target, token) => { tried.push({ target, token }); if (refuse && target.config.drive === refuse) throw new Error('graph: not authorized — check its token'); };
+    const accounts = new Accounts({ secrets: b.secrets, targets: b.targets, fetch, probe });
+    return { ...b, accounts, seen, tried, minted: () => minted };
+}
+
+test('Microsoft files: the consent asks for OneDrive and SharePoint, with offline access (#521)', (t) => {
+    const b = bench(t);
+    const scope = new URL(b.accounts.consent({ provider: 'microsoft', user: 'erin@example.com', kinds: ['mail', 'files'] }).url).searchParams.get('scope').split(' ');
+    for (const s of ['files.readwrite.all', 'sites.readwrite.all', 'offline_access', 'mail.readwrite']) assert.ok(scope.includes(s), s);
+    assert.ok(b.accounts.supported().microsoft.includes('files'));
+    assert.throws(() => b.accounts.consent({ provider: 'google', user: 'erin@example.com', kinds: ['files'] }), /can be connected here for/, 'Google has no files here');
+});
+
+test('Microsoft files: the sign-in makes the other kinds at once and leaves the drives to pick', async (t) => {
+    const b = msBench(t);
+    const res = await connect(b.accounts, { provider: 'microsoft', user: 'erin@example.com', kinds: ['mail', 'files'] });
+    assert.deepEqual(res.targets.map((x) => x.kind), ['mail'], 'no files target before a drive is picked');
+    assert.deepEqual(res.authorized, ['mail', 'files']);
+    assert.ok(res.files, 'a pick is open');
+    const listed = await b.accounts.drives({ pick: res.files });
+    assert.deepEqual(listed.drives.map((d) => d.title), ['OneDrive — erin@example.com', 'SharePoint · Team · Documents', 'SharePoint · Sales · Contracts'], 'its OneDrive, then each site\'s libraries once, no other list');
+    assert.ok(!JSON.stringify(listed).includes('access-'), 'no token in what the page gets');
+    assert.ok(b.seen.filter((x) => x.url.includes('graph.microsoft.com')).every((x) => x.auth === 'Bearer access-1'), 'one access token minted for the listing');
+    await assert.rejects(b.accounts.drives({ pick: 'nope' }), /expired/);
+});
+
+test('Microsoft files: each drive picked is tried first, then a graph files target naming the minted token', async (t) => {
+    const b = msBench(t);
+    const res = await connect(b.accounts, { provider: 'microsoft', user: 'erin@example.com', kinds: ['files'] });
+    assert.deepEqual(res.targets, []);
+    await b.accounts.drives({ pick: res.files });
+    await assert.rejects(b.accounts.pickDrives({ pick: res.files, drives: ['b!not-listed'] }), /Choose at least one/, 'only a drive of the list');
+    const made = await b.accounts.pickDrives({ pick: res.files, drives: ['b!own', 'b!sales'] });
+    assert.deepEqual(made.targets.map((x) => x.title), ['OneDrive — erin@example.com', 'SharePoint · Sales · Contracts']);
+    assert.deepEqual(b.tried.map((x) => [x.target.config.drive, x.token]), [['b!own', 'access-1'], ['b!sales', 'access-1']], 'tried with the access token');
+    const name = b.secrets.list({ held: true }).find((s) => s.hostOnly).name;
+    for (const x of made.targets) {
+        const target = b.made.get(x.id);
+        assert.equal(target.connector, 'graph'); assert.equal(target.kind, 'files');
+        assert.deepEqual(target.secrets, { token: `msgraph:${name}`, refresh: name });
+        assert.equal(target.config.provider, 'microsoft'); assert.ok(target.config.clientId);
+        assert.ok(!JSON.stringify(target).includes('access-') && !JSON.stringify(target).includes('refresh-abc'), 'no token in a target');
+    }
+    assert.match(made.targets[1].id, /^files-sharepoint-sales-contracts-[0-9a-f]{6}$/);
+    await assert.rejects(b.accounts.pickDrives({ pick: res.files, drives: ['b!own'] }), /expired/, 'a pick is used once');
+});
+
+test('Microsoft files: a drive that refuses keeps nothing', async (t) => {
+    const b = msBench(t, { refuse: 'b!sales' });
+    const res = await connect(b.accounts, { provider: 'microsoft', user: 'erin@example.com', kinds: ['files'] });
+    await b.accounts.drives({ pick: res.files });
+    await assert.rejects(b.accounts.pickDrives({ pick: res.files, drives: ['b!own', 'b!sales'] }), /SharePoint · Sales · Contracts: not allowed\./);
+    assert.equal([...b.made.values()].filter((x) => x.connector === 'graph').length, 0);
+});
+
+test('Microsoft files: the keeper\'s token is minted from the refresh token, again past its end, a rotated one kept', async (t) => {
+    const b = msBench(t, { expiresIn: 60, rotate: true });
+    const res = await connect(b.accounts, { provider: 'microsoft', user: 'erin@example.com', kinds: ['files'] });
+    await b.accounts.drives({ pick: res.files });
+    await b.accounts.pickDrives({ pick: res.files, drives: ['b!own'] });
+    const name = b.secrets.list({ held: true }).find((s) => s.hostOnly).name;
+    assert.equal(await b.accounts.graphAccess('SOME_OTHER'), undefined, 'any other name is not ours');
+    const before = b.minted();
+    const one = await b.accounts.graphAccess(`msgraph:${name}`);
+    const two = await b.accounts.graphAccess(`msgraph:${name}`);
+    assert.notEqual(one, two, 'a token near its end is minted again');
+    assert.equal(b.minted(), before + 2);
+    assert.equal(b.secrets.reveal(name), `refresh-${b.minted()}`, 'the rotated refresh token replaces the old');
+    const lasting = msBench(t);
+    const r2 = await connect(lasting.accounts, { provider: 'microsoft', user: 'erin@example.com', kinds: ['files'] });
+    await lasting.accounts.drives({ pick: r2.files }); await lasting.accounts.pickDrives({ pick: r2.files, drives: ['b!own'] });
+    const n2 = lasting.secrets.list({ held: true }).find((s) => s.hostOnly).name;
+    const m = lasting.minted();
+    assert.equal(await lasting.accounts.graphAccess(`msgraph:${n2}`), await lasting.accounts.graphAccess(`msgraph:${n2}`), 'a fresh one is reused');
+    assert.equal(lasting.minted(), m, 'no refresh while it lasts');
+    await lasting.accounts.graphAccess(`msgraph:${n2}`, { fresh: true });
+    assert.equal(lasting.minted(), m + 1, 'asked fresh: minted at once');
+    await assert.rejects(lasting.accounts.graphAccess('msgraph:OAUTH_GONE'), /no longer connected/);
+});
+
+test('Microsoft: an account connected before files says files are not allowed (#521)', async (t) => {
+    const b = msBench(t, { scope: 'https://graph.microsoft.com/Mail.ReadWrite offline_access' });
+    await connect(b.accounts, { provider: 'microsoft', user: 'erin@example.com', kinds: ['mail'] });
+    const res = await b.accounts.verify({ id: [...b.made.values()][0].id });
+    assert.deepEqual(res.authorized, ['mail']);
+    assert.ok(res.all.includes('files'));
+    const denied = await connect(b.accounts, { provider: 'microsoft', user: 'erin@example.com', kinds: ['mail', 'files'] });
+    assert.equal(denied.files, undefined, 'no pick when files were not allowed');
+    assert.deepEqual(denied.denied, ['files']);
+});

@@ -6506,7 +6506,7 @@
                shown here so they can be checked at any time, not only at connection.
                "Re-check" reads them live, to catch a permission removed since. */
             if (inMenu && ['google', 'microsoft'].includes(t.config?.provider)) {
-                const KINDS3 = ['mail', 'calendar', 'contacts'];
+                const KINDS3 = t.config?.provider === 'microsoft' ? ['mail', 'calendar', 'contacts', 'files'] : ['mail', 'calendar', 'contacts'];
                 const perms = el('div', 'as-perms');
                 parts.push(perms);
                 const draw = (authorized) => {
@@ -6516,6 +6516,8 @@
                         line.append(el('b', '', 'Permissions: '));
                         line.append(document.createTextNode(KINDS3.map((k) => `${k} ${authorized.includes(k) ? '✓' : '✗'}`).join('   ')));
                         perms.append(line);
+                        /* An account connected before Microsoft files (#521): its token does not carry them. */
+                        if (KINDS3.includes('files') && !authorized.includes('files')) perms.append(el('p', 'hint', 'Files: sign in again to add them.'));
                     } else { perms.append(el('p', 'hint', 'Permissions not checked yet.')); }
                     const btn = el('button', '', Array.isArray(authorized) ? 'Re-check' : 'Check permissions');
                     btn.type = 'button';
@@ -11728,9 +11730,12 @@
         if (!nextcloud) ncStop();
         for (const id of ['connexion-email', 'connexion-email-label', 'connexion-mail-label']) $(id).hidden = nextcloud;
         for (const id of ['connexion-server', 'connexion-server-label', 'connexion-nextcloud']) $(id).hidden = !nextcloud;
-        /* Files: a Nextcloud's, or any WebDAV folder of a classic account (#521). */
-        $('connexion-files-label').hidden = !(nextcloud || classic);
-        if (classic && was !== 'classic') $('connexion-files').checked = false;
+        /* Files: a Nextcloud's, any WebDAV folder of a classic account, a Microsoft OneDrive or SharePoint (#521). */
+        const microsoft = provider === 'microsoft' && (accountSupported.microsoft ?? []).includes('files');
+        $('connexion-files-label').hidden = !(nextcloud || classic || microsoft);
+        if ((classic || microsoft) && was !== provider) $('connexion-files').checked = false;
+        $('connexion-drives').hidden = true;
+        delete form.dataset.step;
         if (!classic) { $('connexion-email-label').textContent = 'Email address'; $('connexion-email').type = 'email'; }
         if (nextcloud && was !== 'nextcloud') for (const id of ['connexion-files', 'connexion-calendar', 'connexion-contacts']) $(id).checked = true;
         $('connexion-classic').hidden = !classic;
@@ -12002,7 +12007,7 @@
     $('connexion-open').addEventListener('click', async () => {
         $('connexion-error').hidden = true;
         const kinds = connexionKinds();
-        if (!kinds.length) { $('connexion-error').textContent = 'Choose at least mail, calendar or contacts.'; $('connexion-error').hidden = false; return; }
+        if (!kinds.length) { $('connexion-error').textContent = 'Choose at least one.'; $('connexion-error').hidden = false; return; }
         const btn = $('connexion-open'); btn.disabled = true;
         try {
             const { url } = await post(`${API}/accounts/consent`, { provider: $('connexion-new').dataset.provider, user: $('connexion-email').value.trim(), kinds });
@@ -12018,7 +12023,12 @@
         try {
             const made = await post(`${API}/accounts/connect`, { redirected: $('connexion-code').value.trim() });
             const denied = Array.isArray(made?.denied) ? made.denied : [];
-            if (denied.length) {
+            if (made?.files) {
+                /* Microsoft files allowed (#521): the drives to pick come next; what else was allowed is made already. */
+                $('connexion-code').value = ''; $('connexion-paste').hidden = true;
+                if (denied.length) { $('connexion-error').textContent = `Not allowed: ${denied.join(', ')}.`; $('connexion-error').hidden = false; }
+                await pickDrives(made);
+            } else if (denied.length) {
                 /* A partial grant: say plainly what was allowed and what was not,
                    from the token itself, and keep the form so they can allow the rest. */
                 const word = (k) => ({ mail: 'mail', calendar: 'calendar', contacts: 'contacts' }[k] || k);
@@ -12035,6 +12045,48 @@
         } catch (error) { $('connexion-error').textContent = error.message; $('connexion-error').hidden = false; }
         btn.disabled = false; btn.textContent = was;
         await paintAssets();
+    });
+    /* MICROSOFT FILES (#521): after the sign-in, what the account reaches -- its OneDrive, its SharePoint libraries --
+       ticked to add, each tried by the server first. No token comes here: titles and drive ids only. */
+    let drivesOf = null;
+    const drivesSay = (text) => { $('connexion-drives-said').textContent = text; };
+    async function pickDrives(made) {
+        drivesOf = made;
+        $('connexion-new').dataset.step = 'drives';
+        $('connexion-drives').hidden = false;
+        $('connexion-drives-list').replaceChildren();
+        $('connexion-drives-add').hidden = true;
+        drivesSay('Reading your files…');
+        let got;
+        try { got = await post(`${API}/accounts/microsoft/drives`, { pick: made.files }); }
+        catch (error) { drivesSay(''); $('connexion-error').textContent = error.message; $('connexion-error').hidden = false; return; }
+        const drives = Array.isArray(got?.drives) ? got.drives : [];
+        if (!drives.length) { drivesSay('No files found.'); return; }
+        drivesSay(`${made.user ?? 'Microsoft'}: choose what to add`);
+        for (const d of drives) {
+            const label = el('label', 'check');
+            const box = document.createElement('input'); box.type = 'checkbox'; box.value = d.id; box.checked = drives.length === 1;
+            label.append(box, document.createTextNode(` ${d.title}`));
+            $('connexion-drives-list').append(label);
+        }
+        $('connexion-drives-add').hidden = false;
+    }
+    const drivesDone = async (more) => {
+        const made = drivesOf ?? {}; drivesOf = null;
+        const all = { ...made, targets: [...(made.targets ?? []), ...(more ?? [])] };
+        $('connexion-new').reset(); setConnexionProvider('google');
+        if (all.targets.length) await assetMade($('connexion-box'), targetsMade(all, made.user ?? ''));
+        await paintAssets();
+    };
+    $('connexion-drives-skip').addEventListener('click', () => drivesDone([]));
+    $('connexion-drives-add').addEventListener('click', async () => {
+        const drives = [...$('connexion-drives-list').querySelectorAll('input:checked')].map((x) => x.value);
+        $('connexion-error').hidden = true;
+        if (!drives.length) { $('connexion-error').textContent = 'Choose at least one.'; $('connexion-error').hidden = false; return; }
+        const btn = $('connexion-drives-add'); const was = btn.textContent; btn.disabled = true; btn.textContent = 'Trying…';
+        try { const got = await post(`${API}/accounts/microsoft/files`, { pick: drivesOf?.files, drives }); await drivesDone(got?.targets); }
+        catch (error) { $('connexion-error').textContent = error.message; $('connexion-error').hidden = false; }
+        btn.disabled = false; btn.textContent = was;
     });
     setConnexionProvider('google');
     if (!DEVICE) getJson('/accounts', null).then((d) => { if (d?.supported) { accountSupported = { ...d.supported, ...ACCOUNT_OWN }; setConnexionProvider($('connexion-new').dataset.provider || 'google'); } });
