@@ -1,7 +1,7 @@
 /* DICTATION IN THE PAGE: the microphone stays open, each spoken phrase is
    transcribed and handed to whoever listens. The page types it into the
    terminal. See voice-core.js for how a phrase is found. */
-import { RATE, BLOCK, BLOCK_MS, Detector, Segmenter, loudness, levelOf, levelBars, toWav, inOrder } from './voice-core.js';
+import { RATE, BLOCK, hearing, levelOf, levelBars, toWav, inOrder } from './voice-core.js';
 
 /* The operator's pages ask /api; a paired device asks /c/api/<its pairing>,
    known once it has signed in (the page writes it on the document). */
@@ -28,14 +28,15 @@ const withLanguage = (to) => {
 async function listen(on, { to } = {}) {
     const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: false, autoGainControl: false } });
     const context = new (window.AudioContext ?? window.webkitAudioContext)({ sampleRate: RATE });
+    /* Opened after the tap's await, a phone may give it suspended: no block at all until resumed. */
+    if (context.state === 'suspended') void context.resume().catch(() => {});
     const source = context.createMediaStreamSource(stream);
     const node = context.createScriptProcessor(BLOCK, 1, 1);
-    const detector = new Detector();
     let pending = 0;
     let closed = false;
     const order = inOrder();
     const tell = () => { if (!closed) on.state(pending > 0 ? 'transcribing' : segmenter.speaking ? 'hearing' : detector.ready() ? 'listening' : 'calibrating'); };
-    const segmenter = new Segmenter({
+    const { detector, segmenter, feed } = hearing({
         onStart: () => { on.speech?.(); tell(); },
         onPhrase: async (blocks) => {
             pending++; tell();
@@ -49,14 +50,12 @@ async function listen(on, { to } = {}) {
             pending--; tell();
         },
     });
-    let count = 0;
     node.onaudioprocess = (event) => {
         const samples = Float32Array.from(event.inputBuffer.getChannelData(0));
-        const was = segmenter.speaking;
-        const rms = loudness(samples);
-        segmenter.feed(detector.hear(rms), count++ * BLOCK_MS, samples);
+        const was = segmenter.speaking; const wasReady = detector.ready();
+        const rms = feed(samples);
         if (!closed) { try { on.level?.(levelOf(rms)); } catch { /* a drawing never stops the dictation */ } }
-        if (was !== segmenter.speaking || count === 33) tell();
+        if (was !== segmenter.speaking || wasReady !== detector.ready()) tell();
     };
     source.connect(node); node.connect(context.destination);
     tell();

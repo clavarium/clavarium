@@ -58,7 +58,7 @@ test('speech after a quiet second becomes ONE phrase, closed by half a second of
     const { phrases, starts } = hear([[0.005, 2 * second], [0.2, second], [0.005, second]]);
     assert.equal(starts, 1);
     assert.equal(phrases.length, 1);
-    /* about one second of speech + 320 ms before + 500 ms of closing silence */
+    /* about one second of speech + its pre-roll + 500 ms of closing silence */
     assert.ok(phrases[0] > second && phrases[0] < 2 * second, String(phrases[0]));
 });
 
