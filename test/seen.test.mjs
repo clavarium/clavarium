@@ -45,3 +45,17 @@ test('a phone whose browser follows its keyboard (the page resized): nothing kep
     /* A row of suggestions alone (some 40 px) is no keyboard: nothing kept from it. */
     assert.deepEqual(run([writingIn(BOX, [1408, 1368]), writingIn(BOX, [1408, 1408])]), [0, 0]);
 });
+
+/* #523 (12-12, the same tablet): the keyboard put away by its own ↓ key, the box still focused -- the full height said
+   then is true. Held to 964 it left a blank under the box. */
+test('folded by its own key: a full height that holds a second, untyped, is believed; a key typed then brings the keyboard height back', () => {
+    const at = (t, [inner, vvH], typedAt = 0) => ({ ...writingIn(BOX, [inner, vvH]), now: t, typedAt });
+    assert.deepEqual(run([at(1000, [1360, 964], 900), at(5000, [1408, 1408], 900), at(5500, [1408, 1408], 900), at(6050, [1408, 1408], 900)]),
+        [0, 964, 964, 0], 'held for less than a second: not believed; after it: the whole page back');
+    assert.deepEqual(run([at(1000, [1360, 964], 900), at(5000, [1408, 1408], 900), at(6050, [1408, 1408], 900), at(7000, [1408, 1408], 6900)]),
+        [0, 964, 0, 964], 'a key typed while believed folded: the keyboard was there, its height kept again');
+    assert.deepEqual(run([at(1000, [1360, 964], 900), at(5000, [1408, 1408], 900), at(5600, [1408, 1408], 5500), at(6100, [1408, 1408], 5500)]),
+        [0, 964, 964, 964], 'typed while the full height was said: the #507 lie, not believed');
+    assert.deepEqual(run([at(1000, [1360, 964], 900), at(5000, [1408, 1408], 900), at(6050, [1408, 1408], 900), at(8000, [1360, 964], 900)]),
+        [0, 964, 0, 0], 'the box tapped again: the keyboard comes back, followed at once');
+});

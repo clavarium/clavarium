@@ -1476,6 +1476,30 @@ header .ic, #folders .ic { width: 18px; height: 18px; fill: none; stroke: curren
 .as-form { display: flex; flex-direction: column; gap: 8px; }
 .as-form h3 { margin: 0; font-size: 1.125rem; }
 .as-form form, #connexion-classic:not([hidden]) { display: flex; flex-direction: column; gap: 6px; }
+/* Nextcloud (#521): the sign-in first; an app password, folded, for a server without it. */
+#connexion-nextcloud:not([hidden]), #connexion-nc-manual .nc-manual { display: flex; flex-direction: column; gap: 6px; }
+#connexion-nc-manual .nc-manual { margin-top: 8px; }
+/* The person's own Google or Microsoft app (11-12): its client ID and secret, folded away. */
+#connexion-own .own-app { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+#connexion-own-guide { margin: 0; }
+/* Rarely used: a quiet line, not a bar that pushes the sign-in down. */
+#connexion-new #connexion-own > summary { display: inline-block; padding: 4px 0; border: 0; background: none; font-weight: 500; font-size: .875rem; color: var(--ink2); min-height: 32px; line-height: 24px; }
+#connexion-own-guide a { color: var(--brass-ink); }
+#connexion-nc-wait { flex-wrap: wrap; font-size: .8125rem; color: var(--ink2); margin: 0; }
+#connexion-nc-link { color: var(--brass-ink); }
+/* Microsoft files (#521): the drives the account reaches, one per line, ticked to add. */
+#connexion-drives:not([hidden]) { display: flex; flex-direction: column; gap: 8px; }
+#connexion-drives-said { margin: 0; font-size: .875rem; color: var(--ink2); }
+/* While the drives are picked, the sign-in's fields are done with: only the list and what it says. */
+#connexion-new[data-step="drives"] > :not(#connexion-drives):not(#connexion-error) { display: none; }
+#connexion-drives-list { display: flex; flex-direction: column; gap: 2px; max-height: 50vh; overflow-y: auto; }
+#connexion-drives-list label.check { display: flex; gap: .5rem; align-items: center; min-height: 40px; padding: 0 4px; font-size: .875rem; color: var(--ink); cursor: pointer; overflow-wrap: anywhere; }
+#connexion-drives-list input { flex: none; }
+/* One folder of a drive (#521): its field under the drive, once ticked. */
+#connexion-drives-list .drive-row { display: flex; flex-direction: column; }
+#connexion-drives-list .drive-where { display: flex; align-items: center; gap: .5rem; margin: 0 4px 8px calc(4px + 1.5rem); font-size: .8125rem; color: var(--ink2); }
+#connexion-drives-list .drive-where[hidden] { display: none; }
+#connexion-drives-list input.drive-root { flex: auto; min-width: 0; }
 /* Add an MCP server: the service's block pasted, what was read from it ticked. */
 .mcp-drop { position: relative; border: 1.5px dashed var(--line); border-radius: 10px; background: var(--bar); transition: border-color .2s; }
 .mcp-drop:focus-within { border-color: var(--brass); }
