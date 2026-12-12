@@ -121,10 +121,10 @@ for (const phone of [false, true]) {
         assert.ok(!JSON.stringify((await me.api('/api/tether')).body).includes('webdav.invalid'), 'nothing kept');
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), 'fits the screen');
         await shot(page, `webdav-error-${phone ? 'phone' : 'desktop'}-dark`);
-        /* Back to Google: an email again, no folder. */
+        /* Back to Google: an email again, its Drive offered but not ticked (#521). */
         await page.locator('#connexion-provider button[data-provider="google"]').click();
         assert.equal(await page.locator('#connexion-email-label').innerText(), 'Email address');
-        assert.equal(await page.locator('#connexion-files').isVisible(), false);
+        assert.equal(await page.locator('#connexion-files').isChecked(), false);
         assert.deepEqual(me.errors, [], 'no error in the page');
     });
 }

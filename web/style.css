@@ -1479,6 +1479,12 @@ header .ic, #folders .ic { width: 18px; height: 18px; fill: none; stroke: curren
 /* Nextcloud (#521): the sign-in first; an app password, folded, for a server without it. */
 #connexion-nextcloud:not([hidden]), #connexion-nc-manual .nc-manual { display: flex; flex-direction: column; gap: 6px; }
 #connexion-nc-manual .nc-manual { margin-top: 8px; }
+/* The person's own Google or Microsoft app (11-12): its client ID and secret, folded away. */
+#connexion-own .own-app { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+#connexion-own-guide { margin: 0; }
+/* Rarely used: a quiet line, not a bar that pushes the sign-in down. */
+#connexion-new #connexion-own > summary { display: inline-block; padding: 4px 0; border: 0; background: none; font-weight: 500; font-size: .875rem; color: var(--ink2); min-height: 32px; line-height: 24px; }
+#connexion-own-guide a { color: var(--brass-ink); }
 #connexion-nc-wait { flex-wrap: wrap; font-size: .8125rem; color: var(--ink2); margin: 0; }
 #connexion-nc-link { color: var(--brass-ink); }
 /* Microsoft files (#521): the drives the account reaches, one per line, ticked to add. */

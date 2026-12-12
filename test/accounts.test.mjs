@@ -108,7 +108,7 @@ test('verify reads an account\'s current permissions live and records them on it
     const accounts = new Accounts({ secrets: b.secrets, targets: b.targets, fetch: async () => ({ ok: true, status: 200, json: async () => ({ access_token: 'at', refresh_token: 'r2', expires_in: 3600, scope: 'https://mail.google.com/' }) }) });
     const res = await accounts.verify({ id: target.id });
     assert.deepEqual(res.authorized, ['mail'], 'it reads what is allowed now');
-    assert.deepEqual([...res.all].sort(), ['calendar', 'contacts', 'mail']);
+    assert.deepEqual([...res.all].sort(), ['calendar', 'contacts', 'files', 'mail']);
     for (const x of b.made.values()) assert.deepEqual(x.config.authorizedKinds, ['mail'], 'every target of the account records it');
     await assert.rejects(accounts.verify({ id: 'nope' }), /No such connexion/);
 });
@@ -326,7 +326,7 @@ test('Microsoft files: the consent asks for OneDrive and SharePoint, with offlin
     const scope = new URL(b.accounts.consent({ provider: 'microsoft', user: 'erin@example.com', kinds: ['mail', 'files'] }).url).searchParams.get('scope').split(' ');
     for (const s of ['files.readwrite.all', 'sites.readwrite.all', 'offline_access', 'mail.readwrite']) assert.ok(scope.includes(s), s);
     assert.ok(b.accounts.supported().microsoft.includes('files'));
-    assert.throws(() => b.accounts.consent({ provider: 'google', user: 'erin@example.com', kinds: ['files'] }), /can be connected here for/, 'Google has no files here');
+    assert.throws(() => b.accounts.consent({ provider: 'classic', user: 'erin@example.com', kinds: ['files'] }), /Choose Google or Microsoft/);
 });
 
 test('Microsoft files: the sign-in makes the other kinds at once and leaves the drives to pick', async (t) => {
@@ -405,4 +405,124 @@ test('Microsoft: an account connected before files says files are not allowed (#
     const denied = await connect(b.accounts, { provider: 'microsoft', user: 'erin@example.com', kinds: ['mail', 'files'] });
     assert.equal(denied.files, undefined, 'no pick when files were not allowed');
     assert.deepEqual(denied.denied, ['files']);
+});
+
+/* GOOGLE DRIVE (#521): a mocked Google -- the token service, Drive's about and its shared drives. */
+function gBench(t, { scope = 'https://mail.google.com/ https://www.googleapis.com/auth/drive', expiresIn = 3600, refuse = '', about = 200, aboutError = null } = {}) {
+    const b = bench(t);
+    const seen = []; let minted = 0;
+    const fetch = async (url, init = {}) => {
+        const u = String(url);
+        seen.push({ url: u, auth: init.headers?.Authorization ?? '', body: String(init.body ?? '') });
+        const json = (status, body) => ({ ok: status < 300, status, json: async () => body });
+        if (u === 'https://oauth2.googleapis.com/token') { minted += 1; const first = String(init.body).includes('grant_type=authorization_code'); return json(200, { access_token: `g-access-${minted}`, refresh_token: first ? 'g-refresh-1' : undefined, expires_in: expiresIn, scope }); }
+        if (u.startsWith('https://www.googleapis.com/drive/v3/about?')) return json(about, about === 200 ? { user: { emailAddress: 'gail@example.com' } } : { error: aboutError ?? { code: about } });
+        if (u.startsWith('https://www.googleapis.com/drive/v3/drives?')) {
+            if (!u.includes('pageToken=')) return json(200, { drives: [{ id: '0AAteam', name: 'Team' }], nextPageToken: 'p2' });
+            return json(200, { drives: [{ id: '0ABsales', name: 'Sales' }] });
+        }
+        return json(404, {});
+    };
+    const tried = [];
+    const probe = async (target, token) => { tried.push({ target, token }); if (refuse && (target.config.drive ?? 'mydrive') === refuse) throw new Error('gdrive: not authorized — check its token'); };
+    const accounts = new Accounts({ secrets: b.secrets, targets: b.targets, fetch, probe });
+    return { ...b, accounts, seen, tried, minted: () => minted };
+}
+
+test('Google files: the consent asks for Drive; after the sign-in My Drive and the shared drives are listed (#521)', async (t) => {
+    const b = gBench(t);
+    const scope = new URL(b.accounts.consent({ provider: 'google', user: 'gail@example.com', kinds: ['mail', 'files'] }).url).searchParams.get('scope').split(' ');
+    assert.ok(scope.includes('https://www.googleapis.com/auth/drive'));
+    assert.ok(b.accounts.supported().google.includes('files'));
+    const res = await connect(b.accounts, { provider: 'google', user: 'gail@example.com', kinds: ['mail', 'files'] });
+    assert.deepEqual(res.targets.map((x) => x.kind), ['mail'], 'mail at once, no files target before a pick');
+    assert.ok(res.files);
+    const listed = await b.accounts.drives({ pick: res.files });
+    assert.deepEqual(listed.drives.map((d) => d.title), ['Google Drive — gail@example.com', 'Shared drive · Team', 'Shared drive · Sales'], 'My Drive, then each shared drive, all pages');
+    assert.ok(!JSON.stringify(listed).includes('g-access'), 'no token in what the page gets');
+    assert.ok(b.seen.filter((x) => x.url.includes('/drive/v3/')).every((x) => x.auth === 'Bearer g-access-1' && x.url.includes('fields=')), 'the sign-in\'s own token, lean calls');
+});
+
+test('Google files: each drive picked is tried, then a gdrive target naming the minted token; a refusal keeps nothing', async (t) => {
+    const b = gBench(t);
+    const res = await connect(b.accounts, { provider: 'google', user: 'gail@example.com', kinds: ['files'] });
+    await b.accounts.drives({ pick: res.files });
+    const made = await b.accounts.pickDrives({ pick: res.files, drives: ['mydrive', '0ABsales'] });
+    assert.deepEqual(made.targets.map((x) => x.title), ['Google Drive — gail@example.com', 'Shared drive · Sales']);
+    assert.equal(made.targets[0].id, 'files-google-gail-example-com');
+    assert.match(made.targets[1].id, /^files-gdrive-sales-[0-9a-f]{6}$/);
+    const name = b.secrets.list({ held: true }).find((s) => s.hostOnly).name;
+    const mine = b.made.get(made.targets[0].id); const shared = b.made.get(made.targets[1].id);
+    assert.equal(mine.connector, 'gdrive'); assert.equal(mine.config.drive, undefined, 'My Drive: no drive id');
+    assert.equal(shared.config.drive, '0ABsales');
+    assert.deepEqual(mine.secrets, { token: `gdrive:${name}`, refresh: name });
+    assert.deepEqual(b.tried.map((x) => x.token), ['g-access-1', 'g-access-1']);
+    const before = b.minted();
+    assert.equal(await b.accounts.filesAccess(`gdrive:${name}`), 'g-access-1', 'the token still fresh is reused');
+    await b.accounts.filesAccess(`gdrive:${name}`, { fresh: true });
+    assert.equal(b.minted(), before + 1);
+    assert.match(b.seen.at(-1).body, /client_id=406964657835/, 'refreshed with Thunderbird\'s client');
+
+    const r = gBench(t, { refuse: '0AAteam' });
+    const res2 = await connect(r.accounts, { provider: 'google', user: 'gail@example.com', kinds: ['files'] });
+    await r.accounts.drives({ pick: res2.files });
+    await assert.rejects(r.accounts.pickDrives({ pick: res2.files, drives: ['mydrive', '0AAteam'] }), /Shared drive · Team: not allowed\./);
+    assert.equal([...r.made.values()].filter((x) => x.connector === 'gdrive').length, 0);
+});
+
+test('Google files: Drive refused or off in an own app is said', async (t) => {
+    const b = gBench(t, { about: 403, aboutError: { status: 'PERMISSION_DENIED', errors: [{ reason: 'accessNotConfigured' }] } });
+    const res = await connect(b.accounts, { provider: 'google', user: 'gail@example.com', kinds: ['files'] });
+    await assert.rejects(b.accounts.drives({ pick: res.files }), /Turn on the Google Drive API/);
+    const c = gBench(t, { about: 403 });
+    const res2 = await connect(c.accounts, { provider: 'google', user: 'gail@example.com', kinds: ['files'] });
+    await assert.rejects(c.accounts.drives({ pick: res2.files }), /not allowed for this account/);
+});
+
+test('an own Google app: its ID on the consent, its secret kept host-only and named on every target, used at each refresh (11-12)', async (t) => {
+    const b = gBench(t);
+    const ID = '123456789012-abcdefghijklmnop.apps.googleusercontent.com';
+    const SECRET = 'GOCSPX-own-secret-value';
+    assert.throws(() => b.accounts.consent({ provider: 'google', user: 'gail@example.com', kinds: ['mail'], clientId: 'not-an-id' }), /not a Google client ID/);
+    assert.throws(() => b.accounts.consent({ provider: 'google', user: 'gail@example.com', kinds: ['mail'], clientId: ID }), /client secret too/);
+    const { url } = b.accounts.consent({ provider: 'google', user: 'gail@example.com', kinds: ['mail', 'files'], clientId: ID, clientSecret: SECRET });
+    assert.equal(new URL(url).searchParams.get('client_id'), ID);
+    assert.ok(!url.includes(SECRET), 'the secret is not on the consent page');
+    const state = new URL(url).searchParams.get('state');
+    const res = await b.accounts.connect({ redirected: `http://127.0.0.1:47813/?code=c&state=${state}` });
+    const exchange = b.seen.find((x) => x.body.includes('grant_type=authorization_code'));
+    assert.match(exchange.body, /client_id=123456789012-/); assert.match(exchange.body, /client_secret=GOCSPX-own-secret-value/);
+    const held = b.secrets.list({ held: true }).filter((s) => s.hostOnly).map((s) => s.name).sort();
+    assert.equal(held.length, 2, 'the refresh token and the app secret, both host-only');
+    const [name, app] = held;
+    assert.equal(app, `${name}_APP`);
+    assert.equal(b.secrets.reveal(app), SECRET);
+    await b.accounts.drives({ pick: res.files });
+    await b.accounts.pickDrives({ pick: res.files, drives: ['mydrive'] });
+    for (const target of b.made.values()) {
+        assert.equal(target.config.clientId, ID, `${target.id}: its client pinned`);
+        assert.equal(target.secrets.secret, app, `${target.id}: its secret by name`);
+        assert.ok(!JSON.stringify(target).includes(SECRET), 'never the value');
+    }
+    await b.accounts.filesAccess(`gdrive:${name}`, { fresh: true });
+    assert.match(b.seen.at(-1).body, /client_secret=GOCSPX-own-secret-value/, 'a refresh uses the own app\'s secret');
+    await b.accounts.verify({ id: 'mail-google-gail-example-com' });
+    assert.match(b.seen.at(-1).body, /client_id=123456789012-.*client_secret=GOCSPX/s, 'so does a check');
+    /* Signed in again with Thunderbird's app: the own secret goes, every target follows. */
+    await connect(b.accounts, { provider: 'google', user: 'gail@example.com', kinds: ['mail'] });
+    assert.equal(b.secrets.list({ held: true }).filter((s) => s.hostOnly).length, 1, 'the app secret is dropped');
+    for (const target of b.made.values()) { assert.equal(target.secrets.secret, undefined, target.id); assert.match(target.config.clientId, /^406964657835-/); }
+});
+
+test('an own Microsoft app: a client ID alone (a public client), pinned on its targets', async (t) => {
+    const b = msBench(t);
+    const ID = '0f1e2d3c-4b5a-6978-8091-a2b3c4d5e6f7';
+    assert.throws(() => b.accounts.consent({ provider: 'microsoft', user: 'erin@example.com', kinds: ['mail'], clientId: 'abc' }), /not a Microsoft client ID/);
+    const { url } = b.accounts.consent({ provider: 'microsoft', user: 'erin@example.com', kinds: ['mail'], clientId: ID });
+    assert.equal(new URL(url).searchParams.get('client_id'), ID);
+    const state = new URL(url).searchParams.get('state');
+    await b.accounts.connect({ redirected: `http://127.0.0.1:47813/?code=c&state=${state}` });
+    const target = [...b.made.values()][0];
+    assert.equal(target.config.clientId, ID);
+    assert.equal(target.secrets.secret, undefined, 'no secret for a public client');
 });

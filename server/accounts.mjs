@@ -42,6 +42,16 @@
  * refresh token's name>`, and the keeper's reveal (tethers.mjs) asks graphAccess() here,
  * which mints an access token from the host-only refresh token when the last one is near
  * its end. Neither token reaches the page or a log.
+ *
+ * GOOGLE DRIVE (#521), the same way: the Drive scope on the same sign-in as mail,
+ * calendar and contacts; after it, My Drive and the shared drives the account reaches
+ * are listed, each ticked one becomes a files target of Tether's gdrive connector,
+ * tried first, its token minted here from the refresh token (`gdrive:<name>`).
+ *
+ * THE PERSON'S OWN APP (11-12): instead of Thunderbird's, a Google (or Microsoft)
+ * client of their own -- its ID and secret typed in Connect. The ID is pinned on each
+ * target like Thunderbird's; the secret is kept host-only beside the refresh token
+ * (`<name>_APP`), named on the targets as their `secret`, so every refresh uses it.
  */
 import { Refusal } from './conversations.mjs';
 import { createHash } from 'node:crypto';
@@ -68,7 +78,7 @@ const KIND = {
     files: { connector: 'webdav', kind: 'files', title: 'Files', needsUser: true },
 };
 /* What each provider's built-in (Thunderbird) client grants a refresh token for. */
-const SUPPORTED = { google: ['mail', 'calendar', 'contacts'], microsoft: ['mail', 'calendar', 'contacts', 'files'] };
+const SUPPORTED = { google: ['mail', 'calendar', 'contacts', 'files'], microsoft: ['mail', 'calendar', 'contacts', 'files'] };
 /* Microsoft Graph, where the drives are listed and the files read. */
 const GRAPH = 'https://graph.microsoft.com/v1.0';
 /* An access token is minted again this long before its end. */
@@ -79,6 +89,24 @@ const SITES_MAX = 60;
 const PICK_MS = 20 * 60_000;
 /* The secret name a Microsoft files target gives Tether: its access token, minted here from that refresh token. */
 export const MSGRAPH = 'msgraph:';
+/* The same for a Google Drive target (Tether's gdrive connector). */
+export const GDRIVE = 'gdrive:';
+/* Google Drive, where the drives are listed. */
+const DRIVE_API = 'https://www.googleapis.com/drive/v3';
+/* Shared drives listed, at most. */
+const SHARED_MAX = 100;
+/* An own app's client, as each provider writes its ID. */
+const OWN_ID = { google: /^\d{4,}-[a-z0-9]{8,}\.apps\.googleusercontent\.com$/, microsoft: /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i };
+/* The client a sign-in uses: the person's own app when its ID is given, else Thunderbird's. */
+function appFor(provider, { clientId, clientSecret } = {}) {
+    const id = String(clientId ?? '').trim();
+    if (!id) return { ...thunderbird(provider), own: false };
+    if (!OWN_ID[provider]?.test(id)) throw new Refusal(400, `That is not a ${PROVIDERS[provider].label} client ID.`);
+    const secret = String(clientSecret ?? '').trim();
+    if (provider === 'google' && !secret) throw new Refusal(400, 'Your app needs its client secret too.');
+    if (secret.length > 200 || /\s/.test(secret)) throw new Refusal(400, 'That client secret does not look right.');
+    return { clientId: id, clientSecret: secret || null, own: true };
+}
 
 /* Servers of common classic hosts, by the address's domain (what ISPDB lacks: the
    calendar and contacts addresses). */
@@ -127,6 +155,8 @@ export function nextcloudBase(value) {
 }
 /* A drive's target: the OneDrive by its account, a library by its title and a short hash of its id. */
 const driveTargetId = (user, d) => d.kind === 'onedrive' ? targetId('files', 'microsoft', user)
+    : d.kind === 'mydrive' ? targetId('files', 'google', user)
+    : d.kind === 'shared' ? `${targetId('files', 'gdrive', d.title.replace(/^Shared drive · /, '')).slice(0, 52).replace(/-+$/, '')}-${createHash('sha256').update(d.id).digest('hex').slice(0, 6)}`
     : `${targetId('files', 'sharepoint', d.title.replace(/^SharePoint · /, '')).slice(0, 52).replace(/-+$/, '')}-${createHash('sha256').update(d.id).digest('hex').slice(0, 6)}`;
 const targetId = (kind, provider, user) => `${kind}-${provider}-${user.toLowerCase().normalize('NFD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')}`.slice(0, 60);
 
@@ -287,7 +317,7 @@ export class Accounts {
 
     /* Start a connection: build the provider's consent page for the kinds asked,
        and keep the state and PKCE verifier until the person pastes the address. */
-    consent({ provider, user, kinds } = {}) {
+    consent({ provider, user, kinds, clientId, clientSecret } = {}) {
         const prov = String(provider ?? '');
         if (!PROVIDERS[prov] || !SUPPORTED[prov]) throw new Refusal(400, 'Choose Google or Microsoft.');
         const address = String(user ?? '').trim();
@@ -297,11 +327,11 @@ export class Accounts {
         if (!chosen.length) throw new Refusal(400, `${PROVIDERS[prov].label} can be connected here for: ${SUPPORTED[prov].join(', ')}.`);
         this.#sweep();
         if (this.#pending.size >= PENDING_MAX) throw new Refusal(429, 'Too many connections in progress; try again shortly.');
-        const { clientId } = thunderbird(prov);
+        const app = appFor(prov, { clientId, clientSecret });
         const state = newState();
         const { verifier, challenge } = pkcePair();
-        const url = consentUrl(prov, { clientId, redirectUri: redirectFor(prov), scope: scopeFor(prov, chosen), state, codeChallenge: challenge, loginHint: address });
-        this.#pending.set(state, { provider: prov, user: address, kinds: chosen, verifier, at: Date.now() });
+        const url = consentUrl(prov, { clientId: app.clientId, redirectUri: redirectFor(prov), scope: scopeFor(prov, chosen), state, codeChallenge: challenge, loginHint: address });
+        this.#pending.set(state, { provider: prov, user: address, kinds: chosen, verifier, app, at: Date.now() });
         return { url };
     }
 
@@ -312,11 +342,11 @@ export class Accounts {
         let state;
         try { state = new URL(String(redirected ?? '').trim()).searchParams.get('state'); } catch { throw new Refusal(400, 'Paste the whole address from the bar, after you allow.'); }
         const p = state && this.#pending.get(state);
-        if (!p || p.nextcloud || p.msfiles) throw new Refusal(400, 'This connection has expired or was already used; start it again.');
+        if (!p || p.nextcloud || p.filesPick) throw new Refusal(400, 'This connection has expired or was already used; start it again.');
         this.#pending.delete(state);
         let code;
         try { code = extractCode(redirected, { state }); } catch (e) { throw new Refusal(400, e.message); }
-        const { clientId, clientSecret } = thunderbird(p.provider);
+        const { clientId, clientSecret, own } = p.app ?? { ...thunderbird(p.provider), own: false };
         let refreshToken, grantedScope, accessToken, expiresAt;
         try { ({ refreshToken, scope: grantedScope, accessToken, expiresAt } = await exchangeCode(p.provider, { clientId, clientSecret, redirectUri: redirectFor(p.provider), code, codeVerifier: p.verifier, fetch: this.#fetch })); }
         catch (e) { throw new Refusal(502, `The connection could not be completed: ${e.message}`); }
@@ -334,10 +364,15 @@ export class Accounts {
            so it is never delivered to a machine -- the keeper reveals it by name. */
         const name = secretName(p.provider, p.user);
         this.#secrets.set({ name, value: refreshToken, hostOnly: true });
+        /* An own app's secret, host-only beside the token; Thunderbird's again: the old one dropped. */
+        const appSecret = own && clientSecret ? `${name}_APP` : null;
+        if (appSecret) this.#secrets.set({ name: appSecret, value: clientSecret, hostOnly: true });
+        else { try { this.#secrets.remove(`${name}_APP`); } catch { /* none was kept */ } }
+        this.#tokens.delete(name);
         const label = PROVIDERS[p.provider].label;
         const made = [];
         for (const k of authorized) {
-            /* Microsoft files: no target yet -- the drives are picked next (pickDrives). */
+            /* Files: no target yet -- the drives are picked next (pickDrives). */
             if (k === 'files') continue;
             const spec = KIND[k];
             /* Pin the client that minted the token onto the target, so the keeper
@@ -349,16 +384,21 @@ export class Accounts {
             const target = this.#targets.put({
                 id: targetId(k, p.provider, p.user),
                 title: `${spec.title} — ${p.user} (${label})`,
-                kind: spec.kind, connector: spec.connector, config, secrets: { refresh: name },
+                kind: spec.kind, connector: spec.connector, config, secrets: { refresh: name, ...(appSecret ? { secret: appSecret } : {}) },
             });
             made.push({ id: target?.id ?? targetId(k, p.provider, p.user), title: target?.title, kind: spec.kind });
         }
+        /* The account's other targets (a drive picked before, a kind not asked this time) refresh with this client now. */
+        for (const t of (this.#targets.all?.() ?? []).filter((x) => x.secrets?.refresh === name && !made.some((m) => m.id === x.id))) {
+            const { secret: _old, ...rest } = t.secrets ?? {};
+            this.#targets.put({ ...t, config: { ...t.config, clientId }, secrets: { ...rest, ...(appSecret ? { secret: appSecret } : {}) } });
+        }
         let files = null;
-        if (p.provider === 'microsoft' && authorized.includes('files')) {
+        if (authorized.includes('files')) {
             files = newState();
             /* The access token just given lists the drives: no refresh for that. */
             if (accessToken) this.#tokens.set(name, { value: accessToken, exp: expiresAt });
-            this.#pending.set(`msfiles:${files}`, { msfiles: true, user: p.user, refresh: name, clientId, authorized, at: Date.now() });
+            this.#pending.set(`files:${files}`, { filesPick: true, provider: p.provider, user: p.user, refresh: name, clientId, appSecret, authorized, at: Date.now() });
         }
         return { provider: p.provider, user: p.user, targets: made, authorized, denied, ...(files ? { files } : {}) };
     }
@@ -368,7 +408,8 @@ export class Accounts {
        never a token; the list is kept with the pick, and only a drive of it may be made a target. */
     async drives({ pick } = {}) {
         const p = this.#pick(pick);
-        const token = await this.#mint(p.refresh, p.clientId);
+        if (p.provider === 'google') return this.#googleDrives(p);
+        const token = await this.#mint(p.refresh, p);
         const get = async (path) => {
             let r;
             try { r = await this.#fetch(`${GRAPH}${path}`, { headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' } }); }
@@ -397,54 +438,91 @@ export class Accounts {
         return { user: p.user, drives: out };
     }
 
+    /* GOOGLE DRIVE, after the sign-in: My Drive, then the shared drives the account is a member of (drives.list,
+       a few pages at most, only their ids and names). */
+    async #googleDrives(p) {
+        const token = await this.#mint(p.refresh, p);
+        const get = async (path) => {
+            let r;
+            try { r = await this.#fetch(`${DRIVE_API}${path}`, { headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' } }); }
+            catch { throw new Refusal(502, 'No answer from Google; try again.'); }
+            if (r.status === 401 || r.status === 403) {
+                let reason = ''; try { reason = JSON.stringify((await r.json())?.error ?? ''); } catch { /* none */ }
+                return { refused: true, off: /accessNotConfigured|SERVICE_DISABLED/.test(reason) };
+            }
+            if (!r.ok) return null;
+            try { return await r.json(); } catch { return null; }
+        };
+        const me = await get('/about?fields=user(emailAddress)');
+        if (me?.off) throw new Refusal(403, 'Turn on the Google Drive API in your Google app, then try again.');
+        if (me?.refused) throw new Refusal(403, 'Files are not allowed for this account; sign in again and allow them.');
+        if (!me) throw new Refusal(502, 'Google Drive did not answer; try again.');
+        const out = [{ id: 'mydrive', title: `Google Drive — ${p.user}`, kind: 'mydrive' }];
+        let pageToken = '';
+        for (let page = 0; page < 3 && out.length <= SHARED_MAX; page++) {
+            const got = await get(`/drives?pageSize=100&fields=nextPageToken,drives(id,name)${pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : ''}`);
+            for (const d of Array.isArray(got?.drives) ? got.drives : []) if (d?.id && out.length <= SHARED_MAX && !out.some((x) => x.id === String(d.id))) out.push({ id: String(d.id), title: `Shared drive · ${String(d.name || 'Drive')}`, kind: 'shared' });
+            pageToken = typeof got?.nextPageToken === 'string' ? got.nextPageToken : '';
+            if (!pageToken) break;
+        }
+        p.drives = out;
+        return { user: p.user, drives: out };
+    }
+
     /* The drives ticked, each tried (its root listed) before anything is kept, then a files target each: Tether's
-       graph connector, its token minted here at each use (graphAccess). Nothing is kept if one fails. */
+       graph (Microsoft) or gdrive (Google) connector, its token minted here at each use (filesAccess). Nothing is
+       kept if one fails. */
     async pickDrives({ pick, drives } = {}) {
         const p = this.#pick(pick);
         const listed = Array.isArray(p.drives) ? p.drives : [];
         const wanted = (Array.isArray(drives) ? drives : []).map(String);
         const chosen = listed.filter((d) => wanted.includes(d.id));
         if (!chosen.length) throw new Refusal(400, 'Choose at least one.');
+        const google = p.provider === 'google';
         const specs = chosen.map((d) => ({
             id: driveTargetId(p.user, d),
-            title: d.title, kind: 'files', connector: 'graph',
-            config: { provider: 'microsoft', clientId: p.clientId, user: p.user, drive: d.id, authorizedKinds: p.authorized },
-            secrets: { token: `${MSGRAPH}${p.refresh}`, refresh: p.refresh },
+            title: d.title, kind: 'files', connector: google ? 'gdrive' : 'graph',
+            config: { provider: p.provider, clientId: p.clientId, user: p.user, ...(d.kind === 'mydrive' ? {} : { drive: d.id }), authorizedKinds: p.authorized },
+            secrets: { token: `${google ? GDRIVE : MSGRAPH}${p.refresh}`, refresh: p.refresh, ...(p.appSecret ? { secret: p.appSecret } : {}) },
         }));
         if (this.#probe) {
-            const token = await this.#mint(p.refresh, p.clientId);
+            const token = await this.#mint(p.refresh, p);
             for (const t of specs) {
                 try { await this.#probe(t, token); }
                 catch (e) { throw new Refusal(400, `${t.title}: ${plainWhy(e, token, 'not allowed.')}`); }
             }
         }
         const made = specs.map((t) => { const saved = this.#targets.put(t); return { id: saved?.id ?? t.id, title: saved?.title ?? t.title, kind: t.kind }; });
-        this.#pending.delete(`msfiles:${String(pick)}`);
-        return { provider: 'microsoft', user: p.user, targets: made, authorized: ['files'], denied: [] };
+        this.#pending.delete(`files:${String(pick)}`);
+        return { provider: p.provider, user: p.user, targets: made, authorized: ['files'], denied: [] };
     }
 
-    /* THE KEEPER'S REVEAL (tethers.mjs) for a Microsoft files target: an access token minted from the account's
-       host-only refresh token, again when near its end or at once when asked (`fresh`); undefined for any other
-       name (revealed as it is). */
-    async graphAccess(name, { fresh = false } = {}) {
-        if (!String(name).startsWith(MSGRAPH)) return undefined;
-        const refresh = String(name).slice(MSGRAPH.length);
-        const t = (this.#targets.all?.() ?? []).find((x) => x.secrets?.refresh === refresh && x.config?.provider === 'microsoft');
+    /* THE KEEPER'S REVEAL (tethers.mjs) for a files target of Microsoft (`msgraph:`) or Google Drive (`gdrive:`):
+       an access token minted from the account's host-only refresh token, again when near its end or at once when
+       asked (`fresh`); undefined for any other name (revealed as it is). */
+    async filesAccess(name, { fresh = false } = {}) {
+        const n = String(name);
+        const provider = n.startsWith(MSGRAPH) ? 'microsoft' : n.startsWith(GDRIVE) ? 'google' : null;
+        if (!provider) return undefined;
+        const refresh = n.slice((provider === 'microsoft' ? MSGRAPH : GDRIVE).length);
+        const t = (this.#targets.all?.() ?? []).find((x) => x.secrets?.refresh === refresh && x.config?.provider === provider);
         if (!t) throw new Error('this account is no longer connected');
-        try { return await this.#mint(refresh, t.config?.clientId || thunderbird('microsoft').clientId, { fresh }); }
+        try { return await this.#mint(refresh, { provider, clientId: t.config?.clientId, appSecret: t.secrets?.secret }, { fresh }); }
         catch { throw new Error('the account must be signed in again'); }
     }
+    /* The name it had for Microsoft alone (#521 step 2). */
+    graphAccess(name, opts) { return this.filesAccess(name, opts); }
 
     #pick(pick) {
         this.#sweep();
-        const p = this.#pending.get(`msfiles:${String(pick ?? '')}`);
+        const p = this.#pending.get(`files:${String(pick ?? '')}`);
         if (!p) throw new Refusal(400, 'This sign-in has expired; sign in again.');
         return p;
     }
 
-    /* A Graph access token from a refresh token kept by name: cached until near its end, one refresh at a time, a
-       rotated refresh token kept in its place. */
-    async #mint(refreshName, clientId, { fresh = false } = {}) {
+    /* An access token from a refresh token kept by name (`app`: its provider, the client pinned, an own app's secret
+       by name): cached until near its end, one refresh at a time, a rotated refresh token kept in its place. */
+    async #mint(refreshName, app, { fresh = false } = {}) {
         const cached = this.#tokens.get(refreshName);
         if (!fresh && cached && cached.exp - EARLY_MS > Date.now()) return cached.value;
         let running = this.#minting.get(refreshName);
@@ -454,8 +532,11 @@ export class Accounts {
                     const refreshToken = this.#secrets.reveal(refreshName);
                     if (!refreshToken) throw new Refusal(404, 'The account token is gone; connect it again.');
                     let got;
-                    try { got = await refreshAccess('microsoft', { clientId, clientSecret: thunderbird('microsoft').clientSecret, refreshToken, fetch: this.#fetch }); }
-                    catch { throw new Refusal(502, 'Microsoft refused the account; sign in again.'); }
+                    const provider = app.provider ?? 'microsoft';
+                    const clientId = app.clientId || thunderbird(provider).clientId;
+                    const clientSecret = app.appSecret ? this.#secrets.reveal(app.appSecret) : thunderbird(provider).clientSecret;
+                    try { got = await refreshAccess(provider, { clientId, clientSecret, refreshToken, fetch: this.#fetch }); }
+                    catch { throw new Refusal(502, `${PROVIDERS[provider].label} refused the account; sign in again.`); }
                     if (got.refreshToken && got.refreshToken !== refreshToken) this.#secrets.set({ name: refreshName, value: got.refreshToken, hostOnly: true });
                     this.#tokens.set(refreshName, { value: got.accessToken, exp: got.expiresAt });
                     return got.accessToken;
@@ -482,8 +563,9 @@ export class Accounts {
         if (!refreshToken) throw new Refusal(404, 'The account token is gone; connect it again.');
         const def = thunderbird(provider);
         const clientId = target.config?.clientId || def.clientId;
+        const clientSecret = target.secrets?.secret ? this.#secrets.reveal(target.secrets.secret) : def.clientSecret;
         let scope, fresh;
-        try { ({ scope, refreshToken: fresh } = await refreshAccess(provider, { clientId, clientSecret: def.clientSecret, refreshToken, fetch: this.#fetch })); }
+        try { ({ scope, refreshToken: fresh } = await refreshAccess(provider, { clientId, clientSecret, refreshToken, fetch: this.#fetch })); }
         catch (e) { throw new Refusal(502, `The account could not be checked: ${e.message}`); }
         /* Keep the token current if the provider rotated it on the refresh. */
         if (fresh && fresh !== refreshToken) { this.#secrets.set({ name: secretRef, value: fresh, hostOnly: true }); this.#tokens.delete(secretRef); }
@@ -492,5 +574,5 @@ export class Accounts {
         return { id, provider, all: SUPPORTED[provider], authorized };
     }
 
-    #sweep() { const now = Date.now(); for (const [k, v] of this.#pending) if (now - v.at > (v.nextcloud ? FLOW_MS : v.msfiles ? PICK_MS : PENDING_MS)) this.#pending.delete(k); }
+    #sweep() { const now = Date.now(); for (const [k, v] of this.#pending) if (now - v.at > (v.nextcloud ? FLOW_MS : v.filesPick ? PICK_MS : PENDING_MS)) this.#pending.delete(k); }
 }

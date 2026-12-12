@@ -6506,7 +6506,7 @@
                shown here so they can be checked at any time, not only at connection.
                "Re-check" reads them live, to catch a permission removed since. */
             if (inMenu && ['google', 'microsoft'].includes(t.config?.provider)) {
-                const KINDS3 = t.config?.provider === 'microsoft' ? ['mail', 'calendar', 'contacts', 'files'] : ['mail', 'calendar', 'contacts'];
+                const KINDS3 = ['mail', 'calendar', 'contacts', 'files'];
                 const perms = el('div', 'as-perms');
                 parts.push(perms);
                 const draw = (authorized) => {
@@ -11730,10 +11730,23 @@
         if (!nextcloud) ncStop();
         for (const id of ['connexion-email', 'connexion-email-label', 'connexion-mail-label']) $(id).hidden = nextcloud;
         for (const id of ['connexion-server', 'connexion-server-label', 'connexion-nextcloud']) $(id).hidden = !nextcloud;
-        /* Files: a Nextcloud's, any WebDAV folder of a classic account, a Microsoft OneDrive or SharePoint (#521). */
-        const microsoft = provider === 'microsoft' && (accountSupported.microsoft ?? []).includes('files');
-        $('connexion-files-label').hidden = !(nextcloud || classic || microsoft);
-        if ((classic || microsoft) && was !== provider) $('connexion-files').checked = false;
+        /* Files: a Nextcloud's, any WebDAV folder of a classic account, a Microsoft OneDrive or SharePoint, a Google Drive (#521). */
+        const signIn = provider === 'microsoft' || provider === 'google';
+        const drives = signIn && (accountSupported[provider] ?? []).includes('files');
+        $('connexion-files-label').hidden = !(nextcloud || classic || drives);
+        if ((classic || drives) && was !== provider) $('connexion-files').checked = false;
+        /* The person's own app instead of Thunderbird's (11-12): its fold, per provider. */
+        $('connexion-own').hidden = !signIn;
+        if (was !== provider) { $('connexion-own').open = false; $('connexion-client-id').value = ''; $('connexion-client-secret').value = ''; }
+        if (signIn) {
+            $('connexion-own-summary').textContent = `Advanced: your own ${MAILBOX_PROVIDER[provider]} app`;
+            const [what, link, where] = provider === 'google'
+                ? ['A Desktop app client from', 'https://console.cloud.google.com/apis/credentials', 'Google Cloud Console']
+                : ['A public client with redirect http://127.0.0.1 from', 'https://entra.microsoft.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade', 'Microsoft Entra'];
+            const a = el('a', '', where); a.href = link; a.target = '_blank'; a.rel = 'noopener';
+            $('connexion-own-guide').replaceChildren(document.createTextNode(`${what} `), a, document.createTextNode('.'));
+            $('connexion-client-secret').placeholder = provider === 'google' ? 'kept on the server only' : 'optional, kept on the server only';
+        }
         $('connexion-drives').hidden = true;
         delete form.dataset.step;
         if (!classic) { $('connexion-email-label').textContent = 'Email address'; $('connexion-email').type = 'email'; }
@@ -11751,9 +11764,19 @@
         /* Say plainly whose app Clavarium borrows (it is what the provider sees),
            and -- before anyone clicks -- that allowing lands on a page that will
            not load, which is expected: the address is what to copy back here. */
-        $('connexion-notice').textContent = `Clavarium signs in as Thunderbird's app — that is what ${who} sees.${all ? ' Mail, calendar and contacts together.' : ''} After you allow, your browser lands on an error page — that is normal, nothing is running at that address. Copy the whole address from the bar and paste it below.`;
+        connexionNotice();
         $('connexion-open').textContent = `Open the ${who} sign-in page`;
     };
+    /* Whose app signs in: Thunderbird's, or the person's own once its client ID is typed. */
+    function connexionNotice() {
+        const provider = $('connexion-new').dataset.provider;
+        const who = MAILBOX_PROVIDER[provider];
+        const kinds = ACCOUNT_OWN[provider] ?? accountSupported[provider] ?? ['mail'];
+        const all = kinds.includes('calendar') && kinds.includes('contacts');
+        const own = !$('connexion-own').hidden && $('connexion-client-id').value.trim();
+        $('connexion-notice').textContent = `${own ? 'Clavarium signs in as your own app.' : `Clavarium signs in as Thunderbird's app — that is what ${who} sees.`}${all ? ' Mail, calendar and contacts together.' : ''} After you allow, your browser lands on an error page — that is normal, nothing is running at that address. Copy the whole address from the bar and paste it below.`;
+    }
+    $('connexion-client-id').addEventListener('input', () => connexionNotice());
     for (const b of $('connexion-provider').querySelectorAll('button')) b.addEventListener('click', () => setConnexionProvider(b.dataset.provider));
     /* A CLASSIC ACCOUNT (OVH, Infomaniak, Nextcloud...): a password and its servers,
        filled from the address when known. Only the servers of the kinds ticked show. */
@@ -12010,7 +12033,8 @@
         if (!kinds.length) { $('connexion-error').textContent = 'Choose at least one.'; $('connexion-error').hidden = false; return; }
         const btn = $('connexion-open'); btn.disabled = true;
         try {
-            const { url } = await post(`${API}/accounts/consent`, { provider: $('connexion-new').dataset.provider, user: $('connexion-email').value.trim(), kinds });
+            const own = $('connexion-own').hidden ? {} : { clientId: $('connexion-client-id').value.trim(), clientSecret: $('connexion-client-secret').value.trim() };
+            const { url } = await post(`${API}/accounts/consent`, { provider: $('connexion-new').dataset.provider, user: $('connexion-email').value.trim(), kinds, ...(own.clientId ? own : {}) });
             window.open(url, '_blank', 'noopener');
             $('connexion-paste').hidden = false;
             $('connexion-code').focus();
@@ -12024,7 +12048,7 @@
             const made = await post(`${API}/accounts/connect`, { redirected: $('connexion-code').value.trim() });
             const denied = Array.isArray(made?.denied) ? made.denied : [];
             if (made?.files) {
-                /* Microsoft files allowed (#521): the drives to pick come next; what else was allowed is made already. */
+                /* Files allowed (#521): the drives to pick come next; what else was allowed is made already. */
                 $('connexion-code').value = ''; $('connexion-paste').hidden = true;
                 if (denied.length) { $('connexion-error').textContent = `Not allowed: ${denied.join(', ')}.`; $('connexion-error').hidden = false; }
                 await pickDrives(made);
@@ -12046,8 +12070,9 @@
         btn.disabled = false; btn.textContent = was;
         await paintAssets();
     });
-    /* MICROSOFT FILES (#521): after the sign-in, what the account reaches -- its OneDrive, its SharePoint libraries --
-       ticked to add, each tried by the server first. No token comes here: titles and drive ids only. */
+    /* FILES OF A SIGN-IN (#521): after it, what the account reaches -- its OneDrive and SharePoint libraries, or its
+       Google Drive and shared drives -- ticked to add, each tried by the server first. No token comes here: titles
+       and drive ids only. */
     let drivesOf = null;
     const drivesSay = (text) => { $('connexion-drives-said').textContent = text; };
     async function pickDrives(made) {
@@ -12058,11 +12083,11 @@
         $('connexion-drives-add').hidden = true;
         drivesSay('Reading your files…');
         let got;
-        try { got = await post(`${API}/accounts/microsoft/drives`, { pick: made.files }); }
+        try { got = await post(`${API}/accounts/${made.provider === 'google' ? 'google' : 'microsoft'}/drives`, { pick: made.files }); }
         catch (error) { drivesSay(''); $('connexion-error').textContent = error.message; $('connexion-error').hidden = false; return; }
         const drives = Array.isArray(got?.drives) ? got.drives : [];
         if (!drives.length) { drivesSay('No files found.'); return; }
-        drivesSay(`${made.user ?? 'Microsoft'}: choose what to add`);
+        drivesSay(`${made.user ?? MAILBOX_PROVIDER[made.provider] ?? ''}: choose what to add`);
         for (const d of drives) {
             const label = el('label', 'check');
             const box = document.createElement('input'); box.type = 'checkbox'; box.value = d.id; box.checked = drives.length === 1;
@@ -12084,7 +12109,7 @@
         $('connexion-error').hidden = true;
         if (!drives.length) { $('connexion-error').textContent = 'Choose at least one.'; $('connexion-error').hidden = false; return; }
         const btn = $('connexion-drives-add'); const was = btn.textContent; btn.disabled = true; btn.textContent = 'Trying…';
-        try { const got = await post(`${API}/accounts/microsoft/files`, { pick: drivesOf?.files, drives }); await drivesDone(got?.targets); }
+        try { const got = await post(`${API}/accounts/${drivesOf?.provider === 'google' ? 'google' : 'microsoft'}/files`, { pick: drivesOf?.files, drives }); await drivesDone(got?.targets); }
         catch (error) { $('connexion-error').textContent = error.message; $('connexion-error').hidden = false; }
         btn.disabled = false; btn.textContent = was;
     });

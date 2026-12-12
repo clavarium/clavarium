@@ -997,8 +997,8 @@ export async function handleApi(request, response, conversations, headers, resou
         if (pathname === '/api/accounts/nextcloud/poll' && accounts) { const r = await accounts.nextcloudPoll(body); return send(r.state === 'done' ? 201 : 200, r), true; }
         if (pathname === '/api/accounts/nextcloud' && accounts) { const made = await accounts.nextcloud(body); return send(201, made), true; }
         /* Microsoft files (#521): after a sign-in that allowed them, the drives it reaches, then those ticked made targets. */
-        if (pathname === '/api/accounts/microsoft/drives' && accounts) return send(200, await accounts.drives(body)), true;
-        if (pathname === '/api/accounts/microsoft/files' && accounts) { const made = await accounts.pickDrives(body); return send(201, made), true; }
+        if (/^\/api\/accounts\/(microsoft|google)\/drives$/.test(pathname) && accounts) return send(200, await accounts.drives(body)), true;
+        if (/^\/api\/accounts\/(microsoft|google)\/files$/.test(pathname) && accounts) { const made = await accounts.pickDrives(body); return send(201, made), true; }
         /* A mailbox of Assets, connected live too (send, move...): its address and password reused, server side. */
         const live = /^\/api\/mailboxes\/([a-z0-9-]{1,32})\/live$/.exec(pathname);
         if (live && accounts && mailboxes) {

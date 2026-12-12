@@ -57,6 +57,8 @@ export const PROVIDERS = {
             mail: 'https://mail.google.com/',
             calendar: 'https://www.googleapis.com/auth/calendar',
             contacts: 'https://www.googleapis.com/auth/carddav',
+            /* Google Drive (#521): My Drive and the shared drives; Thunderbird's client takes it. */
+            files: 'https://www.googleapis.com/auth/drive',
         },
         /* Thunderbird's own built-in Google client (open source, embedded secret
            sanctioned by Google for an installed app; comm-central

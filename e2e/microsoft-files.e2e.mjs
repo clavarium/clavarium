@@ -36,7 +36,6 @@ for (const screen of ['desktop', 'tablet', 'phone']) {
         await page.reload();
         await me.addAsset('agenda');
         await me.until('the Connect form', async () => form.isVisible());
-        assert.equal(await page.locator('#connexion-files').isVisible(), false, 'no files for Google');
         await page.locator('#connexion-provider button[data-provider="microsoft"]').click();
         await me.until('Files offered', async () => page.locator('#connexion-files').isVisible());
         assert.equal(await page.locator('#connexion-files').isChecked(), false, 'not ticked at first');
