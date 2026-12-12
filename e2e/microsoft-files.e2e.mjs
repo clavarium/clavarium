@@ -66,10 +66,10 @@ for (const screen of ['desktop', 'tablet', 'phone']) {
         await page.locator('#connexion-code').blur();
         await page.locator('#connexion-connect').click();
         await me.until('reading the drives', async () => /Reading your files/.test(await page.locator('#connexion-drives-said').innerText().catch(() => '')));
-        await me.until('the drives listed', async () => (await page.locator('#connexion-drives-list input').count()) === 3);
+        await me.until('the drives listed', async () => (await page.locator('#connexion-drives-list input[type="checkbox"]').count()) === 3);
         assert.deepEqual(asked.drives, { pick: 'pick-1' });
         assert.equal(await page.locator('#connexion-open').isVisible(), false, 'no second sign-in button');
-        assert.deepEqual(await page.locator('#connexion-drives-list input').evaluateAll((xs) => xs.map((x) => x.checked)), [false, false, false], 'nothing ticked for the person: several to choose from');
+        assert.deepEqual(await page.locator('#connexion-drives-list input[type="checkbox"]').evaluateAll((xs) => xs.map((x) => x.checked)), [false, false, false], 'nothing ticked for the person: several to choose from');
         for (const dark of [false, true]) {
             await page.emulateMedia({ colorScheme: dark ? 'dark' : 'light' });
             assert.ok(await fits(page), 'fits the screen');
@@ -78,16 +78,16 @@ for (const screen of ['desktop', 'tablet', 'phone']) {
         /* One that refuses: said, the list kept as it was. */
         await page.locator('#connexion-drives-add').click();
         await me.until('one asked for', async () => /Choose at least one/.test(await page.locator('#connexion-error').innerText().catch(() => '')));
-        await page.locator('#connexion-drives-list input').nth(0).check();
-        await page.locator('#connexion-drives-list input').nth(2).check();
+        await page.locator('#connexion-drives-list input[type="checkbox"]').nth(0).check();
+        await page.locator('#connexion-drives-list input[type="checkbox"]').nth(2).check();
         await page.locator('#connexion-drives-add').click();
         await me.until('the refusal said', async () => /Signed contracts 2026: not allowed/.test(await page.locator('#connexion-error').innerText().catch(() => '')));
         assert.deepEqual(asked.files, { pick: 'pick-1', drives: ['b!own', 'b!sales'] });
-        assert.equal(await page.locator('#connexion-drives-list input').count(), 3, 'the list kept');
+        assert.equal(await page.locator('#connexion-drives-list input[type="checkbox"]').count(), 3, 'the list kept');
         await shot(page, `ms-refused-${screen}-dark`);
         await page.emulateMedia({ colorScheme: 'light' });
-        await page.locator('#connexion-drives-list input').nth(2).uncheck();
-        await page.locator('#connexion-drives-list input').nth(1).check();
+        await page.locator('#connexion-drives-list input[type="checkbox"]').nth(2).uncheck();
+        await page.locator('#connexion-drives-list input[type="checkbox"]').nth(1).check();
         await page.locator('#connexion-drives-add').click();
         await me.until('made: the form put away', async () => !(await form.isVisible()), 15_000);
         assert.deepEqual(asked.files.drives, ['b!own', 'b!team']);

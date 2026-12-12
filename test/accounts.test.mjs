@@ -8,7 +8,7 @@ import { Secrets } from '../server/secrets.mjs';
 import { Store } from '../server/store.mjs';
 import { Grants } from '../server/grants.mjs';
 import { Vms } from '../server/vm.mjs';
-import { Accounts } from '../server/accounts.mjs';
+import { Accounts, folderRoot } from '../server/accounts.mjs';
 
 /* A real vault + secret store, a tiny in-memory Tether target store, and a fetch
    that answers the token exchange with a refresh token. */
@@ -300,7 +300,7 @@ test('a WebDAV folder alone: a user name that is not an address; refusals said, 
 });
 
 /* MICROSOFT FILES (#521): a mocked Graph -- the token service, the person's OneDrive, two sites with libraries. */
-function msBench(t, { scope = 'https://graph.microsoft.com/Mail.ReadWrite https://graph.microsoft.com/Files.ReadWrite.All https://graph.microsoft.com/Sites.ReadWrite.All offline_access', expiresIn = 3600, rotate = false, refuse = '' } = {}) {
+function msBench(t, { scope = 'https://graph.microsoft.com/Mail.ReadWrite https://graph.microsoft.com/Files.ReadWrite.All https://graph.microsoft.com/Sites.ReadWrite.All offline_access', expiresIn = 3600, rotate = false, refuse = '', missing = '' } = {}) {
     const b = bench(t);
     const seen = []; let minted = 0;
     const fetch = async (url, init = {}) => {
@@ -316,7 +316,7 @@ function msBench(t, { scope = 'https://graph.microsoft.com/Mail.ReadWrite https:
         return json(404, {});
     };
     const tried = [];
-    const probe = async (target, token) => { tried.push({ target, token }); if (refuse && target.config.drive === refuse) throw new Error('graph: not authorized — check its token'); };
+    const probe = async (target, token) => { tried.push({ target, token }); if (refuse && target.config.drive === refuse) throw new Error('graph: not authorized — check its token'); if (missing && target.config.root === missing) throw new Error('no such folder'); };
     const accounts = new Accounts({ secrets: b.secrets, targets: b.targets, fetch, probe });
     return { ...b, accounts, seen, tried, minted: () => minted };
 }
@@ -525,4 +525,71 @@ test('an own Microsoft app: a client ID alone (a public client), pinned on its t
     const target = [...b.made.values()][0];
     assert.equal(target.config.clientId, ID);
     assert.equal(target.secrets.secret, undefined, 'no secret for a public client');
+});
+
+test('one folder, not the whole drive: the folder typed is normalised, a step up refused (#521)', () => {
+    assert.equal(folderRoot(''), null);
+    assert.equal(folderRoot('  / '), null);
+    assert.equal(folderRoot(undefined), null);
+    assert.equal(folderRoot('Shared/Clients/'), '/Shared/Clients');
+    assert.equal(folderRoot('//Shared//Clients'), '/Shared/Clients');
+    assert.equal(folderRoot('~/Shared'), '/Shared');
+    assert.equal(folderRoot('\\Shared\\Clients'), '/Shared/Clients');
+    assert.equal(folderRoot('/Clients 2026/Été'), '/Clients 2026/Été');
+    for (const bad of ['/Shared/../..', '..', '/a/./b', '/a\u0000b', `/${'x'.repeat(401)}`]) assert.throws(() => folderRoot(bad), /a path like \/Shared\/Clients/, bad);
+});
+
+test('Nextcloud and WebDAV limited to a folder: config.root, the folder in the title, its own id; a missing folder is said', async (t) => {
+    const { accounts, made, tried } = nextcloudBench(t);
+    const one = await accounts.nextcloud({ server: 'https://cloud.example.com/sub', user: 'alice', password: 'Pw-1', kinds: ['files', 'calendar'], folder: 'Shared/Clients/' });
+    const files = made.get(one.targets[0].id);
+    assert.equal(files.config.root, '/Shared/Clients');
+    assert.equal(files.title, 'Files — alice@cloud.example.com (Nextcloud) · /Shared/Clients');
+    assert.match(files.id, /^files-nextcloud-alice-cloud-example-com-[0-9a-f]{6}$/);
+    assert.equal(made.get('calendar-nextcloud-alice-cloud-example-com').config.root, undefined, 'the folder is for files only');
+    assert.equal(tried[0].target.config.root, '/Shared/Clients', 'the folder itself is tried');
+    const two = await accounts.nextcloud({ server: 'https://cloud.example.com/sub', user: 'alice', password: 'Pw-1', kinds: ['files'], folder: '/Shared/Suppliers' });
+    const all = await accounts.nextcloud({ server: 'https://cloud.example.com/sub', user: 'alice', password: 'Pw-1', kinds: ['files'] });
+    assert.equal(new Set([one.targets[0].id, two.targets[0].id, all.targets[0].id]).size, 3, 'the same account twice, two folders: two targets');
+    assert.equal(made.get(all.targets[0].id).config.root, undefined);
+    assert.equal(all.targets[0].id, 'files-nextcloud-alice-cloud-example-com', 'no folder: the id as before');
+    await assert.rejects(accounts.nextcloud({ server: 'https://cloud.example.com/sub', user: 'alice', password: 'Pw-1', kinds: ['files'], folder: '../etc' }), /a path like/);
+    /* Login Flow: the folder waits with the sign-in. */
+    const flow = nextcloudBench(t, { pollAnswers: [granted()] });
+    const { id } = await flow.accounts.nextcloudStart({ server: 'https://cloud.example.com/sub', kinds: ['files'], folder: '/Projects' });
+    const done = await flow.accounts.nextcloudPoll({ id });
+    assert.equal(flow.made.get(done.targets[0].id).config.root, '/Projects');
+    await assert.rejects(flow.accounts.nextcloudStart({ server: 'https://cloud.example.com/sub', kinds: ['files'], folder: '/a/../b' }), /a path like/);
+    /* A classic WebDAV folder; a folder that is not there: said plainly, nothing kept. */
+    const c = classicBench(t);
+    const r = await c.accounts.classic({ user: 'drive-user', password: 'Pw-8', kinds: ['files'], webdav: 'https://drive.example.net/remote.php/webdav', folder: 'Clients' });
+    assert.deepEqual(c.made.get(r.targets[0].id).config, { user: 'drive-user', url: 'https://drive.example.net/remote.php/webdav', root: '/Clients' });
+    assert.equal(r.targets[0].title, 'Files — drive-user · /Clients');
+    const b = bench(t);
+    const missing = new Accounts({ secrets: b.secrets, targets: b.targets, fetch: async () => new Response('', { status: 404 }), probe: async (target) => { if (target.config.root) throw new Error('no such folder'); } });
+    await assert.rejects(missing.classic({ user: 'drive-user', password: 'Pw-8', kinds: ['files'], webdav: 'https://drive.example.net/dav', folder: '/Nope' }), /No such folder: \/Nope/);
+    await assert.rejects(missing.nextcloud({ server: 'https://cloud.example.com', user: 'a', password: 'p', kinds: ['files'], folder: 'Nope' }), /No such folder: \/Nope/);
+    assert.equal(b.made.size, 0);
+});
+
+test('a drive picked with a folder: config.root, the folder in the title, its own id; a missing folder is said (#521)', async (t) => {
+    const b = msBench(t);
+    const res = await connect(b.accounts, { provider: 'microsoft', user: 'erin@example.com', kinds: ['files'] });
+    await b.accounts.drives({ pick: res.files });
+    const made = await b.accounts.pickDrives({ pick: res.files, drives: ['b!own', 'b!sales'], folders: { 'b!own': 'Clients/', 'b!sales': '' } });
+    assert.deepEqual(made.targets.map((x) => x.title), ['OneDrive — erin@example.com · /Clients', 'SharePoint · Sales · Contracts']);
+    assert.equal(b.made.get(made.targets[0].id).config.root, '/Clients');
+    assert.equal(b.made.get(made.targets[1].id).config.root, undefined);
+    assert.match(made.targets[0].id, /^files-microsoft-erin-example-com-[0-9a-f]{6}$/);
+    const g = gBench(t, { refuse: 'none' });
+    const gres = await connect(g.accounts, { provider: 'google', user: 'gail@example.com', kinds: ['files'] });
+    await g.accounts.drives({ pick: gres.files });
+    await assert.rejects(g.accounts.pickDrives({ pick: gres.files, drives: ['mydrive'], folders: { mydrive: '/../x' } }), /a path like/);
+    const gmade = await g.accounts.pickDrives({ pick: gres.files, drives: ['mydrive'], folders: { mydrive: '/Work' } });
+    assert.equal(g.made.get(gmade.targets[0].id).config.root, '/Work');
+    const n = msBench(t, { missing: '/Nope' });
+    const nres = await connect(n.accounts, { provider: 'microsoft', user: 'erin@example.com', kinds: ['files'] });
+    await n.accounts.drives({ pick: nres.files });
+    await assert.rejects(n.accounts.pickDrives({ pick: nres.files, drives: ['b!own'], folders: { 'b!own': 'Nope' } }), /^Error: No such folder: \/Nope$|^No such folder: \/Nope$/);
+    assert.equal(n.made.size, 0, 'nothing kept');
 });

@@ -5757,7 +5757,7 @@
             out.push({ key: `${kind}:${r.name}`, kind, name: r.name, resource: r, box, sub: kind === 'git' ? gitSub(r) : kind === 'mailbox' ? boxSub(box) : '', tone: box?.failure ? 'bad' : '' });
         }
         for (const s2 of Array.isArray(secrets) ? secrets : []) out.push({ key: `secret:${s2.name}`, kind: 'secret', name: s2.name, secret: s2, ...secretItem(s2, uiSaid('set-as-name-only', 'name only')) });
-        for (const tgt of Array.isArray(tether?.targets) ? tether.targets : []) out.push({ key: `connexion:${tgt.id}`, kind: tetherCat(tgt.kind), name: tgt.title, target: tgt, live: true, sub: connexionOwnSub(tgt.kind) });
+        for (const tgt of Array.isArray(tether?.targets) ? tether.targets : []) out.push({ key: `connexion:${tgt.id}`, kind: tetherCat(tgt.kind), name: tgt.title, target: tgt, live: true, sub: targetSub(tgt) });
         for (const l of lists?.ok && Array.isArray(lists.data) ? lists.data.filter((x) => !x.archived) : []) out.push({ key: `list:${l.id}`, kind: 'list', name: l.title, list: l, sub: cardsSub(l.count) });
         return out;
     }
@@ -5826,7 +5826,7 @@
             if (!level || level === 'none') continue;
             const acct = tetherAccount(tgt.id);
             const siblings = allTargets.filter((o) => o.id !== tgt.id && tetherAccount(o.id) === acct).map((o) => connexionSub(o.kind));
-            items.push({ key: `connexion:${tgt.id}`, kind: tetherCat(tgt.kind), name: tgt.title, target: tgt, siblings, live: true, right: { key: 'connexion', value: level }, sub: connexionOwnSub(tgt.kind) });
+            items.push({ key: `connexion:${tgt.id}`, kind: tetherCat(tgt.kind), name: tgt.title, target: tgt, siblings, live: true, right: { key: 'connexion', value: level }, sub: targetSub(tgt) });
         }
         const givenLists = lists?.ok && Array.isArray(lists.data) ? lists.data.filter((l) => !l.archived && l.grants?.[`conversation:${name}`]) : [];
         for (const l of givenLists) items.push({ key: `list:${l.id}`, kind: 'list', name: l.title, list: l, right: { key: 'list', value: l.grants[`conversation:${name}`] }, sub: cardsSub(l.count) });
@@ -6028,6 +6028,8 @@
     const CONNEXION_SUB = { mail: 'mailbox', calendar: 'calendar', contacts: 'address book', files: 'online folder', ssh: 'machine', computer: 'computer', browser: 'browser', screen: 'screen', device: 'device', mcp: 'MCP server' };
     const connexionSub = (kind) => (kind in CONNEXION_SUB ? uiSaid(`set-cx-${kind}`, CONNEXION_SUB[kind]) : kind);
     const connexionOwnSub = (kind) => (tetherCat(kind) === 'acces' ? connexionSub(kind) : '');
+    /* Files limited to one folder (#521): the folder said after what it is, in sight even when the title is cut. */
+    const targetSub = (tgt) => [connexionOwnSub(tgt.kind), tgt.kind === 'files' && typeof tgt.config?.root === 'string' ? tgt.config.root : ''].filter(Boolean).join(' · ');
     /* Give a Tether target to a conversation at a level, or take it back (none). */
     async function grantTarget(id, name, level) {
         $(asErrId()).hidden = true;
@@ -7447,7 +7449,7 @@
             const acct = tetherAccount(tgt.id);
             const siblings = allTargets.filter((o) => o.id !== tgt.id && tetherAccount(o.id) === acct).map((o) => connexionSub(o.kind));
             items.push({ key: `connexion:${tgt.id}`, kind: tetherCat(tgt.kind), name: tgt.title, target: tgt, siblings, live: true, ...usedBy(users, `connexion:${tgt.id}`),
-                sub: siblings.length ? uiSaid('set-as-linked', 'linked: {list}', { list: siblings.join(', ') }) : connexionOwnSub(tgt.kind) });
+                sub: siblings.length ? uiSaid('set-as-linked', 'linked: {list}', { list: siblings.join(', ') }) : targetSub(tgt) });
         }
         /* Binder's lists: given to a conversation (read, write) in Binder itself. */
         const shownLists = lists.ok && Array.isArray(lists.data) ? lists.data.filter((l) => !l.archived) : [];
@@ -11751,6 +11753,7 @@
         delete form.dataset.step;
         if (!classic) { $('connexion-email-label').textContent = 'Email address'; $('connexion-email').type = 'email'; }
         if (nextcloud && was !== 'nextcloud') for (const id of ['connexion-files', 'connexion-calendar', 'connexion-contacts']) $(id).checked = true;
+        if (nextcloud) showNcRoot();
         $('connexion-classic').hidden = !classic;
         $('connexion-open-row').hidden = classic || nextcloud;
         $('connexion-notice').hidden = classic || nextcloud;
@@ -11782,13 +11785,15 @@
        filled from the address when known. Only the servers of the kinds ticked show. */
     function showClassicFields() {
         const on = (k) => $(`connexion-${k}`).checked;
-        for (const [f, k] of [['imap', 'mail'], ['smtp', 'mail'], ['caldav', 'calendar'], ['carddav', 'contacts'], ['webdav', 'files']]) { $(`connexion-${f}`).hidden = !on(k); $(`connexion-${f}-label`).hidden = !on(k); }
+        for (const [f, k] of [['imap', 'mail'], ['smtp', 'mail'], ['caldav', 'calendar'], ['carddav', 'contacts'], ['webdav', 'files'], ['webdav-root', 'files']]) { $(`connexion-${f}`).hidden = !on(k); $(`connexion-${f}-label`).hidden = !on(k); }
         /* A folder alone: its user name, which need not be an address. */
         const filesOnly = on('files') && !['mail', 'calendar', 'contacts'].some(on);
         $('connexion-email-label').textContent = filesOnly ? 'User name' : 'Email address';
         $('connexion-email').type = filesOnly ? 'text' : 'email';
     }
-    for (const id of ['connexion-files', 'connexion-mail', 'connexion-calendar', 'connexion-contacts']) $(id).addEventListener('change', () => { if ($('connexion-new').dataset.provider === 'classic') showClassicFields(); });
+    /* One folder instead of the whole drive (#521): a Nextcloud's field shows while its files are ticked. */
+    const showNcRoot = () => { for (const id of ['connexion-nc-root', 'connexion-nc-root-label']) $(id).hidden = !$('connexion-files').checked; };
+    for (const id of ['connexion-files', 'connexion-mail', 'connexion-calendar', 'connexion-contacts']) $(id).addEventListener('change', () => { const p = $('connexion-new').dataset.provider; if (p === 'classic') showClassicFields(); if (p === 'nextcloud') showNcRoot(); });
     let lookedUp = '';
     $('connexion-email').addEventListener('change', async () => {
         const user = $('connexion-email').value.trim();
@@ -11806,7 +11811,7 @@
         const btn = $('connexion-classic-connect'); const was = btn.textContent; btn.disabled = true; btn.textContent = 'Trying the account…';
         try {
             const made = await post(`${API}/accounts/classic`, { user: $('connexion-email').value.trim(), password: $('connexion-password').value, kinds,
-                imap: $('connexion-imap').value.trim(), smtp: $('connexion-smtp').value.trim(), caldav: $('connexion-caldav').value.trim(), carddav: $('connexion-carddav').value.trim(), webdav: $('connexion-webdav').value.trim() });
+                imap: $('connexion-imap').value.trim(), smtp: $('connexion-smtp').value.trim(), caldav: $('connexion-caldav').value.trim(), carddav: $('connexion-carddav').value.trim(), webdav: $('connexion-webdav').value.trim(), folder: $('connexion-webdav-root').value.trim() });
             const user = $('connexion-email').value.trim();
             lookedUp = '';
             $('connexion-new').reset(); setConnexionProvider('google');
@@ -11834,7 +11839,8 @@
         if (!kinds.length) { ncSay('Choose at least files, calendar or contacts.'); return null; }
         const server = $('connexion-server').value.trim();
         if (!server) { ncSay('Type the server address.'); $('connexion-server').focus(); return null; }
-        return { server, kinds };
+        const folder = kinds.includes('files') ? $('connexion-nc-root').value.trim() : '';
+        return { server, kinds, ...(folder ? { folder } : {}) };
     };
     $('connexion-nc-signin').addEventListener('click', async () => {
         const asked = ncAsk();
@@ -12089,10 +12095,20 @@
         if (!drives.length) { drivesSay('No files found.'); return; }
         drivesSay(`${made.user ?? MAILBOX_PROVIDER[made.provider] ?? ''}: choose what to add`);
         for (const d of drives) {
+            const row = el('div', 'drive-row');
             const label = el('label', 'check');
             const box = document.createElement('input'); box.type = 'checkbox'; box.value = d.id; box.checked = drives.length === 1;
             label.append(box, document.createTextNode(` ${d.title}`));
-            $('connexion-drives-list').append(label);
+            /* One folder of it instead of the whole drive (#521), under the drive once ticked; empty: all of it. */
+            const where = el('label', 'drive-where');
+            const folder = document.createElement('input'); folder.className = 'drive-root'; folder.dataset.drive = d.id;
+            folder.placeholder = 'All, or /Shared/Clients'; folder.spellcheck = false; folder.autocapitalize = 'off'; folder.autocomplete = 'off';
+            folder.setAttribute('aria-label', `Folder in ${d.title}`);
+            where.append(el('span', '', 'Folder'), folder);
+            const show = () => { where.hidden = !box.checked; };
+            box.addEventListener('change', show); show();
+            row.append(label, where);
+            $('connexion-drives-list').append(row);
         }
         $('connexion-drives-add').hidden = false;
     }
@@ -12105,11 +12121,12 @@
     };
     $('connexion-drives-skip').addEventListener('click', () => drivesDone([]));
     $('connexion-drives-add').addEventListener('click', async () => {
-        const drives = [...$('connexion-drives-list').querySelectorAll('input:checked')].map((x) => x.value);
+        const drives = [...$('connexion-drives-list').querySelectorAll('input[type="checkbox"]:checked')].map((x) => x.value);
+        const folders = Object.fromEntries([...$('connexion-drives-list').querySelectorAll('input.drive-root')].filter((x) => drives.includes(x.dataset.drive) && x.value.trim()).map((x) => [x.dataset.drive, x.value.trim()]));
         $('connexion-error').hidden = true;
         if (!drives.length) { $('connexion-error').textContent = 'Choose at least one.'; $('connexion-error').hidden = false; return; }
         const btn = $('connexion-drives-add'); const was = btn.textContent; btn.disabled = true; btn.textContent = 'Trying…';
-        try { const got = await post(`${API}/accounts/${drivesOf?.provider === 'google' ? 'google' : 'microsoft'}/files`, { pick: drivesOf?.files, drives }); await drivesDone(got?.targets); }
+        try { const got = await post(`${API}/accounts/${drivesOf?.provider === 'google' ? 'google' : 'microsoft'}/files`, { pick: drivesOf?.files, drives, ...(Object.keys(folders).length ? { folders } : {}) }); await drivesDone(got?.targets); }
         catch (error) { $('connexion-error').textContent = error.message; $('connexion-error').hidden = false; }
         btn.disabled = false; btn.textContent = was;
     });

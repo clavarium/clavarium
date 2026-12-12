@@ -965,10 +965,14 @@
               <input id="connexion-carddav" spellcheck="false" autocapitalize="off" placeholder="https://dav.example.com">
               <label for="connexion-webdav" id="connexion-webdav-label">Files address (WebDAV)</label>
               <input id="connexion-webdav" spellcheck="false" autocapitalize="off" placeholder="https://dav.example.com/files">
+              <label for="connexion-webdav-root" id="connexion-webdav-root-label">Folder (empty: all files)</label>
+              <input id="connexion-webdav-root" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="/Shared/Clients">
               <p class="hint">Filled from the email address when known; your host's help pages give them otherwise. The password stays on the server and never enters a machine.</p>
               <div class="row"><button type="button" id="connexion-classic-connect" class="primary">Create</button></div>
             </div>
             <div id="connexion-nextcloud" hidden>
+              <label for="connexion-nc-root" id="connexion-nc-root-label">Folder (empty: all files)</label>
+              <input id="connexion-nc-root" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="/Shared/Clients">
               <div class="row"><button type="button" id="connexion-nc-signin" class="primary">Sign in to Nextcloud</button></div>
               <p class="status-line" id="connexion-nc-wait" data-tone="warn" role="status" hidden><span>Waiting for your sign-in…</span> <a id="connexion-nc-link" href="#" target="_blank" rel="noopener">Open it again</a> <button type="button" id="connexion-nc-cancel">Cancel</button></p>
               <details id="connexion-nc-manual"><summary>Use an app password</summary><div class="nc-manual">

@@ -87,18 +87,18 @@ for (const screen of ['desktop', 'tablet', 'phone']) {
         await page.fill('#connexion-code', 'http://127.0.0.1:47813/?code=c&state=s');
         await page.locator('#connexion-code').blur();
         await page.locator('#connexion-connect').click();
-        await me.until('the drives listed', async () => (await page.locator('#connexion-drives-list input').count()) === 3);
+        await me.until('the drives listed', async () => (await page.locator('#connexion-drives-list input[type="checkbox"]').count()) === 3);
         assert.deepEqual(asked.drives, { pick: 'pick-1' });
         assert.equal(await page.locator('#connexion-own').isVisible(), false, 'the fold put away while picking');
-        assert.deepEqual(await page.locator('#connexion-drives-list input').evaluateAll((xs) => xs.map((x) => x.checked)), [false, false, false]);
+        assert.deepEqual(await page.locator('#connexion-drives-list input[type="checkbox"]').evaluateAll((xs) => xs.map((x) => x.checked)), [false, false, false]);
         for (const dark of [false, true]) {
             await page.emulateMedia({ colorScheme: dark ? 'dark' : 'light' });
             assert.ok(await fits(page), 'fits the screen');
             await shot(page, `g-drives-${screen}-${dark ? 'dark' : 'light'}`);
         }
         await page.emulateMedia({ colorScheme: 'light' });
-        await page.locator('#connexion-drives-list input').nth(0).check();
-        await page.locator('#connexion-drives-list input').nth(1).check();
+        await page.locator('#connexion-drives-list input[type="checkbox"]').nth(0).check();
+        await page.locator('#connexion-drives-list input[type="checkbox"]').nth(1).check();
         await page.locator('#connexion-drives-add').click();
         await me.until('made: the form put away', async () => !(await form.isVisible()), 15_000);
         assert.deepEqual(asked.files, { pick: 'pick-1', drives: ['mydrive', '0AAteam'] });

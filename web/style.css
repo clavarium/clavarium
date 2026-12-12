@@ -1495,6 +1495,11 @@ header .ic, #folders .ic { width: 18px; height: 18px; fill: none; stroke: curren
 #connexion-drives-list { display: flex; flex-direction: column; gap: 2px; max-height: 50vh; overflow-y: auto; }
 #connexion-drives-list label.check { display: flex; gap: .5rem; align-items: center; min-height: 40px; padding: 0 4px; font-size: .875rem; color: var(--ink); cursor: pointer; overflow-wrap: anywhere; }
 #connexion-drives-list input { flex: none; }
+/* One folder of a drive (#521): its field under the drive, once ticked. */
+#connexion-drives-list .drive-row { display: flex; flex-direction: column; }
+#connexion-drives-list .drive-where { display: flex; align-items: center; gap: .5rem; margin: 0 4px 8px calc(4px + 1.5rem); font-size: .8125rem; color: var(--ink2); }
+#connexion-drives-list .drive-where[hidden] { display: none; }
+#connexion-drives-list input.drive-root { flex: auto; min-width: 0; }
 /* Add an MCP server: the service's block pasted, what was read from it ticked. */
 .mcp-drop { position: relative; border: 1.5px dashed var(--line); border-radius: 10px; background: var(--bar); transition: border-color .2s; }
 .mcp-drop:focus-within { border-color: var(--brass); }

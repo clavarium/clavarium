@@ -153,6 +153,23 @@ export function nextcloudBase(value) {
     const path = u.pathname.replace(/\/(index\.php|remote\.php|apps|login|ocs)(\/.*)?$/, '').replace(/\/+$/, '');
     return `${u.origin}${path}`;
 }
+/* ONE FOLDER, NOT THE WHOLE DRIVE (#521): the folder a files target may not leave (Tether's files connectors keep
+   every path inside config.root), as typed -- "Shared/Clients/", "/Shared//Clients" -- down to "/Shared/Clients";
+   nothing typed: the whole drive (null). A step up ("..") is refused, not resolved. */
+export function folderRoot(value) {
+    const raw = String(value ?? '').trim().replace(/\\/g, '/').replace(/^~(?=\/|$)/, '');
+    const parts = raw.split('/').filter(Boolean);
+    if (raw.length > 400 || parts.some((x) => x === '.' || x === '..' || /[\u0000-\u001f\u007f]/.test(x))) throw new Refusal(400, 'The folder is a path like /Shared/Clients.');
+    return parts.length ? `/${parts.join('/')}` : null;
+}
+/* A target limited to a folder: its own id (the same account given twice, two folders, two targets), the folder in
+   its title, config.root set. Without a folder, the target as it was. */
+function inFolder(spec, root) {
+    if (!root) return spec;
+    return { ...spec, id: `${spec.id.slice(0, 53).replace(/-+$/, '')}-${createHash('sha256').update(root).digest('hex').slice(0, 6)}`, title: `${spec.title} · ${root}`, config: { ...spec.config, root } };
+}
+/* A files probe that found no folder there, said plainly with the folder typed. */
+const noFolder = (t, e) => t.config?.root && /no such folder|not a folder/i.test(String(e?.message ?? e)) ? new Refusal(400, `No such folder: ${t.config.root}`) : null;
 /* A drive's target: the OneDrive by its account, a library by its title and a short hash of its id. */
 const driveTargetId = (user, d) => d.kind === 'onedrive' ? targetId('files', 'microsoft', user)
     : d.kind === 'mydrive' ? targetId('files', 'google', user)
@@ -199,7 +216,7 @@ export class Accounts {
 
     /* Connect a classic account: its password kept host-only, a target per kind,
        each tried live first (nothing is kept if one fails). */
-    async classic({ user, password, imap, smtp, caldav, carddav, webdav, kinds } = {}) {
+    async classic({ user, password, imap, smtp, caldav, carddav, webdav, folder, kinds } = {}) {
         const address = String(user ?? '').trim();
         const wanted = [...new Set((Array.isArray(kinds) && kinds.length ? kinds : ['mail']).map(String).filter((k) => KIND[k]))];
         if (!wanted.length) throw new Refusal(400, 'Choose at least mail, calendar, contacts or files.');
@@ -219,6 +236,7 @@ export class Accounts {
             return u.href;
         };
         const name = secretName('classic', address);
+        const root = wanted.includes('files') ? folderRoot(folder) : null;
         const specs = [];
         for (const k of wanted) {
             const config = { user: address };
@@ -227,11 +245,12 @@ export class Accounts {
             if (k === 'calendar') config.caldav = davUrl(caldav, 'calendar (CalDAV)');
             if (k === 'contacts') config.carddav = davUrl(carddav, 'contacts (CardDAV)');
             if (k === 'files') config.url = davUrl(webdav, 'files (WebDAV)').replace(/\/+$/, '');
-            specs.push({ id: targetId(k, 'classic', address), title: `${KIND[k].title} — ${address}`, kind: KIND[k].kind, connector: KIND[k].connector, config, secrets: { password: name } });
+            const spec = { id: targetId(k, 'classic', address), title: `${KIND[k].title} — ${address}`, kind: KIND[k].kind, connector: KIND[k].connector, config, secrets: { password: name } };
+            specs.push(k === 'files' ? inFolder(spec, root) : spec);
         }
         if (this.#probe) for (const [i, t] of specs.entries()) {
             try { await this.#probe(t, secret); }
-            catch (e) { throw new Refusal(400, `${KIND[wanted[i]].title}: ${plainWhy(e, secret)}`); }
+            catch (e) { throw noFolder(t, e) ?? new Refusal(400, `${KIND[wanted[i]].title}: ${plainWhy(e, secret)}`); }
         }
         this.#secrets.set({ name, value: secret, hostOnly: true });
         const made = specs.map((t) => { const saved = this.#targets.put(t); return { id: saved?.id ?? t.id, title: saved?.title ?? t.title, kind: t.kind }; });
@@ -240,9 +259,10 @@ export class Accounts {
 
     /* NEXTCLOUD, LOGIN FLOW V2: ask the server for its login page and a poll token. The
        page gets the login page and an id of ours; the token stays here. */
-    async nextcloudStart({ server, kinds } = {}) {
+    async nextcloudStart({ server, kinds, folder } = {}) {
         const base = nextcloudBase(server);
         const wanted = this.#nextcloudKinds(kinds);
+        const root = wanted.includes('files') ? folderRoot(folder) : null;
         this.#sweep();
         if (this.#pending.size >= PENDING_MAX) throw new Refusal(429, 'Too many connections in progress; try again shortly.');
         let r;
@@ -255,7 +275,7 @@ export class Accounts {
         try { endpoint = new URL(String(got?.poll?.endpoint ?? '')); login = new URL(String(got?.login ?? '')); } catch { endpoint = null; }
         if (!token || !endpoint || endpoint.protocol !== 'https:' || login.protocol !== 'https:') throw new Refusal(502, `No Nextcloud sign-in at ${base}. Use an app password.`);
         const id = newState();
-        this.#pending.set(`nextcloud:${id}`, { nextcloud: true, base, endpoint: endpoint.href, token, kinds: wanted, at: Date.now() });
+        this.#pending.set(`nextcloud:${id}`, { nextcloud: true, base, endpoint: endpoint.href, token, kinds: wanted, root, at: Date.now() });
         return { id, login: login.href };
     }
 
@@ -277,17 +297,18 @@ export class Accounts {
         /* The token is used once: whatever happens next, this sign-in is over. */
         this.#pending.delete(key);
         if (!login || !password) throw new Refusal(502, 'The Nextcloud gave no app password; start again.');
-        return { state: 'done', ...(await this.#nextcloudMake(p.base, login, password, p.kinds)) };
+        return { state: 'done', ...(await this.#nextcloudMake(p.base, login, password, p.kinds, p.root)) };
     }
 
     /* NEXTCLOUD, by hand: its user and an app password (Settings > Security). */
-    async nextcloud({ server, user, password, kinds } = {}) {
+    async nextcloud({ server, user, password, kinds, folder } = {}) {
         const base = nextcloudBase(server);
         const login = String(user ?? '').trim();
         if (!login || login.length > 190 || /[\s/]/.test(login)) throw new Refusal(400, 'The account needs its user name.');
         const secret = String(password ?? '');
         if (!secret) throw new Refusal(400, 'The account needs its app password.');
-        return this.#nextcloudMake(base, login, secret, this.#nextcloudKinds(kinds));
+        const wanted = this.#nextcloudKinds(kinds);
+        return this.#nextcloudMake(base, login, secret, wanted, wanted.includes('files') ? folderRoot(folder) : null);
     }
 
     #nextcloudKinds(kinds) {
@@ -298,14 +319,14 @@ export class Accounts {
 
     /* Each kind tried live with the app password first (nothing is kept if one fails),
        then the password kept host-only and a target per kind, all naming it. */
-    async #nextcloudMake(base, login, password, kinds) {
+    async #nextcloudMake(base, login, password, kinds, root = null) {
         const account = `${login}@${new URL(base).host}`;
         const name = secretName('nextcloud', `${login}@${base}`);
-        const specs = kinds.map((k) => ({ id: targetId(k, 'nextcloud', account), title: `${NEXTCLOUD[k].title} — ${account} (Nextcloud)`, kind: NEXTCLOUD[k].kind, connector: NEXTCLOUD[k].connector,
-            config: NEXTCLOUD[k].config(base, login), secrets: { password: name } }));
+        const specs = kinds.map((k) => { const spec = { id: targetId(k, 'nextcloud', account), title: `${NEXTCLOUD[k].title} — ${account} (Nextcloud)`, kind: NEXTCLOUD[k].kind, connector: NEXTCLOUD[k].connector,
+            config: NEXTCLOUD[k].config(base, login), secrets: { password: name } }; return k === 'files' ? inFolder(spec, root) : spec; });
         if (this.#probe) for (const [i, t] of specs.entries()) {
             try { await this.#probe(t, password); }
-            catch (e) { throw new Refusal(400, `${NEXTCLOUD[kinds[i]].title}: ${plainWhy(e, password, 'wrong user or app password.')}`); }
+            catch (e) { throw noFolder(t, e) ?? new Refusal(400, `${NEXTCLOUD[kinds[i]].title}: ${plainWhy(e, password, 'wrong user or app password.')}`); }
         }
         this.#secrets.set({ name, value: password, hostOnly: true });
         const made = specs.map((t) => { const saved = this.#targets.put(t); return { id: saved?.id ?? t.id, title: saved?.title ?? t.title, kind: t.kind }; });
@@ -472,24 +493,26 @@ export class Accounts {
     /* The drives ticked, each tried (its root listed) before anything is kept, then a files target each: Tether's
        graph (Microsoft) or gdrive (Google) connector, its token minted here at each use (filesAccess). Nothing is
        kept if one fails. */
-    async pickDrives({ pick, drives } = {}) {
+    async pickDrives({ pick, drives, folders } = {}) {
         const p = this.#pick(pick);
         const listed = Array.isArray(p.drives) ? p.drives : [];
         const wanted = (Array.isArray(drives) ? drives : []).map(String);
         const chosen = listed.filter((d) => wanted.includes(d.id));
         if (!chosen.length) throw new Refusal(400, 'Choose at least one.');
         const google = p.provider === 'google';
-        const specs = chosen.map((d) => ({
+        /* A folder per drive, when one is typed for it (#521): { driveId: '/Shared/Clients' }. */
+        const roots = new Map(chosen.map((d) => [d.id, folderRoot(folders && typeof folders === 'object' ? folders[d.id] : '')]));
+        const specs = chosen.map((d) => inFolder({
             id: driveTargetId(p.user, d),
             title: d.title, kind: 'files', connector: google ? 'gdrive' : 'graph',
             config: { provider: p.provider, clientId: p.clientId, user: p.user, ...(d.kind === 'mydrive' ? {} : { drive: d.id }), authorizedKinds: p.authorized },
             secrets: { token: `${google ? GDRIVE : MSGRAPH}${p.refresh}`, refresh: p.refresh, ...(p.appSecret ? { secret: p.appSecret } : {}) },
-        }));
+        }, roots.get(d.id)));
         if (this.#probe) {
             const token = await this.#mint(p.refresh, p);
             for (const t of specs) {
                 try { await this.#probe(t, token); }
-                catch (e) { throw new Refusal(400, `${t.title}: ${plainWhy(e, token, 'not allowed.')}`); }
+                catch (e) { throw noFolder(t, e) ?? new Refusal(400, `${t.title}: ${plainWhy(e, token, 'not allowed.')}`); }
             }
         }
         const made = specs.map((t) => { const saved = this.#targets.put(t); return { id: saved?.id ?? t.id, title: saved?.title ?? t.title, kind: t.kind }; });

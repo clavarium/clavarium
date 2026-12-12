@@ -408,7 +408,8 @@ export class Tethers {
         const verb = { mail: 'mail.list', calendar: 'calendar.list', contacts: 'contacts.list', webdav: 'files.list', graph: 'files.list', gdrive: 'files.list' }[target.connector];
         const conn = this.#keeper.connectors?.[target.connector];
         if (!verb || !conn) throw new Error(`no ${target.connector} connector`);
-        await conn.run(verb, target, verb === 'files.list' ? { path: '/' } : {}, { agent: 'person:owner', secret: async () => password });
+        /* Files: the folder the target is limited to ("~": config.root, or the whole drive) -- a wrong folder is refused here. */
+        await conn.run(verb, target, verb === 'files.list' ? { path: '~' } : {}, { agent: 'person:owner', secret: async () => password });
     }
 
     /* A COPY of a conversation (#221) is given what its original was given: each target at the same level, with

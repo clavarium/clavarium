@@ -114,7 +114,8 @@ for (const phone of [false, true]) {
             await page.emulateMedia({ colorScheme: dark ? 'dark' : 'light' });
             await shot(page, `webdav-form-${phone ? 'phone' : 'desktop'}-${dark ? 'dark' : 'light'}`);
         }
-        await page.locator('#connexion-password').blur();
+        /* The keyboard put away first (the field last typed in left), as a finger does: the bar under it comes back. */
+        await page.locator('#connexion-webdav').blur();
         await page.locator('#connexion-classic-connect').click();
         await me.until('the failure said', async () => /^Files: no answer from this server/.test(await page.locator('#connexion-error').innerText().catch(() => '')), 30_000);
         assert.ok(!(await page.content()).includes('webdav-pass-never-in-the-page'));
