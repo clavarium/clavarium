@@ -48,7 +48,7 @@
  * Exit codes: 0 done; 64 usage; 78 refused, with the reason; 1 failed.
  * --------------------------------------------------------------------------- */
 import { spawn } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { readFileSync, writeFileSync, renameSync, mkdirSync, rmSync, readdirSync, existsSync, symlinkSync, realpathSync, cpSync, openSync, closeSync, statfsSync, statSync, chmodSync, mkdtempSync } from 'node:fs';
 import { dirname, join, basename } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -57,6 +57,7 @@ import { fetchToolArchives, REGISTRY } from './parley-archive.mjs';
 import { ensureTunnel, tunnelUnit, relayOfUnit, TUNNEL_UNIT, TUNNEL_PROGRAM } from './tunnel.mjs';
 import { ensureGenericClientId } from './oidc.mjs';
 import { multipassTurn, MULTIPASS_UPDATING } from './multipass-refresh.mjs';
+import { caddyTemplate, renderCaddyfile, readCaddyfile, INSTALL_SH } from './caddyfile.mjs';
 /* The updater's run keeps the tunnel up to date: the same functions, from here too. */
 export { ensureTunnel, tunnelUnit, relayOfUnit, TUNNEL_UNIT, TUNNEL_PROGRAM };
 
@@ -254,11 +255,14 @@ export const MAINTENANCE_BLOCK = [
     '',
 ].join('\n');
 
-/* Idempotent, at each timer turn: the page copied when it differs; the block put in a Caddyfile
-   that has the plain one, checked by `caddy validate` first, then Caddy reloaded (a reload Caddy
-   refuses leaves the running site as it was: the file is put back). A Caddyfile changed by hand is
-   not touched. No Caddyfile (local mode, --core-only): nothing. { page, edge, why } */
-export async function ensureMaintenance({ caddyfile = CADDYFILE, caddy = CADDY, page = MAINTENANCE_PAGE, dir = MAINTENANCE_DIR, run = runCommand } = {}) {
+/* Idempotent, at each timer turn: the page copied when it differs; the WHOLE Caddyfile written again
+   from install.sh's own text when it differs (#528: the file is Clavarium's, nobody edits it by
+   hand), with this machine's domain, relay and probe token read from the file in place. Checked by
+   `caddy validate` first, then Caddy reloaded; a reload Caddy refuses puts the old file back, so the
+   running site stays as it was. The first time, the file as it was is kept beside it, dated. A file
+   with no site of a domain is not one Clavarium wrote: left as it is, and said. No Caddyfile (local
+   mode, --core-only): nothing. { page, edge, why } -- edge: the file was written and taken. */
+export async function ensureMaintenance({ caddyfile = CADDYFILE, caddy = CADDY, page = MAINTENANCE_PAGE, dir = MAINTENANCE_DIR, run = runCommand, installSh = INSTALL_SH, newProbe = () => randomBytes(16).toString('hex'), now = () => new Date() } = {}) {
     let text;
     try { text = readFileSync(caddyfile, 'utf8'); } catch { return { page: false, edge: false, why: '' }; }
     const said = { page: false, edge: false, why: '' };
@@ -273,15 +277,21 @@ export async function ensureMaintenance({ caddyfile = CADDYFILE, caddy = CADDY, 
         renameSync(`${file}.new`, file);
         said.page = true;
     }
-    if (text.includes(MAINTENANCE_BLOCK)) return said;
-    if (text.split(PLAIN_BLOCK).length !== 2) return { ...said, why: 'the Caddyfile is not the one install.sh wrote: the maintenance page is not added to it' };
+    const mine = readCaddyfile(text);
+    if (!mine) return { ...said, why: 'the Caddyfile has no site of a domain: not one Clavarium wrote, left as it is' };
+    let want;
+    try { want = renderCaddyfile({ ...mine, probe: mine.probe ?? newProbe() }, caddyTemplate(readFileSync(installSh, 'utf8'))); } catch (error) { return { ...said, why: `the Caddyfile could not be made: ${error.message}` }; }
+    if (text === want) return said;
     const tmp = `${caddyfile}.new`;
-    writeFileSync(tmp, text.replace(PLAIN_BLOCK, MAINTENANCE_BLOCK), { mode: 0o644 });
+    writeFileSync(tmp, want, { mode: 0o644 });
     /* Checked apart: what `caddy validate` keeps of its own goes to a folder of its own, never Caddy's. */
     const own = mkdtempSync(join(tmpdir(), 'clavarium-caddy-'));
     let checked;
     try { checked = await run([caddy, 'validate', '--config', tmp, '--adapter', 'caddyfile'], { env: { ...process.env, XDG_DATA_HOME: own, XDG_CONFIG_HOME: own, HOME: own }, timeoutMs: 60_000 }); } finally { rmSync(own, { recursive: true, force: true }); }
     if (checked.code !== 0) { rmSync(tmp, { force: true }); return { ...said, why: `caddy validate refused it: ${lastLine(checked)}` }; }
+    /* The file as it was, the first time only: a dated copy beside it. */
+    const kept = `${basename(caddyfile)}.before-clavarium-`;
+    if (!readdirSync(dirname(caddyfile)).some((n) => n.startsWith(kept))) writeFileSync(join(dirname(caddyfile), `${kept}${now().toISOString().slice(0, 10)}`), text, { mode: 0o644 });
     chmodSync(tmp, 0o644);
     renameSync(tmp, caddyfile);
     const reloaded = await run(['systemctl', 'try-reload-or-restart', 'caddy.service'], { timeoutMs: 60_000 });
@@ -1155,8 +1165,8 @@ async function main(argv) {
             try {
                 const m = await ensureMaintenance();
                 if (m.page) console.error('updater: the maintenance page written');
-                if (m.edge) console.error('updater: the front serves the maintenance page while the server is down');
-                if (m.why) console.error(`updater: the maintenance page: ${m.why}`);
+                if (m.edge) console.error('updater: the front\'s Caddyfile brought to this release (the maintenance page with it)');
+                if (m.why) console.error(`updater: the front: ${m.why}`);
             } catch (error) { console.error(`updater: the maintenance page could not be set: ${error.message}`); }
             try {
                 const conf = readConf(PATHS.conf);

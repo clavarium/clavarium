@@ -11,6 +11,9 @@ import { createHash } from 'node:crypto';
 import vm from 'node:vm';
 import { Updates, NOTICE_STALE_MS } from '../server/updates.mjs';
 import { ensureMaintenance, MAINTENANCE_BLOCK, PLAIN_BLOCK, MAINTENANCE_DIR, MAINTENANCE_PAGE } from '../deploy/updater.mjs';
+import { renderCaddyfile, readCaddyfile, caddyTemplate } from '../deploy/caddyfile.mjs';
+import { spawnSync } from 'node:child_process';
+import { readdirSync } from 'node:fs';
 import { startHome, MAINTENANCE_HEADERS } from '../server/main.mjs';
 
 const PAGE = readFileSync(MAINTENANCE_PAGE, 'utf8');
@@ -163,15 +166,20 @@ function front(t, { text = INSTALLED, validate = 0, reload = 0 } = {}) {
     return { o, ran, caddyfile, file: join(dir, 'maintenance', 'index.html') };
 }
 
-test('the updater keeps the front: the page copied when it differs, the block put in once, validated first, Caddy reloaded', async (t) => {
+const TOKEN = '0123456789abcdef0123456789abcdef';
+const WANT = renderCaddyfile({ domain: 'clav.example.com', relay: false, probe: TOKEN });
+
+test('the updater keeps the front: the page copied when it differs, the whole Caddyfile written again from install.sh, validated first, Caddy reloaded, the old one kept once (#528)', async (t) => {
     const f = front(t);
-    assert.deepEqual(await ensureMaintenance(f.o), { page: true, edge: true, why: '' });
+    assert.deepEqual(await ensureMaintenance({ ...f.o, newProbe: () => TOKEN, now: () => new Date('2026-12-12T10:00:00Z') }), { page: true, edge: true, why: '' });
     assert.equal(readFileSync(f.file, 'utf8'), PAGE);
     assert.equal(statSync(f.file).mode & 0o777, 0o644, 'Caddy reads it');
     const text = readFileSync(f.caddyfile, 'utf8');
-    assert.equal(text, INSTALLED.replace(PLAIN_BLOCK, MAINTENANCE_BLOCK), 'nothing else of it changed');
+    assert.equal(text, WANT, 'what install.sh writes today, for this domain');
+    assert.ok(text.includes(MAINTENANCE_BLOCK) && !text.includes(PLAIN_BLOCK));
     assert.deepEqual(f.ran.map((x) => x.replace(/ \/\S+\.new /, ' NEW ')), ['/usr/local/bin/caddy validate --config NEW --adapter caddyfile', 'systemctl try-reload-or-restart caddy.service']);
     assert.ok(!existsSync(`${f.caddyfile}.new`));
+    assert.equal(readFileSync(`${f.caddyfile}.before-clavarium-2026-12-12`, 'utf8'), INSTALLED, 'the file as it was, kept beside it');
     /* Again: nothing to do, nothing run. */
     assert.deepEqual(await ensureMaintenance(f.o), { page: false, edge: false, why: '' });
     assert.equal(f.ran.length, 2);
@@ -180,6 +188,21 @@ test('the updater keeps the front: the page copied when it differs, the block pu
     assert.deepEqual(await ensureMaintenance(f.o), { page: true, edge: false, why: '' });
     assert.equal(readFileSync(f.file, 'utf8'), PAGE);
     assert.equal(f.ran.length, 2);
+    /* Changed again later (another old form): written again, the first copy kept, no second one. */
+    writeFileSync(f.caddyfile, text.replace('disable_tlsalpn_challenge', ''));
+    assert.equal((await ensureMaintenance(f.o)).edge, true);
+    assert.equal(readFileSync(f.caddyfile, 'utf8'), WANT);
+    assert.equal(readdirSync(join(f.caddyfile, '..')).filter((n) => n.includes('before-clavarium')).length, 1);
+});
+
+test('what makes a machine its own is kept: its domain, the relay (loopback only), the probe token', async (t) => {
+    const relayed = renderCaddyfile({ domain: 'home.example.org', relay: true, probe: TOKEN }).replace('disable_tlsalpn_challenge', '');
+    const f = front(t, { text: relayed });
+    assert.equal((await ensureMaintenance({ ...f.o, newProbe: () => 'f'.repeat(32) })).edge, true);
+    const text = readFileSync(f.caddyfile, 'utf8');
+    assert.equal(text, renderCaddyfile({ domain: 'home.example.org', relay: true, probe: TOKEN }));
+    assert.deepEqual(readCaddyfile(text), { domain: 'home.example.org', relay: true, probe: TOKEN });
+    assert.equal(text.match(/^\tbind 127\.0\.0\.1$/gm).length, 2, 'both sites listen on the loopback only');
 });
 
 test('the front is never broken: refused by caddy validate, or by Caddy at the reload, the Caddyfile stays as it was', async (t) => {
@@ -197,18 +220,29 @@ test('the front is never broken: refused by caddy validate, or by Caddy at the r
     assert.deepEqual(notTaken.ran.slice(1), ['systemctl try-reload-or-restart caddy.service', 'systemctl try-reload-or-restart caddy.service']);
 });
 
-test('a Caddyfile changed by hand is not touched; no Caddyfile (local mode, no front), nothing at all', async (t) => {
-    const byHand = front(t, { text: INSTALLED.replace('reverse_proxy 127.0.0.1:4180', 'reverse_proxy 127.0.0.1:4180 {\n\t\t\tflush_interval -1\n\t\t}') });
-    const before = readFileSync(byHand.caddyfile, 'utf8');
-    const r = await ensureMaintenance(byHand.o);
-    assert.equal(r.edge, false); assert.match(r.why, /not the one install\.sh wrote/);
-    assert.equal(readFileSync(byHand.caddyfile, 'utf8'), before);
-    assert.deepEqual(byHand.ran, []);
-    assert.equal(r.page, true, 'the page is there for whoever adds the block');
+test('a Caddyfile with no site of a domain is not one Clavarium wrote: not touched; no Caddyfile (local mode), nothing at all', async (t) => {
+    const other = front(t, { text: ':8080 {\n\trespond "hello"\n}\n' });
+    const r = await ensureMaintenance(other.o);
+    assert.equal(r.edge, false); assert.match(r.why, /no site of a domain/);
+    assert.equal(readFileSync(other.caddyfile, 'utf8'), ':8080 {\n\trespond "hello"\n}\n');
+    assert.deepEqual(other.ran, []);
+    assert.equal(r.page, true, 'the page is there all the same');
 
     const none = front(t, { text: null });
     assert.deepEqual(await ensureMaintenance(none.o), { page: false, edge: false, why: '' });
     assert.ok(!existsSync(none.file)); assert.deepEqual(none.ran, []);
+});
+
+test('the updater writes exactly what install.sh writes: the heredoc run by the shell, with and without a relay', () => {
+    const template = caddyTemplate();
+    for (const relay of [false, true]) {
+        const bind = relay ? '\tbind 127.0.0.1' : '';
+        const sh = spawnSync('/bin/bash', ['-c', `DOMAIN=clav.example.com BIND="$1" PROBE=${TOKEN}; cat <<CADDY\n${template}CADDY\n`, 'bash', bind], { encoding: 'utf8' });
+        assert.equal(sh.status, 0, sh.stderr);
+        assert.equal(renderCaddyfile({ domain: 'clav.example.com', relay, probe: TOKEN }), sh.stdout, `relay ${relay}`);
+    }
+    assert.throws(() => renderCaddyfile({ domain: 'a.example.com {\n}', probe: TOKEN }), /not a domain/);
+    assert.throws(() => renderCaddyfile({ domain: 'a.example.com', probe: 'x' }), /probe/);
 });
 
 test('install.sh writes the same block and puts the page outside the releases', () => {
