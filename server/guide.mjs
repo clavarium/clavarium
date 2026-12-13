@@ -144,6 +144,8 @@ export function ownText({ name, tool, shared, workKept, resources = [], chat, on
     /* Clavarium's tools only (06-12, the default): its tool's own that do the same are turned off where it allows it
        (config/launch/own-tools.mjs); said here too, for what cannot be turned off. */
     if (ownTools) out.push(`- ${OWN_RULE}`);
+    /* Fewer asks for the person (13-12): a while of autonomy, or several asks at once (Accept all). */
+    if (chat) out.push('- Several actions to approve in a row (sorting mail, a series of edits)? Offer once a while of autonomy instead of one ask each: tether lease (why, minutes, about how many actions, the lines); the person ticks, shortens or refuses. A few separate actions? Send them at the same time (parallel calls, or commands with & then wait), not one after the other: the person approves them all in one tap.');
     /* Requests to the AI on its pages (06-12, #453): Annotepage, its own conversation's only (tethers.mjs REQUESTS). */
     out.push(`- The person's requests on your pages (Page mode, « Ask the AI »): tether mcp annotepage (requests_open, request_read, request_reply, request_done); the same among your tools. Mark one done only once the page has the fix and its version (the meta tag named version) was raised to it.`);
     out.push(online === false ? '- Internet: off.' : '- Internet: on.');

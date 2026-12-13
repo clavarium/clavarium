@@ -30,7 +30,7 @@ export const MACHINE_TOOLS = Object.freeze([
     { name: 'parley', pkg: PARLEY, usage: 'Installed in every machine: parley --help. Talk with the person you work for, on their screen, when their chat is on.' },
     { name: 'docket', pkg: DOCKET, usage: 'Installed in every machine: docket --help. What woke you, waiting until you say done or failed; and reminders you set yourself.' },
     { name: 'binder', pkg: BINDER, usage: 'Installed in every machine: binder --help. The lists you were given (batches, tasks, customers...): read them, add to them, note and attach; a person approves.' },
-    { name: 'tether', pkg: TETHER, usage: 'Installed in every machine: tether --help. The accesses you were given -- a mailbox, a calendar, an address book, an online folder, a machine over SSH, a browser -- used within your rights; a person holds the keys and decides what passes.' },
+    { name: 'tether', pkg: TETHER, usage: 'Installed in every machine: tether --help. The accesses you were given -- a mailbox, a calendar, an address book, an online folder, a machine over SSH, a browser -- used within your rights; a person holds the keys and decides what passes. Several actions to approve in a row (sorting mail, a series of edits)? Offer once a while of autonomy instead of one ask each: tether lease (why, minutes, about how many actions, the lines); the person ticks, shortens or refuses. A few separate actions? Send them at the same time (parallel calls, or commands with & then wait), not one after the other: the person approves them all in one tap.' },
 ]);
 
 /* Where an installed package is, by the lookup Node itself makes from here

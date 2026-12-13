@@ -8,7 +8,7 @@
 export const RATE = 16_000;
 export const BLOCK = 512;
 export const BLOCK_MS = (BLOCK / RATE) * 1000;      /* 32 ms */
-export const PRE_ROLL_MS = 320;      /* kept from before the first word, or its attack is cut */
+export const PRE_ROLL_MS = 512;      /* kept from before the first word, or its attack is cut (a soft "f", "s", "ch" is under the bar) */
 export const SILENCE_MS = 500;       /* a pause this long ends the phrase */
 export const MINIMUM_MS = 250;       /* less SPEECH than this is a noise, not a phrase */
 /* A phrase is cut rather than growing for ever: past SOFT_MAXIMUM_MS at its next short pause, at MAXIMUM_MS whatever.
@@ -23,6 +23,9 @@ export const HELD_MS = 160;
 export const SPEECH_SHARE = 0.3;
 /* Kept after the last sound: enough for its end, not a silence for the engine to fill. */
 export const TAIL_MS = 200;
+/* A sound too short to be a phrase ("Bon...") is kept this long after it: speech coming meanwhile starts with it. */
+export const CARRY_MS = 1200;
+const CARRY_MAX_MS = 2000;
 
 export function loudness(samples) {
     if (!samples || samples.length === 0) return 0;
@@ -61,17 +64,19 @@ export function levelBars(recent, n = LEVEL_BARS) {
    what matters is what rises above the noise HERE. The floor is a low
    quantile of the last thirty seconds; speech is three times the floor. */
 export const ABSOLUTE_FLOOR = 0.004;
+const ZERO = 1e-6;         /* a mic not yet running gives zeros: not the room */
 const SPEECH_RATIO = 3;
 const MEMORY = 940;        /* blocks: about thirty seconds */
 const READY_AFTER = 32;    /* blocks: about one second of listening first */
 const SHORT = 94;          /* blocks: about three seconds */
 
 export class Detector {
-    constructor() { this.background = []; this.recent = []; this.floor = ABSOLUTE_FLOOR; this.since = 0; }
+    constructor() { this.background = []; this.recent = []; this.floor = ABSOLUTE_FLOOR; this.since = 0; this.awake = false; }
     ready() { return this.background.length >= READY_AFTER; }
     /* true when this block is speech */
     hear(rms) {
         if (typeof rms !== 'number' || !Number.isFinite(rms) || rms < 0) return false;
+        if (!this.awake) { if (rms < ZERO) return false; this.awake = true; }
         this.background.push(rms); if (this.background.length > MEMORY) this.background.shift();
         this.recent.push(rms); if (this.recent.length > SHORT) this.recent.shift();
         if (++this.since >= 16 && this.ready()) {
@@ -80,6 +85,10 @@ export class Detector {
             this.floor = sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.1))];
         }
         if (!this.ready()) return false;
+        return this.judge(rms);
+    }
+    /* Speech against the bar as it is now, learning nothing: for the blocks heard while it was being set. */
+    judge(rms) {
         /* A steady noise that started recently (a fan) raises the bar at once. */
         const steady = this.recent.length >= SHORT ? Math.min(...this.recent) : 0;
         return rms >= Math.max(this.floor, steady, ABSOLUTE_FLOOR) * SPEECH_RATIO;
@@ -90,17 +99,20 @@ export class Segmenter {
     /* `onPhrase(blocks)` receives the blocks of one phrase; `onStart()` is
        told the moment speech begins. */
     constructor({ onPhrase, onStart = () => {} }) { this.onPhrase = onPhrase; this.onStart = onStart; this.reset(); }
-    reset() { this.ring = []; this.current = null; this.silentSince = null; }
+    reset() { this.ring = []; this.carry = null; this.current = null; this.silentSince = null; }
     get speaking() { return this.current !== null; }
     feed(speech, at, samples) {
         if (this.current === null) {
             if (!speech) {
+                if (this.carry && at - this.carry.since < CARRY_MS) { this.carry.blocks.push(samples); return; }
+                if (this.carry) { this.ring = this.carry.blocks.slice(-Math.ceil(PRE_ROLL_MS / BLOCK_MS)); this.carry = null; }
                 this.ring.push(samples);
                 while (this.ring.length > Math.ceil(PRE_ROLL_MS / BLOCK_MS)) this.ring.shift();
                 return;
             }
-            this.current = { start: at, blocks: [...this.ring, samples], spoken: 1, first: this.ring.length, last: this.ring.length, run: 1, held: 1 };
-            this.ring = []; this.silentSince = null;
+            const before = this.carry ? this.carry.blocks : this.ring;
+            this.current = { start: at, blocks: [...before, samples], spoken: 1, first: before.length, last: before.length, run: 1, held: 1 };
+            this.ring = []; this.carry = null; this.silentSince = null;
             this.onStart();
             return;
         }
@@ -113,15 +125,42 @@ export class Segmenter {
     }
     close() {
         const phrase = this.current;
+        const silentSince = this.silentSince;
         this.current = null; this.silentSince = null; this.ring = [];
         if (phrase === null) return;
         /* Counted in blocks of SPEECH, never in length: a cough followed by
-           half a second of silence is long, and is not a phrase. */
-        if (phrase.spoken * BLOCK_MS < MINIMUM_MS) return;
-        if (phrase.held * BLOCK_MS < HELD_MS) return;
-        if (phrase.spoken / (phrase.last - phrase.first + 1) < SPEECH_SHARE) return;
+           half a second of silence is long, and is not a phrase. Kept a moment
+           though, short: if speech follows, it was its first word. */
+        const short = phrase.spoken * BLOCK_MS < MINIMUM_MS || phrase.held * BLOCK_MS < HELD_MS;
+        if (short || phrase.spoken / (phrase.last - phrase.first + 1) < SPEECH_SHARE) {
+            if (short && phrase.blocks.length * BLOCK_MS <= CARRY_MAX_MS && silentSince !== null) this.carry = { blocks: phrase.blocks, since: silentSince };
+            else this.ring = phrase.blocks.slice(-Math.ceil(PRE_ROLL_MS / BLOCK_MS));
+            return;
+        }
         this.onPhrase(phrase.blocks.slice(0, phrase.last + 1 + Math.ceil(TAIL_MS / BLOCK_MS)));
     }
+}
+
+/* THE DETECTOR AND THE SEGMENTER TOGETHER, as the page uses them: `feed(samples)` each block, gives its loudness.
+   While the room is being heard (its first second) the blocks wait; once the bar is set they are judged
+   against it, so a word said right after the mic opens is a phrase from its first block. */
+const WAIT_MAX = 4 * READY_AFTER;
+export function hearing({ onPhrase, onStart }) {
+    const detector = new Detector();
+    const segmenter = new Segmenter({ onPhrase, onStart });
+    let waiting = [];
+    let n = 0;
+    return {
+        detector, segmenter,
+        feed(samples) {
+            const rms = loudness(samples); const at = n++ * BLOCK_MS;
+            if (waiting === null) { segmenter.feed(detector.hear(rms), at, samples); return rms; }
+            detector.hear(rms);
+            waiting.push([rms, at, samples]); if (waiting.length > WAIT_MAX) waiting.shift();
+            if (detector.ready()) { const w = waiting; waiting = null; for (const [r, a, s] of w) segmenter.feed(detector.judge(r), a, s); }
+            return rms;
+        },
+    };
 }
 
 /* Blocks of samples in [-1, 1] -> a 16-bit mono WAV file, as bytes. */
