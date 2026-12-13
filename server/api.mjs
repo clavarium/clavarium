@@ -650,7 +650,14 @@ export async function handleApi(request, response, conversations, headers, resou
                 const targets = (Array.isArray(data.targets) ? data.targets : []).filter(sees).map((t) => ({ ...t, mine: m.may(assetOf(t), 'own'), grants: Object.fromEntries(Object.entries(t.grants ?? {}).filter(([who]) => who.startsWith('conversation:') && m.mayRead(who))) }));
                 const ids = new Set(targets.map((t) => t.id));
                 const given = Object.fromEntries(Object.entries(tethers.given() ?? {}).filter(([c]) => m.mayRead(`conversation:${c}`)).map(([c, v]) => [c, Array.isArray(v) ? v.filter((x) => ids.has(x?.id ?? x?.target ?? x)) : v]));
-                return send(200, { given, changes: 0, targets, approvals: [] }), true;
+                /* Its calls waiting (13-12): those it may decide, as POST /api/tether/decide says (access.mjs) -- it owns
+                   the conversation that asks, or the access it uses. Were never shown: a member's AI asked in vain. */
+                const byId = new Map((Array.isArray(data.targets) ? data.targets : []).map((t) => [t.id, t]));
+                /* The access's own asset, as the list above names it (a voice box: box:<id>, not access:<id>). */
+                const decides = (q) => { const agent = String(q?.agent?.id ?? ''); const t = q?.target?.id ? byId.get(q.target.id) : undefined; const a = t ? assetOf(t) : q?.target?.id ? (ownership?.assetOf('access', q.target.id) ?? '') : '';
+                    return (agent.startsWith('conversation:') && m.may(agent, 'own')) || (Boolean(a) && m.may(a, 'own')); };
+                const approvals = (Array.isArray(data.approvals) ? data.approvals : []).filter(decides).map((q) => { try { return { ...q, view: demandeView(q) }; } catch { return q; } });
+                return send(200, { given, changes: 0, targets, approvals }), true;
             }
             if (pathname === '/api/tether' && tethers) {
                 const r = await tethers.act('state', { agent: query.get('agent') ?? undefined }, '');
@@ -913,6 +920,17 @@ export async function handleApi(request, response, conversations, headers, resou
             /* A list deleted: what was given of it, and its owner, go with it -- the one that is gone, whatever named it. */
             if (body?.op === 'delete-list') { const now = new Set(binders.lists().map((l) => l.id)); for (const id of before) if (!now.has(id)) ownership?.removed(`list:${id}`); }
             return send(200, done), true;
+        }
+        /* REPORTS (13-12): the list where AIs note the bugs they meet -- on or off, or back to its default (on for the
+           beta and development channels). {} reads it. Its line in each conversation's guide follows. */
+        if (pathname === '/api/binder/reports' && binders) {
+            if (body?.on !== undefined) {
+                let now;
+                try { now = binders.setReports(body.on); } catch (error) { throw new Refusal(400, error.message); }
+                for (const c of conversations.list()) void guide?.changed?.(c.name).catch?.(() => {});
+                return send(200, now), true;
+            }
+            return send(200, binders.reportsSetting()), true;
         }
         /* Quick actions on a card: suggested from its content (suggest.mjs), done by the page. */
         if (pathname === '/api/binder/suggest' && binders) {

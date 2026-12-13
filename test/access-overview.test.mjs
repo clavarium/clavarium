@@ -103,5 +103,6 @@ test('one person alone (no accounts set): the page is drawn all the same -- its 
     assert.equal(r.status, 200);
     const j = await r.json();
     assert.equal(j.admin, true);
-    assert.deepEqual(j.things.map((x) => [x.id, x.owner]), [['conversation:garden', null]]);
+    /* (Reports, the list every AI notes bugs in, may be made by itself a minute after the start: binders.mjs.) */
+    assert.deepEqual(j.things.filter((x) => x.id !== 'list:reports').map((x) => [x.id, x.owner]), [['conversation:garden', null]]);
 });

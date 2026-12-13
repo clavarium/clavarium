@@ -25,13 +25,15 @@
  * staying "Échéance : ...". Binder keeps what it gave, so a restart says
  * nothing again; a due date or a lead moved says it again when its time comes.
  */
-import { mkdirSync, lstatSync, readFileSync, statSync, existsSync } from 'node:fs';
+import { mkdirSync, lstatSync, readFileSync, writeFileSync, statSync, existsSync } from 'node:fs';
 import { keeper } from 'clavarium-binder/host';
 
 export const FOLDER = '.binder';
 export const PUMP_MS = 1000;
 export const DUE_MS = 30_000;
 export const DUE_KIND = 'binder/due';
+export const REPORTS_TITLE = 'Reports';
+export const REPORTS_MS = 60_000;
 const AGENT = 'conversation:';
 /* What Binder writes that changes who holds a list. */
 const GRANTS_OPS = ['grant', 'create-list', 'new-list', 'delete-list', 'retype', 'archive-list'];
@@ -45,11 +47,13 @@ export class Binders {
     /* `conversations()`: the names of the conversations. `dockets`: Dockets (optional): a tool told.
        `team`: the operators (optional), each a person who may own a record. `alert({title, body, url})`:
        the owner's devices (optional), told of a card a person owns that came due. */
-    constructor({ dataDir, resources, conversations, dockets = null, team = null, alert = null, now = () => Date.now() }) {
-        this.#resources = resources; this.#conversations = conversations; this.#dockets = dockets; this.#team = team; this.#alert = alert;
+    constructor({ dataDir, resources, conversations, dockets = null, team = null, alert = null, about = () => '', reportsDefault = () => false, now = () => Date.now() }) {
+        this.#resources = resources; this.#conversations = conversations; this.#dockets = dockets; this.#team = team; this.#alert = alert; this.#about = about;
+        this.#reportsDefault = reportsDefault;
+        this.#reportsFile = `${dataDir}/binder/reports.json`;
         this.#state = `${dataDir}/binder/state.json`;
         this.#keeper = keeper(`${dataDir}/binder`, { sides: () => this.#sides(), now, people: () => this.people() });
-        this.#keeper.store.onChange((line) => { this.#changes++; this.#heard(line); if (GRANTS_OPS.includes(line?.op)) { try { this.grantsChanged(); } catch { /* brought in step at the next start */ } } });
+        this.#keeper.store.onChange((line) => { this.#changes++; this.#heard(line); this.#noteReport(line); if (GRANTS_OPS.includes(line?.op)) { try { this.grantsChanged(); } catch { /* brought in step at the next start */ } } });
     }
 
     /* Each conversation's folder, made when missing; one that is anything but a folder of its own is left out. */
@@ -100,7 +104,64 @@ export class Binders {
         if (line.op === 'move' && r.approved) for (const id of r.owners) this.#tell(id, `Approved in Binder: #${r.id} ${r.title}`);
     }
 
+    /* REPORTS (13-12): one list on every server where any AI notes a bug or a problem it met -- of Clavarium, a tool,
+       anything. Given "add" to every conversation: each adds, and sees only what it added; a person sees all, and an
+       API key given the list reads it from elsewhere (clavarium_binder_records). Made once; its id kept beside the
+       store, so a person may rename it. A record added by an AI gets a note: its tool and this server's version. */
+    /* ON OR OFF (13-12): by default on where this server follows the beta or the development channel, off on the
+       stable one; an administrator turns it on or off (Settings > Automatic > Binders). Off: the conversations'
+       "add" taken back, the list and its records kept. */
+    #about; #reportsFile; #reportsId = null; #reportsDefault;
+    #reportsKept() { try { return JSON.parse(readFileSync(this.#reportsFile, 'utf8')) ?? {}; } catch { return {}; } }
+    #reportsWrite(kept) { writeFileSync(this.#reportsFile, `${JSON.stringify(kept)}\n`); }
+    reportsSetting() {
+        const kept = this.#reportsKept();
+        /* Its default not known yet (the channel not read at the very start): on only if chosen so, and never taken back. */
+        let fallback = null;
+        try { fallback = Boolean(this.#reportsDefault()); } catch { fallback = null; }
+        return { on: typeof kept.on === 'boolean' ? kept.on : fallback === true, default: fallback, chosen: typeof kept.on === 'boolean', known: typeof kept.on === 'boolean' || fallback !== null, list: kept.id ?? null };
+    }
+    reportsOn() { return this.reportsSetting().on; }
+    /* `on`: true, false, or null (back to the default). */
+    setReports(on) {
+        if (on !== true && on !== false && on !== null) throw new Error('on: true, false or null');
+        const kept = this.#reportsKept();
+        if (on === null) delete kept.on; else kept.on = on;
+        this.#reportsWrite(kept);
+        this.reports();
+        return this.reportsSetting();
+    }
+    reports() {
+        const keeper = { id: 'person:keeper', kind: 'person', name: 'keeper' };
+        const kept = this.#reportsKept();
+        if (this.#reportsId === null) this.#reportsId = String(kept.id ?? '') || null;
+        let list = this.#reportsId ? this.#keeper.store.lists(keeper).find((l) => l.id === this.#reportsId) : undefined;
+        const setting = this.reportsSetting();
+        if (!setting.known) return null;
+        if (!setting.on) {
+            if (list) for (const [who, level] of Object.entries(list.grants ?? {})) if (who.startsWith(AGENT) && level === 'add') { try { this.#keeper.store.grant(list.id, who, null, keeper); } catch { /* the next turn */ } }
+            return null;
+        }
+        if (!list) {
+            list = this.#keeper.store.createList({ template: 'simple', title: REPORTS_TITLE }, keeper);
+            this.#reportsId = list.id;
+            this.#reportsWrite({ ...this.#reportsKept(), id: list.id });
+        }
+        if (list.archived) return list.id;
+        for (const name of this.#conversations()) if (list.grants?.[`${AGENT}${name}`] === undefined) { try { this.#keeper.store.grant(list.id, `${AGENT}${name}`, 'add', keeper); } catch { /* the next turn */ } }
+        return list.id;
+    }
+    #noteReport(line) {
+        if (line.op !== 'add' || !line.record || line.list !== this.#reportsId || line.by?.kind !== 'agent') return;
+        const name = String(line.by.id ?? '').startsWith(AGENT) ? String(line.by.id).slice(AGENT.length) : '';
+        let about = '';
+        try { about = String(this.#about(name) ?? ''); } catch { about = ''; }
+        try { this.#keeper.store.note(line.record, [`From ${name || line.by.id}`, about].filter(Boolean).join(' · '), { id: 'person:keeper', kind: 'person', name: 'keeper' }); } catch { /* left without */ }
+    }
+
     start() {
+        try { this.reports(); } catch { /* the next turn */ }
+        this.#timers.push(setInterval(() => { try { this.reports(); } catch { /* the next turn */ } }, REPORTS_MS));
         this.#timers.push(setInterval(() => { try { this.#keeper.pump(); } catch { /* the next turn */ } }, PUMP_MS));
         this.#timers.push(setInterval(() => { try { this.remind(); } catch { /* the next turn */ } }, DUE_MS));
         for (const t of this.#timers) t.unref?.();

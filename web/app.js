@@ -4324,6 +4324,11 @@
         };
         const actionsOf = (m) => (m.actions ?? []).filter(may).filter((id) => !(id === 'restart' && restartedAt && String(m.at ?? '') < restartedAt)).filter((id) => !(FIXED_GOES.has(id) && fixedAt && String(m.at ?? '') < fixedAt)).filter((id) => !(DEMANDE.test(id) && settled.has(id.slice(id.indexOf(':') + 1)))).filter((id) => !((id === 'signinlink' || id === 'signincode') && String(m.at ?? '') < signinAt))
             .map((id) => (id === 'seen' && seenAt && String(m.at ?? '') <= seenAt ? { id: 'seen-done', label: seenWords } : { id, label: label(id) }));
+        /* A MEMBER'S WORDS (13-12): the server marks them "[address, a member] ..." for the AI to know who speaks; shown
+           as its name above them, not as text written before what it said. */
+        const MEMBER_MARK = /^\[([^\]\n]{1,120}), a member\] ?/;
+        const unmark = (m) => { if (m.from !== 'person' || m.by) return m; const hit = MEMBER_MARK.exec(String(m.text ?? '')); return hit ? { ...m, text: String(m.text).slice(hit[0].length), by: { name: hit[1], kind: 'person' } } : m; };
+        data = { ...data, messages: data.messages.map(unmark) };
         return { ...data, messages: data.messages.map((m) => (m.from === 'system' ? { ...m, ...(m.event === 'signin-help' && SIGNIN_SAID[m.text] ? { text: uiSaid(SIGNIN_SAID[m.text], m.text) } : {}), actions: actionsOf(m), links: linksOf(m), ...(m.request && typeof m.request === 'object' ? { request: requestOf(m) } : {}) } : m)) };
     }
     /* ITS MACHINE, on the side of the detailed chat: as this page last knew it. */
@@ -4596,6 +4601,13 @@
         if (!got.ok) return;
         const s = got.data;
         if (document.activeElement !== $('binders-agent-lists')) $('binders-agent-lists').value = String(s.agentLists ?? '');
+        /* Reports (13-12): on by default on the beta and development channels. */
+        try {
+            const r = await post(`${API}/binder/reports`, {});
+            for (const b of $('binders-reports').children) b.setAttribute('aria-pressed', String((b.dataset.on === 'true') === (r.on === true)));
+            $('binders-reports-note').textContent = r.chosen ? uiSaid('set-reports-chosen', 'AIs note their bugs in « Reports »')
+                : uiSaid(r.default ? 'set-reports-default-on' : 'set-reports-default-off', r.default ? 'On by default on this channel' : 'Off by default on this channel');
+        } catch { /* an older server */ }
         for (const [id, on] of [['binders-agent-columns', s.agentColumns === true], ['binders-agent-fields', s.agentFields === true]]) {
             for (const b of $(id).children) b.setAttribute('aria-pressed', String((b.dataset.on === 'true') === on));
         }
@@ -4608,6 +4620,12 @@
         await paintBinderSettings();
     }
     $('binders-agent-lists').addEventListener('change', () => void saveBinderSetting({ agentLists: $('binders-agent-lists').value }));
+    for (const b of $('binders-reports').children) b.addEventListener('click', async () => {
+        $('binders-error').hidden = true;
+        try { await post(`${API}/binder/reports`, { on: b.dataset.on === 'true' }); $('binders-saved').textContent = 'Saved.'; setTimeout(() => { $('binders-saved').textContent = ''; }, 2500); }
+        catch (error) { $('binders-error').textContent = error.message; $('binders-error').hidden = false; }
+        await paintBinderSettings();
+    });
     for (const [id, key] of [['binders-agent-columns', 'agentColumns'], ['binders-agent-fields', 'agentFields']]) {
         for (const b of $(id).children) b.addEventListener('click', () => void saveBinderSetting({ [key]: b.dataset.on === 'true' }));
     }

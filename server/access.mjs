@@ -140,7 +140,10 @@ export const MEMBER_ROUTES = Object.freeze([
     ['GET', /^\/api\/boxes$/, () => []],
     ['GET', new RegExp(`^/api/boxes/${UUID}/wake$`), (h) => [{ asset: `box:${h[1]}`, letter: 'own' }]],
     ['POST', new RegExp(`^/api/boxes/${UUID}/(rename|place|zone|volume|revoke|reboot|alert|wifi-scan|wifi-join|wifi-known|wifi-forget|wake-mode|wake-erase|test-sound|test-mic|test-result)$`), (h) => [{ asset: `box:${h[1]}`, letter: 'own' }]],
-    ['POST', new RegExp(`^/api/boxes/${UUID}/move$`), (h, b) => [{ asset: `box:${h[1]}`, letter: 'own' }, ...(b?.conversation ? [{ asset: conv(String(b.conversation)), letter: 'w' }] : [])], true],
+    /* Moved to a conversation (w on it) or to a room (13-12: w there, as posting in it; was checked as a conversation
+       named room:<id>, and always refused). */
+    ['POST', new RegExp(`^/api/boxes/${UUID}/move$`), (h, b) => { const to = String(b?.conversation ?? ''); return [{ asset: `box:${h[1]}`, letter: 'own' },
+        ...(!to ? [] : /^room:[0-9a-f-]{36}$/.test(to) ? [{ asset: to, letter: 'w' }] : [{ asset: conv(to), letter: 'w' }])]; }, true],
     /* LISTS, by Binder's own route: each op on the list it acts on (found as the store finds it), and the
        conversations a card's owners name (a card given to a conversation tells it: w on it). */
     ['POST', /^\/api\/binder$/, (h, b, ctx) => binderTargets(String(b?.op ?? ''), b?.args && typeof b.args === 'object' ? b.args : {}, ctx), true],
