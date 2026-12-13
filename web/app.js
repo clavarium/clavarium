@@ -4324,6 +4324,11 @@
         };
         const actionsOf = (m) => (m.actions ?? []).filter(may).filter((id) => !(id === 'restart' && restartedAt && String(m.at ?? '') < restartedAt)).filter((id) => !(FIXED_GOES.has(id) && fixedAt && String(m.at ?? '') < fixedAt)).filter((id) => !(DEMANDE.test(id) && settled.has(id.slice(id.indexOf(':') + 1)))).filter((id) => !((id === 'signinlink' || id === 'signincode') && String(m.at ?? '') < signinAt))
             .map((id) => (id === 'seen' && seenAt && String(m.at ?? '') <= seenAt ? { id: 'seen-done', label: seenWords } : { id, label: label(id) }));
+        /* A MEMBER'S WORDS (13-12): the server marks them "[address, a member] ..." for the AI to know who speaks; shown
+           as its name above them, not as text written before what it said. */
+        const MEMBER_MARK = /^\[([^\]\n]{1,120}), a member\] ?/;
+        const unmark = (m) => { if (m.from !== 'person' || m.by) return m; const hit = MEMBER_MARK.exec(String(m.text ?? '')); return hit ? { ...m, text: String(m.text).slice(hit[0].length), by: { name: hit[1], kind: 'person' } } : m; };
+        data = { ...data, messages: data.messages.map(unmark) };
         return { ...data, messages: data.messages.map((m) => (m.from === 'system' ? { ...m, ...(m.event === 'signin-help' && SIGNIN_SAID[m.text] ? { text: uiSaid(SIGNIN_SAID[m.text], m.text) } : {}), actions: actionsOf(m), links: linksOf(m), ...(m.request && typeof m.request === 'object' ? { request: requestOf(m) } : {}) } : m)) };
     }
     /* ITS MACHINE, on the side of the detailed chat: as this page last knew it. */
