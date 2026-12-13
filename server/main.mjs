@@ -639,7 +639,8 @@ export async function startHome({ port, host, dataDir, mntDir = dataDir, gitRese
        its machine at a start and when a setting changes. `talk` and
        `wakeups` are made below; only asked once the server runs. */
     const guide = new Guide({ store: new Store(`${dataDir}/guide.json`), vms, conversations: all, resources: folders, secrets, toolbox, tools,
-        chat: (name) => Boolean(talk?.brief(name)), say: (name, line) => wakeups.say(name, line), reread: () => talk?.rereadCommand() ?? null });
+        chat: (name) => Boolean(talk?.brief(name)), say: (name, line) => wakeups.say(name, line), reread: () => talk?.rereadCommand() ?? null,
+        reports: () => { try { return binders.reportsOn(); } catch { return false; } } });
     /* THE TYPES OF ASSET, declared once (assettypes.mjs), then the old owners and groups taken in, once. */
     const assetTypes = declareCoreTypes(ownership, { conversations: all, resources: folders, secrets, people, grants, guide: () => guide,
         tethers: () => { try { return tethers; } catch { return null; } }, boxes: () => { try { return boxes; } catch { return null; } },
@@ -738,6 +739,10 @@ export async function startHome({ port, host, dataDir, mntDir = dataDir, gitRese
     const docketTimer = dockets.start(wakeEveryMs);
     /* Lists kept with the tools, held here: see binders.mjs. */
     const binders = new Binders({ dataDir, resources: folders, conversations: () => all.list().map((c) => c.name), dockets, team,
+        about: (name) => { const c = all.list().find((x) => x.name === name); return [c?.tool ? `tool ${c.tool}` : '', `Clavarium ${BEAT_VERSION}`].filter(Boolean).join(' · '); },
+        /* Reports on by default on the beta and development channels (updates.mjs); a server from a working tree: on. */
+        /* (Before the updates are made, at the very start: it throws, and nothing is decided until the next turn.) */
+        reportsDefault: () => { const u = updates.about(); return u?.installed === false || ['beta', 'next'].includes(u?.channel); },
         alert: (message) => alerts.tell({ ...message, title: `${instance.name()}: ${message.title}` }) });
     const stopBinders = binders.start();
     /* Who holds each list (its conversations, its API keys): in the one table too, brought in step now and after each

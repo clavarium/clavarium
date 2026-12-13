@@ -4596,6 +4596,13 @@
         if (!got.ok) return;
         const s = got.data;
         if (document.activeElement !== $('binders-agent-lists')) $('binders-agent-lists').value = String(s.agentLists ?? '');
+        /* Reports (13-12): on by default on the beta and development channels. */
+        try {
+            const r = await post(`${API}/binder/reports`, {});
+            $('binders-reports').checked = r.on === true;
+            $('binders-reports-note').textContent = r.chosen ? uiSaid('set-reports-chosen', 'AIs note their bugs in « Reports »')
+                : uiSaid(r.default ? 'set-reports-default-on' : 'set-reports-default-off', r.default ? 'On by default on this channel' : 'Off by default on this channel');
+        } catch { /* an older server */ }
         for (const [id, on] of [['binders-agent-columns', s.agentColumns === true], ['binders-agent-fields', s.agentFields === true]]) {
             for (const b of $(id).children) b.setAttribute('aria-pressed', String((b.dataset.on === 'true') === on));
         }
@@ -4608,6 +4615,12 @@
         await paintBinderSettings();
     }
     $('binders-agent-lists').addEventListener('change', () => void saveBinderSetting({ agentLists: $('binders-agent-lists').value }));
+    $('binders-reports').addEventListener('change', async () => {
+        $('binders-error').hidden = true;
+        try { await post(`${API}/binder/reports`, { on: $('binders-reports').checked }); $('binders-saved').textContent = 'Saved.'; setTimeout(() => { $('binders-saved').textContent = ''; }, 2500); }
+        catch (error) { $('binders-error').textContent = error.message; $('binders-error').hidden = false; }
+        await paintBinderSettings();
+    });
     for (const [id, key] of [['binders-agent-columns', 'agentColumns'], ['binders-agent-fields', 'agentFields']]) {
         for (const b of $(id).children) b.addEventListener('click', () => void saveBinderSetting({ [key]: b.dataset.on === 'true' }));
     }

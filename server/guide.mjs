@@ -107,7 +107,7 @@ const list = (items) => items.join(', ');
 /* THE PART OF ONE CONVERSATION, from its facts:
    { name, tool, workKept, resources: [{ name, access, type, origin }], chat, online, secrets: [names], lines, reread }
    `reread`: the command that reads the end of its chat after a restart (the owner's choice, talk.mjs). */
-export function ownText({ name, tool, shared, workKept, resources = [], chat, online, secrets = [], lines = [], reread, ownTools = false }) {
+export function ownText({ name, tool, shared, workKept, resources = [], chat, online, secrets = [], lines = [], reread, ownTools = false, reports = false }) {
     const out = [`# This conversation: ${plain(name, 40)}`, ''];
     if (tool) out.push(`- Tool running here: ${plain(tool, 40)}.`);
     /* #221: in a shared machine, its own user without sudo -- not what /tools/CLAVARIUM.md says of a machine of its own. */
@@ -139,11 +139,15 @@ export function ownText({ name, tool, shared, workKept, resources = [], chat, on
     if (chat) out.push('- What wakes you (a file arrived, the clock, a call) waits in your docket: when told "run docket", run it, do each, then docket done ID or docket failed ID "why". To be reminded later: docket remind --at "2026-10-23 09:00" (or --in 2h, --cron "0 9 * * 1") "what for". docket --help says all.');
     /* Its lists (binders.mjs): kept on the server, asked for through .binder; a person approves. */
     out.push('- Lists kept with the person (batches, tasks, customers, people...; "classeur", "fiches" in French): the binder command, in your terminal, not an MCP tool. binder shows those you were given; binder new TEMPLATE "name" makes one (templates: simple, people, customers, development, batches, priorities, roadmap); add, note, attach, move cards; a gate waits for the person\'s tick. binder --help says all.');
+    /* Reports (binders.mjs, 13-12): any bug or problem it meets, noted where a person and a maintainer read them all. */
+    if (reports) out.push('- A bug or a problem met (in Clavarium, a tool, anything)? Note it: binder add Reports "what" --description "where, what you did, what happened". You see only your own there.');
     /* Its binder of batches is shown beside the chat (web/app.js): the person ticks there. */
     if (chat) out.push('- When you work in batches: keep them in a binder of batches, shown beside the chat. None yet: make it once (binder new batches; MCP: new-list, template batches). Then one card each (binder add Batches "title"), kept up to date; start only those the person ticked.');
     /* Clavarium's tools only (06-12, the default): its tool's own that do the same are turned off where it allows it
        (config/launch/own-tools.mjs); said here too, for what cannot be turned off. */
     if (ownTools) out.push(`- ${OWN_RULE}`);
+    /* A long task never blocks the chat (13-12): handed to a helper where the tool has one. */
+    if (chat) out.push('- A long task (tests, a build, a long search)? Hand it to a helper agent or a background job if your tool has one, and stay free to answer in the chat; check on it, and say where it stands.');
     /* Fewer asks for the person (13-12): a while of autonomy, or several asks at once (Accept all). */
     if (chat) out.push('- Several actions to approve in a row (sorting mail, a series of edits)? Offer once a while of autonomy instead of one ask each: tether lease (why, minutes, about how many actions, the lines); the person ticks, shortens or refuses. A few separate actions? Send them at the same time (parallel calls, or commands with & then wait), not one after the other: the person approves them all in one tap.');
     /* Requests to the AI on its pages (06-12, #453): Annotepage, its own conversation's only (tethers.mjs REQUESTS). */
@@ -212,12 +216,12 @@ const firstLine = (text) => String(text ?? '').trim().split('\n').filter(Boolean
 const sha = (text) => createHash('sha256').update(text, 'utf8').digest('hex');
 
 export class Guide {
-    #store; #vms; #conversations; #resources; #secrets; #toolbox; #tools; #chat; #say; #reread; #written = new Map(); #pointed = new Set();
+    #store; #vms; #conversations; #resources; #secrets; #toolbox; #tools; #chat; #say; #reread; #reports; #written = new Map(); #pointed = new Set();
 
     /* `chat(name)`: is its chat on. `say(name, line)`: types a line in its terminal (wakeups.mjs). */
     /* `reread()`: the command its tool runs after a restart to read the end of its chat. */
-    constructor({ store, vms, conversations, resources, secrets = null, toolbox = null, tools = [], chat = () => false, say = async () => false, reread = () => null }) {
-        this.#reread = reread;
+    constructor({ store, vms, conversations, resources, secrets = null, toolbox = null, tools = [], chat = () => false, say = async () => false, reread = () => null, reports = () => false }) {
+        this.#reread = reread; this.#reports = reports;
         this.#store = store; this.#vms = vms; this.#conversations = conversations; this.#resources = resources; this.#secrets = secrets;
         this.#toolbox = toolbox; this.#tools = tools; this.#chat = chat; this.#say = say;
     }
@@ -239,7 +243,7 @@ export class Guide {
             const type = this.#resources.get(r.name)?.type ?? 'folder';
             return { name: r.name, access: r.access, type, origin: type === 'git' && this.#resources.hasOrigin?.(r.name) ? originFolder(r.name) : undefined };
         });
-        return ownText({ name, tool: this.#tool(c)?.label ?? c.tool, shared: this.#vms.shared?.(name) === true, workKept: c.work === 'kept', resources, chat: Boolean(this.#chat(name)), online: c.offline !== true, secrets: (this.#secrets?.given ?? this.#secrets?.of)?.call(this.#secrets, name) ?? [], lines: this.lines(name), reread: this.#reread(), ownTools: Boolean(this.#tool(c)?.instructions) && c.otherTools !== true });
+        return ownText({ name, tool: this.#tool(c)?.label ?? c.tool, shared: this.#vms.shared?.(name) === true, workKept: c.work === 'kept', resources, chat: Boolean(this.#chat(name)), online: c.offline !== true, secrets: (this.#secrets?.given ?? this.#secrets?.of)?.call(this.#secrets, name) ?? [], lines: this.lines(name), reread: this.#reread(), reports: Boolean(this.#reports()), ownTools: Boolean(this.#tool(c)?.instructions) && c.otherTools !== true });
     }
 
     /* What the page shows: the exact texts, where each is, and the line in the tool's own file. */
