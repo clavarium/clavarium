@@ -650,7 +650,12 @@ export async function handleApi(request, response, conversations, headers, resou
                 const targets = (Array.isArray(data.targets) ? data.targets : []).filter(sees).map((t) => ({ ...t, mine: m.may(assetOf(t), 'own'), grants: Object.fromEntries(Object.entries(t.grants ?? {}).filter(([who]) => who.startsWith('conversation:') && m.mayRead(who))) }));
                 const ids = new Set(targets.map((t) => t.id));
                 const given = Object.fromEntries(Object.entries(tethers.given() ?? {}).filter(([c]) => m.mayRead(`conversation:${c}`)).map(([c, v]) => [c, Array.isArray(v) ? v.filter((x) => ids.has(x?.id ?? x?.target ?? x)) : v]));
-                return send(200, { given, changes: 0, targets, approvals: [] }), true;
+                /* Its calls waiting (13-12): those it may decide, as POST /api/tether/decide says (access.mjs) -- it owns
+                   the conversation that asks, or the access it uses. Were never shown: a member's AI asked in vain. */
+                const decides = (q) => { const agent = String(q?.agent?.id ?? ''); const a = q?.target?.id ? (ownership?.assetOf('access', q.target.id) ?? '') : '';
+                    return (agent.startsWith('conversation:') && m.may(agent, 'own')) || (Boolean(a) && m.may(a, 'own')); };
+                const approvals = (Array.isArray(data.approvals) ? data.approvals : []).filter(decides).map((q) => { try { return { ...q, view: demandeView(q) }; } catch { return q; } });
+                return send(200, { given, changes: 0, targets, approvals }), true;
             }
             if (pathname === '/api/tether' && tethers) {
                 const r = await tethers.act('state', { agent: query.get('agent') ?? undefined }, '');
