@@ -172,3 +172,25 @@ test('suggestions: keys by their names, a choice for each slot not set, the back
     const full = new Dictation({ file: memory({ on: true, main: BACKUP, backup: MAIN }), secret: (n) => SECRETS[n], names: () => names, fetcher, lookup: PUBLIC });
     assert.deepEqual((await full.suggestions()).suggestions, []);
 });
+
+test('#511: each speech-to-text request is timed in the server log (engine, audio length and size, time to answer, size of the text): nothing of what was said', async () => {
+    let now = 5_000_000;
+    const lines = [];
+    const plan = { [MAIN.url]: ['unreachable', 200], [BACKUP.url]: [200] };
+    const { fetcher } = web(plan);
+    const slow = async (url, init) => { now += url.includes('mistral') ? 640 : 1230; return fetcher(url, init); };
+    const d = new Dictation({ file: memory({ on: true, main: MAIN, backup: BACKUP }), secret: (n) => SECRETS[n], lookup: PUBLIC, fetcher: slow, now: () => now, log: (l) => lines.push(l) });
+    const long = wavOf(16000 * 3);   /* 3 s of audio */
+    assert.equal(await d.transcribe(long, 'fr-FR'), 'from the backup');
+    assert.deepEqual(lines, [
+        'voice: ovh whisper-large-v3-turbo: 3.0 s of audio, 94 KB, failed after 1230 ms (unreachable)',
+        'voice: mistral voxtral-mini-latest: 3.0 s of audio, 94 KB, answered in 640 ms, 15 chars',
+    ]);
+    lines.length = 0; now += MAIN_RETRY_MS + 1;
+    assert.equal(await d.transcribe(long), 'from the main');
+    assert.deepEqual(lines, ['voice: ovh whisper-large-v3-turbo: 3.0 s of audio, 94 KB, answered in 1230 ms, 13 chars']);
+    assert.ok(!lines.join('').includes('from the'), 'the words said are never logged');
+    /* No engine set: no line (nothing asked). */
+    const none = []; await new Dictation({ log: (l) => none.push(l) }).transcribe(long).catch(() => {});
+    assert.deepEqual(none, []);
+});

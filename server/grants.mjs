@@ -47,7 +47,10 @@
  * Its binder lists (07-11) are not lines here: Binder keeps who was given a
  * list on the list itself, for a key as for a conversation (apikeys.mjs).
  *
- * No groups, no inheritance. One rule sits on top, in the door: whoever was
+ * Groups of people are subjects too ("group:<name>", #431); an asset's OWNER and
+ * ACCESS GROUP are kept in ownership.mjs, which also holds the one decision,
+ * may(): the owner is never a line here. Rights only add: no deny line.
+ * No inheritance. One rule sits on top, in the door: whoever was
  * given a conversation, its terminal or its chat, sees the files of that
  * conversation -- where its tool works, and what is attached to it (a file
  * the tool shows in its chat is opened from there).
@@ -64,11 +67,11 @@
  */
 import { Refusal } from './conversations.mjs';
 
-export const RIGHTS = Object.freeze({ conversation: 'rwxm', folder: 'rw', mailbox: 'r', git: 'rw', secret: 'x', server: 'rw', room: 'rwm', box: 'rw' });
+export const RIGHTS = Object.freeze({ conversation: 'rwxm', folder: 'rw', mailbox: 'r', git: 'rw', secret: 'x', server: 'rw', room: 'rwm', box: 'rw', access: 'x', machine: 'x', list: 'rw' });
 /* What each of the server's own assets takes: its state and its jobs are read, rooms are made. */
 const SERVER_RIGHTS = Object.freeze({ 'server:status': 'r', 'server:jobs': 'r', 'server:rooms': 'w', 'server:diagnostics': 'r' });
 const SUBJECT = /^(conversation:[a-z]([a-z0-9-]{0,30}[a-z0-9])?|group:[a-z][a-z0-9-]{0,31}|(pairing|apikey):[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|person:[a-z0-9._+-]{1,64}@([a-z0-9-]{1,63}\.)+[a-z]{2,24})$/;
-const ASSET = /^(conversation|folder|mailbox|git):[a-z]([a-z0-9-]{0,30}[a-z0-9])?$|^secret:[A-Z][A-Z0-9_]{0,39}$|^server:(status|jobs|rooms|diagnostics)$|^(room|box):[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const ASSET = /^(conversation|folder|mailbox|git):[a-z]([a-z0-9-]{0,30}[a-z0-9])?$|^secret:[A-Z][A-Z0-9_]{0,39}$|^server:(status|jobs|rooms|diagnostics)$|^(room|box):[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$|^(access|list):[a-z0-9]([a-z0-9-]{0,62}[a-z0-9])?$|^machine:[a-z]([a-z0-9-]{0,30}[a-z0-9])?$/;
 
 export const typeOf = (asset) => String(asset).split(':')[0];
 export const nameOf = (asset) => String(asset).slice(String(asset).indexOf(':') + 1);
@@ -114,17 +117,23 @@ export class Grants {
         /* A secret is handed to a conversation, never to a device: a device
            would be a way to read it. */
         if (typeOf(asset) === 'secret' && !/^(conversation|person|group):/.test(subject)) throw new Refusal(400, 'A secret is handed to a conversation (or given to a member or a group, to hand to their own), never shared with a device.');
-        /* A MEMBER (person:, people.mjs, #419) is given conversations only, in this version: its chat, its terminal. */
-        /* A MEMBER (person:, #419) is given conversations, and folders (#431: to read or write their files). */
-        if (subject.startsWith('person:') && !['conversation', 'folder', 'secret'].includes(typeOf(asset))) throw new Refusal(400, 'A member is given conversations, folders and keys only.');
-        /* A GROUP of people (#431 step 3): given conversations, as a member is; each of its people has them. */
-        if (subject.startsWith('group:') && !['conversation', 'folder', 'secret'].includes(typeOf(asset))) throw new Refusal(400, 'A group is given conversations, folders and keys only.');
+        /* A MEMBER (person:, #419) or a GROUP of people (#431): no list of types of its own any more (08-12, the
+           transverse access): what a type takes is said by the type (ownership.mjs, assettypes.mjs). What stays here
+           are the rules of safety -- no secret to a device, "m" to an API key only, never "x" to an API key -- and
+           the API key's own perimeter (the state of the server, rooms and boxes are an API key's only). */
         if (typeOf(asset) === 'conversation' && !subject.startsWith('pairing:') && !subject.startsWith('apikey:') && !subject.startsWith('person:') && !subject.startsWith('group:')) throw new Refusal(400, 'A conversation is shared with a device or an API key, not with another conversation.');
         /* The state of the server is given to an API key only; an API key is given only that, and
            conversations one by one -- their chat, to read or to write in, never their terminal. */
         if (typeOf(asset) === 'server' && !subject.startsWith('apikey:')) throw new Refusal(400, 'The state of the server is given to an API key only.');
-        if (['room', 'box'].includes(typeOf(asset)) && !subject.startsWith('apikey:')) throw new Refusal(400, 'A room or a voice box is given to an API key only.');
-        if (subject.startsWith('apikey:') && !['server', 'conversation', 'room', 'box'].includes(typeOf(asset))) throw new Refusal(400, 'An API key is given the state of the server, conversations, rooms and voice boxes, nothing else.');
+        /* A voice box to a person or a group too (#431 step 2b: who may make it speak); a room to an API key only. */
+        /* A room to a person or a group too (#431 step 4: its thread read, posted in); never to a device or a conversation. */
+        if (typeOf(asset) === 'room' && !/^(apikey|person|group):/.test(subject)) throw new Refusal(400, 'A room or a voice box is given to an API key only.');
+        if (typeOf(asset) === 'box' && !/^(apikey|person|group):/.test(subject)) throw new Refusal(400, 'A room or a voice box is given to an API key only.');
+        /* A Tether access, a shared machine: to a member or a group only (who may give it, put a conversation on it). */
+        if (['access', 'machine'].includes(typeOf(asset)) && !/^(person|group):/.test(subject)) throw new Refusal(400, 'An access or a shared machine is given here to a member or a group only.');
+        /* A list: to a member or a group, and to a conversation or an API key (its lines kept by Binder too, #431). */
+        if (typeOf(asset) === 'list' && !/^(person|group|conversation|apikey):/.test(subject)) throw new Refusal(400, 'A list is given to a member, a group, a conversation or an API key.');
+        if (subject.startsWith('apikey:') && !['server', 'conversation', 'room', 'box', 'list'].includes(typeOf(asset))) throw new Refusal(400, 'An API key is given the state of the server, conversations, rooms, voice boxes and lists, nothing else.');
         if (clean.includes('m') && !subject.startsWith('apikey:')) throw new Refusal(400, 'Acting on a conversation, managing a room: given to an API key only.');
         if (subject.startsWith('apikey:') && clean.includes('x')) throw new Refusal(400, 'An API key reads a conversation or talks in it, never uses its terminal.');
         this.#store.put({ name: this.#key(subject, asset), subject, asset, rights: clean });
@@ -150,4 +159,6 @@ export class Grants {
     subjects(prefix) { return [...new Set(this.#store.all().map((g) => g.subject).filter((s) => s.startsWith(prefix)))]; }
     forgetSubject(subject) { for (const g of this.#store.all()) if (g.subject === subject) this.#store.remove(g.name); }
     forgetAsset(asset) { for (const g of this.#store.all()) if (g.asset === asset) this.#store.remove(g.name); }
+    /* The assets of one type that have a line. */
+    assets(type) { return [...new Set(this.#store.all().map((g) => g.asset).filter((a) => typeOf(a) === type))]; }
 }

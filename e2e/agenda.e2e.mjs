@@ -78,6 +78,14 @@ test('a calendar asset shows its agenda: its week, an event opened, next week an
     await me.until('no today there', async () => (await agenda.locator('.ag-day[data-today]').count()) === 0);
     await page.locator('#assets-detail .ag-bar button').nth(1).click();
     await me.until('this week again', async () => (await agenda.locator('.ag-day[data-today]').count()) === 1);
+    /* A date to go to (08-12): the week line is a button; its calendar's day chosen, that week is read */
+    assert.match(await agenda.locator('.ag-range-go').innerText(), /📅/);
+    assert.equal(await agenda.locator('.ag-range-go').getAttribute('type'), 'button');
+    const before = reads.length;
+    await agenda.locator('.ag-date').evaluate((d) => { d.value = '2031-03-10'; d.dispatchEvent(new Event('change', { bubbles: true })); });
+    await me.until('that week read and shown', async () => reads.length > before && /Mar 10/.test(await agenda.locator('.ag-range').innerText()));
+    await page.locator('#assets-detail .ag-bar button').nth(1).click();
+    await me.until('this week again, by Today', async () => (await agenda.locator('.ag-day[data-today]').count()) === 1);
 
     /* A phone, light: the same, nothing wider than the screen. */
     await page.evaluate(() => localStorage.setItem('clavarium-theme', 'light'));
@@ -149,6 +157,10 @@ test('a calendar with long names: nothing wider than its panel, on a tablet and 
         await shot(page, `agenda-long-${w}`);
         const wide = await page.evaluate(() => { const out = []; for (let n = document.querySelector('#assets-detail .ag-bar'); n && n !== document.body; n = n.parentElement) if (n.scrollWidth > n.clientWidth + 1) out.push(`${n.id || n.className} ${n.scrollWidth}>${n.clientWidth}`); return out; });
         assert.deepEqual(wide, [], `${w}: wider than its box`);
+        /* ‹ Today › on one line, together (08-12) */
+        const navBox = await page.locator('#assets-detail .ag-nav').boundingBox(); const btns = await page.locator('#assets-detail .ag-nav button').all();
+        const ys = await Promise.all(btns.map(async (x) => Math.round((await x.boundingBox()).y)));
+        assert.ok(ys.every((y) => Math.abs(y - ys[0]) <= 1) && navBox.height < 50, `‹ Today › on one line (${ys.join(',')})`);
         for (const x of await page.locator('#assets-detail .ag-bar > :not([hidden])').all()) { const r = await x.boundingBox(); assert.ok(r.x >= 0 && r.x + r.width <= w + 1, `${w}: all in sight`); }
         assert.deepEqual((await pick.locator('option').allInnerTexts()).map((x) => x.includes(me0)), [false, false, true], 'another\'s address only');
     }

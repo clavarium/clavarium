@@ -35,6 +35,49 @@ export const ROLES = Object.freeze(['admin', 'member']);
 export const PEOPLE_LISTS = 1;
 const low = (e) => String(e ?? '').trim().toLowerCase();
 
+/* A MEMBER'S ROOM (#419), one rule wherever it is counted (a new conversation, a resize, a conversation given to it):
+   a memory of 0 is no room at all; a disk or cores of 0, no limit of their own. `used`: what it holds already, the
+   conversation counted left out. Null when it fits; else { none } or what goes past it. */
+export function roomOver(quota, used, want) {
+    if (!(Number(quota?.mb) > 0)) return { none: true };
+    for (const [k, what, unit] of [['mb', 'memory', 'MB'], ['diskGb', 'disk', 'GB'], ['cpus', 'cores', '']]) {
+        if (quota[k] > 0 && Number(used[k] ?? 0) + Number(want[k] ?? 0) > quota[k]) return { k, what, unit, left: quota[k] - Number(used[k] ?? 0), of: quota[k], want: Number(want[k] ?? 0) };
+    }
+    return null;
+}
+
+const KEYS = [['mb', 'memory', 'MB'], ['diskGb', 'disk', 'GB'], ['cpus', 'cores', '']];
+/* WHAT IS PAST A ROOM (#509: a room lowered, or its whole work folders counted now): each part used beyond what was
+   given, for the pages -- [{ k, what, unit, used, of }]; none without a room. */
+export function overRoom(quota, used) {
+    if (!(Number(quota?.mb) > 0)) return [];
+    return KEYS.filter(([k]) => quota[k] > 0 && Number(used?.[k] ?? 0) > quota[k]).map(([k, what, unit]) => ({ k, what, unit, used: Number(used[k]), of: quota[k] }));
+}
+/* A THING OF A MEMBER'S CHANGED, from `was` to `want` ({ mb, diskGb, cpus }), the others of its own taking `others`:
+   refused only when something GROWS -- and then when it does not fit, or when the member is past its room already
+   (`past`: nothing grows until it is back under). Smaller, or the same, always passes: past its room, it keeps
+   working. A new thing: `was` all zero. No room at all: only smaller. */
+export function growOver(quota, others, was, want) {
+    const grows = KEYS.some(([k]) => Number(want?.[k] ?? 0) > Number(was?.[k] ?? 0));
+    if (!grows) return null;
+    if (!(Number(quota?.mb) > 0)) return { none: true };
+    const now = Object.fromEntries(KEYS.map(([k]) => [k, Number(others?.[k] ?? 0) + Number(was?.[k] ?? 0)]));
+    const past = overRoom(quota, now)[0];
+    if (past) return { k: past.k, what: past.what, unit: past.unit, left: past.of - past.used, of: past.of, used: past.used, want: Number(want[past.k] ?? 0), past: true };
+    return roomOver(quota, others, want);
+}
+/* Its refusal, in words. */
+export function roomRefusal(over) {
+    const u = over.unit ? ` ${over.unit}` : '';
+    if (over.past) return `You are past your room: ${over.used}${u} of ${over.what} used of your ${over.of}${u}. Nothing can grow until you are back under it: make something smaller, or ask an administrator for more.`;
+    return `Not enough ${over.what} left: ${Math.max(0, over.left)}${u} of your ${over.of}${u}, this needs ${over.want}${u}.`;
+}
+/* What a member's own conversations take together: memory, cores, and disk -- its machine's and its kept work
+   folder's WHOLE size (`workGb`, conversations.mjs). */
+export function roomUsed(list, workGb = () => 0) {
+    return list.reduce((n, c) => ({ mb: n.mb + (c.memoryMb ?? 0), diskGb: n.diskGb + (c.diskGb ?? 0) + (workGb(c) ?? 0), cpus: n.cpus + (c.cpus ?? 1) }), { mb: 0, diskGb: 0, cpus: 0 });
+}
+
 export class People {
     #path; #lists = null; #damaged = false; #accounts; #tell; #install; #changed = () => {};
     /* `accounts()`: every account there is, enabled or not ([{ email, enabled }], operators.mjs).
@@ -87,6 +130,9 @@ export class People {
         if (this.#lists === null) return 'admin';
         return this.#lists.admins.includes(e) && !this.#lists.members.includes(e) ? 'admin' : 'member';
     }
+    /* Every address the lists name, administrators and members (none before the first member): an account the host
+       has not listed yet at a start is still known by them (ownership.mjs, its import). */
+    known() { return this.#lists ? [...new Set([...this.#lists.admins, ...this.#lists.members])] : []; }
     /* The enabled administrators. */
     admins() { const out = new Set([...this.#leaving()].map(low)); return this.#all().filter((a) => a.enabled && !out.has(a.email) && this.roleOf(a.email) === 'admin').map((a) => a.email); }
     /* Whether taking `email` out of the administrators (made a member, disabled, removed, locked out) leaves none. */

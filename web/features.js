@@ -383,6 +383,13 @@
             const lb = el('span', 'ft-lbl', esc(w('features-share-t', 'Help improve Clavarium by sharing anonymous usage information'))); lb.id = 'ft-share-lbl';
             const see = btn(esc(w('features-share-see', 'See what is sent')), 'as-link', () => { S.seeSent = !S.seeSent; render(); }); see.setAttribute('aria-expanded', String(S.seeSent)); see.setAttribute('aria-controls', 'ft-sent');
             line.append(sw, lb, see); host.append(line);
+            /* Annotepage's own anonymous statistics (« ✨ Ask the AI » on a page, #453): on as it ships them, the owner's switch. */
+            const ap = el('div', 'ft-share');
+            const asw = btn('', 'ft-sw', async () => { const now = asw.getAttribute('aria-checked') !== 'true'; asw.setAttribute('aria-checked', String(now)); try { await env.post(`${env.API}/annotepage/settings`, { statistics: now }); } catch { asw.setAttribute('aria-checked', String(!now)); } });
+            asw.setAttribute('role', 'switch'); asw.setAttribute('aria-checked', 'true'); asw.setAttribute('aria-labelledby', 'ft-ap-lbl');
+            const alb = el('span', 'ft-lbl', esc(w('features-annotepage-t', 'Send Annotepage\'s anonymous statistics (totals only, once a day)'))); alb.id = 'ft-ap-lbl';
+            ap.append(asw, alb); host.append(ap);
+            void fetch(`${env.API}/annotepage/settings`).then((r) => (r.ok ? r.json() : null)).then((j) => { if (j) asw.setAttribute('aria-checked', String(j.statistics !== false)); else ap.remove(); }).catch(() => ap.remove());
             if (S.seeSent) {
                 const c = S.data?.counts ?? {};
                 const pre = el('pre', 'ft-sent', esc(JSON.stringify({ day: new Date().toISOString().slice(0, 10), counts: { 'features.ready': c.ready ?? 0, 'features.total': c.total ?? 0 } }, null, 2)));

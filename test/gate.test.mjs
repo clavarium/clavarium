@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import WebSocket from 'ws';
@@ -27,6 +27,8 @@ test('behind the edge, the origin is compared with the declared public address, 
 
 test('a real server behind the edge: pages, API and terminal all refuse whoever is not an operator', async (t) => {
     const dir = mkdtempSync(join(tmpdir(), 'clv-gate-'));
+    /* (A conversation there: the one decision opens a terminal only on something that exists.) */
+    writeFileSync(join(dir, 'conversations.json'), JSON.stringify([{ name: 'demo', tool: 'shell', memoryMb: 512, phase: 'ready' }]));
     const server = await startHome({ port: 0, host: ['true'], dataDir: dir, operators: ['owner@example.com'], publicOrigin: 'https://clav.example.com' });
     t.after(() => { server.close(); rmSync(dir, { recursive: true, force: true }); });
     const base = `http://127.0.0.1:${server.address().port}`;

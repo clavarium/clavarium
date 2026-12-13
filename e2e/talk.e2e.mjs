@@ -336,3 +336,21 @@ test('the chat screen: parley installed by the server from /tools, the tool asks
     assert.equal(await device.page.locator('#chat-off').isVisible(), false);
     assert.deepEqual([me.errors, pocket.errors, device.errors, typing.errors], [[], [], [], []]);
 });
+
+/* A MESSAGE THEN ITS QUESTION (08-12, the owner: « a message followed by a question comes folded »): both whole on the
+   chat screen while the question waits (Parley 0.17.108). */
+test('the chat: a long message then a question from the tool, both whole while the question waits', { skip: SKIP }, async (t) => {
+    const b = await bench(t); const me = await b.person();
+    await me.create('teller');
+    await me.api('/api/conversations/teller/talk', { on: true });
+    await me.page.reload();
+    await me.until('its terminal', async () => (await me.state()) === 'live');
+    const long = Array.from({ length: 20 }, (_, k) => `Ligne ${k + 1} du compte rendu.`).join('\\n');
+    await me.type(`clear; export PATH="$FAKE_VM_ROOT"/usr/local/bin:$PATH; parley tell "$(printf '${long}')" >/dev/null && parley ask "On garde ?" oui non >/dev/null && echo posted`);
+    await me.printed('posted', 30_000);
+    await me.page.locator('#view-chat').click();
+    const told = me.page.locator('#simple-thread .parley-said[data-kind=say]').last();
+    await me.until('the message there', async () => (await told.count()) === 1 && (await told.innerText()).includes('Ligne 1'));
+    assert.equal(await told.locator('[data-clip], .parley-unfold').count(), 0, 'whole: not clipped, no « see more », under its question');
+    assert.equal(await me.page.locator('#simple-thread .parley-said[data-kind=ask]').count(), 1);
+});

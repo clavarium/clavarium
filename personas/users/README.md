@@ -10,6 +10,7 @@ one find what they came for, in their words, on their device?
 | The family member | [family.md](family.md) | not technical, French only, sets nothing |
 | The developer | [developer.md](developer.md) | 25 conversations, ten repos, desktop |
 | The assistant of someone else | [delegate.md](delegate.md) | manages her boss's conversations |
+| The co-author | [coauthor.md](coauthor.md) | edits a shared document, never saw its main chat |
 | The professional of mail and calendar | [mail-pro.md](mail-pro.md) | fears the wrong recipient |
 | The cautious one | [cautious.md](cautious.md) | sees everything before an irreversible act |
 | The one-handed phone user | [one-hand.md](one-hand.md) | small screen, thumb only |

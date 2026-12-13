@@ -47,13 +47,14 @@
  * given to the device for itself stay its own, whatever it was given of a
  * conversation.)
  */
-import { Refusal, DISK_GB } from './conversations.mjs';
+import { Refusal, DISK_GB, WORK_MB } from './conversations.mjs';
 import { identifierFrom } from './names.mjs';
 import { readCookie, sessionCookie, cookieNameOf, isPairingId } from './devices.mjs';
 import { WORK_TAB } from './resources.mjs';
 import { list, download, importFile, page, PAGE_HEADERS, changeRoute, CHANGE_ROUTES, IMAGE_HEADERS, mailFile, mailPage } from './files.mjs';
 import { transcribe, AUDIO_MAX } from './voice.mjs';
 import { mailRoute, deviceMayRead } from './mailref.mjs';
+import { growOver, roomRefusal, overRoom } from './people.mjs';
 
 const BODY_MAX = 16 * 1024;
 
@@ -120,17 +121,19 @@ export async function handleDoor(request, response, { devices, conversations, re
         /* ---- everything else: a device session, and its one conversation ---- */
         if (!person && devicePairing(devices, request.headers, pairing) === undefined) return send(401, { error: 'This device has no open session.' });
         /* What this pairing was given: conversations to use, and things of its own to read or write. */
+        /* (Each asked of the one decision, ownership.mjs: a device's line, a member's rights.) */
         const given = given_.grantsOf(pairing);
         const names = given.filter((g) => g.type === 'conversation').map((g) => g.name);
-        const own = given.filter((g) => g.type !== 'conversation').filter((g) => resources.get(g.name))
-            .map((g) => ({ name: g.name, type: g.type, access: g.rights.includes('w') ? 'write' : 'read' }));
+        const kindOf = (r) => (r.type === 'git' || r.type === 'mailbox' ? r.type : 'folder');
+        const own = (resources.list?.() ?? []).filter((r) => given_.may(pairing, `${kindOf(r)}:${r.name}`, 'r'))
+            .map((r) => ({ name: r.name, type: r.type, access: given_.may(pairing, `${kindOf(r)}:${r.name}`, 'w') ? 'write' : 'read' }));
         const name = person ? person.conversationOf(url.searchParams.get('c') ?? undefined) : deviceConversation(devices, request.headers, pairing, url.searchParams.get('c') ?? undefined);
         const mine = name === undefined ? undefined : conversations.list().find((c) => c.name === name);
         /* The parts of that conversation this pairing was given. */
         const rights = name === undefined ? '' : given_.rightsOn(pairing, name);
         const part = { terminal: rights.includes('x'), chat: rights.includes('r') ? (rights.includes('w') ? 'write' : 'read') : null };
         /* A member, once a body is read: still let in, still given that right (audits 8 and 10). A device: as before. */
-        const stillMay = (right) => !person || (person.still() && given_.rightsOn(pairing, name).includes(right));
+        const stillMay = (right) => (!person || person.still()) && given_.may(pairing, `conversation:${name}`, right);
         /* A member writing in a folder, once what it sends has come: still let in, still given it (audit 11). */
         const writesStill = () => { if (person && !person.still()) throw new Refusal(403, 'This conversation is not shared with you any more.'); if (person && !given_.rightsOn(pairing, name).includes('x')) throw new Refusal(403, 'This conversation is not shared with you any more.'); };
         const need = (ok, what) => { if (!ok) throw new Refusal(403, `This device was not given ${what} of this conversation.`); };
@@ -166,7 +169,7 @@ export async function handleDoor(request, response, { devices, conversations, re
            gave it for all of them together. It signs in to its own AI account there; nothing else is set here
            (no folder, no key, no shared machine): an administrator gives those. */
         if (person && request.method === 'GET' && route === '/tools') {
-            return send(200, { quota: person.quota(), used: person.used(), diskMinGb: DISK_GB, tools: conversations.tools().map((t) => ({ id: t.id, label: t.label, memoryMb: t.memoryMb })) });
+            return send(200, { quota: person.quota(), used: person.used(), over: overRoom(person.quota(), person.used()), diskMinGb: DISK_GB, workGb: (conversations.workDefaultMb ?? WORK_MB) / 1024, tools: conversations.tools().map((t) => ({ id: t.id, label: t.label, memoryMb: t.memoryMb })) });
         }
         if (person && request.method === 'POST' && route === '/conversations') {
             return send(201, await memberCreate({ conversations, talk, person, body: await readJson(request) }));
@@ -176,7 +179,7 @@ export async function handleDoor(request, response, { devices, conversations, re
             /* `terminal` and `chat`: the parts it was given, for the page to show only those. */
             /* Each attached one with its type: the page draws it as the asset it is (assets step 6). */
             const about = mine ? { name: mine.name, toolLabel: mine.toolLabel, chatName: mine.chatName, voiceMark: mine.voiceMark, phase: mine.phase, step: mine.step, progress: mine.progress, error: mine.error, work: mine.work, resources: resources.of(name).map((r) => ({ ...r, type: resources.get(r.name)?.type ?? 'folder' })), ...part } : { name: null, resources: [] };
-            return send(200, { ...about, conversations: names.filter((n) => conversations.list().some((c) => c.name === n)), shared: own, ...(person ? { quota: person.quota(), used: person.used() } : {}) });
+            return send(200, { ...about, conversations: names.filter((n) => conversations.list().some((c) => c.name === n)), shared: own, ...(person ? { quota: person.quota(), used: person.used(), over: overRoom(person.quota(), person.used()) } : {}) });
         }
         /* The files a device was given for itself need no conversation; everything else does. */
         const forFiles = route === '/files' || route === '/files/download' || route === '/files/page' || route === '/files/mail' || route === '/files/import' || CHANGE_ROUTES.includes(route) || route === '/leave' || route === '/mail/open' || route === '/mail/page';
@@ -203,8 +206,6 @@ export async function handleDoor(request, response, { devices, conversations, re
             if (request.method === 'GET' && talking[1] === '/search') return send(200, talk.search(name, url.searchParams.get('q') ?? ''));
             /* Reminding the tool and writing to it: a chat given to write in. Nothing else (turning it on, inviting the tool) is a device's. */
             if (request.method === 'POST' && (talking[1] === undefined || talking[1] === '/remind' || talking[1] === '/file' || talking[1] === '/react')) need(part.chat === 'write', 'the chat to write in');
-            /* A reaction or an answer to a question reaches the tool as its owner's choice: not a member's (audit 6). */
-            if (person && request.method === 'POST' && talking[1] === '/react') throw new Refusal(403, 'A member writes; it does not react for the owner.');
             if (request.method === 'POST' && talking[1] === '/react') { const body = await readJson(request); return send(200, await talk.react(name, body.to, body.reaction ?? null)); }
             if (request.method === 'POST' && talking[1] === '/remind') return send(200, await talk.remind(name));
             if (request.method === 'POST' && talking[1] === '/file') {
@@ -284,12 +285,13 @@ export async function handleDoor(request, response, { devices, conversations, re
            and importing are. A device given the chat alone has none of them
            (`attached` refuses all but opening a file of the chat). */
         /* A thumbnail is the file read, as opening it is: a device given the chat alone sees the pictures of its chat. */
-        const answer = await changeRoute(request.method, route, url.searchParams, request, (need) => { if (need === 'write') writesStill(); return attached(need, route === '/files/thumb' ? 'open' : undefined); }, writesStill);
+        const answer = await changeRoute(request.method, route, url.searchParams, request, (need) => { if (need === 'write') writesStill(); return attached(need, route === '/files/thumb' ? 'open' : undefined); }, writesStill, { offline: mine?.offline === true });
         if (answer?.picture) {
             response.writeHead(200, { ...headers, ...IMAGE_HEADERS, 'content-type': answer.picture.type, 'content-length': answer.picture.bytes.length });
             response.end(answer.picture.bytes);
             return true;
         }
+        if (answer?.page) { response.writeHead(200, answer.page.headers); response.end(answer.page.body); return true; }
         if (answer) return send(answer[0], answer[1]);
         return send(404, { error: 'Not found.' });
     } catch (error) {
@@ -303,17 +305,25 @@ export async function handleDoor(request, response, { devices, conversations, re
    in to its own AI account there; nothing else is set here (no folder, no key, no shared machine). */
 export async function memberCreate({ conversations, talk, person, body, kept = () => false }) {
     if (!person.still()) throw new Refusal(403, 'This account may not use this page now.');
+    /* Checked here, whatever the way in (the door, the application's route): while the file of who owns what cannot be
+       read its room could not be counted, nor the new one made its own (ownership.mjs). */
+    if (person.registryDamaged?.()) throw new Refusal(503, 'Conversations cannot be made just now: the file of who owns what must be repaired first.');
+    /* A name still holding what an archived conversation was given (accesses, lists, rights): never taken. */
+    const held = (id) => Boolean(kept(id) || person.kept?.(id) || conversations.leaving?.has(id));
     const quota = person.quota();
     if (!(quota.mb > 0)) throw new Refusal(403, 'An administrator has not let you make conversations.');
     const tool = conversations.tools().find((t) => t.id === body.tool);
     if (!tool) throw new Refusal(400, 'Choose an AI.');
     const want = { mb: body.memoryMb === undefined ? tool.memoryMb : Number(body.memoryMb), diskGb: body.diskGb === undefined ? DISK_GB : Number(body.diskGb), cpus: body.cpus === undefined ? 1 : Number(body.cpus) };
+    /* Its disk in its room: its machine's and its kept work folder's whole size (#509). */
+    const work = (conversations.workDefaultMb ?? WORK_MB) / 1024;
     /* Its own room said first (the server's memory after): what the member can act on. Counted again after
        the wait, just before it is made: two at once never go past it together. */
     const room = () => {
-        const used = person.used();
-        const over = [['mb', 'memory', 'MB'], ['diskGb', 'disk', 'GB'], ['cpus', 'cores', '']].find(([k]) => quota[k] > 0 && used[k] + want[k] > quota[k]);
-        if (over) { const [k, what, unit] = over; throw new Refusal(409, `Not enough ${what} left: ${quota[k] - used[k]}${unit ? ` ${unit}` : ''} of your ${quota[k]}${unit ? ` ${unit}` : ''}, this one needs ${want[k]}${unit ? ` ${unit}` : ''}.`); }
+        const over = growOver(quota, person.used(), { mb: 0, diskGb: 0, cpus: 0 }, { ...want, diskGb: want.diskGb + work });
+        if (over?.none) throw new Refusal(403, 'An administrator has not let you make conversations.');
+        if (over?.past) throw new Refusal(409, roomRefusal(over));
+        if (over) { const u = over.unit ? ` ${over.unit}` : ''; throw new Refusal(409, `Not enough ${over.what} left: ${over.left}${u} of your ${over.of}${u}, this one needs ${over.want}${u}.`); }
     };
     room();
     await conversations.admit?.({ title: body.title, tool: tool.id, memoryMb: want.mb });
@@ -321,7 +331,7 @@ export async function memberCreate({ conversations, talk, person, body, kept = (
     /* Its name: never one that an archived conversation's accesses, lists or shares are still kept under -- it would
        inherit them (audit 29-11): the next free one instead ("homework-2"). */
     const title = String(body.title ?? '').trim() || undefined;
-    const name = identifierFrom(title ?? tool.label, (id) => conversations.list().some((c) => c.name === id) || kept(id));
+    const name = identifierFrom(title ?? tool.label, (id) => conversations.list().some((c) => c.name === id) || held(id) || Boolean(conversations.machineNames?.().includes(id)));
     const made = conversations.create({ name, title, tool: tool.id, memoryMb: want.mb, diskGb: want.diskGb, cpus: want.cpus, owner: person.email });
     person.own(made.name);
     /* Its chat on once it is built, as for one an administrator makes. */

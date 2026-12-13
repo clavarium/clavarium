@@ -36,10 +36,16 @@
        refuses the others whatever this page does. Nothing until the server said (/me): a
        terminal button shown before that was a terminal the device had not been given. */
     let deviceParts = { terminal: false, chat: null };
+    let partsMoved = false;
     /* What Parley mounted for the chat screen, and for which conversation. */
     let thread = null;
     let threadOf = '';
     const noTerminal = () => (DEVICE || MEMBER_PAGE) && !deviceParts.terminal;
+    /* A MEMBER'S PARTS ARE THOSE OF THE ONE OPEN, at once (#510): taken from the list when it is opened -- never the
+       last one's, nor « nothing » until the next look at the list 10 s later (its chat said off for 15 s, its
+       terminal never opened). `null`: not known yet (the list not read). */
+    const memberParts = (name) => { const c = conversations.find((x) => x.name === name); return c ? (c.parts ?? { terminal: false, chat: null }) : null; };
+    let partsKnown = !MEMBER_PAGE;
     /* A phone: what needs a wide screen (the Machine chapter's sizes) is not offered there. */
     const narrow = () => matchMedia('(max-width: 700px)').matches;
     /* THE LIST'S WIDTH, on this device: between LIST_MIN and LIST_MAX (never more than half the window). */
@@ -794,6 +800,12 @@
     /* THE PAGE HELD TO WHAT IS SEEN (30-11, a tablet): a browser that lays its keyboard OVER the page (it does not take
        the "resizes-content" hint) left the page its full height and slid it up to show the field -- its top out of
        sight, the field half under the keys. The page is then made as tall as what is seen, and kept at its top. */
+    let seenState = null;
+    let seenKept = 0;
+    let foldedLook = null;
+    let typedAt = 0;
+    addEventListener('keydown', () => { typedAt = Date.now(); }, true);
+    addEventListener('input', () => { typedAt = Date.now(); holdToSeen(); }, true);
     const holdToSeen = () => {
         const vv = window.visualViewport;
         if (!vv || Math.abs(vv.scale - 1) > 0.01) return;
@@ -802,12 +814,22 @@
            own unit (dvh) may not have followed yet. Else, only a keyboard still there. */
         const a = document.activeElement;
         const writing = touchScreen && a && (a.matches('textarea, input, select') || a.isContentEditable);
+        /* A keyboard seen for this field, and the browser now saying there is none or a smaller one (#507, seen.js):
+           the smallest height seen with it is kept, until the field is left. Not the terminal: its own keyboard,
+           closed by the system, is followed (watchViewport). */
+        const said = window.clavariumSeen?.step(seenState, { field: a, writing: Boolean(writing) && a !== terminal.textarea, width: innerWidth, inner: innerHeight, vvH: vv.height, now: Date.now(), typedAt });
+        if (said) seenState = said.state;
+        seenKept = said?.keep ?? 0;
+        /* Held against a full height the browser says (#523): looked at again once it may be believed (folded by its key). */
+        clearTimeout(foldedLook);
+        if (seenKept && vv.height > seenKept) foldedLook = setTimeout(holdToSeen, (window.clavariumSeen?.FOLDED_MS ?? 1000) + 50);
         const held = document.documentElement.style.getPropertyValue('--seen-h') !== '';
-        const covered = innerHeight - vv.height > (writing ? 1 : 80) || (writing && (held || document.body.getBoundingClientRect().height > vv.height + 1));
+        const covered = seenKept > 0 || innerHeight - vv.height > (writing ? 1 : 80) || (writing && (held || document.body.getBoundingClientRect().height > vv.height + 1));
         const root = document.documentElement.style;
+        const seenH = Math.min(vv.height, innerHeight, seenKept || Infinity);
         /* What is seen may also be slid down inside the page (a finger drags it, or the browser follows the field): the
            page follows it, so nothing blank shows under it (30-11). */
-        if (covered) { root.setProperty('--seen-h', `${Math.round(Math.min(vv.height, innerHeight))}px`); root.setProperty('--seen-top', `${Math.round(vv.offsetTop)}px`); if (scrollY) scrollTo(0, 0); }
+        if (covered) { root.setProperty('--seen-h', `${Math.round(seenH)}px`); root.setProperty('--seen-top', `${Math.round(vv.offsetTop)}px`); if (scrollY) scrollTo(0, 0); }
         else { root.removeProperty('--seen-h'); root.removeProperty('--seen-top'); }
     };
     window.visualViewport?.addEventListener('resize', holdToSeen);
@@ -818,19 +840,51 @@
     /* What was seen, told once per field written in on a touch screen, once the keyboard has settled (02-12: the field
        stayed under a tablet's row of suggestions; the sizes the browser gives, read in the journal). */
     let toldFor = null;
-    const tellSeen = () => {
+    let toldLines = 0;
+    const lineCount = (f) => (f.matches?.('textarea') ? Math.round(f.scrollHeight / (parseFloat(getComputedStyle(f).lineHeight) || 20)) : 1);
+    const tellSeen = (force = false, guard = 0) => {
         const f = document.activeElement; const vv = window.visualViewport;
-        if (!touchScreen || !vv || !f || f === toldFor || !(f.matches('textarea, input') || f.isContentEditable)) return;
-        toldFor = f;
+        if (!touchScreen || !vv || !f || !(f.matches('textarea, input') || f.isContentEditable)) return;
+        if (f === toldFor && !force) return;
+        toldFor = f; toldLines = lineCount(f);
         const k = navigator.virtualKeyboard?.boundingRect;
+        const form = f.closest('form') ?? f; const sendKey = form.querySelector?.('button[type=submit], .parley-send');
+        const root = document.documentElement.style;
         const said = { inner: innerHeight, vvH: vv.height, vvTop: vv.offsetTop, vvW: vv.width, bodyH: document.body.getBoundingClientRect().height,
             boxBottom: f.getBoundingClientRect().bottom, screenH: screen.height, dpr: devicePixelRatio, kbdTop: k?.y, kbdH: k?.height,
-            held: document.documentElement.style.getPropertyValue('--seen-h') ? 1 : 0, late: 1 };
+            held: root.getPropertyValue('--seen-h') ? 1 : 0, late: force ? 0 : 1,
+            formBottom: form.getBoundingClientRect().bottom, sendBottom: sendKey?.getBoundingClientRect().bottom,
+            seenH: parseFloat(root.getPropertyValue('--seen-h')), seenTop: parseFloat(root.getPropertyValue('--seen-top')), lines: toldLines, guard,
+            kept: seenKept, kbdSeen: seenState?.kbdH ?? 0, vk: 'virtualKeyboard' in navigator ? 1 : 0 };
         fetch('/api/seen-size', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(said), keepalive: true }).catch(() => {});
     };
+    /* A FIELD THAT GROWS WHILE WRITTEN IN (03-12, a tablet): a long message's box grew under the row of suggestions. Its
+       growth is no event of what is seen, and what the browser said was only trusted: after each growth, the form must end
+       inside what is seen -- else the page is made shorter by what is over, and the sizes are told. */
+    const keepFieldSeen = () => {
+        const vv = window.visualViewport; const a = document.activeElement;
+        if (!touchScreen || !vv || Math.abs(vv.scale - 1) > 0.01 || !a?.matches?.('textarea')) return;
+        holdToSeen();
+        const form = a.closest('form') ?? a;
+        const over = form.getBoundingClientRect().bottom - (vv.offsetTop + Math.min(vv.height, seenKept || Infinity));
+        const root = document.documentElement.style;
+        if (over > 1) {
+            root.setProperty('--seen-h', `${Math.max(120, Math.round(document.body.getBoundingClientRect().height - over - 4))}px`);
+            root.setProperty('--seen-top', `${Math.round(vv.offsetTop)}px`);
+            tellSeen(true, Math.round(over));
+        } else if (a === toldFor && lineCount(a) !== toldLines) tellSeen(true);
+    };
+    const growth = typeof ResizeObserver === 'function' ? new ResizeObserver(() => requestAnimationFrame(keepFieldSeen)) : null;
+    let watched = null;
+    addEventListener('focusin', (e) => {
+        const f = e.target?.closest?.('form');
+        if (!growth || !touchScreen || !f || f === watched) return;
+        if (watched) growth.unobserve(watched);
+        watched = f; growth.observe(f);
+    });
     addEventListener('focusin', () => setTimeout(tellSeen, 2500));
     addEventListener('focusin', holdSoon); addEventListener('focusout', holdSoon); addEventListener('resize', holdSoon);
-    addEventListener('input', holdToSeen, { passive: true });
+    addEventListener('input', () => requestAnimationFrame(keepFieldSeen), { passive: true });
     watchViewport();
     applyKeyboard();
     $('kbd').addEventListener('click', () => {
@@ -1243,6 +1297,8 @@
     /* `keepSheets`: the same conversation, looked at again (its state changed):
        a sheet the owner has open is not shut under their fingers. */
     function enter(keepSheets = false) {
+        /* Dictation says which conversation it is for (#510: a member's phrase is for one it may write in). */
+        document.documentElement.dataset.conversation = current; delete document.documentElement.dataset.room;
         if (welcoming) return;
         const c = conversations.find((x) => x.name === current);
         $('name').textContent = (c ? shownName(c) : current) || uiSaid('set-no-conv', 'No conversation');
@@ -1281,7 +1337,9 @@
                 /* Its step, what is done and what can be done now (the steps and the buttons under it): never a vague wait. */
                 const mline = mstepLine(now?.machine);
                 paintMlive($('notice-mlive'), now);
-                $('notice-text').textContent = mline ? `${mline}. ${clock} so far.` : `${now?.step ?? c.step ?? 'Restarting its machine'}... ${clock} so far. The tool starts again by itself; its files and its chat are kept.`;
+                /* its step already says its time (« 0:16 / 3:00 »): no second clock that wraps onto a line of its own and back
+                   each second, moving the whole panel (08-12, the owner's screenshots) */
+                $('notice-text').textContent = mline ? `${mline}.` : `${now?.step ?? c.step ?? 'Restarting its machine'}... ${clock} so far. The tool starts again by itself; its files and its chat are kept.`;
             };
             show(''); tell(); $('notice-spin').hidden = false;
             clearInterval(restartTicking);
@@ -1309,7 +1367,10 @@
         if (c && c.phase === 'moving') { disconnect(); say('moving', 'connecting'); show(`Moving its work: ${c.step ?? 'working'}... The tool is stopped meanwhile and starts again by itself.`); $('notice-spin').hidden = false; return; }
         if (c && c.phase === 'failed') { disconnect(); say('failed', 'ended'); show(c.error ?? 'This conversation could not be built.', DEVICE ? undefined : 'Build it again', () => void rebuild()); return; }
         /* Given its chat and not its terminal: the chat is the whole page, and no terminal is ever opened. */
+        /* A member's parts not known yet (#510): nothing opened, nothing said off -- the list read, it is entered again. */
+        if (MEMBER_PAGE && !partsKnown) { disconnect(); say('', 'connecting'); return; }
         if (noTerminal()) { chatAlone(); return; }
+        $('room').removeAttribute('data-no-terminal');
         /* Asleep because somebody asked: it stays asleep until somebody asks. */
         if (c && c.asleep === true && !socket) { say('asleep', 'waiting'); show(`${uiSaid('set-asleep-page', 'Asleep. It wakes only when you wake it.')}${c.sizeAtWake ? ` When it wakes, its machine is restarted with its new size (${laterWords(c.sizeAtWake)}), and the tool takes up its session.` : ''}`, uiSaid('set-wake-it', 'Wake it'), connect); mascot('asleep'); return; }
         if (!socket) { terminal.reset(); connect(); }
@@ -1334,6 +1395,7 @@
         /* Another one: the chat of the one before goes at once -- never shown under this one's name while its own loads. */
         if (name !== current) { disconnect(); terminal.reset(); thread?.destroy(); thread = null; threadOf = ''; }
         current = name;
+        if (MEMBER_PAGE) { const p = memberParts(name); partsKnown = p !== null; deviceParts = p ?? { terminal: false, chat: null }; }
         /* The strip over the terminal is the one of the conversation now open, at once -- never the last one's until the next look. */
         paintHealth();
         /* What was open over the one before -- its tab, an asset, a review,
@@ -1494,6 +1556,60 @@
         });
         document.addEventListener('click', (event) => { if (!wrap.contains(event.target)) close(); });
         wrap.append(open, list);
+    }
+    /* A SEARCHABLE PICK (#431 step 4): a combobox drawn by the page, the same on every browser and theme -- typed to
+       filter, arrows to move, Enter to pick, Escape to close, a tap on an option; the ▾ opens them all. Only one of
+       `choices` ({ value, label, hint? }) is ever picked: nothing typed is sent. */
+    let pickSeq = 0;
+    function pickBox({ choices, placeholder, label, empty = 'Nothing matches.', onPick }) {
+        const wrap = el('span', 'chooser pick'); const id = `pick-${++pickSeq}`;
+        const input = el('input'); input.type = 'text'; input.autocomplete = 'off'; input.spellcheck = false; input.placeholder = placeholder;
+        input.setAttribute('role', 'combobox'); input.setAttribute('aria-label', label); input.setAttribute('aria-autocomplete', 'list');
+        input.setAttribute('aria-expanded', 'false'); input.setAttribute('aria-controls', `${id}-list`);
+        const open = el('button', 'chooser-open', '▾'); open.type = 'button'; open.tabIndex = -1; open.setAttribute('aria-label', label);
+        const list = el('div', 'chooser-list'); list.id = `${id}-list`; list.setAttribute('role', 'listbox'); list.hidden = true;
+        let shown = []; let at = -1;
+        const fold = (t) => String(t ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+        const mark = () => {
+            [...list.querySelectorAll('.chooser-option')].forEach((o, i) => o.setAttribute('aria-selected', String(i === at)));
+            const cur = list.querySelector(`#${id}-o${at}`);
+            if (cur) { input.setAttribute('aria-activedescendant', cur.id); cur.scrollIntoView({ block: 'nearest' }); } else input.removeAttribute('aria-activedescendant');
+        };
+        const close = () => { list.hidden = true; input.setAttribute('aria-expanded', 'false'); at = -1; input.removeAttribute('aria-activedescendant'); };
+        const pick = (c) => { close(); input.value = ''; onPick(c); };
+        const draw = () => {
+            const q = fold(input.value.trim());
+            shown = choices.filter((c) => !q || fold(c.label).includes(q) || fold(c.hint).includes(q));
+            at = shown.length ? 0 : -1;
+            list.replaceChildren(...(shown.length ? shown.map((c, i) => {
+                const o = el('div', 'chooser-option'); o.id = `${id}-o${i}`; o.setAttribute('role', 'option');
+                o.append(el('span', '', c.label), ...(c.hint ? [el('small', 'hint', c.hint)] : []));
+                /* Picked on pointer down: before the field loses its focus (a tap on a phone too). */
+                o.addEventListener('pointerdown', (event) => { event.preventDefault(); pick(c); });
+                o.addEventListener('pointermove', () => { if (at !== i) { at = i; mark(); } });
+                return o;
+            }) : [el('div', 'chooser-none', empty)]));
+            list.hidden = false; input.setAttribute('aria-expanded', 'true'); mark();
+        };
+        input.addEventListener('input', draw);
+        input.addEventListener('focus', draw);
+        input.addEventListener('blur', () => setTimeout(close, 0));
+        input.addEventListener('keydown', (event) => {
+            if (event.key === 'ArrowDown') { if (list.hidden) draw(); else if (at < shown.length - 1) { at += 1; mark(); } event.preventDefault(); }
+            else if (event.key === 'ArrowUp') { if (at > 0) { at -= 1; mark(); } event.preventDefault(); }
+            else if (event.key === 'Enter') { event.preventDefault(); if (!list.hidden && shown[at]) pick(shown[at]); }
+            else if (event.key === 'Escape') { if (!list.hidden) { close(); event.preventDefault(); event.stopPropagation(); } }
+        });
+        open.addEventListener('pointerdown', (event) => { event.preventDefault(); if (list.hidden) { input.focus(); draw(); } else close(); });
+        /* An Add button beside it (#505): the highlighted choice, else the first that matches what is typed, else the list opened. */
+        wrap.pickNow = () => {
+            if (!list.hidden && shown[at]) { pick(shown[at]); return; }
+            const q = fold(input.value.trim());
+            const hit = q ? choices.find((c) => fold(c.label).includes(q) || fold(c.hint).includes(q)) : null;
+            if (hit) pick(hit); else { input.focus(); draw(); }
+        };
+        wrap.append(input, open, list);
+        return wrap;
     }
     const groupsInOrder = () => [...new Set(conversations.filter((c) => c.group).sort((a, b) => (a.groupRank ?? 0) - (b.groupRank ?? 0)).map((c) => c.group))];
     groupChooser($('group-name'), groupsInOrder); groupChooser($('newconv-group'), groupsInOrder);
@@ -2069,9 +2185,19 @@
                 if (!r.ok) throw new Error('no api');
                 conversations = await r.json();
                 /* A member (#431): the parts it was given of the one shown, as a device's (its chat, its terminal). */
-                if (MEMBER_PAGE) deviceParts = conversations.find((x) => x.name === current)?.parts ?? { terminal: false, chat: null };
+                if (MEMBER_PAGE) {
+                    const was = partsKnown ? JSON.stringify(deviceParts) : '';
+                    const p = memberParts(current); partsKnown = p !== null; deviceParts = p ?? { terminal: false, chat: null };
+                    /* Given more, or less, meanwhile (or known only now): the page follows at once -- its terminal opened, or taken away. */
+                    if (current && partsKnown && was !== JSON.stringify(deviceParts)) partsMoved = true;
+                }
                 /* Its own conversation: its settings shown (its name, its machine, its health), not one only given. */
                 if (MEMBER_PAGE) document.documentElement.toggleAttribute('data-mine', conversations.find((x) => x.name === current)?.mine === true);
+                /* Its settings for one it may write in too (#431 step 4); its machine, its owner's alone. */
+                if (MEMBER_PAGE) document.documentElement.toggleAttribute('data-manage', conversations.find((x) => x.name === current)?.manage === true);
+                /* Its tabs follow: no empty « Resources » for one whose machine is its owner's. */
+                /* Its machine, and who has access to it (the owner's word, step 4): its owner's alone. */
+                if (MEMBER_PAGE) { const own = conversations.find((x) => x.name === current)?.mine === true; for (const id of ['chapter-machine', 'chapter-access']) { const m = document.getElementById(id); if (m && m.hidden !== !own) m.hidden = !own; } }
                 /* The rooms, for the list (their rows, Recent). */
                 try { await loadRooms(); } catch { /* not set up yet */ }
                 await readDevices();
@@ -2089,7 +2215,7 @@
             if (!DEVICE) void keepChats();
             const now = mark(conversations.find((x) => x.name === current));
             paintActions();
-            if (before !== now || now.startsWith('building') || now.startsWith('restarting') || now.startsWith('moving')) enter(true);
+            if (partsMoved) { partsMoved = false; enter(true); void chatFirst(); } else if (before !== now || now.startsWith('building') || now.startsWith('restarting') || now.startsWith('moving')) enter(true);
         } catch { /* a server without VMs has no list: the page is one terminal */ }
         /* The panel is open: what the answerer did meanwhile is said there. */
         if (!DEVICE && panelShown) { void paintAnswerer(); paintWakeups(); paintMachine(conversations.find((x) => x.name === current)); }
@@ -2311,7 +2437,7 @@
                 nav.push('create', ({ quiet }) => {
                     if (quiet || place !== 'new') return;
                     showPlace('access'); paintTabs(); remember();
-                    void (mapMode === 'flows' ? links?.openFlows() : links?.open({ pin: accessFor ? `conversation:${accessFor}` : null }));
+                    void (mapMode === 'flows' ? links?.openFlows() : board?.open({ pin: accessFor ? `conversation:${accessFor}` : null }));
                 }, { address: placeAddress() });
                 $('newconv-close').textContent = '‹ Access';
             } else {
@@ -2487,6 +2613,8 @@
         $('mic').hidden = $('auto').hidden = !voiceOn;
         keysForChat();
         if (thread) thread.voice = chatVoice();
+        /* A room's chat too (#515): opened before the answer came, it gets its microphone now. */
+        try { if (salonThread) salonThread.voice = chatVoice(); } catch { /* not set up yet */ }
     }
     /* The chat alone: no row of keys at all; its dictation is the chat's own button. */
     function keysForChat() { if (noTerminal()) $('keys').hidden = true; }
@@ -2552,7 +2680,7 @@
        open in the one before, and anything over the screen. */
     let panelShown = false;
     const tabNow = () => (assetsShown ? 'assets' : listsShown ? 'lists' : panelShown ? 'settings' : simple ? 'chat' : 'terminal');
-    const TAB_WORD = { chat: 'Chat', terminal: 'Terminal', assets: 'Assets', get lists() { return LISTS_WORD.many; }, settings: 'Settings' };
+    const TAB_WORD = { chat: 'Chat', terminal: 'Terminal', get assets() { return uiSaid('set-as-assets', 'Assets'); }, get lists() { return LISTS_WORD.many; }, settings: 'Settings' };
     function openPanelZone() { closeRoomLists(); if (panelShown) return; panelShown = true; $('panel').hidden = false; paintViews(); }
     function closePanelZone() { if (!panelShown) return; panelShown = false; $('panel').hidden = true; paintViews(); }
     function showTab(which, pick) {
@@ -2644,7 +2772,7 @@
        reads why, in words, and confirms with a button -- or does not. */
     const attachTo = async (conversation, name, access, errorId = 'panel-error', shared = false) => {
         $(errorId).hidden = true;
-        try { await post(`${API}/conversations/${encodeURIComponent(conversation)}/resources`, { resource: name, access, ...(shared ? { shared: true } : {}) }); }
+        try { const done = await post(`${API}/conversations/${encodeURIComponent(conversation)}/resources`, { resource: name, access, ...(shared ? { shared: true } : {}) }); reachLine($(errorId), done.reach, false); }
         catch (error) {
             $(errorId).textContent = error.message; $(errorId).hidden = false;
             if (error.kind === 'confirm-shared') {
@@ -2657,7 +2785,7 @@
     };
     const handTo = async (conversation, secret, attached, errorId = 'panel-error') => {
         $(errorId).hidden = true;
-        try { await post(`${API}/conversations/${encodeURIComponent(conversation)}/secrets`, { secret, attached }); }
+        try { const done = await post(`${API}/conversations/${encodeURIComponent(conversation)}/secrets`, { secret, attached }); reachLine($(errorId), done.reach, true); }
         catch (error) { $(errorId).textContent = error.message; $(errorId).hidden = false; }
         await refresh();
     };
@@ -2713,7 +2841,7 @@
         form.append(fields);
         fields.append(field(uiSaid('set-auto-branches', 'Branches it may send to by itself (one per line or comma, "try/*" allowed). Empty: never.'), branches), hint,
             field(uiSaid('set-auto-quiet', 'Quiet delay, in seconds'), quiet), field(uiSaid('set-auto-hour', 'Sendings an hour, at most (0: no cap)'), perHour),
-            check(uiSaid('set-auto-create', 'It may create a branch the remote does not have'), create), check(uiSaid('set-auto-checks', 'Only after the checks passed in its machine'), checks), unknown, shared, asking, actions);
+            check(uiSaid('set-auto-create', 'It may create a branch the remote does not have'), create), check(uiSaid('set-auto-checks', 'After its checks pass, if any are set'), checks), unknown, shared, asking, actions);
         box.append(summary, form);
         const fill = (about) => {
             const s = about.settings;
@@ -2754,7 +2882,7 @@
         const n = givenCount(here);
         $('access-assets').textContent = uiSaid(n === 1 ? 'set-acc-assets-1' : 'set-acc-assets-n', n === 1 ? '1 asset · see' : '{n} assets · see', { n });
         /* Who has access among people (#431): the one block, for this conversation. */
-        { const holder = $('access-who-conv'); if (holder && (holder.dataset.name !== current || !holder.firstChild)) { holder.replaceChildren(accessBlock('conversations', current)); holder.dataset.name = current; } }
+        { const holder = $('access-who-conv'); if (holder && (holder.dataset.name !== current || !holder.firstChild)) { holder.replaceChildren(accessBlock('conversation', current)); holder.dataset.name = current; } }
         paintConvStates(here);
         /* Where the tool works, and the way to the other place. */
         const kept = here?.work === 'kept';
@@ -2776,6 +2904,7 @@
                     catch (error) { show(error.message, 'Back to the terminal', enter); }
                 }, () => { notice.hidden = true; focusTerminal(); });
         };
+        paintWorkSize(here, kept);
         /* Its tool's memory, exported as one file, or put back from one (#351): the person's own act, from here. */
         $('carry-box').hidden = DEVICE || !here;
         /* Its machine must run to be read: stopped or asleep, said there, with the one button that starts it
@@ -2869,6 +2998,8 @@
     const openChapter = (key, { show = true } = {}) => {
         const chapter = document.querySelector(`details.chapter[data-chapter="${key}"]`);
         if (!chapter) return chapter;
+        /* A chapter not shown on this page (a member's): no tab is switched to an empty one for it. */
+        if (chapter.hidden) return chapter;
         /* In a tab not shown: that tab first. */
         const group = chapter.closest('.settings-group.tab-off');
         if (group) group.closest('.sheet')?.showTab?.(group.dataset.group);
@@ -2884,6 +3015,69 @@
     /* ---------- the machine: its health, its size, a restart ---------- */
     const sizeWords = (mb) => (mb >= 1024 ? `${Number.isInteger(mb / 1024) ? mb / 1024 : (mb / 1024).toFixed(1)} GB` : `${mb} MB`);
     /* The size kept for its wake, in the words the server uses for a size. */
+    /* ITS KEPT WORK FOLDER'S SIZE (#509): what it has and holds, read from the server now and then (not at each
+       paint); larger at once, smaller once its machine is stopped and never below what it holds (the server and the
+       host refuse it all the same, said here). */
+    const WORK_CHOICES_GB = [1, 2, 5, 10, 20, 50, 100, 200];
+    let workSizeSeen = { name: '', at: 0, data: null, asking: false };
+    function paintWorkSize(here, kept) {
+        const form = $('work-size');
+        form.hidden = DEVICE || !here || !kept || here.phase === 'failed';
+        if (form.hidden) return;
+        const name = here.name;
+        if ((workSizeSeen.name !== name || Date.now() - workSizeSeen.at > 60_000) && !workSizeSeen.asking) {
+            if (workSizeSeen.name !== name) { workSizeSeen = { name, at: 0, data: null, asking: false }; $('work-size-said').hidden = true; }
+            workSizeSeen.asking = true;
+            void fetch(`${API}/conversations/${encodeURIComponent(name)}/work-size`).then((r) => (r.ok ? r.json() : null)).catch(() => null).then((data) => {
+                if (workSizeSeen.name !== name) return;
+                workSizeSeen = { name, at: Date.now(), data, asking: false };
+                drawWorkSize(here);
+            });
+        }
+        drawWorkSize(here);
+    }
+    function drawWorkSize(here) {
+        const d = workSizeSeen.data; const pick = $('work-size-mb');
+        /* Almost full (90 %): said here, by the size that fixes it -- its chat lives there and stops when it is full. */
+        const pct = d && d.usedMb !== null && d.sizeMb > 0 ? Math.min(100, Math.round((100 * d.usedMb) / d.sizeMb)) : null;
+        const full = pct !== null && pct >= 90;
+        $('work-size-used').textContent = pct !== null ? `${uiSaid('set-work-used', '{used} used of {size}', { used: sizeWords(d.usedMb), size: sizeWords(d.sizeMb) })} · ${pct} %${full ? ` · ${pct >= 99 ? uiSaid('set-work-is-full', 'full') : uiSaid('set-work-full', 'almost full')}` : ''}` : uiSaid('set-work-unknown', 'What it holds is not known yet');
+        $('work-size-used').toggleAttribute('data-bad', full);
+        const busy = !d || here.phase !== 'ready';
+        pick.disabled = busy; $('work-size-apply').disabled = busy;
+        if (!d) { pick.replaceChildren(); return; }
+        const of = `${here.name}/${d.sizeMb}/${d.usedMb}/${d.running}`;
+        if (pick.dataset.of === of || document.activeElement === pick) return;
+        pick.dataset.of = of;
+        /* Never below what it holds, with the margin the host keeps (64 MB and a tenth). */
+        const least = d.usedMb === null ? d.sizeMb : d.usedMb + 64 + Math.floor(d.usedMb / 10);
+        const sizes = [...new Set([d.sizeMb, ...WORK_CHOICES_GB.map((g) => g * 1024)])].filter((m) => m >= d.minMb && m <= d.maxMb).sort((a, b) => a - b);
+        pick.replaceChildren(...sizes.map((m) => {
+            const o = document.createElement('option'); o.value = String(m);
+            const why = m === d.sizeMb ? uiSaid('set-work-now', '(now)') : m < least ? uiSaid('set-work-too-small', '(too small)') : m < d.sizeMb && d.running ? uiSaid('set-work-stop-first', '(stop it first)') : '';
+            o.textContent = why ? `${sizeWords(m)} ${why}` : sizeWords(m);
+            o.disabled = m !== d.sizeMb && (m < least || (m < d.sizeMb && d.running));
+            return o;
+        }));
+        pick.value = String(d.sizeMb);
+    }
+    $('work-size').addEventListener('submit', async (event) => {
+        event.preventDefault();
+        const name = workSizeSeen.name; const d = workSizeSeen.data; const said = $('work-size-said');
+        const sizeMb = Number($('work-size-mb').value);
+        const tell = (text, bad) => { said.textContent = text; said.hidden = false; said.toggleAttribute('data-bad', bad); };
+        if (!d || !name) return;
+        if (sizeMb === d.sizeMb) { tell(uiSaid('set-work-same', 'Choose another size first.'), true); return; }
+        $('work-size-apply').disabled = true;
+        try {
+            const now = await post(`${API}/conversations/${encodeURIComponent(name)}/work-size`, { sizeMb });
+            workSizeSeen = { name, at: Date.now(), data: now, asking: false }; $('work-size-mb').dataset.of = '';
+            tell(uiSaid('set-work-done', 'It now has {size}.', { size: sizeWords(now.sizeMb) }), false);
+        } catch (error) { tell(error.message, true); workSizeSeen.at = 0; }
+        $('work-size-apply').disabled = false;
+        const here = conversations.find((x) => x.name === name);
+        if (here) drawWorkSize(here);
+    });
     function laterWords(w) { return `${w.memoryMb} MB, ${w.cpus} core${w.cpus > 1 ? 's' : ''}, ${w.diskGb} GB`; }
     /* `brief`: over a wait, only what to know -- figures stay in the Machine chapter. */
     function healthLines(list, record, { all = true, brief = false } = {}) {
@@ -2946,8 +3140,17 @@
         if (DEVICE || !current) return;
         await openAccess(false);
         openChapter('machine');
+        /* Its kept work folder full or almost (#509): its size, the next one up picked, applied only once asked. */
+        const here = conversations.find((x) => x.name === current);
+        if ((here?.health?.problems ?? []).some((p) => p.key === 'work-full' || p.key === 'work-low') && !$('work-size').hidden) {
+            const pick = $('work-size-mb'); const has = workSizeSeen.data?.sizeMb ?? 0;
+            const up = [...pick.options].filter((o) => !o.disabled).map((o) => Number(o.value)).find((mb) => mb > has);
+            if (up) pick.value = String(up);
+            pick.scrollIntoView({ block: 'center' }); pick.focus({ preventScroll: true });
+            return;
+        }
         const disk = $('machine-disk');
-        const now = conversations.find((x) => x.name === current)?.diskGb ?? 8;
+        const now = here?.diskGb ?? 8;
         const bigger = [...disk.options].map((o) => Number(o.value)).find((gb) => gb > now);
         if (bigger) disk.value = String(bigger);
         disk.scrollIntoView({ block: 'center' });
@@ -3204,6 +3407,9 @@
             if (sharers) $('where-now').append(' · ', uiSaid('set-where-stops', 'Stopping it stops them too'));
             for (const id of ['where-copy', 'where-move']) $(id).disabled = here.phase !== 'ready';
         }
+        /* Its shared machine: who may put a conversation on it (#431 step 2b), the same block as everywhere. */
+        { let holder = document.getElementById('machine-access-who'); if (!holder) { holder = el('div'); holder.id = 'machine-access-who'; $('where-row').after(holder); }
+            const m = sharedHere ? here.sharedMachine : ''; if (holder.dataset.name !== m) { holder.replaceChildren(...(m && !MEMBER_PAGE ? [accessBlock('machine', m)] : [])); holder.dataset.name = m; } }
         if (sharedHere && !['shared-memory', 'shared-cpus', 'shared-disk'].includes(document.activeElement?.id)) {
             const inIt = conversations.filter((x) => x.sharedMachine === here.sharedMachine);
             const floor = Math.max(1024, ...inIt.map((x) => x.memoryMb ?? 0)); const now = here.machineMb ?? floor;
@@ -3230,6 +3436,9 @@
         $('rights-box').hidden = DEVICE || !here?.rights;
         paintAi(here);
         for (const b of $('ask-first').children) b.setAttribute('aria-pressed', String((b.dataset.on === 'true') === (here?.askFirst === true)));
+        /* Its AI uses Clavarium's tools only (the default) -- for an AI, not a plain shell. */
+        $('own-tools-row').hidden = DEVICE || !here?.ai;
+        for (const b of $('own-tools').children) b.setAttribute('aria-pressed', String((b.dataset.on === 'true') === (here?.otherTools !== true)));
         void paintConvHand(here);
         paintConvStates(here);
     }
@@ -3336,6 +3545,13 @@
         b.addEventListener('click', async () => {
             $('panel-error').hidden = true;
             try { await post(`${API}/conversations/${encodeURIComponent(current)}/ask-first`, { on: b.dataset.on === 'true' }); await refresh(); paintMachine(conversations.find((x) => x.name === current)); }
+            catch (error) { $('panel-error').textContent = error.message; $('panel-error').hidden = false; }
+        });
+    }
+    for (const b of $('own-tools').children) {
+        b.addEventListener('click', async () => {
+            $('panel-error').hidden = true;
+            try { await post(`${API}/conversations/${encodeURIComponent(current)}/own-tools`, { on: b.dataset.on === 'true' }); await refresh(); paintMachine(conversations.find((x) => x.name === current)); }
             catch (error) { $('panel-error').textContent = error.message; $('panel-error').hidden = false; }
         });
     }
@@ -3701,16 +3917,20 @@
         /* Where the tool talks through the app, the plain screen is its chat. */
         const chatting = talk.on && talkOf === current;
         $('simple-toggle').hidden = DEVICE && (!chatting || noTerminal());
-        $('simple-toggle').textContent = simple ? (chatting ? 'Terminal' : 'Its screen') : chatting ? 'Chat' : 'Simple';
+        $('simple-toggle').textContent = simple ? (chatting ? uiSaid('set-sv-terminal', 'Terminal') : uiSaid('set-sv-its-screen', 'Its screen')) : chatting ? uiSaid('set-sv-chat', 'Chat') : uiSaid('set-sv-simple', 'Simple');
         paintViews();
         if (!simple) return;
         const c = conversations.find((x) => x.name === current);
         const state = $('state').textContent;
-        $('simple-state').textContent = c?.answerer?.needs ? `It stopped and waits for you. ${c.answerer.needs.why}`
-            : c?.asleep ? 'It is asleep.'
-                : state === 'live' ? 'It is there. Below: what is ready, and what it says now.' : `Its screen: ${state}.`;
+        /* In the screen's language (#510: a member's page said all of this in English). */
+        const SCREEN = { 'chat off': ['set-sv-st-chat-off', 'chat off'], chat: ['set-sv-st-chat', 'chat'], connecting: ['set-sc-connecting', 'connecting…'], building: ['set-sv-st-building', 'building'],
+            restarting: ['set-sv-st-restarting', 'restarting'], moving: ['set-sv-st-moving', 'moving'], stopped: ['set-sv-st-stopped', 'stopped'], asleep: ['set-sv-st-asleep', 'asleep'], failed: ['set-sv-st-failed', 'failed'], ended: ['set-sv-st-ended', 'ended'] };
+        const stateWord = SCREEN[state] ? uiSaid(...SCREEN[state]) : state;
+        $('simple-state').textContent = c?.answerer?.needs ? `${uiSaid('set-sv-waits', 'It stopped and waits for you.')} ${c.answerer.needs.why}`
+            : c?.asleep ? uiSaid('set-sv-asleep', 'It is asleep.')
+                : state === 'live' ? uiSaid('set-sv-live', 'It is there. Below: what is ready, and what it says now.') : uiSaid('set-sv-screen', 'Its screen: {state}.', { state: stateWord });
         $('simple-state').dataset.needs = String(Boolean(c?.answerer?.needs));
-        $('simple-says').textContent = saysNow() || 'Nothing on its screen yet.';
+        $('simple-says').textContent = saysNow() || uiSaid('set-sv-nothing', 'Nothing on its screen yet.');
         /* Its files are under the plain screen: not read while the chat covers it. */
         if (Date.now() - simpleFilesAt > 8000 && !$('simple-plain').hidden) void paintSimpleFiles();
     }
@@ -3796,6 +4016,8 @@
     const windowFor = (choice) => { const [kind, n] = choice.split(':'); return kind === 'days' ? { days: Number(n) } : { messages: Number(n) }; };
     async function readTalk() {
         /* A device not given the chat does not ask for it: the server would refuse. */
+        /* A member whose parts are not known yet (#510): nothing concluded -- its chat is neither on nor off. */
+        if (current && MEMBER_PAGE && !partsKnown) return talk;
         if (!current || ((DEVICE || MEMBER_PAGE) && deviceParts.chat === null)) { talk = { on: false, messages: [] }; talkOf = current; return talk; }
         /* Whether it is on, nothing of the thread: asked every few seconds. */
         /* No answer (the network cut for a moment, the server restarting): what was known is kept. Taken
@@ -3827,14 +4049,15 @@
         if (offer) {
             const possible = !(talkOf === current && talk.possible === false);
             $('chat-turn-on').hidden = !possible;
-            $('chat-turn-why').textContent = possible ? 'Turned on, its tool talks with you here, as in a messaging app. Its terminal stays one click away.' : 'This conversation works on the disk of its machine: its chat needs its work folder kept here.';
+            $('chat-turn-why').textContent = possible ? uiSaid('set-sv-turn-why', 'Turned on, its tool talks with you here, as in a messaging app. Its terminal stays one click away.') : uiSaid('set-sv-turn-disk', 'This conversation works on the disk of its machine: its chat needs its work folder kept here.');
         }
         $('simple').toggleAttribute('data-chat', wanted);
         /* The ready-made answers type into the terminal: not under a chat. */
         $('room').toggleAttribute('data-chat', (wanted || offer) && simple);
         /* Its chat alone was given, and the owner has not turned it on: said, not left blank. */
-        $('chat-off').hidden = !(noTerminal() && !wanted);
-        if (noTerminal()) { $('room').setAttribute('data-chat', ''); keysForChat(); say(wanted ? 'chat' : 'chat off', wanted ? 'live' : 'waiting'); }
+        const partsUnknown = MEMBER_PAGE && !partsKnown;
+        $('chat-off').hidden = partsUnknown || !(noTerminal() && !wanted);
+        if (noTerminal() && !partsUnknown) { $('room').setAttribute('data-chat', ''); keysForChat(); say(wanted ? 'chat' : 'chat off', wanted ? 'live' : 'waiting'); }
         /* The bar's dictation types into the terminal: not while the chat is in front, which has its own. */
         if ((wanted || offer) && simple && stopListening) stopVoice();
         paintSimple();
@@ -4054,7 +4277,8 @@
     /* `choice`: what the person kept of an autonomy's card ({ lines, minutes }, Parley's lease), sent with yes. A `lease-stop:<id>`: its banner's Stop. */
     const tetherAct = (id, after, choice) => {
         const stop = /^lease-stop:(.+)$/.exec(String(id));
-        if (stop) { void post(`${API}/tether/lease-stop`, { id: stop[1] }).catch(sayAsErr).then(() => after?.()); return true; }
+        /* Refused (#515): said where it was tapped, never silence. */
+        if (stop) { void post(`${API}/tether/lease-stop`, { id: stop[1] }).catch((error) => flash(error.message, undefined, 6000)).then(() => after?.()); return true; }
         const m = /^(allow|deny|always):(.+)$/.exec(String(id)); if (!m) return false; void decideTether(m[2], DECISION[m[1]], after, m[1] === 'allow' ? choice : undefined); return true;
     };
     const COMMIT = /^commit:([a-z0-9][a-z0-9-]*)\.([0-9a-f]{7,40})$/;
@@ -5083,6 +5307,33 @@
         let sending = false; let checking = false;
         let sure = '';
         let reposDone = 0; let reading = true; const notLookedBy = new Map();
+        /* A SEND STILL UNDER WAY (started here before, the page left and came back): the server says it (`sending`,
+           gitkeeper.mjs); its row says "Sending…" and the page joins it until it ends, then says what became of it. */
+        const joining = new Map();
+        const flightKey = (name, head, target) => `${name}\n${head ?? ''}\n${target ?? ''}`;
+        const sentText = (sent) => (sent.already ? `✓ Already in ${sent.branch}` : sent.commits > 0 ? `✓ Sent to ${sent.branch}` : `✓ Made ${sent.branch}`);
+        const inFlight = (name, list) => {
+            for (const s of Array.isArray(list) ? list : []) {
+                const key = flightKey(name, s.head, s.target);
+                for (const r of rows) if (r.name === name && r.out?.head === s.head && (r.out?.target ?? '') === (s.target ?? '')) r.sending = true;
+                if (joining.has(key)) continue;
+                joining.set(key, (async () => {
+                    let result = null;
+                    try {
+                        let sent;
+                        do { sent = await post(`${API}/git/${name}/push`, { head: s.head, target: s.target, join: true }); } while (sent?.status === 'sending');
+                        if (sent?.status !== 'gone') result = { ok: true, text: sentText(sent) };
+                    } catch (error) { result = { ok: false, text: /^Not sent/.test(error.message) ? error.message : `Not sent: ${error.message}` }; }
+                    joining.delete(key);
+                    for (const r of rows) if (r.name === name && r.out?.head === s.head && (r.out?.target ?? '') === (s.target ?? '')) { r.sending = false; if (result) r.sent = result; }
+                    paint();
+                    await readRepo(name).catch(() => {});
+                    /* What went is unticked, as after a send from here: nothing is offered again for what is done. */
+                    if (result?.ok) { for (const r of rows) if (r.name === name && r.out?.head === s.head) r.picked = false; paint(); }
+                })());
+            }
+            paint();
+        };
         /* Known rows not read yet, or whose branch moved since, stay in sight until their read says. */
         const shownRow = (r) => filter === 'all' || kindOfRow(r.out) === filter || unread(r.out) || (r.known && (!r.out || r.out.state === 'unknown'));
         const picked = () => rows.filter((r) => r.picked && !r.known && r.out?.state === 'ahead' && shownRow(r));
@@ -5375,7 +5626,7 @@
                             : { head: r.out.head, target: r.out.target, join: true });
                         if (sent?.status !== 'sending') break;
                     }
-                    r.sent = { ok: true, text: sent.already ? `✓ Already in ${sent.branch}` : sent.commits > 0 ? `✓ Sent to ${sent.branch}` : `✓ Made ${sent.branch}` };
+                    r.sent = { ok: true, text: sentText(sent) };
                 } catch (error) { r.sent = { ok: false, text: /^Not sent/.test(error.message) ? error.message : `Not sent: ${error.message}` }; }
                 r.sending = false; paint();
             }
@@ -5417,7 +5668,10 @@
                 const known = before.filter((x) => x.branch);
                 fresh = (known.length && unread(out) ? known : [{ name, branch: '' }]).map((x) => ({ name, out: { ...out, branch: x.branch || null }, keep, branch: x.branch, target: '', picked: false, check: null, sent: x.sent ?? null, known: false }));
             }
+            /* One still being joined keeps saying so on its new row. */
+            for (const r of fresh) if (joining.has(flightKey(name, r.out?.head, r.out?.target))) r.sending = true;
             rows.splice(at < 0 ? rows.length : at, before.length, ...fresh);
+            inFlight(name, all.sending);
             paint();
         }
         /* AT ONCE: what is known here (the agent's branches as last read, the remote's as last fetched, the last review
@@ -5433,6 +5687,7 @@
                 if (x !== list[0] && x.state !== 'ahead' && x.state !== 'unknown') continue;
                 rows.push({ name, out, keep: null, branch: x.branch, target: x.target, picked: false, check: null, sent: null, movedAt: x.movedAt, known: true, asOf: x.state === 'unknown' ? k.readAt : (k.fetchedAt ?? x.lookedAt) });
             }
+            inFlight(name, k?.sending);
         }
         paint();
         /* THEN, IN THE BACKGROUND: each repository's branches listed, those that moved read again, a few at a time; its rows replaced as it comes. */
@@ -5502,7 +5757,7 @@
             out.push({ key: `${kind}:${r.name}`, kind, name: r.name, resource: r, box, sub: kind === 'git' ? gitSub(r) : kind === 'mailbox' ? boxSub(box) : '', tone: box?.failure ? 'bad' : '' });
         }
         for (const s2 of Array.isArray(secrets) ? secrets : []) out.push({ key: `secret:${s2.name}`, kind: 'secret', name: s2.name, secret: s2, ...secretItem(s2, uiSaid('set-as-name-only', 'name only')) });
-        for (const tgt of Array.isArray(tether?.targets) ? tether.targets : []) out.push({ key: `connexion:${tgt.id}`, kind: tetherCat(tgt.kind), name: tgt.title, target: tgt, live: true, sub: connexionOwnSub(tgt.kind) });
+        for (const tgt of Array.isArray(tether?.targets) ? tether.targets : []) out.push({ key: `connexion:${tgt.id}`, kind: tetherCat(tgt.kind), name: tgt.title, target: tgt, live: true, sub: targetSub(tgt) });
         for (const l of lists?.ok && Array.isArray(lists.data) ? lists.data.filter((x) => !x.archived) : []) out.push({ key: `list:${l.id}`, kind: 'list', name: l.title, list: l, sub: cardsSub(l.count) });
         return out;
     }
@@ -5565,11 +5820,13 @@
            connected (Tether), its binders -- shown at last, the same rows, each with its right. */
         const allTargets = Array.isArray(tether?.targets) ? tether.targets : [];
         for (const tgt of allTargets) {
+            /* requests to the AI (06-12): given with every conversation, not an access of its own */
+            if (tgt.connector === 'annotepage') continue;
             const level = tgt.grants?.[`conversation:${name}`]?.level;
             if (!level || level === 'none') continue;
             const acct = tetherAccount(tgt.id);
             const siblings = allTargets.filter((o) => o.id !== tgt.id && tetherAccount(o.id) === acct).map((o) => connexionSub(o.kind));
-            items.push({ key: `connexion:${tgt.id}`, kind: tetherCat(tgt.kind), name: tgt.title, target: tgt, siblings, live: true, right: { key: 'connexion', value: level }, sub: connexionOwnSub(tgt.kind) });
+            items.push({ key: `connexion:${tgt.id}`, kind: tetherCat(tgt.kind), name: tgt.title, target: tgt, siblings, live: true, right: { key: 'connexion', value: level }, sub: targetSub(tgt) });
         }
         const givenLists = lists?.ok && Array.isArray(lists.data) ? lists.data.filter((l) => !l.archived && l.grants?.[`conversation:${name}`]) : [];
         for (const l of givenLists) items.push({ key: `list:${l.id}`, kind: 'list', name: l.title, list: l, right: { key: 'list', value: l.grants[`conversation:${name}`] }, sub: cardsSub(l.count) });
@@ -5771,6 +6028,8 @@
     const CONNEXION_SUB = { mail: 'mailbox', calendar: 'calendar', contacts: 'address book', files: 'online folder', ssh: 'machine', computer: 'computer', browser: 'browser', screen: 'screen', device: 'device', mcp: 'MCP server' };
     const connexionSub = (kind) => (kind in CONNEXION_SUB ? uiSaid(`set-cx-${kind}`, CONNEXION_SUB[kind]) : kind);
     const connexionOwnSub = (kind) => (tetherCat(kind) === 'acces' ? connexionSub(kind) : '');
+    /* Files limited to one folder (#521): the folder said after what it is, in sight even when the title is cut. */
+    const targetSub = (tgt) => [connexionOwnSub(tgt.kind), tgt.kind === 'files' && typeof tgt.config?.root === 'string' ? tgt.config.root : ''].filter(Boolean).join(' · ');
     /* Give a Tether target to a conversation at a level, or take it back (none). */
     async function grantTarget(id, name, level) {
         $(asErrId()).hidden = true;
@@ -5783,7 +6042,8 @@
     async function decideTether(id, decision, after, args) {
         $(asErrId()).hidden = true;
         try { await post(`${API}/tether/decide`, { id, decision, ...(args ? { args } : {}) }); }
-        catch (error) { sayAsErr(error); }
+        /* Refused (#510: a member's Send that did nothing): said where it was tapped -- a chat, a room -- never silence. */
+        catch (error) { if (after && after !== repaintAsset) flash(error.message, undefined, 6000); else sayAsErr(error); }
         if (after) await after(); else await repaintAsset();
     }
     /* Every call waiting for the owner, on one surface. `withWho`: name who asks. */
@@ -5962,7 +6222,8 @@
     /* Who has it: every conversation (the ready ones offered, any other that has it kept), then the devices given it. */
     function accessHolders(chosen) {
         const rows = [];
-        for (const c of conversations) {
+        /* A member: the conversations it manages (owns, or may write in), to give its assets to (#431 step 4). */
+        for (const c of conversations.filter((x) => !MEMBER_PAGE || x.manage === true)) {
             const value = memberCurrent(chosen, c.name);
             if (c.phase !== 'ready' && ['none', 'off'].includes(value)) continue;
             rows.push({ id: `conversation:${c.name}`, name: shownName(c) || c.name, sub: c.toolLabel ?? '', value, ready: c.phase === 'ready' });
@@ -6247,7 +6508,7 @@
                shown here so they can be checked at any time, not only at connection.
                "Re-check" reads them live, to catch a permission removed since. */
             if (inMenu && ['google', 'microsoft'].includes(t.config?.provider)) {
-                const KINDS3 = ['mail', 'calendar', 'contacts'];
+                const KINDS3 = ['mail', 'calendar', 'contacts', 'files'];
                 const perms = el('div', 'as-perms');
                 parts.push(perms);
                 const draw = (authorized) => {
@@ -6257,6 +6518,8 @@
                         line.append(el('b', '', 'Permissions: '));
                         line.append(document.createTextNode(KINDS3.map((k) => `${k} ${authorized.includes(k) ? '✓' : '✗'}`).join('   ')));
                         perms.append(line);
+                        /* An account connected before Microsoft files (#521): its token does not carry them. */
+                        if (KINDS3.includes('files') && !authorized.includes('files')) perms.append(el('p', 'hint', 'Files: sign in again to add them.'));
                     } else { perms.append(el('p', 'hint', 'Permissions not checked yet.')); }
                     const btn = el('button', '', Array.isArray(authorized) ? 'Re-check' : 'Check permissions');
                     btn.type = 'button';
@@ -6329,8 +6592,15 @@
             if (share) { share.type = 'button'; share.addEventListener('click', () => { void openCompose([[chosen.key, 'r']]); }); }
             parts.push(KIT.AccessList(model, { key: KIT.rightsKey(chosen), kind: chosen.kind, name: chosen.name, onChange: (row, level, stored) => setAccess(chosen, row, level, stored), actions: [share] }));
             /* Who has access among people (#431): the same block as on a conversation's page. */
-            if (chosen.kind === 'folder') parts.push(accessBlock('resources', chosen.name));
-            if (chosen.kind === 'secret') parts.push(accessBlock('secrets', chosen.name));
+            if (chosen.kind === 'folder') parts.push(accessBlock('folder', chosen.name));
+            if (chosen.kind === 'secret') parts.push(accessBlock('secret', chosen.name));
+            /* The types of step 2: a repository, a mailbox -- the same block. */
+            if (!t && (chosen.kind === 'git' || chosen.kind === 'mailbox')) parts.push(accessBlock(chosen.kind, chosen.name));
+            /* A list (#431 step 4): the same block. */
+            if (chosen.kind === 'list' && chosen.list?.id) parts.push(accessBlock('list', chosen.list.id));
+            /* Step 2b: a Tether access (who may give it), a voice box (who may make it speak). */
+            if (t && t.kind === 'voicebox' && t.config?.box) parts.push(accessBlock('box', t.config.box));
+            else if (t && t.kind !== 'device' && t.connector !== 'annotepage') parts.push(accessBlock('access', t.id));
         }
         /* A CALENDAR'S AGENDA (16-11): its events, under who has it -- read through Tether as the owner's own read
            (agenda.mjs), so the calendar need not stay open elsewhere. The owner's page only: a device reads no calendar. */
@@ -6439,7 +6709,9 @@
                 parts.push({ title: 'Waiting for you', body: [box] });
             }
         }
-        if (inMenu && !own) {
+        /* A member deletes only what is its own (the server refuses the rest anyway). */
+        const mayDelete = !MEMBER_PAGE || chosen.resource?.mine === true || chosen.secret?.mine === true;
+        if (inMenu && !own && mayDelete) {
             /* Delete, out of the way; refused while it is used, and why (a secret goes even used). */
             const using = model ? model.given.filter((x) => x.holder === 'conversation').length : 0;
             const inUse = chosen.kind !== 'secret' && using > 0;
@@ -6532,7 +6804,7 @@
         return box;
     }
     /* The days of an answer, each with its events; an event of several days on each of them; today always, with « now ». */
-    function agendaDays(holder, answer) {
+    function agendaDays(holder, answer, target = null) {
         if (answer.zone) agendaZone = answer.zone;
         const now = wallNow(agendaZone); const today = now.slice(0, 10);
         const days = new Map();
@@ -6561,7 +6833,18 @@
             if (!evs.length) group.append(el('p', 'hint', uiSaid('set-ag-free-day', 'Nothing today')));
             list.append(group);
         }
-        const shown = el('p', 'hint ag-range', `${dayWords(answer.from)} – ${dayWords(dayAdd(answer.to, -1))}`);
+        /* THE WEEK SHOWN, a date to go to (08-12, the owner's choice): tapped, a calendar to pick the day; Today, beside the
+           arrows, goes back to this week in one tap */
+        const shown = el('p', 'hint ag-range');
+        const words2 = `${dayWords(answer.from)} – ${dayWords(dayAdd(answer.to, -1))}`;
+        if (target) {
+            const go = el('button', 'quiet ag-range-go', `📅 ${words2}`); go.type = 'button';
+            go.title = uiSaid('set-ag-pick', 'Go to a date'); go.setAttribute('aria-label', `${go.title} — ${words2}`);
+            const date = el('input', 'ag-date'); date.type = 'date'; date.value = String(answer.from).slice(0, 10); date.tabIndex = -1; date.setAttribute('aria-hidden', 'true');
+            date.addEventListener('change', () => { if (!/^\d{4}-\d{2}-\d{2}$/.test(date.value)) return; agendaFrom.set(target, date.value); void agendaFill(holder, target); });
+            go.addEventListener('click', () => { try { date.showPicker(); } catch { date.focus(); date.click(); } });
+            shown.append(go, date);
+        } else shown.textContent = words2;
         const notes = [];
         if (!(answer.events ?? []).length) notes.push(el('p', 'hint', uiSaid('set-ag-none', 'No event this week')));
         if (answer.more) notes.push(el('p', 'hint', uiSaid('set-ag-more', 'Some events not shown')));
@@ -6591,7 +6874,7 @@
             holder.replaceChildren(el('p', 'error', answer.error), again);
             return;
         }
-        agendaDays(holder, answer);
+        agendaDays(holder, answer, target);
     }
     /* A MACHINE'S SHARED CONSOLE (16-11): the live SSH console of a machine asset, under who has it -- ONE shell that
        the person and the conversations given the machine share (Tether's console.mjs, through sshconsole.mjs). Drawn by
@@ -6928,7 +7211,9 @@
             }
             pick.value = agendaCal.get(target.id) ?? ''; pick.hidden = false;
         });
-        const bar = el('div', 'ag-bar'); bar.append(pick, prev, today, next);
+        /* ‹ Today › kept together, on one line, the calendar's menu beside them or above them on a narrow panel (08-12) */
+        const nav = el('div', 'ag-nav'); nav.append(prev, today, next);
+        const bar = el('div', 'ag-bar'); bar.append(pick, nav);
         queueMicrotask(() => { void agendaFill(holder, target.id); });
         return { title: uiSaid('set-ag-title', 'Agenda'), extra: [bar], body: [holder], cls: 'as-agenda-part' };
     }
@@ -7145,15 +7430,9 @@
         return String(chosen.sub ?? '').toLowerCase() === word.toLowerCase() ? [] : [{ text: word }];
     }
     let assetsPainting = 0;
-    async function paintAssets() {
-        if (place !== 'assets' || DEVICE) return;
-        watchTether();
-        const mine = ++assetsPainting;
+    /* EVERY ASSET AS THE ASSETS PAGE READS IT: its items (the same detail opens from Access, #506), and what came with them. */
+    async function assetItems() {
         const [all, boxes, secrets, keys, lists, tether, assetGroups] = await Promise.all([getJson('/resources', []), getJson('/mailboxes', []), getJson('/secrets', []), getJson('/git-keys', []), binderCall('lists', {}), getJson('/tether', {}), getJson('/asset-groups', []), readDevices()]);
-        /* A later paint asked meanwhile: it draws, with what it read (never this older reading over it). */
-        if (place !== 'assets' || mine !== assetsPainting) return;
-        paintKeys(keys);
-        markSecrets(secrets);
         const items = [];
         for (const r of all) {
             const kind = kindOf(r);
@@ -7170,14 +7449,25 @@
             const acct = tetherAccount(tgt.id);
             const siblings = allTargets.filter((o) => o.id !== tgt.id && tetherAccount(o.id) === acct).map((o) => connexionSub(o.kind));
             items.push({ key: `connexion:${tgt.id}`, kind: tetherCat(tgt.kind), name: tgt.title, target: tgt, siblings, live: true, ...usedBy(users, `connexion:${tgt.id}`),
-                sub: siblings.length ? uiSaid('set-as-linked', 'linked: {list}', { list: siblings.join(', ') }) : connexionOwnSub(tgt.kind) });
+                sub: siblings.length ? uiSaid('set-as-linked', 'linked: {list}', { list: siblings.join(', ') }) : targetSub(tgt) });
         }
         /* Binder's lists: given to a conversation (read, write) in Binder itself. */
         const shownLists = lists.ok && Array.isArray(lists.data) ? lists.data.filter((l) => !l.archived) : [];
-        listsSig = binderSig(lists.data);
         for (const l of shownLists) {
             items.push({ key: `list:${l.id}`, kind: 'list', name: l.title, list: l, ...usedBy(givenTo(l).map((id) => id.slice('conversation:'.length)), `list:${l.id}`), sub: cardsSub(l.count) });
         }
+        return { items, tether, assetGroups, keys, secrets, lists };
+    }
+    async function paintAssets() {
+        if (place !== 'assets' || DEVICE) return;
+        watchTether();
+        const mine = ++assetsPainting;
+        const { items, tether, assetGroups, keys, secrets, lists } = await assetItems();
+        /* A later paint asked meanwhile: it draws, with what it read (never this older reading over it). */
+        if (place !== 'assets' || mine !== assetsPainting) return;
+        paintKeys(keys);
+        markSecrets(secrets);
+        listsSig = binderSig(lists.data);
         const chosen = assetsAdding ? null : items.find((i) => i.key === assetOpen) ?? null;
         if (justMade && !justMade.to && justMade.key !== chosen?.key) justMade = null;
         /* A group can be the open thing too (its own detail: give it, rename it). */
@@ -7239,7 +7529,7 @@
         nav.push('compose', ({ quiet }) => {
             assetsAdding = ''; assetsFromMap = false;
             if (quiet) return;
-            showPlace('access'); accessTab = 'map'; paintTabs(); void links?.open({ pin: accessFor ? `conversation:${accessFor}` : null });
+            showPlace('access'); accessTab = 'map'; paintTabs(); void board?.open({ pin: accessFor ? `conversation:${accessFor}` : null });
         });
         $('assets-error').hidden = true;
         void paintAssets();
@@ -7325,7 +7615,7 @@
         const rows = ['person', 'ai', 'box'].map((k) => { const of = r.members.filter((m) => m.kind === k); if (!of.length) return null; const row = el('div', 'salon-members-row'); row.append(el('span', 'hint', k === 'person' ? uiSaid('set-room-people', 'People') : k === 'ai' ? uiSaid('set-room-ais-of', 'AIs') : uiSaid('set-room-boxes-of', 'Boxes')), ...of.map((m) => { const x = el('span', 'salon-member'); x.append(memberChips([m], 1), document.createTextNode(m.name)); if (m.host) x.append(el('span', 'salon-host', uiSaid('set-room-host-mark', 'host'))); return x; })); return row; }).filter(Boolean);
         $('salon-members').replaceChildren(...rows);
     }
-    function salonLeft() { salonThread?.destroy(); salonThread = null; salonId = ''; }
+    function salonLeft() { salonThread?.destroy(); salonThread = null; salonId = ''; delete document.documentElement.dataset.room; }
     /* `step`: picked by the owner (the list, the deck): as a conversation picked, the list folds. */
     async function openSalon(id, push = true, { step = false } = {}) {
         if (DEVICE) return;
@@ -7349,11 +7639,15 @@
         if (step && place === 'conversations' && current) select('');
         enterPlace('salon', push);
         salonLeft(); salonId = id;
+        /* Dictation in it says so (#515: a member's phrase is for a room it may post in). */
+        document.documentElement.dataset.room = id;
         /* Its address names it: a reload, Back and Forward find it again. */
         remember();
         /* The list marks this room, and no conversation, at once. */
         paint();
         salonHead(r);
+        /* A member who may only read it: no message box, one line says so. */
+        { const ro = MEMBER_PAGE && r.mayPost === false; $('salon-thread').toggleAttribute('data-read-only', ro); $('salon-read-only').hidden = !ro; }
         /* What the room before said of its AIs (« Chef is thinking… ») goes with it. */
         $('salon-thinking').hidden = true; $('salon-thinking').replaceChildren();
         if (step) foldOnOpen();
@@ -7398,7 +7692,8 @@
                 return d;
             },
             /* A file attached in a room (06-11): as in a conversation's chat; kept in the room, a copy to each AI the message goes to. */
-            attach: { upload: async (file) => { const x = await fetch(`${API}/rooms/${id}/talk/file?${new URLSearchParams({ name: file.name })}`, { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: file }); const j = await x.json().catch(() => ({})); if (!x.ok) throw new Error(j.error || 'The file could not be sent.'); return j; } },
+            /* (A member: words only in a room, never a file.) */
+            attach: MEMBER_PAGE ? undefined : { upload: async (file) => { const x = await fetch(`${API}/rooms/${id}/talk/file?${new URLSearchParams({ name: file.name })}`, { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: file }); const j = await x.json().catch(() => ({})); if (!x.ok) throw new Error(j.error || 'The file could not be sent.'); return j; } },
             /* A file an AI of the room showed or cited (ai:<member>:work:a.png): read from its own conversation, in the same viewer as in its chat. */
             open: (file) => { const o = String(file.open ?? ''); if (o.startsWith('ai:')) { const at = o.split(':').slice(3).join(':'); void preview('', '', at.split('/').pop() || 'file', 0, `${API}/rooms/${id}/shown?${new URLSearchParams({ o })}`, { origin: '' }); return; } if (!o.startsWith('room:')) return; const inner = file.open.slice('room:'.length); void preview('room', inner, file.name || inner.split('/').pop(), file.size ?? 0, `${API}/rooms/${id}/file?${new URLSearchParams({ p: inner })}`, { within: r.name }); },
             /* Its pictures, as its chat shows them: those its AIs showed, read from their own conversations (type proved by the bytes). */
@@ -7627,6 +7922,8 @@
         $('salon-new-boxes-card').hidden = salonBoxList.length === 0 && !editing;
         $('salon-new-box-add').hidden = !editing; closeSalonBoxNew();
         paintSalonMembers();
+        /* Who has access to the room (#431 step 4): the same block, for a room that is there. */
+        { let holder = document.getElementById('salon-access-who'); if (!holder) { holder = el('div'); holder.id = 'salon-access-who'; $('salon-limit-row').after(holder); } holder.replaceChildren(...(editing && !MEMBER_PAGE ? [accessBlock('room', editing.id)] : [])); }
         salonGive = null; void paintSalonAssets();
         if (!editing) $('salon-new-name').focus();
     }
@@ -7998,6 +8295,62 @@
         pairNew: async (grants, label) => { await openCompose(grants.map((g) => [g.asset, g.rights])); $('sharing-label').value = label; sayChoice(); },
     });
 
+    /* ---------- THE ACCESS PAGE (#506): see accessboard.js ---------- */
+    /* Its detail is the page's own, the same as everywhere: an asset's panel (as Assets opens it), a conversation's
+       "People with access" and what it uses, a device's card, a shared machine's block. Nothing is set elsewhere. */
+    const assetKeyOf = (id, items) => {
+        const [type, ...rest] = id.split(':'); const name = rest.join(':');
+        if (type === 'access') return `connexion:${name}`;
+        if (type === 'box') return items.find((i) => i.target?.kind === 'voicebox' && i.target?.config?.box === name)?.key ?? '';
+        return id;
+    };
+    async function accessDetail(n, host, data) {
+        const [type, ...rest] = n.id.split(':'); const name = rest.join(':');
+        if (type === 'pairing') {
+            await readDevices();
+            const d = sharedDevices.find((x) => x.id === name);
+            host.append(d ? devicePanel(d, '', true) : el('p', 'hint', uiSaid('set-ab-gone', 'It is no longer there.')));
+            return '';
+        }
+        if (type === 'conversation') {
+            host.append(accessBlock('conversation', name));
+            const uses = (data.links ?? []).filter((l) => l.from === n.id && l.kind === 'attached');
+            const box = el('div', 'ab-uses');
+            box.append(el('h4', '', uiSaid('set-ab-uses', 'Uses')));
+            if (!uses.length) box.append(el('p', 'hint', uiSaid('set-ab-nothing-linked', 'nothing linked')));
+            for (const l of uses) {
+                const t = (data.things ?? []).find((x) => x.id === l.to);
+                const lv = (data.levels?.[l.to.split(':')[0]] ?? []).find((x) => x.id === l.level);
+                const r = el('div', 'ab-reason'); r.append(el('span', '', t?.title ?? l.to), el('small', 'hint', lv ? uiSaid(lv.word, lv.label) : ''));
+                box.append(r);
+            }
+            if (conversations.some((c) => c.name === name)) {
+                const go = el('button', '', uiSaid('set-ab-its-assets', 'Its assets…')); go.type = 'button';
+                go.addEventListener('click', () => { select(name, { step: true }); goTab('assets'); });
+                box.append(go);
+            }
+            host.append(box);
+            return '';
+        }
+        if (type === 'machine') { host.append(accessBlock('machine', name)); return ''; }
+        const got = await assetItems();
+        const key = assetKeyOf(n.id, got.items);
+        const chosen = got.items.find((i) => i.key === key);
+        if (!chosen) { host.append(accessBlock(type, name)); return ''; }
+        await assetPanel(host, chosen, { tether: got.tether, groups: got.assetGroups });
+        return 'head';
+    }
+    const board = DEVICE ? undefined : window.clavariumAccessBoard?.({
+        API: () => API,
+        say: (key, en, vars) => uiSaid(key, en, vars),
+        detail: (n, host, data) => accessDetail(n, host, data),
+        actions: { add: MEMBER_PAGE ? null : (kind) => { if (kind === 'device') newDevice(''); else if (kind === 'conversation') createFromMap(); else newAssetFromMap(); },
+            account: MEMBER_PAGE ? null : (email) => { void openSettings().then(() => { openChapter('s-operators')?.scrollIntoView({ block: 'start' }); document.querySelector(`#operators-rows [data-email="${CSS.escape(email)}"]`)?.scrollIntoView({ block: 'center' }); }); } },
+        /* Its detail rising from the bottom on a phone or a tablet: over the screen, closed by Back. */
+        sheetOpened: (close) => { nav.over('access-sheet', () => close()); },
+        sheetClosed: () => { nav.dropOver('access-sheet'); },
+    });
+
     /* ---------- THE PLACES OF THE MENU: Assets, Access, Settings ---------- */
     /* Each fills the screen beside the list (the whole screen on a phone),
        with an address of its own (?open=access&tab=flows&for=garden): a
@@ -8084,9 +8437,11 @@
         if (list && !nav.close('room')) view('list');
     }
     /* How many devices were given something: said on the link of the map that lists them. */
-    function paintDeviceCount() { $('map-all-devices').textContent = sharedDevices.length > 0 ? `All devices (${sharedDevices.length})` : 'All devices'; }
+    function paintDeviceCount() { $('map-all-devices').textContent = uiSaid('set-ab-devices', 'Devices and voice boxes'); }
     function paintTabs() {
         $('access-map').hidden = accessTab !== 'map';
+        /* The page itself, or (a setup being imported, from Settings) its flows over it. */
+        $('access-board').hidden = mapMode === 'flows';
         $('sharing').hidden = accessTab !== 'devices';
         for (const b of $('map-mode').querySelectorAll('[data-mode]')) b.setAttribute('aria-pressed', String(b.dataset.mode === mapMode));
         if (accessFor && !conversations.some((c) => c.name === accessFor)) accessFor = '';
@@ -8101,7 +8456,7 @@
             if (sub >= 0) nav.cut(sub + 1);
             else nav.push('sub', ({ quiet }) => {
                 accessTab = 'map'; mapMode = 'map'; face('manage');
-                if (!quiet && place === 'access') { paintTabs(); remember(); void links?.open({ pin: accessFor ? `conversation:${accessFor}` : null }); }
+                if (!quiet && place === 'access') { paintTabs(); remember(); void board?.open({ pin: accessFor ? `conversation:${accessFor}` : null }); }
             }, { address: placeAddress() });
         } else if (sub >= 0) nav.cut(sub);
         remember();
@@ -8384,7 +8739,7 @@
         if (arriving) void readDevices().then(paintDeviceCount);
         if (accessTab === 'map') {
             if (mapMode === 'flows') await links?.openFlows();
-            else await links?.open({ pin: pin ?? (accessFor ? `conversation:${accessFor}` : null) });
+            else { $('flows').hidden = true; await board?.open({ pin: pin ?? (accessFor ? `conversation:${accessFor}` : null) }); }
         } else if (shown === 'compose') { paintCompose(); face('compose'); }
         else { face('manage'); await paintManage(); }
     }
@@ -8440,8 +8795,13 @@
         const set = async (name, rights) => {
             $('operators-error').hidden = true;
             const body = { conversation: name, chat: rights.includes('w') ? 'write' : rights.includes('r') ? 'read' : null, terminal: rights.includes('x') };
-            try { await post(`${API}/operators/${encodeURIComponent(o.email)}/${rights ? 'give' : 'take'}`, body); }
-            catch (error) { $('operators-error').textContent = error.message; $('operators-error').hidden = false; }
+            const send = async (more) => {
+                try { await post(`${API}/operators/${encodeURIComponent(o.email)}/${rights ? 'give' : 'take'}`, { ...body, ...more }); }
+                catch (error) {
+                    $('operators-error').textContent = error.message; $('operators-error').hidden = false;
+                }
+            };
+            await send({});
             await paintOperators();
         };
         const level = (name, rights) => {
@@ -8475,6 +8835,12 @@
         });
         room.append(mem, disk, cores);
         box.append(room);
+        /* What it takes now, its work folders whole (#509); past its room, said: it keeps working, grows nothing. */
+        if (o.used && q.mb > 0) {
+            const u = o.used; const past = Array.isArray(o.over) ? o.over : [];
+            box.append(el('small', 'hint op-room-used', uiSaid('set-room-used', 'Uses {mem} · {disk} GB disk · {cores} cores', { mem: sizeWords(u.mb), disk: Math.round(u.diskGb * 10) / 10, cores: u.cpus })));
+            if (past.length) box.append(el('small', 'op-room-past', uiSaid('set-room-past', 'Past its room ({what}): keeps working, grows nothing', { what: past.map((p) => `${p.what} ${Math.round(p.used * 10) / 10}/${p.of}${p.unit ? ` ${p.unit}` : ''}`).join(', ') })));
+        }
         if (given.size === 0) box.append(el('small', '', uiSaid('set-given-none', 'Nothing shared yet.')));
         /* What a chat or a terminal really gives (audit 24-11): what its AI can reach -- its folders, mail, keys. */
         else box.append(el('small', 'hint', uiSaid('set-given-ai', 'Chat and terminal: all its AI can reach.')));
@@ -8497,6 +8863,8 @@
         if (got.defaultRole && !$('operators-role').dataset.touched) $('operators-role').value = got.defaultRole;
         $('operators-role').onchange = () => { $('operators-role').dataset.touched = '1'; };
         const rows = $('operators-rows'); rows.replaceChildren();
+        /* The file of who owns what, not in good order: said here, in one line. */
+        if (got.accessMode && $('operators-error').hidden) { $('operators-error').textContent = got.accessMode === 'damaged' ? uiSaid('set-access-damaged', 'Access file unreadable: members refused.') : uiSaid('set-access-legacy', 'Access file not written: owners cannot change.'); $('operators-error').hidden = false; }
         const act = async (path) => {
             $('operators-error').hidden = true;
             try { const r = await post(`${API}/operators/${encodeURIComponent(path[0])}/${path[1]}`, {}); if (r?.password) showPassword(r.email, r.password); }
@@ -8509,7 +8877,7 @@
             const word = o.locked ? `Locked until ${new Date(o.locked).toLocaleTimeString([], { timeStyle: 'short' })}` : o.enabled ? (o.email === got.me ? 'You' : '') : 'Disabled';
             if (word) name.append(el('small', '', word));
             const buttons = [['password', 'New password']];
-            if (o.email !== got.me) buttons.push(o.enabled ? ['disable', 'Disable'] : ['enable', 'Enable'], ['remove', 'Remove']);
+            if (o.email !== got.me) buttons.push(o.enabled ? ['disable', 'Disable'] : ['enable', 'Enable']);
             const acts = el('div', 'set-control');
             /* ITS ROLE (#419): an administrator does everything; a member sees only what it is given. Never one's own. */
             if (o.email !== got.me) {
@@ -8524,11 +8892,42 @@
                 });
                 acts.append(role);
             } else name.append(el('small', '', o.role === 'member' ? uiSaid('set-role-member', 'Member') : uiSaid('set-role-admin', 'Administrator')));
-            acts.append(...buttons.map(([verb, label]) => { const b = el('button', verb === 'remove' ? 'danger' : '', label); b.type = 'button'; b.dataset.act = verb; b.addEventListener('click', () => void act([o.email, verb])); return b; }));
+            /* ITS PAGE'S LANGUAGE (#515): chosen here for any account; the server's when none. */
+            {
+                const lang = langPick(o.lang ?? '', `Language of ${o.email}`);
+                lang.classList.add('op-lang');
+                lang.addEventListener('change', async () => {
+                    $('operators-error').hidden = true;
+                    try { await post(`${API}/operators/${encodeURIComponent(o.email)}/lang`, { lang: lang.value }); if (o.email === got.me) { location.reload(); return; } }
+                    catch (error) { $('operators-error').textContent = error.message; $('operators-error').hidden = false; }
+                    await paintOperators();
+                });
+                acts.append(lang);
+            }
+            acts.append(...buttons.map(([verb, label]) => { const b = el('button', '', label); b.type = 'button'; b.dataset.act = verb; b.addEventListener('click', () => void act([o.email, verb])); return b; }));
             row.append(name, acts);
             rows.append(row);
             /* WHAT A MEMBER WAS GIVEN (#419): each conversation, its chat and/or its terminal; one more added from a list. */
             if (o.role === 'member') rows.append(memberGiven(o));
+            /* REMOVED, ON ITS OWN ROW at the bottom of the account (#505), far from New password and Disable: asked in
+               the page first, naming what it loses -- its own conversations (they go to the administrators), its groups. */
+            if (o.email !== got.me) {
+                const end = el('div', 'op-remove'); end.dataset.of = o.email;
+                const gone = el('button', 'danger', uiSaid('set-op-remove', 'Remove this account…')); gone.type = 'button'; gone.dataset.act = 'remove';
+                gone.addEventListener('click', async () => {
+                    const groups = ((await fetch(`${API}/groups`).then((r) => (r.ok ? r.json() : null)).catch(() => null))?.groups ?? []).filter((g) => g.people.includes(o.email)).map((g) => g.name);
+                    const owned = (o.given ?? []).filter((g) => g.owned).length;
+                    const lost = [];
+                    if (owned) lost.push(owned === 1 ? uiSaid('set-op-loses-conv-1', 'its conversation') : uiSaid('set-op-loses-conv-n', 'its {n} conversations', { n: owned }));
+                    if (groups.length) lost.push(uiSaid('set-op-loses-groups', 'its place in {groups}', { groups: groups.join(', ') }));
+                    const who = o.email.split('@')[0];
+                    const question = `${uiSaid('set-op-remove-q', 'Remove {name}?', { name: who })} ${lost.length ? uiSaid('set-op-loses', 'It loses {what}.', { what: lost.join(uiSaid('set-op-and', ' and ')) }) : uiSaid('set-op-loses-nothing', 'It can no longer sign in.')}`;
+                    if (!gone.isConnected) return;
+                    KIT.InlineConfirm(gone, { question, keep: uiSaid('set-op-cancel', 'Cancel'), yes: uiSaid('set-op-remove-yes', 'Remove'), onYes: () => act([o.email, 'remove']) });
+                });
+                end.append(gone);
+                rows.append(end);
+            }
         }
         /* Its line in the chapter's head: counted once the rows are there (#419). */
         void paintSettingsStates().catch(() => {});
@@ -8537,56 +8936,121 @@
     /* WHO HAS ACCESS (#431): ONE component, the same on every conversation's and folder's page -- its owner (chown),
        its group and that group's level (chmod), people besides (as an ACL). `kind`: 'conversations' or 'resources'.
        The administrators' only (the server refuses it to anyone else). */
-    function accessBlock(kind, name) {
-        const box = el('div', 'access-who'); box.dataset.kind = kind; box.dataset.name = name;
-        if (MEMBER_PAGE || DEVICE) return box;
-        const isConv = kind === 'conversations'; const isKey = kind === 'secrets';
-        const levels = isKey ? [['', uiSaid('set-who-none', 'Nothing')], ['x', uiSaid('set-who-use', 'Use')]] : isConv
-            ? [['', uiSaid('set-who-none', 'Nothing')], ['r', uiSaid('set-give-read', 'Read only')], ['rw', uiSaid('set-give-chat', 'Chat')], ['rwx', uiSaid('set-give-both', 'Chat + terminal')], ['x', uiSaid('set-give-terminal', 'Terminal')]]
-            : [['', uiSaid('set-who-none', 'Nothing')], ['r', uiSaid('set-who-read', 'Read')], ['rw', uiSaid('set-who-write', 'Write')]];
-        const bodyOf = (rights) => (isKey ? { use: rights.includes('x') } : isConv ? { chat: rights.includes('w') ? 'write' : rights.includes('r') ? 'read' : null, terminal: rights.includes('x') } : { access: rights.includes('w') ? 'write' : rights.includes('r') ? 'read' : null });
-        const select = (pairs, value, aria) => { const sel = el('select'); sel.setAttribute('aria-label', aria); for (const [v, l] of pairs) { const o = el('option', '', l); o.value = v; sel.append(o); } sel.value = value; return sel; };
-        const said = el('p', 'hint access-who-said');
+    /* WHO HAS ACCESS, ONE BLOCK FOR EVERY TYPE (#431, server/ownership.mjs): its owner, its access group and level,
+       the people or groups besides, read from /api/assets/<type>/<name>/access -- the levels are the type's own,
+       by name, with their words; never a letter on the screen. Then who reaches it through a conversation. */
+    function accessBlock(type, name) {
+        const box = el('div', 'access-who'); box.dataset.kind = type; box.dataset.name = name;
+        /* A device: never. A member: only for an asset it owns (the server answers it then, #431 step 4). */
+        if (DEVICE) { box.hidden = true; return box; }
+        const base = `${API}/assets/${type}/${encodeURIComponent(name)}`;
+        /* Room kept for the arrow drawn over a choice's right end: its whole text shows (a long group name, a long level). */
+        const select = (pairs, value, aria) => { const sel = el('select'); sel.setAttribute('aria-label', aria); sel.style.paddingRight = '32px'; for (const [v, l] of pairs) { const o = el('option', '', l); o.value = v; sel.append(o); } sel.value = value; return sel; };
         const fail = el('p', 'err'); fail.hidden = true;
-        const act = async (what, body) => { fail.hidden = true; try { await post(`${API}/${kind}/${encodeURIComponent(name)}/${what}`, body); } catch (error) { fail.textContent = error.message; fail.hidden = false; } await paint(); };
+        const put = async (what, body) => {
+            const r = await fetch(`${base}/${what}`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+            const j = await r.json().catch(() => ({}));
+            if (!r.ok) throw Object.assign(new Error(j.error || 'The request failed.'), { kind: j.kind });
+            return j;
+        };
+        const act = async (what, body) => {
+            fail.hidden = true;
+            try { await put(what, body); } catch (error) {
+                fail.textContent = error.message; fail.hidden = false;
+            }
+            await paint();
+        };
         const paint = async () => {
-            const got = await fetch(`${API}/${kind}/${encodeURIComponent(name)}/access`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+            const got = await fetch(`${base}/access`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
             if (!got) { box.hidden = true; return; }
-            box.hidden = false; box.replaceChildren(el('b', '', uiSaid('set-who', 'Who has access')));
+            const keep = fail.hidden ? null : fail;
+            box.hidden = false; box.replaceChildren(el('b', '', uiSaid('set-who', 'People with access')));
+            const levels = got.levels.map((l) => [l.id, uiSaid(l.word, l.label)]);
+            const nameOfLevel = (id) => levels.find(([v]) => v === id)?.[1] ?? id;
             const members = got.accounts.filter((a) => a.role === 'member').map((a) => a.email);
             const row = (label, ...controls) => { const r = el('div', 'access-who-row'); r.append(el('span', '', label), ...controls); return r; };
-            /* Owner: a person, or the administrators. */
-            const owner = select([['', uiSaid('set-who-admins', 'The administrators')], ...got.accounts.map((a) => [a.email, a.email])], got.owner ?? '', `Owner of ${name}`);
-            owner.addEventListener('change', () => void act('owner', { owner: owner.value }));
-            box.append(row(uiSaid('set-who-owner', 'Owner'), owner));
-            /* Its group and that group's level. */
-            const group = select([['', uiSaid('set-who-nogroup', 'No group')], ...got.groups.map((g) => [g, g])], got.group ?? '', `Group of ${name}`);
-            const level = select(levels.filter(([v]) => v !== ''), got.groupRights || (isKey ? 'x' : isConv ? 'rw' : 'r'), `What its group may do in ${name}`);
+            /* Fixed: the administrators always; nobody else unless named below. */
+            box.append(el('p', 'hint', uiSaid('set-who-admins-always', 'Administrators: always have access')));
+            /* Owner: a person, or the administrators (a member sees itself, never changes it). */
+            if (MEMBER_PAGE) box.append(row(uiSaid('set-who-owner', 'Owner'), el('span', 'access-who-you', uiSaid('set-who-you', 'You'))));
+            else {
+                const owner = select([['', uiSaid('set-who-admins', 'The administrators')], ...got.accounts.map((a) => [a.email, a.email])], got.owner ?? '', `Owner of ${name}`);
+                owner.addEventListener('change', () => void act('owner', { owner: owner.value }));
+                box.append(row(uiSaid('set-who-owner', 'Owner'), owner));
+            }
+            /* Its access group and that group's level. */
+            const group = select([['', uiSaid('set-who-nogroup', 'None')], ...got.groups.map((g) => [g, g])], got.group ?? '', `Access group of ${name}`);
+            const level = select(levels.filter(([v]) => v !== 'none'), got.group ? got.groupLevel : got.groupDefault, `What its access group may do in ${name}`);
             level.hidden = !got.group;
-            group.addEventListener('change', () => void act('group', group.value ? { group: group.value, ...bodyOf(level.value) } : { group: '' }));
-            level.addEventListener('change', () => void act('group', { group: group.value, ...bodyOf(level.value) }));
-            box.append(row(uiSaid('set-who-group', 'Group'), group, level));
-            /* People besides: each with its level (Nothing takes it back), one more from a list. */
-            for (const p of got.people) {
-                const lv = select(levels, p.rights, `What ${p.email} may do in ${name}`);
-                lv.addEventListener('change', () => void act('person', { email: p.email, ...bodyOf(lv.value) }));
-                box.append(row(p.email, lv));
+            group.addEventListener('change', () => void act('group', group.value ? { group: group.value, level: level.value } : { group: '' }));
+            /* A level changed alone: its group as it is (never a group dropped by a choice it could not see). */
+            level.addEventListener('change', () => void act('group', { group: got.group ?? group.value, level: level.value }));
+            /* A member: an access group set by an administrator, not one of its own -- shown, not changed by it. */
+            if (MEMBER_PAGE && got.group && !(got.ownGroups ?? []).includes(got.group)) { group.disabled = true; level.disabled = true; }
+            box.append(row(uiSaid('set-who-access-group', 'Access group'), group, level));
+            /* Other people: each person or group with its level (Nothing takes it away), one more from a list + Add. */
+            for (const e of got.entries) {
+                const lv = select(levels, e.level, `What ${e.name} may do in ${name}`);
+                lv.addEventListener('change', () => void act('access', { subject: e.subject, level: lv.value }));
+                box.append(row(e.kind === 'group' ? `${uiSaid('set-who-group', 'Group')} ${e.name}` : e.name, lv));
             }
-            const others = members.filter((e) => e !== got.owner && !got.people.some((p) => p.email === e));
-            if (others.length) {
-                const add = select([['', uiSaid('set-who-add', '+ Give to one person…')], ...others.map((e) => [e, e])], '', `Give ${name} to one person`);
-                add.addEventListener('change', () => { if (add.value) void act('person', { email: add.value, ...bodyOf(isKey ? 'x' : isConv ? 'rw' : 'r') }); });
-                box.append(row(uiSaid('set-who-besides', 'Besides'), add));
+            /* ONE MORE, PERSON OR GROUP: a searchable choice (typed, then picked, or Add) among those this page may name -- an
+               administrator: every member and group; a member: its own groups and the people in them (never an
+               address of its own). Nothing else is ever sent. */
+            const choices = [
+                ...(MEMBER_PAGE ? (got.ownGroups ?? []) : got.groups).filter((g) => g !== got.group && !got.entries.some((x) => x.subject === `group:${g}`)).map((g) => ({ subject: `group:${g}`, label: g, hint: uiSaid('set-who-group', 'Group') })),
+                ...members.filter((e) => e !== got.owner && !got.entries.some((x) => x.subject === `person:${e}`)).map((e) => ({ subject: `person:${e}`, label: e.split('@')[0], hint: e })),
+            ];
+            if (choices.length) {
+                const pickIt = pickBox({ choices, placeholder: uiSaid('set-who-pick', 'Person or group…'), label: `Give ${name} to one more`, empty: uiSaid('set-who-pick-none', 'Nobody matches'),
+                    onPick: (c) => void act('access', { subject: c.subject, level: got.groupDefault }) });
+                pickIt.classList.add('access-who-add');
+                const add = el('button', 'access-who-add-go', uiSaid('set-who-add-go', 'Add')); add.type = 'button';
+                add.setAttribute('aria-label', `Add to ${name}`);
+                /* On pointer down: the field keeps its focus and its highlighted choice; Enter or Space on the button too. */
+                add.addEventListener('pointerdown', (event) => { event.preventDefault(); pickIt.pickNow(); });
+                add.addEventListener('click', (event) => { if (event.detail === 0) pickIt.pickNow(); });
+                const line = el('div', 'access-who-others');
+                const pickRow = el('div', 'access-who-pick'); pickRow.append(pickIt, add);
+                line.append(el('span', '', uiSaid('set-who-besides', 'Other people')), pickRow);
+                box.append(line);
             }
-            /* In plain words: who has what. */
-            const parts = [`${got.owner ? got.owner.split('@')[0] : uiSaid('set-who-admins', 'The administrators')} (${uiSaid('set-who-all', 'all')})`];
-            if (got.group) parts.push(`${got.group} (${levels.find(([v]) => v === got.groupRights)?.[1] ?? got.groupRights})`);
-            for (const p of got.people) parts.push(`${p.email.split('@')[0]} (${levels.find(([v]) => v === p.rights)?.[1] ?? p.rights})`);
-            said.textContent = parts.join(' · ');
-            box.append(said, fail);
+            /* WHO CAN REACH IT, AND WHY: one row each, its reason on the right -- the same data as before, readable. */
+            const why = el('div', 'access-who-why');
+            why.append(el('small', 'hint', uiSaid('set-who-why', 'Who can reach it, and why')));
+            const reason = (label, text) => { const r = el('div', 'access-who-reason'); r.append(el('span', '', label), el('small', 'hint', text)); why.append(r); };
+            const lv = (id) => ` · ${nameOfLevel(id)}`;
+            reason(uiSaid('set-who-admins', 'The administrators'), got.owner ? uiSaid('set-who-r-admins', 'administrators') : `${uiSaid('set-who-r-admins', 'administrators')} · ${uiSaid('set-who-r-owner', 'owner')}`);
+            if (got.owner) reason(got.owner.split('@')[0], `${uiSaid('set-who-r-owner', 'owner')}${got.ownerLevel ? lv(got.ownerLevel) : ''}`);
+            if (got.group) reason(got.group, `${uiSaid('set-who-r-group', 'access group')}${lv(got.groupLevel)}`);
+            for (const e of got.entries) reason(e.name.split('@')[0], `${uiSaid('set-who-r-named', 'named')}${lv(e.level)}`);
+            /* Reached through a conversation it is attached to: who has its chat, who its terminal. */
+            const who = (w) => (w.kind === 'group' ? w.name : w.kind === 'device' ? uiSaid('set-who-device', 'a device') : w.kind === 'apikey' ? uiSaid('set-who-apikey', 'an API key') : w.name.split('@')[0]);
+            for (const t of got.through ?? []) {
+                const label = t.title || t.conversation;
+                const by = new Map();
+                for (const w of t.chat) by.set(who(w), { chat: true, terminal: false });
+                for (const w of t.terminal) by.set(who(w), { chat: by.get(who(w))?.chat ?? false, terminal: true });
+                for (const [n, h] of by) reason(n, uiSaid(h.chat && h.terminal ? 'set-who-r-both' : h.chat ? 'set-who-r-chat' : 'set-who-r-terminal', h.chat && h.terminal ? 'chat + terminal on {name}' : h.chat ? 'chat on {name}' : 'terminal on {name}', { name: label }));
+            }
+            reason(uiSaid('set-who-r-else', 'Everyone else'), uiSaid('set-who-r-none', 'no access'));
+            box.append(why);
+            box.append(keep ?? fail);
         };
         void paint();
         return box;
+    }
+    /* WHO WILL REACH IT, said in one line where it is attached (the server's `reach`, an administrator's page). */
+    function reachLine(after, reach, isKey) {
+        after?.parentElement?.querySelector?.(':scope > .attach-reach')?.remove();
+        if (!after || !reach) return;
+        const people = [...new Set([...(reach.terminal ?? []), ...(reach.chat ?? [])])].map((w) => String(w).split('@')[0]);
+        if (!people.length) return;
+        const line = isKey && reach.terminal?.length
+            ? uiSaid('set-reach-key', 'Its value can be read by: {who}', { who: reach.terminal.map((w) => String(w).split('@')[0]).join(', ') })
+            : uiSaid('set-reach', 'Now also reached by: {who}', { who: people.join(', ') });
+        const p = el('p', `hint attach-reach${isKey && reach.terminal?.length ? ' warn' : ''}`, line);
+        after.after(p);
     }
     /* GROUPS OF PEOPLE (#431 step 3): each with its people (× to take one out, + to add), the conversations given
        to it (as to a member), and a new one by its name. */
@@ -8606,7 +9070,9 @@
             const people = el('div', 'group-people');
             for (const p of g.people) {
                 const chip = el('button', 'group-chip', `${p.split('@')[0]} ×`); chip.type = 'button'; chip.title = p; chip.setAttribute('aria-label', `Take ${p} out of ${g.name}`);
-                chip.addEventListener('click', async () => { try { await post(`${API}/groups`, { name: g.name, people: g.people.filter((x) => x !== p) }); } catch (error) { fail(error); } await paintGroups(ops); });
+                /* Asked in the page first (#505): never out of a group by a stray tap. */
+                chip.addEventListener('click', () => KIT.InlineConfirm(chip, { question: uiSaid('set-group-out-q', 'Take {name} out of {group}?', { name: p.split('@')[0], group: g.name }), keep: uiSaid('set-op-cancel', 'Cancel'), yes: uiSaid('set-group-out', 'Take out'),
+                    onYes: async () => { try { await post(`${API}/groups`, { name: g.name, people: g.people.filter((x) => x !== p) }); } catch (error) { fail(error); } await paintGroups(ops); } }));
                 people.append(chip);
             }
             const others = accounts.filter((a) => !g.people.includes(a));
@@ -8865,9 +9331,23 @@
     /* A MEMBER'S SETTINGS (#431): only what concerns it -- this screen of its own (theme, text, sounds); the
        server's chapters are the administrators' (and refused to it by the server anyway). */
     const MEMBER_CHAPTERS = new Set(['settings-ch-screen']);
+    /* THE LANGUAGE OF ONE'S PAGE (#515): a choice of the account, kept by the server -- the server's when none. */
+    function langPick(value, aria) {
+        const sel = el('select'); sel.setAttribute('aria-label', aria);
+        for (const [v, l] of [['', uiSaid('set-lang-server', 'Like the server')], ['fr', 'Français'], ['en', 'English'], ['device', uiSaid('set-lang-this-device', 'Like this device')]]) { const o = el('option', '', l); o.value = v; sel.append(o); }
+        sel.value = value;
+        return sel;
+    }
+    if (!DEVICE && document.getElementById('me-lang-slot')) void getJson('/me/lang', null).then((got) => {
+        /* No accounts (this machine only): the server's own setting says it all. */
+        if (!got?.accounts) return;
+        const sel = langPick(got.lang ?? '', uiSaid('set-lang-mine', 'Language of my page')); sel.id = 'me-lang';
+        sel.addEventListener('change', async () => { try { await post(`${API}/me/lang`, { lang: sel.value }); location.reload(); } catch (error) { flash(error.message, undefined, 6000); } });
+        $('me-lang-slot').replaceChildren(sel); $('me-lang-row').hidden = false;
+    });
     if (MEMBER_PAGE) for (const d of document.querySelectorAll('#settings details.chapter')) if (!MEMBER_CHAPTERS.has(d.id)) d.hidden = true;
     /* Of its own conversation's settings: its name and tool, its machine, its health. */
-    const MEMBER_PANEL = new Set(['chapter-general', 'chapter-machine', 'chapter-health']);
+    const MEMBER_PANEL = new Set(['chapter-general', 'chapter-machine', 'chapter-health', 'chapter-access']);
     if (MEMBER_PAGE) for (const d of document.querySelectorAll('#panel details.chapter')) if (!MEMBER_PANEL.has(d.id)) d.hidden = true;
     function settingsTabs(sheet) {
         const nav = sheet?.querySelector('.settings-tabs'); if (!nav) return;
@@ -9579,7 +10059,7 @@
         await paintUpdates();
         /* The answer to the click, said next to it. */
         const u = lastUpdates;
-        if (!failed && u && !u.checkError) { $('updates-news').textContent = u.available ? `${u.available} is out.` : `No new version: ${u.version} is the latest.`; $('updates-news').hidden = false; $('updates-news').dataset.tone = u.available ? 'warn' : 'ok'; }
+        if (!failed && u && !u.checkError) { $('updates-news').textContent = u.available ? `${u.available} is out.` : `Nothing newer to install: you have ${u.version}.`; $('updates-news').hidden = false; $('updates-news').dataset.tone = u.available ? 'warn' : 'ok'; }
     });
     async function applyUpdate() {
         updatesError();
@@ -10827,7 +11307,7 @@
         const where = result.machine ? ` (machine of ${result.machine})` : '';
         state.textContent = result.status === 'passed' ? `Checks passed in the agent's machine${where}.`
             : result.status === 'failed' ? `Checks FAILED in the agent's machine${where}.`
-                : result.status === 'none' ? 'Nothing was checked: no pre-push hook, no check command.' : 'The checks could not run.';
+                : result.status === 'none' ? uiSaid('gv-checks-none', 'No checks set: sent without them.') : 'The checks could not run.';
         if (result.status === 'passed' || result.status === 'failed') state.className = result.status;
         /* Said again in the numbers line and on the tab: the checks at a glance. */
         $('gitview-n-checks').textContent = result.status === 'passed' ? '\u2713' : result.status === 'failed' ? '\u2717' : '';
@@ -10997,7 +11477,7 @@
         const name = gitShown;
         const commit = gitCommit;
         $('gitview-name').textContent = name;
-        $('gitview-back').textContent = gitBack?.label ?? 'Assets';
+        $('gitview-back').textContent = gitBack?.label ?? uiSaid('set-as-assets', 'Assets');
         $('gitview-error').hidden = true; $('gitview-push').hidden = true; $('gitview-check').hidden = true; $('gitview-checks').hidden = true;
         $('gitview-offer-row').hidden = true; $('gitview-guards').hidden = true; $('gitview-dropped').hidden = true; $('gitview-remote-go').hidden = true;
         $('gitview-state').textContent = commit ? 'Looking at this commit...' : 'Looking at what was committed...';
@@ -11064,6 +11544,9 @@
         /* Before Send is shown, the checks run in the machine: their result
            is shown, and Send waits for them (it is refused without them only
            if the owner asked for that). */
+        /* A send of this very commit to this branch still under way (started before, the page came back): said, and
+           joined until it ends. */
+        if (!commit && (out.sending ?? []).some((x) => x.head === gitHead && (x.target ?? '') === (gitTarget ?? ''))) { void gitJoin(name, gitHead, gitTarget); return; }
         if (!commit && out.state === 'ahead') await runChecks();
         else if (!commit) {
             /* Nothing to send now: the last checks kept for this branch and target, as they were. */
@@ -11129,21 +11612,33 @@
     const lookAtNew = () => { const wanted = $('gitview-newbranch').value.trim(); if (!wanted) return; gitAsked = wanted; void paintGit(); };
     $('gitview-newbranch-go').addEventListener('click', lookAtNew);
     $('gitview-newbranch').addEventListener('keydown', (event) => { if (event.key === 'Enter') { event.preventDefault(); lookAtNew(); } });
+    /* SENT IN THE BACKGROUND (gitkeeper.mjs): while it says "sending" the page asks again (join) until it ends. */
+    const gitSaid = (sent) => (sent.already ? `Already on the remote: ${sent.branch} has this commit.` : sent.commits > 0 ? `Sent: ${sent.commits} commit${sent.commits > 1 ? 's' : ''} to ${sent.branch}${sent.made ? ' (a new branch)' : ''}.` : `Made the branch ${sent.branch} on the remote.`);
+    let gitJoining = '';
+    async function gitJoin(name, head, target, first = null) {
+        const key = `${name}\n${head}\n${target ?? ''}`;
+        if (gitJoining === key && !first) return;
+        gitJoining = key;
+        const button = $('gitview-push');
+        button.hidden = false; button.disabled = true; button.textContent = uiSaid('set-git-sending', 'Sending…');
+        $('gitview-error').hidden = true;
+        try {
+            let sent = first ? await post(`${API}/git/${name}/push`, first) : { status: 'sending' };
+            while (sent?.status === 'sending') sent = await post(`${API}/git/${name}/push`, { head, target, join: true });
+            gitJoining = '';
+            if (gitShown !== name) return;
+            await paintGit();
+            if (sent?.status !== 'gone') $('gitview-state').textContent = `${gitSaid(sent)}${sent.note ? ` ${sent.note}` : ''} ${$('gitview-state').textContent}`;
+        } catch (error) { gitJoining = ''; $('gitview-error').textContent = error.message; $('gitview-error').hidden = false; }
+        button.disabled = false;
+    }
     $('gitview-push').addEventListener('click', async () => {
         const button = $('gitview-push');
         /* Two clicks: what leaves cannot be called back. Three when the page
            could not show it all (over 100 commits, or changes cut short). */
         if (!button.dataset.sure) { button.dataset.sure = 'yes'; button.textContent = `Yes, send to ${gitTarget}: this cannot be undone`; return; }
         if (gitConfirm && button.dataset.sure === 'yes') { button.dataset.sure = 'all'; button.textContent = `Not all of it could be shown here: send it all to ${gitTarget} anyway`; return; }
-        button.disabled = true; $('gitview-error').hidden = true;
-        try {
-            const sent = await post(`${API}/git/${gitShown}/push`, { head: gitHead, target: gitTarget, ...(gitConfirm ? { sure: true } : {}) });
-            await paintGit();
-            const said = sent.already ? `Already on the remote: ${sent.branch} has this commit.` : sent.commits > 0 ? `Sent: ${sent.commits} commit${sent.commits > 1 ? 's' : ''} to ${sent.branch}${sent.made ? ' (a new branch)' : ''}.` : `Made the branch ${sent.branch} on the remote.`;
-            $('gitview-state').textContent = `${said}${sent.note ? ` ${sent.note}` : ''} ${$('gitview-state').textContent}`;
-        }
-        catch (error) { $('gitview-error').textContent = error.message; $('gitview-error').hidden = false; }
-        button.disabled = false;
+        await gitJoin(gitShown, gitHead, gitTarget, { head: gitHead, target: gitTarget, ...(gitConfirm ? { sure: true } : {}) });
     });
     $('gitview-refresh').addEventListener('click', async () => {
         const button = $('gitview-refresh'); button.disabled = true; $('gitview-origin-state').textContent = 'Fetching the origin...';
@@ -11207,9 +11702,10 @@
     });
     /* New mailbox: IMAP and SMTP, connected live (02-11). Gmail and Microsoft sign in instead (token kept on
        the server): "Sign in with them" jumps to that form. */
-    const MAILBOX_PROVIDER = { google: 'Google', microsoft: 'Microsoft', classic: 'your host' };
+    const MAILBOX_PROVIDER = { google: 'Google', microsoft: 'Microsoft', nextcloud: 'Nextcloud', classic: 'your host' };
     /* Which kinds each provider can be connected for (from the server). */
-    let accountSupported = { google: ['mail', 'calendar', 'contacts'], microsoft: ['mail'], classic: ['mail', 'calendar', 'contacts'] };
+    const ACCOUNT_OWN = { classic: ['mail', 'calendar', 'contacts', 'files'], nextcloud: ['files', 'calendar', 'contacts'] };
+    let accountSupported = { google: ['mail', 'calendar', 'contacts'], microsoft: ['mail'], ...ACCOUNT_OWN };
     /* From New mailbox: the account form, on the host's kind ("Other") with what was typed here, unless it is Gmail or Microsoft. */
     /* The kind of mailbox, in plain sight (02-11): Google or Microsoft sign in (the account form, on that
        provider); any other is the IMAP + SMTP form right here. */
@@ -11227,14 +11723,42 @@
        copy-pastable http://127.0.0.1 address. */
     const setConnexionProvider = (provider) => {
         const form = $('connexion-new');
+        const was = form.dataset.provider;
         form.dataset.provider = provider;
         for (const b of $('connexion-provider').querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.provider === provider));
         const classic = provider === 'classic';
+        /* Nextcloud (#521): its server instead of an email, its files instead of mail, all three ticked at first. */
+        const nextcloud = provider === 'nextcloud';
+        if (!nextcloud) ncStop();
+        for (const id of ['connexion-email', 'connexion-email-label', 'connexion-mail-label']) $(id).hidden = nextcloud;
+        for (const id of ['connexion-server', 'connexion-server-label', 'connexion-nextcloud']) $(id).hidden = !nextcloud;
+        /* Files: a Nextcloud's, any WebDAV folder of a classic account, a Microsoft OneDrive or SharePoint, a Google Drive (#521). */
+        const signIn = provider === 'microsoft' || provider === 'google';
+        const drives = signIn && (accountSupported[provider] ?? []).includes('files');
+        $('connexion-files-label').hidden = !(nextcloud || classic || drives);
+        if ((classic || drives) && was !== provider) $('connexion-files').checked = false;
+        /* The person's own app instead of Thunderbird's (11-12): its fold, per provider. */
+        $('connexion-own').hidden = !signIn;
+        if (was !== provider) { $('connexion-own').open = false; $('connexion-client-id').value = ''; $('connexion-client-secret').value = ''; }
+        if (signIn) {
+            $('connexion-own-summary').textContent = `Advanced: your own ${MAILBOX_PROVIDER[provider]} app`;
+            const [what, link, where] = provider === 'google'
+                ? ['A Desktop app client from', 'https://console.cloud.google.com/apis/credentials', 'Google Cloud Console']
+                : ['A public client with redirect http://127.0.0.1 from', 'https://entra.microsoft.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade', 'Microsoft Entra'];
+            const a = el('a', '', where); a.href = link; a.target = '_blank'; a.rel = 'noopener';
+            $('connexion-own-guide').replaceChildren(document.createTextNode(`${what} `), a, document.createTextNode('.'));
+            $('connexion-client-secret').placeholder = provider === 'google' ? 'kept on the server only' : 'optional, kept on the server only';
+        }
+        $('connexion-drives').hidden = true;
+        delete form.dataset.step;
+        if (!classic) { $('connexion-email-label').textContent = 'Email address'; $('connexion-email').type = 'email'; }
+        if (nextcloud && was !== 'nextcloud') for (const id of ['connexion-files', 'connexion-calendar', 'connexion-contacts']) $(id).checked = true;
+        if (nextcloud) showNcRoot();
         $('connexion-classic').hidden = !classic;
-        $('connexion-open-row').hidden = classic;
-        $('connexion-notice').hidden = classic;
+        $('connexion-open-row').hidden = classic || nextcloud;
+        $('connexion-notice').hidden = classic || nextcloud;
         if (classic) showClassicFields();
-        const kinds = classic ? ['mail', 'calendar', 'contacts'] : accountSupported[provider] ?? ['mail'];
+        const kinds = ACCOUNT_OWN[provider] ?? accountSupported[provider] ?? ['mail'];
         for (const [id, k] of [['connexion-calendar', 'calendar'], ['connexion-contacts', 'contacts']]) { const c = $(id); const ok = kinds.includes(k); if (!ok) c.checked = false; c.disabled = !ok; $(`${id}-label`).classList.toggle('off', !ok); }
         $('connexion-paste').hidden = true;
         $('connexion-error').hidden = true;
@@ -11243,17 +11767,33 @@
         /* Say plainly whose app Clavarium borrows (it is what the provider sees),
            and -- before anyone clicks -- that allowing lands on a page that will
            not load, which is expected: the address is what to copy back here. */
-        $('connexion-notice').textContent = `Clavarium signs in as Thunderbird's app — that is what ${who} sees.${all ? ' Mail, calendar and contacts together.' : ''} After you allow, your browser lands on an error page — that is normal, nothing is running at that address. Copy the whole address from the bar and paste it below.`;
+        connexionNotice();
         $('connexion-open').textContent = `Open the ${who} sign-in page`;
     };
+    /* Whose app signs in: Thunderbird's, or the person's own once its client ID is typed. */
+    function connexionNotice() {
+        const provider = $('connexion-new').dataset.provider;
+        const who = MAILBOX_PROVIDER[provider];
+        const kinds = ACCOUNT_OWN[provider] ?? accountSupported[provider] ?? ['mail'];
+        const all = kinds.includes('calendar') && kinds.includes('contacts');
+        const own = !$('connexion-own').hidden && $('connexion-client-id').value.trim();
+        $('connexion-notice').textContent = `${own ? 'Clavarium signs in as your own app.' : `Clavarium signs in as Thunderbird's app — that is what ${who} sees.`}${all ? ' Mail, calendar and contacts together.' : ''} After you allow, your browser lands on an error page — that is normal, nothing is running at that address. Copy the whole address from the bar and paste it below.`;
+    }
+    $('connexion-client-id').addEventListener('input', () => connexionNotice());
     for (const b of $('connexion-provider').querySelectorAll('button')) b.addEventListener('click', () => setConnexionProvider(b.dataset.provider));
     /* A CLASSIC ACCOUNT (OVH, Infomaniak, Nextcloud...): a password and its servers,
        filled from the address when known. Only the servers of the kinds ticked show. */
     function showClassicFields() {
         const on = (k) => $(`connexion-${k}`).checked;
-        for (const [f, k] of [['imap', 'mail'], ['smtp', 'mail'], ['caldav', 'calendar'], ['carddav', 'contacts']]) { $(`connexion-${f}`).hidden = !on(k); $(`connexion-${f}-label`).hidden = !on(k); }
+        for (const [f, k] of [['imap', 'mail'], ['smtp', 'mail'], ['caldav', 'calendar'], ['carddav', 'contacts'], ['webdav', 'files'], ['webdav-root', 'files']]) { $(`connexion-${f}`).hidden = !on(k); $(`connexion-${f}-label`).hidden = !on(k); }
+        /* A folder alone: its user name, which need not be an address. */
+        const filesOnly = on('files') && !['mail', 'calendar', 'contacts'].some(on);
+        $('connexion-email-label').textContent = filesOnly ? 'User name' : 'Email address';
+        $('connexion-email').type = filesOnly ? 'text' : 'email';
     }
-    for (const id of ['connexion-mail', 'connexion-calendar', 'connexion-contacts']) $(id).addEventListener('change', () => { if ($('connexion-new').dataset.provider === 'classic') showClassicFields(); });
+    /* One folder instead of the whole drive (#521): a Nextcloud's field shows while its files are ticked. */
+    const showNcRoot = () => { for (const id of ['connexion-nc-root', 'connexion-nc-root-label']) $(id).hidden = !$('connexion-files').checked; };
+    for (const id of ['connexion-files', 'connexion-mail', 'connexion-calendar', 'connexion-contacts']) $(id).addEventListener('change', () => { const p = $('connexion-new').dataset.provider; if (p === 'classic') showClassicFields(); if (p === 'nextcloud') showNcRoot(); });
     let lookedUp = '';
     $('connexion-email').addEventListener('change', async () => {
         const user = $('connexion-email').value.trim();
@@ -11267,11 +11807,11 @@
     $('connexion-classic-connect').addEventListener('click', async () => {
         $('connexion-error').hidden = true;
         const kinds = connexionKinds();
-        if (!kinds.length) { $('connexion-error').textContent = 'Choose at least mail, calendar or contacts.'; $('connexion-error').hidden = false; return; }
+        if (!kinds.length) { $('connexion-error').textContent = 'Choose at least mail, calendar, contacts or files.'; $('connexion-error').hidden = false; return; }
         const btn = $('connexion-classic-connect'); const was = btn.textContent; btn.disabled = true; btn.textContent = 'Trying the account…';
         try {
             const made = await post(`${API}/accounts/classic`, { user: $('connexion-email').value.trim(), password: $('connexion-password').value, kinds,
-                imap: $('connexion-imap').value.trim(), smtp: $('connexion-smtp').value.trim(), caldav: $('connexion-caldav').value.trim(), carddav: $('connexion-carddav').value.trim() });
+                imap: $('connexion-imap').value.trim(), smtp: $('connexion-smtp').value.trim(), caldav: $('connexion-caldav').value.trim(), carddav: $('connexion-carddav').value.trim(), webdav: $('connexion-webdav').value.trim(), folder: $('connexion-webdav-root').value.trim() });
             const user = $('connexion-email').value.trim();
             lookedUp = '';
             $('connexion-new').reset(); setConnexionProvider('google');
@@ -11280,6 +11820,64 @@
         $('connexion-password').value = '';
         btn.disabled = false; btn.textContent = was;
         await paintAssets();
+    });
+    /* NEXTCLOUD (#521): Login Flow v2. The server asks the Nextcloud for its sign-in page, opened here in a new tab
+       (opened at the click, before the answer, so no popup blocker stops it); then this page asks the server every
+       few seconds, and the server polls the Nextcloud, until the app password reaches the server -- never this page.
+       Or a user and an app password typed, for a server without the sign-in. */
+    let ncPoll = null;
+    function ncStop() { if (ncPoll) clearTimeout(ncPoll.timer); ncPoll = null; $('connexion-nc-wait').hidden = true; $('connexion-nc-signin').disabled = false; }
+    const ncSay = (text) => { $('connexion-error').textContent = text; $('connexion-error').hidden = false; };
+    const ncMade = async (made) => {
+        $('connexion-new').reset(); setConnexionProvider('google');
+        await assetMade($('connexion-box'), targetsMade(made, made?.user ?? ''));
+        await paintAssets();
+    };
+    const ncAsk = () => {
+        $('connexion-error').hidden = true;
+        const kinds = connexionKinds();
+        if (!kinds.length) { ncSay('Choose at least files, calendar or contacts.'); return null; }
+        const server = $('connexion-server').value.trim();
+        if (!server) { ncSay('Type the server address.'); $('connexion-server').focus(); return null; }
+        const folder = kinds.includes('files') ? $('connexion-nc-root').value.trim() : '';
+        return { server, kinds, ...(folder ? { folder } : {}) };
+    };
+    $('connexion-nc-signin').addEventListener('click', async () => {
+        const asked = ncAsk();
+        if (!asked) return;
+        ncStop();
+        const tab = window.open('about:blank', '_blank');
+        $('connexion-nc-signin').disabled = true;
+        let started;
+        try { started = await post(`${API}/accounts/nextcloud/start`, asked); }
+        catch (error) { try { tab?.close(); } catch { /* gone */ } ncSay(error.message); $('connexion-nc-signin').disabled = false; $('connexion-nc-manual').open = true; return; }
+        if (tab) { try { tab.opener = null; tab.location.href = started.login; } catch { /* the link below */ } }
+        $('connexion-nc-link').href = started.login;
+        $('connexion-nc-wait').hidden = false;
+        const run = { until: Date.now() + 20 * 60_000 };
+        ncPoll = run;
+        const tick = async () => {
+            if (ncPoll !== run) return;
+            if (Date.now() > run.until) { ncStop(); ncSay('The sign-in expired. Start again.'); return; }
+            let r;
+            try { r = await post(`${API}/accounts/nextcloud/poll`, { id: started.id }); }
+            catch (error) { if (ncPoll === run) { ncStop(); ncSay(error.message); } return; }
+            if (ncPoll !== run) return;
+            if (r?.state === 'done') { ncStop(); await ncMade(r); return; }
+            run.timer = setTimeout(tick, 2500);
+        };
+        run.timer = setTimeout(tick, 2500);
+    });
+    $('connexion-nc-cancel').addEventListener('click', () => ncStop());
+    $('connexion-nc-connect').addEventListener('click', async () => {
+        const asked = ncAsk();
+        if (!asked) return;
+        ncStop();
+        const btn = $('connexion-nc-connect'); const was = btn.textContent; btn.disabled = true; btn.textContent = 'Trying the account…';
+        try { await ncMade(await post(`${API}/accounts/nextcloud`, { ...asked, user: $('connexion-nc-user').value.trim(), password: $('connexion-nc-password').value })); }
+        catch (error) { ncSay(error.message); }
+        $('connexion-nc-password').value = '';
+        btn.disabled = false; btn.textContent = was;
     });
     /* ADD AN MCP SERVER (mcpx.mjs): the block the service gives, pasted -- its name, address and key read from it, shown
        ticked, the key masked; or filled in by hand. The key goes to the server's vault on Add, never shown again. A block
@@ -11434,14 +12032,15 @@
         try { await navigator.clipboard.writeText($('browser-config').value); $('browser-copy').textContent = uiSaid('set-br-copied', 'Copied'); }
         catch { $('browser-config').select(); }
     });
-    const connexionKinds = () => [['connexion-mail', 'mail'], ['connexion-calendar', 'calendar'], ['connexion-contacts', 'contacts']].filter(([id]) => $(id).checked && !$(id).disabled).map(([, k]) => k);
+    const connexionKinds = () => [['connexion-files', 'files'], ['connexion-mail', 'mail'], ['connexion-calendar', 'calendar'], ['connexion-contacts', 'contacts']].filter(([id]) => $(id).checked && !$(id).disabled && !$(`${id}-label`).hidden).map(([, k]) => k);
     $('connexion-open').addEventListener('click', async () => {
         $('connexion-error').hidden = true;
         const kinds = connexionKinds();
-        if (!kinds.length) { $('connexion-error').textContent = 'Choose at least mail, calendar or contacts.'; $('connexion-error').hidden = false; return; }
+        if (!kinds.length) { $('connexion-error').textContent = 'Choose at least one.'; $('connexion-error').hidden = false; return; }
         const btn = $('connexion-open'); btn.disabled = true;
         try {
-            const { url } = await post(`${API}/accounts/consent`, { provider: $('connexion-new').dataset.provider, user: $('connexion-email').value.trim(), kinds });
+            const own = $('connexion-own').hidden ? {} : { clientId: $('connexion-client-id').value.trim(), clientSecret: $('connexion-client-secret').value.trim() };
+            const { url } = await post(`${API}/accounts/consent`, { provider: $('connexion-new').dataset.provider, user: $('connexion-email').value.trim(), kinds, ...(own.clientId ? own : {}) });
             window.open(url, '_blank', 'noopener');
             $('connexion-paste').hidden = false;
             $('connexion-code').focus();
@@ -11454,7 +12053,12 @@
         try {
             const made = await post(`${API}/accounts/connect`, { redirected: $('connexion-code').value.trim() });
             const denied = Array.isArray(made?.denied) ? made.denied : [];
-            if (denied.length) {
+            if (made?.files) {
+                /* Files allowed (#521): the drives to pick come next; what else was allowed is made already. */
+                $('connexion-code').value = ''; $('connexion-paste').hidden = true;
+                if (denied.length) { $('connexion-error').textContent = `Not allowed: ${denied.join(', ')}.`; $('connexion-error').hidden = false; }
+                await pickDrives(made);
+            } else if (denied.length) {
                 /* A partial grant: say plainly what was allowed and what was not,
                    from the token itself, and keep the form so they can allow the rest. */
                 const word = (k) => ({ mail: 'mail', calendar: 'calendar', contacts: 'contacts' }[k] || k);
@@ -11472,8 +12076,62 @@
         btn.disabled = false; btn.textContent = was;
         await paintAssets();
     });
+    /* FILES OF A SIGN-IN (#521): after it, what the account reaches -- its OneDrive and SharePoint libraries, or its
+       Google Drive and shared drives -- ticked to add, each tried by the server first. No token comes here: titles
+       and drive ids only. */
+    let drivesOf = null;
+    const drivesSay = (text) => { $('connexion-drives-said').textContent = text; };
+    async function pickDrives(made) {
+        drivesOf = made;
+        $('connexion-new').dataset.step = 'drives';
+        $('connexion-drives').hidden = false;
+        $('connexion-drives-list').replaceChildren();
+        $('connexion-drives-add').hidden = true;
+        drivesSay('Reading your files…');
+        let got;
+        try { got = await post(`${API}/accounts/${made.provider === 'google' ? 'google' : 'microsoft'}/drives`, { pick: made.files }); }
+        catch (error) { drivesSay(''); $('connexion-error').textContent = error.message; $('connexion-error').hidden = false; return; }
+        const drives = Array.isArray(got?.drives) ? got.drives : [];
+        if (!drives.length) { drivesSay('No files found.'); return; }
+        drivesSay(`${made.user ?? MAILBOX_PROVIDER[made.provider] ?? ''}: choose what to add`);
+        for (const d of drives) {
+            const row = el('div', 'drive-row');
+            const label = el('label', 'check');
+            const box = document.createElement('input'); box.type = 'checkbox'; box.value = d.id; box.checked = drives.length === 1;
+            label.append(box, document.createTextNode(` ${d.title}`));
+            /* One folder of it instead of the whole drive (#521), under the drive once ticked; empty: all of it. */
+            const where = el('label', 'drive-where');
+            const folder = document.createElement('input'); folder.className = 'drive-root'; folder.dataset.drive = d.id;
+            folder.placeholder = 'All, or /Shared/Clients'; folder.spellcheck = false; folder.autocapitalize = 'off'; folder.autocomplete = 'off';
+            folder.setAttribute('aria-label', `Folder in ${d.title}`);
+            where.append(el('span', '', 'Folder'), folder);
+            const show = () => { where.hidden = !box.checked; };
+            box.addEventListener('change', show); show();
+            row.append(label, where);
+            $('connexion-drives-list').append(row);
+        }
+        $('connexion-drives-add').hidden = false;
+    }
+    const drivesDone = async (more) => {
+        const made = drivesOf ?? {}; drivesOf = null;
+        const all = { ...made, targets: [...(made.targets ?? []), ...(more ?? [])] };
+        $('connexion-new').reset(); setConnexionProvider('google');
+        if (all.targets.length) await assetMade($('connexion-box'), targetsMade(all, made.user ?? ''));
+        await paintAssets();
+    };
+    $('connexion-drives-skip').addEventListener('click', () => drivesDone([]));
+    $('connexion-drives-add').addEventListener('click', async () => {
+        const drives = [...$('connexion-drives-list').querySelectorAll('input[type="checkbox"]:checked')].map((x) => x.value);
+        const folders = Object.fromEntries([...$('connexion-drives-list').querySelectorAll('input.drive-root')].filter((x) => drives.includes(x.dataset.drive) && x.value.trim()).map((x) => [x.dataset.drive, x.value.trim()]));
+        $('connexion-error').hidden = true;
+        if (!drives.length) { $('connexion-error').textContent = 'Choose at least one.'; $('connexion-error').hidden = false; return; }
+        const btn = $('connexion-drives-add'); const was = btn.textContent; btn.disabled = true; btn.textContent = 'Trying…';
+        try { const got = await post(`${API}/accounts/${drivesOf?.provider === 'google' ? 'google' : 'microsoft'}/files`, { pick: drivesOf?.files, drives, ...(Object.keys(folders).length ? { folders } : {}) }); await drivesDone(got?.targets); }
+        catch (error) { $('connexion-error').textContent = error.message; $('connexion-error').hidden = false; }
+        btn.disabled = false; btn.textContent = was;
+    });
     setConnexionProvider('google');
-    if (!DEVICE) getJson('/accounts', null).then((d) => { if (d?.supported) { accountSupported = { ...d.supported, classic: ['mail', 'calendar', 'contacts'] }; setConnexionProvider($('connexion-new').dataset.provider || 'google'); } });
+    if (!DEVICE) getJson('/accounts', null).then((d) => { if (d?.supported) { accountSupported = { ...d.supported, ...ACCOUNT_OWN }; setConnexionProvider($('connexion-new').dataset.provider || 'google'); } });
     $('list-new').addEventListener('submit', async (event) => {
         event.preventDefault();
         $('assets-error').hidden = true; $('cassets-error').hidden = true;
@@ -11587,13 +12245,13 @@
     let flashTimer = null;
     /* A word said for a moment; with `action`, a small menu: what was selected
        is offered for what it is, and stays a little longer. */
-    const flash = (text, action) => {
+    const flash = (text, action, ms) => {
         $('flash-text').textContent = text;
         $('flash-act').hidden = !action;
         if (action) { $('flash-act').textContent = action.label; $('flash-act').onclick = () => { $('flash').hidden = true; action.run(); }; }
         $('flash').dataset.menu = String(Boolean(action));
         $('flash').hidden = false;
-        clearTimeout(flashTimer); flashTimer = setTimeout(() => { $('flash').hidden = true; }, action ? 7000 : 1800);
+        clearTimeout(flashTimer); flashTimer = setTimeout(() => { $('flash').hidden = true; }, ms ?? (action ? 7000 : 1800));
     };
     /* WHAT A SELECTION IS, when it is one thing: a web address, or a file.
        Nothing is ever opened by itself; the button says where it leads.
@@ -12579,6 +13237,17 @@
         /* Text in a folder this conversation may write in: editable here. */
         $('preview-edit').hidden = Boolean(from) || !editable(name, size) || !canWrite(tab);
         $('preview-edit').onclick = () => { void editFile(tab, inner, name); };
+        /* SENT IN THE CHAT (03-12): kept as it was sent; the pencil puts a copy at the top of the folder and edits that. */
+        if (!from && /^\.parley\/files\/[0-9a-f-]{36}\/[^/]+$/.test(inner)) {
+            $('preview-edit').onclick = async () => {
+                try {
+                    const r = await fetch(`${API}/files/keep?${new URLSearchParams({ c: filesC(), r: tab, p: inner })}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+                    const said = await r.json().catch(() => ({}));
+                    if (!r.ok || !said.name) throw new Error(said.error || 'The copy could not be made.');
+                    void editFile(tab, said.name, said.name);
+                } catch (error) { $('preview-note').textContent = error.message; $('preview-note').hidden = false; }
+            };
+        }
         /* A file of the shared folders: attached to a card from here (#180). */
         $('preview-attach').hidden = (Boolean(from) && !opts.mailRef) || DEVICE;
         /* Full screen: the file takes the whole screen (the real API where granted, else a cover); kept while it is open. */
@@ -12888,7 +13557,7 @@
     /* Outside the window, or Escape: closed too -- unless what is edited is not saved. */
     $('viewer').addEventListener('click', (event) => { if (event.target === $('viewer')) leavePreview(); });
     /* Escape, even from the text being edited: the window is left as with its button (asked first if not saved). */
-    document.addEventListener('keydown', (event) => { if (event.key === 'Escape' && !$('viewer').hidden && !event.defaultPrevented) { event.preventDefault(); event.stopPropagation(); leavePreview(); } }, true);
+    document.addEventListener('keydown', (event) => { if (event.key === 'Escape' && !$('viewer').hidden && !event.defaultPrevented && !event.target.closest?.('.fb-note-new')) { event.preventDefault(); event.stopPropagation(); leavePreview(); } }, true);
 
     /* ---------- a text file, edited here ---------- */
     /* A plain editor: the text, its lines, Save and Cancel. It is saved at the
@@ -12925,7 +13594,7 @@
     }
     async function editFile(tab, inner, name, mode) {
         const fmt = blockFmt(name);
-        if (fmt && mode !== 'text' && editMode(fmt) === 'blocks') return editBlocks(tab, inner, name);
+        if (fmt && mode !== 'text' && editMode(fmt) !== 'text') return openEditor(tab, inner, name, editMode(fmt));
         closePreview();
         const query = new URLSearchParams({ c: filesC(), r: tab, p: inner });
         $('preview-name').textContent = name;
@@ -12957,7 +13626,7 @@
         editing = { tab, inner, name, version: read.version, saved: read.text, area, info, ask };
         /* Blocs | Texte (#456): a JSON is offered blocks only when it is a page (a list of blocks). */
         let page = fmt !== 'json'; try { page = page || Array.isArray(JSON.parse(read.text)?.blocks); } catch { /* not JSON */ }
-        if (fmt && page) modeSwitch(fmt, 'text', () => editBlocks(tab, inner, name));
+        if (fmt && page) modeSwitch(fmt, 'text', (m) => openEditor(tab, inner, name, m));
         let told = '';
         const count = () => {
             let lines = 1; const text = area.value;
@@ -12990,18 +13659,20 @@
     const BLOCK_FMTS = { md: 'md', markdown: 'md', tex: 'tex', json: 'json', html: 'html', htm: 'html' };
     const blockFmt = (name) => BLOCK_FMTS[extOf(name)] ?? null;
     const FMT_NAMES = { md: 'Markdown', tex: 'LaTeX', json: 'Boussole', html: 'HTML' };
-    const editMode = (fmt) => { try { return localStorage.getItem(`clavarium-edit-${fmt}`) === 'text' ? 'text' : 'blocks'; } catch { return 'blocks'; } };
+    /* An HTML page is edited in its own page first (« Page »: seen as it is, its blocks written in it); the others by blocks. */
+    const editMode = (fmt) => { let m = null; try { m = localStorage.getItem(`clavarium-edit-${fmt}`); } catch { /* a private window */ } return m === 'text' || m === 'blocks' || (m === 'view' && fmt === 'html') ? m : fmt === 'html' ? 'view' : 'blocks'; };
+    const openEditor = (tab, inner, name, mode) => (mode === 'text' ? editFile(tab, inner, name, 'text') : mode === 'view' && blockFmt(name) === 'html' ? editView(tab, inner, name) : editBlocks(tab, inner, name));
     const setEditMode = (fmt, mode) => { try { localStorage.setItem(`clavarium-edit-${fmt}`, mode); } catch { /* a private window */ } };
     /* The head's Blocs | Texte switch, and the format beside the name (hidden on a phone). */
     function modeSwitch(fmt, now, go) {
         $('viewer-card').querySelector('.edit-mode')?.remove();
         const wrap = el('span', 'edit-mode');
         const seg = el('span', 'seg'); seg.setAttribute('role', 'group');
-        for (const [mode, label] of [['blocks', uiSaid('fed-blocks', 'Blocks')], ['text', uiSaid('fed-text', 'Text')]]) {
+        for (const [mode, label] of [...(fmt === 'html' ? [['view', uiSaid('fed-view', 'Page')]] : []), ['blocks', uiSaid('fed-blocks', 'Blocks')], ['text', uiSaid('fed-text', 'Text')]]) {
             const b = el('button', '', label); b.type = 'button'; b.dataset.mode = mode; b.setAttribute('aria-pressed', String(mode === now));
             b.addEventListener('click', () => {
                 if (mode === now) return;
-                const go2 = () => { setEditMode(fmt, mode); go(); };
+                const go2 = () => { setEditMode(fmt, mode); go(mode); };
                 if (dirty()) askDiscard(go2); else go2();
             });
             seg.append(b);
@@ -13009,12 +13680,66 @@
         wrap.append(el('span', 'kind', FMT_NAMES[fmt]), seg);
         $('preview-name').after(wrap);
     }
-    /* Inline marks shown as they read (bold, italic, code, a link's text); escaped first, never run. */
-    const inlineHtml = (t) => String(t ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))
-        .replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>').replace(/(^|[^*])\*([^*]+)\*/g, '$1<i>$2</i>')
-        .replace(/\[([^\]]+)\]\([^)]*\)/g, '<u>$1</u>').replace(/\n/g, '<br>');
+    /* INLINE MARKS (Folio's, the same for every format: **bold**, *italic*, `code`, [text](link), \\ before a mark
+       written as itself). Read into the page's own elements, escaped, never run; and written back from them. */
+    const escHtml = (t) => String(t ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+    function mdInline(t, live = false) {
+        const src = String(t ?? ''); let i = 0;
+        const until = (end) => { /* the html of the text up to `end` (not escaped), or null when it never comes */
+            let out = '';
+            while (i < src.length) {
+                if (src.startsWith(end, i) && end) return out;
+                const c = src[i];
+                if (c === '\\' && i + 1 < src.length) { out += escHtml(src[i + 1]); i += 2; continue; }
+                if (c === '\n') { out += '<br>'; i++; continue; }
+                if (src.startsWith('**', i) && end !== '**') { const at = i; i += 2; const inner = until('**'); if (inner !== null && inner !== '') { i += 2; out += `<strong>${inner}</strong>`; continue; } i = at; out += '**'; i += 2; continue; }
+                if (c === '*' && end !== '*') { const at = i; i++; const inner = until('*'); if (inner !== null && inner !== '') { i++; out += `<em>${inner}</em>`; continue; } i = at + 1; out += '*'; continue; }
+                if (c === '`') { const close = src.indexOf('`', i + 1); if (close > i + 1) { out += `<code>${escHtml(src.slice(i + 1, close))}</code>`; i = close + 1; continue; } }
+                if (c === '[') { const m = /^\[((?:\\.|[^\]\\])+)\]\(([^)\s]*)\)/.exec(src.slice(i)); if (m) { const text = mdInline(m[1], live); out += live ? `<a href="${escHtml(m[2])}">${text}</a>` : `<u>${text}</u>`; i += m[0].length; continue; } }
+                /* a page's coloured word (Folio keeps it): its tag carried as it was, its text written */
+                if (c === '<') { const m = SPAN_OPEN.exec(src.slice(i)); if (m) { const at = i; i += m[0].length; const inner = until('</span>'); if (inner !== null) { i += 7; out += `<span data-folio-span="${escHtml(m[0])}">${inner}</span>`; continue; } i = at; } }
+                out += escHtml(c); i++;
+            }
+            return end ? null : out;
+        };
+        return until('');
+    }
+    const inlineHtml = (t) => mdInline(t);
+    /* A coloured word of a page (Folio's one form): <span> with only the attributes of a look, double quotes. */
+    const SPAN_OPEN = /^<span(?:\s(?:class|style|lang|dir|title)="[^"<>]*")*>/;
+    const SPAN_KEPT = ['class', 'style', 'lang', 'dir', 'title'];
+    /* The marks of what is written in a block: bold, italic, code, a link, a line break; anything else is its text. */
+    function htmlInline(node, { spans = false } = {}) {
+        const mark = (t) => t.replace(/[\\*`[\]<]/g, (c) => `\\${c}`);
+        const walk = (n) => [...n.childNodes].map((c) => {
+            if (c.nodeType === 3) return mark(c.textContent.replace(/\u00a0/g, ' '));
+            if (c.nodeType !== 1) return '';
+            const tag = c.tagName.toLowerCase();
+            if (/^(script|style|template|iframe|object|meta|title)$/.test(tag)) return '';
+            if (tag === 'br') return '\n';
+            if (tag === 'code') return c.textContent ? `\`${c.textContent.replace(/`/g, '')}\`` : '';
+            const inner = walk(c);
+            const weight = c.style?.fontWeight; const slant = c.style?.fontStyle;
+            if (tag === 'b' || tag === 'strong' || /^(bold|[6-9]00)$/.test(weight ?? '')) return inner.trim() ? `**${inner}**` : inner;
+            if (tag === 'i' || tag === 'em' || slant === 'italic') return inner.trim() ? `*${inner}*` : inner;
+            if (tag === 'a') { const h = c.getAttribute('href') ?? ''; return /^(https?:|mailto:|\/|#|\.{0,2}\/?[\w-])/i.test(h) && !/^\s*javascript:/i.test(h) ? `[${inner}](${h.replace(/[\s)]/g, encodeURIComponent)})` : inner; }
+            if (/^(p|div|li|h[1-6]|tr|blockquote)$/.test(tag)) return `${inner}\n`;
+            /* a coloured word: written back as it was (carried by its tag, or, in the page itself, its own attributes) */
+            if (tag === 'span' && inner) {
+                const was = c.dataset?.folioSpan;
+                if (was && SPAN_OPEN.exec(was)?.[0] === was) return `${was}${inner}</span>`;
+                const names = [...c.attributes].map((a) => a.name);
+                if (spans && names.length && names.every((n) => SPAN_KEPT.includes(n))) return `<span${[...c.attributes].map((a) => ` ${a.name}="${escHtml(a.value)}"`).join('')}>${inner}</span>`;
+            }
+            return inner;
+        }).join('');
+        return walk(node).replace(/\n+$/, '').replace(/\*\*\*\*/g, '');
+    }
     /* The rich blocks of Folio: one item a line, its fields split by « | ». */
     const ITEM_FIELDS = { chiffres: ['valeur', 'libelle'], frise: ['date', 'texte'], cartes: ['icone', 'titre', 'texte', 'lien'] };
+    /* The blocks of text whose type can be changed, and their names. */
+    const RETYPE = new Set(['paragraph', 'header', 'quote', 'list']);
+    const RETYPE_NAMES = [['paragraph', 'fed-add-p', 'Paragraph'], ['header', 'fed-add-h', 'Heading'], ['quote', 'fed-add-quote', 'Quote'], ['list', 'fed-add-list', 'List']];
     const ADDABLE = [['paragraph', 'fed-add-p', 'Paragraph', { text: '' }], ['header', 'fed-add-h', 'Heading', { text: '', level: 2 }], ['list', 'fed-add-list', 'List', { style: 'unordered', items: [] }],
         ['formule', 'fed-add-math', 'Formula', { tex: '' }], ['image', 'fed-add-img', 'Image', { chemin: '', alt: '', legende: '' }], ['quote', 'fed-add-quote', 'Quote', { text: '', caption: '' }],
         ['table', 'fed-add-table', 'Table', { withHeadings: true, content: [['', '']] }], ['delimiter', 'fed-add-hr', 'Separator', {}], ['chiffres', 'fed-add-figures', 'Key figures', { items: [] }],
@@ -13034,11 +13759,24 @@
             void parleyUi().then((P) => { blockMath ??= P.mathFrom({ url: new URL('vendor/katex/katex.mjs', new URL(DEVICE ? '/c/' : '/', location.href)).href }); return blockMath?.(d.tex, true); }).then((m) => { if (m) shown.replaceWith(m); }).catch(() => { /* its source stays */ });
             return v;
         }
-        if (b.type === 'image') { v.className = 'fb-view fb-img'; v.textContent = `\u{1F5BC} ${d.chemin ?? ''}${d.legende ? ` — ${d.legende}` : ''}`; return v; }
+        if (b.type === 'image') { v.className = 'fb-view fb-img'; const f = el('span'); f.append(el('span', '', `\u{1F5BC} ${d.chemin || '…'}`)); if (d.legende) f.append(el('small', '', d.legende)); v.append(f); return v; }
         if (b.type === 'delimiter') { v.className = 'fb-view fb-hr'; v.append(el('hr')); return v; }
         if (b.type === 'table') { const t = el('table'); (d.content ?? []).forEach((r, i) => { const tr = el('tr'); for (const c of r) { const td = el(i === 0 && d.withHeadings !== false ? 'th' : 'td'); td.innerHTML = inlineHtml(c); tr.append(td); } t.append(tr); }); v.append(t); return v; }
-        if (b.type === 'bouton') { v.append(el('span', `fb-button${d.style === 'secondaire' ? ' second' : ''}`, d.texte || '…')); return v; }
-        if (ITEM_FIELDS[b.type]) { v.className = 'fb-view fb-items'; for (const it of d.items ?? []) v.append(el('span', '', ITEM_FIELDS[b.type].map((f) => it[f]).filter(Boolean).join(' · '))); if (!d.items?.length) v.textContent = '…'; return v; }
+        if (b.type === 'bouton') { v.append(el('span', `fb-button${d.style === 'secondaire' ? ' second' : ''}`, d.texte || '…')); if (d.lien) v.append(el('small', 'fb-link', d.lien)); return v; }
+        /* Folio's rich blocks drawn as the page shows them: figures, a timeline, cards. */
+        if (ITEM_FIELDS[b.type]) {
+            const items = d.items ?? [];
+            if (!items.length) { v.className = 'fb-view fb-empty'; v.textContent = '…'; return v; }
+            v.className = `fb-view ${{ chiffres: 'fb-figures', frise: 'fb-timeline', cartes: 'fb-cards' }[b.type]}`;
+            for (const it of items) {
+                const one = el('span');
+                if (b.type === 'chiffres') one.append(el('b', '', it.valeur ?? ''), el('small', '', it.libelle ?? ''));
+                else if (b.type === 'frise') one.append(el('b', '', it.date ?? ''), el('span', '', it.texte ?? ''));
+                else { if (it.icone) one.append(el('span', 'ic', it.icone)); one.append(el('b', '', it.titre ?? '')); if (it.texte) one.append(el('small', '', it.texte)); if (it.lien) one.append(el('small', 'fb-link', it.lien)); }
+                v.append(one);
+            }
+            return v;
+        }
         v.className = 'fb-view fb-raw'; v.append(el('span', 'fb-tag', uiSaid('fed-raw', 'kept as is')), el('span', '', String(d.md ?? '').replace(/^`{3,}[a-z]*\n([\s\S]*)\n`{3,}$/, '$1'))); return v;
     }
     /* One block's form: a field per part of it, in plain text with the Markdown marks. → () => its data. */
@@ -13048,25 +13786,58 @@
         const input = (value, label) => { const i = el('input'); i.value = value ?? ''; i.setAttribute('aria-label', label); i.placeholder = label; form.append(i); return i; };
         const pick = (value, options, label) => { const s = el('select'); s.setAttribute('aria-label', label); for (const [k, t] of options) { const o = el('option', '', t); o.value = k; s.append(o); } s.value = String(value); form.append(s); return s; };
         const lines = (t) => t.split('\n').map((x) => x.trim()).filter(Boolean);
+        /* WRITTEN WHERE IT READS (03-12, batch 2 of the mockups): a heading, a paragraph, a list, a quote are written in
+           the block itself, bold seen as bold; Ctrl+B and Ctrl+I mark it. */
+        const live = (tag, value, label, cls = '') => { const e = el(tag, `fb-live ${cls}`.trim()); e.contentEditable = 'true'; e.innerHTML = mdInline(value, true); e.setAttribute('aria-label', label); e.dataset.ph = label; e.spellcheck = true; form.append(e); return e; };
         if (b.type === 'header') {
             /* the levels each format has, named as it writes them: # to ####, H1 to H6, \section to \subsubsection; a page's are 2 to 4 */
             const levels = { html: [1, 2, 3, 4, 5, 6], md: [1, 2, 3, 4], tex: [2, 3, 4] }[fmt] ?? [2, 3, 4];
             const name = (n) => (fmt === 'md' ? '#'.repeat(n) : fmt === 'tex' ? `\\${['', '', 'section', 'subsection', 'subsubsection'][n]}` : `H${n}`);
-            const lv = pick(d.level ?? 2, levels.map((n) => [String(n), name(n)]), uiSaid('fed-level', 'Level')); const t = input(d.text, uiSaid('fed-add-h', 'Heading'));
-            return () => ({ ...d, text: t.value, level: Number(lv.value) });
+            const t = live('div', d.text, uiSaid('fed-add-h', 'Heading'), `fb-h fb-h${Math.min(4, d.level || 2)}`);
+            const lv = pick(d.level ?? 2, levels.map((n) => [String(n), name(n)]), uiSaid('fed-level', 'Level')); lv.classList.add('fb-level');
+            lv.addEventListener('change', () => { t.className = `fb-live fb-h fb-h${Math.min(4, Number(lv.value))}`; });
+            return () => ({ ...d, text: htmlInline(t), level: Number(lv.value) });
         }
-        if (b.type === 'paragraph') { const t = area(d.text, uiSaid('fed-add-p', 'Paragraph'), 4); return () => ({ ...d, text: t.value }); }
+        if (b.type === 'paragraph') { const t = live('div', d.text, uiSaid('fed-add-p', 'Paragraph')); return () => ({ ...d, text: htmlInline(t) }); }
         if (b.type === 'list') {
-            const st = pick(d.style ?? 'unordered', [['unordered', '•'], ['ordered', '1.']], uiSaid('fed-add-list', 'List'));
-            const t = area((d.items ?? []).map((it) => (typeof it === 'string' ? it : it?.content ?? '')).join('\n'), uiSaid('fed-one-a-line', 'One item a line'), 4);
-            return () => ({ ...d, style: st.value, items: lines(t.value) });
+            const listNow = { node: el(d.style === 'ordered' ? 'ol' : 'ul', 'fb-live') };
+            listNow.node.contentEditable = 'true'; listNow.node.setAttribute('aria-label', uiSaid('fed-add-list', 'List'));
+            const items = (d.items ?? []).map((it) => (typeof it === 'string' ? it : it?.content ?? ''));
+            for (const it of items.length ? items : ['']) { const li = el('li'); li.innerHTML = mdInline(it, true) || '<br>'; listNow.node.append(li); }
+            form.append(listNow.node);
+            const st = pick(d.style ?? 'unordered', [['unordered', '•'], ['ordered', '1.']], uiSaid('fed-add-list', 'List')); st.classList.add('fb-level');
+            st.addEventListener('change', () => { const was = listNow.node; const n = el(st.value === 'ordered' ? 'ol' : 'ul', 'fb-live'); n.contentEditable = 'true'; n.setAttribute('aria-label', was.getAttribute('aria-label')); n.append(...was.childNodes); was.replaceWith(n); listNow.node = n; });
+            return () => ({ ...d, style: st.value, items: [...listNow.node.querySelectorAll('li')].map((li) => htmlInline(li)).filter((x) => x.trim()) });
         }
-        if (b.type === 'quote') { const t = area(d.text, uiSaid('fed-add-quote', 'Quote')); const c = input(d.caption, uiSaid('fed-caption', 'Caption')); return () => ({ ...d, text: t.value, caption: c.value }); }
+        if (b.type === 'quote') {
+            const t = live('div', d.text, uiSaid('fed-add-quote', 'Quote')); const c = live('small', d.caption, uiSaid('fed-caption', 'Caption'), 'fb-cap');
+            const box = el('div', 'fb-quote'); box.append(t, c); form.append(box);
+            return () => ({ ...d, text: htmlInline(t), caption: htmlInline(c) });
+        }
         if (b.type === 'formule') { const t = area(d.tex, 'LaTeX'); t.classList.add('mono'); return () => ({ ...d, tex: t.value }); }
         if (b.type === 'image') { const c = input(d.chemin, uiSaid('fed-path', 'File or address')); const a = input(d.alt, uiSaid('fed-alt', 'Description')); const l = input(d.legende, uiSaid('fed-caption', 'Caption')); return () => ({ ...d, chemin: c.value, alt: a.value, legende: l.value }); }
         if (b.type === 'table') {
-            const t = area((d.content ?? []).map((r) => r.join(' | ')).join('\n'), uiSaid('fed-cells', 'One row a line, cells split by |'), 4);
-            return () => ({ ...d, content: t.value.split('\n').filter((x) => x.trim()).map((r) => r.split('|').map((c) => c.trim())) });
+            /* a grid (03-12, batch 3): each cell written where it reads; a row or a column added or taken away */
+            let rows = (d.content?.length ? d.content : [['', '']]).map((r) => [...r]);
+            let heads = d.withHeadings !== false;
+            const grid = el('table', 'fb-grid');
+            const read = () => { rows = [...grid.rows].map((tr) => [...tr.cells].map((c) => htmlInline(c))); };
+            const paint = () => {
+                grid.replaceChildren();
+                rows.forEach((r, k) => { const tr = el('tr'); for (const c of r) { const td = el(k === 0 && heads ? 'th' : 'td', 'fb-live'); td.contentEditable = 'true'; td.innerHTML = mdInline(c, true); tr.append(td); } grid.append(tr); });
+            };
+            paint(); form.append(grid);
+            const bar = el('div', 'fb-gridbar');
+            const act = (label, title, fn) => { const x = el('button', '', label); x.type = 'button'; x.title = title; x.setAttribute('aria-label', title); x.addEventListener('click', (event) => { event.stopPropagation(); read(); fn(); paint(); form.dispatchEvent(new Event('input', { bubbles: true })); }); bar.append(x); };
+            act(`+ ${uiSaid('fed-row', 'Row')}`, uiSaid('fed-row-add', 'Add a row'), () => rows.push(rows[0].map(() => '')));
+            act(`+ ${uiSaid('fed-col', 'Column')}`, uiSaid('fed-col-add', 'Add a column'), () => rows.forEach((r) => r.push('')));
+            act(`− ${uiSaid('fed-row', 'Row')}`, uiSaid('fed-row-del', 'Remove the last row'), () => { if (rows.length > 1) rows.pop(); });
+            act(`− ${uiSaid('fed-col', 'Column')}`, uiSaid('fed-col-del', 'Remove the last column'), () => { if (rows[0].length > 1) rows.forEach((r) => r.pop()); });
+            const hl = el('label', 'fb-heads'); const hc = el('input'); hc.type = 'checkbox'; hc.checked = heads;
+            hc.addEventListener('change', () => { read(); heads = hc.checked; paint(); });
+            hl.append(hc, document.createTextNode(` ${uiSaid('fed-heads', 'Header row')}`)); bar.append(hl);
+            form.append(bar);
+            return () => { read(); return { ...d, withHeadings: heads, content: rows }; };
         }
         if (b.type === 'bouton') {
             const t = input(d.texte, uiSaid('fed-add-button', 'Button')); const l = input(d.lien, uiSaid('fed-link', 'Link'));
@@ -13080,6 +13851,349 @@
             return () => ({ ...d, items: lines(t.value).map((line) => { const parts = line.split('|').map((x) => x.trim()); return Object.fromEntries(f.map((k, i) => [k, parts[i] ?? ''])); }) });
         }
         return null; /* a separator has nothing to write; a raw block is never written here */
+    }
+    /* AN HTML PAGE EDITED WHERE IT IS SEEN (03-12, the operator's ask): the page as it shows, its colours, its slides,
+       its cards; each block Folio reads (a heading, a paragraph, a list) is written in it, a dotted line around it.
+       The rest is seen, not edited. The page RUNS as any page shown here (its buttons, its slides), in the same box that
+       is nobody (/files/view); a listener the server adds in it makes those blocks writable and says, by message, what
+       is typed. Generic: nothing of the page is switched off. Saved as the blocks are: only the blocks changed. */
+    /* REQUESTS TO THE AI (04-12, batch 5): one kept beside the file and written in the conversation's chat; one marked
+       done or opened again. Shared by the Blocks view and Page mode. */
+    async function askAI(query, tab, inner, name, { block, quote, text }) {
+        const r = await fetch(`${API}/files/asks?${query}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ block, quote, text }) });
+        const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || 'Not sent.');
+        await post(`${API}/conversations/${encodeURIComponent(filesC())}/talk`, { text: `✨ Request on ${tab}/${inner}, block ${block + 1}${quote ? ` « ${quote} »` : ''}: ${text} (kept in .${name}.asks.json; tell me when it is done)` });
+        return j.ask;
+    }
+    async function askMarked(query, id, done) {
+        const r = await fetch(`${API}/files/asks?${query}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id, done }) });
+        if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'Not saved.');
+    }
+    /* REQUESTS TO THE AI BY ANNOTEPAGE (06-12, #453): in Page mode, « Requests to the AI » opens Annotepage's panel
+       beside the page; a request is pinned on an element of the page, kept encrypted in the conversation's own project
+       (server/annotations.mjs), and said in the conversation's chat. ONE tool for the whole app: loaded once, then
+       pointed at each page opened (configure: its key, page, version, frame); another conversation (another server)
+       starts it again. Its panel lives in one holder, moved into each page shown. */
+    const annot = { holder: null, box: null, conv: '', onAdded: null };
+    /* a page's version number, as written in it (server/pageversion.mjs): 0 when none */
+    const pageVersionOf = (html) => Number(/<meta\b(?=[^>]*\bname\s*=\s*["']?version["']?[\s/>])[^>]*\bcontent\s*=\s*["']?(\d{1,9})/i.exec(html ?? '')?.[1] ?? 0);
+    async function annotPoint({ frame, page, version }) {
+        const conv = filesC();
+        const key = (await annotJson(`${API}/conversations/${encodeURIComponent(conv)}/annotepage/key`)).key;
+        if (!annot.holder) annot.holder = el('div', 'fv-annot');
+        const api = annot.box?.annotepage;
+        /* closed before it is pointed elsewhere (06-12, e2e): configured while open, Annotepage 2.38 rebuilds its panel but
+           keeps itself open, and its Close then closes nothing */
+        if (api && annot.conv === conv) { api.close(); await api.configure({ key, page, version: String(version), frame }); return annot.box?.annotepage ?? api; }
+        if (api) api.destroy();
+        annot.conv = conv;
+        window.Annotepage = { labels: await annotJson(`${API}/annotepage/labels?${new URLSearchParams({ lang: deviceLang() })}`) };
+        /* With a tag, Annotepage reads its settings from the tag alone (a text setting also in annotepageConfig must say
+           the same); annotepageConfig carries what a tag cannot: the elements and the hook. */
+        window.annotepageConfig = { container: annot.holder, frame, onChange: (change) => { if (change.type === 'added') annot.onAdded?.(change); } };
+        const ready = new Promise((done) => { const t = setTimeout(() => done(null), 15_000); annot.holder.addEventListener('annotepage:ready', () => { clearTimeout(t); done(annot.holder.annotepage); }, { once: true }); });
+        const tag = document.createElement('script'); tag.src = `${API}/annotepage/client.js`;
+        Object.assign(tag.dataset, { server: `${API}/conversations/${encodeURIComponent(conv)}/annotepage/api/`, key, page, version: String(version), publicnotice: 'off', annotepage: conv });
+        document.querySelectorAll('script[data-annotepage]').forEach((x) => x.remove());
+        document.head.append(tag);
+        annot.box = annot.holder;
+        const got = await ready;
+        if (!got) throw new Error('Annotepage did not start.');
+        return got;
+    }
+    const annotJson = async (url) => { const r = await fetch(url); const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || 'Not read.'); return j; };
+    async function editView(tab, inner, name) {
+        closePreview();
+        const query = new URLSearchParams({ c: filesC(), r: tab, p: inner });
+        $('preview-name').textContent = name;
+        $('preview-download').href = `${API}/files/download?${query}`; $('preview-download').setAttribute('download', name);
+        $('preview-where').hidden = true; $('preview-edit').hidden = true;
+        $('preview-note').textContent = uiSaid('fed-loading', 'Loading...'); $('preview-note').hidden = false;
+        $('viewer').hidden = false;
+        let read;
+        try {
+            const r = await fetch(`${API}/files/blocks?${query}`); read = await r.json();
+            if (r.status === 415) { $('preview-note').hidden = true; return editFile(tab, inner, name, 'text'); }
+            if (!r.ok) throw new Error(read.error || 'The file could not be read.');
+        } catch (error) { $('preview-note').textContent = error.message; return; }
+        if ($('viewer').hidden || $('preview-name').textContent !== name) return;
+        $('preview-note').hidden = true;
+        $('viewer').dataset.editing = 'true';
+        /* a conversation that is offline runs no page: its blocks, edited in the Blocks view */
+        try { const r = await fetch(`${API}/files/view?${query}`); if (r.status === 403) { delete $('viewer').dataset.editing; return editBlocks(tab, inner, name); } } catch { /* tried again by the frame */ }
+        modeSwitch('html', 'view', (m) => openEditor(tab, inner, name, m));
+        let version = read.version; let blocks = read.blocks; const changed = new Map();
+        const WRITTEN = new Set(['header', 'paragraph', 'list', 'table']);
+        /* the page runs as any page shown here (its own scripts, in a box that is nobody); the listener the server adds
+           in it says what is typed, by message: only a written block of it, its text taken through the same reading */
+        const frame = document.createElement('iframe'); frame.className = 'doc-frame fv-frame'; frame.setAttribute('sandbox', 'allow-scripts'); frame.title = name;
+        const ask = el('div', 'edit-ask files-card callout confirm'); ask.hidden = true; ask.setAttribute('role', 'alertdialog');
+        const bar = el('div', 'row edit-bar');
+        const save = el('button', 'primary', uiSaid('fed-save', 'Save')); save.type = 'button'; save.id = 'edit-save';
+        const cancel = el('button', '', uiSaid('fed-cancel', 'Cancel')); cancel.type = 'button'; cancel.id = 'edit-cancel';
+        const info = el('small', 'hint'); info.id = 'edit-info'; info.setAttribute('role', 'status');
+        /* ✨ (04-12): words chosen in the page show « Ask the AI »; the requests of the file listed behind this button */
+        const asksBtn = el('button', 'fv-asks', '✨'); asksBtn.type = 'button'; asksBtn.title = uiSaid('fed-asks', 'Requests to the AI'); asksBtn.setAttribute('aria-label', asksBtn.title); asksBtn.hidden = true;
+        /* 📌 (04-12): a note on a block, written in the file as a hidden comment (beside it for a page); listed here */
+        const notesBtn = el('button', 'fv-notes', '📌'); notesBtn.type = 'button'; notesBtn.title = uiSaid('fed-notes', 'Notes'); notesBtn.setAttribute('aria-label', notesBtn.title); notesBtn.hidden = true;
+        /* ✨ Ask the AI by Annotepage (06-12, #453): its panel beside the page, a request pinned on an element of it */
+        const annotBtn = el('button', 'fv-annot-btn', `✨ ${uiSaid('fed-ask-ai', 'Ask the AI')}`); annotBtn.type = 'button'; annotBtn.id = 'edit-annot'; annotBtn.setAttribute('aria-pressed', 'false');
+        bar.append(save, cancel, notesBtn, asksBtn, annotBtn, info);
+        const stage = el('div', 'fv-stage'); stage.append(frame);
+        $('preview-body').replaceChildren(ask, stage, bar);
+        let annotVersion = -1;
+        annot.onAdded = (change) => {
+            if (!frame.isConnected) return;
+            const v = pageVersionOf(lastView);
+            void post(`${API}/conversations/${encodeURIComponent(filesC())}/talk`, { text: `✨ New request ${change.id ?? ''} on ${tab}/${inner} (page version ${v}), on the element « ${change.title} ». Read it: tether mcp annotepage request_read '{"id":${change.id ?? 0}}' (or requests_open). When you correct it, raise <meta name="version"> to ${v + 1} in the page, then request_done with version ${v + 1}.` }).catch(() => {});
+        };
+        annotBtn.addEventListener('click', async () => {
+            const on = annotBtn.getAttribute('aria-pressed') === 'true';
+            if (on) { annot.box?.annotepage?.close(); annot.holder?.remove(); annotBtn.setAttribute('aria-pressed', 'false'); annotBtn.hidden = false; return; }
+            annotBtn.disabled = true;
+            try {
+                annotVersion = pageVersionOf(lastView);
+                if (!annot.holder) annot.holder = el('div', 'fv-annot');
+                stage.append(annot.holder);
+                const api = await annotPoint({ frame, page: `/${tab}/${inner}`, version: annotVersion });
+                /* one way to close it (06-12, full-screen review 5): the panel's own Close; this button back when it is closed */
+                api.open(); annotBtn.setAttribute('aria-pressed', 'true'); annotBtn.hidden = true;
+                /* what its AI changed from now on is read again (the watching below); counted from the panel's opening */
+                annot.seq = undefined;
+                try { annot.seq = (await (await fetch(`${API}/conversations/${encodeURIComponent(filesC())}/annotepage/seq`)).json()).seq; } catch { /* counted at the next look */ }
+                /* its panel takes the focus: the page and its bar kept in sight */
+                requestAnimationFrame(() => { $('preview-body').scrollTop = 0; });
+            } catch (error) { annot.holder?.remove(); told = error.message; count(); }
+            finally { annotBtn.disabled = false; }
+        });
+        let asks = [];
+        /* the older requests' list (04-12) is no longer offered on a page: Annotepage holds them now (08-12) */
+        const paintAsks = () => { asksBtn.hidden = true; };
+        void fetch(`${API}/files/asks?${query}`).then((r) => r.json()).then((j) => { asks = j.asks ?? []; paintAsks(); }).catch(() => {});
+        const askHere = (block, quote) => {
+            ask.replaceChildren();
+            const f = el('form', 'fb-note-new fb-ask-new');
+            if (quote) f.append(el('div', 'fb-ask-quote', `« ${quote} »`));
+            const t = el('input'); t.placeholder = uiSaid('fed-ask-what', 'What should the AI do?'); t.setAttribute('aria-label', t.placeholder); t.maxLength = 4000;
+            const go = el('button', 'primary', `✨ ${uiSaid('fed-ask-send', 'Send')}`); go.type = 'submit';
+            const no = el('button', '', uiSaid('fed-cancel', 'Cancel')); no.type = 'button'; no.addEventListener('click', () => { ask.hidden = true; });
+            t.addEventListener('keydown', (event) => { if (event.key === 'Escape') { event.preventDefault(); ask.hidden = true; } });
+            f.addEventListener('submit', async (event) => {
+                event.preventDefault(); const text = t.value.trim(); if (!text) return;
+                try { asks.push(await askAI(query, tab, inner, name, { block, quote, text })); told = uiSaid('fed-ask-told', 'Request sent to the AI'); } catch (error) { told = `${uiSaid('fed-not-saved', 'Not saved')}: ${error.message}`; }
+                ask.hidden = true; paintAsks(); count();
+            });
+            f.append(t, go, no); ask.append(f); ask.hidden = false; t.focus();
+        };
+        const noted = () => blocks.map((b, i) => (b.notes?.length ? i : -1)).filter((i) => i >= 0);
+        const paintNotes = () => { const n = blocks.reduce((a, b) => a + (b.notes?.length ?? 0), 0); notesBtn.hidden = !n; notesBtn.textContent = `📌 ${n}`; frame.contentWindow?.postMessage({ folio: 1, noted: noted() }, '*'); };
+        const ME = 'Toi';
+        const blockText = (b) => String(b.data?.text ?? (b.data?.items ?? b.data?.content ?? []).flat().join(' ')).replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim().slice(0, 80);
+        async function notesNow(i, notes) {
+            if (changed.size) await saveNow();
+            if (changed.size) return false;
+            const list = blocks.map((b, k) => (k === i ? { keep: k, notes } : { keep: k }));
+            try {
+                const r = await fetch(`${API}/files/blocks?${query}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ version, list }) });
+                const j = await r.json().catch(() => ({}));
+                if (r.status === 409 && j.kind === 'changed') { changedNow(); return false; }
+                if (!r.ok) throw new Error(j.error || 'It could not be saved.');
+                filesChanged = true;
+                const again = await (await fetch(`${API}/files/blocks?${query}`)).json(); version = again.version; blocks = again.blocks;
+            } catch (error) { told = `${uiSaid('fed-not-saved', 'Not saved')}: ${error.message}`; count(); return false; }
+            told = uiSaid('fed-saved', 'Saved at {time}', { time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) });
+            /* the page shown follows the file again (its version number, #453, written by this save): put in place */
+            count(); paintNotes(); await inPlace(); return true;
+        }
+        const writeOne = (label, done) => {
+            const f = el('form', 'fb-note-new'); const t = el('input'); t.placeholder = label; t.setAttribute('aria-label', label); t.maxLength = 4000;
+            const go = el('button', 'primary', 'OK'); go.type = 'submit';
+            const no = el('button', '', uiSaid('fed-cancel', 'Cancel')); no.type = 'button'; no.addEventListener('click', () => { ask.hidden = true; });
+            t.addEventListener('keydown', (event) => { if (event.key === 'Escape') { event.preventDefault(); ask.hidden = true; } });
+            f.addEventListener('submit', (event) => { event.preventDefault(); if (t.value.trim()) done(t.value.trim()); });
+            f.append(t, go, no); return [f, t];
+        };
+        const noteHere = (i, quote) => {
+            ask.replaceChildren();
+            if (quote) ask.append(el('div', 'fb-ask-quote', `« ${quote} »`));
+            const [f, t] = writeOne(uiSaid('fed-note-add', 'Add a note'), async (text) => { if (await notesNow(i, [...structuredClone(blocks[i].notes ?? []), { author: ME, text: quote ? `« ${quote} » ${text}` : text }])) ask.hidden = true; });
+            ask.append(f); ask.hidden = false; t.focus();
+        };
+        notesBtn.addEventListener('click', () => {
+            if (!ask.hidden && ask.querySelector('.fb-notes')) { ask.hidden = true; return; }
+            ask.replaceChildren(); const list = el('div', 'fb-notes');
+            blocks.forEach((b, i) => (b.notes ?? []).forEach((n, k) => {
+                const one = el('div', 'fb-note');
+                one.append(el('div', 'fb-ask-quote', blockText(b)), el('div', 'fb-note-text', `📌 ${n.author} : ${n.text}`));
+                for (const r of n.replies ?? []) one.append(el('div', 'fb-note-reply', `↳ ${r.author} : ${r.text}`));
+                const acts = el('div', 'fb-note-acts');
+                const act = (label, fn) => { const x = el('button', '', label); x.type = 'button'; x.addEventListener('click', fn); acts.append(x); };
+                act(uiSaid('fed-note-reply', 'Reply'), () => { const [f, t] = writeOne(uiSaid('fed-note-reply', 'Reply'), async (text) => { const all = structuredClone(b.notes); all[k].replies = [...(all[k].replies ?? []), { author: ME, text }]; if (await notesNow(i, all)) { ask.hidden = true; notesBtn.click(); } }); acts.replaceWith(f); t.focus(); });
+                act(uiSaid('fed-note-delete', 'Delete'), async () => { const all = structuredClone(b.notes); all.splice(k, 1); if (await notesNow(i, all)) { ask.hidden = true; if (!notesBtn.hidden) notesBtn.click(); } });
+                one.append(acts); list.append(one);
+            }));
+            ask.append(list); ask.hidden = false;
+        });
+        asksBtn.addEventListener('click', () => {
+            if (!ask.hidden && ask.querySelector('.fb-asks')) { ask.hidden = true; return; }
+            ask.replaceChildren(); const list = el('div', 'fb-asks');
+            for (const a of asks) {
+                const one = el('div', `fb-ask${a.done ? ' done' : ''}`);
+                one.append(el('div', 'fb-ask-text', `✨ ${a.text}`)); if (a.quote) one.append(el('div', 'fb-ask-quote', `« ${a.quote} »`));
+                const acts = el('div', 'fb-note-acts'); acts.append(el('small', 'fb-ask-state', a.done ? uiSaid('fed-ask-done', 'Done') : uiSaid('fed-ask-sent', 'Sent to the AI')));
+                const b = el('button', '', a.done ? uiSaid('fed-ask-reopen', 'Reopen') : uiSaid('fed-ask-mark', 'Mark done')); b.type = 'button';
+                b.addEventListener('click', async () => { try { await askMarked(query, a.id, !a.done); a.done = !a.done; } catch (error) { told = error.message; count(); } paintAsks(); asksBtn.click(); asksBtn.click(); });
+                acts.append(b); one.append(acts); list.append(one);
+            }
+            ask.append(list); ask.hidden = false;
+        });
+        let told = '';
+        const count = () => {
+            const n = changed.size; const gone = [...changed].some(([i, d]) => spansIn(d) < spansIn(blocks[i]?.data ?? {}));
+            info.textContent = n ? (n === 1 ? uiSaid('fed-changed-1', '1 block changed') : uiSaid('fed-changed-n', '{n} blocks changed', { n })) + (gone ? ` · ${uiSaid('fed-span-gone', 'a coloured word was removed')}` : '') : told || uiSaid('fed-none', 'No change');
+        };
+        const inline = (html) => htmlInline(new DOMParser().parseFromString(String(html).slice(0, 200000), 'text/html').body, { spans: true });
+        /* a coloured word taken away: said, so that it is never lost unseen */
+        const spansIn = (d) => (JSON.stringify(d).match(/<span[\s>]/g) ?? []).length;
+        let ready = null;
+        const heard = (event) => {
+            if (!frame.isConnected) { removeEventListener('message', heard); return; }
+            if (event.source !== frame.contentWindow || event.data?.folio !== 1) return;
+            const m = event.data;
+            if (m.ready) {
+                frame.contentWindow.postMessage({ folio: 1, writable: blocks.map((b, i) => [i, b.type]).filter(([, t]) => WRITTEN.has(t)), show: shown, place }, '*');
+                place = null;
+                paintNotes();
+                shown = -1;
+                ready?.(); return;
+            }
+            if (m.place) { placed?.(m.place); placed = null; return; }
+            if (typeof m.morphed === 'boolean') { morphed?.(m.morphed); morphed = null; return; }
+            if (m.save) { void saveNow(); return; }
+            if (Number.isInteger(m.box) && ['copy', 'up', 'down', 'remove'].includes(m.op)) { void boxNow(m.box, m.op); return; }
+            if (m.reload) { void load(); return; }
+            if (Number.isInteger(m.note) && blocks[m.note]) { noteHere(m.note, typeof m.quote === 'string' ? m.quote.slice(0, 1000) : ''); return; }
+            /* ONE « Ask the AI » on a page (08-12, the owner's choice): the bubble's ✨ opens Annotepage, ready to point at the element */
+            if (Number.isInteger(m.ask) && blocks[m.ask]) { if (annotBtn.getAttribute('aria-pressed') !== 'true') annotBtn.click(); return; }
+            const i = m.edit; const b = Number.isInteger(i) ? blocks[i] : null;
+            if (!b || !WRITTEN.has(b.type)) return;
+            let data;
+            if (b.type === 'list') { if (!Array.isArray(m.items)) return; data = { ...b.data, items: m.items.slice(0, 1000).map(inline).filter((x) => x.trim()) }; }
+            /* a table's cells (04-12): written in the page; its rows and columns stay as they are */
+            else if (b.type === 'table') { if (!Array.isArray(m.cells)) return; data = { ...b.data, content: m.cells.slice(0, 500).map((r) => (Array.isArray(r) ? r.slice(0, 50).map((c) => inline(String(c))) : [])) }; }
+            else { if (typeof m.html !== 'string') return; data = { ...b.data, text: inline(m.html) }; }
+            if (JSON.stringify(data) === JSON.stringify(b.data)) changed.delete(i); else changed.set(i, data);
+            told = ''; count();
+        };
+        addEventListener('message', heard);
+        /* a repeated box (a card, a slide) copied, moved, removed (04-12, « macro-blocks »): what was typed saved first; the
+           page shown again, at that box */
+        let shown = -1;
+        async function boxNow(box, op) {
+            if (changed.size) await saveNow();
+            if (changed.size) return;
+            try {
+                const r = await fetch(`${API}/files/boxes?${query}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ version, box, op }) });
+                const j = await r.json().catch(() => ({}));
+                if (r.status === 409 && j.kind === 'changed') { changedNow(); return; }
+                if (!r.ok) throw new Error(j.error || 'It could not be saved.');
+                filesChanged = true;
+                const again = await (await fetch(`${API}/files/blocks?${query}`)).json(); version = again.version; blocks = again.blocks;
+            } catch (error) { told = `${uiSaid('fed-not-saved', 'Not saved')}: ${error.message}`; count(); return; }
+            if (editing !== state) return;
+            /* done in the page as it is shown (its slide, its scroll kept): the box copied, moved or removed there, its marks
+               numbered as the file's new view numbers them; shown again only if they do not match */
+            try {
+                const view = await (await fetch(`${API}/files/view?${query}`)).text();
+                lastView = view;
+                const d = new DOMParser().parseFromString(view, 'text/html');
+                const marks = [...d.querySelectorAll('[data-folio]')].map((x) => Number(x.dataset.folio));
+                const boxes = [...d.querySelectorAll('[data-folio-box]')].map((x) => Number(x.dataset.folioBox));
+                frame.contentWindow.postMessage({ folio: 1, apply: op, marks, boxes, types: blocks.map((b, i) => [i, b.type]).filter(([, t]) => WRITTEN.has(t)) }, '*');
+                paintNotes();
+            } catch { await load(); }
+            told = uiSaid('fed-saved', 'Saved at {time}', { time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) });
+            count();
+        }
+        /* shown again where it was (04-12): its scroll and its slide asked first, given back when it is ready */
+        let place = null; let placed = null; let lastView = null;
+        const viewNow = async () => { try { const r = await fetch(`${API}/files/view?${query}`); return r.ok ? await r.text() : null; } catch { return null; } };
+        const where = () => new Promise((done) => { placed = done; try { frame.contentWindow?.postMessage({ folio: 1, where: 1 }, '*'); } catch { /* not ready */ } setTimeout(() => done(null), 400); });
+        const load = async () => { place = frame.src ? await where() : null; placed = null; return new Promise((done) => { ready = done; frame.onload = () => setTimeout(done, 3000); frame.src = `${API}/files/view?${query}&at=${Date.now()}`; }); };
+        await load();
+        lastView = await viewNow();
+        count();
+        /* its AI's changes (04-12, batch 6): the page shown again when nothing is changed here; otherwise asked at saving */
+        let looking = false;
+        const watching = setInterval(async () => {
+            if (editing !== state || !frame.isConnected) { clearInterval(watching); return; }
+            /* the page's version, as it is now, given to Annotepage: a request corrected in it goes to its history */
+            /* its AI answered or closed a request (06-12): read again, Annotepage marks what changed « new » (2.39) */
+            if (annot.holder?.parentNode === stage && typeof annot.box?.annotepage?.refresh === 'function') {
+                void fetch(`${API}/conversations/${encodeURIComponent(filesC())}/annotepage/seq`).then((r) => r.json()).then(({ seq }) => { if (annot.seq !== undefined && seq !== annot.seq) void annot.box.annotepage.refresh(); annot.seq = seq; }).catch(() => {});
+            }
+            if (annot.holder?.parentNode === stage && annot.box?.annotepage?.isOpen === false) { annot.holder.remove(); annotBtn.setAttribute('aria-pressed', 'false'); annotBtn.hidden = false; }
+            if (annot.holder?.parentNode === stage && pageVersionOf(lastView) !== annotVersion) { annotVersion = pageVersionOf(lastView); void annot.box?.annotepage?.configure({ version: String(annotVersion) }).catch(() => {}); }
+            if (looking || document.hidden || changed.size) return;
+            looking = true;
+            try {
+                const r = await fetch(`${API}/files/blocks?${query}`); const now = await r.json();
+                if (r.ok && now.version !== version && !changed.size && editing === state) {
+                    version = now.version; blocks = now.blocks;
+                    if (!(await inPlace())) await load();
+                    paintNotes(); told = uiSaid('fed-ai-changed', 'Changed by its AI: shown'); count();
+                }
+            } catch { /* looked at again later */ } finally { looking = false; }
+        }, 4000);
+        /* ITS AI'S CHANGE PUT IN PLACE (04-12): when only the text of written blocks changed (the rest of the file the same,
+           its notes aside), that text is replaced in the page as it is shown: nothing else of it moves (its slide, an open
+           tab, its scroll). Anything else changed: shown again, where it was. */
+        let morphed = null;
+        async function inPlace() {
+            const before = lastView; const after = await viewNow(); lastView = after;
+            if (!before || !after || !frame.contentWindow) return false;
+            const types = blocks.map((b, i) => [i, b.type]).filter(([, t]) => WRITTEN.has(t));
+            return new Promise((done) => { morphed = done; frame.contentWindow.postMessage({ folio: 1, morph: [before, after], types }, '*'); setTimeout(() => { morphed = null; done(false); }, 3000); });
+        }
+        async function saveNow() {
+            if (!changed.size) return;
+            const list = blocks.map((b, i) => (changed.has(i) ? { type: b.type, data: changed.get(i), from: i } : { keep: i }));
+            ask.hidden = true;
+            let j;
+            try {
+                const r = await fetch(`${API}/files/blocks?${query}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ version, list }) });
+                j = await r.json().catch(() => ({}));
+                if (r.status === 409 && j.kind === 'changed') { changedNow(); return; }
+                if (!r.ok) throw new Error(j.error || 'It could not be saved.');
+            } catch (error) { told = `${uiSaid('fed-not-saved', 'Not saved')}: ${error.message}`; changed.clear(); count(); return; }
+            if (editing !== state) return;
+            filesChanged = true;
+            const had = blocks.length;
+            try { const r = await fetch(`${API}/files/blocks?${query}`); const again = await r.json(); if (r.ok) { version = again.version; blocks = again.blocks; } } catch { version = j.version; }
+            /* the page already shows what was typed: it stays as it is (its slide, its place), unless the blocks moved */
+            changed.clear();
+            if (blocks.length !== had) { await load(); lastView = await viewNow(); } else { paintNotes(); await inPlace(); }
+            told = uiSaid('fed-saved', 'Saved at {time}', { time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) });
+            count();
+        }
+        function changedNow() {
+            ask.replaceChildren();
+            const reload = el('button', '', uiSaid('fed-reload', 'Load its new version')); reload.type = 'button';
+            reload.addEventListener('click', () => { state.saved = state.area.value; editing = null; void editView(tab, inner, name); });
+            const stay = el('button', 'primary', uiSaid('fed-keep', 'Keep editing')); stay.type = 'button';
+            stay.addEventListener('click', () => { ask.hidden = true; });
+            const row = el('div', 'action-row'); row.append(reload, stay);
+            ask.append(el('b', '', uiSaid('fed-changed-meanwhile', 'Changed meanwhile: not saved.')), row); ask.hidden = false;
+            told = uiSaid('fed-not-saved', 'Not saved'); count();
+        }
+        const state = { tab, inner, name, saved: '', ask, info, blocks: { save: saveNow },
+            area: { get value() { return changed.size ? 'changed' : ''; }, focus() { frame.focus(); } } };
+        editing = state;
+        save.addEventListener('click', () => { void saveNow(); });
+        cancel.addEventListener('click', () => {
+            const back = () => { editing = null; void preview(tab, inner, name, read.size ?? 0); };
+            if (dirty()) askDiscard(back); else back();
+        });
     }
     async function editBlocks(tab, inner, name) {
         closePreview();
@@ -13101,10 +14215,11 @@
         if ($('viewer').hidden || $('preview-name').textContent !== name) return;
         $('preview-note').hidden = true;
         $('viewer').dataset.editing = 'true';
-        modeSwitch(fmt, 'blocks', () => editFile(tab, inner, name, 'text'));
+        modeSwitch(fmt, 'blocks', (m) => openEditor(tab, inner, name, m));
         /* The list being edited: each item its block, where it came from (null: new), and whether it was changed. */
         let version = read.version;
         let items = read.blocks.map((b, i) => ({ ...b, from: i, changed: false }));
+        let base = read.blocks;
         let count0 = read.blocks.length; let on = -1; let commit = null;
         const doc = el('div', 'fb-doc'); doc.tabIndex = -1;
         const ask = el('div', 'edit-ask files-card callout confirm'); ask.hidden = true; ask.setAttribute('role', 'alertdialog');
@@ -13116,7 +14231,7 @@
         $('preview-body').replaceChildren(ask, doc, bar);
         /* How many blocks differ from the file: changed or new, deleted, moved (out of order with the one before). */
         const changes = () => {
-            let n = items.filter((x) => x.from === null || x.changed).length + (count0 - new Set(items.map((x) => x.from).filter((f) => f !== null)).size);
+            let n = items.filter((x) => x.from === null || x.changed || x.notesChanged).length + (count0 - new Set(items.map((x) => x.from).filter((f) => f !== null)).size);
             let last = -1; for (const x of items) if (x.from !== null && !x.changed) { if (x.from < last) n++; last = Math.max(last, x.from); }
             /* the form open now, already typed in */
             const open = items[on]; if (open?.pending && open.from !== null && !open.changed) n++;
@@ -13135,13 +14250,153 @@
             if (x && JSON.stringify(data) !== JSON.stringify(x.data)) { x.data = data; if (x.from !== null) x.changed = true; told = ''; }
         };
         const select = (i) => { close(); on = i; draw(); };
+        /* Where the caret goes in the block just drawn: where it was tapped, at a given offset of its text, or at its end. */
+        let caretAt = null;
+        const placeCaret = () => {
+            const f = doc.querySelector('.fb-blk.on .fb-live'); const want = caretAt; caretAt = null;
+            if (!f) return;
+            f.focus({ preventScroll: true });
+            const sel = getSelection(); let r = null;
+            if (want?.x !== undefined) {
+                const p = document.caretPositionFromPoint?.(want.x, want.y);
+                if (p && f.contains(p.offsetNode)) { r = document.createRange(); r.setStart(p.offsetNode, p.offset); }
+                else { const q = document.caretRangeFromPoint?.(want.x, want.y); if (q && f.contains(q.startContainer)) r = q; }
+            } else if (want?.offset !== undefined) {
+                let left = want.offset; const walker = document.createTreeWalker(f, NodeFilter.SHOW_TEXT);
+                for (let n = walker.nextNode(); n; n = walker.nextNode()) { if (left <= n.length) { r = document.createRange(); r.setStart(n, left); break; } left -= n.length; }
+            } else if (want?.start) { r = document.createRange(); r.setStart(f, 0); }
+            if (!r) { r = document.createRange(); r.selectNodeContents(f); r.collapse(false); }
+            r.collapse(true); sel.removeAllRanges(); sel.addRange(r);
+        };
+        const TEXTY = new Set(['paragraph', 'header']);
+        /* A new paragraph after block i, holding `text`; the caret at its start. */
+        const splitAfter = (i, text) => { close(); items.splice(i + 1, 0, { type: 'paragraph', data: { text }, from: null, changed: true }); on = i + 1; told = ''; caretAt = { start: true }; draw(); };
         const move = (i, j) => { close(); if (j < 0 || j >= items.length) return; const [x] = items.splice(i, 1); items.splice(j, 0, x); on = j; told = ''; draw(); };
         let dragged = -1;
+        /* The chips of the blocks one can add at `at`; the rarer ones behind « … ». Folded behind « ＋ » under a block. */
+        const addMenu = (at, folded) => {
+            const add = el('div', `fb-add${folded ? ' fb-plus' : ''}`);
+            ADDABLE.forEach(([type, key, label, data], k) => {
+                const b = el('button', k > 4 ? 'more' : 'chip', `+ ${uiSaid(key, label)}`); b.type = 'button'; b.hidden = folded || k > 4;
+                b.addEventListener('click', (event) => { event.stopPropagation(); close(); items.splice(at, 0, { type, data: structuredClone(data), from: null, changed: true }); on = at; told = ''; caretAt = { start: true }; draw(); doc.querySelector('.fb-blk.on :is(.fb-live, textarea, input)')?.focus(); });
+                add.append(b);
+            });
+            const more = el('button', 'fb-more', '…'); more.type = 'button'; more.title = uiSaid('fed-more', 'More blocks'); more.setAttribute('aria-label', more.title); more.hidden = folded;
+            more.addEventListener('click', (event) => { event.stopPropagation(); for (const b of add.querySelectorAll('.more')) b.hidden = false; more.remove(); });
+            add.append(more);
+            if (folded) {
+                const plus = el('button', 'fb-plus-btn', '＋'); plus.type = 'button'; plus.title = uiSaid('fed-add-here', 'Add a block here'); plus.setAttribute('aria-label', plus.title);
+                plus.addEventListener('click', (event) => { event.stopPropagation(); plus.remove(); for (const b of add.querySelectorAll('.chip')) b.hidden = false; more.hidden = false; });
+                add.prepend(plus);
+            }
+            return add;
+        };
+        /* NOTES (04-12, batch 4): a Markdown block's notes (« <!-- note … --> ») shown under it, each answered or removed; one
+           added with 📌. Written as « Toi », the file's word for the person (the AI answers as « IA »). */
+        let noting = -1;
+        const ME = 'Toi';
+        /* REQUESTS TO THE AI (04-12, batch 5): words chosen in a block, then « ✨ »: what the AI should do there. Kept beside
+           the file (never in it) and written in the conversation's chat for its AI; shown under the block, sent or done,
+           the person marking it done or opening it again. « 📌 » on the words: a note that quotes them. */
+        let asks = []; let asking = null;
+        const loadAsks = async () => { try { const r = await fetch(`${API}/files/asks?${query}`); if (r.ok) asks = (await r.json()).asks ?? []; } catch { /* none shown */ } };
+        const plainOf = (x) => String(x.data?.text ?? (x.data?.items ?? []).map((it) => (typeof it === 'string' ? it : it?.content ?? '')).join(' ')).replace(/<[^>]*>/g, '').replace(/[*_`]/g, '');
+        /* the requests of a block: its place in the file when asked, unless its words are now in another block */
+        const asksOn = (x, i) => asks.filter((a) => {
+            const where = a.quote ? items.findIndex((y) => plainOf(y).includes(a.quote)) : -1;
+            return where >= 0 ? where === i : x.from === a.block;
+        });
+        const asksBox = (x, i, mine) => {
+            const box = el('div', 'fb-asks');
+            box.addEventListener('click', (event) => event.stopPropagation());
+            for (const a of mine) {
+                const one = el('div', `fb-ask${a.done ? ' done' : ''}`);
+                one.append(el('div', 'fb-ask-text', `✨ ${a.text}`));
+                if (a.quote) one.append(el('div', 'fb-ask-quote', `« ${a.quote} »`));
+                const acts = el('div', 'fb-note-acts');
+                acts.append(el('small', 'fb-ask-state', a.done ? uiSaid('fed-ask-done', 'Done') : uiSaid('fed-ask-sent', 'Sent to the AI')));
+                const t = el('button', '', a.done ? uiSaid('fed-ask-reopen', 'Reopen') : uiSaid('fed-ask-mark', 'Mark done')); t.type = 'button';
+                t.addEventListener('click', async () => {
+                    try { await askMarked(query, a.id, !a.done); a.done = !a.done; } catch (error) { tell(error.message); }
+                    close(); draw();
+                });
+                acts.append(t); one.append(acts); box.append(one);
+            }
+            if (asking?.i === i) {
+                const f = el('form', 'fb-note-new fb-ask-new');
+                const label = asking.kind === 'note' ? uiSaid('fed-note-add', 'Add a note') : uiSaid('fed-ask-what', 'What should the AI do?');
+                if (asking.quote) f.append(el('div', 'fb-ask-quote', `« ${asking.quote} »`));
+                const t = el('input'); t.placeholder = label; t.setAttribute('aria-label', label); t.maxLength = 4000;
+                const ok = el('button', '', asking.kind === 'note' ? 'OK' : `✨ ${uiSaid('fed-ask-send', 'Send')}`); ok.type = 'submit';
+                t.addEventListener('keydown', (event) => { event.stopPropagation(); if (event.key === 'Escape') { asking = null; draw(); } });
+                f.addEventListener('submit', async (event) => {
+                    event.preventDefault(); const text = t.value.trim(); if (!text) return;
+                    const { quote, kind } = asking; asking = null;
+                    if (kind === 'note') { close(); x.notes = [...structuredClone(x.notes ?? []), { author: ME, text: quote ? `« ${quote} » ${text}` : text }]; x.notesChanged = true; told = ''; draw(); return; }
+                    const block = x.from ?? i;
+                    try {
+                        asks.push(await askAI(query, tab, inner, name, { block, quote, text }));
+                        tell(uiSaid('fed-ask-told', 'Request sent to the AI'));
+                    } catch (error) { tell(`${uiSaid('fed-not-saved', 'Not saved')}: ${error.message}`); }
+                    close(); draw();
+                });
+                f.append(t, ok); box.append(f);
+            }
+            return box;
+        };
+        /* the bubble over words chosen in the block open: 📌 a note, ✨ a request */
+        const bubble = el('div', 'fb-bubble'); bubble.hidden = true;
+        const bub = (label, kind) => { const b = el('button', '', label); b.type = 'button'; b.addEventListener('pointerdown', (event) => event.preventDefault()); b.addEventListener('click', (event) => { event.stopPropagation(); const quote = bubble.dataset.quote; bubble.hidden = true; const i = on; close(); asking = { i, quote, kind }; draw(); doc.querySelector('.fb-ask-new input')?.focus(); }); bubble.append(b); };
+        /* 📌 and ✨ everywhere (04-12): notes in the file (Markdown, HTML, LaTeX) or beside it (a page) */
+        bub(`📌 ${uiSaid('fed-note', 'Note')}`, 'note');
+        bub(`✨ ${uiSaid('fed-ask-ai', 'Ask the AI')}`, 'ask');
+        const chosen = () => {
+            const sel = getSelection(); const f = sel.rangeCount ? sel.anchorNode?.parentElement?.closest?.('.fb-blk.on') : null;
+            const text = sel.toString().replace(/\s+/g, ' ').trim();
+            if (!f || !text || sel.isCollapsed || !doc.contains(f)) { bubble.hidden = true; return; }
+            const r = sel.getRangeAt(0).getBoundingClientRect(); const d = doc.getBoundingClientRect();
+            bubble.dataset.quote = text.slice(0, 1000); bubble.hidden = false;
+            bubble.style.top = `${Math.max(0, r.top - d.top + doc.scrollTop - 48)}px`; bubble.style.left = `${Math.max(0, Math.min(d.width - 220, r.left - d.left))}px`;
+        };
+        document.addEventListener('selectionchange', () => { if (!doc.isConnected) return; clearTimeout(chosen.t); chosen.t = setTimeout(chosen, 250); });
+        const notesOf = (x, i) => {
+            const box = el('div', 'fb-notes');
+            box.addEventListener('click', (event) => event.stopPropagation());
+            const changedNotes = (fn) => { close(); x.notes = structuredClone(x.notes ?? []); fn(x.notes); x.notesChanged = true; told = ''; draw(); };
+            const write = (label, done) => {
+                const f = el('form', 'fb-note-new'); const t = el('input'); t.placeholder = label; t.setAttribute('aria-label', label); t.maxLength = 4000;
+                const ok = el('button', '', 'OK'); ok.type = 'submit';
+                f.addEventListener('submit', (event) => { event.preventDefault(); if (t.value.trim()) done(t.value.trim()); });
+                t.addEventListener('keydown', (event) => { event.stopPropagation(); if (event.key === 'Escape') { noting = -1; draw(); } });
+                f.append(t, ok); return f;
+            };
+            (x.notes ?? []).forEach((n, k) => {
+                const one = el('div', 'fb-note');
+                one.append(el('div', 'fb-note-text', `📌 ${n.author} : ${n.text}`));
+                for (const r of n.replies ?? []) one.append(el('div', 'fb-note-reply', `↳ ${r.author} : ${r.text}`));
+                const acts = el('div', 'fb-note-acts');
+                const act = (label, fn) => { const b = el('button', '', label); b.type = 'button'; b.addEventListener('click', fn); acts.append(b); return b; };
+                act(uiSaid('fed-note-reply', 'Reply'), () => { acts.replaceWith(write(uiSaid('fed-note-reply', 'Reply'), (text) => changedNotes((all) => { all[k].replies = [...(all[k].replies ?? []), { author: ME, text }]; }))); one.querySelector('input')?.focus(); });
+                act(uiSaid('fed-note-delete', 'Delete'), () => changedNotes((all) => { all.splice(k, 1); }));
+                one.append(acts); box.append(one);
+            });
+            if (noting === i) box.append(write(uiSaid('fed-note-add', 'Add a note'), (text) => { noting = -1; changedNotes((all) => { all.push({ author: ME, text }); }); }));
+            return box;
+        };
+        /* A block of text made another: its text kept; a list made of lines, and back, one block a line. */
+        const retype = (i, type) => {
+            close(); const x = items[i]; if (!x || x.type === type) return;
+            const texts = x.type === 'list' ? (x.data.items ?? []).map((it) => (typeof it === 'string' ? it : it?.content ?? '')) : [x.data.text ?? ''];
+            const made = type === 'list' ? [{ style: 'unordered', items: texts.filter((t) => t.trim()) }]
+                : texts.map((text) => (type === 'header' ? { text: text.replace(/\\\n/g, ' '), level: 2 } : type === 'quote' ? { text, caption: '' } : { text }));
+            const blocks = made.map((data, k) => ({ type, data, from: k ? null : x.from, changed: true }));
+            items.splice(i, 1, ...blocks); on = i; told = ''; draw();
+        };
         function draw() {
-            doc.replaceChildren();
+            doc.replaceChildren(bubble); bubble.hidden = true;
             items.forEach((x, i) => {
                 const raw = x.type === 'raw';
-                const blk = el('div', `fb-blk${raw ? ' raw' : ''}${i === on ? ' on' : ''}${x.changed || x.from === null ? ' changed' : ''}`);
+                const blk = el('div', `fb-blk${raw ? ' raw' : ''}${i === on ? ' on' : ''}${x.changed || x.from === null ? ' changed' : ''}${x.ai ? ' ai' : ''}`);
                 blk.dataset.i = String(i);
                 const grip = el('span', 'fb-grip', '⋮⋮'); grip.setAttribute('aria-hidden', 'true'); grip.draggable = true;
                 grip.addEventListener('dragstart', (event) => { close(); dragged = i; event.dataTransfer.effectAllowed = 'move'; try { event.dataTransfer.setData('text/plain', String(i)); } catch { /* old browser */ } });
@@ -13149,6 +14404,15 @@
                 blk.addEventListener('dragleave', () => blk.classList.remove('drop'));
                 blk.addEventListener('drop', (event) => { event.preventDefault(); const from = dragged; dragged = -1; if (from >= 0 && from !== i) move(from, i); });
                 grip.addEventListener('dragend', () => { dragged = -1; });
+                /* by finger (03-12, batch 3): the grip followed with pointer events; the block under the finger marked, dropped there */
+                grip.addEventListener('pointerdown', (event) => {
+                    if (event.pointerType === 'mouse') return;
+                    event.preventDefault(); close(); try { grip.setPointerCapture(event.pointerId); } catch { /* followed on the grip anyway */ } let over = -1;
+                    const at = (e) => document.elementFromPoint(e.clientX, e.clientY)?.closest?.('.fb-doc .fb-blk');
+                    const moveTo = (e) => { const t = at(e); for (const b of doc.querySelectorAll('.fb-blk.drop')) b.classList.remove('drop'); over = t ? Number(t.dataset.i) : -1; if (t && over !== i) t.classList.add('drop'); };
+                    const end = (e) => { grip.removeEventListener('pointermove', moveTo); grip.removeEventListener('pointerup', end); grip.removeEventListener('pointercancel', end); for (const b of doc.querySelectorAll('.fb-blk.drop')) b.classList.remove('drop'); if (e.type === 'pointerup' && over >= 0 && over !== i) move(i, over); };
+                    grip.addEventListener('pointermove', moveTo); grip.addEventListener('pointerup', end); grip.addEventListener('pointercancel', end);
+                });
                 blk.append(grip);
                 if (i === on && !raw) {
                     const form = el('div', 'fb-form');
@@ -13160,37 +14424,49 @@
                     const tool = (label, title, act) => { const b = el('button', 'fb-tool', label); b.type = 'button'; b.title = title; b.setAttribute('aria-label', title); b.addEventListener('click', (event) => { event.stopPropagation(); act(); }); tools.append(b); return b; };
                     tool('↑', uiSaid('fed-up', 'Move up'), () => move(i, i - 1)).disabled = i === 0;
                     tool('↓', uiSaid('fed-down', 'Move down'), () => move(i, i + 1)).disabled = i === items.length - 1;
+                    tool('📌', uiSaid('fed-note-add', 'Add a note'), () => { close(); noting = i; draw(); doc.querySelector('.fb-note-new input')?.focus(); });
                     tool('✕', uiSaid('fed-delete', 'Delete block'), () => { commit = null; items.splice(i, 1); on = Math.min(i, items.length - 1); told = ''; draw(); });
                     if (raw) tools.prepend(el('small', 'hint', uiSaid('fed-raw-text', 'Edit it in Text')));
+                    /* its type changed (03-12, batch 3): a heading, a paragraph, a quote, a list -- the text kept */
+                    if (RETYPE.has(x.type)) {
+                        const kind = el('select', 'fb-type'); kind.setAttribute('aria-label', uiSaid('fed-type', 'Type'));
+                        for (const [t, key, label] of RETYPE_NAMES) { const o = el('option', '', uiSaid(key, label)); o.value = t; kind.append(o); }
+                        kind.value = x.type;
+                        kind.addEventListener('click', (event) => event.stopPropagation());
+                        kind.addEventListener('change', () => retype(i, kind.value));
+                        tools.prepend(kind);
+                    }
                     blk.append(tools);
                 }
-                blk.addEventListener('click', () => { if (on !== i) select(i); });
+                blk.addEventListener('click', (event) => { if (on !== i) { caretAt = { x: event.clientX, y: event.clientY }; select(i); } });
+                if (x.notes?.length || noting === i) blk.append(notesOf(x, i));
+                const mine = asksOn(x, i);
+                if (mine.length || asking?.i === i) blk.append(asksBox(x, i, mine));
                 doc.append(blk);
+                /* « ＋ » under the block chosen (03-12, batch 3): its menu of blocks, one added right after it */
+                if (i === on) doc.append(addMenu(i + 1, true));
             });
-            /* « + » chips: a block after the one selected (at the end when none is); the rarer ones behind « … ». */
-            const add = el('div', 'fb-add');
-            ADDABLE.forEach(([type, key, label, data], k) => {
-                const b = el('button', k > 4 ? 'more' : '', `+ ${uiSaid(key, label)}`); b.type = 'button'; b.hidden = k > 4;
-                b.addEventListener('click', () => { close(); const at = on >= 0 ? on + 1 : items.length; items.splice(at, 0, { type, data: structuredClone(data), from: null, changed: true }); on = at; told = ''; draw(); doc.querySelector('.fb-blk.on :is(textarea, input)')?.focus(); });
-                add.append(b);
-            });
-            const more = el('button', '', '…'); more.type = 'button'; more.title = uiSaid('fed-more', 'More blocks'); more.setAttribute('aria-label', more.title);
-            more.addEventListener('click', () => { for (const b of add.querySelectorAll('.more')) b.hidden = false; more.remove(); });
-            add.append(more);
-            doc.append(add);
-            doc.querySelector('.fb-blk.on')?.addEventListener('input', () => { const x = items[on]; if (x && commit) x.pending = JSON.stringify(commit()) !== JSON.stringify(x.data); told = ''; count(); });
+            /* at the end: the same chips, a block added at the end */
+            doc.append(addMenu(items.length, false));
+            const pend = () => { const x = items[on]; if (x && commit) x.pending = JSON.stringify(commit()) !== JSON.stringify(x.data); told = ''; count(); };
+            doc.querySelector('.fb-blk.on')?.addEventListener('input', pend);
+            doc.querySelector('.fb-blk.on')?.addEventListener('change', pend);
             count();
+            placeCaret();
         }
         /* The list sent: { keep: i } for a block as read, its data with from: i when changed. */
-        async function saveNow() {
+        /* while saving, the file is not looked at for its AI's changes: the save's own would look like one */
+        async function saveNow(again = false) { following = true; try { return await saveOnce(again); } finally { following = false; } }
+        async function saveOnce(again) {
             close(); draw();
-            const list = items.map((x) => (x.from !== null && !x.changed ? { keep: x.from } : { type: x.type, data: x.data, ...(x.from !== null ? { from: x.from } : {}) }));
+            const list = items.map((x) => ({ ...(x.from !== null && !x.changed ? { keep: x.from } : { type: x.type, data: x.data, ...(x.from !== null ? { from: x.from } : {}) }), ...(x.notesChanged || (x.from === null && x.notes?.length) ? { notes: x.notes ?? [] } : {}) }));
             ask.hidden = true;
             let j;
             try {
                 const r = await fetch(`${API}/files/blocks?${query}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ version, list }) });
                 j = await r.json().catch(() => ({}));
-                if (r.status === 409 && j.kind === 'changed') { changedNow(); return; }
+                /* changed meanwhile (by its AI): its changes taken in when they touch no block changed here, and saved again */
+                if (r.status === 409 && j.kind === 'changed') { const now = again ? null : await fetch(`${API}/files/blocks?${query}`).then((x) => x.json()).catch(() => null); if (now?.blocks && merge(now)) return saveOnce(true); if (now?.blocks) conflict(now); else changedNow(); return; }
                 if (!r.ok) throw new Error(j.error || 'It could not be saved.');
             } catch (error) { tell(`${uiSaid('fed-not-saved', 'Not saved')}: ${error.message}`); return; }
             if (editing !== state) return;
@@ -13198,10 +14474,70 @@
             /* Read again: the blocks as the file now holds them, all unchanged. */
             try {
                 const r = await fetch(`${API}/files/blocks?${query}`); const again = await r.json();
-                if (r.ok) { version = again.version; items = again.blocks.map((b, i) => ({ ...b, from: i, changed: false })); count0 = again.blocks.length; on = Math.min(on, items.length - 1); }
+                if (r.ok) { version = again.version; base = again.blocks; items = again.blocks.map((b, i) => ({ ...b, from: i, changed: false })); count0 = again.blocks.length; on = Math.min(on, items.length - 1); }
             } catch { version = j.version; }
             told = uiSaid('fed-saved', 'Saved at {time}', { time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) });
             draw();
+        }
+        /* THE AI'S CHANGES FOLLOWED (04-12, batch 6): the file looked at every few seconds; what its AI changed comes in,
+           marked, wherever nothing was changed here; a block changed on both sides (or blocks added or taken away while
+           something is changed here) asks: Overwrite with mine, Save mine as a copy, or Load its version. */
+        const same = (a, b) => JSON.stringify([a?.type, a?.data, a?.notes ?? []]) === JSON.stringify([b?.type, b?.data, b?.notes ?? []]);
+        const touched = (x) => x.changed || x.notesChanged || x.pending;
+        function merge(now) {
+            const nb = now.blocks;
+            if (nb.length === base.length) {
+                const theirs = nb.map((b, k) => !same(b, base[k]));
+                if (items.some((x) => x.from !== null && touched(x) && theirs[x.from])) return false;
+                close();
+                for (const x of items) if (x.from !== null && theirs[x.from]) { const b = nb[x.from]; x.type = b.type; x.data = b.data; x.notes = b.notes; x.ai = true; }
+            } else {
+                if (changes() || items.some((x) => x.pending)) return false;
+                close();
+                items = nb.map((b, i) => ({ ...b, from: i, changed: false, ai: !base.some((o) => same(o, b)) })); count0 = nb.length; on = Math.min(on, items.length - 1);
+            }
+            base = nb; version = now.version; told = uiSaid('fed-ai-changed', 'Changed by its AI: shown'); draw(); count();
+            setTimeout(() => { for (const x of items) delete x.ai; for (const b of doc.querySelectorAll('.fb-blk.ai')) b.classList.remove('ai'); }, 6000);
+            return true;
+        }
+        let following = false; let clashing = false;
+        async function follow() {
+            if (following || clashing || editing !== state) return;
+            following = true;
+            try { const r = await fetch(`${API}/files/blocks?${query}`); const now = await r.json(); if (r.ok && now.version !== version && editing === state && !merge(now)) conflict(now); }
+            catch { /* looked at again later */ } finally { following = false; }
+        }
+        const watching = setInterval(() => { if (editing !== state || !doc.isConnected) clearInterval(watching); else if (!document.hidden) void follow(); }, 4000);
+        /* mine, as a list against the file `now`: what is the same there kept as it is, the rest written */
+        const mineAgainst = (now) => {
+            const used = new Set();
+            return items.map((x) => {
+                const k = now.blocks.findIndex((b, i) => !used.has(i) && same(b, x));
+                if (k >= 0) { used.add(k); return { keep: k }; }
+                if (x.type === 'raw') throw new Error(uiSaid('fed-raw-text', 'Edit it in Text'));
+                return { type: x.type, data: x.data, ...(x.notes?.length ? { notes: x.notes } : {}) };
+            });
+        };
+        function conflict(now) {
+            clashing = true; close();
+            ask.replaceChildren();
+            const send = async (copy) => {
+                try {
+                    const r = await fetch(`${API}/files/blocks?${query}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ version: now.version, list: mineAgainst(now), ...(copy ? { copy: true } : {}) }) });
+                    const j = await r.json().catch(() => ({}));
+                    if (!r.ok) throw new Error(j.error || 'It could not be saved.');
+                    ask.hidden = true; clashing = false; filesChanged = true;
+                    if (copy) { tell(uiSaid('fed-copied', 'Saved as {name}', { name: j.name })); return; }
+                    state.saved = ''; editing = null; void editBlocks(tab, inner, name);
+                } catch (error) { tell(`${uiSaid('fed-not-saved', 'Not saved')}: ${error.message}`); }
+            };
+            const over = el('button', '', uiSaid('fed-overwrite', 'Overwrite with mine')); over.type = 'button'; over.addEventListener('click', () => { void send(false); });
+            const copy = el('button', '', uiSaid('fed-copy', 'Save mine as a copy')); copy.type = 'button'; copy.addEventListener('click', () => { void send(true); });
+            const theirs = el('button', 'primary', uiSaid('fed-reload', 'Load its new version')); theirs.type = 'button';
+            theirs.addEventListener('click', () => { state.saved = state.area.value; editing = null; void editBlocks(tab, inner, name); });
+            const row = el('div', 'action-row'); row.append(over, copy, theirs);
+            ask.append(el('b', '', uiSaid('fed-both-changed', 'Its AI changed what you changed')), row); ask.hidden = false;
+            tell(uiSaid('fed-not-saved', 'Not saved'));
         }
         function changedNow() {
             ask.replaceChildren();
@@ -13222,8 +14558,58 @@
             const back = () => { editing = null; void preview(tab, inner, name, read.size ?? 0); };
             if (dirty()) askDiscard(back); else back();
         });
-        doc.addEventListener('keydown', (event) => { if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') { event.preventDefault(); void saveNow(); } });
+        doc.addEventListener('keydown', (event) => {
+            if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') { event.preventDefault(); void saveNow(); return; }
+            const f = event.target.closest?.('.fb-live'); const x = items[on];
+            if (!f || !x || event.isComposing) return;
+            const sel = getSelection(); if (!sel.rangeCount) return;
+            const range = sel.getRangeAt(0);
+            /* a table's cell: Enter goes to the cell below (a new row at the end), never a line inside the cell */
+            if (event.key === 'Enter' && x.type === 'table' && f.matches('td, th')) {
+                event.preventDefault();
+                const tr = f.parentElement; const k = f.cellIndex; const below = tr.nextElementSibling;
+                if (below) { const c = below.cells[k]; c?.focus(); if (c) { const r = document.createRange(); r.selectNodeContents(c); r.collapse(false); sel.removeAllRanges(); sel.addRange(r); } }
+                return;
+            }
+            /* Enter in a heading, a paragraph or a quote's text: what follows the caret goes to a new paragraph. */
+            if (event.key === 'Enter' && !event.shiftKey && (TEXTY.has(x.type) || (x.type === 'quote' && !f.classList.contains('fb-cap')))) {
+                event.preventDefault();
+                range.deleteContents();
+                const tail = document.createRange(); tail.setStart(range.endContainer, range.endOffset); tail.setEnd(f, f.childNodes.length);
+                const box = el('div'); box.append(tail.extractContents());
+                splitAfter(on, htmlInline(box));
+                return;
+            }
+            /* Enter on an empty last item of a list: the list ends, a paragraph follows. */
+            if (event.key === 'Enter' && !event.shiftKey && x.type === 'list') {
+                const li = (range.startContainer.nodeType === 1 ? range.startContainer : range.startContainer.parentElement)?.closest('li');
+                if (li && !li.textContent.trim() && !li.nextElementSibling && f.querySelectorAll('li').length > 1) { event.preventDefault(); li.remove(); splitAfter(on, ''); }
+                return;
+            }
+            /* Backspace at the very start of a heading or a paragraph: it joins the one before, when that one is text too. */
+            if (event.key === 'Backspace' && TEXTY.has(x.type) && sel.isCollapsed) {
+                const before = document.createRange(); before.setStart(f, 0); before.setEnd(range.startContainer, range.startOffset);
+                if (before.toString().trim() || on === 0) return;
+                const prev = items[on - 1]; if (!prev || !TEXTY.has(prev.type)) return;
+                event.preventDefault();
+                close();
+                const here = items[on]; const joinAt = el('div'); joinAt.innerHTML = mdInline(prev.data.text, true);
+                const offset = joinAt.textContent.length;
+                prev.data = { ...prev.data, text: `${prev.data.text}${here.data.text}` }; if (prev.from !== null) prev.changed = true;
+                items.splice(on, 1); on -= 1; told = ''; caretAt = { offset }; draw();
+            }
+        });
+        /* What is pasted keeps only its bold, italic, code and links; the rest is its text. */
+        doc.addEventListener('paste', (event) => {
+            const f = event.target.closest?.('.fb-live'); if (!f) return;
+            event.preventDefault();
+            const html = event.clipboardData?.getData('text/html'); const text = event.clipboardData?.getData('text/plain') ?? '';
+            /* read in a document of its own, inert: nothing in it loads or runs */
+            const box = html ? new DOMParser().parseFromString(html, 'text/html').body : null;
+            document.execCommand('insertHTML', false, mdInline(html ? htmlInline(box) : text.replace(/\r/g, '').replace(/[\\*`[\]<]/g, (c) => `\\${c}`), true));
+        });
         draw();
+        void loadAsks().then(() => { if (asks.length && editing === state) { close(); draw(); } });
     }
     /* `how`: undefined (at the version read), 'any' (over whatever is there), 'copy' (beside it). */
     async function saveEdit(how) {
@@ -13323,6 +14709,8 @@
     /* FROM THE CHAT (02-11): a folder named in a message is listed, as in Assets -- not an empty preview. */
     async function openFromChat(tab, inner) {
         const clean = String(inner).replace(/\/+$/, '');
+        /* a file sent in the chat is never a folder: not asked (it would answer 400 in the console) */
+        if (/^\.parley\/files\/[0-9a-f-]{36}\/[^/]+$/.test(clean)) { await preview(tab, clean, clean.split('/').pop(), 0); return; }
         const asFolder = await fetch(`${API}/files?${new URLSearchParams({ c: current, r: tab, p: clean })}`).catch(() => null);
         if (asFolder?.ok) {
             if (!DEVICE) { showInAssets(tab, clean); return; }
@@ -13628,7 +15016,7 @@
                 enterPlace('access');
             } else {
                 const from = place === 'assets' ? 'assets' : accessTab === 'devices' ? 'devices' : 'map';
-                back = { assets: 'Assets', devices: 'All devices', map: 'Access' }[from];
+                back = { assets: uiSaid('set-as-assets', 'Assets'), devices: 'All devices', map: uiSaid('set-nav-access', 'Access') }[from];
                 if (place !== 'access') showPlace('access');
                 accessTab = 'devices';
                 nav.push('compose', ({ quiet }) => {
@@ -13636,7 +15024,7 @@
                     if (quiet) return;
                     if (from === 'assets') { showPlace('assets'); void paintAssets(); return; }
                     accessTab = from === 'devices' ? 'devices' : 'map'; paintTabs();
-                    if (from === 'devices') void paintManage(); else void links?.open({ pin: accessFor ? `conversation:${accessFor}` : null });
+                    if (from === 'devices') void paintManage(); else void board?.open({ pin: accessFor ? `conversation:${accessFor}` : null });
                 });
             }
             $('sharing-close').textContent = `‹ ${back}`;
@@ -13669,7 +15057,7 @@
     /* After a change to a device: its list (the Devices pane) or the map, drawn again. */
     async function repaintDevices() {
         if (place === 'access' && accessTab === 'devices') { await paintManage(); return; }
-        await readDevices(); await links?.changed();
+        await readDevices(); if (mapMode === 'flows') await links?.changed(); else await board?.changed();
     }
     const thingsSaid = (n) => (n === 1 ? uiSaid('set-dev-things-1', '1 thing') : uiSaid('set-dev-things-n', '{n} things', { n }));
     /* ONE DEVICE OPENED (07-11, assets step 6): the asset panel -- its head (its name, how many things, when it was
@@ -13823,7 +15211,7 @@
             const card = el('div', 'device card box-card'); card.dataset.box = b.id;
             const head = el('div', 'device-head');
             const conv = conversations.find((c) => c.name === b.conversation);
-            head.append(el('b', '', b.place ? `${b.name} \u00b7 ${b.place}` : b.name), el('small', b.online ? '' : 'warn', `${b.online ? 'online' : 'offline'} · ${conv ? shownName(conv) : String(b.conversation ?? '').startsWith('room:') ? `room ${rooms.find((r) => `room:${r.id}` === b.conversation)?.name ?? '?'}` : b.conversation}${b.firmware ? ` · firmware ${b.firmware}` : ''}${b.muted ? ' · muted' : ''}`));
+            head.append(el('b', '', b.place ? `${b.name} \u00b7 ${b.place}` : b.name), el('small', b.online ? '' : 'warn', `${b.online ? 'online' : 'offline'} · ${conv ? shownName(conv) : String(b.conversation ?? '').startsWith('room:') ? `room ${rooms.find((r) => `room:${r.id}` === b.conversation)?.name ?? '?'}` : (b.conversation ?? uiSaid('set-box-unplaced', 'not placed'))}${b.firmware ? ` · firmware ${b.firmware}` : ''}${b.muted ? ' · muted' : ''}`));
             const rename = el('button', '', 'Rename'); rename.type = 'button';
             rename.addEventListener('click', () => {
                 const field = el('input'); field.value = b.name; field.maxLength = 40; field.setAttribute('aria-label', 'Name of this voice box');
@@ -14137,7 +15525,7 @@
                 /* Back where it was opened, on that device's card when that is the map. */
                 const device = shareTarget;
                 await readDevices(); leaveCompose();
-                if (place === 'access' && accessTab === 'map') void links?.open({ pin: `device:${device}` });
+                if (place === 'access' && accessTab === 'map') void board?.open({ pin: `pairing:${device}` });
                 return;
             }
             const label = $('sharing-label').value.trim();
@@ -14193,11 +15581,11 @@
             catch (error) { $('panel-error').textContent = error.message; $('panel-error').hidden = false; }
         });
     }
-    /* ITS WATCHDOG (server/watchdog.mjs): Off, 30 min, 1 h (the default), 2 h, or minutes of its own. */
-    const DOG_CHOICES = [30, 60, 120];
+    /* ITS WATCHDOG (server/watchdog.mjs): Off, 15 min (the default, #512), 30 min, 1 h, or minutes of its own. */
+    const DOG_CHOICES = [15, 30, 60];
     function paintWatchdog(here) {
         const on = here?.watchdog?.on !== false;
-        const min = Number.isInteger(here?.watchdog?.delayMin) ? here.watchdog.delayMin : 60;
+        const min = Number.isInteger(here?.watchdog?.delayMin) ? here.watchdog.delayMin : 15;
         const custom = on && !DOG_CHOICES.includes(min);
         if ($('m-dog').dataset.of !== (here?.name ?? '')) { $('m-dog').dataset.of = here?.name ?? ''; $('m-dog').dataset.custom = 'false'; }
         const choosing = $('m-dog').dataset.custom === 'true';
@@ -14217,7 +15605,7 @@
         b.addEventListener('click', () => {
             const m = b.dataset.min;
             $('m-dog').dataset.custom = String(m === 'custom');
-            if (m === 'custom') { paintWatchdog({ ...conversations.find((x) => x.name === current), watchdog: { on: true, delayMin: Number($('m-dog-min').value) || 60 } }); $('m-dog-min').focus(); return; }
+            if (m === 'custom') { paintWatchdog({ ...conversations.find((x) => x.name === current), watchdog: { on: true, delayMin: Number($('m-dog-min').value) || 15 } }); $('m-dog-min').focus(); return; }
             void setWatchdog(m === '0' ? { on: false } : { on: true, delayMin: Number(m) });
         });
     }
@@ -14395,21 +15783,27 @@
         form.hidden = !got || !(got.quota?.mb > 0);
         if (form.hidden) return false;
         const left = { mb: got.quota.mb - got.used.mb, diskGb: got.quota.diskGb > 0 ? got.quota.diskGb - got.used.diskGb : Infinity, cpus: got.quota.cpus > 0 ? got.quota.cpus - got.used.cpus : Infinity };
+        /* Its disk holds its machine's and its kept work folder's whole size (#509): the machine gets what is left after that. */
+        const workGb = Number(got.workGb) || 0;
         const fill = (sel, values, word) => { const was = sel.value; sel.replaceChildren(...values.map((v) => { const o = document.createElement('option'); o.value = String(v); o.textContent = word(v); return o; })); if (values.map(String).includes(was)) sel.value = was; sel.disabled = values.length === 0; };
         const tools = got.tools.filter((t) => t.memoryMb <= left.mb);
         fill($('new-tool'), tools.map((t) => t.id), (id) => tools.find((t) => t.id === id).label);
         const sizes = () => {
             const min = tools.find((t) => t.id === $('new-tool').value)?.memoryMb ?? 1024;
             fill($('new-mb'), [...new Set([min, 2048, 4096, 8192, 16384])].filter((v) => v >= min && v <= left.mb && v <= 16384).sort((a, b) => a - b), (v) => `${gbWords(v)} RAM`);
-            fill($('new-disk'), [got.diskMinGb, 20, 40, 80].filter((v, i, a) => v >= got.diskMinGb && v <= left.diskGb && a.indexOf(v) === i), (v) => `${v} GB disk`);
+            fill($('new-disk'), [got.diskMinGb, 20, 40, 80].filter((v, i, a) => v >= got.diskMinGb && v + workGb <= left.diskGb && a.indexOf(v) === i), (v) => `${v} GB disk`);
             fill($('new-cpus'), [1, 2, 4].filter((v) => v <= left.cpus), (v) => (v === 1 ? '1 core' : `${v} cores`));
         };
         $('new-tool').onchange = sizes; sizes();
         const room = [`${gbWords(Math.max(0, left.mb))} RAM`, Number.isFinite(left.diskGb) ? `${Math.max(0, left.diskGb)} GB disk` : '', Number.isFinite(left.cpus) ? `${Math.max(0, left.cpus)} ${left.cpus === 1 ? 'core' : 'cores'}` : ''].filter(Boolean).join(' · ');
         $('new-left').textContent = `Left for you: ${room}`;
-        const none = !tools.length || $('new-mb').disabled || $('new-disk').disabled || $('new-cpus').disabled;
+        if (workGb) $('new-left').textContent += ` (each takes ${workGb} GB more for its work folder)`;
+        /* Past its room (a room lowered, or its work folders counted whole): it keeps working, grows nothing -- said. */
+        const past = Array.isArray(got.over) ? got.over : [];
+        const none = past.length > 0 || !tools.length || $('new-mb').disabled || $('new-disk').disabled || $('new-cpus').disabled;
         $('new-go').disabled = none;
-        if (none) $('new-left').textContent = `No room left (${room}). Ask an administrator for more.`;
+        if (past.length) $('new-left').textContent = `You are past your room: ${past.map((o) => `${o.used}${o.unit ? ` ${o.unit}` : ''} of ${o.what} used of ${o.of}${o.unit ? ` ${o.unit}` : ''}`).join(', ')}. Everything keeps working; nothing new or larger until you are back under it.`;
+        else if (none) $('new-left').textContent = `No room left (${room}). Ask an administrator for more.`;
         return true;
     }
     $('others-new').addEventListener('submit', async (event) => {

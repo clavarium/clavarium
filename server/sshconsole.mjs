@@ -40,7 +40,7 @@ const machineOf = (tethers, id) => {
     return t && t.kind === 'ssh' ? t : null;
 };
 
-export function attachConsole(server, { tethers, gate = () => 'local', originOk }) {
+export function attachConsole(server, { tethers, gate = () => 'local', decide = () => true, originOk }) {
     /* Each open console and whether it may stay: looked at again when a role changes (#419), not only every 30 s. */
     const open = new Map();
     const sockets = new WebSocketServer({ noServer: true, maxPayload: KEYS_MAX });
@@ -48,11 +48,13 @@ export function attachConsole(server, { tethers, gate = () => 'local', originOk 
         const url = new URL(request.url ?? '/', 'http://local');
         if (url.pathname !== CONSOLE_PATH) return;
         const target = machineOf(tethers, url.searchParams.get('target'));
-        if (!originOk(request.headers) || gate(request.headers) === undefined || !target) { socket.destroy(); return; }
+        /* The one decision (ownership.mjs, decide): its access, used ('x'). */
+        const may = () => { const who = gate(request.headers); return who !== undefined && Boolean(target) && decide(who, `access:${target.id}`, 'x'); };
+        if (!originOk(request.headers) || !may()) { socket.destroy(); return; }
         const cols = Number(url.searchParams.get('cols')); const rows = Number(url.searchParams.get('rows'));
         sockets.handleUpgrade(request, socket, head, (ws) => {
             /* Still an administrator (#419): made a member, disabled, removed -- the console ends at once. */
-            const still = () => gate(request.headers) !== undefined;
+            const still = may;
             const look = () => { if (!still()) { try { ws.close(4403, 'not allowed any more'); } catch { /* gone */ } } };
             const watch = setInterval(look, 30_000); watch.unref?.();
             open.set(ws, look); ws.on('close', () => open.delete(ws));

@@ -22,7 +22,7 @@
  */
 import { mkdirSync, lstatSync } from 'node:fs';
 import { keeper } from 'clavarium-tether/host';
-import { mailRef } from 'clavarium-tether/verbs';
+import { mailRef, oneLine } from 'clavarium-tether/verbs';
 import { JsonFile } from './store.mjs';
 import { demandeView } from './demandes.mjs';
 
@@ -31,6 +31,11 @@ export const FOLDER = '.tether';
 export const PUMP_MS = 1000;
 const AGENT = 'conversation:';
 export const USB_DEVICE = 'usb-device';
+/* REQUESTS TO THE AI (06-12, #453): one target, its tools those of annotations.mjs, given to every conversation at
+   "free" -- each reaches only its own conversation's requests (the conversation is who asks, never the call). Not an
+   access worth listing or copying: offered with every conversation, as a voice box is. */
+export const REQUESTS = 'annotepage';
+export const offeredWith = (t) => t.kind === 'device' || t.kind === 'voicebox' || t.connector === REQUESTS;
 /* Accepted calls whose result is awaited, at most (an act that never ends is forgotten after these). */
 const ACTING_MAX = 200;
 /* Notices already said (their ids), at most: each said once, across restarts. */
@@ -123,6 +128,8 @@ export class Tethers {
     /* Set by the server (main.mjs): the OAuth sign-ins of external MCP servers (mcpoauth.mjs), whose tokens the
        keeper reveals fresh. */
     oauth = null;
+    /* Set by the server: (name, opts) => a Microsoft or Google Drive files target's access token, or undefined (accounts.mjs). */
+    msGraph = null;
     constructor({ dataDir, resources, conversations, secrets, connectors, browsers = null, dockets = null, now = () => Date.now(), make = keeper }) {
         if (browsers) { connectors = { ...(connectors ?? {}), browser: browsers.connector }; this.browsers = browsers; }
         this.#resources = resources; this.#conversations = conversations; this.#secrets = secrets; this.#dockets = dockets;
@@ -262,6 +269,9 @@ export class Tethers {
            at once when Tether says the server refused the one it had (opts.fresh, 16-11). */
         const fresh = await this.oauth?.access?.(name, { fresh: opts?.fresh === true });
         if (fresh !== undefined) return fresh;
+        /* A Microsoft or Google Drive files target (accounts.mjs, #521): an access token minted from the account's refresh token. */
+        const graph = await this.msGraph?.(name, { fresh: opts?.fresh === true });
+        if (graph !== undefined) return graph;
         /* A machine's SSH key made here (sshmachine.mjs): its private half, from the keys of git access. */
         if (String(name).startsWith('sshkey:')) {
             const key = this.sshKeys?.privateKeyOf?.(String(name).slice('sshkey:'.length));
@@ -284,6 +294,25 @@ export class Tethers {
         } catch { /* a Tether without devices */ }
     }
 
+    /* Requests to the AI: the target made once at the server's start (main.mjs), then given to each conversation. */
+    #requests = false;
+    offerRequests() {
+        try {
+            const store = this.#keeper.store;
+            store.putTarget({ id: REQUESTS, title: 'Requests to the AI', kind: 'mcp', connector: REQUESTS, config: {} });
+            /* its tools are this server's own: a tool changed with a version is taken as it is, never held for approval */
+            if (store.target(REQUESTS).newTools !== 'all') store.setNewTools(REQUESTS, 'all', (mode) => mode === 'all');
+            this.#requests = true;
+        }
+        catch (error) { console.error(`requests to the AI not offered: ${error.message}`); return Promise.resolve(); }
+        /* its tools listed at each start (test-c 06-12: never listed, an AI saw none): the keeper lists only on a change */
+        return Promise.resolve(this.#keeper.refresh?.(REQUESTS)).catch((error) => console.error(`requests to the AI not listed: ${error.message}`));
+    }
+    #offerRequests(agent) {
+        if (!this.#requests) return;
+        try { if (!this.#keeper.store.target(REQUESTS)?.grants?.[agent]) this.#keeper.store.grant(REQUESTS, agent, 'free'); } catch { /* offered again at the next look */ }
+    }
+
     /* Each conversation's folder, made when missing; one that is anything but a folder of its own is left out. */
     #sides() {
         const out = [];
@@ -295,6 +324,7 @@ export class Tethers {
             else if (!info.isDirectory() || info.isSymbolicLink()) continue;
             out.push({ dir, who: { id: `${AGENT}${name}`, kind: 'agent', name } });
             this.#offerDevice(`${AGENT}${name}`);
+            this.#offerRequests(`${AGENT}${name}`);
         }
         return out;
     }
@@ -331,8 +361,17 @@ export class Tethers {
 
     /* The owner, from the page (Assets > Access): create and give targets, read the queue, decide a
        call that waited. `identity` is who signed in ('' on a server without sign-in). */
+    #refused(target, agent, level) {
+        if (!level || level === 'none') return '';
+        /* As Tether reads them: a target or an agent that its own cleaning would change is never let through unchecked. */
+        const t = oneLine(target, 100); const a = oneLine(agent, 100);
+        if (t !== String(target ?? '') || a !== String(agent ?? '')) return 'Not a target or an agent as this server names them.';
+        if (!a.startsWith(AGENT)) return 'An access is given here to a conversation.';
+        return '';
+    }
     act(op, args, identity = '') {
         const who = { id: `person:${identity || 'owner'}`, kind: 'person', name: identity || 'Owner' };
+        if (op === 'level') { const why = this.#refused(args?.target, args?.agent, args?.level); if (why) return { ok: false, text: why }; }
         /* the time picked on an autonomy's card, for the line that closes it */
         if (op === 'decide' && Number.isInteger(args?.args?.minutes)) { this.#granted.set(String(args.id ?? ''), args.args.minutes); if (this.#granted.size > 50) this.#granted.delete(this.#granted.keys().next().value); }
         return this.#keeper.act(String(op ?? ''), args && typeof args === 'object' ? args : {}, who);
@@ -354,16 +393,23 @@ export class Tethers {
         return this.#keeper.console(String(target ?? ''), by, onEvent);
     }
 
+    /* A call waiting for a person, by its id (#510: who may decide it is asked of the one gate): { agent, target, verb } or null. */
+    /* An autonomy running, by its id (#515): { id, agent, lines } or null. */
+    lease(id) { const l = (this.#keeper.leases?.() ?? []).find((x) => x.id === id); return l ? { id: l.id, agent: l.agent, lines: l.lines } : null; }
+        waiting(id) { const q = (this.#keeper.approvals?.() ?? []).find((x) => x.id === id); return q ? { id: q.id, agent: q.agent, target: q.target, verb: q.verb } : null; }
+
     /* The store behind it, for the Assets page to create/give/remove targets. */
     store() { return this.#keeper.store; }
 
     /* A first read of a target not saved yet, its password given here: does the account
-       answer? Used when a classic account is connected, before anything is kept. */
+       answer? Used when a classic or Nextcloud account is connected, before anything is kept; for a Microsoft
+       or Google drive (graph, gdrive), `password` is the access token. */
     async probe(target, password) {
-        const verb = { mail: 'mail.list', calendar: 'calendar.list', contacts: 'contacts.list' }[target.connector];
+        const verb = { mail: 'mail.list', calendar: 'calendar.list', contacts: 'contacts.list', webdav: 'files.list', graph: 'files.list', gdrive: 'files.list' }[target.connector];
         const conn = this.#keeper.connectors?.[target.connector];
         if (!verb || !conn) throw new Error(`no ${target.connector} connector`);
-        await conn.run(verb, target, {}, { agent: 'person:owner', secret: async () => password });
+        /* Files: the folder the target is limited to ("~": config.root, or the whole drive) -- a wrong folder is refused here. */
+        await conn.run(verb, target, verb === 'files.list' ? { path: '~' } : {}, { agent: 'person:owner', secret: async () => password });
     }
 
     /* A COPY of a conversation (#221) is given what its original was given: each target at the same level, with
@@ -371,9 +417,10 @@ export class Tethers {
     copyGrants(from, to) {
         const store = this.#keeper.store;
         for (const t of store.targets()) {
-            if (t.kind === 'device' || t.kind === 'voicebox') continue;
+            if (offeredWith(t)) continue;
             const g = t.grants?.[`${AGENT}${from}`];
             if (!g?.level) continue;
+            if (this.#refused(t.id, `${AGENT}${to}`, g.level)) continue;
             store.grant(t.id, `${AGENT}${to}`, g.level);
             for (const rule of g.rules ?? []) { try { store.allow(t.id, `${AGENT}${to}`, rule); } catch { /* a rule no longer valid: left out */ } }
         }
@@ -389,14 +436,14 @@ export class Tethers {
     /* WHAT IT WAS GIVEN, for a whole export (carry.mjs): each target by its id, with its level and its allow rules;
        and the same given again, on an import, to those that exist here -> the ids not found. */
     grantsOf(name) {
-        return this.#keeper.store.targets().filter((t) => t.kind !== 'device' && t.kind !== 'voicebox' && t.grants?.[`${AGENT}${name}`]?.level)
+        return this.#keeper.store.targets().filter((t) => !offeredWith(t) && t.grants?.[`${AGENT}${name}`]?.level)
             .map((t) => ({ id: t.id, level: t.grants[`${AGENT}${name}`].level, ...(t.grants[`${AGENT}${name}`].rules?.length ? { rules: t.grants[`${AGENT}${name}`].rules } : {}) }));
     }
     regrant(name, given = []) {
-        const store = this.#keeper.store; const here = new Set(store.targets().filter((t) => t.kind !== 'device' && t.kind !== 'voicebox').map((t) => t.id));
+        const store = this.#keeper.store; const here = new Set(store.targets().filter((t) => !offeredWith(t)).map((t) => t.id));
         const missing = [];
         for (const g of given) {
-            if (!here.has(g?.id) || !g.level) { missing.push(g?.id); continue; }
+            if (!here.has(g?.id) || !g.level || this.#refused(g.id, `${AGENT}${name}`, g.level)) { missing.push(g?.id); continue; }
             store.grant(g.id, `${AGENT}${name}`, g.level);
             for (const rule of g.rules ?? []) { try { store.allow(g.id, `${AGENT}${name}`, rule); } catch { /* a rule no longer valid: left out */ } }
         }
@@ -407,7 +454,7 @@ export class Tethers {
     given() {
         const out = {};
         for (const t of this.#keeper.store.targets()) {
-            if (t.kind === 'device' || t.kind === 'voicebox') continue;   /* offered with a conversation or a box: not an access worth counting */
+            if (offeredWith(t)) continue;   /* offered with a conversation or a box: not an access worth counting */
             for (const id of Object.keys(t.grants ?? {})) if (id.startsWith(AGENT)) out[id.slice(AGENT.length)] = (out[id.slice(AGENT.length)] ?? 0) + 1;
         }
         return out;

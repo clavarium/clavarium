@@ -11,7 +11,12 @@ const api = () => (document.documentElement.dataset.door === 'device' ? `/c/api/
    engine for it unless another is chosen in Settings (server/voice.mjs). */
 const withLanguage = (to) => {
     const lang = navigator.languages?.[0] || navigator.language || '';
-    return lang ? `${to}${to.includes('?') ? '&' : '?'}lang=${encodeURIComponent(lang)}` : to;
+    /* The conversation it is said in (#510): a member dictates into one it may write in, and the server checks it. */
+    /* Or the room (#515): there, the room it is said in. */
+    const d = document.documentElement.dataset; const device = d.door === 'device';
+    const room = device ? '' : d.room ?? ''; const c = device || room ? '' : d.conversation ?? '';
+    const add = (url, k, v) => (v ? `${url}${url.includes('?') ? '&' : '?'}${k}=${encodeURIComponent(v)}` : url);
+    return add(add(add(to, 'room', room), 'c', c), 'lang', lang);
 };
 
 /* Opens the microphone; resolves with a function that closes it.

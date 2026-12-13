@@ -47,6 +47,25 @@ if (area === 'work' && verb === 'make') {
     }
     process.exit(0);
 }
+/* ITS SIZE (#509): kept in a file beside it; what it holds, said by FAKE_WORK_USED. Smaller is refused while its
+   machine runs, and below what it holds, in the real program's words. */
+const workSizeFile = (name) => join(workHome(name), 'size-mb');
+const workMb = (name) => (existsSync(workSizeFile(name)) ? Number(readFileSync(workSizeFile(name), 'utf8')) : 10240);
+if (area === 'work' && verb === 'size') {
+    const [name] = argv;
+    if (!existsSync(workHome(name))) { console.error(`REFUSED: ${name} has no work disk`); process.exit(78); }
+    console.log(`size ${workMb(name)} used ${process.env.FAKE_WORK_USED ?? '1200'} host 20000 mounted yes`); process.exit(0);
+}
+if (area === 'work' && verb === 'resize') {
+    const [name, mb] = argv; const used = Number(process.env.FAKE_WORK_USED ?? '1200');
+    if (!existsSync(workHome(name))) { console.error(`REFUSED: ${name} has no work disk`); process.exit(78); }
+    if (Number(mb) < workMb(name)) {
+        let state = ''; try { state = readFileSync(join(DIR, 'vms', `clv-${name}`, 'state'), 'utf8').trim(); } catch { /* none */ }
+        if (state === 'Running') { console.error(`REFUSED: ${name} is running: stop the conversation first to make its work folder smaller`); process.exit(78); }
+        if (used + 64 + Math.floor(used / 10) > Number(mb)) { console.error(`REFUSED: it holds ${used} MB: its work folder cannot be made smaller than ${used + 64 + Math.floor(used / 10)} MB`); process.exit(78); }
+    }
+    writeFileSync(workSizeFile(name), String(mb)); console.log(`${name}: its work folder now has ${mb} MB`); process.exit(0);
+}
 /* Room left: plenty, unless a test says otherwise. */
 if (area === 'work' && verb === 'room') { console.log(process.env.FAKE_WORK_ROOM ?? 'disk 9000 host 20000'); process.exit(0); }
 if (area === 'work' && verb === 'aside') {

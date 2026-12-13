@@ -92,7 +92,7 @@ export const byHand = (typed) => String(typed ?? '').replace(BY_ITSELF, '').leng
 
 export const MEMBER_PATH = '/m/terminal';
 
-export function attachBridge(server, { spawn, onLeft = () => {}, onEnded = () => {}, originOk = sameOrigin, gate = () => 'local', deviceName = () => undefined, memberName = () => undefined, onRejoin = () => {}, onTyped = () => {}, asleep = () => false }) {
+export function attachBridge(server, { spawn, onLeft = () => {}, onEnded = () => {}, originOk = sameOrigin, gate = () => 'local', decide = () => true, deviceName = () => undefined, memberName = () => undefined, onRejoin = () => {}, onTyped = () => {}, asleep = () => false }) {
     const sockets = new WebSocketServer({ noServer: true });
     const seats = new Seats();
     /* THE DEVICES AT A TERMINAL, each with what lets it stay: asked again when the owner changes
@@ -135,8 +135,10 @@ export function attachBridge(server, { spawn, onLeft = () => {}, onEnded = () =>
             name = url.searchParams.get('c') ?? '';
             if (!isConversationName(name) || !originOk(request.headers)) { socket.destroy(); return; }
             if (gate(request.headers) !== undefined) {
-                /* An administrator made a member, or an account disabled: its open terminals end too (#419). */
-                still = () => gate(request.headers) !== undefined;
+                /* Its terminal: the one decision (ownership.mjs, decide) -- an administrator made a member, or an account
+                   disabled: its open terminals end too (#419). */
+                still = () => { const who = gate(request.headers); return who !== undefined && decide(who, `conversation:${name}`, 'x'); };
+                if (!still()) { socket.destroy(); return; }
             } else {
                 /* A member on the common route (#431): the terminal of a conversation it was given it, only; ends when
                    that right goes. Its own door's path stays for its older page. */

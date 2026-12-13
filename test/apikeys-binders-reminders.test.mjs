@@ -56,6 +56,8 @@ function home(t, { chatOn = () => true } = {}) {
     owner('note', { id: card.id, text: 'The code is clv_abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQ' });
     const proposed = owner('add', { list: batches.id, title: 'A batch' });
     const grants = new Grants(new MemoryStore());
+    /* As main.mjs wires it: each list's API keys brought into the one table after every change Binder makes. */
+    binders.grantsChanged = () => { for (const l of binders.lists()) { for (const g of grants.on(`list:${l.id}`)) if (g.subject.startsWith('apikey:')) grants.take(g.subject, `list:${l.id}`); for (const [who, v] of Object.entries(l.grants ?? {})) if (who.startsWith('apikey:') && (v === 'read' || v === 'write')) grants.give(who, `list:${l.id}`, v === 'write' ? 'rw' : 'r'); } };
     const keys = new ApiKeys({ store: new Store(join(dir, 'apikeys.json')), grants, journal: join(dir, 'apikeys.log'), exists: (n) => convs.includes(n),
         binders: { lists: () => binders.lists(), grant: (list, subject, level, who) => binders.grant(list, subject, level, who) } });
     const events = [];

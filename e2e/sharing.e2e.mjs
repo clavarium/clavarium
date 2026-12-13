@@ -74,11 +74,11 @@ test('a code works once; a removed device is out at once, with nothing left on s
 
     /* The owner removes the phone, in two clicks. */
     await owner.page.locator('#notice-action').click().catch(() => {});
-    /* Its card, from its box on the map. */
+    /* Its card, among the people of Access. */
     const phoneCard = await owner.openDevice('A phone');
     await phoneCard.locator('button', { hasText: 'Revoke device' }).click();
-    await owner.page.locator('#links-card button.danger').click();
-    await owner.until('no device left', async () => (await owner.page.locator('#links .lk-node[data-id^="device:"]').count()) === 0);
+    await owner.page.locator('#ab-detail button.danger').click();
+    await owner.until('no device left', async () => (await owner.page.locator('#access-board .ab-row[data-id^="pairing:"]').count()) === 0);
     await owner.page.locator('#access-close').click();
 
     await phone.until('the phone says it is out, in words', async () => /was closed, or this device was removed/.test(await phone.page.locator('#notice-text').innerText().catch(() => '')), 25_000);
@@ -270,13 +270,13 @@ test('a share is a basket: the conversation shown, one more, a folder to read --
     await add('accounts');
     assert.equal(await owner.page.locator('#sharing-new').innerText(), 'Save changes');
     await owner.page.locator('#sharing-new').click();
-    await owner.until('back on its card, accounts is given', async () => (await owner.page.locator('#links-card .device-panel .given-row').count()) === 4);
+    await owner.until('back on its card, accounts is given', async () => (await owner.page.locator('#ab-detail .device-panel .given-row').count()) === 4);
     /* ...it is renamed in place... */
-    await owner.page.locator('#links-card .device-panel button', { hasText: 'Rename' }).click();
-    const only = owner.page.locator('#links-card .device-panel').first();      /* its name is a field now */
+    await owner.page.locator('#ab-detail .device-panel button', { hasText: 'Rename' }).click();
+    const only = owner.page.locator('#ab-detail .device-panel').first();      /* its name is a field now */
     await only.locator('input[aria-label="Name of this device"]').fill('Papa');
     await only.locator('button', { hasText: 'Save' }).click();
-    await owner.until('it is called Papa', async () => (await owner.page.locator('#links .lk-node[data-id^="device:"]', { hasText: 'Papa' }).count()) === 1);
+    await owner.until('it is called Papa', async () => (await owner.page.locator('#access-board .ab-row[data-id^="pairing:"]', { hasText: 'Papa' }).count()) === 1);
     /* Taken back from its panel: « None », as everywhere a right is set. */
     const papa = await owner.openDevice('Papa');
     await papa.locator('.given-row', { hasText: 'recipes' }).locator('.kit-rights-pick button[data-value=none]').click();

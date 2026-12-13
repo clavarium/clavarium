@@ -131,7 +131,7 @@ test('the door, act: wake (202), sleep, stop at "act"; 403 below it, for another
 test('a room at "manage": renamed, members added and taken away, its host changed, removed; 403 below it', async (t) => {
     const { keys, house, office, kitchen, events, opts, rooms } = home(t);
     const talker = keys.create({ label: 'Talker', rooms: { [house.id]: 'talk' }, conversations: { zed: 'read' } });
-    const manager = keys.create({ label: 'Organiser', rooms: { [house.id]: 'manage', [office.id]: 'read' }, conversations: { hugo: 'read', compta: 'talk', zed: 'read' }, boxes: { [kitchen.id]: 'state' } });
+    const manager = keys.create({ label: 'Organiser', rooms: { [house.id]: 'manage', [office.id]: 'read' }, conversations: { hugo: 'talk', compta: 'talk', zed: 'talk' }, boxes: { [kitchen.id]: 'state' } });   /* (talk: a conversation put in a room, or taken out, needs w on it) */
     const change = (secret, id, body) => call(opts, { method: 'POST', path: `/api/ext/v1/rooms/${id}`, secret, body });
 
     assert.equal((await change(talker.secret, house.id, { name: 'Renamed' })).status, 403, 'talk cannot manage');
@@ -211,7 +211,7 @@ test('a room\'s members: only conversations and boxes the key was given (any lev
 test('"create rooms": a room made by a key is given to it at "manage", and nothing else changes; without the scope, 403', async (t) => {
     const { keys, house, kitchen, opts, mcp, rooms, table, events, grants } = home(t);
     const without = keys.create({ label: 'No scope', conversations: { hugo: 'talk' } });
-    const maker = keys.create({ label: 'Maker', scopes: ['create-rooms'], conversations: { hugo: 'read', compta: 'act' }, boxes: { [kitchen.id]: 'speak' }, rooms: { [house.id]: 'read' } });
+    const maker = keys.create({ label: 'Maker', scopes: ['create-rooms'], conversations: { hugo: 'talk', compta: 'act' }, boxes: { [kitchen.id]: 'speak' }, rooms: { [house.id]: 'read' } });
     const other = keys.create({ label: 'Other', scopes: ['status', 'create-rooms'], conversations: { hugo: 'act' }, rooms: { [house.id]: 'manage' } });
     assert.deepEqual(maker.key.scopes, ['create-rooms']);
     assert.deepEqual(grants.of(apiKeySubject(maker.key.id), 'server'), [{ asset: 'server:rooms', type: 'server', name: 'rooms', rights: 'w' }]);

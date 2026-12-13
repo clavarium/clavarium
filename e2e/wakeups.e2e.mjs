@@ -35,7 +35,8 @@ test('two tools work together: one leaves a request in a folder they share, the 
     await me.type('echo "a banner, 1200x400" > ../resources/handoff/need-a-banner.md; echo left');
     await me.sees('\nleft');
     const woken = async () => (await me.api('/api/conversations')).body.find((c) => c.name === 'painter').wakeups.items[0].last;
-    await me.until('the painter was told', async () => (await woken())?.ok === true, 30_000);
+    /* a folder is looked through every 30 s (wakeups.mjs ARRIVAL_EVERY_MS): up to two looks, then still 1 s */
+    await me.until('the painter was told', async () => (await woken())?.ok === true, 80_000);
     assert.equal((await woken()).what, 'Typed: echo "told of: need-a-banner.md"');
     await me.page.goto(`${b.origin}/?c=painter`);
     await me.sees('\ntold of: need-a-banner.md', 30_000);

@@ -53,6 +53,12 @@ export const MEMORY_MAX_MB = 16384;
 export const DISK_MAX_GB = 256;
 /* A machine is made with this disk (DISK in deploy/clavarium-host). */
 export const DISK_GB = 8;
+/* A KEPT WORK FOLDER'S SIZE (#509), in megabytes: the host's own unless one is given to the conversation
+   (WORK_MB in /etc/clavarium/host.conf, read by main.mjs); each within these bounds, the host program's own
+   (WORK_MIN_MB, WORK_MAX_MB in deploy/clavarium-host). */
+export const WORK_MB = 10240;
+export const WORK_MIN_MB = 64;
+export const WORK_MAX_MB = 262144;
 /* Repairs made once on machines built before they were part of the recipe
    (see tools.mjs, "npm-writable"): the number goes up when one is added. */
 export const FIXES = 1;
@@ -91,7 +97,7 @@ const STEP_WORDS = Object.freeze({ polite: 'polite stop', force: 'forced stop', 
 const KIND_DOING = Object.freeze({ start: 'starting', stop: 'stopping', restart: 'restarting', sleep: 'going to sleep', force: 'being forced off', resize: 'being resized', move: 'moving to a shared machine', tool: 'changing its AI' });
 /* THE WATCHDOG of a machine (watchdog.mjs), as its owner set it: on, with how long it may stay mute or
    full before it is forced off and started again. The defaults, and what may be chosen (minutes). */
-export const WATCHDOG_DELAY_MIN = 60;
+export const WATCHDOG_DELAY_MIN = 15;
 export const WATCHDOG_MIN = 10;
 export const WATCHDOG_MAX = 24 * 60;
 const KIND_WORDS = Object.freeze({ start: ['Started', 'Not started'], stop: ['Stopped', 'Not stopped'], restart: ['Restarted', 'Not restarted'], sleep: ['Asleep', 'Not asleep'], force: ['Stopped by force', 'Not stopped by force'], resize: ['Resized', 'Not resized'] });
@@ -118,6 +124,8 @@ export class Conversations {
        sleep, a resize, a force stop. A second one is refused while it runs; Force stop ends it and
        takes its place. */
     #acts = new Map();
+    /* When an action on each machine last began or ended (#512: the watchdog never takes it for its own). */
+    #actedAt = new Map();
     /* Set by the server: an action's outcome, in words -- written in the journal (events.mjs), and
        said in its chat when `chat` (a restart says it already, through `renewed`). */
     machineSaid = () => {};
@@ -150,6 +158,8 @@ export class Conversations {
     /* A size kept for its wake being applied, by name: a second opening waits
        for it, and a restart, a resize or a move is refused meanwhile. */
     #resizing = new Map();
+    /* Its kept work folder being given another size (#509): one at a time. */
+    #workResizing = new Set();
     /* Set by the server: told when its machine was restarted or built again
        by this server, in words for its chat, and whether the tool runs again
        (its chat says it, and the tool is told to read it again: talk.mjs). */
@@ -177,7 +187,8 @@ export class Conversations {
     /* `uid`/`gid`: the account this server runs as; files the tool writes in
        its kept work folder belong to it on the host. */
     #startingMs; #answerMs; #pollMs;
-    constructor({ store, vms, tools, layout = new JsonFile(undefined, {}), stopDelayMs = STOP_DELAY_MS, uid = process.getuid(), gid = process.getgid(), startingMs = STARTING_MS, answerMs = ANSWER_MS, pollMs = POLL_MS }) {
+    constructor({ store, vms, tools, layout = new JsonFile(undefined, {}), stopDelayMs = STOP_DELAY_MS, uid = process.getuid(), gid = process.getgid(), startingMs = STARTING_MS, answerMs = ANSWER_MS, pollMs = POLL_MS, workMb = WORK_MB }) {
+        this.workDefaultMb = Number.isInteger(workMb) && workMb >= WORK_MIN_MB ? workMb : WORK_MB;
         this.#layout = layout; this.#store = store; this.#vms = vms; this.#tools = tools; this.#stopDelayMs = stopDelayMs; this.#uid = uid; this.#gid = gid;
         this.#startingMs = startingMs; this.#answerMs = answerMs; this.#pollMs = pollMs;
         /* A build interrupted by a restart of this server cannot be resumed
@@ -330,9 +341,17 @@ export class Conversations {
     /* A conversation is made from the name a person reads (`title`), its
        identifier drawn from it, or from an identifier alone (the advanced
        options, a blueprint). The identifier never changes afterwards. */
+    /* ONE NAMESPACE (audit, step 2b): the names of the shared machines -- lived in, moved to, moved out of. A
+       conversation never takes one (its machine would be that one's), nor a shared machine a conversation's. */
+    machineNames() { return [...new Set(this.#store.all().flatMap((c) => [c.sharedMachine, c.movingTo, c.movingOutOf?.sharedMachine]).filter((m) => typeof m === 'string' && m))]; }
+    /* DEFENCE IN DEPTH: the machine of a conversation of its own is never one another record lists as a shared machine
+       (a name taken before the namespace held): archiving, deleting, rebuilding or acting on it leaves that VM alone. */
+    #othersMachine(name) { const c = this.#store.get(name); return !c?.sharedMachine && this.#store.all().some((x) => x.name !== name && [x.sharedMachine, x.movingTo, x.movingOutOf?.sharedMachine].includes(name)); }
     #naming({ name, title }) {
         if (title !== undefined) { const problem = titleProblem(title); if (problem) throw new Refusal(400, problem); }
-        const id = name || (title !== undefined ? identifierFrom(title, (x) => Boolean(this.#store.get(x))) : name);
+        const machines = new Set(this.machineNames());
+        const id = name || (title !== undefined ? identifierFrom(title, (x) => Boolean(this.#store.get(x)) || machines.has(x)) : name);
+        if (id && machines.has(id)) throw new Refusal(409, `${id} is the name of a shared machine: choose another one.`);
         return { name: id, title: title !== undefined && title !== id ? title : undefined };
     }
 
@@ -352,6 +371,8 @@ export class Conversations {
     /* `after`: a promise its build waits for (a copy reads its original first); resolving false, no build. */
     create({ name: given, title: read, tool, memoryMb, cpus, diskGb, workOnDisk, group, machine, machineMb, after, owner }) {
         const { name, title } = this.#naming({ name: given, title: read });
+        /* A shared machine never named like a conversation (one namespace, audit step 2b). */
+        if (machine !== undefined && (machine === name || this.#store.get(machine))) throw new Refusal(400, 'A shared machine has a name of its own, not a conversation\'s.');
         /* IN A SHARED MACHINE (#221), named: its work is always kept here (mounted into its place there). */
         if (machine !== undefined && (typeof machine !== 'string' || !isConversationName(machine))) throw new Refusal(400, 'A machine name is 1 to 32 lower-case letters, digits or hyphens; it starts with a letter.');
         if (machine !== undefined && machine === given) throw new Refusal(400, 'A shared machine has a name of its own, not a conversation\'s.');
@@ -409,6 +430,8 @@ export class Conversations {
            copy -- an older VM manager without "clone", a copy that does not
            start -- and it is removed and the machine is built the long way,
            as if there were no shelf. */
+        /* Never built over a machine it did not make (one of another's name, a shared machine's): it fails instead. */
+        if ((await this.#vms.state(name, { fresh: true }).catch(() => undefined)) !== undefined) return fail('A machine of this name is there already, not made for it', { code: 1, stderr: 'not built over it' });
         const from = this.shelf.pick(tool);
         let readyMade = false;
         if (from) {
@@ -448,7 +471,7 @@ export class Conversations {
                makes there is seen from the page (Files) and outlives the
                machine. Asked for by the owner, who could not find a file his
                tool had just made. */
-            const kept = await this.#vms.workMake(name);
+            const kept = await this.#vms.workMake(name, this.#store.get(name)?.workMb);
             const shown = kept.code === 0 ? await this.#vms.workMount(name, this.#uid, this.#gid) : kept;
             if (shown.code !== 0) return fail('The work folder could not be shown in the machine', shown);
         } else {
@@ -526,7 +549,7 @@ export class Conversations {
         const limits = await this.#vms.execMachine(name, ['sudo', '-n', 'install', '-D', '-m', '0644', '-o', 'root', '-g', 'root', '/dev/stdin', `/etc/clavarium/limits/${name}`],
             { input: `mem=${Number(c.memoryMb) || tool.memoryMb}\nprocs=${SHARED_PROCS}\n`, timeoutMs: STEP_MS });
         if (limits.code !== 0) return fail('Its limits could not be set in the shared machine', limits);
-        const kept = await this.#vms.workMake(name);
+        const kept = await this.#vms.workMake(name, this.#store.get(name)?.workMb);
         const shown = kept.code === 0 ? await this.#vms.workMount(name, this.#uid, this.#gid) : kept;
         if (shown.code !== 0) return fail('The work folder could not be shown in the shared machine', shown);
         /* Its tool: there already (another conversation installed it), or installed -- a step as root for the
@@ -566,6 +589,7 @@ export class Conversations {
         this.#notChangingAi(name);
         const tool = this.#tools.find((t) => t.id === c.tool);
         if (!tool) throw new Refusal(400, 'The tool of this conversation is no longer offered.');
+        if (this.#othersMachine(name)) throw new Refusal(409, `${name} is also the name of a shared machine: rebuilding would go over it.`);
         const state = await this.#vms.state(name, { fresh: true });
         if (state !== undefined && c.phase !== 'failed' && !reset) throw new Refusal(409, 'This conversation has its machine: there is nothing to build again.');
         /* A reset replaces its own machine: the room it takes is given back first. */
@@ -767,7 +791,21 @@ export class Conversations {
         const rights = tool.rights ? (c.askFirst === true ? tool.rights.ask : tool.rights.full) : [];
         const run = resume ? resumeOrFresh([...tool.resume, ...rights], [...tool.command, ...rights]) : [...tool.command, ...rights];
         /* Through its launcher: told the rights chosen, it sets what the tool needs, then runs it. */
-        return tool.launch ? ['sh', `${TOOLS_PATH}/${LAUNCH}/${tool.launch}`, c.askFirst === true ? 'ask' : 'full', ...run] : run;
+        /* Its own tools that do what Clavarium's do (its questions, its reminders, its cloud pages and connectors)
+           turned off, and its rules read again after its memory is summarized: the default (06-12). The owner may
+           give them back (otherTools); the launcher is told by its environment (config/launch/own-tools.mjs). */
+        const launcher = ['sh', `${TOOLS_PATH}/${LAUNCH}/${tool.launch}`, c.askFirst === true ? 'ask' : 'full', ...run];
+        return tool.launch ? (c.otherTools === true ? ['env', 'CLAVARIUM_OTHER_TOOLS=1', ...launcher] : launcher) : run;
+    }
+
+    /* Whether its AI uses Clavarium's tools only (true, the default: its own questions, reminders, cloud pages
+       and connectors turned off) or keeps its own as well (false). From its next start. */
+    setOwnTools(name, on) {
+        const c = this.#store.get(name);
+        if (!c) throw new Refusal(404, 'No such conversation.');
+        if (typeof on !== 'boolean') throw new Refusal(400, "Say true (Clavarium's tools only) or false (its AI's own tools as well).");
+        this.#store.patch(name, { otherTools: on ? undefined : true });
+        return this.#store.get(name);
     }
 
     /* Whether its tool asks before acting (true), or acts without asking in
@@ -1431,6 +1469,9 @@ export class Conversations {
        then its old machine deleted. Its work folder is kept by the server: it simply follows. One on its machine's
        own disk is refused (its files would stay behind): kept first (its settings, Its files).
        -> the record, at once; `this.built`: the end of it. */
+    /* A shared machine really gone (its last conversation out, its machine removed): told, so what was given of it goes. */
+    machineGone = () => {};
+    #machineGone(name) { try { this.machineGone(name); } catch { /* said by the next look */ } }
     async moveToShared(name, { machine, machineMb } = {}) {
         if (this.#store.get(name)?.offline === true) throw new Refusal(409, 'It is offline, which needs its own machine: put it online first.');
         const c = this.#busyCheck(name);
@@ -1639,7 +1680,7 @@ export class Conversations {
                     await there(['vm', 'exec', vmName(shared), '--', 'sudo', '-n', 'userdel', '--remove', `c-${name}`], { timeoutMs: 60_000 }).catch(() => {});
                     await there(['vm', 'exec', vmName(shared), '--', 'sudo', '-n', 'rm', '-f', `/etc/clavarium/limits/${name}`], { timeoutMs: 30_000 }).catch(() => {});
                 }
-            } else await this.#vms.removeVm(vmName(shared)).catch(() => {});
+            } else { await this.#vms.removeVm(vmName(shared)).catch(() => {}); this.#machineGone(shared); }
             this.renewed(name, lost
                 ? `Moved out of the shared machine ${shared} into a machine of its own, but ${tool.label}'s state did not come along (${lost}): it starts afresh.`
                 : `Moved out of the shared machine ${shared} into a machine of its own: its work folder${tool.state ? `, ${tool.label}'s state` : ''} and this chat came along.`, true);
@@ -2034,7 +2075,7 @@ export class Conversations {
             const link = await inVm(['find', WORK, '-type', 'l', '(', '-lname', '/*', '-o', '-lname', '*..*', ')', '-print', '-quit'], MOVE_MS);
             if (link.code !== 0) throw new Refusal(502, `The work folder could not be looked through: ${said(link)}`);
             if (link.stdout.trim() !== '') throw new Refusal(409, `Not moved: its work holds symbolic links that point upwards or outside (the first: ${firstLine(link.stdout)}). A folder kept here refuses those: this project stays on the disk of its machine.`);
-            const made = await this.#vms.workMake(name);
+            const made = await this.#vms.workMake(name, this.#store.get(name)?.workMb);
             if (made.code !== 0) throw new Refusal(502, `The kept folder could not be made: ${said(made)}`);
             const room = await this.#vms.workRoom(name);
             const short = !room ? 'the room left could not be read' : size + ROOM_MB > room.disk ? `it holds ${size} MB and its kept folder has ${room.disk} MB` : size + ROOM_MB > room.host ? `it holds ${size} MB and the server has ${room.host} MB left` : undefined;
@@ -2107,9 +2148,58 @@ export class Conversations {
     async ensureWork() {
         const failed = [];
         for (const c of this.#store.all()) {
-            if (c.work === 'kept' && c.phase === 'ready' && (await this.#vms.workMake(c.name)).code !== 0) failed.push(c.name);
+            if (c.work === 'kept' && c.phase === 'ready' && (await this.#vms.workMake(c.name, c.workMb)).code !== 0) failed.push(c.name);
         }
         return failed;
+    }
+
+    /* THE SIZE OF ITS KEPT WORK FOLDER (#509). Kept with the conversation (`workMb`; none: the host's own), so
+       that its disk made again (a reset, a host restarted) has the size its owner chose. Read from the host as
+       it is: { sizeMb, usedMb (null: not known), hostMb, mounted, minMb, maxMb, defaultMb, running }. */
+    async workSize(name) {
+        const c = this.#store.get(name);
+        if (!c) throw new Refusal(404, 'No such conversation.');
+        if (c.work !== 'kept') throw new Refusal(409, 'Its work is on the disk of its machine: it has no kept folder to size.');
+        const [seen, state] = await Promise.all([this.#vms.workSize(name), this.#vms.state(name).catch(() => undefined)]);
+        return {
+            sizeMb: seen?.sizeMb ?? c.workMb ?? this.workDefaultMb, usedMb: seen?.usedMb ?? null, hostMb: seen?.hostMb ?? null, mounted: seen?.mounted ?? null,
+            minMb: WORK_MIN_MB, maxMb: WORK_MAX_MB, defaultMb: this.workDefaultMb, running: state !== 'Stopped',
+        };
+    }
+
+    /* Given another size. Larger: at once, running or not (the host refuses what it has not the room for).
+       Smaller: only with its machine stopped -- a folder taken from under a running machine would leave it
+       writing beside its disk -- and only as far as what it holds allows (the host program checks both, again). */
+    async resizeWork(name, sizeMb) {
+        const c = this.#store.get(name);
+        if (!c) throw new Refusal(404, 'No such conversation.');
+        if (!Number.isInteger(sizeMb) || sizeMb < WORK_MIN_MB || sizeMb > WORK_MAX_MB) throw new Refusal(400, `A work folder is ${WORK_MIN_MB} MB to ${WORK_MAX_MB / 1024} GB, in whole megabytes.`);
+        if (c.work !== 'kept') throw new Refusal(409, 'Its work is on the disk of its machine: it has no kept folder to size.');
+        this.#busyCheck(name);
+        if (this.#workResizing.has(name)) throw new Refusal(409, 'Its work folder is being resized already.', { retry: true });
+        this.#workResizing.add(name);
+        try {
+            const now = await this.workSize(name);
+            if (sizeMb === now.sizeMb) return now;
+            if (sizeMb < now.sizeMb && (await this.#vms.state(name, { fresh: true }).catch(() => undefined)) !== 'Stopped') {
+                throw new Refusal(409, 'Stop the conversation first to make its work folder smaller: it is taken out of its machine for that.');
+            }
+            const r = await this.#vms.workResize(name, sizeMb);
+            if (r.code !== 0) {
+                const why = (firstLine(r.stderr) || firstLine(r.stdout) || `exit ${r.code}`).replace(/^REFUSED: /, '').replace(/\.$/, '');
+                throw new Refusal(r.code === 78 ? 409 : 502, `Not changed: ${why}.`);
+            }
+            this.#store.patch(name, { workMb: sizeMb });
+            return await this.workSize(name);
+        } finally { this.#workResizing.delete(name); }
+    }
+
+    /* What its kept work folder takes of a member's disk room (people.mjs, roomUsed): its WHOLE size, in gigabytes
+       (the owner's choice, #509) -- the host's own size when none was given to it. On its machine's disk: nothing
+       more than its machine's. */
+    workGb(c) {
+        if (c?.work !== 'kept') return 0;
+        return (Number.isInteger(c?.workMb) ? c.workMb : this.workDefaultMb) / 1024;
     }
 
     /* Whether its machine is being given the size kept for its wake just now (it stops and starts meanwhile). */
@@ -2157,15 +2247,18 @@ export class Conversations {
         act.done = new Promise((r) => { finish = r; });
         act.finish = finish;
         this.#acts.set(name, act);
+        this.#actedAt.set(name, Date.now());
         return act;
     }
+    /* Infinity while an action runs on its machine; else when the last one began or ended (ms), 0 if none. */
+    machineActedAt(name) { return this.#acts.has(name) ? Infinity : this.#actedAt.get(name) ?? 0; }
     /* Refused while another action runs: which one, since when, and what can be done. */
     #busy(name) {
         const act = this.#acts.get(name);
         const s = act ? Math.max(0, Math.round((Date.now() - Date.parse(act.since)) / 1000)) : 0;
         return new Refusal(409, `Its machine is busy: ${KIND_DOING[act?.kind] ?? 'another action'} for ${s} s. Wait, or force it off.`, { retry: true });
     }
-    #give(name, act) { if (this.#acts.get(name) === act) this.#acts.delete(name); act.finish(); }
+    #give(name, act) { if (this.#acts.get(name) === act) { this.#acts.delete(name); this.#actedAt.set(name, Date.now()); } act.finish(); }
     /* The steps the page shows, in order: done, running, to come (`todo`). */
     #plan(name, act, ids) {
         act.steps = ids.map((id) => ({ id, state: 'todo' }));
@@ -2239,6 +2332,7 @@ export class Conversations {
     async machineAction(name, kind, { wait = false } = {}) {
         const c = this.#store.get(name);
         if (!c) throw new Refusal(404, 'No such conversation.');
+        if (this.#othersMachine(name)) throw new Refusal(409, `${name} is also the name of a shared machine: its machine is not this conversation's to act on.`);
         if (kind === 'force-now') return this.#forceNow(name);
         if (!MACHINE_KINDS.includes(kind)) throw new Refusal(400, 'Not an action of a machine.');
         if (kind === 'restart') { await this.restart(name); const done = this.restarted; this.acted = done; return wait ? done : this.machineState(name); }
@@ -2409,8 +2503,9 @@ export class Conversations {
         const kept = this.#store.get(name).work === 'kept';
         if (this.#store.get(name).sharedMachine) await this.#leaveShared(name, { erase: false });
         else {
+            const others = this.#othersMachine(name);
             this.#store.remove(name);
-            if (await this.#vms.state(name, { fresh: true }) !== undefined) await this.#vms.remove(name);
+            if (!others && await this.#vms.state(name, { fresh: true }) !== undefined) await this.#vms.remove(name);
         }
         /* Its work is moved aside on the server, not erased. */
         if (kept) await this.#vms.workAside(name);
@@ -2435,6 +2530,7 @@ export class Conversations {
         this.#store.remove(name);
         /* (Its name gone from the store, the VM manager is still reached through the machine's own name.) */
         if (last && state !== undefined) await this.#vms.removeVm(`clv-${shared}`);
+        if (last) this.#machineGone(shared);
     }
 
     /* DELETED FOR GOOD (01-11, its owner's ask, confirmed by typing its name): as archived, but its work is
@@ -2446,8 +2542,9 @@ export class Conversations {
         const kept = this.#store.get(name).work === 'kept';
         if (this.#store.get(name).sharedMachine) await this.#leaveShared(name, { erase: true });
         else {
+            const others = this.#othersMachine(name);
             this.#store.remove(name);
-            if (await this.#vms.state(name, { fresh: true }) !== undefined) await this.#vms.remove(name);
+            if (!others && await this.#vms.state(name, { fresh: true }) !== undefined) await this.#vms.remove(name);
         }
         if (kept) {
             const r = await this.#vms.workErase(name);

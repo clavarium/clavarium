@@ -80,6 +80,15 @@ test('a machine that does not answer is said over the terminal; Restart is asked
     await me.page.locator('#ask-first button[data-on=true]').click();
     await me.until('it asks before acting', async () => (await me.page.locator('#ask-first button[data-on=true]').getAttribute('aria-pressed')) === 'true');
     assert.equal((await me.api('/api/conversations')).body.find((x) => x.name === 'silent').askFirst, true);
+    /* Clavarium's tools only (06-12): for an AI, on by default; given back, from its next start. */
+    const ai = (await me.api('/api/conversations')).body.find((x) => x.name === 'silent').ai;
+    assert.equal(await me.page.locator('#own-tools-row').isVisible(), ai);
+    if (ai) {
+        assert.equal(await me.page.locator('#own-tools button[data-on=true]').getAttribute('aria-pressed'), 'true');
+        await me.page.locator('#own-tools button[data-on=false]').click();
+        await me.until('its own tools given back', async () => (await me.page.locator('#own-tools button[data-on=false]').getAttribute('aria-pressed')) === 'true');
+        assert.equal((await me.api('/api/conversations')).body.find((x) => x.name === 'silent').otherTools, true);
+    }
     await me.page.goBack();
     /* Over the terminal, with what can be done. */
     assert.equal(await me.page.locator('#health-strip').isVisible(), true);

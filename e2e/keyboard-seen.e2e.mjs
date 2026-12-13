@@ -36,6 +36,21 @@ test('the field stays whole above a keyboard: laid over the page, its suggestion
         assert.ok(r.top >= top - 1, `${name}: the bar at ${r.top}, seen from ${top}`);
         assert.ok(Math.abs(r.app - (height + top)) <= 1, `${name}: nothing blank under it (${r.app})`);
     }
+    /* A LONG MESSAGE (03-12): the box grows while written in -- no event of what is seen -- and its form, send key
+       included, still ends above the keys; a hold gone wrong (a height the keyboard no longer leaves) is set right. */
+    const formAt = () => page.evaluate(() => { const f = [...document.querySelectorAll('#simple-thread .parley-form')].filter((x) => x.offsetParent).pop(); const s = f.querySelector('.parley-send, button[type=submit]'); return { form: Math.round(f.getBoundingClientRect().bottom), send: Math.round((s ?? f).getBoundingClientRect().bottom), seen: visualViewport.offsetTop + visualViewport.height }; });
+    await page.evaluate((h) => window.seen(h - 33), H); await page.waitForTimeout(400);
+    for (const n of [3, 8, 15]) {
+        await field.fill(Array.from({ length: n }, (_, i) => `line ${i + 1} of a long message`).join('\n'));
+        await field.press('End'); await page.keyboard.type(' x'); await page.waitForTimeout(300);
+        const r = await formAt();
+        assert.ok(r.form <= r.seen + 1 && r.send <= r.seen + 1, `${n} lines: the form ends at ${r.form}, its send key at ${r.send}, seen to ${r.seen}`);
+    }
+    await page.evaluate((h) => document.documentElement.style.setProperty('--seen-h', `${h + 60}px`), H - 33);
+    await page.keyboard.type(' y'); await page.waitForTimeout(300);
+    const drift = await formAt();
+    assert.ok(drift.form <= drift.seen + 1, `a hold gone wrong is set right: the form ends at ${drift.form}, seen to ${drift.seen}`);
+    await field.fill(''); await page.evaluate(() => window.seen(347)); await page.waitForTimeout(2100);   /* back to the keyboard the next part starts from */
     /* The window says the same height as what is seen, the page's own unit late: held, and never let go and taken again. */
     await field.blur();
     await page.evaluate(() => { window.seen(347); window.own = Object.getOwnPropertyDescriptor(window, 'innerHeight'); Object.defineProperty(window, 'innerHeight', { configurable: true, get: () => 347 }); window.flips = []; new MutationObserver(() => window.flips.push(document.documentElement.style.getPropertyValue('--seen-h'))).observe(document.documentElement, { attributes: true, attributeFilter: ['style'] }); });
@@ -43,6 +58,15 @@ test('the field stays whole above a keyboard: laid over the page, its suggestion
     const r = await at(); assert.ok(r.field <= 348, `the page's unit late: the field ends at ${r.field}`);
     assert.ok(!(await page.evaluate(() => window.flips)).includes(''), 'not let go while the field is written in');
     await page.evaluate(() => { Object.defineProperty(window, 'innerHeight', window.own); });
+    /* #507 (a Samsung tablet, split keyboard): the keyboard still there, the browser says at times there is none -- the
+       whole height -- or leaves its row of tools out: while the same field is written in, neither is believed. */
+    await field.tap(); await page.evaluate(() => window.seen(380)); await page.waitForTimeout(600);
+    for (const [name, height] of [['its row of tools left out', 420], ['no keyboard said, one there', H]]) {
+        await page.evaluate((h) => window.seen(h), height); await page.waitForTimeout(600);
+        await field.press('End'); await page.keyboard.type(' z'); await page.waitForTimeout(300);
+        const r = await at();
+        assert.ok(r.field <= 381, `${name}: the field ends at ${r.field}, the keyboard from 380`);
+    }
     await field.blur(); await page.evaluate((h) => window.seen(h), H); await page.waitForTimeout(2100);
     assert.equal((await at()).app, H, 'the keyboard gone: the whole screen again');
     assert.deepEqual(errors, []);

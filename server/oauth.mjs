@@ -57,6 +57,8 @@ export const PROVIDERS = {
             mail: 'https://mail.google.com/',
             calendar: 'https://www.googleapis.com/auth/calendar',
             contacts: 'https://www.googleapis.com/auth/carddav',
+            /* Google Drive (#521): My Drive and the shared drives; Thunderbird's client takes it. */
+            files: 'https://www.googleapis.com/auth/drive',
         },
         /* Thunderbird's own built-in Google client (open source, embedded secret
            sanctioned by Google for an installed app; comm-central
@@ -85,6 +87,9 @@ export const PROVIDERS = {
             mail: 'mail.readwrite mail.send',
             calendar: 'calendars.readwrite',
             contacts: 'contacts.readwrite',
+            /* OneDrive and SharePoint document libraries (#521): the person's files and
+               the sites' libraries they may reach; Thunderbird's client takes both. */
+            files: 'files.readwrite.all sites.readwrite.all',
         },
         /* Thunderbird's built-in Microsoft client (open source, public, no secret;
            comm-central OAuth2Providers.sys.mjs). It registered the loopback

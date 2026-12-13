@@ -312,7 +312,7 @@ export class Boxes {
         if (!this.#exists(conversation)) throw new Refusal(404, 'No such conversation.');
         const code = newCode();
         const label = String(name ?? '').trim().slice(0, NAME_MAX);
-        this.#codes.set(plainCode(code), { conversation, name: label, zone: zoneOf(zone), until: this.#now() + CODE_MINUTES * 60_000 });
+        this.#codes.set(plainCode(code), { conversation, since: this.stampOf(conversation), name: label, zone: zoneOf(zone), until: this.#now() + CODE_MINUTES * 60_000 });
         return { code, minutes: CODE_MINUTES };
     }
 
@@ -324,6 +324,8 @@ export class Boxes {
         for (const [c, v] of this.#codes) if (v.until < now) this.#codes.delete(c);
         const wanted = this.#codes.get(plainCode(body?.code));
         if (!wanted) throw new Refusal(403, 'Unknown or expired code.');
+        /* Made for one conversation: never paired with another that took its name meanwhile. */
+        if ((this.stampOf(wanted.conversation) ?? null) !== (wanted.since ?? null)) { this.#codes.delete(plainCode(body.code)); throw new Refusal(409, 'The conversation this code was made for is no longer there: make a new code.'); }
         this.#codes.delete(plainCode(body.code));
         const key = randomBytes(32).toString('base64url');
         const name = wanted.name || String(body.room ?? '').trim().slice(0, NAME_MAX) || 'Voice box';
@@ -523,6 +525,8 @@ export class Boxes {
     }
         place(id, place) { this.#change(id, { place: String(place ?? '').trim().slice(0, NAME_MAX) }); }
 
+    /* A conversation's creation stamp (null: none), so that a pairing code goes to that one only (main.mjs). */
+    stampOf = () => null;
     move(id, conversation) {
         if (!this.#exists(conversation)) throw new Refusal(404, 'No such conversation.');
         this.#change(id, { conversation });
@@ -621,6 +625,9 @@ export class Boxes {
     }
 
     /* A conversation removed or renamed: its boxes follow, or are left without one. */
+    /* Its conversation archived or deleted: a box pointing at it waits to be moved to another (never handed to a new
+       conversation that takes the name). */
+    detachConversation(name) { for (const b of this.#all()) if (b.conversation === name) this.#change(b.id, { conversation: null }); }
     conversationRenamed(from, to) { for (const b of this.#all()) if (b.conversation === from) this.#change(b.id, { conversation: to }); }
 
     #change(id, changes) {
@@ -1119,9 +1126,9 @@ export async function handleBoxes(request, response, boxes, originOk, headers = 
         }
         if (request.method !== 'POST') return false;
         if (!originOk(request.headers)) return send(403, { error: 'This request does not come from this site.' });
-        let text = '';
-        for await (const piece of request) { text += piece; if (text.length > 8192) return send(413, { error: 'Too long.' }); }
-        const body = text ? JSON.parse(text) : {};
+        /* (A member's body: read once already, before the gate -- main.mjs.) */
+        let body = request.readFirst;
+        if (body === undefined) { let text = ''; for await (const piece of request) { text += piece; if (text.length > 8192) return send(413, { error: 'Too long.' }); } body = text ? JSON.parse(text) : {}; }
         if (pathname === '/api/boxes/code') {
             const made = boxes.code(String(body.conversation ?? ''), body.name, body.zone);
             /* With this page's address: the key, and a link (its QR code) that opens the box's page filled in. */
@@ -1187,9 +1194,13 @@ export function syncTargets(store, list) {
     for (const t of store.targets()) if (t.kind === 'voicebox' && !wanted.has(t.id)) store.removeTarget(t.id);
     for (const [id, b] of wanted) {
         const before = store.target(id);
-        store.putTarget({ id, title: `Voice box ${b.name}${b.place ? ` (${b.place})` : ''}`, kind: 'voicebox', connector: 'voicebox', config: { box: b.id } });
-        const agent = `conversation:${b.conversation}`;
+        /* Where it was placed when last seen (kept with the target): "free" is offered when it is FIRST placed in a
+           conversation (paired to it, or moved to it) -- never just because the level is missing, so that an
+           administrator's take-back holds across restarts. A target from before this was kept: as placed already. */
+        const placed = before ? (before.config?.placed === undefined ? b.conversation ?? null : before.config.placed) : undefined;
+        store.putTarget({ id, title: `Voice box ${b.name}${b.place ? ` (${b.place})` : ''}`, kind: 'voicebox', connector: 'voicebox', config: { box: b.id, placed: b.conversation ?? null } });
+        const agent = b.conversation ? `conversation:${b.conversation}` : '';
         for (const who of Object.keys(store.target(id)?.grants ?? {})) if (who !== agent) store.grant(id, who, null);
-        if (!before || !store.target(id)?.grants?.[agent]) store.grant(id, agent, 'free');
+        if (agent && (!before || placed !== b.conversation)) store.grant(id, agent, 'free');
     }
 }

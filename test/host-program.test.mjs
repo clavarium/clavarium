@@ -868,3 +868,37 @@ test('a shared machine: share records who lives in it; smount only for one of th
         assert.equal(say('vm', 'sumount', 'clv-assist', 'mail', 'work').stdout.trim(), 'multipass umount clv-assist:/srv/clavarium/mail/work');
     } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+/* THE SIZE OF A KEPT WORK FOLDER (#509): read, grown online, made smaller only with its disk taken out (its machine
+   stopped) and only as far as what it holds allows. Said for a disk image as it is; a link is refused, even said. */
+test('work size and work resize: one exact plan each, strict arguments, never through a link', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'clv-work509-'));
+    try {
+        mkdirSync(join(dir, 'work-disks')); mkdirSync(join(dir, 'work', 'demo'), { recursive: true });
+        writeFileSync(join(dir, 'work-disks', 'demo.img'), ''); spawnSync('truncate', ['-s', '1024M', join(dir, 'work-disks', 'demo.img')]);
+        const say = (...args) => { const r = spawnSync('/bin/bash', [PROGRAM, '--say-only', '--data', dir, '--mnt', dir, ...args], { encoding: 'utf8' }); return { code: r.status, out: r.stdout.trim(), err: r.stderr.trim() }; };
+        const img = `${dir}/work-disks/demo.img`; const at = `${dir}/work/demo`;
+        assert.deepEqual(say('work', 'size', 'demo'), { code: 0, out: `size 1024 of ${img}; used: df ${at} (mounted) or dumpe2fs -h ${img}; host: df ${dir}/work-disks`, err: '' });
+        assert.deepEqual(say('work', 'resize', 'demo', '2048'), { code: 0, out: [
+            `grow ${img} from 1024 to 2048 MB: room on the host for 1024 MB and 6144 MB more`,
+            `truncate -s 2048M ${img}`, `mounted: losetup -c <its loop device>; resize2fs <its loop device>`, `not mounted: e2fsck -f -p ${img}; resize2fs ${img} 2048M`].join('\n'), err: '' });
+        assert.deepEqual(say('work', 'resize', 'demo', '512'), { code: 0, out: [
+            `shrink ${img} from 1024 to 512 MB: refused while its machine runs or anything uses ${at}`,
+            `umount ${at}`, `e2fsck -f -p ${img}`, `what it holds and resize2fs -P ${img} fit in 512 MB with a margin`,
+            `resize2fs ${img} 512M`, `truncate -s 512M ${img}`, `mount -o loop,nosuid,nodev,discard ${img} ${at} (if it was)`].join('\n'), err: '' });
+        assert.deepEqual(say('work', 'resize', 'demo', '1024'), { code: 0, out: `${img} has 1024 MB already`, err: '' });
+        /* Made at the size its conversation was given. */
+        assert.equal(say('work', 'make', 'demo', '20480').out, `disk ${img} 20480M mounted at ${at}`);
+        for (const args of [['work', 'resize', 'demo', '32'], ['work', 'resize', 'demo', '9999999'], ['work', 'resize', 'demo', '2G'], ['work', 'resize', 'demo', '-1'],
+            ['work', 'resize', '../x', '1024'], ['work', 'resize', 'Demo', '1024'], ['work', 'size', '../x'], ['work', 'size', '/etc'], ['work', 'resize', 'none', '1024'],
+            ['work', 'make', 'demo', '10'], ['work', 'make', 'demo', '2G']]) assert.equal(say(...args).code, 78, args.join(' '));
+        for (const args of [['work', 'resize', 'demo'], ['work', 'size'], ['work', 'resize', 'demo', '1024', 'x'], ['work', 'make', 'demo', '1024', 'x']]) assert.equal(say(...args).code, 64, args.join(' '));
+        /* A disk that is a link: refused before anything, said or done. */
+        symlinkSync('/etc/passwd', join(dir, 'work-disks', 'bent.img')); mkdirSync(join(dir, 'work', 'bent'));
+        assert.equal(say('work', 'resize', 'bent', '2048').code, 78);
+        assert.equal(say('work', 'size', 'bent').code, 78);
+        /* Reading only: not written to the system log. */
+        const text = readFileSync(PROGRAM, 'utf8');
+        assert.match(text.slice(text.indexOf('case "$AREA $VERB" in'), text.indexOf('# A one-time code')), /"work size"/);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+});

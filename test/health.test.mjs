@@ -399,3 +399,11 @@ test('the clock waits out the quiet after a start, then looks one machine after 
     assert.ok(probed[0][1] - began >= 150, 'not in the quiet');
     assert.ok(probed[2][1] - probed[0][1] >= 30, 'spread over the tick, not all at once');
 });
+
+test('many folders failing at once are said in one line, each reason once (11-12: a wall of « already mounted »)', () => {
+    const paths = ['/work', '/tools', ...Array.from({ length: 18 }, (_, i) => `/resources/r${i}`)];
+    const r = judge({ state: 'Running', answering: true, failed: paths.map((path) => ({ path, why: `"${path}" is already mounted in 'clv-x'` })), missing: paths });
+    const mounts = r.problems.filter((p) => p.key.startsWith('failed') || p.key.startsWith('missing'));
+    assert.equal(mounts.length, 1);
+    assert.equal(mounts[0].text, "20 folders are not reachable in the machine and could not be mounted again (/work, /tools, /resources/r0, /resources/r1 and 16 more): … is already mounted in 'clv-x'.");
+});

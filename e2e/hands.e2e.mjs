@@ -59,7 +59,8 @@ test('dictation: what is said is typed at the cursor, phrase by phrase; with "au
     /* Its tool is an AI (it has an instruction file): what is dictated starts with a microphone, once per message. */
     await me.sees('\u{1F3A4} said out loud');
     assert.match(await me.page.locator('#voice-line').innerText(), /Typed: said out loud|Listening|Hearing|Writing/);
-    assert.equal((await me.screen()).includes('command not found'), false, 'typed, not sent');
+    /* the dictated words never run (a line the chat types for its notices may: the bench's AI is a shell) */
+    assert.equal(/said: command not found|out: command not found/.test(await me.screen()), false, 'typed, not sent');
     /* The engine is told the language of this browser, never left to guess it phrase by phrase. */
     const lang = (await me.page.evaluate(() => navigator.languages?.[0] || navigator.language)).split('-')[0].toLowerCase();
     assert.ok(b.engineLanguages.length > 0 && b.engineLanguages.every((l) => l === lang), `asked for ${lang}: ${b.engineLanguages.join(',')}`);
@@ -88,6 +89,8 @@ test('dictation: what is said is typed at the cursor, phrase by phrase; with "au
     await me.page.locator('#simple-thread .parley-prefs-open').click();
     await me.page.locator('#simple-thread .parley-auto').click();
     assert.equal(await me.page.locator('#simple-thread .parley-auto').getAttribute('aria-pressed'), 'true');
+    /* Send ends the dictation by default (Parley's « stop on send »): it is started again, then speaks and sends itself. */
+    if ((await mic.getAttribute('aria-pressed')) !== 'true') await mic.click();
     await me.until('sent by itself', async () => (await said()) >= 2, 30_000);
     await mic.click();
     assert.equal(await mic.getAttribute('aria-pressed'), 'false');
@@ -289,8 +292,9 @@ test('what a tool committed is shown to the owner, then sent -- by the server, w
     await me.leaveAssets();
     /* The page closed: its Assets tab is there again, as it was left; the terminal is one tab away. */
     await me.page.locator('#view-terminal').click();
-    await me.type('grep -r "a-token-the-tool-never-sees" ../resources/site /work 2>/dev/null | wc -l');
-    await me.sees('\n0\n');
+    /* a marked count, given time: a whole /work looked through can be slow on a loaded host (1 run in 2) */
+    await me.type('echo "count=$(grep -r "a-token-the-tool-never-sees" ../resources/site /work 2>/dev/null | wc -l)"');
+    await me.sees('count=0', 60_000);
     assert.deepEqual(me.errors, []);
 });
 

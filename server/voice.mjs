@@ -345,14 +345,15 @@ export const MAIN_RETRY_MS = 60_000;
 const shortName = (c) => PROVIDERS[c?.provider]?.short || (() => { try { return new URL(c.url).hostname; } catch { return 'the engine'; } })();
 
 export class Dictation {
-    #file; #env; #secret; #expired; #lookup; #fetcher; #names; #notice; #now; #engines;
+    #file; #env; #secret; #expired; #lookup; #fetcher; #names; #notice; #now; #engines; #log;
     /* The main engine down since: {name, last}; said once when it starts, once when it ends. */
     #down = null;
     /* `secret(name)`: the value of a secret, or undefined. `expired(name)`: past its expiry
        day (secrets.mjs): then not used. `lookup(host)`: the addresses a name resolves to.
-       `names()`: the secrets' names (suggestions). `notice(text)`: a line for What happened. */
-    constructor({ file = new JsonFile(undefined, {}), env = process.env, secret = () => undefined, expired = () => false, lookup = (host) => dnsLookup(host, { all: true }), fetcher = fetch, names = () => [], notice = () => {}, now = Date.now } = {}) {
-        this.#file = file; this.#env = env; this.#secret = secret; this.#expired = expired; this.#lookup = lookup; this.#fetcher = fetcher;
+       `names()`: the secrets' names (suggestions). `notice(text)`: a line for What happened.
+       `log(line)`: the server's log (#511: each request timed there). */
+    constructor({ file = new JsonFile(undefined, {}), env = process.env, secret = () => undefined, expired = () => false, lookup = (host) => dnsLookup(host, { all: true }), fetcher = fetch, names = () => [], notice = () => {}, now = Date.now, log = (line) => console.log(line) } = {}) {
+        this.#file = file; this.#env = env; this.#secret = secret; this.#expired = expired; this.#lookup = lookup; this.#fetcher = fetcher; this.#log = log;
         this.#names = names; this.#notice = notice; this.#now = now; this.#engines = new Engines({ fetcher, now });
     }
     #kept() { return migrated(this.#file.get()); }
@@ -453,7 +454,26 @@ export class Dictation {
     /* THE MAIN ENGINE, ELSE THE BACKUP: the main one down (engineDown, or its key expired), the same audio goes
        at once to the backup; for MAIN_RETRY_MS after, straight to it. Said once when it starts, once when the
        main one answers again -- not at every sentence. */
-    async #run(hear) {
+    /* #511 (dictation felt slow): ONE LINE PER REQUEST in the server's log, to measure on a real server --
+       the engine, the audio's length and size, the time to answer (or to fail, and why), the text's length.
+       Never the words. */
+    async #timed(c, audio, hear) {
+        if (!c) return hear(c);
+        const seconds = wavSeconds(audio);
+        const head = `voice: ${c.provider ?? 'engine'} ${c.model ?? ''}: ${seconds === undefined ? '?' : seconds.toFixed(1)} s of audio, ${Math.round(audio.length / 1024)} KB`;
+        const began = this.#now();
+        try {
+            const out = await hear(c);
+            const text = typeof out === 'string' ? out : out?.text;
+            try { this.#log(`${head}, answered in ${Math.round(this.#now() - began)} ms, ${String(text ?? '').length} chars`); } catch { /* the log: nothing more */ }
+            return out;
+        } catch (error) {
+            const why = error?.engine === 0 ? 'unreachable' : error?.engine ? `engine ${error.engine}` : `${error?.status ?? 'error'}`;
+            try { this.#log(`${head}, failed after ${Math.round(this.#now() - began)} ms (${why})`); } catch { /* the log: nothing more */ }
+            throw error;
+        }
+    }
+    async #run(hear, audio) {
         const main = this.current();
         const second = this.backup();
         const skip = second && this.#down && this.#now() - this.#down.last < MAIN_RETRY_MS;
@@ -461,7 +481,7 @@ export class Dictation {
             try {
                 this.#fresh(this.#saved());
                 if (main) await this.#guard(main);
-                const out = await hear(main);
+                const out = await this.#timed(main, audio, hear);
                 if (this.#down) { this.#notice(`Dictation: ${this.#down.name} back`); this.#down = null; }
                 return out;
             } catch (error) {
@@ -475,13 +495,13 @@ export class Dictation {
         }
         this.#fresh(second);
         await this.#guard(second);
-        return hear(second);
+        return this.#timed(second, audio, hear);
     }
     async transcribeParts(audio) {
-        return this.#run((c) => transcribeParts(c && { ...c, language: languageOf(c.language, undefined) }, audio, this.#fetcher));
+        return this.#run((c) => transcribeParts(c && { ...c, language: languageOf(c.language, undefined) }, audio, this.#fetcher), audio);
     }
     async transcribe(audio, device, how = {}) {
-        return this.#run((c) => transcribe(c && { ...c, language: languageOf(c.language, device) }, audio, this.#fetcher, how));
+        return this.#run((c) => transcribe(c && { ...c, language: languageOf(c.language, device) }, audio, this.#fetcher, how), audio);
     }
     /* "Try it": what is in the form, not saved, on one short recording (either engine). */
     async try(body, audio, device) {

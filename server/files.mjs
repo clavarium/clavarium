@@ -13,11 +13,13 @@
  *     saves it, it never opens it as a page of this site.
  */
 import { lstat, readdir, realpath, open, rename, unlink, mkdir, rm } from 'node:fs/promises';
-import { createReadStream, constants, readFileSync } from 'node:fs';
+import { createReadStream, constants, readFileSync, existsSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
-import { join, sep } from 'node:path';
+import { join, sep, dirname } from 'node:path';
 import { Refusal } from './conversations.mjs';
-import { blocksOf, applyBlocks, versionOf as textVersion } from 'clavarium-folio/edit';
+import { blocksOf, applyBlocks, viewOf, applyBox, versionOf as textVersion } from 'clavarium-folio/edit';
+import { annotateScript } from './annotations.mjs';
+import { savedByPerson, pageVersion } from './pageversion.mjs';
 
 export const IMPORT_MAX = 50 * 1024 * 1024;
 export const LIST_MAX = 500;
@@ -445,17 +447,189 @@ function folioRead(at, text) {
 }
 export async function readBlocks(root, relative) {
     const { text, size } = await readText(root, relative);
-    return { ...folioRead(await regular(root, relative), text), size };
+    const at = await regular(root, relative); const read = folioRead(at, text);
+    if (read.format === 'json') { const notes = pageNotesRead(at); const ids = pageIds(text); read.blocks = read.blocks.map((b, i) => (notes[ids[i]]?.length ? { ...b, notes: notes[ids[i]] } : b)); }
+    return { ...read, size };
 }
-export async function saveBlocks(root, relative, { version, list } = {}, ok = () => {}) {
+/* A PAGE'S NOTES (04-12): a Boussole page's JSON has no comments: its blocks' notes are kept beside it
+   (« .NAME.notes.json », hidden), by the id of each block: { id: [{ author, text, replies }] }. */
+const pageNotesOf = (at) => join(at.parent, `.${at.name}.notes.json`);
+function pageNotesRead(at) {
+    try { const o = JSON.parse(readFileSync(pageNotesOf(at), 'utf8')); return o && typeof o === 'object' && !Array.isArray(o) ? o : {}; } catch { return {}; }
+}
+const pageIds = (text) => { try { return JSON.parse(text).blocks.map((b) => (typeof b?.id === 'string' ? b.id : null)); } catch { return []; } };
+async function besideWrite(at, file, data) {
+    const partial = join(at.parent, `.${at.name}.${randomBytes(4).toString('hex')}.saving`);
+    const handle = await open(partial, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o644);
+    try { await handle.writeFile(`${JSON.stringify(data, null, 1)}\n`); } finally { await handle.close(); }
+    try { await still(at.base, at.parent); await rename(partial, file); } catch (error) { await unlink(partial).catch(() => {}); throw error; }
+}
+const noteList = (notes) => {
+    const str = (x, most) => (typeof x === 'string' && x.trim() ? x.trim().slice(0, most) : null);
+    if (!Array.isArray(notes)) return null;
+    return notes.slice(0, 200).map((n) => ({ author: str(n?.author, 200), text: str(n?.text, 4000), replies: (Array.isArray(n?.replies) ? n.replies.slice(0, 200) : []).map((r) => ({ author: str(r?.author, 200), text: str(r?.text, 4000) })).filter((r) => r.author && r.text) })).filter((n) => n.author && n.text);
+};
+export async function saveBlocks(root, relative, { version, list, copy = false } = {}, ok = () => {}) {
     const read = await readText(root, relative);
     const at = await regular(root, relative);
     const { format } = folioRead(at, read.text);
     if (version !== textVersion(read.text)) throw Object.assign(new Refusal(409, 'This file changed since it was opened: the tool may have written it.'), { kind: 'changed' });
+    /* a page (JSON): the notes go beside it, by block id; a block given notes and no id gets one */
+    let pageNotes = null;
+    if (format === 'json' && Array.isArray(list)) {
+        const was = pageNotesRead(at); const ids = pageIds(read.text);
+        pageNotes = list.map((x) => { const o = x?.keep ?? x?.from; const given = x?.notes === undefined ? null : noteList(x.notes); return given ?? (Number.isInteger(o) ? was[ids[o]] ?? [] : []); });
+        list = list.map((x) => { if (!x || typeof x !== 'object' || x.notes === undefined) return x; const { notes, ...rest } = x; return rest; });
+    }
     let next;
     try { next = applyBlocks(read.text, format, list, version, { root, path: at.path }); } catch (error) { throw new Refusal(400, error.message); }
-    const saved = await saveText(root, relative, [Buffer.from(next, 'utf8')], { version: read.version, ok });
+    /* an HTML page saved by a person: its version number one more (pageversion.mjs, #453) */
+    if (format === 'html') next = savedByPerson(read.text, next);
+    if (pageNotes) {
+        const page = JSON.parse(next); let added = false;
+        page.blocks.forEach((b, k) => { if (pageNotes[k]?.length && typeof b.id !== 'string') { page.blocks[k] = { id: randomBytes(5).toString('hex'), ...b }; added = true; } });
+        if (added) { const indent = /^[{[][^\S\n]*\n([ \t]+)/.exec(next)?.[1] ?? (next.trim().includes('\n') ? 2 : 0); next = JSON.stringify(page, null, indent) + (/\n$/.test(next) ? '\n' : ''); }
+        const ids = pageIds(next); const now = {};
+        pageNotes.forEach((n, k) => { if (n?.length && ids[k]) now[ids[k]] = n; });
+        pageNotes = now;
+    }
+    /* `copy` (04-12): written beside it under a free name, the file left as its AI made it */
+    const saved = await saveText(root, relative, [Buffer.from(next, 'utf8')], { version: read.version, copy: copy === true, ok });
+    if (pageNotes) {
+        const to = copy ? await regular(root, join(dirname(relative), saved.name)) : at;
+        if (Object.keys(pageNotes).length || existsSync(pageNotesOf(to))) await besideWrite(to, pageNotesOf(to), pageNotes);
+    }
     return { ...saved, version: textVersion(next) };
+}
+
+/* REQUESTS TO THE AI ON A FILE (04-12, batch 5): « ✨ » on a selection in the editor: what to do, on which words of which
+   block. Kept beside the file, never in it (« .NAME.asks.json », hidden): [{ id, block, quote, text, at, done }];
+   the page also writes it in the conversation's chat, for its AI. Marked done (or opened again) by the person. */
+const asksOf = (at) => join(at.parent, `.${at.name}.asks.json`);
+async function asksRead(at) {
+    try { const list = JSON.parse(readFileSync(asksOf(at), 'utf8')); return Array.isArray(list) ? list : []; } catch { return []; }
+}
+export async function readAsks(root, relative) {
+    const at = await regular(root, relative);
+    return { asks: await asksRead(at) };
+}
+export async function saveAsk(root, relative, body = {}) {
+    const at = await regular(root, relative);
+    if (!blockFormat(at.name)) throw new Refusal(415, 'This file is not edited by blocks.');
+    const list = await asksRead(at);
+    const str = (x, most) => (typeof x === 'string' ? x.trim().slice(0, most) : '');
+    let one;
+    if (typeof body.id === 'string') {
+        one = list.find((x) => x.id === body.id);
+        if (!one) throw new Refusal(404, 'No such request.');
+        if (typeof body.done !== 'boolean') throw new Refusal(400, 'A request is marked done or not (done: true or false).');
+        one.done = body.done;
+    } else {
+        const text = str(body.text, 4000);
+        if (!text) throw new Refusal(400, 'Say what the AI should do.');
+        if (!Number.isInteger(body.block) || body.block < 0) throw new Refusal(400, 'A request is about a block (its place).');
+        if (list.length >= 500) throw new Refusal(409, 'This file has 500 requests: mark some done and remove them first.');
+        one = { id: randomBytes(4).toString('hex'), block: body.block, quote: str(body.quote, 1000), text, at: new Date().toISOString(), done: false };
+        list.push(one);
+    }
+    const partial = join(at.parent, `.${at.name}.asks.${randomBytes(4).toString('hex')}.saving`);
+    const handle = await open(partial, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o644);
+    try { await handle.writeFile(`${JSON.stringify(list, null, 1)}\n`); } finally { await handle.close(); }
+    try { await still(at.base, at.parent); await rename(partial, asksOf(at)); } catch (error) { await unlink(partial).catch(() => {}); throw error; }
+    return { ask: one };
+}
+
+/* A REPEATED BOX OF A PAGE (04-12, « macro-blocks »): a card, a slide copied, moved before or after its neighbour of
+   the same kind, or removed, in Page mode; Folio does it (applyBox), the rest of the file byte for byte. */
+export async function saveBox(root, relative, { version, box, op } = {}, ok = () => {}) {
+    const read = await readText(root, relative);
+    const at = await regular(root, relative);
+    if (blockFormat(at.name) !== 'html') throw new Refusal(400, 'Only an HTML page has boxes to copy or move.');
+    if (version !== textVersion(read.text)) throw Object.assign(new Refusal(409, 'This file changed since it was opened: the tool may have written it.'), { kind: 'changed' });
+    let next;
+    try { next = applyBox(read.text, box, String(op ?? ''), version); } catch (error) { throw new Refusal(400, error.message); }
+    next = { ...next, text: savedByPerson(read.text, next.text) };
+    const saved = await saveText(root, relative, [Buffer.from(next.text, 'utf8')], { version: read.version, ok });
+    return { ...saved, version: textVersion(next.text), box: next.box };
+}
+
+/* AN HTML PAGE EDITED WHERE IT IS SEEN (03-12, generic 03-12 evening): the page AS IT RUNS, its own scripts
+   included (its buttons, slides, animations), each block Folio reads marked (viewOf). In the same box as any page
+   shown here (PAGE_HEADERS: sandbox without same-origin, nothing fetched, no form), so its scripts are nobody.
+   One small listener is added at its end (VIEW_LISTENER): told by the editor which blocks are written, it makes them
+   writable, keeps the page's own keys and taps away from them, and sends what is typed to the editor by message.
+   Nothing else of the page is touched. Its version: the text's, as /files/blocks. */
+export const VIEW_HEADERS = PAGE_HEADERS;
+const VIEW_MORPH = readFileSync(new URL('../web/view-morph.js', import.meta.url), 'utf8').replace(/<\/script/gi, '<\\/script');
+export const VIEW_LISTENER = `<script>${VIEW_MORPH}</script><script>(()=>{
+const P=parent,T=new Map();
+const tell=(m)=>P.postMessage(Object.assign({folio:1},m),'*');
+const box=(t)=>(t&&t.closest?t.closest('[data-folio][contenteditable="true"],[data-folio-in][contenteditable="true"],#folio-bar,#folio-ask'):null);
+let A=null;const askBtn=()=>{if(A)return A;A=document.createElement('div');A.id='folio-ask';A.dataset.folioOwn='';A.setAttribute('style','position:fixed;z-index:2147483647;display:none;gap:4px;padding:3px;background:#fffdf7;border:1px solid #7c5cff;border-radius:99px;box-shadow:0 2px 8px rgba(0,0,0,.2);font:14px system-ui,sans-serif');
+for(const [k,l] of [['note','📌 Note'],['ask','✨ Demander à l’IA']]){const b=document.createElement('button');b.type='button';b.dataset.act=k;b.textContent=l;b.setAttribute('style','min-height:32px;padding:4px 12px;border:0;border-radius:99px;background:transparent;color:#222;font:inherit;cursor:pointer');A.append(b);}
+A.addEventListener('pointerdown',(ev)=>ev.preventDefault());document.body.append(A);return A;};
+let Q=null;document.addEventListener('selectionchange',()=>{clearTimeout(Q);Q=setTimeout(()=>{const s=getSelection();const n=s.rangeCount?s.anchorNode:null;const e=n?box(n.nodeType===1?n:n.parentElement):null;
+if(!e||e.id){if(A)A.style.display='none';return;}const t=s.toString().replace(/\s+/g,' ').trim();const r=(t&&!s.isCollapsed?s.getRangeAt(0):e).getBoundingClientRect();const b=askBtn();b.dataset.block=e.dataset.folio??e.dataset.folioIn;b.dataset.quote=t.slice(0,1000);b.style.display='flex';b.style.top=Math.max(4,r.top-44)+'px';b.style.left=Math.max(4,Math.min(innerWidth-b.offsetWidth-4,r.left))+'px';
+if(B&&B.style.display!=='none'){const x=b.getBoundingClientRect(),y=B.getBoundingClientRect();if(x.left<y.right&&y.left<x.right&&x.top<y.bottom&&y.top<x.bottom)b.style.top=(r.bottom+6)+'px';}},250);});
+let B=null,on=null,barClick=null;const bar=()=>{if(B)return B;B=document.createElement('div');B.id='folio-bar';B.dataset.folioOwn='';B.setAttribute('style','position:fixed;z-index:2147483647;display:none;gap:4px;padding:4px;background:#fffdf7;border:1px solid #b8860b;border-radius:8px;box-shadow:0 2px 8px rgba(0,0,0,.2);font:14px system-ui,sans-serif');
+for(const [op,l,t] of [['copy','⧉','Dupliquer'],['up','↑','Avant'],['down','↓','Après'],['remove','✕','Supprimer']]){const b=document.createElement('button');b.type='button';b.textContent=l;b.title=t;b.setAttribute('aria-label',t);b.dataset.op=op;b.setAttribute('style','min-width:32px;min-height:32px;border:1px solid #d9c9a3;border-radius:6px;background:#fff;color:#222;cursor:pointer;font:inherit');B.append(b);}
+barClick=(ev)=>{const b=ev.target.closest('button');if(!b||!on)return;ev.preventDefault();ev.stopPropagation();if(b.dataset.op==='remove'&&b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent='✕ ?';return;}tell({box:Number(on.dataset.folioBox),op:b.dataset.op});};
+document.body.append(B);return B;};
+const place=()=>{if(!on||!B)return;const r=on.getBoundingClientRect();if(r.bottom<0||r.top>innerHeight||!r.width){B.style.display='none';return;}B.style.display='flex';B.style.top=(r.bottom+B.offsetHeight+8<innerHeight?r.bottom+4:Math.max(4,r.bottom-B.offsetHeight-4))+'px';B.style.left=Math.max(4,Math.min(innerWidth-B.offsetWidth-4,r.right-B.offsetWidth))+'px';};
+const pick=(e)=>{if(on)on.classList.remove('folio-on');on=e;if(e)e.classList.add('folio-on');const b=bar();for(const x of b.children){x.dataset.sure='';x.textContent={copy:'⧉',up:'↑',down:'↓',remove:'✕'}[x.dataset.op];}place();};
+addEventListener('scroll',place,true);addEventListener('resize',place);
+const send=(e)=>{if(e.dataset.folioIn!==undefined){const t=e.closest('[data-folio]');tell({edit:Number(t.dataset.folio),cells:[...t.rows].map((r)=>[...r.cells].map((c)=>c.innerHTML))});return;}const i=Number(e.dataset.folio);tell(/^(UL|OL)$/.test(e.tagName)?{edit:i,items:[...e.children].filter((li)=>li.tagName==='LI').map((li)=>li.innerHTML)}:{edit:i,html:e.innerHTML});};
+/* where the page is (04-12): its scroll, told before it is shown again (when it could not be changed in place), and
+   given back after */
+const outer=()=>[...document.querySelectorAll('[data-folio-box]')].filter((x)=>!x.parentElement.closest('[data-folio-box]'));
+const seen=()=>outer().findIndex((x)=>{const r=x.getBoundingClientRect();return r.width>0&&r.height>0&&r.bottom>0&&r.top<innerHeight;});
+addEventListener('message',(ev)=>{const d=ev.data;if(ev.source!==P||!d||d.folio!==1||!Array.isArray(d.patch))return;for(const [i,h] of d.patch){if(typeof h!=='string')continue;for(const x of document.querySelectorAll('[data-folio="'+Number(i)+'"]')){if(x.tagName==='TABLE'){const t=document.createElement('table');t.innerHTML=h;const c=[...t.querySelectorAll('td,th')];[...x.querySelectorAll('td,th')].forEach((y,k)=>{if(c[k])y.innerHTML=c[k].innerHTML;});}else x.innerHTML=h;}}});
+addEventListener('message',(ev)=>{const d=ev.data;if(ev.source!==P||!d||d.folio!==1||!d.where)return;tell({place:{y:scrollY,x:scrollX,box:seen()}});});
+const back=(w)=>{if(w&&typeof w==='object')scrollTo(Number(w.x)||0,Number(w.y)||0);};
+const mark=(list)=>{for(const [i,type] of list)for(const e of document.querySelectorAll('[data-folio="'+Number(i)+'"]')){if(type==='table'){if(e.tagName!=='TABLE')continue;for(const c of e.querySelectorAll('td,th')){c.dataset.folioIn=String(i);T.set(c,'cell');c.contentEditable='true';c.spellcheck=true;}continue;}T.set(e,type);e.contentEditable='true';e.spellcheck=true;}};
+const ren=(sel,attr,marks)=>{const els=[...document.querySelectorAll('['+sel+']')];if(els.length!==marks.length)return false;els.forEach((e,k)=>e.setAttribute(attr,String(marks[k])));return true;};
+const sib=(e,dir)=>{let x=e[dir];while(x&&!(x.hasAttribute&&x.hasAttribute('data-folio-box')))x=x[dir];return x;};
+addEventListener('message',(ev)=>{const d=ev.data;if(ev.source!==P||!d||d.folio!==1||typeof d.apply!=='string')return;
+const e=on;if(!e){tell({reload:1});return;}let now=e;
+if(d.apply==='copy'){const c=e.cloneNode(true);c.classList.remove('folio-on');e.after(c);now=c;}
+else if(d.apply==='up'){const x=sib(e,'previousElementSibling');if(x)x.before(e);}
+else if(d.apply==='down'){const x=sib(e,'nextElementSibling');if(x)x.after(e);}
+else if(d.apply==='remove'){e.remove();now=null;}
+if(!ren('data-folio','data-folio',d.marks||[])||!ren('data-folio-box','data-folio-box',d.boxes||[])){tell({reload:1});return;}
+for(const c of document.querySelectorAll('[data-folio-in]')){const t=c.closest('[data-folio]');if(t)c.dataset.folioIn=t.dataset.folio;}
+T.clear();for(const [i,type] of d.types||[])for(const x of document.querySelectorAll('[data-folio="'+Number(i)+'"]'))if(type==='table')for(const c of x.querySelectorAll('td,th'))T.set(c,'cell');else T.set(x,type);
+if(now){now.scrollIntoView({block:'nearest'});pick(now);}else{on=null;if(B)B.style.display='none';}});
+addEventListener('message',(ev)=>{const d=ev.data;if(ev.source!==P||!d||d.folio!==1||!Array.isArray(d.noted))return;for(const x of document.querySelectorAll('.folio-noted'))x.classList.remove('folio-noted');for(const i of d.noted)for(const x of document.querySelectorAll('[data-folio="'+Number(i)+'"]'))x.classList.add('folio-noted');});
+addEventListener('message',(ev)=>{const d=ev.data;if(ev.source!==P||!d||d.folio!==1||!Array.isArray(d.writable))return;
+if(document.querySelector('[data-folio-box]'))addEventListener('pointerdown',(e)=>{if(B&&B.contains(e.target))return;const x=e.target.closest&&e.target.closest('[data-folio-box]');if(x)pick(x);else if(B){if(on)on.classList.remove('folio-on');on=null;B.style.display='none';}},true);
+back(d.place);
+if(Number.isInteger(d.show)&&d.show>=0){const x=document.querySelector('[data-folio-box="'+d.show+'"]');if(x){x.scrollIntoView({block:'center'});pick(x);}}
+const st=document.createElement('style');st.dataset.folioOwn='';st.textContent='[data-folio][contenteditable]{outline:1px dotted rgba(184,134,11,.28);outline-offset:3px;cursor:text}[data-folio][contenteditable]:hover{outline:1px dashed rgba(184,134,11,.7)}[data-folio][contenteditable]:focus{outline:2px solid #b8860b}.folio-on{outline:2px solid rgba(184,134,11,.8)!important;outline-offset:4px}.folio-noted{box-shadow:-6px 0 0 -3px #e0a100}.folio-noted::after{content:" 📌";font-size:.75em}';
+(document.head||document.documentElement).append(st);
+mark(d.writable);});
+addEventListener('message',(ev)=>{const d=ev.data;if(ev.source!==P||!d||d.folio!==1||!Array.isArray(d.morph))return;let ok=false;try{ok=window.folioMorph(String(d.morph[0]),String(d.morph[1]));}catch(e){ok=false;}if(ok){T.clear();mark(d.types||[]);if(on&&!on.isConnected){on=null;if(B)B.style.display='none';}place();}tell({morphed:ok});});
+addEventListener('input',(ev)=>{const e=box(ev.target);if(e)send(e);},true);
+for(const k of ['keyup','keypress','mousedown','mouseup','pointerdown','pointerup','touchstart','touchend','dblclick'])addEventListener(k,(ev)=>{if(box(ev.target))ev.stopPropagation();},true);
+addEventListener('click',(ev)=>{if(A&&A.contains(ev.target)){ev.preventDefault();ev.stopPropagation();const k=ev.target.closest('button');if(!k)return;A.style.display='none';tell({[k.dataset.act]:Number(A.dataset.block),quote:A.dataset.quote||''});return;}if(B&&B.contains(ev.target)){barClick(ev);return;}const a=ev.target.closest&&ev.target.closest('a[href]');const e=box(ev.target);
+if(a&&(e||!/^#/.test(a.getAttribute('href')||'')))ev.preventDefault();if(e)ev.stopPropagation();},true);
+addEventListener('keydown',(ev)=>{if((ev.ctrlKey||ev.metaKey)&&ev.key.toLowerCase()==='s'){ev.preventDefault();ev.stopPropagation();tell({save:1});return;}
+const e=box(ev.target);if(!e)return;ev.stopPropagation();if(ev.key!=='Enter'||ev.isComposing)return;const type=T.get(e);if(type==='cell'){ev.preventDefault();return;}
+if(type==='header'||(type==='paragraph'&&!ev.shiftKey))ev.preventDefault();else if(type==='paragraph'){ev.preventDefault();document.execCommand('insertLineBreak');}},true);
+addEventListener('paste',(ev)=>{if(!box(ev.target))return;ev.preventDefault();ev.stopPropagation();document.execCommand('insertText',false,(ev.clipboardData&&ev.clipboardData.getData('text/plain')||'').replace(/\\r/g,''));},true);
+tell({ready:1});})();</script>`;
+let FRAME;
+export const annotateFrame = () => (FRAME ??= `<script data-folio-own>${annotateScript('frame').toString('utf8').replace(/<\/script/gi, '<\\/script')}</script>`);
+export async function viewPage(root, relative) {
+    const at = await regular(root, relative);
+    if (blockFormat(at.name) !== 'html') throw new Refusal(400, 'Only an HTML file is edited in its page.');
+    const { text } = await readText(root, relative);
+    const { html, version } = viewOf(text);
+    const end = html.search(/<\/body\s*>(?![\s\S]*<\/body\s*>)/i);
+    /* And Annotepage's hands (#453): picking an element, its numbers, scrolling to one -- talked to by the client of
+       the page around it (« ✨ Ask the AI »), never on the network (the same box forbids it). */
+    const added = VIEW_LISTENER + annotateFrame();
+    const body = Buffer.from(end < 0 ? html + added : html.slice(0, end) + added + html.slice(end), 'utf8');
+    return { body, headers: { ...VIEW_HEADERS, 'content-length': body.length, 'x-folio-version': version, 'x-page-version': String(pageVersion(text)) } };
 }
 
 /* A PICTURE, for its thumbnail: only what its first bytes prove it is (never
@@ -526,8 +700,34 @@ async function bridgeFiles(root) {
     return here;
 }
 
-export const CHANGE_ROUTES = ['/files/thumb', '/files/text', '/files/blocks', '/files/save', '/files/make', '/files/rename', '/files/move', '/files/remove', '/files/taken'];
-export async function changeRoute(method, route, params, request, folder, ok = () => {}) {
+/* A FILE THE PERSON SENT IN THE CHAT, TO EDIT (03-12): it stays as it was sent; a copy is put at the top of the folder,
+   under its name (or "name (2).ext" when taken), and that copy is what is edited. Only the attached shape, read from
+   the bridge folder, never through a link; at most what can be edited (EDIT_MAX). Answers { name }. */
+export async function keepAttached(root, relative) {
+    const attached = ATTACHED_PICTURE.exec(String(relative ?? ''));
+    if (!attached) throw new Refusal(400, 'Not a file sent in the chat.');
+    const from = await regular(await bridgeFiles(root), `${attached[1]}/${attached[2]}`);
+    if (from.info.size > EDIT_MAX) throw new Refusal(413, `This file is too large to be edited here (${EDIT_MAX / 1024 / 1024} MB at most).`);
+    const source = await open(from.path, constants.O_RDONLY | constants.O_NOFOLLOW);
+    let bytes;
+    try { const info = await source.stat(); if (!info.isFile() || info.size > EDIT_MAX) throw new Refusal(413, 'This file is too large to be edited here.'); bytes = await readAll(source, info.size); } finally { await source.close(); }
+    const base = await realpath(root);
+    const sent = attached[2]; segments(sent);
+    const dot = sent.lastIndexOf('.');
+    const [stem, ext] = dot > 0 ? [sent.slice(0, dot), sent.slice(dot)] : [sent, ''];
+    for (let i = 1; i <= 100; i++) {
+        const name = i === 1 ? sent : `${stem} (${i})${ext}`;
+        try {
+            const handle = await open(join(base, name), constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o644);
+            try { await handle.writeFile(bytes); } finally { await handle.close(); }
+            return { name };
+        } catch (error) { if (error.code !== 'EEXIST') throw error; }
+    }
+    throw new Refusal(409, 'No free name for the copy.');
+}
+
+export const CHANGE_ROUTES = ['/files/thumb', '/files/text', '/files/blocks', '/files/view', '/files/boxes', '/files/asks', '/files/save', '/files/make', '/files/rename', '/files/move', '/files/remove', '/files/taken', '/files/keep'];
+export async function changeRoute(method, route, params, request, folder, ok = () => {}, { offline = false } = {}) {
     if (!CHANGE_ROUTES.includes(route)) return undefined;
     const p = params.get('p') ?? '';
     if (method === 'GET' && route === '/files/thumb') {
@@ -538,6 +738,12 @@ export async function changeRoute(method, route, params, request, folder, ok = (
     }
     if (method === 'GET' && route === '/files/text') return [200, await readText(folder(), p)];
     if (method === 'GET' && route === '/files/blocks') return [200, await readBlocks(folder(), p)];
+    if (method === 'GET' && route === '/files/asks') return [200, await readAsks(folder(), p)];
+    if (method === 'GET' && route === '/files/view') {
+        /* the page runs its scripts, as a page shown here does: never for a conversation that is offline */
+        if (offline) throw new Refusal(403, 'This conversation is offline: its pages are shown as text, not run.');
+        return { page: await viewPage(folder(), p) };
+    }
     if (method !== 'POST') return [405, { error: 'Not this way.' }];
     const type = String(request.headers['content-type'] ?? '');
     if (route === '/files/save') {
@@ -553,8 +759,11 @@ export async function changeRoute(method, route, params, request, folder, ok = (
     try { body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}'); } catch { throw new Refusal(400, 'The request is not JSON.'); }
     if (!body || typeof body !== 'object') body = {};
     const root = folder('write');
-    if (route === '/files/blocks') return [200, await saveBlocks(root, p, { version: body.version, list: body.list }, ok)];
+    if (route === '/files/blocks') return [200, await saveBlocks(root, p, { version: body.version, list: body.list, copy: body.copy === true }, ok)];
+    if (route === '/files/asks') return [200, await saveAsk(root, p, body)];
+    if (route === '/files/boxes') return [200, await saveBox(root, p, { version: body.version, box: body.box, op: body.op }, ok)];
     if (route === '/files/make') return [201, await make(root, p, String(body.name ?? ''), body.folder === true)];
+    if (route === '/files/keep') return [201, await keepAttached(root, p)];
     if (route === '/files/rename') return [200, await renameIn(root, p, String(body.name ?? ''))];
     if (route === '/files/move') return [200, await move(root, p, String(body.to ?? ''))];
     if (route === '/files/remove') return [200, await remove(root, p)];

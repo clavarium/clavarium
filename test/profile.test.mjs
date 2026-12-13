@@ -43,10 +43,11 @@ test('one measure at a time, bounded; the session closed after', async () => {
     const a = p.profile(999); const b = p.profile(5);
     assert.equal(a, b, 'asked again meanwhile: the same');
     await new Promise((ok) => setImmediate(ok));
-    assert.equal(waited, 30_000, 'at most 30 s');
+    assert.equal(waited, 20_000, 'at most 20 s (#513: the sign-in proxy in front waits 30 s for an answer, then the page says "being updated")');
     release();
     const r = await a;
-    assert.equal(r.seconds, 30); assert.equal(typeof r.cpuMs, 'number');
+    assert.equal(r.seconds, 20); assert.equal(typeof r.cpuMs, 'number');
+    assert.match(r.capped, /999 s asked: 20 s at most/, 'said, not silently shortened');
     assert.deepEqual(said, ['Profiler.enable', 'Profiler.setSamplingInterval', 'Profiler.start', 'Profiler.stop', 'Profiler.disable']);
     assert.equal(disconnected, 1);
 });
@@ -82,4 +83,12 @@ test('measured by itself: only when the loop is slow, at most once in 30 min, th
     const later = now + AUTO_AFTER_START_MS;
     const again = new AutoProfile({ profiler, file, now: () => later, delay: () => delay, log: () => {} });
     assert.equal(await again.check(), null, 'after a restart, the last measure still counts');
+});
+
+test('#513: the tool clavarium_profile offers no more than the server keeps under the front\'s wait', async () => {
+    const { PROFILE_TOOL } = await import('../server/apikeys.mjs');
+    const { PROFILE_MAX_S, FRONT_WAIT_S } = await import('../server/profile.mjs');
+    assert.equal(PROFILE_TOOL.inputSchema.properties.seconds.maximum, PROFILE_MAX_S);
+    assert.ok(PROFILE_MAX_S + 5 <= FRONT_WAIT_S, 'room left for the answer to travel');
+    assert.match(PROFILE_TOOL.description, /2 to 20/);
 });

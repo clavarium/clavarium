@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync, mkdirSync, writeFileSync, symlinkSync, readFileSyn
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
-import { list, download, importFile, inside, isFileName, make, renameIn, move, remove, readText, saveText, picture, taken, walk, changeRoute, EDIT_MAX, THUMB_MAX, DEPTH_MAX, BATCH_FILES } from '../server/files.mjs';
+import { list, download, importFile, inside, isFileName, make, renameIn, move, remove, readText, saveText, picture, taken, walk, changeRoute, EDIT_MAX, THUMB_MAX, DEPTH_MAX, BATCH_FILES, PAGE_HEADERS, VIEW_LISTENER, annotateFrame } from '../server/files.mjs';
 import { existsSync, statSync, utimesSync } from 'node:fs';
 
 function folder(t) {
@@ -251,6 +251,53 @@ test('a picture the person attached in a chat has its thumbnail, by that one sha
     await assert.rejects(thumb(`.parley/files/${id}/shot.png`), /No such file/);
 });
 
+test('a file the person sent in the chat, to edit: copied to the top of the folder under a free name, the one sent left as it was; nothing else hidden, never through a link', async (t) => {
+    const root = mkdtempSync(join(tmpdir(), 'clv-keep-'));
+    t.after(() => rmSync(root, { recursive: true, force: true }));
+    const id = '7f959a21-4899-43ab-b49e-f71a96c67ecb';
+    mkdirSync(join(root, '.parley', 'files', id), { recursive: true });
+    writeFileSync(join(root, '.parley', 'files', id, 'vision.html'), '<h1>Vision</h1>');
+    writeFileSync(join(root, '.parley', 'to-agent.jsonl'), '{}');
+    const keep = (p) => changeRoute('POST', '/files/keep', new URLSearchParams({ p }), body('{}', { 'content-type': 'application/json' }), () => root);
+    assert.deepEqual(await keep(`.parley/files/${id}/vision.html`), [201, { name: 'vision.html' }]);
+    assert.equal(readFileSync(join(root, 'vision.html'), 'utf8'), '<h1>Vision</h1>');
+    assert.deepEqual(await keep(`.parley/files/${id}/vision.html`), [201, { name: 'vision (2).html' }]);
+    assert.equal(readFileSync(join(root, '.parley', 'files', id, 'vision.html'), 'utf8'), '<h1>Vision</h1>');
+    await assert.rejects(keep('.parley/to-agent.jsonl'), /Not a file sent/);
+    await assert.rejects(keep(`.parley/files/${id}/../../to-agent.jsonl`), /Not a file sent|hidden|leaves/);
+    await assert.rejects(keep('notes.md'), /Not a file sent/);
+    const other = mkdtempSync(join(tmpdir(), 'clv-elsewhere-'));
+    t.after(() => rmSync(other, { recursive: true, force: true }));
+    mkdirSync(join(other, 'files', id), { recursive: true });
+    writeFileSync(join(other, 'files', id, 'vision.html'), 'x');
+    rmSync(join(root, '.parley'), { recursive: true, force: true });
+    symlinkSync(other, join(root, '.parley'));
+    await assert.rejects(keep(`.parley/files/${id}/vision.html`), /No such file/);
+});
+
+test('an HTML page edited where it is seen: its blocks marked, run in the box of any page, one listener added', async (t) => {
+    const { root } = folder(t);
+    writeFileSync(join(root, 'deck.html'), '<body><section class="s"><p class="a">x</p></section><script>go()</script></body>');
+    writeFileSync(join(root, 'bare.html'), '<p>y</p>');
+    writeFileSync(join(root, 'notes.md'), '# x');
+    const view = (p, o) => changeRoute('GET', '/files/view', new URLSearchParams({ p }), {}, () => root, undefined, o);
+    const got = await view('deck.html');
+    assert.equal(got.page.body.toString(), `<body><section class="s"><p data-folio="0" class="a">x</p></section><script>go()</script>${VIEW_LISTENER}${annotateFrame()}</body>`);
+    assert.equal((await view('bare.html')).page.body.toString(), `<p data-folio="0">y</p>${VIEW_LISTENER}${annotateFrame()}`);
+    /* Annotepage's hands (#453): one script, the page's own mark (the morph passes over it), nothing closed early. */
+    assert.match(annotateFrame(), /^<script data-folio-own>/);
+    assert.equal(annotateFrame().match(/<\/script/gi).length, 1);
+    assert.deepEqual({ ...got.page.headers, 'content-length': 0, 'x-folio-version': 0 }, { ...PAGE_HEADERS, 'content-length': 0, 'x-folio-version': 0, 'x-page-version': '0' });
+    const csp = got.page.headers['content-security-policy'];
+    assert.match(csp, /^sandbox allow-scripts;/);
+    assert.doesNotMatch(csp, /allow-same-origin/, 'its scripts are nobody: no cookie, no session, nothing asked of this server');
+    assert.match(csp, /default-src 'none'/);
+    assert.match(got.page.headers['x-folio-version'], /^[0-9a-f]{12}$/);
+    await assert.rejects(view('deck.html', { offline: true }), (e) => e.status === 403);
+    await assert.rejects(view('notes.md'), /Only an HTML file/);
+    await assert.rejects(view('.hidden.html'), /hidden/);
+});
+
 test('a sound is served for the thread\'s player as a picture is: proved by its bytes', async (t) => {
     const { root } = folder(t);
     const wav = Buffer.alloc(64); wav.write('RIFF', 0, 'latin1'); wav.write('WAVE', 8, 'latin1');
@@ -262,4 +309,50 @@ test('a sound is served for the thread\'s player as a picture is: proved by its 
     assert.equal((await picture(root, 'song.mp3')).type, 'audio/mpeg');
     await assert.rejects(picture(root, 'fake.mp3'), (e) => e.status === 415);
     await assert.rejects(picture(root, 'png.wav'), (e) => e.status === 415, 'a picture named as a sound is not served as one');
+});
+
+test('files: requests to the AI kept beside a file, never in it; marked done', async () => {
+    const { mkdtempSync, writeFileSync, readFileSync, rmSync } = await import('node:fs');
+    const { tmpdir } = await import('node:os'); const { join: j } = await import('node:path');
+    const { saveAsk, readAsks } = await import('../server/files.mjs');
+    const root = mkdtempSync(j(tmpdir(), 'asks-')); writeFileSync(j(root, 'a.md'), 'Un.\n');
+    try {
+        const { ask } = await saveAsk(root, 'a.md', { block: 0, quote: 'Un', text: ' plus long ' });
+        assert.equal(ask.text, 'plus long'); assert.equal(ask.done, false);
+        assert.equal(readFileSync(j(root, 'a.md'), 'utf8'), 'Un.\n');
+        assert.deepEqual((await readAsks(root, 'a.md')).asks.map((a) => a.id), [ask.id]);
+        await saveAsk(root, 'a.md', { id: ask.id, done: true });
+        assert.equal((await readAsks(root, 'a.md')).asks[0].done, true);
+        await assert.rejects(saveAsk(root, 'a.md', { block: 0, text: ' ' }), /what the AI should do/);
+        await assert.rejects(saveAsk(root, 'a.md', { id: 'nope', done: true }), /No such request/);
+    } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('files: the listener put in a page is a script that runs (no quote left unescaped in it)', async () => {
+    const { VIEW_LISTENER } = await import('../server/files.mjs');
+    assert.match(VIEW_LISTENER, /^<script>[\s\S]*<\/script>$/);
+    const scripts = VIEW_LISTENER.slice('<script>'.length, -'</script>'.length).split('</script><script>');
+    assert.equal(scripts.length, 2, 'the morph, then the listener');
+    for (const code of scripts) assert.doesNotThrow(() => new Function(code));
+});
+
+test("files: a page's notes kept beside it by block id; they follow a block moved; a new noted block gets an id", async () => {
+    const { mkdtempSync, writeFileSync, readFileSync, rmSync } = await import('node:fs');
+    const { tmpdir } = await import('node:os'); const { join: j } = await import('node:path');
+    const { readBlocks, saveBlocks } = await import('../server/files.mjs');
+    const root = mkdtempSync(j(tmpdir(), 'pnotes-'));
+    const page = `${JSON.stringify({ blocks: [{ id: 'aa', type: 'paragraph', data: { text: 'Un' } }, { id: 'bb', type: 'paragraph', data: { text: 'Deux' } }] }, null, 2)}\n`;
+    writeFileSync(j(root, 'p.json'), page);
+    try {
+        let r = await readBlocks(root, 'p.json');
+        await saveBlocks(root, 'p.json', { version: r.version, list: [{ keep: 0, notes: [{ author: 'Toi', text: 'à voir' }] }, { keep: 1 }] });
+        assert.equal(readFileSync(j(root, 'p.json'), 'utf8'), page, 'the page itself unchanged');
+        assert.deepEqual(JSON.parse(readFileSync(j(root, '.p.json.notes.json'), 'utf8')), { aa: [{ author: 'Toi', text: 'à voir', replies: [] }] });
+        r = await readBlocks(root, 'p.json');
+        assert.equal(r.blocks[0].notes[0].text, 'à voir');
+        await saveBlocks(root, 'p.json', { version: r.version, list: [{ keep: 1 }, { keep: 0 }, { type: 'paragraph', data: { text: 'Trois' }, notes: [{ author: 'Toi', text: 'neuf' }] }] });
+        r = await readBlocks(root, 'p.json');
+        assert.deepEqual(r.blocks.map((b) => b.notes?.[0]?.text ?? null), [null, 'à voir', 'neuf']);
+        assert.match(JSON.parse(readFileSync(j(root, 'p.json'), 'utf8')).blocks[2].id, /^[0-9a-f]{10}$/);
+    } finally { rmSync(root, { recursive: true, force: true }); }
 });

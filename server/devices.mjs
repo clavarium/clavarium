@@ -91,7 +91,10 @@ export class Devices {
     conversationsOf(id) { return this.#grants.of(pairingSubject(id), 'conversation').map((g) => g.name); }
     /* What one pairing may do in one conversation: "x" its terminal, "r" read
        its chat, "w" write there; '' nothing. */
-    rightsOn(id, conversation) { return this.#grants.rightsOf(pairingSubject(id), `conversation:${conversation}`); }
+    rightsOn(id, conversation) { return ['r', 'w', 'x'].filter((l) => this.decide(pairingSubject(id), `conversation:${conversation}`, l)).join(''); }
+    /* THE ONE DECISION (ownership.mjs, decide; main.mjs wires it): a device's own line, letter by letter. */
+    decide = (subject, asset, letter) => this.#grants.can(subject, asset, letter);
+    may(id, asset, letter) { return this.decide(pairingSubject(id), asset, letter); }
     #shown(d) { return { id: d.name, label: d.label, createdAt: d.createdAt, seenAt: d.seenAt ?? null, grants: this.grantsOf(d.name).map(({ asset, rights }) => ({ asset, rights })) }; }
 
     /* ---- operator side ---- */
