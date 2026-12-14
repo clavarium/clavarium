@@ -4311,14 +4311,16 @@
         const signinAt = data.messages.filter((m) => m.from === 'system' && m.event === 'signin-help').map((m) => String(m.at ?? '')).sort().pop() ?? '';
         /* A Tether demande decided (here, from Assets, or by the agent) is marked done in the thread,
            carrying its id: Accept / Refuse are then offered no more on the line that asked. */
-        const settled = new Map(data.messages.filter((m) => m.from === 'system' && m.event === 'tether-done' && m.brief).map((m) => [String(m.brief), m]));
+        const settled = new Map(data.messages.filter((m) => m.from === 'system' && m.event === 'tether-done' && m.brief && !m.re).map((m) => [String(m.brief), m]));
+        /* The mail it sent (14-12): the result line carries the request's id and the mail (`re`); its card's decided line offers it. */
+        const made = new Map(data.messages.filter((m) => m.from === 'system' && m.event === 'tether-done' && m.brief && m.re && typeof m.re === 'object').map((m) => [String(m.brief), m.re]));
         /* Its card (Parley's request, demandes.mjs): decided, it folds to one line -- accepted, refused, or no longer
            waiting (timed out, taken back by the agent, stopped); where this screen may not decide, no buttons. */
         const requestOf = (m) => {
             const r = m.request;
             const id = /^allow:(.+)$/.exec(String(r.yes?.id ?? ''))?.[1] ?? '';
             const done = id ? settled.get(id) : null;
-            if (done) { const o = String(done.outcome ?? ''); return { ...r, state: { decision: o === 'yes' || o === 'always' ? 'yes' : o === 'no' ? 'no' : 'ended', at: String(done.at ?? ''), ...(r.kind === 'lease' && done.text ? { text: done.text } : {}) /* a said line ({ k, v, t }): Parley words it */ } }; }
+            if (done) { const o = String(done.outcome ?? ''); return { ...r, state: { decision: o === 'yes' || o === 'always' ? 'yes' : o === 'no' ? 'no' : 'ended', at: String(done.at ?? ''), ...(r.kind === 'lease' && done.text ? { text: done.text } : {}) /* a said line ({ k, v, t }): Parley words it */, ...(made.has(id) ? { re: made.get(id) } : {}) } }; }
             if (!may(String(r.yes?.id ?? ''))) { const { yes: _y, no: _n, others: _o, ...shown } = r; return shown; }
             return r;
         };
