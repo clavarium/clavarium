@@ -1,0 +1,118 @@
+/* "MÉSANGE" STARTS DICTATION, the pure half: the voice box's own rule (clavarium-gambeli main/mww.cc), and when
+   the page listens for the word. The detector itself (the box's front end and model, in WebAssembly) is in
+   web/wake/, built by tools/wake-wasm; voice.js gives it the microphone. Nothing is sent anywhere: the word is
+   heard in the page, and only the dictation it starts sends what follows. */
+export const WINDOW = 5;                          /* the mean of the last 5 model outputs... */
+export const CUTOFF = Math.trunc(0.9 * 255);     /* ...over 0.90 (229 of 255), as the box: main/wake.json */
+export const START_MUTE = WINDOW * 10;           /* nothing heard in its first second (30 ms a call) */
+export const RESET_MUTE = WINDOW * 4;            /* after a fresh start */
+export const AGAIN_MUTE = WINDOW * 3;            /* not twice for one word */
+
+/* The box's infer(): fed each model output (0-255), true when the word is heard. */
+export class Decision {
+    constructor({ mute = START_MUTE } = {}) { this.recent = new Array(WINDOW).fill(0); this.last = 0; this.ignore = -mute; }
+    reset(mute = RESET_MUTE) { this.recent.fill(0); this.last = 0; this.ignore = -mute; }
+    hear(output) {
+        this.last = (this.last + 1) % WINDOW;
+        this.recent[this.last] = Number.isFinite(output) ? Math.min(255, Math.max(0, output)) : 0;
+        if (this.ignore < 0) { this.ignore++; return false; }
+        const sum = this.recent.reduce((a, b) => a + b, 0);
+        if (sum <= CUTOFF * WINDOW) return false;
+        this.recent.fill(0);
+        this.ignore = -AGAIN_MUTE;
+        return true;
+    }
+}
+
+/* When the page listens: the option on, the page in sight, no dictation running, none just asked for. */
+export function wakeState({ on = false, visible = false, dictating = false, woken = false } = {}) {
+    if (!on) return 'off';
+    return visible && !dictating && !woken ? 'listen' : 'pause';
+}
+
+/* Samples in [-1, 1] -> 16-bit, what the box's front end takes. */
+export function toPcm16(samples) {
+    const out = new Int16Array(samples.length);
+    for (let i = 0; i < samples.length; i++) { const v = Math.max(-1, Math.min(1, samples[i] || 0)); out[i] = v < 0 ? v * 0x8000 : v * 0x7fff; }
+    return out;
+}
+
+/* THE DETECTOR OVER WASM: `module` is what mww.js makes (createMww), `model` the bytes of wake.tflite.
+   feed(int16) -> the model outputs (0-255) of that stretch. */
+export function detector(module, model) {
+    const M = module;
+    const at = M._malloc(model.length); M.HEAPU8.set(model, at);
+    const stride = M._mww_init(at, model.length);
+    if (!(stride > 0)) throw new Error(`The wake word model did not start (${stride}).`);
+    let room = 0; let buf = 0;
+    return {
+        stride,
+        reset() { M._mww_reset(); },
+        feed(pcm) {
+            if (pcm.length > room) { if (buf) M._free(buf); room = pcm.length; buf = M._malloc(room * 2); }
+            M.HEAP16.set(pcm, buf >> 1);
+            const n = M._mww_feed(buf, pcm.length);
+            if (n < 0) throw new Error(`The wake word detector failed (${n}).`);
+            const p = M._mww_probs();
+            return Array.from(M.HEAPU8.subarray(p, p + n));
+        },
+    };
+}
+
+/* THE PAGE'S LISTENER, its parts given: `load()` -> a detector (wasm and model fetched only then), `open(onSamples)`
+   -> a function that closes the microphone, `onWake()` -> true when a dictation was started, `onFail(kind, error)`
+   ('mic' or 'load'): the option is to be turned off. `set({ on, visible, dictating })` as they change. */
+export class WakeListener {
+    constructor({ load, open, onWake = () => false, onFail = () => {} }) {
+        this.load = load; this.open = open; this.onWake = onWake; this.onFail = onFail;
+        this.on = false; this.visible = false; this.dictating = false; this.woken = false;
+        this.engine = null; this.close = null; this.decision = new Decision();
+        this.running = null; this.again = false;
+    }
+    get state() { return wakeState(this); }
+    get listening() { return this.close !== null; }
+    set(change = {}) {
+        for (const k of ['on', 'visible', 'dictating']) if (k in change) this[k] = Boolean(change[k]);
+        if (this.dictating) this.woken = false;
+        return this.apply();
+    }
+    /* One at a time: a change made while the microphone opens is applied once it is open. */
+    apply() {
+        if (this.running) { this.again = true; return this.running; }
+        this.running = (async () => {
+            do { this.again = false; await this.step(); } while (this.again);
+        })().finally(() => { this.running = null; });
+        return this.running;
+    }
+    async step() {
+        if (this.state !== 'listen') { this.stop(); return; }
+        if (this.close) return;
+        try { this.engine ??= await this.load(); }
+        catch (error) { this.on = false; this.onFail('load', error); return; }
+        if (this.state !== 'listen') return;
+        let close;
+        try { close = await this.open((samples) => this.hear(samples)); }
+        catch (error) { this.on = false; this.onFail('mic', error); return; }
+        if (this.state !== 'listen') { try { close(); } catch { /* closed */ } return; }
+        this.engine.reset(); this.decision = new Decision();
+        this.close = close;
+    }
+    stop() { const c = this.close; this.close = null; if (c) { try { c(); } catch { /* closed already */ } } }
+    /* A block of samples from the microphone, in [-1, 1]. */
+    hear(samples) {
+        if (!this.close || !this.engine) return false;
+        let outputs;
+        try { outputs = this.engine.feed(toPcm16(samples)); }
+        catch (error) { this.stop(); this.on = false; this.onFail('load', error); return false; }
+        for (const o of outputs) {
+            if (!this.decision.hear(o)) continue;
+            this.woken = true; this.stop();
+            let started = false;
+            try { started = this.onWake() === true; } catch { started = false; }
+            if (this.dictating) started = true;
+            if (!started) { this.woken = false; void this.apply(); }
+            return true;
+        }
+        return false;
+    }
+}

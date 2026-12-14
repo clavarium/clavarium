@@ -72,6 +72,9 @@ export const SETTINGS_WORDS_FR = {
     /* The Access page (#506): People, Conversations, Assets by owner; a touched one lights its links, and why. */
     'set-ab-search': 'Chercher', 'set-ab-owner': 'Propriétaire', 'set-ab-all': 'Tous', 'set-ab-admins': 'Les administrateurs',
     'set-ab-own-admins': 'Aux administrateurs', 'set-ab-own': 'À {name}', 'set-ab-owned-by': 'propriétaire : {name}',
+    /* The wake word, this device's (Settings > This device > Voice). */
+    'set-ch-s-voice': 'Voix', 'set-wake': 'Lancer la dictée en disant Mésange', 'set-wake-hint': 'Cet appareil seulement',
+    'set-wake-no-mic': 'Micro refusé : Mésange coupé', 'set-wake-failed': 'Mésange indisponible ici : coupé',
     /* A language per account (#515). */
     'set-lang-server': 'Comme le serveur', 'set-lang-this-device': 'Comme cet appareil', 'set-lang-mine': 'Langue de ma page', 'set-lang-mine-hint': 'Pour ce compte, sur chaque appareil',
     /* The plain screen of a conversation (#510). */

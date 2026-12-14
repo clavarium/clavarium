@@ -1,0 +1,176 @@
+/* "MÉSANGE" STARTS DICTATION (web/wake-core.js): the box's own rule (the mean of the last 5 outputs over 0.90),
+   when the page listens (option, sight, dictation), that the option off loads nothing, and the detector itself --
+   the box's front end and model in WebAssembly (web/wake/) -- on two clips, one saying the word. */
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { Decision, wakeState, toPcm16, detector, WakeListener, CUTOFF, WINDOW, START_MUTE, AGAIN_MUTE } from '../web/wake-core.js';
+
+const file = (path) => new URL(path, import.meta.url);
+
+test('the rule is the box\'s: the mean of the last 5 over 0.90 (229 of 255), once per word', () => {
+    assert.equal(CUTOFF, 229); assert.equal(WINDOW, 5);
+    const d = new Decision({ mute: 0 });
+    for (let i = 0; i < 5; i++) assert.equal(d.hear(229), false, 'exactly at the bar is not over it');
+    const e = new Decision({ mute: 0 });
+    assert.deepEqual([255, 255, 255, 255].map((v) => e.hear(v)), [false, false, false, false], 'the mean of 5, not one high output');
+    assert.equal(e.hear(200), true, '255 * 4 + 200 > 229 * 5');
+    /* Heard: not again for the same word. */
+    for (let i = 0; i < AGAIN_MUTE; i++) assert.equal(e.hear(255), false);
+    let again = false; for (let i = 0; i < 5; i++) again = e.hear(255) || again;
+    assert.equal(again, true, 'a word after that is heard');
+    const f = new Decision({ mute: 0 });
+    assert.deepEqual([255, 255, 0, 255, 255, 255, 255, 255].map((v) => f.hear(v)), [false, false, false, false, false, false, false, true], 'one low output among the 5 holds it under');
+});
+
+test('nothing is heard in the first second, nor right after a reset', () => {
+    const d = new Decision();
+    let heard = false; for (let i = 0; i < START_MUTE; i++) heard = d.hear(255) || heard;
+    assert.equal(heard, false);
+    assert.equal(d.hear(255), true);
+    d.reset(); assert.equal(d.hear(255), false);
+});
+
+test('the page listens only with the option on, in sight, and no dictation running or just asked for', () => {
+    assert.equal(wakeState({}), 'off');
+    assert.equal(wakeState({ on: false, visible: true }), 'off');
+    assert.equal(wakeState({ on: true, visible: true }), 'listen');
+    assert.equal(wakeState({ on: true, visible: false }), 'pause');
+    assert.equal(wakeState({ on: true, visible: true, dictating: true }), 'pause');
+    assert.equal(wakeState({ on: true, visible: true, woken: true }), 'pause');
+});
+
+test('samples become 16-bit as the box\'s front end takes them', () => {
+    assert.deepEqual([...toPcm16(Float32Array.from([0, 1, -1, 2, -2, 0.5]))], [0, 32767, -32768, 32767, -32768, 16383]);
+});
+
+/* A listener with fake parts: what was loaded, what microphone is open, and a word heard on demand. */
+function fake({ refuse = false, broken = false, started = true } = {}) {
+    const seen = { loads: 0, opens: 0, closes: 0, wakes: 0, fails: [], feed: null, out: 0 };
+    const listener = new WakeListener({
+        load: async () => { seen.loads++; if (broken) throw new Error('no wasm'); return { reset() {}, feed: (pcm) => new Array(Math.max(1, Math.floor(pcm.length / 480))).fill(seen.out) }; },
+        open: async (onSamples) => { seen.opens++; if (refuse) throw new Error('NotAllowedError'); seen.feed = onSamples; return () => { seen.closes++; seen.feed = null; }; },
+        onWake: () => { seen.wakes++; if (started) listener.set({ dictating: true }); return started; },
+        onFail: (kind) => seen.fails.push(kind),
+    });
+    /* One second and a half of the word, in blocks of 512: past the first second's mute. */
+    seen.say = () => { seen.out = 255; for (let i = 0; i < 60 && seen.feed; i++) seen.feed(new Float32Array(512)); seen.out = 0; };
+    return { listener, seen };
+}
+
+test('the option off loads nothing and opens no microphone, in sight or not', async () => {
+    const { listener, seen } = fake();
+    await listener.set({ visible: true });
+    await listener.set({ dictating: true }); await listener.set({ dictating: false });
+    await listener.set({ visible: false }); await listener.set({ visible: true });
+    assert.deepEqual([seen.loads, seen.opens], [0, 0]);
+    assert.equal(listener.listening, false);
+});
+
+test('on and in sight it listens; hidden it stops, back in sight it listens again (loaded once)', async () => {
+    const { listener, seen } = fake();
+    await listener.set({ on: true, visible: false });
+    assert.deepEqual([seen.loads, seen.opens], [0, 0], 'out of sight: nothing yet');
+    await listener.set({ visible: true });
+    assert.equal(listener.listening, true); assert.deepEqual([seen.loads, seen.opens], [1, 1]);
+    await listener.set({ visible: false });
+    assert.equal(listener.listening, false); assert.equal(seen.closes, 1);
+    await listener.set({ visible: true });
+    assert.equal(listener.listening, true); assert.deepEqual([seen.loads, seen.opens], [1, 2]);
+    await listener.set({ on: false });
+    assert.equal(listener.listening, false); assert.equal(seen.closes, 2);
+});
+
+test('the word starts a dictation, the microphone pauses meanwhile, and listening resumes after it', async () => {
+    const { listener, seen } = fake();
+    await listener.set({ on: true, visible: true });
+    seen.say();
+    assert.equal(seen.wakes, 1, 'heard once');
+    assert.equal(listener.listening, false, 'paused while it dictates');
+    await listener.running;
+    assert.equal(listener.listening, false);
+    await listener.set({ dictating: false });
+    assert.equal(listener.listening, true, 'back to listening');
+    assert.equal(seen.opens, 2);
+});
+
+test('a dictation started by hand pauses it too', async () => {
+    const { listener } = fake();
+    await listener.set({ on: true, visible: true });
+    await listener.set({ dictating: true });
+    assert.equal(listener.listening, false);
+    await listener.set({ dictating: false });
+    assert.equal(listener.listening, true);
+});
+
+test('heard where no dictation can start: it listens again at once', async () => {
+    const { listener, seen } = fake({ started: false });
+    await listener.set({ on: true, visible: true });
+    seen.say();
+    await listener.running;
+    assert.equal(seen.wakes, 1); assert.equal(listener.listening, true);
+});
+
+test('a refused microphone, or a detector that does not load, turns the option off', async () => {
+    const mic = fake({ refuse: true });
+    await mic.listener.set({ on: true, visible: true });
+    assert.deepEqual(mic.seen.fails, ['mic']); assert.equal(mic.listener.on, false); assert.equal(mic.listener.state, 'off');
+    const wasm = fake({ broken: true });
+    await wasm.listener.set({ on: true, visible: true });
+    assert.deepEqual(wasm.seen.fails, ['load']); assert.equal(wasm.seen.opens, 0, 'no microphone for a detector that is not there');
+});
+
+/* The real detector, in Node: the wasm given as bytes (mww.js is built for the web, it fetches it there). */
+async function realDetector() {
+    const { default: createMww } = await import('../web/wake/mww.js');
+    const module = await createMww({ wasmBinary: readFileSync(file('../web/wake/mww.wasm')) });
+    return detector(module, new Uint8Array(readFileSync(file('../web/wake/wake.tflite'))));
+}
+const clip = (name) => new Int16Array(Uint8Array.from(readFileSync(file(`fixtures/wake/${name}`))).buffer);
+function heard(engine, pcm) {
+    engine.reset(); const d = new Decision({ mute: 0 }); let hit = false; let best = 0; const recent = [];
+    for (let at = 0; at + 320 <= pcm.length; at += 320) for (const o of engine.feed(pcm.subarray(at, at + 320))) {
+        recent.push(o); if (recent.length > WINDOW) recent.shift();
+        best = Math.max(best, recent.reduce((a, b) => a + b, 0) / WINDOW / 255);
+        hit = d.hear(o) || hit;
+    }
+    return { hit, best };
+}
+
+test('the box\'s detector in WebAssembly hears "Mésange", and not a phrase without it', async () => {
+    const engine = await realDetector();
+    assert.equal(engine.stride, 3);
+    const word = heard(engine, clip('mesange.raw'));
+    assert.equal(word.hit, true, `best mean ${word.best}`);
+    const phrase = heard(engine, clip('phrase.raw'));
+    assert.equal(phrase.hit, false, `best mean ${phrase.best}`);
+    assert.ok(phrase.best < 0.5, `best mean ${phrase.best}`);
+});
+
+test('through the page\'s listener: a second of quiet, then the word, from float blocks of 512', async () => {
+    const engine = await realDetector();
+    let feed = null; let wakes = 0;
+    const listener = new WakeListener({ load: async () => engine, open: async (f) => { feed = f; return () => { feed = null; }; }, onWake: () => { wakes++; return false; } });
+    await listener.set({ on: true, visible: true });
+    const word = clip('mesange.raw');
+    const all = new Float32Array(24_000 + word.length + 8_000);
+    for (let i = 0; i < word.length; i++) all[24_000 + i] = word[i] / 32768;
+    for (let at = 0; at + 512 <= all.length && feed; at += 512) feed(all.subarray(at, at + 512));
+    assert.equal(wakes, 1);
+});
+
+test('the page asks for the detector only once it is turned on: never in a static import, never in the page', () => {
+    const voice = readFileSync(file('../web/voice.js'), 'utf8');
+    assert.doesNotMatch(voice, /^import .*wake\/mww/m);
+    assert.match(voice, /await import\('\.\/wake\/mww\.js'\)/);
+    for (const page of ['index.html', 'device.html']) assert.doesNotMatch(readFileSync(file(`../web/${page}`), 'utf8'), /mww|wake\.tflite/, page);
+    assert.match(readFileSync(file('../web/index.html'), 'utf8'), /<input type="checkbox" id="wake-on">/, 'a checkbox, not checked at first');
+});
+
+test('the server serves the detector, its model, and lets the page compile WebAssembly (and nothing else new)', async () => {
+    const { FILES, MAINTENANCE_HEADERS } = await import('../server/main.mjs');
+    assert.deepEqual(FILES['/wake/mww.wasm'], ['web/wake/mww.wasm', 'application/wasm']);
+    for (const p of ['/wake-core.js', '/wake/mww.js', '/wake/wake.tflite']) assert.ok(FILES[p], p);
+    assert.doesNotMatch(MAINTENANCE_HEADERS['content-security-policy'], /wasm-unsafe-eval/, 'the maintenance page keeps its one script');
+    assert.doesNotMatch(MAINTENANCE_HEADERS['content-security-policy'], /'unsafe-eval'/);
+});
