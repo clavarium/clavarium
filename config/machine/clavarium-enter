@@ -52,7 +52,10 @@ exec unshare --mount --propagation private -- sh -c '
     # The processes of the others hidden (a procfs of its own, Linux 5.8+): only its own are seen.
     mount -t proc -o hidepid=invisible proc /proc 2>/dev/null || true
     cd "/home/$user" 2>/dev/null || cd /
-    set -- setpriv --reuid="$user" --regid="$user" --init-groups --reset-env -- env HOME="/home/$user" USER="$user" LOGNAME="$user" SHELL=/bin/bash PATH=/usr/local/bin:/usr/bin:/bin "$@"
+    # Its environment emptied (--reset-env): the locale given back, UTF-8, as in a machine of its own -- without it its
+    # terminal (tmux) is told the client is not UTF-8 and shows every accent and sign as "_" (14-12). A tool that updates
+    # itself (Claude Code) is told not to: its user may not replace what all the conversations here use; Clavarium does it.
+    set -- setpriv --reuid="$user" --regid="$user" --init-groups --reset-env -- env HOME="/home/$user" USER="$user" LOGNAME="$user" SHELL=/bin/bash PATH=/usr/local/bin:/usr/bin:/bin LANG=C.UTF-8 DISABLE_AUTOUPDATER=1 "$@"
     if [ -n "$mem$procs" ] && command -v systemd-run >/dev/null 2>&1; then
         exec systemd-run --quiet --scope --slice="clavarium-$user" ${mem:+-p MemoryMax=${mem}M} ${procs:+-p TasksMax=$procs} -- "$@"
     fi
