@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, rmSync, appendFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { Tethers, endedLine, resultLine } from '../server/tethers.mjs';
+import { Tethers, endedLine, resultLine, sentRe } from '../server/tethers.mjs';
 
 /* ACCEPTED IS NOT DONE (05-11): a call the owner accepts is said "being done" at the decision, then
    "Done" or "Failed -- why" once Tether journals the act -- never "handled" before the act. */
@@ -62,4 +62,35 @@ test('how a call ended, and its result, as words of the screen with their Englis
     assert.deepEqual(endedLine('mail.send', 'stopped'), { k: 'line-stopped', v: { verb: 'mail.send' }, t: 'Stopped: mail.send' });
     assert.deepEqual(endedLine('mail.send', ''), { k: 'line-handled', v: { verb: 'mail.send' }, t: 'Request handled: mail.send' });
     assert.deepEqual(resultLine('mail.send', ''), { k: 'line-failed-plain', v: { verb: 'mail.send' }, t: 'Failed: mail.send' });
+});
+
+/* THE MAIL SENT (14-12): the reference Tether journals with a mail it sent rides on the "Done" line as a chip
+   (Parley's `re`) that opens it; a failure, a draft (no reference), another verb: none. */
+test('a mail sent: its "Done" line carries the mail to open', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'clv-tsent-'));
+    try {
+        let listen = () => {}; let waiting = [];
+        const store = { target: () => ({ grants: {} }), putTarget() {} };
+        const make = () => ({ store, onChange: (fn) => { listen = fn; }, approvals: () => waiting, jobs: () => [] });
+        const tethers = new Tethers({ dataDir: dir, resources: { workFolder: () => dir }, conversations: () => ['alpha'], secrets: {}, make });
+        const said = [];
+        tethers.announce = (name, e) => said.push({ name, ...e });
+        const agent = { id: 'conversation:alpha' }; const target = { id: 'box', title: 'Box' };
+        const send = (id, verb, line) => {
+            waiting = [{ id, verb, agent, target, detail: 'bob@example.com' }]; listen({});
+            waiting = []; listen({ approvals: { op: 'end', id, decision: 'yes' } });
+            listen({ journal: { agent, target, verb, decision: 'yes', request: id, ...line } });
+            return said.at(-1);
+        };
+        const done = send('q1', 'mail.reply', { ok: true, ref: 'mail:box/m1%40example.com' });
+        assert.equal(done.text.k, 'line-done');
+        assert.deepEqual(done.re, { ref: 'mail:box/m1%40example.com', label: { k: 'line-open-mail', t: 'Open the mail' } });
+        assert.equal(done.brief, 'q1', 'the request it closes: its card shows the same chip');
+        assert.equal(send('q2', 'mail.send', { ok: true }).re, undefined, 'no reference (a draft, an older Tether): no chip');
+        assert.equal(send('q3', 'mail.send', { ok: false, error: 'refused', ref: 'mail:box/m2%40example.com' }).re, undefined, 'failed: nothing to open');
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+    assert.equal(sentRe('mail.forward', 'mail:box/x%40y')?.ref, 'mail:box/x%40y');
+    assert.equal(sentRe('mail.move', 'mail:box/x%40y'), null);
+    assert.equal(sentRe('mail.send', 'https://example.com'), null);
+    assert.equal(sentRe('mail.send', 'mail:box/a b'), null);
 });

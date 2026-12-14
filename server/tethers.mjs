@@ -109,6 +109,17 @@ export function noticeRe(kind, targetId, messageId, text) {
     return { ref, label: subject || { k: 'req-a-message', t: 'a message' }, lead: { k: 'line-re-sent', t: 'the mail sent' } };
 }
 
+/* THE MAIL SENT (14-12, the owner: "the button to the sent email" on the line that says it was sent): Tether journals
+   the reference of a mail it sent (`ref`, mail:TARGET/ID, 0.1.5 on); the line carries it as a chip (Parley's `re`)
+   that opens it in the mail viewer, and the request's id (`brief`), so the page puts the same chip on its card's
+   decided line (app.js machineLines, Parley's `state.re`) -- the one the simple view shows. A draft or a send for later gives none: nothing to open yet. */
+const SENDS = new Set(['mail.send', 'mail.reply', 'mail.forward']);
+export function sentRe(verb, ref) {
+    const r = typeof ref === 'string' ? ref.trim() : '';
+    if (!SENDS.has(verb) || !r.startsWith('mail:') || r.length > 2000 || /\s/.test(r)) return null;
+    return { ref: r, label: { k: 'line-open-mail', t: 'Open the mail' } };
+}
+
 export class Tethers {
     #keeper; #resources; #conversations; #secrets; #dockets; #timers = []; #changes = 0; #seen = new Map(); #offered; #noticed; #ended = new Map(); #granted = new Map(); #acting = []; #resumed = false;
     /* Set by the server (main.mjs): whether a conversation is asleep or stopped -- its autonomy ends then. */
@@ -229,7 +240,8 @@ export class Tethers {
         const [call] = this.#acting.splice(i, 1);
         const failed = l.ok === false;
         const text = resultLine(call.verb, failed ? (l.error ?? '') : undefined);
-        try { this.announce(call.name, { kind: 'tether-done', text, topic: TOPIC_REQUEST, ...(failed ? { tone: 'bad', level: 'needs-you' } : {}) }); } catch { /* its chat is off */ }
+        const re = failed ? null : sentRe(call.verb, l.ref);
+        try { this.announce(call.name, { kind: 'tether-done', text, topic: TOPIC_REQUEST, ...(failed ? { tone: 'bad', level: 'needs-you' } : {}), ...(re ? { re, brief: call.id } : {}) }); } catch { /* its chat is off */ }
     }
 
     /* A NOTICE (Tether calls `notify`): said once in the thread of the conversation whose agent did it,
