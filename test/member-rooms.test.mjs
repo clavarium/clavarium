@@ -86,7 +86,7 @@ test('a file attached in its room: the same bytes as the administrator\'s; refus
     assert.equal((await b.as(KID, `/api/rooms/${hall.id}/talk/file?name=x.txt`, { body: 'x', type: 'application/octet-stream' })).status, 403);
 });
 
-test('what an AI of its room showed there: opened by one who reads the room, as its page offers it', { todo: 'bug: GET /api/rooms/<id>/shown is not in the members\' table -- a member reading a room gets 403 on a picture or file an AI showed there, which its page draws and opens' }, async (t) => {
+test('what an AI of its room showed there: opened by one who reads the room, as its page offers it; refused to one who does not', async (t) => {
     const b = await bench(t);
     const hall = await b.room('Hall', ['family']);
     await b.share('room', hall.id, KID, 'read');
@@ -94,6 +94,9 @@ test('what an AI of its room showed there: opened by one who reads the room, as 
     const r = await b.as(KID, `/api/rooms/${hall.id}/shown?o=${o}`);
     /* Nothing shown under that name: the administrator's answer (not found), never a refusal of the route. */
     assert.equal(r.status, (await b.as(OWNER, `/api/rooms/${hall.id}/shown?o=${o}`)).status, await r.clone().text());
+    /* A room it was not given: refused, before anything is looked for. */
+    const other = await b.room('Study', ['family']);
+    assert.equal((await b.as(KID, `/api/rooms/${other.id}/shown?o=${o}`)).status, 403);
 });
 
 test('dictation: whether it is there, the administrator\'s answer; a phrase where it may write, answered as the administrator\'s; refused elsewhere', async (t) => {

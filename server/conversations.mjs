@@ -62,6 +62,8 @@ export const WORK_MAX_MB = 262144;
 /* Repairs made once on machines built before they were part of the recipe
    (see tools.mjs, "npm-writable"): the number goes up when one is added. */
 export const FIXES = 1;
+/* A shared machine's tool installed again by Clavarium (its conversations may not): at most this often. */
+export const SHARED_REFRESH_MS = 24 * 3600_000;
 /* A machine the VM manager is starting already is waited for this long. */
 export const STARTING_MS = 180_000;
 /* A machine just started is asked to answer for this long before a terminal is opened into it. */
@@ -708,6 +710,10 @@ export class Conversations {
         /* A machine built before a repair was part of the recipe gets it
            once, beside the opening, not in its way. */
         if ((c.fixed ?? 0) < FIXES && tool.fixups.length > 0) void this.#fixup(name, tool);
+        /* A SHARED MACHINE'S TOOL KEPT UP TO DATE (14-12, its owner's choice): its conversations run as their own users,
+           who may not replace what all of them use (their door turns the tool's own updater off); Clavarium installs
+           it again itself, as root, beside an opening, at most once a day per machine. */
+        if (c.sharedMachine) void this.#refreshShared(name, c.sharedMachine, tool);
         /* Its launcher, in /tools: repaired if missing; not there, the tool does not start. */
         if (tool.launch) {
             const why = await this.launcherReady(name, tool.launch).catch((error) => error.message || 'not there');
@@ -1688,6 +1694,18 @@ export class Conversations {
         } catch (error) {
             return back(`${String(error?.message ?? error).replace(/\.?$/, '.')}`);
         } finally { rmSync(dir, { recursive: true, force: true }); }
+    }
+
+    #refreshed = new Map();
+    async #refreshShared(name, machine, tool) {
+        const steps = tool.steps.filter((step) => step.argv[0] === 'sudo');
+        const key = `${machine}:${tool.id}`;
+        if (steps.length === 0 || Date.now() - (this.#refreshed.get(key) ?? 0) < SHARED_REFRESH_MS) return;
+        this.#refreshed.set(key, Date.now());
+        for (const step of steps) {
+            const r = await this.#vms.exec(name, step.argv, { input: step.input, timeoutMs: STEP_MS }).catch(() => ({ code: 1 }));
+            if (r.code !== 0) { this.#refreshed.delete(key); return; }
+        }
     }
 
     async #fixup(name, tool) {

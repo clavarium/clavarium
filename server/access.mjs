@@ -107,6 +107,9 @@ export const MEMBER_ROUTES = Object.freeze([
     ['GET', /^\/api\/rooms$/, () => []],
     ['GET', new RegExp(`^/api/rooms/${UUID}/talk$`), (h) => [{ asset: `room:${h[1]}`, letter: 'r' }]],
     ['GET', new RegExp(`^/api/rooms/${UUID}/file$`), (h) => [{ asset: `room:${h[1]}`, letter: 'r' }]],
+    /* What an AI of the room showed or cited there (#member rooms, 14-12): read by whoever reads the room, as its page offers it;
+       the file itself is read with that AI's conversation's rights, and only when it was shown in this room (rooms.shownFile). */
+    ['GET', new RegExp(`^/api/rooms/${UUID}/shown$`), (h) => [{ asset: `room:${h[1]}`, letter: 'r' }]],
     ['POST', new RegExp(`^/api/rooms/${UUID}/talk$`), (h, b, ctx) => [{ asset: `room:${h[1]}`, letter: 'w' }, ...ctx.roomAIs(h[1], b?.to).map((c) => ({ asset: conv(c), letter: 'w' }))], true],
     /* TETHER ACCESSES AND VOICE BOXES (#431, the owner's word): the same screens, filtered -- the accesses it may use
        or owns, given to a conversation (a link: the access used, w on the conversation; taken back, w on it), removed
