@@ -2611,6 +2611,7 @@
         if (DEVICE && !pairing) return;          /* asked again by start(), once there is a pairing to ask with */
         voiceOn = window.clavariumVoice ? await window.clavariumVoice.available() : false;
         $('mic').hidden = $('auto').hidden = !voiceOn;
+        paintWake();
         keysForChat();
         if (thread) thread.voice = chatVoice();
         /* A room's chat too (#515): opened before the answer came, it gets its microphone now. */
@@ -2619,6 +2620,32 @@
     /* The chat alone: no row of keys at all; its dictation is the chat's own button. */
     function keysForChat() { if (noTerminal()) $('keys').hidden = true; }
     window.addEventListener('clavarium-voice-ready', () => { void offerVoice(); });
+    /* THE WAKE WORD (#wake-on, Settings > This device): "Mésange" starts a dictation as its button does -- the chat's
+       when the chat is in sight, else the terminal's. This browser's own choice (localStorage), off at first; nothing
+       is loaded while it is off (voice.js, wake-core.js). */
+    const WAKE = 'clavarium-wake';
+    let wake = null;
+    const wakeWanted = () => { try { return localStorage.getItem(WAKE) === 'on'; } catch { return false; } };
+    const shownMic = () => [...document.querySelectorAll('.parley-mic'), $('mic')].find((b) => b && !b.hidden && b.getClientRects().length > 0 && b.getAttribute('aria-pressed') !== 'true');
+    function paintWake() {
+        const box = document.getElementById('wake-on'); if (!box) return;
+        $('settings-ch-wake').hidden = !voiceOn;
+        box.checked = voiceOn && wakeWanted();
+        if (!voiceOn || !window.clavariumVoice?.wakeWord) { wake?.set(false); return; }
+        wake ??= window.clavariumVoice.wakeWord({
+            onWake: () => { const b = shownMic(); if (!b) return false; b.click(); return true; },
+            onFail: (kind) => {
+                try { localStorage.removeItem(WAKE); } catch { /* a private window */ }
+                box.checked = false;
+                flash(kind === 'mic' ? uiSaid('set-wake-no-mic', 'Microphone refused: wake word off') : uiSaid('set-wake-failed', 'Wake word unavailable here: turned off'), undefined, 6000);
+            },
+        });
+        void wake.set(box.checked);
+    }
+    document.getElementById('wake-on')?.addEventListener('change', (event) => {
+        try { if (event.target.checked) localStorage.setItem(WAKE, 'on'); else localStorage.removeItem(WAKE); } catch { /* this page only */ }
+        paintWake();
+    });
     /* The icons came after the files were drawn: drawn again with them. */
     window.addEventListener('clavarium-icons-ready', () => { if (document.querySelector('.icon:not([data-drawn])')) void paintFiles({ keep: true }).catch(() => {}); });
     void offerVoice();
@@ -9350,7 +9377,7 @@
        the order of the others unchanged. While a search is typed, every group is searched and shown (CSS). */
     /* A MEMBER'S SETTINGS (#431): only what concerns it -- this screen of its own (theme, text, sounds); the
        server's chapters are the administrators' (and refused to it by the server anyway). */
-    const MEMBER_CHAPTERS = new Set(['settings-ch-screen']);
+    const MEMBER_CHAPTERS = new Set(['settings-ch-screen', 'settings-ch-wake']);
     /* THE LANGUAGE OF ONE'S PAGE (#515): a choice of the account, kept by the server -- the server's when none. */
     function langPick(value, aria) {
         const sel = el('select'); sel.setAttribute('aria-label', aria);

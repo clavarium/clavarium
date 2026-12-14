@@ -125,6 +125,11 @@ export const FILES = {
     '/manifest.webmanifest': ['web/manifest.webmanifest', 'application/manifest+json'],
     '/sw.js': ['web/sw.js', 'text/javascript; charset=utf-8'],
     '/voice-core.js': ['web/voice-core.js', 'text/javascript; charset=utf-8'],
+    /* The wake word (Settings > This device): its rule, and the box's detector in WebAssembly, asked for only once turned on. */
+    '/wake-core.js': ['web/wake-core.js', 'text/javascript; charset=utf-8'],
+    '/wake/mww.js': ['web/wake/mww.js', 'text/javascript; charset=utf-8'],
+    '/wake/mww.wasm': ['web/wake/mww.wasm', 'application/wasm'],
+    '/wake/wake.tflite': ['web/wake/wake.tflite', 'application/octet-stream'],
     '/icons.js': ['web/icons.js', 'text/javascript; charset=utf-8'],
     '/links.js': ['web/links.js', 'text/javascript; charset=utf-8'],
     '/accessboard.js': ['web/accessboard.js', 'text/javascript; charset=utf-8'],
@@ -193,7 +198,8 @@ const memberPage = () => readFileSync(`${ROOT}web/device.html`, 'utf8').replace(
 
 /* Nothing loads from anywhere else, and nothing may frame the page. */
 const HEADERS = {
-    'content-security-policy': "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+    /* WebAssembly may be compiled (the wake word's detector); script itself still only from here, never eval. */
+    'content-security-policy': "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
     'x-content-type-options': 'nosniff',
     'referrer-policy': 'no-referrer',
     'cache-control': 'no-store',
@@ -203,7 +209,7 @@ const HEADERS = {
 export const MAINTENANCE_HEADERS = (() => {
     const script = /<script>([\s\S]*?)<\/script>/.exec(readFileSync(ROOT + MAINTENANCE, 'utf8'))?.[1] ?? '';
     const hash = createHash('sha256').update(script).digest('base64');
-    return { ...HEADERS, 'content-security-policy': HEADERS['content-security-policy'].replace("default-src 'self';", `default-src 'self'; script-src 'sha256-${hash}';`) };
+    return { ...HEADERS, 'content-security-policy': HEADERS['content-security-policy'].replace("script-src 'self' 'wasm-unsafe-eval';", `script-src 'sha256-${hash}';`) };
 })();
 
 export function option(argv, name, fallback) {
