@@ -14,6 +14,9 @@
   --bg: #fbfbfa; --bar: #eef0f3; --panel: #ffffff; --line: #c5cdd8; --ink: #17202b; --ink2: #4f5d6d;
   --brass: #c79a3a; --on-brass: #1b1405; --ok: #1f7a5a; --warn: #a3581a; --danger: #b3261e; --wait: #2a74c4; --button: #e6eaef; --brass-ink: #8a5d00;
 }
+/* THE SWITCH is Parley's kit (parley-ui.css, .parley-switch): one look everywhere, given this page's colours
+   (green when yes, the charter). */
+:root { --parley-switch-on: var(--ok); --parley-switch-line: var(--line); --parley-switch-bg: var(--bg); --parley-switch-knob: var(--ink2); --parley-switch-dim: var(--ink2); --parley-switch-focus: var(--brass); }
 * { box-sizing: border-box; }
 /* TEXT IS IN rem: one size at the root (set per device by app.js, as a
    share of the browser's own text size) scales every text of the page. */
@@ -2052,7 +2055,7 @@ button.inline.more-recent { text-decoration: none; }
 .set-row > .set-control > :is(input, select) { width: 16rem; }
 @media (max-width: 560px) { .set-row { grid-template-columns: minmax(0, 1fr); } .set-row > .set-control { justify-content: flex-start; } .set-row > .set-control > :is(input, select) { width: 100%; } }
 /* A row that is one tick box keeps it beside its words, on a phone too. */
-@media (max-width: 560px) { .set-row.set-switch { grid-template-columns: minmax(0, 1fr) auto; } .set-row.set-switch > .set-control > input[type=checkbox] { width: 20px; } }
+@media (max-width: 560px) { .set-row.set-switch { grid-template-columns: minmax(0, 1fr) auto; } .set-row.set-switch > .set-control { justify-content: flex-end; } }
 .action-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
 .action-row > [role=status] { margin-right: auto; }
 /* Dictation's "Try it": five thin bars that follow how loud the microphone is (app.js, tryLevel). */
@@ -2236,7 +2239,6 @@ button.tip-btn:hover, button.tip-btn[aria-expanded="true"] { color: var(--brass-
 .as-detail .set-rows > .action-row, #gitview-keep > .action-row { padding: 10px 16px; }
 .as-detail .set-rows > .hint, #gitview-keep > .hint { padding-top: 8px; padding-bottom: 8px; font-size: .8125rem; }
 #gitview-keep > .hint + .hint { border-top: 0; padding-top: 0; }
-.set-row > .set-control > input[type=checkbox] { width: 20px; height: 20px; accent-color: var(--brass); }
 /* A chapter of a sheet: a head in small capitals, its action on the right. */
 .as-chapter { margin-top: 10px; min-height: 30px; }
 .as-chapter h3 { font-size: .6875rem; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--ink2); }
@@ -3015,10 +3017,6 @@ header.topbar .kit-stack:focus-visible { outline: 2px solid var(--brass); outlin
 .ft-import .ft-h { color: var(--ink2); font-size: .8125rem; }
 .ft-share { display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); color: var(--ink2); font-size: .8125rem; max-width: 36rem; }
 .ft-lbl { flex: 1 1 14rem; min-width: 0; }
-.ft button.ft-sw { position: relative; width: 42px; height: 24px; min-height: 0; padding: 0; border-radius: 999px; background: var(--button); border: 1px solid var(--line); flex: none; }
-.ft-sw::after { content: ""; position: absolute; top: 2px; left: 2px; width: 18px; height: 18px; border-radius: 50%; background: var(--ink2); transition: transform .2s, background .2s; }
-.ft button.ft-sw[aria-checked="true"] { background: var(--brass); border-color: var(--brass); }
-.ft-sw[aria-checked="true"]::after { transform: translateX(18px); background: var(--on-brass); }
 .ft-sent { font: .75rem/1.5 ui-monospace, Menlo, Consolas, monospace; background: var(--bar); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; overflow: auto; max-width: 36rem; margin: 10px 0 0; color: var(--ink2); white-space: pre; }
 .ft-sent-note { color: var(--ink2); font-size: .75rem; margin-top: 6px; }
 /* Home: one banner over the cards. */
@@ -3086,10 +3084,6 @@ header.topbar .kit-stack:focus-visible { outline: 2px solid var(--brass); outlin
 .kit-ic-box { --kit-ic: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='6' y='2.5' width='12' height='19' rx='3'/%3E%3Ccircle cx='12' cy='14.5' r='3.2'/%3E%3C/svg%3E"); }
 .kit-ic-person { --kit-ic: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2'/%3E%3Ccircle cx='12' cy='7' r='4'/%3E%3C/svg%3E"); }
 /* SWITCH: yes / no. */
-button.kit-switch { position: relative; width: 40px; height: 24px; min-height: 0 !important; flex: none; padding: 0; border-radius: 999px; background: var(--bg); }
-button.kit-switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 18px; height: 18px; border-radius: 50%; background: var(--ink2); transition: left .15s, background .15s; }
-button.kit-switch[aria-checked="true"] { border-color: var(--ok); background: color-mix(in srgb, var(--ok) 25%, var(--bg)); }
-button.kit-switch[aria-checked="true"]::after { left: 18px; background: var(--ok); }
 /* SEGMENTED: one of a few, the chosen one pressed. */
 .kit-seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
 .kit-seg > button { border: 0; border-radius: 0; background: transparent; color: var(--ink2); }

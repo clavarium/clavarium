@@ -160,6 +160,8 @@ export const FILES = {
     '/vendor/parley-ui.css': [packageFile(PARLEY, 'ui/parley-ui.css'), 'text/css; charset=utf-8'],
     /* Its icons (Lucide, copied in Parley): the chat's, and this page's own. */
     '/vendor/parley-icons.js': [packageFile(PARLEY, 'ui/parley-icons.js'), 'text/javascript; charset=utf-8'],
+    /* Its kit (the switch...): the chat's pieces, this page's too -- one implementation (web/kit.js gives them on). */
+    '/vendor/parley-kit.js': [packageFile(PARLEY, 'ui/parley-kit.js'), 'text/javascript; charset=utf-8'],
     /* Binder's screen: it draws the lists, this page gives it a place (Lists). */
     '/vendor/binder-ui.js': [packageFile('clavarium-binder', 'ui/binder-ui.js'), 'text/javascript; charset=utf-8'],
     '/vendor/binder-ui.css': [packageFile('clavarium-binder', 'ui/binder-ui.css'), 'text/css; charset=utf-8'],

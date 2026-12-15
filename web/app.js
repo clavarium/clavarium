@@ -26,6 +26,12 @@
     const MEMBER_PAGE = document.documentElement.dataset.role === 'member';
     /* THE KIT (kit.js): the pieces every screen shares -- the state's point, the conversation's card... */
     const KIT = window.clavariumKit;
+    /* THE PAGE'S YES / NO (15-12): each <button data-switch> of the page made the kit's switch in place -- its id, its
+       <label for>, its name kept; `.checked`, `.set(on)` and its `change` event, as a tick box's. `data-inline`: its
+       words written beside it. */
+    for (const b of document.querySelectorAll('button[data-switch]')) {
+        KIT.Switch({ element: b, on: b.getAttribute('aria-checked') === 'true', inline: 'inline' in b.dataset, label: 'inline' in b.dataset ? b.textContent.trim() : (b.getAttribute('aria-label') ?? '') });
+    }
     /* On a paired device, every request names the pairing it speaks for:
        the address is completed once the device has signed in. */
     let API = MEMBER ? '/m/api' : DEVICE ? '/c/api' : '/api';
@@ -2821,17 +2827,6 @@
         catch (error) { $(errorId).textContent = error.message; $(errorId).hidden = false; }
         await refresh();
     };
-    /* A row of mode buttons; `chosen` is pressed; `pick(value)` on another. */
-    function modes(options, chosen, pick, label) {
-        const group = document.createElement('div'); group.className = 'levels'; group.setAttribute('role', 'group'); group.setAttribute('aria-label', label);
-        for (const [value, text] of options) {
-            const b = document.createElement('button'); b.type = 'button'; b.textContent = text; b.dataset.value = value;
-            b.setAttribute('aria-pressed', String(value === chosen));
-            b.addEventListener('click', async () => { if (value === chosen) return; for (const other of group.children) other.disabled = true; b.textContent = '...'; await pick(value); });
-            group.append(b);
-        }
-        return group;
-    }
 
     /* AUTOMATIC SENDING, FOR ONE CONVERSATION AND ONE REPOSITORY. Set where
        the conversation is given the repository for writing, because that is
@@ -3467,10 +3462,10 @@
         /* Whether its tool asks before acting -- for a tool that can be given every right in its machine. */
         $('rights-box').hidden = DEVICE || !here?.rights;
         paintAi(here);
-        for (const b of $('ask-first').children) b.setAttribute('aria-pressed', String((b.dataset.on === 'true') === (here?.askFirst === true)));
+        $('ask-first').set(here?.askFirst === true);
         /* Its AI uses Clavarium's tools only (the default) -- for an AI, not a plain shell. */
         $('own-tools-row').hidden = DEVICE || !here?.ai;
-        for (const b of $('own-tools').children) b.setAttribute('aria-pressed', String((b.dataset.on === 'true') === (here?.otherTools !== true)));
+        $('own-tools').set(here?.otherTools !== true);
         void paintConvHand(here);
         paintConvStates(here);
     }
@@ -3516,7 +3511,8 @@
         chapterNow('access', join(uiSaid(given === 1 ? 'set-acc-asset-1' : 'set-acc-asset-n', given === 1 ? '1 asset' : '{n} assets', { n: given }), here.offline ? uiSaid('set-offline', 'offline') : ''));
         const shared = $('share-here').children.length;
         chapterNow('sharing', shared ? uiSaid(shared === 1 ? 'set-device' : 'set-devices', shared === 1 ? '1 device' : '{n} devices', { n: shared }) : uiSaid('set-no-device', 'No device'));
-        const chatOn = levelsWord('talk-on');
+        /* Said once its switch was drawn from what is kept (as the pressed button said it before). */
+        const chatOn = !$('talk-on').dataset.known ? '' : $('talk-on').checked ? uiSaid('set-on', 'On') : uiSaid('set-off', 'Off');
         chapterNow('chat', join(chatOn ? `${uiSaid('set-chat', 'Chat')} ${chatOn.toLowerCase()}` : '', here.chatName ? `“${here.chatName}”` : ''));
         const w = here.wakeups?.items ?? [];
         chapterNow('wakeups', w.length ? uiSaid('set-wakeups-on', '{on} of {n} on', { on: w.filter((x) => x.on).length, n: w.length }) : uiSaid('set-none', 'None'));
@@ -3573,20 +3569,15 @@
         catch (error) { $('panel-error').textContent = error.message; $('panel-error').hidden = false; $('ai-choice').value = aiHere()?.tool ?? ''; }
         paintMachine(aiHere());
     });
-    for (const b of $('ask-first').children) {
-        b.addEventListener('click', async () => {
-            $('panel-error').hidden = true;
-            try { await post(`${API}/conversations/${encodeURIComponent(current)}/ask-first`, { on: b.dataset.on === 'true' }); await refresh(); paintMachine(conversations.find((x) => x.name === current)); }
-            catch (error) { $('panel-error').textContent = error.message; $('panel-error').hidden = false; }
-        });
-    }
-    for (const b of $('own-tools').children) {
-        b.addEventListener('click', async () => {
-            $('panel-error').hidden = true;
-            try { await post(`${API}/conversations/${encodeURIComponent(current)}/own-tools`, { on: b.dataset.on === 'true' }); await refresh(); paintMachine(conversations.find((x) => x.name === current)); }
-            catch (error) { $('panel-error').textContent = error.message; $('panel-error').hidden = false; }
-        });
-    }
+    /* A switch of a conversation's settings: its value posted; refused, it is drawn back as it was and the reason said. */
+    const convSwitch = (id, path, then) => $(id).addEventListener('change', async () => {
+        const on = $(id).checked;
+        $('panel-error').hidden = true;
+        try { await post(`${API}/conversations/${encodeURIComponent(current)}/${path}`, { on }); await then(); }
+        catch (error) { $(id).set(!on); $('panel-error').textContent = error.message; $('panel-error').hidden = false; }
+    });
+    convSwitch('ask-first', 'ask-first', async () => { await refresh(); paintMachine(conversations.find((x) => x.name === current)); });
+    convSwitch('own-tools', 'own-tools', async () => { await refresh(); paintMachine(conversations.find((x) => x.name === current)); });
     for (const b of $('resume-on').children) {
         b.addEventListener('click', async () => {
             $('panel-error').hidden = true;
@@ -4421,9 +4412,9 @@
         $('group-up').hidden = $('group-down').hidden = !here?.group;
         for (const b of $('hide-on').children) b.setAttribute('aria-pressed', String((b.dataset.on === 'true') === (here?.hidden === true)));
         $('voice-mark-box').hidden = !here?.ai;
-        for (const b of $('voice-mark').children) b.setAttribute('aria-pressed', String((b.dataset.on === 'true') === (here?.voiceMark === true)));
+        $('voice-mark').set(here?.voiceMark === true);
         await readTalk();
-        for (const b of $('talk-on').children) b.setAttribute('aria-pressed', String((b.dataset.on === 'true') === talk.on));
+        $('talk-on').set(talk.on); $('talk-on').dataset.known = 'true';
         $('talk-invite').hidden = !talk.on;
         $('talk-declare').hidden = !talk.on;
         if (talk.on) $('talk-declare').textContent = talk.tools
@@ -4431,13 +4422,7 @@
             : 'The tools folder (/tools) is not in place yet: the tool cannot be asked.';
         if (!talk.on && talk.possible === false) { $('talk-about').textContent = 'Needs its work folder kept here (it works on its machine\'s disk)'; $('talk-about').hidden = false; }
     }
-    for (const b of $('talk-on').children) {
-        b.addEventListener('click', async () => {
-            $('panel-error').hidden = true;
-            try { await post(`${API}/conversations/${encodeURIComponent(current)}/talk`, { on: b.dataset.on === 'true' }); await paintTalkBox(); void paintThread(); void paintGuide(conversations.find((x) => x.name === current)); }
-            catch (error) { $('panel-error').textContent = error.message; $('panel-error').hidden = false; }
-        });
-    }
+    convSwitch('talk-on', 'talk', async () => { await paintTalkBox(); void paintThread(); void paintGuide(conversations.find((x) => x.name === current)); });
     const panelTry = async (job) => {
         $('panel-error').hidden = true;
         try { await job(); await refresh(); await paintTalkBox(); }
@@ -4522,13 +4507,7 @@
         try { await post(`${API}/conversations/${encodeURIComponent(current)}/chat-name`, { name: $('chat-name').value }); await refresh(); thread?.destroy(); thread = null; threadOf = ''; void paintThread(); $('chat-name').blur(); await paintTalkBox(); }
         catch (error) { $('panel-error').textContent = error.message; $('panel-error').hidden = false; }
     });
-    for (const b of $('voice-mark').children) {
-        b.addEventListener('click', async () => {
-            $('panel-error').hidden = true;
-            try { await post(`${API}/conversations/${encodeURIComponent(current)}/voice-mark`, { on: b.dataset.on === 'true' }); await refresh(); await paintTalkBox(); }
-            catch (error) { $('panel-error').textContent = error.message; $('panel-error').hidden = false; }
-        });
-    }
+    convSwitch('voice-mark', 'voice-mark', async () => { await refresh(); await paintTalkBox(); });
     /* From the Chat tab: on, then its tool is asked to use it -- the same two steps as in its settings. */
     $('chat-turn-on').addEventListener('click', async () => {
         const name = current; const button = $('chat-turn-on');
@@ -4638,13 +4617,11 @@
         /* Reports (13-12): on by default on the beta and development channels. */
         try {
             const r = await post(`${API}/binder/reports`, {});
-            for (const b of $('binders-reports').children) b.setAttribute('aria-pressed', String((b.dataset.on === 'true') === (r.on === true)));
+            $('binders-reports').set(r.on === true);
             $('binders-reports-note').textContent = r.chosen ? uiSaid('set-reports-chosen', 'AIs note their bugs in « Reports »')
                 : uiSaid(r.default ? 'set-reports-default-on' : 'set-reports-default-off', r.default ? 'On by default on this channel' : 'Off by default on this channel');
         } catch { /* an older server */ }
-        for (const [id, on] of [['binders-agent-columns', s.agentColumns === true], ['binders-agent-fields', s.agentFields === true]]) {
-            for (const b of $(id).children) b.setAttribute('aria-pressed', String((b.dataset.on === 'true') === on));
-        }
+        $('binders-agent-columns').set(s.agentColumns === true); $('binders-agent-fields').set(s.agentFields === true);
     }
     async function saveBinderSetting(change) {
         $('binders-error').hidden = true;
@@ -4654,14 +4631,14 @@
         await paintBinderSettings();
     }
     $('binders-agent-lists').addEventListener('change', () => void saveBinderSetting({ agentLists: $('binders-agent-lists').value }));
-    for (const b of $('binders-reports').children) b.addEventListener('click', async () => {
+    $('binders-reports').addEventListener('change', async () => {
         $('binders-error').hidden = true;
-        try { await post(`${API}/binder/reports`, { on: b.dataset.on === 'true' }); $('binders-saved').textContent = 'Saved.'; setTimeout(() => { $('binders-saved').textContent = ''; }, 2500); }
+        try { await post(`${API}/binder/reports`, { on: $('binders-reports').checked }); $('binders-saved').textContent = 'Saved.'; setTimeout(() => { $('binders-saved').textContent = ''; }, 2500); }
         catch (error) { $('binders-error').textContent = error.message; $('binders-error').hidden = false; }
         await paintBinderSettings();
     });
     for (const [id, key] of [['binders-agent-columns', 'agentColumns'], ['binders-agent-fields', 'agentFields']]) {
-        for (const b of $(id).children) b.addEventListener('click', () => void saveBinderSetting({ [key]: b.dataset.on === 'true' }));
+        $(id).addEventListener('change', () => void saveBinderSetting({ [key]: $(id).checked }));
     }
     async function saveThreadLevel(kind, level) {
         $('thread-error').hidden = true;
@@ -4751,7 +4728,8 @@
             const said = document.createElement('p'); said.className = 'hint'; said.textContent = `Typed: ${w.message}`;
             const last = document.createElement('p'); last.className = 'hint wakeup-last'; last.textContent = w.last ? `Last: ${agoSaid(w.last.at)} · ${w.last.what}` : 'Not yet.'; last.title = w.last ? new Date(w.last.at).toLocaleString() : '';
             const acts = document.createElement('div'); acts.className = 'row';
-            acts.append(modes([['on', 'On'], ['off', 'Off']], w.on ? 'on' : 'off', async (value) => { await post(`${API}/conversations/${encodeURIComponent(current)}/wakeups/${w.id}`, { on: value === 'on' }); await refresh(); paintWakeups(); }, `This wake-up: ${wakeupSays(w)}`));
+            /* On or off: the kit's switch; refused, drawn again from what is kept. */
+            acts.append(KIT.Switch({ on: w.on, label: `This wake-up: ${wakeupSays(w)}`, onChange: async (on) => { try { await post(`${API}/conversations/${encodeURIComponent(current)}/wakeups/${w.id}`, { on }); } catch { /* drawn again below */ } await refresh(); paintWakeups(); } }));
             const remove = document.createElement('button'); remove.type = 'button'; remove.textContent = 'Remove';
             remove.addEventListener('click', async () => { await post(`${API}/conversations/${encodeURIComponent(current)}/wakeups/${w.id}/remove`, {}); await refresh(); paintWakeups(); });
             acts.append(remove);
@@ -4847,8 +4825,9 @@
             $('answerer-objectives').value = mine.objectives; $('answerer-charter').value = mine.charter; $('answerer-limit').value = String(mine.limit);
             $('answerer-box').dataset.of = `${current}/${mine.objectives}/${mine.charter}/${mine.limit}`;
         }
-        for (const b of $('answerer-on').children) b.setAttribute('aria-pressed', String((b.dataset.on === 'true') === mine.on));
-        $('answerer-on').children[0].textContent = mine.on ? 'On (save)' : 'On';
+        $('answerer-on').set(mine.on);
+        /* On, what was written is saved again by Save (it was « On (save) »). */
+        $('answerer-save').hidden = !mine.on;
         $('answerer-resume').hidden = !mine.needs;
         $('answerer-state').textContent = !mine.on ? 'Off: nobody answers but you.'
             : mine.needs ? `It stopped and waits for you. ${mine.needs.why}`
@@ -4872,16 +4851,16 @@
         }
     }
     $('answerer-log-box').addEventListener('toggle', () => { if ($('answerer-log-box').open) void paintAnswererLog(); });
-    for (const b of $('answerer-on').children) {
-        b.addEventListener('click', async () => {
-            $('panel-error').hidden = true;
-            try {
-                await post(`${API}/conversations/${encodeURIComponent(current)}/answerer`, { on: b.dataset.on === 'true', objectives: $('answerer-objectives').value, charter: $('answerer-charter').value, limit: Number($('answerer-limit').value || 0) });
-                $('answerer-box').dataset.of = '';
-                await refresh(); await paintAnswerer();
-            } catch (error) { $('panel-error').textContent = error.message; $('panel-error').hidden = false; }
-        });
-    }
+    const saveAnswerer = async (on, fromSwitch = false) => {
+        $('panel-error').hidden = true;
+        try {
+            await post(`${API}/conversations/${encodeURIComponent(current)}/answerer`, { on, objectives: $('answerer-objectives').value, charter: $('answerer-charter').value, limit: Number($('answerer-limit').value || 0) });
+            $('answerer-box').dataset.of = '';
+            await refresh(); await paintAnswerer();
+        } catch (error) { if (fromSwitch) $('answerer-on').set(!on); $('panel-error').textContent = error.message; $('panel-error').hidden = false; }
+    };
+    $('answerer-on').addEventListener('change', () => void saveAnswerer($('answerer-on').checked, true));
+    $('answerer-save').addEventListener('click', () => void saveAnswerer(true));
     $('answerer-resume').addEventListener('click', async () => {
         try { await post(`${API}/conversations/${encodeURIComponent(current)}/answerer/resume`, {}); await refresh(); await paintAnswerer(); }
         catch (error) { $('panel-error').textContent = error.message; $('panel-error').hidden = false; }

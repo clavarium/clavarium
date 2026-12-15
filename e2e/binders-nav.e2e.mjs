@@ -19,7 +19,7 @@ test('Binders, walked back: a card is one step over its binder (Back, its "‹",
     await page.setViewportSize({ width: 1280, height: 800 });
     await me.create('coder');
     await page.locator('#folders').click();
-    await page.locator('#talk-on button[data-on=true]').click();
+    await page.locator('#talk-on').check();
     await page.goBack();
     await page.locator('#view-terminal').click();
     await me.type('clear; export PATH="$FAKE_VM_ROOT"/usr/local/bin:$PATH; parley tell "Ready." >/dev/null && binder new batches >/dev/null && echo made-ok');

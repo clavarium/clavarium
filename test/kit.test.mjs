@@ -30,6 +30,8 @@ class Node {
 }
 globalThis.document = { createElement: (tag) => new Node(tag), createElementNS: (ns, tag) => new Node(tag), activeElement: null };
 const window = {};
+/* The switch is Parley's (its kit, served beside it): loaded first, as the page does. */
+new Function(readFileSync(new URL('../node_modules/clavarium-parley/ui/parley-kit.js', import.meta.url), 'utf8'))();
 new Function('window', web('kit.js'))(window);
 const KIT = window.clavariumKit;
 
@@ -144,7 +146,10 @@ test('the pages load the kit before app.js, the server serves it, and app.js dra
         const html = web(page);
         assert.ok(html.includes(kit), page);
         assert.ok(html.indexOf(kit) < html.indexOf(app), `${page}: the kit first`);
+        const parley = page === 'index.html' ? '<script src="/vendor/parley-kit.js">' : '<script src="vendor/parley-kit.js">';
+        assert.ok(html.includes(parley) && html.indexOf(parley) < html.indexOf(kit), `${page}: Parley's kit before it (its switch)`);
     }
+    assert.match(FILES['/vendor/parley-kit.js'][0], /clavarium-parley[\\/]ui[\\/]parley-kit\.js$/);
     const app = web('app.js');
     for (const size of ['row', 'card', 'member']) assert.match(app, new RegExp(`KIT\\.ConvCard\\([^\\n]*size: '${size}'`), size);
     /* The hand-drawn copies are gone: the old card's plate and picture, the members' avatar, their switch. */
