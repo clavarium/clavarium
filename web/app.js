@@ -2620,32 +2620,37 @@
     /* The chat alone: no row of keys at all; its dictation is the chat's own button. */
     function keysForChat() { if (noTerminal()) $('keys').hidden = true; }
     window.addEventListener('clavarium-voice-ready', () => { void offerVoice(); });
-    /* THE WAKE WORD (#wake-on, Settings > This device): "Mésange" starts a dictation as its button does -- the chat's
-       when the chat is in sight, else the terminal's. This browser's own choice (localStorage), off at first; nothing
-       is loaded while it is off (voice.js, wake-core.js). */
+    /* THE WAKE WORD: "Mésange" starts a dictation as its button does -- the chat's when the chat is in sight, else
+       the terminal's. ONE setting shown in two places: Settings > This device > Voice (#wake-on) and the chat's view
+       menu (Parley's `wake`), both through setWake(). This browser's own choice (localStorage), off at first; nothing
+       is loaded while it is off (voice.js, wake-core.js). Shown only where dictation is. */
     const WAKE = 'clavarium-wake';
     let wake = null;
     const wakeWanted = () => { try { return localStorage.getItem(WAKE) === 'on'; } catch { return false; } };
+    const wakeOn = () => voiceOn && wakeWanted();
     const shownMic = () => [...document.querySelectorAll('.parley-mic'), $('mic')].find((b) => b && !b.hidden && b.getClientRects().length > 0 && b.getAttribute('aria-pressed') !== 'true');
+    function setWake(on) {
+        try { if (on) localStorage.setItem(WAKE, 'on'); else localStorage.removeItem(WAKE); } catch { /* this page only */ }
+        paintWake();
+    }
+    /* Both places drawn from what is kept, and the listener told. */
     function paintWake() {
-        const box = document.getElementById('wake-on'); if (!box) return;
-        $('settings-ch-wake').hidden = !voiceOn;
-        box.checked = voiceOn && wakeWanted();
+        const on = wakeOn();
+        const box = document.getElementById('wake-on');
+        if (box) { $('settings-ch-wake').hidden = !voiceOn; box.checked = on; }
+        try { if (thread) thread.wake = on; } catch { /* not drawn yet */ }
+        try { if (salonThread) salonThread.wake = on; } catch { /* not set up yet */ }
         if (!voiceOn || !window.clavariumVoice?.wakeWord) { wake?.set(false); return; }
         wake ??= window.clavariumVoice.wakeWord({
             onWake: () => { const b = shownMic(); if (!b) return false; b.click(); return true; },
             onFail: (kind) => {
-                try { localStorage.removeItem(WAKE); } catch { /* a private window */ }
-                box.checked = false;
+                setWake(false);
                 flash(kind === 'mic' ? uiSaid('set-wake-no-mic', 'Microphone refused: wake word off') : uiSaid('set-wake-failed', 'Wake word unavailable here: turned off'), undefined, 6000);
             },
         });
-        void wake.set(box.checked);
+        void wake.set(on);
     }
-    document.getElementById('wake-on')?.addEventListener('change', (event) => {
-        try { if (event.target.checked) localStorage.setItem(WAKE, 'on'); else localStorage.removeItem(WAKE); } catch { /* this page only */ }
-        paintWake();
-    });
+    document.getElementById('wake-on')?.addEventListener('change', (event) => setWake(event.target.checked));
     /* The icons came after the files were drawn: drawn again with them. */
     window.addEventListener('clavarium-icons-ready', () => { if (document.querySelector('.icon:not([data-drawn])')) void paintFiles({ keep: true }).catch(() => {}); });
     void offerVoice();
@@ -4183,7 +4188,7 @@
             forget: (secretName) => post(`${API}/conversations/${encodeURIComponent(name)}/secrets/${encodeURIComponent(secretName)}/forget`, {}).then(() => { goneSecrets.add(secretName); chatSecrets[secretName] = { gone: true }; if (thread && threadOf === name) void thread.refresh(); }),
             remind: (o) => post(talkPath(name, '/remind'), o?.urgent ? { urgent: true } : {}),
             /* The helpers of the terminal, in the chat: this page's voice, the owner's ready answers, the keyboard rule of this device. */
-            voice: chatVoice(), autoSend: chatAuto, autoSendMs: chatAutoMs, onAutoSendMs: keepAutoMs,
+            voice: chatVoice(), autoSend: chatAuto, autoSendMs: chatAutoMs, onAutoSendMs: keepAutoMs, wake: wakeOn(), onWake: setWake,
             onAutoSend: (on) => { chatAuto = on; try { localStorage.setItem('clavarium-chat-auto', on ? '1' : '0'); } catch { /* as above */ } },
             touch: touchScreen,
         });
@@ -7749,7 +7754,7 @@
             view: chatView, onView: (v) => { chatView = v; try { localStorage.setItem('clavarium-chat-view', v); } catch { /* as above */ } },
             math: { url: new URL('vendor/katex/katex.mjs', new URL('/', location.href)).href },
             diagram: drawDiagram, highlight: colourCode, touch: touchScreen,
-            voice: chatVoice(), autoSend: chatAuto, autoSendMs: chatAutoMs, onAutoSendMs: keepAutoMs, onAutoSend: (on) => { chatAuto = on; try { localStorage.setItem('clavarium-chat-auto', on ? '1' : '0'); } catch { /* as above */ } },
+            voice: chatVoice(), autoSend: chatAuto, autoSendMs: chatAutoMs, onAutoSendMs: keepAutoMs, wake: wakeOn(), onWake: setWake, onAutoSend: (on) => { chatAuto = on; try { localStorage.setItem('clavarium-chat-auto', on ? '1' : '0'); } catch { /* as above */ } },
             draft: `room:${id}`,
             act: (action, line) => { tetherAct(action, () => salonThread?.refresh?.(), line?.choice); },
         });

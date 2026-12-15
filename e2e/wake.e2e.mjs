@@ -50,3 +50,37 @@ test('the wake word: off at first and nothing loaded; on, "Mésange" starts dict
     assert.equal(await me.page.evaluate(() => localStorage.getItem('clavarium-wake')), null);
     assert.deepEqual(me.errors, []);
 });
+
+/* ONE SETTING, TWO PLACES: the chat's view menu (Parley's switch, under Dictation) and Settings > This device >
+   Voice. Ticked in one, ticked in the other; turned off by itself (a refused microphone), off in both. */
+test('the wake word in the chat\'s menu and in Settings is one setting', { skip: SKIP }, async (t) => {
+    const b = await bench(t);
+    const me = await b.person();
+    await me.create('both-places');
+    await me.api('/api/conversations/both-places/talk', { on: true });
+    await me.page.reload();
+    const mic = me.page.locator('#simple-thread .parley-mic');
+    await me.until('the chat has its microphone', async () => mic.isVisible(), 20_000);
+    /* A silent microphone: what follows is about the setting, never about sound. */
+    await me.page.evaluate(() => { navigator.mediaDevices.getUserMedia = async () => new AudioContext().createMediaStreamDestination().stream; });
+    await me.page.locator('#simple-thread .parley-prefs-open').click();
+    const sw = me.page.locator('#simple-thread .parley-wake');
+    if ((await sw.count()) === 0) { t.skip('this Parley has no wake word switch yet'); return; }
+    assert.equal(await sw.getAttribute('aria-pressed'), 'false', 'off at first');
+    await sw.click();
+    assert.equal(await me.page.evaluate(() => localStorage.getItem('clavarium-wake')), 'on');
+    assert.equal(await me.page.locator('#wake-on').isChecked(), true, 'ticked in Settings too');
+    /* Unticked in Settings: off in the chat's menu. */
+    await me.nav('settings');
+    await me.chapter('s-wake');
+    await me.page.locator('#wake-on').uncheck();
+    assert.equal(await sw.getAttribute('aria-pressed'), 'false', 'off in the chat\'s menu too');
+    /* Ticked again in Settings, and the microphone refused: off in both, said once. */
+    await me.page.evaluate(() => { navigator.mediaDevices.getUserMedia = () => Promise.reject(new DOMException('Permission denied', 'NotAllowedError')); });
+    await me.page.locator('#wake-on').click();   /* not check(): it is unticked again at once */
+    await me.until('the message', async () => (await me.page.locator('#flash').innerText().catch(() => '')).includes('Microphone refused'), 15_000);
+    assert.equal(await me.page.locator('#wake-on').isChecked(), false);
+    assert.equal(await sw.getAttribute('aria-pressed'), 'false');
+    assert.equal(await me.page.evaluate(() => localStorage.getItem('clavarium-wake')), null);
+    assert.deepEqual(me.errors, []);
+});
