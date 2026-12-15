@@ -755,9 +755,12 @@
                 if (l.pending) return h('p', { class: 'lk-via', text: 'Waiting: made once it is added or paired.' });
                 if (c.type === 'fixed') return h('p', { class: 'lk-via', text: c.text });
                 const opts = c.type === 'parts' ? [['x', 'Terminal', 'term'], ['r', 'Chat', 'chat']] : [['r', 'Read', 'read'], ['rw', 'Read and write', 'write']];
-                return h('div', { class: 'lk-seg' }, opts.map(([v, w, k]) => {
+                /* The kit's group (Segmented, Parley's): its look, the arrow keys; each button says itself pressed, as
+                   Terminal and Chat may both be on. */
+                const group = window.clavariumKit.Segmented({ key: 'right', look: 'wrap', cls: 'lk-choice' });
+                group.append(...opts.map(([v, w, k]) => {
                     const on = c.type === 'parts' ? l.rights.includes(v) : l.rights === v;
-                    return h('button', { type: 'button', 'aria-pressed': String(on), style: on ? `color:${css(k)}` : '', text: w, onclick: async () => {
+                    return h('button', { type: 'button', 'data-right': v, 'aria-pressed': String(on), style: on ? `color:${css(k)}` : '', text: w, onclick: async () => {
                         let next = v;
                         if (c.type === 'parts') {
                             const has = { x: l.rights.includes('x'), r: l.rights.includes('r') }; has[v] = !has[v];
@@ -767,6 +770,7 @@
                         try { await give(l, next); await changed(); } catch (e) { err(e.message); }
                     } });
                 }));
+                return group;
             };
             const row = (l, other, what) => h('div', { class: 'lk-prow', 'data-from': l.from, 'data-to': l.to },
                 h('div', { class: 'lk-top' }, h('i', { style: `background:${css(KIND(l))}` }), h('b', { text: other.name }), h('span', { class: 'lk-sb', text: what }),

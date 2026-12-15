@@ -20,7 +20,7 @@ class Node {
     getAttribute(k) { return this.attributes[k] ?? null; }
     removeAttribute(k) { delete this.attributes[k]; }
     addEventListener(type, fn) { (this.listeners[type] ??= []).push(fn); }
-    click() { for (const fn of this.listeners.click ?? []) fn({}); }
+    click() { const e = { type: 'click', target: this }; for (let n = this; n; n = n.parent) for (const fn of n.listeners?.click ?? []) fn(e); }
     get isConnected() { return Boolean(this.parent); }
     replaceWith(other) { const i = this.parent.children.indexOf(this); other.parent = this.parent; this.parent.children[i] = other; this.parent = null; }
     focus() { globalThis.document.activeElement = this; }
@@ -116,6 +116,24 @@ test('a segmented choice presses the one chosen, and only it', () => {
     b.click();
     assert.deepEqual([a.getAttribute('aria-pressed'), b.getAttribute('aria-pressed')], ['false', 'true']);
     assert.deepEqual(seen, ['rooms']);
+    assert.ok(g.classes.includes('parley-seg') && g.classes.includes('kit-seg'), 'Parley\'s, with the page\'s class');
+    assert.equal(b.dataset?.value ?? b.getAttribute('data-value'), 'rooms');
+});
+
+test('a group of the page taken over: its buttons, its key; set() presses one; the page\'s groups all go through the kit', () => {
+    const g = new Node('div'); g.id = 'theme';
+    for (const v of ['light', 'dark', 'system']) { const b = new Node('button'); b.setAttribute('data-theme', v); g.append(b); }
+    const seg = KIT.Segmented({ element: g, key: 'theme' });
+    assert.equal(seg, g); assert.equal(g.id, 'theme'); assert.equal(g.getAttribute('role'), 'group');
+    seg.set('system');
+    assert.deepEqual(g.children.map((b) => b.getAttribute('aria-pressed')), ['false', 'false', 'true']);
+    const app = web('app.js'); const index = web('index.html'); const device = web('device.html');
+    assert.match(app, /const segOf = \(g, key\) => \{ if \(!SEGS\.has\(g\)\) SEGS\.set\(g, KIT\.Segmented\(\{ element: g,/);
+    assert.match(app, /for \(const g of document\.querySelectorAll\('\.kit-seg'\)\) if \(g\.querySelector\('button'\)\) segOf\(g\);/);
+    for (const id of ['theme', 'network', 'hide-on', 'resume-on', 'm-escalate', 'm-dog', 'files-views', 'gitview-layout', 'map-mode', 'manager-mode', 'pressure-way', 'usage-measure', 'usage-span', 'share-by', 'views', 'connexion-provider', 'mailbox-provider', 'newconv-oc-mode'])
+        assert.match(index, new RegExp(`id="${id}"[^>]*class="[^"]*\\bparley-seg kit-seg|class="[^"]*\\bparley-seg\\b[^"]*kit-seg[^"]*"[^>]*id="${id}"|id="${id}" class="parley-seg[^"]*kit-seg`), id);
+    assert.match(device, /id="files-views" class="parley-seg kit-seg"/);
+    assert.doesNotMatch(app, /setAttribute\('aria-pressed', String\(\(b\.dataset\.(?:on|online)/, 'no group pressed by hand');
 });
 
 test('a confirmation takes the button\'s place (Parley\'s): Cancel first and focused, then the action; Cancel and Escape put the button back', async () => {

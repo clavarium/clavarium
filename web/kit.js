@@ -94,17 +94,10 @@
     function Switch(options = {}) { return globalThis.parleyKit.Switch(options); }
 
     /* One of a few: `options` [{ value, label }], the chosen one pressed. `onChange(value)`. */
-    function Segmented({ options = [], value, label = '', onChange = () => {} } = {}) {
-        const g = node('div', 'kit-seg'); g.setAttribute('role', 'group');
-        if (label) g.setAttribute('aria-label', label);
-        const buttons = options.map((o) => {
-            const b = node('button', '', o.label ?? o.value); b.type = 'button'; b.dataset.value = String(o.value);
-            b.addEventListener('click', () => { g.set(o.value); onChange(o.value); });
-            return b;
-        });
-        g.set = (v) => { for (const b of buttons) b.setAttribute('aria-pressed', String(b.dataset.value === String(v))); };
-        g.append(...buttons); g.set(value);
-        return g;
+    /* Parley's (parley-kit.js): one of a few, aria-pressed, the arrow keys. Made here ({ options, value, label, onChange }),
+       or a group of the page taken over ({ element, key }: its buttons' data-<key>; the page's own clicks kept). */
+    function Segmented(options = {}) {
+        return globalThis.parleyKit.Segmented({ ...options, cls: `kit-seg${options.cls ? ` ${options.cls}` : ''}` });
     }
 
     /* IDLE (07-11, the tidy-up): nothing for 12 h or more. Never one that waits for you, never one asleep.

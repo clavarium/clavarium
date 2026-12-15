@@ -96,10 +96,10 @@ test('a mail file is shown as a mail: its head, its words, its attachments; remo
     assert.equal(files.length, 2);
     assert.match(files[0], /notes\.txt/); assert.match(files[1], /data\.bin/);
     /* Its source, one tap away, and back. */
-    await me.page.locator('#preview-body .md-switch button[data-show="source"]').click();
+    await me.page.locator('#preview-body .md-mode button[data-show="source"]').click();
     assert.match(await me.page.locator('#preview-body pre.source').innerText(), /Content-Type: multipart\/mixed; boundary="outer"/);
     assert.equal(await me.page.locator('#preview-body .mail-view').isVisible(), false);
-    await me.page.locator('#preview-body .md-switch button[data-show="mail"]').click();
+    await me.page.locator('#preview-body .md-mode button[data-show="mail"]').click();
     assert.equal(await me.page.locator('#preview-body pre.source').isVisible(), false);
     /* Remote pictures, when asked for: the server's page of it, still no script. */
     await me.page.locator('#preview-body .mail-remote-show').click();
