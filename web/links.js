@@ -1,7 +1,7 @@
 /* THE MAP (once "Who gets what"), AND FLOWS: the first tab of Access, with
  * its Map / Flows switch (app.js opens, closes and filters Access).
  *
- *   Map             devices, conversations and assets in columns, laid out
+ *   Map             conversations and assets in columns, laid out
  *                   whole and fitted to the screen, with a zoom of its own
  *                   (pinch, ctrl + wheel, the buttons; moved by a drag once
  *                   zoomed in); a link is a right, coloured by what it gives. At rest no line, a count on each box; a box
@@ -9,7 +9,7 @@
  *                   words. A link is made by dragging from a dot (or a box
  *                   touched, then another), changed by the knob on it, taken
  *                   away there: with the very requests and confirmations of
- *                   the per-conversation, per-device and per-asset screens.
+ *                   the per-conversation and per-asset screens.
  *                   On a phone: a list; a box touched rises from the bottom
  *                   with its links in words, and Edit gives them as rows.
  *   Flows           the trace of one box (what reaches it, what it reaches,
@@ -19,22 +19,21 @@
  *
  * The map comes from the server whole (GET /api/flows, see server/setup.mjs).
  * Nothing a name or a text holds is ever put in the page as HTML. Built by
- * app.js, which hands what it shares (requests, the share sheet, the
- * automatic sending form). */
+ * app.js, which hands what it shares (requests, the automatic sending
+ * form). */
 (() => {
     const SVG = 'http://www.w3.org/2000/svg';
     /* Each kind's icon, from the set of the chat (Lucide, see icons.js): the same drawing on every screen, whatever its fonts. */
-    const KIND_ICON = { device: 'smartphone', conversation: 'square-terminal', folder: 'folder', git: 'git-branch', mailbox: 'mail', agenda: 'calendar', contacts: 'users', secret: 'key-round', group: 'layers' };
+    const KIND_ICON = { conversation: 'square-terminal', folder: 'folder', git: 'git-branch', mailbox: 'mail', agenda: 'calendar', contacts: 'users', secret: 'key-round', group: 'layers' };
     /* An icon of that set, or, until it is there, nothing in its place. */
     const ic = (name, cls = 'lk-svg') => window.clavariumIcons?.icon(name, cls) ?? null;
     const kindIcon = (kind) => h('span', { class: 'lk-ic', 'aria-hidden': 'true' }, ic(KIND_ICON[kind]));
-    const KIND_WORD = { device: 'device', conversation: 'conversation', folder: 'folder', git: 'repository', mailbox: 'mailbox', agenda: 'calendar', contacts: 'address book', secret: 'secret', group: 'group' };
-    const COLUMN = { device: 'device', conversation: 'conversation', folder: 'asset', git: 'asset', mailbox: 'asset', agenda: 'asset', contacts: 'asset', secret: 'asset', group: 'asset' };
-    const TITLES = { device: 'Devices', conversation: 'Conversations', asset: 'Assets' };
+    const KIND_WORD = { conversation: 'conversation', folder: 'folder', git: 'repository', mailbox: 'mailbox', agenda: 'calendar', contacts: 'address book', secret: 'secret', group: 'group' };
+    const COLUMN = { conversation: 'conversation', folder: 'asset', git: 'asset', mailbox: 'asset', agenda: 'asset', contacts: 'asset', secret: 'asset', group: 'asset' };
+    const TITLES = { conversation: 'Conversations', asset: 'Assets' };
     const VIEWS = {
-        devices: { cols: [['device'], ['conversation', 'asset']], sources: ['device'] },
         convs: { cols: [['conversation'], ['asset']], sources: ['conversation'] },
-        all: { cols: [['device'], ['conversation'], ['asset']], sources: ['device', 'conversation'] },
+        all: { cols: [['conversation'], ['asset']], sources: ['conversation'] },
     };
     const WORDS = { term: 'Terminal', chat: 'Chat', both: 'Terminal + chat', read: 'Read', write: 'Read and write', use: 'Use' };
 
@@ -78,10 +77,10 @@
         /* A box is shown only if its column's filter is empty or its name holds what was typed: so a
            crowded map (many assets) is narrowed to a few boxes, their links with them. The layout is
            kept while typing (no reorder), and a filter cleared brings everything back. */
-        const filters = { device: '', conversation: '', asset: '' };
+        const filters = { conversation: '', asset: '' };
         let laidOut = null;
         const matches = (n, k) => { const f = (filters[k] || '').trim().toLowerCase(); return !f || n.name.toLowerCase().includes(f) || String(n.sub || '').toLowerCase().includes(f); };
-        const ph = { screen: 'list', kind: 'device', id: null, adding: false, sheet: null };
+        const ph = { screen: 'list', kind: 'conversation', id: null, adding: false, sheet: null };
         let traceOf = '*';
 
         const node = (id) => byId.get(id);
@@ -97,7 +96,7 @@
             if (k === 'chat' && !l.rights.includes('w')) return 'chat, read only';
             return WORDS[k].toLowerCase();
         };
-        const allowed = (a, b) => !a.pending && !b.pending && ((a.kind === 'device' && ['conversation', 'folder', 'git', 'mailbox'].includes(b.kind)) || (a.kind === 'conversation' && ['folder', 'git', 'mailbox', 'agenda', 'contacts', 'secret'].includes(b.kind)));
+        const allowed = (a, b) => !a.pending && !b.pending && ((a.kind === 'conversation' && ['folder', 'git', 'mailbox', 'agenda', 'contacts', 'secret'].includes(b.kind)));
         const inView = (n) => VIEWS[view].cols.flat().includes(COLUMN[n.kind]);
         const shown = (l) => VIEWS[view].sources.includes(node(l.from)?.kind) && inView(node(l.to));
 
@@ -148,18 +147,16 @@
         async function give(l, rights, extra = {}) {
             const a = node(l.from); const b = node(l.to);
             if (b.tether) return request('/tether/level', { target: tetherId(b), agent: `conversation:${a.name}`, level: rights.includes('w') ? 'free' : 'watch' });
-            if (a.kind === 'device') return request(`/devices/${nameOf(a.id)}/give`, { asset: b.id, rights });
             if (b.kind === 'secret') return request(`/conversations/${encodeURIComponent(a.name)}/secrets`, { secret: b.name, attached: true });
             return request(`/conversations/${encodeURIComponent(a.name)}/resources`, { resource: b.name, access: rights.includes('w') ? 'write' : 'read', ...extra });
         }
         async function takeAway(l) {
             const a = node(l.from); const b = node(l.to);
             if (b.tether) return request('/tether/level', { target: tetherId(b), agent: `conversation:${a.name}`, level: 'none' });
-            if (a.kind === 'device') return request(`/devices/${nameOf(a.id)}/take`, { asset: b.id });
             if (b.kind === 'secret') return request(`/conversations/${encodeURIComponent(a.name)}/secrets`, { secret: b.name, attached: false });
             return request(`/conversations/${encodeURIComponent(a.name)}/resources`, { resource: b.name, access: 'none' });
         }
-        const firstRights = (a, b) => (b.kind === 'conversation' ? env.partsFor(b.name) : b.kind === 'secret' ? 'x' : 'r');
+        const firstRights = (a, b) => (b.kind === 'secret' ? 'x' : 'r');
         async function changed() { await load(); await env.refresh(); paint(); }
         async function link(a, b) {
             closePop(); picked = null; err('');
@@ -180,12 +177,10 @@
             const box = $('links-legend'); box.replaceChildren();
             const small = phone();
             const parts = [];
-            if (small || VIEWS[view].sources.includes('device')) parts.push('term', 'chat', 'both');
             parts.push('read', 'write'); if (small || VIEWS[view].sources.includes('conversation')) parts.push('use');
             const used = new Set(graph.links.filter((l) => small || shown(l)).map(KIND));
             for (const k of parts.filter((x) => used.has(x))) box.append(h('span', { class: `lk-key`, style: `color:${css(k)}` }, h('i'), h('span', { class: 'lk-key-w', text: WORDS[k] })));
-            if (!small && graph.links.some((l) => shown(l) && node(l.from).kind === 'device' && COLUMN[node(l.to).kind] === 'asset')) box.append(h('span', { class: 'lk-key lk-dim' }, h('i', { class: 'dash' }), h('span', { class: 'lk-key-w', text: 'a device to an asset' })));
-            if (graph.nodes.some((n) => n.pending)) box.append(h('span', { class: 'lk-key lk-dim' }, h('b', { class: 'lk-pending-key' }), h('span', { class: 'lk-key-w', text: 'dashed: to pair, or to add' })));
+            if (graph.nodes.some((n) => n.pending)) box.append(h('span', { class: 'lk-key lk-dim' }, h('b', { class: 'lk-pending-key' }), h('span', { class: 'lk-key-w', text: 'dashed: to add' })));
         }
         /* Boxes in the order that crosses least: each column in turn, both ways and a few
            times, puts each box at the average place of what it is linked to; the order
@@ -252,15 +247,14 @@
            is repainted without a relayout (the inputs are not rebuilt, so the caret stays). */
         const onFind = (e) => { filters[e.target.dataset.k] = e.target.value; paint(false); };
         for (const inp of document.querySelectorAll('#links-filters .lk-find')) inp.addEventListener('input', onFind);
-        /* How each kind is made: a device paired, a conversation created, an asset added. The same,
+        /* How each kind is made: a conversation created, an asset added. The same,
            from the small round "+" by each column's title (always there, however many it holds)
            and from an empty column. */
-        const START = { device: () => env.newDevice(), conversation: () => env.newConversation(), asset: () => (env.newAsset ?? env.openAssets)() };
-        const NEW = { device: 'New device', conversation: 'New conversation', asset: 'New asset' };
+        const START = { conversation: () => env.newConversation(), asset: () => (env.newAsset ?? env.openAssets)() };
+        const NEW = { conversation: 'New conversation', asset: 'New asset' };
         const plus = (k) => h('button', { type: 'button', class: 'as-add lk-add', 'data-add': k, 'aria-label': NEW[k], title: NEW[k], text: '+', onclick: () => START[k]() });
         function empty(k) {
-            const box = h('div', { class: 'lk-empty' }, h('p', { class: 'hint lk-none', text: k === 'device' ? 'No device paired yet.' : k === 'conversation' ? 'No conversation yet.' : 'Nothing kept here yet.' }));
-            if (k === 'device') box.append(h('button', { type: 'button', class: 'primary', 'data-start': 'device', text: '+ Pair a device', onclick: START.device }));
+            const box = h('div', { class: 'lk-empty' }, h('p', { class: 'hint lk-none', text: k === 'conversation' ? 'No conversation yet.' : 'Nothing kept here yet.' }));
             if (k === 'asset') box.append(h('button', { type: 'button', class: 'primary', 'data-start': 'asset', text: '+ Add an asset', onclick: START.asset }));
             if (k === 'conversation') box.append(h('button', { type: 'button', class: 'primary', 'data-start': 'conversation', text: '+ New conversation', onclick: START.conversation }));
             return box;
@@ -301,7 +295,7 @@
         function related(id) {
             const set = new Set([id]); const ls = graph.links.filter(shown);
             let grew = true;
-            while (grew) { grew = false; for (const l of ls) if (set.has(l.from) && !set.has(l.to) && node(l.to).kind !== 'device') { set.add(l.to); grew = true; } }
+            while (grew) { grew = false; for (const l of ls) if (set.has(l.from) && !set.has(l.to)) { set.add(l.to); grew = true; } }
             const up = new Set([id]); grew = true;
             while (grew) { grew = false; for (const l of ls) if (up.has(l.to) && !up.has(l.from)) { up.add(l.from); grew = true; } }
             for (const x of up) set.add(x);
@@ -313,9 +307,7 @@
            in full colour, with their knobs. Fewer than this: every link in full. */
         const MANY = 14;
         /* The way a link goes. Gathered, it leaves its box as one trunk and opens near
-           its end. From a device to an asset over the conversations: it passes between
-           two conversations (never through one, which would read as its link), by the
-           free gap nearest to half way. */
+           its end. */
         function route(a, z, over, gathered) {
             if (over) {
                 const want = (a.y + z.y) / 2;
@@ -367,7 +359,7 @@
                 const off = rel && !(rel.has(l.from) && rel.has(l.to));
                 const on = rel && !off;
                 const pale = many && !on;
-                const dash = node(l.from).kind === 'device' && COLUMN[node(l.to).kind] === 'asset';
+                const dash = false;
                 const over = dash && middle ? middle : null;
                 const r = route(a, z, over, many);
                 const p = s('path', { d: r.d, class: [dash ? 'dash' : '', off ? 'dim' : '', on ? 'on' : '', pale ? 'pale' : '', l.pending ? 'later' : ''].join(' '), 'data-from': l.from, 'data-to': l.to, 'data-kind': k });
@@ -533,9 +525,9 @@
         }
         function hint() {
             card();
-            $('links-hint').textContent = pinned ? (picked ? `To give ${picked.kind === 'device' ? 'a conversation or an asset to' : 'an asset to'} ${picked.name}, tap it.` : '')
-                : !graph.nodes.length ? 'Nothing here yet: pair a device, add an asset, or start a conversation.'
-                : !graph.links.length ? 'Nothing is linked yet. Drag from the dot of a device or a conversation to what it gets.'
+            $('links-hint').textContent = pinned ? (picked ? `To give an asset to ${picked.name}, tap it.` : '')
+                : !graph.nodes.length ? 'Nothing here yet: add an asset, or start a conversation.'
+                : !graph.links.length ? 'Nothing is linked yet. Drag from the dot of a conversation to what it gets.'
                 : !allLines ? 'Tap a box to see its links. The number on a box is how many it has.'
                 : drawnMany ? 'Many links: all drawn thin. Tap a box to see its own in colour.' : 'Tap a box to see its links in words.';
         }
@@ -546,18 +538,11 @@
             const dot = (l) => h('span', { class: 'lk-sw', style: `background:${css(KIND(l))}` });
             const b = (t) => h('b', { text: t });
             const later = (l) => (l.pending ? h('span', { class: 'lk-via', text: ' (once added)' }) : null);
-            if (n.kind === 'device') {
-                for (const l of out) items.push([dot(l), `${said(l)} of `, b(node(l.to).name), later(l)]);
-                for (const l of out.filter((x) => node(x.to).kind === 'conversation')) {
-                    const ms = graph.links.filter((x) => x.from === l.to);
-                    if (ms.length) items.push([h('span', { class: 'lk-via' }, `via ${node(l.to).name}: `, ms.map((m, i) => [i ? ', ' : '', `${said(m)} of `, b(node(m.to).name)]))]);
-                }
-            } else if (n.kind === 'conversation') {
+            if (n.kind === 'conversation') {
                 for (const l of inn) items.push([dot(l), b(node(l.from).name), ` may use its ${said(l)}`, later(l)]);
                 for (const l of out) items.push([dot(l), `its agent: ${said(l)} of `, b(node(l.to).name), later(l)]);
             } else {
                 for (const l of inn) items.push([dot(l), b(node(l.from).name), node(l.from).kind === 'conversation' ? "'s agent" : '', `: ${said(l)}`, later(l)]);
-                for (const l of inn.filter((x) => node(x.from).kind === 'conversation')) for (const d of graph.links.filter((x) => x.to === l.from)) items.push([h('span', { class: 'lk-via' }, `via ${node(l.from).name}: `, b(node(d.from).name), ' sees what its agent does')]);
             }
             return items;
         }
@@ -567,25 +552,16 @@
             const n = node(pinned);
             const items = wordsFor(n);
             const actions = h('span', { class: 'lk-card-actions' });
-            if (n.pending === 'pair') actions.append(h('button', { type: 'button', class: 'primary', text: 'Pair it...', onclick: () => { void pairIt(n); } }));
             if (n.pending === 'missing' || n.pending === 'connect') actions.append(h('button', { type: 'button', class: 'primary', text: n.pending === 'missing' ? 'Add its value...' : 'Add it...', onclick: () => { env.openAssets(); } }));
             if (n.pending) actions.append(h('button', { type: 'button', text: 'Forget it', onclick: () => { void forget(n); } }));
             actions.append(h('button', { type: 'button', id: 'links-trace-it', text: 'Trace it', onclick: () => { void openFlows(n.id); } }),
                 h('button', { type: 'button', text: 'See everything', onclick: () => { pinned = null; picked = null; draw(); hint(); } }));
             c.replaceChildren(h('h3', {}, h('span', { text: n.name }), h('small', { text: n.sub }), actions),
                 items.length ? h('ul', {}, items.map((i) => h('li', {}, i))) : h('p', { class: 'lk-none', text: 'No link yet.' }));
-            /* A paired device: its own card -- rename it, revoke it, what it has (the Devices tab is gone). */
-            const own = deviceCard(n);
-            if (own) c.append(own);
             c.hidden = false; fit();
         }
-        const deviceCard = (n) => (n.kind === 'device' && !n.pending && n.id.startsWith('device:') ? env.deviceCard?.(n.id.slice('device:'.length)) ?? null : null);
-        async function pairIt(n) {
-            try { const what = await request('/setup/pair', { label: n.name }); closeSheet(); await env.pairNew(what.grants, what.label); }
-            catch (e) { err(e.message); }
-        }
         async function forget(n) {
-            const id = n.pending === 'pair' ? `device:${n.name}` : n.pending === 'missing' ? `secret:${n.name}` : `asset:${n.id}`;
+            const id = n.pending === 'missing' ? `secret:${n.name}` : `asset:${n.id}`;
             try { await request('/setup/drop', { id }); pinned = null; await changed(); } catch (e) { err(e.message); }
         }
 
@@ -618,7 +594,6 @@
         /* What can be chosen for a link, as the other screens offer it. */
         function choicesOf(l) {
             const a = node(l.from); const b = node(l.to);
-            if (b.kind === 'conversation') return { type: 'parts' };
             if (b.kind === 'secret') return { type: 'fixed', text: 'Use: handed to its tool as a variable and a file, the next time it starts.' };
             if (b.tether) return { type: 'fixed', text: 'Given at a level (watch / propose / frame / free). Set the level in Assets.' };
             if (b.kind === 'mailbox') return { type: 'fixed', text: 'Read only: a mailbox is never written here.' };
@@ -629,32 +604,17 @@
             const a = node(l.from); const b = node(l.to);
             popLink = l;
             pop = h('div', { class: 'lk-pop', role: 'dialog', 'aria-label': `${a.name} to ${b.name}` });
-            pop.append(h('h4', {}, h('span', { text: `${a.name} → ${b.name}` }), h('small', { text: b.kind === 'conversation' ? 'What this device may use in the conversation' : a.kind === 'device' ? 'What this device may do with it' : 'What its agent may do with it' })));
+            pop.append(h('h4', {}, h('span', { text: `${a.name} → ${b.name}` }), h('small', { text: 'What its agent may do with it' })));
             const note = h('p', { class: 'lk-note', role: 'alert', hidden: true });
             const fail = (e) => {
                 note.textContent = e.message; note.hidden = false;
                 if (e.kind === 'confirm-shared') note.append(' ', h('button', { type: 'button', class: 'danger', text: 'Confirm and attach', onclick: async () => { try { await give(l, 'rw', { shared: true }); await changed(); openPop(graph.links.find((x) => x.from === l.from && x.to === l.to) ?? l); } catch (x) { fail(x); } } }));
             };
             const set = async (rights) => { try { await give(l, rights); await changed(); const now = graph.links.find((x) => x.from === l.from && x.to === l.to); if (now) openPop(now); } catch (e) { fail(e); } };
-            if (l.pending) pop.append(h('p', { class: 'lk-note', text: `Waiting: made once ${a.pending ? `${a.name} is paired` : `${b.name} is added here`}. ${said(l)}.` }));
+            if (l.pending) pop.append(h('p', { class: 'lk-note', text: `Waiting: made once ${b.name} is added here. ${said(l)}.` }));
             else {
                 const c = choicesOf(l);
-                if (c.type === 'parts') {
-                    const has = { terminal: l.rights.includes('x'), chat: l.rights.includes('r') };
-                    for (const [part, text, sub, k] of [['terminal', 'Terminal', 'The whole terminal: root in its machine', 'term'], ['chat', 'Chat', b.chat ? 'Read and write in its chat' : 'Its chat is off: the device sees it once you turn it on', 'chat']]) {
-                        const box = h('input', { type: 'checkbox', name: 'part', value: part });
-                        box.checked = has[part];
-                        box.addEventListener('change', () => {
-                            const next = { ...has, [part]: box.checked };
-                            if (!next.terminal && !next.chat) { box.checked = true; need.hidden = false; return; }
-                            const chat = next.chat ? (has.chat ? l.rights.replace('x', '') : 'rw') : '';
-                            void set(`${chat}${next.terminal ? 'x' : ''}`);
-                        });
-                        pop.append(h('label', {}, box, h('span', { class: 'lk-sw', style: `background:${css(k)}` }), h('span', {}, text, h('small', { text: sub }))));
-                    }
-                    const need = h('p', { class: 'lk-note', hidden: true, text: 'At least one. To give nothing, remove the link.' });
-                    pop.append(need, h('p', { class: 'lk-note', text: 'The device never turns the chat on or off.' }));
-                } else if (c.type === 'levels') {
+                if (c.type === 'levels') {
                     for (const [rights, text, sub, k] of [['r', 'Read', 'See and copy, never change', 'read'], ['rw', 'Read and write', c.write, 'write']]) {
                         const box = h('input', { type: 'radio', name: 'level', value: rights });
                         box.checked = l.rights === rights;
@@ -669,9 +629,8 @@
             const row = h('div', { class: 'lk-row' });
             const rm = h('button', { type: 'button', class: 'lk-rm', text: 'Remove link' });
             rm.addEventListener('click', () => {
-                const last = a.kind === 'device' && graph.links.filter((x) => x.from === a.id).length === 1;
                 /* The question in words above, two short buttons side by side below. */
-                const question = a.kind === 'device' ? `Take ${b.name} back from ${a.name}?${last ? ' It has nothing else: the device is removed too.' : ''}` : b.kind === 'secret' ? `Stop handing ${b.name} to ${a.name}?` : `Take ${b.name} from ${a.name}? It stays in Assets.`;
+                const question = b.kind === 'secret' ? `Stop handing ${b.name} to ${a.name}?` : `Take ${b.name} from ${a.name}? It stays in Assets.`;
                 const ask = h('p', { class: 'lk-ask', text: question });
                 const sure = h('button', { type: 'button', class: 'danger', text: 'Remove' });
                 const keep = h('button', { type: 'button', text: 'Cancel', onclick: () => openPop(l) });
@@ -714,7 +673,6 @@
             const items = wordsFor(n);
             const edit = () => { ph.sheet = null; ph.screen = 'one'; ph.id = n.id; ph.adding = false; paintPhone(); $('access').scrollTop = 0; };
             const actions = h('div', { class: 'lk-row lk-sheet-acts' });
-            if (n.pending === 'pair') actions.append(h('button', { type: 'button', class: 'primary', text: 'Pair it...', onclick: () => { void pairIt(n); } }));
             if (n.pending === 'missing' || n.pending === 'connect') actions.append(h('button', { type: 'button', class: 'primary', text: 'Add it...', onclick: () => { closeSheet(); env.openAssets(); } }));
             actions.append(h('button', { type: 'button', id: 'links-sheet-edit', class: n.pending ? null : 'primary', text: 'Edit', onclick: edit }),
                 h('button', { type: 'button', text: 'Trace it', onclick: () => { void openFlows(n.id); } }));
@@ -724,9 +682,9 @@
                         h('span', { class: 'lk-tx' }, h('span', { class: 'lk-nm', text: n.name }), h('span', { class: 'lk-sb', text: n.sub })),
                         h('button', { type: 'button', class: 'lk-x', 'aria-label': 'Close', text: '×', onclick: closeSheet })),
                     items.length ? h('ul', { class: 'lk-sheet-links' }, items.map((i) => h('li', {}, i))) : h('p', { class: 'lk-none', text: 'No link yet.' }),
-                    actions, deviceCard(n)));
+                    actions));
         }
-        const PHONE_KINDS = [['device', 'Devices'], ['conversation', 'Conversations'], ['asset', 'Assets']];
+        const PHONE_KINDS = [['conversation', 'Conversations'], ['asset', 'Assets']];
         function paintPhone() { paintPhone2(); sheetSync(); }
         function paintPhone2() {
             const box = $('links-phone');
@@ -741,7 +699,7 @@
                         h('span', { class: 'lk-tx' }, h('span', { class: 'lk-nm', text: n.name }), h('span', { class: 'lk-sb', text: `${n.sub} · ${ls.length} link${ls.length === 1 ? '' : 's'}` })),
                         h('span', { class: 'lk-dots' }, ls.slice(0, 6).map((l) => h('i', { style: `background:${css(KIND(l))}` }))), h('span', { class: 'lk-chev', 'aria-hidden': 'true' }, ic('chevron-right') ?? '›'))));
                 }
-                if (!graph.nodes.length) list.append(h('li', { class: 'lk-start' }, ['device', 'conversation', 'asset'].map(empty)));
+                if (!graph.nodes.length) list.append(h('li', { class: 'lk-start' }, ['conversation', 'asset'].map(empty)));
                 else if (!list.children.length) list.append(h('li', {}, empty(ph.kind)));
                 /* The kind shown, and its "+", always. */
                 const head = h('div', { class: 'lk-phead' }, h('b', { text: TITLES[ph.kind] }), plus(ph.kind));
@@ -752,21 +710,15 @@
             const n = node(ph.id);
             const seg = (l) => {
                 const c = choicesOf(l);
-                if (l.pending) return h('p', { class: 'lk-via', text: 'Waiting: made once it is added or paired.' });
+                if (l.pending) return h('p', { class: 'lk-via', text: 'Waiting: made once it is added.' });
                 if (c.type === 'fixed') return h('p', { class: 'lk-via', text: c.text });
-                const opts = c.type === 'parts' ? [['x', 'Terminal', 'term'], ['r', 'Chat', 'chat']] : [['r', 'Read', 'read'], ['rw', 'Read and write', 'write']];
-                /* The kit's group (Segmented, Parley's): its look, the arrow keys; each button says itself pressed, as
-                   Terminal and Chat may both be on. */
+                const opts = [['r', 'Read', 'read'], ['rw', 'Read and write', 'write']];
+                /* The kit's group (Segmented, Parley's): its look, the arrow keys. */
                 const group = window.clavariumKit.Segmented({ key: 'right', look: 'wrap', cls: 'lk-choice' });
                 group.append(...opts.map(([v, w, k]) => {
-                    const on = c.type === 'parts' ? l.rights.includes(v) : l.rights === v;
+                    const on = l.rights === v;
                     return h('button', { type: 'button', 'data-right': v, 'aria-pressed': String(on), style: on ? `color:${css(k)}` : '', text: w, onclick: async () => {
-                        let next = v;
-                        if (c.type === 'parts') {
-                            const has = { x: l.rights.includes('x'), r: l.rights.includes('r') }; has[v] = !has[v];
-                            if (!has.x && !has.r) return;
-                            next = `${has.r ? (l.rights.includes('r') ? l.rights.replace('x', '') : 'rw') : ''}${has.x ? 'x' : ''}`;
-                        }
+                        const next = v;
                         try { await give(l, next); await changed(); } catch (e) { err(e.message); }
                     } });
                 }));
@@ -776,38 +728,31 @@
                 h('div', { class: 'lk-top' }, h('i', { style: `background:${css(KIND(l))}` }), h('b', { text: other.name }), h('span', { class: 'lk-sb', text: what }),
                     l.pending ? null : h('button', { type: 'button', class: 'lk-x', 'aria-label': `Remove the link to ${other.name}`, text: '×', onclick: (ev) => {
                         const btn = ev.currentTarget;
-                        btn.replaceWith(h('button', { type: 'button', class: 'danger', text: n.kind === 'device' || node(l.from).kind === 'device' ? 'Take back' : 'Remove', onclick: async () => { try { await takeAway(l); await changed(); } catch (e) { err(e.message); } } }));
+                        btn.replaceWith(h('button', { type: 'button', class: 'danger', text: 'Remove', onclick: async () => { try { await takeAway(l); await changed(); } catch (e) { err(e.message); } } }));
                     } })),
                 seg(l));
             const out = graph.links.filter((l) => l.from === n.id); const inn = graph.links.filter((l) => l.to === n.id);
             const parts = [h('div', { class: 'lk-bar' }, h('button', { type: 'button', text: `‹ ${PHONE_KINDS.find((k) => k[0] === COLUMN[n.kind])[1]}`, onclick: () => { ph.screen = 'list'; paintPhone(); } })),
                 h('h3', { class: 'lk-ptitle', text: n.name }), h('p', { class: 'lk-sb', text: n.sub })];
             const actions = h('div', { class: 'lk-row' }, h('button', { type: 'button', text: 'Trace it', onclick: () => { void openFlows(n.id); } }));
-            if (n.pending === 'pair') actions.prepend(h('button', { type: 'button', class: 'primary', text: 'Pair it...', onclick: () => { void pairIt(n); } }));
             if (n.pending === 'missing' || n.pending === 'connect') actions.prepend(h('button', { type: 'button', class: 'primary', text: 'Add it...', onclick: () => { env.openAssets(); } }));
             parts.push(actions);
-            if (n.kind === 'device' || n.kind === 'conversation') {
-                parts.push(h('h4', { text: n.kind === 'device' ? 'This device may use' : 'Its agent may use' }), out.length ? h('div', { class: 'lk-rows' }, out.map((l) => row(l, node(l.to), KIND_WORD[node(l.to).kind]))) : h('p', { class: 'lk-none', text: 'Nothing yet.' }));
-                if (n.kind === 'device') {
-                    const via = out.filter((l) => node(l.to).kind === 'conversation').map((l) => [l, graph.links.filter((m) => m.from === l.to)]).filter(([, ms]) => ms.length)
-                        .map(([l, ms]) => h('p', { class: 'lk-via' }, `via ${node(l.to).name}: `, ms.map((m, i) => [i ? ', ' : '', `${said(m)} of `, h('b', { text: node(m.to).name })])));
-                    if (via.length) parts.push(h('h4', { text: 'Comes with it' }), ...via);
-                }
+            if (n.kind === 'conversation') {
+                parts.push(h('h4', { text: 'Its agent may use' }), out.length ? h('div', { class: 'lk-rows' }, out.map((l) => row(l, node(l.to), KIND_WORD[node(l.to).kind]))) : h('p', { class: 'lk-none', text: 'Nothing yet.' }));
                 if (!n.pending) {
                     if (ph.adding) {
                         const can = graph.nodes.filter((t) => allowed(n, t) && !out.some((l) => l.to === t.id));
                         parts.push(h('h4', { text: 'Link to' }), h('ul', { class: 'lk-plist' }, can.map((t) => h('li', {}, h('button', { type: 'button', class: 'lk-item', 'data-add': t.id, onclick: async () => { ph.adding = false; await link(n, t); paintPhone(); } },
                             h('span', { class: 'lk-tx' }, h('span', { class: 'lk-nm', text: t.name }), h('span', { class: 'lk-sb', text: t.sub })), h('span', { class: 'lk-chev', 'aria-hidden': 'true' }, ic('plus') ?? '+'))))));
-                    } else parts.push(h('button', { type: 'button', class: 'lk-add', text: `+ Link to ${n.kind === 'device' ? 'a conversation or an asset' : 'an asset'}`, onclick: () => { ph.adding = true; paintPhone(); } }));
+                    } else parts.push(h('button', { type: 'button', class: 'lk-add', text: '+ Link to an asset', onclick: () => { ph.adding = true; paintPhone(); } }));
                 }
             }
-            if (n.kind !== 'device') parts.push(h('h4', { text: n.kind === 'conversation' ? 'Used from' : 'Given to' }), inn.length ? h('div', { class: 'lk-rows' }, inn.map((l) => row(l, node(l.from), KIND_WORD[node(l.from).kind]))) : h('p', { class: 'lk-none', text: 'No one.' }));
+            parts.push(h('h4', { text: n.kind === 'conversation' ? 'Used from' : 'Given to' }), inn.length ? h('div', { class: 'lk-rows' }, inn.map((l) => row(l, node(l.from), KIND_WORD[node(l.from).kind]))) : h('p', { class: 'lk-none', text: 'No one.' }));
             box.replaceChildren(...parts);
         }
 
         /* ---------- Flows: the trace, every flow, a setup in a file ---------- */
-        /* Which way things go: a device drives the conversations it may use; a
-           conversation that may write puts into the asset; an asset is read by
+        /* Which way things go: a conversation that may write puts into the asset; an asset is read by
            those that may read it; a secret is handed to its conversation. */
         function edges() {
             const e = [];
@@ -906,7 +851,7 @@
             graph.flows.forEach((f, gi) => {
                 const g = f.nodes; const set = new Set(g); const es = E.filter((e) => set.has(e.from) && set.has(e.to));
                 const indeg = new Map(g.map((x) => [x, es.filter((e) => e.to === x && e.from !== x).length]));
-                const order = [...g].sort((x, y) => (indeg.get(x) - indeg.get(y)) || ((node(x).kind === 'device' ? 0 : 1) - (node(y).kind === 'device' ? 0 : 1)) || x.localeCompare(y));
+                const order = [...g].sort((x, y) => (indeg.get(x) - indeg.get(y)) || x.localeCompare(y));
                 const state = new Map(); const back = new Set(); const topo = [];
                 const visit = (x) => { state.set(x, 1); for (const e of es.filter((y) => y.from === x)) { if (state.get(e.to) === 1) back.add(e); else if (!state.has(e.to)) visit(e.to); } state.set(x, 2); topo.push(x); };
                 for (const x of order) if (!state.has(x)) visit(x);
@@ -919,7 +864,7 @@
                     const next = es.filter((e) => e.from === x && !back.has(e) && e.to !== x).map((e) => lvl.get(e.to));
                     if (next.length) lvl.set(x, Math.max(0, Math.min(...next) - 1));
                 }
-                const counts = ['device', 'conversation', 'asset'].map((k) => [k, g.filter((x) => COLUMN[node(x).kind] === k).length]).filter(([, c]) => c);
+                const counts = ['conversation', 'asset'].map((k) => [k, g.filter((x) => COLUMN[node(x).kind] === k).length]).filter(([, c]) => c);
                 const title = h('span', { class: 'lk-flow-name', text: f.name });
                 const rename = h('button', { type: 'button', text: 'Rename', 'aria-label': `Rename the flow ${f.name}` });
                 rename.addEventListener('click', () => {
@@ -951,7 +896,7 @@
         const flowsErr = (text) => { const e = $('flows-error'); e.textContent = text ?? ''; e.hidden = !text; };
         function paintFlows() {
             const sel = $('flows-of'); sel.replaceChildren(h('option', { value: '*', text: 'All flows, one by one' }));
-            for (const [k, w] of [['device', 'Devices'], ['conversation', 'Conversations'], ['asset', 'Assets']]) {
+            for (const [k, w] of [['conversation', 'Conversations'], ['asset', 'Assets']]) {
                 const g = h('optgroup', { label: w });
                 for (const n of graph.nodes.filter((x) => COLUMN[x.kind] === k).sort((a, b) => a.name.localeCompare(b.name))) g.append(h('option', { value: n.id, text: n.name }));
                 if (g.children.length) sel.append(g);
@@ -1023,7 +968,7 @@
                     l.status === 'new' && here.has(l.from) ? h('span', { class: 'lk-shared', text: 'new access' }) : null, l.status !== 'new' ? h('small', { text: ` - ${l.why ?? l.status}` }) : null));
             }
             if (plan.links.length) more.append(h('h4', { text: `Links (${plan.links.length})` }), linkList);
-            const groups = [['new', 'To make'], ['exists', 'Already here'], ['missing', 'Missing: add them yourself'], ['to connect', 'To connect: add them yourself'], ['to pair', 'To pair once imported'], ['refused', 'Refused']];
+            const groups = [['new', 'To make'], ['exists', 'Already here'], ['missing', 'Missing: add them yourself'], ['to connect', 'To connect: add them yourself'], ['refused', 'Refused']];
             for (const [status, title] of groups) {
                 const these = plan.items.filter((i) => i.status === status);
                 if (!these.length) continue;
@@ -1035,7 +980,7 @@
                     for (const n of i.notes ?? []) li.append(h('p', { class: 'lk-via', text: n }));
                     if (i.choices?.length > 1) {
                         const pick = h('select', { 'aria-label': `What to do with ${i.name}` }, i.choices.map((c) => h('option', { value: c, text: { keep: 'Keep the one here', rename: 'Make it under another name', replace: 'Replace its settings' }[c] })));
-                        pick.value = i.act; pick.addEventListener('change', () => set((c) => { c.items = c.items ?? {}; c.items[i.id] = { do: pick.value, as: pick.value === 'rename' ? `${i.name}-2`.slice(0, i.kind === 'device' ? 40 : 32) : undefined }; }));
+                        pick.value = i.act; pick.addEventListener('change', () => set((c) => { c.items = c.items ?? {}; c.items[i.id] = { do: pick.value, as: pick.value === 'rename' ? `${i.name}-2`.slice(0, 32) : undefined }; }));
                         li.append(h('span', { class: 'lk-row' }, pick));
                         if (i.act === 'rename') {
                             const field = h('input', { value: i.as ?? '', 'aria-label': `New name for ${i.name}`, spellcheck: 'false', autocapitalize: 'none' });
@@ -1061,7 +1006,7 @@
         /* The preview in three lines: what is made, what is needed, what is refused. */
         function checklist(plan) {
             const names = (f) => plan.items.filter(f).map((i) => i.as ?? i.name);
-            const lines = [['Will make', names((i) => i.status === 'new' || (i.status === 'exists' && i.act === 'rename'))], ['Needs you', names((i) => ['missing', 'to connect', 'to pair'].includes(i.status))], ['Refused', names((i) => i.status === 'refused')]];
+            const lines = [['Will make', names((i) => i.status === 'new' || (i.status === 'exists' && i.act === 'rename'))], ['Needs you', names((i) => ['missing', 'to connect'].includes(i.status))], ['Refused', names((i) => i.status === 'refused')]];
             return h('ul', { class: 'lk-check' }, lines.filter(([, l]) => l.length).map(([w, l]) => h('li', { 'data-line': w }, h('b', { text: `${w}: ` }), l.join(', '))));
         }
         async function runImport() {
@@ -1076,7 +1021,7 @@
                 steps.replaceChildren(...job.steps.map((x) => h('li', { 'data-state': x.state }, h('span', { text: x.text }), x.why ? h('small', { text: ` - ${x.why}` }) : null)));
                 if (job.done) {
                     const m = job.plan.missing;
-                    box.prepend(h('p', { class: 'lk-said', role: 'status', text: `Imported${job.failed ? `, ${job.failed} step(s) failed` : ''}.${m.secrets.length ? ` Missing secrets: ${m.secrets.join(', ')}.` : ''}${m.connect.length ? ` To connect: ${m.connect.join(', ')}.` : ''}${m.pair.length ? ` To pair: ${m.pair.join(', ')}.` : ''} They are drawn dashed below.` }));
+                    box.prepend(h('p', { class: 'lk-said', role: 'status', text: `Imported${job.failed ? `, ${job.failed} step(s) failed` : ''}.${m.secrets.length ? ` Missing secrets: ${m.secrets.join(', ')}.` : ''}${m.connect.length ? ` To connect: ${m.connect.join(', ')}.` : ''} They are drawn dashed below.` }));
                     box.append(h('div', { class: 'lk-row' }, h('button', { type: 'button', text: 'Close', onclick: () => { box.hidden = true; } })));
                     await load(); await env.refresh(); traceOf = '*'; paintFlows();
                     break;

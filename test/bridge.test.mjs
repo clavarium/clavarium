@@ -235,10 +235,10 @@ test('one opening at a time: the server\'s warm, a line to type and a screen ask
     assert.equal(await lost, 'enter');
 });
 
-test('a device at a terminal is put out as soon as its right is taken back: nothing it types after goes in, and it does not wait for its next connection', async (t) => {
+test('a member at a terminal is put out as soon as its right is taken back: nothing it types after goes in, and it does not wait for its next connection', async (t) => {
     let given = true;
-    const b = await bench(t, { deviceName: (headers, pairing, wanted) => (given && pairing === 'p1' && wanted === 'demo' ? 'demo' : undefined) });
-    const ws = new WebSocket(`ws://${b.host}/c/terminal?d=p1&c=demo`, { headers: { origin: `http://${b.host}` } });
+    const b = await bench(t, { gate: () => undefined, memberName: (headers, wanted) => (given && wanted === 'demo' ? 'demo' : undefined) });
+    const ws = b.open('c=demo');
     await once(ws, 'open');
     await b.until(() => b.terminals.made.length === 1);
     const term = b.terminals.made[0];
@@ -253,7 +253,7 @@ test('a device at a terminal is put out as soon as its right is taken back: noth
     assert.deepEqual(term.written, ['id\r'], 'nothing more typed');
     /* Taken back, and what it sends before the look is not typed either. */
     given = true;
-    const ws2 = new WebSocket(`ws://${b.host}/c/terminal?d=p1&c=demo`, { headers: { origin: `http://${b.host}` } });
+    const ws2 = b.open('c=demo');
     await once(ws2, 'open');
     await new Promise((r) => setTimeout(r, 50));
     given = false;

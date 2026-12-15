@@ -16,11 +16,6 @@
     const REPEAT_AFTER_MS = 400;
     const REPEAT_EVERY_MS = 60;
 
-    /* A paired device gets the same page with less in it, and asks its own
-       door: see server/door.mjs. */
-    /* A MEMBER (#419) has the page of a device: the same screens, what it was given only, at /m/ (member.js). */
-    const MEMBER = document.documentElement.dataset.door === 'member';
-    const DEVICE = document.documentElement.dataset.door === 'device' || MEMBER;
     /* A MEMBER ON THE ADMINISTRATORS' PAGE (#431): the same page; the server filters what it answers
        (access.mjs) and the administrators' parts are hidden, never a second set of screens. */
     const MEMBER_PAGE = document.documentElement.dataset.role === 'member';
@@ -39,21 +34,15 @@
     for (const b of document.querySelectorAll('button[data-switch]')) {
         KIT.Switch({ element: b, on: b.getAttribute('aria-checked') === 'true', inline: 'inline' in b.dataset, label: 'inline' in b.dataset ? b.textContent.trim() : (b.getAttribute('aria-label') ?? '') });
     }
-    /* On a paired device, every request names the pairing it speaks for:
-       the address is completed once the device has signed in. */
-    let API = MEMBER ? '/m/api' : DEVICE ? '/c/api' : '/api';
-    let pairing = '';
-    let deviceShared = [];
-    /* The parts of its conversation this device was given: its terminal, its
-       chat ('write', 'read' or null). Only those are shown -- and the server
-       refuses the others whatever this page does. Nothing until the server said (/me): a
-       terminal button shown before that was a terminal the device had not been given. */
+    const API = '/api';
+    /* The parts of the open conversation a member was given: its terminal, its chat ('write', 'read' or null).
+       Only those are shown -- and the server refuses the others whatever this page does. */
     let deviceParts = { terminal: false, chat: null };
     let partsMoved = false;
     /* What Parley mounted for the chat screen, and for which conversation. */
     let thread = null;
     let threadOf = '';
-    const noTerminal = () => (DEVICE || MEMBER_PAGE) && !deviceParts.terminal;
+    const noTerminal = () => MEMBER_PAGE && !deviceParts.terminal;
     /* A MEMBER'S PARTS ARE THOSE OF THE ONE OPEN, at once (#510): taken from the list when it is opened -- never the
        last one's, nor « nothing » until the next look at the list 10 s later (its chat said off for 15 s, its
        terminal never opened). `null`: not known yet (the list not read). */
@@ -116,11 +105,11 @@
         /* Made a member while this administrators' page was open (#419): its own page, at once. */
         /* Since #431 a member's answers on the common routes are marked too, refused or not: an administrators'
            page that gets one goes to the member's page at once (audit 29-11). */
-        if (!DEVICE && !MEMBER_PAGE && r.headers.get('x-clavarium-role') === 'member') { location.replace('/'); return true; }
+        if (!MEMBER_PAGE && r.headers.get('x-clavarium-role') === 'member') { location.replace('/'); return true; }
         const update = r.headers.get('x-clavarium-update') ?? '';
         if (update || r.headers.get('x-clavarium-down')) {
             const [kind, to] = update ? update.split(' ') : ['', ''];
-            location.replace(`${MEMBER ? '/m' : DEVICE ? '/c' : ''}/maintenance.html?${new URLSearchParams({ kind, ...(to ? { to } : {}), back: location.pathname + location.search })}`);
+            location.replace(`/maintenance.html?${new URLSearchParams({ kind, ...(to ? { to } : {}), back: location.pathname + location.search })}`);
             return true;
         }
         const version = r.headers.get('x-clavarium-version') ?? '';
@@ -304,7 +293,7 @@
         const now = mstepRunning(a);
         if (!now) return '';
         const done = (a.steps ?? []).filter((x) => x.state === 'ok').map((x) => mstepSaid(x.id));
-        return `${mstepSaid(now.id)} \u00b7 ${clockOf(now.s)} / ${clockOf(now.limit)}${done.length ? ` \u2014 ${uiSaid('set-mstep-done', 'Done: {steps}', { steps: done.join(', ') })}` : ''}${now.past && MNEXT.has(now.id) && !DEVICE ? ` \u2014 ${uiSaid('set-mpast', 'Past its time: Force now moves on')}` : ''}`;
+        return `${mstepSaid(now.id)} \u00b7 ${clockOf(now.s)} / ${clockOf(now.limit)}${done.length ? ` \u2014 ${uiSaid('set-mstep-done', 'Done: {steps}', { steps: done.join(', ') })}` : ''}${now.past && MNEXT.has(now.id) ? ` \u2014 ${uiSaid('set-mpast', 'Past its time: Force now moves on')}` : ''}`;
     };
     function paintMlive(el, c) {
         const a = c?.machine;
@@ -337,8 +326,8 @@
             const x = (a.steps ?? []).find((y) => y.id === li.dataset.step);
             li.querySelector('small').textContent = x?.state === 'run' && running ? `${clockOf(running.s)} / ${clockOf(running.limit)}` : x?.s !== undefined ? `${x.s} s` : x?.state === 'todo' ? `${mlimit(x.id)} s` : '';
         }
-        el.querySelector('.m-force-now').hidden = DEVICE || !running || !running.past || !MNEXT.has(running.id);
-        el.querySelector('.m-force-stop').hidden = DEVICE || a.kind === 'force';
+        el.querySelector('.m-force-now').hidden = !running || !running.past || !MNEXT.has(running.id);
+        el.querySelector('.m-force-stop').hidden = a.kind === 'force';
         el.querySelector('.row').hidden = el.querySelector('.m-force-now').hidden && el.querySelector('.m-force-stop').hidden;
     }
     /* The report of its last action, in one line: how it ended, its steps and their seconds, the memory freed, what to do. */
@@ -561,9 +550,7 @@
     /* A conversation's bar (its page, or a device's: no list to fold; its state in words and its own controls on the right). */
     {
         const old = document.getElementById('room')?.querySelector(':scope > header');
-        if (old) old.replaceWith(DEVICE
-            ? KIT.TopBar({ variant: 'main', title: $('name'), actions: [...old.children].filter((n) => n.id !== 'name') })
-            : KIT.TopBar({ variant: 'main', fold: $('fold'), back: { element: $('back'), label: 'Conversations' }, state: $('state'), title: $('name'), actions: [$('jobs-room'), $('views')] }));
+        if (old) old.replaceWith(KIT.TopBar({ variant: 'main', fold: $('fold'), back: { element: $('back'), label: 'Conversations' }, state: $('state'), title: $('name'), actions: [$('jobs-room'), $('views')] }));
     }
     /* A room (the device page has none): its dot, its name, under it who speaks now (only then); on its right who is
        in it (07-11: small stacked avatars, a click opens the list) then its settings, in the same group of views a
@@ -642,7 +629,6 @@
         paintPin();
     };
     paintPin();
-    if (DEVICE) $('list-pin').hidden = true;
     $('list-pin').addEventListener('click', () => { pin(!listPinned); if (listPinned && listFolded) $('fold').click(); });
     /* THE LIST SLIDES, THE PAGE IS LAID OUT ONCE. Animating the grid's columns laid the whole page out (and
        redrew the terminal) at every frame: it stuttered. The columns change once, the room taking the whole
@@ -711,7 +697,7 @@
     const fit = new FitAddon.FitAddon();
     terminal.loadAddon(fit);
     terminal.open($('terminal'));
-    if (!DEVICE) applyFold(listFolded);
+    applyFold(listFolded);
     fit.fit();
     window.clavariumTerminal = terminal; /* for the end-to-end proof */
 
@@ -962,7 +948,7 @@
         say('connecting', 'connecting');
         fit.fit();
         const scheme = location.protocol === 'https:' ? 'wss' : 'ws';
-        const where = MEMBER ? `/m/terminal?c=${encodeURIComponent(name)}&cols=${terminal.cols}&rows=${terminal.rows}${resume ? '&resume=1' : ''}` : DEVICE ? `/c/terminal?d=${pairing}&c=${encodeURIComponent(name)}&cols=${terminal.cols}&rows=${terminal.rows}${resume ? '&resume=1' : ''}` : `/terminal?c=${encodeURIComponent(name)}&cols=${terminal.cols}&rows=${terminal.rows}${resume ? '&resume=1' : ''}`;
+        const where = `/terminal?c=${encodeURIComponent(name)}&cols=${terminal.cols}&rows=${terminal.rows}${resume ? '&resume=1' : ''}`;
         const mine = new WebSocket(`${scheme}://${location.host}${where}`);
         socket = mine;
         mine.binaryType = 'arraybuffer';
@@ -1034,7 +1020,6 @@
             if (event.code === CLOSE_ASLEEP) {
                 say('asleep', 'off');
                 show(uiSaid('set-asleep-page', 'Asleep. It wakes only when you wake it.'), uiSaid('set-wake-it', 'Wake it'), connect); mascot('asleep');
-                if (DEVICE) void refresh();
             } else if (event.code === CLOSE_TAKEN) {
                 say('open elsewhere', 'off');
                 show('This conversation is now open on another screen.', 'Use it here', connect);
@@ -1045,7 +1030,7 @@
                 say('not available', 'problem');
                 /* Its machine is gone (a backup put back elsewhere, a machine
                    deleted by hand): the owner can have it built again. */
-                if (machineGone && !DEVICE) show(`${failure} What was on its disk is lost; its folders are kept.`, 'Build its machine again', () => void rebuild());
+                if (machineGone) show(`${failure} What was on its disk is lost; its folders are kept.`, 'Build its machine again', () => void rebuild());
                 /* Its machine is starting: tried again by itself, for as long as a start may take. */
                 else if (retry && Date.now() - waitingSince < T.offer) {
                     say('starting', 'connecting');
@@ -1061,15 +1046,12 @@
                     if (notice.hidden || notice.dataset.loading) loading();
                     slowTimers.push(setTimeout(() => { if (name === current && (!socket || socket === mine)) connect({ again: true }); }, T.retry));
                     socket = undefined; wanted = true;
-                    if (DEVICE) void refresh();
                     return;
                 } else { show(failure || 'The terminal could not be opened.', 'Try again', connect); void explainMachine(false, Date.now() - waitingSince >= T.offer); }
                 /* On a device this is often the owner closing the conversation:
                    asking again says so in plain words, instead of an error. */
-                if (DEVICE) void refresh();
             } else {
                 say('reconnecting', 'connecting');
-                if (DEVICE) void refresh();       /* removed meanwhile? then say it, do not retry for ever */
                 setTimeout(() => { if (socket === mine && wanted) connect({ resume: true }); }, RETRY_MS);
             }
         };
@@ -1232,11 +1214,6 @@
     applyText(textScale, { save: false });
 
     /* ---------- one conversation ---------- */
-    /* True while a first-time visitor is reading the welcome: the terminal is
-       not opened behind it, or its first output would wipe the welcome away
-       (seen on the live site: the "Start" button vanished before it could be
-       pressed). */
-    let welcoming = false;
     const MLIVE_SAY = { stop: 'stopping', force: 'forcing off', sleep: 'going to sleep', start: 'starting' };
     const MLIVE_TITLE = { stop: () => uiSaid('set-mt-stop', 'Stopping its machine'), force: () => uiSaid('set-mt-force', 'Forcing its machine off'), sleep: () => uiSaid('set-mt-sleep', 'Going to sleep'), start: () => uiSaid('set-mt-start', 'Starting its machine') };
     /* What can be done to the conversation shown, from what is known of it now. */
@@ -1244,18 +1221,18 @@
         const c = conversations.find((x) => x.name === current);
         const usable = Boolean(c) && c.phase === 'ready' && !holds(c);
         $('archive').hidden = !c;
-        $('reset-machine').hidden = $('erase-conversation').hidden = !c || DEVICE;
-        $('files-open').hidden = $('share').hidden = !usable;
+        $('reset-machine').hidden = $('erase-conversation').hidden = !c;
+        $('files-open').hidden = !usable;
         /* Given its chat alone: the files of the chat open from the chat; Files holds only what was given to the device itself. */
-        if (noTerminal()) $('files-open').hidden = deviceShared.length === 0;
+        if (noTerminal()) $('files-open').hidden = true;
         paintMachineActs(c);
         /* At hand, on top of its settings: wake when asleep, else restart, sleep, its terminal. */
         $('quick-wake').hidden = !c || c.asleep !== true;
         $('hand-terminal').hidden = !usable || noTerminal();
-        $('panel-actions').hidden = DEVICE || !c;
-        $('m-danger').hidden = DEVICE || !c;
+        $('panel-actions').hidden = !c;
+        $('m-danger').hidden = !c;
         /* Its own sheet is there as soon as it exists: archiving one that failed is done from it. */
-        $('folders').hidden = DEVICE || !c;
+        $('folders').hidden = !c;
     }
     /* ITS MACHINE'S FIVE BUTTONS, never hidden: greyed when they do not apply, with why in their title. */
     function paintMachineActs(c) {
@@ -1310,7 +1287,6 @@
     function enter(keepSheets = false) {
         /* Dictation says which conversation it is for (#510: a member's phrase is for one it may write in). */
         document.documentElement.dataset.conversation = current; delete document.documentElement.dataset.room;
-        if (welcoming) return;
         const c = conversations.find((x) => x.name === current);
         $('name').textContent = (c ? shownName(c) : current) || uiSaid('set-no-conv', 'No conversation');
         pageTitle = current ? (c ? shownName(c) : current) : ''; paintTitle();
@@ -1376,7 +1352,7 @@
         if (c && c.lentTo && !socket && c.phase === 'ready') { say('read for a copy', 'connecting'); show(uiSaid('set-lent-page', 'Read for its copy « {t} » · nothing to do', { t: c.lentTo })); $('notice-spin').hidden = false; return; }
         if (c && c.stopped === true && !socket && c.phase === 'ready') { say('stopped', 'off'); show(uiSaid('set-stopped-page', 'Stopped. It starts when you start it.'), uiSaid('set-m-start', 'Start'), connect); return; }
         if (c && c.phase === 'moving') { disconnect(); say('moving', 'connecting'); show(`Moving its work: ${c.step ?? 'working'}... The tool is stopped meanwhile and starts again by itself.`); $('notice-spin').hidden = false; return; }
-        if (c && c.phase === 'failed') { disconnect(); say('failed', 'problem'); show(c.error ?? 'This conversation could not be built.', DEVICE ? undefined : 'Build it again', () => void rebuild()); return; }
+        if (c && c.phase === 'failed') { disconnect(); say('failed', 'problem'); show(c.error ?? 'This conversation could not be built.', 'Build it again', () => void rebuild()); return; }
         /* Given its chat and not its terminal: the chat is the whole page, and no terminal is ever opened. */
         /* A member's parts not known yet (#510): nothing opened, nothing said off -- the list read, it is entered again. */
         if (MEMBER_PAGE && !partsKnown) { disconnect(); say('', 'connecting'); return; }
@@ -1416,8 +1392,8 @@
         if (place !== 'conversations') showPlace('conversations');
         resetTabs();
         const address = name ? `?c=${encodeURIComponent(name)}` : location.pathname;
-        if (step && name && !DEVICE && nav.last(['room']) < 0) nav.push('room', ({ quiet }) => { if (!quiet) select(''); }, { address });
-        else if (!DEVICE) nav.replace(address);
+        if (step && name && nav.last(['room']) < 0) nav.push('room', ({ quiet }) => { if (!quiet) select(''); }, { address });
+        else nav.replace(address);
         view(name ? 'room' : 'list');
         paint();
         enter();
@@ -1430,7 +1406,7 @@
        the right pane (Settings, Assets, Access, New, the server gauge): called from those
        clicks, never from showPlace/enterPlace (they also run on reload, address, Back). */
     function foldOnOpen() {
-        if (DEVICE || listFolded || listPinned) return;
+        if (listFolded || listPinned) return;
         listFolded = true;
         try { localStorage.setItem('clavarium-list', 'folded'); } catch { /* a private window */ }
         applyFold(true); fit.fit?.();
@@ -1450,7 +1426,7 @@
     let appName = 'Clavarium';
     let pageTitle = '';
     const INSTALL_NAME = 'clavarium-install-name';
-    const MANIFEST = MEMBER ? '/m/manifest.webmanifest' : DEVICE ? '/c/manifest.webmanifest' : '/manifest.webmanifest';
+    const MANIFEST = '/manifest.webmanifest';
     const manifestLink = document.querySelector('link[rel="manifest"]');
     const installName = () => { try { return localStorage.getItem(INSTALL_NAME) ?? ''; } catch { return ''; } };
     const pointManifest = (name) => { if (manifestLink) manifestLink.href = name ? `${MANIFEST}?name=${encodeURIComponent(name)}` : MANIFEST; };
@@ -1473,7 +1449,7 @@
         return j;
     };
     /* The name a person reads; a conversation made before free names is read by its identifier. */
-    const shownName = (c) => (c && typeof c.title === 'string' && c.title ? c.title : DEVICE && c && typeof c.chatName === 'string' && c.chatName ? c.chatName : c?.name ?? '');
+    const shownName = (c) => (c && typeof c.title === 'string' && c.title ? c.title : c?.name ?? '');
     /* It needs its owner: it asks or waits, its answerer asks, it failed, its machine is unwell. Said even when it is hidden. */
     /* Its tool asks or waits for its owner, and the owner has not written since (talk.mjs, brief). */
     const talkNeeds = (c) => Boolean(c.talk && (c.talk.needs ?? (c.talk.waiting > 0 || c.talk.state === 'waiting')));
@@ -1651,7 +1627,7 @@
         /* Found by a search while hidden: said. */
         if (c.hidden === true && query) chips.push({ text: uiSaid('set-list-hidden', 'hidden'), cls: 'shared-mark', tone: 'note' });
         /* Made by a member (29-11): whose it is, by the name before the @. */
-        if (c.owner && !DEVICE) chips.push({ text: String(c.owner).split('@')[0], icon: 'person', cls: 'shared-mark', tone: 'note', wide: true });
+        if (c.owner) chips.push({ text: String(c.owner).split('@')[0], icon: 'person', cls: 'shared-mark', tone: 'note', wide: true });
         /* Several models answer its simple questions; or they stopped, and it waits for its owner. */
         const waking = (c.wakeups?.items ?? []).filter((w) => w.on).length;
         if (waking > 0) chips.push({ text: uiSaid(waking > 1 ? 'set-list-wakeups' : 'set-list-wakeup', waking > 1 ? '{n} wake-ups' : '1 wake-up', { n: waking }), cls: 'shared-mark', tone: 'note' });
@@ -1777,7 +1753,7 @@
         });
         box.append(head);
         /* A conversation added right here, in this group (01-11): the same form as anywhere, its group filled. */
-        if (!DEVICE && !String(g).startsWith('\u0001')) {
+        if (!String(g).startsWith('\u0001')) {
             const add = document.createElement('button'); add.type = 'button'; add.className = 'group-add'; add.textContent = '+';
             const where = g === NONE ? '' : g;
             add.title = where ? `New conversation in ${label}` : 'New conversation';
@@ -1792,7 +1768,7 @@
     let wordsAsked = false;
     function paintListShow() {
         const box = $('list-show'); if (!box) return;
-        box.hidden = DEVICE || roomsNow().length === 0;
+        box.hidden = roomsNow().length === 0;
         /* Its words (and a room's « … parle… ») in the screen's language: read once, then painted again. */
         if (!box.hidden && !wordsAsked) { wordsAsked = true; void readWords().then(() => paint(), () => { wordsAsked = false; }); }
         for (const b of box.querySelectorAll('button')) {
@@ -1881,10 +1857,10 @@
         const heading = (text) => { const h = document.createElement('h3'); h.className = 'list-head'; h.textContent = text; return h; };
         const groups = groupsInOrder();
         /* ROOMS ONLY: the rooms alone (a search among them); offered once there is one. */
-        const onlyRooms = roomsOnly && !DEVICE && roomsNow().length > 0;
+        const onlyRooms = roomsOnly && roomsNow().length > 0;
         paintListShow();
         if (onlyRooms) groupsOpen = false;
-        else if (query || DEVICE) {
+        else if (query) {
             /* A search: everything found, in its place. */
             items.append(...shown.filter((c) => !c.group).map((c) => itemButton(c)));
         } else {
@@ -1959,7 +1935,7 @@
         if (groupsOpen && !onlyRooms) unfolding(GROUPS, [...items.children]);
         /* ROOMS (03-11): their own list, after the groups of conversations; a search finds them by name. */
         const roomsShown = roomsNow().filter((r) => !query || r.name.toLowerCase().includes(String(query).toLowerCase())).sort((a, b) => Number(roomMuted(a)) - Number(roomMuted(b)));
-        if (!DEVICE && roomsShown.length) {
+        if (roomsShown.length) {
             const b = document.createElement('button'); b.type = 'button'; b.className = 'list-head list-fold'; b.dataset.section = 'rooms';
             const open = onlyRooms || !folded.has(ROOMS); b.setAttribute('aria-expanded', String(open));
             const chevron = document.createElement('span'); chevron.className = 'list-chevron'; chevron.setAttribute('aria-hidden', 'true'); chevron.textContent = open ? '\u25BE' : '\u25B8';
@@ -1971,7 +1947,7 @@
         /* THE OPEN ONE, MARKED ONCE (07-11): at its first place in the list (À vous, Récent, then its group). */
         for (const extra of [...top.querySelectorAll('[aria-current="true"]'), ...items.querySelectorAll('[aria-current="true"]')].slice(1)) extra.removeAttribute('aria-current');
         /* FAIRE LE MÉNAGE (07-11): at the bottom, only when something has been idle 12 h or more. */
-        const tidy = !DEVICE && !query ? tidyNow() : [];
+        const tidy = !query ? tidyNow() : [];
         if (tidy.length) {
             const b = document.createElement('button'); b.type = 'button'; b.id = 'tidy-open'; b.className = 'tidy-open';
             b.textContent = uiSaid('set-tidy-open', 'Tidy up ({n})', { n: tidy.length });
@@ -1985,7 +1961,7 @@
         if (query) hits.forEach((h, i) => { h.toggleAttribute('data-chosen', i === chosenHit); if (i === chosenHit) h.scrollIntoView?.({ block: 'nearest' }); });
         $('search-none').hidden = !query || hits.length > 0;
         const toggle = $('hidden-toggle');
-        toggle.hidden = DEVICE || hidden.length === 0 || Boolean(query) || onlyRooms;
+        toggle.hidden = hidden.length === 0 || Boolean(query) || onlyRooms;
         toggle.textContent = showHidden ? uiSaid('set-list-hide-hidden', 'Hide {n} hidden', { n: hidden.length }) : uiSaid('set-list-n-hidden', '{n} hidden', { n: hidden.length });
         toggle.setAttribute('aria-expanded', String(showHidden));
         const calling = hidden.some(needsYou);
@@ -1993,12 +1969,10 @@
         toggle.title = calling ? 'A hidden conversation needs you' : '';
         if (calling && !showHidden) toggle.append(' ', KIT.StatusDot({ state: 'wait', label: 'one needs you' }));
         $('empty').hidden = conversations.length > 0;
-        paintDeviceCount();
     }
 
     /* THE SEARCH: a step of its own (Back closes it); Escape empties it, then closes it. */
     function openSearch() {
-        if (DEVICE) return;
         /* Asked for: the keyboard comes with it, lock or not. */
         /* The list folded away (a pick folds it, 14-11): it comes back, or the field would be typed in out of sight. */
         /* At once, not slid: the slide ends by giving the terminal the keys, the search needs them. */
@@ -2039,7 +2013,7 @@
     });
     /* "/" or Ctrl+K, from anywhere but a field and the terminal (its tool needs its keys). */
     document.addEventListener('keydown', (event) => {
-        if (DEVICE || event.defaultPrevented || event.isComposing || event.altKey) return;
+        if (event.defaultPrevented || event.isComposing || event.altKey) return;
         const slash = event.key === '/' && !event.ctrlKey && !event.metaKey;
         const k = (event.ctrlKey || event.metaKey) && (event.key === 'k' || event.key === 'K');
         if (!slash && !k) return;
@@ -2104,7 +2078,7 @@
         await refresh();
     }
     $('items').addEventListener('pointerdown', (event) => {
-        if (DEVICE || query || event.button !== 0) return;
+        if (query || event.button !== 0) return;
         const el = event.target.closest('.item:not(.copy), .group-head:not([data-fixed])');
         if (!el) return;
         endDrag();
@@ -2168,69 +2142,44 @@
         try {
             const mark = (x) => (x ? `${x.phase}/${x.asleep === true}/${holds(x)}/${Boolean(x.machine)}/${x.stopped === true}/${Boolean(x.lentTo)}` : '');
             const before = mark(conversations.find((x) => x.name === current));
-            if (DEVICE) {
-                const mePath = () => `${API}/me?c=${encodeURIComponent(current)}`;
-                let r = await fetch(mePath());
-                if (leaving(r)) return;
-                /* A member whose account was changed or removed (#419): said plainly, nothing more tried. */
-                if (MEMBER && r.status === 403) { shut(uiSaid('set-member-gone', 'Nothing is shared with you now.')); return; }
-                if (r.status === 401) {
-                    /* The session ended: the device signs again, quietly. */
-                    const door = await window.clavariumDoor();
-                    if (!door.ok) { shut(door.message); return; }
-                    /* The conversation shown was taken away, another one remains: it is shown instead. */
-                    if (door.pairing !== pairing) { location.reload(); return; }
-                    r = await fetch(mePath());
-                }
-                if (!r.ok) throw new Error('no api');
-                const me = await r.json();
-                /* What this device was given for itself, next to its conversations. */
-                deviceShared = me.shared ?? [];
-                if (me.name) deviceParts = { terminal: me.terminal === true, chat: me.chat ?? null };
-                /* The conversation shown was taken back and another remains: the page starts over on it. */
-                if (current && me.name !== current) { location.reload(); return; }
-                conversations = me.name ? [me] : []; current = me.name ?? '';
-            } else {
-                const r = await fetch(`${API}/conversations`);
-                if (leaving(r)) return;
-                if (!r.ok) throw new Error('no api');
-                conversations = await r.json();
-                /* A member (#431): the parts it was given of the one shown, as a device's (its chat, its terminal). */
-                if (MEMBER_PAGE) {
-                    const was = partsKnown ? JSON.stringify(deviceParts) : '';
-                    const p = memberParts(current); partsKnown = p !== null; deviceParts = p ?? { terminal: false, chat: null };
-                    /* Given more, or less, meanwhile (or known only now): the page follows at once -- its terminal opened, or taken away. */
-                    if (current && partsKnown && was !== JSON.stringify(deviceParts)) partsMoved = true;
-                }
-                /* Its own conversation: its settings shown (its name, its machine, its health), not one only given. */
-                if (MEMBER_PAGE) document.documentElement.toggleAttribute('data-mine', conversations.find((x) => x.name === current)?.mine === true);
-                /* Its settings for one it may write in too (#431 step 4); its machine, its owner's alone. */
-                if (MEMBER_PAGE) document.documentElement.toggleAttribute('data-manage', conversations.find((x) => x.name === current)?.manage === true);
-                /* Its tabs follow: no empty « Resources » for one whose machine is its owner's. */
-                /* Its machine, and who has access to it (the owner's word, step 4): its owner's alone. */
-                if (MEMBER_PAGE) { const own = conversations.find((x) => x.name === current)?.mine === true; for (const id of ['chapter-machine', 'chapter-access']) { const m = document.getElementById(id); if (m && m.hidden !== !own) m.hidden = !own; } }
-                /* The rooms, for the list (their rows, Recent). */
-                try { await loadRooms(); } catch { /* not set up yet */ }
-                await readDevices();
-                $('list').hidden = false; $('back').hidden = false; $('nav').hidden = false; $('list-resize').hidden = false;
+            const r = await fetch(`${API}/conversations`);
+            if (leaving(r)) return;
+            if (!r.ok) throw new Error('no api');
+            conversations = await r.json();
+            /* A member (#431): the parts it was given of the one shown, as a device's (its chat, its terminal). */
+            if (MEMBER_PAGE) {
+                const was = partsKnown ? JSON.stringify(deviceParts) : '';
+                const p = memberParts(current); partsKnown = p !== null; deviceParts = p ?? { terminal: false, chat: null };
+                /* Given more, or less, meanwhile (or known only now): the page follows at once -- its terminal opened, or taken away. */
+                if (current && partsKnown && was !== JSON.stringify(deviceParts)) partsMoved = true;
             }
+            /* Its own conversation: its settings shown (its name, its machine, its health), not one only given. */
+            if (MEMBER_PAGE) document.documentElement.toggleAttribute('data-mine', conversations.find((x) => x.name === current)?.mine === true);
+            /* Its settings for one it may write in too (#431 step 4); its machine, its owner's alone. */
+            if (MEMBER_PAGE) document.documentElement.toggleAttribute('data-manage', conversations.find((x) => x.name === current)?.manage === true);
+            /* Its tabs follow: no empty « Resources » for one whose machine is its owner's. */
+            /* Its machine, and who has access to it (the owner's word, step 4): its owner's alone. */
+            if (MEMBER_PAGE) { const own = conversations.find((x) => x.name === current)?.mine === true; for (const id of ['chapter-machine', 'chapter-access']) { const m = document.getElementById(id); if (m && m.hidden !== !own) m.hidden = !own; } }
+            /* The rooms, for the list (their rows, Recent). */
+            try { await loadRooms(); } catch { /* not set up yet */ }
+            $('list').hidden = false; $('back').hidden = false; $('nav').hidden = false; $('list-resize').hidden = false;
             home = true;
             if (conversations.find((x) => x.name === current)?.answerer?.needs) $('room').setAttribute('data-asking', '');
             paint();
             paintChips();
             paintHealth();
             /* The desk shown: its cards say the states of now (its places are not read again). */
-            if (!DEVICE && place === 'deck') { try { paintDeskStates(); } catch { /* not set up yet */ } }
-            if (!DEVICE) void paintGauge();
+            if (place === 'deck') { try { paintDeskStates(); } catch { /* not set up yet */ } }
+            void paintGauge();
             /* The chats of the others, kept for a switch at once (15-11): what moved, fetched in the background. */
-            if (!DEVICE) void keepChats();
+            void keepChats();
             const now = mark(conversations.find((x) => x.name === current));
             paintActions();
             if (partsMoved) { partsMoved = false; enter(true); void chatFirst(); } else if (before !== now || now.startsWith('building') || now.startsWith('restarting') || now.startsWith('moving')) enter(true);
         } catch { /* a server without VMs has no list: the page is one terminal */ }
         /* The panel is open: what the answerer did meanwhile is said there. */
-        if (!DEVICE && panelShown) { void paintAnswerer(); paintWakeups(); paintMachine(conversations.find((x) => x.name === current)); }
-        if (!DEVICE && home) void paintJobs();
+        if (panelShown) { void paintAnswerer(); paintWakeups(); paintMachine(conversations.find((x) => x.name === current)); }
+        if (home) void paintJobs();
         /* A start told step by step is asked about more often: its tool appears soon after its last step. */
         clearTimeout(pollTimer);
         const every = conversations.some(holds) || conversations.some((c) => c.machine) ? 1500 : conversations.some((c) => c.phase === 'building' || c.phase === 'moving' || c.phase === 'restarting') ? 2500 : 10000;
@@ -2438,7 +2387,6 @@
         b.addEventListener('click', () => { for (const other of $('newconv-where').querySelectorAll('[data-where]')) other.setAttribute('aria-checked', String(other === b)); paintWhere(); });
     }
     async function openNew({ push = true, group = null } = {}) {
-        if (DEVICE) return;
         newError('', '');
         if (group !== null) $('newconv-group').value = group;
         if (place !== 'new') {
@@ -2536,7 +2484,6 @@
             row.append(b);
         }
         const quiet = (text, run) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'quiet'; b.textContent = text; b.addEventListener('click', run); row.append(b); };
-        if (DEVICE) return;
         if (removing) quiet('Done', () => { removing = false; void paintShortcuts(); });
         else {
             quiet('+ Shortcut', () => { $('shortcut-new').hidden = false; $('shortcut-error').hidden = true; $('shortcut-enter').checked = true; focusField($('shortcut-label')); });
@@ -2550,7 +2497,7 @@
     const asReplies = (all) => (Array.isArray(all) ? all : []).filter((x) => x.starter !== true).map((x) => ({ label: x.label, text: x.text, send: x.enter === true }));
     /* A device has them when it may type into its terminal, or write in its chat. */
     async function loadReplies() {
-        if ((DEVICE || MEMBER_PAGE) && !deviceParts.terminal && deviceParts.chat !== 'write') return [];
+        if (MEMBER_PAGE && !deviceParts.terminal && deviceParts.chat !== 'write') return [];
         try { const r = await fetch(`${API}/shortcuts`); return r.ok ? asReplies(await r.json()) : []; } catch { return []; }
     }
     $('shortcut-cancel').addEventListener('click', () => { $('shortcut-new').hidden = true; });
@@ -2635,7 +2582,6 @@
     let voiceOn = false;
     const chatVoice = () => (voiceOn && window.clavariumVoice ? window.clavariumVoice : null);
     async function offerVoice() {
-        if (DEVICE && !pairing) return;          /* asked again by start(), once there is a pairing to ask with */
         voiceOn = window.clavariumVoice ? await window.clavariumVoice.available() : false;
         $('mic').hidden = $('auto').hidden = !voiceOn;
         paintWake();
@@ -2726,15 +2672,13 @@
         $('view-assets').toggleAttribute('data-attention', secretsKnown.some((s) => secretDue(s) && s.conversations.includes(current)));
         paintAssetsCount();
     }
-    async function readSecretsNow() { if (!DEVICE) markSecrets(await (await fetch(`${API}/secrets`)).json().catch(() => [])); }
+    async function readSecretsNow() { markSecrets(await (await fetch(`${API}/secrets`)).json().catch(() => [])); }
     /* « Assets N »: N, the rows its tab lists (givenCount). */
     function paintAssetsCount() {
-        if (DEVICE) return;
         const n = givenCount(conversations.find((x) => x.name === current));
         $('assets-count').textContent = n ? String(n) : '';
     }
     function paintChips() {
-        if (DEVICE) return;
         const c = conversations.find((x) => x.name === current);
         $('views').hidden = !c;
         paintAssetsCount();
@@ -2755,7 +2699,6 @@
     }
     let roomSig = '';
     function paintViews() {
-        if (DEVICE) return;
         const now = tabNow();
         /* The "Loading the terminal..." veil belongs to the terminal: leaving it for the chat (or
            any other tab) takes the veil away, so a tab already there is not covered. */
@@ -2786,7 +2729,7 @@
         return (r >= 0 && nav.step(r).home) || tabNow();
     }
     function goTab(which, { pick } = {}) {
-        if (DEVICE || !current) { showTab(which, pick); return; }
+        if (!current) { showTab(which, pick); return; }
         const home = homeTab();
         const t = nav.last(['tab']);
         if (which === home) nav.cut(nav.first(['tab', 'asset', 'review', 'over']));
@@ -2800,8 +2743,7 @@
     }
     /* Another conversation, or the same one started again: its first tab, nothing open over it. */
     function resetTabs() {
-        if (!DEVICE) nav.cut(nav.first(['tab', 'binder', 'asset', 'review', 'over']));
-        else nav.cut(nav.first(['over']));
+        nav.cut(nav.first(['tab', 'binder', 'asset', 'review', 'over']));
         closeRoomAssets(); closePanelZone(); closeRoomLists();
         $('files').hidden = $('copy').hidden = true;
     }
@@ -2814,7 +2756,7 @@
     /* ITS LISTS: Binder's screen, cut to the lists given to it (read or write). Its binder and
        card are in the address (?c=coder&binder=batches&card=3): a reload finds them again. */
     const listsAddress = (p) => {
-        if (DEVICE || !listsShown || place !== 'conversations' || !current) return;
+        if (!listsShown || place !== 'conversations' || !current) return;
         const q = new URLSearchParams({ c: current, ...(p?.list ? { binder: p.list } : {}), ...(p?.page === 'card' && p.card ? { card: p.card } : {}) });
         nav.replace(`?${q}`);
     };
@@ -2822,7 +2764,7 @@
     const tabFromChat = () => nav.top()?.kind === 'tab' && nav.top().home === 'chat';
     const listsSteps = binderSteps(() => listsView, { address: listsAddress, covered: tabFromChat, fromBack: () => nav.close('tab'), fromClose: () => showTab('chat') });
     async function openRoomLists(at = null) {
-        if (DEVICE || !current) return;
+        if (!current) return;
         listsShown = true; $('clists').hidden = false; paintViews();
         if (listsView && listsOf === current) { if (at) await listsView.go(at); else void listsView.refresh(); listsAddress(listsView.place); return; }
         const name = current; listsOf = name;
@@ -2836,7 +2778,7 @@
         listsShown = false; $('clists').hidden = true; paintViews();
         /* Left with a card open (the tab changed, Back to the chat): its binder, the next time. */
         if (listsView && listsView.place.page !== 'list') void listsView.go({ list: listsView.place.list });
-        if (!DEVICE && place === 'conversations' && current) nav.replace(`?c=${encodeURIComponent(current)}`);
+        if (place === 'conversations' && current) nav.replace(`?c=${encodeURIComponent(current)}`);
     }
     /* Its last list taken back: its first tab again. */
     function leaveLists() {
@@ -2963,7 +2905,7 @@
         paintConvStates(here);
         /* Where the tool works, and the way to the other place. */
         const kept = here?.work === 'kept';
-        $('work-box').hidden = DEVICE || !here;
+        $('work-box').hidden = !here;
         /* One short line; the why behind its ⓘ. */
         $('work-now-text').textContent = kept ? 'Kept here · shown in Files' : 'On the disk of its machine';
         $('work-now-why').textContent = kept
@@ -2983,7 +2925,7 @@
         };
         paintWorkSize(here, kept);
         /* Its tool's memory, exported as one file, or put back from one (#351): the person's own act, from here. */
-        $('carry-box').hidden = DEVICE || !here;
+        $('carry-box').hidden = !here;
         /* Its machine must run to be read: stopped or asleep, said there, with the one button that starts it
            (14-11: a raw « Its machine is not running » came back as the file). */
         const down = here?.stopped === true || here?.asleep === true;
@@ -3031,7 +2973,7 @@
             show(uiSaid('set-carry-ask', '« {file} » into « {name} »? Its memory is replaced.', { file: file.name, name }),
                 uiSaid('set-carry-go', 'Import'), () => carryImport(name, file, false, reminders), () => { notice.hidden = true; focusTerminal(); });
         };
-        void paintAnswerer(); paintWakeups(); void paintTalkBox(); void paintShareHere();
+        void paintAnswerer(); paintWakeups(); void paintTalkBox();
         paintMachine(here);
         void paintGuide(here);
         const offline = here?.offline === true;
@@ -3099,7 +3041,7 @@
     let workSizeSeen = { name: '', at: 0, data: null, asking: false };
     function paintWorkSize(here, kept) {
         const form = $('work-size');
-        form.hidden = DEVICE || !here || !kept || here.phase === 'failed';
+        form.hidden = !here || !kept || here.phase === 'failed';
         if (form.hidden) return;
         const name = here.name;
         if ((workSizeSeen.name !== name || Date.now() - workSizeSeen.at > 60_000) && !workSizeSeen.asking) {
@@ -3192,17 +3134,17 @@
         /* What can be done, from here: more memory where memory is short, a restart, its terminal when the chat is in front.
            A disk short of room: what takes it, in the terminal, and (on a wide screen) a larger disk -- a restart frees nothing. */
         const disk = shown.some((p) => p.kind === 'disk'); const diskOnly = shown.every((p) => p.kind === 'disk');
-        $('health-memory').hidden = DEVICE || !shown.some((p) => p.kind === 'memory');
+        $('health-memory').hidden = !shown.some((p) => p.kind === 'memory');
         $('health-room').hidden = !disk || noTerminal();
-        $('health-disk').hidden = DEVICE || !disk || narrow();
-        $('health-restart').hidden = DEVICE || diskOnly;
+        $('health-disk').hidden = !disk || narrow();
+        $('health-restart').hidden = diskOnly;
         $('health-terminal').hidden = !simple || noTerminal() || disk;
         /* "Seen", for every screen: it no longer calls its owner until something else comes (a device: only here). */
-        $('health-dismiss').onclick = () => { healthDismissed = key; $('health-strip').hidden = true; if (!DEVICE) void markSeen(); };
+        $('health-dismiss').onclick = () => { healthDismissed = key; $('health-strip').hidden = true; void markSeen(); };
     }
     /* "More memory...": its memory, ready to be chosen -- the next size up already picked, applied only once asked. */
     async function openMemory() {
-        if (DEVICE || !current) return;
+        if (!current) return;
         await openAccess(false);
         openChapter('machine');
         const memory = $('machine-memory');
@@ -3214,7 +3156,7 @@
     }
     /* "Give it more disk...": its disk, ready to be chosen -- the next size up already picked, applied only once asked. */
     async function openDisk() {
-        if (DEVICE || !current) return;
+        if (!current) return;
         await openAccess(false);
         openChapter('machine');
         /* Its kept work folder full or almost (#509): its size, the next one up picked, applied only once asked. */
@@ -3236,11 +3178,11 @@
     /* Its terminal, asked for: never shown by itself in place of its chat. */
     /* "Seen": what its machine says now no longer puts it in Needs you (health.mjs). */
     async function markSeen() {
-        if (!current || DEVICE) return;
+        if (!current) return;
         try { const record = await post(`${API}/conversations/${encodeURIComponent(current)}/health/seen`, {}); const c = conversations.find((x) => x.name === current); if (c) c.health = record; paint(); paintHealth(); if (thread && threadOf === current) void thread.refresh(); }
         catch (error) { show(error.message, 'Back', () => { notice.hidden = true; }); }
     }
-    function seeTerminal() { if (DEVICE) { simple = false; paintSimple(); focusTerminal(); } else goTab('terminal'); paintHealth(); }
+    function seeTerminal() { goTab('terminal'); paintHealth(); }
     $('health-memory').addEventListener('click', () => { void openMemory(); });
     $('health-terminal').addEventListener('click', seeTerminal);
     $('health-room').addEventListener('click', seeTerminal);
@@ -3250,7 +3192,7 @@
        offered only when its machine is not well, or when the wait is far
        longer than a start takes (`long`): never while it merely starts. */
     async function explainMachine(waiting, long = false) {
-        if (DEVICE || !home || !current) return;
+        if (!home || !current) return;
         const name = current;
         let record;
         try { record = await post(`${API}/conversations/${encodeURIComponent(name)}/health`, {}); } catch { return; }
@@ -3286,7 +3228,7 @@
         /* Repaired in silence: a repair that works is only a slower load. Said only if it does not help (stuck). */
         say('connecting', 'connecting');
         if (notice.hidden || notice.dataset.loading) loading();
-        try { await post(DEVICE ? `${API}/terminal/repair?${new URLSearchParams({ c: name })}` : `${API}/conversations/${encodeURIComponent(name)}/terminal/repair`, {}); }
+        try { await post(`${API}/conversations/${encodeURIComponent(name)}/terminal/repair`, {}); }
         catch (error) {
             if (name !== current) return;
             if (error.retry) { show('Its machine is starting: its terminal comes as soon as it is there.'); $('notice-spin').hidden = false; return; }
@@ -3301,8 +3243,8 @@
     function stuck(name, why) {
         if (name !== current) return;
         say('no terminal', 'ended');
-        show(`${why ? `${why} ` : ''}Its terminal does not come, though its machine runs, and repairing it did not help.${DEVICE ? ' Tell its owner: restarting its machine usually brings it back.' : ' Restarting its machine usually brings it back: the tool is stopped and started again; its files and its chat stay.'}`, 'Try again', connect);
-        $('notice-restart').hidden = DEVICE;
+        show(`${why ? `${why} ` : ''}Its terminal does not come, though its machine runs, and repairing it did not help. Restarting its machine usually brings it back: the tool is stopped and started again; its files and its chat stay.`, 'Try again', connect);
+        $('notice-restart').hidden = false;
         $('notice-restart').onclick = () => restartMachine(false);
     }
     /* RESTARTING ITS MACHINE: asked first, in words, over the terminal. */
@@ -3370,7 +3312,7 @@
     const DISK_CHOICES = [8, 10, 16, 20, 32, 48, 64, 96, 128, 192, 256];
     /* WHEN ITS MACHINE IS SHORT: its agent told (a line you can change), or a command run when it has no agent. */
     async function paintReact(here) {
-        if (!here || DEVICE) return;
+        if (!here) return;
         const s = await fetch(`${API}/conversations/${encodeURIComponent(here.name)}/health-react`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
         if (!s) return;
         $('react-on').checked = s.on;
@@ -3419,7 +3361,7 @@
         /* Its curves: asked again when it changes, or once in a while (paintCurves). */
         const curves = $('machine-curves');
         if (curves.dataset.of !== (here?.name ?? '')) { curves.dataset.of = here?.name ?? ''; curves.dataset.span = '1h'; segOf(curves.querySelector('.curves-span')).set('1h'); }
-        if (!DEVICE) void paintCurves(curves); else curves.hidden = true;
+        void paintCurves(curves);
         /* General: what it is. */
         const facts = $('general-facts'); facts.replaceChildren();
         const fact = (term, value) => { const dt = document.createElement('dt'); dt.textContent = term; const dd = document.createElement('dd'); dd.textContent = value; facts.append(dt, dd); };
@@ -3453,7 +3395,7 @@
             memory.dataset.of = of;
         }
         /* Not ready (built, restarted, moved): its sizes are shown, and chosen once it is. */
-        $('machine-size').hidden = DEVICE || !here || here.phase === 'failed';
+        $('machine-size').hidden = !here || here.phase === 'failed';
         const waiting = here && (here.phase !== 'ready' || holds(here)) ? (here.phase === 'moving' ? 'Available once it has moved.' : here.phase === 'restarting' || (here.phase === 'ready' && here.progress?.kind !== 'build') ? 'Available once it has restarted.' : 'Available once its machine is built.') : '';
         for (const id of ['machine-memory', 'machine-cpus', 'machine-disk', 'machine-size-apply']) $(id).disabled = Boolean(waiting);
         $('machine-size').toggleAttribute('data-waiting', Boolean(waiting));
@@ -3467,7 +3409,7 @@
         $('machine-size-apply').textContent = here?.asleep === true ? 'Keep for its wake' : 'Apply...';
         /* In a shared machine (#221): its memory is its limit there (no restart), cores and disk the machine's; the
            machine's own memory below, which restarts all in it. */
-        const sharedHere = Boolean(here?.sharedMachine) && !DEVICE;
+        const sharedHere = Boolean(here?.sharedMachine);
         for (const id of ['machine-cpus', 'machine-disk']) { $(id).hidden = sharedHere; $(id).previousElementSibling.hidden = sharedHere; }
         $('machine-memory').previousElementSibling.textContent = sharedHere ? 'Its limit' : 'Memory';
         $('machine-size-title').textContent = sharedHere ? 'Memory' : 'Memory, cores and disk';
@@ -3475,7 +3417,7 @@
         $('shared-size').hidden = !sharedHere || here.phase !== 'ready';
         /* Where it runs (#221, 14-11): its own machine, or a shared one and who else is there; Copy... and Move...
            open the wizard, for one that is ready. */
-        $('where-row').hidden = DEVICE || !here;
+        $('where-row').hidden = !here;
         if (here) {
             $('where-now').textContent = whereWords(here);
             /* Its machine shared with others: stopping or restarting it stops them too -- said where it runs. */
@@ -3503,18 +3445,18 @@
             $('shared-disk').value = String(diskNow);
         }
         /* When its tool starts: its last session, or a new one -- for a tool that can take one up. */
-        $('resume-box').hidden = DEVICE || !here?.resumes;
+        $('resume-box').hidden = !here?.resumes;
         segOf($('resume-on')).set(String(here?.resume !== false));
         /* A stop that hangs: forced by itself (the default), or asked first. */
         segOf($('m-escalate')).set(String(here?.stopEscalate !== false));
         /* Its watchdog: off, or how long it waits (a custom one shown in its field). */
         paintWatchdog(here);
         /* Whether its tool asks before acting -- for a tool that can be given every right in its machine. */
-        $('rights-box').hidden = DEVICE || !here?.rights;
+        $('rights-box').hidden = !here?.rights;
         paintAi(here);
         $('ask-first').set(here?.askFirst === true);
         /* Its AI uses Clavarium's tools only (the default) -- for an AI, not a plain shell. */
-        $('own-tools-row').hidden = DEVICE || !here?.ai;
+        $('own-tools-row').hidden = !here?.ai;
         $('own-tools').set(here?.otherTools !== true);
         void paintConvHand(here);
         paintConvStates(here);
@@ -3525,13 +3467,13 @@
     /* Its tiles while they are read, at once as its settings open: never those of the one shown before. */
     function convHandLoading(here) {
         const box = $('panel-tiles');
-        if (DEVICE || !here || here.asleep || here.phase !== 'ready') return;
+        if (!here || here.asleep || here.phase !== 'ready') return;
         if (box.dataset.of === here.name && box.children.length) return;
         box.dataset.of = here.name; box.replaceChildren(...handTilesLoading()); box.hidden = false; KIT.loading(box);
     }
     async function paintConvHand(here) {
         const box = $('panel-tiles');
-        if (DEVICE || !here || here.asleep || here.phase !== 'ready') { box.hidden = true; return; }
+        if (!here || here.asleep || here.phase !== 'ready') { box.hidden = true; return; }
         convHandLoading(here);
         /* One reading at a time, awaited by every painting meanwhile: never tiles drawn without it while it comes. */
         if (convHandAt.of !== here.name || Date.now() - convHandAt.at > 30_000) { convHandAt.of = here.name; convHandAt.at = Date.now(); convHandAt.h = handHistory(here.name); }
@@ -3553,14 +3495,12 @@
     }
     /* What each folded chapter of a conversation says: its state now. */
     function paintConvStates(here) {
-        if (DEVICE || !here) return;
+        if (!here) return;
         const join = (...parts) => parts.filter(Boolean).join(' · ');
         chapterNow('general', join(here.title || here.name, here.group, here.toolLabel ?? here.tool));
         chapterNow('machine', join(sizeWords(here.memoryMb), uiSaid(here.cpus === 1 ? 'set-core' : 'set-cores', here.cpus === 1 ? '1 core' : '{n} cores', { n: here.cpus ?? 1 }), here.diskGb ? `${here.diskGb} GB` : ''));
         const given = givenCount(here);
         chapterNow('access', join(uiSaid(given === 1 ? 'set-acc-asset-1' : 'set-acc-asset-n', given === 1 ? '1 asset' : '{n} assets', { n: given }), here.offline ? uiSaid('set-offline', 'offline') : ''));
-        const shared = $('share-here').children.length;
-        chapterNow('sharing', shared ? uiSaid(shared === 1 ? 'set-device' : 'set-devices', shared === 1 ? '1 device' : '{n} devices', { n: shared }) : uiSaid('set-no-device', 'No device'));
         /* Said once its switch was drawn from what is kept (as the pressed button said it before). */
         const chatOn = !$('talk-on').dataset.known ? '' : $('talk-on').checked ? uiSaid('set-on', 'On') : uiSaid('set-off', 'Off');
         chapterNow('chat', join(chatOn ? `${uiSaid('set-chat', 'Chat')} ${chatOn.toLowerCase()}` : '', here.chatName ? `“${here.chatName}”` : ''));
@@ -3575,7 +3515,7 @@
     /* ITS AI (#404): one list, the one before offered to go back, a confirmation before anything changes. */
     function paintAi(here) {
         const box = $('ai-box');
-        box.hidden = DEVICE || here?.switches !== true;
+        box.hidden = here?.switches !== true;
         if (box.hidden) { box.wanted = ''; $('ai-sure').hidden = true; return; }
         if (!box.tools && !box.asking) {
             box.asking = true;
@@ -3766,7 +3706,7 @@
     }
     function openCm(kind) {
         const here = conversations.find((x) => x.name === current);
-        if (DEVICE || !here || here.phase !== 'ready') return;
+        if (!here || here.phase !== 'ready') return;
         if (cm.of !== here.name) { $('cm-new-name').value = ''; $('cm-copy-title').value = ''; }
         Object.assign(cm, { of: here.name, kind, place: kind === 'copy' || here.sharedMachine ? '' : (sharedMachines().find((m) => m.name !== here.sharedMachine)?.name ?? 'new') });
         $('machine-names').replaceChildren(...sharedMachines().map((m) => Object.assign(document.createElement('option'), { value: m.name })));
@@ -3888,8 +3828,8 @@
         $('guide-see').textContent = open ? 'hide' : 'see';
     }
     async function paintGuide(here) {
-        $('guide-box').hidden = DEVICE || !here;
-        if (DEVICE || !here) return;
+        $('guide-box').hidden = !here;
+        if (!here) return;
         if (guideOf !== here.name) { guideOf = here.name; guideOpen(false); $('guide-said').textContent = ''; delete $('guide-lines').dataset.edited; }
         if (!$('guide-shown').hidden) await readGuide();
     }
@@ -3953,7 +3893,7 @@
        one that talks through the app opens on its chat, whatever it is. */
     let simplePref = false;
     /* (A device's page has no plain screen: only the terminal, or a chat.) */
-    try { const kept = localStorage.getItem('clavarium-simple'); if (kept !== null) simplePref = kept === '1' && !DEVICE; } catch { /* a private window */ }
+    try { const kept = localStorage.getItem('clavarium-simple'); if (kept !== null) simplePref = kept === '1'; } catch { /* a private window */ }
     let simple = simplePref;
     const saysNow = () => {
         const b = terminal.buffer.active; const lines = [];
@@ -3966,7 +3906,7 @@
         const box = $('simple-files');
         const c = conversations.find((x) => x.name === current);
         let entries = [];
-        if (c?.work === 'kept' || DEVICE) {
+        if (c?.work === 'kept') {
             const listing = await fetch(`${API}/files?${new URLSearchParams({ c: current, r: 'work', p: '' })}`).then((r) => (r.ok ? r.json() : { entries: [] })).catch(() => ({ entries: [] }));
             entries = (listing.entries ?? []).filter((e) => !e.folder).sort((a, b) => String(b.modified).localeCompare(String(a.modified))).slice(0, 8);
         }
@@ -3989,7 +3929,6 @@
         $('simple-toggle').setAttribute('aria-pressed', String(simple));
         /* Where the tool talks through the app, the plain screen is its chat. */
         const chatting = talk.on && talkOf === current;
-        $('simple-toggle').hidden = DEVICE && (!chatting || noTerminal());
         $('simple-toggle').textContent = simple ? (chatting ? uiSaid('set-sv-terminal', 'Terminal') : uiSaid('set-sv-its-screen', 'Its screen')) : chatting ? uiSaid('set-sv-chat', 'Chat') : uiSaid('set-sv-simple', 'Simple');
         paintViews();
         if (!simple) return;
@@ -4032,11 +3971,11 @@
     const kept = new Map();
     /* Kept once loaded: an import() asked again resolves only after the next frame, a blank one. */
     let parleyLoaded = null;
-    const parleyUi = () => (parleyLoaded ? Promise.resolve(parleyLoaded) : import(new URL('vendor/parley-ui.js', new URL(DEVICE ? '/c/' : '/', location.href)).href).then((m) => { parleyLoaded = m; return m; }));
+    const parleyUi = () => (parleyLoaded ? Promise.resolve(parleyLoaded) : import(new URL('vendor/parley-ui.js', new URL('/', location.href)).href).then((m) => { parleyLoaded = m; return m; }));
     const keptOf = (name) => { if (!kept.has(name)) kept.set(name, { state: null, thread: null, mark: '' }); return kept.get(name); };
     let keeping = false;
     async function keepChats() {
-        if (DEVICE || keeping || document.hidden) return;
+        if (keeping || document.hidden) return;
         keeping = true;
         try {
             for (const n of [...kept.keys()]) if (!conversations.some((x) => x.name === n && x.talk)) kept.delete(n);
@@ -4071,14 +4010,12 @@
     const deviceLang = () => (navigator.language || 'en');
     let chatWords = null;
     async function readWords() {
-        /* A device asks its own door only once it has its pairing (start): asked before, it was refused (401), and kept empty. */
-        if (DEVICE && !pairing) return {};
         if (!chatWords) chatWords = await fetch(`${API}/talk/words?${new URLSearchParams({ lang: deviceLang() })}`).then((r) => (r.ok ? r.json() : {})).catch(() => ({}));
         return chatWords;
     }
     /* The same on this server's own page and on a device's (which speaks for its own conversation). */
     const talkPath = (name, tail = '', params = {}) => {
-        const q = new URLSearchParams({ ...(DEVICE ? { c: name } : {}), ...Object.fromEntries(Object.entries(params).filter(([, v]) => v !== undefined && v !== null).map(([k, v]) => [k, String(v)])) });
+        const q = new URLSearchParams({ ...Object.fromEntries(Object.entries(params).filter(([, v]) => v !== undefined && v !== null).map(([k, v]) => [k, String(v)])) });
         return `${API}/conversations/${encodeURIComponent(name)}/talk${tail}${String(q) ? `?${q}` : ''}`;
     };
     /* WHAT THE CHAT SHOWS AT FIRST, chosen on each device (Settings, Chat screen): the newest
@@ -4091,7 +4028,7 @@
         /* A device not given the chat does not ask for it: the server would refuse. */
         /* A member whose parts are not known yet (#510): nothing concluded -- its chat is neither on nor off. */
         if (current && MEMBER_PAGE && !partsKnown) return talk;
-        if (!current || ((DEVICE || MEMBER_PAGE) && deviceParts.chat === null)) { talk = { on: false, messages: [] }; talkOf = current; return talk; }
+        if (!current || (MEMBER_PAGE && deviceParts.chat === null)) { talk = { on: false, messages: [] }; talkOf = current; return talk; }
         /* Whether it is on, nothing of the thread: asked every few seconds. */
         /* No answer (the network cut for a moment, the server restarting): what was known is kept. Taken
            for "off", the chat would be taken down and drawn again -- its box with it, and a tablet's keyboard. */
@@ -4115,8 +4052,8 @@
         /* Not known yet -- the list not read, its chat not asked, or it is being built or moved: nothing said
            rather than a wrong screen (14-11: « chat is off », then « Its screen: connecting », then the chat). */
         const here = conversations.find((x) => x.name === current);
-        const unknown = !DEVICE && (!here || here.phase !== 'ready' || talkOf !== current);
-        const offer = !unknown && !DEVICE && !wanted && !noTerminal();
+        const unknown = (!here || here.phase !== 'ready' || talkOf !== current);
+        const offer = !unknown && !wanted && !noTerminal();
         $('simple-plain').hidden = wanted || offer || unknown;
         $('chat-turn').hidden = !offer;
         if (offer) {
@@ -4138,7 +4075,6 @@
         if (thread && threadOf === current) { if (look !== false) void thread.refresh(); return; }
         thread?.destroy(); thread = null; threadOf = '';
         const name = current;
-        /* From where this page is: a device's page lives under /c/, and nothing else is open to it. */
         const [{ mount, since }, words] = await Promise.all([parleyUi(), readWords()]);
         if (name !== current || (thread && threadOf === current)) return;
         threadOf = name;
@@ -4191,7 +4127,7 @@
                 /* The choices ticked, the answers of a group, the zone of a picture the answer is about. */
                 ...(extra?.picked ? { picked: extra.picked } : {}), ...(extra?.replies ? { replies: extra.replies } : {}), ...(extra?.about ? { about: extra.about } : {}) }),
             /* Formulas: Parley's own KaTeX, served here. Zones and people may point to a file of a shared folder (file:/work/...). */
-            math: { url: new URL('vendor/katex/katex.mjs', new URL(DEVICE ? '/c/' : '/', location.href)).href },
+            math: { url: new URL('vendor/katex/katex.mjs', new URL('/', location.href)).href },
             refs: {
                 label: (ref) => (/^file:\/(work|resources)\//.test(ref) ? 'Open' : null),
                 open: (ref) => { const m = /^file:\/(work|resources\/[^/]+)\/(.+)$/.exec(ref); if (!m) return; const tab = m[1] === 'work' ? 'work' : m[1].slice('resources/'.length); void openFromChat(tab, m[2]); },
@@ -4200,17 +4136,17 @@
                a chip that opens the mail viewer, read when tapped, by whoever may read that mailbox (else the viewer says so). */
             schemes: { mail: { icon: 'mail', open: (ref, label) => { void openMailRef(ref, { label, of: name }); } } },
             /* A reaction to one of its messages: wherever the chat may be written in. */
-            ...(!MEMBER_PAGE && (!DEVICE || deviceParts.chat === 'write') ? { react: (to, reaction) => post(talkPath(name, '/react'), { to, reaction }) } : {}),
+            ...(!MEMBER_PAGE ? { react: (to, reaction) => post(talkPath(name, '/react'), { to, reaction }) } : {}),
             /* A message pinned at the top of the chat (5 at most, either side): wherever the chat may be written in. */
-            ...(!MEMBER_PAGE && (!DEVICE || deviceParts.chat === 'write') ? { pin: (to, on) => post(talkPath(name, '/pin'), { to, on }) } : {}),
+            ...(!MEMBER_PAGE ? { pin: (to, on) => post(talkPath(name, '/pin'), { to, on }) } : {}),
             /* A message attached to a card (#180), from its menu: its id, as the card opens it again. */
-            ...(!DEVICE ? { card: (m) => attachToCard({ kind: 'message', ref: m.id, title: String(m.short || m.text || '').replace(/\s+/g, ' ').trim().slice(0, 80) }) } : {}),
+            card: (m) => attachToCard({ kind: 'message', ref: m.id, title: String(m.short || m.text || '').replace(/\s+/g, ' ').trim().slice(0, 80) }),
             /* The buttons of a line of the machine: what this screen may do. */
             act: (id, line) => { if (id === 'seen-done') return; if (id.startsWith('salon:')) { void openSalon(id.slice('salon:'.length)); return; } if (id === 'seen') void markSeen(); else if (id === 'memory') void openMemory(); else if (id === 'disk') void openDisk(); else if (id === 'room') seeTerminal(); else if (id === 'restart') void restartMachine(false); else if (id === 'terminal') seeTerminal(); else if (id === 'signinlink') void signinLinkToMe(); else if (id === 'signincode') openSigninCode(); else if (tetherAct(id, () => thread?.refresh?.(), line?.choice)) return; else if (id.startsWith('flash:')) void flashFromThread(id.slice('flash:'.length)); else if (id.startsWith('review:')) void openGit(id.slice('review:'.length)); else openCommits(id); },
             /* What it opens over the thread (a picture, its media, a search...) is a step of this page's: one Back closes it. */
             back: { open: (name, close) => nav.over(`chat-${name}`, () => close(), { stack: true }), closed: (step) => { if (step) nav.drop(step); } },
             /* Files attached to a message: wherever the chat may be written in. */
-            ...((!DEVICE && !MEMBER_PAGE) || deviceParts.chat === 'write' ? { attach: { upload: (file) => attachToChat(name, file) } } : {}),
+            ...(!MEMBER_PAGE || deviceParts.chat === 'write' ? { attach: { upload: (file) => attachToChat(name, file) } } : {}),
             /* Its terminal, when this device was given it. */
             /* A file the tool showed opens in the window when it is in its work folder or an attached folder ("work:report.html"). */
             open: (file) => { if (!file.open) return; const at = file.open.indexOf(':'); const tab = file.open.slice(0, at); const inner = file.open.slice(at + 1); void openFromChat(tab, inner); },
@@ -4235,7 +4171,7 @@
         });
         const replies = await loadReplies();
         if (thread && threadOf === name) thread.replies = replies;
-        if (!DEVICE) { tasksChanges = -1; void paintTasks(name); watchTasks(); }
+        tasksChanges = -1; void paintTasks(name); watchTasks();
     }
     /* ITS BATCHES, BESIDE ITS CHAT: Parley's panel, fed from the binder of batches given to
        this conversation (Binder's "batches" template). Its tool keeps them there (binder); the
@@ -4260,7 +4196,7 @@
     /* A card's description, as the panel shows it: plain words, no Markdown signs. */
     const plainText = (md) => String(md ?? '').replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/\*\*|__|`/g, '').replace(/^\s*[-*]\s+/gm, '').replace(/\s+/g, ' ').trim();
     async function paintTasks(name) {
-        if (DEVICE || !thread || threadOf !== name) return;
+        if (!thread || threadOf !== name) return;
         const list = await batchesOf(name);
         if (list === undefined || !thread || threadOf !== name) return;
         if (!list) { thread.side = null; return; }
@@ -4305,7 +4241,7 @@
        token tree, never from its HTML. */
     const loaded = new Map();
     const script = (path) => {
-        if (!loaded.has(path)) loaded.set(path, new Promise((done, fail) => { const s2 = document.createElement('script'); s2.src = new URL(path, new URL(DEVICE ? '/c/' : '/', location.href)).href; s2.onload = done; s2.onerror = () => { loaded.delete(path); fail(new Error('not loaded')); }; document.head.append(s2); }));
+        if (!loaded.has(path)) loaded.set(path, new Promise((done, fail) => { const s2 = document.createElement('script'); s2.src = new URL(path, new URL('/', location.href)).href; s2.onload = done; s2.onerror = () => { loaded.delete(path); fail(new Error('not loaded')); }; document.head.append(s2); }));
         return loaded.get(path);
     };
     let drawn = 0;
@@ -4356,7 +4292,6 @@
     };
     const COMMIT = /^commit:([a-z0-9][a-z0-9-]*)\.([0-9a-f]{7,40})$/;
     function openCommits(id) {
-        if (DEVICE) return;
         const many = COMMITS.exec(id); const one = COMMIT.exec(id);
         if (many) void openGit(many[1], { commit: many[2], base: many[3], tab: Number(many[4]) > 1 ? 'commits' : 'changes' });
         else if (one) void openGit(one[1], { commit: one[2] });
@@ -4365,10 +4300,10 @@
     function machineLines(data) {
         if (!Array.isArray(data?.messages)) return data;
         const kindOf = (id) => String(id).split(':')[0];
-        const may = (id) => (id === 'terminal' || id === 'room' || id === 'signincode' ? !noTerminal() : id === 'disk' ? !DEVICE && !narrow() : (id === 'memory' || id === 'restart' || id === 'seen' || id === 'seen-done' || id === 'signinlink' || DEMANDE.test(id) || /^review:[a-z0-9][a-z0-9._-]*$/.test(id) || COMMITS.test(id)) && !DEVICE);
+        const may = (id) => (id === 'terminal' || id === 'room' || id === 'signincode' ? !noTerminal() : id === 'disk' ? !narrow() : (id === 'memory' || id === 'restart' || id === 'seen' || id === 'seen-done' || id === 'signinlink' || DEMANDE.test(id) || /^review:[a-z0-9][a-z0-9._-]*$/.test(id) || COMMITS.test(id)));
         const label = (id) => { const n = Number(COMMITS.exec(id)?.[4] ?? 0); return n ? (n === 1 ? 'See the commit' : `See the ${n} commits`) : id === 'signincode' ? uiSaid('set-signin-code-act', ACTIONS.signincode) : ACTIONS[kindOf(id)]; };
         const linksOf = (m) => {
-            const repo = DEVICE ? null : (m.actions ?? []).map((id) => /^review:([a-z0-9][a-z0-9-]*)$/.exec(id)?.[1]).find(Boolean);
+            const repo = (m.actions ?? []).map((id) => /^review:([a-z0-9][a-z0-9-]*)$/.exec(id)?.[1]).find(Boolean);
             if (!repo) return [];
             return [...new Set(String(m.text ?? '').match(/\b[0-9a-f]{7,40}\b/g) ?? [])].filter((x) => /\d/.test(x)).slice(0, 8).map((x) => ({ text: x, id: `commit:${repo}.${x}` }));
         };
@@ -4413,7 +4348,7 @@
         const h = c.health ?? null;
         const state = c.asleep === true ? ['Asleep', ''] : h?.state === 'Running' ? (h.answering === false ? ['Not answering', 'bad'] : ['Running', 'ok']) : h?.state ? [h.state, 'warn'] : c.phase ? [String(c.phase), ''] : null;
         /* An autonomy running (Tether's lease): Parley's banner, its Stop where this screen may decide. */
-        const lease = { lease: c.lease ? { ...c.lease, ...(DEVICE ? {} : { stop: `lease-stop:${c.lease.id}` }) } : null };
+        const lease = { lease: c.lease ? { ...c.lease, stop: `lease-stop:${c.lease.id}` } : null };
         const about = [...(state ? [{ label: 'State', text: state[0], tone: state[1] }] : []),
             ...(c.memoryMb ? [{ label: 'Memory', text: sizeWords(c.memoryMb) }] : []), ...(c.diskGb ? [{ label: 'Disk', text: `${c.diskGb} GB` }] : []),
             ...(h?.problems ?? []).filter((x) => x && (x.level === 'warn' || x.level === 'bad')).slice(0, 3).map((x) => ({ label: 'Problem', text: String(x.text ?? ''), tone: x.level }))];
@@ -4421,7 +4356,7 @@
     }
     /* A file the person attaches: sent first, put where the tool finds it; the message then carries its path. */
     async function attachToChat(name, file) {
-        const r = await fetch(`${API}/conversations/${encodeURIComponent(name)}/talk/file?${new URLSearchParams({ name: file.name, ...(DEVICE ? { c: name } : {}) })}`, { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: file });
+        const r = await fetch(`${API}/conversations/${encodeURIComponent(name)}/talk/file?${new URLSearchParams({ name: file.name, })}`, { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: file });
         const j = await r.json().catch(() => ({}));
         if (!r.ok) throw new Error(j.error || 'The file could not be sent.');
         return j;
@@ -4449,13 +4384,12 @@
     }
     function languageName(tag) { try { return new Intl.DisplayNames(['en'], { type: 'language' }).of(tag.split('-')[0]) ?? tag; } catch { return tag; } }
     async function paintTalkBox() {
-        if (DEVICE) { $('talk-box').hidden = true; $('voice-mark-box').hidden = true; return; }
         const here = conversations.find((x) => x.name === current);
         if (document.activeElement !== $('chat-name')) $('chat-name').value = here?.chatName ?? '';
         void paintTasksBinder(here);
         void paintChatSplit();
         if (document.activeElement !== $('title-name')) $('title-name').value = shownName(here);
-        $('title-box').hidden = $('hide-box').hidden = $('group-box').hidden = DEVICE || !here;
+        $('title-box').hidden = $('hide-box').hidden = $('group-box').hidden = !here;
         if (document.activeElement !== $('group-name')) $('group-name').value = here?.group ?? '';
         $('group-rename-form').hidden = !here?.group;
         if (document.activeElement !== $('group-rename')) $('group-rename').value = here?.group ?? '';
@@ -4510,7 +4444,7 @@
        Shown only once it was given a binder. */
     async function paintTasksBinder(here) {
         const row = $('tasks-binder-row'); const pick = $('tasks-binder');
-        if (DEVICE || !here) { row.hidden = true; return; }
+        if (!here) { row.hidden = true; return; }
         const lists = await binderCall('lists', {});
         const given = lists.ok && Array.isArray(lists.data) ? lists.data.filter((l) => !l.archived && l.grants?.[`conversation:${here.name}`]) : [];
         row.hidden = given.length === 0;
@@ -4582,7 +4516,6 @@
     /* Settings: the language of the chat screen, and the owner's own words. */
     let wordsSettings = null;
     async function paintWords() {
-        if (DEVICE) return;
         wordsSettings = await fetch(`${API}/talk/settings`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
         if (!wordsSettings) return;
         const select = $('words-lang');
@@ -4607,7 +4540,6 @@
     async function paintChatWindow() {
         const option = ([value, text], chosen) => { const o = document.createElement('option'); o.value = value; o.textContent = text; o.selected = value === chosen; return o; };
         $('chat-window').replaceChildren(...CHAT_WINDOWS.map((c) => option(c, chatWindow)));
-        if (DEVICE) return;
         const now = await fetch(`${API}/talk/window`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
         if (now) $('chat-window-ai').replaceChildren(...CHAT_WINDOWS.filter(([v]) => now.choices.includes(v)).map((c) => option(c, now.ai)));
     }
@@ -4642,7 +4574,6 @@
     ];
     const THREAD_LEVELS = [['needs-you', 'Needs you'], ['news', 'News'], ['trace', 'Trace']];
     async function paintThreadLevels() {
-        if (DEVICE) return;
         const now = await fetch(`${API}/talk/thread`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
         if (!now) return;
         const box = $('thread-levels');
@@ -4659,7 +4590,6 @@
     /* BINDERS (#49): Binder's own settings -- how many binders an agent may make, whether
        agents may add columns, fields or change a binder's type -- read and set through it. */
     async function paintBinderSettings() {
-        if (DEVICE) return;
         const got = await binderCall('settings', {});
         if (!got.ok) return;
         const s = got.data;
@@ -4765,7 +4695,6 @@
     /* ---------- wake-ups: an arrival, or the clock ---------- */
     const wakeupSays = (w) => (w.kind === 'arrival' ? `When something ${w.onlyNew ? 'new arrives' : 'arrives or changes'} in ${w.resource}${w.quiet > 0 ? `, still for ${w.quiet} s` : ''}` : w.kind === 'every' ? `Every ${w.minutes} minute${w.minutes > 1 ? 's' : ''}` : w.kind === 'cron' ? `By the clock: ${w.line}` : w.kind === 'call' ? 'When its address is called from outside' : `Every day at ${w.at}`);
     function paintWakeups() {
-        if (DEVICE) { $('wakeups-box').hidden = true; return; }
         const here = conversations.find((x) => x.name === current);
         const mine = here?.wakeups;
         $('wakeups-box').hidden = !mine;
@@ -4801,7 +4730,7 @@
     const DOCKET_STATES = { waiting: 'waits', done: 'done', failed: 'could not be done' };
     async function paintDocket() {
         const of = current;
-        const d = DEVICE || !of ? null : await fetch(`${API}/conversations/${encodeURIComponent(of)}/docket`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+        const d = !of ? null : await fetch(`${API}/conversations/${encodeURIComponent(of)}/docket`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
         if (of !== current) return;
         $('docket-box').hidden = !d?.on;
         if (!d?.on) return;
@@ -4860,7 +4789,6 @@
     /* ---------- answers in the owner's place ---------- */
     let platformSaid;
     async function paintAnswerer() {
-        if (DEVICE) { $('answerer-box').hidden = true; return; }
         platformSaid ??= await fetch(`${API}/platform`).then((r) => r.json()).catch(() => ({}));
         const about = platformSaid.answerer;
         const mine = conversations.find((x) => x.name === current)?.answerer;
@@ -4928,7 +4856,7 @@
     /* `atAccess`: on its Access chapter (a link that asks for it). The settings button keeps the tab the person was
        on (14-11: it jumped from Resources to Access by itself, each time the settings were opened or painted again). */
     async function openAccess(giving = false, { atAccess = true } = {}) {
-        if (DEVICE || !current) return;
+        if (!current) return;
         if (place !== 'conversations') leavePlace();
         if (giving) { openGive(); return; }
         goTab('settings');
@@ -5017,7 +4945,7 @@
         line.append(summary, el('pre', '', rest));
         return line;
     }
-    const kindIcon = (kind) => { const name = kind === 'send' || kind === 'demandes' ? 'arrow-up' : kind === 'box' ? 'mic' : kind === 'device' ? 'smartphone' : kind === 'mcp' ? 'link' : kind === 'browser' ? 'globe' : kind === 'machine' ? 'square-terminal' : ASSET_KINDS.find((k) => k[0] === kind)?.[2]; const holder = el('span', 'as-ic'); holder.dataset.kind = kind; const svg = kind === 'list' ? listIcon() : name ? window.clavariumIcons?.icon(name) : null; if (svg) holder.append(svg); return holder; };
+    const kindIcon = (kind) => { const name = kind === 'send' || kind === 'demandes' ? 'arrow-up' : kind === 'box' ? 'mic' : kind === 'mcp' ? 'link' : kind === 'browser' ? 'globe' : kind === 'machine' ? 'square-terminal' : ASSET_KINDS.find((k) => k[0] === kind)?.[2]; const holder = el('span', 'as-ic'); holder.dataset.kind = kind; const svg = kind === 'list' ? listIcon() : name ? window.clavariumIcons?.icon(name) : null; if (svg) holder.append(svg); return holder; };
     /* A list (Binder's): the set has no such sign, so it is drawn here, in its style. */
     function listIcon() {
         const SVG = 'http://www.w3.org/2000/svg';
@@ -5030,10 +4958,10 @@
     const cardOf = (item) => ({ key: item.key, kind: item.kind, name: item.name, sub: item.sub ?? '', live: item.live,
         state: item.dot === 'bad' || item.tone === 'bad' ? 'problem' : item.dot === 'warn' ? 'wait' : '', tone: item.dot || item.tone || '',
         holders: item.holders, right: item.right, count: item.count });
-    /* Who has an asset, for its row: the conversations (their name as shown), then the devices given it. */
-    const holdersOf = (names, key) => [...names.map((n) => ({ name: shownName(conversations.find((c) => c.name === n)) || n })), ...sharedDevices.filter((d) => (d.grants ?? []).some((g) => g.asset === key)).map((d) => ({ name: d.name ?? d.id }))];
+    /* Who has an asset, for its row: the conversations (their name as shown). */
+    const holdersOf = (names) => names.map((n) => ({ name: shownName(conversations.find((c) => c.name === n)) || n }));
     /* Who uses it, for the list (its holders) and for its panel's title (the number, as before: step 3 redraws it). */
-    const usedBy = (names, key) => ({ holders: holdersOf(names, key), badge: String(names.length), badgeTitle: `Used by ${names.length} conversation${names.length === 1 ? '' : 's'}`, badgeTone: 'count' });
+    const usedBy = (names, key) => ({ holders: holdersOf(names), badge: String(names.length), badgeTitle: `Used by ${names.length} conversation${names.length === 1 ? '' : 's'}`, badgeTone: 'count' });
     /* A row pinned above the list (To send, Demandes): the same card, its number on its right. */
     const pinnedCard = (entry, { chosen, onOpen, extra = '' }) => KIT.AssetCard({ key: entry.key, kind: entry.kind, name: entry.name, sub: entry.sub, count: entry.count },
         { cls: `as-row ts-entry${extra ? ` ${extra}` : ''}`, current: entry.key === chosen, onOpen });
@@ -5163,17 +5091,13 @@
                 return true;
             } });
     }
-    /* A GROUP OPENED (05-11, assets step 5): the same panel as an asset (kit AssetPanel). Who has it: a conversation or a
-       device given a level gets it on every member that takes it, « None » takes it from every member (kit groupFanOut);
+    /* A GROUP OPENED (05-11, assets step 5): the same panel as an asset (kit AssetPanel). Who has it: a conversation
+       given a level gets it on every member that takes it, « None » takes it from every member (kit groupFanOut);
        those skipped are said once. A right stays stored asset by asset: the group is only a label. Then its members (each
        opens), Rename, Remove (the assets stay). */
     let groupSaid = null;
     /* One holder's level of each member: { [key]: level }. */
     function groupCurrent(members, row) {
-        if (String(row.id).startsWith('device:')) {
-            const grants = sharedDevices.find((d) => `device:${d.id}` === row.id)?.grants ?? [];
-            return Object.fromEntries(members.map((m) => [m.key, KIT.rightOf(KIT.rightsKey(m), grants.find((g) => g.asset === m.key)?.rights, 'device')]));
-        }
         const name = String(row.id).slice('conversation:'.length);
         return Object.fromEntries(members.map((m) => [m.key, KIT.rightOf(KIT.rightsKey(m), memberCurrent(m, name))]));
     }
@@ -5189,13 +5113,6 @@
             if (c.phase !== 'ready' && g.level === 'none') continue;
             rows.push({ id, name: shownName(c) || c.name, sub: has(g) || (c.toolLabel ?? ''), level: g.level, ready: c.phase === 'ready', parts: parts(g, now) });
         }
-        for (const d of sharedDevices) {
-            if (!(d.grants ?? []).some((x) => members.some((m) => m.key === x.asset))) continue;
-            const id = `device:${d.id}`;
-            const now = groupCurrent(members, { id });
-            const g = KIT.groupLevel(members, now, 'device');
-            rows.push({ id, name: d.label ?? d.name ?? d.id, sub: has(g) || undefined, level: g.level, parts: parts(g, now) });
-        }
         return rows;
     }
     async function setGroupAccess(group, members, row, level) {
@@ -5203,15 +5120,10 @@
         const fan = KIT.groupFanOut({ members, level, holder: row.holder, current: groupCurrent(members, row) });
         let ok = true;
         for (const x of fan.give) {
-            if (row.holder === 'device') {
-                const id = String(row.id).slice('device:'.length);
-                try { if (x.stored) await post(`${API}/devices/${id}/give`, { asset: x.key, rights: x.stored }); else await post(`${API}/devices/${id}/take`, { asset: x.key }); }
-                catch (error) { sayAsErr(error); ok = false; }
-            } else await applyMemberGrant(x.m, String(row.id).slice('conversation:'.length), x.stored ?? x.level);
+            await applyMemberGrant(x.m, String(row.id).slice('conversation:'.length), x.stored ?? x.level);
             /* The first refusal stops it, said (a repository shared for writing asks its confirmation there). */
             if (!ok || !err.hidden) { ok = false; break; }
         }
-        if (row.holder === 'device') await readDevices();
         groupSaid = { id: group.id, text: KIT.skippedSaid(fan.skip) };
         await paintAssets();
         return ok;
@@ -5221,7 +5133,7 @@
         if (groupSaid?.id !== group.id) groupSaid = null;
         const parts = [];
         if (members.length) {
-            const levels = { conversation: KIT.groupLevels(members, 'conversation'), device: KIT.groupLevels(members, 'device') };
+            const levels = { conversation: KIT.groupLevels(members, 'conversation') };
             const model = KIT.accessModel({ key: 'group', holders: groupHolders(members), levels });
             parts.push(KIT.AccessList(model, { key: 'group', name: group.label, levels, onChange: (row, level) => setGroupAccess(group, members, row, level) }));
             if (groupSaid?.text) parts.push(el('p', 'hint as-group-skipped', groupSaid.text));
@@ -5815,7 +5727,7 @@
     const GIVE = 'give:';
     let giveQuery = ''; let giveChosen = ''; let giveNew = { kind: '', level: '' };
     function openGive() {
-        if (DEVICE || !current) return;
+        if (!current) return;
         giveQuery = ''; giveChosen = ''; giveNew = { kind: '', level: '' };
         if (justMade?.to) justMade = null;
         $('cassets-error').hidden = true;
@@ -5854,7 +5766,7 @@
         return true;
     }
     /* The levels a new asset of that kind is given at (a live link made: Read watches, Write proposes -- targetLevel). */
-    const newLevels = (kind) => (['secret', 'box', 'device'].includes(kind) ? [] : kind === 'mailbox' ? ['read'] : ['read', 'write']);
+    const newLevels = (kind) => (['secret', 'box'].includes(kind) ? [] : kind === 'mailbox' ? ['read'] : ['read', 'write']);
     function paintGive(detail, data, items) {
         const c = conversations.find((x) => x.name === current);
         const who = shownName(c) || current;
@@ -5923,7 +5835,7 @@
         try { return givenCountNow(c); } catch { return (c.resources?.length ?? 0) + (c.secrets?.length ?? 0) + (c.work === 'kept' ? 1 : 0); }   /* painted before this part of the page ran */
     }
     function givenCountNow(c) {
-        if (Date.now() - givenKnown.at > 60_000 && !DEVICE) {
+        if (Date.now() - givenKnown.at > 60_000) {
             givenKnown.at = Date.now();
             void Promise.all([getJson('/tether', {}), binderCall('lists', {})]).then(([tether, lists]) => { keepGiven(tether, lists); paintAssetsCount(); }).catch(() => {});
         }
@@ -5939,7 +5851,7 @@
         watchTether();
         const c = conversations.find((x) => x.name === current);
         roomSig = JSON.stringify([current, c?.resources, c?.secrets, c?.work]);
-        const [all, secrets, boxes, tether, lists] = await Promise.all([getJson('/resources', []), getJson('/secrets', []), getJson('/mailboxes', []), getJson('/tether', {}), binderCall('lists', {}), readDevices()]);
+        const [all, secrets, boxes, tether, lists] = await Promise.all([getJson('/resources', []), getJson('/secrets', []), getJson('/mailboxes', []), getJson('/tether', {}), binderCall('lists', {})]);
         keepGiven(tether, lists); paintAssetsCount();
         if (stale()) return;
         /* The calls this conversation's agent asked the owner to allow: validated here,
@@ -6020,7 +5932,7 @@
         assetStep();
     }
     async function openRoomAssets(pick) {
-        if (DEVICE || !current) return;
+        if (!current) return;
         $('copy').hidden = true;
         if (!$('files').classList.contains('embedded')) $('files').hidden = true;
         if (pick !== undefined) roomPick = pick;
@@ -6197,7 +6109,7 @@
        a decided one would wait for the next click. A light watch of the one number that
        moves with every change (tethers.changes) repaints the open surface when it moves. */
     let tetherSeen = null; let tetherTimer = 0;
-    const tetherViewOpen = () => !DEVICE && (place === 'assets' || assetsShown);
+    const tetherViewOpen = () => (place === 'assets' || assetsShown);
     function watchTether() {
         if (tetherTimer || !tetherViewOpen()) return;
         const tick = async () => {
@@ -6227,14 +6139,14 @@
        when asked for), one ending. The words, once each. */
     const newKinds = () => [['folder', uiSaid('set-na-k-folder', 'Folder')], ['git', uiSaid('set-na-k-git', 'Git repository')], ['mailbox', uiSaid('set-na-k-mailbox', 'Mailbox')],
         ['agenda', uiSaid('set-na-k-agenda', 'Calendar')], ['contacts', uiSaid('set-na-k-contacts', 'Contacts')], ['secret', uiSaid('set-na-k-secret', 'Secret')], ['list', uiSaid('set-na-k-list', LISTS_WORD.one)],
-        /* Step 4: a voice box (paired with a code) and a device (the share sheet, its code) are two kinds of it too. */
-        ['box', uiSaid('set-na-k-box', 'Voice box')], ['device', uiSaid('set-na-k-device', 'Device')], ['mcp', uiSaid('set-na-k-mcp', 'MCP server')], ['machine', uiSaid('set-na-k-machine', 'Machine (SSH)')], ['browser', uiSaid('set-na-k-browser', 'Browser')]]
+        /* Step 4: a voice box (paired with a code) is a kind of it too. */
+        ['box', uiSaid('set-na-k-box', 'Voice box')], ['mcp', uiSaid('set-na-k-mcp', 'MCP server')], ['machine', uiSaid('set-na-k-machine', 'Machine (SSH)')], ['browser', uiSaid('set-na-k-browser', 'Browser')]]
         .map(([kind, label]) => ({ kind, label, icon: kindIcon(kind) }));
     /* A voice box's steps after its kind (the flow: "A NEW VOICE BOX", with the boxes), and the one under way. */
     const BOX_STEPS = ['where', 'plug', 'pair'];
     let boxFlow = null;
     /* `boxHost` { where, repaint, close }: the frame a voice box is added in -- where it speaks (preselected),
-       how that frame draws itself again, and closes. A device is the share sheet itself, opened on `where`. */
+       how that frame draws itself again, and closes. */
     function newAssetBox(opts) {
         const host = opts.boxHost ?? { where: '', repaint: () => {}, close: () => {} };
         const box = opts.kind === 'box' && !opts.made;
@@ -6246,7 +6158,6 @@
                 made: boxMade ? { said: uiSaid('set-na-box-made', '{name} answers in {where}', { name: boxMade.name, where: whereName(boxMade.where) }) } : null,
                 onAnother: () => { startBoxFlow(host); host.repaint(); }, onDone: () => { stopBoxWait(); boxFlow = null; host.close(); } } : {}),
             onKind: (k) => {
-                if (k === 'device') { newDevice(host.where); return; }
                 if (k === 'box') startBoxFlow(host);
                 opts.onKind?.(k);
             },
@@ -6301,7 +6212,7 @@
     const asErrId = () => (place === 'assets' ? 'assets-error' : 'cassets-error');
     const sayAsErr = (error) => { const e = $(asErrId()); if (e) { e.textContent = error.message; e.hidden = false; } };
     const repaintAsset = () => (place === 'assets' ? paintAssets() : paintRoomAssets());
-    /* Who has it: every conversation (the ready ones offered, any other that has it kept), then the devices given it. */
+    /* Who has it: every conversation (the ready ones offered, any other that has it kept). */
     function accessHolders(chosen) {
         const rows = [];
         /* A member: the conversations it manages (owns, or may write in), to give its assets to (#431 step 4). */
@@ -6310,24 +6221,14 @@
             if (c.phase !== 'ready' && ['none', 'off'].includes(value)) continue;
             rows.push({ id: `conversation:${c.name}`, name: shownName(c) || c.name, sub: c.toolLabel ?? '', value, ready: c.phase === 'ready' });
         }
-        if (!chosen.target && ['folder', 'git', 'mailbox'].includes(chosen.kind)) {
-            for (const d of sharedDevices) { const g = (d.grants ?? []).find((x) => x.asset === chosen.key); if (g) rows.push({ id: `device:${d.id}`, name: d.label ?? d.name ?? d.id, value: g.rights }); }
-        }
         return rows;
     }
     async function setAccess(chosen, row, level, stored) {
         $(asErrId()).hidden = true;
         try {
-            if (row.holder === 'device') {
-                const id = String(row.id).slice('device:'.length);
-                if (stored) await post(`${API}/devices/${id}/give`, { asset: chosen.key, rights: stored });
-                else await post(`${API}/devices/${id}/take`, { asset: chosen.key });
-                await readDevices();
-            } else {
-                await applyMemberGrant(chosen, String(row.id).slice('conversation:'.length), stored ?? level);
-                /* A secret: its tool has it, or no longer, at its next start (said where it was changed, its tab). */
-                if (chosen.kind === 'secret' && place !== 'assets' && row.id === `conversation:${current}`) secretNote(chosen.name, level !== 'none');
-            }
+            await applyMemberGrant(chosen, String(row.id).slice('conversation:'.length), stored ?? level);
+            /* A secret: its tool has it, or no longer, at its next start (said where it was changed, its tab). */
+            if (chosen.kind === 'secret' && place !== 'assets' && row.id === `conversation:${current}`) secretNote(chosen.name, level !== 'none');
         } catch (error) { sayAsErr(error); return false; }
         await repaintAsset();
         return true;
@@ -6664,15 +6565,11 @@
                 parts.push(el('p', 'hint', 'Handed to its tool as a variable and a file, the next time it starts. Its value is never shown.'));
             }
         }
-        /* WHO HAS IT: a row per conversation and device, its right set in place ("None" first). */
+        /* WHO HAS IT: a row per conversation, its right set in place ("None" first). */
         const own = chosen.own;
         const model = own ? null : KIT.accessModel({ key: KIT.rightsKey(chosen), holders: accessHolders(chosen), from: from ? `conversation:${from}` : '' });
         if (model) {
-            /* Given to a device: from here too (the map shows who has it). */
-            /* Sharing with a paired device is the administrators' (the older way, #431): not offered to a member. */
-            const share = !t && !MEMBER_PAGE && ['folder', 'git', 'mailbox'].includes(chosen.kind) ? el('button', 'as-link', uiSaid('set-acc-share', 'Share with a device...')) : null;
-            if (share) { share.type = 'button'; share.addEventListener('click', () => { void openCompose([[chosen.key, 'r']]); }); }
-            parts.push(KIT.AccessList(model, { key: KIT.rightsKey(chosen), kind: chosen.kind, name: chosen.name, onChange: (row, level, stored) => setAccess(chosen, row, level, stored), actions: [share] }));
+            parts.push(KIT.AccessList(model, { key: KIT.rightsKey(chosen), kind: chosen.kind, name: chosen.name, onChange: (row, level, stored) => setAccess(chosen, row, level, stored) }));
             /* Who has access among people (#431): the same block as on a conversation's page. */
             if (chosen.kind === 'folder') parts.push(accessBlock('folder', chosen.name));
             if (chosen.kind === 'secret') parts.push(accessBlock('secret', chosen.name));
@@ -6686,12 +6583,12 @@
         }
         /* A CALENDAR'S AGENDA (16-11): its events, under who has it -- read through Tether as the owner's own read
            (agenda.mjs), so the calendar need not stay open elsewhere. The owner's page only: a device reads no calendar. */
-        if (t?.kind === 'calendar' && !DEVICE) parts.push(agendaPart(t));
+        if (t?.kind === 'calendar') parts.push(agendaPart(t));
         /* A MACHINE'S SHARED CONSOLE (16-11): live, under who has it (sshconsole.mjs). The owner's page only: not given to devices. */
-        if (t?.kind === 'ssh' && !DEVICE) parts.push(...consoleParts(t, tether, from));
+        if (t?.kind === 'ssh') parts.push(...consoleParts(t, tether, from));
         /* A MAILBOX'S MAIL, AN ADDRESS BOOK'S CONTACTS (16-11): read the same way (mailview.mjs, contactview.mjs). */
-        if (t?.kind === 'mail' && !DEVICE) parts.push(mailPart(t));
-        if (t?.kind === 'contacts' && !DEVICE) parts.push(contactsPart(t));
+        if (t?.kind === 'mail') parts.push(mailPart(t));
+        if (t?.kind === 'contacts') parts.push(contactsPart(t));
         /* WHAT IS IN IT. */
         if (copyBox) {
             /* Its files: at once in a conversation; in the menu, a button opens them in the panel (the files sheet, moved in). */
@@ -6749,7 +6646,7 @@
             gitHolder = el('div', 'as-git');
             parts.push({ title: 'Settings', extra: [edit], body });
             /* What THIS conversation's agent may send by itself: under the right it depends on (it writes), seen from it. */
-            if (!inMenu && !DEVICE && model?.here?.level === 'write') parts.push(autoSending(from, chosen.name));
+            if (!inMenu && model?.here?.level === 'write') parts.push(autoSending(from, chosen.name));
             parts.push(gitHolder);
         }
         if (t) {
@@ -6757,7 +6654,7 @@
             if (t.kind !== 'mcp') parts.push(el('p', 'hint', 'A level is: watch (read only), propose (asks before each action), frame (acts within its rules, asks for the rest), free (acts, kept in the journal).'));
             /* Calls waiting for a person (propose/frame). Accept or refuse each. */
             /* A machine's terminal inputs are proposed beside its console (consoleAsk), not here again. */
-            const waiting = (Array.isArray(tether.approvals) ? tether.approvals : []).filter((q) => (q.target?.id ?? q.target) === t.id && !(t.kind === 'ssh' && !DEVICE && String(q.verb ?? '').startsWith('terminal.')));
+            const waiting = (Array.isArray(tether.approvals) ? tether.approvals : []).filter((q) => (q.target?.id ?? q.target) === t.id && !(t.kind === 'ssh' && String(q.verb ?? '').startsWith('terminal.')));
             if (waiting.length) {
                 const box = el('div', 'as-users');
                 for (const q of waiting) {
@@ -7516,7 +7413,7 @@
     let assetsPainting = 0;
     /* EVERY ASSET AS THE ASSETS PAGE READS IT: its items (the same detail opens from Access, #506), and what came with them. */
     async function assetItems() {
-        const [all, boxes, secrets, keys, lists, tether, assetGroups] = await Promise.all([getJson('/resources', []), getJson('/mailboxes', []), getJson('/secrets', []), getJson('/git-keys', []), binderCall('lists', {}), getJson('/tether', {}), getJson('/asset-groups', []), readDevices()]);
+        const [all, boxes, secrets, keys, lists, tether, assetGroups] = await Promise.all([getJson('/resources', []), getJson('/mailboxes', []), getJson('/secrets', []), getJson('/git-keys', []), binderCall('lists', {}), getJson('/tether', {}), getJson('/asset-groups', [])]);
         const items = [];
         for (const r of all) {
             const kind = kindOf(r);
@@ -7543,7 +7440,7 @@
         return { items, tether, assetGroups, keys, secrets, lists };
     }
     async function paintAssets() {
-        if (place !== 'assets' || DEVICE) return;
+        if (place !== 'assets') return;
         watchTether();
         const mine = ++assetsPainting;
         const { items, tether, assetGroups, keys, secrets, lists } = await assetItems();
@@ -7646,7 +7543,6 @@
     $('assets-new').addEventListener('click', () => { placeAssetStep(); assetsAdding = 'choose'; remoteEditing = false; $('assets-error').hidden = true; void paintAssets(); });
     /* The Assets place, on one asset (`key`), its remote form open (`remote`). */
     async function openAssetsPlace(key, { remote = false, push = true } = {}) {
-        if (DEVICE) return;
         if (key !== undefined) { assetOpen = key; assetsAdding = ''; }
         remoteEditing = remote;
         enterPlace('assets', push);
@@ -7664,7 +7560,7 @@
     /* ---------- ROOMS (#268): one thread for several AIs, the person and boxes ---------- */
     let rooms = [];
     let boxesKnown = [];
-    const loadBoxes = async () => { if (DEVICE) return boxesKnown; try { const r = await fetch(`${API}/boxes`); if (r.ok) { const got = await r.json(); boxesKnown = Array.isArray(got) ? got : []; } } catch { /* kept as known */ } return boxesKnown; };
+    const loadBoxes = async () => { try { const r = await fetch(`${API}/boxes`); if (r.ok) { const got = await r.json(); boxesKnown = Array.isArray(got) ? got : []; } } catch { /* kept as known */ } return boxesKnown; };
     const loadRooms = async () => { try { const r = await fetch(`${API}/rooms`); rooms = r.ok ? await r.json() : []; } catch { rooms = []; } return rooms; };
     const huePick = KIT.hueOf;
     /* Its members as small chips, each by its shape: a person round, an AI a rounded square, a box an outline. */
@@ -7702,7 +7598,6 @@
     function salonLeft() { salonThread?.destroy(); salonThread = null; salonId = ''; delete document.documentElement.dataset.room; }
     /* `step`: picked by the owner (the list, the deck): as a conversation picked, the list folds. */
     async function openSalon(id, push = true, { step = false } = {}) {
-        if (DEVICE) return;
         const mine = ++salonAsked;
         /* The same room again: as the same conversation again, read again, not drawn again (its draft, where it was). */
         if (place === 'salon' && salonId === id && salonThread) {
@@ -7983,7 +7878,6 @@
         focusFirst($('salon-box-newasset'));
     });
     async function openSalonNew(push = true, editing = null) {
-        if (DEVICE) return;
         salonEditing = editing;
         enterPlace('salon-new', push);
         /* « <name> · Settings », as a conversation's; a room to be made: « New room ». */
@@ -8038,7 +7932,7 @@
         const chapter = String(s.chapter ?? '');
         if (what === 'new' || (chapter === 'new' && what === 'settings')) { await openNew(); return; }
         if (what === 'boxes' || chapter === 'boxes') {
-            await openAccessPage('devices');
+            await openAccessPage('boxes');
             /* "Add a voice box": the New asset box, on its kind, where the boxes are. */
             if (s.id === 'boxes:add') openBoxNew();
             $('boxes')?.scrollIntoView({ block: 'start' });
@@ -8059,7 +7953,7 @@
         await openSettings();
         if (/^s-[a-z-]{1,30}$/.test(chapter)) openChapter(chapter)?.scrollIntoView({ block: 'start' });
     }
-    const features = DEVICE ? undefined : window.clavariumFeatures?.({
+    const features = window.clavariumFeatures?.({
         API, post, word: (key, en, vars) => uiSaid(key, en, vars), loadWords: () => readWords(),
         lang: () => { try { return chatWords?.lang ?? 'en'; } catch { return 'en'; } },
         mascot: () => `${MASCOTS[MASCOT]()}<span class="m-z">z</span><span class="m-z">z</span><span class="m-z">z</span>`,
@@ -8169,7 +8063,7 @@
         features.show($(on), welcoming ? 'welcome' : 'home');
     }
     /* The desk folds the list away, as the other places of the menu do (16-11: the operator). */
-    function openDeck(push = true) { if (DEVICE) return; if (!narrow()) foldOnOpen(); enterPlace('deck', push); void paintDeck(); }
+    function openDeck(push = true) { if (!narrow()) foldOnOpen(); enterPlace('deck', push); void paintDeck(); }
     /* « Home » in the menu: the desk, said plainly (its title, top left, was not seen as a way there). */
     $('nav-home').addEventListener('click', () => openDeck());
     $('deck-close').addEventListener('click', () => leavePlace());
@@ -8362,13 +8256,11 @@
 
     /* ---------- who gets what, and flows: see links.js ---------- */
     /* What those sheets share with the rest of the page: the requests, the
-       automatic sending form of Access, the share sheet for a device to pair. */
-    const links = DEVICE ? undefined : window.clavariumLinks?.({
-        API: () => API, refresh, focusTerminal, openAssets: () => { void openAssets(); }, newDevice: () => newDevice(''), newConversation: () => createFromMap(),
+       automatic sending form of Access. */
+    const links = window.clavariumLinks?.({
+        API: () => API, refresh, focusTerminal, openAssets: () => { void openAssets(); }, newConversation: () => createFromMap(),
         newAsset: () => newAssetFromMap(),
         autoSending: (conversation, name) => autoSending(conversation, name),
-        partsFor: (name) => partsFor(name),
-        deviceCard: (id) => { const d = sharedDevices.find((x) => x.id === id); return d ? devicePanel(d, '', true) : null; },
         /* The map says when it turns to its flows by itself (a box's "Trace it"). */
         modeIs: (mode) => { if (mode !== mapMode) { mapMode = mode; paintTabs(); subStep(); } },
         /* Its box rising from the bottom on a phone: over the screen, closed by Back. */
@@ -8376,12 +8268,11 @@
         sheetClosed: () => { nav.dropOver('map-sheet'); },
         toFlows: () => openAccessPage('map', { mode: 'flows' }),
         leave: () => leavePlace(),
-        pairNew: async (grants, label) => { await openCompose(grants.map((g) => [g.asset, g.rights])); $('sharing-label').value = label; sayChoice(); },
     });
 
     /* ---------- THE ACCESS PAGE (#506): see accessboard.js ---------- */
     /* Its detail is the page's own, the same as everywhere: an asset's panel (as Assets opens it), a conversation's
-       "People with access" and what it uses, a device's card, a shared machine's block. Nothing is set elsewhere. */
+       "People with access" and what it uses, a shared machine's block. Nothing is set elsewhere. */
     const assetKeyOf = (id, items) => {
         const [type, ...rest] = id.split(':'); const name = rest.join(':');
         if (type === 'access') return `connexion:${name}`;
@@ -8390,12 +8281,6 @@
     };
     async function accessDetail(n, host, data) {
         const [type, ...rest] = n.id.split(':'); const name = rest.join(':');
-        if (type === 'pairing') {
-            await readDevices();
-            const d = sharedDevices.find((x) => x.id === name);
-            host.append(d ? devicePanel(d, '', true) : el('p', 'hint', uiSaid('set-ab-gone', 'It is no longer there.')));
-            return '';
-        }
         if (type === 'conversation') {
             host.append(accessBlock('conversation', name));
             const uses = (data.links ?? []).filter((l) => l.from === n.id && l.kind === 'attached');
@@ -8424,11 +8309,11 @@
         await assetPanel(host, chosen, { tether: got.tether, groups: got.assetGroups });
         return 'head';
     }
-    const board = DEVICE ? undefined : window.clavariumAccessBoard?.({
+    const board = window.clavariumAccessBoard?.({
         API: () => API,
         say: (key, en, vars) => uiSaid(key, en, vars),
         detail: (n, host, data) => accessDetail(n, host, data),
-        actions: { add: MEMBER_PAGE ? null : (kind) => { if (kind === 'device') newDevice(''); else if (kind === 'conversation') createFromMap(); else newAssetFromMap(); },
+        actions: { add: MEMBER_PAGE ? null : (kind) => { if (kind === 'conversation') createFromMap(); else newAssetFromMap(); },
             account: MEMBER_PAGE ? null : (email) => { void openSettings().then(() => { openChapter('s-operators')?.scrollIntoView({ block: 'start' }); document.querySelector(`#operators-rows [data-email="${CSS.escape(email)}"]`)?.scrollIntoView({ block: 'center' }); }); } },
         /* Its detail rising from the bottom on a phone or a tablet: over the screen, closed by Back. */
         sheetOpened: (close) => { nav.over('access-sheet', () => close()); },
@@ -8442,14 +8327,14 @@
        that came before (links, flows, devices, sharing) lead to it. Opened
        from the conversations, a place is one step; another place of the menu
        takes the place of the first, so that the conversations stay one Back
-       away. Inside Access, its flows and the list of all devices are a step
-       over the map; inside Assets, one asset opened. */
-    const TABS = ['map', 'devices'];
-    const FORMER = { access: ['map', 'map'], map: ['map', 'map'], links: ['map', 'map'], 'who-gets-what': ['map', 'map'], flows: ['map', 'flows'], devices: ['map', 'map'], sharing: ['map', 'map'] };
+       away. Inside Access, its flows and the voice boxes are a step over the
+       map; inside Assets, one asset opened. */
+    const TABS = ['map', 'boxes'];
+    /* Addresses kept from before: the devices' page (gone 15-12) opens the voice boxes it held. */
+    const FORMER = { access: ['map', 'map'], map: ['map', 'map'], links: ['map', 'map'], 'who-gets-what': ['map', 'map'], flows: ['map', 'flows'], boxes: ['boxes', 'map'], devices: ['boxes', 'map'], sharing: ['map', 'map'] };
     let place = 'conversations';
     let accessTab = 'map'; let mapMode = 'map'; let accessFor = '';
     let placeFrom = 'list';      /* the screen (list or room) a place goes back to */
-    let composing = false;       /* what a device gets, being chosen (a step of its own, or the place itself) */
     function showPlace(which) {
         place = which;
         app.dataset.place = which;
@@ -8470,7 +8355,6 @@
         /* A room left: its row no longer marked (as a conversation left). */
         if (which !== 'salon') { try { const was = salonId; salonLeft(); if (was) paint(); } catch { /* not yet set up */ } }
         $('newconv').hidden = which !== 'new';
-        if (which !== 'access') composing = false;
         /* What the conversation had open (its tab) waits under the place, as it was. */
         if (which !== 'conversations') { for (const id of ['files', 'copy']) $(id).hidden = true; view('room'); }
         if (which !== 'assets' || !$('assets').contains($('gitview'))) shutGit();
@@ -8487,14 +8371,14 @@
         const query = q.toString();
         return query ? `?${query}` : location.pathname;
     }
-    const remember = () => { if (!DEVICE) nav.replace(placeAddress()); };
+    const remember = () => { nav.replace(placeAddress()); };
     /* `push`: false when the address itself asked for it (a reload, Back to an entry of before). */
     function enterPlace(which, push = true) {
         if (place === 'conversations') {
             placeFrom = app.dataset.view === 'room' ? 'room' : 'list';
             nav.cut(nav.first(['review', 'over', 'create']));
             showPlace(which);
-            if (push && !DEVICE) { nav.push('place', ({ quiet }) => leftPlace(quiet), { address: placeAddress() }); return; }
+            if (push) { nav.push('place', ({ quiet }) => leftPlace(quiet), { address: placeAddress() }); return; }
         } else {
             /* Another place of the menu: what was open in the one before goes. */
             const p = nav.last(['place']);
@@ -8520,33 +8404,30 @@
         }
         if (list && !nav.close('room')) view('list');
     }
-    /* How many devices were given something: said on the link of the map that lists them. */
-    function paintDeviceCount() { $('map-all-devices').textContent = uiSaid('set-ab-devices', 'Devices and voice boxes'); }
     function paintTabs() {
         $('access-map').hidden = accessTab !== 'map';
         /* The page itself, or (a setup being imported, from Settings) its flows over it. */
         $('access-board').hidden = mapMode === 'flows';
-        $('sharing').hidden = accessTab !== 'devices';
+        $('voice-boxes').hidden = accessTab !== 'boxes';
         segOf($('map-mode')).set(mapMode);
         if (accessFor && !conversations.some((c) => c.name === accessFor)) accessFor = '';
         $('access-for').hidden = !accessFor;
         $('access-for-name').textContent = accessFor;
     }
-    /* Inside Access: the flows, or all the devices, are a step over the map; the map again closes it. */
-    const deeper = () => accessTab === 'devices' || mapMode === 'flows';
+    /* Inside Access: the flows, or the voice boxes, are a step over the map; the map again closes it. */
+    const deeper = () => accessTab === 'boxes' || mapMode === 'flows';
     function subStep() {
         const sub = nav.last(['sub']);
         if (deeper()) {
             if (sub >= 0) nav.cut(sub + 1);
             else nav.push('sub', ({ quiet }) => {
-                accessTab = 'map'; mapMode = 'map'; face('manage');
+                accessTab = 'map'; mapMode = 'map';
                 if (!quiet && place === 'access') { paintTabs(); remember(); void board?.open({ pin: accessFor ? `conversation:${accessFor}` : null }); }
             }, { address: placeAddress() });
         } else if (sub >= 0) nav.cut(sub);
         remember();
     }
-    /* `of`: the conversation it is filtered on ('' for none; left as it is when not given).
-       `face`: on the devices tab, 'compose' keeps what openCompose prepared. */
+    /* `of`: the conversation it is filtered on ('' for none; left as it is when not given). */
     /* BINDER'S SCREEN (clavarium-binder), where a list is seen: one list of Assets opened, a
        conversation's Lists tab. Binder has no filter: the lists it is answered are cut here to
        those `keep` says. Every screen shown is read again when the lists changed. */
@@ -8600,7 +8481,7 @@
             /* Where it is: a step of this page's Back (below). */
             place: at, onPlace: steps?.onPlace, onBack: steps?.onBack,
             /* ACT (02-11): quick actions suggested for a card (server/suggest.mjs); done here. */
-            ...(DEVICE ? {} : { actions: (r, l) => cardActions(r, l, whose), discuss: (r, l) => discussCard(r, l, whose), endings: (r, l, kind) => endCard(r, l, kind) }),
+            actions: (r, l) => cardActions(r, l, whose), discuss: (r, l) => discussCard(r, l, whose), endings: (r, l, kind) => endCard(r, l, kind),
         });
         binderViews.add({ box: holder.firstElementChild, view });
         watchBinders();
@@ -8651,7 +8532,7 @@
     }
     /* A message of its chat: the Chat tab, at that message (Parley's reveal, by its id as read shows it). */
     async function openCardMessage(name, ref) {
-        if (DEVICE || !toConversation(name)) return;
+        if (!toConversation(name)) return;
         goTab('chat');
         for (let i = 0; i < 50 && !(thread && threadOf === name); i++) await new Promise((r) => setTimeout(r, 100));
         if (thread && threadOf === name && current === name && typeof thread.reveal === 'function') await thread.reveal(String(ref ?? '').trim());
@@ -8660,7 +8541,7 @@
     function openCardFile(name, ref) {
         const path = String(ref ?? '').trim().replace(/^file:/, '');
         const m = /^\/(work|resources\/[^/]+)\/(.+)$/.exec(path.startsWith('/') ? path : `/work/${path}`);
-        if (DEVICE || !m || m[2].split('/').includes('..') || !toConversation(name)) return;
+        if (!m || m[2].split('/').includes('..') || !toConversation(name)) return;
         const tab = m[1] === 'work' ? 'work' : m[1].slice('resources/'.length);
         void preview(tab, m[2], m[2].split('/').pop(), 0);
     }
@@ -8686,7 +8567,7 @@
        to its AI (« Reply to this mail: » and the reference), for the person to finish and send. */
     async function replyToMail({ ref, of }) {
         closePreview();
-        if (!DEVICE && of && of !== current && !toConversation(of)) return;
+        if (of && of !== current && !toConversation(of)) return;
         goTab('chat');
         for (let i = 0; i < 40; i++) {
             const box = document.querySelector('#chat textarea.parley-box, #simple-thread textarea.parley-box, textarea.parley-box');
@@ -8702,7 +8583,7 @@
     /* A commit or a branch of a repository of its conversation (ref "repository:sha" / "repository:branch"): the git review, at it. */
     function openCardGit(name, ref, kind) {
         const raw = String(ref ?? '').trim(); const at = raw.indexOf(':');
-        if (at < 1 || DEVICE || !toConversation(name)) return;
+        if (at < 1 || !toConversation(name)) return;
         const repo = raw.slice(0, at); const rest = raw.slice(at + 1).trim();
         if (!repo || !rest) return;
         void openGit(repo, kind === 'commit' ? { commit: rest } : { branch: rest });
@@ -8807,25 +8688,21 @@
             },
         };
     }
-    async function openAccessPage(tab = accessTab, { mode, of, face: shown = 'manage', push = true, pin } = {}) {
-        if (DEVICE) return;
+    async function openAccessPage(tab = accessTab, { mode, of, push = true, pin } = {}) {
         /* Assets left Access: a conversation's own, or the server's. */
         if (tab === 'assets') { if (of) { leavePlace(); goTab('assets'); } else await openAssetsPlace(undefined, { push }); return; }
         if (of !== undefined) accessFor = of;
         const arriving = place !== 'access';
         accessTab = TABS.includes(tab) ? tab : 'map';
         if (mode) mapMode = mode;
-        else if (accessTab === 'devices') mapMode = 'map';
+        else if (accessTab === 'boxes') mapMode = 'map';
         if (arriving) enterPlace('access', push);
-        else if (shown !== 'compose') { nav.cut(nav.first(['compose'])); composing = false; if (push) subStep(); else remember(); }
+        else { nav.cut(nav.first(['compose'])); if (push) subStep(); else remember(); }
         paintTabs();
-        /* A device may have been paired meanwhile: counted again on the way in. */
-        if (arriving) void readDevices().then(paintDeviceCount);
         if (accessTab === 'map') {
             if (mapMode === 'flows') await links?.openFlows();
             else { $('flows').hidden = true; await board?.open({ pin: pin ?? (accessFor ? `conversation:${accessFor}` : null) }); }
-        } else if (shown === 'compose') { paintCompose(); face('compose'); }
-        else { face('manage'); await paintManage(); }
+        } else await paintBoxes();
     }
     /* Back and forward to an entry this page did not make: walked by its address. */
     async function followAddress() {
@@ -8852,22 +8729,18 @@
         if (former) { await openAccessPage(former[0], { mode: former[1], of: q.get('for') ?? '', push: false }); return; }
         leftPlace(false);
     }
-    nav.outside = () => { if (!DEVICE) void followAddress(); };
+    nav.outside = () => { void followAddress(); };
     $('nav-conversations').addEventListener('click', () => { leavePlace({ list: true }); });
     $('nav-access').addEventListener('click', () => { foldOnOpen(); if (place !== 'access' || accessTab !== 'map' || mapMode !== 'map') void openAccessPage('map', { mode: 'map' }); });
     $('nav-assets').addEventListener('click', () => { foldOnOpen(); if (place !== 'assets') void openAssetsPlace(); });
-    $('map-new-device').addEventListener('click', () => newDevice(accessFor));
-    /* Every device and what each was given, by device or by thing: a step over the map. */
-    $('map-all-devices').addEventListener('click', () => { void openAccessPage('devices'); });
-    /* Voice boxes are on the page of all devices: opened there, at them. */
-    $('map-voice-boxes').addEventListener('click', async () => { await openAccessPage('devices'); $('boxes')?.scrollIntoView({ block: 'start' }); });
-    $('share-manage-close').addEventListener('click', () => { if (!nav.close('sub')) void openAccessPage('map', { push: false }); });
+    /* The voice boxes: a step over the map (from its bar, or the former map's). */
+    $('map-boxes').addEventListener('click', () => { void openAccessPage('boxes'); });
+    $('map-voice-boxes').addEventListener('click', () => { void openAccessPage('boxes'); });
+    $('boxes-close').addEventListener('click', () => { if (!nav.close('sub')) void openAccessPage('map', { push: false }); });
     $('nav-settings').addEventListener('click', () => { foldOnOpen(); if (place !== 'settings') void openSettings(); });
     $('access-close').addEventListener('click', () => leavePlace());
     $('access-for-clear').addEventListener('click', () => { accessFor = ''; void openAccessPage(accessTab, { push: false }); });
     for (const b of $('map-mode').querySelectorAll('[data-mode]')) b.addEventListener('click', () => { if (b.dataset.mode !== mapMode || accessTab !== 'map') void openAccessPage('map', { mode: b.dataset.mode }); });
-    /* From a conversation's own sheet: Access, on that conversation alone. */
-    $('access-devices-here').addEventListener('click', () => { void openAccessPage('map', { of: current }); });
 
     /* ---------- Settings: this device, and the platform ---------- */
     /* What a member may use, conversation by conversation (#419): Chat to read, Chat, Chat and terminal, Terminal. */
@@ -9025,8 +8898,7 @@
        by name, with their words; never a letter on the screen. Then who reaches it through a conversation. */
     function accessBlock(type, name) {
         const box = el('div', 'access-who'); box.dataset.kind = type; box.dataset.name = name;
-        /* A device: never. A member: only for an asset it owns (the server answers it then, #431 step 4). */
-        if (DEVICE) { box.hidden = true; return box; }
+        /* A member: only for an asset it owns (the server answers it then, #431 step 4). */
         const base = `${API}/assets/${type}/${encodeURIComponent(name)}`;
         /* Room kept for the arrow drawn over a choice's right end: its whole text shows (a long group name, a long level). */
         const select = (pairs, value, aria) => { const sel = el('select'); sel.setAttribute('aria-label', aria); sel.style.paddingRight = '32px'; for (const [v, l] of pairs) { const o = el('option', '', l); o.value = v; sel.append(o); } sel.value = value; return sel; };
@@ -9109,7 +8981,7 @@
             if (got.group) reason(got.group, `${uiSaid('set-who-r-group', 'access group')}${lv(got.groupLevel)}`);
             for (const e of got.entries) reason(e.name.split('@')[0], `${uiSaid('set-who-r-named', 'named')}${lv(e.level)}`);
             /* Reached through a conversation it is attached to: who has its chat, who its terminal. */
-            const who = (w) => (w.kind === 'group' ? w.name : w.kind === 'device' ? uiSaid('set-who-device', 'a device') : w.kind === 'apikey' ? uiSaid('set-who-apikey', 'an API key') : w.name.split('@')[0]);
+            const who = (w) => (w.kind === 'group' ? w.name : w.kind === 'apikey' ? uiSaid('set-who-apikey', 'an API key') : w.name.split('@')[0]);
             for (const t of got.through ?? []) {
                 const label = t.title || t.conversation;
                 const by = new Map();
@@ -9244,7 +9116,7 @@
         }
     }
     async function paintApiKeys() {
-        const got = DEVICE ? null : await fetch(`${API}/apikeys`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+        const got = await fetch(`${API}/apikeys`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
         $('settings-ch-apikeys').hidden = !got || !Array.isArray(got.keys);
         if (!got || !Array.isArray(got.keys)) return;
         const [, , lists] = await Promise.all([loadRooms(), loadBoxes(), binderCall('lists', {})]);
@@ -9422,7 +9294,7 @@
         sel.value = value;
         return sel;
     }
-    if (!DEVICE && document.getElementById('me-lang-slot')) void getJson('/me/lang', null).then((got) => {
+    if (document.getElementById('me-lang-slot')) void getJson('/me/lang', null).then((got) => {
         /* No accounts (this machine only): the server's own setting says it all. */
         if (!got?.accounts) return;
         const sel = langPick(got.lang ?? '', uiSaid('set-lang-mine', 'Language of my page')); sel.id = 'me-lang';
@@ -9558,7 +9430,6 @@
     /* Shown at once as Settings opens, at its final size: the tiles and a chip still being read. */
     let handFactsRead = false;
     function settingsHandLoading() {
-        if (DEVICE) return;
         $('settings-hand').hidden = false;
         const tiles = $('settings-tiles');
         if (!tiles.children.length) { tiles.replaceChildren(...handTilesLoading()); tiles.hidden = false; KIT.loading(tiles); }
@@ -9566,7 +9437,6 @@
         if (!facts.children.length) { handFactsRead = false; facts.replaceChildren(KIT.Bone({ cls: 'hand-chip' })); facts.hidden = false; KIT.loading(facts); }
     }
     async function paintSettingsHand(r = lastServer) {
-        if (DEVICE) return;
         lastServer = r;
         $('settings-hand').hidden = false;
         const h = await handHistory('server');
@@ -9611,7 +9481,6 @@
     const optionText = (id) => { const s = $(id); return s?.selectedOptions?.[0]?.textContent?.replace(/\s*\(.*\)$/, '') ?? ''; };
     const levelsWord = (id) => [...($(id)?.children ?? [])].find((b) => b.getAttribute('aria-pressed') === 'true')?.textContent ?? '';
     async function paintSettingsStates() {
-        if (DEVICE) return;
         const join = (...parts) => parts.filter(Boolean).join(' · ');
         chapterNow('s-screen', join(levelsWord('theme'), document.querySelector('#settings-text .text-now')?.textContent));
         const alerts = $('alerts-state').textContent.trim();
@@ -9912,7 +9781,6 @@
         select.value = [...select.options].some((o) => o.value === value) ? value : first[0][0];
     }
     async function paintCompanionGeneral() {
-        if (DEVICE) return;
         const view = await readCompanions();
         if (!view) return;
         fillCompanions($('companion-general'), [['', 'None']], view.general, null);
@@ -9930,8 +9798,8 @@
         await paintCompanionGeneral();
     });
     async function paintCompanionHere() {
-        $('companion-here-row').hidden = DEVICE;
-        if (DEVICE || !current) return;
+        $('companion-here-row').hidden = false;
+        if (!current) return;
         const name = current;
         const view = await readCompanions();
         if (!view || name !== current) return;
@@ -10810,7 +10678,7 @@
     /* Its three curves while they are read (14-11): their names, « … », a bone where each line goes -- the size
        they will have; those of another machine are never left in sight meanwhile. The server's say its reserve. */
     function curvesLoading(box, of = box.dataset.of) {
-        if (DEVICE || !of || box.dataset.drawn === of) return;
+        if (!of || box.dataset.drawn === of) return;
         box.dataset.drawn = of;
         box.querySelector('.curves-row').replaceChildren(...CURVES.map(([key, label]) => {
             const f = el('figure', 'curve'); f.dataset.measure = key; f.dataset.loading = '';
@@ -11098,7 +10966,6 @@
         box.replaceChildren(b); KIT.loading(box, true, key);
     }
     function serverLoading() {
-        if (DEVICE) return;
         curvesLoading($('server-curves'));
         const disks = $('server-disks');
         if (!disks.children.length) {
@@ -11193,7 +11060,6 @@
     let machinesTimer;
     async function paintMachines() {
         clearTimeout(machinesTimer);
-        if (DEVICE) { $('settings-ch-machines').hidden = true; return; }
         listLoading($('machines-rows'), 'machines', 2);
         const r = await fetch(`${API}/server/machines`).then((x) => (x.ok ? x.json() : null)).catch(() => null);
         $('settings-ch-machines').hidden = !r;
@@ -11263,7 +11129,6 @@
     /* THE SMALL GAUGE at the bottom of the list: only when disk or memory is
        short. A click opens Settings, at This server. */
     async function paintGauge() {
-        if (DEVICE) return;
         const r = await fetch(`${API}/server/brief`).then((x) => (x.ok ? x.json() : null)).catch(() => null);
         const g = $('server-gauge');
         /* The VM manager does not answer: said here, whatever the room. */
@@ -11650,7 +11515,7 @@
         if (!$('files').classList.contains('embedded')) $('files').hidden = true;
         let host = null; let home = '';
         if (place === 'assets') host = $('assets');
-        else if (!DEVICE && current) {
+        else if (current) {
             /* From the chat or another tab: the Assets tab opened on it; closing gives back the tab it was in. */
             if (!assetsShown) {
                 const from = tabNow();
@@ -11665,11 +11530,9 @@
         const g = $('gitview');
         if (host && g.parentNode !== host) host.append(g);
         g.classList.toggle('inset', Boolean(host));
-        if (!DEVICE) {
-            const r = nav.last(['review']);
-            if (r >= 0) nav.cut(r + 1);
-            else { const step = nav.push('review', ({ quiet }) => { const to = gitBack; shutGit(); if (!quiet) { if (to?.go) to.go(); else focusTerminal(); } }); step.home = home; }
-        }
+        const r = nav.last(['review']);
+        if (r >= 0) nav.cut(r + 1);
+        else { const step = nav.push('review', ({ quiet }) => { const to = gitBack; shutGit(); if (!quiet) { if (to?.go) to.go(); else focusTerminal(); } }); step.home = home; }
         gitShown = name; gitCommit = commit; gitBase = commit ? base : ''; gitAsked = target; gitAskedBranch = branch; gitBack = back; gitTab = tab;
         g.hidden = false; g.scrollTop = 0;
         await paintGit();
@@ -12216,7 +12079,7 @@
         btn.disabled = false; btn.textContent = was;
     });
     setConnexionProvider('google');
-    if (!DEVICE) getJson('/accounts', null).then((d) => { if (d?.supported) { accountSupported = { ...d.supported, ...ACCOUNT_OWN }; setConnexionProvider($('connexion-new').dataset.provider || 'google'); } });
+    getJson('/accounts', null).then((d) => { if (d?.supported) { accountSupported = { ...d.supported, ...ACCOUNT_OWN }; setConnexionProvider($('connexion-new').dataset.provider || 'google'); } });
     $('list-new').addEventListener('submit', async (event) => {
         event.preventDefault();
         $('assets-error').hidden = true; $('cassets-error').hidden = true;
@@ -12547,51 +12410,24 @@
         return box;
     }
 
-    /* THE DEVICE'S FILES (/c/, assets step 6): the owner's one list (kit AssetList), scoped to this device -- by type, its
-       right on each row, no « + New », no « Give… » -- and the one chosen opened in the asset panel (AssetPanel), its
-       files inside it, read-only unless given to write. On a phone, the list or the one opened (« ‹ Files » back to the
-       list); wider, both side by side. One thing only: opened at once. */
-    let filesListing = false;
-    function paintDeviceAssets(items) {
-        const sheet = $('files');
-        const model = KIT.assetListModel({ items, scope: `device:${pairing}`, kinds: assetKinds() });
-        const chosen = items.find((i) => i.name === filesOf) ?? null;
-        sheet.dataset.open = chosen && (!filesListing || items.length <= 1) ? 'detail' : 'list';
-        sheet.dataset.many = String(items.length > 1);
-        paintAssetList($('files-assets'), model, { chosen: chosen?.key ?? '',
-            onOpen: (key) => { const i = items.find((x) => x.key === key); if (!i) return; filesListing = false; if (filesOf !== i.name) { filesOf = i.name; filesAt = ''; } void paintFiles(); } });
-        const holder = $('files-panel');
-        if (!chosen) { holder.replaceChildren(); holder.append($('files-body')); $('files-body').hidden = true; return; }
-        $('files-body').hidden = false;
-        const panel = KIT.AssetPanel(chosen, { back: items.length > 1 ? { label: `‹ ${uiSaid('set-dev-files', 'Files')}`, onBack: () => { filesListing = true; sheet.dataset.open = 'list'; } } : null,
-            parts: [{ title: uiSaid('set-dev-files', 'Files'), body: [$('files-body')] }], cls: 'files-asset' });
-        holder.replaceChildren(panel);
-    }
     /* `keep`: an error just said stays (painted after a change that failed in part). */
     async function paintFiles({ keep = false } = {}) {
-        const ownerOthers = DEVICE ? [] : (await (await fetch(`${API}/resources`)).json().catch(() => [])).map((r) => ({ name: r.name, access: r.type === 'mailbox' ? 'read' : 'write', yours: true }));
+        const ownerOthers = (await (await fetch(`${API}/resources`)).json().catch(() => [])).map((r) => ({ name: r.name, access: r.type === 'mailbox' ? 'read' : 'write', yours: true }));
         /* First, where the tool works -- when that is kept here; then what is attached. */
         const here = conversations.find((x) => x.name === current);
         const attachedHere = here?.resources ?? [];
-        /* ON A DEVICE (/c/, assets step 6): what it sees is the kit's (deviceItems), drawn as the owner's one list. */
-        const seen = DEVICE ? KIT.deviceItems({ shared: deviceShared, resources: attachedHere, work: here?.work, chatOnly: noTerminal(), conversation: shownName(here) || current }) : [];
-        const mine = DEVICE ? seen.map((i) => ({ name: i.name, access: i.access, given: i.via === 'device', own: i.via === 'work' })) : [...(here?.work === 'kept' ? [{ name: 'work', access: 'write', own: true }] : []), ...attachedHere.map((r) => ({ ...r })),
-            /* On a device: what it was given for itself, whatever the conversation. */
-            ...deviceShared.filter((s) => !attachedHere.some((r) => r.name === s.name)).map((s) => ({ name: s.name, access: s.access, given: true })),
+        const mine = [...(here?.work === 'kept' ? [{ name: 'work', access: 'write', own: true }] : []), ...attachedHere.map((r) => ({ ...r })),
             /* For the owner: everything else that is kept here, attached to this conversation or not. */
             ...ownerOthers.filter((o) => !attachedHere.some((r) => r.name === o.name))];
         /* Browsed from the Assets menu: that folder alone, as the owner has it. */
         if (filesOwner && place === 'assets') mine.splice(0, mine.length, ...ownerOthers.filter((o) => o.name === filesOwner).map((o) => ({ ...o, yours: false })));
-        /* Given to the device to write, attached to the conversation to read: the larger of the two holds. */
-        for (const r of mine) if (deviceShared.some((s) => s.name === r.name && s.access === 'write')) r.access = 'write';
         filesTabs = mine;
         if (!mine.some((r) => r.name === filesOf)) { filesOf = mine[0]?.name ?? ''; filesAt = ''; }
         const tabs = $('files-tabs');
         tabs.replaceChildren();
-        if (DEVICE) paintDeviceAssets(seen);
-        for (const r of DEVICE ? [] : mine) {
+        for (const r of mine) {
             const b = document.createElement('button');
-            b.type = 'button'; b.textContent = r.own ? 'work - where the tool works' : `${r.name} - ${r.access === 'write' ? 'read-write' : 'read-only'}${r.given ? ' (given to this device)' : r.yours ? ' (not attached here)' : ''}`; b.setAttribute('role', 'tab');
+            b.type = 'button'; b.textContent = r.own ? 'work - where the tool works' : `${r.name} - ${r.access === 'write' ? 'read-write' : 'read-only'}${r.yours ? ' (not attached here)' : ''}`; b.setAttribute('role', 'tab');
             b.setAttribute('aria-selected', r.name === filesOf ? 'true' : 'false');
             b.addEventListener('click', () => { filesOf = r.name; filesAt = ''; void paintFiles(); });
             tabs.append(b);
@@ -12602,8 +12438,7 @@
         filesWritable = mine.find((r) => r.name === filesOf)?.access === 'write';
         $('files-actions').hidden = !filesOf || !filesWritable;
         $('files-readonly').hidden = !filesOf || filesWritable;
-        $('files-readonly').textContent = mine.find((r) => r.name === filesOf)?.given ? 'Read-only: given to this device to read. Nothing can be added or changed here.'
-            : filesOwner && place === 'assets' ? 'Read-only: a copy of the mail. Nothing can be added or changed here.' : uiSaid('set-files-read-only', 'Read-only: attached to this conversation to read. Nothing can be added or changed here.');
+        $('files-readonly').textContent = filesOwner && place === 'assets' ? 'Read-only: a copy of the mail. Nothing can be added or changed here.' : uiSaid('set-files-read-only', 'Read-only: attached to this conversation to read. Nothing can be added or changed here.');
         $('files-views').hidden = !filesOf;
         segOf($('files-views')).set(filesView);
         if (!filesOf) { rows.replaceChildren(); path.replaceChildren(); $('files-empty').hidden = true; return; }
@@ -13022,7 +12857,7 @@
         if (!carriesFiles(event)) return;
         event.preventDefault();
         dragDepth++;
-        $('files-drop-text').textContent = !filesOf ? 'There is no folder here to upload into.' : filesWritable ? `Drop to upload into ${[filesOf, filesAt].filter(Boolean).join('/')}${DEVICE ? '' : `, in ${current}`}` : 'This folder is read-only: nothing can be added here.';
+        $('files-drop-text').textContent = !filesOf ? 'There is no folder here to upload into.' : filesWritable ? `Drop to upload into ${[filesOf, filesAt].filter(Boolean).join('/')}, in ${current}` : 'This folder is read-only: nothing can be added here.';
         dropZone.dataset.allowed = String(Boolean(filesOf && filesWritable));
         /* Over the part of the sheet in sight, wherever it was scrolled to. */
         dropZone.style.top = `${$('files').scrollTop + 8}px`; dropZone.style.height = `${$('files').clientHeight - 16}px`;
@@ -13165,7 +13000,7 @@
     const mdUrls = new Set();
     let mdWords = null;
     async function markdownPage(text, slots) {
-        const P = await import(new URL('vendor/parley-ui.js', new URL(DEVICE ? '/c/' : '/', location.href)).href);
+        const P = await import(new URL('vendor/parley-ui.js', new URL('/', location.href)).href);
         if (!mdWords) mdWords = await readWords().catch(() => ({}));
         const all = { words: mdWords, urls: mdUrls, ...slots };
         if (typeof P.renderMarkdown === 'function') return P.renderMarkdown(text, all);
@@ -13301,14 +13136,12 @@
         $('preview-download').href = address; $('preview-download').setAttribute('download', name);
         /* From the terminal, a way to the folder it sits in. */
         /* From the terminal or the chat, a way to the folder it sits in: the Assets tab, on it (Files, on a device). */
-        $('preview-where').hidden = Boolean(from) || (!$('files').hidden && !$('files').classList.contains('embedded')) || noTerminal() || (!DEVICE && assetsShown);
-        { const word = DEVICE ? 'Show in Files' : 'Show in Assets'; $('preview-where').title = word; $('preview-where').setAttribute('aria-label', word); }
+        $('preview-where').hidden = Boolean(from) || (!$('files').hidden && !$('files').classList.contains('embedded')) || noTerminal() || (assetsShown);
+        { const word = 'Show in Assets'; $('preview-where').title = word; $('preview-where').setAttribute('aria-label', word); }
         $('preview-where').onclick = async () => {
             closePreview();
             const folder = inner.split('/').slice(0, -1).join('/');
-            if (!DEVICE) { showInAssets(tab, folder); return; }
-            filesOf = tab; filesAt = folder;
-            await paintFiles(); showFiles();
+            showInAssets(tab, folder);
         };
         nav.over('viewer', ({ history: back }) => {
             /* Back with changes not saved: asked first, never lost by a stray gesture. */
@@ -13334,7 +13167,7 @@
             };
         }
         /* A file of the shared folders: attached to a card from here (#180). */
-        $('preview-attach').hidden = (Boolean(from) && !opts.mailRef) || DEVICE;
+        $('preview-attach').hidden = (Boolean(from) && !opts.mailRef);
         /* Full screen: the file takes the whole screen (the real API where granted, else a cover); kept while it is open. */
         const full = (on) => { $('viewer').classList.toggle('viewer-full', on); $('preview-full').setAttribute('aria-pressed', String(on)); const w2 = on ? 'Leave full screen' : 'Full screen'; $('preview-full').title = w2; $('preview-full').setAttribute('aria-label', w2); try { if (on) $('viewer').requestFullscreen?.().catch(() => {}); else if (document.fullscreenElement === $('viewer')) document.exitFullscreen?.(); } catch { /* the cover stands in */ } };
         $('preview-full').onclick = () => full(!$('viewer').classList.contains('viewer-full'));
@@ -13411,7 +13244,7 @@
         } else if (SHEETS.includes(kind)) {
             /* A WORKBOOK: each sheet a table, tabs between them; its cells as text, never as markup. */
             try {
-                await loadScript(`${DEVICE ? '/c/vendor' : '/vendor'}/xlsx.js`);
+                await loadScript(`/vendor/xlsx.js`);
                 const book = window.XLSX.read(new Uint8Array(bytes), { type: 'array', cellDates: true, dense: true });
                 const tabs = el('div', 'sheet-tabs'); tabs.setAttribute('role', 'tablist');
                 const view = el('div', 'sheet-view');
@@ -13436,7 +13269,7 @@
         } else if (kind === 'docx') {
             /* A WORD DOCUMENT, as a readable page: in a frame where nothing runs, as a page written by the tool. */
             try {
-                await loadScript(`${DEVICE ? '/c/vendor' : '/vendor'}/mammoth.js`);
+                await loadScript(`/vendor/mammoth.js`);
                 const made = await window.mammoth.convertToHtml({ arrayBuffer: bytes });
                 const frame = document.createElement('iframe'); frame.className = 'doc-frame'; frame.setAttribute('sandbox', ''); frame.title = name;
                 const dark = document.documentElement.dataset.theme === 'dark' || (!document.documentElement.dataset.theme && matchMedia('(prefers-color-scheme: dark)').matches);
@@ -13445,7 +13278,7 @@
             } catch { cannot('This document could not be read here.'); }
         } else if (kind === 'pdf') {
             try {
-                const base = DEVICE ? '/c/vendor' : '/vendor';
+                const base = '/vendor';
                 const pdfjs = await import(`${base}/pdf.mjs`);
                 pdfjs.GlobalWorkerOptions.workerSrc = `${base}/pdf.worker.mjs`;
                 const doc = await pdfjs.getDocument({ data: bytes, isEvalSupported: false, enableXfa: false }).promise;
@@ -13572,7 +13405,7 @@
         head.append(details, all);
         view.append(head);
         /* Reply: never sent from here -- the AI is asked in the chat, and its answer comes back as a request to approve. */
-        if (ref && (ref.of || DEVICE) && ((!DEVICE && !MEMBER_PAGE) || deviceParts.chat === 'write')) {
+        if (ref && (ref.of) && (!MEMBER_PAGE || deviceParts.chat === 'write')) {
             const acts = el('div', 'mail-acts');
             const reply = el('button', 'mail-reply', uiSaid('set-mail-reply', 'Reply…')); reply.type = 'button';
             reply.addEventListener('click', () => { void replyToMail({ ref: ref.got?.ref || ref.ref, of: ref.of }); });
@@ -13654,7 +13487,7 @@
         if (known) return known.access === 'write';
         const here = conversations.find((x) => x.name === current);
         if (tab === 'work') return here?.work === 'kept' && !noTerminal();
-        return (here?.resources ?? []).some((r) => r.name === tab && r.access === 'write') || deviceShared.some((s) => s.name === tab && s.access === 'write');
+        return (here?.resources ?? []).some((r) => r.name === tab && r.access === 'write');
     };
     const dirty = () => editing !== null && editing.area.value !== editing.saved;
     /* Leaving the window: unsaved changes are asked about first, never lost by a stray tap. */
@@ -13842,7 +13675,7 @@
         if (b.type === 'formule') {
             /* drawn as the chat draws it (Parley's KaTeX); its source shown if it cannot be drawn */
             v.className = 'fb-view fb-math'; const shown = el('span', 'mono', d.tex); v.append(shown, el('small', '', uiSaid('fed-add-math', 'Formula')));
-            void parleyUi().then((P) => { blockMath ??= P.mathFrom({ url: new URL('vendor/katex/katex.mjs', new URL(DEVICE ? '/c/' : '/', location.href)).href }); return blockMath?.(d.tex, true); }).then((m) => { if (m) shown.replaceWith(m); }).catch(() => { /* its source stays */ });
+            void parleyUi().then((P) => { blockMath ??= P.mathFrom({ url: new URL('vendor/katex/katex.mjs', new URL('/', location.href)).href }); return blockMath?.(d.tex, true); }).then((m) => { if (m) shown.replaceWith(m); }).catch(() => { /* its source stays */ });
             return v;
         }
         if (b.type === 'image') { v.className = 'fb-view fb-img'; const f = el('span'); f.append(el('span', '', `\u{1F5BC} ${d.chemin || '…'}`)); if (d.legende) f.append(el('small', '', d.legende)); v.append(f); return v; }
@@ -14799,8 +14632,7 @@
         if (/^\.parley\/files\/[0-9a-f-]{36}\/[^/]+$/.test(clean)) { await preview(tab, clean, clean.split('/').pop(), 0); return; }
         const asFolder = await fetch(`${API}/files?${new URLSearchParams({ c: current, r: tab, p: clean })}`).catch(() => null);
         if (asFolder?.ok) {
-            if (!DEVICE) { showInAssets(tab, clean); return; }
-            filesOf = tab; filesAt = clean; await paintFiles(); showFiles(); return;
+            showInAssets(tab, clean); return;
         }
         await preview(tab, clean, clean.split('/').pop(), 0);
     }
@@ -14832,10 +14664,7 @@
         const asFolder = await fetch(`${API}/files?${new URLSearchParams({ c: current, r: tab, p: inner })}`);
         if (asFolder.ok) {
             notice.hidden = true;
-            if (!DEVICE) { showInAssets(tab, inner); return; }
-            filesOf = tab; filesAt = inner;
-            await paintFiles();
-            showFiles();
+            showInAssets(tab, inner);
             return;
         }
         const parent = inner.split('/').slice(0, -1).join('/');
@@ -14884,11 +14713,10 @@
         },
     });
 
-    /* FILES, a sheet over the screen: on a device's page only (the owner's are in the Assets tab of a conversation). */
+    /* FILES, a sheet over the screen (the owner's are in the Assets tab of a conversation). */
     function showFiles() { if ($('assets-detail').contains($('files'))) unembedFiles(); nav.over('files', () => { if (!$('files').classList.contains('embedded')) { $('files').hidden = true; focusTerminal(); } }); $('files').hidden = false; }
-    /* On a device, Files opens on its list (a phone): the one to open is chosen there. */
-    $('files-open').addEventListener('click', async () => { filesListing = DEVICE; await paintFiles(); showFiles(); });
-    $('files-close').addEventListener('click', () => { filesListing = false; if (!nav.dropOver('files')) { $('files').hidden = true; focusTerminal(); } });
+    $('files-open').addEventListener('click', async () => { await paintFiles(); showFiles(); });
+    $('files-close').addEventListener('click', () => { if (!nav.dropOver('files')) { $('files').hidden = true; focusTerminal(); } });
 
     /* ---------- sign-in mailbox ---------- */
     /* While a conversation with a mailbox is open, the page asks every few
@@ -14899,7 +14727,7 @@
     let signinTimer;
     async function watchSignIn() {
         clearTimeout(signinTimer);
-        if (DEVICE || !home || !current) { $('signin-strip').hidden = true; return; }
+        if (!home || !current) { $('signin-strip').hidden = true; return; }
         const name = current;
         try {
             const r = await fetch(`${API}/conversations/${encodeURIComponent(name)}/signin`);
@@ -14942,257 +14770,6 @@
     });
     $('signin-remove').addEventListener('click', async () => { await post(`${API}/conversations/${encodeURIComponent(current)}/signin`, { host: '' }).catch(() => {}); await paintSignIn(); void watchSignIn(); });
 
-    /* ---------- sharing ---------- */
-    /* SHARING, in one sheet with three faces:
-         compose  what a device gets -- a BASKET you add to, not a grid to fill
-                  in. For a new device it ends on a code; for a device already
-                  paired it just saves.
-         code     the code, and whether it was used.
-         manage   who has what: by device, and by thing.
-       Opened from a conversation (that conversation in the basket), from a
-       folder (that folder, to read), or from "Devices & sharing" (who has
-       what). Nothing is ever chosen for the owner but the thing they came
-       from; writing is never chosen for them. */
-    const KINDS = [['', 'All'], ['conversation', 'Conversations'], ['folder', 'Folders'], ['git', 'Repositories'], ['mailbox', 'Mailboxes']];
-    const KIND_WORD = { conversation: 'conversation', folder: 'folder', git: 'repository', mailbox: 'mailbox', agenda: 'calendar', contacts: 'address book', acces: 'access' };
-    const ago = (date) => {
-        if (!date) return 'never opened';
-        const minutes = Math.max(0, Math.round((Date.now() - Date.parse(date)) / 60000));
-        return minutes < 1 ? 'opened just now' : minutes < 60 ? `opened ${minutes} min ago` : minutes < 1440 ? `opened ${Math.round(minutes / 60)} h ago` : `opened ${Math.round(minutes / 1440)} d ago`;
-    };
-    let sharedDevices = [];          /* every device with what it was given, as last read */
-    let basket = new Map();          /* asset -> rights */
-    let shareTarget = '';            /* '' : a new device; otherwise the device being changed */
-    let shareKind = ''; let catalog = []; let codeTimers = [];
-    const readDevices = async () => { sharedDevices = DEVICE || MEMBER_PAGE ? [] : await (await fetch(`${API}/devices`)).json().catch(() => []); if (!Array.isArray(sharedDevices)) sharedDevices = []; return sharedDevices; };
-    const devicesWith = (asset) => sharedDevices.filter((d) => d.grants.some((g) => g.asset === asset));
-    const face = (which) => {
-        for (const id of ['share-compose', 'share-code', 'share-manage']) $(id).hidden = id !== `share-${which}`;
-        for (const timer of codeTimers) clearInterval(timer); codeTimers = [];
-        /* Choosing what a device gets, or its code: a step of its own, with its way back. */
-        $('sharing-top').hidden = which === 'manage';
-    };
-
-    /* A DEVICE'S RIGHT ON ONE THING (07-11, assets step 6): the kit's RightsPicker, its device column -- a folder, a
-       repository: Read, Write; a mailbox: Read; a conversation in parts: Terminal, Chat, Both. « None » takes it back
-       where it is given; in the share basket it is not offered (« Remove » is). Was levelControl, partsControl, fixedRight. */
-    const talksHere = (name) => Boolean(conversations.find((c) => c.name === name)?.talk);
-    /* What is proposed when a conversation is added: its chat where it talks through the app, else its terminal. */
-    const partsFor = (name) => (talksHere(name) ? 'rw' : 'x');
-    function deviceRight(type, name, rights, onChange, { who = '', none = true } = {}) {
-        const levels = KIT.rightsFor(type, 'device').filter((l) => none || l !== 'none');
-        return KIT.RightsPicker({ key: type, holder: 'device', value: rights, levels, label: uiSaid('set-acc-what', 'What {who} may do with {name}', { who: who || 'it', name }), onChange });
-    }
-    /* Its chat given while it is off: said, so that nobody wonders why the device shows nothing. */
-    function chatOff(type, name, rights) {
-        if (type !== 'conversation' || !String(rights ?? '').includes('r') || talksHere(name)) return null;
-        const off = el('small', 'hint parts-off', uiSaid('set-dev-chat-off', 'Chat off: the device waits'));
-        off.title = 'Given, and waiting: the device sees its chat once you turn it on, in This conversation, then General.';
-        return off;
-    }
-    /* One thing given, or to give, to a device: the asset it is (an AssetCard row), its right and gestures on its right. */
-    function deviceThing(asset, { sub, actions = [], cls = '' } = {}) {
-        const at = asset.indexOf(':'); const type = asset.slice(0, at); const name = asset.slice(at + 1);
-        const row = KIT.AssetCard({ key: asset, kind: type, name, sub: sub ?? KIND_WORD[type] ?? type }, { tag: 'div', cls: `given-row dev-thing${cls ? ` ${cls}` : ''}`, actions });
-        row.dataset.asset = asset;
-        return row;
-    }
-    /* A right set from any of these places: given at its level, or taken back (« None »). */
-    async function setDeviceRight(id, asset, level, stored) {
-        if (level === 'none') await post(`${API}/devices/${id}/take`, { asset }).catch(() => {});
-        else await post(`${API}/devices/${id}/give`, { asset, rights: stored }).catch(() => {});
-    }
-
-    async function loadCatalog() {
-        const things = await (await fetch(`${API}/resources`)).json().catch(() => []);
-        const attached = new Set((conversations.find((x) => x.name === current)?.resources ?? []).map((r) => r.name));
-        catalog = [
-            ...conversations.filter((c) => c.phase === 'ready').map((c) => ({ asset: `conversation:${c.name}`, type: 'conversation', name: c.name, near: c.name === current })),
-            ...things.map((r) => { const type = r.type === 'mailbox' || r.type === 'git' ? r.type : 'folder'; return { asset: `${type}:${r.name}`, type, name: r.name, near: attached.has(r.name) }; }),
-        ];
-    }
-    function sayChoice() {
-        const who = shareTarget ? (sharedDevices.find((d) => d.id === shareTarget)?.label ?? 'This device') : ($('sharing-label').value.trim() || 'The new device');
-        const talks = [...basket].filter(([a]) => a.startsWith('conversation:'));
-        const whole = talks.filter(([, r]) => r.includes('x')).map(([a]) => a.split(':')[1]);
-        const chats = talks.filter(([, r]) => r.includes('r')).map(([a]) => a.split(':')[1]);
-        const rest = [...basket].filter(([a]) => !a.startsWith('conversation:')).map(([a, r]) => `${r === 'rw' ? 'change' : 'read'} ${a.split(':')[1]}`);
-        const parts = [whole.length ? `use ${whole.join(', ')} - the whole terminal, as root in its machine, with the files of that conversation` : '',
-            chats.length ? `write in the chat of ${chats.join(', ')}${whole.length ? '' : ', and see its files'}` : '', rest.join(', ')].filter(Boolean);
-        $('sharing-summary').textContent = basket.size === 0 ? 'Nothing is chosen yet.' : `${who} will be able to ${parts.join('; and ')}.`;
-        const named = shareTarget !== '' || $('sharing-label').value.trim() !== '';
-        $('sharing-new').disabled = basket.size === 0 || !named;
-        $('sharing-new').textContent = shareTarget ? 'Save changes' : `Show a code${$('sharing-label').value.trim() ? ` for ${$('sharing-label').value.trim()}` : ''}`;
-    }
-    function paintCompose() {
-        /* Who: a new device, or one that is already paired. */
-        const who = $('share-who'); who.replaceChildren();
-        const chip = (id, text) => {
-            const b = document.createElement('button'); b.type = 'button'; b.textContent = text; b.dataset.target = id;
-            b.addEventListener('click', () => {
-                shareTarget = id;
-                if (id) basket = new Map(sharedDevices.find((d) => d.id === id).grants.map((g) => [g.asset, g.rights]));
-                paintCompose();
-            });
-            who.append(b);
-        };
-        chip('', '+ New device');
-        for (const d of sharedDevices) chip(d.id, d.label);
-        segOf(who, 'target').set(shareTarget);
-        $('share-name-row').hidden = shareTarget !== '';
-        const suggest = $('share-suggest'); suggest.replaceChildren();
-        for (const text of ['My phone', 'My tablet', "Dad's tablet"]) {
-            const b = document.createElement('button'); b.type = 'button'; b.textContent = text;
-            b.addEventListener('click', () => { $('sharing-label').value = text; sayChoice(); });
-            suggest.append(b);
-        }
-        /* The basket: only what is given carries a control. */
-        const box = $('share-basket'); box.replaceChildren();
-        for (const [asset, rights] of basket) {
-            const [type, name] = asset.split(':');
-            const out = el('button', '', uiSaid('set-dev-remove', 'Remove')); out.type = 'button'; out.setAttribute('aria-label', `Remove ${name} from what it will get`);
-            out.addEventListener('click', () => { basket.delete(asset); paintCompose(); });
-            const right = deviceRight(type, name, rights, (level, stored) => { basket.set(asset, stored); paintCompose(); }, { none: false });
-            const row = deviceThing(asset, { actions: [right, out], cls: 'folder' });
-            const off = chatOff(type, name, rights); if (off) row.append(off);
-            box.append(row);
-        }
-        $('share-basket-title').textContent = `It will get (${basket.size})`;
-        $('share-basket-empty').hidden = basket.size > 0;
-        /* What can be added: near things first, then by kind and name. */
-        const filters = $('share-filters'); filters.replaceChildren();
-        for (const [kind, text] of KINDS) {
-            if (kind && !catalog.some((c) => c.type === kind)) continue;
-            const b = document.createElement('button'); b.type = 'button'; b.textContent = text; b.dataset.kind = kind;
-            b.addEventListener('click', () => { shareKind = kind; paintCompose(); });
-            filters.append(b);
-        }
-        segOf(filters, 'kind').set(shareKind);
-        $('share-search').hidden = catalog.length <= 8;
-        const wanted = $('share-search').hidden ? '' : $('share-search').value.trim().toLowerCase();
-        const add = $('share-add'); add.replaceChildren();
-        const order = (c) => `${c.near ? 0 : 1}${KINDS.findIndex(([k]) => k === c.type)}${c.name}`;
-        for (const c of [...catalog].sort((a, b2) => order(a).localeCompare(order(b2)))) {
-            if ((shareKind && c.type !== shareKind) || (wanted && !c.name.includes(wanted))) continue;
-            const plus = el('button'); plus.type = 'button';
-            if (basket.has(c.asset)) { plus.textContent = uiSaid('set-dev-added', 'Added'); plus.disabled = true; }
-            else {
-                plus.textContent = uiSaid('set-dev-add', '+ Add'); plus.setAttribute('aria-label', `Add ${c.name}`);
-                /* A conversation is given whole; anything else to read -- writing is asked for, never assumed. */
-                plus.addEventListener('click', () => { basket.set(c.asset, c.type === 'conversation' ? partsFor(c.name) : 'r'); paintCompose(); });
-            }
-            add.append(deviceThing(c.asset, { sub: `${KIND_WORD[c.type]}${c.near && c.type !== 'conversation' ? ', attached here' : ''}`, actions: [plus], cls: 'folder' }));
-        }
-        sayChoice();
-    }
-    /* `start`: [[asset, rights], ...] put in the basket; `target`: a paired device to change instead of a new one.
-       A step of its own over where it was opened (the map, all devices, an asset of Assets); from a
-       conversation, it is the place itself. Its "<" says where it goes back to, and goes there. */
-    async function openCompose(start = [], target = '') {
-        await Promise.all([loadCatalog(), readDevices()]);
-        shareTarget = target; shareKind = '';
-        basket = new Map(target ? sharedDevices.find((d) => d.id === target)?.grants.map((g) => [g.asset, g.rights]) ?? [] : []);
-        for (const [asset, rights] of start) basket.set(asset, rights);
-        $('sharing-label').value = ''; $('share-search').value = ''; $('sharing-error').hidden = true;
-        $('sharing-title').textContent = target ? `What ${sharedDevices.find((d) => d.id === target)?.label ?? 'this device'} gets` : 'Share with a new device';
-        if (!composing) {
-            let back;
-            if (place === 'conversations') {
-                const c = conversations.find((x) => x.name === current);
-                back = current ? shownName(c) || current : 'Conversations';
-                accessTab = 'devices'; mapMode = 'map';
-                enterPlace('access');
-            } else {
-                const from = place === 'assets' ? 'assets' : accessTab === 'devices' ? 'devices' : 'map';
-                back = { assets: uiSaid('set-as-assets', 'Assets'), devices: 'All devices', map: uiSaid('set-nav-access', 'Access') }[from];
-                if (place !== 'access') showPlace('access');
-                accessTab = 'devices';
-                nav.push('compose', ({ quiet }) => {
-                    composing = false; face('manage');
-                    if (quiet) return;
-                    if (from === 'assets') { showPlace('assets'); void paintAssets(); return; }
-                    accessTab = from === 'devices' ? 'devices' : 'map'; paintTabs();
-                    if (from === 'devices') void paintManage(); else void board?.open({ pin: accessFor ? `conversation:${accessFor}` : null });
-                });
-            }
-            $('sharing-close').textContent = `‹ ${back}`;
-            composing = true;
-        }
-        paintTabs(); paintCompose(); face('compose');
-    }
-    $('sharing-label').addEventListener('input', sayChoice);
-    $('share-search').addEventListener('input', paintCompose);
-
-    /* Who has what. */
-    /* Asked in place (the kit's): what is lost, Cancel, then the action. */
-    function takeBack(button, question, yes, run) {
-        KIT.InlineConfirm(button, { question, yes, cls: 'callout bad',
-            onYes: async () => { await run().catch(() => {}); await repaintDevices(); void refresh(); },
-            onCancel: () => { void repaintDevices(); } });
-    }
-    /* One thing a device has, its right set in place; « None » takes it back. */
-    function deviceGrantRow(device, g) {
-        const [type, name] = g.asset.split(':');
-        const right = deviceRight(type, name, g.rights, async (level, stored) => { await setDeviceRight(device.id, g.asset, level, stored); await repaintDevices(); if (level === 'none') void refresh(); }, { who: device.label });
-        const row = deviceThing(g.asset, { actions: [right] });
-        const off = chatOff(type, name, g.rights); if (off) row.append(off);
-        return row;
-    }
-    let manageBy = 'device';
-    const deviceShut = new Set();      /* the device panels folded on this page */
-    /* After a change to a device: its list (the Devices pane) or the map, drawn again. */
-    async function repaintDevices() {
-        if (place === 'access' && accessTab === 'devices') { await paintManage(); return; }
-        await readDevices(); if (mapMode === 'flows') await links?.changed(); else await board?.changed();
-    }
-    const thingsSaid = (n) => (n === 1 ? uiSaid('set-dev-things-1', '1 thing') : uiSaid('set-dev-things-n', '{n} things', { n }));
-    /* ONE DEVICE OPENED (07-11, assets step 6): the asset panel -- its head (its name, how many things, when it was
-       last seen; folded here), what it has (each thing with its right, « None » takes it back), then + Give more,
-       Rename, Revoke device (asked in place). On the map's card of the device too (`onMap`: never folded). */
-    function devicePanel(device, only, onMap = false) {
-        const shut = !onMap && deviceShut.has(device.id);
-        const fold = el('button', 'card-fold', shut ? uiSaid('set-dev-expand', 'Expand') : uiSaid('set-dev-collapse', 'Collapse')); fold.type = 'button';
-        fold.setAttribute('aria-expanded', String(!shut)); fold.setAttribute('aria-label', `${fold.textContent} ${device.label}`);
-        fold.addEventListener('click', () => { if (shut) deviceShut.delete(device.id); else deviceShut.add(device.id); void repaintDevices(); });
-        const seen = uiSaid('set-dev-seen', '{ago} · paired {date}', { ago: ago(device.seenAt), date: new Date(device.createdAt).toLocaleDateString() });
-        const given = el('div', 'given');
-        const mine = only ? device.grants.filter((g) => g.asset === only) : device.grants;
-        for (const g of mine) given.append(deviceGrantRow(device, g));
-        /* Several chats given while off: said once for the panel, not under each. */
-        const waiting = [...given.querySelectorAll('.parts-off')];
-        if (waiting.length > 1) {
-            for (const w of waiting) w.remove();
-            const once = el('p', 'hint parts-off', `${waiting.length} chats are off: the device waits until you turn each on (the conversation's General).`); once.title = waiting[0].title;
-            given.prepend(once);
-        }
-        if (only && mine.length === 0) {
-            const give = el('button', 'primary', `Give ${accessFor}`); give.type = 'button';
-            give.addEventListener('click', async () => { give.disabled = true; await post(`${API}/devices/${device.id}/give`, { asset: only, rights: partsFor(accessFor) }).catch(() => {}); await repaintDevices(); void refresh(); });
-            given.append(deviceThing(only, { sub: 'not shared', actions: [give] }));
-        }
-        /* What the filter leaves out is named, never only counted. */
-        if (only && device.grants.length > mine.length) given.append(el('p', 'hint', `It also has: ${device.grants.filter((g) => g.asset !== only).map((g) => { const [type, what] = g.asset.split(':'); return `${what} (${KIND_WORD[type] ?? type})`; }).join(', ')}.`));
-        const more = el('button', '', uiSaid('set-dev-more', '+ Give more')); more.type = 'button';
-        more.addEventListener('click', () => { void openCompose([], device.id); });
-        const rename = el('button', '', uiSaid('set-dev-rename', 'Rename')); rename.type = 'button';
-        const revoke = KIT.AssetDelete({ label: uiSaid('set-dev-revoke', 'Revoke device'), lost: uiSaid('set-dev-revoke-q', '{name} loses everything, now', { name: device.label }), yes: uiSaid('set-dev-revoke-yes', 'Revoke'),
-            onYes: async () => { await post(`${API}/devices/${device.id}/revoke`).catch(() => {}); await repaintDevices(); void refresh(); } });
-        const panel = KIT.AssetPanel({ key: `device:${device.id}`, kind: 'device', name: device.label, sub: `${thingsSaid(device.grants.length)} · ${seen}`, tone: device.seenAt ? '' : 'warn' },
-            { cls: 'device-panel', actions: onMap ? [] : [fold], parts: [{ title: uiSaid('set-dev-has', 'What it has'), body: [given] }], foot: [more, rename, revoke] });
-        panel.dataset.device = device.id;
-        if (shut) for (const part of panel.children) if (!part.classList.contains('as-title')) part.hidden = true;
-        rename.addEventListener('click', () => {
-            const name = panel.querySelector('.kit-asset-name');
-            const field = document.createElement('input'); field.value = device.label; field.maxLength = 40; field.setAttribute('aria-label', uiSaid('set-dev-name', 'Name of this device'));
-            const save = el('button', 'primary', uiSaid('set-dev-save', 'Save')); save.type = 'button';
-            const done = async () => { if (field.value.trim()) await post(`${API}/devices/${device.id}/rename`, { label: field.value.trim() }).catch(() => {}); await repaintDevices(); };
-            save.addEventListener('click', () => { void done(); });
-            field.addEventListener('keydown', (event) => { if (event.key === 'Enter') void done(); event.stopPropagation(); });
-            name?.replaceWith(field); rename.replaceWith(save); focusField(field); if (document.activeElement === field) field.select();
-        });
-        return panel;
-    }
-    /* ---- voice boxes (boxes.mjs): pairing codes, the flash from this browser, the list ---- */
     /* THE WAKE WORD THAT LEARNS (wakelearn.mjs): normal, or each wake clip kept with its label to train a better one. */
     function boxWake(b) {
         const part = el('div', 'box-wake');
@@ -15524,126 +15101,12 @@
         focusFirst($('box-newasset'));
     }
     $('box-new').addEventListener('click', () => { if (!$('box-newasset').hidden) { stopBoxWait(); boxFlow = null; closeBoxNew(); } else openBoxNew(); });
-    async function paintManage() {
-        await readDevices();
-        void paintBoxes();
-        segOf($('share-by')).set(manageBy);
-        const rows = $('sharing-devices'); rows.replaceChildren(); rows.hidden = manageBy !== 'device';
-        const things = $('share-things'); things.replaceChildren(); things.hidden = manageBy !== 'thing';
-        $('sharing-none').hidden = sharedDevices.length > 0;
-        /* Filtered on one conversation (opened from it): each device with what it has of that conversation, or a way to give it. */
-        const only = accessFor && conversations.some((c) => c.name === accessFor) ? `conversation:${accessFor}` : '';
-        $('share-by').hidden = Boolean(only);
-        if (manageBy === 'device' || only) {
-            rows.hidden = false; things.hidden = true;
-            for (const device of [...sharedDevices].sort((a, b2) => String(b2.seenAt ?? '').localeCompare(String(a.seenAt ?? '')))) {
-                rows.append(devicePanel(device, only));
-            }
-            return;
-        }
-        /* By thing: who can see this folder? Each thing (an AssetCard), who has it (the kit's AccessList, devices only:
-           each with its right, « None » takes it back). What nobody has is folded away, each with « Share… ». */
-        await loadCatalog();
-        const alone = [];
-        for (const c of catalog) {
-            const holders = devicesWith(c.asset);
-            if (holders.length === 0) { alone.push(c); continue; }
-            const block = el('details', 'thing'); block.dataset.asset = c.asset; block.open = true;
-            const top = el('summary');
-            top.append(KIT.AssetCard({ key: c.asset, kind: c.type, name: c.name, sub: `${KIND_WORD[c.type]} · ${holders.length === 1 ? uiSaid('set-device', '1 device') : uiSaid('set-devices', '{n} devices', { n: holders.length })}` }, { tag: 'span' }));
-            block.append(top);
-            const model = KIT.accessModel({ key: c.type, holders: holders.map((d) => ({ id: `device:${d.id}`, name: d.label, sub: ago(d.seenAt), value: d.grants.find((g) => g.asset === c.asset).rights })) });
-            block.append(KIT.AccessList(model, { key: c.type, name: c.name, title: '', give: false,
-                onChange: async (row, level, stored) => { await setDeviceRight(row.id.slice('device:'.length), c.asset, level, stored); await repaintDevices(); if (level === 'none') void refresh(); } }));
-            things.append(block);
-        }
-        const rest = el('details', 'thing');
-        rest.append(el('summary', '', uiSaid('set-dev-not-shared', 'Not shared ({n})', { n: alone.length })));
-        for (const c of alone) {
-            const give = el('button', '', uiSaid('set-dev-share', 'Share…')); give.type = 'button';
-            give.addEventListener('click', () => { void openCompose([[c.asset, c.type === 'conversation' ? partsFor(c.name) : 'r']]); });
-            rest.append(deviceThing(c.asset, { actions: [give] }));
-        }
-        things.append(rest);
+    /* A box taken back: asked in place (the kit's InlineConfirm), then the list again. */
+    function takeBack(button, question, yes, run) {
+        KIT.InlineConfirm(button, { question, yes, cls: 'callout bad',
+            onYes: async () => { await run().catch(() => {}); await paintBoxes(); void refresh(); },
+            onCancel: () => { void paintBoxes(); } });
     }
-    /* Devices are a tab of Access. */
-    async function openManage() { await openAccessPage('devices'); }
-    $('share-by-device').addEventListener('click', () => { manageBy = 'device'; void paintManage(); });
-    $('share-by-thing').addEventListener('click', () => { manageBy = 'thing'; void paintManage(); });
-    /* A NEW DEVICE: a kind of New asset (05-11, step 4) -- the share sheet, the same for every way in (the Device
-       kind of the box, the map's "+", "+ New device" here and on the map). On a conversation (`of`), it is offered it. */
-    function newDevice(of = '') {
-        const c = String(of ?? '');
-        void openCompose(c && !c.startsWith('room:') ? [[`conversation:${c}`, partsFor(c)]] : []);
-    }
-    /* Filtered on a conversation, a new device is offered that conversation. */
-    $('share-new-device').addEventListener('click', () => newDevice(accessFor));
-    /* From a conversation: that conversation, and nothing else, is in the basket. */
-    $('share').addEventListener('click', () => { void openCompose([[`conversation:${current}`, partsFor(current)]]); });
-    /* The Sharing chapter of a conversation: who has it, and which parts -- changed there, at once. */
-    async function paintShareHere() {
-        if (DEVICE) return;
-        await readDevices();
-        const box = $('share-here'); box.replaceChildren();
-        const asset = `conversation:${current}`;
-        /* The devices that have it (the kit's AccessList): each with its parts, « None » takes it back. */
-        const holders = devicesWith(asset).map((d) => ({ id: `device:${d.id}`, name: d.label, sub: ago(d.seenAt), value: d.grants.find((x) => x.asset === asset).rights }));
-        if (holders.length) {
-            box.append(KIT.AccessList(KIT.accessModel({ key: 'conversation', holders }), { key: 'conversation', name: current, title: '', give: false,
-                onChange: async (row, level, stored) => { await setDeviceRight(row.id.slice('device:'.length), asset, level, stored); await paintShareHere(); if (level === 'none') void refresh(); } }));
-            const off = chatOff('conversation', current, holders.find((h) => String(h.value).includes('r'))?.value);
-            if (off) box.append(off);
-        }
-        $('share-here-none').hidden = holders.length > 0;
-    }
-    /* Back from choosing or from the code: where it was opened from, as Back and Escape. */
-    const leaveCompose = () => { void refresh(); if (!nav.close('compose')) leavePlace(); };
-    $('sharing-close').addEventListener('click', leaveCompose);
-
-    $('sharing-new').addEventListener('click', async () => {
-        $('sharing-error').hidden = true;
-        try {
-            if (shareTarget) {
-                /* A device already paired: what changed is given or taken, and that is all. */
-                const before = new Map(sharedDevices.find((d) => d.id === shareTarget).grants.map((g) => [g.asset, g.rights]));
-                for (const [asset, rights] of basket) if (before.get(asset) !== rights) await post(`${API}/devices/${shareTarget}/give`, { asset, rights });
-                for (const asset of before.keys()) if (!basket.has(asset)) await post(`${API}/devices/${shareTarget}/take`, { asset });
-                /* Back where it was opened, on that device's card when that is the map. */
-                const device = shareTarget;
-                await readDevices(); leaveCompose();
-                if (place === 'access' && accessTab === 'map') void board?.open({ pin: `pairing:${device}` });
-                return;
-            }
-            const label = $('sharing-label').value.trim();
-            const known = new Set((await readDevices()).map((d) => d.id));
-            const shared = await post(`${API}/shares`, { grants: [...basket].map(([asset, rights]) => ({ asset, rights })), label });
-            face('code');
-            $('sharing-qr').src = `data:image/svg+xml;base64,${btoa(shared.qr)}`;
-            $('sharing-link').textContent = shared.url;
-            $('sharing-copy').textContent = 'Copy the link';
-            $('sharing-copy').onclick = async () => { try { await navigator.clipboard.writeText(shared.url); $('sharing-copy').textContent = 'Copied'; } catch { $('sharing-copy').textContent = 'Select the link above and copy it'; } };
-            $('share-done').hidden = true; $('share-cancel').hidden = false;
-            $('share-waiting').textContent = `Waiting for ${label}...`;
-            /* How long it works, counted down; and whether it was used, looked for. */
-            const until = Date.now() + shared.minutes * 60_000;
-            const count = () => {
-                const left = Math.max(0, Math.round((until - Date.now()) / 1000));
-                $('sharing-status').textContent = left > 0 ? `Works once, for ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}.` : 'This code is too old now. Make another.';
-            };
-            count();
-            const arrived = async () => {
-                const now = (await readDevices()).find((d) => !known.has(d.id));
-                if (!now) return;
-                for (const timer of codeTimers) clearInterval(timer); codeTimers = [];
-                $('share-waiting').textContent = `${now.label} is connected.`; $('sharing-status').textContent = '';
-                $('share-done').hidden = false; $('share-cancel').hidden = true;
-            };
-            codeTimers = [setInterval(count, 1000), setInterval(() => { void arrived(); }, 2500)];
-            $('share-cancel').onclick = async () => { await post(`${API}/shares/cancel`, { code: new URL(shared.url).hash.slice(1) }).catch(() => {}); await openCompose([...basket]); $('sharing-label').value = label; sayChoice(); };
-        } catch (error) { $('sharing-error').textContent = error.message; $('sharing-error').hidden = false; }
-    });
-    /* Done: the device is paired; back where it was opened. */
-    $('share-done').addEventListener('click', leaveCompose);
 
     /* ---------- resting and archiving ---------- */
     async function sleepMachine() {
@@ -15753,19 +15216,6 @@
     /* "<" of a conversation (a phone): the list, as Back does. */
     $('back').addEventListener('click', () => { if (!nav.close('room')) select(''); });
 
-    /* A device whose door is closed: say why, and leave nothing on screen
-       that can no longer work (a tester found Files still offered after the
-       device had been removed). */
-    function shut(message) {
-        disconnect(); clearTimeout(pollTimer);
-        say('not connected', 'ended');
-        for (const id of ['keys', 'shortcuts', 'files-open', 'files', 'tool', 'copy-open', 'copy']) $(id).hidden = true;
-        $('chips').replaceChildren();
-        show(message);
-    }
-    /* A new code opened in the same tab is a new pairing: the page starts over. */
-    if (DEVICE) window.addEventListener('hashchange', () => { if (location.hash.length > 1) location.reload(); });
-
     /* ---------- start ---------- */
     /* ---------- install as an app ---------- */
     /* The page can be installed; it now SAYS so, with a button, instead of
@@ -15778,7 +15228,7 @@
     let installEvent = null;
     let installOffered = false;
     /* 06-11: offered where it is seen -- a button at the top of the list too, not only in Settings › This device. */
-    const offerInstall = () => { installOffered = true; $('install').hidden = false; $('install-row').hidden = false; if (!DEVICE) $('install-top').hidden = false; };
+    const offerInstall = () => { installOffered = true; $('install').hidden = false; $('install-row').hidden = false; $('install-top').hidden = false; };
     /* Chrome reads the manifest again when its address changes, and may then
        offer the install anew: that offer, if it comes soon, is the one used. */
     let freshOffer = null;
@@ -15790,7 +15240,7 @@
     /* The top button is the same gesture: Settings at This device, its Install pressed. */
     $('install-top').addEventListener('click', () => { $('nav-settings').click(); openChapter('s-screen'); $('install-row').scrollIntoView({ block: 'center' }); $('install').click(); });
     if (apple && !asApp) offerInstall();
-    /* FIRST A NAME FOR THIS DEVICE, then the browser's own question. */
+    /* FIRST A NAME FOR THE INSTALLED APP, then the browser's own question. */
     $('install').addEventListener('click', async () => {
         const back = () => { notice.hidden = true; focusTerminal(); };
         if (installEvent) {
@@ -15799,9 +15249,7 @@
             focusField($('install-name'));
             return;
         }
-        show(DEVICE
-            ? 'To install it: touch the Share button of the browser (the square with an arrow), then "Add to Home Screen". IMPORTANT, on an iPhone or iPad: the installed app does not share anything with this page, so it will ask to be paired again -- ask the person who shared this conversation for a new code, and open it once the app is installed.'
-            : 'To install it: touch the Share button of the browser (the square with an arrow), then "Add to Home Screen". The app will ask you to sign in once.',
+        show('To install it: touch the Share button of the browser (the square with an arrow), then "Add to Home Screen". The app will ask you to sign in once.',
         'Back', back);
     });
 
@@ -15827,136 +15275,10 @@
         else installEvent = asked;
     });
 
-    /* ---------- the other conversations of this device ---------- */
-    /* A device may have been given several conversations, each by a code of
-       its own. One is shown at a time; the others are a tap away. */
-    let memberMayMake = false;
-    function offerOthers(others) {
-        $('others').hidden = MEMBER && others.length === 0 && !memberMayMake;
-        $('others').textContent = others.length > 0 ? `Conversations (${others.length + 1})` : MEMBER ? 'Conversations' : 'This device';
-        $('others').onclick = () => {
-            const rows = $('others-rows');
-            rows.replaceChildren();
-            const line = (label, id, isCurrent, conversation) => {
-                const row = document.createElement('div'); row.className = 'folder';
-                const name = document.createElement('b'); name.textContent = isCurrent ? `${label} (shown now)` : label;
-                const open = document.createElement('button'); open.type = 'button'; open.className = 'primary'; open.textContent = 'Open'; open.hidden = isCurrent;
-                open.addEventListener('click', () => { void window.clavariumShowPairing(id, conversation); });
-                const leave = document.createElement('button'); leave.type = 'button'; leave.textContent = 'Remove from this device'; leave.hidden = MEMBER;
-                leave.addEventListener('click', () => {
-                    leave.textContent = 'Yes, remove it'; leave.className = 'danger';
-                    leave.onclick = async () => { await window.clavariumLeave(id); location.reload(); };
-                });
-                row.append(name, open, leave); rows.append(row);
-            };
-            if (current || !MEMBER) line(current || 'Shared files', pairing, true, current || null);
-            for (const o of others) line(o.name ?? 'Shared files', o.pairing, false, o.name);
-            if (MEMBER) { $('others-add').hidden = true; $('others-head').textContent = 'Your conversations'; $('others-hint').textContent = 'Shared with you by an administrator, or made by you.'; void offerNew(); }
-            $('files').hidden = true; $('copy').hidden = true;
-            $('others-sheet').hidden = false;
-        };
-    }
-    $('others-close').addEventListener('click', () => { $('others-sheet').hidden = true; focusTerminal(); });
-    /* A MEMBER'S OWN CONVERSATIONS (29-11): offered when an administrator gave it room; sizes only within what is left. */
-    const gbWords = (mb) => `${Math.round(mb / 1024 * 10) / 10} GB`;
-    async function offerNew() {
-        const got = await fetch('/m/api/tools').then((r) => (r.ok ? r.json() : null)).catch(() => null);
-        const form = $('others-new');
-        form.hidden = !got || !(got.quota?.mb > 0);
-        if (form.hidden) return false;
-        const left = { mb: got.quota.mb - got.used.mb, diskGb: got.quota.diskGb > 0 ? got.quota.diskGb - got.used.diskGb : Infinity, cpus: got.quota.cpus > 0 ? got.quota.cpus - got.used.cpus : Infinity };
-        /* Its disk holds its machine's and its kept work folder's whole size (#509): the machine gets what is left after that. */
-        const workGb = Number(got.workGb) || 0;
-        const fill = (sel, values, word) => { const was = sel.value; sel.replaceChildren(...values.map((v) => { const o = document.createElement('option'); o.value = String(v); o.textContent = word(v); return o; })); if (values.map(String).includes(was)) sel.value = was; sel.disabled = values.length === 0; };
-        const tools = got.tools.filter((t) => t.memoryMb <= left.mb);
-        fill($('new-tool'), tools.map((t) => t.id), (id) => tools.find((t) => t.id === id).label);
-        const sizes = () => {
-            const min = tools.find((t) => t.id === $('new-tool').value)?.memoryMb ?? 1024;
-            fill($('new-mb'), [...new Set([min, 2048, 4096, 8192, 16384])].filter((v) => v >= min && v <= left.mb && v <= 16384).sort((a, b) => a - b), (v) => `${gbWords(v)} RAM`);
-            fill($('new-disk'), [got.diskMinGb, 20, 40, 80].filter((v, i, a) => v >= got.diskMinGb && v + workGb <= left.diskGb && a.indexOf(v) === i), (v) => `${v} GB disk`);
-            fill($('new-cpus'), [1, 2, 4].filter((v) => v <= left.cpus), (v) => (v === 1 ? '1 core' : `${v} cores`));
-        };
-        $('new-tool').onchange = sizes; sizes();
-        const room = [`${gbWords(Math.max(0, left.mb))} RAM`, Number.isFinite(left.diskGb) ? `${Math.max(0, left.diskGb)} GB disk` : '', Number.isFinite(left.cpus) ? `${Math.max(0, left.cpus)} ${left.cpus === 1 ? 'core' : 'cores'}` : ''].filter(Boolean).join(' · ');
-        $('new-left').textContent = `Left for you: ${room}`;
-        if (workGb) $('new-left').textContent += ` (each takes ${workGb} GB more for its work folder)`;
-        /* Past its room (a room lowered, or its work folders counted whole): it keeps working, grows nothing -- said. */
-        const past = Array.isArray(got.over) ? got.over : [];
-        const none = past.length > 0 || !tools.length || $('new-mb').disabled || $('new-disk').disabled || $('new-cpus').disabled;
-        $('new-go').disabled = none;
-        if (past.length) $('new-left').textContent = `You are past your room: ${past.map((o) => `${o.used}${o.unit ? ` ${o.unit}` : ''} of ${o.what} used of ${o.of}${o.unit ? ` ${o.unit}` : ''}`).join(', ')}. Everything keeps working; nothing new or larger until you are back under it.`;
-        else if (none) $('new-left').textContent = `No room left (${room}). Ask an administrator for more.`;
-        return true;
-    }
-    $('others-new').addEventListener('submit', async (event) => {
-        event.preventDefault();
-        $('new-error').hidden = true; $('new-go').disabled = true;
-        try {
-            const r = await fetch('/m/api/conversations', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ title: $('new-title').value.trim(), tool: $('new-tool').value, memoryMb: Number($('new-mb').value), diskGb: Number($('new-disk').value), cpus: Number($('new-cpus').value) }) });
-            const out = await r.json().catch(() => ({}));
-            if (!r.ok) throw new Error(out.error ?? `The server answered ${r.status}.`);
-            $('new-title').value = '';
-            await window.clavariumShowPairing('member', out.name);
-        } catch (error) { $('new-error').textContent = error.message; $('new-error').hidden = false; $('new-go').disabled = false; }
-    });
-    /* A link pasted instead of scanned: only its code is taken, and it is
-       handed to this page exactly as a scanned one would be. */
-    $('others-add').addEventListener('submit', (event) => {
-        event.preventDefault();
-        const code = /#([A-Za-z0-9_-]{43})\s*$/.exec($('others-link').value.trim())?.[1];
-        if (!code) { $('others-error').textContent = 'This is not a link to a shared conversation. It ends with "#" and a long code.'; $('others-error').hidden = false; return; }
-        $('others-link').value = '';
-        location.hash = code;
-    });
-
     async function start() {
         void readAppName();
-        if (DEVICE) {
-            view('room');
-            const fresh = location.hash.length > 1;      /* arriving with a code: a first visit */
-            say(fresh ? 'pairing' : 'connecting', 'connecting');
-            const door = await window.clavariumDoor();
-            memberMayMake = MEMBER && door.mayMake === true;
-            /* Nothing yet, room to make one (29-11): its form at once. */
-            if (!door.ok && memberMayMake) { pairing = 'member'; current = ''; shut(door.message); $('state').hidden = true; offerOthers([]); $('others').onclick(); return; }
-            if (!door.ok) { shut(door.message); return; }
-            pairing = door.pairing; API = MEMBER ? '/m/api' : `/c/api/${pairing}`; current = door.conversation ?? '';
-            document.documentElement.dataset.pairing = pairing;      /* not a secret: a name, useless without the key */
-            offerOthers(door.others);
-            welcoming = fresh && door.conversation !== null;
-            await refresh();
-            if (door.conversation === null) {
-                /* Given folders and no conversation: this page is their files, and nothing else. */
-                for (const id of ['keys', 'shortcuts', 'copy-open', 'theme', 'files-close']) $(id).hidden = true;
-                $('name').textContent = 'Shared files'; pageTitle = 'Shared files'; paintTitle();
-                say('', 'ended'); $('state').hidden = true; notice.hidden = true;
-                await paintFiles(); $('files').hidden = false;
-                $('files-none').textContent = 'Nothing is shared with this device any more.';
-                return;
-            }
-            void offerVoice();          /* only now is there a session to ask with */
-            if (fresh && home) {
-                /* The one thing a first-time visitor is told, before the dark screen. */
-                const c = conversations[0];
-                $('name').textContent = c?.name ?? '';
-                await readTalk();
-                /* Said for what it was given: its chat, its terminal, or both. */
-                const how = noTerminal() && !talk.on ? 'You will talk with it here, as in a messaging app, once the person who shared it turns its chat on.'
-                    : talk.on ? `You talk with it here, as in a messaging app: write below, or press Dictate and speak.${noTerminal() ? '' : ' Its terminal is one tap away.'}`
-                        : 'Tap the dark screen to type, or press Dictate and speak. The buttons under it send ready-made answers.';
-                show(`You are connected to "${c?.name}", an assistant that works in writing. ${how}${installOffered ? ' To keep it at hand, "Install the app" at the top puts it on this device like any other app.' : ''}`, 'Start', () => { welcoming = false; notice.hidden = true; enter(); void chatFirst(); });
-                return;
-            }
-            enter();
-            /* Where it talks through the app, the chat is what this device opens on. */
-            void chatFirst();
-            /* A link to a mail (?mail=mail:...): opened over it, if this device may read that mailbox (else it says so). */
-            if (/^mail:/.test(new URLSearchParams(location.search).get('mail') ?? '')) void openMailRef(new URLSearchParams(location.search).get('mail'), { of: current });
-            return;
-        } else {
-            view(current ? 'room' : 'list');
-            if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
-        }
+        view(current ? 'room' : 'list');
+        if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
         await refresh();
         if (!home) { view('room'); if (!NAME.test(current)) current = ''; }
         enter();
@@ -15980,14 +15302,14 @@
         if (home && new URLSearchParams(location.search).has('open')) await followAddress();
         /* THE FIRST START (Features, features.js): nothing made yet, the welcome not passed -- the home
            page opens on it, once; passed ("Skip", or a conversation made), it never comes back by itself. */
-        else if (home && !DEVICE && !MEMBER_PAGE && !current && conversations.length === 0) {
+        else if (home && !MEMBER_PAGE && !current && conversations.length === 0) {
             const d = await features?.refresh().catch(() => null);
             if (d?.welcome && place === 'conversations' && !conversations.length) openDeck(false);
         }
         /* THE DESK, the page of arrival (16-11): the bare address opens on it where the list sits beside it; on a
            phone the list stays the first screen, the desk one tap away (its title). An address that names a
            conversation or a place opens on that instead. */
-        else if (home && !DEVICE && !current && !location.search && place === 'conversations' && !narrow()) openDeck(false);
+        else if (home && !current && !location.search && place === 'conversations' && !narrow()) openDeck(false);
     }
     void start();
 })();

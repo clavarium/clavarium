@@ -86,7 +86,7 @@ test('an administrator gives a member one conversation; the member sees that one
         await kid.page.locator('#nav-access').click();
         await until('its Access', async () => (await kid.page.locator('#access-board .ab-row[data-id="conversation:family"]').count()) === 1);
         assert.doesNotMatch(await kid.page.locator('#access-board').innerText(), /\bWork\b|No conversation yet/);
-        assert.equal(await kid.page.locator('#access-board [data-add]:visible, #map-new-device:visible').count(), 0, 'nothing to make there');
+        assert.equal(await kid.page.locator('#access-board [data-add]:visible, #map-boxes:visible').count(), 0, 'nothing to make there');
         if (SHOTS) await kid.page.screenshot({ path: join(SHOTS, `access-member-${viewport.width}-${scheme}.png`) });
         assert.deepEqual(kid.errors, [], `${viewport.width} ${scheme}`);
         await kid.page.context().close();
@@ -111,10 +111,11 @@ test('an administrator gives a member room; the member makes its own conversatio
     };
     const until = async (what, fn, ms = 15_000) => { const end = Date.now() + ms; for (;;) { if (await fn().catch(() => false)) return; if (Date.now() > end) throw new Error(`never happened: ${what}`); await new Promise((r) => setTimeout(r, 150)); } };
 
-    /* Nothing given, no room: told to ask. */
+    /* Nothing given, no room: the older page /m/ sends to the page, which opens (15-12). */
     const first = await as(KID);
     await first.page.goto(`${base}/m/`);
-    await until('told to ask', async () => /Ask an administrator/.test(await first.page.locator('body').innerText()));
+    await until('sent to the page', async () => new URL(first.page.url()).pathname === '/' && (await first.page.locator('#list').count()) === 1);
+    assert.deepEqual(first.errors, []);
     await first.page.context().close();
 
     /* The administrator gives it 4 GB, 40 GB, 2 cores. */
@@ -130,38 +131,31 @@ test('an administrator gives a member room; the member makes its own conversatio
     await until('kept', async () => (await (await admin.page.request.get(`${base}/api/operators`)).json()).operators.find((o) => o.email === KID).quota?.cpus === 2);
     if (SHOTS) await admin.page.locator('#settings-ch-operators').screenshot({ path: join(SHOTS, 'own-admin-room.png') });
 
-    /* The member, with nothing yet: its form at once; on every screen it fits. */
+    /* The member makes its own from the common page (#431): its « + », the administrators' form without folder nor
+       shared machine; on every screen it fits. On a phone its list is the first screen (on a computer its desk is). */
     const screens = [{ width: 1280, height: 800 }, { width: 820, height: 1100 }, { width: 390, height: 800 }];
     for (const [viewport, scheme] of screens.flatMap((v) => [[v, 'light'], [v, 'dark']])) {
         const kid = await as(KID, viewport, scheme);
-        await kid.page.goto(`${base}/m/`);
-        await until('its form', async () => kid.page.locator('#others-new').isVisible());
-        assert.match(await kid.page.locator('#new-left').innerText(), /4 GB RAM · 40 GB disk · 2 cores/);
-        assert.equal(await kid.page.locator('#others-add').isVisible(), false, 'no pasted link for a member');
+        await kid.page.goto(`${base}/`);
+        /* On a computer its desk comes first, the list folded: opened, as a person does. */
+        await until('its « + »', async () => {
+            await kid.page.evaluate(() => { const app = document.getElementById('app'); if (app?.dataset.list === 'folded' && innerWidth > 700) document.getElementById('fold').click(); });
+            return kid.page.locator('#new').isVisible();
+        });
+        await kid.page.locator('#new').click();
+        await until('the form', async () => kid.page.locator('#newconv-name').isVisible());
+        assert.equal(await kid.page.locator('#newconv-where-card').isVisible(), false, 'no shared machine for a member');
+        assert.equal(await kid.page.locator('#newconv-group').isVisible(), false, 'no folder of the administrators');
         assert.equal(await kid.page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, 'nothing wider than the screen');
         if (SHOTS) await kid.page.screenshot({ path: join(SHOTS, `own-member-new-${viewport.width}-${scheme}.png`) });
         assert.deepEqual(kid.errors, [], `${viewport.width} ${scheme}`);
         await kid.page.context().close();
     }
-    const kid = await as(KID, { width: 390, height: 800 });
-    await kid.page.goto(`${base}/m/`);
-    await until('its form', async () => kid.page.locator('#others-new').isVisible());
-    await kid.page.locator('#new-title').fill('My homework');
-    await kid.page.locator('#new-mb').selectOption({ index: 0 });
-    await kid.page.locator('#new-go').click();
-    await until('its conversation shown', async () => /my-homework|My homework/i.test(await kid.page.locator('#name').innerText()), 30_000);
-    if (SHOTS) await kid.page.screenshot({ path: join(SHOTS, 'own-member-made-390.png') });
-    assert.deepEqual(kid.errors, []);
-
-    /* The same from the common page (#431): its « + », the administrators' form without folder nor shared machine. */
-    /* On a phone its list is the first screen (on a computer its desk is: the list a tap away). */
     const kid2 = await as(KID, { width: 390, height: 800 });
     await kid2.page.goto(`${base}/`);
-    await until('its desk', async () => (await kid2.page.locator('body').getByText(/homework/i).count()) > 0);
+    await until('its « + »', async () => kid2.page.locator('#new').isVisible());
     await kid2.page.locator('#new').click();
     await until('the form', async () => kid2.page.locator('#newconv-name').isVisible());
-    assert.equal(await kid2.page.locator('#newconv-where-card').isVisible(), false, 'no shared machine for a member');
-    assert.equal(await kid2.page.locator('#newconv-group').isVisible(), false, 'no folder of the administrators');
     await kid2.page.locator('#newconv-name').fill('Lessons');
     await kid2.page.locator('#newconv-tools').getByText('Shell', { exact: true }).click();
     await kid2.page.locator('#newconv-create').click();

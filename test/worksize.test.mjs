@@ -148,7 +148,7 @@ test('an administrator reads and changes any; a member its own within its disk r
 
     /* A member: its own conversation, 20 GB of disk room; 18 taken by its machine (8) and its work folder (10). */
     assert.equal((await b.as(OWNER, `/api/operators/${encodeURIComponent(KID)}/quota`, { mb: 2048, diskGb: 20, cpus: 2 })).status, 200);
-    const made = await b.as(KID, '/m/api/conversations', { title: 'Homework', tool: 'shell', memoryMb: 1024 });
+    const made = await b.as(KID, '/api/conversations', { title: 'Homework', tool: 'shell', memoryMb: 1024 });
     assert.equal(made.status, 201, await made.clone().text());
     const { name } = await made.json();
     await settled(b);
@@ -158,7 +158,7 @@ test('an administrator reads and changes any; a member its own within its disk r
     const over = await b.as(KID, `/api/conversations/${name}/work-size`, { sizeMb: 13312 });
     assert.equal(over.status, 409); assert.match((await over.json()).error, /Not enough disk left/);
     /* Counted in what it uses: its machine and the GB beyond the host's size. */
-    const me = await (await b.as(KID, `/m/api/me?c=${name}`)).json();
+    const me = (await (await b.as(OWNER, '/api/operators')).json()).operators.find((o) => o.email === KID);
     assert.equal(me.used.diskGb, 19);
     /* Not its own: refused by the gate, whatever it asks. */
     assert.equal((await b.as(AUNT, `/api/conversations/${name}/work-size`)).status, 403);

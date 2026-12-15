@@ -138,7 +138,7 @@ test('fail closed: unknown type, missing thing, a malformed person or letter, an
     assert.equal(h.own.assetOf('folder', 'photos'), 'folder:photos');
 });
 
-test('"m" is never given to a person, a group, a conversation or a device; it stays an API key\'s', () => {
+test('"m" is never given to a person, a group or a conversation (nor to a former device: no subject any more); it stays an API key\'s', () => {
     const g = new Grants(new MemoryStore());
     for (const s of [`person:${KID}`, 'group:family', 'conversation:den', 'pairing:11111111-2222-4333-8444-555555555555']) assert.throws(() => g.give(s, 'conversation:den', 'rwm'), /./, s);
     assert.equal(g.give('apikey:11111111-2222-4333-8444-555555555555', 'conversation:den', 'm'), 'rwm');

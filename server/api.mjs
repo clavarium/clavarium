@@ -94,10 +94,6 @@
  *   POST /api/binder                        {op, args}: the owner's change to the lists (binders.mjs), as Binder's keeper answers it
  *   POST /api/resources/<name>/remove       only when attached nowhere; content is moved aside
  *   POST /api/conversations/<name>/resources {resource, access: read|write|none}
- *   POST /api/conversations/<name>/share    {rights?} -> {url, minutes, qr}: a one-use pairing code;
- *                                           rights "x" its terminal (the default), "rw" its chat, "rwx" both
- *   GET  /api/conversations/<name>/devices
- *   POST /api/devices/<id>/revoke
  *   POST /api/conversations/<name>/network  {online}
  *   GET  /api/conversations/<name>/signin   {available, configured, host, user, items}
  *   POST /api/conversations/<name>/signin   {host, port?, user, password}; empty host removes
@@ -170,14 +166,13 @@
  *   POST /api/dictation/off                 the environment's engine, if any, again
  *   POST /api/dictation/try?provider=&url=&model=&secret=&language=&lang=   a WAV -> {text}, nothing saved
  *   GET  /api/files?c=<conversation>&r=<resource>&p=<path>          a listing
- *   GET  /api/flows                         who gets what: devices, conversations, assets, the rights between them, the flows
+ *   GET  /api/flows                         who gets what: people, conversations, assets, the rights between them, the flows
  *   POST /api/flows/name                    {around, name}: a flow named by the owner ('' gives it back its own)
  *   POST /api/setup/export                  {flow?} -> {name, text}: the configuration as one file, never the data
  *   POST /api/setup/preview                 {text, choices?}: what an import would do, said before anything is done
  *   POST /api/setup/import                  {text, choices?, bundle?}: made in the background; GET says how far it is
  *   GET  /api/setup/bundle?flow=            the flow WITH the files of its folders, a .tar.gz (bundle.mjs)   &stats=1: their sizes only
  *   POST /api/setup/bundle                  the body IS such a file -> {id, text, folders}: then preview and import with {bundle: id}
- *   POST /api/setup/pair                    {label}: what a device to pair will get (the code is made by /api/shares)
  *   POST /api/setup/drop                    {id}: something an import waits for, not wanted after all
  *   GET  /api/files/download?c=...&r=...&p=<path>                   one file
  *   GET  /api/mail/open?ref=mail:...&c=   GET /api/mail/page?ref=...   a mail cited by its reference, read now (mailref.mjs)
@@ -195,7 +190,7 @@
  * Origin header is compared, and the body must be JSON, which a form on
  * another site cannot send. */
 import { memberView } from './access.mjs';
-import { memberCreate } from './door.mjs';
+import { memberCreate } from './membercreate.mjs';
 import { addMachine } from './sshmachine.mjs';
 import { openCodeConfig } from './catalog.mjs';
 import { writeFileSync } from 'node:fs';
@@ -465,7 +460,9 @@ export async function handleApi(request, response, conversations, headers, resou
             if (!originOk(request.headers) || request.headers['content-type'] !== 'application/octet-stream') {
                 return send(403, { error: 'This request does not come from this site.' }), true;
             }
-            return send(201, await importFile(attached('write'), query.get('p') ?? '', query.get('name') ?? '', request, { exists: query.get('exists') ?? 'keep', dir: query.get('dir') ?? '', batch: query.get('batch') ?? undefined })), true;
+            return send(201, await importFile(attached('write'), query.get('p') ?? '', query.get('name') ?? '', request, { exists: query.get('exists') ?? 'keep', dir: query.get('dir') ?? '', batch: query.get('batch') ?? undefined,
+                /* Looked at again once the file has come (audit 11-12): one whose right went meanwhile writes nothing. */
+                ok: () => { if (request.stillAllowed && !request.stillAllowed()) throw new Refusal(403, 'Your account changed: sign in again.'); } })), true;
         }
         /* A CONVERSATION CARRIED ELSEWHERE (#351): its tool's state as one archive, streamed from its machine;
            put back into a conversation of the same tool. Downloaded and sent by the person, from the page. */
@@ -556,7 +553,7 @@ export async function handleApi(request, response, conversations, headers, resou
                member's, kept to what it may read (accessmap.mjs). */
             if (pathname === '/api/access/overview' && accessOwnership) {
                 const title = (type, thing, name) => (type === 'conversation' ? thing.title || name : type === 'box' ? thing.name : type === 'access' || type === 'list' ? thing.title : name);
-                return send(200, accessOverview({ ownership: accessOwnership, accounts: () => team?.list?.() ?? [], people: team?.people ?? null, devices: () => (request.member ? [] : sharing?.devices?.all?.() ?? []), title,
+                return send(200, accessOverview({ ownership: accessOwnership, accounts: () => team?.list?.() ?? [], people: team?.people ?? null, title,
                     member: request.member ? { email: request.member.email, may: (asset, letter) => request.member.may(asset, letter) } : null })), true;
             }
             if (pathname === '/api/conversations') {
@@ -671,8 +668,6 @@ export async function handleApi(request, response, conversations, headers, resou
                 const targets = Array.isArray(data.targets) && tethers.oauth?.shown ? data.targets.map((x) => { if (x.kind !== 'mcp') return x; const client = tethers.oauth.shown(x.id); return client ? { ...x, client } : x; }) : data.targets;
                 return send(200, { given: tethers.given(), changes: tethers.changes(), ...data, ...(targets ? { targets } : {}), ...(approvals ? { approvals } : {}), ...browsersNow }), true;
             }
-            /* Every device, each with all it was given. */
-            if (pathname === '/api/devices' && sharing) return send(200, sharing.devices.all()), true;
             if (pathname === '/api/git-keys' && gitAccess) return send(200, gitAccess.keys()), true;
             if (pathname === '/api/git-hosts' && gitAccess) return send(200, gitAccess.hosts()), true;
             if (pathname === '/api/platform' && platform) return send(200, platform), true;
@@ -806,8 +801,6 @@ export async function handleApi(request, response, conversations, headers, resou
             /* Its machine: the action running, step by step, and the last report (conversations.mjs, machineState). */
             const machineOf = /^\/api\/conversations\/([^/]+)\/machine$/.exec(pathname);
             if (machineOf) return send(200, conversations.machineState(decodeURIComponent(machineOf[1]))), true;
-            const paired = /^\/api\/conversations\/([^/]+)\/devices$/.exec(pathname);
-            if (paired && sharing) return send(200, sharing.devices.of(decodeURIComponent(paired[1]))), true;
             const sending = /^\/api\/conversations\/([^/]+)\/git\/([a-z0-9-]{1,32})\/auto$/.exec(pathname);
             if (sending && gitKeeper) return send(200, gitKeeper.auto(sending[2], decodeURIComponent(sending[1]))), true;
             /* Back from signing in to an external MCP server (mcpoauth.mjs): the owner's browser, sent here by the
@@ -953,7 +946,6 @@ export async function handleApi(request, response, conversations, headers, resou
                 if (id) void setup.done?.finally(() => bundles.forget(id));
                 return send(202, started), true;
             }
-            if (pathname === '/api/setup/pair') return send(200, setup.toPair(body.label)), true;
             if (pathname === '/api/setup/drop') { setup.drop(body.id); return send(200, { ok: true }), true; }
             return send(404, { error: 'Not found.' }), true;
         }
@@ -994,8 +986,6 @@ export async function handleApi(request, response, conversations, headers, resou
             /* Under its own type's name (a repository, a mailbox, a folder). */
             const asset = gone ? resources.assetOf(gone) : `folder:${unlisted[1]}`;
             if (ownership) ownership.removed(asset); else team?.grants?.forgetAsset(asset);
-            /* A device that had been given it loses it. */
-            if (gone) sharing?.devices.forgetAsset(resources.assetOf(gone));
             return send(200, { ok: true }), true;
         }
         if (pathname === '/api/mailboxes' && mailboxes) { const made = await mailboxes.add(body); void setup?.assetAdded(made.name).catch(() => {}); return send(201, made), true; }
@@ -1354,28 +1344,6 @@ export async function handleApi(request, response, conversations, headers, resou
             await secrets.drop(conversation, decodeURIComponent(forgetSecret[2]));
             return send(200, { ok: true }), true;
         }
-        const share = /^\/api\/conversations\/([^/]+)\/share$/.exec(pathname);
-        if (share && sharing) {
-            const conversation = decodeURIComponent(share[1]);
-            if (!conversations.list().some((c) => c.name === conversation)) throw new Refusal(404, 'No such conversation.');
-            const { code, minutes } = sharing.devices.share(body.rights === undefined ? conversation : [{ asset: `conversation:${conversation}`, rights: body.rights }]);
-            /* The code rides in the fragment: it is never sent to a server by
-               the browser that opens the address, so it reaches no log. */
-            const url = `${sharing.origin(request.headers)}/c/#${code}`;
-            return send(201, { url, minutes, qr: await sharing.qr(url) }), true;
-        }
-        /* A share made of a chosen list: conversations, folders, mailboxes, repositories. */
-        if (pathname === '/api/shares' && sharing) {
-            const asked = Array.isArray(body.grants) ? body.grants : [];
-            for (const g of asked) {
-                const [type, name] = String(g?.asset ?? '').split(':');
-                const exists = type === 'conversation' ? conversations.list().some((c) => c.name === name) : resources?.list().some((r) => resources.assetOf(r) === g.asset);
-                if (!exists) throw new Refusal(404, `There is no such thing to share: ${String(g?.asset ?? '')}.`);
-            }
-            const { code, minutes } = sharing.devices.share(asked, body.label);
-            const url = `${sharing.origin(request.headers)}/c/#${code}`;
-            return send(201, { url, minutes, qr: await sharing.qr(url) }), true;
-        }
         const kept = /^\/api\/git\/([a-z0-9-]{1,32})\/(keep|refresh|check)$/.exec(pathname);
         if (kept && gitKeeper) {
             if (kept[2] === 'keep') return send(200, gitKeeper.set(kept[1], body)), true;
@@ -1387,20 +1355,6 @@ export async function handleApi(request, response, conversations, headers, resou
         if (sending && gitKeeper) return send(200, gitKeeper.setAuto(sending[2], decodeURIComponent(sending[1]), body)), true;
         const pushed = /^\/api\/git\/([a-z0-9-]{1,32})\/(remote|push)$/.exec(pathname);
         if (pushed && gitReview) return send(200, pushed[2] === 'remote' ? gitReview.setRemote(pushed[1], body) : gitKeeper ? await gitKeeper.send(pushed[1], body) : await gitReview.push(pushed[1], body)), true;
-        if (pathname === '/api/shares/cancel' && sharing) { sharing.devices.cancel(body.code); return send(200, { ok: true }), true; }
-        const more = /^\/api\/devices\/([0-9a-f-]{36})\/(give|rename)$/.exec(pathname);
-        if (more && sharing) {
-            if (more[2] === 'rename') { sharing.devices.rename(more[1], body.label); return send(200, { ok: true }), true; }
-            const [type, name] = String(body.asset ?? '').split(':');
-            const exists = type === 'conversation' ? conversations.list().some((c) => c.name === name) : resources?.list().some((r) => resources.assetOf(r) === body.asset);
-            if (!exists) throw new Refusal(404, `There is no such thing to share: ${String(body.asset ?? '')}.`);
-            sharing.devices.give(more[1], body.asset, body.rights);
-            return send(200, { ok: true }), true;
-        }
-        const taken = /^\/api\/devices\/([0-9a-f-]{36})\/take$/.exec(pathname);
-        if (taken && sharing) { sharing.devices.take(taken[1], body.asset); return send(200, { ok: true }), true; }
-        const revoked = /^\/api\/devices\/([0-9a-f-]{36})\/revoke$/.exec(pathname);
-        if (revoked && sharing) { sharing.devices.revoke(revoked[1]); return send(200, { ok: true }), true; }
         const unwanted = /^\/api\/shortcuts\/([0-9a-f-]{36})\/remove$/.exec(pathname);
         if (unwanted && shortcuts) { shortcuts.remove(unwanted[1]); return send(200, { ok: true }), true; }
         const attach = /^\/api\/conversations\/([^/]+)\/resources$/.exec(pathname);
@@ -1561,7 +1515,6 @@ export async function handleApi(request, response, conversations, headers, resou
             if (action[2] === 'erase') action[2] = 'archive';   /* what it leaves behind is forgotten as for an archive */
             if (action[2] === 'archive') resources?.forget(decodeURIComponent(action[1]));
             if (action[2] === 'archive') gitKeeper?.forgetConversation(decodeURIComponent(action[1]));
-            if (action[2] === 'archive') sharing?.devices.forget(decodeURIComponent(action[1]));
             if (action[2] === 'archive') rooms?.dropConversation?.(decodeURIComponent(action[1]));
             if (action[2] === 'archive') secrets?.forget(decodeURIComponent(action[1]));
             if (action[2] === 'archive') signin?.forget(decodeURIComponent(action[1]));
@@ -1578,7 +1531,7 @@ export async function handleApi(request, response, conversations, headers, resou
             if (action[2] === 'archive') guide?.forget(decodeURIComponent(action[1]));
             if (action[2] === 'archive') health?.forget(decodeURIComponent(action[1]));
             /* Its accesses to accounts and its lists: kept by an archive (it may come back), gone with a delete (its
-               owner's choice, 29-11). A member's new conversation never takes a name that still has some (door.mjs). */
+               owner's choice, 29-11). A member's new conversation never takes a name that still has some (membercreate.mjs). */
             if (erased) { tethers?.forgetConversation?.(decodeURIComponent(action[1])); binders?.forgetConversation?.(decodeURIComponent(action[1])); annotations?.forget(decodeURIComponent(action[1])); }
         };
         const erased = action[2] === 'erase';

@@ -248,19 +248,19 @@ export class Ownership {
         return this.rightsOf(email, asset).includes(letter);
     }
 
-    /* THE ONE DECISION FOR EVERY CHANNEL (CONVENTIONS.md "Access: ONE check"): a person (its address), a paired device
-       (pairing:<id>) or an API client (apikey:<id>), on a thing, for a letter of its type -- or:
+    /* THE ONE DECISION FOR EVERY CHANNEL (CONVENTIONS.md "Access: ONE check"): a person (its address) or an API client
+       (apikey:<id>), on a thing, for a letter of its type -- or:
          'own'  -- its owner's acts (who has access to it, its machine's life, its deletion): an administrator, or its
                    owner while the registry can be written;
          'name' -- `asset` is a person or a group this person may name (its own groups, the members in them);
          'self' -- `asset` names this person;
          'never' -- an administrator's act only.
-       A device and an API client: their own line of the table, letter by letter (they own nothing, are in no group). */
+       An API client: its own line of the table, letter by letter (it owns nothing, is in no group). */
     decide(subject, asset, letter, target = {}) {
         const s = String(subject ?? ''); const a = String(asset ?? '');
         if (letter === 'never' || !a) return false;
-        /* A device, an API client: one letter its type takes, on a thing of a declared type that is there -- else no. */
-        if (/^(pairing|apikey):/.test(s)) {
+        /* An API client: one letter its type takes, on a thing of a declared type that is there -- else no. */
+        if (/^apikey:/.test(s)) {
             const [type] = split(a);
             if (typeof letter !== 'string' || letter.length !== 1 || !(RIGHTS[type] ?? '').includes(letter) || !this.#types.has(type) || !this.thing(a)) return false;
             return Boolean(this.#grants?.can?.(s, a, letter));
@@ -323,7 +323,7 @@ export class Ownership {
     /* ---------- indirect access ---------- */
 
     /* Who reaches a conversation, and how: its chat (r or w), its terminal (x) -- its owner, its groups, the people,
-       devices and API keys given it. The administrators always; never listed. */
+       and API keys given it. The administrators always; never listed. */
     reachOf(conversation) {
         const asset = `conversation:${conversation}`;
         const chat = []; const terminal = [];
@@ -335,7 +335,7 @@ export class Ownership {
         for (const g of this.#grants?.on(asset) ?? []) {
             const [kind, name] = split(g.subject);
             if (kind === 'person' && name === owner) continue;
-            if (['person', 'group', 'pairing', 'apikey'].includes(kind)) add({ kind: kind === 'pairing' ? 'device' : kind, name }, g.rights);
+            if (['person', 'group', 'apikey'].includes(kind)) add({ kind, name }, g.rights);
         }
         return { chat, terminal };
     }

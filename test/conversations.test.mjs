@@ -970,7 +970,7 @@ test('a build never goes over a machine of that name it did not make: it fails, 
 });
 
 test('a member\'s new conversation never takes a shared machine\'s name (one namespace)', async () => {
-    const { memberCreate } = await import('../server/door.mjs');
+    const { memberCreate } = await import('../server/membercreate.mjs');
     const conversations = { machineNames: () => ['pool'], list: () => [], tools: () => [{ id: 'shell', label: 'Shell', memoryMb: 512 }], admit: async () => {}, create: (c) => ({ ...c }) };
     const person = { email: 'kid@example.com', still: () => true, quota: () => ({ mb: 4096, diskGb: 40, cpus: 4 }), used: () => ({ mb: 0, diskGb: 0, cpus: 0 }), own: () => {} };
     assert.notEqual((await memberCreate({ conversations, person, body: { title: 'pool', tool: 'shell' } })).name, 'pool');

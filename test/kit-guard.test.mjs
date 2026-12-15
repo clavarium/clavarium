@@ -11,7 +11,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 
 const WEB = new URL('../web/', import.meta.url);
-const FILES = [...readdirSync(WEB).filter((f) => f.endsWith('.js') && f !== 'kit.js').sort(), 'index.html', 'device.html', 'style.css'];
+const FILES = [...readdirSync(WEB).filter((f) => f.endsWith('.js') && f !== 'kit.js').sort(), 'index.html', 'style.css'];
 const kindOf = (file) => (file.endsWith('.css') ? 'css' : 'code');
 
 /* A rule: `where` the kind of file it reads; `rx` matched on each line (not a comment line); `names`: count the
@@ -83,7 +83,7 @@ const ALLOWED = {
     'checkbox-setting': {},
     'dot-class': { 'app.js': 1, 'features.js': 1 },
     'dot-css': { 'style.css': 18 },
-    'confirm-by-hand': { 'app.js': 3, 'device.html': 1, 'index.html': 1 },
+    'confirm-by-hand': { 'app.js': 3, 'index.html': 1 },
     'native-confirm': {},
     'segmented-class': {},
     'pressed-loop': {},

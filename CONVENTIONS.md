@@ -63,7 +63,7 @@ screenshot. What was not tried is written as not tried.
 ## 8. One look for every setting
 
 Every screen where something is set (Settings, a conversation's settings,
-an asset, Access and a device, To send and the review) is made of the same
+an asset, Access, To send and the review) is made of the same
 few pieces, styled once in `web/style.css` (the block "SETTINGS, AND A
 CONVERSATION'S SETTINGS: one look", and the one after it for the other sheets):
 
@@ -117,6 +117,3 @@ Known limits, kept on purpose:
 
 - API keys are made by an administrator and have no owner: a key's rights
   are its own line, not bounded by anyone's.
-- A paired device, and a member's older page (`/m/`), reach the folders
-  attached to their conversation through that link. Temporary, to be
-  replaced by member accounts.

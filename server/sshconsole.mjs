@@ -19,7 +19,7 @@
  *
  * THE SAME CHECKS AS THE TERMINAL BRIDGE (bridge.mjs): this site's own pages only (the Origin, compared by hand: a
  * WebSocket is not covered by the same-origin policy), past the gate (a signed-in operator, as every asset route);
- * a machine that exists. A device's page (/c/) has no way here: its console is not given to devices. What the
+ * a machine that exists. What the
  * machine prints is carried, never parsed nor kept here; the page draws it with xterm only (never as HTML). */
 import { WebSocketServer } from 'ws';
 import { Refusal } from './conversations.mjs';

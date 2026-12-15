@@ -78,7 +78,6 @@ const title = (kind, to) => {
 const backTo = (back, pathname, search) => {
     if (/^\/(?![/\\])/.test(back ?? '')) return back;
     if (pathname === '/maintenance.html') return '/';
-    if (pathname === '/c/maintenance.html') return '/c/';
     return pathname + (search ?? '');
 };
 
@@ -88,8 +87,8 @@ if (typeof document !== 'undefined') {
     const kind = q.get('kind') ?? '';
     const startedAt = Date.now();
     let seenDown = false;
-    /* Something small the server answers without effort; a paired device's own door needs no sign-in. */
-    const ask = location.pathname.startsWith('/c/') ? '/c/manifest.webmanifest' : '/manifest.webmanifest';
+    /* Something small the server answers without effort. */
+    const ask = '/manifest.webmanifest';
     const go = () => location.replace(backTo(q.get('back'), location.pathname, location.search));
     document.getElementById('title').textContent = title(kind, q.get('to'));
     document.getElementById('reload').addEventListener('click', go);

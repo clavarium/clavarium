@@ -4,9 +4,8 @@
 import { RATE, BLOCK, hearing, levelOf, levelBars, toWav, inOrder } from './voice-core.js';
 import { WakeListener, detector, endWordsOf, endPhrases, END_SILENCE_MS } from './wake-core.js';
 
-/* The operator's pages ask /api; a paired device asks /c/api/<its pairing>,
-   known once it has signed in (the page writes it on the document). */
-const api = () => (document.documentElement.dataset.door === 'device' ? `/c/api/${document.documentElement.dataset.pairing ?? ''}` : '/api');
+/* Every page asks /api (a member's as an administrator's: the server decides). */
+const api = () => '/api';
 
 /* The language this device speaks, sent with each phrase: the server asks the
    engine for it unless another is chosen in Settings (server/voice.mjs). */
@@ -14,8 +13,8 @@ const withLanguage = (to) => {
     const lang = navigator.languages?.[0] || navigator.language || '';
     /* The conversation it is said in (#510): a member dictates into one it may write in, and the server checks it. */
     /* Or the room (#515): there, the room it is said in. */
-    const d = document.documentElement.dataset; const device = d.door === 'device';
-    const room = device ? '' : d.room ?? ''; const c = device || room ? '' : d.conversation ?? '';
+    const d = document.documentElement.dataset;
+    const room = d.room ?? ''; const c = room ? '' : d.conversation ?? '';
     const add = (url, k, v) => (v ? `${url}${url.includes('?') ? '&' : '?'}${k}=${encodeURIComponent(v)}` : url);
     return add(add(add(to, 'room', room), 'c', c), 'lang', lang);
 };

@@ -172,18 +172,7 @@ test('the chat renders what the tool writes: Markdown built element by element, 
     assert.match(await thread.locator('.parley-pending-picture img').getAttribute('alt'), /^screenshot-\d{4}-\d\d-\d\d-\d{6}\.png/);
     assert.deepEqual(me.errors, []);
 
-    /* A device given the chat alone sees the pictures of its chat, and no other file of the folder. */
-    const share = await me.api('/api/conversations/notes/share', { rights: 'rw' });
-    const device = await b.person({ phone: true, at: share.body.url.replace(/^https?:\/\/[^/]+/, '') });
-    await device.until('the device is welcomed', async () => device.page.locator('#notice-action', { hasText: 'Start' }).isVisible());
-    await device.page.locator('#notice-action', { hasText: 'Start' }).click();
-    await device.until('its chat', async () => (await device.page.locator('#simple-thread .parley-said').count()) > 0);
-    const pairing = await device.page.evaluate(() => document.documentElement.dataset.pairing);
-    await device.page.locator('#simple-thread .parley-unfold').first().tap();
-    await device.until('its pictures are shown there too', async () => device.page.locator('#simple-thread .parley-pictures img').first().evaluate((i) => i.complete && i.naturalWidth === 320).catch(() => false));
-    writeFileSync(join(work, 'private.png'), png(4, 4, [0, 0, 0]));
-    assert.equal((await device.api(`/c/api/${pairing}/files/thumb?c=notes&r=work&p=before.png`)).status, 200, 'a picture placed in a message');
-    assert.equal((await device.api(`/c/api/${pairing}/files/thumb?c=notes&r=work&p=private.png`)).status, 403, 'not one the chat never showed');
+    /* (15-12: a member given the chat alone opens the files its chat shows, and no other: test/removal.test.mjs.) */
 
     /* THE REAL THREAD, replayed, for the pictures of this step (not part of the check). */
     const real = process.env.CLAVARIUM_P5_THREAD;

@@ -3,9 +3,9 @@
  * `effectiveAccess` for a person's reach). Nothing is decided here: a member's answer keeps only the things the one
  * decision lets it read (`may`), the lines between two of them, and what concerns itself or its groups.
  *
- *   people   persons, groups, paired devices        { id, kind, name, email?, role?, members? }
+ *   people   persons and groups                     { id, kind, name, email?, role?, members? }
  *   things   conversations and assets               { id, type, title, owner, group, key? }
- *   links    a right or a link, with its reason     { from, to, kind: owner|group|named|device|attached, level }
+ *   links    a right or a link, with its reason     { from, to, kind: owner|group|named|attached, level }
  *   reach    what a person reaches, and why         { 'person:x': [{ asset, why, through }] }
  *   levels   each type's levels, by id              { type: [{ id, label, word, letters }] }
  *
@@ -14,10 +14,9 @@ export const OVERVIEW_TYPES = Object.freeze(['conversation', 'folder', 'git', 'm
 
 const low = (s) => String(s ?? '').trim().toLowerCase();
 
-/* `ownership`: the one component. `accounts()`: [{ email }]. `people`: roles and groups. `devices()`: paired devices
-   ({ id, label, grants: [{ asset, rights }] }). `title(type, thing, name)`: the name a person reads. `member`: the
+/* `ownership`: the one component. `accounts()`: [{ email }]. `people`: roles and groups. `title(type, thing, name)`: the name a person reads. `member`: the
    member asking ({ email, may(asset, letter) }), or null for an administrator. */
-export function accessOverview({ ownership, accounts = () => [], people = null, devices = () => [], title = () => '', member = null }) {
+export function accessOverview({ ownership, accounts = () => [], people = null, title = () => '', member = null }) {
     const roleOf = (e) => people?.roleOf?.(e) ?? 'admin';
     const groups = people?.groups?.() ?? [];
     const levels = {};
@@ -50,13 +49,6 @@ export function accessOverview({ ownership, accounts = () => [], people = null, 
         }
     }
     const known = new Set(things.map((t) => t.id));
-    /* A paired device: in the people's column, with what it was given (on the devices' own store). */
-    const paired = [];
-    for (const d of devices() ?? []) {
-        if (!d?.id) continue;
-        paired.push({ id: `pairing:${d.id}`, kind: 'device', name: d.label || d.id });
-        for (const g of d.grants ?? []) if (known.has(g.asset)) links.push({ from: `pairing:${d.id}`, to: g.asset, kind: 'device', level: ownership.levelOfLetters(g.asset.split(':')[0], g.rights ?? '')?.id ?? g.rights ?? null });
-    }
     const persons = (accounts() ?? []).map((a) => low(a.email)).filter(Boolean).map((email) => ({ id: `person:${email}`, kind: 'person', name: email.split('@')[0], email, role: roleOf(email) }));
     const groupNodes = groups.map((g) => ({ id: `group:${g.name}`, kind: 'group', name: g.name, members: [...(g.people ?? [])].map(low) }));
     const reachOf = (email) => things.map((t) => { const e = ownership.effectiveAccess(email, t.id); return { asset: t.id, why: e.why, through: e.through }; }).filter((r) => r.why.length || r.through.length);
@@ -64,7 +56,7 @@ export function accessOverview({ ownership, accounts = () => [], people = null, 
     if (!member) {
         const reach = {};
         for (const p of persons) if (p.role === 'member') reach[p.id] = reachOf(p.email);
-        return { admin: true, me: null, people: [...persons, ...groupNodes, ...paired], things, links: answerLinks, reach, levels };
+        return { admin: true, me: null, people: [...persons, ...groupNodes], things, links: answerLinks, reach, levels };
     }
     /* A MEMBER: what the one decision lets it read, the lines between two of those, and itself and its groups. */
     const me = low(member.email);

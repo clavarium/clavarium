@@ -62,6 +62,8 @@ export const MEMBER_ROUTES = Object.freeze([
     /* Its chat's other actions -- a reaction, a pin, a split, the tool invited: w on it, as writing. */
     ['POST', new RegExp(`^/api/conversations/${NAME}/talk/(react|pin|split|invite)$`), (h) => [{ asset: conv(h[1]), letter: 'w' }]],
     ['GET', new RegExp(`^/api/conversations/${NAME}/health$`), (h) => [{ asset: conv(h[1]), letter: 'r' }]],
+    /* A tool's sign-in code pasted (signincode.mjs): typed into its terminal, so x on it -- as the members' older page had it. */
+    ['POST', new RegExp(`^/api/conversations/${NAME}/signin-code$`), (h) => [{ asset: conv(h[1]), letter: 'x' }]],
     /* Its settings: w on it. Its machine's life and its deletion: its owner's. */
     ['POST', new RegExp(`^/api/conversations/${NAME}/title$`), settings],
     ['POST', new RegExp(`^/api/conversations/${NAME}/chat-name$`), settings],
@@ -210,29 +212,4 @@ export function memberView(c, rights, email) {
         manage: rights.includes('w'),
         parts: { terminal: rights.includes('x'), chat: rights.includes('r') ? (rights.includes('w') ? 'write' : 'read') : null },
     };
-}
-
-/* ITS OLDER PAGE'S DOOR (/m/api, door.mjs): the same gate, the conversation it names (?c=) as the target. Null: not a
-   member's route there (refused). */
-const DOOR_FILES = ['/files/machine', '/files', '/files/page', '/files/mail', '/files/download', '/files/import', '/mail/open', '/mail/page',
-    '/files/thumb', '/files/text', '/files/blocks', '/files/view', '/files/boxes', '/files/asks', '/files/save', '/files/make', '/files/rename', '/files/move', '/files/remove', '/files/taken', '/files/keep'];
-export function doorTargets(method, route, name) {
-    const c = { asset: conv(name ?? ''), letter: 'r' };
-    if ((method === 'GET' && (route === '/tools' || route === '/me')) || (method === 'POST' && route === '/conversations')) return [];
-    if (method === 'GET' && route === '/talk/words') return [c];
-    const talking = /^\/conversations\/[^/]+\/talk(\/[a-z]+)?$/.exec(route);
-    if (talking) {
-        if (method === 'GET' && (!talking[1] || talking[1] === '/search')) return [c];
-        if (method === 'POST' && [undefined, '/remind', '/file'].includes(talking[1])) return [{ ...c, letter: 'w' }];
-        if (method === 'POST' && talking[1] === '/react') return [{ ...c, letter: 'w' }];
-        return null;
-    }
-    if (route === '/shortcuts' && method === 'GET') return [{ ...c, letter: 'w' }];
-    if (route === '/voice') return [{ ...c, letter: method === 'GET' ? 'r' : 'w' }];
-    if (method === 'POST' && (/^\/conversations\/[^/]+\/signin-code$/.test(route) || route === '/terminal/repair')) return [{ ...c, letter: 'x' }];
-    /* What its chat shows (a picture, a file attached): read with the chat (door.mjs keeps it to what the chat
-       shows); the rest of its files, with its terminal. */
-    if (method === 'GET' && ['/files/thumb', '/files/download', '/files/page', '/files/text'].includes(route)) return [c];
-    if (DOOR_FILES.includes(route)) return [{ ...c, letter: 'x' }];
-    return null;
 }

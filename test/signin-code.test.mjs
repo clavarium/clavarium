@@ -4,7 +4,6 @@ import { mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, wr
 import { Readable } from 'node:stream';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { generateKeyPairSync, sign } from 'node:crypto';
 import { handleApi } from '../server/api.mjs';
 import { SigninHelp } from '../server/signinhelp.mjs';
 import { startHome } from '../server/main.mjs';
@@ -94,29 +93,23 @@ test('not typed: said, and the ask stays for another try', async (t) => {
     assert.equal(existsSync(join(w.chat, 'signin-ask.json')), true);
 });
 
-test('the door: only a device given its terminal reaches the field', async (t) => {
+test('a member: only one given its terminal reaches the field, on the common route', async (t) => {
     const dir = mkdtempSync(join(tmpdir(), 'clv-signin-door-'));
     writeFileSync(join(dir, 'conversations.json'), JSON.stringify([{ name: 'family', tool: 'shell', memoryMb: 768, phase: 'ready', work: 'kept' }, { name: 'work', tool: 'shell', memoryMb: 768, phase: 'ready', work: 'kept' }]));
+    const OWNER = 'owner@example.com'; const KID = 'kid@example.com';
+    writeFileSync(join(dir, 'people.json'), JSON.stringify({ admins: [OWNER], members: [KID] }));
     const origin = 'https://clav.example.com';
-    const server = await startHome({ port: 0, host: ['true'], dataDir: dir, operators: ['owner@example.com'], publicOrigin: origin });
+    const server = await startHome({ port: 0, host: ['true'], dataDir: dir, operators: [OWNER, KID], publicOrigin: origin });
     t.after(() => { server.close(); rmSync(dir, { recursive: true, force: true }); });
     const base = `http://127.0.0.1:${server.address().port}`;
-    const call = (path, body, extra = {}) => fetch(base + path, { method: 'POST', headers: { origin, 'content-type': 'application/json', ...extra }, body: JSON.stringify(body) });
-    const pair = async (grants) => {
-        const shared = await (await call('/api/shares', { grants }, { 'x-forwarded-email': 'owner@example.com' })).json();
-        const { publicKey, privateKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' });
-        const { device } = await (await call('/c/api/pair', { code: new URL(shared.url).hash.slice(1), key: publicKey.export({ format: 'jwk' }), label: 'Phone' })).json();
-        const { nonce } = await (await call('/c/api/challenge', { device })).json();
-        const opened = await call('/c/api/session', { device, signature: sign('sha256', Buffer.from(nonce), { key: privateKey, dsaEncoding: 'ieee-p1363' }).toString('base64url') });
-        return { id: device, cookie: opened.headers.get('set-cookie').split(';')[0] };
-    };
-    const asset = 'conversation:family';
-    const chatOnly = await pair([{ asset, rights: 'rw' }]);
-    assert.equal((await call(`/c/api/${chatOnly.id}/conversations/family/signin-code?c=family`, { code: CODE }, { cookie: chatOnly.cookie })).status, 403);
-    const hands = await pair([{ asset, rights: 'rwx' }]);
-    assert.equal((await call(`/c/api/${hands.id}/conversations/family/signin-code?c=family`, { code: CODE }, { cookie: hands.cookie })).status, 409, 'its terminal: reached, nothing waiting');
-    assert.equal((await call(`/c/api/${hands.id}/conversations/work/signin-code?c=family`, { code: CODE }, { cookie: hands.cookie })).status, 403, 'another conversation named');
-    assert.equal((await call(`/c/api/${hands.id}/conversations/family/signin-code?c=family`, { code: CODE })).status, 401, 'no session');
+    const call = (path, body, who) => fetch(base + path, { method: 'POST', headers: { origin, 'content-type': 'application/json', ...(who ? { 'x-forwarded-email': who } : {}) }, body: JSON.stringify(body) });
+    const give = (parts) => call(`/api/operators/${KID}/give`, { conversation: 'family', confirm: true, ...parts }, OWNER);
+    assert.equal((await give({ chat: 'write' })).status, 200);
+    assert.equal((await call('/api/conversations/family/signin-code', { code: CODE }, KID)).status, 403, 'its chat alone');
+    assert.equal((await give({ chat: 'write', terminal: true })).status, 200);
+    assert.equal((await call('/api/conversations/family/signin-code', { code: CODE }, KID)).status, 409, 'its terminal: reached, nothing waiting');
+    assert.equal((await call('/api/conversations/work/signin-code', { code: CODE }, KID)).status, 403, 'another conversation named');
+    assert.equal((await call('/api/conversations/family/signin-code', { code: CODE })).status, 403, 'no sign-in');
 });
 
 test('a code the tool does not accept: said, the ask stays, the field works again', async (t) => {

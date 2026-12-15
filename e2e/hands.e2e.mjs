@@ -171,7 +171,7 @@ test('one Give… in a conversation\'s tab: what it has not yet, its right, then
     assert.equal(await give.locator('.kit-aspick-row[data-name="seeds"]').count(), 0, 'no longer offered');
     /* Or a new one, of every kind, below the list. */
     const box = give.locator('.kit-newasset');
-    assert.equal(await box.locator('.as-kinds button').count(), 12, 'every kind, a voice box, a device, an MCP server, a machine, a browser too');
+    assert.equal(await box.locator('.as-kinds button').count(), 11, 'every kind, a voice box, an MCP server, a machine, a browser too');
     assert.equal(await box.locator('[aria-current="step"]').innerText().then((x) => x.replace(/\s+/g, ' ').trim()), '1 Kind');
     /* A folder, to read: made, then given by itself. */
     await box.locator('.as-kinds button[data-kind="folder"]').click();
@@ -232,17 +232,6 @@ test('a git repository is added from the page, attached like a folder, and is a 
     await me.until('the file is listed', async () => (await me.page.locator('#files-rows').innerText()).includes('README.md'));
     assert.equal((await me.page.locator('#files-rows').innerText()).includes('.git'), false);
     await me.page.locator('#view-terminal').click();
-    /* And it can be given in a share, to read or to write, as any other thing. */
-    await me.page.locator('#folders').click();
-    await me.chapter('sharing');
-    await me.until('its sheet is shown', async () => me.page.locator('#share').isVisible());
-    await me.page.locator('#share').click();
-    const offered = me.page.locator('#share-add .folder', { hasText: 'site' });
-    await me.until('the repository is offered', async () => (await offered.count()) === 1);
-    assert.match(await offered.innerText(), /site\s+repository, attached here/);
-    await offered.locator('button').click();
-    assert.deepEqual(await me.page.locator('#share-basket .folder', { hasText: 'site' }).locator('.kit-rights-pick button').allInnerTexts(), ['Read', 'Write']);
-    await me.page.locator('#sharing-close').click();
     /* An address that is not one is refused before git is run; ssh asks for a key. */
     assert.match((await me.api('/api/resources', { name: 'bad', type: 'git', from: 'file:///etc' })).body.error, /repository address is https/);
     assert.match((await me.api('/api/resources', { name: 'bad', type: 'git', from: 'ssh://git@example.com/x.git' })).body.error, /needs a key/);

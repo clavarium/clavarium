@@ -8,7 +8,7 @@ import { mkdtempSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Tethers } from '../server/tethers.mjs';
-import { mailRoute, openMail, deviceMayRead, isMailRef } from '../server/mailref.mjs';
+import { mailRoute, openMail, isMailRef } from '../server/mailref.mjs';
 import { mailPage, MAIL_HEADERS } from '../server/files.mjs';
 
 const MAIL = `Message-ID: <quote-1@example.com>\r\nFrom: Ann <ann@example.com>\r\nTo: me@example.org\r\nSubject: Caf\xe9 quote\r\nDate: Wed, 04 Nov 2026 09:00:00 +0000\r\nContent-Type: text/html; charset=iso-8859-1\r\n\r\n<p id="said">Le caf\xe9</p><img src="https://img.example.com/track.png"><script>alert(1)</script><img src="x" onerror="alert(2)">\r\n`;
@@ -102,20 +102,10 @@ test('not theirs: nothing is read; gone, unreachable, an old reference: each sai
     await assert.rejects(() => openMail(t, '8', { who: OWNER, may: () => true, of: 'asker' }), (e) => e.kind === 'old-ref', 'not found there: said old');
 });
 
-test('a device reads a mailbox only with Read on a mailbox asset of the same address', () => {
-    const mailboxes = { list: () => [{ name: 'home-mail', user: 'Me@Example.org' }, { name: 'other', user: 'other@example.org' }] };
-    assert.equal(deviceMayRead(BOX, [{ name: 'home-mail', type: 'mailbox', access: 'read' }], mailboxes), true);
-    assert.equal(deviceMayRead(BOX, [{ name: 'other', type: 'mailbox', access: 'read' }], mailboxes), false);
-    assert.equal(deviceMayRead(BOX, [{ name: 'home-mail', type: 'folder', access: 'read' }], mailboxes), false);
-    assert.equal(deviceMayRead(BOX, [], mailboxes), false);
-    assert.equal(deviceMayRead({ ...BOX, config: {} }, [{ name: 'home-mail', type: 'mailbox' }], mailboxes), false);
-});
-
-test('both doors route a reference through the one implementation, and the viewer draws it as an .eml', () => {
+test('the server routes a reference through the one implementation, and the viewer draws it as an .eml', () => {
     const src = (f) => readFileSync(new URL(`../server/${f}`, import.meta.url), 'utf8');
     assert.match(src('api.mjs'), /pathname === '\/api\/mail\/open' \|\| pathname === '\/api\/mail\/page'[\s\S]{0,400}mailRoute\(/);
     assert.match(src('api.mjs'), /may: \(\) => true/, 'the owner may read every mailbox');
-    assert.match(src('door.mjs'), /route === '\/mail\/open' \|\| route === '\/mail\/page'[\s\S]{0,300}mailRoute\(route[\s\S]{0,200}deviceMayRead\(t, own, mailboxes\)/);
     const app = readFileSync(new URL('../web/app.js', import.meta.url), 'utf8');
     /* The same viewer: a reference goes through preview -> showMail, whose frame runs nothing. */
     assert.match(app, /function openMailRef[\s\S]{0,600}preview\('', '', name, 0, `\$\{API\}\/mail\/open\?\$\{q\}`, \{ mailRef:/);

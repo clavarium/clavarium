@@ -34,9 +34,9 @@ Built slice by slice; the plan is in `blueprint/architecture.html`, tab
   in Settings, Dictation (a provider, its key one of the secrets);
   `CLAVARIUM_TRANSCRIPTION_URL` (and `_KEY`) in the environment is the fallback.
 
-- **6 - the app and sharing**: the page is installable; a conversation is
-  shared with a one-use QR code; the device that scans it makes its own key,
-  sees that one conversation under `/c/` and nothing else, and can be revoked.
+- **6 - the app and members**: the page is installable; a conversation is
+  shared with a member account, which sees what it was given and nothing else
+  (its chat, its terminal, each given or taken back on its own).
 
 - **7 - secrets, network, sign-in**: a secret is sealed at rest and handed to
   a tool as a file in memory and a variable; a conversation can be switched
@@ -132,13 +132,13 @@ Built slice by slice; the plan is in `blueprint/architecture.html`, tab
   The page's text has one size per
   device, the terminal's included; on a phone the terminal has the room.
 
-- **14 - who gets what, and flows**: one screen draws every device,
+- **14 - who gets what, and flows**: one screen draws every
   conversation and asset, and each right between them in the colour of what
   it gives (terminal, chat, read, write, use). At rest each box says how many
   links it has; a box touched shows its own, greys the rest and says them in
   words, through a conversation too. A link is made by dragging from a dot
   or touching one box then the other, changed or taken away by the knob on
-  it: the same requests and confirmations as Access, Sharing and Assets. On
+  it: the same requests and confirmations as Access and Assets. On
   a phone, a list, then one box and its links as rows. Apart, "Flows":
   the trace of one box (what reaches it, what it reaches, step by step),
   every group that touches nothing else, named after its most linked
@@ -147,8 +147,7 @@ Built slice by slice; the plan is in `blueprint/architecture.html`, tab
   it. A file is shown whole before it is imported (what is new, what is
   already here, what is missing, every text a tool will be typed); nothing
   in it runs on the server; a tool not in `config/tools.json` is refused.
-  What a file cannot bring (a secret's value, a password, a device's
-  pairing) waits, drawn dashed, and is done by itself once added. Drawn in
+  What a file cannot bring (a secret's value, a password) waits, drawn dashed, and is done by itself once added. Drawn in
   `blueprint/flows.html`.
 
 Not yet: mailbox and git resources, delivery.
@@ -164,18 +163,13 @@ packages are full of -- so a code project belongs on the machine's disk.
 Attached folders have no such limit yet.
 
 Who may do what with what is one table (`server/grants.mjs`): a subject (a
-conversation, or a device's pairing), an asset (conversation, folder, mailbox,
-git repository, secret) and rights -- read, write, use. Attaching a folder to
-a conversation and sharing with a device are lines of the same table. A share
-is a chosen list in one code; a secret is never shared with a device. A
-conversation is shared in two parts, ticked one by one: its terminal ("use")
-and its chat ("read" and "write"); its chat is proposed where it talks through
-the app, its terminal otherwise, and either is changed later in its Sharing
-chapter. The server refuses what was not given: no terminal, keys, shortcuts
-or dictation into it without the terminal; none of the chat without the chat.
-A device given the chat alone has the files of the chat, and nothing more: no
-file browser, no import, only what the tool showed and what was attached to a
-message.
+conversation, a person, a group or an API key), an asset (conversation,
+folder, mailbox, git repository, secret) and rights -- read, write, use.
+Attaching a folder to a conversation and giving it to a member are lines of
+the same table. A conversation is given to a member in two parts: its
+terminal ("use") and its chat ("read" and "write"). The server refuses what
+was not given: no terminal, keys, shortcuts or dictation into it without the
+terminal; none of the chat without the chat.
 
 A git repository can be added (Folders, "Add a git repository"): empty, or
 cloned from an https address. It is then a folder like any other. Git is run

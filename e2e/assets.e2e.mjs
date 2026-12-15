@@ -165,7 +165,7 @@ test('a conversation\'s bar, its Assets, the branch diagram and the review page'
     await me.nav('access');
     await me.until('Access', async () => await page.locator('#access-board').isVisible());
     for (const gone of ['#tab-devices', '#tab-assets', '#flows-export']) assert.equal(await page.locator(gone).isVisible(), false, gone);
-    assert.equal(await page.locator('#map-new-device').isVisible(), true);
+    assert.equal(await page.locator('#map-boxes').isVisible(), true);
     await shot(page, 'tablet-access');
 
     /* A PHONE: the list, then one asset with "All assets"; the review unified, file by file. */

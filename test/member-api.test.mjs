@@ -277,7 +277,7 @@ test('audit 29-11: a delete that fails half-way still forgets what was given of 
 });
 
 test('audit 29-11: a member\'s new conversation never takes a name something is still kept under -- the next free one', async () => {
-    const { memberCreate } = await import('../server/door.mjs');
+    const { memberCreate } = await import('../server/membercreate.mjs');
     const made = [];
     const conversations = { tools: () => [{ id: 'shell', label: 'Shell', memoryMb: 768 }], list: () => [], create: (c) => { made.push(c); return { ...c }; } };
     const person = { email: KID, still: () => true, quota: () => ({ mb: 4096, diskGb: 40, cpus: 4 }), used: () => ({ mb: 0, diskGb: 0, cpus: 0 }), own: () => {} };
@@ -527,16 +527,16 @@ test('audit 3: what ownership says at a start (a damaged registry) reaches the a
 });
 
 /* AUDIT 4 (#431, 09-12). */
-test('audit 4: through the member\'s own door too, a new conversation never takes a name an archived one still holds things under; refused while the registry is damaged', async (t) => {
-    const b = await bench(t, { ...ROLES, prep: (dir) => writeFileSync(join(dir, 'grants.json'), JSON.stringify([{ name: 'pairing:11111111-2222-4333-8444-555555555555|conversation:mail-helper', subject: 'pairing:11111111-2222-4333-8444-555555555555', asset: 'conversation:mail-helper', rights: 'rw' }])) });
+test('audit 4: on the common route too, a new conversation never takes a name an archived one still holds things under; refused while the registry is damaged', async (t) => {
+    const b = await bench(t, { ...ROLES, prep: (dir) => writeFileSync(join(dir, 'grants.json'), JSON.stringify([{ name: 'apikey:11111111-2222-4333-8444-555555555555|conversation:mail-helper', subject: 'apikey:11111111-2222-4333-8444-555555555555', asset: 'conversation:mail-helper', rights: 'rw' }])) });
     await b.as(OWNER, `/api/operators/${encodeURIComponent(KID)}/quota`, { body: { mb: 4096, diskGb: 40, cpus: 4 } });
-    const made = await b.as(KID, '/m/api/conversations', { body: { title: 'mail-helper', tool: 'shell', memoryMb: 1024 } });
+    const made = await b.as(KID, '/api/conversations', { body: { title: 'mail-helper', tool: 'shell', memoryMb: 1024 } });
     assert.equal(made.status, 201, await made.clone().text());
     assert.notEqual((await made.json()).name, 'mail-helper', 'the archived one\'s name, still holding a gift: not taken');
     await settled(b);
     const broken = await bench(t, { ...ROLES, prep: (dir) => mkdirSync(join(dir, 'ownership.json')) });
     await broken.as(OWNER, `/api/operators/${encodeURIComponent(KID)}/quota`, { body: { mb: 4096, diskGb: 40, cpus: 4 } });
-    assert.equal((await broken.as(KID, '/m/api/conversations', { body: { title: 'x', tool: 'shell', memoryMb: 1024 } })).status, 503);
+    assert.equal((await broken.as(KID, '/api/conversations', { body: { title: 'x', tool: 'shell', memoryMb: 1024 } })).status, 503);
 });
 
 test('audit 4: a conversation or a key an administrator makes with an owner is that owner\'s at once, in the registry', async (t) => {
@@ -563,7 +563,7 @@ test('audit 5: its own conversation leaves a member\'s list when an administrato
 });
 
 test('audit 5: a name is held while its archive or deletion still runs: a member\'s new conversation never takes it', async () => {
-    const { memberCreate } = await import('../server/door.mjs');
+    const { memberCreate } = await import('../server/membercreate.mjs');
     const made = [];
     const conversations = { leaving: new Set(['notes']), list: () => [], tools: () => [{ id: 'shell', label: 'Shell', memoryMb: 512 }], admit: async () => {}, create: (c) => { made.push(c.name); return { ...c }; } };
     const person = { email: KID, still: () => true, quota: () => ({ mb: 4096, diskGb: 40, cpus: 4 }), used: () => ({ mb: 0, diskGb: 0, cpus: 0 }), own: () => {} };

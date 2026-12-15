@@ -9,8 +9,8 @@
  *   GET .../mail/page?ref=     the same mail as a page with its remote pictures (files.mjs mailPage, the
  *                              .eml's own code and headers), only when the reader asks for them
  *
- * WHO MAY OPEN IT: whoever may read that mailbox -- the owner always; a device only with the Read right
- * on a mailbox asset of the same address (grants.mjs, "mailbox r"). Anyone else is told it is not theirs
+ * WHO MAY OPEN IT: whoever may read that mailbox -- the owner always; a member with the Read right on it
+ * (asked of the one decision, access.mjs). Anyone else is told it is not theirs
  * to open, and nothing is read. The read is that person's in Tether's journal, never an agent's, and is
  * never asked of anyone.
  *
@@ -23,14 +23,6 @@ import { mailPage, mailName, MAIL_MAX } from './files.mjs';
 const refused = (status, kind, message) => Object.assign(new Refusal(status, message), { kind });
 const OLD_REF = /^[A-Za-z0-9_=+/-]{1,1024}$/;
 export const isMailRef = (text) => readMailRef(text) !== null;
-
-/* A device may read the mailbox of a target when it was given a mailbox asset of the same address, to read. */
-export function deviceMayRead(target, own, mailboxes) {
-    const user = String(target?.config?.user ?? '').trim().toLowerCase();
-    if (!user) return false;
-    const boxes = mailboxes?.list?.() ?? [];
-    return (own ?? []).some((g) => g.type === 'mailbox' && boxes.some((m) => m.name === g.name && String(m.user ?? '').trim().toLowerCase() === user));
-}
 
 /* The mail of a reference, read now: { bytes, box, folder, ref, cut }. `may(target)`: this person reads that
    mailbox. `who`: { id, name }, said in Tether's journal. `of`: the conversation an old reference was kept by. */
@@ -62,7 +54,7 @@ async function oldRef(tethers, text, { who, may, of }) {
     return { bytes: Buffer.from(raw, 'utf8'), box: target.title, folder: '', ref: text, cut: raw.length !== String(got.text).length };
 }
 
-/* The two routes, one implementation for the owner's page (api.mjs) and a device's (door.mjs). `route`:
+/* The two routes (api.mjs). `route`:
    '/mail/open' or '/mail/page'. `offline`: the conversation shown is cut off (no remote pictures, as for an
    .eml). Returns true when answered. */
 export async function mailRoute(route, query, response, { tethers, headers, who, may, offline = false, of = '' }) {

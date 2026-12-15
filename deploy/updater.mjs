@@ -115,7 +115,7 @@ export const DROP_IN_TEXT = '# Written by the Clavarium updater: a crash loop ne
    was refused ("Unable to find a valid CSRF token", found 20-10). One cookie per sign-in, and time
    to type a password. Added to a file that lacks them, the proxy restarted; nothing else touched. */
 /* THE DOOR FOR PROGRAMS (server/apikeys.mjs, API keys): /api/ext/ goes through without sign-on, as the
-   devices' /c/ does -- the key in each call is the right, and the server never looks at an identity
+   the voice boxes' and the relay's /c/ does -- the key or code in each call is the right, and the server never looks at an identity
    there (the proxy strips those headers on these routes). Added to the one-line list of routes the
    proxy skips, beside "^/c/"; a file with no such line, or a list over several lines, is left as it is. */
 export const EXT_ROUTE = '^/api/ext/';
