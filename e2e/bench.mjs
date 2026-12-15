@@ -56,9 +56,9 @@ export const tmuxOf = (name) => `${process.env.FAKE_TMUX_PREFIX ?? 'e2e-'}clv-${
 /* Starts everything; `t.after` takes it all down, tmux servers included. */
 /* `tools`: other tools than the two plain shells (the pictures of the site are
    taken on this bench, with the names a reader knows). */
-export async function bench(t, { stopDelayMs = 60_000, launchSeconds = '1', microphone, mailReader, tools, answerFetcher, alertSend, serverRoomMs, historyEveryMs, tetherTargets, tetherConnectors, sshProbe, operators, members } = {}) {
+export async function bench(t, { stopDelayMs = 60_000, launchSeconds = '1', microphone, hears = () => 'said out loud', mailReader, tools, answerFetcher, alertSend, serverRoomMs, historyEveryMs, tetherTargets, tetherConnectors, sshProbe, operators, members } = {}) {
     const dir = mkdtempSync(join(tmpdir(), 'clv-e2e-'));
-    /* A speech-to-text engine that hears the same sentence whatever it is sent. */
+    /* A speech-to-text engine that hears the same sentence whatever it is sent (`hears(n)`: the n-th one's, if given). */
     /* `engineKeys`: the authorization each request carried (Settings' key reaches the engine, and only it). */
     /* `engineLanguages`: the language each request asked for (null: none, left to the engine). */
     const engineKeys = [];
@@ -68,7 +68,7 @@ export async function bench(t, { stopDelayMs = 60_000, launchSeconds = '1', micr
         const parts = []; request.on('data', (c) => parts.push(c));
         request.on('end', () => {
             engineLanguages.push(/name="language"\r\n\r\n([^\r]*)/.exec(Buffer.concat(parts).toString('latin1'))?.[1] ?? null);
-            response.end(JSON.stringify({ text: 'said out loud' }));
+            response.end(JSON.stringify({ text: hears(engineLanguages.length - 1) }));
         });
     });
     await new Promise((ready) => engine.listen(0, '127.0.0.1', ready));

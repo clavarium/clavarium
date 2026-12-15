@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { Decision, wakeState, toPcm16, detector, WakeListener, CUTOFF, WINDOW, START_MUTE, AGAIN_MUTE } from '../web/wake-core.js';
+import { Decision, wakeState, toPcm16, detector, WakeListener, CUTOFF, WINDOW, START_MUTE, AGAIN_MUTE, WAKE_NAME, END_WORDS, END_SILENCE_MS, endWordsOf, endPhrases } from '../web/wake-core.js';
 
 const file = (path) => new URL(path, import.meta.url);
 
@@ -173,4 +173,15 @@ test('the server serves the detector, its model, and lets the page compile WebAs
     for (const p of ['/wake-core.js', '/wake/mww.js', '/wake/wake.tflite']) assert.ok(FILES[p], p);
     assert.doesNotMatch(MAINTENANCE_HEADERS['content-security-policy'], /wasm-unsafe-eval/, 'the maintenance page keeps its one script');
     assert.doesNotMatch(MAINTENANCE_HEADERS['content-security-policy'], /'unsafe-eval'/);
+});
+
+test('what ends a dictation the word started: the setting read as a list, the default by language, none when empty', () => {
+    assert.equal(WAKE_NAME, 'Mésange'); assert.equal(END_SILENCE_MS, 4000);
+    assert.deepEqual(END_WORDS, { fr: 'envoie', en: 'send' });
+    assert.deepEqual(endWordsOf(null, 'envoie'), ['envoie'], 'never set: the page language\'s');
+    assert.deepEqual(endWordsOf(null), ['send']);
+    assert.deepEqual(endWordsOf(''), [], 'emptied: no end word, the quiet alone sends');
+    assert.deepEqual(endWordsOf(' envoie, send ,  go   on ,'), ['envoie', 'send', 'go on']);
+    assert.deepEqual(endWordsOf('送信、envía'), ['送信', 'envía']);
+    assert.deepEqual(endPhrases(['envoie', 'send']), ['Mésange envoie', 'Mésange send', 'envoie', 'send'], '"Mésange, envoie" too');
 });

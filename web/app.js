@@ -2571,37 +2571,53 @@
     const voiceLine = $('voice-line');
     const sayVoice = (text, kind) => { voiceLine.textContent = text; voiceLine.dataset.state = kind; voiceLine.hidden = text === ''; };
     function stopVoice() {
-        stopListening?.(); stopListening = null; clearTimeout(enterTimer);
+        stopListening?.(); stopListening = null; clearTimeout(enterTimer); enterTimer = undefined;
         $('mic').setAttribute('aria-pressed', 'false'); $('mic').textContent = 'Dictate';
         sayVoice('', '');
     }
     const chatBox = () => (simple && !$('simple-thread').hidden ? $('simple-thread').querySelector('.parley-box') : null);
     const backTo = () => { if (!chatBox()) focusTerminal(); };
-    $('mic').addEventListener('click', async () => {
+    $('mic').addEventListener('click', () => {
         if (stopListening) { stopVoice(); backTo(); return; }
+        void dictateTerminal(null);
+    });
+    /* `ends`: null (the button), or { endWords, silenceMs, endOf } for a dictation the wake word started: it ENDS ON
+       ITS OWN -- Enter at once after its end word (taken off), or after its quiet ("auto" on: the shorter wait). */
+    async function dictateTerminal(ends) {
+        let typed = false;
+        const finish = () => { clearTimeout(enterTimer); if (typed) send('\r'); stopVoice(); backTo(); };
+        const quietFor = () => { clearTimeout(enterTimer); enterTimer = setTimeout(finish, Math.min(ends.silenceMs, autoEnter ? AUTO_ENTER_MS : Infinity)); };
         try {
-            stopListening = await window.clavariumVoice.listen({
-                state: (word) => sayVoice(WORDS[word] ?? word, word),
-                speech: () => clearTimeout(enterTimer),
-                phrase: (text) => {
+            const opening = window.clavariumVoice.listen({
+                state: (word) => { sayVoice(WORDS[word] ?? word, word); if (ends && word === 'listening' && enterTimer === undefined) quietFor(); },
+                speech: () => { clearTimeout(enterTimer); enterTimer = undefined; },
+                phrase: (said) => {
                     /* The chat came up meanwhile, or there is no terminal: nothing is typed behind it. */
                     if (chatBox() || noTerminal()) return;
-                    /* Its tool is told it was dictated (it may hold recognition mistakes): never in a shell, where it would break a command. */
-                    const mark = conversations.find((x) => x.name === current)?.voiceMark === true && !markedSinceEnter ? '\u{1F3A4} ' : '';
-                    send(`${mark}${text} `);
-                    if (mark) markedSinceEnter = true;
-                    sayVoice(`Typed: ${text}`, 'listening');
-                    if (autoEnter) { clearTimeout(enterTimer); enterTimer = setTimeout(() => send('\r'), AUTO_ENTER_MS); }
+                    const end = ends ? ends.endOf(said, ends.endWords) : { text: said, ended: false };
+                    const text = end.text;
+                    if (text) {
+                        /* Its tool is told it was dictated (it may hold recognition mistakes): never in a shell, where it would break a command. */
+                        const mark = conversations.find((x) => x.name === current)?.voiceMark === true && !markedSinceEnter ? '\u{1F3A4} ' : '';
+                        send(`${mark}${text} `); typed = true;
+                        if (mark) markedSinceEnter = true;
+                        sayVoice(`Typed: ${text}`, 'listening');
+                    }
+                    if (end.ended) { finish(); return; }
+                    if (ends) quietFor();
+                    else if (autoEnter) { clearTimeout(enterTimer); enterTimer = setTimeout(() => send('\r'), AUTO_ENTER_MS); }
                 },
                 error: (message) => sayVoice(message, 'calibrating'),
             });
+            stopListening = await opening;
             $('mic').setAttribute('aria-pressed', 'true'); $('mic').textContent = 'Stop';
+            if (ends) quietFor();
         } catch {
             sayVoice('The microphone is not available. Allow it for this site, then try again.', 'calibrating');
             setTimeout(() => { if (!stopListening) sayVoice('', ''); }, 6000);
         }
         backTo();
-    });
+    }
     $('auto').addEventListener('click', () => {
         autoEnter = !autoEnter;
         $('auto').setAttribute('aria-pressed', String(autoEnter));
@@ -2629,7 +2645,28 @@
        menu (Parley's `wake`), both through setWake(). This browser's own choice (localStorage), off at first; nothing
        is loaded while it is off (voice.js, wake-core.js). Shown only where dictation is. */
     const WAKE = 'clavarium-wake';
+    /* Its END WORDS (wake-core.js): kept beside it; never set, the page's language says them; empty, none. */
+    const WAKE_END = 'clavarium-wake-end';
     let wake = null;
+    const wakeEndSetting = () => { try { return localStorage.getItem(WAKE_END); } catch { return null; } };
+    const wakeEndDefault = () => uiSaid('set-wake-end-default', 'send');
+    const wakeEndWords = () => window.clavariumVoice?.wakeEnd?.endWordsOf(wakeEndSetting(), wakeEndDefault()) ?? [];
+    function setWakeEnd(text) {
+        const t = String(text ?? '').trim();
+        try { if (t === wakeEndDefault()) localStorage.removeItem(WAKE_END); else localStorage.setItem(WAKE_END, t); } catch { /* this page only */ }
+        paintWake();
+    }
+    /* A dictation the word started ends on its own: the chat's (Parley's dictate) or the terminal's. */
+    function dictateWoken(b) {
+        const W = window.clavariumVoice?.wakeEnd;
+        const chat = $('simple-thread').contains(b) ? thread : b.classList.contains('parley-mic') ? salonThread : null;
+        if (!W) { b.click(); return true; }
+        const words = wakeEndWords();
+        const ends = { endWords: W.endPhrases(words), silenceMs: W.END_SILENCE_MS };
+        if (chat?.dictate) { void chat.dictate(ends); return true; }
+        if (b === $('mic')) { void parleyUi().then(({ endOf }) => (endOf ? dictateTerminal({ ...ends, endOf }) : dictateTerminal(null))).catch(() => b.click()); return true; }
+        b.click(); return true;
+    }
     const wakeWanted = () => { try { return localStorage.getItem(WAKE) === 'on'; } catch { return false; } };
     const wakeOn = () => voiceOn && wakeWanted();
     const shownMic = () => [...document.querySelectorAll('.parley-mic'), $('mic')].find((b) => b && !b.hidden && b.getClientRects().length > 0 && b.getAttribute('aria-pressed') !== 'true');
@@ -2641,12 +2678,19 @@
     function paintWake() {
         const on = wakeOn();
         const box = document.getElementById('wake-on');
-        if (box) { $('settings-ch-wake').hidden = !voiceOn; box.checked = on; }
-        try { if (thread) thread.wake = on; } catch { /* not drawn yet */ }
-        try { if (salonThread) salonThread.wake = on; } catch { /* not set up yet */ }
+        const ends = wakeEndWords();
+        if (box) {
+            $('settings-ch-wake').hidden = !voiceOn; box.checked = on;
+            const field = $('wake-end');
+            if (document.activeElement !== field) field.value = wakeEndSetting() ?? wakeEndDefault();
+            $('wake-end-said').textContent = ends.length ? uiSaid('set-wake-end-hint', 'Say “{words}” to send', { words: ends.join(', ') }) : '';
+            $('wake-end-said').hidden = ends.length === 0;
+        }
+        try { if (thread) { thread.wake = on; thread.wakeEnd = ends; } } catch { /* not drawn yet */ }
+        try { if (salonThread) { salonThread.wake = on; salonThread.wakeEnd = ends; } } catch { /* not set up yet */ }
         if (!voiceOn || !window.clavariumVoice?.wakeWord) { wake?.set(false); return; }
         wake ??= window.clavariumVoice.wakeWord({
-            onWake: () => { const b = shownMic(); if (!b) return false; b.click(); return true; },
+            onWake: () => { const b = shownMic(); return b ? dictateWoken(b) : false; },
             onFail: (kind) => {
                 setWake(false);
                 flash(kind === 'mic' ? uiSaid('set-wake-no-mic', 'Microphone refused: wake word off') : uiSaid('set-wake-failed', 'Wake word unavailable here: turned off'), undefined, 6000);
@@ -2655,6 +2699,7 @@
         void wake.set(on);
     }
     document.getElementById('wake-on')?.addEventListener('change', (event) => setWake(event.target.checked));
+    document.getElementById('wake-end')?.addEventListener('change', (event) => setWakeEnd(event.target.value));
     /* The icons came after the files were drawn: drawn again with them. */
     window.addEventListener('clavarium-icons-ready', () => { if (document.querySelector('.icon:not([data-drawn])')) void paintFiles({ keep: true }).catch(() => {}); });
     void offerVoice();
@@ -4177,7 +4222,7 @@
             forget: (secretName) => post(`${API}/conversations/${encodeURIComponent(name)}/secrets/${encodeURIComponent(secretName)}/forget`, {}).then(() => { goneSecrets.add(secretName); chatSecrets[secretName] = { gone: true }; if (thread && threadOf === name) void thread.refresh(); }),
             remind: (o) => post(talkPath(name, '/remind'), o?.urgent ? { urgent: true } : {}),
             /* The helpers of the terminal, in the chat: this page's voice, the owner's ready answers, the keyboard rule of this device. */
-            voice: chatVoice(), autoSend: chatAuto, autoSendMs: chatAutoMs, onAutoSendMs: keepAutoMs, wake: wakeOn(), onWake: setWake,
+            voice: chatVoice(), autoSend: chatAuto, autoSendMs: chatAutoMs, onAutoSendMs: keepAutoMs, wake: wakeOn(), onWake: setWake, wakeEnd: wakeEndWords(),
             onAutoSend: (on) => { chatAuto = on; try { localStorage.setItem('clavarium-chat-auto', on ? '1' : '0'); } catch { /* as above */ } },
             touch: touchScreen,
         });
@@ -7733,7 +7778,7 @@
             view: chatView, onView: (v) => { chatView = v; try { localStorage.setItem('clavarium-chat-view', v); } catch { /* as above */ } },
             math: { url: new URL('vendor/katex/katex.mjs', new URL('/', location.href)).href },
             diagram: drawDiagram, highlight: colourCode, touch: touchScreen,
-            voice: chatVoice(), autoSend: chatAuto, autoSendMs: chatAutoMs, onAutoSendMs: keepAutoMs, wake: wakeOn(), onWake: setWake, onAutoSend: (on) => { chatAuto = on; try { localStorage.setItem('clavarium-chat-auto', on ? '1' : '0'); } catch { /* as above */ } },
+            voice: chatVoice(), autoSend: chatAuto, autoSendMs: chatAutoMs, onAutoSendMs: keepAutoMs, wake: wakeOn(), onWake: setWake, wakeEnd: wakeEndWords(), onAutoSend: (on) => { chatAuto = on; try { localStorage.setItem('clavarium-chat-auto', on ? '1' : '0'); } catch { /* as above */ } },
             draft: `room:${id}`,
             act: (action, line) => { tetherAct(action, () => salonThread?.refresh?.(), line?.choice); },
         });

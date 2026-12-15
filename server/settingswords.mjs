@@ -74,6 +74,7 @@ export const SETTINGS_WORDS_FR = {
     'set-ab-own-admins': 'Aux administrateurs', 'set-ab-own': 'À {name}', 'set-ab-owned-by': 'propriétaire : {name}',
     /* The wake word, this device's (Settings > This device > Voice). */
     'set-ch-s-voice': 'Voix', 'set-wake': 'Détection du mot-clé', 'set-wake-hint': 'Mot-clé : « Mésange » · cet appareil seulement',
+    'set-wake-end': 'Mot de fin', 'set-wake-end-default': 'envoie', 'set-wake-end-hint': 'Dites « {words} » pour envoyer',
     'set-wake-no-mic': 'Micro refusé : détection du mot-clé coupée', 'set-wake-failed': 'Détection du mot-clé indisponible ici : coupée',
     /* A language per account (#515). */
     'set-lang-server': 'Comme le serveur', 'set-lang-this-device': 'Comme cet appareil', 'set-lang-mine': 'Langue de ma page', 'set-lang-mine-hint': 'Pour ce compte, sur chaque appareil',

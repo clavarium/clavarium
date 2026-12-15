@@ -2,6 +2,22 @@
    the page listens for the word. The detector itself (the box's front end and model, in WebAssembly) is in
    web/wake/, built by tools/wake-wasm; voice.js gives it the microphone. Nothing is sent anywhere: the word is
    heard in the page, and only the dictation it starts sends what follows. */
+/* The word that starts a dictation (the box's model, wake.tflite), and what ENDS one it started: an end word read
+   on the transcript (Parley's endOf: the comparison, in any language), or this long a quiet. The end words are a
+   setting of the device (Settings > This device > Voice); with none, its page's language says them. */
+export const WAKE_NAME = 'Mésange';
+export const END_SILENCE_MS = 4000;
+export const END_WORDS = { fr: 'envoie', en: 'send' };
+/* The setting -> the end words: null (never set) is the default given, '' none, else a list by commas. */
+export function endWordsOf(setting, fallback = END_WORDS.en) {
+    const text = setting === null || setting === undefined ? String(fallback ?? '') : String(setting);
+    return text.split(/[,，、;]/u).map((w) => w.trim().replace(/\s+/gu, ' ')).filter(Boolean);
+}
+/* What ends it, as said: each end word, and the same after the wake word ("Mésange, envoie"). */
+export function endPhrases(words, name = WAKE_NAME) {
+    return [...words.map((w) => `${name} ${w}`), ...words];
+}
+
 export const WINDOW = 5;                          /* the mean of the last 5 model outputs... */
 export const CUTOFF = Math.trunc(0.9 * 255);     /* ...over 0.90 (229 of 255), as the box: main/wake.json */
 export const START_MUTE = WINDOW * 10;           /* nothing heard in its first second (30 ms a call) */
