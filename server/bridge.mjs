@@ -24,12 +24,9 @@ import { Seats } from './seats.mjs';
 import { makeOriginCheck } from './gate.mjs';
 
 export const PATH = '/terminal';
-/* The same terminal, for a paired device: the conversation is not in the
-   address, it is the one the device was bound to. */
-export const DEVICE_PATH = '/c/terminal';
 export const CLOSE_ENDED = 1000;
 export const CLOSE_TAKEN = 4001;
-/* A device whose right on this terminal was taken back (or its session ended): put out at once. */
+/* A screen whose right on this terminal was taken back (a member's, an account disabled): put out at once. */
 export const CLOSE_REVOKED = 4003;
 /* A page that came back by itself (a dropped connection, this server restarted) to a machine put to sleep or
    stopped: not woken -- only a person opening it wakes it (16-11: a tab left open woke a sleeper at each update). */
@@ -90,25 +87,23 @@ export const sameOrigin = makeOriginCheck();
 const BY_ITSELF = /\x1b\[[IO]|\x1b\[\??[>=]?[\d;]*c|\x1b\[\d+;\d+R|\x1b\][\d;]*(?:rgb:[0-9a-fA-F/]+)?(?:\x07|\x1b\\)|\x1bP[^\x1b]*\x1b\\/g;
 export const byHand = (typed) => String(typed ?? '').replace(BY_ITSELF, '').length > 0;
 
-export const MEMBER_PATH = '/m/terminal';
-
-export function attachBridge(server, { spawn, onLeft = () => {}, onEnded = () => {}, originOk = sameOrigin, gate = () => 'local', decide = () => true, deviceName = () => undefined, memberName = () => undefined, onRejoin = () => {}, onTyped = () => {}, asleep = () => false }) {
+export function attachBridge(server, { spawn, onLeft = () => {}, onEnded = () => {}, originOk = sameOrigin, gate = () => 'local', decide = () => true, memberName = () => undefined, onRejoin = () => {}, onTyped = () => {}, asleep = () => false }) {
     const sockets = new WebSocketServer({ noServer: true });
     const seats = new Seats();
-    /* THE DEVICES AT A TERMINAL, each with what lets it stay: asked again when the owner changes
-       what devices were given (recheck), and before anything it types is typed. A right taken
+    /* THE MEMBERS AT A TERMINAL, each with what lets it stay: asked again when what they were given
+       changes (recheck), and before anything they type is typed. A right taken
        back used to end only at the next connection -- an open terminal went on (found 19-10). */
-    const deviceSeats = new Map();      /* viewer -> () => still allowed */
+    const heldSeats = new Map();      /* viewer -> () => still allowed */
     const revoked = new WeakSet();
-    /* Who a screen is, for What happened: a paired device, a member (#419), else the page of an administrator. */
-    const fromDevice = new WeakSet(); const fromMember = new WeakSet();
+    /* Who a screen is, for What happened: a member (#419), else the page of an administrator. */
+    const fromMember = new WeakSet();
     const allowed = (viewer) => {
         if (revoked.has(viewer)) return false;
-        const still = deviceSeats.get(viewer);
+        const still = heldSeats.get(viewer);
         if (!still || still()) return true;
-        revoked.add(viewer); deviceSeats.delete(viewer);
+        revoked.add(viewer); heldSeats.delete(viewer);
         viewer.close(CLOSE_REVOKED, 'not given any more');
-        /* A device that does not answer the close is not waited for. */
+        /* A screen that does not answer the close is not waited for. */
         setTimeout(() => viewer.terminate(), 2000).unref?.();
         return false;
     };
@@ -117,21 +112,8 @@ export function attachBridge(server, { spawn, onLeft = () => {}, onEnded = () =>
         const url = new URL(request.url ?? '/', 'http://local');
         let name;
         let still;
-        if (url.pathname === DEVICE_PATH) {
-            /* A device: no operator identity is looked at, and none is needed. */
-            /* `d`: which of its pairings this device speaks for. */
-            const ask = () => deviceName(request.headers, url.searchParams.get('d') ?? '', url.searchParams.get('c') ?? undefined) ?? '';
-            name = ask();
-            if (!isConversationName(name) || !originOk(request.headers)) { socket.destroy(); return; }
-            still = () => ask() === name;
-        } else if (url.pathname === MEMBER_PATH) {
-            /* A member (people.mjs, #419): the sign-in names it; the terminal of a conversation it was given, only. */
-            const wanted = url.searchParams.get('c') ?? '';
-            const ask = () => memberName(request.headers, wanted) ?? '';
-            name = ask();
-            if (!isConversationName(name) || !originOk(request.headers)) { socket.destroy(); return; }
-            still = () => ask() === name;
-        } else if (url.pathname === PATH) {
+        let member = false;
+        if (url.pathname === PATH) {
             name = url.searchParams.get('c') ?? '';
             if (!isConversationName(name) || !originOk(request.headers)) { socket.destroy(); return; }
             if (gate(request.headers) !== undefined) {
@@ -140,11 +122,11 @@ export function attachBridge(server, { spawn, onLeft = () => {}, onEnded = () =>
                 still = () => { const who = gate(request.headers); return who !== undefined && decide(who, `conversation:${name}`, 'x'); };
                 if (!still()) { socket.destroy(); return; }
             } else {
-                /* A member on the common route (#431): the terminal of a conversation it was given it, only; ends when
-                   that right goes. Its own door's path stays for its older page. */
+                /* A member (#431): the terminal of a conversation it was given, only; ends when that right goes. */
                 const ask = () => memberName(request.headers, name) ?? '';
                 if (ask() !== name) { socket.destroy(); return; }
                 still = () => ask() === name;
+                member = true;
             }
         } else return;
         const cols = Number(url.searchParams.get('cols'));
@@ -152,8 +134,8 @@ export function attachBridge(server, { spawn, onLeft = () => {}, onEnded = () =>
         /* `resume=1`: the page comes back by itself, nobody asked to open it. */
         const resume = url.searchParams.get('resume') === '1';
         sockets.handleUpgrade(request, socket, head, (viewer) => {
-            if (still) { deviceSeats.set(viewer, still); viewer.on('close', () => deviceSeats.delete(viewer)); }
-            if (url.pathname === DEVICE_PATH) fromDevice.add(viewer); else if (url.pathname === MEMBER_PATH) fromMember.add(viewer);
+            if (still) { heldSeats.set(viewer, still); viewer.on('close', () => heldSeats.delete(viewer)); }
+            if (member) fromMember.add(viewer);
             seat(viewer, name, within(cols, COLS) ? cols : 80, within(rows, ROWS) ? rows : 24, resume);
         });
     });
@@ -210,7 +192,7 @@ export function attachBridge(server, { spawn, onLeft = () => {}, onEnded = () =>
     }
     async function openNow(name, cols, rows, sink, say) {
         /* Who opens it, for What happened when it wakes a sleeper: a screen, or this server (warm). */
-        const who = sink ? (fromDevice.has(sink) ? 'a paired device' : fromMember.has(sink) ? 'a member' : 'a page') : undefined;
+        const who = sink ? (fromMember.has(sink) ? 'a member' : 'a page') : undefined;
         const terminal = await spawn(name, cols, rows, say, who);
         /* While it was being opened another one may have been: the newest wins. */
         if (live.has(name)) close(name);
@@ -356,7 +338,7 @@ export function attachBridge(server, { spawn, onLeft = () => {}, onEnded = () =>
        since anything came out of it -- THAT something came, never what: a
        tool still drawing its first screen is not reading its keyboard yet. */
     const settled = (name) => { const kept = live.get(name); return kept ? { openFor: Date.now() - kept.openedAt, quietFor: Date.now() - kept.outputAt } : null; };
-    /* What devices were given changed: each device at a terminal is asked again. */
-    const recheck = () => { for (const viewer of [...deviceSeats.keys()]) allowed(viewer); };
+    /* What people were given changed: each screen at a terminal is asked again. */
+    const recheck = () => { for (const viewer of [...heldSeats.keys()]) allowed(viewer); };
     return { seats, drop, warm, type, settled, recheck, open: (name) => live.has(name), droppedAt: (name) => dropped.get(name) };
 }

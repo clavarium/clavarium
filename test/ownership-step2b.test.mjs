@@ -67,7 +67,7 @@ test('step 2b: gone, its gifts and owner go -- a shared machine its last convers
     await new Promise((r) => { setTimeout(r, 5); });
     h.tethers.store().putTarget({ id: 'slack', title: 'Slack', kind: 'mcp', connector: 'mcp', config: { url: 'https://other.example.com' } });
     assert.equal(h.own.ownerOf('access:slack'), null, 'a new access of that id is nobody\'s (its creation stamp)');
-    assert.throws(() => h.grants.give('pairing:11111111-2222-4333-8444-555555555555', 'access:slack', 'x'), /member or a group only/);
+    assert.throws(() => h.grants.give('apikey:11111111-2222-4333-8444-555555555555', 'access:slack', 'x'), /member or a group only/);
     assert.throws(() => h.grants.give('conversation:mine', `box:${BOX}`, 'r'), /API key only/);
 });
 

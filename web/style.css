@@ -207,13 +207,10 @@ footer#keys { border-top: 0; }
 #voice-line[data-state="transcribing"]::before, #voice-line[data-state="calibrating"]::before { background: var(--state-attention); }
 #mic[aria-pressed="true"] { background: var(--danger); border-color: var(--danger); color: var(--bg); }
 #auto[aria-pressed="true"] { border-color: var(--brass); color: var(--brass-ink); }
-#sharing-qr { width: 220px; max-width: 70%; background: #fff; padding: 10px; border-radius: 10px; }
 .link { overflow-wrap: anywhere; user-select: all; font-family: ui-monospace, Menlo, Consolas, monospace; }
 .device { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-top: 1px solid var(--line); flex-wrap: wrap; }
 .device b { flex: 1; min-width: 120px; } .device small { color: var(--ink2); }
 button.danger { border-color: var(--danger); color: var(--danger); }
-html:is([data-door="device"],[data-door="member"]) #app { display: block; }
-html:is([data-door="device"],[data-door="member"]) #room { height: 100%; }
 #secret-rows { display: flex; flex-direction: column; }
 #secret-new { display: flex; flex-direction: column; gap: 6px; max-width: 560px; }
 #secret-new label { font-size: .75rem; color: var(--ink2); }
@@ -285,30 +282,17 @@ footer button.careful { border-style: dashed; color: var(--ink2); }
 #preview-body img, #preview-body canvas { display: block; max-width: 100%; height: auto; margin: 0 auto 10px; background: #fff; border-radius: 4px; }
 #preview-body pre { white-space: pre-wrap; overflow-wrap: anywhere; font: .8125rem/1.45 ui-monospace, Menlo, Consolas, monospace; color: var(--ink); margin: 0; }
 
-#others-add { display: grid; gap: 6px; margin-top: 12px; }
-#others-add input { flex: 1; min-width: 0; min-height: 40px; font: .875rem var(--sans); color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 7px; padding: 7px 9px; }
-#others-new { display: grid; gap: 8px; max-width: 560px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
-#others-new input, #others-new select { min-width: 0; min-height: 40px; font: .875rem var(--sans); color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 7px; padding: 7px 9px; }
-#others-new .new-sizes { display: flex; flex-wrap: wrap; gap: 6px; }
-#others-new .new-sizes select { flex: 1 1 8em; }
 
 /* A word said for a moment (text copied). */
 #flash { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 7; display: flex; align-items: center; gap: 10px; max-width: calc(100% - 24px); padding: 8px 14px; border-radius: 999px; background: var(--panel); color: var(--ink); border: 1px solid var(--brass); font-weight: 600; font-size: .8125rem; pointer-events: none; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35); }
 #flash[data-menu="true"] { pointer-events: auto; }
 #flash-act { min-height: 40px; max-width: 60vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-/* What a device was given, thing by thing. */
-.device .given { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 6px; }
-.device .given .chip { display: inline-flex; align-items: center; gap: 6px; }
-.device .given .chip button { min-height: 0; padding: 0 7px; border-radius: 999px; font-size: .75rem; }
-#sharing-what { display: flex; flex-direction: column; }
 
 /* What can be unfolded looks like it can. */
 #panel details:not(.chapter) > summary { list-style: none; cursor: pointer; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--button); font-weight: 600; }
 #panel details:not(.chapter) > summary::before { content: '+ '; }
 #panel details[open]:not(.chapter) > summary::before { content: '- '; }
-#sharing-label { min-height: 40px; font: .875rem var(--sans); color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 7px; padding: 7px 9px; }
-#sharing label { font-size: .8125rem; }
 
 /* A repository: what would go out. */
 #gitview pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: .75rem/1.45 ui-monospace, Menlo, Consolas, monospace; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
@@ -327,34 +311,16 @@ footer button.careful { border-style: dashed; color: var(--ink2); }
 #gitview details > summary { cursor: pointer; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--button); font-weight: 600; list-style: none; }
 
 /* Sharing: a basket, the code, and who has what. */
-#sharing { gap: 12px; }
-#share-compose, #share-code, #share-manage { display: flex; flex-direction: column; gap: 10px; }
-#share-name-row { display: flex; flex-direction: column; gap: 6px; }
-#sharing-label, #share-search, .device input { min-height: 40px; font: .875rem var(--sans); color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 7px; padding: 7px 9px; }
-.share-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: start; }
-.share-col { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-@media (max-width: 900px) { .share-cols { grid-template-columns: 1fr; } }
-#share-basket .folder, #share-add .folder { align-items: center; }
-#share-add button, #share-basket button, .given-row button, .device button { min-height: 40px; }
-.share-foot { position: sticky; bottom: -14px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 10px 0; background: var(--panel); border-top: 1px solid var(--line); }
-.share-foot p { flex: 1 1 260px; margin: 0; }
-#share-who.parley-seg > button[aria-checked="true"], #share-filters.parley-seg > button[aria-pressed="true"], #share-manage .parley-seg > button[aria-pressed="true"] { color: var(--brass-ink); }
-#sharing-qr { width: min(280px, 70vw); background: #fff; padding: 10px; border-radius: 8px; }
-#share-waiting { font-size: 1rem; font-weight: 600; margin: 0; }
 .device { flex-direction: column; align-items: stretch; }
 .device-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .device-head small { flex: 1; color: var(--ink2); }
 .device-head small.warn { color: var(--warn); }
 .given-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 0 6px 12px; border-top: 1px dashed var(--line); }
 .given-row > span:first-child { flex: 1 1 160px; min-width: 0; }
-.thing { border-top: 1px solid var(--line); padding: 6px 0; }
-.thing > summary { cursor: pointer; font-weight: 600; min-height: 40px; display: flex; align-items: center; }
 /* A sheet is open on a small screen: the keys of the terminal are not for it, and would take half the
    screen from it. On a wide screen they stay: taking them away would resize the terminal under the
    sheet each time, and the tool would redraw for nothing (a test caught the screen moving). */
 @media (max-width: 900px) { #room:has(.sheet:not([hidden])) #keys, #room:has(.sheet:not([hidden])) #shortcuts { display: none; } }
-/* A device's card: one full-width line per thing it has. */
-.device .given { display: block; flex-basis: auto; }
 .device > button { align-self: flex-start; }
 .given-row > .hint, .given-row > .kit-seg { flex: 0 0 auto; }
 /* A conversation given in parts: Terminal, Chat -- two boxes to tick, at least one. */
@@ -848,8 +814,6 @@ svg.lk-links path.temp { stroke: var(--k-pick); stroke-dasharray: 4 4; }
 #access-map { gap: 8px; }
 .map-mode { align-self: flex-start; }
 .map-mode button { min-height: 32px; padding: 4px 14px; }
-#sharing-top { gap: 8px; }
-#sharing-top b { font-size: 1rem; }
 .to-access { margin-top: 2px; }
 .to-access .hint { flex: 1 1 14rem; }
 @media (max-width: 700px) {
@@ -870,12 +834,8 @@ svg.lk-links path.temp { stroke: var(--k-pick); stroke-dasharray: 4 4; }
 .device.card { display: block; padding: 0; }
 .device.card .device-head { padding: 10px 12px; min-height: 48px; }
 .device.card .device-head b { font-size: 1rem; flex: 0 1 auto; min-width: 0; overflow-wrap: anywhere; }
-.device-sub { flex: 1 1 12rem; font-size: .75rem; }
-.device.card .device-head small.device-count { color: var(--brass-ink); }
 .card-fold { margin-left: auto; min-height: 32px !important; padding: 3px 9px; font-size: .75rem; color: var(--ink2); background: transparent; }
 .device.card .card-body { background: var(--panel); border-top: 1px solid var(--line); border-radius: 0 0 10px 10px; padding: 4px 12px 10px; display: flex; flex-direction: column; gap: 6px; }
-.device.card .given-row { padding-left: 0; }
-.device-acts { padding-top: 6px; }
 
 /* On a phone, a box of the map touched: its links rise from the bottom. */
 .lk-sheet-wrap { position: fixed; inset: 0; z-index: 20; display: flex; align-items: flex-end; background: rgba(8, 11, 15, .55); }
@@ -931,17 +891,6 @@ svg.lk-links path.temp { stroke: var(--k-pick); stroke-dasharray: 4 4; }
 .files-card b { overflow-wrap: anywhere; }
 #files-ask, #files-progress { position: sticky; top: 0; z-index: 2; box-shadow: 0 6px 18px rgba(0, 0, 0, .25); }
 #files-ask { border-color: var(--brass); }
-/* A device's Files (/c/, assets step 6): the one asset list beside the asset opened; on a phone, one or the other. */
-#files-split { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; min-width: 0; }
-#files-side, #files-body { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
-#files-panel { min-width: 0; }
-#files-side .kit-aslist-head h3 { margin: 6px 0 2px; font-size: .75rem; text-transform: uppercase; letter-spacing: .04em; color: var(--ink2); }
-#files[data-open="list"] #files-panel, #files[data-open="detail"] #files-side { display: none; }
-@media (min-width: 720px) {
-  #files[data-many="true"] #files-split { grid-template-columns: minmax(220px, 300px) minmax(0, 1fr); align-items: start; }
-  #files[data-many="true"] #files-side, #files[data-many="true"] #files-panel { display: flex; flex-direction: column; }
-  #files-panel .as-back { display: none; }
-}
 #files-name input { font: .875rem var(--sans); color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 7px; padding: 8px 10px; min-width: 0; width: min(100%, 420px); }
 #files-name label { font-size: .75rem; color: var(--ink2); }
 .bar { height: 8px; border-radius: 999px; background: var(--line); overflow: hidden; }
@@ -1264,9 +1213,9 @@ button.inline:hover { color: var(--brass-ink); }
 .item[data-hidden="true"] { opacity: .7; }
 
 /* ---------- THE BAR (G): « · state dot + name · [Chat | Terminal | Assets N] · settings ---------- */
-html:not([data-door="device"]):not([data-door="member"]) #room > header { flex-wrap: nowrap; }
-html:not([data-door="device"]):not([data-door="member"]) #room > header #state { flex: 0 0 auto; width: 10px; height: 10px; overflow: hidden; font-size: 0; color: transparent; }
-html:not([data-door="device"]):not([data-door="member"]) #room > header #state::before { width: 10px; height: 10px; margin: 0; vertical-align: top; }
+html:root:not([data-door]) #room > header { flex-wrap: nowrap; }
+html:root:not([data-door]) #room > header #state { flex: 0 0 auto; width: 10px; height: 10px; overflow: hidden; font-size: 0; color: transparent; }
+html:root:not([data-door]) #room > header #state::before { width: 10px; height: 10px; margin: 0; vertical-align: top; }
 .bar-views { flex: 0 0 auto; }
 .bar-views button { display: inline-flex; align-items: center; gap: 6px; padding: 5px 11px; }
 .bar-views .count { font-size: .6875rem; min-width: 1.4em; padding: 1px 6px; border-radius: 999px; background: var(--button); color: var(--ink); text-align: center; }
@@ -1274,7 +1223,7 @@ html:not([data-door="device"]):not([data-door="member"]) #room > header #state::
 header .ic, #folders .ic { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto; }
 #folders { display: inline-flex; align-items: center; gap: 6px; flex: 0 0 auto; }
 @media (max-width: 900px) { .bar-views button span, #folders span { display: none; } .bar-views button { padding: 6px 10px; } }
-@media (max-width: 700px) { html:not([data-door="device"]):not([data-door="member"]) #room > header #menu { display: none; } }
+@media (max-width: 700px) { html:root:not([data-door]) #room > header #menu { display: none; } }
 
 /* The chat's display settings: an eye, not sliders (Parley draws its own sign; it is masked here). */
 #simple-thread .parley-prefs-open svg, #salon-thread .parley-prefs-open svg { display: none; }
@@ -1641,7 +1590,7 @@ select.pill { appearance: auto; }
   .rv-tree { position: static; max-height: none; }
 }
 @media (max-width: 700px) {
-  html:not([data-door="device"]):not([data-door="member"]) #room > header .bar-views button, html:not([data-door="device"]):not([data-door="member"]) #room > header #folders, html:not([data-door="device"]):not([data-door="member"]) #room > header .topbar-lead-back { min-height: 36px; height: 36px; }
+  html:root:not([data-door]) #room > header .bar-views button, html:root:not([data-door]) #room > header #folders, html:root:not([data-door]) #room > header .topbar-lead-back { min-height: 36px; height: 36px; }
   .bar-views { padding: 2px; }
 }
 #copy-close, #files-close, #preview-close { font-size: 1.375rem; line-height: 1; min-width: 40px; padding: 4px 10px; }
@@ -2229,10 +2178,10 @@ button.tip-btn:hover, button.tip-btn[aria-expanded="true"] { color: var(--brass-
 .as-chapter h3 { font-size: .6875rem; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--ink2); }
 /* Who has it: one row each, a line between them. */
 .as-users { gap: 0; }
-.as-users > *, .device.card .given > * { border-top: 1px solid var(--line); }
-.as-users > .given-row, .device.card .given > .given-row, .thing > .given-row { padding: 10px 16px; border-top: 1px solid var(--line); }
-.as-users > :first-child, .device.card .given > :first-child { border-top: 0; }
-.as-users > .hint, .device.card .given > .hint { margin: 0; padding: 10px 16px; }
+.as-users > * { border-top: 1px solid var(--line); }
+.as-users > .given-row { padding: 10px 16px; border-top: 1px solid var(--line); }
+.as-users > :first-child { border-top: 0; }
+.as-users > .hint { margin: 0; padding: 10px 16px; }
 .as-picker { border-style: dashed; background: transparent; }
 /* Its settings: the name on the left, the value on the right, as a set-row. */
 .as-settings { padding: 0 16px; }
@@ -2255,12 +2204,6 @@ button.tip-btn:hover, button.tip-btn[aria-expanded="true"] { color: var(--brass-
 /* A device: its head, then what it has as rows, then its buttons. */
 .device.card { background: transparent; border: 0; }
 .device.card .device-head { padding: 10px 2px 8px; min-height: 0; }
-.device.card .card-body { padding: 0; gap: 0; }
-.device.card .given { display: block; }
-.device.card .given > .parts-off { margin: 0; padding: 8px 16px; }
-.device.card .device-acts { padding: 10px 16px; border-top: 1px solid var(--line); justify-content: flex-start; }
-.thing { border: 1px solid var(--line); border-radius: 10px; background: var(--bar); padding: 0; margin-top: 8px; }
-.thing > summary { padding: 0 16px; }
 /* To send: one card, a row for each branch; the result, a state line. */
 .ts-rows { gap: 0; margin-top: 12px; }
 .ts-rows:empty { display: none; }
@@ -2759,7 +2702,7 @@ header.topbar > :is(.topbar-fold, .topbar-lead-back):hover { color: var(--ink); 
 header.topbar > .topbar-lead-back[hidden] { display: none; }
 @media (max-width: 700px) { header.topbar > .topbar-fold { display: none; } }
 @media (min-width: 701px) { header.topbar > .topbar-lead-back { display: none; } }
-header.topbar .bar-state, html:not([data-door="device"]):not([data-door="member"]) header.topbar #state { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+header.topbar .bar-state, html:root:not([data-door]) header.topbar #state { width: 10px; height: 10px; border-radius: 50%; flex: none; }
 header.topbar .bar-state[hidden] { display: none; }
 /* A room one of whose AIs speaks now: its dot as a conversation's at work, the words under its name. */
 header.topbar .bar-state.parley-state-dot { box-sizing: border-box; }
@@ -2774,8 +2717,6 @@ header.topbar .bar-views .icon-btn { width: auto; height: auto; }
 /* Its views (tabs, gear): one height in every bar. */
 header.topbar .bar-views button { height: 32px; min-height: 32px; padding-block: 0; }
 @media (max-width: 700px) { header.topbar { height: 48px; min-height: 48px; padding: 0 8px; gap: 6px; } }
-/* A device's page (/c/): the same bar, its own controls may take a second line on a narrow screen (its menu "..."). */
-html:is([data-door="device"],[data-door="member"]) header.topbar { height: auto; }
 /* A place's top bar stays at the top while its page scrolls (05-11), edge to edge over the page's own margins.
    (A page with a bar starts at its bar: no margin above it, so it sticks where it rests.) */
 :is(.sheet, #newconv, #salon-new):has(> header.topbar) { padding-top: 0; }
@@ -3276,31 +3217,6 @@ header.topbar .kit-stack:focus-visible { outline: 2px solid var(--brass); outlin
   .tidy-wrap .lk-sheet::before { display: none; }
 }
 
-/* A DEVICE'S SHARING ON THE SAME PIECES (07-11, assets step 6): a device opened is the asset panel; each thing it has, or
-   may get, an AssetCard row with its right (RightsPicker) on its right; by thing, the thing's row and who has it. */
-.device-panel { border: 1px solid var(--line); border-radius: 10px; background: var(--bar); padding: 10px 12px; margin-top: 8px; gap: 8px; }
-.device-panel .kit-aspanel-part .as-chapter h3 { margin: 0; font-size: .75rem; text-transform: uppercase; letter-spacing: .04em; color: var(--ink2); }
-.device-panel .given { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
-.device-panel .given > * { border-top: 1px solid var(--line); }
-.device-panel .given > :first-child { border-top: 0; }
-.device-panel .given > .hint { margin: 0; padding: 8px 12px; }
-.device-panel input { min-height: 40px; font: .875rem var(--sans); color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 7px; padding: 7px 9px; min-width: 0; flex: 1 1 auto; }
-.device-panel .kit-aspanel-foot { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-.device-panel .kit-aspanel-foot button { min-height: 40px; }
-.kit-asset.dev-thing { flex-wrap: wrap; padding: 8px 12px; border-radius: 0; gap: 6px 10px; }
-.kit-asset.dev-thing .kit-asset-main { flex: 1 1 140px; }
-.kit-asset.dev-thing .kit-asset-side { flex: 0 1 auto; flex-wrap: wrap; justify-content: flex-end; margin-left: auto; }
-.kit-asset.dev-thing > .parts-off { flex-basis: 100%; }
-.kit-asset.dev-thing .kit-rights-pick button { min-height: 36px; }
-#share-basket, #share-add { display: flex; flex-direction: column; }
-#share-basket > .dev-thing, #share-add > .dev-thing { border-top: 1px solid var(--line); }
-.thing > summary .kit-asset { flex: 1 1 auto; padding: 4px 0; }
-.thing > .kit-access { padding: 0 12px 10px; }
-.thing > .kit-access .as-users { background: var(--panel); }
-.thing > .dev-thing { border-top: 1px solid var(--line); }
-#share-here .kit-access .given-row { padding: 10px 12px; }
-.kit-asset.dev-thing > .kit-asset-ic { flex: none; }
-.device-panel .kit-aspanel-foot.as-foot { flex-direction: row; justify-content: flex-start; align-items: center; }
 
 /* ITS MACHINE'S ACTION, STEP BY STEP (09-11): the escalation in one line -- polite, forced, soft kill,
    hard kill, checked. Done ticked, the one under way pulsing with its time, those to come dimmed; the
@@ -3344,11 +3260,11 @@ div.m-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; m
 #machines-confirm { margin: 8px 16px; }
 /* A phone (13-11): the bar's five buttons tighter, so that all stay on the screen -- its name gives way, never the bar. */
 @media (max-width: 480px) {
-  html:not([data-door="device"]):not([data-door="member"]) #room > header #name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  html:not([data-door="device"]):not([data-door="member"]) #room > header :is(.bar-right, .bar-views) { flex: none; }
-  html:not([data-door="device"]):not([data-door="member"]) #room > header .bar-views { gap: 0; padding: 2px; }
-  html:not([data-door="device"]):not([data-door="member"]) #room > header .bar-views button { gap: 4px; padding-inline: 7px; }
-  html:not([data-door="device"]):not([data-door="member"]) #room > header .bar-views .count { min-width: 1.2em; padding: 1px 4px; }
+  html:root:not([data-door]) #room > header #name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  html:root:not([data-door]) #room > header :is(.bar-right, .bar-views) { flex: none; }
+  html:root:not([data-door]) #room > header .bar-views { gap: 0; padding: 2px; }
+  html:root:not([data-door]) #room > header .bar-views button { gap: 4px; padding-inline: 7px; }
+  html:root:not([data-door]) #room > header .bar-views .count { min-width: 1.2em; padding: 1px 4px; }
 }
 /* At hand (13-11): a switch's name never under its buttons -- the name keeps its width, the buttons wrap. */
 .hand-switches .set-row > .set-what { flex: none; }

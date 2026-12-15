@@ -2,7 +2,7 @@
  *
  * Only the VM manager and the privileged host commands are stand-ins (see
  * fake-clavarium-host.mjs): everything the product itself does
- * -- pages, API, WebSocket bridge, tmux sessions, files, pairing -- runs for
+ * -- pages, API, WebSocket bridge, tmux sessions, files -- runs for
  * real. A test here fails for the reasons a person would be let down.
  *
  * The browser comes from the `playwright` package, or from wherever
@@ -240,19 +240,6 @@ export async function bench(t, { stopDelayMs = 60_000, launchSeconds = '1', micr
             await page.locator('#nav-access').click();
             await until('Access is shown', async () => (await page.locator('#access').isVisible()) && (await page.locator('#access-board').isVisible()));
         }
-        /* A device's own card: touched among the people of Access (#506), its detail the same card as everywhere. */
-        async function openDevice(label) {
-            await openAccess('map');
-            const phone = (page.viewportSize()?.width ?? 1000) <= 600;
-            if (phone) await page.locator('#ab-tabs [data-col="people"]').click();
-            const row = page.locator('#access-board .ab-row[data-id^="pairing:"]', { hasText: label }).first();
-            await until(`${label} is among the people`, async () => (await row.count()) === 1);
-            /* Already shown (Access opened on it): a second tap would put it away. */
-            const shown = async () => (await page.locator('#ab-detail').isVisible()) && (await page.locator('#ab-detail .device-panel', { hasText: label }).count()) === 1;
-            if (!(await shown())) await row.click();
-            await until(`the card of ${label}`, shown);
-            return page.locator('#ab-detail .device-panel');
-        }
         /* In the server's Assets: the one "+ New", its kind, then its form. */
         async function addAsset(kind) {
             await openAccess('assets');
@@ -346,7 +333,7 @@ export async function bench(t, { stopDelayMs = 60_000, launchSeconds = '1', micr
         async function menu() { if (await page.locator('#menu').isVisible() && (await page.locator('header').getAttribute('data-menu')) !== 'open') await page.locator('#menu').click(); }
         /* On a phone: the keys behind "More". */
         async function more() { if ((await page.locator('#keys').getAttribute('data-more')) !== 'true') await page.locator('#keys-more').click(); }
-        return { page, context, errors, screen, until, state, sees, printed, type, api, create, unfold, nav, fullSize, openAccess, openDevice, addAsset, openAsset, leaveAssets, newFolder, files, access, review, chapter, menu, more };
+        return { page, context, errors, screen, until, state, sees, printed, type, api, create, unfold, nav, fullSize, openAccess, addAsset, openAsset, leaveAssets, newFolder, files, access, review, chapter, menu, more };
     }
     return { origin, dir, person, browser, sshRoot, engineKeys, engineLanguages, engineUrl: `http://127.0.0.1:${engine.address().port}/v1/audio/transcriptions` };
 }

@@ -76,7 +76,8 @@ test('the route: POST only, small bodies, under /c/ (no sign-in, the code is the
     assert.equal(ok.headers.get('cache-control'), 'no-store');
     assert.equal(RELAY_JOIN_PATH, '/c/relay-join');
     const main = readFileSync(new URL('../server/main.mjs', import.meta.url), 'utf8');
-    assert.ok(main.indexOf('pathname === RELAY_JOIN_PATH') < main.indexOf("door && pathname.startsWith('/c/')"), 'answered before the device door');
+    const rest = main.indexOf("if (pathname.startsWith('/c/')) { response.writeHead(404");
+    assert.ok(rest > 0 && main.indexOf('pathname === RELAY_JOIN_PATH') < rest, 'answered before the rest of /c/ (404)');
     /* The host program takes exactly this form, and runs the root side of it. */
     const host = readFileSync(new URL('../deploy/clavarium-host', import.meta.url), 'utf8');
     assert.match(host, /"relay join"\)[\s\S]*?\[ \$# -eq 3 \] && \[\[ "\$1" =~ \^\[A-HJKMNP-Z2-9\]\{8\}\$ \]\] && \[ "\$2" = "ssh-ed25519" \] && \[\[ "\$3" =~ \^\[A-Za-z0-9\+\/\]\{68\}\$ \]\] \|\| usage\n\s*run "\$UPDATER_NODE" "\$CODE\/current\/app\/deploy\/clavarium\.mjs" relay join "\$1" "\$2 \$3" ;;/);

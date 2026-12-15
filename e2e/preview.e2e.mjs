@@ -309,19 +309,6 @@ test('Copy in the window: all the text of a text file, the source of a page, a p
     assert.equal(await copy.getAttribute('aria-label'), 'Copy');
     await me.page.locator('#preview-close').click();
     assert.deepEqual(me.errors, []);
-    /* On a device the folder is shared with: the same button, the same copy. */
-    await me.api('/api/resources', { name: 'album' });
-    await me.api('/api/conversations/copier/resources', { resource: 'album', access: 'write' });
-    writeFileSync(join(b.dir, 'data', 'resources', 'album', 'one.txt'), 'shared words\n');
-    const shared = await me.api('/api/shares', { grants: [{ asset: 'folder:album', rights: 'r' }] });
-    const viewer = await b.person({ phone: true, at: shared.body.url.replace(/^https?:\/\/[^/]+/, '') });
-    await viewer.context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: b.origin });
-    await viewer.until('its files are shown', async () => (await viewer.page.locator('#files-rows').innerText().catch(() => '')).includes('one.txt'));
-    await viewer.page.locator('#files-rows .file', { hasText: 'one.txt' }).click();
-    await viewer.until('the file is shown', async () => (await viewer.page.locator('#preview-body pre').innerText().catch(() => '')).includes('shared words'));
-    await viewer.page.locator('#preview-copy').tap();
-    await viewer.until('copied on the device', async () => (await viewer.page.evaluate(() => navigator.clipboard.readText())) === 'shared words\n');
-    assert.deepEqual(viewer.errors, []);
 });
 
 test('a Markdown file is shown formatted, built element by element; its text is one tap away', { skip: SKIP }, async (t) => {

@@ -205,10 +205,9 @@ Hello.
     assert.equal(mail.attachments[0].type, 'message/rfc822');
 });
 
-test('the page loads it, the server serves it (and on the device door), and its frame runs nothing', () => {
+test('the page loads it, the server serves it, and its frame runs nothing', () => {
     assert.deepEqual(FILES['/mail-view.js'], ['web/mail-view.js', 'text/javascript; charset=utf-8']);
     assert.match(web('index.html'), /<script src="\/mail-view\.js"><\/script>\s*<script src="\/app\.js/);
-    assert.match(web('device.html'), /<script src="mail-view\.js"><\/script>/);
     const app = web('app.js');
     /* The frame: a sandbox with no scripts and no same-origin; only new tabs for its links. */
     assert.match(app, /setAttribute\('sandbox', 'allow-popups allow-popups-to-escape-sandbox'\)/);

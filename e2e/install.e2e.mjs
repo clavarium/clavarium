@@ -52,52 +52,20 @@ test('where the browser lets a page ask, "Install the app" appears and asks; onc
     await me.until('the same manifest after a reload', async () => (await me.page.locator('link[rel=manifest]').getAttribute('href')) === href);
 });
 
-test('on a paired Android device: the name step, then the browser; the manifest of the door carries that name', { skip: SKIP }, async (t) => {
+/* (15-12: a device paired by a code is gone, and its door with its own manifest; a phone signs in, as above.) */
+test('on an iPhone no page can ask: the button explains the two taps, and the sign-in once', { skip: SKIP }, async (t) => {
     const b = await bench(t);
     const owner = await b.person();
-    await owner.create('for-mum');
-    const shared = await owner.api('/api/conversations/for-mum/share', {});
-    const context = await owner.context.browser().newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
-    t.after(() => context.close());
-    const page = await context.newPage();
-    await page.goto(shared.body.url);
-    await page.locator('#notice-action').waitFor({ state: 'visible', timeout: 20_000 });
-    await page.locator('#notice-action').click();
-    await page.evaluate(() => {
-        const event = new Event('beforeinstallprompt', { cancelable: true });
-        window.prompted = 0;
-        event.prompt = () => { window.prompted += 1; };
-        event.userChoice = Promise.resolve({ outcome: 'accepted' });
-        dispatchEvent(event);
-    });
-    await page.locator('#install').click();
-    await page.locator('#install-name-form').waitFor({ state: 'visible' });
-    assert.equal(await page.locator('#install-name').inputValue(), 'Clavarium');
-    if (process.env.CLAVARIUM_NAV_SHOTS) await page.screenshot({ path: `${process.env.CLAVARIUM_NAV_SHOTS}/phone-install-name.png` });
-    await page.fill('#install-name', 'Mum');
-    await page.locator('#install-name-form button[type=submit]').click();
-    /* No fresh offer comes: the one there was is used, after a moment. */
-    await page.waitForFunction(() => window.prompted === 1, null, { timeout: 5000 });
-    assert.equal(await page.locator('link[rel=manifest]').getAttribute('href'), '/c/manifest.webmanifest?name=Mum');
-    assert.equal((await page.evaluate(async () => (await fetch('/c/manifest.webmanifest?name=Mum')).json())).name, 'Mum');
-    assert.equal(await page.title(), 'for-mum - Clavarium');
-});
-
-test('on an iPhone no page can ask: the button explains the two taps, and that the app must be paired again', { skip: SKIP }, async (t) => {
-    const b = await bench(t);
-    const owner = await b.person();
-    await owner.create('for-dad');
-    const shared = await owner.api('/api/conversations/for-dad/share', {});
     const context = await owner.context.browser().newContext({ viewport: { width: 390, height: 780 }, hasTouch: true, isMobile: true,
         userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1' });
     t.after(() => context.close());
-    const page = await context.newPage();
-    await page.goto(shared.body.url);
-    await page.locator('#notice-action').waitFor({ state: 'visible', timeout: 20_000 });
-    assert.match(await page.locator('#notice-text').innerText(), /"Install the app" at the top puts it on this device/);
-    await page.locator('#notice-action').click();
-    await page.locator('#install').click();
-    const said = await page.locator('#notice-text').innerText();
-    assert.match(said, /Share button .* "Add to Home Screen"/);
-    assert.match(said, /paired again/);
+    const me = await b.person({ context });
+    await me.page.locator('#nav-settings').click();
+    await me.until('Settings are shown', async () => me.page.locator('#settings').isVisible());
+    await me.chapter('s-screen');
+    await me.until('the button is offered', async () => me.page.locator('#install').isVisible());
+    await me.page.locator('#install').click();
+    await me.until('the two taps are said', async () => /Share button .* "Add to Home Screen"/.test(await me.page.locator('#notice-text').innerText().catch(() => '')));
+    assert.match(await me.page.locator('#notice-text').innerText(), /sign in once/);
+    assert.doesNotMatch(await me.page.locator('#notice-text').innerText(), /paired/);
 });

@@ -11,7 +11,7 @@ import { Grants, MemoryStore } from '../server/grants.mjs';
 import { People } from '../server/people.mjs';
 import { Ownership } from '../server/ownership.mjs';
 import { declareCoreTypes } from '../server/assettypes.mjs';
-import { MEMBER_ROUTES, gateLog, doorTargets, gate } from '../server/access.mjs';
+import { MEMBER_ROUTES, gateLog, gate } from '../server/access.mjs';
 import { startHome } from '../server/main.mjs';
 
 const ADMIN = 'admin@example.com'; const OWNER = 'owner@example.com'; const KID = 'kid@example.com'; const AUNT = 'aunt@example.com'; const UNCLE = 'uncle@example.com'; const OTHER = 'other@example.com';
@@ -145,23 +145,13 @@ test('a route outside the table never reaches a handler: refused at the door, th
     }
 });
 
-test('its older page\'s door: every route a member may use there goes through the same gate; others are not there', () => {
-    for (const [method, route, letter] of [['GET', '/talk/words', 'r'], ['GET', '/conversations/den/talk', 'r'], ['POST', '/conversations/den/talk', 'w'], ['POST', '/conversations/den/talk/file', 'w'], ['GET', '/shortcuts', 'w'], ['POST', '/voice', 'w'], ['POST', '/terminal/repair', 'x'], ['POST', '/conversations/den/signin-code', 'x'], ['GET', '/files', 'x'], ['POST', '/files/save', 'x']]) {
-        assert.deepEqual(doorTargets(method, route, 'den'), [{ asset: 'conversation:den', letter }], `${method} ${route}`);
-    }
-    assert.deepEqual(doorTargets('GET', '/me', 'den'), []);
-    assert.deepEqual(doorTargets('POST', '/conversations/den/talk/react', 'den'), [{ asset: 'conversation:den', letter: 'w' }], 'a reaction: as writing');
-    for (const route of ['/pair', '/session', '/leave', '/anything']) assert.equal(doorTargets('POST', route, 'den'), null, route);
-});
-
 test('no other check: the handlers ask nothing of the registry for a member but through the gate; the gate runs before any handler', () => {
     const api = readFileSync(new URL('../server/api.mjs', import.meta.url), 'utf8');
     for (const forbidden of [/ownership\??\.may\(\s*(request\.member|m)\.email/, /\.rightsOn\(/, /folderRights|resourceRights/, /mayAttach|attachRefusal|exposure\(|uncovered\(|exposedBy\(|mayTakeOff|attachedBy/]) assert.equal(forbidden.test(api), false, `api.mjs: ${forbidden}`);
     const main = readFileSync(new URL('../server/main.mjs', import.meta.url), 'utf8');
-    const block = main.slice(main.indexOf('const found = memberRoute('), main.indexOf('if (member !== undefined && door && personOf)'));
+    const block = main.slice(main.indexOf('const found = memberRoute('), main.indexOf('if (member !== undefined && personOf) {'));
     assert.ok(block.indexOf('accessGate(targets(), check)') > 0 && block.indexOf('accessGate(targets(), check)') < block.indexOf('handleApi('), 'the gate before any handler');
     assert.ok(block.indexOf('accessGate(targets(), check)') < block.indexOf('handleDesktop('));
-    assert.match(main, /doorTargets\(request\.method, pathname\.slice\('\/m\/api'\.length\)/, 'its older page too');
     for (const gone of ['attached-by.json', 'mayGive', 'mayHold', 'mayShare', 'mayJoin', 'confirm-exposed']) assert.equal(main.includes(gone), false, `main.mjs: ${gone}`);
 });
 
@@ -358,11 +348,6 @@ test('a member is told which conversation or room a voice box is bound to only i
     assert.equal((await (await b.as(KID, '/api/boxes')).json())[0].conversation, 'family');
 });
 
-test('its older page: what its chat shows (a picture, a file attached) opens with the chat; the rest of its files with its terminal', () => {
-    for (const route of ['/files/thumb', '/files/download', '/files/page', '/files/text']) assert.deepEqual(doorTargets('GET', route, 'den'), [{ asset: 'conversation:den', letter: 'r' }], route);
-    for (const [m, route] of [['GET', '/files'], ['POST', '/files/save'], ['POST', '/files/import']]) assert.equal(doorTargets(m, route, 'den')[0].letter, 'x', route);
-});
-
 test('a list has its creation stamp (another list of the same id is another one), and lists gone are forgotten at a start; keys stay closed to a member\'s machine while the registry is unreadable', async (t) => {
     const { Binders } = await import('../server/binders.mjs');
     const dir = mkdtempSync(join(tmpdir(), 'clv-liststamp-')); t.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -416,11 +401,11 @@ test('why a conversation\'s owner has what it has: its own line alone, as the de
     assert.deepEqual(own.effectiveAccess(OWNER, 'conversation:den').why, [{ kind: 'owner', level: 'chat' }]);
 });
 
-test('a device or an API key: one letter its type takes, on a thing of a declared type -- an empty letter, two letters or another type are no', (t) => {
+test('an API key: one letter its type takes, on a thing of a declared type -- an empty letter, two letters or another type are no', (t) => {
     const { own, grants } = registry(t);
-    const dev = 'pairing:11111111-2222-4333-8444-555555555555'; const key = 'apikey:11111111-2222-4333-8444-555555555555';
-    grants.give(dev, 'conversation:den', 'r'); grants.give(key, 'conversation:den', 'rw');
-    for (const who of [dev, key]) {
+    const key = 'apikey:11111111-2222-4333-8444-555555555555';
+    grants.give(key, 'conversation:den', 'rw');
+    for (const who of [key]) {
         assert.equal(own.decide(who, 'conversation:den', 'r'), true, who);
         for (const letter of ['', 'rw', undefined, 'z']) assert.equal(own.decide(who, 'conversation:den', letter), false, `${who} ${JSON.stringify(letter)}`);
         assert.equal(own.decide(who, 'whatever:x', ''), false, 'an undeclared type');

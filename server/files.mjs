@@ -669,8 +669,7 @@ export async function picture(root, relative) {
     } finally { await handle.close(); }
 }
 
-/* THE ROUTES of the changes above, the same for the owner (api.mjs) and for a
- * device (door.mjs), under their own prefix:
+/* THE ROUTES of the changes above (api.mjs):
  *   GET  .../files/thumb?p=      a picture, for its thumbnail
  *   GET  .../files/text?p=       {text, version, size}: a text file to edit
  *   GET  .../files/blocks?p=     {blocks, version, format}: a file to edit by blocks (Folio)

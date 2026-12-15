@@ -1,16 +1,16 @@
-/* THE ACCESS PAGE (#506, direction D): three columns -- People (persons, groups, paired devices), Conversations,
+/* THE ACCESS PAGE (#506, direction D): three columns -- People (persons, groups), Conversations,
  * Assets -- the conversations and assets grouped by their owner, an owner's colour on each edge; an owner filter and a
  * search. Lines are drawn ONLY for what is touched: it lights its links (the reason written on each lit row), the rest
  * fades, and its detail opens -- the SAME detail as everywhere (app.js hands it: the asset's panel, the conversation's
- * "People with access", a device's card). Nothing is set here. On a phone: one column at a time, the detail rising
+ * "People with access"). Nothing is set here. On a phone: one column at a time, the detail rising
  * from the bottom with a small chain (people -> conversation -> assets), each step tappable.
  *
  * Its data: GET /api/access/overview (server/accessmap.mjs), already kept to what the person may read.
  * The pure part (`clavariumAccessModel`) is read by test/accessboard.test.mjs; text is always text. */
 ((root) => {
-    const COL = { person: 'people', group: 'people', device: 'people', conversation: 'convs' };
+    const COL = { person: 'people', group: 'people', conversation: 'convs' };
     const colOf = (id) => COL[kindOfId(id)] ?? 'assets';
-    function kindOfId(id) { const k = String(id).split(':')[0]; return k === 'pairing' ? 'device' : k; }
+    function kindOfId(id) { return String(id).split(':')[0]; }
     const PALETTE = ['#3d6fb6', '#b3478f', '#2f8f5b', '#c0702a', '#6b5bd2', '#1f8a8a', '#a3412f'];
 
     /* ---------- the model: pure, on the overview ---------- */
@@ -50,7 +50,7 @@
     }
 
     /* WHAT ONE TOUCHED THING LIGHTS: each related id with its reason, and the lines between. Reasons:
-       owner | group (level) | named (level) | device (level) | attached (level) | through (via) | admin | member | ingroup. */
+       owner | group (level) | named (level) | attached (level) | through (via) | admin | member | ingroup. */
     function related(data, id) {
         const { nodes, out, into } = index(data);
         const lit = new Map(); const lines = [];
@@ -88,10 +88,10 @@
                 return { lit, lines };
             }
         }
-        /* A group, a device (or a person without its reach): its own lines, then what comes with a conversation. */
+        /* A group (or a person without its reach): its own lines, then what comes with a conversation. */
         if (n.kind === 'group') for (const m of n.members ?? []) light(`person:${m}`, { kind: 'member' });
         /* Its own lines first (a reason of its own wins over one through a conversation: #508), then the ways through. */
-        for (const l of out.get(id) ?? []) { light(l.to, { kind: n.kind === 'device' ? 'device' : l.kind, level: l.level, type: typeOf(l.to), ...(l.kind === 'group' ? { name: n.name } : {}) }); line(l); }
+        for (const l of out.get(id) ?? []) { light(l.to, { kind: l.kind, level: l.level, type: typeOf(l.to), ...(l.kind === 'group' ? { name: n.name } : {}) }); line(l); }
         for (const l of out.get(id) ?? []) if (typeOf(l.to) === 'conversation' && handsOn(data, l)) throughOf(id, l.to);
         return { lit, lines };
     }
@@ -170,9 +170,9 @@
         const ownerName = (o) => (o ? o.split('@')[0] : say('set-ab-admins', 'The administrators'));
         const KIND_WORD = { conversation: ['set-ab-k-conv', 'conversation'], folder: ['set-ab-k-folder', 'folder'], git: ['set-ab-k-git', 'repository'], mailbox: ['set-ab-k-mailbox', 'mailbox'],
             secret: ['set-ab-k-secret', 'key'], access: ['set-ab-k-access', 'access'], box: ['set-ab-k-box', 'voice box'], machine: ['set-ab-k-machine', 'shared machine'], list: ['set-ab-k-list', 'list'],
-            person: ['set-ab-k-person', 'person'], group: ['set-ab-k-group', 'group'], device: ['set-ab-k-device', 'device'] };
+            person: ['set-ab-k-person', 'person'], group: ['set-ab-k-group', 'group'] };
         const kindWord = (k) => say(...(KIND_WORD[k] ?? ['', k]));
-        const ICON = { conversation: 'message-square', folder: 'folder', git: 'git-branch', mailbox: 'mail', secret: 'key-round', access: 'link', box: 'mic', machine: 'monitor', list: 'file-text', person: 'user', group: 'globe', device: 'smartphone' };
+        const ICON = { conversation: 'message-square', folder: 'folder', git: 'git-branch', mailbox: 'mail', secret: 'key-round', access: 'link', box: 'mic', machine: 'monitor', list: 'file-text', person: 'user', group: 'globe' };
         const icon = (k) => h('span', { class: 'ab-ic', 'aria-hidden': 'true' }, root.clavariumIcons?.icon(ICON[k] ?? 'link', 'ab-svg') ?? '');
         const levelName = (type, id) => { const l = (data.levels?.[type] ?? []).find((x) => x.id === id); return l ? say(l.word, l.label) : String(id); };
         /* A reason in words (never a colour alone). */
@@ -183,7 +183,7 @@
                 case 'owner': return say('set-ab-r-owner', 'owner');
                 case 'group': return lv ? say('set-ab-r-group', 'access group · {level}', { level: lv }) : say('set-ab-r-group-0', 'access group');
                 case 'named': return lv ? say('set-ab-r-named', 'named · {level}', { level: lv }) : say('set-ab-r-named-0', 'named');
-                case 'device': case 'attached': return lv || say('set-ab-r-linked', 'linked');
+                case 'attached': return lv || say('set-ab-r-linked', 'linked');
                 case 'through': return say('set-ab-r-through', 'through {name}', { name: nameOf(why.via) });
                 case 'admin': return say('set-ab-r-admin', 'administrator');
                 case 'member': return say('set-ab-r-member', 'in this group');
@@ -193,7 +193,7 @@
         }
         const avatar = (o) => h('span', { class: 'ab-av', style: o ? `background:${MODEL.colourOf(data, o)}` : '', title: ownerName(o), 'aria-hidden': 'true' }, ownerName(o).slice(0, 1).toUpperCase());
         function subOf(n) {
-            if (n.col === 'people') return n.kind === 'person' ? (n.role === 'admin' ? say('set-ab-admin', 'administrator') : say('set-ab-member', 'member')) : n.kind === 'group' ? say('set-ab-group-of', 'group · {n} people', { n: (n.members ?? []).length }) : kindWord('device');
+            if (n.col === 'people') return n.kind === 'person' ? (n.role === 'admin' ? say('set-ab-admin', 'administrator') : say('set-ab-member', 'member')) : say('set-ab-group-of', 'group · {n} people', { n: (n.members ?? []).length });
             const { out, into } = index(data);
             if (n.col === 'convs') {
                 const k = (out.get(n.id) ?? []).filter((l) => l.kind === 'attached').length;
@@ -328,8 +328,8 @@
                 svg.append(p);
             }
         }
-        /* THE DETAIL: a person's or a group's reach, made here from the one component's answer; a thing's or a device's,
-           the page's own (app.js: the same panel as in Assets, a conversation's "People with access", a device's card). */
+        /* THE DETAIL: a person's or a group's reach, made here from the one component's answer; a thing's, the page's
+           own (app.js: the same panel as in Assets, a conversation's "People with access"). */
         async function paintDetail() {
             const host = $('ab-detail-body'); const box = $('ab-detail');
             if (!focus) { box.hidden = narrow(); detailFor = ''; host.replaceChildren(...summary()); $('ab-chain').replaceChildren(); closeSheet(); return; }
@@ -340,7 +340,7 @@
             detailFor = focus;
             const head = h('div', { class: 'ab-head' }, n.kind === 'person' ? avatar(n.email) : icon(n.kind), h('div', {}, h('h3', { text: n.title ?? n.name }), h('small', { class: 'hint', text: n.col === 'people' ? subOf(n) : `${kindWord(n.kind)} · ${say('set-ab-owned-by', 'owner: {name}', { name: ownerName(n.owner ?? '') })}` })));
             host.replaceChildren(head);
-            if (n.col === 'people' && n.kind !== 'device') { host.append(...reachList(n)); return; }
+            if (n.col === 'people') { host.append(...reachList(n)); return; }
             const part = h('div', { class: 'ab-shared' }); host.append(part);
             const mine = focus;
             try { if (await env.detail(n, part, data) === 'head') head.remove(); } catch (e) { if (focus === mine) part.append(h('p', { class: 'error', text: e.message })); }
@@ -416,7 +416,7 @@
         async function changed() {
             const was = focus ? nameOf(focus) : '';
             await load(); paintOwners(); paintColumns(); light(); redraw();
-            /* Gone, or renamed in its detail (a device): its detail drawn again; otherwise left as it is, mid-change. */
+            /* Gone, or renamed in its detail: its detail drawn again; otherwise left as it is, mid-change. */
             if (!focus || nameOf(focus) !== was) { detailFor = ''; await paintDetail(); } else paintChain();
         }
         const soon = () => { clearTimeout(again); again = setTimeout(() => { if (!$('access-board').hidden) void changed(); }, 700); };

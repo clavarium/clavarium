@@ -38,15 +38,7 @@ if (verb === 'make' && make) mkdirSync(data + '/' + make + '/' + name, { recursi
     const ok = async (path, body) => { const r = await api(path, body); assert.ok(r.status < 300, `${path}: ${r.status} ${JSON.stringify(r.body)}`); return r.body; };
     const until = async (what, check, ms = 15_000) => { const end = Date.now() + ms; for (;;) { if (await check()) return; if (Date.now() > end) throw new Error(`never: ${what}`); await new Promise((r) => setTimeout(r, 30)); } };
     const ready = (name) => until(`${name} is ready`, async () => (await ok('/api/conversations')).find((c) => c.name === name)?.phase === 'ready');
-    /* A phone paired the way a phone pairs: a code, its own key, a signed challenge. */
-    async function pair(grants, label) {
-        const shared = await ok('/api/shares', { grants, label });
-        const code = new URL(shared.url).hash.slice(1);
-        const { publicKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' });
-        const r = await fetch(`${base}/c/api/pair`, { method: 'POST', headers: { origin: base, 'content-type': 'application/json' }, body: JSON.stringify({ code, key: publicKey.export({ format: 'jwk' }), label }) });
-        assert.equal(r.status, 201, await r.text());
-    }
-    return { dir, data, api, ok, until, ready, pair };
+    return { dir, data, api, ok, until, ready };
 }
 
 const exported = async (h, flow) => (await h.ok('/api/setup/export', flow ? { flow } : {})).text;
@@ -91,15 +83,13 @@ test('export, import into an empty Clavarium, export again: the same file', asyn
     await a.ok('/api/shortcuts', { label: 'Go on', text: 'Go on, please.', enter: true });
     /* The owner's own lines in its guide (guide.mjs): exported with the setup. */
     await a.ok('/api/conversations/writer/guide', { lines: 'Answer me in French.\n\nRun npm test before each commit.' });
-    await a.pair([{ asset: 'conversation:writer', rights: 'rw' }, { asset: 'folder:photos', rights: 'r' }], "Dad's tablet");
     const first = await exported(a);
     /* Nothing that is data or a secret, no time. */
     for (const never of ['never-exported', 'createdAt', 'T0', 'sealed', 'token']) assert.ok(!first.includes(never), `the file holds ${never}`);
     const doc = JSON.parse(first);
     assert.deepEqual([doc.clavarium, doc.version, doc['made with']], ['flow', 2, `Clavarium ${JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version}`]);
-    assert.deepEqual(doc.nodes.map((n) => n.id), ["device:Dad's tablet", 'conversation:helper', 'conversation:writer', 'folder:book', 'folder:photos', 'git:site', 'mailbox:home-mail', 'secret:MODEL_KEY']);
+    assert.deepEqual(doc.nodes.map((n) => n.id), ['conversation:helper', 'conversation:writer', 'folder:book', 'folder:photos', 'git:site', 'mailbox:home-mail', 'secret:MODEL_KEY']);
     assert.deepEqual(doc.links.find((l) => l.to === 'git:site').autoSend, { branches: ['test', 'try/*'], quietSeconds: 30, perHour: 4, create: false, checks: true });
-    assert.equal(doc.links.find((l) => l.from === "device:Dad's tablet" && l.to === 'conversation:writer').gives, 'chat');
     assert.deepEqual([doc.nodes.find((n) => n.id === 'conversation:helper').resume, doc.nodes.find((n) => n.id === 'conversation:writer').resume], [false, undefined], 'its tool starts fresh: said; the default is not');
     assert.deepEqual([doc.nodes.find((n) => n.id === 'conversation:writer').askFirst, doc.nodes.find((n) => n.id === 'conversation:helper').askFirst], [true, undefined]);
     assert.deepEqual(doc.nodes.find((n) => n.id === 'conversation:writer').guide, ['Answer me in French.', 'Run npm test before each commit.']);
@@ -110,7 +100,7 @@ test('export, import into an empty Clavarium, export again: the same file', asyn
     const b = await home(t);
     assert.equal(JSON.parse(await exported(b)).nodes.length, 0);
     const plan = await b.ok('/api/setup/preview', { text: first });
-    assert.deepEqual(plan.missing, { secrets: ['MODEL_KEY'], connect: ['home-mail'], pair: ["Dad's tablet"] });
+    assert.deepEqual(plan.missing, { secrets: ['MODEL_KEY'], connect: ['home-mail'] });
     /* The texts a tool will be typed, shown whole, HTML and all, as text. */
     assert.ok(plan.items.find((i) => i.id === 'conversation:writer').texts.some((x) => x.text === 'New photos <b>arrived</b>.'));
     assert.ok(plan.items.find((i) => i.id === 'conversation:writer').texts.some((x) => /read by its tool/.test(x.label) && x.text === 'Answer me in French.\nRun npm test before each commit.'));
@@ -127,9 +117,9 @@ test('export, import into an empty Clavarium, export again: the same file', asyn
     await b.ok('/api/secrets', { name: 'MODEL_KEY', value: 'mine' });
     assert.deepEqual((await b.ok('/api/secrets')).find((s) => s.name === 'MODEL_KEY').conversations, ['writer']);
     assert.equal(await exported(b), first);
-    const graph = await b.ok('/api/flows');
-    assert.equal(graph.nodes.find((n) => n.id === "pair:Dad's tablet").pending, 'pair');
-    assert.deepEqual(await b.ok('/api/setup/pair', { label: "Dad's tablet" }), { label: "Dad's tablet", grants: [{ asset: 'conversation:writer', rights: 'rw' }, { asset: 'folder:photos', rights: 'r' }] });
+    /* A paired device (15-12: gone): nothing to pair, no route for it. */
+    assert.equal((await b.ok('/api/flows')).nodes.some((n) => /^(pair|device):/.test(n.id)), false);
+    assert.equal((await b.api('/api/setup/pair', { label: "Dad's tablet" })).status, 404);
 });
 
 test('flows: what touches nothing else is apart, named after its most linked conversation, renamed, exported alone', async (t) => {
@@ -202,7 +192,9 @@ test('a file from somebody else: what is odd is refused, alone or whole, and not
         { from: 'folder:fine', to: 'conversation:ok', gives: 'read' }, { from: 'conversation:ok', to: 'secret:lower', gives: 'root' }]);
     const plan = await h.ok('/api/setup/preview', { text: odd });
     const status = Object.fromEntries(plan.items.map((i) => [i.id, i.status]));
-    assert.deepEqual(status, { 'device:<img src=x onerror=alert(1)>': 'to pair', 'conversation:../../etc': 'refused', 'conversation:nope': 'refused', 'conversation:ok': 'new', 'folder:/root': 'refused', 'folder:fine': 'new', 'secret:lower': 'refused' });
+    /* A device of an older file: a note (a person, to give an account), never an item. */
+    assert.ok(plan.notes.some((n) => /is a person: give them an account/.test(n)), JSON.stringify(plan.notes));
+    assert.deepEqual(status, { 'conversation:../../etc': 'refused', 'conversation:nope': 'refused', 'conversation:ok': 'new', 'folder:/root': 'refused', 'folder:fine': 'new', 'secret:lower': 'refused' });
     assert.match(plan.items.find((i) => i.id === 'conversation:nope').why, /not one of this Clavarium/);
     assert.deepEqual(plan.links.map((l) => l.status), ['refused', 'refused', 'new', 'refused', 'refused']);
     /* What will be typed: control characters gone; HTML stays text, for the page to show as text. */
@@ -214,7 +206,7 @@ test('a file from somebody else: what is odd is refused, alone or whole, and not
     assert.deepEqual(readdirSync(h.data).filter((f) => f.startsWith('..')), []);
 });
 
-test('the setups of the public site (format 1) are read: people to pair, agents, folders, key names; scripts said, not made', () => {
+test('the setups of the public site (format 1) are read: agents, folders, key names; people and scripts said, not made', () => {
     const dir = new URL('../docs/cases/', import.meta.url);
     const tools = readTools(readFileSync(new URL('../config/tools.json', import.meta.url), 'utf8'));
     for (const file of readdirSync(dir).filter((f) => f.endsWith('.clavarium.json'))) {
@@ -222,7 +214,7 @@ test('the setups of the public site (format 1) are read: people to pair, agents,
         assert.equal(doc.version, 2, file);
         assert.ok(doc.nodes.some((n) => n.kind === 'conversation'), `${file} has an agent`);
         assert.ok(doc.nodes.every((n) => n.kind !== 'conversation' || tools.some((x) => x.id === n.tool)), `${file}: every agent has a tool of tools.json`);
-        assert.ok(notes.every((n) => /script/.test(n)), file);
+        assert.ok(notes.every((n) => /script|is a person: give them an account/.test(n)), file);
         assert.ok(flowsOf(doc.nodes, doc.links).length >= 1, file);
     }
 });

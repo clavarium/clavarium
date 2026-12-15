@@ -165,7 +165,7 @@ test('the settings of a conversation are chapters that fold, all folded at first
     const open = () => me.page.evaluate(() => Object.fromEntries([...document.querySelectorAll('#panel details.chapter')].map((d) => [d.dataset.chapter, d.open])));
     /* Its ⚙, the very first time, opens on its Access (14-11): that one chapter is open, the others folded. */
     await me.until('its Access opened', async () => (await open()).access === true);
-    assert.deepEqual(await open(), { general: false, machine: false, access: true, sharing: false, chat: false, wakeups: false, answerer: false, health: false, advanced: false });
+    assert.deepEqual(await open(), { general: false, machine: false, access: true, chat: false, wakeups: false, answerer: false, health: false, advanced: false });
     await me.chapter('general');
     await me.until('General says what it is', async () => /Identifier\s+tidy[\s\S]*Tool\s+Shell[\s\S]*768 MB of memory, 8 GB disk/.test(await me.page.locator('#general-facts').innerText()));
     await me.chapter('wakeups');
@@ -175,7 +175,7 @@ test('the settings of a conversation are chapters that fold, all folded at first
     await me.until('live again', async () => (await me.state()) === 'live');
     await me.page.locator('#folders').click();
     /* Kept as left: General and Wake-ups opened by hand, Access by that first time. */
-    assert.deepEqual(await open(), { general: true, machine: false, access: true, sharing: false, chat: false, wakeups: true, answerer: false, health: false, advanced: false });
+    assert.deepEqual(await open(), { general: true, machine: false, access: true, chat: false, wakeups: true, answerer: false, health: false, advanced: false });
     await me.chapter('machine');
     assert.equal(await me.page.locator('#sleep').isVisible(), true);
     assert.equal(await me.page.locator('#restart').isVisible(), true);

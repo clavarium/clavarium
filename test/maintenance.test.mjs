@@ -93,9 +93,9 @@ test('the page says what happens, and goes back only to this site', () => {
     assert.equal(page.title(null, null), 'Clavarium is being updated or restarted...', 'served by the front at any address');
     assert.equal(page.backTo('/?c=demo', '/maintenance.html', ''), '/?c=demo');
     assert.equal(page.backTo('//evil.example/', '/maintenance.html', ''), '/');
-    assert.equal(page.backTo('/\\evil.example', '/c/maintenance.html', ''), '/c/');
+    assert.equal(page.backTo('/\\evil.example', '/maintenance.html', ''), '/');
     assert.equal(page.backTo('https://evil.example/', '/maintenance.html', ''), '/');
-    assert.equal(page.backTo(null, '/c/', '?p=x'), '/c/?p=x', 'served by the front where the page was: reloaded there');
+    assert.equal(page.backTo(null, '/settings/', '?p=x'), '/settings/?p=x', 'served by the front where the page was: reloaded there');
 });
 
 test('a real server: the notice on every answer, its version on its API, the maintenance page served with its script allowed by hash', async (t) => {
@@ -115,11 +115,11 @@ test('a real server: the notice on every answer, its version on its API, the mai
 
     writeFileSync(updateState, JSON.stringify({ running: { action: 'update', version: '999.0.0', step: 'Switching', at: new Date().toISOString() }, history: [] }));
     await new Promise((done) => setTimeout(done, 1100));
-    for (const path of ['/api/conversations', '/manifest.webmanifest', '/c/manifest.webmanifest', '/']) {
+    for (const path of ['/api/conversations', '/manifest.webmanifest', '/']) {
         assert.equal((await fetch(base + path)).headers.get('x-clavarium-update'), 'update 999.0.0', path);
     }
 
-    for (const path of ['/maintenance.html', '/c/maintenance.html']) {
+    for (const path of ['/maintenance.html']) {
         r = await fetch(base + path);
         assert.equal(r.status, 200, path);
         assert.equal(await r.text(), PAGE);

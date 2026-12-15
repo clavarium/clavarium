@@ -241,9 +241,11 @@ test('the name of this Clavarium: in Settings, in the tab, above the list, in th
         const manifest = await me.page.evaluate(async () => (await fetch('/manifest.webmanifest')).json());
         assert.equal(manifest.name, 'Atelier "<i>"');
         assert.equal(manifest.short_name, 'Atelier', 'under an icon: its first word');
-        const device = await (await fetch(`${b.origin}/c/manifest.webmanifest?name=${encodeURIComponent('Dad‮')}`)).json();
-        assert.equal(device.name, 'Atelier "<i>"', 'a device asking a name that is not one gets the usual one');
-        assert.equal((await (await fetch(`${b.origin}/c/manifest.webmanifest?name=Kitchen`)).json()).name, 'Kitchen');
+        /* A name asked in the address: a name that is not one gets the usual one (the install of this page, its own name). */
+        const named = (name) => me.page.evaluate(async (n) => (await (await fetch(`/manifest.webmanifest?name=${encodeURIComponent(n)}`)).json()).name, name);
+        assert.equal(await named('Dad\u202e'), 'Atelier "<i>"');
+        assert.equal(await named('Kitchen'), 'Kitchen');
+        assert.equal((await fetch(`${b.origin}/c/manifest.webmanifest?name=Kitchen`)).status, 404, 'the device door is gone');
         assert.equal((await me.api('/api/instance', { name: 'two\nlines' })).status, 400);
     }
 });

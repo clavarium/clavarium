@@ -34,12 +34,11 @@ import { Resources, WORK_TAB } from './resources.mjs';
 import { download } from './files.mjs';
 import { makeGate, makeOriginCheck, readOperators } from './gate.mjs';
 import { People, roomUsed } from './people.mjs';
-import { memberRoute, doorTargets, gate as accessGate } from './access.mjs';
+import { memberRoute, gate as accessGate } from './access.mjs';
 import { Shortcuts } from './shortcuts.mjs';
 import { hearBox, Dictation } from './voice.mjs';
 import QRCode from 'qrcode';
-import { Devices } from './devices.mjs';
-import { handleDoor, deviceTerminal } from './door.mjs';
+import { removeDevices } from './devicesgone.mjs';
 import { Vault } from './vault.mjs';
 import { Annotations, annotateConnector } from './annotations.mjs';
 import { VERSION as BEAT_VERSION } from './beat.mjs';
@@ -187,16 +186,6 @@ try {
     FILES['/vendor/katex/katex.min.css'] = [`${katex}/katex.min.css`, 'text/css; charset=utf-8'];
     for (const font of readdirSync(`${katex}/fonts`)) if (/^[\w.-]+\.woff2$/.test(font)) FILES[`/vendor/katex/fonts/${font}`] = [`${katex}/fonts/${font}`, 'font/woff2'];
 } catch { /* a Parley without it: formulas shown as their text */ }
-/* The device door serves the same files under /c/: that prefix is the only
-   one the edge lets through without sign-on. Its page differs; nothing else. */
-const DEVICE_FILES = Object.fromEntries(Object.entries(FILES).filter(([path]) => path !== '/').map(([path, file]) => [`/c${path}`, file]));
-DEVICE_FILES['/c/'] = ['web/device.html', 'text/html; charset=utf-8'];
-DEVICE_FILES['/c/device.js'] = ['web/device.js', 'text/javascript; charset=utf-8'];
-/* A MEMBER's page (people.mjs, #419): the same files under /m/, behind the sign-in; its page is the device's,
-   told it is a member's, with member.js (no pairing) in place of device.js. */
-const MEMBER_FILES = Object.fromEntries(Object.entries(FILES).filter(([path]) => path !== '/').map(([path, file]) => [`/m${path}`, file]));
-MEMBER_FILES['/m/member.js'] = ['web/member.js', 'text/javascript; charset=utf-8'];
-const memberPage = () => readFileSync(`${ROOT}web/device.html`, 'utf8').replace('data-door="device"', 'data-door="member"').replace('<script src="device.js"></script>', '<script src="member.js"></script>');
 
 /* Nothing loads from anywhere else, and nothing may frame the page. */
 const HEADERS = {
@@ -226,7 +215,7 @@ const REFUSED = 'This Clavarium belongs to someone else: your account is not one
 
 /* WHAT THE GATE ASKS OF THE STORES (access.mjs, a member's targets): things named by a request, found as the stores
    find them. Never a decision: that is the gate's. */
-function memberContext({ email, ownership, people, resources, rooms, binders, tethers, query }) {
+function memberContext({ email, ownership, people, resources, rooms, binders, tethers, talk, query }) {
     const record = (id) => { try { return binders?.act('get', { id }, '')?.data ?? null; } catch { return null; } };
     const resourceAsset = (name) => { const kind = resources?.get?.(String(name ?? ''))?.type; return ownership?.assetOf(kind === 'git' || kind === 'mailbox' ? kind : 'folder', String(name ?? '')) ?? ''; };
     return {
@@ -256,11 +245,13 @@ function memberContext({ email, ownership, people, resources, rooms, binders, te
         lease: (id) => { try { return tethers?.lease?.(String(id ?? '')) ?? null; } catch { return null; } },
         recordOwners: (id) => (record(id)?.record?.owners ?? []).filter((o) => String(o).startsWith('conversation:')),
         /* Files: a conversation's work folder (its terminal), else the folder, repository or mailbox named. */
-        filesTargets: (letter) => (query.get('r') === 'work' ? [{ asset: `conversation:${query.get('c') ?? ''}`, letter: 'x' }] : [{ asset: resourceAsset(query.get('r') ?? ''), letter: letter === 'w' && resources?.get?.(query.get('r') ?? '')?.type === 'mailbox' ? 'never' : letter, why: 'A mailbox is a copy of the mail: nothing can be added to it here.' }]),
+        /* (A file of its work folder that its chat holds -- shown by the AI, cited, attached -- is read with the chat: a
+           member given the chat alone opens what the chat shows it, and nothing else of the folder. Was the device's door's, 15-12.) */
+        filesTargets: (letter) => (query.get('r') === 'work' ? [{ asset: `conversation:${query.get('c') ?? ''}`, letter: letter === 'r' && talk?.shown?.(String(query.get('c') ?? ''), `work:${query.get('p') ?? ''}`) ? 'r' : 'x' }] : [{ asset: resourceAsset(query.get('r') ?? ''), letter: letter === 'w' && resources?.get?.(query.get('r') ?? '')?.type === 'mailbox' ? 'never' : letter, why: 'A mailbox is a copy of the mail: nothing can be added to it here.' }]),
     };
 }
 
-function serve(port, conversations, resources, { gate = () => 'local', memberGate = () => undefined, personOf = null, originOk, shortcuts, voice, sharing, door, secrets, network, signin, mailboxes, gitReview, platform, answerer, wakeups, alerts, talk, gitAccess, gitKeeper, shelf, health, setup, guide, repair, capacity, updates, instance = new Instance(), certificate, team, reacting, machinesMove, serverLogs, history, events, bundles, wifi, binders, meshcentral, tethers, accounts, groups, boxes, catalogue, rooms, machineList, features, apikeys, relayJoin, desks, annotations, ownership = null } = {}) {
+function serve(port, conversations, resources, { gate = () => 'local', memberGate = () => undefined, personOf = null, originOk, shortcuts, voice, sharing, secrets, network, signin, mailboxes, gitReview, platform, answerer, wakeups, alerts, talk, gitAccess, gitKeeper, shelf, health, setup, guide, repair, capacity, updates, instance = new Instance(), certificate, team, reacting, machinesMove, serverLogs, history, events, bundles, wifi, binders, meshcentral, tethers, accounts, groups, boxes, catalogue, rooms, machineList, features, apikeys, relayJoin, desks, annotations, ownership = null } = {}) {
     /* Its manifest carries the name of this Clavarium, or the one a device chose (instance.mjs). */
     const sendManifest = (response, url) => response.writeHead(200, { ...HEADERS, 'content-type': 'application/manifest+json' }).end(instance.manifest(new URL(url ?? '/', 'http://local').searchParams.get('name') ?? undefined));
     const sendFile = async (response, file) => {
@@ -275,8 +266,7 @@ function serve(port, conversations, resources, { gate = () => 'local', memberGat
         try { const notice = updates?.notice(); if (notice) response.setHeader('x-clavarium-update', notice); } catch { /* never in the way of an answer */ }
         /* The version that answers, to the page's own questions: a page loaded before an update starts again (app.js). */
         /* Not to a program at /api/ext/: what it may read, its key says (apikeys.mjs). */
-        if (platform?.version && ((pathname.startsWith('/api/') && !pathname.startsWith('/api/ext/')) || pathname.startsWith('/c/api/') || pathname.startsWith('/m/api/'))) response.setHeader('x-clavarium-version', platform.version);
-        /* The device door first, and apart: it never consults the gate. */
+        if (platform?.version && ((pathname.startsWith('/api/') && !pathname.startsWith('/api/ext/')) || pathname.startsWith('/c/api/'))) response.setHeader('x-clavarium-version', platform.version);
         /* An address that wakes a tool, called from outside by what its owner
            runs elsewhere: the address is the right. Nothing else is looked at,
            and nothing is said back but what happened. See wakeups.mjs. */
@@ -316,14 +306,14 @@ function serve(port, conversations, resources, { gate = () => 'local', memberGat
             await handleExternal(request, response, { keys: apikeys.keys, status: apikeys.status, chats: apikeys.chats, rooms: apikeys.rooms, boxes: apikeys.boxes, reminders: apikeys.reminders, binder: apikeys.binder, jobs: apikeys.jobs, diagnostics: apikeys.diagnostics, events, headers: HEADERS, originOk, version: platform?.version ?? null });
             return;
         }
-        if (door && pathname.startsWith('/c/')) {
-            if (await handleDoor(request, response, door)) return;
-            if (pathname === '/c/manifest.webmanifest' && request.method === 'GET') { sendManifest(response, request.url); return; }
-            const file = DEVICE_FILES[pathname];
-            if (!file || (request.method !== 'GET' && request.method !== 'HEAD')) { response.writeHead(404, HEADERS).end(); return; }
-            await sendFile(response, file);
-            return;
-        }
+        /* /c/ IS FOR MACHINES ONLY now (15-12: standalone devices removed): what is above -- a voice box, a home joining
+           the relay, an address that wakes a tool -- and the WebSockets of the boxes and the browser extension
+           (boxes.mjs, browsers.mjs). Nothing else there: no page, no file. */
+        if (pathname.startsWith('/c/')) { response.writeHead(404, HEADERS).end(); return; }
+        /* The members' older page (/m/) is gone: their page is the administrators' one, filtered (#431). Its API and
+           its terminal answer nothing; any other address of it (a bookmark, an installed app) goes to the page. */
+        if (pathname === '/m/api' || pathname.startsWith('/m/api/') || pathname === '/m/terminal') { response.writeHead(404, HEADERS).end(); return; }
+        if (pathname === '/m' || pathname.startsWith('/m/')) { response.writeHead(302, { ...HEADERS, location: '/' }).end(); return; }
         /* Before anything else, static files included: see gate.mjs. */
         const who = gate(request.headers);
         /* Looked at again once a body is read: one made a member or disabled meanwhile does nothing more (audit 8). */
@@ -345,7 +335,7 @@ function serve(port, conversations, resources, { gate = () => 'local', memberGat
                 if (!found) { refuse('This is for administrators.'); return; }
                 const o = team?.ownership;
                 const url = new URL(request.url, 'http://x');
-                const ctx = memberContext({ email: person.email, ownership: o, people: team?.people, resources, rooms, binders, tethers, query: url.searchParams });
+                const ctx = memberContext({ email: person.email, ownership: o, people: team?.people, resources, rooms, binders, tethers, talk, query: url.searchParams });
                 /* The one decision (ownership.mjs, decide), for every target. */
                 const check = (t) => Boolean(o?.decide(person.email, t.asset, t.letter, t));
                 let body;
@@ -370,21 +360,9 @@ function serve(port, conversations, resources, { gate = () => 'local', memberGat
                 response.writeHead(404, { ...HEADERS, 'content-type': 'application/json; charset=utf-8' }).end(JSON.stringify({ error: 'Not found.' }));
                 return;
             }
-            if (member !== undefined && door && personOf) {
-                /* Its older page's API: the same gate (access.mjs, doorTargets), before door.mjs answers. */
-                if (pathname.startsWith('/m/api/')) {
-                    const p = personOf(member); const url = new URL(request.url, 'http://x');
-                    const targets = doorTargets(request.method, pathname.slice('/m/api'.length), p.conversationOf(url.searchParams.get('c') ?? undefined));
-                    const passed = targets ? accessGate(targets, (t) => Boolean(team?.ownership?.decide(p.email, t.asset, t.letter))) : { ok: false, why: 'Not found.' };
-                    if (!passed.ok) { response.writeHead(targets ? 403 : 404, { ...HEADERS, 'content-type': 'application/json; charset=utf-8' }).end(JSON.stringify({ error: passed.why })); return; }
-                }
-                if (await handleDoor(request, response, { ...door, person: { ...personOf(member), still: () => memberGate(request.headers) === member } })) return;
-                if (pathname === '/m/manifest.webmanifest' && request.method === 'GET') { sendManifest(response, request.url); return; }
-                if (pathname === '/m/' && (request.method === 'GET' || request.method === 'HEAD')) { response.writeHead(200, { ...HEADERS, 'content-type': 'text/html; charset=utf-8' }).end(memberPage()); return; }
-                const file = MEMBER_FILES[pathname];
-                if (file && (request.method === 'GET' || request.method === 'HEAD')) { await sendFile(response, file); return; }
+            if (member !== undefined && personOf) {
                 /* THE ADMINISTRATORS' PAGE, FOR A MEMBER (#431 step 1): the same page and files, told it is a member's;
-                   its API filtered by the server (access.mjs). Its older page stays at /m/ for a while. */
+                   its API filtered by the server (access.mjs). */
                 if (pathname === '/' && (request.method === 'GET' || request.method === 'HEAD')) {
                     response.writeHead(200, { ...HEADERS, 'content-type': 'text/html; charset=utf-8' }).end(readFileSync(`${ROOT}web/index.html`, 'utf8').replace('<html lang="en">', '<html lang="en" data-role="member">'));
                     return;
@@ -459,7 +437,7 @@ export async function startHome({ port, host, dataDir, mntDir = dataDir, gitRese
     const team = operators.length ? new Operators({ host: runner(host), store: new Store(`${dataDir}/operators.json`), initial: operators }) : null;
     /* WHO IS WHAT (people.mjs, #419): the gate of everything there was admits ADMINISTRATORS only -- pages, API,
        terminals, the SSH console, all of it -- so a member is refused there by default; members come in through
-       their own door alone (/m/, memberGate). With no member, everybody who may sign in passes, as before. */
+       their own way alone (memberGate: the same page, its API filtered, access.mjs). With no member, everybody who may sign in passes, as before. */
     const people = team ? new People({ path: `${dataDir}/people.json`, install: operators, accounts: () => team.list(), leaving: () => team.leaving, tell: (title, body) => { try { void alerts?.tell?.({ title, body, url: '/?open=settings&at=operators' })?.catch?.(() => {}); } catch { /* said in the log */ } console.error(`people: ${title}: ${body}`); } }) : null;
     team?.useLastAdmin((email) => people.roleOf(email) === 'admin' && people.isLastAdmin(email));
     /* The list changed outside the page too: an account gone takes its role and what it was given with it (audit 6). */
@@ -498,6 +476,8 @@ export async function startHome({ port, host, dataDir, mntDir = dataDir, gitRese
     if (!all.jobs) all.jobs = jobs;
     /* Who may do what with what: ONE table, shared by everything below. */
     const grants = new Grants(new Store(`${dataDir}/grants.json`));
+    /* Standalone devices removed (15-12, devicesgone.mjs): their rights out of the table, once copied beside it. */
+    removeDevices(dataDir, grants);
     if (team) team.grants = grants;
     /* WHO OWNS WHAT, AND THE ONE DECISION (ownership.mjs, #431): an owner and an access group per asset, in one
        registry; may() for every type. Its types are declared below, once their stores are made. */
@@ -515,7 +495,7 @@ export async function startHome({ port, host, dataDir, mntDir = dataDir, gitRese
         if (!before && after?.name) ownership.created(`conversation:${after.name}`, after.createdAt, after.owner);
         else if (before?.name && !after) { ownership.gone(`conversation:${before.name}`, before.createdAt); try { boxes?.detachConversation?.(before.name); } catch { /* none yet */ } }
     };
-    /* A MEMBER, as the door sees it (door.mjs, #419): what the table gives `person:<email>`, conversations only. */
+    /* A MEMBER, as the server sees it (#419): what the table gives `person:<email>`, conversations only. */
     const personOf = team ? (given) => {
         const email = String(given).trim().toLowerCase();
         const subject = `person:${email}`;
@@ -605,20 +585,12 @@ export async function startHome({ port, host, dataDir, mntDir = dataDir, gitRese
     /* Its backup taking over, and the main one back: said once each, in What happened. */
     const voice = new Dictation({ file: new JsonFile(`${dataDir}/dictation.json`, {}), env, secret: (name) => secrets.reveal(name), expired: (name) => secrets.isExpired(name),
         names: () => secrets.list().map((s) => s.name), notice: (text) => { console.log(text); events.add({ kind: 'server', text }); } });
-    /* Read here already: a device paired before a conversation was shared in
-       two parts keeps the chat it reached then (see devices.mjs). */
     const talkStore = new Store(`${dataDir}/talk.json`);
-    const devices = new Devices(new Store(`${dataDir}/devices.json`), undefined, grants, { chatWas: (name) => talkStore.get(name)?.on === true });
-    /* What a paired device may: the one decision (CONVENTIONS.md "Access: ONE check"). */
-    devices.decide = (subject, asset, letter) => ownership.decide(subject, asset, letter);
     const sharing = {
-        devices,
-        /* Where a pairing address points: the declared public address, or in
+        /* Where an address given out points (a sign-in's return): the declared public address, or in
            development the address the operator is using right now. */
         origin: (headers) => (publicOrigin ? new URL(publicOrigin).origin : `http://${headers.host}`),
-        qr: (text) => QRCode.toString(text, { type: 'svg', margin: 1, errorCorrectionLevel: 'M' }),
     };
-    const door = { devices, conversations: all, resources: folders, shortcuts, voice, originOk, headers: HEADERS, secure: Boolean(publicOrigin?.startsWith('https:')), repair: (name) => repairTerminal(name) };
     const secrets = new Secrets({ store: new Store(`${dataDir}/secrets.json`), vault, vms, grants });
     /* A secret renamed: what names it follows (the key of dictation). `voice` is made below. */
     secrets.renamed = (from, to) => voice.secretRenamed(from, to);
@@ -889,11 +861,6 @@ export async function startHome({ port, host, dataDir, mntDir = dataDir, gitRese
         event: (name, line) => talk.event(name, line) });
     const stopSigninHelp = signinHelp.start();
     all.signinHelp = signinHelp;
-    door.signinCode = (name, code) => signinHelp.enterCode(name, code);
-    /* A device given a conversation that talks through the app talks there too. */
-    door.talk = talk;
-    /* A mail cited by its reference, opened on a device that may read its mailbox (mailref.mjs). */
-    door.tethers = tethers; door.mailboxes = mailboxes;
     /* AFTER AN UPDATE, the machines that run get the new tools at once (parley, docket: they serve from
        their next command); a tool started with older launchers is told, in its chat, that a restart
        gives it the rest (its hooks, its MCP servers: read only when it starts). Nothing is restarted. */
@@ -1011,7 +978,7 @@ export async function startHome({ port, host, dataDir, mntDir = dataDir, gitRese
     /* Settings, Updates: what the updater (deploy/updater.mjs, as root) wrote, and how to ask it. */
     const updates = new Updates({ host: asHost, version: platform.version, store: new Store(`${dataDir}/updates.json`), alerts, ...(updateState ? { stateFile: updateState } : {}), ...(updateConf ? { confFile: updateConf } : {}) });
     const stopUpdates = updates.watch();
-    const setup = new Setup({ store: new Store(`${dataDir}/flows.json`), version: platform.version, conversations: all, resources: folders, secrets, devices, shortcuts, wakeups, answerer, talk, gitKeeper, gitAccess, mailboxes, signin, network, guide, tethers, groups, ...(setupPollMs ? { pollMs: setupPollMs } : {}) });
+    const setup = new Setup({ store: new Store(`${dataDir}/flows.json`), version: platform.version, conversations: all, resources: folders, secrets, shortcuts, wakeups, answerer, talk, gitKeeper, gitAccess, mailboxes, signin, network, guide, tethers, groups, ...(setupPollMs ? { pollMs: setupPollMs } : {}) });
     /* This server's disk and memory, and the reserve no machine may eat into: see capacity.mjs. */
     const capacity = new Capacity({ run: asHost, store: new Store(`${dataDir}/server.json`), conversations: all, shelf, ...(serverRoomMs === undefined ? {} : { roomMs: serverRoomMs }),
         /* Under the reserve: the machine that takes the most put to sleep, the owner told, and its chat. */
@@ -1023,7 +990,7 @@ export async function startHome({ port, host, dataDir, mntDir = dataDir, gitRese
         say: (name, text) => { try { talk.event(name, { kind: 'machine-problem', text, tone: 'warn', topic: 'Machine' }); } catch { /* its chat may be off */ } } });
     all.room = (ask) => capacity.check(ask);
     /* A COPY (conversations.copy): its work folder from its original's, host side -- what is its alone left out
-       (its reminders, its pending asks to the keepers, its devices, its chat's live files) -- then the same accesses. */
+       (its reminders, its pending asks to the keepers, its chat's live files) -- then the same accesses. */
     all.copyWork = (from, to, onProgress) => copyWorkFolder(folders.workFolder(from), folders.workFolder(to), onProgress);
     /* Where a conversation's work folder is on this side: a copy reads its tool's memory through it (14-11). */
     all.workFolder = (name) => folders.workFolder(name);
@@ -1242,7 +1209,7 @@ export async function startHome({ port, host, dataDir, mntDir = dataDir, gitRese
         answerer: answererConfig(env)?.models.length ?? 0, updates: updates.about(), team: team ? team.list().length : null,
         screen: await quick(screenNow(), 1500, null), catalogue: await quick(catalogue.providers().catch(() => []), 1500, []),
     }) });
-    const { server, listening } = serve(port, all, folders, { gate, memberGate, personOf, originOk, shortcuts, voice, sharing, door, secrets, network, signin, mailboxes, gitReview, platform, answerer, wakeups, alerts, talk, gitAccess, gitKeeper, shelf, health, setup, guide, capacity, updates, instance, certificate, team, reacting, machinesMove, serverLogs, history, events, wifi, binders, meshcentral, tethers, accounts, groups, boxes, catalogue, rooms, machineList, features, annotations, ownership, desks: new Desks({ file: new JsonFile(`${dataDir}/desktops.json`, {}) }), apikeys, relayJoin: host.length ? new RelayJoin({ host: asHost }) : null, bundles: new Bundles({ dir: `${dataDir}/imports`, folder: (name) => folders.folder(name) }), repair: (name) => repairTerminal(name) });
+    const { server, listening } = serve(port, all, folders, { gate, memberGate, personOf, originOk, shortcuts, voice, sharing, secrets, network, signin, mailboxes, gitReview, platform, answerer, wakeups, alerts, talk, gitAccess, gitKeeper, shelf, health, setup, guide, capacity, updates, instance, certificate, team, reacting, machinesMove, serverLogs, history, events, wifi, binders, meshcentral, tethers, accounts, groups, boxes, catalogue, rooms, machineList, features, annotations, ownership, desks: new Desks({ file: new JsonFile(`${dataDir}/desktops.json`, {}) }), apikeys, relayJoin: host.length ? new RelayJoin({ host: asHost }) : null, bundles: new Bundles({ dir: `${dataDir}/imports`, folder: (name) => folders.folder(name) }), repair: (name) => repairTerminal(name) });
     server.on('close', () => { closing = true; stopBinders(); stopTethers(); clearInterval(historyTimer); clearInterval(secretsTimer); clearInterval(trimTimer); history.save(); stopVmWatch(); stopShelf(); stopHealth(); stopNetworkWatch(); stopUpdates(); stopWatch(); clearInterval(mailTimer); clearInterval(restartTimer); clearInterval(expiryTimer); clearInterval(answerTimer); clearInterval(wakeTimer); clearInterval(docketTimer); clearInterval(stopSigninHelp); dockets.stop(); clearInterval(gitTimer); talk.stop(); });
     let closing = false;
     boxes.attach(server, WebSocketServer);
@@ -1279,8 +1246,6 @@ export async function startHome({ port, host, dataDir, mntDir = dataDir, gitRese
         onLeft: (name) => all.left(name),
         onEnded: (name) => all.ended(name),
         gate, originOk,
-        /* Only a pairing given that conversation's terminal opens it. */
-        deviceName: (headers, pairing, wanted) => deviceTerminal(devices, headers, pairing, wanted),
         /* A member: a conversation whose terminal it was given, by name only (#419). */
         memberName: (headers, wanted) => { const m = memberGate(headers); if (m === undefined || !personOf) return undefined; const p = personOf(m); return accessGate([{ asset: `conversation:${wanted}`, letter: 'x' }], (t) => Boolean(team?.ownership?.decide(p.email, t.asset, t.letter))).ok ? wanted : undefined; },
     });
@@ -1291,9 +1256,7 @@ export async function startHome({ port, host, dataDir, mntDir = dataDir, gitRese
     /* A role or a person's right changed: the terminals it held and lost go at once (#419). */
     people?.useChanged?.(() => { bridge.recheck(); consoles?.recheck?.(); });
     all.drop = (name) => bridge.drop(name);
-    /* What a device was given changes: a terminal it holds and lost goes at once. */
-    devices.changed = () => bridge.recheck();
-    /* And a session that ends by itself (its hours are up): seen within a minute. */
+    /* And a right that ends by itself: seen within a minute. */
     const rechecking = setInterval(() => bridge.recheck(), 60_000); rechecking.unref?.();
     /* A TERMINAL THAT DOES NOT COME, though its machine runs (asked by the
        page once it has waited): repaired (conversations.mjs), then opened

@@ -60,21 +60,19 @@ process.exit(0);
 test('a new one counts its machine and its whole work folder; past the room it keeps working, grows nothing, said', async (t) => {
     const b = await bench(t);
     assert.equal((await b.as(OWNER, `/api/operators/${encodeURIComponent(KID)}/quota`, { mb: 4096, diskGb: 20, cpus: 2 })).status, 200);
-    const tools = (await b.as(KID, '/m/api/tools')).body;
-    assert.equal(tools.workGb, 10, 'the size every new kept work folder takes');
-    const made = await b.as(KID, '/m/api/conversations', { title: 'Homework', tool: 'shell', memoryMb: 1024 });
+    /* Its room as the administrators read it (Accounts): what it uses, what it is past. */
+    const room = async () => (await b.as(OWNER, '/api/operators')).body.operators.find((o) => o.email === KID);
+    const made = await b.as(KID, '/api/conversations', { title: 'Homework', tool: 'shell', memoryMb: 1024 });
     assert.equal(made.status, 201, JSON.stringify(made.body));
     const { name } = made.body;
     await b.settled();
-    assert.deepEqual((await b.as(KID, `/m/api/me?c=${name}`)).body.used, { mb: 1024, diskGb: 18, cpus: 1 });
+    assert.deepEqual((await room()).used, { mb: 1024, diskGb: 18, cpus: 1 }, 'its machine 8 GB and its whole work folder 10 GB');
     /* A second: 18 more GB do not fit in the 2 left. */
-    const second = await b.as(KID, '/m/api/conversations', { title: 'More', tool: 'shell', memoryMb: 1024 });
+    const second = await b.as(KID, '/api/conversations', { title: 'More', tool: 'shell', memoryMb: 1024 });
     assert.equal(second.status, 409); assert.match(second.body.error, /Not enough disk left/);
     /* Its room lowered under what it has: still there, still its own, said to it and to the administrator. */
     assert.equal((await b.as(OWNER, `/api/operators/${encodeURIComponent(KID)}/quota`, { mb: 4096, diskGb: 10, cpus: 2 })).status, 200);
-    const me = (await b.as(KID, `/m/api/me?c=${name}`)).body;
-    assert.ok(me.conversations.includes(name));
-    assert.deepEqual(me.over, [{ k: 'diskGb', what: 'disk', unit: 'GB', used: 18, of: 10 }]);
+    assert.ok((await b.as(KID, '/api/conversations')).body.some((c) => c.name === name));
     const ops = (await b.as(OWNER, '/api/operators')).body.operators.find((o) => o.email === KID);
     assert.deepEqual(ops.used, { mb: 1024, diskGb: 18, cpus: 1 });
     assert.deepEqual(ops.over, [{ k: 'diskGb', what: 'disk', unit: 'GB', used: 18, of: 10 }]);
@@ -83,13 +81,13 @@ test('a new one counts its machine and its whole work folder; past the room it k
     assert.equal(grow.status, 409); assert.match(grow.body.error, /past your room: 18 GB of disk used of your 10 GB/);
     const mem = await b.as(KID, `/api/conversations/${name}/machine`, { memoryMb: 2048 });
     assert.equal(mem.status, 409); assert.match(mem.body.error, /past your room/);
-    assert.equal((await b.as(KID, '/m/api/conversations', { title: 'Third', tool: 'shell' })).status, 409);
+    assert.equal((await b.as(KID, '/api/conversations', { title: 'Third', tool: 'shell' })).status, 409);
     /* Smaller: always (its work folder, with its machine stopped). */
     writeFileSync(join(b.dir, 'stopped'), '');
     const smaller = await b.as(KID, `/api/conversations/${name}/work-size`, { sizeMb: 2048 });
     assert.equal(smaller.status, 200, JSON.stringify(smaller.body));
-    assert.deepEqual((await b.as(KID, `/m/api/me?c=${name}`)).body.used, { mb: 1024, diskGb: 10, cpus: 1 });
-    assert.deepEqual((await b.as(KID, `/m/api/me?c=${name}`)).body.over, []);
+    assert.deepEqual((await room()).used, { mb: 1024, diskGb: 10, cpus: 1 });
+    assert.deepEqual((await room()).over, []);
     assert.equal(JSON.parse(readFileSync(join(b.dir, 'conversations.json'), 'utf8')).find((c) => c.name === name).workMb, 2048);
 });
 

@@ -4,8 +4,7 @@ import { mkdtempSync, rmSync, readFileSync, writeFileSync, existsSync } from 'no
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ApiKeys, statusOf, handleExternal, threadOf, KEY_PREFIX, RATE_PER_MIN, DEFAULT_DAYS, READ_MAX } from '../server/apikeys.mjs';
-import { Grants, MemoryStore, apiKeySubject, pairingSubject } from '../server/grants.mjs';
-import { Devices } from '../server/devices.mjs';
+import { Grants, MemoryStore, apiKeySubject } from '../server/grants.mjs';
 import { Store } from '../server/store.mjs';
 import { startHome } from '../server/main.mjs';
 import { withExtRoute, ensureProxySettings, EXT_ROUTE } from '../deploy/updater.mjs';
@@ -109,21 +108,19 @@ test('a key is limited to its calls a minute: then 429, and again after the minu
     assert.equal(codes.filter((c) => c === 401).length, 60); assert.equal(codes.at(-1), 429);
 });
 
-test('rights: a key is given the status and conversations\' chats; a device never the status; a key never a secret, a folder or a terminal', () => {
+test('rights: a key is given the status and conversations\' chats; a former device\'s pairing nothing; a key never a secret, a folder or a terminal', () => {
     const grants = new Grants(new MemoryStore());
     const key = apiKeySubject('11111111-2222-4333-8444-555555555555');
-    const device = pairingSubject('11111111-2222-4333-8444-666666666666');
+    const device = 'pairing:11111111-2222-4333-8444-666666666666';
     assert.equal(grants.give(key, 'server:status', 'r'), 'r');
     assert.equal(grants.give(key, 'conversation:alpha', 'r'), 'r');
     assert.equal(grants.give(key, 'conversation:alpha', 'w'), 'rw');
     for (const rights of ['x', 'rwx']) assert.throws(() => grants.give(key, 'conversation:alpha', rights), /never uses its terminal/, rights);
     for (const asset of ['secret:MODEL_KEY', 'folder:reports', 'git:code', 'mailbox:home']) assert.throws(() => grants.give(key, asset, 'r'), /API key|secret|conversation/, asset);
-    assert.throws(() => grants.give(device, 'server:status', 'r'), /API key/);
+    assert.throws(() => grants.give(device, 'server:status', 'r'), /Not somebody a right can be given to/);
     assert.throws(() => grants.give('conversation:alpha', 'server:status', 'r'), /API key/);
     assert.throws(() => grants.give(key, 'server:status', 'w'), /rights/);
     assert.throws(() => grants.give(key, 'server:anything', 'r'), /Not an asset/);
-    const devices = new Devices(new MemoryStore(), undefined, grants);
-    assert.throws(() => devices.share([{ asset: 'server:status', rights: 'r' }]), /API key, not to a device/);
 });
 
 test('the status says the state and never what a conversation says: no message, no secret, no file', async () => {
@@ -306,7 +303,7 @@ test('a conversation is given one by one, to read or to talk; never "all"; one t
     assert.deepEqual(k2.setConversation(key.id, 'beta', null).conversations, [{ name: 'alpha', level: 'talk' }]);
     assert.equal(statusOfError(() => k2.setConversation(key.id, 'gamma', 'read')), 404);
     assert.equal(statusOfError(() => k2.setConversation('11111111-2222-4333-8444-555555555555', 'alpha', 'read')), 404);
-    /* A conversation archived takes its lines with it (devices.forget -> grants.forgetAsset). */
+    /* A conversation archived takes its lines with it (grants.forgetAsset). */
     grants.forgetAsset('conversation:alpha');
     assert.deepEqual(k2.get(key.id).conversations, []);
     assert.ok(keys);

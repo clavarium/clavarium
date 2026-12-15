@@ -307,16 +307,6 @@
             </div>
           </div>
         </details>
-        <details class="chapter" id="chapter-sharing" data-chapter="sharing">
-          <summary><span class="chapter-title" data-said="set-ch-sharing">Sharing</span><span class="chapter-about">On another device.</span></summary>
-          <div class="chapter-body">
-            <p class="hint">Its terminal, its chat, or both, on a phone or a tablet.</p>
-            <div id="share-here"></div>
-            <p id="share-here-none" class="hint" hidden>No device has it.</p>
-            <div class="row"><button type="button" id="share" hidden>Pair a new device...</button></div>
-            <div class="row to-access"><button type="button" id="access-devices-here">Share with a device</button><span class="hint">Every device, in Access.</span></div>
-          </div>
-        </details>
         </section>
         <section class="settings-group" id="panel-group-chat" data-group="chat" role="tabpanel" aria-label="Chat &amp; voice">
         <details class="chapter" id="chapter-chat" data-chapter="chat">
@@ -451,9 +441,8 @@
         </section>
         </div>
       </div>
-      <!-- ACCESS: who gets what, in one page with three tabs. The map (and
-           its flows), the devices and what each was given, the assets kept
-           here. Export and Import stay in its header, whatever the tab. A
+      <!-- ACCESS: who gets what. The map (and its flows), and the voice
+           boxes. Export and Import stay in its header, whatever the tab. A
            conversation opens it filtered on itself: a badge takes that away. -->
       <!-- SETTINGS: the platform, and this device. -->
       <!-- ASSETS (H): everything kept on this server, by kind; one opened on the
@@ -642,8 +631,7 @@
               <div id="ab-owners" class="ab-owners" role="group" aria-label="Owner"></div>
               <button type="button" id="ab-only" class="ab-chip ab-only" aria-pressed="false" hidden><span data-said="set-ab-only">Only the linked</span> <small id="ab-only-n" class="ab-only-n"></small></button>
               <span class="ab-sp"></span>
-              <button type="button" id="map-all-devices" class="as-link ab-admin">Devices and voice boxes</button>
-              <button type="button" id="map-new-device" class="ab-admin" data-said="set-ab-new-device-plus">+ New device</button>
+              <button type="button" id="map-boxes" class="as-link ab-admin" data-said="set-ab-boxes">Voice boxes</button>
             </div>
             <p id="ab-error" class="error" role="alert" hidden></p>
             <p id="ab-said" class="ab-said" aria-live="polite"></p>
@@ -655,7 +643,7 @@
             <div class="ab-main">
               <div id="ab-board" class="ab-board">
                 <svg id="ab-wires" class="ab-wires" aria-hidden="true"></svg>
-                <section class="ab-col" data-col="people" aria-labelledby="ab-h-people"><h3 id="ab-h-people" class="ab-colh"><span data-said="set-ab-col-people">People</span><button type="button" class="ab-add ab-admin" data-add="device" aria-label="New device" title="New device" data-said-label="set-ab-new-device">+</button></h3><button type="button" class="ab-more ab-more-up" hidden></button><div id="ab-people" class="ab-list"></div><button type="button" class="ab-more ab-more-down" hidden></button></section>
+                <section class="ab-col" data-col="people" aria-labelledby="ab-h-people"><h3 id="ab-h-people" class="ab-colh"><span data-said="set-ab-col-people">People</span></h3><button type="button" class="ab-more ab-more-up" hidden></button><div id="ab-people" class="ab-list"></div><button type="button" class="ab-more ab-more-down" hidden></button></section>
                 <section class="ab-col ab-shown" data-col="convs" aria-labelledby="ab-h-convs"><h3 id="ab-h-convs" class="ab-colh"><span data-said="set-ab-col-convs">Conversations</span><span id="ab-n-convs" class="ab-count"></span><button type="button" class="ab-add ab-admin" data-add="conversation" aria-label="New conversation" title="New conversation" data-said-label="set-ab-new-conv">+</button></h3><button type="button" class="ab-more ab-more-up" hidden></button><div id="ab-convs" class="ab-list"></div><button type="button" class="ab-more ab-more-down" hidden></button></section>
                 <section class="ab-col" data-col="assets" aria-labelledby="ab-h-assets"><h3 id="ab-h-assets" class="ab-colh"><span data-said="set-ab-col-assets">Assets</span><span id="ab-n-assets" class="ab-count"></span><button type="button" class="ab-add ab-admin" data-add="asset" aria-label="New asset" title="New asset" data-said-label="set-ab-new-asset">+</button></h3><button type="button" class="ab-more ab-more-up" hidden></button><div id="ab-assets" class="ab-list"></div><button type="button" class="ab-more ab-more-down" hidden></button></section>
               </div>
@@ -675,19 +663,17 @@
               <span class="hint lk-show">Show</span>
               <button type="button" role="tab" data-view="all">Everything</button>
               <button type="button" role="tab" data-view="convs">Conversations</button>
-              <button type="button" role="tab" data-view="devices">Devices</button>
             </div>
             <label class="lk-switch"><input type="checkbox" id="links-all"> All links at once</label>
             
             <button type="button" id="map-voice-boxes" class="as-link">Voice boxes</button>
             
           </div>
-        <!-- THE MAP (once "Who gets what"): every device, conversation and asset, and the rights between them (links.js). -->
+        <!-- THE MAP (once "Who gets what"): every conversation and asset, and the rights between them (links.js). -->
         <div id="links" class="pane">
           <div id="links-legend" class="lk-legend"></div>
           <!-- The column filters, kept out of the board's zoom so a crowded map does not shrink them (links.js). -->
           <div id="links-filters" class="lk-filters">
-            <label class="lk-filter"><span>Devices</span><input type="search" class="lk-find" data-k="device" placeholder="Filter&hellip;" aria-label="Filter devices"></label>
             <label class="lk-filter"><span>Conversations</span><input type="search" class="lk-find" data-k="conversation" placeholder="Filter&hellip;" aria-label="Filter conversations"></label>
             <label class="lk-filter"><span data-said="set-lk-assets">Assets</span><input type="search" class="lk-find" data-k="asset" placeholder="Filter&hellip;" aria-label="Filter assets"></label>
           </div>
@@ -707,56 +693,12 @@
           <div id="flows-all"></div>
         </div>
         </div>
-      <div id="sharing" class="pane" hidden>
-        <div class="panel-top" id="sharing-top" hidden><b id="sharing-title">Share</b><button type="button" id="sharing-close" class="as-link">&lsaquo; Access</button></div>
-        <!-- Choosing what a device gets: a basket you add to. -->
-        <div id="share-compose">
-          <b>Who is it for?</b>
-          <div id="share-who" class="parley-seg parley-seg-wrap kit-seg" role="radiogroup" aria-label="Who is it for"></div>
-          <div id="share-name-row">
-            <input id="sharing-label" maxlength="40" placeholder="A name you will recognise: Dad's tablet" autocomplete="off" aria-label="Name of the new device">
-            <div id="share-suggest" class="pick-row"></div>
-          </div>
-          <div class="share-cols">
-            <div class="share-col">
-              <b id="share-basket-title">It will get</b>
-              <div id="share-basket"></div>
-              <p id="share-basket-empty" class="hint">Nothing yet. Add something.</p>
-            </div>
-            <div class="share-col">
-              <b>Add something</b>
-              <input id="share-search" placeholder="Search" autocomplete="off" aria-label="Search what can be added" hidden>
-              <div id="share-filters" class="parley-seg parley-seg-wrap kit-seg" role="group" aria-label="Kind of thing"></div>
-              <div id="share-add"></div>
-            </div>
-          </div>
-          <div class="share-foot">
-            <p id="sharing-summary"></p>
-            <button type="button" id="sharing-new" class="primary">Show a code</button>
-          </div>
-          <p id="sharing-error" class="error" role="alert" hidden></p>
-        </div>
-        <!-- The code, and whether it was used. -->
-        <div id="share-code" hidden>
-          <img id="sharing-qr" alt="Pairing code to scan">
-          <p id="sharing-link" class="hint link"></p>
-          <div class="row"><button type="button" id="sharing-copy">Copy the link</button><span id="sharing-status" class="hint" role="status"></span></div>
-          <p id="share-waiting" role="status"></p>
-          <div class="row"><button type="button" id="share-done" class="primary" hidden>Done</button><button type="button" id="share-cancel">Cancel this code</button></div>
-        </div>
-        <!-- Who has what. -->
-        <div id="share-manage" hidden>
-          <div class="panel-top"><b>All devices</b><button type="button" id="share-manage-close" class="as-link">&lsaquo; Access</button></div>
-          <div class="row">
-            <div class="parley-seg kit-seg" id="share-by" role="group" aria-label="How it is listed"><button type="button" id="share-by-device" data-by="device" aria-pressed="true">By device</button><button type="button" id="share-by-thing" data-by="thing" aria-pressed="false">By thing</button></div>
-            <span class="sp"></span><button type="button" id="share-new-device" class="primary">+ New device</button>
-          </div>
-          <div id="sharing-devices"></div>
-          <p id="sharing-none" class="hint" hidden>Nothing is shared with any device.</p>
-          <div id="share-things" hidden></div>
-          <!-- Voice boxes: a speaker in a room, bound to one conversation (boxes.mjs). -->
+      <!-- VOICE BOXES (boxes.mjs): a speaker in a room, bound to one conversation. Access › Voice boxes. -->
+      <div id="voice-boxes" class="pane" hidden>
+        <div id="boxes-page">
+          <div class="panel-top"><b data-said="set-ab-boxes">Voice boxes</b><button type="button" id="boxes-close" class="as-link">&lsaquo; Access</button></div>
           <section id="boxes" aria-label="Voice boxes">
-            <div class="row"><b>Voice boxes</b><span class="sp"></span><button type="button" id="box-new" class="primary">+ Voice box</button></div>
+            <div class="row"><span class="sp"></span><button type="button" id="box-new" class="primary">+ Voice box</button></div>
             <!-- "+ Voice box": the New asset box (kit.js NewAsset), its kind a voice box. -->
             <div id="box-newasset" class="card" hidden></div>
             <!-- THE VOICE BOX'S FORM, a kind of New asset (05-11, step 4): where it speaks, plug it, pair it. Moved
@@ -1266,7 +1208,7 @@
           </div>
         </details>
         <!-- API KEYS (server/apikeys.mjs): what a program or an AI elsewhere may read, by a key; its secret
-             shown once. Administrators only: never on a device (app.js, paintApiKeys). -->
+             shown once. Administrators only (app.js, paintApiKeys). -->
         <details class="chapter" id="settings-ch-apikeys" data-chapter="s-apikeys" hidden>
           <summary><span class="chapter-title" data-said="set-ch-s-apikeys">API keys</span><span class="chapter-about" id="apikeys-about">For a program or an AI.</span></summary>
           <div class="chapter-body">
@@ -1457,7 +1399,7 @@
           <div class="chapter-body">
           <div class="row events-pick">
             <label>Show <select id="events-kind" class="pill">
-              <option value="">everything</option><option value="conversation">conversations</option><option value="machine">machines</option><option value="access">access and devices</option><option value="asset">folders, repositories, secrets</option><option value="update">updates</option><option value="server">this server</option><option value="sign-in">sign-ins and administrators</option>
+              <option value="">everything</option><option value="conversation">conversations</option><option value="machine">machines</option><option value="access">access</option><option value="asset">folders, repositories, secrets</option><option value="update">updates</option><option value="server">this server</option><option value="sign-in">sign-ins and administrators</option>
             </select></label>
             <input type="search" id="events-q" placeholder="Search" aria-label="Search what happened" maxlength="60" autocomplete="off">
             <button type="button" id="events-copy">Copy all</button>
@@ -1557,7 +1499,7 @@
         <details class="chapter" id="settings-ch-backup" data-chapter="s-backup">
           <summary><span class="chapter-title" data-said="set-ch-s-backup">Backup</span><span class="chapter-about">Export, import, full backup.</span></summary>
           <div class="chapter-body">
-        <div class="set-row"><div class="set-what"><span>Export or import a setup</span><small id="export-note">Conversations, assets, devices, links. Secrets: names only</small></div><div class="set-control"><button type="button" id="flows-with-files" data-switch data-inline title="The files of the folders too, in a .tar.gz: to move a flow to another Clavarium with what it holds">With the folders' files</button></div></div>
+        <div class="set-row"><div class="set-what"><span>Export or import a setup</span><small id="export-note">Conversations, assets, links. Secrets: names only</small></div><div class="set-control"><button type="button" id="flows-with-files" data-switch data-inline title="The files of the folders too, in a .tar.gz: to move a flow to another Clavarium with what it holds">With the folders' files</button></div></div>
         <div class="action-row"><span id="flows-said" class="hint" role="status"></span><span class="row access-files"><button type="button" id="flows-import" title="A setup from a file: shown whole before anything is made">Import...</button><button type="button" id="flows-export" title="Everything here, to a file: conversations, assets, devices, links; never a secret's value">Export</button><input type="file" id="flows-file" accept=".json,application/json,.gz,.tgz,application/gzip" hidden></span></div>
         <div class="set-row"><div class="set-what"><span>Full backup</span><small>By a command, on the server</small><small class="tip" hidden><code>sudo deploy/backup.sh --to /a/folder</code> (the archive, and the vault's key apart)</small></div></div>
           </div>
@@ -1672,7 +1614,6 @@
       <input id="cm-copy-title" maxlength="60">
       <ul class="cm-goes"><li data-said="set-cm-goes-work">Its work folder</li><li data-said="set-cm-goes-memory">Its AI's memory</li><li data-said="set-cm-goes-access">Its accesses</li></ul>
       <label class="cm-tick"><input type="checkbox" id="cm-reminders"> <span data-said="set-cm-reminders">Its reminders and wake-ups too</span></label>
-      <p class="cm-not" data-said="set-cm-not-devices">Not its devices</p>
       <p class="cm-box" data-said="set-cm-untouched">This one: untouched (woken or started to read it, then put back as it was)</p>
       <p class="cm-box" data-said="set-cm-stay">You stay here · « Open it » when it is ready</p>
     </div>

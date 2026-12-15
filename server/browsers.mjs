@@ -4,7 +4,7 @@
  * other tab before anything is sent, and the extension refuses it again on its side.
  *
  * THE EXTENSION CONNECTS OUT, to BROWSER_PATH on this server's public address (wss://), under /c/: the front lets /c/
- * through without the web sign-in (deploy/install.sh, skip_auth_routes), as it does for paired devices and voice boxes.
+ * through without the web sign-in (deploy/install.sh, skip_auth_routes), as it does for voice boxes.
  * The extension cannot sign in; its right is the token it was handed when it was paired, and nothing else.
  *
  * PAIRING BY A CONFIGURATION (Tether 0.1.0-next.59), the way a person copies once: Assets › New › Browser shows one line,

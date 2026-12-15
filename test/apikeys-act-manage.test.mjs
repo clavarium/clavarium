@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ApiKeys, handleExternal, handleApiKeys, TOOLS } from '../server/apikeys.mjs';
-import { Grants, MemoryStore, apiKeySubject, pairingSubject } from '../server/grants.mjs';
+import { Grants, MemoryStore, apiKeySubject } from '../server/grants.mjs';
 import { Rooms } from '../server/rooms.mjs';
 import { Boxes } from '../server/boxes.mjs';
 import { Store, JsonFile } from '../server/store.mjs';
@@ -70,7 +70,8 @@ test('a conversation at "act": Talk, and woken, put to sleep, its turn stopped; 
     assert.equal(keys.setConversation(key.id, 'compta', 'act').conversations.find((c) => c.name === 'compta').level, 'act');
     assert.equal(keys.setConversation(key.id, 'compta', 'read').conversations.find((c) => c.name === 'compta').level, 'read');
     assert.equal(statusOfError(() => keys.setConversation(key.id, 'compta', 'manage')), 400);
-    assert.throws(() => grants.give(pairingSubject('11111111-2222-4333-8444-666666666666'), 'conversation:hugo', 'm'), /API key only/);
+    /* A paired device is no subject any more (15-12: standalone devices removed). */
+    assert.throws(() => grants.give('pairing:11111111-2222-4333-8444-666666666666', 'conversation:hugo', 'm'), /Not somebody a right can be given to/);
     for (const level of ['read', 'talk', 'act']) assert.equal(keys.mayConversation(key.id, 'hugo', level), 'act', level);
     assert.equal(statusOfError(() => keys.mayConversation(key.id, 'compta', 'act')), 403);
 });

@@ -63,8 +63,8 @@
  *   Its chat must be on (a docket is there only then).
  *
  * THE SECRET IS SHOWN ONCE. It is made here (32 random bytes, "clv_" before
- * them), given back by `create` and never again: only its sha256 is kept, as
- * a pairing's session is (devices.mjs). A 256-bit random secret needs no salt
+ * them), given back by `create` and never again: only its sha256 is kept.
+ * A 256-bit random secret needs no salt
  * nor slow hash: nobody guesses it, and a copy of the store opens nothing.
  * Compared in constant time, with every key looked at.
  *

@@ -5,9 +5,9 @@
  *
  *      subject            asset              rights
  *      conversation:a     folder:reports     rw      (what used to be "attached, write")
- *      pairing:<id>       conversation:a     x       (what used to be "shared by a code")
- *      pairing:<id>       conversation:b     rw      (its chat only: no terminal)
- *      pairing:<id>       folder:reports     r
+ *      person:<email>     conversation:a     x       (a member given its terminal)
+ *      person:<email>     conversation:b     rw      (its chat only: no terminal)
+ *      group:<name>       folder:reports     r
  *      conversation:a     secret:MODEL_KEY   x
  *
  * Three rights, as on a file -- read, write, use -- and each type takes only
@@ -26,15 +26,16 @@
  * And a fourth letter, for an API key only (07-11): "m", to act on or manage
  * what it was given -- a conversation woken, put to sleep, its turn stopped;
  * a room renamed, its members and its host changed, removed. "m" brings "rw"
- * with it (it is Talk and more), and is never given to a device or a
+ * with it (it is Talk and more), and is never given to a person or a
  * conversation.
  *
- * Three kinds of subject: a CONVERSATION (what is attached to it reaches its
- * machine), a PAIRING (what a device was given by a code) and an API KEY
- * (what a program elsewhere may ask with it: apikeys.mjs). The owner is not
+ * Its subjects: a CONVERSATION (what is attached to it reaches its machine),
+ * a PERSON or a GROUP of people (#419, #431) and an API KEY (what a program
+ * elsewhere may ask with it: apikeys.mjs). (A PAIRING, a phone given things
+ * by a code with no account, was one until 15-12: see devicesgone.mjs.) The owner is not
  * in the table: the owner may do everything, always.
  *
- * An API key is not a device and not a conversation: it is given only what
+ * An API key is not a person and not a conversation: it is given only what
  * its scopes name -- "server:status" (read), "server:jobs" (read its jobs and their logs), "server:diagnostics"
  * (read the server's load, measure what holds it, read its logs, masked), "server:rooms"
  * (make rooms), and conversations one by one,
@@ -50,33 +51,29 @@
  * Groups of people are subjects too ("group:<name>", #431); an asset's OWNER and
  * ACCESS GROUP are kept in ownership.mjs, which also holds the one decision,
  * may(): the owner is never a line here. Rights only add: no deny line.
- * No inheritance. One rule sits on top, in the door: whoever was
- * given a conversation, its terminal or its chat, sees the files of that
- * conversation -- where its tool works, and what is attached to it (a file
- * the tool shows in its chat is opened from there).
+ * No inheritance.
  */
 /* A CONVERSATION IS SHARED IN TWO PARTS, its terminal and its chat (where
- * it talks through the app, see talk.mjs), chosen one by one: a father given
+ * it talks through the app, see talk.mjs), chosen one by one: a member given
  * the chat and not the terminal. The two parts are letters of the same line,
  * not a second store beside this table: "x" was already "use its terminal",
  * and a chat is read and written like a file -- "r", "w". One line per
- * device and conversation stays the whole truth of what it may do there,
+ * person and conversation stays the whole truth of what it may do there,
  * and taking the conversation back is still one line taken away. The page
  * offers "Terminal" (x) and "Chat" (rw); a chat to read only (r) is a line
- * the door also honours.
+ * honoured too.
  */
 import { Refusal } from './conversations.mjs';
 
 export const RIGHTS = Object.freeze({ conversation: 'rwxm', folder: 'rw', mailbox: 'r', git: 'rw', secret: 'x', server: 'rw', room: 'rwm', box: 'rw', access: 'x', machine: 'x', list: 'rw' });
 /* What each of the server's own assets takes: its state and its jobs are read, rooms are made. */
 const SERVER_RIGHTS = Object.freeze({ 'server:status': 'r', 'server:jobs': 'r', 'server:rooms': 'w', 'server:diagnostics': 'r' });
-const SUBJECT = /^(conversation:[a-z]([a-z0-9-]{0,30}[a-z0-9])?|group:[a-z][a-z0-9-]{0,31}|(pairing|apikey):[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|person:[a-z0-9._+-]{1,64}@([a-z0-9-]{1,63}\.)+[a-z]{2,24})$/;
+const SUBJECT = /^(conversation:[a-z]([a-z0-9-]{0,30}[a-z0-9])?|group:[a-z][a-z0-9-]{0,31}|apikey:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|person:[a-z0-9._+-]{1,64}@([a-z0-9-]{1,63}\.)+[a-z]{2,24})$/;
 const ASSET = /^(conversation|folder|mailbox|git):[a-z]([a-z0-9-]{0,30}[a-z0-9])?$|^secret:[A-Z][A-Z0-9_]{0,39}$|^server:(status|jobs|rooms|diagnostics)$|^(room|box):[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$|^(access|list):[a-z0-9]([a-z0-9-]{0,62}[a-z0-9])?$|^machine:[a-z]([a-z0-9-]{0,30}[a-z0-9])?$/;
 
 export const typeOf = (asset) => String(asset).split(':')[0];
 export const nameOf = (asset) => String(asset).slice(String(asset).indexOf(':') + 1);
 export const conversationSubject = (name) => `conversation:${name}`;
-export const pairingSubject = (id) => `pairing:${id}`;
 export const apiKeySubject = (id) => `apikey:${id}`;
 
 /* The rights asked for, in the one order they are written, or a refusal:
@@ -114,19 +111,18 @@ export class Grants {
     give(subject, asset, rights) {
         if (typeof subject !== 'string' || !SUBJECT.test(subject)) throw new Refusal(400, 'Not somebody a right can be given to.');
         const clean = readRights(asset, rights);
-        /* A secret is handed to a conversation, never to a device: a device
-           would be a way to read it. */
-        if (typeOf(asset) === 'secret' && !/^(conversation|person|group):/.test(subject)) throw new Refusal(400, 'A secret is handed to a conversation (or given to a member or a group, to hand to their own), never shared with a device.');
+        /* A secret is handed to a conversation (or given to a member or a group, to hand on), never to an API key. */
+        if (typeOf(asset) === 'secret' && !/^(conversation|person|group):/.test(subject)) throw new Refusal(400, 'A secret is handed to a conversation (or given to a member or a group, to hand to their own), never to an API key.');
         /* A MEMBER (person:, #419) or a GROUP of people (#431): no list of types of its own any more (08-12, the
            transverse access): what a type takes is said by the type (ownership.mjs, assettypes.mjs). What stays here
-           are the rules of safety -- no secret to a device, "m" to an API key only, never "x" to an API key -- and
+           are the rules of safety -- no secret to an API key, "m" to an API key only, never "x" to an API key -- and
            the API key's own perimeter (the state of the server, rooms and boxes are an API key's only). */
-        if (typeOf(asset) === 'conversation' && !subject.startsWith('pairing:') && !subject.startsWith('apikey:') && !subject.startsWith('person:') && !subject.startsWith('group:')) throw new Refusal(400, 'A conversation is shared with a device or an API key, not with another conversation.');
+        if (typeOf(asset) === 'conversation' && !subject.startsWith('apikey:') && !subject.startsWith('person:') && !subject.startsWith('group:')) throw new Refusal(400, 'A conversation is given to a person, a group or an API key, not to another conversation.');
         /* The state of the server is given to an API key only; an API key is given only that, and
            conversations one by one -- their chat, to read or to write in, never their terminal. */
         if (typeOf(asset) === 'server' && !subject.startsWith('apikey:')) throw new Refusal(400, 'The state of the server is given to an API key only.');
         /* A voice box to a person or a group too (#431 step 2b: who may make it speak); a room to an API key only. */
-        /* A room to a person or a group too (#431 step 4: its thread read, posted in); never to a device or a conversation. */
+        /* A room to a person or a group too (#431 step 4: its thread read, posted in); never to a conversation. */
         if (typeOf(asset) === 'room' && !/^(apikey|person|group):/.test(subject)) throw new Refusal(400, 'A room or a voice box is given to an API key only.');
         if (typeOf(asset) === 'box' && !/^(apikey|person|group):/.test(subject)) throw new Refusal(400, 'A room or a voice box is given to an API key only.');
         /* A Tether access, a shared machine: to a member or a group only (who may give it, put a conversation on it). */

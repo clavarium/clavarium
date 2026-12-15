@@ -127,12 +127,12 @@ test('the letters of a type only: a letter it does not take is refused to everyo
     for (const who of [ROOT, U]) assert.equal(h.own.decide(who, 'folder:data', 'x'), false, who);
 });
 
-test('other channels (a paired device, an API client): their own entry only -- no owner, no group, no root bypass', async (t) => {
+test('another channel (an API client): its own entry only -- no owner, no group, no root bypass; a former paired device nothing', async (t) => {
     const h = fs(t);
     const dev = 'pairing:11111111-2222-4333-8444-555555555555'; const key = 'apikey:11111111-2222-4333-8444-555555555555';
-    h.grants.give(dev, CONV, 'r'); h.grants.give(key, CONV, 'rw');
-    assert.equal(h.own.decide(dev, CONV, 'r'), true); assert.equal(h.own.decide(dev, CONV, 'w'), false);
+    assert.throws(() => h.grants.give(dev, CONV, 'r'), /Not somebody/); h.grants.give(key, CONV, 'rw');
+    assert.equal(h.own.decide(dev, CONV, 'r'), false, 'no line for it, nor any way to make one');
     assert.equal(h.own.decide(key, CONV, 'w'), true); assert.equal(h.own.decide(key, CONV, 'x'), false);
-    assert.equal(h.own.decide(dev, CONV, 'own'), false, 'never an owner\'s act');
+    assert.equal(h.own.decide(key, CONV, 'own'), false, 'never an owner\'s act');
     assert.equal(h.own.decide(key, 'conversation:nothing-here', 'r'), false, 'ENOENT');
 });
