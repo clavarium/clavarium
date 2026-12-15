@@ -6,7 +6,7 @@
  *   Chips          small pills: what waits, its room, its boxes, a mark
  *   Switch         yes / no (role=switch, aria-checked): Parley's kit, given as it is (ui/parley-kit.js)
  *   Segmented      one of a few (pressed buttons, aria-pressed)
- *   InlineConfirm  confirm in place of the button: Keep, then the action
+ *   InlineConfirm  confirm in place (Parley's): the question, Cancel, then the action
  *   MemberStack    who is in a room: up to 3 small stacked avatars, "+n" (its bar's right); roomPatch, one
  *                  change of a room's settings as it is saved at once
  *   ConvCard       ONE CONVERSATION, three sizes: `row` (the list, Recent), `card` (the home deck),
@@ -128,18 +128,11 @@
 
     /* Confirm in place of `button`: the question, Keep (focused), then the action. Escape keeps.
        Returns { close }. `onYes()` may be async; the action stays pressed till it is done. */
-    function InlineConfirm(button, { question = '', yes = 'Remove', keep, danger = true, onYes = () => {} } = {}) {
-        const ask = node('span', 'kit-confirm'); ask.setAttribute('role', 'alertdialog');
-        if (question) ask.append(node('span', 'kit-confirm-q', question));
-        const k = node('button', '', keep ?? say('kit-keep', 'Keep')); k.type = 'button';
-        const y = node('button', danger ? 'danger' : 'primary', yes); y.type = 'button';
-        ask.append(k, y);
-        const close = () => { if (ask.isConnected) { ask.replaceWith(button); button.focus?.(); } };
-        k.addEventListener('click', close);
-        ask.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); close(); } });
-        y.addEventListener('click', async () => { y.disabled = k.disabled = true; try { await onYes(); } finally { y.disabled = k.disabled = false; } });
-        button.replaceWith(ask); k.focus?.();
-        return { close, element: ask };
+    /* Parley's (parley-kit.js): asked in place, ONE rule -- the question, « Cancel », then the action (its verb); Cancel
+       focused, Escape cancels, a dangerous action red. `element` + `opener`: drawn in a holder of the page instead of
+       a button's place (its ids kept with `ids`). Gives back { element, close, yes, cancel }. */
+    function InlineConfirm(button, { question = '', yes = 'Remove', cancel, danger = true, onYes = () => {}, onCancel = () => {}, element = null, opener = null, ids = {}, cls = '' } = {}) {
+        return globalThis.parleyKit.InlineConfirm(button, { question, yes, cancel: cancel ?? say('set-mconf-no', 'Cancel'), danger, onYes, onCancel, element, opener, ids, cls: `kit-confirm${cls ? ` ${cls}` : ''}` });
     }
 
     /* ONE CONVERSATION (or a room, drawn the same). `m`, what the page knows of it, said once:
@@ -1100,7 +1093,7 @@
     }
 
     /* DELETE…, out of the way: refused while `blocked` (said why, beside it); else confirmed in place (InlineConfirm):
-       what is lost, Keep, then `yes`. */
+       what is lost, Cancel, then `yes`. */
     function AssetDelete({ label, blocked = '', lost = '', yes = '', onYes = () => {} } = {}) {
         const box = node('span', 'kit-asdelete');
         const b = node('button', 'as-link danger-link', label ?? say('set-acc-delete', 'Delete…')); b.type = 'button';
