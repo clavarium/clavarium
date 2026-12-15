@@ -32,6 +32,9 @@ test('a phone that scans the code is welcomed in plain words, then sees that con
     assert.match(url, /\/c\/#[A-Za-z0-9_-]{43}$/);
 
     const phone = await b.person({ phone: true, at: url.replace(/^https?:\/\/[^/]+/, '') });
+    /* The device page starts without a page error (0.3.2-next.99: the sign-in form, absent on /c/, threw at start). */
+    await phone.until('the device page started, or failed', async () => phone.errors.length > 0 || /You are connected/.test(await phone.page.locator('#notice-text').innerText().catch(() => '')));
+    assert.deepEqual(phone.errors, [], 'the device page starts without a page error');
     /* Before any dark screen: what this is, and what to do. */
     await phone.until('the welcome is shown', async () => /You are connected to "family"/.test(await phone.page.locator('#notice-text').innerText().catch(() => '')));
     assert.equal(new URL(phone.page.url()).hash, '', 'the code has left the address bar');

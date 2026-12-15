@@ -377,7 +377,7 @@ test('a Markdown file is shown formatted, built element by element; its text is 
     assert.match(await view.innerText(), /<b id="bold">not markup<\/b>/);
     assert.notEqual(await me.page.title(), 'ran');
     /* Its text, one tap away, exactly as it is; and back. */
-    const choice = (label) => me.page.locator('#preview-body .md-switch button', { hasText: label });
+    const choice = (label) => me.page.locator('#preview-body .md-mode button', { hasText: label });
     assert.equal(await choice('Formatted').getAttribute('aria-pressed'), 'true');
     await choice('Text').click();
     await me.until('its text is shown', async () => (await me.page.locator('#preview-body pre.source').innerText().catch(() => '')).startsWith('# Disk report\n'));

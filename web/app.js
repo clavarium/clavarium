@@ -26,6 +26,13 @@
     const MEMBER_PAGE = document.documentElement.dataset.role === 'member';
     /* THE KIT (kit.js): the pieces every screen shares -- the state's point, the conversation's card... */
     const KIT = window.clavariumKit;
+    /* ONE OF A FEW (the kit's Segmented, Parley's): a group of the page taken over once -- its buttons, its ids, its own
+       clicks kept; the arrow keys move in it -- and pressed by .set(value). `key`: its buttons' data-<key>, else the
+       first one they carry. Every group of the page is taken over at once (below); one made later, when first set. */
+    const SEGS = new WeakMap();
+    const segKey = (g) => Object.keys(g.querySelector('button')?.dataset ?? {}).find((k) => k !== 'said') ?? 'value';
+    const segOf = (g, key) => { if (!SEGS.has(g)) SEGS.set(g, KIT.Segmented({ element: g, key: key ?? segKey(g), radio: g.getAttribute('role') === 'radiogroup' })); return SEGS.get(g); };
+    for (const g of document.querySelectorAll('.kit-seg')) if (g.querySelector('button')) segOf(g);
     /* THE PAGE'S YES / NO (15-12): each <button data-switch> of the page made the kit's switch in place -- its id, its
        <label for>, its name kept; `.checked`, `.set(on)` and its `change` event, as a tick box's. `data-inline`: its
        words written beside it. */
@@ -565,7 +572,7 @@
         const top = $('salon').querySelector(':scope > .panel-top');
         const t = $('salon-title'); const name = document.createElement('span'); name.id = 'salon-name'; name.textContent = t.textContent; t.replaceChildren(name);
         const live = document.createElement('small'); live.id = 'salon-live'; live.className = 'salon-live'; live.hidden = true;
-        const views = document.createElement('div'); views.className = 'views'; views.setAttribute('role', 'group'); views.setAttribute('aria-label', 'Room'); views.append($('salon-settings'));
+        const views = KIT.Segmented({ look: 'quiet', label: 'Room', cls: 'bar-views' }); views.append($('salon-settings'));
         const strip = $('salon').querySelector('.salon-bar');
         topBar(top, { variant: 'main', state: { id: 'salon-state' }, sub: [live], actions: [$('salon-who'), views] });
         strip?.remove();
@@ -687,7 +694,7 @@
         terminal.options.theme = light ? LIGHT : DARK;
         document.querySelector('meta[name=theme-color]')?.setAttribute('content', light ? LIGHT.background : DARK.background);
         /* What is chosen, said by the choice pressed: never a button that names the other one. */
-        for (const b of $('theme').children) b.setAttribute('aria-pressed', String(b.dataset.theme === themeChoice));
+        segOf($('theme')).set(themeChoice);
     };
     /* light, dark, or system (as the device says, and as it changes). */
     const systemLight = window.matchMedia?.('(prefers-color-scheme: light)');
@@ -2390,7 +2397,7 @@
     $('newconv-oc-key').addEventListener('change', () => { $('newconv-oc-new').hidden = $('newconv-oc-key').value !== ocNew; });
     for (const b of $('newconv-oc-mode').querySelectorAll('[data-m]')) b.addEventListener('click', () => {
         ocMode = b.dataset.m;
-        for (const x of $('newconv-oc-mode').querySelectorAll('[data-m]')) x.setAttribute('aria-checked', String(x === b));
+        segOf($('newconv-oc-mode')).set(ocMode);
         $('newconv-oc-set').hidden = ocMode !== 'set'; $('newconv-oc-raw').hidden = ocMode === 'set';
     });
     /* -> { provider, model, secret } for the server, a new secret made first; null: nothing to set up. */
@@ -2753,7 +2760,7 @@
         /* The "Loading the terminal..." veil belongs to the terminal: leaving it for the chat (or
            any other tab) takes the veil away, so a tab already there is not covered. */
         if (notice.dataset.loading && now !== 'terminal') notice.hidden = true;
-        for (const [id, tab] of [['view-chat', 'chat'], ['view-terminal', 'terminal'], ['view-assets', 'assets'], ['view-lists', 'lists'], ['folders', 'settings']]) $(id).setAttribute('aria-pressed', String(now === tab));
+        segOf($('views')).set(now);
     }
     /* THE FOUR TABS: Chat, Terminal, Assets, Settings. The one it opened on
        takes no step; any other is one step (one only, whichever other tab is
@@ -3028,7 +3035,7 @@
         paintMachine(here);
         void paintGuide(here);
         const offline = here?.offline === true;
-        for (const b of $('network').children) b.setAttribute('aria-pressed', String((b.dataset.online === 'true') !== offline));
+        segOf($('network')).set(String(!offline));
         /* A shared machine has one network: Offline could not cut this agent alone (#410). */
         const oneNetwork = Boolean(here?.sharedMachine);
         $('network').querySelector('[data-online="false"]').disabled = oneNetwork;
@@ -3411,7 +3418,7 @@
         void paintReact(here);
         /* Its curves: asked again when it changes, or once in a while (paintCurves). */
         const curves = $('machine-curves');
-        if (curves.dataset.of !== (here?.name ?? '')) { curves.dataset.of = here?.name ?? ''; curves.dataset.span = '1h'; for (const x of curves.querySelectorAll('.curves-span button')) x.setAttribute('aria-pressed', String(x.dataset.span === '1h')); }
+        if (curves.dataset.of !== (here?.name ?? '')) { curves.dataset.of = here?.name ?? ''; curves.dataset.span = '1h'; segOf(curves.querySelector('.curves-span')).set('1h'); }
         if (!DEVICE) void paintCurves(curves); else curves.hidden = true;
         /* General: what it is. */
         const facts = $('general-facts'); facts.replaceChildren();
@@ -3497,9 +3504,9 @@
         }
         /* When its tool starts: its last session, or a new one -- for a tool that can take one up. */
         $('resume-box').hidden = DEVICE || !here?.resumes;
-        for (const b of $('resume-on').children) b.setAttribute('aria-pressed', String((b.dataset.on === 'true') === (here?.resume !== false)));
+        segOf($('resume-on')).set(String(here?.resume !== false));
         /* A stop that hangs: forced by itself (the default), or asked first. */
-        for (const b of $('m-escalate').children) b.setAttribute('aria-pressed', String((b.dataset.on === 'true') === (here?.stopEscalate !== false)));
+        segOf($('m-escalate')).set(String(here?.stopEscalate !== false));
         /* Its watchdog: off, or how long it waits (a custom one shown in its field). */
         paintWatchdog(here);
         /* Whether its tool asks before acting -- for a tool that can be given every right in its machine. */
@@ -4453,7 +4460,7 @@
         $('group-rename-form').hidden = !here?.group;
         if (document.activeElement !== $('group-rename')) $('group-rename').value = here?.group ?? '';
         $('group-up').hidden = $('group-down').hidden = !here?.group;
-        for (const b of $('hide-on').children) b.setAttribute('aria-pressed', String((b.dataset.on === 'true') === (here?.hidden === true)));
+        segOf($('hide-on')).set(String(here?.hidden === true));
         $('voice-mark-box').hidden = !here?.ai;
         $('voice-mark').set(here?.voiceMark === true);
         await readTalk();
@@ -4495,7 +4502,7 @@
     for (const b of $('hide-on').children) {
         b.addEventListener('click', async () => {
             $('panel-error').hidden = true;
-            try { await post(`${API}/conversations/${encodeURIComponent(current)}/hidden`, { on: b.dataset.on === 'true' }); await refresh(); for (const x of $('hide-on').children) x.setAttribute('aria-pressed', String(x === b)); }
+            try { await post(`${API}/conversations/${encodeURIComponent(current)}/hidden`, { on: b.dataset.on === 'true' }); await refresh(); segOf($('hide-on')).set(b.dataset.on); }
             catch (error) { $('panel-error').textContent = error.message; $('panel-error').hidden = false; }
         });
     }
@@ -5366,7 +5373,7 @@
     async function sendDetail(holder, names) {
         const progress = el('p', 'status-line ts-progress'); progress.setAttribute('role', 'status');
         const meter = el('div', 'ts-meter'); const meterFill = el('i'); meter.append(meterFill); meter.setAttribute('aria-hidden', 'true');
-        const filters = el('div', 'levels ts-filters'); filters.setAttribute('role', 'group'); filters.setAttribute('aria-label', 'Show');
+        const filters = KIT.Segmented({ key: 'filter', label: 'Show', cls: 'ts-filters' });
         const list = el('div', 'ts-rows');
         const bar = el('div', 'action-row ts-bar');
         const together = el('button', '', 'Review together'); together.type = 'button'; together.dataset.act = 'send-review';
@@ -5467,10 +5474,11 @@
             }
             filters.replaceChildren(...TS_FILTERS.map(([key, word]) => {
                 const n = key === 'all' ? rows.length : count(key);
-                const b = el('button', '', `${word} ${n}`); b.type = 'button'; b.dataset.filter = key; b.setAttribute('aria-pressed', String(filter === key));
+                const b = el('button', '', `${word} ${n}`); b.type = 'button'; b.dataset.filter = key;
                 b.addEventListener('click', () => { filter = key; sure = ''; paint(); if (!review.hidden) paintReview(); });
                 return b;
             }));
+            filters.set(filter);
         }
         function paintButtons() {
             const p = picked();
@@ -6758,7 +6766,7 @@
                     if (q.why) what.append(el('small', 'hint', ` — ${q.why}`));
                     const yes = el('button', 'primary', 'Accept'); yes.type = 'button'; yes.addEventListener('click', () => { yes.disabled = true; void decideTether(q.id, 'yes', repaintAsset); });
                     const no = el('button', 'danger', 'Refuse'); no.type = 'button'; no.addEventListener('click', () => { no.disabled = true; void decideTether(q.id, 'no', repaintAsset); });
-                    const acts = el('div', 'levels'); acts.append(yes, no);
+                    const acts = el('div', 'action-row tether-decide'); acts.append(yes, no);
                     line.append(what, acts);
                     /* EDIT BEFORE APPROVING (16-11): an MCP call's texts shown whole (a reply's text...), changed here, then
                        approved as changed; Tether checks them again against the tool. */
@@ -8519,7 +8527,7 @@
         /* The page itself, or (a setup being imported, from Settings) its flows over it. */
         $('access-board').hidden = mapMode === 'flows';
         $('sharing').hidden = accessTab !== 'devices';
-        for (const b of $('map-mode').querySelectorAll('[data-mode]')) b.setAttribute('aria-pressed', String(b.dataset.mode === mapMode));
+        segOf($('map-mode')).set(mapMode);
         if (accessFor && !conversations.some((c) => c.name === accessFor)) accessFor = '';
         $('access-for').hidden = !accessFor;
         $('access-for-name').textContent = accessFor;
@@ -10833,7 +10841,7 @@
         box.querySelector('.curves-span').addEventListener('click', (event) => {
             const b = event.target.closest('button[data-span]'); if (!b) return;
             box.dataset.span = b.dataset.span;
-            for (const x of box.querySelectorAll('.curves-span button')) x.setAttribute('aria-pressed', String(x === b));
+            segOf(box.querySelector('.curves-span')).set(b.dataset.span);
             void paintCurves(box, { force: true });
         });
     }
@@ -11049,8 +11057,8 @@
     }
     function paintUsageAll() {
         const r = usage.r; if (!r) return;
-        for (const b of $('usage-measure').children) b.setAttribute('aria-pressed', String(b.dataset.m === usage.measure));
-        for (const b of $('usage-span').children) b.setAttribute('aria-pressed', String(b.dataset.span === usage.span));
+        segOf($('usage-measure')).set(usage.measure);
+        segOf($('usage-span')).set(usage.span);
         const who = usageWho(r);
         paintUsageTiles(r, who); paintUsageLegend(who); paintUsageChart(r, who); paintUsageList(r, who);
     }
@@ -11070,7 +11078,7 @@
         paintUsageAll();
     }
     $('usage-measure').addEventListener('click', (event) => { const b = event.target.closest('button[data-m]'); if (!b) return; usage.measure = b.dataset.m; paintUsageAll(); });
-    $('usage-span').addEventListener('click', (event) => { const b = event.target.closest('button[data-span]'); if (!b) return; usage.span = b.dataset.span; for (const x of $('usage-span').children) x.setAttribute('aria-pressed', String(x === b)); void paintUsage(); });
+    $('usage-span').addEventListener('click', (event) => { const b = event.target.closest('button[data-span]'); if (!b) return; usage.span = b.dataset.span; segOf($('usage-span')).set(b.dataset.span); void paintUsage(); });
     /* Usage (#203) is kept out of sight while it is reworked on real machines (operator, 30-10). */
     const USAGE_SHOWN = false;
     $('settings-usage-top').addEventListener('toggle', () => { if ($('settings-usage-top').open) void paintUsage(); });
@@ -11221,10 +11229,10 @@
                 : [uiSaid('set-ml-mute', 'Not answering'), g.downSince ? sinceSaid(g.downSince) : '', g.asked ? uiSaid('set-ml-asked', 'waits for you') : ''].filter(Boolean).join(' · ');
             $('manager-restart').disabled = Boolean(g.reviving);
             $('manager-restart').classList.toggle('primary', Boolean(g.asked));
-            for (const b of $('manager-mode').children) b.setAttribute('aria-pressed', String(b.dataset.mode === g.mode));
+            segOf($('manager-mode')).set(g.mode);
         }
         $('manager-row').hidden = !g;
-        for (const b of $('pressure-way').children) b.setAttribute('aria-pressed', String(b.dataset.way === r.pressure));
+        segOf($('pressure-way')).set(r.pressure);
         /* While it is in sight and something moves (an action, a restart of the manager): looked at again. */
         if ($('settings-ch-machines').open && !$('settings').hidden && (g?.reviving || r.machines.some((m) => m.action))) machinesTimer = setTimeout(() => { void paintMachines(); }, 3000);
     }
@@ -11510,7 +11518,7 @@
         for (const b of $('gitview-tabs').querySelectorAll('[data-tab]')) b.setAttribute('aria-selected', String(b.dataset.tab === gitTab));
         for (const tab of ['changes', 'commits', 'checks']) $(`gitview-pane-${tab}`).hidden = tab !== gitTab;
         $('gitview-layout').hidden = gitTab !== 'changes' || reviewNarrow();
-        for (const b of $('gitview-layout').querySelectorAll('[data-layout]')) b.setAttribute('aria-pressed', String(b.dataset.layout === gitLayout));
+        segOf($('gitview-layout')).set(gitLayout);
     }
     /* On a phone, one file at a time: "1 / 3". */
     function showFile(at) {
@@ -11802,7 +11810,7 @@
         const form = $('connexion-new');
         const was = form.dataset.provider;
         form.dataset.provider = provider;
-        for (const b of $('connexion-provider').querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.provider === provider));
+        segOf($('connexion-provider')).set(provider);
         const classic = provider === 'classic';
         /* Nextcloud (#521): its server instead of an email, its files instead of mail, all three ticked at first. */
         const nextcloud = provider === 'nextcloud';
@@ -11853,7 +11861,7 @@
         const who = MAILBOX_PROVIDER[provider];
         const kinds = ACCOUNT_OWN[provider] ?? accountSupported[provider] ?? ['mail'];
         const all = kinds.includes('calendar') && kinds.includes('contacts');
-        const own = !$('connexion-own').hidden && $('connexion-client-id').value.trim();
+        const own = !$('connexion-own').hidden && ($('connexion-client-id').value ?? '').trim();
         $('connexion-notice').textContent = `${own ? 'Clavarium signs in as your own app.' : `Clavarium signs in as Thunderbird's app — that is what ${who} sees.`}${all ? ' Mail, calendar and contacts together.' : ''} After you allow, your browser lands on an error page — that is normal, nothing is running at that address. Copy the whole address from the bar and paste it below.`;
     }
     $('connexion-client-id').addEventListener('input', () => connexionNotice());
@@ -12116,7 +12124,7 @@
         if (!kinds.length) { $('connexion-error').textContent = 'Choose at least one.'; $('connexion-error').hidden = false; return; }
         const btn = $('connexion-open'); btn.disabled = true;
         try {
-            const own = $('connexion-own').hidden ? {} : { clientId: $('connexion-client-id').value.trim(), clientSecret: $('connexion-client-secret').value.trim() };
+            const own = $('connexion-own').hidden ? {} : { clientId: ($('connexion-client-id').value ?? '').trim(), clientSecret: ($('connexion-client-secret').value ?? '').trim() };
             const { url } = await post(`${API}/accounts/consent`, { provider: $('connexion-new').dataset.provider, user: $('connexion-email').value.trim(), kinds, ...(own.clientId ? own : {}) });
             window.open(url, '_blank', 'noopener');
             $('connexion-paste').hidden = false;
@@ -12597,7 +12605,7 @@
         $('files-readonly').textContent = mine.find((r) => r.name === filesOf)?.given ? 'Read-only: given to this device to read. Nothing can be added or changed here.'
             : filesOwner && place === 'assets' ? 'Read-only: a copy of the mail. Nothing can be added or changed here.' : uiSaid('set-files-read-only', 'Read-only: attached to this conversation to read. Nothing can be added or changed here.');
         $('files-views').hidden = !filesOf;
-        for (const b of $('files-views').querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.view === filesView));
+        segOf($('files-views')).set(filesView);
         if (!filesOf) { rows.replaceChildren(); path.replaceChildren(); $('files-empty').hidden = true; return; }
         let listing;
         try {
@@ -13502,12 +13510,12 @@
                 const formatted = document.createElement('div'); formatted.className = 'parley md-view'; formatted.dataset.theme = document.documentElement.dataset.theme === 'light' ? 'light' : 'dark';
                 formatted.append(page);
                 const raw = source();
-                const switcher = document.createElement('div'); switcher.className = 'md-switch'; switcher.setAttribute('role', 'group'); switcher.setAttribute('aria-label', 'Show');
+                const switcher = KIT.Segmented({ key: 'show', label: 'Show', look: 'quiet', cls: 'md-mode' });
                 const choice = (label, what) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = label; b.dataset.show = what; b.addEventListener('click', () => show(what, true)); return b; };
                 const asFormatted = choice('Formatted', 'formatted'); const asText = choice('Text', 'text');
                 switcher.append(asFormatted, asText);
                 const show = (what, keep) => {
-                    asFormatted.setAttribute('aria-pressed', String(what === 'formatted')); asText.setAttribute('aria-pressed', String(what === 'text'));
+                    switcher.set(what);
                     formatted.dataset.theme = document.documentElement.dataset.theme === 'light' ? 'light' : 'dark';
                     body.replaceChildren(switcher, what === 'text' ? raw : formatted);
                     if (keep) { try { localStorage.setItem('clavarium-md-show', what); } catch { /* a private window: not kept */ } }
@@ -13617,12 +13625,12 @@
             view.append(list);
         }
         /* Message, or its source. */
-        const switcher = el('div', 'md-switch'); switcher.setAttribute('role', 'group'); switcher.setAttribute('aria-label', 'Show');
+        const switcher = KIT.Segmented({ key: 'show', label: 'Show', look: 'quiet', cls: 'md-mode' });
         const choice = (label, what) => { const b = el('button', '', label); b.type = 'button'; b.dataset.show = what; b.addEventListener('click', () => show(what)); return b; };
         const asMail = choice(uiSaid('set-mail-message', 'Message'), 'mail'); const asSource = choice(uiSaid('set-mail-source', 'Source'), 'source');
         switcher.append(asMail, asSource);
         function show(what) {
-            asMail.setAttribute('aria-pressed', String(what === 'mail')); asSource.setAttribute('aria-pressed', String(what === 'source'));
+            switcher.set(what);
             /* The frame is kept as it is (moved, not made again): hidden, not removed. */
             if (!view.isConnected) body.replaceChildren(switcher, view, source);
             view.hidden = what !== 'mail'; source.hidden = what !== 'source';
@@ -13744,9 +13752,9 @@
     function modeSwitch(fmt, now, go) {
         $('viewer-card').querySelector('.edit-mode')?.remove();
         const wrap = el('span', 'edit-mode');
-        const seg = el('span', 'seg'); seg.setAttribute('role', 'group');
+        const seg = KIT.Segmented({ key: 'mode', look: 'quiet', cls: 'edit-seg' });
         for (const [mode, label] of [...(fmt === 'html' ? [['view', uiSaid('fed-view', 'Page')]] : []), ['blocks', uiSaid('fed-blocks', 'Blocks')], ['text', uiSaid('fed-text', 'Text')]]) {
-            const b = el('button', '', label); b.type = 'button'; b.dataset.mode = mode; b.setAttribute('aria-pressed', String(mode === now));
+            const b = el('button', '', label); b.type = 'button'; b.dataset.mode = mode;
             b.addEventListener('click', () => {
                 if (mode === now) return;
                 const go2 = () => { setEditMode(fmt, mode); go(mode); };
@@ -13754,6 +13762,7 @@
             });
             seg.append(b);
         }
+        seg.set(now);
         wrap.append(el('span', 'kind', FMT_NAMES[fmt]), seg);
         $('preview-name').after(wrap);
     }
@@ -15019,7 +15028,7 @@
         /* Who: a new device, or one that is already paired. */
         const who = $('share-who'); who.replaceChildren();
         const chip = (id, text) => {
-            const b = document.createElement('button'); b.type = 'button'; b.textContent = text; b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', String(shareTarget === id));
+            const b = document.createElement('button'); b.type = 'button'; b.textContent = text; b.dataset.target = id;
             b.addEventListener('click', () => {
                 shareTarget = id;
                 if (id) basket = new Map(sharedDevices.find((d) => d.id === id).grants.map((g) => [g.asset, g.rights]));
@@ -15029,6 +15038,7 @@
         };
         chip('', '+ New device');
         for (const d of sharedDevices) chip(d.id, d.label);
+        segOf(who, 'target').set(shareTarget);
         $('share-name-row').hidden = shareTarget !== '';
         const suggest = $('share-suggest'); suggest.replaceChildren();
         for (const text of ['My phone', 'My tablet', "Dad's tablet"]) {
@@ -15053,10 +15063,11 @@
         const filters = $('share-filters'); filters.replaceChildren();
         for (const [kind, text] of KINDS) {
             if (kind && !catalog.some((c) => c.type === kind)) continue;
-            const b = document.createElement('button'); b.type = 'button'; b.textContent = text; b.setAttribute('aria-pressed', String(shareKind === kind));
+            const b = document.createElement('button'); b.type = 'button'; b.textContent = text; b.dataset.kind = kind;
             b.addEventListener('click', () => { shareKind = kind; paintCompose(); });
             filters.append(b);
         }
+        segOf(filters, 'kind').set(shareKind);
         $('share-search').hidden = catalog.length <= 8;
         const wanted = $('share-search').hidden ? '' : $('share-search').value.trim().toLowerCase();
         const add = $('share-add'); add.replaceChildren();
@@ -15185,14 +15196,14 @@
     /* THE WAKE WORD THAT LEARNS (wakelearn.mjs): normal, or each wake clip kept with its label to train a better one. */
     function boxWake(b) {
         const part = el('div', 'box-wake');
-        const choice = el('div', 'levels'); choice.setAttribute('role', 'group'); choice.setAttribute('aria-label', uiSaid('box-wake', 'Wake word'));
+        const choice = KIT.Segmented({ key: 'mode', label: uiSaid('box-wake', 'Wake word') });
         const modes = [['normal', uiSaid('box-wake-normal', 'Normal')], ['learn', uiSaid('box-wake-learn', 'Learns from home')]].map(([mode, word]) => { const x = el('button', '', word); x.type = 'button'; x.dataset.mode = mode; choice.append(x); return x; });
         const lines = el('div', 'box-wake-lines');
         const row = el('div', 'action-row box-wake-row'); row.append(el('span', '', uiSaid('box-wake', 'Wake word')), choice);
         part.append(row, lines);
         const day = (iso) => new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
         const paint = (w) => {
-            for (const x of modes) x.setAttribute('aria-pressed', String(x.dataset.mode === w.mode));
+            choice.set(w.mode);
             lines.replaceChildren();
             if (w.mode !== 'learn' && !w.kept) return;
             lines.append(el('small', 'hint', uiSaid('box-wake-kept', '{kept} kept \u00b7 {real} real \u00b7 {false} false \u00b7 {near} near', { kept: w.kept, real: w.real, false: w.false, near: w.near ?? 0 })));
@@ -15516,7 +15527,7 @@
     async function paintManage() {
         await readDevices();
         void paintBoxes();
-        $('share-by-device').setAttribute('aria-pressed', String(manageBy === 'device')); $('share-by-thing').setAttribute('aria-pressed', String(manageBy === 'thing'));
+        segOf($('share-by')).set(manageBy);
         const rows = $('sharing-devices'); rows.replaceChildren(); rows.hidden = manageBy !== 'device';
         const things = $('share-things'); things.replaceChildren(); things.hidden = manageBy !== 'thing';
         $('sharing-none').hidden = sharedDevices.length > 0;
@@ -15663,10 +15674,7 @@
         const custom = on && !DOG_CHOICES.includes(min);
         if ($('m-dog').dataset.of !== (here?.name ?? '')) { $('m-dog').dataset.of = here?.name ?? ''; $('m-dog').dataset.custom = 'false'; }
         const choosing = $('m-dog').dataset.custom === 'true';
-        for (const b of $('m-dog').children) {
-            const pressed = b.dataset.min === '0' ? !on : b.dataset.min === 'custom' ? custom || (on && choosing) : on && !choosing && Number(b.dataset.min) === min;
-            b.setAttribute('aria-pressed', String(pressed));
-        }
+        segOf($('m-dog')).set(!on ? '0' : custom || choosing ? 'custom' : String(min));
         $('m-dog-custom').hidden = !(custom || (on && choosing));
         if (document.activeElement !== $('m-dog-min')) $('m-dog-min').value = String(min);
     }
