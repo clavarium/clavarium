@@ -84,3 +84,68 @@ test('the wake word in the chat\'s menu and in Settings is one setting', { skip:
     assert.equal(await me.page.evaluate(() => localStorage.getItem('clavarium-wake')), null);
     assert.deepEqual(me.errors, []);
 });
+
+/* A DICTATION THE WORD STARTED ENDS ON ITS OWN (the chat): its end word sends at once, without the word; with none,
+   a long quiet (4 s) sends anyway. The "microphone": the word, half a second later a phrase, then a long quiet. */
+async function woken(t, hears, endWords = null) {
+    const raw = readFileSync(new URL('../test/fixtures/wake/mesange.raw', import.meta.url));
+    const word = Float32Array.from(new Int16Array(Uint8Array.from(raw).buffer), (v) => v / 32768);
+    const quiet = (s) => new Float32Array(Math.round(s * RATE));
+    const voice = (s) => { const x = new Float32Array(Math.round(s * RATE)); for (let i = 0; i < x.length; i++) x[i] = 0.5 * Math.sin((2 * Math.PI * 220 * i) / RATE); return x; };
+    const microphone = join(mkdtempSync(join(tmpdir(), 'clv-mic-')), 'wake-end.wav');
+    writeFileSync(microphone, toWav([quiet(1.5), word, quiet(0.6), voice(1), quiet(12)]));
+    const b = await bench(t, { microphone, hears });
+    const me = await b.person();
+    await me.create('ends-alone');
+    await me.api('/api/conversations/ends-alone/talk', { on: true });
+    await me.page.evaluate((ends) => { localStorage.setItem('clavarium-wake', 'on'); if (ends !== null) localStorage.setItem('clavarium-wake-end', ends); }, endWords);
+    await me.page.reload();
+    const sent = async () => (await me.api('/api/conversations/ends-alone/talk')).body.messages.filter((m) => m.from === 'person');
+    return { me, sent, mic: me.page.locator('#simple-thread .parley-mic') };
+}
+
+test('woken: "…, envoie." is sent at once, without the end word, and the microphone stops', { skip: SKIP }, async (t) => {
+    /* This page speaks English ("send"): the end word chosen in its setting, a French one. */
+    const { me, sent, mic } = await woken(t, () => 'Rappelle-moi demain, envoie.', 'envoie, go');
+    if ((await me.page.evaluate(async () => typeof (await import('/vendor/parley-ui.js')).endOf)) !== 'function') { t.skip('this Parley has no end word yet'); return; }
+    await me.until('the end word sent it', async () => (await sent()).length >= 1, 30_000);
+    const first = (await sent())[0];
+    assert.equal(first.text, 'Rappelle-moi demain'); assert.equal(first.via, 'voice');
+    await me.until('the dictation stopped', async () => (await mic.getAttribute('aria-pressed')) === 'false', 10_000);
+    assert.equal(await me.page.locator('#simple-thread .parley-wake-end').textContent(), 'Say “envoie, go” to send', 'the chat\'s menu names the words chosen');
+    assert.deepEqual(me.errors, []);
+});
+
+test('woken: a phrase without the end word is sent after the long quiet', { skip: SKIP }, async (t) => {
+    const { me, sent, mic } = await woken(t, () => 'said out loud');
+    if ((await me.page.evaluate(async () => typeof (await import('/vendor/parley-ui.js')).endOf)) !== 'function') { t.skip('this Parley has no end word yet'); return; }
+    await me.until('dictating', async () => (await mic.getAttribute('aria-pressed')) === 'true', 30_000);
+    await me.until('written in the box', async () => (await me.page.locator('#simple-thread .parley-box').inputValue()).includes('said out loud'), 20_000);
+    const written = Date.now();
+    await me.until('sent by the quiet', async () => (await sent()).length >= 1, 15_000);
+    const waited = Date.now() - written;
+    assert.ok(waited > 2500, `sent after ${waited} ms of quiet, not at once`);
+    /* The rest of the word may be a phrase of its own: what was said, each time, and nothing ended it. */
+    assert.match((await sent())[0].text, /^said out loud( said out loud)*$/);
+    await me.until('the dictation stopped', async () => (await mic.getAttribute('aria-pressed')) === 'false', 10_000);
+    assert.deepEqual(me.errors, []);
+});
+
+test('the end word is a setting of this device: a list, the line under the switch says it, empty is none', { skip: SKIP }, async (t) => {
+    const b = await bench(t);
+    const me = await b.person();
+    await me.create('end-word');
+    await me.until('dictation is offered', async () => me.page.locator('#mic').isVisible());
+    await me.nav('settings');
+    await me.chapter('s-wake');
+    const field = me.page.locator('#wake-end');
+    assert.equal(await field.inputValue(), 'send', 'the page\'s language says it at first');
+    assert.equal(await me.page.locator('#wake-end-said').innerText(), 'Say “send” to send');
+    await field.fill('envoie, go'); await field.press('Enter'); await field.blur();
+    await me.until('kept', async () => (await me.page.evaluate(() => localStorage.getItem('clavarium-wake-end'))) === 'envoie, go');
+    assert.equal(await me.page.locator('#wake-end-said').innerText(), 'Say “envoie, go” to send');
+    await field.fill(''); await field.blur();
+    await me.until('none', async () => (await me.page.evaluate(() => localStorage.getItem('clavarium-wake-end'))) === '');
+    assert.equal(await me.page.locator('#wake-end-said').isVisible(), false);
+    assert.deepEqual(me.errors, []);
+});

@@ -43,7 +43,7 @@ const RULES = {
     },
     'confirm-by-hand': {
         where: 'code', rx: /alertdialog|(?:className\s*=\s*|class="|el\('[a-z]+',\s*|classList\.add\()['"]?[^'"]*(?<![\w-])confirm(?![\w-])/,
-        use: 'confirm in place with KIT.InlineConfirm(button, { question, yes, onYes }): Keep first, focus on Keep, Escape keeps',
+        use: 'confirm in place with KIT.InlineConfirm(button, { question, yes, onYes }) (Parley\'s; or { element } for a holder of the page): Cancel first and focused, the action last, Escape cancels',
     },
     'native-confirm': {
         where: 'code', rx: /\b(?:window\.)?(?:confirm|alert|prompt)\(\s*['"`]/,
@@ -83,7 +83,7 @@ const ALLOWED = {
     'checkbox-setting': {},
     'dot-class': { 'app.js': 1, 'features.js': 1 },
     'dot-css': { 'style.css': 18 },
-    'confirm-by-hand': { 'app.js': 5, 'device.html': 1, 'index.html': 3 },
+    'confirm-by-hand': { 'app.js': 3, 'device.html': 1, 'index.html': 1 },
     'native-confirm': {},
     'segmented-class': { 'app.js': 7, 'device.html': 2, 'index.html': 27, 'links.js': 1 },
     'pressed-loop': { 'app.js': 18 },

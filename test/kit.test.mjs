@@ -118,18 +118,24 @@ test('a segmented choice presses the one chosen, and only it', () => {
     assert.deepEqual(seen, ['rooms']);
 });
 
-test('a confirmation takes the button\'s place: Keep first and focused, then the action; Keep puts the button back', async () => {
+test('a confirmation takes the button\'s place (Parley\'s): Cancel first and focused, then the action; Cancel and Escape put the button back', async () => {
     const host = new Node('div'); const button = new Node('button'); host.append(button);
     let done = 0;
     const { element } = KIT.InlineConfirm(button, { question: 'Remove it?', yes: 'Remove', onYes: () => { done += 1; } });
     assert.equal(host.children[0], element);
     assert.equal(element.getAttribute('role'), 'alertdialog');
+    assert.ok(element.classes.includes('kit-confirm') && element.classes.includes('parley-confirm'));
     const [keep, yes] = element.all((n) => n.tagName === 'BUTTON');
-    assert.equal(keep.textContent, 'Keep');
+    assert.equal(keep.textContent, 'Cancel', 'the way out, one word everywhere');
     assert.equal(document.activeElement, keep);
     assert.ok(yes.classes.includes('danger'));
     yes.click(); await Promise.resolve();
     assert.equal(done, 1);
+    keep.click();
+    assert.equal(host.children[0], button, 'Cancel: the button back'); assert.equal(document.activeElement, button);
+    const again = KIT.InlineConfirm(button, { yes: 'Remove' });
+    for (const fn of again.element.listeners.keydown) fn({ key: 'Escape', preventDefault() {}, stopPropagation() {} });
+    assert.equal(host.children[0], button, 'Escape: the same');
     keep.click();
     assert.equal(host.children[0], button);
 });
@@ -760,7 +766,7 @@ test('one asset opened: its head (an AssetCard head) under « ‹ Assets », its
     assert.equal(KIT.AssetPanel({ kind: 'secret', name: 'KEY' }).find('as-back'), null);
 });
 
-test('delete, out of the way: refused while used (said why), else asked in place, what is lost, Keep first', async () => {
+test('delete, out of the way: refused while used (said why), else asked in place, what is lost, Cancel first', async () => {
     const blocked = KIT.AssetDelete({ label: 'Delete...', blocked: 'used by 1 conversation: set it to None first' });
     assert.equal(blocked.find('danger-link').disabled, true);
     assert.match(blocked.textContent, /set it to None first/);
@@ -768,9 +774,10 @@ test('delete, out of the way: refused while used (said why), else asked in place
     const free = KIT.AssetDelete({ label: 'Delete...', lost: 'Its value is lost for good.', yes: 'Yes, delete KEY', onYes: () => { gone++; } });
     free.find('danger-link').click();
     const ask = free.find('kit-confirm');
-    assert.equal(ask.find('kit-confirm-q').textContent, 'Its value is lost for good.');
-    assert.deepEqual(ask.children.slice(1).map((b) => b.textContent), ['Keep', 'Yes, delete KEY']);
-    ask.children[2].click(); await new Promise((r) => setTimeout(r, 0));
+    assert.equal(ask.find('parley-confirm-q').textContent, 'Its value is lost for good.');
+    const acts = ask.find('parley-confirm-acts');
+    assert.deepEqual(acts.children.map((b) => b.textContent), ['Cancel', 'Yes, delete KEY']);
+    acts.children[1].click(); await new Promise((r) => setTimeout(r, 0));
     assert.equal(gone, 1);
 });
 
@@ -1204,4 +1211,17 @@ test('the screens: /c/ draws its Files with the one list and panel scoped to the
         assert.doesNotMatch(SETTINGS_WORDS_FR[k], /\b(tu|ton|ta|tes)\b/i, k);
         assert.match(app + web('kit.js'), new RegExp(`'${k}'`), k);
     }
+});
+
+test('one confirmation in the page: no question drawn by hand; each asked by the kit, its ids kept for the page\'s hooks', () => {
+    const app = web('app.js'); const index = web('index.html');
+    assert.match(index, /<div id="m-confirm" class="m-confirm" hidden><\/div>/);
+    assert.match(index, /<div id="machines-confirm" class="callout" hidden><\/div>/);
+    assert.match(app, /KIT\.InlineConfirm\(null, \{ element: \$\('m-confirm'\)[^]*?ids: \{ question: 'm-confirm-text', yes: 'm-confirm-yes', cancel: 'm-confirm-no' \}/);
+    assert.match(app, /KIT\.InlineConfirm\(null, \{ element: \$\('machines-confirm'\)[^]*?ids: \{ question: 'machines-confirm-text', yes: 'machines-confirm-yes', cancel: 'machines-confirm-no' \}/);
+    assert.match(app, /function takeBack\(button, question, yes, run\) \{\n\s+KIT\.InlineConfirm\(button,/);
+    assert.match(app, /function confirmDelete\(\) \{[^]*?KIT\.InlineConfirm\(null, \{ element: box/);
+    assert.doesNotMatch(app, /keep: uiSaid\(/, 'the way out is Cancel, everywhere');
+    /* A file met twice: the way out first, the choice the page proposes last, on both pages. */
+    for (const page of [index, web('device.html')]) assert.match(page, /id="files-ask-skip"[^]*?id="files-ask-replace"[^]*?id="files-ask-keep" class="primary"/);
 });

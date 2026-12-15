@@ -2,7 +2,7 @@
    transcribed and handed to whoever listens. The page types it into the
    terminal. See voice-core.js for how a phrase is found. */
 import { RATE, BLOCK, hearing, levelOf, levelBars, toWav, inOrder } from './voice-core.js';
-import { WakeListener, detector } from './wake-core.js';
+import { WakeListener, detector, endWordsOf, endPhrases, END_SILENCE_MS } from './wake-core.js';
 
 /* The operator's pages ask /api; a paired device asks /c/api/<its pairing>,
    known once it has signed in (the page writes it on the document). */
@@ -128,5 +128,7 @@ window.clavariumVoice = {
     /* The heights of the bars that show how loud it is (Settings' "Try it" draws them). */
     levelBars,
     wakeWord,
+    /* What ends a dictation the wake word started (wake-core.js): the setting read, the phrases, the quiet. */
+    wakeEnd: { endWordsOf, endPhrases, END_SILENCE_MS },
 };
 window.dispatchEvent(new Event('clavarium-voice-ready'));

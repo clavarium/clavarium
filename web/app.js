@@ -1283,12 +1283,10 @@
         const [line, yes] = MCONFIRM[kind]();
         const where = near ?? (kind === 'force' ? $('m-danger') : $('panel-actions'));
         where.after($('m-confirm'));
-        $('m-confirm-text').textContent = line;
-        $('m-confirm-yes').textContent = yes;
-        $('m-confirm-yes').className = kind === 'force' ? 'danger' : 'primary';
-        $('m-confirm-yes').onclick = () => { $('m-confirm').hidden = true; if (kind === 'restart') void restartMachine(true); else void machineAct(kind); };
-        $('m-confirm').hidden = false;
-        $('m-confirm-yes').focus();
+        /* The kit's (Parley's): the line, Cancel (focused), then the action; Escape cancels. */
+        const ask = KIT.InlineConfirm(null, { element: $('m-confirm'), opener: document.activeElement, question: line, yes, danger: kind === 'force',
+            ids: { question: 'm-confirm-text', yes: 'm-confirm-yes', cancel: 'm-confirm-no' },
+            onYes: () => { ask.close(); if (kind === 'restart') void restartMachine(true); else void machineAct(kind); } });
     }
     /* One action on its machine; its steps come with the list (refreshed faster meanwhile). */
     async function machineAct(kind) {
@@ -2573,37 +2571,53 @@
     const voiceLine = $('voice-line');
     const sayVoice = (text, kind) => { voiceLine.textContent = text; voiceLine.dataset.state = kind; voiceLine.hidden = text === ''; };
     function stopVoice() {
-        stopListening?.(); stopListening = null; clearTimeout(enterTimer);
+        stopListening?.(); stopListening = null; clearTimeout(enterTimer); enterTimer = undefined;
         $('mic').setAttribute('aria-pressed', 'false'); $('mic').textContent = 'Dictate';
         sayVoice('', '');
     }
     const chatBox = () => (simple && !$('simple-thread').hidden ? $('simple-thread').querySelector('.parley-box') : null);
     const backTo = () => { if (!chatBox()) focusTerminal(); };
-    $('mic').addEventListener('click', async () => {
+    $('mic').addEventListener('click', () => {
         if (stopListening) { stopVoice(); backTo(); return; }
+        void dictateTerminal(null);
+    });
+    /* `ends`: null (the button), or { endWords, silenceMs, endOf } for a dictation the wake word started: it ENDS ON
+       ITS OWN -- Enter at once after its end word (taken off), or after its quiet ("auto" on: the shorter wait). */
+    async function dictateTerminal(ends) {
+        let typed = false;
+        const finish = () => { clearTimeout(enterTimer); if (typed) send('\r'); stopVoice(); backTo(); };
+        const quietFor = () => { clearTimeout(enterTimer); enterTimer = setTimeout(finish, Math.min(ends.silenceMs, autoEnter ? AUTO_ENTER_MS : Infinity)); };
         try {
-            stopListening = await window.clavariumVoice.listen({
-                state: (word) => sayVoice(WORDS[word] ?? word, word),
-                speech: () => clearTimeout(enterTimer),
-                phrase: (text) => {
+            const opening = window.clavariumVoice.listen({
+                state: (word) => { sayVoice(WORDS[word] ?? word, word); if (ends && word === 'listening' && enterTimer === undefined) quietFor(); },
+                speech: () => { clearTimeout(enterTimer); enterTimer = undefined; },
+                phrase: (said) => {
                     /* The chat came up meanwhile, or there is no terminal: nothing is typed behind it. */
                     if (chatBox() || noTerminal()) return;
-                    /* Its tool is told it was dictated (it may hold recognition mistakes): never in a shell, where it would break a command. */
-                    const mark = conversations.find((x) => x.name === current)?.voiceMark === true && !markedSinceEnter ? '\u{1F3A4} ' : '';
-                    send(`${mark}${text} `);
-                    if (mark) markedSinceEnter = true;
-                    sayVoice(`Typed: ${text}`, 'listening');
-                    if (autoEnter) { clearTimeout(enterTimer); enterTimer = setTimeout(() => send('\r'), AUTO_ENTER_MS); }
+                    const end = ends ? ends.endOf(said, ends.endWords) : { text: said, ended: false };
+                    const text = end.text;
+                    if (text) {
+                        /* Its tool is told it was dictated (it may hold recognition mistakes): never in a shell, where it would break a command. */
+                        const mark = conversations.find((x) => x.name === current)?.voiceMark === true && !markedSinceEnter ? '\u{1F3A4} ' : '';
+                        send(`${mark}${text} `); typed = true;
+                        if (mark) markedSinceEnter = true;
+                        sayVoice(`Typed: ${text}`, 'listening');
+                    }
+                    if (end.ended) { finish(); return; }
+                    if (ends) quietFor();
+                    else if (autoEnter) { clearTimeout(enterTimer); enterTimer = setTimeout(() => send('\r'), AUTO_ENTER_MS); }
                 },
                 error: (message) => sayVoice(message, 'calibrating'),
             });
+            stopListening = await opening;
             $('mic').setAttribute('aria-pressed', 'true'); $('mic').textContent = 'Stop';
+            if (ends) quietFor();
         } catch {
             sayVoice('The microphone is not available. Allow it for this site, then try again.', 'calibrating');
             setTimeout(() => { if (!stopListening) sayVoice('', ''); }, 6000);
         }
         backTo();
-    });
+    }
     $('auto').addEventListener('click', () => {
         autoEnter = !autoEnter;
         $('auto').setAttribute('aria-pressed', String(autoEnter));
@@ -2631,7 +2645,28 @@
        menu (Parley's `wake`), both through setWake(). This browser's own choice (localStorage), off at first; nothing
        is loaded while it is off (voice.js, wake-core.js). Shown only where dictation is. */
     const WAKE = 'clavarium-wake';
+    /* Its END WORDS (wake-core.js): kept beside it; never set, the page's language says them; empty, none. */
+    const WAKE_END = 'clavarium-wake-end';
     let wake = null;
+    const wakeEndSetting = () => { try { return localStorage.getItem(WAKE_END); } catch { return null; } };
+    const wakeEndDefault = () => uiSaid('set-wake-end-default', 'send');
+    const wakeEndWords = () => window.clavariumVoice?.wakeEnd?.endWordsOf(wakeEndSetting(), wakeEndDefault()) ?? [];
+    function setWakeEnd(text) {
+        const t = String(text ?? '').trim();
+        try { if (t === wakeEndDefault()) localStorage.removeItem(WAKE_END); else localStorage.setItem(WAKE_END, t); } catch { /* this page only */ }
+        paintWake();
+    }
+    /* A dictation the word started ends on its own: the chat's (Parley's dictate) or the terminal's. */
+    function dictateWoken(b) {
+        const W = window.clavariumVoice?.wakeEnd;
+        const chat = $('simple-thread').contains(b) ? thread : b.classList.contains('parley-mic') ? salonThread : null;
+        if (!W) { b.click(); return true; }
+        const words = wakeEndWords();
+        const ends = { endWords: W.endPhrases(words), silenceMs: W.END_SILENCE_MS };
+        if (chat?.dictate) { void chat.dictate(ends); return true; }
+        if (b === $('mic')) { void parleyUi().then(({ endOf }) => (endOf ? dictateTerminal({ ...ends, endOf }) : dictateTerminal(null))).catch(() => b.click()); return true; }
+        b.click(); return true;
+    }
     const wakeWanted = () => { try { return localStorage.getItem(WAKE) === 'on'; } catch { return false; } };
     const wakeOn = () => voiceOn && wakeWanted();
     const shownMic = () => [...document.querySelectorAll('.parley-mic'), $('mic')].find((b) => b && !b.hidden && b.getClientRects().length > 0 && b.getAttribute('aria-pressed') !== 'true');
@@ -2643,12 +2678,19 @@
     function paintWake() {
         const on = wakeOn();
         const box = document.getElementById('wake-on');
-        if (box) { $('settings-ch-wake').hidden = !voiceOn; box.checked = on; }
-        try { if (thread) thread.wake = on; } catch { /* not drawn yet */ }
-        try { if (salonThread) salonThread.wake = on; } catch { /* not set up yet */ }
+        const ends = wakeEndWords();
+        if (box) {
+            $('settings-ch-wake').hidden = !voiceOn; box.checked = on;
+            const field = $('wake-end');
+            if (document.activeElement !== field) field.value = wakeEndSetting() ?? wakeEndDefault();
+            $('wake-end-said').textContent = ends.length ? uiSaid('set-wake-end-hint', 'Say “{words}” to send', { words: ends.join(', ') }) : '';
+            $('wake-end-said').hidden = ends.length === 0;
+        }
+        try { if (thread) { thread.wake = on; thread.wakeEnd = ends; } } catch { /* not drawn yet */ }
+        try { if (salonThread) { salonThread.wake = on; salonThread.wakeEnd = ends; } } catch { /* not set up yet */ }
         if (!voiceOn || !window.clavariumVoice?.wakeWord) { wake?.set(false); return; }
         wake ??= window.clavariumVoice.wakeWord({
-            onWake: () => { const b = shownMic(); if (!b) return false; b.click(); return true; },
+            onWake: () => { const b = shownMic(); return b ? dictateWoken(b) : false; },
             onFail: (kind) => {
                 setWake(false);
                 flash(kind === 'mic' ? uiSaid('set-wake-no-mic', 'Microphone refused: wake word off') : uiSaid('set-wake-failed', 'Wake word unavailable here: turned off'), undefined, 6000);
@@ -2657,6 +2699,7 @@
         void wake.set(on);
     }
     document.getElementById('wake-on')?.addEventListener('change', (event) => setWake(event.target.checked));
+    document.getElementById('wake-end')?.addEventListener('change', (event) => setWakeEnd(event.target.value));
     /* The icons came after the files were drawn: drawn again with them. */
     window.addEventListener('clavarium-icons-ready', () => { if (document.querySelector('.icon:not([data-drawn])')) void paintFiles({ keep: true }).catch(() => {}); });
     void offerVoice();
@@ -4179,7 +4222,7 @@
             forget: (secretName) => post(`${API}/conversations/${encodeURIComponent(name)}/secrets/${encodeURIComponent(secretName)}/forget`, {}).then(() => { goneSecrets.add(secretName); chatSecrets[secretName] = { gone: true }; if (thread && threadOf === name) void thread.refresh(); }),
             remind: (o) => post(talkPath(name, '/remind'), o?.urgent ? { urgent: true } : {}),
             /* The helpers of the terminal, in the chat: this page's voice, the owner's ready answers, the keyboard rule of this device. */
-            voice: chatVoice(), autoSend: chatAuto, autoSendMs: chatAutoMs, onAutoSendMs: keepAutoMs, wake: wakeOn(), onWake: setWake,
+            voice: chatVoice(), autoSend: chatAuto, autoSendMs: chatAutoMs, onAutoSendMs: keepAutoMs, wake: wakeOn(), onWake: setWake, wakeEnd: wakeEndWords(),
             onAutoSend: (on) => { chatAuto = on; try { localStorage.setItem('clavarium-chat-auto', on ? '1' : '0'); } catch { /* as above */ } },
             touch: touchScreen,
         });
@@ -7735,7 +7778,7 @@
             view: chatView, onView: (v) => { chatView = v; try { localStorage.setItem('clavarium-chat-view', v); } catch { /* as above */ } },
             math: { url: new URL('vendor/katex/katex.mjs', new URL('/', location.href)).href },
             diagram: drawDiagram, highlight: colourCode, touch: touchScreen,
-            voice: chatVoice(), autoSend: chatAuto, autoSendMs: chatAutoMs, onAutoSendMs: keepAutoMs, wake: wakeOn(), onWake: setWake, onAutoSend: (on) => { chatAuto = on; try { localStorage.setItem('clavarium-chat-auto', on ? '1' : '0'); } catch { /* as above */ } },
+            voice: chatVoice(), autoSend: chatAuto, autoSendMs: chatAutoMs, onAutoSendMs: keepAutoMs, wake: wakeOn(), onWake: setWake, wakeEnd: wakeEndWords(), onAutoSend: (on) => { chatAuto = on; try { localStorage.setItem('clavarium-chat-auto', on ? '1' : '0'); } catch { /* as above */ } },
             draft: `room:${id}`,
             act: (action, line) => { tetherAct(action, () => salonThread?.refresh?.(), line?.choice); },
         });
@@ -7966,7 +8009,7 @@
     const salonRemove = $('salon-new-remove');
     salonRemove.addEventListener('click', () => {
         const r = salonEditing; if (!r) return;
-        salonRemoveAsk = KIT.InlineConfirm(salonRemove, { question: uiSaid('set-room-remove-what', 'The thread goes · AIs and boxes stay'), yes: uiSaid('set-room-remove-yes', 'Remove {name}', { name: r.name }), keep: uiSaid('set-room-keep', 'Keep'),
+        salonRemoveAsk = KIT.InlineConfirm(salonRemove, { question: uiSaid('set-room-remove-what', 'The thread goes · AIs and boxes stay'), yes: uiSaid('set-room-remove-yes', 'Remove {name}', { name: r.name }), cancel: uiSaid('set-mconf-no', 'Cancel'),
             onYes: async () => { try { await post(`${API}/rooms/${r.id}/remove`, {}); salonEditing = null; await loadRooms(); paint(); openDeck(false); } catch (error) { $('salon-new-error').textContent = error.message; $('salon-new-error').hidden = false; } } });
     });
     /* Back from a room's settings: to the room; from a new one: where it was opened from. */
@@ -8956,7 +8999,7 @@
                     const who = o.email.split('@')[0];
                     const question = `${uiSaid('set-op-remove-q', 'Remove {name}?', { name: who })} ${lost.length ? uiSaid('set-op-loses', 'It loses {what}.', { what: lost.join(uiSaid('set-op-and', ' and ')) }) : uiSaid('set-op-loses-nothing', 'It can no longer sign in.')}`;
                     if (!gone.isConnected) return;
-                    KIT.InlineConfirm(gone, { question, keep: uiSaid('set-op-cancel', 'Cancel'), yes: uiSaid('set-op-remove-yes', 'Remove'), onYes: () => act([o.email, 'remove']) });
+                    KIT.InlineConfirm(gone, { question, cancel: uiSaid('set-op-cancel', 'Cancel'), yes: uiSaid('set-op-remove-yes', 'Remove'), onYes: () => act([o.email, 'remove']) });
                 });
                 end.append(gone);
                 rows.append(end);
@@ -9104,7 +9147,7 @@
             for (const p of g.people) {
                 const chip = el('button', 'group-chip', `${p.split('@')[0]} ×`); chip.type = 'button'; chip.title = p; chip.setAttribute('aria-label', `Take ${p} out of ${g.name}`);
                 /* Asked in the page first (#505): never out of a group by a stray tap. */
-                chip.addEventListener('click', () => KIT.InlineConfirm(chip, { question: uiSaid('set-group-out-q', 'Take {name} out of {group}?', { name: p.split('@')[0], group: g.name }), keep: uiSaid('set-op-cancel', 'Cancel'), yes: uiSaid('set-group-out', 'Take out'),
+                chip.addEventListener('click', () => KIT.InlineConfirm(chip, { question: uiSaid('set-group-out-q', 'Take {name} out of {group}?', { name: p.split('@')[0], group: g.name }), cancel: uiSaid('set-op-cancel', 'Cancel'), yes: uiSaid('set-group-out', 'Take out'),
                     onYes: async () => { try { await post(`${API}/groups`, { name: g.name, people: g.people.filter((x) => x !== p) }); } catch (error) { fail(error); } await paintGroups(ops); } }));
                 people.append(chip);
             }
@@ -11139,7 +11182,6 @@
         const today = d.toDateString() === new Date().toDateString();
         return uiSaid('set-ml-since', 'since {t}', { t: today ? d.toLocaleTimeString([], { timeStyle: 'short' }) : d.toLocaleDateString([], { day: 'numeric', month: 'short' }) });
     };
-    let machinesAsk = null;
     let machinesTimer;
     async function paintMachines() {
         clearTimeout(machinesTimer);
@@ -11188,26 +11230,24 @@
     }
     /* Asked in the page, in one line: what is lost. */
     function askMachines(ask) {
-        machinesAsk = ask;
-        $('machines-confirm-text').textContent = ask.kind === 'force'
-            ? uiSaid('set-ml-force-q', 'Force stop {name}? Nothing is saved.', { name: machineTitle(ask.name) })
-            : uiSaid('set-ml-revive-q', 'Restart the manager? All machines are resumed.');
-        $('machines-confirm-yes').textContent = ask.kind === 'force' ? uiSaid('set-m-force', 'Force stop') : uiSaid('set-ml-revive-yes', 'Restart');
-        $('machines-confirm').hidden = false;
-        $('machines-confirm-yes').focus();
+        /* The kit's (Parley's): the question, Cancel (focused), then the action; Escape cancels. */
+        const asked = KIT.InlineConfirm(null, { element: $('machines-confirm'), opener: document.activeElement,
+            question: ask.kind === 'force'
+                ? uiSaid('set-ml-force-q', 'Force stop {name}? Nothing is saved.', { name: machineTitle(ask.name) })
+                : uiSaid('set-ml-revive-q', 'Restart the manager? All machines are resumed.'),
+            yes: ask.kind === 'force' ? uiSaid('set-m-force', 'Force stop') : uiSaid('set-ml-revive-yes', 'Restart'),
+            ids: { question: 'machines-confirm-text', yes: 'machines-confirm-yes', cancel: 'machines-confirm-no' },
+            onYes: () => {
+                asked.close();
+                if (ask.kind === 'force') void machinesPost(`/server/machines/${encodeURIComponent(ask.name)}/force`, {});
+                else { $('manager-restart').disabled = true; $('manager-line').dataset.tone = 'warn'; $('manager-line').textContent = uiSaid('set-ml-reviving', 'Restarting…'); void machinesPost('/server/vm-manager/restart', { confirm: true }); }
+            } });
     }
     async function machinesPost(path, body) {
         $('machines-error').hidden = true;
         try { await post(`${API}${path}`, body); } catch (error) { $('machines-error').textContent = error.message; $('machines-error').hidden = false; }
         await paintMachines();
     }
-    $('machines-confirm-no').addEventListener('click', () => { machinesAsk = null; $('machines-confirm').hidden = true; });
-    $('machines-confirm-yes').addEventListener('click', () => {
-        const ask = machinesAsk; machinesAsk = null; $('machines-confirm').hidden = true;
-        if (!ask) return;
-        if (ask.kind === 'force') void machinesPost(`/server/machines/${encodeURIComponent(ask.name)}/force`, {});
-        else { $('manager-restart').disabled = true; $('manager-line').dataset.tone = 'warn'; $('manager-line').textContent = uiSaid('set-ml-reviving', 'Restarting…'); void machinesPost('/server/vm-manager/restart', { confirm: true }); }
-    });
     $('manager-restart').addEventListener('click', () => askMachines({ kind: 'revive' }));
     for (const b of $('manager-mode').children) b.addEventListener('click', () => void machinesPost('/server/vm-manager', { mode: b.dataset.mode }));
     for (const b of $('pressure-way').children) b.addEventListener('click', () => void machinesPost('/server/pressure', { way: b.dataset.way }));
@@ -12698,18 +12738,18 @@
             acts.append(label, select, button('Move', () => { void moveTo(inner, select.value); }, 'primary'), button('Cancel', menu));
             select.focus();
         }
+        /* Asked in place (the kit's): what is lost, Cancel (focused), then Delete; Escape cancels. */
         function confirmDelete() {
-            acts.replaceChildren();
-            acts.classList.add('confirm');
-            const p = document.createElement('p'); p.className = 'sure';
-            p.textContent = entry.folder ? `Delete the folder "${entry.name}" and everything in it? This cannot be undone.` : `Delete "${entry.name}"? This cannot be undone.`;
-            const yes = button(entry.folder ? 'Delete the folder' : 'Delete', async () => {
-                yes.disabled = true;
-                try { await post(`${API}/files/remove?${filesQuery({ p: inner })}`, {}); filesSaid(`Deleted "${entry.name}".`); await paintFiles(); }
-                catch (error) { yes.disabled = false; filesFailed(error.message); }
-            }, 'danger');
-            acts.append(p, yes, button('Cancel', menu));
-            yes.focus();
+            const box = document.createElement('div');
+            acts.replaceChildren(box);
+            KIT.InlineConfirm(null, { element: box, cancel: 'Cancel',
+                question: entry.folder ? `Delete the folder "${entry.name}" and everything in it? This cannot be undone.` : `Delete "${entry.name}"? This cannot be undone.`,
+                yes: entry.folder ? 'Delete the folder' : 'Delete',
+                onYes: async () => {
+                    try { await post(`${API}/files/remove?${filesQuery({ p: inner })}`, {}); filesSaid(`Deleted "${entry.name}".`); await paintFiles(); }
+                    catch (error) { filesFailed(error.message); }
+                },
+                onCancel: menu });
         }
         menu();
         wrap.append(acts);
@@ -15073,13 +15113,11 @@
     $('share-search').addEventListener('input', paintCompose);
 
     /* Who has what. */
-    function takeBack(button, question, run) {
-        const sure = document.createElement('button'); sure.type = 'button'; sure.className = 'danger'; sure.textContent = question;
-        const keep = document.createElement('button'); keep.type = 'button'; keep.textContent = 'Keep';
-        keep.addEventListener('click', () => { void repaintDevices(); });
-        sure.addEventListener('click', async () => { await run().catch(() => {}); await repaintDevices(); void refresh(); });
-        const ask = document.createElement('span'); ask.className = 'callout bad confirm'; ask.setAttribute('role', 'alertdialog'); ask.append(keep, sure);
-        button.replaceWith(ask); sure.focus();
+    /* Asked in place (the kit's): what is lost, Cancel, then the action. */
+    function takeBack(button, question, yes, run) {
+        KIT.InlineConfirm(button, { question, yes, cls: 'callout bad',
+            onYes: async () => { await run().catch(() => {}); await repaintDevices(); void refresh(); },
+            onCancel: () => { void repaintDevices(); } });
     }
     /* One thing a device has, its right set in place; « None » takes it back. */
     function deviceGrantRow(device, g) {
@@ -15259,7 +15297,7 @@
                 rename.replaceWith(save); head.firstChild.replaceWith(field); focusField(field);
             });
             const remove = el('button', '', 'Remove'); remove.type = 'button';
-            remove.addEventListener('click', () => takeBack(remove, `Remove ${b.name}: its key stops working now, and it goes back to its setup`, () => post(`${API}/boxes/${b.id}/revoke`)));
+            remove.addEventListener('click', () => takeBack(remove, `${b.name}: its key stops working now, and it goes back to its setup`, 'Remove', () => post(`${API}/boxes/${b.id}/revoke`)));
             /* Its conversation: where what it hears is said, and whose answers it speaks. Changed here at any time. */
             const where = el('select'); where.setAttribute('aria-label', `Conversation of ${b.name}`);
             for (const c of conversations) { const o = el('option', '', shownName(c)); o.value = c.name; where.append(o); }
@@ -15610,7 +15648,6 @@
     $('m-start').addEventListener('click', () => void machineAct('start'));
     $('m-stop').addEventListener('click', () => askMachine('stop'));
     $('m-force').addEventListener('click', () => askMachine('force'));
-    $('m-confirm-no').addEventListener('click', () => { $('m-confirm').hidden = true; });
     for (const b of $('m-escalate').children) {
         b.addEventListener('click', async () => {
             $('panel-error').hidden = true;

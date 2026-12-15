@@ -142,8 +142,8 @@
             <button type="button" id="sleep" title="Freezes the tool as it is; it wakes when you open the conversation" data-said="set-sleep">Sleep</button>
             <button type="button" id="hand-terminal" data-said="set-terminal">Terminal</button>
           </div>
-          <!-- Asked in the page, in one line: what is lost. -->
-          <div id="m-confirm" class="m-confirm" role="alertdialog" aria-labelledby="m-confirm-text" hidden><span id="m-confirm-text"></span><button type="button" id="m-confirm-yes" class="primary"></button><button type="button" id="m-confirm-no" data-said="set-mconf-no">Cancel</button></div>
+          <!-- Asked in the page, in one line: what is lost (KIT.InlineConfirm fills it: the line, Cancel, the action). -->
+          <div id="m-confirm" class="m-confirm" hidden></div>
           <!-- The action under way, step by step (the escalation, in one line), then its report. -->
           <div id="m-live" class="m-live" hidden></div>
           <p id="m-report" class="hint m-report" role="status" hidden></p>
@@ -1177,7 +1177,8 @@
         <details class="chapter" id="settings-ch-wake" data-chapter="s-wake" hidden>
           <summary><span class="chapter-title" data-said="set-ch-s-voice">Voice</span><span class="chapter-about">Wake word.</span></summary>
           <div class="chapter-body">
-        <div class="set-row set-switch"><div class="set-what"><label for="wake-on" data-said="set-wake">Wake word detection</label><small data-said="set-wake-hint">Wake word: “Mésange” · this device only</small></div><div class="set-control"><button type="button" id="wake-on" data-switch></button></div></div>
+        <div class="set-row set-switch"><div class="set-what"><label for="wake-on" data-said="set-wake">Wake word detection</label><small data-said="set-wake-hint">Wake word: “Mésange” · this device only</small><small id="wake-end-said" hidden></small></div><div class="set-control"><button type="button" id="wake-on" data-switch></button></div></div>
+        <div class="set-row"><div class="set-what"><label for="wake-end" data-said="set-wake-end">End word</label></div><div class="set-control"><input id="wake-end" maxlength="80" spellcheck="false" autocomplete="off"></div></div>
           </div>
         </details>
         </section>
@@ -1243,10 +1244,7 @@
           <div class="chapter-body">
             <div id="machines-rows"></div>
             <p id="machines-none" class="hint" data-said="set-ml-none" hidden>No machine yet</p>
-            <div id="machines-confirm" class="callout confirm" role="alertdialog" aria-labelledby="machines-confirm-text" hidden>
-              <b id="machines-confirm-text"></b>
-              <div class="action-row"><button type="button" id="machines-confirm-no" data-said="set-mconf-no">Cancel</button><button type="button" id="machines-confirm-yes" class="danger"></button></div>
-            </div>
+            <div id="machines-confirm" class="callout" hidden></div>
             <div class="set-row" id="manager-row"><div class="set-what"><b data-said="set-ml-manager">Machine manager</b><p class="status-line" id="manager-line" role="status"></p></div><div class="set-control"><button type="button" id="manager-restart" data-said="set-ml-revive">Restart the manager</button></div></div>
             <div class="set-row"><div class="set-what"><b data-said="set-ml-hang">If it hangs</b><small data-said="set-ml-hang-what">Night: 0 to 7 h</small></div><div class="set-control"><div class="levels" id="manager-mode" role="group" aria-label="If it hangs"><button type="button" data-mode="night" data-said="set-ml-night">At night</button><button type="button" data-mode="always" data-said="set-ml-always">Always</button><button type="button" data-mode="ask" data-said="set-ml-ask">Ask me</button></div></div></div>
             <div class="set-row"><div class="set-what"><b data-said="set-ml-short">Memory short</b><small data-said="set-ml-short-what">The largest machine</small></div><div class="set-control"><div class="levels" id="pressure-way" role="group" aria-label="Memory short"><button type="button" data-way="force" data-said="set-ml-force">Force stop</button><button type="button" data-way="sleep" data-said="set-ml-sleep">Sleep</button><button type="button" data-way="alert" data-said="set-ml-alert">Alert only</button></div></div></div>
