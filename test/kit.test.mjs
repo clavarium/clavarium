@@ -43,9 +43,35 @@ test('the states are the list\'s six, worst first; older names say the same stat
     assert.equal(KIT.stateOf('asleep'), 'sleep');
     assert.equal(KIT.stateOf('busy'), 'busy');
     assert.equal(KIT.stateOf('nonsense'), 'ok');
-    /* Every state has its colour in the page's style, and no other. */
-    const css = web('style.css');
-    for (const s of ['problem', 'wait', 'work', 'busy', 'sleep']) assert.match(css, new RegExp(`\\.state-dot\\[data-state="${s}"\\]`), s);
+    /* Every state has its colour in Parley's style (the shared palette), and none written here. */
+    const css = readFileSync(new URL('../node_modules/clavarium-parley/ui/parley-ui.css', import.meta.url), 'utf8');
+    for (const s of KIT.STATES) if (s !== 'ok') assert.match(css, new RegExp(`\\.parley-state-dot\\[data-state="${s}"\\] \\{[^}]*var\\(--state-`), s);
+    assert.doesNotMatch(web('style.css'), /(?<!kit-conv > )\.state-dot\[data-state="[a-z]+"\] \{[^}]*background/, 'no state colour of its own');
+});
+
+test('one palette, one meaning per colour: Parley\'s state tokens are this page\'s colours, in both themes; each point >= 3:1', () => {
+    const css = readFileSync(new URL('../node_modules/clavarium-parley/ui/parley-ui.css', import.meta.url), 'utf8');
+    const style = web('style.css');
+    const block = (text, sel) => { const i = text.indexOf(sel); assert.ok(i >= 0, sel); return text.slice(i, text.indexOf('}', i)); };
+    const tok = (b, n) => (b.match(new RegExp(`--${n}:\\s*(#[0-9a-f]{6})`)) ?? [])[1];
+    const mine = { light: block(style, ':root[data-theme="light"] {'), dark: block(style, ':root {') };
+    const theirs = { light: block(css, ':root, .parley[data-theme="light"] {'), dark: block(css, ':root[data-theme="dark"], .parley[data-theme="dark"] {') };
+    const MEANS = { ok: 'ok', waits: 'wait', working: 'brass-ink', busy: 'ink2', attention: 'warn', problem: 'danger', off: 'ink2' };
+    const lum = (h) => { const c = [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)); return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; };
+    const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+    for (const theme of ['light', 'dark']) {
+        for (const [state, own] of Object.entries(MEANS)) {
+            const value = tok(theirs[theme], `state-${state}`);
+            assert.equal(value, tok(mine[theme], own), `${theme}: --state-${state} is this page's --${own}`);
+            for (const bg of ['bg', 'panel', 'bar']) assert.ok(ratio(value, tok(mine[theme], bg)) >= 3, `${theme}: --state-${state} on --${bg}`);
+        }
+    }
+    /* Before app.js says the theme, this page is dark: its dark ones, whatever the system. */
+    assert.match(style, /:root:not\(\[data-theme="light"\]\) \{ --state-ok: var\(--ok\); --state-waits: var\(--wait\); --state-working: var\(--brass-ink\);/);
+    /* "Waits for you" is blue wherever it is said; connecting and asleep are never the orange of attention. */
+    for (const sel of ['.needs-mark {', '#simple-state[data-needs="true"] {', '.kit-chip[data-tone="need"] {']) assert.match(block(style, sel), /var\(--(?:state-waits|wait)\)/, sel);
+    assert.doesNotMatch(style, /#state\[data-state="(?:waiting|off|ended|connecting)"\][^{]*\{[^}]*var\(--(?:warn|state-attention|wait|state-waits)\)/);
+    assert.doesNotMatch(web('app.js'), /say\([^;]*'waiting'\)/, 'the terminal\'s state words: live, connecting, off, ended, problem');
 });
 
 test('a name has its colour, always the same, and its initial', () => {
@@ -65,7 +91,10 @@ test('a point says its state, in the one vocabulary', () => {
     const d = KIT.StatusDot({ state: 'waits', label: 'waits for you' });
     assert.ok(d.classes.includes('state-dot'));
     assert.equal(d.dataset.state, 'wait');
-    assert.equal(d.title, 'waits for you');
+    assert.equal(d.getAttribute('title'), 'waits for you'); assert.equal(d.getAttribute('aria-label'), 'waits for you');
+    assert.ok(d.classes.includes('parley-state-dot'), 'Parley\'s point');
+    assert.equal(KIT.StatusDot({ state: 'connecting' }).dataset.state, 'busy', 'connecting: the machine prepares');
+    assert.equal(KIT.StatusDot({ state: 'warn', cls: 'x' }).classes.join(' '), 'parley-state-dot state-dot x');
 });
 
 test('a switch is a switch: role, its state, its name, and it turns', () => {

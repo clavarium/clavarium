@@ -1025,17 +1025,17 @@
         mine.onclose = (event) => {
             if (socket !== mine || !wanted) return;       /* we moved on, or closed it ourselves */
             if (event.code === CLOSE_ASLEEP) {
-                say('asleep', 'waiting');
+                say('asleep', 'off');
                 show(uiSaid('set-asleep-page', 'Asleep. It wakes only when you wake it.'), uiSaid('set-wake-it', 'Wake it'), connect); mascot('asleep');
                 if (DEVICE) void refresh();
             } else if (event.code === CLOSE_TAKEN) {
-                say('open elsewhere', 'waiting');
+                say('open elsewhere', 'off');
                 show('This conversation is now open on another screen.', 'Use it here', connect);
             } else if (event.code === CLOSE_ENDED) {
                 say('ended', 'ended');
                 show(home ? 'The tool has exited. Its machine will stop in a minute.' : 'The tool has exited. The session is over.', 'Start it again', connect);
             } else if (event.code === CLOSE_FAILED) {
-                say('not available', 'ended');
+                say('not available', 'problem');
                 /* Its machine is gone (a backup put back elsewhere, a machine
                    deleted by hand): the owner can have it built again. */
                 if (machineGone && !DEVICE) show(`${failure} What was on its disk is lost; its folders are kept.`, 'Build its machine again', () => void rebuild());
@@ -1369,16 +1369,16 @@
         /* STOPPED BY ITS OWNER: it stays stopped until somebody starts it. */
         /* Read for a copy just now (#221): started or woken without its tool, put back as it was after -- said, not « Stopped ». */
         if (c && c.lentTo && !socket && c.phase === 'ready') { say('read for a copy', 'connecting'); show(uiSaid('set-lent-page', 'Read for its copy « {t} » · nothing to do', { t: c.lentTo })); $('notice-spin').hidden = false; return; }
-        if (c && c.stopped === true && !socket && c.phase === 'ready') { say('stopped', 'waiting'); show(uiSaid('set-stopped-page', 'Stopped. It starts when you start it.'), uiSaid('set-m-start', 'Start'), connect); return; }
+        if (c && c.stopped === true && !socket && c.phase === 'ready') { say('stopped', 'off'); show(uiSaid('set-stopped-page', 'Stopped. It starts when you start it.'), uiSaid('set-m-start', 'Start'), connect); return; }
         if (c && c.phase === 'moving') { disconnect(); say('moving', 'connecting'); show(`Moving its work: ${c.step ?? 'working'}... The tool is stopped meanwhile and starts again by itself.`); $('notice-spin').hidden = false; return; }
-        if (c && c.phase === 'failed') { disconnect(); say('failed', 'ended'); show(c.error ?? 'This conversation could not be built.', DEVICE ? undefined : 'Build it again', () => void rebuild()); return; }
+        if (c && c.phase === 'failed') { disconnect(); say('failed', 'problem'); show(c.error ?? 'This conversation could not be built.', DEVICE ? undefined : 'Build it again', () => void rebuild()); return; }
         /* Given its chat and not its terminal: the chat is the whole page, and no terminal is ever opened. */
         /* A member's parts not known yet (#510): nothing opened, nothing said off -- the list read, it is entered again. */
         if (MEMBER_PAGE && !partsKnown) { disconnect(); say('', 'connecting'); return; }
         if (noTerminal()) { chatAlone(); return; }
         $('room').removeAttribute('data-no-terminal');
         /* Asleep because somebody asked: it stays asleep until somebody asks. */
-        if (c && c.asleep === true && !socket) { say('asleep', 'waiting'); show(`${uiSaid('set-asleep-page', 'Asleep. It wakes only when you wake it.')}${c.sizeAtWake ? ` When it wakes, its machine is restarted with its new size (${laterWords(c.sizeAtWake)}), and the tool takes up its session.` : ''}`, uiSaid('set-wake-it', 'Wake it'), connect); mascot('asleep'); return; }
+        if (c && c.asleep === true && !socket) { say('asleep', 'off'); show(`${uiSaid('set-asleep-page', 'Asleep. It wakes only when you wake it.')}${c.sizeAtWake ? ` When it wakes, its machine is restarted with its new size (${laterWords(c.sizeAtWake)}), and the tool takes up its session.` : ''}`, uiSaid('set-wake-it', 'Wake it'), connect); mascot('asleep'); return; }
         if (!socket) { terminal.reset(); connect(); }
         void watchSignIn();
     }
@@ -1986,7 +1986,7 @@
         const calling = hidden.some(needsYou);
         toggle.dataset.needs = String(calling);
         toggle.title = calling ? 'A hidden conversation needs you' : '';
-        if (calling && !showHidden) { const dot = document.createElement('span'); dot.className = 'needs-dot'; dot.setAttribute('aria-label', 'one needs you'); toggle.append(' ', dot); }
+        if (calling && !showHidden) toggle.append(' ', KIT.StatusDot({ state: 'wait', label: 'one needs you' }));
         $('empty').hidden = conversations.length > 0;
         paintDeviceCount();
     }
@@ -4080,7 +4080,7 @@
         /* Its chat alone was given, and the owner has not turned it on: said, not left blank. */
         const partsUnknown = MEMBER_PAGE && !partsKnown;
         $('chat-off').hidden = partsUnknown || !(noTerminal() && !wanted);
-        if (noTerminal() && !partsUnknown) { $('room').setAttribute('data-chat', ''); keysForChat(); say(wanted ? 'chat' : 'chat off', wanted ? 'live' : 'waiting'); }
+        if (noTerminal() && !partsUnknown) { $('room').setAttribute('data-chat', ''); keysForChat(); say(wanted ? 'chat' : 'chat off', wanted ? 'live' : 'off'); }
         /* The bar's dictation types into the terminal: not while the chat is in front, which has its own. */
         if ((wanted || offer) && simple && stopListening) stopVoice();
         paintSimple();
@@ -7024,6 +7024,8 @@
         }
         if (!(st.agents ?? []).length) chips.push(el('small', 'hint', uiSaid('set-sc-no-ai', 'No assistant on it now')));
         const live = el('span', `sc-live${v.phase === 'live' ? ' on' : ''}`, v.phase === 'live' ? uiSaid('set-sc-live', 'live') : v.phase === 'connecting' ? uiSaid('set-sc-connecting', 'connecting…') : uiSaid('set-sc-off', 'closed'));
+        /* Its point: live green, connecting grey (it prepares), closed a ring -- never the orange of attention. */
+        live.prepend(KIT.StatusDot({ state: v.phase === 'live' ? 'ok' : v.phase === 'connecting' ? 'busy' : 'sleep' }));
         v.presence.replaceChildren(...chips, el('span', 'sc-space'), live);
         /* The one line that says the state (aria-live). */
         let text; let tone = '';
@@ -9695,7 +9697,10 @@
         for (const what of ['model-row', 'secret-row', 'try']) dq(slot, what).hidden = none;
         if (none) { dq(slot, 'newkey').hidden = true; dq(slot, 'heard').hidden = true; }
         if (none) dq(slot, 'dot').dataset.off = ''; else delete dq(slot, 'dot').dataset.off;
+        dictDot(slot);
     };
+    /* Its point (a StatusDot): none chosen, off (a ring); the main one down, attention; else ready. */
+    const dictDot = (slot) => { const d = dq(slot, 'dot'); d.dataset.state = 'off' in d.dataset ? 'sleep' : 'down' in d.dataset ? 'warn' : 'ok'; };
     async function paintDictation() {
         const [about, secrets] = await Promise.all([getJson('/dictation', null), getJson('/secrets', [])]);
         if (!about) { $('settings-dictation').textContent = 'Not set from here'; $('dictation-form').hidden = true; return; }
@@ -9712,6 +9717,7 @@
         if (about.secretMissing) dictationSay(`The secret "${about.secret}" is gone: choose another key.`);
         else if (backup?.secretMissing) dictationSay(`Backup: the secret "${backup.secret}" is gone: choose another key.`);
         if (about.down) dq('main', 'dot').dataset.down = ''; else delete dq('main', 'dot').dataset.down;
+        dictDot('main');
         dictationProviders = about.providers;
         const names = secrets.map((s2) => s2.name);
         for (const slot of ['main', 'backup']) {

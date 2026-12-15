@@ -1366,7 +1366,7 @@
         <p id="settings-dictation" class="status-line"></p>
         <form id="dictation-form" class="dict-form" autocomplete="off">
           <div class="set-rows set-card dict-engine" id="dictation-card" data-slot="main">
-            <div class="dict-head"><span class="dict-dot" id="dictation-dot"></span><b>Main</b><small>used first</small></div>
+            <div class="dict-head"><span class="state-dot parley-state-dot" id="dictation-dot" data-state="ok" aria-hidden="true"></span><b>Main</b><small>used first</small></div>
             <div class="set-row"><div class="set-what"><label for="dictation-provider">Provider</label></div><div class="set-control"><select id="dictation-provider"></select></div></div>
             <div class="set-row" id="dictation-url-row" hidden><div class="set-what"><label for="dictation-url">Address</label><small>Its transcription endpoint</small></div><div class="set-control"><input id="dictation-url" type="url" spellcheck="false" placeholder="https://.../v1/audio/transcriptions"></div></div>
             <div class="set-row" id="dictation-model-row"><div class="set-what"><label for="dictation-model-pick">Model</label></div><div class="set-control"><select id="dictation-model-pick"></select><input id="dictation-model" spellcheck="false" maxlength="100" aria-label="Model" hidden></div></div>
@@ -1376,7 +1376,7 @@
             <div class="action-row"><span class="voice-level" id="dictation-level" aria-hidden="true" hidden><i></i><i></i><i></i><i></i><i></i></span><span class="hint" id="dictation-heard" role="status" hidden></span><button type="button" id="dictation-try" data-slot="main">Try it</button></div>
           </div>
           <div class="set-rows set-card dict-engine" id="dictation-backup-card" data-slot="backup">
-            <div class="dict-head"><span class="dict-dot" id="dictation-backup-dot"></span><b>Backup</b><small>if the main one is down</small></div>
+            <div class="dict-head"><span class="state-dot parley-state-dot" id="dictation-backup-dot" data-state="ok" aria-hidden="true"></span><b>Backup</b><small>if the main one is down</small></div>
             <div class="set-row"><div class="set-what"><label for="dictation-backup-provider">Provider</label></div><div class="set-control"><select id="dictation-backup-provider"></select></div></div>
             <div class="set-row" id="dictation-backup-url-row" hidden><div class="set-what"><label for="dictation-backup-url">Address</label><small>Its transcription endpoint</small></div><div class="set-control"><input id="dictation-backup-url" type="url" spellcheck="false" placeholder="https://.../v1/audio/transcriptions"></div></div>
             <div class="set-row" id="dictation-backup-model-row"><div class="set-what"><label for="dictation-backup-model-pick">Model</label></div><div class="set-control"><select id="dictation-backup-model-pick"></select><input id="dictation-backup-model" spellcheck="false" maxlength="100" aria-label="Model" hidden></div></div>
