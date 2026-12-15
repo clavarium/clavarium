@@ -32,12 +32,12 @@ test('away from the screen: the question of the tool is answered when all agree,
     await me.until('it says what it is', async () => /3 models answer.*THE SCREEN OF THIS CONVERSATION IS SENT to: reader-one, reader-two, reader-three/.test(await me.page.locator('#answerer-about').innerText()));
     assert.match(await me.page.locator('#answerer-state').innerText(), /Off: nobody answers but you/);
     /* No mandate, no answerer. */
-    await me.page.locator('#answerer-on button[data-on=true]').click();
+    await me.page.locator('#answerer-on').click();
     await me.until('it is refused', async () => /objectives and its charter first/.test(await me.page.locator('#panel-error').innerText().catch(() => '')));
     await me.page.fill('#answerer-objectives', 'Finish the report.');
     await me.page.fill('#answerer-charter', 'You may say yes to going on. Never delete anything.');
     await me.page.fill('#answerer-limit', '5');
-    await me.page.locator('#answerer-on button[data-on=true]').click();
+    await me.page.locator('#answerer-on').click();
     await me.until('it is on', async () => /0 answer\(s\) in a row of 5/.test(await me.page.locator('#answerer-state').innerText()));
     await me.page.goBack();
     /* Settings folded the list (14-11): opened again, to read what its row says. */

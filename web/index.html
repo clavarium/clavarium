@@ -123,13 +123,13 @@
         <section class="at-hand" id="panel-hand" aria-label="At hand">
           <div class="hand-tiles" id="panel-tiles" hidden></div>
           <div class="hand-switches">
-            <div class="set-row"><div class="set-what"><b data-said="set-chat">Chat</b><small id="talk-about" class="tip" hidden>A chat screen instead of its terminal. What the tool posts there is read by this server</small></div><div class="set-control"><div class="levels" id="talk-on" role="group" aria-label="Talk through the app"><button type="button" data-on="true" data-said="set-on">On</button><button type="button" data-on="false" data-said="set-off">Off</button></div><button type="button" id="talk-invite" hidden>Ask the tool to use it</button></div></div>
+            <div class="set-row set-switch"><div class="set-what"><b data-said="set-chat">Chat</b><small id="talk-about" class="tip" hidden>A chat screen instead of its terminal. What the tool posts there is read by this server</small></div><div class="set-control"><button type="button" id="talk-on" data-switch aria-label="Talk through the app"></button><button type="button" id="talk-invite" hidden>Ask the tool to use it</button></div></div>
             <p class="hint" id="talk-declare" hidden></p>
             <!-- FULL RIGHTS IN ITS OWN MACHINE: the default, said plainly where it is changed. -->
             <div id="rights-box" hidden>
-            <div class="set-row"><div class="set-what"><b data-said="set-ask-first">Ask before acting</b><small id="rights-hint" class="tip" hidden>Off: <b>the tool acts without asking you</b>, inside its own machine. At its next start</small></div><div class="set-control"><div class="levels" id="ask-first" role="group" aria-label="Ask before acting"><button type="button" data-on="false" data-said="set-off">Off</button><button type="button" data-on="true" data-said="set-on">On</button></div></div></div>
+            <div class="set-row set-switch"><div class="set-what"><b data-said="set-ask-first">Ask before acting</b><small id="rights-hint" class="tip" hidden>Off: <b>the tool acts without asking you</b>, inside its own machine. At its next start</small></div><div class="set-control"><button type="button" id="ask-first" data-switch aria-label="Ask before acting"></button></div></div>
             </div>
-            <div class="set-row" id="own-tools-row" hidden><div class="set-what"><b data-said="set-own-tools">Clavarium's tools only</b><small class="tip" hidden data-said="set-own-tools-tip">Its AI's own tools off, at its next start</small></div><div class="set-control"><div class="levels" id="own-tools" role="group" aria-label="Clavarium's tools only"><button type="button" data-on="false" data-said="set-off">Off</button><button type="button" data-on="true" data-said="set-on">On</button></div></div></div>
+            <div class="set-row set-switch" id="own-tools-row" hidden><div class="set-what"><b data-said="set-own-tools">Clavarium's tools only</b><small class="tip" hidden data-said="set-own-tools-tip">Its AI's own tools off, at its next start</small></div><div class="set-control"><button type="button" id="own-tools" data-switch aria-label="Clavarium's tools only"></button></div></div>
             <div class="set-row" id="network-row"><div class="set-what"><b data-said="set-online">Online</b><small class="tip" hidden>Offline: its machine reaches nothing outside. The tool cannot undo it.</small><small id="network-shared" data-said="set-offline-shared" hidden>Needs its own machine</small></div><div class="set-control"><div class="levels" id="network" role="group" aria-label="Network of this conversation"><button type="button" data-online="true" data-said="set-online">Online</button><button type="button" data-online="false" data-said="set-offline-btn">Offline</button></div></div></div>
           </div>
           <div class="hand-acts" id="panel-actions">
@@ -330,7 +330,7 @@
             </div>
             <!-- DICTATION INTO ITS TERMINAL: marked once per message, so that the tool knows it may hold recognition mistakes. -->
             <div id="voice-mark-box" hidden>
-            <div class="set-row"><div class="set-what"><b>Mark what I dictate</b><small>A microphone sign before it</small><small class="tip" hidden>A word may be misheard</small></div><div class="set-control"><div class="levels" id="voice-mark" role="group" aria-label="Mark what I dictate"><button type="button" data-on="true">On</button><button type="button" data-on="false">Off</button></div></div></div>
+            <div class="set-row set-switch"><div class="set-what"><b>Mark what I dictate</b><small>A microphone sign before it</small><small class="tip" hidden>A word may be misheard</small></div><div class="set-control"><button type="button" id="voice-mark" data-switch aria-label="Mark what I dictate"></button></div></div>
             </div>
           </div>
         </details>
@@ -410,7 +410,7 @@
               <label for="answerer-limit">Answers in a row before you are asked (0: no limit)</label>
               <input id="answerer-limit" type="number" min="0" max="100000" step="1" inputmode="numeric">
               <div class="row">
-                <div class="levels" id="answerer-on" role="group" aria-label="Answers in your place"><button type="button" data-on="true">On</button><button type="button" data-on="false">Off</button></div>
+                <button type="button" id="answerer-on" data-switch aria-label="Answers in your place"></button><button type="button" id="answerer-save" hidden>Save</button>
                 <button type="button" id="answerer-resume" hidden>I am here: carry on</button>
               </div>
               <p id="answerer-state" role="status"></p>
@@ -557,13 +557,13 @@
         <details id="gitview-keep-box">
           <summary>Checks, origin, automatic sending</summary>
           <form id="gitview-keep" class="set-rows" autocomplete="off">
-            <div class="set-row"><div class="set-what"><label for="gitview-runhook">Pre-push hook</label><small>The project's own, if it has one</small></div><div class="set-control"><input type="checkbox" id="gitview-runhook"></div></div>
+            <div class="set-row set-switch"><div class="set-what"><label for="gitview-runhook">Pre-push hook</label><small>The project's own, if it has one</small></div><div class="set-control"><button type="button" id="gitview-runhook" data-switch></button></div></div>
             <div class="set-row"><div class="set-what"><label for="gitview-checkcommand">Check command</label><small>Run in the agent's machine, optional</small></div><div class="set-control"><input id="gitview-checkcommand" spellcheck="false" autocapitalize="off" maxlength="500" placeholder="npm test"></div></div>
             <div class="set-row"><div class="set-what"><label for="gitview-checkseconds">Time limit</label><small>Of the checks, in seconds</small></div><div class="set-control"><input id="gitview-checkseconds" type="number" min="10" max="3600" step="1" inputmode="numeric"></div></div>
-            <div class="set-row"><div class="set-what"><label for="gitview-require">Checks required</label><small>Send only after they passed</small></div><div class="set-control"><input type="checkbox" id="gitview-require"></div></div>
+            <div class="set-row set-switch"><div class="set-what"><label for="gitview-require">Checks required</label><small>Send only after they passed</small></div><div class="set-control"><button type="button" id="gitview-require" data-switch></button></div></div>
             <div class="set-row"><div class="set-what"><label for="gitview-refreshminutes">Origin refresh</label><small>Every N minutes · 0: by hand only</small></div><div class="set-control"><input id="gitview-refreshminutes" type="number" min="0" max="1440" step="1" inputmode="numeric"></div></div>
-            <div class="set-row"><div class="set-what"><label for="gitview-alert">Phone alerts</label><small>On automatic sendings</small></div><div class="set-control"><input type="checkbox" id="gitview-alert"></div></div>
-            <div class="set-row"><div class="set-what"><label for="gitview-tellmoves">Branch moves</label><small>Told to the agent · origin/* is fetched anyway</small></div><div class="set-control"><input type="checkbox" id="gitview-tellmoves"></div></div>
+            <div class="set-row set-switch"><div class="set-what"><label for="gitview-alert">Phone alerts</label><small>On automatic sendings</small></div><div class="set-control"><button type="button" id="gitview-alert" data-switch></button></div></div>
+            <div class="set-row set-switch"><div class="set-what"><label for="gitview-tellmoves">Branch moves</label><small>Told to the agent · origin/* is fetched anyway</small></div><div class="set-control"><button type="button" id="gitview-tellmoves" data-switch></button></div></div>
             <p class="hint">Refresh and automatic sending: only while a running machine has it attached. "Refresh now": any time.</p>
             <p class="hint" id="gitview-auto-where">Automatic sending: set for each conversation, in its Access (Write).</p>
             <div class="action-row"><span class="hint" id="gitview-keep-said" role="status"></span><button type="submit" class="primary">Save</button></div>
@@ -1141,7 +1141,7 @@
         <p class="error" id="instance-error" role="alert" hidden></p>
         <!-- SIGN-IN COMPANION (15-11, #362): the conversation whose browser signs the others' tools in. -->
         <div class="set-row"><div class="set-what"><label for="companion-general">Sign-in companion</label><small id="companion-general-hint">Signs the tools in with its browser</small></div><div class="set-control"><select id="companion-general"></select></div></div>
-        <div class="set-row"><div class="set-what"><label for="companion-clicks">It clicks Authorize itself</label><small>You have nothing to do</small></div><div class="set-control"><input type="checkbox" id="companion-clicks"></div></div>
+        <div class="set-row set-switch"><div class="set-what"><label for="companion-clicks">It clicks Authorize itself</label><small>You have nothing to do</small></div><div class="set-control"><button type="button" id="companion-clicks" data-switch></button></div></div>
         <p class="companion-yours" data-said="set-companion-yours">Your choice, your responsibility</p>
         <p class="error" id="companion-general-error" role="alert" hidden></p>
           </div>
@@ -1177,7 +1177,7 @@
         <details class="chapter" id="settings-ch-wake" data-chapter="s-wake" hidden>
           <summary><span class="chapter-title" data-said="set-ch-s-voice">Voice</span><span class="chapter-about">Wake word.</span></summary>
           <div class="chapter-body">
-        <div class="set-row set-switch"><div class="set-what"><label for="wake-on" data-said="set-wake">Start dictation by saying Mésange</label><small data-said="set-wake-hint">This device only</small></div><div class="set-control"><input type="checkbox" id="wake-on"></div></div>
+        <div class="set-row set-switch"><div class="set-what"><label for="wake-on" data-said="set-wake">Wake word detection</label><small data-said="set-wake-hint">Wake word: “Mésange” · this device only</small></div><div class="set-control"><button type="button" id="wake-on" data-switch></button></div></div>
           </div>
         </details>
         </section>
@@ -1442,10 +1442,10 @@
           <summary><span class="chapter-title" data-said="set-ch-s-binders">Binders</span><span class="chapter-about">What agents may do with them.</span></summary>
           <div class="chapter-body">
         <div class="set-rows">
-          <div class="set-row"><div class="set-what"><b>Bug reports by the AIs</b><small id="binders-reports-note">Each AI notes the bugs it meets in « Reports »</small></div><div class="set-control"><div class="levels" id="binders-reports" role="group" aria-label="Bug reports by the AIs"><button type="button" data-on="false">Off</button><button type="button" data-on="true">On</button></div></div></div>
+          <div class="set-row set-switch"><div class="set-what"><b>Bug reports by the AIs</b><small id="binders-reports-note">Each AI notes the bugs it meets in « Reports »</small></div><div class="set-control"><button type="button" id="binders-reports" data-switch aria-label="Bug reports by the AIs"></button></div></div>
           <div class="set-row"><div class="set-what"><label for="binders-agent-lists">Binders an agent may make</label><small>0: none</small><small class="tip" hidden>Archived ones not counted</small></div><div class="set-control"><input id="binders-agent-lists" type="number" min="0" max="50" step="1" inputmode="numeric"></div></div>
-          <div class="set-row"><div class="set-what"><b>Agents add or rename columns</b><small class="tip" hidden>Never remove one, never move the gate</small></div><div class="set-control"><div class="levels" id="binders-agent-columns" role="group" aria-label="Agents add or rename columns"><button type="button" data-on="false">Off</button><button type="button" data-on="true">On</button></div></div></div>
-          <div class="set-row"><div class="set-what"><b>Agents add fields or change the type</b><small class="tip" hidden>Never remove a field</small></div><div class="set-control"><div class="levels" id="binders-agent-fields" role="group" aria-label="Agents add fields or change the type"><button type="button" data-on="false">Off</button><button type="button" data-on="true">On</button></div></div></div>
+          <div class="set-row set-switch"><div class="set-what"><b>Agents add or rename columns</b><small class="tip" hidden>Never remove one, never move the gate</small></div><div class="set-control"><button type="button" id="binders-agent-columns" data-switch aria-label="Agents add or rename columns"></button></div></div>
+          <div class="set-row set-switch"><div class="set-what"><b>Agents add fields or change the type</b><small class="tip" hidden>Never remove a field</small></div><div class="set-control"><button type="button" id="binders-agent-fields" data-switch aria-label="Agents add fields or change the type"></button></div></div>
         </div>
         <p class="hint" id="binders-saved" role="status"></p>
         <p class="error" id="binders-error" role="alert" hidden></p>
@@ -1559,7 +1559,7 @@
         <details class="chapter" id="settings-ch-backup" data-chapter="s-backup">
           <summary><span class="chapter-title" data-said="set-ch-s-backup">Backup</span><span class="chapter-about">Export, import, full backup.</span></summary>
           <div class="chapter-body">
-        <div class="set-row"><div class="set-what"><span>Export or import a setup</span><small id="export-note">Conversations, assets, devices, links. Secrets: names only</small></div><div class="set-control"><label class="check" title="The files of the folders too, in a .tar.gz: to move a flow to another Clavarium with what it holds"><input type="checkbox" id="flows-with-files"> With the folders' files</label></div></div>
+        <div class="set-row"><div class="set-what"><span>Export or import a setup</span><small id="export-note">Conversations, assets, devices, links. Secrets: names only</small></div><div class="set-control"><button type="button" id="flows-with-files" data-switch data-inline title="The files of the folders too, in a .tar.gz: to move a flow to another Clavarium with what it holds">With the folders' files</button></div></div>
         <div class="action-row"><span id="flows-said" class="hint" role="status"></span><span class="row access-files"><button type="button" id="flows-import" title="A setup from a file: shown whole before anything is made">Import...</button><button type="button" id="flows-export" title="Everything here, to a file: conversations, assets, devices, links; never a secret's value">Export</button><input type="file" id="flows-file" accept=".json,application/json,.gz,.tgz,application/gzip" hidden></span></div>
         <div class="set-row"><div class="set-what"><span>Full backup</span><small>By a command, on the server</small><small class="tip" hidden><code>sudo deploy/backup.sh --to /a/folder</code> (the archive, and the vault's key apart)</small></div></div>
           </div>
@@ -1635,7 +1635,7 @@
               <div class="set-row"><div class="set-what"><label for="newconv-memory">Memory</label><small id="newconv-memory-least"></small><span id="newconv-memory-error" class="err" role="alert" hidden></span></div><div class="set-control"><select id="newconv-memory"></select></div></div>
               <div class="set-row"><div class="set-what"><label for="newconv-cpus">Cores</label><small>Shared with the server's machines</small></div><div class="set-control"><select id="newconv-cpus"></select></div></div>
               <div class="set-row"><div class="set-what"><label for="newconv-disk">Disk</label><small>For code kept on the machine; a disk only grows</small></div><div class="set-control"><select id="newconv-disk"></select></div></div>
-              <div class="set-row"><div class="set-what"><label for="newconv-chat">Chat</label><small>Talk with its tool in a chat. Off: its terminal only</small></div><div class="set-control"><input type="checkbox" id="newconv-chat" checked></div></div>
+              <div class="set-row set-switch"><div class="set-what"><label for="newconv-chat">Chat</label><small>Talk with its tool in a chat. Off: its terminal only</small></div><div class="set-control"><button type="button" id="newconv-chat" data-switch aria-checked="true"></button></div></div>
             </div>
           </details>
         </div>
@@ -1688,6 +1688,7 @@
 <!-- A COPY'S END (14-11): one line under the top bar, « Open it » or « See why ». -->
 <div id="cm-toast" class="cm-toast" role="status" hidden><span id="cm-toast-text"></span><button type="button" id="cm-toast-go" class="primary"></button><button type="button" id="cm-toast-close" class="quiet" aria-label="Close">×</button></div>
 <script src="/features.js"></script>
+<script src="/vendor/parley-kit.js"></script>
 <script src="/kit.js"></script>
 <script src="/desk.js"></script>
 <script src="/seen.js"></script>

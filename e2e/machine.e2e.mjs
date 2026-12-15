@@ -75,18 +75,18 @@ test('a machine that does not answer is said over the terminal; Restart is asked
     /* Its tool can take up its last session when it starts: the default. */
     assert.equal(await me.page.locator('#resume-on button[data-on=true]').getAttribute('aria-pressed'), 'true');
     /* Ask before acting: off by default, and the page says plainly what that means; turned on, from its next start. */
-    assert.equal(await me.page.locator('#ask-first button[data-on=false]').getAttribute('aria-pressed'), 'true');
+    assert.equal(await me.page.locator('#ask-first').getAttribute('aria-checked'), 'false');
     assert.match(await me.page.locator('#rights-hint').innerText(), /the tool acts without asking you, inside its own machine/);
-    await me.page.locator('#ask-first button[data-on=true]').click();
-    await me.until('it asks before acting', async () => (await me.page.locator('#ask-first button[data-on=true]').getAttribute('aria-pressed')) === 'true');
+    await me.page.locator('#ask-first').click();
+    await me.until('it asks before acting', async () => (await me.page.locator('#ask-first').getAttribute('aria-checked')) === 'true');
     assert.equal((await me.api('/api/conversations')).body.find((x) => x.name === 'silent').askFirst, true);
     /* Clavarium's tools only (06-12): for an AI, on by default; given back, from its next start. */
     const ai = (await me.api('/api/conversations')).body.find((x) => x.name === 'silent').ai;
     assert.equal(await me.page.locator('#own-tools-row').isVisible(), ai);
     if (ai) {
-        assert.equal(await me.page.locator('#own-tools button[data-on=true]').getAttribute('aria-pressed'), 'true');
-        await me.page.locator('#own-tools button[data-on=false]').click();
-        await me.until('its own tools given back', async () => (await me.page.locator('#own-tools button[data-on=false]').getAttribute('aria-pressed')) === 'true');
+        assert.equal(await me.page.locator('#own-tools').getAttribute('aria-checked'), 'true');
+        await me.page.locator('#own-tools').click();
+        await me.until('its own tools given back', async () => (await me.page.locator('#own-tools').getAttribute('aria-checked')) === 'false');
         assert.equal((await me.api('/api/conversations')).body.find((x) => x.name === 'silent').otherTools, true);
     }
     await me.page.goBack();

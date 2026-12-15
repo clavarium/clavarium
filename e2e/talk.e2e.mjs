@@ -15,7 +15,7 @@ test('the chat screen: parley installed by the server from /tools, the tool asks
     await me.page.locator('#folders').click();
     await me.until('it says what it is', async () => /What the tool posts there is read by this server/.test(await me.page.locator('#talk-about').innerText()));
     assert.equal(await me.page.locator('#talk-invite').isVisible(), false);
-    await me.page.locator('#talk-on button[data-on=true]').click();
+    await me.page.locator('#talk-on').check();
     await me.until('it says what the tool will be asked', async () => /it is told to talk to you here, in French/.test(await me.page.locator('#talk-declare').innerText().catch(() => '')));
     /* What its tool is told about where it is (guide.mjs): the exact text behind "see", made from these
        settings; the owner's lines, as text; in its machine, and pointed to from its own instruction file. */

@@ -164,7 +164,7 @@ test('the page asks for the detector only once it is turned on: never in a stati
     assert.doesNotMatch(voice, /^import .*wake\/mww/m);
     assert.match(voice, /await import\('\.\/wake\/mww\.js'\)/);
     for (const page of ['index.html', 'device.html']) assert.doesNotMatch(readFileSync(file(`../web/${page}`), 'utf8'), /mww|wake\.tflite/, page);
-    assert.match(readFileSync(file('../web/index.html'), 'utf8'), /<input type="checkbox" id="wake-on">/, 'a checkbox, not checked at first');
+    assert.match(readFileSync(file('../web/index.html'), 'utf8'), /<button type="button" id="wake-on" data-switch><\/button>/, 'the kit\'s switch, off at first');
 });
 
 test('the server serves the detector, its model, and lets the page compile WebAssembly (and nothing else new)', async () => {

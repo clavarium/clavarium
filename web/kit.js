@@ -4,7 +4,7 @@
  *   StatusDot      the point of a state: problem · wait · work · busy · ok · sleep (the list's six)
  *   Avatar         an initial on a colour drawn from the name (always the same for the same name)
  *   Chips          small pills: what waits, its room, its boxes, a mark
- *   Switch         yes / no (role=switch, aria-checked)
+ *   Switch         yes / no (role=switch, aria-checked): Parley's kit, given as it is (ui/parley-kit.js)
  *   Segmented      one of a few (pressed buttons, aria-pressed)
  *   InlineConfirm  confirm in place of the button: Keep, then the action
  *   MemberStack    who is in a room: up to 3 small stacked avatars, "+n" (its bar's right); roomPatch, one
@@ -90,16 +90,9 @@
         return box;
     }
 
-    /* Yes / no. `onChange(on)`; the page paints again, or calls `.set(on)`. */
-    function Switch({ on = false, label = '', onChange = () => {}, disabled = false } = {}) {
-        const b = node('button', 'kit-switch'); b.type = 'button';
-        b.setAttribute('role', 'switch'); b.setAttribute('aria-checked', String(Boolean(on)));
-        if (label) b.setAttribute('aria-label', label);
-        if (disabled) b.disabled = true;
-        b.set = (v) => b.setAttribute('aria-checked', String(Boolean(v)));
-        b.addEventListener('click', () => { const next = b.getAttribute('aria-checked') !== 'true'; b.set(next); onChange(next); });
-        return b;
-    }
+    /* Yes / no: Parley's kit (ui/parley-kit.js, loaded before this file), the one implementation, here and in the
+       chat. { on, label, sub, offSub, inline, disabled, onChange, element }; `.set(on)`, `.checked`, a `change` event. */
+    function Switch(options = {}) { return globalThis.parleyKit.Switch(options); }
 
     /* One of a few: `options` [{ value, label }], the chosen one pressed. `onChange(value)`. */
     function Segmented({ options = [], value, label = '', onChange = () => {} } = {}) {

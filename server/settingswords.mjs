@@ -73,8 +73,8 @@ export const SETTINGS_WORDS_FR = {
     'set-ab-search': 'Chercher', 'set-ab-owner': 'Propriétaire', 'set-ab-all': 'Tous', 'set-ab-admins': 'Les administrateurs',
     'set-ab-own-admins': 'Aux administrateurs', 'set-ab-own': 'À {name}', 'set-ab-owned-by': 'propriétaire : {name}',
     /* The wake word, this device's (Settings > This device > Voice). */
-    'set-ch-s-voice': 'Voix', 'set-wake': 'Lancer la dictée en disant Mésange', 'set-wake-hint': 'Cet appareil seulement',
-    'set-wake-no-mic': 'Micro refusé : Mésange coupé', 'set-wake-failed': 'Mésange indisponible ici : coupé',
+    'set-ch-s-voice': 'Voix', 'set-wake': 'Détection du mot-clé', 'set-wake-hint': 'Mot-clé : « Mésange » · cet appareil seulement',
+    'set-wake-no-mic': 'Micro refusé : détection du mot-clé coupée', 'set-wake-failed': 'Détection du mot-clé indisponible ici : coupée',
     /* A language per account (#515). */
     'set-lang-server': 'Comme le serveur', 'set-lang-this-device': 'Comme cet appareil', 'set-lang-mine': 'Langue de ma page', 'set-lang-mine-hint': 'Pour ce compte, sur chaque appareil',
     /* The plain screen of a conversation (#510). */
