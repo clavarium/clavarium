@@ -34,12 +34,12 @@ const RULES = {
         use: 'a yes/no setting on a .set-row is KIT.Switch, not a tick box (a tick in a list of many stays a checkbox)',
     },
     'dot-class': {
-        where: 'code', rx: /(?:class(?:Name)?\s*[=:]\s*|el\('[a-z]+',\s*)['"][^'"]*(?<![\w-])((?!state-dot\b)[a-z]+(?:-[a-z]+)*-dot)\b/, names: true,
-        use: 'a status point is KIT.StatusDot({ state, label }) (class state-dot, data-state: problem|wait|work|busy|ok|sleep)',
+        where: 'code', rx: /(?:class(?:Name)?\s*[=:]\s*|el\('[a-z]+',\s*)['"][^'"]*(?<![\w-])((?!(?:parley-)?state-dot\b)[a-z]+(?:-[a-z]+)*-dot)\b/, names: true,
+        use: 'a status point is KIT.StatusDot({ state, label }) (Parley\'s point, class state-dot, data-state: problem|wait|work|busy|warn|ok|sleep)',
     },
     'dot-css': {
         where: 'css', rx: /^(?!.*(?:state-dot|kit-))([^{]*?)\{[^}]*\bwidth:\s*(?:[0-9]px|1[0-2]px|\.[0-7]\d*em)[^}]*border-radius:\s*50%/, names: true,
-        use: 'a small round mark is .state-dot (KIT.StatusDot) for a state, KIT.loading / KIT.Bone while it loads',
+        use: 'a small round mark is .state-dot (KIT.StatusDot, Parley\'s point; its colour a --state-* token) for a state, KIT.loading / KIT.Bone while it loads',
     },
     'confirm-by-hand': {
         where: 'code', rx: /alertdialog|(?:className\s*=\s*|class="|el\('[a-z]+',\s*|classList\.add\()['"]?[^'"]*(?<![\w-])confirm(?![\w-])/,
@@ -81,8 +81,8 @@ const ALLOWED = {
     'switch-knob-css': {},
     'on-off-buttons': {},
     'checkbox-setting': {},
-    'dot-class': { 'app.js': 2, 'features.js': 1, 'index.html': 1 },
-    'dot-css': { 'style.css': 23 },
+    'dot-class': { 'app.js': 1, 'features.js': 1 },
+    'dot-css': { 'style.css': 18 },
     'confirm-by-hand': { 'app.js': 5, 'device.html': 1, 'index.html': 3 },
     'native-confirm': {},
     'segmented-class': { 'app.js': 7, 'device.html': 2, 'index.html': 27, 'links.js': 1 },
@@ -140,6 +140,7 @@ test('the guard sees a new hand-made piece (its own patterns, checked on samples
     assert.ok(hits('checkbox-setting', '<div class="set-row"><input type="checkbox" id="y"></div>'));
     assert.ok(hits('dot-class', "const d = el('span', 'busy-dot');"));
     assert.ok(!hits('dot-class', "const d = el('span', 'state-dot');"));
+    assert.ok(!hits('dot-class', '<span class="state-dot parley-state-dot" data-state="ok"></span>'), 'Parley\'s point, written in a page');
     assert.ok(hits('dot-css', '.foo-mark { width: 8px; height: 8px; border-radius: 50%; }'));
     assert.ok(!hits('dot-css', '.state-dot { width: 9px; height: 9px; border-radius: 50%; }'));
     assert.ok(!hits('dot-css', '.avatar { width: 32px; height: 32px; border-radius: 50%; }'));

@@ -58,10 +58,9 @@
 
     const node = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined && text !== null) e.textContent = String(text); return e; };
 
-    function StatusDot({ state = 'ok', label = '' } = {}) {
-        const d = node('span', 'state-dot'); d.dataset.state = stateOf(state);
-        if (label) d.title = label;
-        return d;
+    /* Parley's (parley-kit.js, loaded before this file): ONE point, its colours the shared state palette (--state-*). */
+    function StatusDot({ state = 'ok', label = '', cls = '' } = {}) {
+        return globalThis.parleyKit.StatusDot({ state, label, cls: `state-dot${cls ? ` ${cls}` : ''}` });
     }
 
     /* `glyph`: an element drawn in place of the initial (a room's sign). */
@@ -344,8 +343,8 @@
             }
         }
         if (state) {
-            const dot = state.tagName ? state : node('span', 'bar-state');
-            if (dot !== state) { if (state.id) dot.id = state.id; dot.dataset.state = stateOf(state.state ?? 'ok'); dot.setAttribute('aria-hidden', 'true'); if (state.label) dot.title = state.label; }
+            const dot = state.tagName ? state : StatusDot({ state: state.state ?? 'ok', cls: 'bar-state' });
+            if (dot !== state) { if (state.id) dot.id = state.id; dot.dataset.beat = 'true'; if (state.label) dot.title = state.label; }
             bar.append(addClass(dot, 'topbar-dot'));
         }
         const head = node('span', 'topbar-title');
@@ -683,7 +682,7 @@
             main.append(node(s === 'head' ? 'h2' : 'b', 'kit-asset-name', a.name ?? ''));
             if (a.sub || a.state) {
                 const line = node('small', 'kit-asset-sub');
-                if (a.state) { line.append(StatusDot({ state: a.state, label: a.sub ?? '' })); line.dataset.state = stateOf(a.state); }
+                if (a.state) { line.append(StatusDot({ state: a.tone === 'warn' ? 'warn' : a.state, label: a.sub ?? '' })); line.dataset.state = stateOf(a.state); }
                 if (a.tone) line.dataset.tone = a.tone;
                 if (a.sub) line.append(node('span', '', a.sub));
                 main.append(line);
