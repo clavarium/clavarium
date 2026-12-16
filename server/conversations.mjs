@@ -316,7 +316,7 @@ export class Conversations {
         return this.#store.all().sort((a, b) => order.indexOf(a.name) - order.indexOf(b.name)).map((c) => {
             const tool = this.#tools.find((t) => t.id === c.tool);
             /* An AI tool has an instruction file; a shell has none: what is dictated there is never marked. */
-            return { ...c, ...(c.lentTo && !this.#borrowed.has(c.name) ? { lentTo: undefined } : {}), rank: order.indexOf(c.name), ...(c.group ? { groupRank: groups.indexOf(c.group) } : {}), toolLabel: tool?.label ?? c.tool, memoryMinMb: tool?.memoryMb, resumes: Boolean(tool?.resume), switches: canSwitch(tool) && !c.sharedMachine, rights: Boolean(tool?.rights), ai: Boolean(tool?.instructions), voiceMark: Boolean(tool?.instructions) && c.voiceMark !== false, cpus: c.cpus ?? 1, hostCpus: availableParallelism() };
+            return { ...c, ...(c.lentTo && !this.#borrowed.has(c.name) ? { lentTo: undefined } : {}), rank: order.indexOf(c.name), ...(c.group ? { groupRank: groups.indexOf(c.group) } : {}), toolLabel: tool?.label ?? c.tool, memoryMinMb: tool?.memoryMb, resumes: Boolean(tool?.resume), switches: canSwitch(tool), rights: Boolean(tool?.rights), ai: Boolean(tool?.instructions), voiceMark: Boolean(tool?.instructions) && c.voiceMark !== false, cpus: c.cpus ?? 1, hostCpus: availableParallelism() };
         });
     }
 
@@ -494,7 +494,7 @@ export class Conversations {
             if (!this.#store.get(name)) return undefined; /* archived meanwhile */
             this.#store.patch(name, { step: `Installing ${tool.label} (${i + 1}/${tool.steps.length})` });
             this.#reach(name, 'installing', `${i + 1}/${tool.steps.length}`);
-            const r = await this.#vms.exec(name, step.argv, { input: step.input, timeoutMs: STEP_MS });
+            const r = await this.#rootStep(name, step, () => this.#vms.exec(name, step.argv, { input: step.input, timeoutMs: STEP_MS }));
             if (r.code !== 0) return fail(`Installing ${tool.label} failed at step ${i + 1}`, r);
         }
         /* A new disk holds no session of the tool: its first start is a plain
@@ -564,7 +564,7 @@ export class Conversations {
             if (!this.#store.get(name)) return undefined;
             this.#store.patch(name, { step: `Installing ${tool.label} (${i + 1}/${steps.length})` });
             this.#reach(name, 'installing', `${i + 1}/${steps.length}`);
-            const r = await this.#vms.exec(name, step.argv, { input: step.input, timeoutMs: STEP_MS });
+            const r = await this.#rootStep(name, step, () => this.#vms.exec(name, step.argv, { input: step.input, timeoutMs: STEP_MS }));
             if (r.code !== 0) return fail(`Installing ${tool.label} failed at step ${i + 1}`, r);
         }
         if (this.#holding.has(name)) { this.#store.patch(name, { step: 'Copying', ...NEW_DISK }); this.#fresh.add(name); this.#mountAgain.add(name); return undefined; }
@@ -1028,15 +1028,16 @@ export class Conversations {
        tool keeps its state in its own folders, so the one left can be gone back to. In order, the old AI working
        until the switch itself: installed if missing (a failure leaves it untouched); then, in one write, the record
        changed, the old session ended, the new one started; a new AI that does not stay up: back to the old one, and
-       why said. One at a time, through the one lock of its machine. -> the record, at once; `this.switched`: its end. */
+       why said. One at a time, through the one lock of its machine. -> the record, at once; `this.switched`: its end.
+       IN A SHARED MACHINE (16-12, the owner's ask) the same: its user, its home, its session, its limits are its own
+       (its door); only the new tool's steps as root touch what all its conversations use -- those are never cut off
+       half-way and run one at a time for the machine (#rootStep); the others' sessions are never stopped. */
     async switchTool(name, to) {
         const c = this.#busyCheck(name);
         const from = this.#tools.find((t) => t.id === c.tool);
         const target = this.#tools.find((t) => t.id === to);
         if (typeof to !== 'string' || !target) throw new Refusal(400, 'This AI is not offered here.');
         if (to === c.tool) throw new Refusal(409, `It already runs ${target.label}.`);
-        /* Not tried on a real shared machine yet (22-11): refused rather than promised. */
-        if (c.sharedMachine) throw new Refusal(409, 'Changing its AI needs its own machine.');
         if (!canSwitch(from)) throw new Refusal(409, `${from?.label ?? c.tool} cannot be changed for another AI.`);
         if (!canSwitch(target)) throw new Refusal(400, `A conversation cannot change to ${target.label}.`);
         if (c.lentTo || this.#store.all().some((x) => x.copyOf === name && x.phase === 'building')) throw new Refusal(409, 'It is being copied: change its AI after.', { retry: true });
@@ -1133,7 +1134,8 @@ export class Conversations {
             if (!this.#store.get(name)) return 'it was archived';
             if (act.preempted) return 'its machine was forced off';
             this.#store.patch(name, { toolSwitch: { to: tool.id, label: tool.label, step: `Installing ${tool.label} (${i + 1}/${steps.length})` } });
-            const r = await run(step.argv, { input: step.input, timeoutMs: STEP_MS });
+            /* (A step as root in a shared machine: not cut off by a force -- #rootStep.) */
+            const r = await this.#rootStep(name, step, (o) => (o?.whole ? this.#vms.exec(name, step.argv, { input: step.input, timeoutMs: STEP_MS }) : run(step.argv, { input: step.input, timeoutMs: STEP_MS })));
             if (act.preempted) return 'its machine was forced off';
             if (r.code !== 0) return `installing ${tool.label} failed at step ${i + 1}: ${firstLine(r.stderr) || firstLine(r.stdout) || `exit ${r.code}`}`;
         }
@@ -1697,13 +1699,27 @@ export class Conversations {
     }
 
     #refreshed = new Map();
+    /* A STEP AS ROOT IN A SHARED MACHINE (16-12): what it writes (node, a tool installed for all) is every
+       conversation's there -- run one at a time for the machine, and never cut off half-way (a conversation forced
+       off meanwhile waits for it: a program half written would be the others' too). Anywhere else, run as it is. */
+    #rootChains = new Map();
+    #rootStep(name, step, run) {
+        const machine = this.#store.get(name)?.sharedMachine;
+        if (!machine || step.argv[0] !== 'sudo') return run();
+        const before = this.#rootChains.get(machine) ?? Promise.resolve();
+        const mine = before.then(() => run({ whole: true }));
+        const tail = mine.catch(() => {});
+        this.#rootChains.set(machine, tail);
+        void tail.then(() => { if (this.#rootChains.get(machine) === tail) this.#rootChains.delete(machine); });
+        return mine;
+    }
     async #refreshShared(name, machine, tool) {
         const steps = tool.steps.filter((step) => step.argv[0] === 'sudo');
         const key = `${machine}:${tool.id}`;
         if (steps.length === 0 || Date.now() - (this.#refreshed.get(key) ?? 0) < SHARED_REFRESH_MS) return;
         this.#refreshed.set(key, Date.now());
         for (const step of steps) {
-            const r = await this.#vms.exec(name, step.argv, { input: step.input, timeoutMs: STEP_MS }).catch(() => ({ code: 1 }));
+            const r = await this.#rootStep(name, step, () => this.#vms.exec(name, step.argv, { input: step.input, timeoutMs: STEP_MS })).catch(() => ({ code: 1 }));
             if (r.code !== 0) { this.#refreshed.delete(key); return; }
         }
     }
