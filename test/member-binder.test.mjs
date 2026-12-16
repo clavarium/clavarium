@@ -119,3 +119,83 @@ test('a card the administrator gave to a conversation it may not read: shown wit
     assert.equal((await b.binder(KID, 'edit', { id: card, title: 'x' })).ok, false);
     assert.equal((await b.binder(OWNER, 'get', { id: card })).data.record.title, 'for work');
 });
+
+/* LISTS GIVEN TO A CONVERSATION (16-12, the owner's rule): its members see them with the SAME rights as on the
+   conversation -- read gives read, write gives write (never more than the list was given there); decided in the one
+   check (ownership.may), not in a route. Approving stays the list's owner's. */
+test('a list given to a conversation: read on it gives read, write gives write; nothing without it; another list unseen', async (t) => {
+    const b = await bench(t);
+    const plan = await b.make('Plan'); const other = await b.make('Other');
+    assert.equal((await b.binder(OWNER, 'grant', { list: plan, to: 'conversation:family', access: 'write' })).ok, true);
+    await b.binder(OWNER, 'grant', { list: other, to: 'conversation:work', access: 'write' });
+    const card = idOf(await b.binder(OWNER, 'add', { list: plan, title: 'trip' }));
+    const lists = async (who) => (await b.binder(who, 'lists', {})).data.map((l) => l.id);
+    /* No right on the conversation: nothing. */
+    assert.deepEqual(await lists(KID), []);
+    assert.equal((await b.binder(KID, 'show', { list: plan })).ok, false);
+    /* Read on the conversation: the list read, its cards not changed. */
+    await b.give(KID, 'family', 'read');
+    assert.deepEqual(await lists(KID), [plan], 'the other list stays unseen');
+    const shown = await b.binder(KID, 'show', { list: plan });
+    assert.notEqual(shown.ok, false, shown.text);
+    assert.equal(shown.data.list.access, 'read');
+    assert.equal(shown.data.list.grants, undefined, 'who else holds it: never said');
+    assert.deepEqual(shown.data.list.given, ['family'], 'its conversation named: the tab is drawn from it');
+    assert.deepEqual((await b.binder(KID, 'lists', {})).data[0].given, ['family']);
+    assert.equal((await b.binder(KID, 'edit', { id: card, title: 'x' })).ok, false);
+    /* Its conversation row says it has a list (the Lists button at the top right). */
+    const rows = await (await b.as(KID, '/api/conversations')).json();
+    assert.deepEqual(rows.find((c) => c.name === 'family').lists, { lists: 1, waiting: 0 });
+    /* Write on the conversation: its cards edited. */
+    await b.give(KID, 'family', 'write');
+    assert.equal((await b.binder(KID, 'show', { list: plan })).data.list.access, 'write');
+    const edited = await b.binder(KID, 'edit', { id: card, title: 'trip to Lyon' });
+    assert.notEqual(edited.ok, false, edited.text);
+    assert.equal((await b.binder(OWNER, 'get', { id: card })).data.record.title, 'trip to Lyon');
+    assert.notEqual((await b.binder(KID, 'add', { list: plan, title: 'tickets' })).ok, false);
+    /* Another member, not given the conversation: nothing. */
+    assert.deepEqual(await lists(AUNT), []);
+    /* Taken back: gone again. */
+    await b.give(KID, 'family', 'none');
+    assert.deepEqual(await lists(KID), []);
+});
+
+test('a list given to a conversation for reading only: a member who writes in the conversation still only reads it', async (t) => {
+    const b = await bench(t);
+    const plan = await b.make('Plan');
+    await b.binder(OWNER, 'grant', { list: plan, to: 'conversation:family', access: 'read' });
+    const card = idOf(await b.binder(OWNER, 'add', { list: plan, title: 'trip' }));
+    await b.give(KID, 'family', 'write');
+    assert.equal((await b.binder(KID, 'show', { list: plan })).data.list.access, 'read');
+    assert.equal((await b.binder(KID, 'edit', { id: card, title: 'x' })).ok, false);
+});
+
+test('approving: a member who writes in the list approves (through a conversation too); one who reads does not; an AI never', async (t) => {
+    const b = await bench(t);
+    const batches = (await b.binder(OWNER, 'create-list', { template: 'batches', title: 'Batches' })).data.id;
+    await b.binder(OWNER, 'grant', { list: batches, to: 'conversation:family', access: 'write' });
+    const states = (await b.binder(OWNER, 'show', { list: batches })).data.list.states;
+    const g = states.findIndex((s) => s.gate);
+    assert.ok(g > 0, 'the template has a gate');
+    const card = idOf(await b.binder(OWNER, 'add', { list: batches, title: 'lot 3' }));
+    const other = idOf(await b.binder(OWNER, 'add', { list: batches, title: 'lot 4' }));
+    /* Read on the conversation: shown, not approved, and its page is told so. */
+    await b.give(KID, 'family', 'read');
+    assert.equal((await b.binder(KID, 'show', { list: batches })).data.list.canApprove, false);
+    const refused = await b.binder(KID, 'approve', { id: card });
+    assert.equal(refused.ok, false); assert.match(refused.text, /Not shared with you/);
+    assert.equal((await b.binder(OWNER, 'get', { id: card })).data.record.approved, undefined);
+    /* Write on it: approves, by its tick or by moving the card past the gate. */
+    await b.give(KID, 'family', 'write');
+    const shown = await b.binder(KID, 'show', { list: batches });
+    assert.equal(shown.data.list.canApprove, true);
+    assert.equal(shown.data.list.grants, undefined, 'still never who else holds it');
+    assert.notEqual((await b.binder(KID, 'approve', { id: card })).ok, false);
+    assert.equal((await b.binder(OWNER, 'get', { id: card })).data.record.approved, true);
+    assert.notEqual((await b.binder(KID, 'move', { id: other, state: states[g].id })).ok, false);
+    assert.equal((await b.binder(OWNER, 'get', { id: other })).data.record.approved, true);
+    /* Given the list directly, with write: the same. */
+    const direct = await b.make('Direct');
+    await b.share(direct, AUNT, 'write');
+    assert.equal((await b.binder(AUNT, 'show', { list: direct })).data.list.canApprove, true);
+});

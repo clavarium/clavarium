@@ -569,10 +569,13 @@ export async function handleApi(request, response, conversations, headers, resou
                 const m = request.member;
                 /* (What it may do of each: asked of the gate, letter by letter.) */
                 const lettersOf = (name) => ['r', 'w', 'x'].filter((l) => m.may(`conversation:${name}`, l)).join('');
+                /* Its lists (16-12): those given to it that this member may read -- the conversation's Lists button. */
+                const given = binders?.givenIds?.() ?? {};
+                const listsOf = (name) => { const ids = (given[name] ?? []).filter((id) => m.may(`list:${id}`, 'r')); return ids.length ? { lists: ids.length, waiting: 0 } : null; };
                 return send(200, conversations.list().filter((c) => lettersOf(c.name)).map((c) => {
                     const rights = lettersOf(c.name);
                     /* An autonomy running in it (#515): its banner, and its Stop -- decided by the gate when tapped. */
-                    return { ...memberView({ ...c, owner: own(`conversation:${c.name}`) ?? undefined }, rights, m.email), talk: rights.includes('r') ? (talk?.brief(c.name) ?? null) : null, lease: rights.includes('r') ? (tethers?.leaseOf(c.name) ?? null) : null };
+                    return { ...memberView({ ...c, owner: own(`conversation:${c.name}`) ?? undefined }, rights, m.email), ...(listsOf(c.name) ? { lists: listsOf(c.name) } : {}), talk: rights.includes('r') ? (talk?.brief(c.name) ?? null) : null, lease: rights.includes('r') ? (tethers?.leaseOf(c.name) ?? null) : null };
                 })), true;
             }
             /* THE ACCESS PAGE (#506): who owns what, who reaches what, what is linked -- from the one component; a
@@ -937,9 +940,13 @@ export async function handleApi(request, response, conversations, headers, resou
                handed on as the gate found it; never told who else holds a list, nor a conversation it may not read. */
             const m = request.member; const a = body?.args ?? {}; const op = String(body?.op ?? '');
             const may = (asset, letter) => m.may(asset, letter);
-            const shown = (x) => (Array.isArray(x) ? x.map(shown) : x && typeof x === 'object' ? Object.fromEntries(Object.entries(x).filter(([k]) => k !== 'grants').map(([k, v]) => [k, k === 'owners' && Array.isArray(v) ? v.filter((o) => !String(o).startsWith('conversation:') || may(o, 'r')) : shown(v)])) : x);
-            /* Its own level on a list (the store sees a person as having all of it). */
-            const level = (l) => (l && typeof l === 'object' && typeof l.id === 'string' && 'access' in l ? { ...l, access: may(`list:${l.id}`, 'w') ? 'write' : 'read' } : l);
+            /* (A list's grants never: who else holds it is not said. In their place `given`: the conversations it is given
+               to that this member may read, from which a conversation's Lists tab is drawn (16-12).) */
+            const givenShown = (g) => (g && typeof g === 'object' && !Array.isArray(g) ? Object.keys(g).filter((k) => k.startsWith('conversation:') && may(k, 'r')).map((k) => k.slice(13)) : []);
+            const shown = (x) => (Array.isArray(x) ? x.map(shown) : x && typeof x === 'object' ? Object.fromEntries(Object.entries(x).flatMap(([k, v]) => (k === 'grants' ? [['given', givenShown(v)]] : [[k, k === 'owners' && Array.isArray(v) ? v.filter((o) => !String(o).startsWith('conversation:') || may(o, 'r')) : shown(v)]]))) : x);
+            /* Its own level on a list (the store sees a person as having all of it) -- and, writing in it, it approves its
+               cards as their owner does (the owner's word, 16-12): Binder's page shows the tick by `canApprove`. */
+            const level = (l) => { if (!(l && typeof l === 'object' && typeof l.id === 'string' && 'access' in l)) return l; const w = may(`list:${l.id}`, 'w'); return { ...l, access: w ? 'write' : 'read', canApprove: w }; };
             /* (Its text too: a conversation it may not read is not named there.) */
             const hide = (text) => (typeof text === 'string' ? text.replace(/conversation:([a-z][a-z0-9-]{0,31})/g, (whole) => (may(whole, 'r') ? whole : 'conversation:…')) : text);
             /* Its lists: their text made again from what it may see (the keeper's own names every list, as a person's). */

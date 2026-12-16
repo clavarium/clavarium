@@ -2701,6 +2701,13 @@
        given to it is counted on "Assets", and shown there. */
     let assetsShown = false; let roomPick = '';
     let listsShown = false; let listsOf = ''; let listsView = null;   /* its Lists tab: below */
+    /* The conversations a list is given to: from its grants (an administrator's page), or from `given` (a member's: the
+       server says only those it may read, never who else holds the list -- 16-12). */
+    function listConversations(l) {
+        if (Array.isArray(l?.given)) return l.given.map(String);
+        return Object.keys(l?.grants ?? {}).filter((k) => k.startsWith('conversation:')).map((k) => k.slice('conversation:'.length));
+    }
+    function listGivenTo(l, name) { return listConversations(l).includes(name); }
     /* A secret near or past its expiry (secrets.mjs, WARN_DAYS): a dot on Assets, and on the
        Assets of a conversation that has it. Read with the list, at most once a minute. */
     let secretsKnown = []; let secretsReadAt = 0;
@@ -2809,7 +2816,7 @@
         const name = current; listsOf = name;
         /* The binders of the one before go at once: never shown under this one's name while its own load. */
         listsView?.destroy(); listsView = null; $('clists-binder').replaceChildren();
-        const view = await mountBinder($('clists-binder'), (l) => Boolean(l.grants?.[`conversation:${name}`]), { of: () => name, place: at, steps: listsSteps, still: () => listsOf === name && current === name });
+        const view = await mountBinder($('clists-binder'), (l) => listGivenTo(l, name), { of: () => name, place: at, steps: listsSteps, still: () => listsOf === name && current === name });
         if (listsOf === name) listsView = view;
     }
     function closeRoomLists() {
@@ -4229,7 +4236,7 @@
         if (chosen === '-') return null;
         const lists = await binderCall('lists', {});
         if (!lists.ok || !Array.isArray(lists.data)) return undefined;
-        const given = lists.data.filter((l) => !l.archived && l.grants?.[`conversation:${name}`]);
+        const given = lists.data.filter((l) => !l.archived && listGivenTo(l, name));
         return (chosen && given.find((l) => l.id === chosen)) || given.find((l) => l.template === TASKS_TEMPLATE) || null;
     }
     /* A card's description, as the panel shows it: plain words, no Markdown signs. */
@@ -4485,7 +4492,7 @@
         const row = $('tasks-binder-row'); const pick = $('tasks-binder');
         if (!here) { row.hidden = true; return; }
         const lists = await binderCall('lists', {});
-        const given = lists.ok && Array.isArray(lists.data) ? lists.data.filter((l) => !l.archived && l.grants?.[`conversation:${here.name}`]) : [];
+        const given = lists.ok && Array.isArray(lists.data) ? lists.data.filter((l) => !l.archived && listGivenTo(l, here.name)) : [];
         row.hidden = given.length === 0;
         if (row.hidden || document.activeElement === pick) return;
         const option = (value, text) => { const o = document.createElement('option'); o.value = value; o.textContent = text; return o; };
@@ -5861,8 +5868,8 @@
             const siblings = allTargets.filter((o) => o.id !== tgt.id && tetherAccount(o.id) === acct).map((o) => connexionSub(o.kind));
             items.push({ key: `connexion:${tgt.id}`, kind: tetherCat(tgt.kind), name: tgt.title, target: tgt, siblings, live: true, right: { key: 'connexion', value: level }, sub: targetSub(tgt) });
         }
-        const givenLists = lists?.ok && Array.isArray(lists.data) ? lists.data.filter((l) => !l.archived && l.grants?.[`conversation:${name}`]) : [];
-        for (const l of givenLists) items.push({ key: `list:${l.id}`, kind: 'list', name: l.title, list: l, right: { key: 'list', value: l.grants[`conversation:${name}`] }, sub: cardsSub(l.count) });
+        const givenLists = lists?.ok && Array.isArray(lists.data) ? lists.data.filter((l) => !l.archived && listGivenTo(l, name)) : [];
+        for (const l of givenLists) items.push({ key: `list:${l.id}`, kind: 'list', name: l.title, list: l, right: { key: 'list', value: l.grants?.[`conversation:${name}`] ?? l.access }, sub: cardsSub(l.count) });
         return items;
     }
     /* What the bar's « Assets N » counts: the rows its tab lists (givenItems), from what this page last read of the live
@@ -6050,7 +6057,7 @@
     let assetsView = null; let assetsAt = null;
     const assetsSteps = binderSteps(() => assetsView, { address: () => remember() });
     /* A list given to a conversation, or taken back: a grant of Binder's. */
-    const givenTo = (l) => Object.keys(l.grants ?? {}).filter((id) => id.startsWith('conversation:'));
+    const givenTo = (l) => listConversations(l).map((n) => `conversation:${n}`);
     async function grantList(list, name, value) {
         $(asErrId()).hidden = true;
         const done = await binderCall('grant', { list, to: `conversation:${name}`, access: value === 'none' ? null : value });
@@ -8478,7 +8485,7 @@
             .then((r) => r.json()).catch(() => ({ ok: false, text: 'The server could not be reached.' }));
     }
     /* What a page drew from the lists, to know when they changed. */
-    function binderSig(lists) { return JSON.stringify((Array.isArray(lists) ? lists : []).map((l) => [l.id, l.title, l.archived, l.count, l.grants])); }
+    function binderSig(lists) { return JSON.stringify((Array.isArray(lists) ? lists : []).map((l) => [l.id, l.title, l.archived, l.count, l.grants, l.given])); }
     /* `of`: the conversation its cards are of (its Binders tab); else the one the list was given to. */
     /* `still()`: whether it is still wanted once its parts are read (another one asked meanwhile: not drawn). */
     async function mountBinder(holder, keep, { onLists, of, place: at = null, steps = null, still = () => true } = {}) {
@@ -8490,7 +8497,7 @@
         let first = true; let showing = null;
         const whose = () => {
             if (of) return of();
-            const given = [...new Set(shown.flatMap((l) => Object.keys(l.grants ?? {})).filter((k) => k.startsWith('conversation:')).map((k) => k.slice('conversation:'.length)))];
+            const given = [...new Set(shown.flatMap((l) => listConversations(l)))];
             return given.includes(current) ? current : given[0] ?? '';
         };
         const view = mount(holder, {
@@ -8651,7 +8658,7 @@
         list.textContent = 'Loading...';
         /* The cards of every binder this page may change, the conversation's own binder first. */
         const lists = ((await binderCall('lists', {})).data ?? []).filter((l) => !l.archived && l.access === 'write');
-        const own = (l) => Object.keys(l.grants ?? {}).includes(`conversation:${current}`);
+        const own = (l) => listGivenTo(l, current);
         lists.sort((a, b) => Number(own(b)) - Number(own(a)));
         const cards = [];
         for (const l of lists.slice(0, 12)) { const r = await binderCall('show', { list: l.id }); for (const rec of r.data?.records ?? []) cards.push({ list: l, rec }); }
