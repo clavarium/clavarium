@@ -473,7 +473,14 @@ export async function handleApi(request, response, conversations, headers, resou
         if (request.method === 'GET' && (pathname === '/api/mail/open' || pathname === '/api/mail/page')) {
             /* A mail cited by its reference (mailref.mjs), read now through Tether: the owner may read every mailbox. */
             const c = query.get('c') ?? '';
-            return await mailRoute(pathname.slice('/api'.length), query, response, { tethers, headers, who: { id: `person:${identity || 'owner'}`, name: identity || 'Owner' }, may: () => true, offline: conversations.list().find((x) => x.name === c)?.offline === true, of: c });
+            /* A member (16-12): a mailbox it may use, or one given to a conversation it reads -- as its panel (access.mjs). */
+            const m = request.member;
+            const may = !m ? () => true : (t) => {
+                const asset = ownership?.assetOf('access', t.id) ?? '';
+                if (asset && m.may(asset, 'x')) return true;
+                return Object.entries(t.grants ?? {}).some(([k, g]) => k.startsWith('conversation:') && g?.level && g.level !== 'none' && m.may(k, 'r'));
+            };
+            return await mailRoute(pathname.slice('/api'.length), query, response, { tethers, headers, who: { id: `person:${identity || 'owner'}`, name: identity || 'Owner' }, may, offline: conversations.list().find((x) => x.name === c)?.offline === true, of: c });
         }
         if (request.method === 'GET' && pathname === '/api/files/download') {
             const file = await download(attached(), query.get('p') ?? '');

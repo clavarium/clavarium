@@ -94,6 +94,9 @@ export const MEMBER_ROUTES = Object.freeze([
     ['GET', /^\/api\/resources$/, () => []],
     /* Its mailboxes' state (16-12): filtered (api.mjs), what it may read. */
     ['GET', /^\/api\/mailboxes$/, () => []],
+    /* A mail cited by its reference (16-12, members see every asset as an administrator does): let through; the one
+       gate is mailref.mjs's may(target) -- a read on that mailbox, its own or through a conversation it reads (api.mjs). */
+    ['GET', /^\/api\/mail\/(open|page)$/, () => []],
     ['POST', /^\/api\/resources$/, () => []],
     ['POST', new RegExp(`^/api/resources/${NAME}/remove$`), (h) => [{ asset: `folder:${h[1]}`, letter: 'own' }]],
     ['GET', /^\/api\/secrets$/, () => []],

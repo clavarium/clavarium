@@ -8651,21 +8651,25 @@
        writes in. */
     function openMailRef(ref, { label = '', of = current, room = '' } = {}) {
         /* Cited in a room: read for the conversation of the AI that cited it (the server finds it, and says which). */
-        if (room) return preview('', '', `${String(label || '').trim() || uiSaid('set-mail-mail', 'Mail')}.eml`, 0, `${API}/rooms/${room}/mail/open?${new URLSearchParams({ ref })}`, { mailRef: { ref, of: '', label, room } });
-        const q = new URLSearchParams({ ref, ...(of ? { c: of } : {}) });
+        /* An old reference (a bare uid): its subject, the chip's text, for the server to find it by (mailref.mjs). */
+        const s = !/^mail:/.test(String(ref)) && String(label || '').trim() ? { s: String(label).trim().slice(0, 400) } : {};
+        if (room) return preview('', '', `${String(label || '').trim() || uiSaid('set-mail-mail', 'Mail')}.eml`, 0, `${API}/rooms/${room}/mail/open?${new URLSearchParams({ ref, ...s })}`, { mailRef: { ref, of: '', label, room } });
+        const q = new URLSearchParams({ ref, ...(of ? { c: of } : {}), ...s });
         const name = `${String(label || '').trim() || uiSaid('set-mail-mail', 'Mail')}.eml`;
         return preview('', '', name, 0, `${API}/mail/open?${q}`, { mailRef: { ref, of, label } });
     }
     /* Reply, from the viewer: nothing is sent -- the chat of its conversation is given the start of a request
        to its AI (« Reply to this mail: » and the reference), for the person to finish and send. */
-    async function replyToMail({ ref, of }) {
+    async function replyToMail({ ref, of }) { await fillChat(of, `${uiSaid('set-mail-reply-ask', 'Reply to this mail:')} ${ref}\n`); }
+    /* The chat box of a conversation given a sentence to finish and send: nothing is sent from here. */
+    async function fillChat(of, text) {
         closePreview();
         if (of && of !== current && !toConversation(of)) return;
         goTab('chat');
         for (let i = 0; i < 40; i++) {
             const box = document.querySelector('#chat textarea.parley-box, #simple-thread textarea.parley-box, textarea.parley-box');
             if (box && box.offsetParent !== null) {
-                box.value = `${uiSaid('set-mail-reply-ask', 'Reply to this mail:')} ${ref}\n`;
+                box.value = text;
                 box.dispatchEvent(new Event('input', { bubbles: true })); box.focus();
                 box.setSelectionRange?.(box.value.length, box.value.length);
                 return;
@@ -13300,12 +13304,20 @@
         };
         /* A mail that cannot be opened by its reference: one clear line (gone, not theirs, unreachable), never a download. */
         const mailState = (error) => {
-            const LINES = { gone: ['set-mail-gone', 'This mail is no longer in the mailbox.'], 'not-yours': ['set-mail-not-yours', 'This mailbox is not yours to open.'], 'old-ref': ['set-mail-old-ref', 'Old reference: ask the AI to attach it again.'], unreachable: ['set-mail-unreachable', 'The mailbox cannot be reached just now.'] };
+            const LINES = { gone: ['set-mail-gone', 'This mail is no longer in the mailbox.'], 'not-yours': ['set-mail-not-yours', 'This mailbox is not yours to open.'], 'old-ref': ['set-mail-old-ref', 'Cited before mails had a fixed address.'], unreachable: ['set-mail-unreachable', 'The mailbox cannot be reached just now.'] };
             const line = LINES[error.kind];
             const box = el('div', 'preview-cannot mail-state'); box.dataset.kind = error.kind || 'error'; box.setAttribute('role', 'status');
             const icon = el('div', 'preview-cannot-icon'); icon.setAttribute('aria-hidden', 'true');
             icon.innerHTML = '<svg class="ic" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg>';
             box.append(icon, el('b', 'mail-state-line', line ? uiSaid(line[0], line[1]) : error.message));
+            /* Not found on its own (16-12): said plainly, and the AI asked in one tap -- the chat box filled, never sent. */
+            if (error.kind === 'old-ref') {
+                box.append(el('p', 'hint mail-state-more', uiSaid('set-mail-old-ref-more', 'It is no longer found on its own.')));
+                const ask = el('button', 'quiet mail-state-ask', uiSaid('set-mail-old-ref-ask', 'Ask the AI to find it')); ask.type = 'button';
+                const subject = String(opts.mailRef.label || '').trim() || uiSaid('set-mail-mail', 'Mail');
+                ask.addEventListener('click', () => { void fillChat(opts.mailRef.of, uiSaid('set-mail-old-ref-say', 'Find and attach the mail “{subject}”', { subject })); });
+                box.append(ask);
+            }
             if (error.kind === 'unreachable' || !line) {
                 const again = el('button', 'quiet mail-state-retry', uiSaid('set-mail-retry', 'Try again')); again.type = 'button';
                 again.addEventListener('click', () => { void openMailRef(opts.mailRef.ref, { label: opts.mailRef.label, of: opts.mailRef.of, room: opts.mailRef.of ? '' : opts.mailRef.room }); });

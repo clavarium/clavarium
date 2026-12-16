@@ -31,6 +31,10 @@ async function bench(t) {
         reads.push({ verb, target: target.id, by: ctx.person?.id });
         if (verb === 'mail.list') return { text: 'listed', size: 6, messages: [{ id: 'm1', from: 'x@example.com', subject: `Hello from ${target.id}`, date: '2026-12-16T08:00:00Z' }] };
         if (verb === 'mail.read') return { text: 'read', size: 4, message: { id: 'm1', from: 'x@example.com', subject: 'Hello', date: '2026-12-16T08:00:00Z', text: 'Hi.' } };
+        /* A mail opened by its reference, or looked for by its subject (16-12). */
+        if (verb === 'mail.open') return { text: 'opened', size: 1, raw: Buffer.from(`Message-ID: <hello-1@example.com>\r\nFrom: x@example.com\r\nSubject: Hello\r\n\r\nHi.\r\n`), folder: 'INBOX', ref: a.ref, cut: false };
+        if (verb === 'mail.source') return { text: `Message-ID: <hello-1@example.com>\r\nSubject: Hello\r\n\r\nHi.\r\n`, size: 1 };
+        if (verb === 'mail.search') return { text: 'found', size: 1, data: { messages: [{ id: '7', ref: `mail:${target.id}/hello-1%40example.com?in=INBOX&uid=7`, subject: 'Hello' }] } };
         throw new Error(`${verb} is not done here`);
     } };
     const server = await startHome({ port: 0, host: ['true'], dataDir: dir, operators: [OWNER, KID, AUNT], publicOrigin: ORIGIN, tetherConnectors: { mail: connector } });
@@ -39,7 +43,7 @@ async function bench(t) {
     const as = (who, path, body, method) => fetch(base + path, { method: method ?? 'POST', headers: { 'x-forwarded-email': who, origin: ORIGIN, 'content-type': 'application/json' }, body: JSON.stringify(body) });
     const give = (who, conversation, chat) => as(OWNER, `/api/operators/${encodeURIComponent(who)}/give`, { conversation, chat });
     const own = (id, who) => as(OWNER, `/api/assets/access/${id}/owner`, { owner: who }, 'PUT');
-    return { as, give, own, reads };
+    return { as, give, own, reads, base };
 }
 
 test('a member reads its own mailbox, and one given to a conversation it reads; never another\'s, nor one of a conversation it may not read', async (t) => {
@@ -71,4 +75,32 @@ test('a member reads its own mailbox, and one given to a conversation it reads; 
     /* Another member: nothing of the kid's. */
     const aunt = await b.as(AUNT, '/api/tether/mail-list', { target: 'kid-mail' });
     assert.equal(aunt.status, 403);
+});
+
+/* A MAIL CITED BY ITS REFERENCE, OPENED BY A MEMBER (16-12: members see every asset as an administrator does): the one
+   gate is a read on that mailbox -- its own, or one given to a conversation it reads; an old reference never reaches
+   a mailbox it may not read. */
+test('a member opens a mail by its reference where it reads the mailbox; elsewhere not-yours; an old reference never reaches another\'s mailbox', async (t) => {
+    const b = await bench(t);
+    await b.give(KID, 'family', 'read');
+    const open = async (ref, extra = {}) => { const r = await fetch(`${b.base}/api/mail/open?${new URLSearchParams({ ref, ...extra })}`, { headers: { 'x-forwarded-email': KID, origin: ORIGIN } }); return { status: r.status, body: r.status === 200 ? await r.text() : await r.json() }; };
+    const given = await open('mail:family-mail/hello-1%40example.com?in=INBOX&uid=7', { c: 'family' });
+    assert.equal(given.status, 200, JSON.stringify(given.body));
+    assert.match(given.body, /Subject: Hello/);
+    assert.equal(b.reads.at(-1).by, `person:${KID}`, 'read as the member');
+    const n = b.reads.length;
+    const other = await open('mail:work-mail/hello-1%40example.com?in=INBOX&uid=7', { c: 'work' });
+    assert.equal(other.status, 403); assert.equal(other.body.kind, 'not-yours');
+    assert.doesNotMatch(other.body.error, /administrators/);
+    assert.equal(b.reads.length, n, 'nothing read for it');
+    /* An old reference (a bare uid) of « work »: its one mailbox is not the member's to read. */
+    const old = await open('7', { c: 'work', s: 'Hello' });
+    assert.equal(old.status, 403); assert.equal(old.body.kind, 'not-yours');
+    /* With no conversation to guess from: looked for by its subject, only where it reads -- found in family-mail. */
+    const searched = await open('7', { s: 'Hello' });
+    assert.equal(searched.status, 200, JSON.stringify(searched.body));
+    assert.deepEqual([...new Set(b.reads.slice(n).filter((r) => r.verb === 'mail.search').map((r) => r.target))], ['family-mail'], 'never searched in a mailbox it may not read');
+    /* Its page too, by the same gate. */
+    const page = await fetch(`${b.base}/api/mail/page?${new URLSearchParams({ ref: 'mail:work-mail/hello-1%40example.com' })}`, { headers: { 'x-forwarded-email': KID, origin: ORIGIN } });
+    assert.equal(page.status, 403);
 });
