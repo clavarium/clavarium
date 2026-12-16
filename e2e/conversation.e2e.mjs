@@ -102,17 +102,19 @@ test('what is on screen can be had as ordinary text, to select by touch or copy 
     await me.sees('still-typing');
 });
 
-test('the newest screen takes the conversation; the other is told and can take it back', { skip: SKIP }, async (t) => {
+test('two screens at once (16-12): no take-over, what one types the other sees, each stays live', { skip: SKIP }, async (t) => {
     const b = await bench(t);
     const desk = await b.person();
-    await desk.create('one-seat');
-    const phone = await b.person({ phone: true, at: '/?c=one-seat' });
+    await desk.create('two-seats');
+    const phone = await b.person({ phone: true, at: '/?c=two-seats' });
     await phone.until('the phone is live', async () => (await phone.state()) === 'live');
-    await desk.until('the desk is told', async () => (await desk.state()) === 'open elsewhere');
-    assert.match(await desk.page.locator('#notice-text').innerText(), /open on another screen/);
-    await desk.page.locator('#notice-action').click();
-    await desk.until('the desk has it back', async () => (await desk.state()) === 'live');
-    await phone.until('the phone is told in turn', async () => (await phone.state()) === 'open elsewhere');
+    await phone.type('echo from-the-phone');
+    await desk.sees('from-the-phone');
+    await desk.type('echo from-the-desk');
+    await phone.sees('from-the-desk');
+    assert.equal(await desk.state(), 'live', 'the desk was never put aside');
+    assert.equal(await phone.state(), 'live');
+    assert.doesNotMatch(await desk.page.locator('#notice-text').innerText().catch(() => ''), /another screen/);
 });
 
 test('leaving the tool ends the session; its machine stops after the delay and starts again on request', { skip: SKIP }, async (t) => {

@@ -8,19 +8,19 @@
  *   browser -> server   binary frame   keystrokes
  *                       text frame     {"type":"resize","cols":n,"rows":n}
  *   server -> browser   binary frame   terminal output
- *                       text frame     {"type":"taken"}  another screen took over
- *                                      {"type":"ready"}  the terminal is attached
+ *                       text frame     {"type":"ready"}  the terminal is attached
  *                                      {"type":"status","text":...,"progress":...}  e.g. waking
                                         (either may be missing: see conversations.mjs, progress)
  *                                      {"type":"error","text":...,"retry":bool}   then close 1011
  *                                        (retry: it may work in a moment by itself,
  *                                        e.g. a machine that is starting: the page tries again)
  *   close 1000  the tool exited, the session is over
- *   close 4001  taken over: do not reconnect by yourself
+ *   close 4001  taken over: never sent since 16-12 (several screens at once: seats.mjs);
+ *               the code is kept, and a page that still knows it does no harm
  */
 import { WebSocketServer } from 'ws';
 import { isConversationName } from './names.mjs';
-import { Seats } from './seats.mjs';
+import { Viewers } from './seats.mjs';
 import { makeOriginCheck } from './gate.mjs';
 
 export const PATH = '/terminal';
@@ -89,7 +89,8 @@ export const byHand = (typed) => String(typed ?? '').replace(BY_ITSELF, '').leng
 
 export function attachBridge(server, { spawn, onLeft = () => {}, onEnded = () => {}, originOk = sameOrigin, gate = () => 'local', decide = () => true, memberName = () => undefined, onRejoin = () => {}, onTyped = () => {}, asleep = () => false }) {
     const sockets = new WebSocketServer({ noServer: true });
-    const seats = new Seats();
+    /* Every screen at a conversation's terminal, open or still waiting for it (seats.mjs). */
+    const viewers = new Viewers();
     /* THE MEMBERS AT A TERMINAL, each with what lets it stay: asked again when what they were given
        changes (recheck), and before anything they type is typed. A right taken
        back used to end only at the next connection -- an open terminal went on (found 19-10). */
@@ -153,7 +154,10 @@ export function attachBridge(server, { spawn, onLeft = () => {}, onEnded = () =>
      * itself. It is closed on purpose only when the machine is put to sleep,
      * stopped or deleted (`drop`), or when this server stops.
      */
-    const live = new Map();          /* name -> { terminal, sink, cols, rows, prefixAt } */
+    /* name -> { terminal, sinks, active, cols, rows, prefixAt }: `sinks`, every screen that receives
+       its output, with its own size (viewer -> { cols, rows }); `active`, the one that answers the
+       terminal's questions (the latest to type, else the latest to come); `cols`/`rows`, its size now. */
+    const live = new Map();
     const reopened = new Map();      /* name -> times of recent automatic reopenings */
     const opening = new Map();       /* name -> the opening under way */
     /* name -> when its terminal was last closed for its machine's sake (put
@@ -164,44 +168,73 @@ export function attachBridge(server, { spawn, onLeft = () => {}, onEnded = () =>
     /* A terminal that has just closed refuses a new size with an error that
        would take the whole server down: a size nobody will see is not worth that. */
     const resize = (kept, cols, rows) => { try { kept.terminal.resize(cols, rows); } catch { /* closed meanwhile */ } };
+    /* The size is set a line short, then right: that makes the tool draw its whole screen again.
+       The two sizes are sent APART. Sent together, they reached the
+       machine as one change to the size it already had: nothing was
+       redrawn, and the page waited for an output that never came
+       (measured on the live site: a reload stayed blank). */
+    const redraw = (name, kept) => {
+        resize(kept, kept.cols, Math.max(2, kept.rows - 1));
+        setTimeout(() => { if (live.get(name) === kept) resize(kept, kept.cols, kept.rows); }, REDRAW_AFTER_MS);
+    };
+    /* SEVERAL SCREENS, ONE SIZE (16-12): the terminal takes the size of the screen that typed or
+       resized last, with a full redraw when that changes its size. */
+    const follow = (name, kept, viewer) => {
+        kept.active = viewer;
+        const size = kept.sinks.get(viewer);
+        if (!size || (size.cols === kept.cols && size.rows === kept.rows)) return;
+        kept.cols = size.cols; kept.rows = size.rows;
+        redraw(name, kept);
+    };
+    /* A screen leaves its terminal: only itself. The size stays until another one types. */
+    const detach = (kept, viewer) => {
+        kept.sinks.delete(viewer);
+        if (kept.active === viewer) kept.active = [...kept.sinks.keys()].pop() ?? null;
+    };
+    const tell = (kept, frame, binary = false) => { for (const sink of kept.sinks.keys()) if (sink.readyState === 1) sink.send(frame, { binary }); };
 
     function close(name) {
         const kept = live.get(name);
         if (!kept) return;
         live.delete(name);
-        kept.sink = null;
+        kept.sinks = new Map(); kept.active = null;
         /* A terminal whose program is already gone refuses to be killed
            again, loudly: there is nothing left to do about it. */
         try { kept.terminal.kill(); } catch { /* already gone */ }
     }
 
-    /* Opens the terminal of `name` and keeps it; `sink` is the screen that
-       receives its output, if there is one. */
+    /* Opens the terminal of `name` and keeps it; `sinks` are the screens that
+       receive its output (none: a Map left empty), `active` the one it opens for. */
     /* ONE OPENING AT A TIME. Opening takes seconds (into the machine, then
        tmux); a second one asked meanwhile -- the server's own `warm` after a
        restart, a line to type, a screen -- used to open another terminal,
        and the newest closed the first: a line typed into the first lost its
        Enter, and was typed again (seen on a real deployment). The one being
        opened is waited for instead (`opening`). */
-    function open(name, cols, rows, sink, say = () => {}) {
-        const run = openNow(name, cols, rows, sink, say);
+    function open(name, cols, rows, sinks = new Map(), active = null) {
+        const run = openNow(name, cols, rows, sinks, active);
         opening.set(name, run);
         const done = () => { if (opening.get(name) === run) opening.delete(name); };
         run.then(done, done);
         return run;
     }
-    async function openNow(name, cols, rows, sink, say) {
+    async function openNow(name, cols, rows, sinks, active) {
         /* Who opens it, for What happened when it wakes a sleeper: a screen, or this server (warm). */
-        const who = sink ? (fromMember.has(sink) ? 'a member' : 'a page') : undefined;
+        const who = active ? (fromMember.has(active) ? 'a member' : 'a page') : undefined;
+        /* `progress`: where a start is, step by step (conversations.mjs); every screen there draws it. */
+        const say = (text, progress) => {
+            const frame = JSON.stringify({ type: 'status', ...(text ? { text } : {}), ...(progress ? { progress } : {}) });
+            for (const viewer of viewers.of(name)) if (viewer.readyState === 1) viewer.send(frame);
+        };
         const terminal = await spawn(name, cols, rows, say, who);
         /* While it was being opened another one may have been: the newest wins. */
         if (live.has(name)) close(name);
-        const kept = { terminal, sink, cols, rows, openedAt: Date.now(), outputAt: Date.now() };
+        const kept = { terminal, sinks, active, cols, rows, openedAt: Date.now(), outputAt: Date.now() };
         live.set(name, kept);
         terminal.onData((bytes) => {
             kept.outputAt = Date.now();
-            if (kept.sink?.readyState === 1) { kept.sink.send(bytes, { binary: true }); return; }
-            if (!kept.sink) { const answer = answerForAbsentScreen(bytes); if (answer) terminal.write(answer); }
+            if (kept.sinks.size > 0) { tell(kept, bytes, true); return; }
+            const answer = answerForAbsentScreen(bytes); if (answer) terminal.write(answer);
         });
         terminal.onExit(async () => {
             if (live.get(name) !== kept) return;              /* we closed it ourselves */
@@ -215,84 +248,83 @@ export function attachBridge(server, { spawn, onLeft = () => {}, onEnded = () =>
                 reopened.set(name, [...recent, Date.now()]);
                 setTimeout(() => {
                     if (live.has(name)) return;
-                    open(name, kept.cols, kept.rows, kept.sink).then(() => { if (!kept.sink) onLeft(name); }, () => kept.sink?.close(1011, 'cannot reopen'));
+                    /* The same screens, carried over: their keys go to the new one (see `seat`). */
+                    open(name, kept.cols, kept.rows, kept.sinks, kept.active).then(() => { if (kept.sinks.size === 0) onLeft(name); }, () => { for (const sink of kept.sinks.keys()) sink.close(1011, 'cannot reopen'); });
                 }, REOPEN_AFTER_MS).unref?.();
                 return;
             }
-            kept.sink?.close(CLOSE_ENDED, 'ended');
+            for (const sink of kept.sinks.keys()) sink.close(CLOSE_ENDED, 'ended');
         });
         return kept;
     }
 
+    /* SEVERAL SCREENS AT ONE TERMINAL (16-12): no take-over. Its output goes to every screen there,
+       what any of them types goes in, one leaving takes only itself away; `onLeft` is said when the
+       last one leaves (and `onRejoin` when the first comes to a terminal already open: they pair). */
     async function seat(viewer, name, cols, rows, resume = false) {
-        const previous = seats.take(name, viewer);
-        if (previous) {
-            previous.send(JSON.stringify({ type: 'taken' }));
-            previous.close(CLOSE_TAKEN, 'taken over');
-        }
+        const first = viewers.join(name, viewer);
         let gone = false;
         viewer.on('close', () => {
             gone = true;
-            if (seats.holder(name) !== viewer) return;       /* replaced: the terminal went on with the newcomer */
-            seats.leave(name, viewer);
-            onLeft(name);
             const kept = live.get(name);
-            if (kept?.sink === viewer) kept.sink = null;     /* the terminal stays open */
+            if (kept?.sinks.has(viewer)) detach(kept, viewer);     /* the terminal stays open */
+            if (viewers.leave(name, viewer)) onLeft(name);
         });
-        /* `progress`: where a start is, step by step (conversations.mjs); the page draws it. */
-        const say = (text, progress) => { if (viewer.readyState === 1) viewer.send(JSON.stringify({ type: 'status', ...(text ? { text } : {}), ...(progress ? { progress } : {}) })); };
+        const size = { cols, rows };
 
         let kept = live.get(name);
-        /* Being opened already (by the server, before any screen): that one is taken. */
+        /* Being opened already (by the server, or for another screen): that one is taken. */
         if (!kept && opening.has(name)) {
             kept = await opening.get(name).then(() => live.get(name), () => undefined);
             if (gone) return;
         }
         if (kept) {
-            /* Taken as it is. The size is set a line short, then right: that
-               makes the tool draw its whole screen for the newcomer. */
-            kept.sink = viewer; kept.cols = cols; kept.rows = rows;
-            onRejoin(name);
+            /* Taken as it is, with a full redraw for the newcomer. Alone there, the terminal takes
+               its size; with others, it keeps the size of the one that typed last. */
+            const alone = kept.sinks.size === 0;
+            kept.sinks.set(viewer, size);
+            if (first) onRejoin(name);
             if (viewer.readyState === 1) viewer.send(Buffer.from(FOCUS_REPORTS), { binary: true });
-            /* The two sizes are sent APART. Sent together, they reached the
-               machine as one change to the size it already had: nothing was
-               redrawn, and the page waited for an output that never came
-               (measured on the live site: a reload stayed blank). */
-            const taken = kept;
-            resize(taken, cols, Math.max(2, rows - 1));
-            setTimeout(() => { if (live.get(name) === taken && taken.sink === viewer) resize(taken, taken.cols, taken.rows); }, REDRAW_AFTER_MS);
+            if (alone) { kept.active = viewer; kept.cols = cols; kept.rows = rows; }
+            redraw(name, kept);
         } else {
             /* Asleep or stopped, and nobody asked: left so; the page offers to wake it. */
             if (resume && (() => { try { return asleep(name) === true; } catch { return false; } })()) { viewer.close(CLOSE_ASLEEP, 'asleep'); return; }
-            try { kept = await open(name, cols, rows, viewer, say); }
+            try { kept = await open(name, cols, rows, new Map([[viewer, size]]), viewer); }
             catch (error) {
                 /* Only a message written for the person is passed on. */
                 const text = typeof error?.status === 'number' ? error.message : 'The terminal could not be opened.';
                 if (viewer.readyState === 1) { viewer.send(JSON.stringify({ type: 'error', text, gone: error?.status === 410, retry: error?.retry === true })); viewer.close(1011, 'cannot open'); }
                 return;
             }
-            if (gone) kept.sink = null;
+            if (gone) detach(kept, viewer);
         }
         /* Said in so many words: the page must not have to guess, from an
            output that may not come, that its terminal is there. */
         if (viewer.readyState === 1) viewer.send(JSON.stringify({ type: 'ready' }));
-        const mine = kept;
         viewer.on('message', (data, binary) => {
-            if (mine.sink !== viewer || !allowed(viewer)) return;
+            /* The terminal open NOW (it may have been reopened since), if this screen is at it. */
+            const now = live.get(name);
+            if (!now?.sinks.has(viewer) || !allowed(viewer)) return;
             /* `onTyped`: told THAT something came from a screen (the owner is there), which is not reading what the tool prints. */
             if (binary) {
                 const typed = data.toString();
+                if (byHand(typed)) follow(name, now, viewer);
+                /* What a terminal says by itself (its answers, its focus) is taken from one screen
+                   only: the others' answers would reach the tool twice. */
+                else if (now.active !== viewer) return;
                 /* tmux's prefix key (Ctrl-B): what comes next may be read as
                    a tmux command, not by the tool. A line of this server is
                    then not typed through this channel for a while (`type`). */
-                if (typed.includes(PREFIX)) mine.prefixAt = Date.now();
-                mine.terminal.write(typed); if (byHand(typed)) onTyped(name, typed); return;
+                if (typed.includes(PREFIX)) now.prefixAt = Date.now();
+                now.terminal.write(typed); if (byHand(typed)) onTyped(name, typed); return;
             }
             let message;
             try { message = JSON.parse(data.toString()); } catch { return; }
             if (message?.type === 'resize' && within(message.cols, COLS) && within(message.rows, ROWS)) {
-                mine.cols = message.cols; mine.rows = message.rows;
-                resize(mine, message.cols, message.rows);
+                size.cols = message.cols; size.rows = message.rows;
+                now.active = viewer; now.cols = message.cols; now.rows = message.rows;
+                resize(now, message.cols, message.rows);
             }
         });
     }
@@ -302,7 +334,7 @@ export function attachBridge(server, { spawn, onLeft = () => {}, onEnded = () =>
     async function warm(name) {
         if (live.has(name)) return;
         if (opening.has(name)) { await opening.get(name).catch(() => {}); return; }
-        try { await open(name, 120, 40, null); onLeft(name); } catch { /* it will be opened when a screen asks */ }
+        try { await open(name, 120, 40); onLeft(name); } catch { /* it will be opened when a screen asks */ }
     }
 
     /* A LINE OF THIS SERVER, TYPED DOWN THE CHANNEL ALREADY OPEN (talk.mjs):
@@ -340,5 +372,5 @@ export function attachBridge(server, { spawn, onLeft = () => {}, onEnded = () =>
     const settled = (name) => { const kept = live.get(name); return kept ? { openFor: Date.now() - kept.openedAt, quietFor: Date.now() - kept.outputAt } : null; };
     /* What people were given changed: each screen at a terminal is asked again. */
     const recheck = () => { for (const viewer of [...heldSeats.keys()]) allowed(viewer); };
-    return { seats, drop, warm, type, settled, recheck, open: (name) => live.has(name), droppedAt: (name) => dropped.get(name) };
+    return { viewers, drop, warm, type, settled, recheck, open: (name) => live.has(name), droppedAt: (name) => dropped.get(name) };
 }

@@ -231,10 +231,8 @@ test('the chat screen: parley installed by the server from /tools, the tool asks
     await pocket.page.locator('#items .item', { hasText: 'helper' }).click();
     await pocket.until('the phone opens on its chat', async () => (await pocket.page.locator('#simple-thread .parley-said[data-kind=ask]').count()) > 0);
     assert.equal(await pocket.page.locator('#view-chat').getAttribute('aria-pressed'), 'true', 'its chat first, its terminal one tap away');
-    /* Its terminal went with it, one screen at a time: the computer says so, and takes it back. */
-    await me.until('the computer is told', async () => /now open on another screen/.test(await me.page.locator('#notice-text').innerText().catch(() => '')) && me.page.locator('#notice').isVisible());
-    await me.page.locator('#notice-action', { hasText: 'Use it here' }).click();
-    await me.until('back here', async () => (await me.state()) === 'live' && !(await me.page.locator('#notice').isVisible()));
+    /* Its terminal is open on both (16-12): the computer is not put aside. */
+    assert.equal(await me.state(), 'live');
     /* (15-12: no device paired by a code any more; what a phone does in the chat is tried on this one, signed in.) */
     /* On a phone: the keyboard never comes up by itself; opened by a finger, it stays open after sending. */
     const phoneBox = pocket.page.locator('#simple-thread .parley-box');
@@ -274,8 +272,7 @@ test('the chat screen: parley installed by the server from /tools, the tool asks
     await pocket.page.reload();
     await pocket.until('the terminal again', async () => (await pocket.state()) === 'live');
     assert.equal(await pocket.page.locator('#simple').isVisible(), false, 'off: nothing changed');
-    await me.until('the computer is told again', async () => /now open on another screen/.test(await me.page.locator('#notice-text').innerText().catch(() => '')) && me.page.locator('#notice').isVisible());
-    await me.page.locator('#notice-action', { hasText: 'Use it here' }).click();
+    assert.equal(await me.state(), 'live', 'both screens at once, still');
     assert.deepEqual([me.errors, pocket.errors], [[], []]);
 });
 
