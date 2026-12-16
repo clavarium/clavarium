@@ -37,6 +37,9 @@ const settings = (hit) => [{ asset: conv(hit[1]), letter: 'w' }];
 /* Each line: method, route, its targets (hit, body, ctx) -> [target], and `body: true` when they need the JSON body
    (read by the dispatcher before the gate). An empty list: nothing of anyone's, or an answer filtered by the
    handler to what this member may read (its list), or what is kept per person under its own name (its desk). */
+/* Dictation, a phrase or a wake word's clip: w on the conversation or the room it is said in (?c=, ?room=). */
+const dictating = (ctx) => (ctx.roomAsked?.() ? [{ asset: `room:${ctx.roomAsked()}`, letter: 'w' }]
+    : ctx.conversationAsked?.() ? [{ asset: conv(ctx.conversationAsked()), letter: 'w' }] : never('Dictation is for a conversation or a room: name it.'));
 export const MEMBER_ROUTES = Object.freeze([
     ['GET', /^\/api\/conversations$/, () => []],
     /* The Access page's overview (#506): answered with what this member may read only (accessmap.mjs). */
@@ -51,8 +54,9 @@ export const MEMBER_ROUTES = Object.freeze([
     ['POST', /^\/api\/me\/lang$/, () => []],
     /* DICTATION (#510): whether it is there, for anyone; a phrase made text, for the conversation it is said in (?c=): w on it. */
     ['GET', /^\/api\/voice$/, () => []],
-    ['POST', /^\/api\/voice$/, (h, b, ctx) => (ctx.roomAsked?.() ? [{ asset: `room:${ctx.roomAsked()}`, letter: 'w' }]
-        : ctx.conversationAsked?.() ? [{ asset: conv(ctx.conversationAsked()), letter: 'w' }] : never('Dictation is for a conversation or a room: name it.'))],
+    ['POST', /^\/api\/voice$/, (h, b, ctx) => dictating(ctx)],
+    /* Its wake word's clip heard again (POST /api/voice/wake, 16-12): as a phrase, for that conversation or room. */
+    ['POST', /^\/api\/voice\/wake$/, (h, b, ctx) => dictating(ctx)],
     /* A conversation: its chat read (r), written in (w); its health read. */
     ['GET', new RegExp(`^/api/conversations/${NAME}/talk$`), (h) => [{ asset: conv(h[1]), letter: 'r' }]],
     ['GET', new RegExp(`^/api/conversations/${NAME}/talk/search$`), (h) => [{ asset: conv(h[1]), letter: 'r' }]],

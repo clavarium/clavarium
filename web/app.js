@@ -2537,10 +2537,28 @@
     });
     /* `ends`: null (the button), or { endWords, silenceMs, endOf } for a dictation the wake word started: it ENDS ON
        ITS OWN -- Enter at once after its end word (taken off), or after its quiet ("auto" on: the shorter wait). */
+    /* Woken (16-12, as the box): nobody speaking in `startMs`, it stops; never longer than `maxMs`; and Enter only once
+       `check()` says the word was heard again -- else what was typed stays on the line, not entered, and a line says why. */
     async function dictateTerminal(ends) {
-        let typed = false;
-        const finish = () => { clearTimeout(enterTimer); if (typed) send('\r'); stopVoice(); backTo(); };
-        const quietFor = () => { clearTimeout(enterTimer); enterTimer = setTimeout(finish, Math.min(ends.silenceMs, autoEnter ? AUTO_ENTER_MS : Infinity)); };
+        let typed = false; let longest;
+        const finish = () => {
+            clearTimeout(enterTimer); clearTimeout(longest);
+            const check = typed ? ends?.check : null;
+            if (typed && !check) send('\r');
+            stopVoice(); backTo();
+            if (!check) return;
+            void Promise.resolve().then(check).catch(() => false).then((verdict) => {
+                if (verdict === true) { send('\r'); return; }
+                const note = typeof verdict === 'string' ? verdict : '';
+                sayVoice(note, 'calibrating');
+                setTimeout(() => { if (!stopListening && voiceLine.textContent === note) sayVoice('', ''); }, 15_000);
+            });
+        };
+        const quietFor = () => {
+            clearTimeout(enterTimer);
+            const wait = typed ? Math.min(ends.silenceMs, autoEnter ? AUTO_ENTER_MS : Infinity) : (ends.startMs ?? ends.silenceMs);
+            enterTimer = setTimeout(finish, wait);
+        };
         try {
             const opening = window.clavariumVoice.listen({
                 state: (word) => { sayVoice(WORDS[word] ?? word, word); if (ends && word === 'listening' && enterTimer === undefined) quietFor(); },
@@ -2566,6 +2584,7 @@
             stopListening = await opening;
             $('mic').setAttribute('aria-pressed', 'true'); $('mic').textContent = 'Stop';
             if (ends) quietFor();
+            if (ends?.maxMs) longest = setTimeout(() => { if (stopListening) finish(); }, ends.maxMs);
         } catch {
             sayVoice('The microphone is not available. Allow it for this site, then try again.', 'calibrating');
             setTimeout(() => { if (!stopListening) sayVoice('', ''); }, 6000);
@@ -2610,12 +2629,14 @@
         paintWake();
     }
     /* A dictation the word started ends on its own: the chat's (Parley's dictate) or the terminal's. */
-    function dictateWoken(b) {
+    /* `check()` (voice.js): the promise of the word heard again by the server; refused, a short line says it was not sent. */
+    function dictateWoken(b, check) {
         const W = window.clavariumVoice?.wakeEnd;
         const chat = $('simple-thread').contains(b) ? thread : b.classList.contains('parley-mic') ? salonThread : null;
         if (!W) { b.click(); return true; }
         const words = wakeEndWords();
-        const ends = { endWords: W.endPhrases(words), silenceMs: W.END_SILENCE_MS };
+        const verdict = () => Promise.resolve(check?.()).then((v) => (v?.send === true ? true : uiSaid('set-wake-refused', 'Not sent: the wake word was not heard')));
+        const ends = { endWords: W.endPhrases(words), silenceMs: W.END_SILENCE_MS, startMs: W.START_MS, maxMs: W.LONGEST_MS, check: verdict };
         if (chat?.dictate) { void chat.dictate(ends); return true; }
         if (b === $('mic')) { void parleyUi().then(({ endOf }) => (endOf ? dictateTerminal({ ...ends, endOf }) : dictateTerminal(null))).catch(() => b.click()); return true; }
         b.click(); return true;
@@ -2643,7 +2664,7 @@
         try { if (salonThread) { salonThread.wake = on; salonThread.wakeEnd = ends; } } catch { /* not set up yet */ }
         if (!voiceOn || !window.clavariumVoice?.wakeWord) { wake?.set(false); return; }
         wake ??= window.clavariumVoice.wakeWord({
-            onWake: () => { const b = shownMic(); return b ? dictateWoken(b) : false; },
+            onWake: (check) => { const b = shownMic(); return b ? dictateWoken(b, check) : false; },
             onFail: (kind) => {
                 setWake(false);
                 flash(kind === 'mic' ? uiSaid('set-wake-no-mic', 'Microphone refused: wake word off') : uiSaid('set-wake-failed', 'Wake word unavailable here: turned off'), undefined, 6000);

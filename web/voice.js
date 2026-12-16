@@ -2,7 +2,7 @@
    transcribed and handed to whoever listens. The page types it into the
    terminal. See voice-core.js for how a phrase is found. */
 import { RATE, BLOCK, hearing, levelOf, levelBars, toWav, inOrder } from './voice-core.js';
-import { WakeListener, detector, endWordsOf, endPhrases, END_SILENCE_MS } from './wake-core.js';
+import { WakeListener, detector, endWordsOf, endPhrases, END_SILENCE_MS, START_MS, LONGEST_MS, dingSamples } from './wake-core.js';
 
 /* Every page asks /api (a member's as an administrator's: the server decides). */
 const api = () => '/api';
@@ -90,12 +90,28 @@ async function loadWake() {
     })]);
     return detector(module, new Uint8Array(model));
 }
+/* THE "I LISTEN" NOTE (the box's ding, wake-core.js): played by a context of its own, opened with the wake word's
+   microphone and woken by the same tap -- a page may not start a sound by itself. Never in the way: no sound, no note. */
+let cue = null;
+function ding() {
+    try {
+        if (!cue || cue.state === 'closed') return;
+        const samples = dingSamples(cue.sampleRate);
+        const buffer = cue.createBuffer(1, samples.length, cue.sampleRate);
+        buffer.getChannelData(0).set(samples);
+        const node = cue.createBufferSource(); node.buffer = buffer; node.connect(cue.destination); node.start();
+    } catch { /* no sound here */ }
+}
 async function openWakeMic(onSamples) {
     const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: false, autoGainControl: false } });
     let context;
     try { context = new (window.AudioContext ?? window.webkitAudioContext)({ sampleRate: RATE }); } catch (error) { for (const track of stream.getTracks()) track.stop(); throw error; }
+    try { if (!cue || cue.state === 'closed') cue = new (window.AudioContext ?? window.webkitAudioContext)(); } catch { cue = null; }
     /* Opened without a tap (the page loading), it may wait for one before it hears anything. */
-    const wakeUp = () => { if (context.state === 'suspended') void context.resume().catch(() => {}); };
+    const wakeUp = () => {
+        if (context.state === 'suspended') void context.resume().catch(() => {});
+        if (cue?.state === 'suspended') void cue.resume().catch(() => {});
+    };
     wakeUp();
     for (const e of ['pointerdown', 'keydown']) document.addEventListener(e, wakeUp, true);
     const source = context.createMediaStreamSource(stream);
@@ -109,10 +125,27 @@ async function openWakeMic(onSamples) {
         void context.close();
     };
 }
-/* `onWake()`: start a dictation as its button does (true when one started); `onFail(kind)`: 'mic' or 'load'. */
+/* THE WORD HEARD AGAIN (16-12): its clip (Int16Array, 16 kHz) to the server, judged by the voice boxes' rule.
+   -> { heard, ok, send }. Anything else than an answer -- the network, the engine -- is not a yes: nothing is sent. */
+async function checkWake(clip) {
+    try {
+        const block = Float32Array.from(clip, (v) => v / 32768);
+        const r = await fetch(withLanguage(`${api()}/voice/wake`), { method: 'POST', headers: { 'content-type': 'audio/wav' }, body: toWav([block]) });
+        const j = await r.json().catch(() => ({}));
+        return r.ok && typeof j.send === 'boolean' ? j : { heard: '', ok: false, send: false, error: j.error || 'unanswered' };
+    } catch (error) { return { heard: '', ok: false, send: false, error: error.message }; }
+}
+/* `onWake(check)`: start a dictation as its button does (true when one started); `check()`: the promise of the word
+   heard again (checkWake), asked at once. `onFail(kind)`: 'mic' or 'load'. */
 function wakeWord({ onWake, onFail }) {
     if (!wake) {
-        wake = new WakeListener({ load: loadWake, open: openWakeMic, onWake: () => wake.onWakeNow?.(), onFail: (kind, error) => wake.onFailNow?.(kind, error) });
+        wake = new WakeListener({ load: loadWake, open: openWakeMic, onWake: (clip) => {
+            let verdict = null;
+            const check = () => (verdict ??= checkWake(clip));
+            const started = wake.onWakeNow?.(check) === true;
+            if (started) { ding(); void check(); }   /* asked at once: the answer is there long before the sentence ends */
+            return started;
+        }, onFail: (kind, error) => wake.onFailNow?.(kind, error) });
         const seen = () => wake.set({ visible: document.visibilityState === 'visible' });
         document.addEventListener('visibilitychange', seen);
         wake.set({ visible: document.visibilityState === 'visible', dictating: opened > 0 });
@@ -128,6 +161,6 @@ window.clavariumVoice = {
     levelBars,
     wakeWord,
     /* What ends a dictation the wake word started (wake-core.js): the setting read, the phrases, the quiet. */
-    wakeEnd: { endWordsOf, endPhrases, END_SILENCE_MS },
+    wakeEnd: { endWordsOf, endPhrases, END_SILENCE_MS, START_MS, LONGEST_MS },
 };
 window.dispatchEvent(new Event('clavarium-voice-ready'));

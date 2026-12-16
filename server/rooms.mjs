@@ -76,7 +76,7 @@ const maskedAll = (v, depth = 0) => (typeof v === 'string' ? masked(v) : depth >
 export const lookOf = (name) => { const text = String(name ?? ''); let h = 0; for (const ch of text) h = (h * 31 + ch.codePointAt(0)) >>> 0; return { initial: ([...text.trim()][0] ?? '?').toUpperCase(), hue: h % 360 }; };
 
 export class Rooms {
-    #file; #dir; #say; #note; #attach; #read; #rooms; #conversations; #boxes; #now; #speak; #reachOf; #shownIn; #removed; #hops = new Map(); #thinking = new Map();
+    #file; #dir; #say; #note; #attach; #read; #rooms; #conversations; #boxes; #now; #speak; #reachOf; #shownIn; #removed; #hops = new Map(); #thinking = new Map(); #back = new Set();
     /* file: a JsonFile of the rooms; dir: where their threads are; say(name, text, extra): a message written in a
        conversation's own chat (talk.say; its 4th argument the paths of its files there); attach(name, fileName,
        request): a file put in a conversation's chat as the person attaches one (talk.attach); rooms(name, list): what a conversation is told of its rooms (talk.rooms);
@@ -375,7 +375,15 @@ export class Rooms {
         }
         this.#think(room.id, me.id, false);
         const ids = new Set(members.map((m) => m.id));
-        const to = Array.isArray(entry.to) ? entry.to.filter((x) => ids.has(x) && x !== me.id) : [];
+        let to = Array.isArray(entry.to) ? entry.to.filter((x) => ids.has(x) && x !== me.id) : [];
+        /* 16-12, the owner: an answer goes back to whoever said what it answers, `to` said or not -- in a room, who asked
+           is a member, AI or not makes no difference (an AI asked by another answered "in the room", citing the
+           message, and the asker never had it). */
+        /* Never a loop: an answer sent back so is not itself sent back again (one step only; `to` said goes on, within the hand-overs an hour). */
+        const answeredMsg = find(entry.re);
+        const asker = answeredMsg?.by;
+        const back = !to.length && asker && asker.id !== me.id && ids.has(asker.id) && !this.#back.has(answeredMsg.id);
+        if (back) to = [asker.id];
         /* The other AIs it is sent to (#280): they get it in their own chat, as said in the room -- never beyond a few
            hand-overs after the person last spoke (no two AIs talking for ever). */
         const ais = to.map((x) => members.find((m) => m.id === x && m.kind === 'ai')).filter(Boolean);
@@ -425,6 +433,7 @@ export class Rooms {
         /* @Name of a member, exactly: kept as its id (the screen says its name of the moment). */
         const text = masked(entry.text).replace(/@([^\s@{][^@\n]{0,40}?)(?=[\s,.;:!?)]|$)/g, (whole, name) => { const m = members.find((x) => x.name.toLowerCase() === name.toLowerCase()); return m ? `@{${m.id}}` : whole; });
         const id = t.relay({ text, by: { id: me.id, name: me.name, kind: 'ai', look: me.look }, to, re, kind: show ? 'show' : 'say', ...(show ?? {}) });
+        if (back) { this.#back.add(id); if (this.#back.size > 500) this.#back.delete(this.#back.values().next().value); }
         /* The boxes it is sent to say it aloud (#281): its words, a member named by its name, never an id. */
         const boxes = to.map((x) => members.find((m) => m.id === x && m.kind === 'box')).filter(Boolean).map((m) => m.ref);
         if (boxes.length) { const aloud = text.replace(/@\{([0-9a-f-]{36})\}/g, (w, mid) => members.find((x) => x.id === mid)?.name ?? ''); try { this.#speak(`room:${room.id}`, aloud, boxes, { doing: kind === 'doing', asked: kind === 'ask' }); } catch { /* the boxes' */ } }

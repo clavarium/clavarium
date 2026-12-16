@@ -1,17 +1,20 @@
-/* "MÉSANGE" STARTS DICTATION (web/wake-core.js): the box's own rule (the mean of the last 5 outputs over 0.90),
+/* "MÉSANGE" STARTS DICTATION (web/wake-core.js): the box's own rule (the mean of the last 5 outputs over 0.94),
    when the page listens (option, sight, dictation), that the option off loads nothing, and the detector itself --
    the box's front end and model in WebAssembly (web/wake/) -- on two clips, one saying the word. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { Decision, wakeState, toPcm16, detector, WakeListener, CUTOFF, WINDOW, START_MUTE, AGAIN_MUTE, WAKE_NAME, END_WORDS, END_SILENCE_MS, endWordsOf, endPhrases } from '../web/wake-core.js';
+import { Decision, wakeState, toPcm16, detector, WakeListener, CUTOFF, WINDOW, START_MUTE, AGAIN_MUTE, WAKE_NAME, END_WORDS, END_SILENCE_MS, endWordsOf, endPhrases, Clip, CLIP_SAMPLES, CLIP_MS, START_MS, LONGEST_MS, dingSamples } from '../web/wake-core.js';
 
 const file = (path) => new URL(path, import.meta.url);
 
-test('the rule is the box\'s: the mean of the last 5 over 0.90 (229 of 255), once per word', () => {
-    assert.equal(CUTOFF, 229); assert.equal(WINDOW, 5);
+test('the rule is the box\'s: the mean of the last 5 over 0.94 (239 of 255, firmware 0.1.44 on), once per word', () => {
+    assert.equal(CUTOFF, 239); assert.equal(WINDOW, 5);
     const d = new Decision({ mute: 0 });
-    for (let i = 0; i < 5; i++) assert.equal(d.hear(229), false, 'exactly at the bar is not over it');
+    for (let i = 0; i < 5; i++) assert.equal(d.hear(239), false, 'exactly at the bar is not over it');
+    /* What woke the page at 0.90 -- a TV at 0.91-0.93 -- no longer does. */
+    const tv = new Decision({ mute: 0 });
+    assert.equal([235, 235, 235, 235, 235, 235].some((v) => tv.hear(v)), false, 'a mean of 0.92: under the box\'s cutoff');
     const e = new Decision({ mute: 0 });
     assert.deepEqual([255, 255, 255, 255].map((v) => e.hear(v)), [false, false, false, false], 'the mean of 5, not one high output');
     assert.equal(e.hear(200), true, '255 * 4 + 200 > 229 * 5');
@@ -184,4 +187,54 @@ test('what ends a dictation the word started: the setting read as a list, the de
     assert.deepEqual(endWordsOf(' envoie, send ,  go   on ,'), ['envoie', 'send', 'go on']);
     assert.deepEqual(endWordsOf('送信、envía'), ['送信', 'envía']);
     assert.deepEqual(endPhrases(['envoie', 'send']), ['Mésange envoie', 'Mésange send', 'envoie', 'send'], '"Mésange, envoie" too');
+});
+
+/* 16-12, ONE PROCESS WITH THE BOX: the word's clip, the box's limits, the box's note. */
+test('the clip: the last 1.6 s heard, oldest first, as the box keeps them', () => {
+    assert.equal(CLIP_MS, 1600); assert.equal(CLIP_SAMPLES, 25_600);
+    const c = new Clip(5);
+    c.keep(Int16Array.from([1, 2, 3]));
+    assert.deepEqual([...c.take()], [1, 2, 3], 'not full yet: what there is');
+    c.keep(Int16Array.from([4, 5, 6, 7]));
+    assert.deepEqual([...c.take()], [3, 4, 5, 6, 7], 'full: the last five, in order');
+    c.clear(); assert.deepEqual([...c.take()], []);
+});
+
+test('the listener gives the word\'s clip to onWake: the last 1.6 s, ending where it was heard', async () => {
+    let feed = null; const clips = [];
+    let out = 0;
+    const listener = new WakeListener({
+        load: async () => ({ reset() {}, feed: (pcm) => new Array(Math.max(1, Math.floor(pcm.length / 480))).fill(out) }),
+        open: async (f) => { feed = f; return () => { feed = null; }; },
+        onWake: (clip) => { clips.push(clip); return false; },
+    });
+    await listener.set({ on: true, visible: true });
+    /* Two seconds of a quiet tone that grows, then the word: the clip is the last 25 600 samples of it. */
+    let n = 0;
+    for (let i = 0; i < 70 && feed; i++) { const block = new Float32Array(512); for (let j = 0; j < 512; j++) block[j] = ((n++ % 1000) + 1.5) / 32767; feed(block); }
+    out = 255;
+    for (let i = 0; i < 10 && clips.length === 0 && feed; i++) { const block = new Float32Array(512); for (let j = 0; j < 512; j++) block[j] = ((n++ % 1000) + 1.5) / 32767; feed(block); }
+    assert.equal(clips.length, 1);
+    const clip = clips[0];
+    assert.ok(clip instanceof Int16Array); assert.equal(clip.length, CLIP_SAMPLES);
+    assert.equal(clip.at(-1), ((n - 1) % 1000) + 1, 'it ends with the block the word was heard in');
+    assert.equal(clip[0], ((n - CLIP_SAMPLES) % 1000) + 1, 'and starts 1.6 s before');
+});
+
+test('once woken, the box\'s limits: 8 s for a first word, 2 min at most; its "I listen" note', () => {
+    assert.equal(START_MS, 8000); assert.equal(LONGEST_MS, 120_000);
+    const ding = dingSamples(16_000);
+    assert.equal(ding.length, 2880, '180 ms');
+    const peak = Math.max(...ding.map(Math.abs));
+    assert.ok(peak > 0.1 && peak <= 0.22, `soft, as the box's (${peak})`);
+    assert.ok(Math.abs(ding.at(-1)) < 0.02, 'it fades out');
+});
+
+test('the page asks the server to hear the word again, and starts nothing it cannot check', () => {
+    const voice = readFileSync(file('../web/voice.js'), 'utf8');
+    assert.match(voice, /\/voice\/wake/);
+    assert.match(voice, /send: false/, 'no answer is no yes');
+    const app = readFileSync(file('../web/app.js'), 'utf8');
+    assert.match(app, /startMs: W\.START_MS, maxMs: W\.LONGEST_MS, check: verdict/);
+    assert.match(app, /set-wake-refused/);
 });
