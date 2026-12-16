@@ -60,7 +60,9 @@ test('its list on the common route: only what it was given, as the list draws it
     const list = await r.json();
     assert.deepEqual(list.map((c) => c.name), ['family']);
     assert.deepEqual(list[0].parts, { terminal: false, chat: 'write' });
-    for (const k of ['secrets', 'resources', 'ephemeralSecrets', 'wakeups', 'answerer', 'machineUser', 'lists', 'health']) assert.equal(list[0][k], undefined, k);
+    for (const k of ['secrets', 'ephemeralSecrets', 'wakeups', 'answerer', 'machineUser', 'lists', 'health']) assert.equal(list[0][k], undefined, k);
+    /* (16-12) Its folders: those of the conversation, as this member has them -- photos, given there for writing. */
+    assert.deepEqual(list[0].resources, [{ name: 'photos', access: 'write' }]);
     assert.deepEqual(await (await b.as(AUNT, '/api/conversations')).json(), []);
     /* The administrator's list is as before. */
     const all = await (await b.as(OWNER, '/api/conversations')).json();
@@ -197,14 +199,16 @@ test('step 2: its own folders -- made, listed (only its own, only its conversati
     assert.equal(made.status, 201, await made.clone().text());
     assert.equal((await made.json()).type, 'folder', 'a folder only, nothing cloned');
     const list = await (await b.as(KID, '/api/resources')).json();
-    assert.deepEqual(list.map((r) => r.name), ['notes'], 'its own only: not photos, not bank');
+    /* (16-12) Its own, and photos through « family » (given there): never bank, of a conversation it does not have. */
+    assert.deepEqual(list.map((r) => r.name).sort(), ['notes', 'photos'], 'not bank');
+    assert.equal(list.find((r) => r.name === 'photos').mine, false);
     assert.deepEqual((await (await b.as(AUNT, '/api/resources')).json()), [], 'another member sees none');
     const given = await b.as(KID, '/api/conversations/mine/resources', { body: { resource: 'notes', access: 'write' } });
     assert.equal(given.status, 200, await given.clone().text());
     assert.equal((await b.as(KID, '/api/conversations/mine/resources', { body: { resource: 'photos', access: 'read' } })).status, 403, 'not its folder');
     /* Since #431 step 4: a conversation it may write in takes what it has, as its own does. */
     assert.equal((await b.as(KID, '/api/conversations/family/resources', { body: { resource: 'notes', access: 'read' } })).status, 200, 'one it may write in');
-    const after = (await (await b.as(KID, '/api/resources')).json())[0];
+    const after = (await (await b.as(KID, '/api/resources')).json()).find((r) => r.name === 'notes');
     assert.deepEqual(Object.keys(after.attachments).sort(), ['family', 'mine']);
     assert.equal((await b.as(AUNT, '/api/resources/notes/remove', { body: {} })).status, 403);
     assert.equal((await b.as(KID, '/api/resources/photos/remove', { body: {} })).status, 403);
@@ -225,10 +229,13 @@ test('step 2: the files of its own folder (listed, written); never another\'s fo
     const up = await fetch(`${b.base}/api/files/import?r=notes&p=&name=a.txt`, { method: 'POST', headers: { 'x-forwarded-email': KID, origin: ORIGIN, 'content-type': 'application/octet-stream' }, body: 'hello' });
     assert.equal(up.status, 201, await up.clone().text());
     assert.ok(JSON.stringify(await (await b.as(KID, '/api/files?r=notes&p=')).json()).includes('a.txt'));
-    assert.equal((await b.as(KID, '/api/files?r=photos&p=')).status, 403, 'the administrators\' folder');
+    assert.equal((await b.as(KID, '/api/files?r=bank&p=')).status, 403, 'the administrators\' folder, of a conversation it does not have');
+    assert.equal((await b.as(KID, '/api/files?r=photos&p=')).status, 200, '(16-12) photos, through « family »');
     assert.equal((await b.as(AUNT, '/api/files?r=notes&p=')).status, 403, 'another member\'s');
-    assert.equal((await b.as(KID, '/api/files?r=work&c=family&p=')).status, 403, 'the chat alone is not the work folder');
-    assert.equal((await b.as(KID, '/api/files/download?r=photos&p=beach.txt')).status, 403);
+    /* (16-12) Its conversation's work folder, as it has the conversation; never one it does not have. */
+    assert.notEqual((await b.as(KID, '/api/files?r=work&c=family&p=')).status, 403, 'the work folder of its conversation');
+    assert.equal((await b.as(KID, '/api/files?r=work&c=work&p=')).status, 403, 'not its conversation');
+    assert.equal((await b.as(KID, '/api/files/download?r=bank&p=statement.txt')).status, 403);
 });
 
 test('step 2: its own keys -- a new name only (never another\'s, never replacing one), names listed (never values), given to its own conversation, replaced, removed', async (t) => {

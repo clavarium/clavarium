@@ -1223,8 +1223,8 @@
         $('archive').hidden = !c;
         $('reset-machine').hidden = $('erase-conversation').hidden = !c;
         $('files-open').hidden = !usable;
-        /* Given its chat alone: the files of the chat open from the chat; Files holds only what was given to the device itself. */
-        if (noTerminal()) $('files-open').hidden = true;
+        /* A member (16-12, the owner's rule): its conversation's files, as it has the conversation -- where they are kept here. */
+        if (MEMBER_PAGE && c?.work !== 'kept' && !(c?.resources ?? []).length) $('files-open').hidden = true;
         paintMachineActs(c);
         /* At hand, on top of its settings: wake when asleep, else restart, sleep, its terminal. */
         $('quick-wake').hidden = !c || c.asleep !== true;
@@ -5848,7 +5848,9 @@
         const c = conversations.find((x) => x.name === name);
         const mine = new Map((c?.resources ?? []).map((r) => [r.name, r.access]));
         const items = [];
-        if (c?.work === 'kept') items.push({ key: 'folder:work', kind: 'folder', name: 'work', own: true, sub: uiSaid('set-as-work', 'where its tool works'), badge: 'write', badgeTone: 'write', right: { level: 'write' } });
+        /* (A member: written only where it writes in the conversation -- 16-12.) */
+        const workRight = MEMBER_PAGE && c?.manage !== true ? 'read' : 'write';
+        if (c?.work === 'kept') items.push({ key: 'folder:work', kind: 'folder', name: 'work', own: true, sub: uiSaid('set-as-work', 'where its tool works'), badge: workRight, badgeTone: workRight, right: { level: workRight } });
         for (const r of (Array.isArray(all) ? all : []).filter((x) => mine.has(x.name))) {
             const kind = kindOf(r); const access = mine.get(r.name);
             const box = kind === 'mailbox' ? (Array.isArray(boxes) ? boxes : []).find((m) => m.name === r.name) : undefined;
@@ -12458,11 +12460,12 @@
 
     /* `keep`: an error just said stays (painted after a change that failed in part). */
     async function paintFiles({ keep = false } = {}) {
-        const ownerOthers = (await (await fetch(`${API}/resources`)).json().catch(() => [])).map((r) => ({ name: r.name, access: r.type === 'mailbox' ? 'read' : 'write', yours: true }));
+        const ownerOthers = (await (await fetch(`${API}/resources`)).json().catch(() => [])).map((r) => ({ name: r.name, access: r.type === 'mailbox' || r.access === 'read' ? 'read' : 'write', yours: true }));
         /* First, where the tool works -- when that is kept here; then what is attached. */
         const here = conversations.find((x) => x.name === current);
         const attachedHere = here?.resources ?? [];
-        const mine = [...(here?.work === 'kept' ? [{ name: 'work', access: 'write', own: true }] : []), ...attachedHere.map((r) => ({ ...r })),
+        /* (A member: its work folder written only where it writes in the conversation -- 16-12.) */
+        const mine = [...(here?.work === 'kept' ? [{ name: 'work', access: MEMBER_PAGE && here.manage !== true ? 'read' : 'write', own: true }] : []), ...attachedHere.map((r) => ({ ...r })),
             /* For the owner: everything else that is kept here, attached to this conversation or not. */
             ...ownerOthers.filter((o) => !attachedHere.some((r) => r.name === o.name))];
         /* Browsed from the Assets menu: that folder alone, as the owner has it. */
@@ -13532,7 +13535,7 @@
         const known = filesTabs.find((r) => r.name === tab);
         if (known) return known.access === 'write';
         const here = conversations.find((x) => x.name === current);
-        if (tab === 'work') return here?.work === 'kept' && !noTerminal();
+        if (tab === 'work') return here?.work === 'kept' && (!MEMBER_PAGE || here.manage === true);
         return (here?.resources ?? []).some((r) => r.name === tab && r.access === 'write');
     };
     const dirty = () => editing !== null && editing.area.value !== editing.saved;

@@ -226,7 +226,9 @@ test('the feature\'s files are gone and stay gone; the page has no device or mem
 
 /* What the device's door did for a phone given the chat alone, a member given the chat alone has now (15-12): the
    files its chat holds -- shown by the AI -- open; nothing else of the work folder, nor its list. */
-test('a member given the chat alone opens the files its chat shows, and nothing else of the folder', async (t) => {
+/* (16-12, the owner's rule: a conversation's assets are its people's) Its work folder, as it has the conversation: the
+   chat (write) reads and writes it whole; read only, reads it; never by another way, never to one not given it. */
+test('a member given the chat opens its conversation\'s work folder, as it has the conversation; a reader reads; never by another way', async (t) => {
     const b = await bench(t);
     assert.equal((await b.as(OWNER, '/api/conversations/family/talk', { body: { on: true } })).status, 200);
     assert.equal((await b.as(OWNER, '/api/assets/conversation/family/access', { method: 'PUT', body: { subject: `person:${KID}`, level: 'chat' } })).status, 200);
@@ -241,11 +243,19 @@ test('a member given the chat alone opens the files its chat shows, and nothing 
         const r = await b.as(KID, `/api/files/${route}?c=family&r=work&p=report.txt`);
         assert.equal(r.status, 200, route);
         assert.match(await r.text(), /shown words/);
-        assert.equal((await b.as(KID, `/api/files/${route}?c=family&r=work&p=private.txt`)).status, 403, `${route}: not one of the chat`);
-        assert.equal((await b.as(KID, `/api/files/${route}?c=family&r=work&p=../family/report.txt`)).status, 403, `${route}: not by another way`);
+        assert.equal((await b.as(KID, `/api/files/${route}?c=family&r=work&p=private.txt`)).status, 200, `${route}: the whole folder`);
+        /* (Out of its folder: never -- another conversation's beside it.) */
+        mkdirSync(join(b.dir, 'work', 'work'), { recursive: true }); writeFileSync(join(b.dir, 'work', 'work', 'secret.txt'), 'other words');
+        const out = await b.as(KID, `/api/files/${route}?c=family&r=work&p=../work/secret.txt`);
+        assert.ok(out.status >= 400 && !/other words/.test(await out.text()), `${route}: not out of its folder (${out.status})`);
     }
-    assert.equal((await b.as(KID, '/api/files?c=family&r=work&p=')).status, 403, 'no list of the folder');
-    assert.equal((await b.as(KID, '/api/files/import?c=family&r=work&p=&name=x.txt', { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: 'x' })).status, 403, 'nothing written');
+    assert.equal((await b.as(KID, '/api/files?c=family&r=work&p=')).status, 200, 'its list');
+    const write = (who) => b.as(who, '/api/files/import?c=family&r=work&p=&name=x.txt', { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: 'x' });
+    assert.notEqual((await write(KID)).status, 403, 'written: it writes in the conversation');
+    /* Read only: read, nothing written. */
+    assert.equal((await b.as(OWNER, '/api/assets/conversation/family/access', { method: 'PUT', body: { subject: `person:${KID}`, level: 'read' } })).status, 200);
+    assert.equal((await b.as(KID, '/api/files/download?c=family&r=work&p=private.txt')).status, 200, 'a reader reads');
+    assert.equal((await write(KID)).status, 403, 'a reader writes nothing');
     /* Somebody not given the chat: not even those. */
     assert.equal((await b.as('stranger@example.com', '/api/files/download?c=family&r=work&p=report.txt')).status, 403);
 });
