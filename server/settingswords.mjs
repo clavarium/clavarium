@@ -151,6 +151,8 @@ export const SETTINGS_WORDS_FR = {
     'set-mail-gone': 'Ce mail n\'est plus dans la boîte.', 'set-mail-not-yours': 'Vous n\'avez pas accès à cette boîte.',
     'set-mail-old-ref': 'Cité avant que les mails aient une adresse fixe.', 'set-mail-old-ref-more': 'Il n\'est plus retrouvé tout seul.',
     'set-mail-old-ref-ask': 'Demander à l\'IA de le retrouver', 'set-mail-old-ref-say': 'Retrouve et rattache le mail “{subject}”', 'set-mail-unreachable': 'Boîte injoignable pour le moment.',
+    /* Ressources › Demandes, its intro (16-12): Parley 0.17.122's Oui / Non. */
+    'set-dem-about': 'Ce que les IA vous demandent d\'autoriser.', 'set-dem-yes': 'Oui : c\'est fait.', 'set-dem-no': 'Non : rien n\'est fait, et l\'IA le sait.',
     'set-mail-cut': 'Mail tronqué : pièces jointes incomplètes.',
     'set-ch-s-apikeys': 'Clés d\'API', 'set-apikeys-about': 'Pour un programme ou une IA.', 'set-apikeys-n1': '1 clé', 'set-apikeys-n': '{n} clés',
     'set-apikeys-once': 'Copiez-la : elle ne sera plus affichée.', 'set-apikeys-copy': 'Copier', 'set-apikeys-config-hint': 'Ou collez ceci dans votre outil d’IA (MCP) :', 'set-apikeys-config-copy': 'Copier la configuration', 'set-apikeys-copied': 'Copiée',

@@ -327,7 +327,8 @@ test('clavarium_binder_add: its sources attached at once (attach: []), its time 
     assert.deepEqual(attachedTo(sourced.record.id).map((a) => a.title), ['Quote · Ann', 'Quote PDF']);
     /* Nothing attached: Binder's own line, with its id. */
     const bare = await add({ binder: tasks.id, title: 'Call the plumber' });
-    assert.match(bare.next, new RegExp(`^No source attached: .*binder attach ${bare.record.id} mail`));
+    assert.match(bare.next, new RegExp(`^No source attached: .*with the attach tool: id ${bare.record.id},`));
+    assert.ok(!/binder attach|--/.test(bare.next), 'a tool\'s wording, not the command line\'s');
     /* A mail not given by its ref: refused, nothing added. */
     const before = binders.act('show', { list: tasks.id }, 'owner@example.com').data.records.length;
     const bad = await mcp(writer.secret, 'clavarium_binder_add', { binder: tasks.id, title: 'Bad', attach: [{ kind: 'mail', ref: 'Quote from Ann' }] });
@@ -337,7 +338,8 @@ test('clavarium_binder_add: its sources attached at once (attach: []), its time 
 
     /* A matrix: no due, start or course -- said; with its time -- kept on the card, not said. */
     const fixed = await add({ binder: matrix.id, title: 'Standing priority', fields: { urgence: 40, importance: 70 }, attach: ['https://example.com/a'] });
-    assert.match(fixed.next, /^Fixed point with no dates/);
+    assert.match(fixed.next, /^Fixed point with no dates: .*with the edit tool/);
+    assert.ok(!/binder (edit|attach)|--/.test(fixed.next), 'only lines in a tool\'s wording');
     const timed = await add({ binder: matrix.id, title: 'Tax return', due: '2027-05-20', urgencyFrom: '2027-05-01', start: '2027-04-15', attach: ['https://example.com/tax'] });
     assert.equal(timed.ok, true, JSON.stringify(timed));
     assert.equal(timed.next, undefined);
@@ -346,6 +348,10 @@ test('clavarium_binder_add: its sources attached at once (attach: []), its time 
     const course = await add({ binder: matrix.id, title: 'Planned', course: '2027-01-10 40 60 linear; 2027-01-20 90 80 ease-in', repeat: 7, attach: ['https://example.com/p'] });
     assert.equal(course.ok, true, JSON.stringify(course));
     assert.ok(binders.act('get', { id: course.record.id }, 'owner@example.com').data.record.course);
+    /* What the nudge says next: the edit tool sets its time. */
+    const edited = await mcp(writer.secret, 'clavarium_binder_edit', { binder: matrix.id, record: fixed.record.id, due: '2027-03-01', urgencyFrom: '2027-02-01' });
+    assert.equal(edited.status, 200, JSON.stringify(edited.body));
+    assert.equal(binders.act('get', { id: fixed.record.id }, 'owner@example.com').data.record.urgencyFrom, '2027-02-01');
     /* Not on a matrix: no time nudge. */
     assert.ok(!String(bare.next).includes('Fixed point'));
 });

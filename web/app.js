@@ -4290,9 +4290,13 @@
         const shown = await binderCall('show', { list: list.id });
         if (!shown.ok || !thread || threadOf !== name) return;
         const states = new Map(shown.data.list.states.map((st) => [st.id, st]));
+        /* Its states said as Binder says them, in the page's language (« Proposé »); its title is the person's own. */
+        const [{ stateLabel }, words] = await binderPartsNow().catch(() => [{}, {}]);
+        const said = (st) => (typeof stateLabel === 'function' ? stateLabel(st, words) : st?.name ?? '');
+        if (!thread || threadOf !== name) return;
         const nameOf = (id) => binderPeople.find((p) => p.id === id)?.name ?? id.replace(/^[a-z]+:/, '');
         const items = shown.data.records.map((r) => ({
-            id: r.id, title: r.title, text: plainText(r.description), state: states.get(r.state)?.name ?? '', done: Boolean(states.get(r.state)?.done), checked: r.approved === true,
+            id: r.id, title: r.title, text: plainText(r.description), state: said(states.get(r.state)), done: Boolean(states.get(r.state)?.done), checked: r.approved === true,
             /* Its own conversation owning it goes without saying. */
             owner: r.owners.filter((o) => o !== `conversation:${name}`).map(nameOf).join(', '), tone: TASKS_TONE[r.state] ?? '' }));
         thread.side = { onFold: (on) => keepTasksFolded(name, on), title: list.title, items, folded: tasksFolded(name) ?? false,
@@ -7579,7 +7583,7 @@
         }
         if (chosenGroup) { groupPanel(detail, chosenGroup, items, { back, choose }); return; }
         if (onDemandes) {
-            const body = [el('p', 'hint', 'Each is a Tether call its agent asked you to allow. Accept, and it runs; refuse, and it is told so.'),
+            const body = [el('p', 'hint', [uiSaid('set-dem-about', 'What the AIs ask you to allow.'), uiSaid('set-dem-yes', 'Yes: it is done.'), uiSaid('set-dem-no', 'No: nothing is done, and the AI knows.')].join(' ')),
                 allApprovals.length ? demandesList(allApprovals, { withWho: true, after: () => paintAssets() }) : el('p', 'hint', 'Nothing is waiting now.')];
             detail.append(KIT.AssetPanel({ key: 'demandes:all', kind: 'demandes', name: 'Demandes', count: allApprovals.length }, { back: { onBack: () => { if (!nav.close('asset')) back(); } }, parts: body }));
             return;
@@ -8527,6 +8531,8 @@
        those `keep` says. Every screen shown is read again when the lists changed. */
     let binderPeople = []; let binderChanges = -1; let binderTimer = null; let binderParts = null;
     const binderViews = new Set();
+    /* Binder's page code and its words in the page's language, read once. */
+    function binderPartsNow() { binderParts ??= Promise.all([import(new URL('vendor/binder-ui.js', new URL('/', location.href)).href), fetch(`/vendor/binder-${binderLang()}.json`).then((r) => r.json()).catch(() => ({}))]); return binderParts; }
     function binderLang() { return /^fr\b/i.test(navigator.language ?? '') ? 'fr' : 'en'; }
     function binderCall(op, args) {
         return fetch(`${API}/binder`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ op, args }) })
@@ -8537,8 +8543,7 @@
     /* `of`: the conversation its cards are of (its Binders tab); else the one the list was given to. */
     /* `still()`: whether it is still wanted once its parts are read (another one asked meanwhile: not drawn). */
     async function mountBinder(holder, keep, { onLists, of, place: at = null, steps = null, still = () => true } = {}) {
-        binderParts ??= Promise.all([import(new URL('vendor/binder-ui.js', new URL('/', location.href)).href), fetch(`/vendor/binder-${binderLang()}.json`).then((r) => r.json()).catch(() => ({}))]);
-        const [[{ mount }, words], seen] = await Promise.all([binderParts, peopleNow()]);
+        const [[{ mount }, words], seen] = await Promise.all([binderPartsNow(), peopleNow()]);
         if (seen) { binderPeople = seen.people; binderChanges = seen.changes; }
         if (!holder.isConnected || !still()) return null;
         let shown = [];
