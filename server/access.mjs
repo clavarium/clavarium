@@ -70,6 +70,10 @@ export const MEMBER_ROUTES = Object.freeze([
     ['GET', new RegExp(`^/api/conversations/${NAME}/health$`), (h) => [{ asset: conv(h[1]), letter: 'r' }]],
     /* A tool's sign-in code pasted (signincode.mjs): typed into its terminal, so x on it -- as the members' older page had it. */
     ['POST', new RegExp(`^/api/conversations/${NAME}/signin-code$`), (h) => [{ asset: conv(h[1]), letter: 'x' }]],
+    /* Its terminal that does not come, though its machine runs (16-12): its channel closed and opened again, its tmux
+       looked at -- what its screen does to come back; one who writes in it may ask (the other screens are carried
+       over, bridge.mjs). Its machine restarted: its owner's (above). */
+    ['POST', new RegExp(`^/api/conversations/${NAME}/terminal/repair$`), (h) => [{ asset: conv(h[1]), letter: 'w' }]],
     /* Its settings: w on it. Its machine's life and its deletion: its owner's. */
     ['POST', new RegExp(`^/api/conversations/${NAME}/title$`), settings],
     ['POST', new RegExp(`^/api/conversations/${NAME}/chat-name$`), settings],
@@ -85,7 +89,11 @@ export const MEMBER_ROUTES = Object.freeze([
     ['GET', new RegExp(`^/api/conversations/${NAME}/work-size$`), (h) => [{ asset: conv(h[1]), letter: 'own' }]],
     ['POST', new RegExp(`^/api/conversations/${NAME}/work-size$`), (h) => [{ asset: conv(h[1]), letter: 'own' }]],
     /* Its folders and keys: listed (filtered), made (its own), removed or replaced (its owner). */
+    /* Its own address (16-12): nothing of anybody else. */
+    ['GET', /^\/api\/me$/, () => []],
     ['GET', /^\/api\/resources$/, () => []],
+    /* Its mailboxes' state (16-12): filtered (api.mjs), what it may read. */
+    ['GET', /^\/api\/mailboxes$/, () => []],
     ['POST', /^\/api\/resources$/, () => []],
     ['POST', new RegExp(`^/api/resources/${NAME}/remove$`), (h) => [{ asset: `folder:${h[1]}`, letter: 'own' }]],
     ['GET', /^\/api\/secrets$/, () => []],
@@ -96,7 +104,8 @@ export const MEMBER_ROUTES = Object.freeze([
         const name = String(b?.resource ?? ''); const access = String(b?.access ?? '');
         if (b?.shared === true) return never('A second writer is an administrator\'s choice.');
         const asset = ctx.resourceAsset(name);
-        return [{ asset: conv(h[1]), letter: 'w' }, ...(access === 'read' ? [{ asset, letter: 'r' }] : access === 'write' ? [{ asset, letter: 'w' }] : [])];
+        /* (Handed on: its own right on the folder -- never one it has only through a conversation, 16-12.) */
+        return [{ asset: conv(h[1]), letter: 'w' }, ...(access === 'read' ? [{ asset, letter: 'give', right: 'r' }] : access === 'write' ? [{ asset, letter: 'give', right: 'w' }] : [])];
     }, true],
     ['POST', new RegExp(`^/api/conversations/${NAME}/secrets$`), (h, b) => [{ asset: conv(h[1]), letter: 'w' }, ...(b?.attached === true ? [{ asset: `secret:${String(b?.secret ?? '')}`, letter: 'x' }] : [])], true],
     /* WHO HAS ACCESS TO A THING (a chmod, a chgrp): its owner's. A person or a group named: one it may name. Its
@@ -126,7 +135,8 @@ export const MEMBER_ROUTES = Object.freeze([
     ['POST', /^\/api\/tether\/level$/, (h, b, ctx) => {
         const agent = String(b?.agent ?? '');
         if (!agent.startsWith('conversation:')) return never('An access is given here to a conversation.');
-        return [{ asset: agent, letter: 'w' }, ...(b?.level ? [{ asset: ctx.tetherAsset(b?.target), letter: ctx.tetherAsset(b?.target).startsWith('box:') ? 'w' : 'x' }] : [])];
+        /* (A voice box handed on: its own right on it, never one it has through a conversation -- 16-12.) */
+        return [{ asset: agent, letter: 'w' }, ...(b?.level ? [ctx.tetherAsset(b?.target).startsWith('box:') ? { asset: ctx.tetherAsset(b?.target), letter: 'give', right: 'w' } : { asset: ctx.tetherAsset(b?.target), letter: 'x' }] : [])];
     }, true],
     /* A CALL WAITING FOR A PERSON (#510: the Send of a mail its AI wrote, any act of an access that asks first): decided
        by the owner of the conversation that asks, or of the access it uses -- nobody else. */
@@ -146,6 +156,14 @@ export const MEMBER_ROUTES = Object.freeze([
         const agent = String(l.agent ?? '');
         const assets = [...new Set((l.lines ?? []).map((x) => ctx.tetherAsset(String(x?.target ?? ''))).filter(Boolean))];
         return [{ asset: '', letter: 'any', of: [...(agent.startsWith('conversation:') ? [{ asset: agent, letter: 'own' }] : []), ...assets.map((a) => ({ asset: a, letter: 'own' }))], why: 'Only the owner of this conversation, or of what it uses, stops this.' }];
+    }, true],
+    /* AN ACCESS'S MAIL, CONTACTS OR AGENDA, SHOWN IN ITS PANEL (16-12, the owner's bug: a member's own mailbox said
+       "for administrators"): read-only views, nothing changed. Its owner (or one given it) -- or one who reads a
+       conversation it is given to, as that conversation's lists: never more than was given there. */
+    ['POST', /^\/api\/tether\/(mail-list|mail-read|contacts|contact|agenda|calendars)$/, (h, b, ctx) => {
+        const asset = ctx.tetherAsset(b?.target);
+        if (!asset.startsWith('access:')) return never('This is for administrators.');
+        return [{ letter: 'any', of: [{ asset, letter: 'x' }, ...ctx.tetherGivenTo(b?.target).map((c) => ({ asset: conv(c), letter: 'r' }))], why: `Not shared with you for that: access ${asset.slice(7)} (read).` }];
     }, true],
     ['POST', /^\/api\/tether\/remove-target$/, (h, b, ctx) => [{ asset: ctx.tetherAsset(b?.target), letter: 'own' }], true],
     ['GET', /^\/api\/boxes$/, () => []],

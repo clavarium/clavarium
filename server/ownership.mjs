@@ -13,7 +13,8 @@
  *        1. an administrator: yes, always -- looked at first, so that nothing here can ever lock one out;
  *        2. its owner: yes, every letter its type takes;
  *        3. else the union of the person's own line and its groups' lines (not the first that matches);
- *           a LIST also through each conversation it is given to: the person's letters there, as far as given (16-12);
+ *           ANY ASSET also through each conversation it is attached to: the person's letters there, as far as the
+ *           conversation was given, reading and writing only (16-12, #throughConversations);
  *        4. else no. Unknown type, a thing that does not exist, a malformed person or letter, a damaged
  *           registry: no (an administrator still has everything).
  * RIGHTS ONLY ADD: there is no deny line. Taking access away is taking a line away, or a person out of a group.
@@ -220,7 +221,8 @@ export class Ownership {
     subjectsOf(email) { const e = low(email); return EMAIL.test(e) ? [`person:${e}`, ...(this.#people?.groupsOf?.(e) ?? []).filter((g) => GROUP.test(g)).map((g) => `group:${g}`)] : []; }
 
     /* What a person has of an asset: the letters, in their one order ('' when nothing). */
-    rightsOf(email, asset) {
+    /* `through: false`: its own rights alone (owner, its line, its groups') -- never what it has through a conversation. */
+    rightsOf(email, asset, { through = true } = {}) {
         const [type] = split(asset); const spec = this.#types.get(type);
         if (!spec) return '';
         /* 1. THE ADMINISTRATOR FIRST: never refused anything here, whatever the registry says. */
@@ -237,21 +239,30 @@ export class Ownership {
             const own = this.#grants?.rightsOf(`person:${e}`, asset) ?? '';
             return [...spec.letters].filter((r) => own.includes(r)).join('');
         }
-        /* 3. The union of its own line and its groups' lines -- and, for a LIST, what it has through a conversation the
-           list is given to (16-12, the owner's rule): its letters on that conversation, as far as the list was given
-           there (read gives read, write gives write; never more than the conversation itself has). 4. Else nothing. */
-        let got = this.subjectsOf(e).map((s) => this.#grants?.rightsOf(s, asset) ?? '').join('');
-        if (type === 'list') got += this.#throughConversations(e, asset);
+        /* 3. The union of its own line and its groups' lines -- and what it has THROUGH THE CONVERSATIONS the asset is
+           attached to (#throughConversations). 4. Else nothing. */
+        const got = this.subjectsOf(e).map((s) => this.#grants?.rightsOf(s, asset) ?? '').join('') + (through ? this.#throughConversations(e, asset, type, spec) : '');
         return [...spec.letters].filter((r) => got.includes(r)).join('');
     }
-    /* A list's letters a person has through the conversations it is given to: each conversation's line on the list,
-       kept to the letters the person has on that conversation. */
-    #throughConversations(email, asset) {
+    /* AN ASSET OF A CONVERSATION IS ITS PEOPLE'S TOO (16-12, the owner's rule: "as I see them when I go into a
+       conversation"): for every type, the same derivation -- each conversation it is attached to (the type's own
+       `attachedTo`), the letters that conversation was given there (the type's `attach` of its level), kept to the
+       person's own letters on that conversation. Reading and writing only: never 'x' (to act as it or hand it on: a
+       secret's value, an access used in its owner's name, a machine) nor 'm'. Read stays read; a writer of the
+       conversation writes only where the conversation itself writes. Not for a ROOM: a room has its own people -- an AI
+       of the conversation in it never opens it to the conversation's members. */
+    #throughConversations(email, asset, type, spec) {
+        if (type === 'conversation' || type === 'room' || typeof spec.attachedTo !== 'function') return '';
+        let attached;
+        try { attached = spec.attachedTo(split(asset)[1]) ?? []; } catch { return ''; }
         let got = '';
-        for (const g of this.#grants?.on?.(asset) ?? []) {
-            if (!g.subject.startsWith('conversation:')) continue;
-            const via = this.rightsOf(email, g.subject);
-            got += [...g.rights].filter((r) => via.includes(r)).join('');
+        for (const { conversation, level } of attached) {
+            const given = [...String(spec.attach?.[level] ?? '')].filter((r) => r === 'r' || r === 'w');
+            if (!given.length) continue;
+            /* ("w" brings "r" where the type reads: a conversation that writes in a folder reads it.) */
+            if (given.includes('w') && spec.letters.includes('r')) given.push('r');
+            const via = this.rightsOf(email, `conversation:${conversation}`);
+            got += given.filter((r) => via.includes(r)).join('');
         }
         return got;
     }
@@ -269,6 +280,8 @@ export class Ownership {
                    owner while the registry can be written;
          'name' -- `asset` is a person or a group this person may name (its own groups, the members in them);
          'self' -- `asset` names this person;
+         'give' -- `asset` handed on (linked to a conversation) at `target.right`: its own rights alone -- what it has
+                   only through a conversation is used there, never handed on (16-12);
          'never' -- an administrator's act only.
        An API client: its own line of the table, letter by letter (it owns nothing, is in no group). */
     decide(subject, asset, letter, target = {}) {
@@ -284,6 +297,7 @@ export class Ownership {
         if (letter === 'edit') return this.mayEdit(s, a, target.subject, target.level);
         if (letter === 'own') return this.isAdmin(s) ? Boolean(this.thing(a)) : this.#mode === 'registry' && this.owns(s, a);
         if (letter === 'self') return a === `person:${low(s)}`;
+        if (letter === 'give') { const right = String(target.right ?? ''); return right.length === 1 && (this.isAdmin(s) ? Boolean(this.thing(a)) : this.rightsOf(s, a, { through: false }).includes(right)); }
         if (letter === 'name') return this.mayName(s, a);
         return this.may(s, a, letter);
     }

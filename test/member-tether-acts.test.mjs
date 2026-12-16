@@ -60,12 +60,16 @@ test('an access it owns given to a conversation it may write in: the same answer
     assert.equal((await level(KID, 'slack', 'conversation:work', 'watch')).status, 403, 'not its conversation');
     assert.equal((await level(KID, 'slack', 'person:aunt@example.com', 'watch')).status, 403, 'only to a conversation');
     assert.equal((await level(AUNT, 'slack', 'conversation:family', 'free')).status, 403, 'another member');
-    /* What it reads after: its access, the grants on conversations it may read -- never work's, nor the bank. */
+    /* What it reads after: its access, the grants on conversations it may read -- never work's; the bank, given to
+       « family » by the administrator, shown to be read there (16-12, the owner's rule), not its, never changed by it. */
     await level(OWNER, 'slack', 'conversation:work', 'watch');
     const seen = await b.state(KID);
-    assert.deepEqual(seen.targets.map((x) => x.id), ['slack']);
-    assert.deepEqual(Object.keys(seen.targets[0].grants), ['conversation:family']);
-    assert.ok(!JSON.stringify(seen).includes('conversation:work') && !JSON.stringify(seen).includes('bank'));
+    assert.deepEqual(seen.targets.map((x) => x.id).sort(), ['bank', 'slack']);
+    const bank = seen.targets.find((x) => x.id === 'bank');
+    assert.equal(bank.mine, false);
+    assert.deepEqual(Object.keys(bank.grants), ['conversation:family']);
+    assert.deepEqual(Object.keys(seen.targets.find((x) => x.id === 'slack').grants), ['conversation:family']);
+    assert.ok(!JSON.stringify(seen).includes('conversation:work'));
     const taken = await level(KID, 'slack', 'conversation:family', null);
     assert.equal(taken.status, 200, await taken.clone().text());
     assert.equal((await b.state(OWNER)).targets.find((x) => x.id === 'slack').grants['conversation:family'], undefined, 'taken back');

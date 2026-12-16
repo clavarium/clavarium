@@ -132,7 +132,7 @@ test('every route of the members\' table runs the gate before its handler -- a m
         const query = path.startsWith('/api/files') ? '?r=photos&p=' : '';
         const r = await b.as(KID, path + query, method === 'GET' ? {} : { method, body: BODY });
         assert.ok(gateLog.length > before, `${method} ${path}: through the gate`);
-        const named = targets(route.exec(path), BODY, { asset: () => 'folder:photos', resourceAsset: () => 'folder:photos', subjectOf: () => `person:${AUNT}`, onAsset: () => false, roomAIs: () => [], listId: () => null, recordList: () => null, recordOwners: () => [], filesTargets: () => [{ asset: 'folder:photos', letter: 'r' }], tetherAsset: () => 'access:slack' });
+        const named = targets(route.exec(path), BODY, { asset: () => 'folder:photos', resourceAsset: () => 'folder:photos', subjectOf: () => `person:${AUNT}`, onAsset: () => false, roomAIs: () => [], listId: () => null, recordList: () => null, recordOwners: () => [], filesTargets: () => [{ asset: 'folder:photos', letter: 'r' }], tetherGivenTo: () => [], tetherAsset: () => 'access:slack' });
         if (named.length) assert.ok(r.status === 403 || (path === '/api/binder' && (await r.json()).ok === false), `${method} ${path}: refused by the gate (${r.status})`);
     }
 });

@@ -234,6 +234,8 @@ function memberContext({ email, ownership, people, resources, rooms, binders, te
         },
         /* A Tether target as the registry names it: a voice box's, its box; a device or the requests to the AI, none. */
         tetherAsset: (id) => { const t = (() => { try { return tethers?.store?.().target(String(id ?? '')); } catch { return undefined; } })(); if (!t) return ''; if (t.kind === 'voicebox') return t.config?.box ? `box:${t.config.box}` : ''; if (t.kind === 'device' || t.connector === 'annotepage') return ''; return ownership?.assetOf('access', t.id) ?? ''; },
+        /* The conversations a Tether target is given to (its grants, Tether's own), by name. */
+        tetherGivenTo: (id) => { try { return Object.entries(tethers?.store?.().target(String(id ?? ''))?.grants ?? {}).filter(([who, g]) => who.startsWith('conversation:') && g?.level && g.level !== 'none').map(([who]) => who.slice(13)); } catch { return []; } },
         recordList: (id) => record(id)?.list?.id ?? null,
         /* A call waiting for a person (Tether), by its id: who asks, and what it uses. */
         approval: (id) => { try { return tethers?.waiting?.(String(id ?? '')) ?? null; } catch { return null; } },
@@ -247,7 +249,9 @@ function memberContext({ email, ownership, people, resources, rooms, binders, te
         /* Files: a conversation's work folder (its terminal), else the folder, repository or mailbox named. */
         /* (A file of its work folder that its chat holds -- shown by the AI, cited, attached -- is read with the chat: a
            member given the chat alone opens what the chat shows it, and nothing else of the folder. Was the device's door's, 15-12.) */
-        filesTargets: (letter) => (query.get('r') === 'work' ? [{ asset: `conversation:${query.get('c') ?? ''}`, letter: letter === 'r' && talk?.shown?.(String(query.get('c') ?? ''), `work:${query.get('p') ?? ''}`) ? 'r' : 'x' }] : [{ asset: resourceAsset(query.get('r') ?? ''), letter: letter === 'w' && resources?.get?.(query.get('r') ?? '')?.type === 'mailbox' ? 'never' : letter, why: 'A mailbox is a copy of the mail: nothing can be added to it here.' }]),
+        /* A conversation's work folder (16-12, the owner's rule): its people's, as they have the conversation -- read
+           gives read, write gives write. */
+        filesTargets: (letter) => (query.get('r') === 'work' ? [{ asset: `conversation:${query.get('c') ?? ''}`, letter }] : [{ asset: resourceAsset(query.get('r') ?? ''), letter: letter === 'w' && resources?.get?.(query.get('r') ?? '')?.type === 'mailbox' ? 'never' : letter, why: 'A mailbox is a copy of the mail: nothing can be added to it here.' }]),
     };
 }
 

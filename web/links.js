@@ -271,6 +271,8 @@
                 n.kind !== 'group' && h('span', { class: 'lk-cnt', text: String(cnt), title: `${cnt} link${cnt === 1 ? '' : 's'}` }));
             if (VIEWS[view].sources.includes(n.kind) && !n.pending) {
                 const dot = h('span', { class: 'lk-handle', title: 'Drag to what it gets', 'aria-hidden': 'true' });
+                /* tap-exempt (16-12): dragged by the finger. */
+                dot.dataset.tap = 'off';
                 dot.addEventListener('pointerdown', (ev) => startDrag(ev, n));
                 e.append(dot);
             }
@@ -485,6 +487,8 @@
             const sc = scroller(); const pts = new Map(); let pan = null; let pinch = null; let moved = false;
             const at = (e) => { const r = sc.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
             sc.prepend(zoomBar());
+            /* tap-exempt (16-12): panned and pinched by the finger itself (its nodes, opened by its own tap test). */
+            sc.dataset.tap = 'off';
             sc.addEventListener('pointerdown', (e) => {
                 if (e.button > 0 || e.target.closest('.lk-handle, .lk-pop, .lk-zoom')) return;
                 pts.set(e.pointerId, at(e));

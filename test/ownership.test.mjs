@@ -236,10 +236,15 @@ test('on the shape of the real data: for every person, every asset and every let
     const before = {};
     for (const who of ACCOUNTS) for (const a of assets) for (const l of 'rwx') before[`${who} ${a} ${l}`] = oldMay(h, who, a, l);
     h.own.importOnce();
+    /* (16-12) Besides: a folder is reached through a conversation it is attached to -- read or write as given there,
+       kept to the person's own letter on that conversation (after the import). Nothing else changes. */
+    const folders = new Map(h.resources.list().map((r) => [r.name, r.attachments ?? {}]));
+    const through = (who, a, l) => a.startsWith('folder:') && 'rw'.includes(l) && Object.entries(folders.get(a.slice(7)) ?? {})
+        .some(([c, level]) => (level === 'write' || l === 'r') && h.own.may(who, `conversation:${c}`, l));
     for (const who of ACCOUNTS) for (const a of assets) for (const l of 'rwx') {
         const type = a.split(':')[0];
         if (!TYPES[type].includes(l)) continue;
-        assert.equal(h.own.may(who, a, l), before[`${who} ${a} ${l}`], `${who} ${a} ${l}`);
+        assert.equal(h.own.may(who, a, l), before[`${who} ${a} ${l}`] || through(who, a, l), `${who} ${a} ${l}`);
     }
     /* The administrator: all of it. */
     for (const a of assets) for (const l of TYPES[a.split(':')[0]]) assert.equal(h.own.may(ADMIN, a, l), true);

@@ -571,11 +571,16 @@ export async function handleApi(request, response, conversations, headers, resou
                 const lettersOf = (name) => ['r', 'w', 'x'].filter((l) => m.may(`conversation:${name}`, l)).join('');
                 /* Its lists (16-12): those given to it that this member may read -- the conversation's Lists button. */
                 const given = binders?.givenIds?.() ?? {};
+                /* Its folders, repositories and mailboxes (16-12, the owner's rule: a conversation's assets are its
+                   people's): those this member may read, at its own level -- never more than the conversation was given. */
+                const kindOf = new Map((resources?.list?.() ?? []).map((r) => [r.name, r.type === 'git' || r.type === 'mailbox' ? r.type : 'folder']));
+                const resourcesOf = (name) => (resources?.of?.(name) ?? []).filter((r) => m.mayRead(`${kindOf.get(r.name) ?? 'folder'}:${r.name}`))
+                    .map((r) => ({ name: r.name, access: r.access === 'write' && m.may(`${kindOf.get(r.name) ?? 'folder'}:${r.name}`, 'w') ? 'write' : 'read' }));
                 const listsOf = (name) => { const ids = (given[name] ?? []).filter((id) => m.may(`list:${id}`, 'r')); return ids.length ? { lists: ids.length, waiting: 0 } : null; };
                 return send(200, conversations.list().filter((c) => lettersOf(c.name)).map((c) => {
                     const rights = lettersOf(c.name);
                     /* An autonomy running in it (#515): its banner, and its Stop -- decided by the gate when tapped. */
-                    return { ...memberView({ ...c, owner: own(`conversation:${c.name}`) ?? undefined }, rights, m.email), ...(listsOf(c.name) ? { lists: listsOf(c.name) } : {}), talk: rights.includes('r') ? (talk?.brief(c.name) ?? null) : null, lease: rights.includes('r') ? (tethers?.leaseOf(c.name) ?? null) : null };
+                    return { ...memberView({ ...c, owner: own(`conversation:${c.name}`) ?? undefined }, rights, m.email), ...(listsOf(c.name) ? { lists: listsOf(c.name) } : {}), work: c.work, resources: resourcesOf(c.name), talk: rights.includes('r') ? (talk?.brief(c.name) ?? null) : null, lease: rights.includes('r') ? (tethers?.leaseOf(c.name) ?? null) : null };
                 })), true;
             }
             /* THE ACCESS PAGE (#506): who owns what, who reaches what, what is linked -- from the one component; a
@@ -661,6 +666,9 @@ export async function handleApi(request, response, conversations, headers, resou
             /* (A member reading it: the room stays unread for its owner -- the read mark is the owner's.) */
             if (roomTalk && rooms && request.member) { const last = Number(query.get('last')); const got = rooms.read(roomTalk[1], { ...(Number.isInteger(last) && last > 0 ? { last } : {}), seen: false }); return send(200, { ...got, room: roomTold(got.room) }), true; }
             if (roomTalk && rooms) { const last = Number(query.get('last')); return send(200, rooms.read(roomTalk[1], { ...(Number.isInteger(last) && last > 0 ? { last } : {}), ...(request.member ? { seen: false } : {}) })), true; }
+            /* A member (16-12): the mailboxes it may read (through a conversation it has), as its Assets tab counts them --
+               never where they are fetched from nor as whom. */
+            if (pathname === '/api/mailboxes' && mailboxes && request.member) return send(200, mailboxes.list().filter((m) => request.member.mayRead(`mailbox:${m.name}`)).map((m) => ({ name: m.name, messages: m.messages, syncedAt: m.syncedAt, ...(m.failure ? { failure: m.failure } : {}) }))), true;
             if (pathname === '/api/mailboxes' && mailboxes) return send(200, mailboxes.list()), true;
             /* Which providers and kinds an account can be connected for here. */
             if (pathname === '/api/accounts' && accounts) return send(200, { supported: accounts.supported() }), true;
@@ -672,8 +680,12 @@ export async function handleApi(request, response, conversations, headers, resou
                 const m = request.member;
                 const data = (await tethers.act('state', {}, ''))?.data ?? {};
                 const assetOf = (t) => (t.kind === 'voicebox' ? (t.config?.box ? `box:${t.config.box}` : '') : t.kind === 'device' || t.connector === 'annotepage' ? '' : ownership?.assetOf('access', t.id) ?? '');
-                const sees = (t) => { const a = assetOf(t); return Boolean(a) && (m.may(a, 'own') || m.may(a, a.startsWith('box:') ? 'r' : 'x')); };
-                const targets = (Array.isArray(data.targets) ? data.targets : []).filter(sees).map((t) => ({ ...t, mine: m.may(assetOf(t), 'own'), grants: Object.fromEntries(Object.entries(t.grants ?? {}).filter(([who]) => who.startsWith('conversation:') && m.mayRead(who))) }));
+                /* (16-12, the owner's rule) An access given to a conversation it reads: shown, to be read there (its mail,
+                   its calendars, its contacts -- access.mjs) -- as who has it says, not where it lives. */
+                const readThere = (t) => Object.entries(t.grants ?? {}).some(([who, g]) => who.startsWith('conversation:') && g?.level && g.level !== 'none' && m.mayRead(who));
+                const uses = (t) => { const a = assetOf(t); return m.may(a, 'own') || m.may(a, a.startsWith('box:') ? 'r' : 'x'); };
+                const sees = (t) => { const a = assetOf(t); return Boolean(a) && (uses(t) || (!a.startsWith('box:') && readThere(t))); };
+                const targets = (Array.isArray(data.targets) ? data.targets : []).filter(sees).map((t) => ({ ...(uses(t) ? t : { id: t.id, title: t.title, kind: t.kind, connector: t.connector, ...(t.createdAt ? { createdAt: t.createdAt } : {}), config: { provider: t.config?.provider, user: t.config?.user } }), mine: m.may(assetOf(t), 'own'), grants: Object.fromEntries(Object.entries(t.grants ?? {}).filter(([who]) => who.startsWith('conversation:') && m.mayRead(who))) }));
                 const ids = new Set(targets.map((t) => t.id));
                 const given = Object.fromEntries(Object.entries(tethers.given() ?? {}).filter(([c]) => m.mayRead(`conversation:${c}`)).map(([c, v]) => [c, Array.isArray(v) ? v.filter((x) => ids.has(x?.id ?? x?.target ?? x)) : v]));
                 /* Its calls waiting (13-12): those it may decide, as POST /api/tether/decide says (access.mjs) -- it owns
@@ -793,6 +805,8 @@ export async function handleApi(request, response, conversations, headers, resou
             /* The words of the chat screen, for a screen whose language is `lang`; and the owner's choice of them. */
             if (pathname === '/api/talk/words' && talk) return send(200, talk.words(query.get('lang') ?? 'en', team?.langOf?.(identity) ?? null)), true;
             /* Its own page's language (#515): what this account chose, and the server's. */
+            /* Who looks (16-12): its own address, for its chat to name the others and never itself. */
+            if (pathname === '/api/me') return send(200, { email: identity || null }), true;
             if (pathname === '/api/me/lang') return send(200, { lang: team?.langOf?.(identity) ?? null, server: talk?.settings().lang ?? 'device', accounts: Boolean(team) }), true;
             if (pathname === '/api/talk/settings' && talk) return send(200, talk.settings()), true;
             if (pathname === '/api/talk/thread' && talk) return send(200, talk.thread()), true;
@@ -1330,7 +1344,7 @@ export async function handleApi(request, response, conversations, headers, resou
                 const mark = `[${request.member.email}, a member]`;
                 const clean = (t) => String(t ?? '').replace(/[\u200B-\u200F\u2060\uFEFF]/g, '').replace(/[[\uFF3B]/g, '(');
                 const files = Array.isArray(body.files) ? body.files.map((f) => (f && typeof f === 'object' ? { ...f, note: `${mark} ${clean(f.note)}`.trim() } : f)) : body.files;
-                return send(201, await talk.say(conversation, `${mark} ${clean(body.text)}`.trim(), undefined, files, undefined, { quick: false })), true;
+                return send(201, await talk.say(conversation, `${mark} ${clean(body.text)}`.trim(), undefined, files, undefined, { quick: false, writer: { id: request.member.email, name: request.member.email } })), true;
             }
             if (talking[2] === '/invite') return send(200, await talk.invite(conversation, typeof body.lang === 'string' ? body.lang : 'en')), true;
             if (talking[2] === '/remind') return send(200, await talk.remind(conversation, { urgent: body?.urgent === true })), true;
@@ -1341,7 +1355,8 @@ export async function handleApi(request, response, conversations, headers, resou
             /* A sign-in code pasted in the chat while its sign-in waits: typed into its tool, never in the thread (#405). */
             if (conversations.signinHelp?.codeInChat(conversation, body.text, body.files)) return send(201, { ...(await conversations.signinHelp.enterCode(conversation, body.text)), told: 'signin' }), true;
             /* What the chat may add to an answer: the choices ticked, the answers of a group, the zone of a picture it is about (Parley checks each). */
-            return send(201, await talk.say(conversation, body.text, body.answers, body.files, body.via, { picked: body.picked, replies: body.replies, about: body.about, quick: body.quick === true, aloud: body.aloud === true })), true;
+            /* Who typed it (16-12): each viewer sees the others' names above their words, never its own (Parley's writer). */
+            return send(201, await talk.say(conversation, body.text, body.answers, body.files, body.via, { picked: body.picked, replies: body.replies, about: body.about, quick: body.quick === true, aloud: body.aloud === true, ...(identity ? { writer: { id: identity, name: identity } } : {}) })), true;
         }
         const docketed = /^\/api\/conversations\/([^/]+)\/docket(\/cancel)?$/.exec(pathname);
         if (docketed && wakeups) {
