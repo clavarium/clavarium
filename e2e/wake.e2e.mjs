@@ -86,7 +86,10 @@ test('the wake word in the chat\'s menu and in Settings is one setting', { skip:
 });
 
 /* A DICTATION THE WORD STARTED ENDS ON ITS OWN (the chat): its end word sends at once, without the word; with none,
-   a long quiet (4 s) sends anyway. The "microphone": the word, half a second later a phrase, then a long quiet. */
+   a long quiet (4 s) sends anyway. The "microphone": the word, half a second later a phrase, then a long quiet.
+   16-12: only once the server heard the word again in its clip -- the engine's first request is that clip (it is
+   asked as the dictation starts, long before a phrase ends): `heardWord` is what it makes of it. */
+const word = (heardWord, said) => (n) => (n === 0 ? heardWord : said);
 async function woken(t, hears, endWords = null) {
     const raw = readFileSync(new URL('../test/fixtures/wake/mesange.raw', import.meta.url));
     const word = Float32Array.from(new Int16Array(Uint8Array.from(raw).buffer), (v) => v / 32768);
@@ -106,7 +109,7 @@ async function woken(t, hears, endWords = null) {
 
 test('woken: "…, envoie." is sent at once, without the end word, and the microphone stops', { skip: SKIP }, async (t) => {
     /* This page speaks English ("send"): the end word chosen in its setting, a French one. */
-    const { me, sent, mic } = await woken(t, () => 'Rappelle-moi demain, envoie.', 'envoie, go');
+    const { me, sent, mic } = await woken(t, word('Mésange.', 'Rappelle-moi demain, envoie.'), 'envoie, go');
     if ((await me.page.evaluate(async () => typeof (await import('/vendor/parley-ui.js')).endOf)) !== 'function') { t.skip('this Parley has no end word yet'); return; }
     await me.until('the end word sent it', async () => (await sent()).length >= 1, 30_000);
     const first = (await sent())[0];
@@ -117,7 +120,7 @@ test('woken: "…, envoie." is sent at once, without the end word, and the micro
 });
 
 test('woken: a phrase without the end word is sent after the long quiet', { skip: SKIP }, async (t) => {
-    const { me, sent, mic } = await woken(t, () => 'said out loud');
+    const { me, sent, mic } = await woken(t, word('Mes anges.', 'said out loud'));
     if ((await me.page.evaluate(async () => typeof (await import('/vendor/parley-ui.js')).endOf)) !== 'function') { t.skip('this Parley has no end word yet'); return; }
     await me.until('dictating', async () => (await mic.getAttribute('aria-pressed')) === 'true', 30_000);
     await me.until('written in the box', async () => (await me.page.locator('#simple-thread .parley-box').inputValue()).includes('said out loud'), 20_000);
@@ -128,6 +131,22 @@ test('woken: a phrase without the end word is sent after the long quiet', { skip
     /* The rest of the word may be a phrase of its own: what was said, each time, and nothing ended it. */
     assert.match((await sent())[0].text, /^said out loud( said out loud)*$/);
     await me.until('the dictation stopped', async () => (await mic.getAttribute('aria-pressed')) === 'false', 10_000);
+    assert.deepEqual(me.errors, []);
+});
+
+/* 16-12: a TV woke a page and its text was sent. The word not heard again in its clip: what was dictated stays in the
+   box, not sent, the microphone off, and one short line says so. */
+test('woken, the word not heard again: what was said stays in the box, not sent, and a line says why', { skip: SKIP }, async (t) => {
+    const { me, sent, mic } = await woken(t, word('Le vol aggravé a été ouvert', 'said out loud'));
+    if ((await me.page.evaluate(async () => typeof (await import('/vendor/parley-ui.js')).NOTE_MS)) !== 'number') { t.skip('this Parley does not check a woken dictation yet'); return; }
+    await me.until('dictating', async () => (await mic.getAttribute('aria-pressed')) === 'true', 30_000);
+    await me.until('written in the box', async () => (await me.page.locator('#simple-thread .parley-box').inputValue()).includes('said out loud'), 20_000);
+    await me.until('the dictation stopped', async () => (await mic.getAttribute('aria-pressed')) === 'false', 15_000);
+    await me.until('the line', async () => (await me.page.locator('#simple-thread .parley-voice-said').textContent()) === 'Not sent: the wake word was not heard', 5_000);
+    assert.equal(await me.page.locator('#simple-thread .parley-voice').isVisible(), true);
+    await new Promise((r) => setTimeout(r, 1500));
+    assert.deepEqual(await sent(), [], 'nothing sent');
+    assert.match(await me.page.locator('#simple-thread .parley-box').inputValue(), /^said out loud( said out loud)*$/, 'kept in the box');
     assert.deepEqual(me.errors, []);
 });
 

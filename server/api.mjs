@@ -158,6 +158,8 @@
  *                                           (features.mjs, answered before this: main.mjs)
  *   GET  /api/voice                         is dictation available?
  *   POST /api/voice?lang=                   the body IS a WAV recording -> {text}; lang: the device's language
+ *   POST /api/voice/wake?lang=              the body IS the WAV of the wake word's 1.6 s (web/wake-core.js) ->
+ *                                           {heard, ok, send}: the voice boxes' rule (wakecheck.mjs); send false: not sent
  *   GET  /api/dictation                     the engine chosen in Settings (never a key: a secret's name)
  *   POST /api/dictation                     {language, main: {provider, url, model, secret}, backup: {...} | {provider: 'none'}}: chosen, at once
  *                                           (a body of before, {provider, url, model, secret, language}, sets the main one)
@@ -208,7 +210,8 @@ import { consoleJournal } from './sshconsole.mjs';
 import { readMailList, readMail } from './mailview.mjs';
 import { readContacts, readContact } from './contactview.mjs';
 import { WORK_TAB } from './resources.mjs';
-import { transcribe, AUDIO_MAX } from './voice.mjs';
+import { transcribe, hearBox, AUDIO_MAX } from './voice.mjs';
+import { pageVerdict, heardAgain } from './wakecheck.mjs';
 import { FILE_MAX } from './setup.mjs';
 import { demandeView } from './demandes.mjs';
 import { mcpAdd, mcpImport, mcpRefresh, mcpRights, mcpSeen, mcpNewTools, forgetKey } from './mcpx.mjs';
@@ -218,6 +221,8 @@ import { growOver, roomRefusal, overRoom, roomUsed } from './people.mjs';
 import { accessOverview } from './accessmap.mjs';
 
 const BODY_MAX = 16 * 1024;
+/* A page's wake clip (POST /api/voice/wake): 1.6 s, taken up to 3 s as a box's is (boxes.mjs CLIP_MAX_BYTES), and its header. */
+const WAKE_CLIP_MAX = 44 + 16_000 * 2 * 3;
 /* A setup file travels inside the JSON of a request: room for it, escaped. */
 const SETUP_BODY_MAX = 3 * FILE_MAX;
 
@@ -408,6 +413,20 @@ export async function handleApi(request, response, conversations, headers, resou
         if (request.method === 'GET' && pathname === '/api/dictation' && voice) return send(200, voice.about()), true;
         if (request.method === 'GET' && pathname === '/api/dictation/models' && voice) return send(200, await voice.models(query.get('provider') ?? '', query.get('secret') ?? '')), true;
         if (request.method === 'GET' && pathname === '/api/dictation/suggestions' && voice) return send(200, await voice.suggestions()), true;
+        /* THE PAGE'S WAKE WORD HEARD AGAIN (16-12): its clip dictated as a box's is (hearBox), judged by the same rule. */
+        if (request.method === 'POST' && pathname === '/api/voice/wake') {
+            if (!originOk(request.headers) || request.headers['content-type'] !== 'audio/wav') {
+                return send(403, { error: 'This request does not come from this site.' }), true;
+            }
+            const parts = []; let size = 0;
+            for await (const chunk of request) { size += chunk.length; if (size > WAKE_CLIP_MAX) throw new Refusal(413, 'The wake clip is too long.'); parts.push(chunk); }
+            const audio = Buffer.concat(parts);
+            /* Under a quarter of a second of sound: no word could be in it (a box's check is skipped there too). */
+            if (audio.length < 44 + 8_000) return send(200, pageVerdict('')), true;
+            const hear = (wav, lang) => (voice ? hearBox(voice, wav, lang) : transcribe(undefined, wav));
+            const { heard } = await heardAgain(hear, audio, query.get('lang') ?? undefined);
+            return send(200, pageVerdict(heard)), true;
+        }
         if (request.method === 'POST' && (pathname === '/api/voice' || (pathname === '/api/dictation/try' && voice))) {
             if (!originOk(request.headers) || request.headers['content-type'] !== 'audio/wav') {
                 return send(403, { error: 'This request does not come from this site.' }), true;

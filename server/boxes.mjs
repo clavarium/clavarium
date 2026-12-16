@@ -23,6 +23,7 @@ import { randomBytes, randomUUID, createHash, timingSafeEqual } from 'node:crypt
 import { Refusal } from './conversations.mjs';
 import { WIRE, cutoffOf, scoreOf } from './wakelearn.mjs';
 import { STOP_PHRASE } from './boxcollect.mjs';
+import { WAKE_FAINT, dropsWake as dropsWakeWith, heardAgain } from './wakecheck.mjs';
 
 export const CODE_MINUTES = 10;
 export const PAIR_PATH = '/c/api/box/pair';
@@ -30,34 +31,12 @@ export const LINK_PATH = '/c/api/box/ws';
 /* A firmware a box downloads to update itself: a one-use address, kept a few minutes. */
 export const FIRMWARE_PATH = '/c/api/box/firmware/';
 export const FIRMWARE_MINUTES = 10;
-/* THE WAKE WORD HEARD AGAIN (03-11): « Mésange » and what a dictation makes of it (mes anges, mais sange...). */
+/* THE WAKE WORD HEARD AGAIN: the rule is shared with the page (wakecheck.mjs); the box's clip is at most 3 s. */
 export const CLIP_MAX_BYTES = 16_000 * 2 * 3;
-export const WAKE_HEARD = /\bm[ae]i?s+\s?an?ge?s?\b|\b[ml][ae]s anges?\b|\bmesange|\bmaisange|\bmessage?s?\b|\bmessenge?s?\b/;   /* « Messenges »: Whisper's reading of the server's own voice saying it */
-/* ON BY DEFAULT since 21-11 (the owner, #396: a box woke on the radio some 8 times a morning, the word never heard,
-   each time a sentence sent): a wake whose word is not heard again sends nothing. CLAVARIUM_WAKE_DROP=0 turns it off. */
+export { WAKE_HEARD, wakeHeard, wakeBySoundOnly, WAKE_FAINT } from './wakecheck.mjs';
+/* Read when this module loads, as before the rule moved (its tests load it again with CLAVARIUM_WAKE_DROP=0). */
 export const WAKE_DROP = process.env.CLAVARIUM_WAKE_DROP !== '0';
-/* THE WORD BY ITS SOUND (05-11): on a lone word, Whisper writes « Mise en jeu », « Les ongles », « Mes doigts »
-   for « Mésange » -- 14 of 21 real calls of 05-11 were marked ✗ by the spelling alone. Read by its sound: a first
-   word in m/l ending on an s/z sound, then a word in an/en/on (« mise en… », « les ongles », « mes anges »), or
-   « mes doigts ». Measured on the 22 real cases of 05-11: 19 of 21 calls heard (11 before), the one talk of
-   the room (« Oui, à l'ombre ») not. */
-const WAKE_SOUND = /^(?:\S+ )?[ml](?:a|e|i|ai|ei)(?:s|z|ss|se|ze|sse) (?:a|e|o)n|^m[ae]s doi/;
-export const wakeHeard = (text) => { const t = plainWords(text); return WAKE_HEARD.test(t) || WAKE_SOUND.test(t.replace(/^l /, '')); };
-/* Heard by its sound only (« Mise en œuvre », « Mise en jeu »), not by its spelling: the real calls read so had a
-   firm voice; with a faint one it is the room's talk (06-11, 23h20: « Mise en œuvre… moment », voice 396). */
-export const wakeBySoundOnly = (text) => { const t = plainWords(text); return !WAKE_HEARD.test(t) && WAKE_SOUND.test(t.replace(/^l /, '')); };
-/* DROPPED IN SILENCE (05-11, the owner's go): a wake whose word is not heard again AND whose voice was faint --
-   the room's talk from afar, not someone speaking to the box. Every real call of 05-11 that the word missed
-   had a firm voice or none measured; the false wake of 05-11, 429. Said by one discreet line in the thread. */
-export const WAKE_FAINT = 600;
-/* 06-11: a radio or a TV read a whole news flash after a false wake (120 s, cut by the length limit, no voice measured):
-   a sentence never ended is not someone speaking to the box -- not heard AND cut by the length limit is dropped too. */
-/* 06-11 (again): the wake's own 1.6 s held no word at all (heard: nothing) -- the word was certainly not said: a radio's
-   music or jingle. A real call missed by the check always held words (its sentence begun). */
-/* NOT "a second miss within 10 min": checked against the owner's calls of 05-11, it would have dropped a real one (05:18,
-   five minutes after a missed 05:13). A radio that says words after a false wake still comes through; nothing is answered. */
-export const dropsWake = (ok, voice, reason = '', heard = 'x') => !ok && (WAKE_DROP || reason === 'timeout' || !String(heard ?? '').trim() || (Number.isFinite(voice) && voice > 0 && voice < WAKE_FAINT));
-const plainWords = (t) => String(t).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z\s]/g, ' ').replace(/\s+/g, ' ').trim();
+export const dropsWake = (ok, voice, reason = '', heard = 'x') => dropsWakeWith(ok, voice, reason, heard, WAKE_DROP);
 export const SENTENCE_MAX = 300 * 32_000 + 32_000;      /* 5 min of 16 kHz 16-bit mono, and some slack */
 export const TRIES_PER_MINUTE = 10;
 export const NAME_MAX = 40;
@@ -905,8 +884,7 @@ export class Boxes {
     /* The 1.6 s before the sentence, heard again: is the wake word in it? Its words, and whether it reads as the word. */
     async #checkWake(link, pcm, { score = null, near = false } = {}) {
         if (pcm.length < 8_000) return null;
-        const heard = String(await this.#hear(wavOf(pcm), link.box().lang) ?? '').trim();
-        const ok = wakeHeard(heard);
+        const { heard, ok } = await heardAgain(this.#hear, wavOf(pcm), link.box().lang);
         /* Counted, and kept when the box learns (the clip only: never the sentence), with the box's score. */
         const box = link.box();
         /* Not during a collect session: a radio asked for on purpose would count as the room's false wakes (tuning). */

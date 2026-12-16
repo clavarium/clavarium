@@ -18,8 +18,42 @@ export function endPhrases(words, name = WAKE_NAME) {
     return [...words.map((w) => `${name} ${w}`), ...words];
 }
 
+/* ONE PROCESS WITH THE VOICE BOX (16-12, after a TV woke the page twice and its text was sent): the same cutoff, the
+   word's clip heard again by the server with the box's rule (server/wakecheck.mjs), the box's "I listen" note, the
+   box's limits for the sentence. */
 export const WINDOW = 5;                          /* the mean of the last 5 model outputs... */
-export const CUTOFF = Math.trunc(0.9 * 255);     /* ...over 0.90 (229 of 255), as the box: main/wake.json */
+export const CUTOFF = Math.trunc(0.94 * 255);    /* ...over 0.94 (239 of 255), as the box since 0.1.44: a radio or a TV reached 0.91-0.93 */
+/* The last 1.6 s before the word is heard, as the box keeps them (main.c CLIP_SAMPLES): sent to be heard again. */
+export const CLIP_MS = 1600;
+export const CLIP_SAMPLES = (16_000 * CLIP_MS) / 1000;
+/* Once woken: nobody speaking in 8 s, it stops (main.c ep_begin(8)); a sentence never longer than 2 min (endpoint.c). */
+export const START_MS = 8000;
+export const LONGEST_MS = 120_000;
+/* The box's "I listen" (sounds.c SND_DING): a rising note, 880 -> 1320 Hz in 180 ms, a short attack, a fading tail. */
+export function dingSamples(rate = 16_000) {
+    const n = Math.round((rate * 180) / 1000); const out = new Float32Array(n); let phase = 0;
+    for (let i = 0; i < n; i++) {
+        const x = i / n; phase += (2 * Math.PI * (880 + 440 * x)) / rate;
+        out[i] = 0.22 * (i < 160 ? i / 160 : 1) * Math.exp(-3.5 * x) * Math.sin(phase);
+    }
+    return out;
+}
+
+/* The last CLIP_SAMPLES heard, oldest first: what the word was said in. */
+export class Clip {
+    constructor(size = CLIP_SAMPLES) { this.ring = new Int16Array(size); this.at = 0; this.full = false; }
+    clear() { this.at = 0; this.full = false; }
+    keep(pcm) {
+        const r = this.ring;
+        for (let i = 0; i < pcm.length; i++) { r[this.at++] = pcm[i]; if (this.at === r.length) { this.at = 0; this.full = true; } }
+    }
+    take() {
+        const r = this.ring;
+        if (!this.full) return r.slice(0, this.at);
+        const out = new Int16Array(r.length); out.set(r.subarray(this.at)); out.set(r.subarray(0, this.at), r.length - this.at);
+        return out;
+    }
+}
 export const START_MUTE = WINDOW * 10;           /* nothing heard in its first second (30 ms a call) */
 export const RESET_MUTE = WINDOW * 4;            /* after a fresh start */
 export const AGAIN_MUTE = WINDOW * 3;            /* not twice for one word */
@@ -76,14 +110,15 @@ export function detector(module, model) {
 }
 
 /* THE PAGE'S LISTENER, its parts given: `load()` -> a detector (wasm and model fetched only then), `open(onSamples)`
-   -> a function that closes the microphone, `onWake()` -> true when a dictation was started, `onFail(kind, error)`
+   -> a function that closes the microphone, `onWake(clip)` -> true when a dictation was started (`clip`: the last
+   1.6 s, Int16Array, the word in it), `onFail(kind, error)`
    ('mic' or 'load'): the option is to be turned off. `set({ on, visible, dictating })` as they change. */
 export class WakeListener {
     constructor({ load, open, onWake = () => false, onFail = () => {} }) {
         this.load = load; this.open = open; this.onWake = onWake; this.onFail = onFail;
         this.on = false; this.visible = false; this.dictating = false; this.woken = false;
         this.engine = null; this.close = null; this.decision = new Decision();
-        this.running = null; this.again = false;
+        this.running = null; this.again = false; this.clip = new Clip();
     }
     get state() { return wakeState(this); }
     get listening() { return this.close !== null; }
@@ -110,7 +145,7 @@ export class WakeListener {
         try { close = await this.open((samples) => this.hear(samples)); }
         catch (error) { this.on = false; this.onFail('mic', error); return; }
         if (this.state !== 'listen') { try { close(); } catch { /* closed */ } return; }
-        this.engine.reset(); this.decision = new Decision();
+        this.engine.reset(); this.decision = new Decision(); this.clip.clear();
         this.close = close;
     }
     stop() { const c = this.close; this.close = null; if (c) { try { c(); } catch { /* closed already */ } } }
@@ -118,13 +153,15 @@ export class WakeListener {
     hear(samples) {
         if (!this.close || !this.engine) return false;
         let outputs;
-        try { outputs = this.engine.feed(toPcm16(samples)); }
+        const pcm = toPcm16(samples);
+        this.clip.keep(pcm);
+        try { outputs = this.engine.feed(pcm); }
         catch (error) { this.stop(); this.on = false; this.onFail('load', error); return false; }
         for (const o of outputs) {
             if (!this.decision.hear(o)) continue;
             this.woken = true; this.stop();
             let started = false;
-            try { started = this.onWake() === true; } catch { started = false; }
+            try { started = this.onWake(this.clip.take()) === true; } catch { started = false; }
             if (this.dictating) started = true;
             if (!started) { this.woken = false; void this.apply(); }
             return true;
