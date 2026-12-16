@@ -15321,6 +15321,11 @@
         else installEvent = asked;
     });
 
+    /* The one conversation a person can reach, when there is exactly one in its list ('' otherwise). */
+    function onlyConversation() {
+        const shown = conversations.filter((c) => c && typeof c.name === 'string' && c.hidden !== true);
+        return shown.length === 1 ? shown[0].name : '';
+    }
     async function start() {
         void readAppName();
         view(current ? 'room' : 'list');
@@ -15351,6 +15356,14 @@
         else if (home && !MEMBER_PAGE && !current && conversations.length === 0) {
             const d = await features?.refresh().catch(() => null);
             if (d?.welcome && place === 'conversations' && !conversations.length) openDeck(false);
+        }
+        /* ONE CONVERSATION (16-12, the owner's word): a person who can reach exactly one -- a member given one, most
+           often -- lands in it, on every screen; the list stays one Back away (and its button). Only at a start on
+           the bare address, never over a place kept by this tab (a reload after going back to the list: the list's own
+           entry is marked, below, before the conversation is put over it). */
+        else if (home && !current && !location.search && place === 'conversations' && !Number.isInteger(history.state?.nav) && history.state?.oneOpened !== true && onlyConversation()) {
+            try { history.replaceState({ ...(history.state ?? {}), oneOpened: true }, '', location.pathname); } catch { /* a page that keeps no history */ }
+            select(onlyConversation(), { step: true });
         }
         /* THE DESK, the page of arrival (16-11): the bare address opens on it where the list sits beside it; on a
            phone the list stays the first screen, the desk one tap away (its title). An address that names a
