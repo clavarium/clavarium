@@ -3714,3 +3714,7 @@ html[data-role="member"] #assets .as-group-add, html[data-role="member"] #assets
     .ab-row.ab-dim { opacity: 1; }
 }
 @media (prefers-reduced-motion: reduce) { .ab-row, .ab-detail { transition: none; } }
+
+/* A TAP THAT MOVED A LITTLE (16-12, Parley's kit, tapTolerant, installed by kit.js): no double-tap zoom to wait for
+   on any button or link. */
+:where(button, [role="button"], a[href], summary, label) { touch-action: manipulation; }

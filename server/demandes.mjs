@@ -193,19 +193,27 @@ export function demandeView(q) {
         const was = c.action === 'create' ? null : about;
         const ev = c.action === 'create' ? c : { ...about, ...Object.fromEntries(Object.entries(c).filter(([k]) => ['title', 'start', 'end', 'where'].includes(k))) };
         const name = quoted(was?.title || c.title, 'req-an-event');
+        const at = (x) => { const t = Date.parse(String(x ?? '')); return Number.isFinite(t) ? t : String(x ?? ''); };
+        const moved = c.action === 'update' && ((c.start !== undefined && at(c.start) !== at(about.start)) || (c.end !== undefined && at(c.end) !== at(about.end)));
         const guests = c.action === 'create' || c.action === 'update' ? (c.with?.length ? c.with : (about.attendees ?? [])) : (about.attendees ?? []);
         const ext = outside(c.with ?? []);
         if (c.action === 'respond') v.title = w(`req-cal-respond${about.start ? '-when' : ''}`, { answer: w(`req-yes-${answer || 'answer'}`), name: quoted(about.title, 'req-an-invitation'), ...(about.start ? { when: when(about.start, about.end) } : {}) });
         else if (c.action === 'create') v.title = w(`req-cal-create${c.start ? '-when' : ''}`, { name: c.title ? quoted(c.title) : w('req-new-event'), ...(c.start ? { when: when(c.start, c.end) } : {}) });
         else if (c.action === 'delete') v.title = w(`req-cal-delete${about.start ? '-when' : ''}`, { name, ...(about.start ? { when: when(about.start, about.end) } : {}) });
-        else if (c.action === 'update') v.title = (c.start && c.start !== about.start) ? w('req-cal-move', { name, when: when(c.start, c.end ?? about.end) }) : w('req-cal-change', { name });
+        /* 16-12, the owner: a renamed event was said « Déplacer »: moved only when its time really changes (the same
+           time written another way is no move), its before -> after then the times; a rename shows the names. */
+        else if (c.action === 'update') v.title = moved ? w('req-cal-move', { name, when: when(c.start, c.end ?? about.end) }) : w('req-cal-change', { name });
         else if (c.action === 'attach') v.title = w('req-cal-attach', { files: filesLine(c.files), name });
         else v.title = raw(c.action ?? 'calendar');
         /* Before -> after: what changes of a change, and the event itself otherwise. */
-        if (c.action === 'update' && was?.start) {
+        if (c.action === 'update' && was?.start && moved) {
             v.before = [when(was.start, was.end), was.where].filter(Boolean);
             v.after = [when(ev.start, ev.end), ev.where].filter(Boolean);
             sub.push(w('req-was', { when: when(was.start, was.end) }));
+        } else if (c.action === 'update' && was?.start) {
+            const changed = ['title', 'where'].filter((k) => c[k] !== undefined && String(c[k]) !== String(was[k] ?? ''));
+            if (changed.length) { v.before = changed.map((k) => String(was[k] ?? '')).filter(Boolean); v.after = changed.map((k) => String(c[k])); }
+            sub.push(when(was.start, was.end));
         } else if (ev.start) { if (c.action !== 'respond' && c.action !== 'delete' && c.action !== 'create') sub.push(when(ev.start, ev.end)); if (ev.where) v.facts.push(fact('where', String(ev.where))); }
         if (guests.length && ['update', 'delete'].includes(c.action)) { sub.push(count(guests.length, 'req-guests-told')); v.irreversible = true; }
         if (about.clashes?.length) v.risk.push(w('req-risk-clash', { what: { list: about.clashes.map(String) } }));
@@ -215,7 +223,7 @@ export function demandeView(q) {
         if (c.online === 'teams' || (c.action === 'create' && (c.with ?? []).length && !c.online)) v.facts.push(fact('online', w('req-teams')));
         if (where) sub.unshift(where);
         if (c.notes) v.quote = String(c.notes);
-        v.yes = c.action === 'respond' ? (answer || 'answer') : c.action === 'create' ? ((c.with ?? []).length ? 'create-invite' : 'create') : c.action === 'delete' ? 'delete' : c.action === 'update' ? (v.before ? 'move' : 'change') : 'accept';
+        v.yes = c.action === 'respond' ? (answer || 'answer') : c.action === 'create' ? ((c.with ?? []).length ? 'create-invite' : 'create') : c.action === 'delete' ? 'delete' : c.action === 'update' ? (moved ? 'move' : 'change') : 'accept';
         if (c.action === 'delete') v.irreversible = true;
     } else if (c.kind === 'contacts') {
         const who = (x) => (x ? String(x) : w('req-a-contact'));

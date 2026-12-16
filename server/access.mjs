@@ -70,6 +70,10 @@ export const MEMBER_ROUTES = Object.freeze([
     ['GET', new RegExp(`^/api/conversations/${NAME}/health$`), (h) => [{ asset: conv(h[1]), letter: 'r' }]],
     /* A tool's sign-in code pasted (signincode.mjs): typed into its terminal, so x on it -- as the members' older page had it. */
     ['POST', new RegExp(`^/api/conversations/${NAME}/signin-code$`), (h) => [{ asset: conv(h[1]), letter: 'x' }]],
+    /* Its terminal that does not come, though its machine runs (16-12): its channel closed and opened again, its tmux
+       looked at -- what its screen does to come back; one who writes in it may ask (the other screens are carried
+       over, bridge.mjs). Its machine restarted: its owner's (above). */
+    ['POST', new RegExp(`^/api/conversations/${NAME}/terminal/repair$`), (h) => [{ asset: conv(h[1]), letter: 'w' }]],
     /* Its settings: w on it. Its machine's life and its deletion: its owner's. */
     ['POST', new RegExp(`^/api/conversations/${NAME}/title$`), settings],
     ['POST', new RegExp(`^/api/conversations/${NAME}/chat-name$`), settings],
@@ -85,6 +89,8 @@ export const MEMBER_ROUTES = Object.freeze([
     ['GET', new RegExp(`^/api/conversations/${NAME}/work-size$`), (h) => [{ asset: conv(h[1]), letter: 'own' }]],
     ['POST', new RegExp(`^/api/conversations/${NAME}/work-size$`), (h) => [{ asset: conv(h[1]), letter: 'own' }]],
     /* Its folders and keys: listed (filtered), made (its own), removed or replaced (its owner). */
+    /* Its own address (16-12): nothing of anybody else. */
+    ['GET', /^\/api\/me$/, () => []],
     ['GET', /^\/api\/resources$/, () => []],
     /* Its mailboxes' state (16-12): filtered (api.mjs), what it may read. */
     ['GET', /^\/api\/mailboxes$/, () => []],

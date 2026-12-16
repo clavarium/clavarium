@@ -805,6 +805,8 @@ export async function handleApi(request, response, conversations, headers, resou
             /* The words of the chat screen, for a screen whose language is `lang`; and the owner's choice of them. */
             if (pathname === '/api/talk/words' && talk) return send(200, talk.words(query.get('lang') ?? 'en', team?.langOf?.(identity) ?? null)), true;
             /* Its own page's language (#515): what this account chose, and the server's. */
+            /* Who looks (16-12): its own address, for its chat to name the others and never itself. */
+            if (pathname === '/api/me') return send(200, { email: identity || null }), true;
             if (pathname === '/api/me/lang') return send(200, { lang: team?.langOf?.(identity) ?? null, server: talk?.settings().lang ?? 'device', accounts: Boolean(team) }), true;
             if (pathname === '/api/talk/settings' && talk) return send(200, talk.settings()), true;
             if (pathname === '/api/talk/thread' && talk) return send(200, talk.thread()), true;
@@ -1342,7 +1344,7 @@ export async function handleApi(request, response, conversations, headers, resou
                 const mark = `[${request.member.email}, a member]`;
                 const clean = (t) => String(t ?? '').replace(/[\u200B-\u200F\u2060\uFEFF]/g, '').replace(/[[\uFF3B]/g, '(');
                 const files = Array.isArray(body.files) ? body.files.map((f) => (f && typeof f === 'object' ? { ...f, note: `${mark} ${clean(f.note)}`.trim() } : f)) : body.files;
-                return send(201, await talk.say(conversation, `${mark} ${clean(body.text)}`.trim(), undefined, files, undefined, { quick: false })), true;
+                return send(201, await talk.say(conversation, `${mark} ${clean(body.text)}`.trim(), undefined, files, undefined, { quick: false, writer: { id: request.member.email, name: request.member.email } })), true;
             }
             if (talking[2] === '/invite') return send(200, await talk.invite(conversation, typeof body.lang === 'string' ? body.lang : 'en')), true;
             if (talking[2] === '/remind') return send(200, await talk.remind(conversation, { urgent: body?.urgent === true })), true;
@@ -1353,7 +1355,8 @@ export async function handleApi(request, response, conversations, headers, resou
             /* A sign-in code pasted in the chat while its sign-in waits: typed into its tool, never in the thread (#405). */
             if (conversations.signinHelp?.codeInChat(conversation, body.text, body.files)) return send(201, { ...(await conversations.signinHelp.enterCode(conversation, body.text)), told: 'signin' }), true;
             /* What the chat may add to an answer: the choices ticked, the answers of a group, the zone of a picture it is about (Parley checks each). */
-            return send(201, await talk.say(conversation, body.text, body.answers, body.files, body.via, { picked: body.picked, replies: body.replies, about: body.about, quick: body.quick === true, aloud: body.aloud === true })), true;
+            /* Who typed it (16-12): each viewer sees the others' names above their words, never its own (Parley's writer). */
+            return send(201, await talk.say(conversation, body.text, body.answers, body.files, body.via, { picked: body.picked, replies: body.replies, about: body.about, quick: body.quick === true, aloud: body.aloud === true, ...(identity ? { writer: { id: identity, name: identity } } : {}) })), true;
         }
         const docketed = /^\/api\/conversations\/([^/]+)\/docket(\/cancel)?$/.exec(pathname);
         if (docketed && wakeups) {

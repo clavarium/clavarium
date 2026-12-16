@@ -33,6 +33,18 @@ export const CLOSE_REVOKED = 4003;
 export const CLOSE_ASLEEP = 4004;
 /* A channel that dropped is reopened after a moment, a few times a minute at most. */
 export const REOPEN_AFTER_MS = 1000;
+/* THE SCREENS OF A CHANNEL CLOSED (16-12, found on the owner's tablet): a channel is closed and opened again -- a
+   repair asked by one screen, a channel reopened while another screen came, the newest of two openings kept. Its
+   screens were dropped without a word: still connected, they never had a byte again, and after a while their page
+   asked for a repair (refused to a member: « This is for administrators »). Now they are carried to the next
+   opening of that terminal (told ready, redrawn); none within CARRY_MS, they are closed with CLOSE_AGAIN and their
+   page comes back by itself. */
+export const CARRY_MS = 15_000;
+/* A SCREEN GONE WITHOUT A WORD (16-12: a tablet on a lossy network): asked every PING_MS whether it is there (a
+   WebSocket ping, answered by the browser itself); no answer by the next ask, it is let go -- only itself: the
+   other screens of that terminal go on, and the terminal answers the one still there. */
+export const PING_MS = 20_000;
+export const CLOSE_AGAIN = 4012;
 export const REDRAW_AFTER_MS = 250;
 export const REOPEN_MAX = 5;
 /* tmux's prefix key, and how long after a screen pressed it nothing of this
@@ -87,7 +99,7 @@ export const sameOrigin = makeOriginCheck();
 const BY_ITSELF = /\x1b\[[IO]|\x1b\[\??[>=]?[\d;]*c|\x1b\[\d+;\d+R|\x1b\][\d;]*(?:rgb:[0-9a-fA-F/]+)?(?:\x07|\x1b\\)|\x1bP[^\x1b]*\x1b\\/g;
 export const byHand = (typed) => String(typed ?? '').replace(BY_ITSELF, '').length > 0;
 
-export function attachBridge(server, { spawn, onLeft = () => {}, onEnded = () => {}, originOk = sameOrigin, gate = () => 'local', decide = () => true, memberName = () => undefined, onRejoin = () => {}, onTyped = () => {}, asleep = () => false }) {
+export function attachBridge(server, { spawn, onLeft = () => {}, onEnded = () => {}, originOk = sameOrigin, gate = () => 'local', decide = () => true, memberName = () => undefined, onRejoin = () => {}, onTyped = () => {}, asleep = () => false, carryMs = CARRY_MS, pingMs = PING_MS }) {
     const sockets = new WebSocketServer({ noServer: true });
     /* Every screen at a conversation's terminal, open or still waiting for it (seats.mjs). */
     const viewers = new Viewers();
@@ -160,6 +172,7 @@ export function attachBridge(server, { spawn, onLeft = () => {}, onEnded = () =>
     const live = new Map();
     const reopened = new Map();      /* name -> times of recent automatic reopenings */
     const opening = new Map();       /* name -> the opening under way */
+    const carried = new Map();       /* name -> { sinks, timer }: the screens of a channel closed, waiting for the next */
     /* name -> when its terminal was last closed for its machine's sake (put
        to sleep, stopped, deleted) or ended by itself: what was known of its
        machine before that is not known any more (talk.mjs). */
@@ -197,10 +210,43 @@ export function attachBridge(server, { spawn, onLeft = () => {}, onEnded = () =>
         const kept = live.get(name);
         if (!kept) return;
         live.delete(name);
+        carry(name, kept.sinks);
         kept.sinks = new Map(); kept.active = null;
         /* A terminal whose program is already gone refuses to be killed
            again, loudly: there is nothing left to do about it. */
         try { kept.terminal.kill(); } catch { /* already gone */ }
+    }
+
+    /* Its screens kept for the next opening of `name` (see CARRY_MS); closed if none comes in time. */
+    function carry(name, sinks) {
+        const open = [...sinks].filter(([sink]) => sink.readyState === 1);
+        if (!open.length) return;
+        const was = carried.get(name);
+        if (was) clearTimeout(was.timer);
+        const all = new Map([...(was?.sinks ?? []), ...open]);
+        const timer = setTimeout(() => {
+            if (carried.get(name)?.sinks !== all) return;
+            carried.delete(name);
+            for (const sink of all.keys()) if (sink.readyState === 1) sink.close(CLOSE_AGAIN, 'open it again');
+        }, carryMs);
+        timer.unref?.();
+        carried.set(name, { sinks: all, timer, typed: was?.typed ?? [] });
+    }
+    /* The screens carried, taken by the terminal just opened: told it is there, redrawn for them. */
+    function takeCarried(name, kept) {
+        const was = carried.get(name);
+        if (!was) return;
+        carried.delete(name); clearTimeout(was.timer);
+        let more = false;
+        for (const [sink, size] of was.sinks) {
+            if (sink.readyState !== 1 || kept.sinks.has(sink)) continue;
+            kept.sinks.set(sink, size); more = true;
+            sink.send(JSON.stringify({ type: 'ready' }));
+        }
+        if (!kept.active || !kept.sinks.has(kept.active)) kept.active = [...kept.sinks.keys()].pop() ?? null;
+        /* What they typed meanwhile, in its order. */
+        for (const keys of was.typed) { try { kept.terminal.write(keys); } catch { /* closed meanwhile */ } }
+        if (more) redraw(name, kept);
     }
 
     /* Opens the terminal of `name` and keeps it; `sinks` are the screens that
@@ -231,6 +277,7 @@ export function attachBridge(server, { spawn, onLeft = () => {}, onEnded = () =>
         if (live.has(name)) close(name);
         const kept = { terminal, sinks, active, cols, rows, openedAt: Date.now(), outputAt: Date.now() };
         live.set(name, kept);
+        takeCarried(name, kept);
         terminal.onData((bytes) => {
             kept.outputAt = Date.now();
             if (kept.sinks.size > 0) { tell(kept, bytes, true); return; }
@@ -263,11 +310,14 @@ export function attachBridge(server, { spawn, onLeft = () => {}, onEnded = () =>
        last one leaves (and `onRejoin` when the first comes to a terminal already open: they pair). */
     async function seat(viewer, name, cols, rows, resume = false) {
         const first = viewers.join(name, viewer);
+        viewer.alive = true;
+        viewer.on('pong', () => { viewer.alive = true; });
         let gone = false;
         viewer.on('close', () => {
             gone = true;
             const kept = live.get(name);
             if (kept?.sinks.has(viewer)) detach(kept, viewer);     /* the terminal stays open */
+            carried.get(name)?.sinks.delete(viewer);
             if (viewers.leave(name, viewer)) onLeft(name);
         });
         const size = { cols, rows };
@@ -305,6 +355,13 @@ export function attachBridge(server, { spawn, onLeft = () => {}, onEnded = () =>
         viewer.on('message', (data, binary) => {
             /* The terminal open NOW (it may have been reopened since), if this screen is at it. */
             const now = live.get(name);
+            /* Carried, its terminal being opened again: what it types by hand waits for it (a few lines at most). */
+            const waiting = carried.get(name);
+            if (!now?.sinks.has(viewer) && binary && waiting?.sinks.has(viewer) && allowed(viewer)) {
+                const typed = data.toString();
+                if (byHand(typed) && waiting.typed.reduce((n, x) => n + x.length, 0) + typed.length <= 4096) waiting.typed.push(typed);
+                return;
+            }
             if (!now?.sinks.has(viewer) || !allowed(viewer)) return;
             /* `onTyped`: told THAT something came from a screen (the owner is there), which is not reading what the tool prints. */
             if (binary) {
@@ -358,7 +415,17 @@ export function attachBridge(server, { spawn, onLeft = () => {}, onEnded = () =>
         return 'enter';
     }
 
-    server.on('close', () => { for (const name of [...live.keys()]) close(name); });
+    /* Each screen asked whether it is there (see PING_MS). */
+    const pinging = setInterval(() => {
+        for (const name of new Set([...live.keys(), ...carried.keys(), ...opening.keys()])) for (const viewer of viewers.of(name)) {
+            if (viewer.readyState !== 1 || typeof viewer.ping !== 'function') continue;
+            if (viewer.alive === false) { viewer.terminate?.(); continue; }
+            viewer.alive = false;
+            try { viewer.ping(); } catch { /* closing */ }
+        }
+    }, pingMs);
+    pinging.unref?.();
+    server.on('close', () => { clearInterval(pinging); for (const name of [...live.keys()]) close(name); });
 
     /* `drop(name)` closes a kept terminal at once: the machine is being put
        to sleep, stopped or deleted, and a channel into it would hang.

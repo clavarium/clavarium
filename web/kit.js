@@ -1080,4 +1080,8 @@
         setWords(fn) { if (typeof fn === 'function') words = fn; },
         StatusDot, Avatar, Chips, Switch, Segmented, InlineConfirm, ConvCard, StepFlow, SecretPicker, NewAsset, TopBar,
     };
+    /* A TAP THAT MOVED A LITTLE (16-12, the owner): every button, link and row of the page -- its own, Parley's chat,
+       Binder's lists -- still clicks, once, when the finger slid a little (Parley's kit, tapTolerant): installed here,
+       once, for the whole page. What follows the finger itself is marked data-tap="off" where it is made. */
+    globalThis.parleyKit?.tapTolerant?.(document);
 })();

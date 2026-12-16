@@ -79,6 +79,39 @@ test('refused by default: every route not in the members\' table, by any method'
     }
 });
 
+/* ITS TERMINAL THAT DOES NOT COME (16-12, the owner's tablet): one who writes in the conversation may ask for its
+   repair (its own screen coming back); reading only, not; never « for administrators ». Its machine restarted: its owner's. */
+test('a member who writes in it may ask its terminal repaired; a reader not, never told « for administrators »', async (t) => {
+    const b = await bench(t, ROLES);
+    await give(b, KID, 'family', 'write');
+    const asked = await b.as(KID, '/api/conversations/family/terminal/repair', { body: {} });
+    assert.notEqual(asked.status, 403, await asked.clone().text());
+    assert.doesNotMatch(await asked.text(), /administrators/);
+    await give(b, KID, 'family', 'read');
+    const read = await b.as(KID, '/api/conversations/family/terminal/repair', { body: {} });
+    assert.equal(read.status, 403);
+    assert.doesNotMatch(await read.text(), /for administrators/);
+    assert.equal((await b.as(KID, '/api/conversations/work/terminal/repair', { body: {} })).status, 403, 'not its conversation');
+    assert.equal((await b.as(KID, '/api/conversations/family/restart', { body: {} })).status, 403, 'its machine restarted: not its own');
+});
+
+/* NAMES AS SEEN BY WHOEVER LOOKS (16-12, the owner): who typed each message is kept (Parley's writer) -- an
+   administrator's as a member's; each page knows who looks (GET /api/me), never anybody else's address. */
+test('who typed each message is kept, an administrator\'s as a member\'s; each page told who it is', async (t) => {
+    const b = await bench(t, ROLES);
+    await give(b, KID, 'family', 'write');
+    await b.as(OWNER, '/api/conversations/family/talk', { body: { on: true } });
+    assert.equal((await b.as(KID, '/api/conversations/family/talk', { body: { text: 'from the kid' } })).status, 201);
+    assert.equal((await b.as(OWNER, '/api/conversations/family/talk', { body: { text: 'from the owner' } })).status, 201);
+    for (const who of [OWNER, KID]) {
+        const thread = await (await b.as(who, '/api/conversations/family/talk')).json();
+        const by = Object.fromEntries(thread.messages.filter((m) => m.from === 'person').map((m) => [m.text.replace(/^\[[^\]]*\] /, ''), m.writer?.id]));
+        assert.deepEqual(by, { 'from the kid': KID, 'from the owner': OWNER }, `as ${who} reads it`);
+    }
+    assert.deepEqual(await (await b.as(KID, '/api/me')).json(), { email: KID });
+    assert.deepEqual(await (await b.as(OWNER, '/api/me')).json(), { email: OWNER });
+});
+
 test('a conversation\'s routes by its right on it: read, write, none; what it writes is marked as a member\'s; the chat not turned off by it', async (t) => {
     const b = await bench(t, ROLES);
     await give(b, KID, 'family', 'read');

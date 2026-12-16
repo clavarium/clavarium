@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
 import WebSocket from 'ws';
-import { attachBridge, sameOrigin, CLOSE_ENDED, CLOSE_REVOKED, CLOSE_ASLEEP } from '../server/bridge.mjs';
+import { attachBridge, sameOrigin, CLOSE_ENDED, CLOSE_REVOKED, CLOSE_ASLEEP, CLOSE_AGAIN } from '../server/bridge.mjs';
 
 /* The next piece of terminal output a screen receives (the bridge's own
    words, such as "ready", are text frames and are skipped). */
@@ -33,7 +33,7 @@ async function bench(t, hooks = {}) {
     server.listen(0, '127.0.0.1');
     await once(server, 'listening');
     const host = `127.0.0.1:${server.address().port}`;
-    const open = (query, origin = `http://${host}`) => new WebSocket(`ws://${host}/terminal?${query}`, { headers: { origin } });
+    const open = (query, origin = `http://${host}`, more = {}) => new WebSocket(`ws://${host}/terminal?${query}`, { headers: { origin }, ...more });
     t.after(() => server.close());
     const until = async (cond) => { for (let i = 0; i < 200 && !cond(); i++) await new Promise((r) => setTimeout(r, 10)); assert.ok(cond(), 'condition never became true'); };
     return { terminals, host, open, until, bridge };
@@ -254,6 +254,83 @@ test('a channel reopened by itself takes every screen along: both still receive,
     phone.send(Buffer.from('1')); tablet.send(Buffer.from('2'));
     await b.until(() => again.written.includes('1') && again.written.includes('2'));
     phone.close(); tablet.close();
+});
+
+/* THE SCREENS OF A CHANNEL CLOSED (16-12, the owner's tablet: « This is for administrators », too often with two
+   screens or a network that blinks): its screens were dropped without a word. */
+test('a terminal repaired for one screen (closed, opened again) takes every screen along: both told ready, both receive, both type', async (t) => {
+    const b = await bench(t);
+    const { phone, tablet, phoneGot, tabletGot } = await two(b);
+    const readies = (got) => got.filter((x) => x?.type === 'ready').length;
+    const before = [readies(phoneGot), readies(tabletGot)];
+    /* What the repair does (main.mjs): its channel dropped, then opened again by the server. */
+    b.bridge.drop('demo');
+    await b.bridge.warm('demo');
+    assert.equal(b.terminals.made.length, 2);
+    const again = b.terminals.made[1];
+    await b.until(() => readies(phoneGot) > before[0] && readies(tabletGot) > before[1]);
+    await b.until(() => again.sizes.length >= 1);
+    again.data('repaired');
+    await b.until(() => phoneGot.includes('repaired') && tabletGot.includes('repaired'));
+    phone.send(Buffer.from('p')); tablet.send(Buffer.from('t'));
+    await b.until(() => again.written.includes('p') && again.written.includes('t'));
+    assert.equal(phone.readyState, 1); assert.equal(tablet.readyState, 1);
+    phone.close(); tablet.close();
+});
+
+test('typed while its terminal is being opened again: kept, and written into the new one', async (t) => {
+    const b = await bench(t);
+    const { phone, tablet } = await two(b);
+    b.bridge.drop('demo');
+    phone.send(Buffer.from('kept-meanwhile'));
+    await new Promise((r) => setTimeout(r, 50));
+    await b.bridge.warm('demo');
+    await b.until(() => b.terminals.made[1].written.includes('kept-meanwhile'));
+    phone.close(); tablet.close();
+});
+
+test('two openings at once, the newest kept: the screens of the other are carried to it, never left without a byte', async (t) => {
+    const b = await bench(t);
+    const { phone, tablet, phoneGot, tabletGot } = await two(b);
+    /* Another opening replaces the one there (the newest wins): its screens come along. */
+    b.bridge.drop('demo');
+    const first = b.bridge.warm('demo'); const second = b.bridge.warm('demo');
+    await Promise.all([first, second]);
+    const now = b.terminals.made.at(-1);
+    now.data('newest');
+    await b.until(() => phoneGot.includes('newest') && tabletGot.includes('newest'));
+    phone.close(); tablet.close();
+});
+
+test('a channel closed and not opened again in time: its screens are closed, to come back by themselves', async (t) => {
+    const b = await bench(t, { carryMs: 80 });
+    const ws = b.open('c=demo');
+    await once(ws, 'open');
+    await b.until(() => b.terminals.made.length === 1);
+    const closed = once(ws, 'close');
+    b.bridge.drop('demo');
+    const [code] = await closed;
+    assert.equal(code, CLOSE_AGAIN);
+});
+
+test('a screen gone without a word (no answer to its ping) is let go alone; the other goes on, and its answers are the ones taken', async (t) => {
+    const b = await bench(t, { pingMs: 60 });
+    const phone = b.open('c=demo&cols=40&rows=20', undefined, { autoPong: false });
+    const phoneGot = []; phone.on('message', (d, binary) => { phoneGot.push(binary ? d.toString() : JSON.parse(d.toString())); });
+    await once(phone, 'open');
+    await b.until(() => phoneGot.some((x) => x?.type === 'ready'));
+    const tablet = b.open('c=demo&cols=120&rows=40');
+    const tabletGot = []; tablet.on('message', (d, binary) => { tabletGot.push(binary ? d.toString() : JSON.parse(d.toString())); });
+    await once(tablet, 'open');
+    await b.until(() => phone.readyState === 3);
+    const term = b.terminals.made[0];
+    term.data('still here');
+    await b.until(() => tabletGot.includes('still here'));
+    assert.equal(tablet.readyState, 1, 'the other one goes on');
+    /* A terminal's own answer (not typed by hand) from the one still there: taken. */
+    tablet.send(Buffer.from('\x1b[I'));
+    await b.until(() => term.written.includes('\x1b[I'));
+    tablet.close();
 });
 
 test('when the tool exits, the screen is told the session is over', async (t) => {

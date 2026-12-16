@@ -245,3 +245,17 @@ test('a browser act: « Cliquer dans l\'onglet … », « Exécuter un script da
     const fr2 = { ...texts('fr'), ...settingsWords('fr') };
     for (const v of [click, ev]) for (const k of keysOf(v)) assert.ok(Object.hasOwn(fr2, k), `fr: ${k}`);
 });
+
+test('an event renamed, its time unchanged (or written another way): « Modifier », never « Déplacer » (16-12)', () => {
+    const about = { title: 'Project', start: '2030-01-08T10:00', end: '2030-01-08T11:00' };
+    for (const start of [undefined, '2030-01-08T10:00', '2030-01-08T10:00:00']) {
+        const v = demandeView(q({ kind: 'calendar', action: 'update', title: 'Project kickoff', ...(start ? { start } : {}), about }));
+        known(v);
+        const r = fr(v);
+        assert.doesNotMatch(r.title, /Déplacer/, `start ${start}`);
+        assert.equal(r.yes.label, 'Modifier');
+        assert.deepEqual(v.before, ['Project']); assert.deepEqual(v.after, ['Project kickoff']);
+    }
+    const moved = fr(demandeView(q({ kind: 'calendar', action: 'update', start: '2030-01-09T10:00', about })));
+    assert.match(moved.title, /Déplacer/);
+});

@@ -215,6 +215,9 @@ export const SETTINGS_WORDS_FR = {
     'set-idle-h': 'rien depuis {n} h', 'set-idle-d': 'rien depuis {n} j', 'set-idle-w': 'rien depuis {n} sem.', 'set-idle-mo': 'rien depuis {n} mois',
     'set-tidy-open': 'Faire le ménage ({n})', 'set-tidy-title': 'Mettre en veille ?', 'set-tidy-hint': 'Rien depuis 12 h ou plus.',
     'set-tidy-go': 'Mettre en veille ({n})', 'set-close': 'Fermer',
+    /* Its terminal that does not come back, to a member (16-12): plain words, never the administrators'. */
+    'set-terminal-stuck-member': 'Le terminal ne revient pas. Prévenez un admin.',
+    'set-try-again': 'Réessayer',
     'set-asleep-page': 'En veille. Elle reprend quand vous la réveillez.', 'set-wake-it': 'Réveiller',
     'set-as-k-git': 'Dépôts git', 'set-as-k-folder': 'Dossiers', 'set-as-k-mailbox': 'Boîtes mail', 'set-as-k-agenda': 'Agendas',
     'set-as-k-contacts': 'Contacts', 'set-as-k-secret': 'Secrets', 'set-as-k-list': 'Classeurs', 'set-as-k-acces': 'Accès',

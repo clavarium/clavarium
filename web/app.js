@@ -41,6 +41,8 @@
     let partsMoved = false;
     /* What Parley mounted for the chat screen, and for which conversation. */
     let thread = null;
+    /* Who looks (16-12): its own address, asked once (GET /api/me) -- its chat names the others, never itself. */
+    let viewerEmail = ''; let viewerAsked = false;
     let threadOf = '';
     const noTerminal = () => MEMBER_PAGE && !deviceParts.terminal;
     /* A MEMBER'S PARTS ARE THOSE OF THE ONE OPEN, at once (#510): taken from the list when it is opened -- never the
@@ -70,6 +72,8 @@
         let chosen = kept;
         listWidth(kept);
         let drag = null;
+        /* tap-exempt (16-12): dragged, never tapped. */
+        handle.dataset.tap = 'off';
         handle.addEventListener('pointerdown', (e) => { if (e.button !== 0) return; drag = { id: e.pointerId }; handle.setPointerCapture(e.pointerId); handle.dataset.dragging = 'true'; e.preventDefault(); });
         handle.addEventListener('pointermove', (e) => { if (!drag || e.pointerId !== drag.id) return; listWidth(e.clientX - document.getElementById('app').getBoundingClientRect().left); });
         const end = (e) => { if (!drag || e.pointerId !== drag.id) return; drag = null; delete handle.dataset.dragging; chosen = Number(handle.getAttribute('aria-valuenow')); keepWidth(chosen); };
@@ -923,12 +927,16 @@
        said. Times can be shortened by a test (window.clavariumTimes). */
     const PROOF_BYTES = 32;
     const FOCUS_REPORTS = '\x1b[?1004h';
-    const times = () => ({ loading: 1500, quiet: 10_000, look: 12_000, repair: 30_000, offer: 180_000, retry: 3000, ...(window.clavariumTimes ?? {}) });
+    const times = () => ({ loading: 1500, quiet: 10_000, look: 12_000, again: 6000, repair: 30_000, offer: 180_000, retry: 3000, ...(window.clavariumTimes ?? {}) });
     let slowTimers = [];
     const clearSlow = () => { for (const timer of slowTimers) clearTimeout(timer); slowTimers = []; };
     /* When this wait began (kept across the tries made by the page itself), and whether the server repaired it meanwhile. */
     let waitingSince = 0;
     let repairedFor = '';
+    /* Opened again in silence before any repair (16-12: a network that blinks, another screen at the same terminal):
+       so many times in a wait, each later than the last. */
+    const QUIET_TRIES = 2;
+    let quietTries = 0;
     let resumeWait = false;
     const disconnect = () => { wanted = false; clearSlow(); socket?.close(); socket = undefined; stopVoice?.(); };
 
@@ -942,7 +950,7 @@
         disconnect();
         if (!NAME.test(current)) return;
         const name = current;
-        if (!again || !waitingSince) { waitingSince = Date.now(); repairedFor = ''; }
+        if (!again || !waitingSince) { waitingSince = Date.now(); repairedFor = ''; quietTries = 0; }
         wanted = true;
         if (!again) notice.hidden = true;
         say('connecting', 'connecting');
@@ -953,7 +961,7 @@
         socket = mine;
         mine.binaryType = 'arraybuffer';
         let failure = ''; let machineGone = false; let retry = false;
-        let output = false; let came = 0;
+        let output = false; let came = 0; let heard = false;
         const T = times();
         const waited = Date.now() - waitingSince;
         const later = (ms, run) => slowTimers.push(setTimeout(() => { if (socket === mine && !output && name === current) run(); }, Math.max(0, ms - waited)));
@@ -963,6 +971,14 @@
         later(T.look, () => void explainMachine(true));
         /* Repaired already in this wait, and still nothing: said plainly, with the restart. */
         if (repairedFor === name) slowTimers.push(setTimeout(() => { if (socket === mine && !output && name === current) stuck(name); }, T.repair));
+        /* Nothing yet, and nothing said of a start (a machine waking says so: its wait goes on): opened again, in
+           silence, after a while that grows (T.again, then twice that); then only, repaired. */
+        else if (quietTries < QUIET_TRIES) slowTimers.push(setTimeout(() => {
+            if (socket !== mine || output || name !== current) return;
+            /* A start being told: its wait goes on, repaired at the usual time if it never comes. */
+            if (heard) { later(T.repair, () => void repairTerminal(name)); return; }
+            quietTries += 1; connect({ again: true });
+        }, T.again * 2 ** quietTries));
         else later(T.repair, () => void repairTerminal(name));
         later(T.offer, () => void explainMachine(true, true));
         /* Open means the bridge answered, not that the machine is awake yet. */
@@ -993,10 +1009,15 @@
                and whatever is typed meanwhile lands in a garbled screen. */
             if (message.type === 'ready') { say('live', 'live'); fadeAway(notice); fit.fit(); sendSize(); setTimeout(() => { fit.fit(); sendSize(); }, 300); }
             /* A start told step by step: the same panel as a build or a restart. */
+            if (message.type === 'status') heard = true;
             if (message.type === 'status' && message.progress) {
                 if (message.text) say(String(message.text), 'connecting');
                 const told = message.progress;
                 progressPanel(`${name}/open`, () => (socket === mine && !output ? told : undefined));
+            } else if (message.type === 'status' && output) {
+                /* Its terminal there already, opened again under it (another screen's repair, 16-12): a word in the
+                   header, never a notice over what it shows (it was clicked instead of the terminal). */
+                say(String(message.text), 'connecting');
             } else if (message.type === 'status') {
                 say(String(message.text), 'connecting');
                 /* In the middle of the screen too: a small word in the header is
@@ -1076,6 +1097,7 @@
        the Escape arrived glued to the next sequence and was read as part of
        it. Keeping the focus where it is sends the Escape alone. */
     for (const zone of ['keys', 'shortcut-row']) {
+        /* tap-ok: keeps the focus; its buttons act on click (16-12). */
         $(zone).addEventListener('pointerdown', (event) => { if (event.target.closest('button')) event.preventDefault(); });
     }
     /* A KEY HELD DOWN REPEATS. Sent at once when the finger (or the mouse)
@@ -1095,6 +1117,8 @@
         let delay = null; let every = null;
         const stop = () => { clearTimeout(delay); clearInterval(every); delay = null; every = null; };
         stopRepeats.add(stop);
+        /* tap-exempt (16-12): sent at the press itself (and repeated while held), never on a click. */
+        button.dataset.tap = 'off';
         button.addEventListener('pointerdown', (event) => {
             if (event.button !== 0) return;
             stop();
@@ -1141,6 +1165,7 @@
     });
     /* A choice made in it, or a touch anywhere else, folds it away. */
     $('menu-items').addEventListener('click', (event) => { if (event.target.closest('button') && !event.target.closest('.text-size')) closeMenu(); });
+    /* tap-ok: a press outside closes the menu (16-12). */
     document.addEventListener('pointerdown', (event) => { if (header?.dataset.menu === 'open' && !event.target.closest('header')) closeMenu(); });
 
     /* ---------- the size of the text: one setting of this device ---------- */
@@ -1200,6 +1225,7 @@
        once they lift (not at every move: each new size is sent to the machine). */
     let pinch = null;
     const spread = (touches) => Math.hypot(touches[0].clientX - touches[1].clientX, touches[0].clientY - touches[1].clientY);
+    /* tap-ok: two fingers: the text's size (16-12). */
     document.addEventListener('touchstart', (event) => { if (event.touches.length === 2 && !inViewer(event)) pinch = { from: spread(event.touches), scale: textScale }; }, { passive: true, capture: true });
     document.addEventListener('touchmove', (event) => {
         if (!pinch || event.touches.length !== 2) return;
@@ -1208,6 +1234,7 @@
         applyText(pinch.scale * ratio, { save: false, terminalToo: false });
     }, { passive: false, capture: true });
     const endPinch = (event) => { if (!pinch || event.touches.length >= 2) return; pinch = null; applyText(textScale); };
+    /* tap-ok: two fingers: the text's size (16-12). */
     document.addEventListener('touchend', endPinch, { capture: true });
     document.addEventListener('touchcancel', endPinch, { capture: true });
     window.clavariumText = () => ({ scale: textScale, terminal: terminal.options.fontSize });
@@ -1572,7 +1599,8 @@
                 const o = el('div', 'chooser-option'); o.id = `${id}-o${i}`; o.setAttribute('role', 'option');
                 o.append(el('span', '', c.label), ...(c.hint ? [el('small', 'hint', c.hint)] : []));
                 /* Picked on pointer down: before the field loses its focus (a tap on a phone too). */
-                o.addEventListener('pointerdown', (event) => { event.preventDefault(); pick(c); });
+                /* tap-exempt (16-12): picked at the press itself. */
+                o.dataset.tap = 'off'; o.addEventListener('pointerdown', (event) => { event.preventDefault(); pick(c); });
                 o.addEventListener('pointermove', () => { if (at !== i) { at = i; mark(); } });
                 return o;
             }) : [el('div', 'chooser-none', empty)]));
@@ -1587,7 +1615,8 @@
             else if (event.key === 'Enter') { event.preventDefault(); if (!list.hidden && shown[at]) pick(shown[at]); }
             else if (event.key === 'Escape') { if (!list.hidden) { close(); event.preventDefault(); event.stopPropagation(); } }
         });
-        open.addEventListener('pointerdown', (event) => { event.preventDefault(); if (list.hidden) { input.focus(); draw(); } else close(); });
+        /* tap-exempt (16-12): opened at the press itself. */
+        open.dataset.tap = 'off'; open.addEventListener('pointerdown', (event) => { event.preventDefault(); if (list.hidden) { input.focus(); draw(); } else close(); });
         /* An Add button beside it (#505): the highlighted choice, else the first that matches what is typed, else the list opened. */
         wrap.pickNow = () => {
             if (!list.hidden && shown[at]) { pick(shown[at]); return; }
@@ -2077,6 +2106,7 @@
         } catch (error) { show(error.message, 'Back', () => { notice.hidden = true; }); }
         await refresh();
     }
+    /* tap-ok: a drag past its own threshold; under it a tap, clicked (16-12). */
     $('items').addEventListener('pointerdown', (event) => {
         if (query || event.button !== 0) return;
         const el = event.target.closest('.item:not(.copy), .group-head:not([data-fixed])');
@@ -3289,6 +3319,14 @@
     function stuck(name, why) {
         if (name !== current) return;
         say('no terminal', 'ended');
+        /* A member (16-12): its own words, never the administrators' -- and the restart only where it is its own. */
+        if (MEMBER_PAGE) {
+            show(uiSaid('set-terminal-stuck-member', 'Its terminal does not come back. Tell an admin.'), uiSaid('set-try-again', 'Try again'), () => connect());
+            const mine = conversations.find((x) => x.name === name)?.mine === true;
+            $('notice-restart').hidden = !mine;
+            if (mine) $('notice-restart').onclick = () => restartMachine(false);
+            return;
+        }
         show(`${why ? `${why} ` : ''}Its terminal does not come, though its machine runs, and repairing it did not help. Restarting its machine usually brings it back: the tool is stopped and started again; its files and its chat stay.`, 'Try again', connect);
         $('notice-restart').hidden = false;
         $('notice-restart').onclick = () => restartMachine(false);
@@ -4150,6 +4188,7 @@
             k.mark = '';
             return data;
         };
+        if (!viewerAsked) { viewerAsked = true; void fetch(`${API}/me`).then((r) => (r.ok ? r.json() : null)).catch(() => null).then((got) => { viewerEmail = String(got?.email ?? ''); if (viewerEmail && thread) void thread.refresh(); }); }
         thread = mount(box, {
             words, view: chatView,
             onView: (v) => { chatView = v; try { localStorage.setItem('clavarium-chat-view', v); } catch { /* as above */ } },
@@ -4201,6 +4240,8 @@
             /* Named as its owner chose, else by the neutral word of the dictionary; its tool, small, in the detailed view. */
             /* What is being written is kept per conversation: another one looked at, it is there again. */
             draft: name,
+            /* Who looks (16-12): the others' names above their words, never its own. */
+            viewer: () => viewerEmail,
             markdown: true, agentName: conversations.find((x) => x.name === name)?.chatName ?? '', agentTool: conversations.find((x) => x.name === name)?.toolLabel ?? '',
             /* Its pictures, from the shared folders only, by the same route as the thumbnails of Files (type proved by the bytes, never SVG). */
             picture: (file) => { if (!file.open) return null; const at = file.open.indexOf(':'); return `${API}/files/thumb?${new URLSearchParams({ c: name, r: file.open.slice(0, at), p: file.open.slice(at + 1) })}`; },
@@ -4383,7 +4424,8 @@
         /* A MEMBER'S WORDS (13-12): the server marks them "[address, a member] ..." for the AI to know who speaks; shown
            as its name above them, not as text written before what it said. */
         const MEMBER_MARK = /^\[([^\]\n]{1,120}), a member\] ?/;
-        const unmark = (m) => { if (m.from !== 'person' || m.by) return m; const hit = MEMBER_MARK.exec(String(m.text ?? '')); return hit ? { ...m, text: String(m.text).slice(hit[0].length), by: { name: hit[1], kind: 'person' } } : m; };
+        /* (16-12) Who typed it known (writer): Parley names it for the others only; the mark, older words alone. */
+        const unmark = (m) => { if (m.from !== 'person' || m.by) return m; const hit = MEMBER_MARK.exec(String(m.text ?? '')); return hit ? { ...m, text: String(m.text).slice(hit[0].length), ...(m.writer ? {} : { by: { name: hit[1], kind: 'person' } }) } : m; };
         data = { ...data, messages: data.messages.map(unmark) };
         return { ...data, messages: data.messages.map((m) => (m.from === 'system' ? { ...m, ...(m.event === 'signin-help' && SIGNIN_SAID[m.text] ? { text: uiSaid(SIGNIN_SAID[m.text], m.text) } : {}), actions: actionsOf(m), links: linksOf(m), ...(m.request && typeof m.request === 'object' ? { request: requestOf(m) } : {}) } : m)) };
     }
@@ -5039,6 +5081,7 @@
             d.dx = d.x0 - r.left; d.dy = d.y0 - r.top;
             document.body.append(d.ghost); document.body.classList.add('as-dragging');
         };
+        /* tap-ok: a drag after a long press; a tap, clicked (16-12). */
         holder.addEventListener('pointerdown', (e) => {
             const row = e.target.closest('.as-row[data-asset]:not(.ts-entry)');
             /* Only in the view by group, once there is a group to drag to. */
@@ -6961,6 +7004,7 @@
         v.sendJson = sendJson;
         term.onData(sendKeys);
         term.onResize(({ cols, rows }) => sendJson({ type: 'resize', cols, rows }));
+        /* tap-ok: keeps the focus; its buttons act on click (16-12). */
         keys.addEventListener('pointerdown', (event) => { if (event.target.closest('button')) event.preventDefault(); });
         wireKeys(keys.querySelectorAll('button[data-keys]'), sendKeys, () => term.focus());
         take.addEventListener('click', () => { sendJson({ type: 'take-back' }); term.focus(); });
@@ -6972,6 +7016,7 @@
         reopen.addEventListener('click', () => { reopen.hidden = true; consoleConnect(v); });
         /* Where the focus is, kept across paints: given back once the console is in the new panel. */
         root.addEventListener('focusin', () => { v.focused = true; });
+        /* tap-ok: a press outside: not focused (16-12). */
         document.addEventListener('pointerdown', (event) => { if (!root.contains(event.target)) v.focused = false; }, true);
         return v;
     }
@@ -8656,6 +8701,7 @@
         const close = () => { box.remove(); document.removeEventListener('keydown', esc, true); };
         const esc = (e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
         document.addEventListener('keydown', esc, true);
+        /* tap-ok: a press on the backdrop closes it (16-12). */
         x.onclick = close; box.addEventListener('pointerdown', (e) => { if (e.target === box) close(); });
         list.textContent = 'Loading...';
         /* The cards of every binder this page may change, the conversation's own binder first. */
@@ -9012,7 +9058,8 @@
                 const add = el('button', 'access-who-add-go', uiSaid('set-who-add-go', 'Add')); add.type = 'button';
                 add.setAttribute('aria-label', `Add to ${name}`);
                 /* On pointer down: the field keeps its focus and its highlighted choice; Enter or Space on the button too. */
-                add.addEventListener('pointerdown', (event) => { event.preventDefault(); pickIt.pickNow(); });
+                /* tap-exempt (16-12): picked at the press itself. */
+                add.dataset.tap = 'off'; add.addEventListener('pointerdown', (event) => { event.preventDefault(); pickIt.pickNow(); });
                 add.addEventListener('click', (event) => { if (event.detail === 0) pickIt.pickNow(); });
                 const line = el('div', 'access-who-others');
                 const pickRow = el('div', 'access-who-pick'); pickRow.append(pickIt, add);
@@ -10890,6 +10937,7 @@
         const hit = svgEl('rect', { x: M.l, y: 0, width: Math.max(0, pw), height: H, fill: 'transparent' }); svg.append(hit);
         usageGeo = { x, y, W, H, M, tops, cross, ymax, pw, t0, t1 };
         svg.setAttribute('aria-label', `${USAGE_WORD[m]} per conversation, ${USAGE_SPAN[usage.span]}. The table below gives the same figures.`);
+        /* tap-ok: shows a value, acts on nothing (16-12). */
         hit.addEventListener('pointermove', usageHover); hit.addEventListener('pointerdown', usageHover);
         hit.addEventListener('pointerleave', () => { $('usage-tip').hidden = true; cross.setAttribute('visibility', 'hidden'); });
         hit.addEventListener('click', (event) => { const p = usagePick(event); if (!p) return; const L = usageGeo.tops.find((q) => q.key !== '__sys' && p.v >= q.lo[p.i] && p.v <= q.hi[p.i] && q.hi[p.i] > q.lo[p.i]); usageFocus(L ? L.key : null); });
@@ -12225,6 +12273,8 @@
     const STEP_PX = 18;                      /* one wheel notch per this much finger travel */
     let touchY = null; let carried = 0;
     const area = $('terminal');
+    /* tap-exempt (16-12): scrolled and pressed by the finger itself (its own long press, its own scroll) -- a slid finger never clicks it. */
+    area.dataset.tap = 'off';
 
     /* ---------- selecting text: what is selected is copied ---------- */
     /* As in a terminal on a desktop: text selected is text copied, with a word
@@ -12295,6 +12345,7 @@
             $('copy-text').value = text; showCopy(); focusField($('copy-text')); $('copy-text').select();
         }
     }
+    /* tap-ok: the terminal, data-tap off above (16-12). */
     area.addEventListener('touchstart', (event) => {
         clearTimeout(pressTimer);
         if (event.touches.length !== 1) return;
@@ -12326,6 +12377,7 @@
         event.preventDefault();            /* not a tap: no click, no link, no keyboard */
         void copySelection();
     };
+    /* tap-ok: the terminal, data-tap off above (16-12). */
     area.addEventListener('touchend', endPress, { passive: false });
     area.addEventListener('touchcancel', () => { clearTimeout(pressTimer); selecting = false; pressAt = null; });
     area.addEventListener('contextmenu', (event) => { if (touchScreen) event.preventDefault(); });
@@ -12351,6 +12403,7 @@
         settle = [setTimeout(look, 350), setTimeout(look, 1100)];
     });
 
+    /* tap-ok: the terminal, data-tap off above (16-12). */
     area.addEventListener('touchstart', (event) => { if (event.touches.length === 1) { touchY = event.touches[0].clientY; carried = 0; } }, { passive: true });
     area.addEventListener('touchmove', (event) => {
         if (selecting || touchY === null || event.touches.length !== 1) return;
@@ -12365,6 +12418,7 @@
         }
         event.preventDefault();
     }, { passive: false });
+    /* tap-ok: the terminal, data-tap off above (16-12). */
     area.addEventListener('touchend', () => { touchY = null; });
 
     /* ---------- files ---------- */
@@ -14314,6 +14368,7 @@
         };
         /* the bubble over words chosen in the block open: 📌 a note, ✨ a request */
         const bubble = el('div', 'fb-bubble'); bubble.hidden = true;
+        /* tap-ok: keeps the selection; acts on click (16-12). */
         const bub = (label, kind) => { const b = el('button', '', label); b.type = 'button'; b.addEventListener('pointerdown', (event) => event.preventDefault()); b.addEventListener('click', (event) => { event.stopPropagation(); const quote = bubble.dataset.quote; bubble.hidden = true; const i = on; close(); asking = { i, quote, kind }; draw(); doc.querySelector('.fb-ask-new input')?.focus(); }); bubble.append(b); };
         /* 📌 and ✨ everywhere (04-12): notes in the file (Markdown, HTML, LaTeX) or beside it (a page) */
         bub(`📌 ${uiSaid('fed-note', 'Note')}`, 'note');
@@ -14366,13 +14421,14 @@
                 const raw = x.type === 'raw';
                 const blk = el('div', `fb-blk${raw ? ' raw' : ''}${i === on ? ' on' : ''}${x.changed || x.from === null ? ' changed' : ''}${x.ai ? ' ai' : ''}`);
                 blk.dataset.i = String(i);
-                const grip = el('span', 'fb-grip', '⋮⋮'); grip.setAttribute('aria-hidden', 'true'); grip.draggable = true;
+                const grip = el('span', 'fb-grip', '⋮⋮'); grip.setAttribute('aria-hidden', 'true'); grip.draggable = true; grip.dataset.tap = 'off'; /* tap-exempt (16-12): dragged by the finger */
                 grip.addEventListener('dragstart', (event) => { close(); dragged = i; event.dataTransfer.effectAllowed = 'move'; try { event.dataTransfer.setData('text/plain', String(i)); } catch { /* old browser */ } });
                 blk.addEventListener('dragover', (event) => { if (dragged >= 0) { event.preventDefault(); blk.classList.add('drop'); } });
                 blk.addEventListener('dragleave', () => blk.classList.remove('drop'));
                 blk.addEventListener('drop', (event) => { event.preventDefault(); const from = dragged; dragged = -1; if (from >= 0 && from !== i) move(from, i); });
                 grip.addEventListener('dragend', () => { dragged = -1; });
                 /* by finger (03-12, batch 3): the grip followed with pointer events; the block under the finger marked, dropped there */
+                /* tap-ok: the grip, data-tap off where made (16-12). */
                 grip.addEventListener('pointerdown', (event) => {
                     if (event.pointerType === 'mouse') return;
                     event.preventDefault(); close(); try { grip.setPointerCapture(event.pointerId); } catch { /* followed on the grip anyway */ } let over = -1;
