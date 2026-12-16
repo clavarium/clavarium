@@ -38,6 +38,7 @@
  *   POST /api/conversations/<name>/resume        {on}: its tool takes up its last session when it starts (true), or starts fresh
  *   POST /api/conversations/<name>/terminal/repair   its terminal does not come though its machine runs: repaired
  *   POST /api/conversations/<name>/talk          {text, answers?, files?, via?}: written in its chat; files from .../talk/file; via 'voice': dictated
+ *                                                aloud: true with via 'voice': its answer is read aloud there (the tool is told)
  *   POST /api/conversations/<name>/talk/react    {to, reaction}: the owner's reaction to a message of the tool (null: taken back)
  *   POST /api/conversations/<name>/talk/pin      {to, on}: the owner pins a message of the chat (on: false unpins); 5 at most
  *   POST /api/conversations/<name>/talk/split    {messages: 500..100000} | {days: 0.5..365} | {off: true}: when its thread is
@@ -158,6 +159,8 @@
  *                                           (features.mjs, answered before this: main.mjs)
  *   GET  /api/voice                         is dictation available?
  *   POST /api/voice?lang=                   the body IS a WAV recording -> {text}; lang: the device's language
+ *   POST /api/voice/speak?part=             {text}: an answer read aloud (aloud.mjs) -> a WAV of its part `part`, header
+ *                                           x-parts: how many; the voice boxes' voice (speech.mjs); SPEAK_PER_MINUTE a person
  *   POST /api/voice/wake?lang=              the body IS the WAV of the wake word's 1.6 s (web/wake-core.js) ->
  *                                           {heard, ok, send}: the voice boxes' rule (wakecheck.mjs); send false: not sent
  *   GET  /api/dictation                     the engine chosen in Settings (never a key: a secret's name)
@@ -212,6 +215,8 @@ import { readContacts, readContact } from './contactview.mjs';
 import { WORK_TAB } from './resources.mjs';
 import { transcribe, hearBox, AUDIO_MAX } from './voice.mjs';
 import { pageVerdict, heardAgain } from './wakecheck.mjs';
+import { aloudParts, speakLimiter } from './aloud.mjs';
+import { wavOf } from './boxes.mjs';
 import { FILE_MAX } from './setup.mjs';
 import { demandeView } from './demandes.mjs';
 import { mcpAdd, mcpImport, mcpRefresh, mcpRights, mcpSeen, mcpNewTools, forgetKey } from './mcpx.mjs';
@@ -221,6 +226,8 @@ import { growOver, roomRefusal, overRoom, roomUsed } from './people.mjs';
 import { accessOverview } from './accessmap.mjs';
 
 const BODY_MAX = 16 * 1024;
+/* Read aloud: a person's parts a minute, for this server (aloud.mjs). */
+const speakAllowed = speakLimiter();
 /* A page's wake clip (POST /api/voice/wake): 1.6 s, taken up to 3 s as a box's is (boxes.mjs CLIP_MAX_BYTES), and its header. */
 const WAKE_CLIP_MAX = 44 + 16_000 * 2 * 3;
 /* A setup file travels inside the JSON of a request: room for it, escaped. */
@@ -260,7 +267,7 @@ export const ASSET_ROUTES = Object.freeze([
 ]);
 
 
-export async function handleApi(request, response, conversations, headers, resources, originOk = sameOrigin, shortcuts, voice, sharing, secrets, network, signin, mailboxes, gitReview, platform, answerer, wakeups, alerts, talk, gitAccess, gitKeeper, shelf, health, setup, repair, guide, capacity, updates, instance, certificate, team, reacting, machinesMove, serverLogs, history, events, bundles, wifi, binders, meshcentral, tethers, accounts, groups, catalogue, rooms, machineList, annotations, theOwnership = null) {
+export async function handleApi(request, response, conversations, headers, resources, originOk = sameOrigin, shortcuts, voice, sharing, secrets, network, signin, mailboxes, gitReview, platform, answerer, wakeups, alerts, talk, gitAccess, gitKeeper, shelf, health, setup, repair, guide, capacity, updates, instance, certificate, team, reacting, machinesMove, serverLogs, history, events, bundles, wifi, binders, meshcentral, tethers, accounts, groups, catalogue, rooms, machineList, annotations, theOwnership = null, speaker = null) {
     const { pathname } = new URL(request.url ?? '/', 'http://local');
     if (!pathname.startsWith('/api/')) return false;
     let send = (status, body) => {
@@ -562,10 +569,13 @@ export async function handleApi(request, response, conversations, headers, resou
                 const m = request.member;
                 /* (What it may do of each: asked of the gate, letter by letter.) */
                 const lettersOf = (name) => ['r', 'w', 'x'].filter((l) => m.may(`conversation:${name}`, l)).join('');
+                /* Its lists (16-12): those given to it that this member may read -- the conversation's Lists button. */
+                const given = binders?.givenIds?.() ?? {};
+                const listsOf = (name) => { const ids = (given[name] ?? []).filter((id) => m.may(`list:${id}`, 'r')); return ids.length ? { lists: ids.length, waiting: 0 } : null; };
                 return send(200, conversations.list().filter((c) => lettersOf(c.name)).map((c) => {
                     const rights = lettersOf(c.name);
                     /* An autonomy running in it (#515): its banner, and its Stop -- decided by the gate when tapped. */
-                    return { ...memberView({ ...c, owner: own(`conversation:${c.name}`) ?? undefined }, rights, m.email), talk: rights.includes('r') ? (talk?.brief(c.name) ?? null) : null, lease: rights.includes('r') ? (tethers?.leaseOf(c.name) ?? null) : null };
+                    return { ...memberView({ ...c, owner: own(`conversation:${c.name}`) ?? undefined }, rights, m.email), ...(listsOf(c.name) ? { lists: listsOf(c.name) } : {}), talk: rights.includes('r') ? (talk?.brief(c.name) ?? null) : null, lease: rights.includes('r') ? (tethers?.leaseOf(c.name) ?? null) : null };
                 })), true;
             }
             /* THE ACCESS PAGE (#506): who owns what, who reaches what, what is linked -- from the one component; a
@@ -865,6 +875,20 @@ export async function handleApi(request, response, conversations, headers, resou
         /* A SIGN-IN CODE (#405): answered before anything below can see this body (the journal, say). */
         const codeOf = /^\/api\/conversations\/([^/]+)\/signin-code$/.exec(pathname);
         if (codeOf && conversations.signinHelp) return send(200, await conversations.signinHelp.enterCode(decodeURIComponent(codeOf[1]), body?.code)), true;
+        /* READ ALOUD (16-12): one part of an answer, in the voice the boxes speak with; the next asked while it plays. */
+        if (request.method === 'POST' && pathname === '/api/voice/speak') {
+            if (!speaker) throw new Refusal(503, 'Nothing can speak here.');
+            const parts = aloudParts(typeof body?.text === 'string' ? body.text : '');
+            const part = Number(query.get('part') ?? 0);
+            if (!parts.length) throw new Refusal(400, 'Nothing to read aloud.');
+            if (!Number.isInteger(part) || part < 0 || part >= parts.length) throw new Refusal(400, `A part from 0 to ${parts.length - 1}.`);
+            if (!speakAllowed(identity || 'owner')) throw new Refusal(429, 'Too much read aloud this minute: wait a little.');
+            const pcm = await speaker(parts[part]);   /* 16 kHz 16-bit mono, as a box is given */
+            const wav = wavOf(Buffer.isBuffer(pcm) ? pcm : Buffer.from(pcm.buffer, pcm.byteOffset, pcm.byteLength));
+            response.writeHead(200, { ...headers, 'content-type': 'audio/wav', 'content-length': wav.length, 'x-parts': String(parts.length), 'cache-control': 'no-store' });
+            response.end(wav);
+            return true;
+        }
         /* What was done, once it was done: said in What happened (events.mjs), for those worth saying. */
         if (events) { const answer = send; send = (status, out) => { if (status < 300) { try { events.fromRequest(pathname, body, identity, out); } catch { /* never in the way */ } } answer(status, out); }; }
         if (rooms && pathname.startsWith('/api/rooms')) {
@@ -916,9 +940,13 @@ export async function handleApi(request, response, conversations, headers, resou
                handed on as the gate found it; never told who else holds a list, nor a conversation it may not read. */
             const m = request.member; const a = body?.args ?? {}; const op = String(body?.op ?? '');
             const may = (asset, letter) => m.may(asset, letter);
-            const shown = (x) => (Array.isArray(x) ? x.map(shown) : x && typeof x === 'object' ? Object.fromEntries(Object.entries(x).filter(([k]) => k !== 'grants').map(([k, v]) => [k, k === 'owners' && Array.isArray(v) ? v.filter((o) => !String(o).startsWith('conversation:') || may(o, 'r')) : shown(v)])) : x);
-            /* Its own level on a list (the store sees a person as having all of it). */
-            const level = (l) => (l && typeof l === 'object' && typeof l.id === 'string' && 'access' in l ? { ...l, access: may(`list:${l.id}`, 'w') ? 'write' : 'read' } : l);
+            /* (A list's grants never: who else holds it is not said. In their place `given`: the conversations it is given
+               to that this member may read, from which a conversation's Lists tab is drawn (16-12).) */
+            const givenShown = (g) => (g && typeof g === 'object' && !Array.isArray(g) ? Object.keys(g).filter((k) => k.startsWith('conversation:') && may(k, 'r')).map((k) => k.slice(13)) : []);
+            const shown = (x) => (Array.isArray(x) ? x.map(shown) : x && typeof x === 'object' ? Object.fromEntries(Object.entries(x).flatMap(([k, v]) => (k === 'grants' ? [['given', givenShown(v)]] : [[k, k === 'owners' && Array.isArray(v) ? v.filter((o) => !String(o).startsWith('conversation:') || may(o, 'r')) : shown(v)]]))) : x);
+            /* Its own level on a list (the store sees a person as having all of it) -- and, writing in it, it approves its
+               cards as their owner does (the owner's word, 16-12): Binder's page shows the tick by `canApprove`. */
+            const level = (l) => { if (!(l && typeof l === 'object' && typeof l.id === 'string' && 'access' in l)) return l; const w = may(`list:${l.id}`, 'w'); return { ...l, access: w ? 'write' : 'read', canApprove: w }; };
             /* (Its text too: a conversation it may not read is not named there.) */
             const hide = (text) => (typeof text === 'string' ? text.replace(/conversation:([a-z][a-z0-9-]{0,31})/g, (whole) => (may(whole, 'r') ? whole : 'conversation:…')) : text);
             /* Its lists: their text made again from what it may see (the keeper's own names every list, as a person's). */
@@ -1313,7 +1341,7 @@ export async function handleApi(request, response, conversations, headers, resou
             /* A sign-in code pasted in the chat while its sign-in waits: typed into its tool, never in the thread (#405). */
             if (conversations.signinHelp?.codeInChat(conversation, body.text, body.files)) return send(201, { ...(await conversations.signinHelp.enterCode(conversation, body.text)), told: 'signin' }), true;
             /* What the chat may add to an answer: the choices ticked, the answers of a group, the zone of a picture it is about (Parley checks each). */
-            return send(201, await talk.say(conversation, body.text, body.answers, body.files, body.via, { picked: body.picked, replies: body.replies, about: body.about, quick: body.quick === true })), true;
+            return send(201, await talk.say(conversation, body.text, body.answers, body.files, body.via, { picked: body.picked, replies: body.replies, about: body.about, quick: body.quick === true, aloud: body.aloud === true })), true;
         }
         const docketed = /^\/api\/conversations\/([^/]+)\/docket(\/cancel)?$/.exec(pathname);
         if (docketed && wakeups) {

@@ -13,6 +13,7 @@
  *        1. an administrator: yes, always -- looked at first, so that nothing here can ever lock one out;
  *        2. its owner: yes, every letter its type takes;
  *        3. else the union of the person's own line and its groups' lines (not the first that matches);
+ *           a LIST also through each conversation it is given to: the person's letters there, as far as given (16-12);
  *        4. else no. Unknown type, a thing that does not exist, a malformed person or letter, a damaged
  *           registry: no (an administrator still has everything).
  * RIGHTS ONLY ADD: there is no deny line. Taking access away is taking a line away, or a person out of a group.
@@ -236,9 +237,23 @@ export class Ownership {
             const own = this.#grants?.rightsOf(`person:${e}`, asset) ?? '';
             return [...spec.letters].filter((r) => own.includes(r)).join('');
         }
-        /* 3. The union of its own line and its groups' lines. 4. Else nothing. */
-        const got = this.subjectsOf(e).map((s) => this.#grants?.rightsOf(s, asset) ?? '').join('');
+        /* 3. The union of its own line and its groups' lines -- and, for a LIST, what it has through a conversation the
+           list is given to (16-12, the owner's rule): its letters on that conversation, as far as the list was given
+           there (read gives read, write gives write; never more than the conversation itself has). 4. Else nothing. */
+        let got = this.subjectsOf(e).map((s) => this.#grants?.rightsOf(s, asset) ?? '').join('');
+        if (type === 'list') got += this.#throughConversations(e, asset);
         return [...spec.letters].filter((r) => got.includes(r)).join('');
+    }
+    /* A list's letters a person has through the conversations it is given to: each conversation's line on the list,
+       kept to the letters the person has on that conversation. */
+    #throughConversations(email, asset) {
+        let got = '';
+        for (const g of this.#grants?.on?.(asset) ?? []) {
+            if (!g.subject.startsWith('conversation:')) continue;
+            const via = this.rightsOf(email, g.subject);
+            got += [...g.rights].filter((r) => via.includes(r)).join('');
+        }
+        return got;
     }
     /* THE ONE DECISION. Default: no. */
     may(email, asset, letter) {

@@ -57,6 +57,8 @@ export const MEMBER_ROUTES = Object.freeze([
     ['POST', /^\/api\/voice$/, (h, b, ctx) => dictating(ctx)],
     /* Its wake word's clip heard again (POST /api/voice/wake, 16-12): as a phrase, for that conversation or room. */
     ['POST', /^\/api\/voice\/wake$/, (h, b, ctx) => dictating(ctx)],
+    /* An answer read aloud (POST /api/voice/speak, 16-12): as dictation, for the conversation or room it is read in. */
+    ['POST', /^\/api\/voice\/speak$/, (h, b, ctx) => dictating(ctx)],
     /* A conversation: its chat read (r), written in (w); its health read. */
     ['GET', new RegExp(`^/api/conversations/${NAME}/talk$`), (h) => [{ asset: conv(h[1]), letter: 'r' }]],
     ['GET', new RegExp(`^/api/conversations/${NAME}/talk/search$`), (h) => [{ asset: conv(h[1]), letter: 'r' }]],

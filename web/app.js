@@ -2641,6 +2641,23 @@
         if (b === $('mic')) { void parleyUi().then(({ endOf }) => (endOf ? dictateTerminal({ ...ends, endOf }) : dictateTerminal(null))).catch(() => b.click()); return true; }
         b.click(); return true;
     }
+    /* READ ANSWERS ALOUD (16-12): ONE setting of this device, in two places as the wake word -- Settings > This device
+       > Voice (#read-aloud) and the chat's dictation menu (Parley's `readAloud`) -- both through setReadAloud(). On, a
+       message dictated here goes with `aloud` (its tool answers for the ear) and its answer is read (Parley). */
+    const READ_ALOUD = 'clavarium-read-aloud';
+    const readAloudOn = () => { try { return localStorage.getItem(READ_ALOUD) === 'on'; } catch { return false; } };
+    function setReadAloud(on) {
+        try { if (on) localStorage.setItem(READ_ALOUD, 'on'); else localStorage.removeItem(READ_ALOUD); } catch { /* this page only */ }
+        paintReadAloud();
+    }
+    function paintReadAloud() {
+        const on = readAloudOn();
+        const box = document.getElementById('read-aloud');
+        if (box) box.checked = on;
+        try { if (thread) thread.readAloud = on; } catch { /* not drawn yet */ }
+        try { if (salonThread) salonThread.readAloud = on; } catch { /* not set up yet */ }
+    }
+    document.getElementById('read-aloud')?.addEventListener('change', (event) => setReadAloud(event.target.checked));
     const wakeWanted = () => { try { return localStorage.getItem(WAKE) === 'on'; } catch { return false; } };
     const wakeOn = () => voiceOn && wakeWanted();
     const shownMic = () => [...document.querySelectorAll('.parley-mic'), $('mic')].find((b) => b && !b.hidden && b.getClientRects().length > 0 && b.getAttribute('aria-pressed') !== 'true');
@@ -2650,6 +2667,7 @@
     }
     /* Both places drawn from what is kept, and the listener told. */
     function paintWake() {
+        paintReadAloud();
         const on = wakeOn();
         const box = document.getElementById('wake-on');
         const ends = wakeEndWords();
@@ -2683,6 +2701,13 @@
        given to it is counted on "Assets", and shown there. */
     let assetsShown = false; let roomPick = '';
     let listsShown = false; let listsOf = ''; let listsView = null;   /* its Lists tab: below */
+    /* The conversations a list is given to: from its grants (an administrator's page), or from `given` (a member's: the
+       server says only those it may read, never who else holds the list -- 16-12). */
+    function listConversations(l) {
+        if (Array.isArray(l?.given)) return l.given.map(String);
+        return Object.keys(l?.grants ?? {}).filter((k) => k.startsWith('conversation:')).map((k) => k.slice('conversation:'.length));
+    }
+    function listGivenTo(l, name) { return listConversations(l).includes(name); }
     /* A secret near or past its expiry (secrets.mjs, WARN_DAYS): a dot on Assets, and on the
        Assets of a conversation that has it. Read with the list, at most once a minute. */
     let secretsKnown = []; let secretsReadAt = 0;
@@ -2791,7 +2816,7 @@
         const name = current; listsOf = name;
         /* The binders of the one before go at once: never shown under this one's name while its own load. */
         listsView?.destroy(); listsView = null; $('clists-binder').replaceChildren();
-        const view = await mountBinder($('clists-binder'), (l) => Boolean(l.grants?.[`conversation:${name}`]), { of: () => name, place: at, steps: listsSteps, still: () => listsOf === name && current === name });
+        const view = await mountBinder($('clists-binder'), (l) => listGivenTo(l, name), { of: () => name, place: at, steps: listsSteps, still: () => listsOf === name && current === name });
         if (listsOf === name) listsView = view;
     }
     function closeRoomLists() {
@@ -4144,7 +4169,7 @@
             /* The whole thread searched, however little of it is shown. */
             search: (q) => fetch(talkPath(name, '/search', { q })).then((r) => (r.ok ? r.json() : { matches: [], count: 0 })),
             /* `via: 'voice'`: part of it was dictated, said to the tool. */
-            send: (text, answers, files, extra) => post(talkPath(name), { text, answers, quick: true, ...(files ? { files: files.map((f) => (f.note ? { path: f.path, note: f.note } : f.path)) } : {}), ...(extra?.via === 'voice' ? { via: 'voice' } : {}),
+            send: (text, answers, files, extra) => post(talkPath(name), { text, answers, quick: true, ...(files ? { files: files.map((f) => (f.note ? { path: f.path, note: f.note } : f.path)) } : {}), ...(extra?.via === 'voice' ? { via: 'voice', ...(extra.aloud === true ? { aloud: true } : {}) } : {}),
                 /* The choices ticked, the answers of a group, the zone of a picture the answer is about. */
                 ...(extra?.picked ? { picked: extra.picked } : {}), ...(extra?.replies ? { replies: extra.replies } : {}), ...(extra?.about ? { about: extra.about } : {}) }),
             /* Formulas: Parley's own KaTeX, served here. Zones and people may point to a file of a shared folder (file:/work/...). */
@@ -4186,7 +4211,7 @@
             forget: (secretName) => post(`${API}/conversations/${encodeURIComponent(name)}/secrets/${encodeURIComponent(secretName)}/forget`, {}).then(() => { goneSecrets.add(secretName); chatSecrets[secretName] = { gone: true }; if (thread && threadOf === name) void thread.refresh(); }),
             remind: (o) => post(talkPath(name, '/remind'), o?.urgent ? { urgent: true } : {}),
             /* The helpers of the terminal, in the chat: this page's voice, the owner's ready answers, the keyboard rule of this device. */
-            voice: chatVoice(), autoSend: chatAuto, autoSendMs: chatAutoMs, onAutoSendMs: keepAutoMs, wake: wakeOn(), onWake: setWake, wakeEnd: wakeEndWords(),
+            voice: chatVoice(), autoSend: chatAuto, autoSendMs: chatAutoMs, onAutoSendMs: keepAutoMs, wake: wakeOn(), onWake: setWake, wakeEnd: wakeEndWords(), readAloud: readAloudOn(), onReadAloud: setReadAloud,
             onAutoSend: (on) => { chatAuto = on; try { localStorage.setItem('clavarium-chat-auto', on ? '1' : '0'); } catch { /* as above */ } },
             touch: touchScreen,
         });
@@ -4211,7 +4236,7 @@
         if (chosen === '-') return null;
         const lists = await binderCall('lists', {});
         if (!lists.ok || !Array.isArray(lists.data)) return undefined;
-        const given = lists.data.filter((l) => !l.archived && l.grants?.[`conversation:${name}`]);
+        const given = lists.data.filter((l) => !l.archived && listGivenTo(l, name));
         return (chosen && given.find((l) => l.id === chosen)) || given.find((l) => l.template === TASKS_TEMPLATE) || null;
     }
     /* A card's description, as the panel shows it: plain words, no Markdown signs. */
@@ -4467,7 +4492,7 @@
         const row = $('tasks-binder-row'); const pick = $('tasks-binder');
         if (!here) { row.hidden = true; return; }
         const lists = await binderCall('lists', {});
-        const given = lists.ok && Array.isArray(lists.data) ? lists.data.filter((l) => !l.archived && l.grants?.[`conversation:${here.name}`]) : [];
+        const given = lists.ok && Array.isArray(lists.data) ? lists.data.filter((l) => !l.archived && listGivenTo(l, here.name)) : [];
         row.hidden = given.length === 0;
         if (row.hidden || document.activeElement === pick) return;
         const option = (value, text) => { const o = document.createElement('option'); o.value = value; o.textContent = text; return o; };
@@ -5843,8 +5868,8 @@
             const siblings = allTargets.filter((o) => o.id !== tgt.id && tetherAccount(o.id) === acct).map((o) => connexionSub(o.kind));
             items.push({ key: `connexion:${tgt.id}`, kind: tetherCat(tgt.kind), name: tgt.title, target: tgt, siblings, live: true, right: { key: 'connexion', value: level }, sub: targetSub(tgt) });
         }
-        const givenLists = lists?.ok && Array.isArray(lists.data) ? lists.data.filter((l) => !l.archived && l.grants?.[`conversation:${name}`]) : [];
-        for (const l of givenLists) items.push({ key: `list:${l.id}`, kind: 'list', name: l.title, list: l, right: { key: 'list', value: l.grants[`conversation:${name}`] }, sub: cardsSub(l.count) });
+        const givenLists = lists?.ok && Array.isArray(lists.data) ? lists.data.filter((l) => !l.archived && listGivenTo(l, name)) : [];
+        for (const l of givenLists) items.push({ key: `list:${l.id}`, kind: 'list', name: l.title, list: l, right: { key: 'list', value: l.grants?.[`conversation:${name}`] ?? l.access }, sub: cardsSub(l.count) });
         return items;
     }
     /* What the bar's « Assets N » counts: the rows its tab lists (givenItems), from what this page last read of the live
@@ -6032,7 +6057,7 @@
     let assetsView = null; let assetsAt = null;
     const assetsSteps = binderSteps(() => assetsView, { address: () => remember() });
     /* A list given to a conversation, or taken back: a grant of Binder's. */
-    const givenTo = (l) => Object.keys(l.grants ?? {}).filter((id) => id.startsWith('conversation:'));
+    const givenTo = (l) => listConversations(l).map((n) => `conversation:${n}`);
     async function grantList(list, name, value) {
         $(asErrId()).hidden = true;
         const done = await binderCall('grant', { list, to: `conversation:${name}`, access: value === 'none' ? null : value });
@@ -7702,7 +7727,7 @@
             view: chatView, onView: (v) => { chatView = v; try { localStorage.setItem('clavarium-chat-view', v); } catch { /* as above */ } },
             math: { url: new URL('vendor/katex/katex.mjs', new URL('/', location.href)).href },
             diagram: drawDiagram, highlight: colourCode, touch: touchScreen,
-            voice: chatVoice(), autoSend: chatAuto, autoSendMs: chatAutoMs, onAutoSendMs: keepAutoMs, wake: wakeOn(), onWake: setWake, wakeEnd: wakeEndWords(), onAutoSend: (on) => { chatAuto = on; try { localStorage.setItem('clavarium-chat-auto', on ? '1' : '0'); } catch { /* as above */ } },
+            voice: chatVoice(), autoSend: chatAuto, autoSendMs: chatAutoMs, onAutoSendMs: keepAutoMs, wake: wakeOn(), onWake: setWake, wakeEnd: wakeEndWords(), readAloud: readAloudOn(), onReadAloud: setReadAloud, onAutoSend: (on) => { chatAuto = on; try { localStorage.setItem('clavarium-chat-auto', on ? '1' : '0'); } catch { /* as above */ } },
             draft: `room:${id}`,
             act: (action, line) => { tetherAct(action, () => salonThread?.refresh?.(), line?.choice); },
         });
@@ -8460,7 +8485,7 @@
             .then((r) => r.json()).catch(() => ({ ok: false, text: 'The server could not be reached.' }));
     }
     /* What a page drew from the lists, to know when they changed. */
-    function binderSig(lists) { return JSON.stringify((Array.isArray(lists) ? lists : []).map((l) => [l.id, l.title, l.archived, l.count, l.grants])); }
+    function binderSig(lists) { return JSON.stringify((Array.isArray(lists) ? lists : []).map((l) => [l.id, l.title, l.archived, l.count, l.grants, l.given])); }
     /* `of`: the conversation its cards are of (its Binders tab); else the one the list was given to. */
     /* `still()`: whether it is still wanted once its parts are read (another one asked meanwhile: not drawn). */
     async function mountBinder(holder, keep, { onLists, of, place: at = null, steps = null, still = () => true } = {}) {
@@ -8472,7 +8497,7 @@
         let first = true; let showing = null;
         const whose = () => {
             if (of) return of();
-            const given = [...new Set(shown.flatMap((l) => Object.keys(l.grants ?? {})).filter((k) => k.startsWith('conversation:')).map((k) => k.slice('conversation:'.length)))];
+            const given = [...new Set(shown.flatMap((l) => listConversations(l)))];
             return given.includes(current) ? current : given[0] ?? '';
         };
         const view = mount(holder, {
@@ -8633,7 +8658,7 @@
         list.textContent = 'Loading...';
         /* The cards of every binder this page may change, the conversation's own binder first. */
         const lists = ((await binderCall('lists', {})).data ?? []).filter((l) => !l.archived && l.access === 'write');
-        const own = (l) => Object.keys(l.grants ?? {}).includes(`conversation:${current}`);
+        const own = (l) => listGivenTo(l, current);
         lists.sort((a, b) => Number(own(b)) - Number(own(a)));
         const cards = [];
         for (const l of lists.slice(0, 12)) { const r = await binderCall('show', { list: l.id }); for (const rec of r.data?.records ?? []) cards.push({ list: l, rec }); }
@@ -15296,6 +15321,11 @@
         else installEvent = asked;
     });
 
+    /* The one conversation a person can reach, when there is exactly one in its list ('' otherwise). */
+    function onlyConversation() {
+        const shown = conversations.filter((c) => c && typeof c.name === 'string' && c.hidden !== true);
+        return shown.length === 1 ? shown[0].name : '';
+    }
     async function start() {
         void readAppName();
         view(current ? 'room' : 'list');
@@ -15326,6 +15356,14 @@
         else if (home && !MEMBER_PAGE && !current && conversations.length === 0) {
             const d = await features?.refresh().catch(() => null);
             if (d?.welcome && place === 'conversations' && !conversations.length) openDeck(false);
+        }
+        /* ONE CONVERSATION (16-12, the owner's word): a person who can reach exactly one -- a member given one, most
+           often -- lands in it, on every screen; the list stays one Back away (and its button). Only at a start on
+           the bare address, never over a place kept by this tab (a reload after going back to the list: the list's own
+           entry is marked, below, before the conversation is put over it). */
+        else if (home && !current && !location.search && place === 'conversations' && !Number.isInteger(history.state?.nav) && history.state?.oneOpened !== true && onlyConversation()) {
+            try { history.replaceState({ ...(history.state ?? {}), oneOpened: true }, '', location.pathname); } catch { /* a page that keeps no history */ }
+            select(onlyConversation(), { step: true });
         }
         /* THE DESK, the page of arrival (16-11): the bare address opens on it where the list sits beside it; on a
            phone the list stays the first screen, the desk one tap away (its title). An address that names a

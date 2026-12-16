@@ -205,6 +205,16 @@ export class Binders {
         }
         return out;
     }
+    /* The lists each conversation was given, by id: { name: [id...] } (not archived) -- a member's count of them. */
+    givenIds() {
+        const keeper = { id: 'person:keeper', kind: 'person', name: 'keeper' };
+        const out = {};
+        for (const l of this.#keeper.store.lists(keeper)) {
+            if (l.archived) continue;
+            for (const id of Object.keys(l.grants ?? {}).filter((x) => x.startsWith(AGENT))) (out[id.slice(AGENT.length)] ??= []).push(l.id);
+        }
+        return out;
+    }
     /* A COPY of a conversation (#221) is given the lists its original was given, with the same access. */
     copyGrants(from, to) {
         const keeper = { id: 'person:keeper', kind: 'person', name: 'keeper' };

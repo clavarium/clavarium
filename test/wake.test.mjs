@@ -238,3 +238,18 @@ test('the page asks the server to hear the word again, and starts nothing it can
     assert.match(app, /startMs: W\.START_MS, maxMs: W\.LONGEST_MS, check: verdict/);
     assert.match(app, /set-wake-refused/);
 });
+
+/* 16-12, READ ALOUD: the page reading an answer would hear its own voice -- the word is not listened for meanwhile. */
+test('while the page reads aloud, the wake word pauses, and listens again after', async () => {
+    assert.equal(wakeState({ on: true, visible: true, speaking: true }), 'pause');
+    let opens = 0; let closes = 0;
+    const listener = new WakeListener({ load: async () => ({ reset() {}, feed: () => [] }), open: async () => { opens++; return () => { closes++; }; } });
+    await listener.set({ on: true, visible: true });
+    assert.equal(listener.listening, true);
+    await listener.set({ speaking: true });
+    assert.equal(listener.listening, false); assert.equal(closes, 1);
+    await listener.set({ speaking: false });
+    assert.equal(listener.listening, true); assert.equal(opens, 2);
+    const voice = readFileSync(file('../web/voice.js'), 'utf8');
+    assert.match(voice, /wake\?\.set\(\{ speaking: speakingNow > 0 \}\)/, 'voice.js tells it');
+});
