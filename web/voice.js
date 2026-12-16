@@ -31,6 +31,7 @@ const dictating = (n) => { opened = Math.max(0, opened + n); wake?.set({ dictati
    usual engine (Settings' "Try it" sends them to the one in its form). */
 async function listen(on, options = {}) {
     dictating(1);
+    outContext();   /* a tap started it, most often: the answer may then be read aloud without another */
     let close;
     try { close = await listenNow(on, options); } catch (error) { dictating(-1); throw error; }
     let closed = false;
@@ -93,6 +94,12 @@ async function loadWake() {
 /* THE "I LISTEN" NOTE (the box's ding, wake-core.js): played by a context of its own, opened with the wake word's
    microphone and woken by the same tap -- a page may not start a sound by itself. Never in the way: no sound, no note. */
 let cue = null;
+/* The same context reads answers aloud (speak, below): opened by a tap -- the microphone's, the wake word's, a speaker's. */
+function outContext() {
+    try { if (!cue || cue.state === 'closed') cue = new (window.AudioContext ?? window.webkitAudioContext)(); } catch { cue = null; }
+    if (cue?.state === 'suspended') void cue.resume().catch(() => {});
+    return cue;
+}
 function ding() {
     try {
         if (!cue || cue.state === 'closed') return;
@@ -106,7 +113,7 @@ async function openWakeMic(onSamples) {
     const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: false, autoGainControl: false } });
     let context;
     try { context = new (window.AudioContext ?? window.webkitAudioContext)({ sampleRate: RATE }); } catch (error) { for (const track of stream.getTracks()) track.stop(); throw error; }
-    try { if (!cue || cue.state === 'closed') cue = new (window.AudioContext ?? window.webkitAudioContext)(); } catch { cue = null; }
+    outContext();
     /* Opened without a tap (the page loading), it may wait for one before it hears anything. */
     const wakeUp = () => {
         if (context.state === 'suspended') void context.resume().catch(() => {});
@@ -154,7 +161,46 @@ function wakeWord({ onWake, onFail }) {
     return { set: (on) => wake.set({ on }), get listening() { return wake.listening; } };
 }
 
+/* READ ALOUD (16-12): an answer in the voice the boxes speak with -- the server makes it fit for the ear and cuts it
+   in parts (server/aloud.mjs); each part is asked while the one before plays. The wake word pauses meanwhile: the
+   page would hear itself. -> { stop(), done } (Parley's voice.speak). */
+let speakingNow = 0;
+const speakingBy = (n) => { speakingNow = Math.max(0, speakingNow + n); wake?.set({ speaking: speakingNow > 0 }); };
+const SPEAK_TEXT_MAX = 8000;
+function speak(text) {
+    const control = new AbortController();
+    let source = null; let stopped = false;
+    const part = async (n) => {
+        const r = await fetch(withLanguage(`${api()}/voice/speak?part=${n}`), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: String(text ?? '').slice(0, SPEAK_TEXT_MAX) }), signal: control.signal });
+        if (!r.ok) throw new Error(((await r.json().catch(() => ({}))).error) || 'Not read aloud.');
+        return { parts: Number(r.headers.get('x-parts')) || 1, audio: await r.arrayBuffer() };
+    };
+    const play = (ctx, audio) => new Promise((resolve, reject) => {
+        ctx.decodeAudioData(audio).then((buffer) => {
+            if (stopped) { resolve(); return; }
+            source = ctx.createBufferSource(); source.buffer = buffer; source.connect(ctx.destination);
+            source.onended = () => { source = null; resolve(); };
+            source.start();
+        }, reject);
+    });
+    speakingBy(1);
+    const done = (async () => {
+        try {
+            const ctx = outContext();
+            if (!ctx) return;
+            let parts = 1; let next = part(0);
+            for (let n = 0; n < parts && !stopped; n++) {
+                const got = await next; parts = got.parts;
+                if (n + 1 < parts) { next = part(n + 1); next.catch(() => {}); }
+                await play(ctx, got.audio);
+            }
+        } catch { /* stopped, or nothing to read: it ends */ } finally { speakingBy(-1); }
+    })();
+    return { stop: () => { stopped = true; control.abort(); try { source?.stop(); } catch { /* ended */ } }, done };
+}
+
 window.clavariumVoice = {
+    speak,
     available: async () => { try { const r = await fetch(`${api()}/voice`); return r.ok && (await r.json()).available === true; } catch { return false; } },
     listen,
     /* The heights of the bars that show how loud it is (Settings' "Try it" draws them). */

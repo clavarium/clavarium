@@ -76,6 +76,8 @@ export const SETTINGS_WORDS_FR = {
     'set-ch-s-voice': 'Voix', 'set-wake': 'Détection du mot-clé', 'set-wake-hint': 'Mot-clé : « Mésange » · cet appareil seulement',
     'set-wake-end': 'Mot de fin', 'set-wake-end-default': 'envoie', 'set-wake-end-hint': 'Dites « {words} » pour envoyer',
     'set-wake-refused': 'Pas envoyé : mot d\'éveil non entendu',
+    'set-wake-read': 'Lire les réponses à voix haute', 'set-wake-read-hint': 'Message dicté · cet appareil seulement',
+    'set-voice-about': 'Mot-clé, lecture à voix haute.',
     'set-wake-no-mic': 'Micro refusé : détection du mot-clé coupée', 'set-wake-failed': 'Détection du mot-clé indisponible ici : coupée',
     /* A language per account (#515). */
     'set-lang-server': 'Comme le serveur', 'set-lang-this-device': 'Comme cet appareil', 'set-lang-mine': 'Langue de ma page', 'set-lang-mine-hint': 'Pour ce compte, sur chaque appareil',

@@ -96,7 +96,8 @@ export function pcmOfWav(wav) {
 }
 
 /* Text for the ear: what a written message holds and a voice should not read. */
-export function forSpeech(text, { callOthers = false } = {}) {
+/* `max`: its longest (a box: 1 500 characters; the page's reading cuts it itself, at a sentence, aloud.mjs). */
+export function forSpeech(text, { callOthers = false, max = 1500 } = {}) {
     const said = String(text ?? '')
         .replace(/```[\s\S]*?```/g, ' ')
         .replace(/`([^`]*)`/g, '$1')
@@ -111,7 +112,7 @@ export function forSpeech(text, { callOthers = false } = {}) {
         .replace(/(?<![\p{L}])m[eéè]s[\s-]+anges?(?![\p{L}])/giu, 'le mot d\'éveil')   /* what sounds like it: « mes anges » woke it (31-10) */
         .replace(/\s+/g, ' ')
         .trim()
-        .slice(0, 1500);
+        .slice(0, max);
     /* Nor another assistant's call: « OK Google » said in an example woke the Google Home beside it (31-10).
        Only speakTo() calls it, on purpose. */
     return callOthers ? said : said.replace(/\b(?:ok|okay|hey|dis)[\s,]+(?:google|siri|alexa)\b/giu, 'l\'appel de l\'enceinte');

@@ -74,10 +74,11 @@ export class Decision {
     }
 }
 
-/* When the page listens: the option on, the page in sight, no dictation running, none just asked for. */
-export function wakeState({ on = false, visible = false, dictating = false, woken = false } = {}) {
+/* When the page listens: the option on, the page in sight, no dictation running, none just asked for -- and the page
+   not reading aloud (16-12: it would hear its own voice; the box has a second detector for that, the page has not). */
+export function wakeState({ on = false, visible = false, dictating = false, woken = false, speaking = false } = {}) {
     if (!on) return 'off';
-    return visible && !dictating && !woken ? 'listen' : 'pause';
+    return visible && !dictating && !woken && !speaking ? 'listen' : 'pause';
 }
 
 /* Samples in [-1, 1] -> 16-bit, what the box's front end takes. */
@@ -116,14 +117,14 @@ export function detector(module, model) {
 export class WakeListener {
     constructor({ load, open, onWake = () => false, onFail = () => {} }) {
         this.load = load; this.open = open; this.onWake = onWake; this.onFail = onFail;
-        this.on = false; this.visible = false; this.dictating = false; this.woken = false;
+        this.on = false; this.visible = false; this.dictating = false; this.woken = false; this.speaking = false;
         this.engine = null; this.close = null; this.decision = new Decision();
         this.running = null; this.again = false; this.clip = new Clip();
     }
     get state() { return wakeState(this); }
     get listening() { return this.close !== null; }
     set(change = {}) {
-        for (const k of ['on', 'visible', 'dictating']) if (k in change) this[k] = Boolean(change[k]);
+        for (const k of ['on', 'visible', 'dictating', 'speaking']) if (k in change) this[k] = Boolean(change[k]);
         if (this.dictating) this.woken = false;
         return this.apply();
     }

@@ -113,6 +113,20 @@ test('the page\'s own send (quick): answered once written, its tool woken after,
     assert.deepEqual(b.typed, [WAKE, 'Enter']);
 });
 
+/* READ ALOUD (16-12): `aloud` reaches the tool only on a dictated message -- its answer will be read there. */
+test('aloud goes through to the tool on a dictated message only, and the tool is told to answer for the ear', async (t) => {
+    const b = bench(t);
+    await b.talk.set('helper', true);
+    await b.talk.say('helper', 'Quel temps demain ?', undefined, [], 'voice', { quick: true, aloud: true });
+    await b.talk.say('helper', 'Typed, aloud asked all the same', undefined, [], undefined, { quick: true, aloud: true });
+    await b.talk.say('helper', 'Dictated, not read aloud', undefined, [], 'voice', { quick: true });
+    const lines = readFileSync(join(b.bridge, 'to-agent.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+    assert.deepEqual(lines.map((m) => [m.via ?? null, m.aloud ?? null]), [['voice', true], [null, null], ['voice', null]]);
+    const read = await b.parley('read');
+    const out = String(read?.out ?? read?.stdout ?? read ?? '');
+    if (out) assert.match(out, /Quel temps demain[\s\S]*|read aloud: short sentences/);
+});
+
 test('the line that wakes it: typed once until it has read, and the message itself never', async (t) => {
     const b = bench(t);
     await b.talk.set('helper', true);

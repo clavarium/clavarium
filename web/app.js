@@ -2641,6 +2641,23 @@
         if (b === $('mic')) { void parleyUi().then(({ endOf }) => (endOf ? dictateTerminal({ ...ends, endOf }) : dictateTerminal(null))).catch(() => b.click()); return true; }
         b.click(); return true;
     }
+    /* READ ANSWERS ALOUD (16-12): ONE setting of this device, in two places as the wake word -- Settings > This device
+       > Voice (#read-aloud) and the chat's dictation menu (Parley's `readAloud`) -- both through setReadAloud(). On, a
+       message dictated here goes with `aloud` (its tool answers for the ear) and its answer is read (Parley). */
+    const READ_ALOUD = 'clavarium-read-aloud';
+    const readAloudOn = () => { try { return localStorage.getItem(READ_ALOUD) === 'on'; } catch { return false; } };
+    function setReadAloud(on) {
+        try { if (on) localStorage.setItem(READ_ALOUD, 'on'); else localStorage.removeItem(READ_ALOUD); } catch { /* this page only */ }
+        paintReadAloud();
+    }
+    function paintReadAloud() {
+        const on = readAloudOn();
+        const box = document.getElementById('read-aloud');
+        if (box) box.checked = on;
+        try { if (thread) thread.readAloud = on; } catch { /* not drawn yet */ }
+        try { if (salonThread) salonThread.readAloud = on; } catch { /* not set up yet */ }
+    }
+    document.getElementById('read-aloud')?.addEventListener('change', (event) => setReadAloud(event.target.checked));
     const wakeWanted = () => { try { return localStorage.getItem(WAKE) === 'on'; } catch { return false; } };
     const wakeOn = () => voiceOn && wakeWanted();
     const shownMic = () => [...document.querySelectorAll('.parley-mic'), $('mic')].find((b) => b && !b.hidden && b.getClientRects().length > 0 && b.getAttribute('aria-pressed') !== 'true');
@@ -2650,6 +2667,7 @@
     }
     /* Both places drawn from what is kept, and the listener told. */
     function paintWake() {
+        paintReadAloud();
         const on = wakeOn();
         const box = document.getElementById('wake-on');
         const ends = wakeEndWords();
@@ -4144,7 +4162,7 @@
             /* The whole thread searched, however little of it is shown. */
             search: (q) => fetch(talkPath(name, '/search', { q })).then((r) => (r.ok ? r.json() : { matches: [], count: 0 })),
             /* `via: 'voice'`: part of it was dictated, said to the tool. */
-            send: (text, answers, files, extra) => post(talkPath(name), { text, answers, quick: true, ...(files ? { files: files.map((f) => (f.note ? { path: f.path, note: f.note } : f.path)) } : {}), ...(extra?.via === 'voice' ? { via: 'voice' } : {}),
+            send: (text, answers, files, extra) => post(talkPath(name), { text, answers, quick: true, ...(files ? { files: files.map((f) => (f.note ? { path: f.path, note: f.note } : f.path)) } : {}), ...(extra?.via === 'voice' ? { via: 'voice', ...(extra.aloud === true ? { aloud: true } : {}) } : {}),
                 /* The choices ticked, the answers of a group, the zone of a picture the answer is about. */
                 ...(extra?.picked ? { picked: extra.picked } : {}), ...(extra?.replies ? { replies: extra.replies } : {}), ...(extra?.about ? { about: extra.about } : {}) }),
             /* Formulas: Parley's own KaTeX, served here. Zones and people may point to a file of a shared folder (file:/work/...). */
@@ -4186,7 +4204,7 @@
             forget: (secretName) => post(`${API}/conversations/${encodeURIComponent(name)}/secrets/${encodeURIComponent(secretName)}/forget`, {}).then(() => { goneSecrets.add(secretName); chatSecrets[secretName] = { gone: true }; if (thread && threadOf === name) void thread.refresh(); }),
             remind: (o) => post(talkPath(name, '/remind'), o?.urgent ? { urgent: true } : {}),
             /* The helpers of the terminal, in the chat: this page's voice, the owner's ready answers, the keyboard rule of this device. */
-            voice: chatVoice(), autoSend: chatAuto, autoSendMs: chatAutoMs, onAutoSendMs: keepAutoMs, wake: wakeOn(), onWake: setWake, wakeEnd: wakeEndWords(),
+            voice: chatVoice(), autoSend: chatAuto, autoSendMs: chatAutoMs, onAutoSendMs: keepAutoMs, wake: wakeOn(), onWake: setWake, wakeEnd: wakeEndWords(), readAloud: readAloudOn(), onReadAloud: setReadAloud,
             onAutoSend: (on) => { chatAuto = on; try { localStorage.setItem('clavarium-chat-auto', on ? '1' : '0'); } catch { /* as above */ } },
             touch: touchScreen,
         });
@@ -7702,7 +7720,7 @@
             view: chatView, onView: (v) => { chatView = v; try { localStorage.setItem('clavarium-chat-view', v); } catch { /* as above */ } },
             math: { url: new URL('vendor/katex/katex.mjs', new URL('/', location.href)).href },
             diagram: drawDiagram, highlight: colourCode, touch: touchScreen,
-            voice: chatVoice(), autoSend: chatAuto, autoSendMs: chatAutoMs, onAutoSendMs: keepAutoMs, wake: wakeOn(), onWake: setWake, wakeEnd: wakeEndWords(), onAutoSend: (on) => { chatAuto = on; try { localStorage.setItem('clavarium-chat-auto', on ? '1' : '0'); } catch { /* as above */ } },
+            voice: chatVoice(), autoSend: chatAuto, autoSendMs: chatAutoMs, onAutoSendMs: keepAutoMs, wake: wakeOn(), onWake: setWake, wakeEnd: wakeEndWords(), readAloud: readAloudOn(), onReadAloud: setReadAloud, onAutoSend: (on) => { chatAuto = on; try { localStorage.setItem('clavarium-chat-auto', on ? '1' : '0'); } catch { /* as above */ } },
             draft: `room:${id}`,
             act: (action, line) => { tetherAct(action, () => salonThread?.refresh?.(), line?.choice); },
         });
