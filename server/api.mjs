@@ -701,13 +701,17 @@ export async function handleApi(request, response, conversations, headers, resou
                 /* The access's own asset, as the list above names it (a voice box: box:<id>, not access:<id>). */
                 const decides = (q) => { const agent = String(q?.agent?.id ?? ''); const t = q?.target?.id ? byId.get(q.target.id) : undefined; const a = t ? assetOf(t) : q?.target?.id ? (ownership?.assetOf('access', q.target.id) ?? '') : '';
                     return (agent.startsWith('conversation:') && m.may(agent, 'own')) || (Boolean(a) && m.may(a, 'own')); };
-                const approvals = (Array.isArray(data.approvals) ? data.approvals : []).filter(decides).map((q) => { try { return { ...q, view: demandeView(q) }; } catch { return q; } });
+                /* Its conversation named on the card only when the member reads it. */
+                const convOf = (q) => { const a = String(q?.agent?.id ?? ''); if (!a.startsWith('conversation:') || !m.mayRead(a)) return ''; const c = conversations.list().find((x) => x.name === a.slice(13)); return c?.title || c?.name || ''; };
+                const approvals = (Array.isArray(data.approvals) ? data.approvals : []).filter(decides).map((q) => { try { return { ...q, view: demandeView(q, { conv: convOf(q) }) }; } catch { return q; } });
                 return send(200, { given, changes: 0, targets, approvals }), true;
             }
             if (pathname === '/api/tether' && tethers) {
                 const r = await tethers.act('state', { agent: query.get('agent') ?? undefined }, '');
                 const data = r.data ?? {};
-                const approvals = Array.isArray(data.approvals) ? data.approvals.map((q) => { try { return { ...q, view: demandeView(q) }; } catch { return q; } }) : data.approvals;
+                /* An administrator sees every conversation: the card names the one that asks. */
+                const convOf = (q) => { const a = String(q?.agent?.id ?? ''); if (!a.startsWith('conversation:')) return ''; const c = conversations.list().find((x) => x.name === a.slice(13)); return c?.title || c?.name || ''; };
+                const approvals = Array.isArray(data.approvals) ? data.approvals.map((q) => { try { return { ...q, view: demandeView(q, { conv: convOf(q) }) }; } catch { return q; } }) : data.approvals;
                 /* Each paired browser: connected or not, and the tabs its person granted (browsers.mjs). Never a token. */
                 const browsersNow = tethers.browsers ? { browsers: tethers.browsers.all(), browsersWaiting: tethers.browsers.waiting() } : {};
                 /* Each MCP server's kept sign-in client, as the page shows it: its id, a secret kept or not -- never the secret. */

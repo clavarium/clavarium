@@ -152,6 +152,8 @@ import { binderTargets, gate } from './access.mjs';
 import { isConversationName } from './names.mjs';
 import { masked, lookOf } from './rooms.mjs';
 import { PROFILE_MAX_S } from './profile.mjs';
+import { SOURCE_RULE, TIME_RULE } from 'clavarium-binder/server';
+import { noSource, noDates, isMatrix } from 'clavarium-binder/host';
 
 export const KEY_PREFIX = 'clv_';
 export const DEFAULT_DAYS = 90;
@@ -724,9 +726,17 @@ export const BINDER_RECORDS_TOOL = tool('clavarium_binder_records', 'Records of 
     { binder: BINDER_ARG, state: { type: 'string' }, archived: { type: 'boolean' } }, ['binder'], false);
 export const BINDER_RECORD_TOOL = tool('clavarium_binder_record', 'Read a record',
     'One record of a binder list, with its description and its notes.', { binder: BINDER_ARG, record: RECORD_ARG }, ['binder', 'record'], false);
+/* Its sources (16-12, Binder 0.1.71-next.3): attached at once, as Binder's own add --attach / attach: []. */
+const ATTACH_ARG = { type: 'array', maxItems: 20, description: 'What the card comes from, attached at once: "REF" or "REF | title" (a mail\'s ref as Tether gives it, mail:TARGET/MESSAGE-ID; event:ID; a file path; a link), or {kind, ref, title}.',
+    items: { anyOf: [{ type: 'string', minLength: 1, maxLength: 600 }, { type: 'object', properties: { kind: { type: 'string' }, ref: { type: 'string' }, title: { type: 'string' } }, required: ['ref'] }] } };
 export const BINDER_ADD_TOOL = tool('clavarium_binder_add', 'Add a record',
-    'Add a record to a binder list, signed with this key\'s name: a title, and a description, a state (not past a gate), fields, a due date. The list must have been given to this key to write.',
-    { binder: BINDER_ARG, title: { type: 'string', minLength: 1, maxLength: 200 }, description: { type: 'string' }, state: { type: 'string' }, fields: FIELDS_ARG, due: DUE_ARG }, ['binder', 'title'], true);
+    `Add a record to a binder list, signed with this key's name: a title, and a description, a state (not past a gate), fields, a due date. The list must have been given to this key to write. ${SOURCE_RULE.replace('(add --attach REF, or attach)', '(attach: [])').replace(/--attach /g, 'attach: ')} ${TIME_RULE.replace(/--urgency-from/g, 'urgencyFrom:').replace(/--(start|due|course|repeat)\b/g, '$1:')}`,
+    { binder: BINDER_ARG, title: { type: 'string', minLength: 1, maxLength: 200 }, description: { type: 'string' }, state: { type: 'string' }, fields: FIELDS_ARG, due: DUE_ARG, attach: ATTACH_ARG,
+        /* A matrix card in time (16-12, Binder 0.1.71-next.4): passed through as Binder's own add takes them. */
+        start: { type: 'string', description: 'The day work can begin (2027-05-12): before it, a matrix does not show it.' },
+        urgencyFrom: { type: 'string', description: 'Automatic urgency: it rises on its own from this date (2026-12-01) to the due date (needs a due date).' },
+        course: { description: 'In a matrix: urgency and importance planned at 2 to 4 dates: "2026-12-01 40 60 linear; due-3 90 80 ease-in"; or an array of {at, u, i, ease}.', anyOf: [{ type: 'string', maxLength: 600 }, { type: 'array', maxItems: 4, items: { type: 'object' } }] },
+        repeat: { type: ['string', 'integer'], description: 'Recurrent (it never closes): "on" or a number of days (7, 14).' } }, ['binder', 'title'], true);
 export const BINDER_EDIT_TOOL = tool('clavarium_binder_edit', 'Change a record',
     'Change a record\'s title, description, fields or due date. The list must have been given to this key to write.',
     { binder: BINDER_ARG, record: RECORD_ARG, title: { type: 'string', minLength: 1, maxLength: 200 }, description: { type: ['string', 'null'] }, fields: FIELDS_ARG, due: DUE_ARG }, ['binder', 'record'], true);
@@ -1018,10 +1028,20 @@ export async function handleExternal(request, response, { keys, status, chats = 
     const RECORD_FIELDS = ['title', 'description', 'fields', 'due'];
     const recordAdding = (id, list, body) => {
         keys.mayBinder(id, list, 'write');
-        onlyFields(body, ['title', 'description', 'state', 'fields', 'due']);
-        const r = asked(id, 'add', { list, title: body.title, description: body.description, state: body.state, fields: body.fields, due: body.due });
+        onlyFields(body, ['title', 'description', 'state', 'fields', 'due', 'attach', 'start', 'urgencyFrom', 'course', 'repeat']);
+        if (body.attach !== undefined && !Array.isArray(body.attach)) throw new Refusal(400, 'attach: a list of what the card comes from.');
+        const attach = Array.isArray(body.attach) ? body.attach.slice(0, 20) : [];
+        const time = Object.fromEntries(['start', 'urgencyFrom', 'course', 'repeat'].filter((k) => body[k] !== undefined && body[k] !== null).map((k) => [k, body[k]]));
+        const r = asked(id, 'add', { list, title: body.title, description: body.description, state: body.state, fields: body.fields, due: body.due, ...time, ...(attach.length ? { attach } : {}) });
         binderSaid(id, list, `#${r.id} added`);
-        return { ok: true, record: recordRead(id, list, String(r.id)).record };
+        /* Its sources, as Binder says them; nothing attached: the nudge, while the caller still has its source at hand. */
+        const missed = Array.isArray(r.missed) ? r.missed.map((m) => String(m).slice(0, 200)) : [];
+        const d = recordIn(id, list, String(r.id), 'read');
+        const record = recordShown(d.record, d.list, true);
+        /* A matrix card with no due, start or course: a point fixed in time, said so (Binder's own nudge). */
+        const dateless = isMatrix(d.list) && !d.record.due && !d.record.start && !d.record.course;
+        const next = [dateless ? noDates(String(r.id)) : '', attach.length ? '' : noSource(String(r.id))].filter(Boolean).join('\n');
+        return { ok: true, record, ...(r.sources ? { attached: Number(r.sources) || 0 } : {}), ...(missed.length ? { notAttached: missed } : {}), ...(next ? { next } : {}) };
     };
     const recordEditing = (id, list, record, body) => {
         recordIn(id, list, record, 'write');

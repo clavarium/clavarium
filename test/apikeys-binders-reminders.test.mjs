@@ -302,3 +302,50 @@ test('the three limits hold with binders and reminders: no secret, no key or acc
     assert.equal(keys.list().length, 1, 'no key made');
     assert.deepEqual(held(), before, 'no right changed, its own nor any');
 });
+
+/* A CARD BORN OF A MAIL, A FILE OR AN EVENT CARRIES IT; A MATRIX CARD IN TIME (16-12, Binder 0.1.71-next.4):
+   clavarium_binder_add says both rules, takes attach: [] and the time options, passes them to Binder's keeper as its
+   own add does, and ends with Binder's nudges -- nothing attached; a matrix card with no due, start or course. */
+test('clavarium_binder_add: its sources attached at once (attach: []), its time on a matrix; the rules said; the nudges when missing', async (t) => {
+    const { keys, binders, tasks, owner, mcp } = home(t);
+    const { BINDER_ADD_TOOL } = await import('../server/apikeys.mjs');
+    const { SOURCE_RULE, TIME_RULE } = await import('clavarium-binder/server');
+    assert.match(BINDER_ADD_TOOL.description, /A card born of a mail, a file or an event carries it: attach it when you make the card \(attach: \[\]\)/);
+    assert.ok(!BINDER_ADD_TOOL.description.includes('--'), 'said as this tool\'s fields, not the command\'s options');
+    assert.ok(SOURCE_RULE && TIME_RULE && BINDER_ADD_TOOL.description.includes('urgencyFrom: 2026-12-01'));
+    for (const k of ['attach', 'start', 'urgencyFrom', 'course', 'repeat']) assert.ok(k in BINDER_ADD_TOOL.inputSchema.properties, k);
+    const matrix = owner('create-list', { template: 'priorities', title: 'Priorities' });
+    const writer = keys.create({ label: 'Planner', binders: { [tasks.id]: 'write', [matrix.id]: 'write' } });
+    const add = async (args) => { const r = await mcp(writer.secret, 'clavarium_binder_add', args); return r.body.result?.structuredContent ?? r.body; };
+    const attachedTo = (id) => binders.act('get', { id }, 'owner@example.com').data.record.attached;
+
+    /* Its sources: a string "REF | title", an object; attached at once, no nudge. */
+    const sourced = await add({ binder: tasks.id, title: 'Quote from Ann', attach: ['https://example.com/quote | Quote · Ann', { kind: 'file', ref: '/work/quotes/quote-ann.pdf', title: 'Quote PDF' }] });
+    assert.equal(sourced.ok, true, JSON.stringify(sourced));
+    assert.equal(sourced.attached, 2);
+    assert.equal(sourced.next, undefined, 'nothing to nudge');
+    assert.deepEqual(attachedTo(sourced.record.id).map((a) => a.title), ['Quote · Ann', 'Quote PDF']);
+    /* Nothing attached: Binder's own line, with its id. */
+    const bare = await add({ binder: tasks.id, title: 'Call the plumber' });
+    assert.match(bare.next, new RegExp(`^No source attached: .*binder attach ${bare.record.id} mail`));
+    /* A mail not given by its ref: refused, nothing added. */
+    const before = binders.act('show', { list: tasks.id }, 'owner@example.com').data.records.length;
+    const bad = await mcp(writer.secret, 'clavarium_binder_add', { binder: tasks.id, title: 'Bad', attach: [{ kind: 'mail', ref: 'Quote from Ann' }] });
+    assert.equal(bad.body.result?.isError ?? Boolean(bad.body.error), true);
+    assert.equal(binders.act('show', { list: tasks.id }, 'owner@example.com').data.records.length, before, 'nothing was added');
+    assert.equal((await mcp(writer.secret, 'clavarium_binder_add', { binder: tasks.id, title: 'x', attach: 'one' })).body.result?.isError ?? true, true, 'attach is a list');
+
+    /* A matrix: no due, start or course -- said; with its time -- kept on the card, not said. */
+    const fixed = await add({ binder: matrix.id, title: 'Standing priority', fields: { urgence: 40, importance: 70 }, attach: ['https://example.com/a'] });
+    assert.match(fixed.next, /^Fixed point with no dates/);
+    const timed = await add({ binder: matrix.id, title: 'Tax return', due: '2027-05-20', urgencyFrom: '2027-05-01', start: '2027-04-15', attach: ['https://example.com/tax'] });
+    assert.equal(timed.ok, true, JSON.stringify(timed));
+    assert.equal(timed.next, undefined);
+    const rec = binders.act('get', { id: timed.record.id }, 'owner@example.com').data.record;
+    assert.deepEqual([rec.start, rec.urgencyFrom], ['2027-04-15', '2027-05-01']);
+    const course = await add({ binder: matrix.id, title: 'Planned', course: '2027-01-10 40 60 linear; 2027-01-20 90 80 ease-in', repeat: 7, attach: ['https://example.com/p'] });
+    assert.equal(course.ok, true, JSON.stringify(course));
+    assert.ok(binders.act('get', { id: course.record.id }, 'owner@example.com').data.record.course);
+    /* Not on a matrix: no time nudge. */
+    assert.ok(!String(bare.next).includes('Fixed point'));
+});

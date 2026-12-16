@@ -32,7 +32,7 @@ test('a mail sent outside: its sentence, its recipients marked, its text; irreve
     assert.equal(r.quote, 'Hello,\nYes to option B.', 'the Markdown marks taken off');
     assert.equal(r.irreversible, true);
     assert.deepEqual(r.yes, { id: `allow:${id}`, label: 'Send' });
-    assert.deepEqual(r.no, { id: `deny:${id}`, label: 'Refuse' });
+    assert.deepEqual(r.no, { id: `deny:${id}`, label: 'No' }, 'Parley 0.17.122: a plain No');
     assert.equal(v.hold, HOLD_S);
     assert.equal(r.why, 'you asked');
     const f = fr(v);
@@ -40,7 +40,7 @@ test('a mail sent outside: its sentence, its recipients marked, its text; irreve
     assert.equal(f.sub, 'Work mailbox · 2 lignes · 1 pièce jointe');
     assert.deepEqual(f.risk, ['Part hors de votre domaine']);
     assert.deepEqual([fact(f, 'À').chips[0].text, fact(f, 'Pièces jointes').text], ['sales@example.com', 'plan.pdf (240 Ko)']);
-    assert.deepEqual([f.yes.label, f.no.label], ['Envoyer', 'Refuser']);
+    assert.deepEqual([f.yes.label, f.no.label], ['Envoyer', 'Non']);
 });
 
 test('a mail inside the domain, or a draft: reversible', () => {
@@ -258,4 +258,10 @@ test('an event renamed, its time unchanged (or written another way): « Modifier
     }
     const moved = fr(demandeView(q({ kind: 'calendar', action: 'update', start: '2030-01-09T10:00', about })));
     assert.match(moved.title, /Déplacer/);
+});
+
+test('the conversation that asks: named on the card only when given (a caller that knows the person sees it)', () => {
+    const card = { kind: 'mail', action: 'send', to: ['a@example.com'], subject: 'Hi' };
+    assert.equal(demandeView(q(card), { conv: 'Famille' }).conv, 'Famille');
+    for (const conv of [undefined, '', '  ']) assert.equal('conv' in demandeView(q(card), conv === undefined ? undefined : { conv }), false);
 });

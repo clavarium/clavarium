@@ -6187,7 +6187,8 @@
             cardSteps ??= P.stepper({ open: (name, close) => nav.over(`demande-${name}`, () => close(), { stack: true }), closed: (step) => { if (step) nav.drop(step); } });
             for (const q of approvals) {
                 if (!q.view) continue;
-                const view = withWho && q.agent?.name ? { ...q.view, sub: [q.agent.name, ...(Array.isArray(q.view.sub) ? q.view.sub : [q.view.sub])].filter(Boolean) } : q.view;
+                /* (Its conversation's name, `conv`, goes through as it is: Parley's card says it; not again in its sub.) */
+                const view = withWho && q.agent?.name && !q.view.conv ? { ...q.view, sub: [q.agent.name, ...(Array.isArray(q.view.sub) ? q.view.sub : [q.view.sub])].filter(Boolean) } : q.view;
                 /* The mail it answers (its `re`): opened in the mail viewer, Reply writing in the chat of the conversation that asks. */
                 const schemes = { mail: { icon: 'mail', open: (ref, label) => { void openMailRef(ref, { label, of: String(q.agent?.id ?? '').startsWith('conversation:') ? q.agent.id.slice('conversation:'.length) : current }); } } };
                 box.append(P.requestCard(view, { act, words, steps: cardSteps, host: document.body, schemes }));

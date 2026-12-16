@@ -125,7 +125,9 @@ function leaseView(q, c) {
     };
 }
 
-export function demandeView(q) {
+/* `conv` (16-12, Parley 0.17.122: « L'IA de « {conv} » demande votre autorisation »): the asking conversation's name
+   as shown -- given only by a caller that knows the person sees that conversation; else none. */
+export function demandeView(q, { conv = '' } = {}) {
     if (q?.card?.kind === 'lease') return leaseView(q, q.card);
     const c = q?.card ?? {}; const about = c.about ?? {};
     const kind = KINDS.has(c.kind) ? c.kind : 'other';
@@ -272,5 +274,6 @@ export function demandeView(q) {
         /* "Always allow ...": behind "⋯", as before. */
         ...(q?.rule ? { others: [{ id: `always:${id}`, label: q.rule.value ? w('req-always', { what: String(q.rule.value) }) : w('req-always-this') }] } : {}),
         hold: HOLD_S,
+        ...(typeof conv === 'string' && conv.trim() ? { conv: conv.trim() } : {}),
     };
 }
