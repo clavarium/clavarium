@@ -27,7 +27,7 @@ function bench(t, { room, usage, conversations = [{ name: 'alpha', memoryMb: 204
 
 test('only lines of the expected shape are read: numbers, our machines, known places', () => {
     const room = readRoom(['place machines 7 100 40', 'place elsewhere 7 1 1', 'place data x 1 1', 'memory 8192 4096', 'memory -1 2', 'machine clv-a 512', 'machine evil 1', 'machine clv-a 9', 'machine clvshelf-20261014-120000 300', 'cpu 1000 400 4', 'cpu x 1 1', 'machinecpu clv-a 120', 'machinecpu evil 5', 'machineage clv-a 3600', 'machineage evil 5', 'machineage clv-a x', 'junk'].join('\n'));
-    assert.deepEqual(room, { places: [{ what: 'machines', device: 7, sizeMb: 100, freeMb: 40 }], memory: { totalMb: 8192, availableMb: 4096 }, machines: [{ vm: 'clv-a', rssMb: 512 }, { vm: 'clvshelf-20261014-120000', rssMb: 300 }], cpu: { ticks: 1000, idle: 400, cores: 4 }, machineCpu: { 'clv-a': 120 }, machineAge: { 'clv-a': 3600 } });
+    assert.deepEqual(room, { places: [{ what: 'machines', device: 7, sizeMb: 100, freeMb: 40 }], memory: { totalMb: 8192, availableMb: 4096 }, machines: [{ vm: 'clv-a', rssMb: 512 }, { vm: 'clvshelf-20261014-120000', rssMb: 300 }], cpu: { ticks: 1000, idle: 400, cores: 4 }, machineCpu: { 'clv-a': 120 }, machineAge: { 'clv-a': 3600 }, swap: null, swapIo: null, psi: null, machineSwap: {} });
     assert.deepEqual(readUsage('used data 5\nused machine clv-a 7\nused machine ../x 1\nused nonsense 3\nused images 1e9'), { data: 5, machines: { a: 7 } });
 });
 
@@ -241,4 +241,37 @@ test('memory short, as its owner chose: forced off (the default), put to sleep (
     assert.match(a.alerts[0].body, /beta takes the most: nothing was done, as you chose\.$/);
     assert.throws(() => a.capacity.setPressureWay('nuke'), /forced off \(force\), put to sleep \(sleep\), or only said \(alert\)/);
     assert.equal(a.capacity.pressureWay(), 'alert', 'kept');
+});
+
+test('17-12: the server\'s swap, its rate, memory pressure and each machine\'s swapped memory (Diagnostics)', async (t) => {
+    const lines = (pin, pout, extra = []) => ['memory 16384 2048', 'swap 4096 1024', `swapio ${pin} ${pout} 4096`, 'psi 285 31 104 0', 'machine clv-alpha 3180', 'machineswap clv-alpha 412', 'machine clv-gone 700', 'machineswap evil 5', ...extra].join('\n');
+    const read = readRoom(lines(10, 20, ['swap x 1', 'swapio 1 2 0', 'psi 1 2 3', 'machineswap clv-alpha x']));
+    assert.deepEqual(read.swap, { totalMb: 4096, freeMb: 1024 });
+    assert.deepEqual(read.swapIo, { pagesIn: 10, pagesOut: 20, pageBytes: 4096 });
+    assert.deepEqual(read.psi, { someAvg10: 2.85, someAvg60: 0.31, fullAvg10: 1.04, fullAvg60: 0 });
+    assert.deepEqual(read.machineSwap, { 'clv-alpha': 412 }, 'only our machines, only numbers');
+    const old = readRoom('memory 16384 2048\nmachine clv-alpha 3180');
+    assert.equal(old.swap, null, 'a host program from before: nothing said, nothing made up');
+
+    const b = bench(t, { room: lines(1000, 2000) });
+    const first = await b.capacity.memoryPressure();
+    assert.equal(first.known, true);
+    assert.deepEqual(first.swap, { totalMb: 4096, freeMb: 1024, usedMb: 3072 });
+    assert.equal(first.swapRate, null, 'a rate needs two looks');
+    assert.deepEqual(first.psi, { someAvg10: 2.85, someAvg60: 0.31, fullAvg10: 1.04, fullAvg60: 0 });
+    assert.deepEqual(first.memory, { totalMb: 16384, availableMb: 2048 });
+    assert.deepEqual(first.machines, [
+        { vm: 'clv-alpha', conversation: 'alpha', shelf: false, rssMb: 3180, swapMb: 412, givenMb: 2048 },
+        { vm: 'clv-gone', conversation: null, shelf: false, rssMb: 700, swapMb: null, givenMb: null },
+    ]);
+    /* Ten seconds later, 2 560 pages (10 MB) in and 256 out: 1 024 and 102.4 KB a second. */
+    b.world.clock += 10_000; b.world.room = lines(3560, 2256);
+    const second = await b.capacity.memoryPressure();
+    assert.deepEqual(second.swapRate, { inKbPerS: 1024, outKbPerS: 102.4, overS: 10 });
+    /* Counters gone back (a restart): no rate rather than a negative one. */
+    b.world.clock += 10_000; b.world.room = lines(5, 5);
+    assert.equal((await b.capacity.memoryPressure()).swapRate, null);
+    const none = bench(t, { room: null });
+    none.world.room = null;
+    assert.deepEqual(await none.capacity.memoryPressure(), { known: false }, 'not read: said so');
 });

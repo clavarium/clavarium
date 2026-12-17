@@ -1728,6 +1728,8 @@ select.pill { appearance: auto; }
 .curve-base { stroke: var(--line); stroke-width: 1; vector-effect: non-scaling-stroke; }
 .curve-reserve { stroke: var(--ink2); stroke-width: 1; stroke-dasharray: 3 3; vector-effect: non-scaling-stroke; }
 .curve-cross { stroke: var(--ink2); stroke-width: 1; vector-effect: non-scaling-stroke; }
+/* A machine's memory taken from its process here, not seen inside: estimated (17-12). */
+.curve-line.curve-est { stroke-dasharray: 4 3; stroke-linecap: butt; opacity: .8; }
 .curve-mark { fill: var(--danger); stroke: var(--bg); stroke-width: 2; }
 .curve-tip { position: absolute; top: 0; right: 0; padding: 1px 6px; border-radius: 4px; background: var(--panel); border: 1px solid var(--line); font-size: .75rem; color: var(--ink); font-variant-numeric: tabular-nums; pointer-events: none; }
 .curve-foot { display: flex; justify-content: space-between; font-size: .6875rem; color: var(--ink2); margin-top: 2px; }
@@ -2054,6 +2056,7 @@ details.more[open] > summary { margin-bottom: 4px; }
 .tile-bar > u { position: absolute; top: 0; bottom: 0; right: 0; background: repeating-linear-gradient(135deg, var(--ink2) 0 2px, transparent 2px 4px); opacity: .55; }
 .tile-spark { display: block; width: 100%; height: 22px; }
 .tile-spark path { fill: none; stroke: var(--brass); stroke-width: 1.5; }
+.tile-spark path.tile-spark-est { stroke-dasharray: 3 2; opacity: .8; }
 .tile-sub { color: var(--ink2); font-size: .75rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .hand-facts { display: flex; flex-wrap: wrap; gap: 6px; }
 .hand-chip { display: inline-flex; align-items: center; gap: 6px; font-size: .75rem; font-weight: 400; padding: 2px 9px; min-height: 24px; border-radius: 999px; border: 1px solid var(--line); background: none; color: var(--ink2); white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }

@@ -132,12 +132,14 @@ test('the status says the state and never what a conversation says: no message, 
         { name: 'delta', title: 'Delta', tool: 'shell', toolLabel: 'Shell', phase: 'ready' },
     ] };
     const talk = { brief: (name) => ({ alpha: { waiting: 1, state: 'waiting', needs: true, lastText: said, lastFrom: 'agent' }, gamma: { state: 'working', needs: false, lastText: said } }[name] ?? null) };
-    const capacity = { brief: async () => ({ known: true, high: false, memory: { usedPercent: 40, freeMb: 9000, high: false, aboveMb: 1 }, disk: { usedPercent: 60, freeMb: 90_000, high: false } }), room: async () => ({ cpu: { cores: 8 } }) };
+    const capacity = { brief: async () => ({ known: true, high: false, memory: { usedPercent: 40, freeMb: 9000, high: false, aboveMb: 1 }, disk: { usedPercent: 60, freeMb: 90_000, high: false } }), room: async () => ({ cpu: { cores: 8 }, swap: { totalMb: 4096, freeMb: 1024 }, psi: { someAvg10: 2 }, machineSwap: { 'clv-alpha': 3 } }) };
     const history = { series: () => ({ cpu: [10, null, 23, null] }) };
     const s = await statusOf({ conversations, talk, health: { of: () => null }, answerer: { of: () => null }, capacity, history, platform: { version: '0.2.335' }, components: { parley: '0.17.71' } });
     assert.deepEqual(s.conversations.map((c) => [c.id, c.name, c.state]), [['alpha', 'Alpha jobs', 'needs-you'], ['beta', 'beta', 'asleep'], ['gamma', 'Gamma', 'working'], ['delta', 'Delta', 'awake']]);
     assert.deepEqual(Object.keys(s.conversations[0]).sort(), ['id', 'name', 'phase', 'state', 'tool']);
     assert.equal(s.server.memory.usedPercent, 40); assert.equal(s.server.cpu.usedPercent, 23); assert.equal(s.server.cpu.cores, 8);
+    assert.deepEqual(s.server.swap, { totalMb: 4096, freeMb: 1024 }, '17-12: whether it swaps; its pressure and the machines\' are Diagnostics\'');
+    assert.equal(JSON.stringify(s).includes('machineSwap') || JSON.stringify(s).includes('someAvg10'), false);
     assert.equal(s.versions.clavarium, '0.2.335'); assert.equal(s.versions.parley, '0.17.71');
     assert.deepEqual(s.counts, { awake: 1, working: 1, 'needs-you': 1, asleep: 1 });
     const text = JSON.stringify(s);

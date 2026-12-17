@@ -3567,7 +3567,9 @@
         const tiles = [];
         const mem = health?.memory;
         const memUsed = mem?.totalMb ? 100 - (mem.availableMb / mem.totalMb) * 100 : lastOf(h?.memory);
-        if (memUsed !== null && memUsed !== undefined) tiles.push(handTile(uiSaid('set-memory', 'Memory'), memUsed, mem ? uiSaid('set-free-of', '{free} free of {total}', { free: GB(mem.availableMb), total: GB(mem.totalMb) }) : '', h?.memory, levelAt(memUsed)));
+        /* Not seen inside: its last figure may be its process's here, estimated (17-12) -- said so. */
+        const lastEst = (() => { const v = h?.memory ?? []; for (let i = v.length - 1; i >= 0; i -= 1) if (v[i] !== null && v[i] !== undefined) return h.memoryEstimated?.[i] === true; return false; })();
+        if (memUsed !== null && memUsed !== undefined) tiles.push(handTile(uiSaid('set-memory', 'Memory'), memUsed, mem ? uiSaid('set-free-of', '{free} free of {total}', { free: GB(mem.availableMb), total: GB(mem.totalMb) }) : lastEst ? estimatedWords() : '', h?.memory, levelAt(memUsed), null, h?.memoryEstimated));
         const diskLeft = health?.disks?.['/']?.availableMb;
         const diskUsed = lastOf(h?.disk) ?? (diskLeft !== undefined && here.diskGb ? 100 - (diskLeft / (here.diskGb * 1024)) * 100 : null);
         if (diskUsed !== null) tiles.push(handTile(uiSaid('set-disk', 'Disk'), diskUsed, diskLeft !== undefined ? uiSaid('set-left-of', '{free} left of {total}', { free: GB(diskLeft), total: `${here.diskGb} GB` }) : `${here.diskGb} GB`, h?.disk, levelAt(diskUsed)));
@@ -9500,7 +9502,7 @@
        what is left in words; a click opens Resources. From what is read already (/api/server, a machine's health,
        /api/history): no new call to the server. */
     const levelAt = (p, high = false) => (p >= 95 ? 'bad' : p >= 85 || high ? 'warn' : 'ok');
-    function handTile(label, percent, sub, values, level, reservePercent) {
+    function handTile(label, percent, sub, values, level, reservePercent, estimated = []) {
         const t = el('button', 'tile'); t.type = 'button'; t.dataset.level = level;
         const k = el('span', 'tile-k'); k.append(el('b', '', label), el('span', 'tile-n', percent === null ? '—' : `${Math.round(percent)} %`));
         const bar = el('span', 'tile-bar'); const fill = el('i'); fill.style.width = `${Math.max(0, Math.min(100, percent ?? 0))}%`; bar.append(fill);
@@ -9508,10 +9510,13 @@
         t.append(k, bar);
         const known = (values ?? []).map((v, i) => [i, v]).filter(([, v]) => v !== null && v !== undefined);
         if (known.length > 1) {
-            const n = values.length - 1; let d = '';
-            for (const [i, v] of known) d += `${d ? 'L' : 'M'}${((i / n) * 100).toFixed(1)},${(22 - (v / 100) * 20).toFixed(1)}`;
+            /* Joined across a missing look, as before; an estimated memory dashed (17-12). */
+            const n = values.length - 1; const vs = known.map(([, v]) => v); const es = known.map(([i]) => estimated?.[i] === true);
+            const { solid, dashed } = memoryTrace(vs, es, (k) => (known[k][0] / n) * 100, (v) => 22 - (v / 100) * 20);
             const svg = svgEl('svg', { viewBox: '0 0 100 22', preserveAspectRatio: 'none', class: 'tile-spark', 'aria-hidden': 'true' });
-            svg.append(svgEl('path', { d, 'vector-effect': 'non-scaling-stroke' })); t.append(svg);
+            if (solid) svg.append(svgEl('path', { d: solid, 'vector-effect': 'non-scaling-stroke' }));
+            if (dashed) svg.append(svgEl('path', { d: dashed, class: 'tile-spark-est', 'vector-effect': 'non-scaling-stroke' }));
+            t.append(svg);
         } else t.append(el('span', 'tile-spark'));
         t.append(el('span', 'tile-sub', sub));
         t.setAttribute('aria-label', `${label}: ${percent === null ? '—' : `${Math.round(percent)} %`}, ${sub}`);
@@ -10742,14 +10747,41 @@
        was stopped for lack of memory. Hovered or touched: the value and the time under it. */
     const CURVES = [['memory', 'Memory'], ['cpu', 'CPU'], ['disk', 'Disk']];
     const svgEl = (tag, attrs) => { const e = document.createElementNS(SVG, tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, String(v)); return e; };
+    /* A MEMORY LINE, ESTIMATED APART (17-12): where history.mjs took a machine's memory from its process on this
+       server (no fresh look inside), the line is dashed -- one way, wherever a machine's memory is drawn (its
+       curve, its tile). → { solid, dashed }: two path strings; `est` [bool] beside `values`; a gap where a value
+       is null or `gap(i)` says the looks were too far apart. A lone estimated point is a short dashed stroke. */
+    function memoryTrace(values, est, px, py, gap = () => false) {
+        let solid = ''; let dashed = ''; let prev = -1; let solidAt = -1;
+        const P = (i) => `${px(i).toFixed(1)},${py(values[i]).toFixed(1)}`;
+        values.forEach((v, i) => {
+            if (v === null || v === undefined) { prev = -1; return; }
+            const X = px(i).toFixed(1); const Y = py(v).toFixed(1);
+            const joined = prev >= 0 && !gap(i);
+            const e = est?.[i] === true;
+            if (joined && (e || est?.[prev] === true)) dashed += `M${P(prev)}L${X},${Y}`;
+            else if (joined) { solid += `${solidAt === prev ? '' : `M${P(prev)}`}L${X},${Y}`; solidAt = i; }
+            const lone = e && !joined && (values[i + 1] === null || values[i + 1] === undefined);
+            if (lone) dashed += `M${(px(i) - 2).toFixed(1)},${Y}L${(px(i) + 2).toFixed(1)},${Y}`;
+            prev = i;
+        });
+        return { solid, dashed };
+    }
+    function estimatedWords() { return uiSaid('set-mem-est', 'estimated (memory taken on the server)'); }
     const curveTime = (t, span) => new Date(t).toLocaleString([], span === '7d' ? { weekday: 'short', hour: '2-digit', minute: '2-digit' } : { hour: '2-digit', minute: '2-digit' });
     function drawCurve(r, key, label) {
         const W = 300; const H = 72; const top = 4; const bottom = H - 4;
         const box = el('figure', 'curve'); box.dataset.measure = key;
-        const values = r[key] ?? []; const known = values.filter((v) => v !== null);
+        const values = r[key] ?? [];
+        /* An estimated memory is no "highest" (17-12). */
+        const est = key === 'memory' ? r.memoryEstimated ?? [] : [];
+        const known = values.filter((v, i) => v !== null && est[i] !== true);
         const head = el('figcaption', 'curve-head');
-        const now = [...values].reverse().find((v) => v !== null);
-        head.append(el('b', '', label), el('span', 'curve-now', now === undefined ? 'not measured yet' : `${Math.round(now)} %`), el('span', 'curve-max', known.length ? `highest ${Math.round(Math.max(...known))} %` : ''));
+        const nowAt = values.findLastIndex((v) => v !== null); const now = nowAt < 0 ? undefined : values[nowAt];
+        /* Its last look estimated: « ≈ », the words on hover (17-12). */
+        const nowEst = est[nowAt] === true;
+        const nowEl = el('span', 'curve-now', now === undefined ? 'not measured yet' : `${nowEst ? '≈' : ''}${Math.round(now)} %`); if (nowEst) nowEl.title = estimatedWords();
+        head.append(el('b', '', label), nowEl, el('span', 'curve-max', known.length ? `highest ${Math.round(Math.max(...known))} %` : ''));
         const svg = svgEl('svg', { viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: 'none', role: 'img', 'aria-label': `${label} over time: ${now === undefined ? 'not measured yet' : `${Math.round(now)} % now`}${known.length ? `, highest ${Math.round(Math.max(...known))} %` : ''}` });
         const x = (t) => ((t - r.from) / Math.max(1, r.to - r.from)) * W;
         const y = (v) => bottom - (v / 100) * (bottom - top);
@@ -10758,9 +10790,9 @@
         if (Number.isFinite(level)) svg.append(svgEl('line', { x1: 0, x2: W, y1: y(level), y2: y(level), class: 'curve-reserve' }));
         /* A gap in the looks (the server was down, the machine asleep) is a gap in the line. */
         const step = r.span === '7d' ? 15 * 60_000 : 60_000;
-        let d = ''; let prev = null;
-        r.t.forEach((t, i) => { const v = values[i]; if (v === null) { prev = null; return; } d += `${prev === null || t - prev > 3 * step ? 'M' : 'L'}${x(t).toFixed(1)},${y(v).toFixed(1)}`; prev = t; });
-        if (d) svg.append(svgEl('path', { d, class: 'curve-line', 'vector-effect': 'non-scaling-stroke' }));
+        const trace = memoryTrace(values, est, (i) => x(r.t[i]), y, (i) => { let j = i - 1; while (j >= 0 && values[j] === null) j -= 1; return j < 0 || r.t[i] - r.t[j] > 3 * step; });
+        if (trace.solid) svg.append(svgEl('path', { d: trace.solid, class: 'curve-line', 'vector-effect': 'non-scaling-stroke' }));
+        if (trace.dashed) svg.append(svgEl('path', { d: trace.dashed, class: 'curve-line curve-est', 'vector-effect': 'non-scaling-stroke' }));
         for (const t of r.marks ?? []) { const m = svgEl('circle', { cx: x(t), cy: top + 3, r: 3, class: 'curve-mark' }); const title = svgEl('title', {}); title.textContent = `${curveTime(t, r.span)}: a program was stopped for lack of memory`; m.append(title); svg.append(m); }
         const cross = svgEl('line', { x1: 0, x2: 0, y1: top, y2: bottom, class: 'curve-cross' }); cross.style.display = 'none'; svg.append(cross);
         const tip = el('span', 'curve-tip'); tip.hidden = true;
@@ -10769,7 +10801,7 @@
             const at = svg.getBoundingClientRect(); const t = r.from + ((event.clientX - at.left) / at.width) * (r.to - r.from);
             let best = 0; r.t.forEach((u, i) => { if (Math.abs(u - t) < Math.abs(r.t[best] - t)) best = i; });
             cross.setAttribute('x1', x(r.t[best])); cross.setAttribute('x2', x(r.t[best])); cross.style.display = '';
-            tip.textContent = `${curveTime(r.t[best], r.span)}: ${values[best] === null ? 'not measured' : `${Math.round(values[best])} %`}`; tip.hidden = false;
+            tip.textContent = `${curveTime(r.t[best], r.span)}: ${values[best] === null ? 'not measured' : `${Math.round(values[best])} %${est[best] === true ? ` · ${estimatedWords()}` : ''}`}`; tip.hidden = false;
         });
         svg.addEventListener('pointerleave', () => { cross.style.display = 'none'; tip.hidden = true; });
         const plot = el('div', 'curve-plot'); plot.append(svg, tip);
@@ -10777,6 +10809,7 @@
         box.append(head, plot, foot);
         if (Number.isFinite(level)) box.append(el('small', 'hint curve-legend', '..... the reserve: what must stay free'));
         /* Said, not only on hover (a tablet has none): what a red dot is, and how many. */
+        if (est.some((e, i) => e === true && values[i] !== null)) box.append(el('small', 'hint curve-legend curve-legend-est', `- - - ${estimatedWords()}`));
         if (r.marks?.length) box.append(el('small', 'hint curve-legend curve-legend-oom', `● ${r.marks.length === 1 ? 'a program was' : `${r.marks.length} times a program was`} stopped for lack of memory`));
         return box;
     }

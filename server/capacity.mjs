@@ -71,7 +71,7 @@ const whole = (text) => (/^\d{1,12}$/.test(String(text)) ? Number(text) : undefi
 
 /* What "server room" printed, as facts; any other line is left out. */
 export function readRoom(text) {
-    const facts = { places: [], memory: null, machines: [], cpu: null, machineCpu: {}, machineAge: {} };
+    const facts = { places: [], memory: null, machines: [], cpu: null, machineCpu: {}, machineAge: {}, swap: null, swapIo: null, psi: null, machineSwap: {} };
     for (const line of String(text ?? '').slice(0, 64 * 1024).split('\n').slice(0, 500)) {
         const p = line.trim().split(' ');
         if (p[0] === 'place' && p.length === 5 && PLACES.includes(p[1]) && [2, 3, 4].every((i) => whole(p[i]) !== undefined) && !facts.places.some((x) => x.what === p[1])) facts.places.push({ what: p[1], device: whole(p[2]), sizeMb: whole(p[3]), freeMb: whole(p[4]) });
@@ -79,6 +79,11 @@ export function readRoom(text) {
         if (p[0] === 'cpu' && p.length === 4 && [1, 2, 3].every((i) => whole(p[i]) !== undefined)) facts.cpu = { ticks: whole(p[1]), idle: whole(p[2]), cores: whole(p[3]) };
         if (p[0] === 'machineage' && p.length === 3 && VM.test(p[1]) && whole(p[2]) !== undefined) facts.machineAge[p[1]] = whole(p[2]);
         if (p[0] === 'machinecpu' && p.length === 3 && VM.test(p[1]) && whole(p[2]) !== undefined) facts.machineCpu[p[1]] = whole(p[2]);
+        /* 17-12: whether the server itself swaps, and how pressed its memory is (a host program from before says none). */
+        if (p[0] === 'swap' && p.length === 3 && whole(p[1]) !== undefined && whole(p[2]) !== undefined) facts.swap = { totalMb: whole(p[1]), freeMb: whole(p[2]) };
+        if (p[0] === 'swapio' && p.length === 4 && [1, 2].every((i) => whole(p[i]) !== undefined) && whole(p[3]) > 0) facts.swapIo = { pagesIn: whole(p[1]), pagesOut: whole(p[2]), pageBytes: whole(p[3]) };
+        if (p[0] === 'psi' && p.length === 5 && [1, 2, 3, 4].every((i) => whole(p[i]) !== undefined)) facts.psi = { someAvg10: whole(p[1]) / 100, someAvg60: whole(p[2]) / 100, fullAvg10: whole(p[3]) / 100, fullAvg60: whole(p[4]) / 100 };
+        if (p[0] === 'machineswap' && p.length === 3 && VM.test(p[1]) && whole(p[2]) !== undefined) facts.machineSwap[p[1]] = whole(p[2]);
         if (p[0] === 'machine' && p.length === 3 && VM.test(p[1]) && whole(p[2]) !== undefined && !facts.machines.some((m) => m.vm === p[1])) facts.machines.push({ vm: p[1], rssMb: whole(p[2]) });
     }
     return facts;
@@ -156,10 +161,40 @@ export class Capacity {
         this.#going = (async () => {
             const r = await this.#run(['server', 'room'], { timeoutMs: 20_000 }).catch(() => ({ code: 1 }));
             const facts = r.code === 0 ? readRoom(r.stdout) : null;
-            if (facts?.memory || facts?.places.length) { this.#room = facts; this.#roomAt = this.#now(); }
+            if (facts?.memory || facts?.places.length) {
+                /* The swap's rate (17-12): its pages in and out since the look before, per second. */
+                const was = this.#room?.swapIo; const now = this.#now(); const overS = (now - this.#roomAt) / 1000;
+                if (facts.swapIo && was && overS > 0 && facts.swapIo.pagesIn >= was.pagesIn && facts.swapIo.pagesOut >= was.pagesOut) {
+                    const kb = (pages) => Math.round(((pages * facts.swapIo.pageBytes) / 1024 / overS) * 10) / 10;
+                    facts.swapRate = { inKbPerS: kb(facts.swapIo.pagesIn - was.pagesIn), outKbPerS: kb(facts.swapIo.pagesOut - was.pagesOut), overS: Math.round(overS) };
+                }
+                this.#room = facts; this.#roomAt = now;
+            }
             return this.#room;
         })().finally(() => { this.#going = null; });
         return this.#going;
+    }
+
+    /* THE SERVER'S MEMORY UNDER PRESSURE (17-12, Diagnostics): its swap (size, free, pages in and out a second
+       since the look before), its memory pressure (PSI, % of time some or all tasks waited for memory), and each
+       machine's process here: what it holds in memory and what of it is swapped out. Nothing the host program
+       did not say is made up: null. Read afresh unless `fresh` is false (a look a minute keeps it current). */
+    async memoryPressure({ fresh = true } = {}) {
+        const room = await this.room({ fresh });
+        if (!room) return { known: false };
+        const records = new Map(this.#conversations.list().map((c) => [`clv-${c.name}`, c]));
+        return {
+            known: true,
+            at: new Date(this.#roomAt).toISOString(),
+            memory: room.memory ? { totalMb: room.memory.totalMb, availableMb: room.memory.availableMb } : null,
+            swap: room.swap ? { totalMb: room.swap.totalMb, freeMb: room.swap.freeMb, usedMb: Math.max(0, room.swap.totalMb - room.swap.freeMb) } : null,
+            swapRate: room.swapRate ?? null,
+            psi: room.psi ?? null,
+            machines: room.machines.map((m) => {
+                const c = records.get(m.vm);
+                return { vm: m.vm, conversation: c ? c.name : null, shelf: m.vm.startsWith('clvshelf-'), rssMb: m.rssMb, swapMb: room.machineSwap?.[m.vm] ?? null, givenMb: c?.memoryMb ?? null };
+            }),
+        };
     }
 
     /* What takes the disk; measured in the background when it is old. */

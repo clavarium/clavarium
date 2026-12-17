@@ -1,7 +1,7 @@
 /* The curves of the resources (server/history.mjs). */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, existsSync } from 'node:fs';
+import { mkdtempSync, rmSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
@@ -140,4 +140,49 @@ test('GET /api/history/all: every machine with a disk (asleep too), with what it
     assert.deepEqual(r.machines[1].alloc, { memoryGb: 1, cores: 1, diskGb: 8 }, 'the defaults when none was chosen');
     assert.equal(r.machines[1].asleep, true);
     assert.equal(r.server.memory.length, r.t.length);
+});
+
+test('17-12: memory read from the machine\'s process here is ESTIMATED: flagged, never beats a measured one in a block', () => {
+    let clock = Date.UTC(2026, 9, 21, 10, 0);
+    const h = new History({ now: () => clock });
+    const look = (health, rss) => { h.sample(room(clock, 0, 0, rss), [{ name: 'demo', vm: 'clv-demo', cores: 1, memoryMb: 1000, health }]); clock += 60_000; };
+    look({ at: at(clock), memory: { totalMb: 1000, availableMb: 500 } }, 900);
+    look(null, 940);
+    look({ at: at(clock - 20 * 60_000), memory: { totalMb: 1000, availableMb: 400 } }, 1000);
+    look({ at: at(clock), memory: { totalMb: 1000, availableMb: 400 } }, 1000);
+    const m = h.series('demo', '1h');
+    assert.deepEqual(m.memory, [50, 94, 100, 60]);
+    assert.deepEqual(m.memoryEstimated, [false, true, true, false], 'no fresh look inside: the process\'s memory, estimated');
+    assert.deepEqual(h.series('server', '1h').memoryEstimated, [false, false, false, false], 'the server\'s own is always measured');
+    /* The week's blocks: the measured 60 is the block's, not the estimated 100. */
+    clock += BLOCK_MS;
+    look({ at: at(clock), memory: { totalMb: 1000, availableMb: 900 } }, 100);
+    const w = h.series('demo', '7d');
+    assert.equal(w.memory[0], 60);
+    assert.equal(w.memoryEstimated[0], false);
+    /* A block with only estimated looks keeps the highest, flagged. */
+    clock += BLOCK_MS;
+    look(null, 300); look(null, 700);
+    const w2 = h.series('demo', '7d');
+    assert.equal(w2.memory.at(-1), 70);
+    assert.equal(w2.memoryEstimated.at(-1), true);
+    /* together(): flagged on the server's times. */
+    const all = h.together('1h', [{ name: 'demo', memoryMb: 1000, cores: 1 }], { memoryMb: 8000, cores: 4 });
+    assert.deepEqual(all.machines[0].memoryEstimated.slice(0, 4), [false, true, true, false]);
+});
+
+test('17-12: a history kept before the estimated flag reads as measured', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'hist-'));
+    try {
+        let clock = Date.UTC(2026, 9, 21, 10, 0);
+        const file = join(dir, 'h.json');
+        const old = new History({ file, now: () => clock });
+        old.sample(room(clock, 0, 0), [{ name: 'demo', vm: 'clv-demo', cores: 1, memoryMb: 1000, health: { at: at(clock), memory: { totalMb: 1000, availableMb: 500 } } }]);
+        old.save();
+        const kept = JSON.parse(readFileSync(file, 'utf8'));
+        for (const k of Object.values(kept.keys)) { k.minutes = k.minutes.map((r) => r.slice(0, 5)); if (k.block) k.block = k.block.slice(0, 5); }
+        writeFileSync(file, JSON.stringify(kept));
+        const h = new History({ file, now: () => clock });
+        assert.deepEqual(h.series('demo', '1h').memoryEstimated, [false]);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
 });

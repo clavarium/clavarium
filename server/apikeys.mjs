@@ -513,7 +513,9 @@ export async function statusOf({ conversations, talk, health, answerer, capacity
     try { const u = updates?.about(); if (u?.installed) update = { channel: u.channel ?? null, available: u.available ?? null }; } catch { /* not said */ }
     return {
         at: new Date().toISOString(),
-        server: { known: Boolean(brief?.known), memory: part(brief?.memory), disk: part(brief?.disk), cpu: { usedPercent: cpu, cores: room?.cpu?.cores ?? null } },
+        server: { known: Boolean(brief?.known), memory: part(brief?.memory), disk: part(brief?.disk), cpu: { usedPercent: cpu, cores: room?.cpu?.cores ?? null },
+            /* 17-12: whether it swaps; the rest of its memory's pressure is Diagnostics' (clavarium_load). */
+            swap: room?.swap ? { totalMb: room.swap.totalMb, freeMb: room.swap.freeMb } : null },
         conversations: list,
         counts: Object.fromEntries(['awake', 'working', 'needs-you', 'asleep'].map((s) => [s, list.filter((c) => c.state === s).length])),
         versions: { clavarium: platform?.version ?? null, ...components, ...(update ? { update } : {}) },
@@ -573,7 +575,7 @@ const CONVERSATION_ARG = { type: 'string', description: 'The conversation\'s id,
 export const STATUS_TOOL = {
     name: 'clavarium_status',
     title: 'Clavarium status',
-    description: 'Read-only state of this Clavarium: server memory, disk and CPU; each conversation with its name and state (asleep, awake, working, needs-you); versions. No conversation content.',
+    description: 'Read-only state of this Clavarium: server memory, swap, disk and CPU; each conversation with its name and state (asleep, awake, working, needs-you); versions. No conversation content.',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
 };
@@ -595,7 +597,7 @@ export const JOB_LOG_TOOL = {
 export const LOAD_TOOL = {
     name: 'clavarium_load',
     title: 'Load of this Clavarium',
-    description: 'Read-only: what this server asked of the host, by 5-minute window (each kind of command, how many, the time), its own event loop delay (p50/p99/max ms) and processor time. The newest window first.',
+    description: 'Read-only: what this server asked of the host, by 5-minute window (each kind of command, how many, the time), its own event loop delay (p50/p99/max ms) and processor time, the newest window first; and its memory now (memory): available, swap (size, free, KB a second in and out since the look before), memory pressure (PSI some/full avg10 and avg60, %), and each machine\'s process here (resident and swapped MB, its conversation).',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
 };
@@ -1285,7 +1287,7 @@ export async function handleExternal(request, response, { keys, status, chats = 
                     if (name === LOAD_TOOL.name || name === PROFILE_TOOL.name || name === LOGS_TOOL.name) {
                         if (!keys.may(id, 'diagnostics')) throw new Refusal(403, `This key was not given the scope "${SCOPES.diagnostics.label}".`);
                         if (!diagnostics) throw new Refusal(404, 'Not available on this server.');
-                        if (name === LOAD_TOOL.name) return result(diagnostics.load());
+                        if (name === LOAD_TOOL.name) return result(await diagnostics.load());
                         if (name === PROFILE_TOOL.name) return result(await diagnostics.profile(args.seconds ?? 10));
                         const r = await diagnostics.logs(typeof args.source === 'string' ? args.source : 'clavarium', typeof args.span === 'string' ? args.span : '10m', { from: typeof args.from === 'string' ? args.from : undefined, until: typeof args.until === 'string' ? args.until : undefined, lines: Number.isInteger(args.lines) ? args.lines : 2000 });
                         return result(r.pending ? r : { ...r, text: masked(r.text ?? '') });

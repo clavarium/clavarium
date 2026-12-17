@@ -10,6 +10,28 @@
 import { execFile } from 'node:child_process';
 import { monitorEventLoopDelay } from 'node:perf_hooks';
 import { isConversationName } from './names.mjs';
+import { scan } from './secret-scan.mjs';
+
+/* WHAT A PROGRAM SAID, FOR ONE LOG LINE (17-12: `multipass list` answered 0 with something that was not
+   JSON, and nothing of it was kept): its first `max` bytes, any secret masked (secret-scan's shapes, a
+   "token=..." and the like, any long run of letters and digits), every control character escaped
+   (\n, \t, \xHH, \uHHHH; a backslash or a quote behind one), so it stays one line that says what it is. */
+/* No word boundary before it: "\x1b[31mtoken=..." or "my_token=..." are masked too. */
+const NAMED_SECRET = /(password|passwd|passphrase|secret|token|api[_-]?key|authorization|cookie|bearer)(["']?\s*[=:]\s*|\s+)("[^"]*"|'[^']*'|\S+)/gi;
+export function peekOutput(text, max = 200) {
+    const cut = Buffer.from(String(text ?? ''), 'utf8').subarray(0, max).toString('utf8').replace(/\uFFFD$/, '');
+    const hits = scan(cut).sort((a, b) => a.start - b.start);
+    let out = ''; let last = 0;
+    for (const h of hits) { if (h.end <= last) continue; out += `${cut.slice(last, Math.max(last, h.start))}[masked]`; last = h.end; }
+    out += cut.slice(last);
+    out = out.replace(NAMED_SECRET, (all, word, between) => `${word}${between}[masked]`).replace(/[A-Za-z0-9_+/=]{32,}/g, '[masked]');
+    return out.replace(/["\\\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, (c) => {
+        if (c === '\\' || c === '"') return `\\${c}`;
+        if (c === '\n') return '\\n'; if (c === '\r') return '\\r'; if (c === '\t') return '\\t';
+        const n = c.charCodeAt(0);
+        return n < 0x100 ? `\\x${n.toString(16).padStart(2, '0')}` : `\\u${n.toString(16).padStart(4, '0')}`;
+    });
+}
 
 /* Where the tool starts, in its VM. At the root rather than in a home
    directory: the path then names nobody, and sits next to /resources. */
@@ -200,7 +222,11 @@ export class Vms {
             const r = await this.#ask(['vm', 'states'], { timeoutMs: 130_000 }).catch((error) => ({ code: 1, stdout: '', stderr: String(error?.message ?? error) }));
             let states = null; let why = '';
             if (r.code === 0) {
-                try { states = new Map((JSON.parse(r.stdout).list ?? []).map((x) => [x.name, x.state])); } catch { why = 'its answer could not be read'; }
+                try { states = new Map((JSON.parse(r.stdout).list ?? []).map((x) => [x.name, x.state])); } catch {
+                    why = 'its answer could not be read';
+                    /* What it did say, kept (17-12): one line, bounded, secrets masked. */
+                    this.#log(`vm states: the VM manager answered 0 but not JSON (${Buffer.byteLength(String(r.stdout ?? ''))} bytes out, ${Buffer.byteLength(String(r.stderr ?? ''))} bytes err): out "${peekOutput(r.stdout)}" err "${peekOutput(r.stderr)}"`);
+                }
             } else why = String(r.stderr || r.stdout || `exit ${r.code}`).trim().split('\n').pop().slice(0, 200);
             const snap = { at: this.#now(), states, why };
             /* Not kept when it did not answer: the next caller asks again. */

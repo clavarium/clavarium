@@ -1380,8 +1380,12 @@ OOMScoreAdjust=-900'
         #   machineage <one of our VMs> <seconds its qemu has run>
         #   cpu <total ticks> <idle ticks> <cores>        (for the curves: a difference of two looks)
         #   machinecpu <one of our VMs> <ticks it used>
+        #   swap <total MB> <free MB>                     (17-12: whether the server itself swaps)
+        #   swapio <pages in> <pages out> <page bytes>    (since boot: a rate is a difference of two looks)
+        #   psi <some avg10> <some avg60> <full avg10> <full avg60>   (memory pressure, in hundredths of a %)
+        #   machineswap <one of our VMs> <swapped MB>
         [ $# -eq 0 ] || usage
-        if [ "$SAY" = "yes" ]; then printf '%s\n' "df $SHELF_STORE $DATA $MNT" "/proc/meminfo" "resident memory of the processes of our machines"; exit 0; fi
+        if [ "$SAY" = "yes" ]; then printf '%s\n' "df $SHELF_STORE $DATA $MNT" "/proc/meminfo /proc/vmstat /proc/pressure/memory" "resident and swapped memory of the processes of our machines"; exit 0; fi
         store="$SHELF_STORE"; [ -d "$store" ] || store="/var"
         for place in "machines:$store" "data:$DATA" "folders:$MNT"; do
             what="${place%%:*}"; at="${place#*:}"
@@ -1390,12 +1394,19 @@ OOMScoreAdjust=-900'
             [ -n "$sizes" ] && printf 'place %s %s %s\n' "$what" "$(stat -c %d -- "$at")" "$sizes"
         done
         awk '/^MemTotal:/{t=$2} /^MemAvailable:/{a=$2} END{printf "memory %d %d\n", t/1024, a/1024}' /proc/meminfo
+        awk '/^SwapTotal:/{t=$2; n++} /^SwapFree:/{f=$2; n++} END{if (n == 2) printf "swap %d %d\n", t/1024, f/1024}' /proc/meminfo
+        awk -v pb="$(getconf PAGESIZE 2>/dev/null || echo 4096)" '/^pswpin /{i=$2; n++} /^pswpout /{o=$2; n++} END{if (n == 2 && pb ~ /^[0-9]+$/) printf "swapio %d %d %d\n", i, o, pb}' /proc/vmstat
+        if [ -r /proc/pressure/memory ]; then
+            awk '{for (k=2; k<=NF; k++) {split($k, kv, "="); v[$1 kv[1]]=kv[2]}} END{if (("someavg10" in v) && ("fullavg10" in v)) printf "psi %d %d %d %d\n", v["someavg10"]*100+0.5, v["someavg60"]*100+0.5, v["fullavg10"]*100+0.5, v["fullavg60"]*100+0.5}' /proc/pressure/memory
+        fi
         # A machine is a qemu process whose disk is in one of our instances.
         for pid in $(pgrep qemu-system || true); do
             vm="$(tr '\0' '\n' < "/proc/$pid/cmdline" 2>/dev/null | grep -oE '/instances/clv(shelf)?-[a-z0-9-]+/' | head -1 | cut -d/ -f3)" || vm=""
             [ -n "$vm" ] || continue
             rss="$(awk '/^VmRSS:/{print int($2/1024)}' "/proc/$pid/status" 2>/dev/null)" || rss=""
             [ -n "$rss" ] && printf 'machine %s %s\n' "$vm" "$rss"
+            swp="$(awk '/^VmSwap:/{print int($2/1024)}' "/proc/$pid/status" 2>/dev/null)" || swp=""
+            [ -n "$swp" ] && printf 'machineswap %s %s\n' "$vm" "$swp"
             age="$(ps -o etimes= -p "$pid" 2>/dev/null | tr -d ' ')" || age=""
             case "$age" in ''|*[!0-9]*) ;; *) printf 'machineage %s %s\n' "$vm" "$age" ;; esac
             ticks="$(awk '{print $14 + $15}' "/proc/$pid/stat" 2>/dev/null)" || ticks=""
