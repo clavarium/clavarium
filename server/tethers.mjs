@@ -130,6 +130,8 @@ export class Tethers {
     /* Set by the server too (main.mjs): the rooms (rooms.mjs) -- a call held for an AI at work for a room is said in
        that room as well (held: the rooms it went to), and closed there (closed) when it is decided. */
     rooms = null;
+    /* Set by the server too (main.mjs): a conversation's name as shown (its title), for the request card. */
+    titleOf = (name) => name;
 
     /* `resources`: Resources (workFolder). `conversations()`: the names of the conversations.
        `secrets`: the vault, read by name for a connector only (reveal). `dockets`: { on(name), post(name,
@@ -189,11 +191,14 @@ export class Tethers {
             const text = [what, r.target?.title ? `(${r.target.title})` : '', r.why ? `-- ${r.why}` : ''].filter(Boolean).join(' ');
             /* `request`: the card Parley draws (demandes.mjs); the text and its buttons stay for an older screen. */
             let request;
-            try { request = demandeView(r); } catch { request = undefined; }
+            /* Its own chat: whoever reads it sees that conversation, so the card names it. */
+            try { request = demandeView(r, { conv: String(this.titleOf(name) ?? name) }); } catch { request = undefined; }
             const event = { kind: 'tether-demande', text: text || (r.verb ?? 'A Tether call'), topic: TOPIC_REQUEST, tone: 'warn', actions: [`allow:${r.id}`, `deny:${r.id}`], ...(request ? { request } : {}) };
             try { this.announce(name, event); } catch { /* its chat is off */ }
-            /* At work for a room (a message of it not yet answered): the same card there, decided there as here. */
-            try { const ids = this.rooms?.held(name, event); if (Array.isArray(ids) && ids.length) this.#seen.get(r.id).rooms = ids; } catch { /* its rooms' */ }
+            /* At work for a room (a message of it not yet answered): the same card there, decided there as here -- without
+               the conversation's name: a room's people may not see that conversation. */
+            const inRoom = request ? { ...event, request: (({ conv, ...rest }) => rest)(request) } : event;
+            try { const ids = this.rooms?.held(name, inRoom); if (Array.isArray(ids) && ids.length) this.#seen.get(r.id).rooms = ids; } catch { /* its rooms' */ }
         }
         /* An approved call only the owner's browser can do (a device to flash): said once, with where to do it. */
         let jobs = [];

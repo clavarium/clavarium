@@ -18,13 +18,13 @@ const OWNS = new Set(['conversation:kid-own', 'access:mail-kid']);
 const READS = new Set([...OWNS, 'conversation:family']);
 const kid = { email: 'kid@example.com', may: (a, l) => (l === 'own' ? OWNS.has(a) : READS.has(a)), mayRead: (a) => READS.has(a) };
 
-async function call(member, approvals) {
+async function call(member, approvals, conversations = { list: () => [{ name: 'kid-own', title: 'Mes devoirs' }, { name: 'family', title: 'Famille' }, { name: 'work' }] }) {
     const tethers = { act: async () => ({ data: { targets: [MAIL, BANK], approvals } }), given: () => ({ 'kid-own': [{ id: 'mail-kid' }], family: [{ id: 'mail-kid' }], work: [{ id: 'mail-bank' }] }), changes: () => 0 };
     const ownership = { assetOf: (kind, id) => `${kind}:${id}` };
     const request = Object.assign(Readable.from([]), { method: 'GET', url: '/api/tether', headers: {}, member });
     let status; let text = '';
     const response = { writeHead: (s) => { status = s; return { end: (x) => { text = x; } }; } };
-    const named = { headers: {}, originOk: () => true, tethers, team: { ownership } };
+    const named = { headers: {}, originOk: () => true, tethers, team: { ownership }, conversations };
     await handleApi(request, response, ...PARAMS.slice(2).map((p) => named[p]));
     return { status, body: JSON.parse(text) };
 }
@@ -45,4 +45,15 @@ test('never a call waiting it may not decide: another\'s conversation on another
     const r = await call(kid, [wait('q3', 'work', BANK), wait('q1', 'kid-own', MAIL)]);
     assert.deepEqual(r.body.approvals.map((q) => q.id), ['q1']);
     assert.ok(!JSON.stringify(r.body).includes('q3'));
+});
+
+test('its card names the conversation that asks (Parley 0.17.122), as shown, only where the member reads it', async () => {
+    const r = await call(kid, [wait('q1', 'kid-own', MAIL), wait('q2', 'family', MAIL)]);
+    assert.deepEqual(r.body.approvals.map((q) => q.view.conv), ['Mes devoirs', 'Famille']);
+    /* An access it owns, used by a conversation it does not read: the card, never that conversation's name. */
+    const owns = { ...kid, mayRead: (a) => a !== 'conversation:family' && READS.has(a) };
+    const [q] = (await call(owns, [wait('q2', 'family', MAIL)])).body.approvals;
+    assert.ok(q.view, 'its card');
+    assert.equal('conv' in q.view, false);
+    assert.ok(!JSON.stringify(q.view).includes('Famille'));
 });

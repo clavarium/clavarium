@@ -26,11 +26,11 @@ test('a request in the chat: its card, unfolded, everything in a sheet; refused 
     await me.page.locator('#view-chat').click();
     const card = me.page.locator('#simple-thread .parley-request').first();
     await me.until('the request is a card in the thread', async () => (await card.count()) > 0, 30_000);
-    assert.equal(await card.locator('.parley-request-title').innerText(), 'Send “Re: Kitchen quote” to sales@example.com');
+    assert.equal(await card.locator('.parley-request-title').innerText(), 'Send “Re: Kitchen quote” to sales@example.com?', 'a question (Parley 0.17.122)');
     assert.match(await card.locator('.parley-request-sub').innerText(), /^Work mailbox · 8 lines$/);
     assert.equal(await card.getAttribute('data-irreversible'), 'true', 'it leaves the owner\'s domain');
     assert.match(await card.locator('.parley-request-risk').innerText(), /Goes outside your domain/);
-    assert.equal(await card.locator('.parley-request-yes').innerText(), 'Send', 'the button says the act');
+    assert.equal(await card.locator('.parley-request-yes').innerText(), 'Yes, send', 'the button says the act');
     /* The newest irreversible one arrives unfolded: who, with "outside", the first lines, why. */
     assert.equal(await card.locator('.parley-request-head').getAttribute('aria-expanded'), 'true');
     assert.match(await card.locator('.parley-request-body').innerText(), /sales@example\.com · outside/);
@@ -73,8 +73,10 @@ test('a request in the chat: its card, unfolded, everything in a sheet; refused 
     await entry.click();
     const there = me.page.locator('.demandes-box .parley-request');
     await me.until('the same card in Assets', async () => (await there.count()) === 1);
-    assert.equal(await there.locator('.parley-request-title').innerText(), 'Send “Minutes” to team@example.org');
-    assert.match(await there.locator('.parley-request-sub').innerText(), /^asker · Work mailbox/, 'it names the conversation that asks');
+    assert.equal(await there.locator('.parley-request-title').innerText(), 'Send “Minutes” to team@example.org?');
+    /* (16-12, Parley 0.17.122) The conversation that asks: named in its band, outside its chat -- not again in its sub. */
+    assert.match(await there.locator('.parley-request-band').innerText(), /asker/, 'it names the conversation that asks');
+    assert.match(await there.locator('.parley-request-sub').innerText(), /^Work mailbox/);
     /* Accept: a few seconds with Undo first; undone, nothing went. */
     await there.locator('.parley-request-yes').click();
     await me.until('it waits, with Undo', async () => there.locator('.parley-request-hold').isVisible());
@@ -90,24 +92,24 @@ test('a request in the chat: its card, unfolded, everything in a sheet; refused 
     await me.page.locator('#view-chat').click();
     const decidedYes = me.page.locator('#simple-thread .parley-request[data-state="yes"]');
     await me.until('the card says it was accepted', async () => (await decidedYes.count()) === 1, 15_000);
-    assert.equal(await decidedYes.locator('.parley-request-done-text').innerText(), 'Accepted · Send “Minutes” to team@example.org');
+    assert.equal(await decidedYes.locator('.parley-request-done-text').innerText(), 'Allowed · Send “Minutes” to team@example.org');
     /* A French device: the same lines, said in French -- the server sent words and values, each screen says them. */
     ask('q3', { to: 'sales@example.com', subject: 'Devis', body: 'Bonjour,\nVoici le devis.' });
     const fr = await b.person({ locale: 'fr-FR', at: '/?c=asker' });
     await fr.page.locator('#view-chat').click();
     const card3 = fr.page.locator('#simple-thread .parley-request:not([data-state])');
     await fr.until('the third card, on the French screen', async () => (await card3.count()) === 1, 30_000);
-    assert.equal(await card3.locator('.parley-request-title').innerText(), 'Envoyer « Devis » à sales@example.com');
+    assert.match(await card3.locator('.parley-request-title').innerText(), /^Envoyer « Devis » à sales@example\.com\s\?$/, 'a question, French spacing');
     assert.match(await card3.locator('.parley-request-sub').innerText(), /^Work mailbox · 2 lignes$/);
     assert.match(await card3.locator('.parley-request-risk').innerText(), /Part hors de votre domaine/);
-    assert.equal(await card3.locator('.parley-request-yes').innerText(), 'Envoyer');
-    assert.equal(await card3.locator('.parley-request-no').innerText(), 'Refuser');
+    assert.equal(await card3.locator('.parley-request-yes').innerText(), 'Oui, envoyer');
+    assert.equal(await card3.locator('.parley-request-no').innerText(), 'Non');
     assert.equal(await card3.locator('.parley-request-all').innerText(), 'Tout voir');
     assert.match(await card3.locator('.parley-request-body').innerText(), /À\s*sales@example\.com · externe/);
     const refusedFr = fr.page.locator('#simple-thread .parley-request[data-state="no"]');
     assert.equal(await refusedFr.locator('.parley-request-done-text').innerText(), 'Refusée · Envoyer « Re: Kitchen quote » à sales@example.com', 'a line decided earlier, in French too');
     /* The English screen still says it in English. */
-    await me.until('the third card, on the English screen', async () => (await me.page.locator('#simple-thread .parley-request:not([data-state]) .parley-request-title').innerText().catch(() => '')) === 'Send “Devis” to sales@example.com', 30_000);
+    await me.until('the third card, on the English screen', async () => (await me.page.locator('#simple-thread .parley-request:not([data-state]) .parley-request-title').innerText().catch(() => '')) === 'Send “Devis” to sales@example.com?', 30_000);
     assert.deepEqual(fr.errors, [], 'no page error (French)');
     assert.deepEqual(me.errors, [], 'no page error');
 });
@@ -128,7 +130,7 @@ test('a request in a room: the card of an AI at work for it, named; refused from
     await me.page.goto(`${b.origin}/?open=salon&room=${room.id}`);
     const card = me.page.locator('#salon-thread .parley-request:not([data-state])');
     await me.until('the request is a card in the room', async () => (await card.count()) === 1, 30_000);
-    assert.equal(await card.locator('.parley-request-title').innerText(), 'Send “Minutes” to team@example.org');
+    assert.equal(await card.locator('.parley-request-title').innerText(), 'Send “Minutes” to team@example.org?');
     assert.match(await card.locator('.parley-request-sub').innerText(), /^asker · Work mailbox/, 'it names the AI that asks');
     await card.locator('.parley-request-no').click();
     const answers = join(side, 'answers.jsonl');

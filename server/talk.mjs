@@ -59,6 +59,7 @@
  * What the tool prints in its terminal is never read. And it works as far as
  * the tool agrees to use it.
  */
+import { conversed } from './converse.mjs';
 import { posix, join } from 'node:path';
 import { randomUUID, createHash } from 'node:crypto';
 import { mkdirSync, lstatSync, rmSync, readFileSync, writeFileSync, readdirSync } from 'node:fs';
@@ -578,10 +579,13 @@ export class Talk {
            never lose a message: on any trouble the text is sent as it came. */
         let said = text ?? '';
         if (this.#screen && said) { try { said = await this.#screen(name, said); } catch { said = text ?? ''; } }
-        try { this.#parley(name).say(said, answers, attached, { via: via === 'voice' ? 'voice' : undefined, ...(extra && typeof extra === 'object' ? { picked: extra.picked, replies: extra.replies, about: extra.about, by: extra.by, writer: extra.writer, room: extra.room } : {}), ...(via === 'voice' && extra?.aloud === true ? { aloud: true } : {}) }); } catch (error) { if (error instanceof RangeError) throw new Refusal(400, error.message); if (error?.code === 'ENOSPC') throw new Refusal(507, WORK_FULL); throw error; }
-        if (extra?.quick === true) { void this.#wake(name).catch(() => {}); return { ok: true, told: 'later' }; }
+        try { this.#parley(name).say(said, answers, attached, { via: via === 'voice' ? 'voice' : undefined, ...(extra && typeof extra === 'object' ? { picked: extra.picked, replies: extra.replies, about: extra.about, by: extra.by, writer: extra.writer, room: extra.room } : {}), ...(via === 'voice' && extra?.aloud === true ? { aloud: true, ...(extra.converse === true ? { converse: true } : {}) } : {}), ...(via === 'voice' && extra?.cut && typeof extra.cut === 'object' ? { cut: { after: typeof extra.cut.after === 'string' ? extra.cut.after : '' } } : {}) }); } catch (error) { if (error instanceof RangeError) throw new Refusal(400, error.message); if (error?.code === 'ENOSPC') throw new Refusal(507, WORK_FULL); throw error; }
+        /* A page's voice conversation (17-12): its end words end it, its start words start it -- the boxes' rule. */
+        const talked = via === 'voice' && !extra?.by ? conversed(said, { converse: extra?.converse === true, aloud: extra?.aloud === true }) : undefined;
+        const turn = talked ? { converse: talked } : {};
+        if (extra?.quick === true) { void this.#wake(name).catch(() => {}); return { ok: true, told: 'later', ...turn }; }
         const told = await this.#wake(name);
-        return { ...this.of(name), told };
+        return { ...this.of(name), told, ...turn };
     }
 
     /* THE OWNER REACTS to a message of the tool (`reaction` null: taken

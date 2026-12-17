@@ -526,7 +526,7 @@ test('a disk grows only within the server\'s bound, and only when the host has t
 });
 
 test('what the server has left and what takes the room: two read-only verbs that take no argument at all', () => {
-    assert.deepEqual(host('server', 'room'), { code: 0, out: 'df /var/snap/multipass/common /var/lib/clavarium /var/lib/clavarium\n/proc/meminfo\nresident memory of the processes of our machines', err: '' });
+    assert.deepEqual(host('server', 'room'), { code: 0, out: 'df /var/snap/multipass/common /var/lib/clavarium /var/lib/clavarium\n/proc/meminfo /proc/vmstat /proc/pressure/memory\nresident and swapped memory of the processes of our machines', err: '' });
     assert.match(host('server', 'usage').out, /^du \/var\/lib\/clavarium \/var\/lib\/clavarium\/resources .*\ndu \/var\/snap\/multipass\/common\/data\/multipassd\/vault\/instances \/var\/snap\/multipass\/common\/cache$/);
     for (const verb of ['room', 'usage']) {
         for (const extra of [['/etc'], ['clv-demo'], ['--', 'sh']]) assert.equal(host('server', verb, ...extra).code, 64, `${verb} ${extra.join(' ')}`);

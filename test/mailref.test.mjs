@@ -104,11 +104,74 @@ test('not theirs: nothing is read; gone, unreachable, an old reference: each sai
 
 test('the server routes a reference through the one implementation, and the viewer draws it as an .eml', () => {
     const src = (f) => readFileSync(new URL(`../server/${f}`, import.meta.url), 'utf8');
-    assert.match(src('api.mjs'), /pathname === '\/api\/mail\/open' \|\| pathname === '\/api\/mail\/page'[\s\S]{0,400}mailRoute\(/);
-    assert.match(src('api.mjs'), /may: \(\) => true/, 'the owner may read every mailbox');
+    assert.match(src('api.mjs'), /pathname === '\/api\/mail\/open' \|\| pathname === '\/api\/mail\/page'[\s\S]{0,1200}mailRoute\(/);
+    assert.match(src('api.mjs'), /const may = !m \? \(\) => true : \(t\) => \{/, 'the owner may read every mailbox; a member, what it reads');
     const app = readFileSync(new URL('../web/app.js', import.meta.url), 'utf8');
     /* The same viewer: a reference goes through preview -> showMail, whose frame runs nothing. */
-    assert.match(app, /function openMailRef[\s\S]{0,600}preview\('', '', name, 0, `\$\{API\}\/mail\/open\?\$\{q\}`, \{ mailRef:/);
+    assert.match(app, /function openMailRef[\s\S]{0,1000}preview\('', '', name, 0, `\$\{API\}\/mail\/open\?\$\{q\}`, \{ mailRef:/);
     assert.match(app, /showMail\(\{ bytes, name, tab, inner, from, note, ref: opts\.mailRef \}\)/);
     assert.match(app, /else if \(a\.kind === 'mail'\) openCardMail\(whose\(\), a\);/);
+});
+
+/* AN OLD REFERENCE FOUND BY ITS SUBJECT (16-12, the owner's « Re: Collecte carton »): the chip's text searched in the
+   inboxes this person may read, its conversation's first; opened when one mail has that very subject; else the clear
+   line (and the page's « ask the AI »). Never in a mailbox this person may not read. */
+function searching(found) {
+    const made = tethers();
+    const asked = made.asked;
+    const t = made.t;
+    const conn = { run: async (verb, target, a, ctx) => {
+        asked.push({ verb, target: target.id, a, person: ctx.person });
+        if (verb === 'mail.search') { const messages = (found[target.id] ?? []).map((m) => ({ ...m, ref: `mail:${target.id}/${m.mid}%40example.com?in=INBOX&uid=${m.id}` })); return { text: `${messages.length} found`, size: 1, data: { messages } }; }
+        if (verb === 'mail.open') return { text: 'Found.', size: MAIL.length, raw: Buffer.from(MAIL, 'latin1'), folder: 'INBOX', ref: a.ref, cut: false };
+        throw new Error(`not here: ${verb}`);
+    } };
+    const t2 = new Tethers({ dataDir: made.dir, resources: { workFolder: () => made.dir }, conversations: () => ['asker'], secrets: { reveal: async () => '' }, connectors: { mail: conn } });
+    t2.store().putTarget({ ...BOX, id: 'home-mail', title: 'Home mailbox' });
+    t2.store().putTarget({ ...BOX, id: 'club-mail', title: 'Club mailbox' });
+    void t;
+    return { t: t2, asked };
+}
+const SUBJECT = 'Re: Collecte carton';
+
+test('an old reference: found by its subject when one mail has it, opened as the person\'s read', async () => {
+    const { t, asked } = searching({ 'home-mail': [{ id: '41', mid: 'carton-1', subject: 'Re: Collecte carton' }, { id: '40', mid: 'carton-0', subject: 'Re: Re: Collecte carton (suite)' }] });
+    const out = response();
+    await mailRoute('/mail/open', new URLSearchParams({ ref: '41', s: SUBJECT, c: 'main' }), out, { tethers: t, headers: SITE, who: OWNER, may: () => true, of: 'main' });
+    assert.equal(out.status, 200);
+    assert.equal(decodeURIComponent(out.headers['x-mail-ref']), 'mail:home-mail/carton-1%40example.com?in=INBOX&uid=41', 'its reference as it is now');
+    assert.deepEqual(asked.filter((x) => x.verb === 'mail.search').map((x) => x.a.text), [SUBJECT, SUBJECT, SUBJECT], 'searched by its subject in each readable mailbox');
+    assert.ok(asked.every((x) => x.person?.id === 'person:owner'), 'the person\'s reads, never an agent\'s');
+    /* Several with that subject: the one with its uid. */
+    const two = searching({ 'home-mail': [{ id: '41', mid: 'a', subject: SUBJECT }], 'club-mail': [{ id: '9', mid: 'b', subject: SUBJECT }] });
+    const got = await openMail(two.t, '41', { who: OWNER, may: () => true, subject: SUBJECT });
+    assert.match(got.ref, /home-mail\/a%40/);
+});
+
+test('an old reference not found on its own -- several, none, no subject: the clear line', async () => {
+    const several = searching({ 'home-mail': [{ id: '1', mid: 'a', subject: SUBJECT }], 'club-mail': [{ id: '2', mid: 'b', subject: SUBJECT }] });
+    await assert.rejects(() => openMail(several.t, '41', { who: OWNER, may: () => true, subject: SUBJECT }), (e) => e.status === 409 && e.kind === 'old-ref' && /no longer found on its own/.test(e.message));
+    assert.ok(!several.asked.some((x) => x.verb === 'mail.open'), 'nothing opened on a guess');
+    const none = searching({});
+    await assert.rejects(() => openMail(none.t, '41', { who: OWNER, may: () => true, subject: SUBJECT }), (e) => e.kind === 'old-ref');
+    await assert.rejects(() => openMail(none.t, '41', { who: OWNER, may: () => true }), (e) => e.kind === 'old-ref');
+    assert.equal(none.asked.filter((x) => x.verb === 'mail.search').length, 3, 'no subject: nothing searched');
+});
+
+test('an old reference, for someone who may not read the mailbox: nothing searched there, never opened', async () => {
+    const { t, asked } = searching({ 'home-mail': [{ id: '41', mid: 'a', subject: SUBJECT }] });
+    const mayNot = (target) => target.id !== 'home-mail';
+    await assert.rejects(() => openMail(t, '41', { who: { id: 'person:kid@example.com', name: 'kid@example.com' }, may: mayNot, subject: SUBJECT }), (e) => e.kind === 'old-ref');
+    assert.ok(!asked.some((x) => x.target === 'home-mail'), 'its mailbox never read');
+    await assert.rejects(() => openMail(t, '41', { who: OWNER, may: () => false, subject: SUBJECT }), (e) => e.kind === 'old-ref');
+    t.store().grant('home-mail', 'conversation:asker', 'watch');
+    await assert.rejects(() => openMail(t, '41', { who: OWNER, may: mayNot, of: 'asker', subject: SUBJECT }), (e) => e.status === 403 && e.kind === 'not-yours');
+});
+
+test('the viewer: the chip\'s subject sent with an old reference; the clear line and a button that fills the chat, never sends', () => {
+    const app = readFileSync(new URL('../web/app.js', import.meta.url), 'utf8');
+    assert.match(app, /!\/\^mail:\/\.test\(String\(ref\)\) && String\(label \|\| ''\)\.trim\(\) \? \{ s: /);
+    assert.match(app, /if \(error\.kind === 'old-ref'\) \{[\s\S]{0,700}set-mail-old-ref-ask[\s\S]{0,300}fillChat\(opts\.mailRef\.of, uiSaid\('set-mail-old-ref-say', 'Find and attach the mail “\{subject\}”', \{ subject \}\)\)/);
+    const fill = /async function fillChat\(of, text\) \{[\s\S]*?\n {4}\}/.exec(app)?.[0] ?? '';
+    assert.ok(fill.includes('box.value = text') && !/send|submit|click\(\)|keydown|Enter/.test(fill), 'fills, never sends');
 });

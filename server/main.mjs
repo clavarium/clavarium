@@ -97,7 +97,7 @@ import { Watchdog } from './watchdog.mjs';
 import { MachineList } from './machinelist.mjs';
 import { WakeLearn } from './wakelearn.mjs';
 import { BoxCollect } from './boxcollect.mjs';
-import { Boxes, handleBoxes, voiceboxConnector, syncTargets, PAIR_PATH as BOX_PAIR_PATH, FIRMWARE_PATH as BOX_FIRMWARE_PATH } from './boxes.mjs';
+import { Boxes, handleBoxes, voiceboxConnector, syncTargets, PAIR_PATH as BOX_PAIR_PATH, FIRMWARE_PATH as BOX_FIRMWARE_PATH, CAST_PATH, CAST_MAX } from './boxes.mjs';
 import { Pocket } from './pocket.mjs';
 import { Speech } from './speech.mjs';
 import { Features, handleFeatures, cached } from './features.mjs';
@@ -263,6 +263,18 @@ function serve(port, conversations, resources, { gate = () => 'local', memberGat
         const body = Array.isArray(file[0]) ? Buffer.concat((await Promise.all(file[0].map((f) => readFile(f.startsWith('/') ? f : ROOT + f)))).flatMap((b) => [b, Buffer.from('\n;\n')])) : await readFile(file[0].startsWith('/') ? file[0] : ROOT + file[0]);
         response.writeHead(200, { ...(file[0] === MAINTENANCE ? MAINTENANCE_HEADERS : HEADERS), 'content-type': file[1] }).end(body);
     };
+    /* A file shown on a TV (a prototype, administrators only): one of a conversation's work folder, read as its Files
+       read it (files.mjs, inside it, never a link out of it); its type by its name. */
+    const CAST_KINDS = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', gif: 'image/gif', mp4: 'video/mp4', mp3: 'audio/mpeg', m4a: 'audio/mp4', aac: 'audio/aac' };
+    const castFile = async (conversation, path) => {
+        const c = conversations.list().find((x) => x.name === conversation);
+        if (!c) throw Object.assign(new Error('No such conversation.'), { status: 404 });
+        if (c.work !== 'kept') throw Object.assign(new Error('This conversation works on the disk of its machine: its files are not kept here.'), { status: 404 });
+        const file = await download(resources.workFolder(c.name), path);
+        if (file.size > CAST_MAX) { file.stream.destroy(); throw Object.assign(new Error('Too large to show (20 MB at most).'), { status: 413 }); }
+        const parts = []; for await (const piece of file.stream) parts.push(piece);
+        return { bytes: Buffer.concat(parts), type: CAST_KINDS[String(file.name).split('.').pop().toLowerCase()] ?? '' };
+    };
     const server = createServer(async (request, response) => {
         const { pathname } = new URL(request.url ?? '/', 'http://local');
         /* An update about to stop this server (updates.mjs, notice): said on every answer, so that
@@ -308,6 +320,25 @@ function serve(port, conversations, resources, { gate = () => 'local', memberGat
            /api/ext/ through without sign-on, and strips the identity headers there. */
         if (apikeys && (pathname === '/api/ext' || pathname.startsWith('/api/ext/'))) {
             await handleExternal(request, response, { keys: apikeys.keys, status: apikeys.status, chats: apikeys.chats, rooms: apikeys.rooms, boxes: apikeys.boxes, reminders: apikeys.reminders, binder: apikeys.binder, jobs: apikeys.jobs, diagnostics: apikeys.diagnostics, events, headers: HEADERS, originOk, version: platform?.version ?? null });
+            return;
+        }
+        /* WHAT A TV WAS TOLD TO SHOW (16-12, a prototype, boxes.mjs CAST_PATH): the token names one item, nothing else
+           is served; any other address, or one past its time, is 404. The address is never written in a log. */
+        if (boxes && pathname.startsWith(CAST_PATH) && (request.method === 'GET' || request.method === 'HEAD')) {
+            const item = boxes.castItem(pathname.slice(CAST_PATH.length));
+            if (!item) { response.writeHead(404, HEADERS).end(); return; }
+            const size = item.bytes.length;
+            const base = { ...HEADERS, 'content-type': item.type, 'accept-ranges': 'bytes', 'cache-control': 'no-store', 'access-control-allow-origin': '*', 'referrer-policy': 'no-referrer' };
+            const range = /^bytes=(\d*)-(\d*)$/.exec(String(request.headers.range ?? ''));
+            if (range && (range[1] || range[2])) {
+                const start = range[1] ? Number(range[1]) : Math.max(0, size - Number(range[2]));
+                const end = range[1] && range[2] ? Math.min(Number(range[2]), size - 1) : size - 1;
+                if (start > end || start >= size) { response.writeHead(416, { ...base, 'content-range': `bytes */${size}` }).end(); return; }
+                response.writeHead(206, { ...base, 'content-range': `bytes ${start}-${end}/${size}`, 'content-length': end - start + 1 });
+                response.end(request.method === 'HEAD' ? undefined : item.bytes.subarray(start, end + 1));
+                return;
+            }
+            response.writeHead(200, { ...base, 'content-length': size }).end(request.method === 'HEAD' ? undefined : item.bytes);
             return;
         }
         /* /c/ IS FOR MACHINES ONLY now (15-12: standalone devices removed): what is above -- a voice box, a home joining
@@ -387,7 +418,7 @@ function serve(port, conversations, resources, { gate = () => 'local', memberGat
         if (features && ((request.method === 'POST' && pathname === '/api/setup/export') || (request.method === 'GET' && pathname === '/api/setup/bundle' && !request.url.includes('stats=1')))) response.once('finish', () => { if (response.statusCode === 200) features.exported(); });
         /* Settings, Access, API keys: made and revoked by an administrator only (past the gate). */
         if (apikeys && pathname.startsWith('/api/apikeys') && await handleApiKeys(request, response, apikeys.keys, originOk, HEADERS, events)) return;
-        if (boxes && pathname.startsWith('/api/boxes') && await handleBoxes(request, response, boxes, originOk, HEADERS, (text) => QRCode.toString(text, { type: 'svg', margin: 1, errorCorrectionLevel: 'M' }))) return;
+        if (boxes && pathname.startsWith('/api/boxes') && await handleBoxes(request, response, boxes, originOk, HEADERS, (text) => QRCode.toString(text, { type: 'svg', margin: 1, errorCorrectionLevel: 'M' }), castFile)) return;
         if (conversations && await handleApi(request, response, conversations, HEADERS, resources, originOk, shortcuts, voice, sharing, secrets, network, signin, mailboxes, gitReview, platform, answerer, wakeups, alerts, talk, gitAccess, gitKeeper, shelf, health, setup, repair, guide, capacity, updates, instance, certificate, team, reacting, machinesMove, serverLogs, history, events, bundles, wifi, binders, meshcentral, tethers, accounts, groups, catalogue, rooms, machineList, annotations, ownership, speaker)) return;
         if (pathname === '/manifest.webmanifest' && request.method === 'GET') { sendManifest(response, request.url); return; }
         const file = FILES[pathname];
@@ -433,7 +464,7 @@ const QUIET_STEP_MS = 5_000;
 /* The product: conversations are VMs. `host` is how the host program is
    reached on this installation, as an argument vector: it is the ONLY thing
    this server runs with more rights than its own. */
-export async function startHome({ speak = null, port, host, dataDir, mntDir = dataDir, gitReserveBytes, env = process.env, conversations, resources, operators = [], publicOrigin, vaultKey, tools = loadTools(), stopDelayMs, mailReader, gitLocalRemotes = false, gitSsh, answerFetcher, answerEveryMs, wakeEveryMs, alertSend, talkEveryMs, gitEveryMs, shelfEveryMs, shelfFirstMs, healthEveryMs, healthSettleMs, setupPollMs, rereadAfterMs, serverRoomMs, updateState, updateConf, appName, startWaitMs = 20_000, vmWatchEveryMs, historyEveryMs = HISTORY_STEP_MS, tetherConnectors, sshProbe, quietStartMs = 0, workMb }) {
+export async function startHome({ speak = null, castAgainMs, port, host, dataDir, mntDir = dataDir, gitReserveBytes, env = process.env, conversations, resources, operators = [], publicOrigin, vaultKey, tools = loadTools(), stopDelayMs, mailReader, gitLocalRemotes = false, gitSsh, answerFetcher, answerEveryMs, wakeEveryMs, alertSend, talkEveryMs, gitEveryMs, shelfEveryMs, shelfFirstMs, healthEveryMs, healthSettleMs, setupPollMs, rereadAfterMs, serverRoomMs, updateState, updateConf, appName, startWaitMs = 20_000, vmWatchEveryMs, historyEveryMs = HISTORY_STEP_MS, tetherConnectors, sshProbe, quietStartMs = 0, workMb }) {
     /* The data, in the format this code reads, before anything reads it (dataformat.mjs). */
     const migrated = migrateData(dataDir);
     if (migrated.ran.length) console.log(`data: format ${migrated.from} -> ${migrated.to}`);
@@ -1105,11 +1136,12 @@ export async function startHome({ speak = null, port, host, dataDir, mntDir = da
         recordDir: `${dataDir}/recordings`, parts: (wav) => voice.transcribeParts(wav), keep: (name, file, text) => talk.keepText(name, file, text),
         hear: (wav, lang) => hearBox(voice, wav, lang),   /* any language heard; one neither the box's (its page's) nor English heard again in the box's (voice.mjs) */
         /* Said as the person's own message, the room named (one speaker for now). */
-        say: (name, text, by) => (/^room:/.test(name) ? rooms.say(name.slice(5), text, { box: by?.id }) : talk.say(name, text, undefined, undefined, 'voice', { by })),
+        /* `more.cut` (17-12): its answer was cut short by its word or its button, after this sentence. */
+        say: (name, text, by, more) => (/^room:/.test(name) ? rooms.say(name.slice(5), text, { box: by?.id }) : talk.say(name, text, undefined, undefined, 'voice', { by, ...(more?.cut ? { cut: more.cut } : {}) })),
         /* A discreet line in the thread, never a message to the agent: a wake ignored (05-11). A room: the log only. */
         note: (name, event) => (/^room:/.test(name) ? null : talk.event(name, event)),
         /* Each conversation's thread knows its boxes: their names, and the ids its agent answers. */
-        origin: () => publicOrigin ?? null,
+        origin: () => publicOrigin ?? null, castAgainMs,
         changed: () => { try { rooms?.boxesBound(boxes.all()); } catch (error) { console.error(`voice boxes in rooms: ${error.message}`); } for (const c of all.list()) talk.speakers(c.name, boxes.speakersOf(c.name)); try { syncTargets(tethers.store(), boxes.all()); } catch (error) { console.error(`voice boxes in Tether: ${error.message}`); } },
         speak: (text) => speech.speak(text),
         log: (line) => events.add({ kind: 'server', text: line }) });
@@ -1138,6 +1170,7 @@ export async function startHome({ speak = null, port, host, dataDir, mntDir = da
     rooms.boxesBound(boxes.all());
     rooms.refresh();
     /* A Tether call held for an AI at work for a room: said in that room too, closed there once decided (tethers.mjs). */
+    tethers.titleOf = (name) => { const c = all.list().find((x) => x.name === name); return c?.title || name; };
     tethers.rooms = { held: (name, event) => rooms.held(name, event), closed: (ids, event) => rooms.closed(ids, event) };
     /* FEATURES (features.mjs): read from what the modules say, never a secret's value. The remote screen and the
        catalogue are slow to ask: kept a while, and never waited for long. */
@@ -1160,7 +1193,8 @@ export async function startHome({ speak = null, port, host, dataDir, mntDir = da
         /* What Clavarium does (jobs.mjs), as Settings shows it: the list without logs, one job with its log. */
         jobs: { list: () => withUpdates(all.jobs, all.list(), updates?.about().history ?? []), log: (id) => all.jobs.log(id) },
         /* Diagnostics (scope "diagnostics"): what Settings > Diagnostics > Load and Logs show. */
-        diagnostics: { load: () => serverLogs.load(), profile: (seconds) => serverLogs.profile(seconds), logs: (source, span, how) => serverLogs.start(source, span, undefined, how) },
+        /* 17-12: with the server's memory under pressure (swap, PSI, each machine's resident and swapped), never waited for long. */
+        diagnostics: { load: async () => ({ ...serverLogs.load(), memory: await quick(capacity.memoryPressure().catch(() => ({ known: false })), 5000, { known: false }) }), profile: (seconds) => serverLogs.profile(seconds), logs: (source, span, how) => serverLogs.start(source, span, undefined, how) },
         /* A key's conversations (their chat, through talk.mjs): read as the page reads it; a message posted as the page
            posts one (its secrets lifted the same way), signed with the key's name. */
         chats: {

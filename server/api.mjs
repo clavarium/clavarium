@@ -39,6 +39,8 @@
  *   POST /api/conversations/<name>/terminal/repair   its terminal does not come though its machine runs: repaired
  *   POST /api/conversations/<name>/talk          {text, answers?, files?, via?}: written in its chat; files from .../talk/file; via 'voice': dictated
  *                                                aloud: true with via 'voice': its answer is read aloud there (the tool is told)
+ *                                                converse: true, cut?: {after} (17-12): in a voice conversation; its last answer
+ *                                                cut short after these words -> converse: 'ended' | 'on' (its end / start words)
  *   POST /api/conversations/<name>/talk/react    {to, reaction}: the owner's reaction to a message of the tool (null: taken back)
  *   POST /api/conversations/<name>/talk/pin      {to, on}: the owner pins a message of the chat (on: false unpins); 5 at most
  *   POST /api/conversations/<name>/talk/split    {messages: 500..100000} | {days: 0.5..365} | {off: true}: when its thread is
@@ -160,7 +162,8 @@
  *   GET  /api/voice                         is dictation available?
  *   POST /api/voice?lang=                   the body IS a WAV recording -> {text}; lang: the device's language
  *   POST /api/voice/speak?part=             {text}: an answer read aloud (aloud.mjs) -> a WAV of its part `part`, header
- *                                           x-parts: how many; the voice boxes' voice (speech.mjs); SPEAK_PER_MINUTE a person
+ *                                           x-parts: how many, x-part-text: its words (URI-encoded, 17-12: where a cut
+ *                                           answer stopped); the voice boxes' voice (speech.mjs); SPEAK_PER_MINUTE a person
  *   POST /api/voice/wake?lang=              the body IS the WAV of the wake word's 1.6 s (web/wake-core.js) ->
  *                                           {heard, ok, send}: the voice boxes' rule (wakecheck.mjs); send false: not sent
  *   GET  /api/dictation                     the engine chosen in Settings (never a key: a secret's name)
@@ -216,6 +219,8 @@ import { WORK_TAB } from './resources.mjs';
 import { transcribe, hearBox, AUDIO_MAX } from './voice.mjs';
 import { pageVerdict, heardAgain } from './wakecheck.mjs';
 import { aloudParts, speakLimiter } from './aloud.mjs';
+/* The words a cut answer stopped after (17-12): as Parley keeps them. */
+const CUT_AFTER_MAX = 300;
 import { wavOf } from './boxes.mjs';
 import { FILE_MAX } from './setup.mjs';
 import { demandeView } from './demandes.mjs';
@@ -473,7 +478,14 @@ export async function handleApi(request, response, conversations, headers, resou
         if (request.method === 'GET' && (pathname === '/api/mail/open' || pathname === '/api/mail/page')) {
             /* A mail cited by its reference (mailref.mjs), read now through Tether: the owner may read every mailbox. */
             const c = query.get('c') ?? '';
-            return await mailRoute(pathname.slice('/api'.length), query, response, { tethers, headers, who: { id: `person:${identity || 'owner'}`, name: identity || 'Owner' }, may: () => true, offline: conversations.list().find((x) => x.name === c)?.offline === true, of: c });
+            /* A member (16-12): a mailbox it may use, or one given to a conversation it reads -- as its panel (access.mjs). */
+            const m = request.member;
+            const may = !m ? () => true : (t) => {
+                const asset = ownership?.assetOf('access', t.id) ?? '';
+                if (asset && m.may(asset, 'x')) return true;
+                return Object.entries(t.grants ?? {}).some(([k, g]) => k.startsWith('conversation:') && g?.level && g.level !== 'none' && m.may(k, 'r'));
+            };
+            return await mailRoute(pathname.slice('/api'.length), query, response, { tethers, headers, who: { id: `person:${identity || 'owner'}`, name: identity || 'Owner' }, may, offline: conversations.list().find((x) => x.name === c)?.offline === true, of: c });
         }
         if (request.method === 'GET' && pathname === '/api/files/download') {
             const file = await download(attached(), query.get('p') ?? '');
@@ -694,13 +706,17 @@ export async function handleApi(request, response, conversations, headers, resou
                 /* The access's own asset, as the list above names it (a voice box: box:<id>, not access:<id>). */
                 const decides = (q) => { const agent = String(q?.agent?.id ?? ''); const t = q?.target?.id ? byId.get(q.target.id) : undefined; const a = t ? assetOf(t) : q?.target?.id ? (ownership?.assetOf('access', q.target.id) ?? '') : '';
                     return (agent.startsWith('conversation:') && m.may(agent, 'own')) || (Boolean(a) && m.may(a, 'own')); };
-                const approvals = (Array.isArray(data.approvals) ? data.approvals : []).filter(decides).map((q) => { try { return { ...q, view: demandeView(q) }; } catch { return q; } });
+                /* Its conversation named on the card only when the member reads it. */
+                const convOf = (q) => { const a = String(q?.agent?.id ?? ''); if (!a.startsWith('conversation:') || !m.mayRead(a)) return ''; const c = conversations.list().find((x) => x.name === a.slice(13)); return c?.title || c?.name || ''; };
+                const approvals = (Array.isArray(data.approvals) ? data.approvals : []).filter(decides).map((q) => { try { return { ...q, view: demandeView(q, { conv: convOf(q) }) }; } catch { return q; } });
                 return send(200, { given, changes: 0, targets, approvals }), true;
             }
             if (pathname === '/api/tether' && tethers) {
                 const r = await tethers.act('state', { agent: query.get('agent') ?? undefined }, '');
                 const data = r.data ?? {};
-                const approvals = Array.isArray(data.approvals) ? data.approvals.map((q) => { try { return { ...q, view: demandeView(q) }; } catch { return q; } }) : data.approvals;
+                /* An administrator sees every conversation: the card names the one that asks. */
+                const convOf = (q) => { const a = String(q?.agent?.id ?? ''); if (!a.startsWith('conversation:')) return ''; const c = conversations.list().find((x) => x.name === a.slice(13)); return c?.title || c?.name || ''; };
+                const approvals = Array.isArray(data.approvals) ? data.approvals.map((q) => { try { return { ...q, view: demandeView(q, { conv: convOf(q) }) }; } catch { return q; } }) : data.approvals;
                 /* Each paired browser: connected or not, and the tabs its person granted (browsers.mjs). Never a token. */
                 const browsersNow = tethers.browsers ? { browsers: tethers.browsers.all(), browsersWaiting: tethers.browsers.waiting() } : {};
                 /* Each MCP server's kept sign-in client, as the page shows it: its id, a secret kept or not -- never the secret. */
@@ -899,7 +915,7 @@ export async function handleApi(request, response, conversations, headers, resou
             if (!speakAllowed(identity || 'owner')) throw new Refusal(429, 'Too much read aloud this minute: wait a little.');
             const pcm = await speaker(parts[part]);   /* 16 kHz 16-bit mono, as a box is given */
             const wav = wavOf(Buffer.isBuffer(pcm) ? pcm : Buffer.from(pcm.buffer, pcm.byteOffset, pcm.byteLength));
-            response.writeHead(200, { ...headers, 'content-type': 'audio/wav', 'content-length': wav.length, 'x-parts': String(parts.length), 'cache-control': 'no-store' });
+            response.writeHead(200, { ...headers, 'content-type': 'audio/wav', 'content-length': wav.length, 'x-parts': String(parts.length), 'x-part-text': encodeURIComponent(parts[part].slice(0, CUT_AFTER_MAX)), 'cache-control': 'no-store' });
             response.end(wav);
             return true;
         }
@@ -1356,7 +1372,7 @@ export async function handleApi(request, response, conversations, headers, resou
             if (conversations.signinHelp?.codeInChat(conversation, body.text, body.files)) return send(201, { ...(await conversations.signinHelp.enterCode(conversation, body.text)), told: 'signin' }), true;
             /* What the chat may add to an answer: the choices ticked, the answers of a group, the zone of a picture it is about (Parley checks each). */
             /* Who typed it (16-12): each viewer sees the others' names above their words, never its own (Parley's writer). */
-            return send(201, await talk.say(conversation, body.text, body.answers, body.files, body.via, { picked: body.picked, replies: body.replies, about: body.about, quick: body.quick === true, aloud: body.aloud === true, ...(identity ? { writer: { id: identity, name: identity } } : {}) })), true;
+            return send(201, await talk.say(conversation, body.text, body.answers, body.files, body.via, { picked: body.picked, replies: body.replies, about: body.about, quick: body.quick === true, aloud: body.aloud === true, converse: body.converse === true, ...(body.cut && typeof body.cut === 'object' ? { cut: { after: typeof body.cut.after === 'string' ? body.cut.after.slice(0, CUT_AFTER_MAX) : '' } } : {}), ...(identity ? { writer: { id: identity, name: identity } } : {}) })), true;
         }
         const docketed = /^\/api\/conversations\/([^/]+)\/docket(\/cancel)?$/.exec(pathname);
         if (docketed && wakeups) {

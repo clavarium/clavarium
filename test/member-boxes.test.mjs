@@ -20,8 +20,8 @@ async function bench(t) {
         { name: 'family', tool: 'shell', memoryMb: 768, phase: 'ready', work: 'kept' }, { name: 'work', tool: 'shell', memoryMb: 768, phase: 'ready', work: 'kept' }]));
     writeFileSync(join(dir, 'people.json'), JSON.stringify({ admins: [OWNER], members: [KID, AUNT] }));
     writeFileSync(join(dir, 'boxes.json'), JSON.stringify([
-        { id: MINE, name: 'Kitchen', conversation: null, keyHash: '00', createdAt: T0 },
-        { id: OTHER, name: 'Office', conversation: 'work', keyHash: '11', createdAt: T0 }]));
+        { id: MINE, name: 'Kitchen', conversation: null, keyHash: '0'.repeat(64), createdAt: T0 },
+        { id: OTHER, name: 'Office', conversation: 'work', keyHash: '1'.repeat(64), createdAt: T0 }]));
     const server = await startHome({ port: 0, host: ['true'], dataDir: dir, operators: [OWNER, KID, AUNT], publicOrigin: ORIGIN });
     t.after(() => { server.close(); rmSync(dir, { recursive: true, force: true }); });
     const base = `http://127.0.0.1:${server.address().port}`;
@@ -112,4 +112,61 @@ test('its box moved to a room it may post in, as the page offers it (Rooms in it
     const r = await b.as(KID, `/api/boxes/${MINE}/move`, { body: { conversation: `room:${room.id}` } });
     assert.equal(r.status, 200, await r.clone().text());
     assert.equal((await answer(await b.as(OWNER, '/api/boxes'))).body.find((x) => x.id === MINE).conversation, `room:${room.id}`);
+});
+
+/* SHOWN ON A TV (16-12, a prototype): an administrator's act only -- a member is refused, even on its own box; a box
+   paired and on its socket answers cast.found and cast.done; the TV fetches its one item at /c/cast/<token> (whole,
+   then by ranges within its window), and nothing else there; its address never handed back. */
+test('a TV (a prototype): administrators only; a box on its socket finds and shows; the TV fetches its one item, nothing else', async (t) => {
+    const { default: WebSocket } = await import('ws');
+    const { mkdirSync, writeFileSync: write } = await import('node:fs');
+    const b = await bench(t);
+    for (const what of ['cast/find', 'cast/show']) {
+        const kid = await answer(await b.as(KID, `/api/boxes/${MINE}/${what}`, { body: { device: 'tv-1', conversation: 'family', path: 'a.png' } }));
+        assert.equal(kid.status, 403, what);
+        assert.match(kid.body.error, /administrators/);
+    }
+    assert.equal((await b.as(OWNER, '/c/cast/anything')).status, 404);
+    assert.equal((await b.as(OWNER, '/c/cast/')).status, 404);
+    /* A box paired, on its socket, answering the TV commands as firmware 0.1.53 does. */
+    const code = (await answer(await b.as(OWNER, '/api/boxes/code', { body: { conversation: 'family', name: 'Test room' } }))).body.code;
+    const paired = await answer(await b.as(OWNER, '/c/api/box/pair', { body: { code } }));
+    const base = (await b.as(OWNER, '/api/boxes')).url.replace(/\/api\/boxes$/, '');
+    const ws = new WebSocket(`${base.replace(/^http/, 'ws')}/c/api/box/ws`, { headers: { Authorization: `Bearer ${paired.body.key}` } });
+    t.after(() => ws.close());
+    let shownUrl = '';
+    ws.on('message', (d, binary) => {
+        if (binary) return;
+        const m = JSON.parse(String(d));
+        if (m.t === 'cast.find') ws.send(JSON.stringify({ t: 'cast.found', id: m.id, devices: [{ id: 'tv-1', name: 'Salon TV', model: 'Chromecast', ip: '127.0.0.1', port: 8009 }] }));
+        if (m.t === 'cast.show') { shownUrl = m.url; ws.send(JSON.stringify({ t: 'cast.done', id: m.id, device: m.device, fingerprint: 'ab'.repeat(32) })); }
+    });
+    await new Promise((ok, ko) => { ws.on('open', ok); ws.on('error', ko); });
+    ws.send(JSON.stringify({ t: 'hello', firmware: '0.1.53-next.1', volume: 50, muted: false }));
+    const id = paired.body.id;
+    for (let i = 0; i < 50 && !(await answer(await b.as(OWNER, '/api/boxes'))).body.find((x) => x.id === id)?.online; i++) await new Promise((r) => setTimeout(r, 20));
+    const found = await answer(await b.as(OWNER, `/api/boxes/${id}/cast/find`, { body: {} }));
+    assert.equal(found.status, 200, JSON.stringify(found.body));
+    assert.deepEqual(found.body.devices.map((x) => x.id), ['tv-1']);
+    /* A file of its work folder, read as its Files read it (never out of it). */
+    const work = join(b.dir, 'work', 'family'); mkdirSync(work, { recursive: true });
+    const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47]), Buffer.alloc(300, 9)]);
+    write(join(work, 'plan.png'), png);
+    assert.equal((await b.as(OWNER, `/api/boxes/${id}/cast/show`, { body: { device: 'tv-1', conversation: 'family', path: '../work/x.png' } })).status >= 400, true, 'never out of its folder');
+    const shown = await answer(await b.as(OWNER, `/api/boxes/${id}/cast/show`, { body: { device: 'tv-1', conversation: 'family', path: 'plan.png' } }));
+    assert.equal(shown.status, 200, JSON.stringify(shown.body));
+    assert.match(shownUrl, /^https:\/\/clav\.example\.com\/c\/cast\/[A-Za-z0-9_-]{32}$/);
+    const path = new URL(shownUrl).pathname;
+    assert.ok(!JSON.stringify(shown.body).includes(path.split('/').pop()), 'never handed back');
+    /* The TV: the whole, then by ranges (its retries), with no sign-on; then gone. */
+    const tv = (headers = {}, method = 'GET') => fetch(base + path, { method, headers });
+    const whole = await tv();
+    assert.equal(whole.status, 200); assert.equal(whole.headers.get('content-type'), 'image/png'); assert.equal(whole.headers.get('cache-control'), 'no-store');
+    assert.deepEqual(Buffer.from(await whole.arrayBuffer()), png);
+    const part = await tv({ range: 'bytes=0-3' });
+    assert.equal(part.status, 206); assert.equal(part.headers.get('content-range'), `bytes 0-3/${png.length}`);
+    assert.deepEqual(Buffer.from(await part.arrayBuffer()), png.subarray(0, 4));
+    assert.equal((await tv({}, 'HEAD')).status, 200);
+    assert.equal((await fetch(`${base}${path}x`)).status, 404, 'another token');
+    assert.equal((await fetch(`${base}/c/cast/${path.split('/').pop().slice(0, 10)}`)).status, 404);
 });

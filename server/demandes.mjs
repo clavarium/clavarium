@@ -12,6 +12,7 @@
  * the owner's domain (not a draft), any delete, a change or delete of an event others are invited
  * to, a command run on a machine. The accept waits HOLD_S seconds with Undo before it is sent to
  * Tether (the page holds it; Tether has no undo once decided). */
+import { isPublicMailDomain } from './mailproviders.mjs';
 export const HOLD_S = 5;
 const KINDS = new Set(['mail', 'calendar', 'contacts', 'files', 'terminal', 'browser', 'screen', 'device']);
 
@@ -125,12 +126,20 @@ function leaseView(q, c) {
     };
 }
 
-export function demandeView(q) {
+/* `conv` (16-12, Parley 0.17.122: « L'IA de « {conv} » demande votre autorisation »): the asking conversation's name
+   as shown -- given only by a caller that knows the person sees that conversation; else none. */
+export function demandeView(q, { conv = '' } = {}) {
     if (q?.card?.kind === 'lease') return leaseView(q, q.card);
     const c = q?.card ?? {}; const about = c.about ?? {};
     const kind = KINDS.has(c.kind) ? c.kind : 'other';
-    const own = String(c.self ?? '').split('@')[1] ?? '';
+    /* Its own domain, to tell who is outside it -- none at a public provider (mailproviders.mjs): no « externe », no
+       "outside your domain" shown there. But what leaves leaves: for what keeps one safe (irreversible), every
+       recipient of such a sender counts as outside (`leaving`). */
+    const selfDomain = String(c.self ?? '').split('@')[1] ?? '';
+    const publicSender = isPublicMailDomain(selfDomain);
+    const own = publicSender ? '' : selfDomain;
     const outside = (list) => (own ? (list ?? []).filter((x) => !String(x).toLowerCase().endsWith(`@${own}`)) : []);
+    const leaving = (list) => (publicSender ? (list ?? []).filter(Boolean) : outside(list));
     const chips = (list, ext = []) => (list ?? []).map((x) => ({ text: String(x), ...(ext.includes(x) ? { ext: true } : {}) }));
     const fact = (key, value) => [w(`req-fact-${key}`), value];
     const where = q?.target?.title ?? '';
@@ -156,7 +165,7 @@ export function demandeView(q) {
         else if (c.action === 'flag') { v.title = w('req-mail-flag', { subject: aboutSubject, flag: String(c.flag ?? '') }); v.yes = 'mark'; }
         else if (c.action === 'delete') { v.title = w('req-mail-delete', { subject: aboutSubject }); v.yes = 'delete'; v.irreversible = true; }
         else v.title = raw(c.action ?? 'mail');
-        if (sending && !c.draft && ext.length) v.irreversible = true;
+        if (sending && !c.draft && leaving(recipients).length) v.irreversible = true;
         if (about.from && c.action !== 'reply') v.facts.push(fact('from', String(about.from)));
         if (about.date && !sending) v.facts.push(fact('date', when(about.date)));
         /* A reply goes to the original's sender (and, to all, to its other recipients): said with their addresses even
@@ -170,7 +179,8 @@ export function demandeView(q) {
             const mark = (list) => list.map((x) => ({ text: x, ...(away.has(addr(x)) ? { ext: true } : {}) }));
             v.facts.push(fact('to', mark(back)));
             if (others.length) v.facts.push(fact('cc', mark(others)));
-            if (away.size && !c.draft) { if (!v.risk.includes(w('req-risk-outside'))) v.risk.push(w('req-risk-outside')); v.irreversible = true; }
+            if (away.size && !c.draft && !v.risk.includes(w('req-risk-outside'))) v.risk.push(w('req-risk-outside'));
+            if (leaving([...back, ...others].map(addr)).length && !c.draft) v.irreversible = true;
         }
         /* A reply carries the original quoted under it, as mail programs do (Tether's quoteReply): said in one line (06-11). */
         if (c.action === 'reply') v.facts.push(fact('quoted', w('req-quoted-original')));
@@ -272,5 +282,6 @@ export function demandeView(q) {
         /* "Always allow ...": behind "⋯", as before. */
         ...(q?.rule ? { others: [{ id: `always:${id}`, label: q.rule.value ? w('req-always', { what: String(q.rule.value) }) : w('req-always-this') }] } : {}),
         hold: HOLD_S,
+        ...(typeof conv === 'string' && conv.trim() ? { conv: conv.trim() } : {}),
     };
 }

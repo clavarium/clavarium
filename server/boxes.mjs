@@ -17,6 +17,7 @@
  * device door. Nothing is kept of the audio, here or on the box -- but the wake word's own
  * 1.6 s of a box set to learn it (wakelearn.mjs), and what a box hears in a COLLECT session (boxcollect.mjs).
  */
+import { CHAT_IN, CHAT_OUT, queued, cutAfter, PCM_BYTES_MS } from './converse.mjs';
 import { spawn as spawnProcess } from 'node:child_process';
 import { createWriteStream, mkdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { randomBytes, randomUUID, createHash, timingSafeEqual } from 'node:crypto';
@@ -30,6 +31,15 @@ export const PAIR_PATH = '/c/api/box/pair';
 export const LINK_PATH = '/c/api/box/ws';
 /* A firmware a box downloads to update itself: a one-use address, kept a few minutes. */
 export const FIRMWARE_PATH = '/c/api/box/firmware/';
+/* SHOWN ON A TV (16-12, a prototype, path A of the study): a TV fetches what a box had it load at a short-lived
+   address under /c/ (no sign-on: the token is the right, it names ONE item and nothing else). An image lives
+   CAST_MINUTES; its first fetch starts CAST_AGAIN_MS in which the receiver may fetch it again (Default Media
+   Receiver often does, and asks by ranges); then it is gone: 404. Never written in a log. */
+export const CAST_PATH = '/c/cast/';
+export const CAST_MINUTES = 10;
+export const CAST_AGAIN_MS = 30_000;
+export const CAST_MAX = 20 * 1024 * 1024;
+const CAST_TYPES = /^(image\/(jpeg|png|webp|gif)|video\/mp4|audio\/(mpeg|mp4|aac))$/;
 export const FIRMWARE_MINUTES = 10;
 /* THE WAKE WORD HEARD AGAIN: the rule is shared with the page (wakecheck.mjs); the box's clip is at most 3 s. */
 export const CLIP_MAX_BYTES = 16_000 * 2 * 3;
@@ -191,8 +201,8 @@ export function soundOf(pcm) {
 }
 
 export const DOING_WITHIN_MS = 120_000;
-export const CHAT_IN = /\b(?:mode conversation|on discute|discutons|let'?s (?:talk|chat))\b/i;
-export const CHAT_OUT = /\b(?:merci,? c'est tout|c'est tout pour (?:moi|l'instant)|(?:fin|arr[eê]te|stop)\w*\b.{0,20}\b(?:conversation|[ée]couter)|that'?s all)\b/i;
+/* The words that start and end a conversation: one rule for the boxes and the page (converse.mjs, 17-12). */
+export { CHAT_IN, CHAT_OUT };
 export const TEST_SOUND = 'Test du son. Un, deux, trois. Si tu m\'entends, le son marche.';
 export const TEST_MIC = 'Test du micro. Parle-moi, je t\'écoute.';
 export const TEST_MIC_MS = 45_000;
@@ -266,14 +276,14 @@ export function piecesOf(pcm, { least = 8, most = 14 } = {}) {
 
 export class Boxes {
     #file; #codes = new Map(); #links = new Map(); #tries = []; #now;
-    #exists; #hear; #say; #note; #speak; #log; #removed; #changed; #images = new Map(); #origin; #spawn; #fetch; #streams = new Map(); #recordDir; #parts; #keep; #react; #learn; #collect; #stopSay = new Map();
+    #exists; #hear; #say; #note; #speak; #log; #removed; #changed; #images = new Map(); #casts = new Map(); #castAgainMs; #origin; #spawn; #fetch; #streams = new Map(); #recordDir; #parts; #keep; #react; #learn; #collect; #stopSay = new Map();
 
     /* file: a JsonFile holding [{ id, name, conversation, keyHash, firmware, createdAt, seenAt }].
        exists(conversation), hear(wav) -> text, say(conversation, text, room), speak(text) -> PCM 16 kHz. */
-    constructor({ file, removed = () => {}, exists = () => true, hear, say, note = null, speak, changed = () => {}, origin = () => null, now = () => Date.now(), log = () => {}, spawn = spawnProcess, fetcher = fetch, recordDir = null, parts = null, keep = null, react = async () => null, learn = null, collect = null }) {
+    constructor({ file, removed = () => {}, exists = () => true, hear, say, note = null, speak, changed = () => {}, origin = () => null, now = () => Date.now(), log = () => {}, castAgainMs = CAST_AGAIN_MS, spawn = spawnProcess, fetcher = fetch, recordDir = null, parts = null, keep = null, react = async () => null, learn = null, collect = null }) {
         this.#removed = removed; this.#react = react; this.#learn = learn; this.#collect = collect;
         this.#spawn = spawn; this.#fetch = fetcher; this.#recordDir = recordDir; this.#parts = parts; this.#keep = keep;
-        this.#file = file; this.#changed = changed; this.#origin = origin; this.#exists = exists; this.#hear = hear; this.#say = say; this.#note = note; this.#speak = speak; this.#now = now; this.#log = log;
+        this.#castAgainMs = castAgainMs; this.#file = file; this.#changed = changed; this.#origin = origin; this.#exists = exists; this.#hear = hear; this.#say = say; this.#note = note; this.#speak = speak; this.#now = now; this.#log = log;
     }
 
     #all() { const v = this.#file.get(); return Array.isArray(v) ? v : []; }
@@ -401,6 +411,47 @@ export class Boxes {
             return { ok: true };
         } finally { this.#images.delete(token); }
     }
+    /* TV (a prototype, administrators only): the Cast devices the box finds on its Wi-Fi. */
+    async castFind(id) {
+        const a = await this.command(id, { t: 'cast.find' }, 20_000);
+        if (a?.t === 'cast.failed') throw new Refusal(502, `The box could not search: ${String(a.why ?? 'no reason given')}.`);
+        return { devices: (Array.isArray(a?.devices) ? a.devices : []).map((d) => ({ id: String(d?.id ?? ''), name: String(d?.name ?? ''), model: String(d?.model ?? ''), ip: String(d?.ip ?? ''), port: Number(d?.port) || 8009 })).filter((d) => d.id) };
+    }
+    /* An item shown on one of them: its bytes offered at a one-item address (see CAST_PATH), the box told to have the
+       TV load it. The address goes to the box alone, never back to whoever asked; a new one from the same box takes
+       the place of the last. `repin`: the person chose that TV again after its certificate changed. */
+    async castShow(id, { device, bytes, type, repin = false } = {}) {
+        if (!this.#links.has(id)) throw new Refusal(409, 'This voice box is not connected.');
+        if (!String(device ?? '').trim()) throw new Refusal(400, 'Which TV? Search first.');
+        if (!CAST_TYPES.test(String(type ?? ''))) throw new Refusal(400, 'Only a picture (JPEG, PNG, WebP, GIF), an MP4 video or a sound (MP3, AAC) is shown.');
+        if (!Buffer.isBuffer(bytes) || !bytes.length) throw new Refusal(400, 'Nothing to show.');
+        if (bytes.length > CAST_MAX) throw new Refusal(413, 'Too large to show (20 MB at most).');
+        const origin = this.#origin();
+        if (!origin || !/^https:\/\//.test(origin)) throw new Refusal(409, 'This server has no public https address: a TV could not fetch it.');
+        for (const [k, v] of this.#casts) if (v.box === id) this.#casts.delete(k);
+        const token = randomBytes(24).toString('base64url');
+        this.#casts.set(token, { box: id, bytes, type, until: this.#now() + CAST_MINUTES * 60_000, usedAt: 0 });
+        let a;
+        try { a = await this.command(id, { t: 'cast.show', device: String(device), url: `${origin}${CAST_PATH}${token}`, type, ...(repin ? { repin: true } : {}) }, 40_000); }
+        catch (error) { this.#casts.delete(token); throw error; }
+        if (a?.t !== 'cast.done') {
+            this.#casts.delete(token);
+            throw Object.assign(new Refusal(502, `The TV did not take it: ${String(a?.why ?? a?.detail ?? 'no reason given')}.`), a?.fingerprint ? { fingerprint: String(a.fingerprint) } : {});
+        }
+        this.#log(`voice box ${this.#all().find((b) => b.id === id)?.name ?? id}: shown on a TV (${type}, ${Math.round(bytes.length / 1024)} KB)`);
+        return { ok: true, device: String(a.device ?? device), fingerprint: String(a.fingerprint ?? '') };
+    }
+    /* What a cast address serves: its item while it lives (see CAST_PATH), its first fetch starting its last window;
+       undefined for anything else. */
+    castItem(token) {
+        const now = this.#now();
+        for (const [k, v] of this.#casts) if (v.until < now || (v.usedAt && now - v.usedAt > this.#castAgainMs)) this.#casts.delete(k);
+        const item = this.#casts.get(String(token ?? ''));
+        if (!item) return undefined;
+        if (!item.usedAt) item.usedAt = now;
+        return { bytes: item.bytes, type: item.type };
+    }
+
     image(token) {
         const now = this.#now();
         for (const [k, v] of this.#images) if (v.until < now) this.#images.delete(k);
@@ -691,6 +742,8 @@ export class Boxes {
             /* SENTENCE BY SENTENCE: the first is said while the next ones are made -- the answer starts sooner
                (31-10: a few seconds of silence before each answer). The box queues them, one after the other. */
             const parts = sentencesOf(opening ? `On discute. ${words}` : words);
+            /* What it says, part by part, timed: where it was when its word or its button cuts it (17-12). */
+            if (!l.saying?.length || this.#now() > l.saying.at(-1).end) l.saying = [];
             let next = this.#speak(parts[0]);
             for (const [i, part] of parts.entries()) {
                 let pcm;
@@ -699,6 +752,7 @@ export class Boxes {
                 /* Listened after only when what it says calls for an answer (03-11: "en fonction de la réponse"): the
                    agent says so by asking (parley ask), not the box by guessing. */
                 l.play(pcm, i + 1 === parts.length && (question || chatting) ? 'listen' : null);
+                l.saying = queued(l.saying, part, pcm.length / PCM_BYTES_MS, this.#now());
             }
         }
     }
@@ -798,6 +852,8 @@ export class Boxes {
                 r.out.end(() => { void this.#recorded(link, r); });
             }
             if (m.t === 'listen.start') { link.listening = true; link.startScore = scoreOf(m.score); link.clipPcm = null; link.clipScore = null; }
+            /* ITS ANSWER CUT SHORT by its word or its button (17-12): the sentence it was saying goes with what is said next. */
+            if (m.t === 'listen.start') { link.cutAfter = m.cut === 'its own speech' && ['wake', 'button'].includes(String(m.reason)) ? { after: cutAfter(link.saying, this.#now()) } : null; link.saying = []; }
             if (m.t === 'listen.start') { link.why = whyOf(m); link.wakeCheck = null; link.voice = NaN; link.endReason = ''; link.startReason = String(m.reason ?? ''); link.clipSeen = false; }   /* its clip, if any, comes after listen.start: an older check never carries over */
             if (m.t === 'listen.start') { if (this.stop(box.id)) this.#log(`voice box ${box.name}: stopped playing, someone speaks`); sentence = []; size = 0; return; }
             if (m.t === 'listen.end') link.listening = false;
@@ -845,7 +901,8 @@ export class Boxes {
                 if (m.name === 'mute.off') link.muted = false;
                 return;
             }
-            if ((m.t === 'ack' || m.t === 'wifi.scan.result') && typeof m.id === 'string') { link.waiting.get(m.id)?.(m); link.waiting.delete(m.id); }
+            /* An answer to a command waiting for it (`command`): its ack, a Wi-Fi scan, a TV search or a TV shown. */
+            if (['ack', 'wifi.scan.result', 'cast.found', 'cast.done', 'cast.failed'].includes(m.t) && typeof m.id === 'string') { link.waiting.get(m.id)?.(m); link.waiting.delete(m.id); }
         });
         socket.on('close', () => { if (link.recording) { const r = link.recording; link.recording = null; r.out.end(() => { void this.#recorded(link, r); }); }
             if (this.#links.get(box.id) === link) { this.stop(box.id); this.#links.delete(box.id); this.#log(`voice box ${box.name}: disconnected`); } });
@@ -977,7 +1034,8 @@ export class Boxes {
             link.relay = 0;
             text = `(réponse entendue de l'appareil, pas de la personne) ${text}`;
         }
-        try { await this.#say(box.conversation, text, { id: box.id, name: box.name, kind: 'box', ...(box.place ? { place: box.place } : {}), why: `${(link.chat || CHAT_IN.test(text)) && !CHAT_OUT.test(text) ? 'en conversation : réponse courte, parlée · ' : ''}${link.why ? `${link.why} · ` : ''}${soundOf(pcm)}` }); } catch (error) { this.#log(`voice box ${box.name}: ${seconds} s heard and dictated, but not said in ${box.conversation} (${error.message})`); await lost("Pardon, je n'ai pas pu transmettre ta phrase. Tu peux répéter ?"); return; }
+        const cut = link.cutAfter; link.cutAfter = null;
+        try { await this.#say(box.conversation, text, { id: box.id, name: box.name, kind: 'box', ...(box.place ? { place: box.place } : {}), why: `${(link.chat || CHAT_IN.test(text)) && !CHAT_OUT.test(text) ? 'en conversation : réponse courte, parlée · ' : ''}${link.why ? `${link.why} · ` : ''}${soundOf(pcm)}` }, ...(cut ? [{ cut }] : [])); } catch (error) { this.#log(`voice box ${box.name}: ${seconds} s heard and dictated, but not said in ${box.conversation} (${error.message})`); await lost("Pardon, je n'ai pas pu transmettre ta phrase. Tu peux répéter ?"); return; }
         this.#log(`voice box ${box.name}: ${seconds} s heard, said in ${box.conversation}`);
         link.heardAt = this.#now();
         if (WAITING_WORDS) this.#waitFor(link, text);
@@ -1087,8 +1145,13 @@ export class Boxes {
  *   POST /api/boxes/<id>/collect         {until, from?, tag?, after?, radio?, every?, volume?, stations?} -> the same;
  *                                          {on: false}: stopped now
  *   GET  /api/boxes/collect-export?tag=radio&day=YYYY-MM-DD   -> a zip of the wake clips kept (any day: all)
+ *   POST /api/boxes/<id>/cast/find        -> {devices: [{id, name, model, ip, port}]}: the TVs its Wi-Fi has (a prototype,
+ *                                          administrators only: not in the members' table, not a tool of any AI)
+ *   POST /api/boxes/<id>/cast/show        {device, conversation, path} (a file of its work folder) or {device, image
+ *                                          (base64), type}; repin? -> {ok, device, fingerprint}: the TV loads it from a
+ *                                          one-item address (CAST_PATH) that is never handed back
  */
-export async function handleBoxes(request, response, boxes, originOk, headers = {}, qr = null) {
+export async function handleBoxes(request, response, boxes, originOk, headers = {}, qr = null, castFile = null) {
     const { pathname } = new URL(request.url ?? '/', 'http://local');
     const send = (status, body) => { response.writeHead(status, { ...headers, 'content-type': 'application/json; charset=utf-8' }).end(JSON.stringify(body)); return true; };
     try {
@@ -1107,7 +1170,9 @@ export async function handleBoxes(request, response, boxes, originOk, headers = 
         if (!originOk(request.headers)) return send(403, { error: 'This request does not come from this site.' });
         /* (A member's body: read once already, before the gate -- main.mjs.) */
         let body = request.readFirst;
-        if (body === undefined) { let text = ''; for await (const piece of request) { text += piece; if (text.length > 8192) return send(413, { error: 'Too long.' }); } body = text ? JSON.parse(text) : {}; }
+        /* (A picture sent to be shown on a TV: up to CAST_MAX, as base64.) */
+        const most = /\/cast\/show$/.test(pathname) ? Math.ceil(CAST_MAX * 4 / 3) + 8192 : 8192;
+        if (body === undefined) { let text = ''; for await (const piece of request) { text += piece; if (text.length > most) return send(413, { error: 'Too long.' }); } body = text ? JSON.parse(text) : {}; }
         if (pathname === '/api/boxes/code') {
             const made = boxes.code(String(body.conversation ?? ''), body.name, body.zone);
             /* With this page's address: the key, and a link (its QR code) that opens the box's page filled in. */
@@ -1116,6 +1181,18 @@ export async function handleBoxes(request, response, boxes, originOk, headers = 
             const key = setupKey(origin, String(body.name ?? '').trim().slice(0, NAME_MAX), made.code);
             const link = `${SETUP_ADDRESS}?k=${key}`;
             return send(201, { ...made, key, link, qr: qr ? await qr(link) : undefined });
+        }
+        /* TV (a prototype): searched, then shown -- the item from a conversation's work folder (read as its Files read
+           it: castFile) or a picture given. */
+        const cast = /^\/api\/boxes\/([0-9a-f-]{36})\/cast\/(find|show)$/.exec(pathname);
+        if (cast) {
+            if (cast[2] === 'find') return send(200, await boxes.castFind(cast[1]));
+            let item;
+            if (typeof body.image === 'string') item = { bytes: Buffer.from(body.image, 'base64'), type: String(body.type ?? '') };
+            else if (castFile && typeof body.path === 'string') item = await castFile(String(body.conversation ?? ''), body.path);
+            else return send(400, { error: 'Show what? A file of a conversation (conversation, path), or a picture (image, type).' });
+            try { return send(200, await boxes.castShow(cast[1], { device: body.device, ...item, repin: body.repin === true })); }
+            catch (error) { if (error?.fingerprint) return send(error.status ?? 502, { error: error.message, fingerprint: error.fingerprint }); throw error; }
         }
         const m = /^\/api\/boxes\/([0-9a-f-]{36})\/([a-z-]+)$/.exec(pathname);
         if (!m) return false;

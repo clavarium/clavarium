@@ -38,7 +38,7 @@ export const SETTINGS_WORDS_FR = {
     'set-work-size': 'Dossier de travail', 'set-work-size-hint': 'Agrandi aussitôt · réduit une fois arrêtée', 'set-work-size-apply': 'Appliquer',
     'set-work-used': '{used} utilisés sur {size}', 'set-work-unknown': 'Occupation inconnue pour le moment', 'set-work-now': '(actuel)', 'set-work-stop-first': '(arrêtez-la d\'abord)',
     'set-work-too-small': '(trop petit)', 'set-work-done': 'Il a maintenant {size}.', 'set-work-same': 'Choisissez une autre taille.', 'set-work-full': 'presque plein', 'set-work-is-full': 'plein',
-    'set-free-of': '{free} libres sur {total}', 'set-left-of': '{free} restants sur {total}', 'set-highest': 'au plus {n} % en 1 h',
+    'set-free-of': '{free} libres sur {total}', 'set-left-of': '{free} restants sur {total}', 'set-highest': 'au plus {n} % en 1 h', 'set-mem-est': 'estimé (mémoire prise sur le serveur)',
     'set-core': '1 cœur', 'set-cores': '{n} cœurs',
     'set-update-out': '{v} est sortie', 'set-up-to-date': 'À jour · {v}', 'set-wifi-on': 'Wi-Fi · {name}', 'set-wifi-off': 'Wi-Fi non utilisé', 'set-cable': 'Câble',
     /* A room message an AI could not get (its chat off): rooms.mjs say, missed. */
@@ -149,7 +149,10 @@ export const SETTINGS_WORDS_FR = {
     'set-mail-file': '1 pièce jointe', 'set-mail-files': '{n} pièces jointes', 'set-mail-download': 'Télécharger', 'set-mail-of': 'Pièce jointe de {name}',
     'set-mail-mail': 'Mail', 'set-mail-reply': 'Répondre…', 'set-mail-reply-ask': 'Réponds à ce mail :', 'set-mail-retry': 'Réessayer',
     'set-mail-gone': 'Ce mail n\'est plus dans la boîte.', 'set-mail-not-yours': 'Vous n\'avez pas accès à cette boîte.',
-    'set-mail-old-ref': 'Réf. ancienne : demandez à l\'IA de la rattacher.', 'set-mail-unreachable': 'Boîte injoignable pour le moment.',
+    'set-mail-old-ref': 'Cité avant que les mails aient une adresse fixe.', 'set-mail-old-ref-more': 'Il n\'est plus retrouvé tout seul.',
+    'set-mail-old-ref-ask': 'Demander à l\'IA de le retrouver', 'set-mail-old-ref-say': 'Retrouve et rattache le mail “{subject}”', 'set-mail-unreachable': 'Boîte injoignable pour le moment.',
+    /* Ressources › Demandes, its intro (16-12): Parley 0.17.122's Oui / Non. */
+    'set-dem-about': 'Ce que les IA vous demandent d\'autoriser.', 'set-dem-yes': 'Oui : c\'est fait.', 'set-dem-no': 'Non : rien n\'est fait, et l\'IA le sait.',
     'set-mail-cut': 'Mail tronqué : pièces jointes incomplètes.',
     'set-ch-s-apikeys': 'Clés d\'API', 'set-apikeys-about': 'Pour un programme ou une IA.', 'set-apikeys-n1': '1 clé', 'set-apikeys-n': '{n} clés',
     'set-apikeys-once': 'Copiez-la : elle ne sera plus affichée.', 'set-apikeys-copy': 'Copier', 'set-apikeys-config-hint': 'Ou collez ceci dans votre outil d’IA (MCP) :', 'set-apikeys-config-copy': 'Copier la configuration', 'set-apikeys-copied': 'Copiée',

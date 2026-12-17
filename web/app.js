@@ -3567,7 +3567,9 @@
         const tiles = [];
         const mem = health?.memory;
         const memUsed = mem?.totalMb ? 100 - (mem.availableMb / mem.totalMb) * 100 : lastOf(h?.memory);
-        if (memUsed !== null && memUsed !== undefined) tiles.push(handTile(uiSaid('set-memory', 'Memory'), memUsed, mem ? uiSaid('set-free-of', '{free} free of {total}', { free: GB(mem.availableMb), total: GB(mem.totalMb) }) : '', h?.memory, levelAt(memUsed)));
+        /* Not seen inside: its last figure may be its process's here, estimated (17-12) -- said so. */
+        const lastEst = (() => { const v = h?.memory ?? []; for (let i = v.length - 1; i >= 0; i -= 1) if (v[i] !== null && v[i] !== undefined) return h.memoryEstimated?.[i] === true; return false; })();
+        if (memUsed !== null && memUsed !== undefined) tiles.push(handTile(uiSaid('set-memory', 'Memory'), memUsed, mem ? uiSaid('set-free-of', '{free} free of {total}', { free: GB(mem.availableMb), total: GB(mem.totalMb) }) : lastEst ? estimatedWords() : '', h?.memory, levelAt(memUsed), null, h?.memoryEstimated));
         const diskLeft = health?.disks?.['/']?.availableMb;
         const diskUsed = lastOf(h?.disk) ?? (diskLeft !== undefined && here.diskGb ? 100 - (diskLeft / (here.diskGb * 1024)) * 100 : null);
         if (diskUsed !== null) tiles.push(handTile(uiSaid('set-disk', 'Disk'), diskUsed, diskLeft !== undefined ? uiSaid('set-left-of', '{free} left of {total}', { free: GB(diskLeft), total: `${here.diskGb} GB` }) : `${here.diskGb} GB`, h?.disk, levelAt(diskUsed)));
@@ -4208,7 +4210,7 @@
             /* The whole thread searched, however little of it is shown. */
             search: (q) => fetch(talkPath(name, '/search', { q })).then((r) => (r.ok ? r.json() : { matches: [], count: 0 })),
             /* `via: 'voice'`: part of it was dictated, said to the tool. */
-            send: (text, answers, files, extra) => post(talkPath(name), { text, answers, quick: true, ...(files ? { files: files.map((f) => (f.note ? { path: f.path, note: f.note } : f.path)) } : {}), ...(extra?.via === 'voice' ? { via: 'voice', ...(extra.aloud === true ? { aloud: true } : {}) } : {}),
+            send: (text, answers, files, extra) => post(talkPath(name), { text, answers, quick: true, ...(files ? { files: files.map((f) => (f.note ? { path: f.path, note: f.note } : f.path)) } : {}), ...(extra?.via === 'voice' ? { via: 'voice', ...(extra.aloud === true ? { aloud: true } : {}), ...(extra.converse === true ? { converse: true } : {}), ...(extra.cut && typeof extra.cut === 'object' ? { cut: extra.cut } : {}) } : {}),
                 /* The choices ticked, the answers of a group, the zone of a picture the answer is about. */
                 ...(extra?.picked ? { picked: extra.picked } : {}), ...(extra?.replies ? { replies: extra.replies } : {}), ...(extra?.about ? { about: extra.about } : {}) }),
             /* Formulas: Parley's own KaTeX, served here. Zones and people may point to a file of a shared folder (file:/work/...). */
@@ -4290,9 +4292,13 @@
         const shown = await binderCall('show', { list: list.id });
         if (!shown.ok || !thread || threadOf !== name) return;
         const states = new Map(shown.data.list.states.map((st) => [st.id, st]));
+        /* Its states said as Binder says them, in the page's language (« Proposé »); its title is the person's own. */
+        const [{ stateLabel }, words] = await binderPartsNow().catch(() => [{}, {}]);
+        const said = (st) => (typeof stateLabel === 'function' ? stateLabel(st, words) : st?.name ?? '');
+        if (!thread || threadOf !== name) return;
         const nameOf = (id) => binderPeople.find((p) => p.id === id)?.name ?? id.replace(/^[a-z]+:/, '');
         const items = shown.data.records.map((r) => ({
-            id: r.id, title: r.title, text: plainText(r.description), state: states.get(r.state)?.name ?? '', done: Boolean(states.get(r.state)?.done), checked: r.approved === true,
+            id: r.id, title: r.title, text: plainText(r.description), state: said(states.get(r.state)), done: Boolean(states.get(r.state)?.done), checked: r.approved === true,
             /* Its own conversation owning it goes without saying. */
             owner: r.owners.filter((o) => o !== `conversation:${name}`).map(nameOf).join(', '), tone: TASKS_TONE[r.state] ?? '' }));
         thread.side = { onFold: (on) => keepTasksFolded(name, on), title: list.title, items, folded: tasksFolded(name) ?? false,
@@ -6187,7 +6193,8 @@
             cardSteps ??= P.stepper({ open: (name, close) => nav.over(`demande-${name}`, () => close(), { stack: true }), closed: (step) => { if (step) nav.drop(step); } });
             for (const q of approvals) {
                 if (!q.view) continue;
-                const view = withWho && q.agent?.name ? { ...q.view, sub: [q.agent.name, ...(Array.isArray(q.view.sub) ? q.view.sub : [q.view.sub])].filter(Boolean) } : q.view;
+                /* (Its conversation's name, `conv`, goes through as it is: Parley's card says it; not again in its sub.) */
+                const view = withWho && q.agent?.name && !q.view.conv ? { ...q.view, sub: [q.agent.name, ...(Array.isArray(q.view.sub) ? q.view.sub : [q.view.sub])].filter(Boolean) } : q.view;
                 /* The mail it answers (its `re`): opened in the mail viewer, Reply writing in the chat of the conversation that asks. */
                 const schemes = { mail: { icon: 'mail', open: (ref, label) => { void openMailRef(ref, { label, of: String(q.agent?.id ?? '').startsWith('conversation:') ? q.agent.id.slice('conversation:'.length) : current }); } } };
                 box.append(P.requestCard(view, { act, words, steps: cardSteps, host: document.body, schemes }));
@@ -7578,7 +7585,7 @@
         }
         if (chosenGroup) { groupPanel(detail, chosenGroup, items, { back, choose }); return; }
         if (onDemandes) {
-            const body = [el('p', 'hint', 'Each is a Tether call its agent asked you to allow. Accept, and it runs; refuse, and it is told so.'),
+            const body = [el('p', 'hint', [uiSaid('set-dem-about', 'What the AIs ask you to allow.'), uiSaid('set-dem-yes', 'Yes: it is done.'), uiSaid('set-dem-no', 'No: nothing is done, and the AI knows.')].join(' ')),
                 allApprovals.length ? demandesList(allApprovals, { withWho: true, after: () => paintAssets() }) : el('p', 'hint', 'Nothing is waiting now.')];
             detail.append(KIT.AssetPanel({ key: 'demandes:all', kind: 'demandes', name: 'Demandes', count: allApprovals.length }, { back: { onBack: () => { if (!nav.close('asset')) back(); } }, parts: body }));
             return;
@@ -8526,6 +8533,8 @@
        those `keep` says. Every screen shown is read again when the lists changed. */
     let binderPeople = []; let binderChanges = -1; let binderTimer = null; let binderParts = null;
     const binderViews = new Set();
+    /* Binder's page code and its words in the page's language, read once. */
+    function binderPartsNow() { binderParts ??= Promise.all([import(new URL('vendor/binder-ui.js', new URL('/', location.href)).href), fetch(`/vendor/binder-${binderLang()}.json`).then((r) => r.json()).catch(() => ({}))]); return binderParts; }
     function binderLang() { return /^fr\b/i.test(navigator.language ?? '') ? 'fr' : 'en'; }
     function binderCall(op, args) {
         return fetch(`${API}/binder`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ op, args }) })
@@ -8536,8 +8545,7 @@
     /* `of`: the conversation its cards are of (its Binders tab); else the one the list was given to. */
     /* `still()`: whether it is still wanted once its parts are read (another one asked meanwhile: not drawn). */
     async function mountBinder(holder, keep, { onLists, of, place: at = null, steps = null, still = () => true } = {}) {
-        binderParts ??= Promise.all([import(new URL('vendor/binder-ui.js', new URL('/', location.href)).href), fetch(`/vendor/binder-${binderLang()}.json`).then((r) => r.json()).catch(() => ({}))]);
-        const [[{ mount }, words], seen] = await Promise.all([binderParts, peopleNow()]);
+        const [[{ mount }, words], seen] = await Promise.all([binderPartsNow(), peopleNow()]);
         if (seen) { binderPeople = seen.people; binderChanges = seen.changes; }
         if (!holder.isConnected || !still()) return null;
         let shown = [];
@@ -8651,21 +8659,25 @@
        writes in. */
     function openMailRef(ref, { label = '', of = current, room = '' } = {}) {
         /* Cited in a room: read for the conversation of the AI that cited it (the server finds it, and says which). */
-        if (room) return preview('', '', `${String(label || '').trim() || uiSaid('set-mail-mail', 'Mail')}.eml`, 0, `${API}/rooms/${room}/mail/open?${new URLSearchParams({ ref })}`, { mailRef: { ref, of: '', label, room } });
-        const q = new URLSearchParams({ ref, ...(of ? { c: of } : {}) });
+        /* An old reference (a bare uid): its subject, the chip's text, for the server to find it by (mailref.mjs). */
+        const s = !/^mail:/.test(String(ref)) && String(label || '').trim() ? { s: String(label).trim().slice(0, 400) } : {};
+        if (room) return preview('', '', `${String(label || '').trim() || uiSaid('set-mail-mail', 'Mail')}.eml`, 0, `${API}/rooms/${room}/mail/open?${new URLSearchParams({ ref, ...s })}`, { mailRef: { ref, of: '', label, room } });
+        const q = new URLSearchParams({ ref, ...(of ? { c: of } : {}), ...s });
         const name = `${String(label || '').trim() || uiSaid('set-mail-mail', 'Mail')}.eml`;
         return preview('', '', name, 0, `${API}/mail/open?${q}`, { mailRef: { ref, of, label } });
     }
     /* Reply, from the viewer: nothing is sent -- the chat of its conversation is given the start of a request
        to its AI (« Reply to this mail: » and the reference), for the person to finish and send. */
-    async function replyToMail({ ref, of }) {
+    async function replyToMail({ ref, of }) { await fillChat(of, `${uiSaid('set-mail-reply-ask', 'Reply to this mail:')} ${ref}\n`); }
+    /* The chat box of a conversation given a sentence to finish and send: nothing is sent from here. */
+    async function fillChat(of, text) {
         closePreview();
         if (of && of !== current && !toConversation(of)) return;
         goTab('chat');
         for (let i = 0; i < 40; i++) {
             const box = document.querySelector('#chat textarea.parley-box, #simple-thread textarea.parley-box, textarea.parley-box');
             if (box && box.offsetParent !== null) {
-                box.value = `${uiSaid('set-mail-reply-ask', 'Reply to this mail:')} ${ref}\n`;
+                box.value = text;
                 box.dispatchEvent(new Event('input', { bubbles: true })); box.focus();
                 box.setSelectionRange?.(box.value.length, box.value.length);
                 return;
@@ -9490,7 +9502,7 @@
        what is left in words; a click opens Resources. From what is read already (/api/server, a machine's health,
        /api/history): no new call to the server. */
     const levelAt = (p, high = false) => (p >= 95 ? 'bad' : p >= 85 || high ? 'warn' : 'ok');
-    function handTile(label, percent, sub, values, level, reservePercent) {
+    function handTile(label, percent, sub, values, level, reservePercent, estimated = []) {
         const t = el('button', 'tile'); t.type = 'button'; t.dataset.level = level;
         const k = el('span', 'tile-k'); k.append(el('b', '', label), el('span', 'tile-n', percent === null ? '—' : `${Math.round(percent)} %`));
         const bar = el('span', 'tile-bar'); const fill = el('i'); fill.style.width = `${Math.max(0, Math.min(100, percent ?? 0))}%`; bar.append(fill);
@@ -9498,10 +9510,13 @@
         t.append(k, bar);
         const known = (values ?? []).map((v, i) => [i, v]).filter(([, v]) => v !== null && v !== undefined);
         if (known.length > 1) {
-            const n = values.length - 1; let d = '';
-            for (const [i, v] of known) d += `${d ? 'L' : 'M'}${((i / n) * 100).toFixed(1)},${(22 - (v / 100) * 20).toFixed(1)}`;
+            /* Joined across a missing look, as before; an estimated memory dashed (17-12). */
+            const n = values.length - 1; const vs = known.map(([, v]) => v); const es = known.map(([i]) => estimated?.[i] === true);
+            const { solid, dashed } = memoryTrace(vs, es, (k) => (known[k][0] / n) * 100, (v) => 22 - (v / 100) * 20);
             const svg = svgEl('svg', { viewBox: '0 0 100 22', preserveAspectRatio: 'none', class: 'tile-spark', 'aria-hidden': 'true' });
-            svg.append(svgEl('path', { d, 'vector-effect': 'non-scaling-stroke' })); t.append(svg);
+            if (solid) svg.append(svgEl('path', { d: solid, 'vector-effect': 'non-scaling-stroke' }));
+            if (dashed) svg.append(svgEl('path', { d: dashed, class: 'tile-spark-est', 'vector-effect': 'non-scaling-stroke' }));
+            t.append(svg);
         } else t.append(el('span', 'tile-spark'));
         t.append(el('span', 'tile-sub', sub));
         t.setAttribute('aria-label', `${label}: ${percent === null ? '—' : `${Math.round(percent)} %`}, ${sub}`);
@@ -10732,14 +10747,41 @@
        was stopped for lack of memory. Hovered or touched: the value and the time under it. */
     const CURVES = [['memory', 'Memory'], ['cpu', 'CPU'], ['disk', 'Disk']];
     const svgEl = (tag, attrs) => { const e = document.createElementNS(SVG, tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, String(v)); return e; };
+    /* A MEMORY LINE, ESTIMATED APART (17-12): where history.mjs took a machine's memory from its process on this
+       server (no fresh look inside), the line is dashed -- one way, wherever a machine's memory is drawn (its
+       curve, its tile). → { solid, dashed }: two path strings; `est` [bool] beside `values`; a gap where a value
+       is null or `gap(i)` says the looks were too far apart. A lone estimated point is a short dashed stroke. */
+    function memoryTrace(values, est, px, py, gap = () => false) {
+        let solid = ''; let dashed = ''; let prev = -1; let solidAt = -1;
+        const P = (i) => `${px(i).toFixed(1)},${py(values[i]).toFixed(1)}`;
+        values.forEach((v, i) => {
+            if (v === null || v === undefined) { prev = -1; return; }
+            const X = px(i).toFixed(1); const Y = py(v).toFixed(1);
+            const joined = prev >= 0 && !gap(i);
+            const e = est?.[i] === true;
+            if (joined && (e || est?.[prev] === true)) dashed += `M${P(prev)}L${X},${Y}`;
+            else if (joined) { solid += `${solidAt === prev ? '' : `M${P(prev)}`}L${X},${Y}`; solidAt = i; }
+            const lone = e && !joined && (values[i + 1] === null || values[i + 1] === undefined);
+            if (lone) dashed += `M${(px(i) - 2).toFixed(1)},${Y}L${(px(i) + 2).toFixed(1)},${Y}`;
+            prev = i;
+        });
+        return { solid, dashed };
+    }
+    function estimatedWords() { return uiSaid('set-mem-est', 'estimated (memory taken on the server)'); }
     const curveTime = (t, span) => new Date(t).toLocaleString([], span === '7d' ? { weekday: 'short', hour: '2-digit', minute: '2-digit' } : { hour: '2-digit', minute: '2-digit' });
     function drawCurve(r, key, label) {
         const W = 300; const H = 72; const top = 4; const bottom = H - 4;
         const box = el('figure', 'curve'); box.dataset.measure = key;
-        const values = r[key] ?? []; const known = values.filter((v) => v !== null);
+        const values = r[key] ?? [];
+        /* An estimated memory is no "highest" (17-12). */
+        const est = key === 'memory' ? r.memoryEstimated ?? [] : [];
+        const known = values.filter((v, i) => v !== null && est[i] !== true);
         const head = el('figcaption', 'curve-head');
-        const now = [...values].reverse().find((v) => v !== null);
-        head.append(el('b', '', label), el('span', 'curve-now', now === undefined ? 'not measured yet' : `${Math.round(now)} %`), el('span', 'curve-max', known.length ? `highest ${Math.round(Math.max(...known))} %` : ''));
+        const nowAt = values.findLastIndex((v) => v !== null); const now = nowAt < 0 ? undefined : values[nowAt];
+        /* Its last look estimated: « ≈ », the words on hover (17-12). */
+        const nowEst = est[nowAt] === true;
+        const nowEl = el('span', 'curve-now', now === undefined ? 'not measured yet' : `${nowEst ? '≈' : ''}${Math.round(now)} %`); if (nowEst) nowEl.title = estimatedWords();
+        head.append(el('b', '', label), nowEl, el('span', 'curve-max', known.length ? `highest ${Math.round(Math.max(...known))} %` : ''));
         const svg = svgEl('svg', { viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: 'none', role: 'img', 'aria-label': `${label} over time: ${now === undefined ? 'not measured yet' : `${Math.round(now)} % now`}${known.length ? `, highest ${Math.round(Math.max(...known))} %` : ''}` });
         const x = (t) => ((t - r.from) / Math.max(1, r.to - r.from)) * W;
         const y = (v) => bottom - (v / 100) * (bottom - top);
@@ -10748,9 +10790,9 @@
         if (Number.isFinite(level)) svg.append(svgEl('line', { x1: 0, x2: W, y1: y(level), y2: y(level), class: 'curve-reserve' }));
         /* A gap in the looks (the server was down, the machine asleep) is a gap in the line. */
         const step = r.span === '7d' ? 15 * 60_000 : 60_000;
-        let d = ''; let prev = null;
-        r.t.forEach((t, i) => { const v = values[i]; if (v === null) { prev = null; return; } d += `${prev === null || t - prev > 3 * step ? 'M' : 'L'}${x(t).toFixed(1)},${y(v).toFixed(1)}`; prev = t; });
-        if (d) svg.append(svgEl('path', { d, class: 'curve-line', 'vector-effect': 'non-scaling-stroke' }));
+        const trace = memoryTrace(values, est, (i) => x(r.t[i]), y, (i) => { let j = i - 1; while (j >= 0 && values[j] === null) j -= 1; return j < 0 || r.t[i] - r.t[j] > 3 * step; });
+        if (trace.solid) svg.append(svgEl('path', { d: trace.solid, class: 'curve-line', 'vector-effect': 'non-scaling-stroke' }));
+        if (trace.dashed) svg.append(svgEl('path', { d: trace.dashed, class: 'curve-line curve-est', 'vector-effect': 'non-scaling-stroke' }));
         for (const t of r.marks ?? []) { const m = svgEl('circle', { cx: x(t), cy: top + 3, r: 3, class: 'curve-mark' }); const title = svgEl('title', {}); title.textContent = `${curveTime(t, r.span)}: a program was stopped for lack of memory`; m.append(title); svg.append(m); }
         const cross = svgEl('line', { x1: 0, x2: 0, y1: top, y2: bottom, class: 'curve-cross' }); cross.style.display = 'none'; svg.append(cross);
         const tip = el('span', 'curve-tip'); tip.hidden = true;
@@ -10759,7 +10801,7 @@
             const at = svg.getBoundingClientRect(); const t = r.from + ((event.clientX - at.left) / at.width) * (r.to - r.from);
             let best = 0; r.t.forEach((u, i) => { if (Math.abs(u - t) < Math.abs(r.t[best] - t)) best = i; });
             cross.setAttribute('x1', x(r.t[best])); cross.setAttribute('x2', x(r.t[best])); cross.style.display = '';
-            tip.textContent = `${curveTime(r.t[best], r.span)}: ${values[best] === null ? 'not measured' : `${Math.round(values[best])} %`}`; tip.hidden = false;
+            tip.textContent = `${curveTime(r.t[best], r.span)}: ${values[best] === null ? 'not measured' : `${Math.round(values[best])} %${est[best] === true ? ` · ${estimatedWords()}` : ''}`}`; tip.hidden = false;
         });
         svg.addEventListener('pointerleave', () => { cross.style.display = 'none'; tip.hidden = true; });
         const plot = el('div', 'curve-plot'); plot.append(svg, tip);
@@ -10767,6 +10809,7 @@
         box.append(head, plot, foot);
         if (Number.isFinite(level)) box.append(el('small', 'hint curve-legend', '..... the reserve: what must stay free'));
         /* Said, not only on hover (a tablet has none): what a red dot is, and how many. */
+        if (est.some((e, i) => e === true && values[i] !== null)) box.append(el('small', 'hint curve-legend curve-legend-est', `- - - ${estimatedWords()}`));
         if (r.marks?.length) box.append(el('small', 'hint curve-legend curve-legend-oom', `● ${r.marks.length === 1 ? 'a program was' : `${r.marks.length} times a program was`} stopped for lack of memory`));
         return box;
     }
@@ -13300,12 +13343,20 @@
         };
         /* A mail that cannot be opened by its reference: one clear line (gone, not theirs, unreachable), never a download. */
         const mailState = (error) => {
-            const LINES = { gone: ['set-mail-gone', 'This mail is no longer in the mailbox.'], 'not-yours': ['set-mail-not-yours', 'This mailbox is not yours to open.'], 'old-ref': ['set-mail-old-ref', 'Old reference: ask the AI to attach it again.'], unreachable: ['set-mail-unreachable', 'The mailbox cannot be reached just now.'] };
+            const LINES = { gone: ['set-mail-gone', 'This mail is no longer in the mailbox.'], 'not-yours': ['set-mail-not-yours', 'This mailbox is not yours to open.'], 'old-ref': ['set-mail-old-ref', 'Cited before mails had a fixed address.'], unreachable: ['set-mail-unreachable', 'The mailbox cannot be reached just now.'] };
             const line = LINES[error.kind];
             const box = el('div', 'preview-cannot mail-state'); box.dataset.kind = error.kind || 'error'; box.setAttribute('role', 'status');
             const icon = el('div', 'preview-cannot-icon'); icon.setAttribute('aria-hidden', 'true');
             icon.innerHTML = '<svg class="ic" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg>';
             box.append(icon, el('b', 'mail-state-line', line ? uiSaid(line[0], line[1]) : error.message));
+            /* Not found on its own (16-12): said plainly, and the AI asked in one tap -- the chat box filled, never sent. */
+            if (error.kind === 'old-ref') {
+                box.append(el('p', 'hint mail-state-more', uiSaid('set-mail-old-ref-more', 'It is no longer found on its own.')));
+                const ask = el('button', 'quiet mail-state-ask', uiSaid('set-mail-old-ref-ask', 'Ask the AI to find it')); ask.type = 'button';
+                const subject = String(opts.mailRef.label || '').trim() || uiSaid('set-mail-mail', 'Mail');
+                ask.addEventListener('click', () => { void fillChat(opts.mailRef.of, uiSaid('set-mail-old-ref-say', 'Find and attach the mail “{subject}”', { subject })); });
+                box.append(ask);
+            }
             if (error.kind === 'unreachable' || !line) {
                 const again = el('button', 'quiet mail-state-retry', uiSaid('set-mail-retry', 'Try again')); again.type = 'button';
                 again.addEventListener('click', () => { void openMailRef(opts.mailRef.ref, { label: opts.mailRef.label, of: opts.mailRef.of, room: opts.mailRef.of ? '' : opts.mailRef.room }); });

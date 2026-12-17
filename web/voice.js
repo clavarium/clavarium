@@ -170,10 +170,13 @@ const SPEAK_TEXT_MAX = 8000;
 function speak(text) {
     const control = new AbortController();
     let source = null; let stopped = false;
+    /* The words of the part playing now (17-12): where a cut answer stopped, for the AI. */
+    let heard = '';
     const part = async (n) => {
         const r = await fetch(withLanguage(`${api()}/voice/speak?part=${n}`), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: String(text ?? '').slice(0, SPEAK_TEXT_MAX) }), signal: control.signal });
         if (!r.ok) throw new Error(((await r.json().catch(() => ({}))).error) || 'Not read aloud.');
-        return { parts: Number(r.headers.get('x-parts')) || 1, audio: await r.arrayBuffer() };
+        let words = ''; try { words = decodeURIComponent(r.headers.get('x-part-text') ?? ''); } catch { /* not given */ }
+        return { parts: Number(r.headers.get('x-parts')) || 1, words, audio: await r.arrayBuffer() };
     };
     const play = (ctx, audio) => new Promise((resolve, reject) => {
         ctx.decodeAudioData(audio).then((buffer) => {
@@ -192,11 +195,12 @@ function speak(text) {
             for (let n = 0; n < parts && !stopped; n++) {
                 const got = await next; parts = got.parts;
                 if (n + 1 < parts) { next = part(n + 1); next.catch(() => {}); }
+                heard = got.words || heard;
                 await play(ctx, got.audio);
             }
         } catch { /* stopped, or nothing to read: it ends */ } finally { speakingBy(-1); }
     })();
-    return { stop: () => { stopped = true; control.abort(); try { source?.stop(); } catch { /* ended */ } }, done };
+    return { stop: () => { stopped = true; control.abort(); try { source?.stop(); } catch { /* ended */ } }, done, heard: () => heard };
 }
 
 window.clavariumVoice = {
