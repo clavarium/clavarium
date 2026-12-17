@@ -281,12 +281,22 @@ test('from a public provider: no domain notion at all; from a work address (a su
     const gmail = send(addr('me', 'gmail.com'), [addr('friend', 'gmail.com'), 'sales@example.com']);
     assert.ok(!gmail.risk?.length, JSON.stringify(gmail.risk));
     assert.ok(chipsOf(gmail).every((c) => !c.ext), 'no externe chip');
+    /* (17-12, the owner) But it leaves for real: irreversible, as any mail that leaves. A reply too. */
+    assert.equal(gmail.irreversible, true, 'what leaves leaves');
+    const reply = en(demandeView(q({ kind: 'mail', action: 'reply', self: addr('me', 'gmail.com'), about: { from: addr('friend', 'gmail.com'), subject: 'Plans' } })));
+    assert.equal(reply.irreversible, true);
+    assert.ok(!reply.risk?.length && fact(reply, 'To').chips.every((c) => !c.ext));
+    const draft = en(demandeView(q({ kind: 'mail', action: 'send', self: addr('me', 'gmail.com'), to: ['sales@example.com'], subject: 'Hi', body: 'Hello', draft: true })));
+    assert.equal(draft.irreversible, false, 'a draft stays a draft');
     const invite = en(demandeView(q({ kind: 'calendar', action: 'create', self: addr('me', 'outlook.fr'), title: 'Dinner', start: '2030-01-10T19:00', end: '2030-01-10T21:00', with: ['ann@example.com'] })));
     assert.ok(!(invite.risk ?? []).some((x) => /outside/i.test(x)), JSON.stringify(invite.risk));
     assert.ok(!(fact(invite, 'Guests')?.chips ?? []).some((c) => c.ext));
     const workInvite = en(demandeView(q({ kind: 'calendar', action: 'create', self: 'me@example.org', title: 'Dinner', start: '2030-01-10T19:00', end: '2030-01-10T21:00', with: ['ann@example.com'] })));
     assert.ok((workInvite.risk ?? []).some((x) => /outside/i.test(x)), 'from work: the invite outside is said');
     /* A work address: as before. */
+    const inside = send('me@example.org', ['team@example.org']);
+    assert.equal(inside.irreversible, false, 'inside the company: reversible, as before');
+    assert.ok(!inside.risk?.length);
     const work = send('me@example.org', ['team@example.org', 'sales@example.com']);
     assert.deepEqual(work.risk, ['Goes outside your domain']);
     assert.deepEqual(chipsOf(work).map((c) => [c.text, Boolean(c.ext)]), [['team@example.org', false], ['sales@example.com', true]]);
