@@ -265,3 +265,33 @@ test('the conversation that asks: named on the card only when given (a caller th
     assert.equal(demandeView(q(card), { conv: 'Famille' }).conv, 'Famille');
     for (const conv of [undefined, '', '  ']) assert.equal('conv' in demandeView(q(card), conv === undefined ? undefined : { conv }), false);
 });
+
+/* A SENDER AT A PUBLIC PROVIDER (17-12, the owner): Gmail, Outlook, Free... is nobody's own domain -- no « externe »,
+   no "outside your domain"; a work address, its subdomains too, keeps them. */
+test('from a public provider: no domain notion at all; from a work address (a subdomain too): outside said and marked', async () => {
+    const { isPublicMailDomain, PUBLIC_MAIL_PROVIDERS } = await import('../server/mailproviders.mjs');
+    /* (Made here, not written: an address at a real provider's domain is never in the code.) */
+    const addr = (user, domain) => [user, domain].join('@');
+    for (const d of ['gmail.com', 'outlook.fr', 'hotmail.co.uk', 'yahoo.com.br', 'gmx.de', 'proton.me', 'protonmail.ch', 'free.fr', addr('me', 'orange.fr'), 'tuta.io']) assert.equal(isPublicMailDomain(d), true, d);
+    for (const d of ['example.org', 'mail.example.org', 'outlook.example.org', 'mail.gmail.com', 'gmail.example.com', '']) assert.equal(isPublicMailDomain(d), false, d);
+    assert.ok(PUBLIC_MAIL_PROVIDERS.includes('numericable.fr'));
+    const send = (self, to) => en(demandeView(q({ kind: 'mail', action: 'send', self, to, subject: 'Hi', body: 'Hello' })));
+    const chipsOf = (r) => fact(r, 'To').chips;
+    /* Gmail: neither the other Gmail user nor a company is "outside". */
+    const gmail = send(addr('me', 'gmail.com'), [addr('friend', 'gmail.com'), 'sales@example.com']);
+    assert.ok(!gmail.risk?.length, JSON.stringify(gmail.risk));
+    assert.ok(chipsOf(gmail).every((c) => !c.ext), 'no externe chip');
+    const invite = en(demandeView(q({ kind: 'calendar', action: 'create', self: addr('me', 'outlook.fr'), title: 'Dinner', start: '2030-01-10T19:00', end: '2030-01-10T21:00', with: ['ann@example.com'] })));
+    assert.ok(!(invite.risk ?? []).some((x) => /outside/i.test(x)), JSON.stringify(invite.risk));
+    assert.ok(!(fact(invite, 'Guests')?.chips ?? []).some((c) => c.ext));
+    const workInvite = en(demandeView(q({ kind: 'calendar', action: 'create', self: 'me@example.org', title: 'Dinner', start: '2030-01-10T19:00', end: '2030-01-10T21:00', with: ['ann@example.com'] })));
+    assert.ok((workInvite.risk ?? []).some((x) => /outside/i.test(x)), 'from work: the invite outside is said');
+    /* A work address: as before. */
+    const work = send('me@example.org', ['team@example.org', 'sales@example.com']);
+    assert.deepEqual(work.risk, ['Goes outside your domain']);
+    assert.deepEqual(chipsOf(work).map((c) => [c.text, Boolean(c.ext)]), [['team@example.org', false], ['sales@example.com', true]]);
+    /* A subdomain of a company: its own domain still, the rest outside. */
+    const sub = send('me@eu.example.org', ['ann@eu.example.org', 'sales@example.com']);
+    assert.deepEqual(sub.risk, ['Goes outside your domain']);
+    assert.deepEqual(chipsOf(sub).map((c) => Boolean(c.ext)), [false, true]);
+});

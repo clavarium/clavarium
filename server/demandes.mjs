@@ -12,6 +12,7 @@
  * the owner's domain (not a draft), any delete, a change or delete of an event others are invited
  * to, a command run on a machine. The accept waits HOLD_S seconds with Undo before it is sent to
  * Tether (the page holds it; Tether has no undo once decided). */
+import { isPublicMailDomain } from './mailproviders.mjs';
 export const HOLD_S = 5;
 const KINDS = new Set(['mail', 'calendar', 'contacts', 'files', 'terminal', 'browser', 'screen', 'device']);
 
@@ -131,7 +132,10 @@ export function demandeView(q, { conv = '' } = {}) {
     if (q?.card?.kind === 'lease') return leaseView(q, q.card);
     const c = q?.card ?? {}; const about = c.about ?? {};
     const kind = KINDS.has(c.kind) ? c.kind : 'other';
-    const own = String(c.self ?? '').split('@')[1] ?? '';
+    /* Its own domain, to tell who is outside it -- none at a public provider (mailproviders.mjs): no « externe », no
+       "outside your domain" there. */
+    const selfDomain = String(c.self ?? '').split('@')[1] ?? '';
+    const own = isPublicMailDomain(selfDomain) ? '' : selfDomain;
     const outside = (list) => (own ? (list ?? []).filter((x) => !String(x).toLowerCase().endsWith(`@${own}`)) : []);
     const chips = (list, ext = []) => (list ?? []).map((x) => ({ text: String(x), ...(ext.includes(x) ? { ext: true } : {}) }));
     const fact = (key, value) => [w(`req-fact-${key}`), value];
