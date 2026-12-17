@@ -338,11 +338,11 @@ test('clavarium_binder_add: its sources attached at once (attach: []), its time 
 
     /* A matrix: no due, start or course -- said; with its time -- kept on the card, not said. */
     const fixed = await add({ binder: matrix.id, title: 'Standing priority', fields: { urgence: 40, importance: 70 }, attach: ['https://example.com/a'] });
-    assert.match(fixed.next, /^Fixed point with no dates: .*with the edit tool/);
+    assert.match(fixed.next, /^Fixed point with no dates: .*with the edit tool/m);
     assert.ok(!/binder (edit|attach)|--/.test(fixed.next), 'only lines in a tool\'s wording');
     const timed = await add({ binder: matrix.id, title: 'Tax return', due: '2027-05-20', urgencyFrom: '2027-05-01', start: '2027-04-15', attach: ['https://example.com/tax'] });
     assert.equal(timed.ok, true, JSON.stringify(timed));
-    assert.equal(timed.next, undefined);
+    assert.ok(!/Fixed point|No source attached/.test(timed.next ?? ''), 'in time, and its source attached: neither of those');
     const rec = binders.act('get', { id: timed.record.id }, 'owner@example.com').data.record;
     assert.deepEqual([rec.start, rec.urgencyFrom], ['2027-04-15', '2027-05-01']);
     const course = await add({ binder: matrix.id, title: 'Planned', course: '2027-01-10 40 60 linear; 2027-01-20 90 80 ease-in', repeat: 7, attach: ['https://example.com/p'] });
@@ -354,4 +354,35 @@ test('clavarium_binder_add: its sources attached at once (attach: []), its time 
     assert.equal(binders.act('get', { id: fixed.record.id }, 'owner@example.com').data.record.urgencyFrom, '2027-02-01');
     /* Not on a matrix: no time nudge. */
     assert.ok(!String(bare.next).includes('Fixed point'));
+});
+
+/* THE ATTACH TOOL (17-12): what Binder's nudge after an add asks for -- a mail, an event, a file or a link attached to
+   a record, through the same check as the other binder tools: write only, a list given; 403 to a reader. */
+test('clavarium_binder_attach: a source attached to a record, as the nudge says; refused to a reader, a kind not taken, another\'s list', async (t) => {
+    const { keys, binders, tasks, batches, card, opts, mcp } = home(t);
+    const { BINDER_ATTACH_TOOL } = await import('../server/apikeys.mjs');
+    assert.deepEqual(BINDER_ATTACH_TOOL.inputSchema.properties.kind.enum, ['mail', 'event', 'file', 'link']);
+    const writer = keys.create({ label: 'Planner', binders: { [tasks.id]: 'write', [batches.id]: 'read' } });
+    const reader = keys.create({ label: 'Reader', binders: { [tasks.id]: 'read' } });
+    const attached = () => binders.act('get', { id: card.id }, 'owner@example.com').data.record.attached.map((a) => [a.kind, a.ref, a.title]);
+    /* The nudge names it: after an add with nothing attached. */
+    const added = (await mcp(writer.secret, 'clavarium_binder_add', { binder: tasks.id, title: 'Bare' })).body.result.structuredContent;
+    assert.match(added.next, /attach tool/);
+    const r = await mcp(writer.secret, 'clavarium_binder_attach', { binder: tasks.id, record: card.id, kind: 'mail', ref: 'mail:work-mail/quote-1%40example.com', title: 'Quote · Ann · 4 Nov' });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.equal(r.body.result.isError, false);
+    assert.deepEqual(r.body.result.structuredContent.record.attached.map((a) => a.title), ['Quote · Ann · 4 Nov']);
+    assert.equal((await mcp(writer.secret, 'clavarium_binder_attach', { binder: tasks.id, record: card.id, kind: 'link', ref: 'https://example.com/plan' })).status, 200);
+    assert.deepEqual(attached().map((a) => a[0]), ['mail', 'link']);
+    /* Refused: a reader (403), a kind not taken, a record of a list given only to read. */
+    const n = attached().length;
+    const read = await mcp(reader.secret, 'clavarium_binder_attach', { binder: tasks.id, record: card.id, kind: 'link', ref: 'https://example.com/x' });
+    assert.equal(read.status, 403);
+    assert.equal((await mcp(writer.secret, 'clavarium_binder_attach', { binder: tasks.id, record: card.id, kind: 'branch', ref: 'main' })).body.result?.isError ?? true, true);
+    assert.equal((await mcp(writer.secret, 'clavarium_binder_attach', { binder: batches.id, record: card.id, kind: 'link', ref: 'https://example.com/y' })).status, 403);
+    assert.equal(attached().length, n, 'nothing attached by a refusal');
+    /* The same by its address. */
+    const viaRest = await call(opts, { method: 'POST', path: `/api/ext/v1/binders/${tasks.id}/records/${card.id}/attachments`, secret: writer.secret, body: { kind: 'file', ref: '/work/quotes/quote-ann.pdf', title: 'Quote PDF' } });
+    assert.equal(viaRest.status, 201, JSON.stringify(viaRest.body));
+    assert.deepEqual(attached().map((a) => a[0]), ['mail', 'link', 'file']);
 });
