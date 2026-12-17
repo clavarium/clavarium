@@ -64,6 +64,7 @@ test('POST /api/voice/speak: a WAV of the part asked, how many parts in x-parts;
     assert.equal(first.status, 200, await first.clone().text());
     assert.equal(first.headers.get('content-type'), 'audio/wav');
     assert.equal(first.headers.get('x-parts'), '2');
+    assert.equal(decodeURIComponent(first.headers.get('x-part-text')), 'Première phrase assez longue pour rester seule.', 'its words: where a cut answer stopped (17-12)');
     const wav = Buffer.from(await first.arrayBuffer());
     assert.equal(wav.subarray(0, 4).toString(), 'RIFF'); assert.equal(wav.length, 44 + 3200);
     assert.equal((await b.read({ text }, { part: 1 })).status, 200);

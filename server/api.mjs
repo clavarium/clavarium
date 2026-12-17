@@ -39,6 +39,8 @@
  *   POST /api/conversations/<name>/terminal/repair   its terminal does not come though its machine runs: repaired
  *   POST /api/conversations/<name>/talk          {text, answers?, files?, via?}: written in its chat; files from .../talk/file; via 'voice': dictated
  *                                                aloud: true with via 'voice': its answer is read aloud there (the tool is told)
+ *                                                converse: true, cut?: {after} (17-12): in a voice conversation; its last answer
+ *                                                cut short after these words -> converse: 'ended' | 'on' (its end / start words)
  *   POST /api/conversations/<name>/talk/react    {to, reaction}: the owner's reaction to a message of the tool (null: taken back)
  *   POST /api/conversations/<name>/talk/pin      {to, on}: the owner pins a message of the chat (on: false unpins); 5 at most
  *   POST /api/conversations/<name>/talk/split    {messages: 500..100000} | {days: 0.5..365} | {off: true}: when its thread is
@@ -160,7 +162,8 @@
  *   GET  /api/voice                         is dictation available?
  *   POST /api/voice?lang=                   the body IS a WAV recording -> {text}; lang: the device's language
  *   POST /api/voice/speak?part=             {text}: an answer read aloud (aloud.mjs) -> a WAV of its part `part`, header
- *                                           x-parts: how many; the voice boxes' voice (speech.mjs); SPEAK_PER_MINUTE a person
+ *                                           x-parts: how many, x-part-text: its words (URI-encoded, 17-12: where a cut
+ *                                           answer stopped); the voice boxes' voice (speech.mjs); SPEAK_PER_MINUTE a person
  *   POST /api/voice/wake?lang=              the body IS the WAV of the wake word's 1.6 s (web/wake-core.js) ->
  *                                           {heard, ok, send}: the voice boxes' rule (wakecheck.mjs); send false: not sent
  *   GET  /api/dictation                     the engine chosen in Settings (never a key: a secret's name)
@@ -216,6 +219,8 @@ import { WORK_TAB } from './resources.mjs';
 import { transcribe, hearBox, AUDIO_MAX } from './voice.mjs';
 import { pageVerdict, heardAgain } from './wakecheck.mjs';
 import { aloudParts, speakLimiter } from './aloud.mjs';
+/* The words a cut answer stopped after (17-12): as Parley keeps them. */
+const CUT_AFTER_MAX = 300;
 import { wavOf } from './boxes.mjs';
 import { FILE_MAX } from './setup.mjs';
 import { demandeView } from './demandes.mjs';
@@ -910,7 +915,7 @@ export async function handleApi(request, response, conversations, headers, resou
             if (!speakAllowed(identity || 'owner')) throw new Refusal(429, 'Too much read aloud this minute: wait a little.');
             const pcm = await speaker(parts[part]);   /* 16 kHz 16-bit mono, as a box is given */
             const wav = wavOf(Buffer.isBuffer(pcm) ? pcm : Buffer.from(pcm.buffer, pcm.byteOffset, pcm.byteLength));
-            response.writeHead(200, { ...headers, 'content-type': 'audio/wav', 'content-length': wav.length, 'x-parts': String(parts.length), 'cache-control': 'no-store' });
+            response.writeHead(200, { ...headers, 'content-type': 'audio/wav', 'content-length': wav.length, 'x-parts': String(parts.length), 'x-part-text': encodeURIComponent(parts[part].slice(0, CUT_AFTER_MAX)), 'cache-control': 'no-store' });
             response.end(wav);
             return true;
         }
@@ -1367,7 +1372,7 @@ export async function handleApi(request, response, conversations, headers, resou
             if (conversations.signinHelp?.codeInChat(conversation, body.text, body.files)) return send(201, { ...(await conversations.signinHelp.enterCode(conversation, body.text)), told: 'signin' }), true;
             /* What the chat may add to an answer: the choices ticked, the answers of a group, the zone of a picture it is about (Parley checks each). */
             /* Who typed it (16-12): each viewer sees the others' names above their words, never its own (Parley's writer). */
-            return send(201, await talk.say(conversation, body.text, body.answers, body.files, body.via, { picked: body.picked, replies: body.replies, about: body.about, quick: body.quick === true, aloud: body.aloud === true, ...(identity ? { writer: { id: identity, name: identity } } : {}) })), true;
+            return send(201, await talk.say(conversation, body.text, body.answers, body.files, body.via, { picked: body.picked, replies: body.replies, about: body.about, quick: body.quick === true, aloud: body.aloud === true, converse: body.converse === true, ...(body.cut && typeof body.cut === 'object' ? { cut: { after: typeof body.cut.after === 'string' ? body.cut.after.slice(0, CUT_AFTER_MAX) : '' } } : {}), ...(identity ? { writer: { id: identity, name: identity } } : {}) })), true;
         }
         const docketed = /^\/api\/conversations\/([^/]+)\/docket(\/cancel)?$/.exec(pathname);
         if (docketed && wakeups) {

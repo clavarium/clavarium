@@ -17,6 +17,7 @@
  * device door. Nothing is kept of the audio, here or on the box -- but the wake word's own
  * 1.6 s of a box set to learn it (wakelearn.mjs), and what a box hears in a COLLECT session (boxcollect.mjs).
  */
+import { CHAT_IN, CHAT_OUT, queued, cutAfter, PCM_BYTES_MS } from './converse.mjs';
 import { spawn as spawnProcess } from 'node:child_process';
 import { createWriteStream, mkdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { randomBytes, randomUUID, createHash, timingSafeEqual } from 'node:crypto';
@@ -200,8 +201,8 @@ export function soundOf(pcm) {
 }
 
 export const DOING_WITHIN_MS = 120_000;
-export const CHAT_IN = /\b(?:mode conversation|on discute|discutons|let'?s (?:talk|chat))\b/i;
-export const CHAT_OUT = /\b(?:merci,? c'est tout|c'est tout pour (?:moi|l'instant)|(?:fin|arr[eê]te|stop)\w*\b.{0,20}\b(?:conversation|[ée]couter)|that'?s all)\b/i;
+/* The words that start and end a conversation: one rule for the boxes and the page (converse.mjs, 17-12). */
+export { CHAT_IN, CHAT_OUT };
 export const TEST_SOUND = 'Test du son. Un, deux, trois. Si tu m\'entends, le son marche.';
 export const TEST_MIC = 'Test du micro. Parle-moi, je t\'écoute.';
 export const TEST_MIC_MS = 45_000;
@@ -741,6 +742,8 @@ export class Boxes {
             /* SENTENCE BY SENTENCE: the first is said while the next ones are made -- the answer starts sooner
                (31-10: a few seconds of silence before each answer). The box queues them, one after the other. */
             const parts = sentencesOf(opening ? `On discute. ${words}` : words);
+            /* What it says, part by part, timed: where it was when its word or its button cuts it (17-12). */
+            if (!l.saying?.length || this.#now() > l.saying.at(-1).end) l.saying = [];
             let next = this.#speak(parts[0]);
             for (const [i, part] of parts.entries()) {
                 let pcm;
@@ -749,6 +752,7 @@ export class Boxes {
                 /* Listened after only when what it says calls for an answer (03-11: "en fonction de la réponse"): the
                    agent says so by asking (parley ask), not the box by guessing. */
                 l.play(pcm, i + 1 === parts.length && (question || chatting) ? 'listen' : null);
+                l.saying = queued(l.saying, part, pcm.length / PCM_BYTES_MS, this.#now());
             }
         }
     }
@@ -848,6 +852,8 @@ export class Boxes {
                 r.out.end(() => { void this.#recorded(link, r); });
             }
             if (m.t === 'listen.start') { link.listening = true; link.startScore = scoreOf(m.score); link.clipPcm = null; link.clipScore = null; }
+            /* ITS ANSWER CUT SHORT by its word or its button (17-12): the sentence it was saying goes with what is said next. */
+            if (m.t === 'listen.start') { link.cutAfter = m.cut === 'its own speech' && ['wake', 'button'].includes(String(m.reason)) ? { after: cutAfter(link.saying, this.#now()) } : null; link.saying = []; }
             if (m.t === 'listen.start') { link.why = whyOf(m); link.wakeCheck = null; link.voice = NaN; link.endReason = ''; link.startReason = String(m.reason ?? ''); link.clipSeen = false; }   /* its clip, if any, comes after listen.start: an older check never carries over */
             if (m.t === 'listen.start') { if (this.stop(box.id)) this.#log(`voice box ${box.name}: stopped playing, someone speaks`); sentence = []; size = 0; return; }
             if (m.t === 'listen.end') link.listening = false;
@@ -1028,7 +1034,8 @@ export class Boxes {
             link.relay = 0;
             text = `(réponse entendue de l'appareil, pas de la personne) ${text}`;
         }
-        try { await this.#say(box.conversation, text, { id: box.id, name: box.name, kind: 'box', ...(box.place ? { place: box.place } : {}), why: `${(link.chat || CHAT_IN.test(text)) && !CHAT_OUT.test(text) ? 'en conversation : réponse courte, parlée · ' : ''}${link.why ? `${link.why} · ` : ''}${soundOf(pcm)}` }); } catch (error) { this.#log(`voice box ${box.name}: ${seconds} s heard and dictated, but not said in ${box.conversation} (${error.message})`); await lost("Pardon, je n'ai pas pu transmettre ta phrase. Tu peux répéter ?"); return; }
+        const cut = link.cutAfter; link.cutAfter = null;
+        try { await this.#say(box.conversation, text, { id: box.id, name: box.name, kind: 'box', ...(box.place ? { place: box.place } : {}), why: `${(link.chat || CHAT_IN.test(text)) && !CHAT_OUT.test(text) ? 'en conversation : réponse courte, parlée · ' : ''}${link.why ? `${link.why} · ` : ''}${soundOf(pcm)}` }, ...(cut ? [{ cut }] : [])); } catch (error) { this.#log(`voice box ${box.name}: ${seconds} s heard and dictated, but not said in ${box.conversation} (${error.message})`); await lost("Pardon, je n'ai pas pu transmettre ta phrase. Tu peux répéter ?"); return; }
         this.#log(`voice box ${box.name}: ${seconds} s heard, said in ${box.conversation}`);
         link.heardAt = this.#now();
         if (WAITING_WORDS) this.#waitFor(link, text);

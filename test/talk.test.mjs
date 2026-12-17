@@ -127,6 +127,18 @@ test('aloud goes through to the tool on a dictated message only, and the tool is
     if (out) assert.match(out, /Quel temps demain[\s\S]*|read aloud: short sentences/);
 });
 
+/* A PAGE'S VOICE CONVERSATION (17-12): converse and cut reach the tool on a dictated message; the boxes' start and end words come back. */
+test('a voice conversation: converse and cut reach the tool when dictated; its start and end words come back', async (t) => {
+    const b = bench(t);
+    await b.talk.set('helper', true);
+    assert.equal((await b.talk.say('helper', 'On discute ?', undefined, [], 'voice', { quick: true, aloud: true })).converse, 'on');
+    assert.equal((await b.talk.say('helper', 'Et demain ?', undefined, [], 'voice', { quick: true, aloud: true, converse: true, cut: { after: 'Deuxième phrase.' } })).converse, undefined);
+    assert.equal((await b.talk.say('helper', "Merci, c'est tout", undefined, [], 'voice', { quick: true, aloud: true, converse: true })).converse, 'ended');
+    assert.equal((await b.talk.say('helper', 'Typed', undefined, [], undefined, { quick: true, aloud: true, converse: true, cut: { after: 'x' } })).converse, undefined);
+    const lines = readFileSync(join(b.bridge, 'to-agent.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+    assert.deepEqual(lines.map((m) => [m.converse ?? null, m.cut ?? null]), [[null, null], [true, { after: 'Deuxième phrase.' }], [true, null], [null, null]]);
+});
+
 test('the line that wakes it: typed once until it has read, and the message itself never', async (t) => {
     const b = bench(t);
     await b.talk.set('helper', true);
