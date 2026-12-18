@@ -38,6 +38,12 @@
       </fieldset>
       <p class="needs" data-case="pc vm">Needs: an Intel or AMD PC, 8 GB RAM, internet, your AI subscription or key.</p>
       <p class="needs" data-case="ubuntu">Needs: Ubuntu Server 24.04 or 26.04 that runs virtual machines, 8 GB RAM, your AI subscription or key.</p>
+      <fieldset class="modes">
+        <legend>How?</legend>
+        <label class="mode"><input type="radio" name="mode" value="main" checked> <span><b>With my domain</b><small>From anywhere</small></span></label>
+        <label class="mode" data-case="pc vm"><input type="radio" name="mode" value="join"> <span><b>Add to my Clavarium</b><small>Joins your main one</small></span></label>
+        <label class="mode"><input type="radio" name="mode" value="trial"> <span><b>Just try it</b><small>This machine only, no sign-in</small></span></label>
+      </fieldset>
     </section>
 
     <section>
@@ -65,19 +71,13 @@
 
         <details class="adv">
           <summary>More settings</summary>
-          <fieldset class="modes">
-            <legend>Mode</legend>
-            <label class="mode"><input type="radio" name="mode" value="main" checked> <span><b>My domain</b></span></label>
-            <label class="mode" data-case="pc vm"><input type="radio" name="mode" value="join"> <span><b>Add to my Clavarium</b><small>Joins your main Clavarium</small></span></label>
-            <label class="mode"><input type="radio" name="mode" value="trial"> <span><b>Trial</b><small>This machine only, no sign-in</small></span></label>
-          </fieldset>
           <div class="row">
             <label data-case="pc vm">Name <input id="nom" value="Maison" maxlength="30"></label>
             <label data-case="pc vm">Time zone <select id="fuseau"></select></label>
             <label data-case="pc vm">Keyboard <select id="clavier"><option value="fr">French (fr)</option><option value="us" selected>English US (us)</option><option value="gb">English UK (gb)</option><option value="de">German (de)</option><option value="be">Belgian (be)</option><option value="ch">Swiss (ch)</option><option value="es">Spanish (es)</option><option value="it">Italian (it)</option></select></label>
             <label>Updates <select id="canal"><option value="latest" selected>Stable</option><option value="beta">Beta</option><option value="next">Development</option></select></label>
           </div>
-          <div class="row" data-for="main"><label>Relay SSH account <small>with sudo</small><input id="compte" value="root" autocapitalize="off" spellcheck="false"></label></div>
+          <div class="row" data-for="main"><label>Relay SSH account <small>with sudo</small><input id="compte" value="ubuntu" autocapitalize="off" spellcheck="false"></label></div>
           <label data-case="pc vm">SSH public key <small>optional</small>
             <input id="cle" placeholder="ssh-ed25519 AAAA… you@laptop" autocapitalize="off" spellcheck="false">
           </label>
