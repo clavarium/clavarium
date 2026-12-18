@@ -73,7 +73,8 @@ test('the part every machine reads: facts and exact commands, a pointer to its o
     assert.ok(lines.length >= 8 && lines.length <= 20, `${lines.length} lines`);
     assert.equal(lines[0], '# Where you are (Clavarium)');
     for (const fact of ['you are root (sudo works)', '/work', '/resources/<name>', '/tools/index.json', OWN_PATH, 'You have no push key: never push', 'never in /tmp', 'environment variables: never print them', 'To talk to the person, when their chat is on: parley guide says how (parley --help, every command).']) assert.ok(text.includes(fact), fact);
-    assert.ok(text.length < 1600, 'short');
+    /* 1600 until 18-12; the line on short shell commands (asked by the owner) took it to 1700. */
+    assert.ok(text.length < 1700, 'short');
     /* Plain ASCII, no address of any kind. */
     assert.match(text, /^[\x20-\x7e\n]*$/);
     assert.doesNotMatch(text, /https?:|\d+\.\d+\.\d+\.\d+|:\d{2,5}\b|ssh-|BEGIN|password|token/i);

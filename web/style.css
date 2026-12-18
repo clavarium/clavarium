@@ -371,6 +371,27 @@ footer button.careful { border-style: dashed; color: var(--ink2); }
 /* A page written by the tool: a frame with a visible edge, so it never passes for this site. */
 #preview-body iframe { display: block; width: 100%; height: min(70vh, 900px); border: 2px solid var(--brass); border-radius: 8px; background: #fff; }
 #preview-body > button { margin-bottom: 8px; min-height: 40px; }
+/* Full height (18-12, the owner's tablet: the page stopped at 70%): a page, a document, the page being edited fill the
+   viewer down to its bottom; the body is a column, the frame takes what the header leaves. */
+#preview-body:has(> .pz-box), #preview-body:has(> .doc-frame) { display: flex; flex-direction: column; overflow: hidden; }
+#preview-body:has(> .pz-box) > button { flex: none; align-self: flex-start; }
+#preview-body > .pz-box, #preview-body > .doc-frame { flex: 1 1 auto; min-height: 0; height: auto; }
+/* The zoom (18-12): the frame laid out at width / z, drawn z times larger from its top left, as a browser zooms; its
+   edge on the box, so it does not grow with it. */
+.pz-box { --pz: 1; position: relative; overflow: hidden; min-width: 0; min-height: 0; border: 2px solid var(--brass); border-radius: 8px; background: #fff; }
+#preview-body .pz-box > iframe.pz-frame { position: absolute; left: 0; top: 0; width: calc(100% / var(--pz)); height: calc(100% / var(--pz)); min-height: 0; transform: scale(var(--pz)); transform-origin: 0 0; border: 0; border-radius: 0; }
+/* A PDF or a picture zoomed: its own width, wider than the space if asked, scrolled both ways. */
+#viewer #preview-body.pz-wide { display: block; }
+#viewer #preview-body.pz-wide > img, #viewer #preview-body.pz-wide > canvas { max-width: none; max-height: none; height: auto; margin: 0 auto 10px; }
+/* − 100% +, as the text size's control; on a touch screen it floats at the bottom, under the thumb. */
+#preview-zoom[hidden] { display: none; }
+#preview-zoom { flex: none; align-items: stretch; }
+#preview-zoom button { min-width: 44px; font-size: 1.125rem; line-height: 1; }
+#preview-zoom-now { display: inline-flex; align-items: center; justify-content: center; min-width: 3.6em; padding: 0 6px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; font-size: .875rem; }
+@media (pointer: coarse), (max-width: 700px) {
+  #preview-zoom { position: absolute; z-index: 3; right: max(14px, env(safe-area-inset-right)); bottom: max(14px, env(safe-area-inset-bottom)); background: var(--panel); border-radius: 8px; box-shadow: 0 4px 16px rgba(0, 0, 0, .35); }
+  #preview-zoom button { min-height: 48px; min-width: 52px; }
+}
 /* A Markdown file, formatted as the chat shows what the tool writes: the page's
    colours, a reading measure; tables, code and drawings scroll in their box. */
 .parley-seg.md-mode { position: sticky; top: 0; z-index: 1; margin-bottom: 10px; padding: 2px; border-radius: 999px; background: var(--panel); }
@@ -2546,7 +2567,8 @@ body.as-dragging #assets-rows .as-row { touch-action: none; }
 .fv-frame { display: block; min-height: 50vh; height: calc(100dvh - 190px); background: #fff; border: 1px solid var(--line); }
 /* Page mode: the page, and Annotepage's panel beside it when « Ask the AI » is on (06-12, #453); under it on a narrow screen */
 .fv-stage { display: flex; gap: 8px; align-items: stretch; min-width: 0; }
-.fv-stage > .fv-frame { flex: 1 1 auto; min-width: 0; width: 100%; }
+.fv-stage > .fv-frame, .fv-stage > .pz-box { flex: 1 1 auto; min-width: 0; width: 100%; }
+.fv-stage > .pz-box { border-width: 1px; border-color: var(--line); }
 .fv-annot { flex: 0 0 340px; max-width: 340px; height: calc(100dvh - 190px); overflow: auto; border: 1px solid var(--line); border-radius: 8px; }
 .fv-annot-btn[aria-pressed="true"] { background: var(--accent-soft, var(--line)); }
 /* Full-screen review (06-12): the page fills what the window leaves (1), the bar under it always in sight (2), the
@@ -2555,7 +2577,7 @@ body.as-dragging #assets-rows .as-row { touch-action: none; }
 #preview-body:has(> .fv-stage) { display: flex; flex-direction: column; gap: 8px; overflow: hidden; }
 #preview-body:has(> .fv-stage) > .edit-bar { flex: none; }
 #preview-body > .fv-stage { flex: 1 1 auto; min-height: 0; }
-#preview-body .fv-stage > .fv-frame { height: auto; min-height: 0; align-self: stretch; }
+#preview-body .fv-stage > .fv-frame, #preview-body .fv-stage > .pz-box { height: auto; min-height: 0; align-self: stretch; }
 #preview-body .fv-stage > .fv-annot { height: auto; min-height: 0; }
 @media (max-width: 760px) {
   .fv-stage { flex-direction: column; }

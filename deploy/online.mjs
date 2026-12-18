@@ -819,7 +819,8 @@ export function realSys() {
             let out = ''; let err = '';
             child.stdout?.on('data', (d) => { out = (out + d).slice(-50_000); });
             child.stderr?.on('data', (d) => { err = (err + d).slice(-50_000); if (stream) process.stderr.write(d); });
-            if (input !== undefined) child.stdin.end(input);
+            /* A child that quits before reading its input (openssl) must not take us down with EPIPE. */
+            if (input !== undefined) { child.stdin.on('error', () => {}); child.stdin.end(input); }
             child.on('error', (e) => resolve({ code: 127, out, err: e.message }));
             child.on('close', (code) => resolve({ code: code ?? 1, out, err }));
         }),

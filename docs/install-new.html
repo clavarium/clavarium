@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Install Clavarium (experimental) · Clavarium</title>
+<meta name="robots" content="noindex">
+<meta name="description" content="Experimental install page: a USB stick or a command, your settings inside.">
+<link rel="stylesheet" href="style.css?v=20261129">
+<link rel="stylesheet" href="install-new.css?v=20261218b">
+<script src="site.js?v=20261129" defer></script>
+<script src="install-new.js?v=20261218b" defer></script>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <a class="logo" href="index.html">&gt;_ clavarium</a>
+    <button class="menu" data-open-map>☰ Menu</button>
+    <a class="gh" href="https://github.com/clavarium/clavarium">GitHub</a>
+  </header>
+
+  <div class="exp-banner">Experimental page, being fine-tuned. <a href="install.html">The usual install page</a></div>
+
+  <main>
+    <div class="page-hero">
+      <h1>Install Clavarium</h1>
+      <p class="lead">Three steps, 5 minutes of your time. Then it installs itself.</p>
+    </div>
+
+    <section class="tight">
+      <h2 aria-hidden="true">Where?</h2>
+      <fieldset class="cases">
+        <legend class="vh">Where?</legend>
+        <label class="case"><input type="radio" name="case" value="pc" checked><span><b>A dedicated PC</b><small>Mini PC · USB stick</small></span></label>
+        <label class="case"><input type="radio" name="case" value="ubuntu"><span><b>An existing Ubuntu</b><small>One command</small></span></label>
+        <label class="case"><input type="radio" name="case" value="vm"><span><b>A virtual machine</b><small>Same image</small></span></label>
+        <label class="case off"><input type="radio" name="case" value="cloud" disabled><span><b>An online server</b><small>Soon</small></span></label>
+      </fieldset>
+      <p class="needs" data-case="pc vm">Needs: an Intel or AMD PC, 8 GB RAM, internet, your AI subscription or key.</p>
+      <p class="needs" data-case="ubuntu">Needs: Ubuntu Server 24.04 or 26.04 that runs virtual machines, 8 GB RAM, your AI subscription or key.</p>
+      <fieldset class="modes">
+        <legend>How?</legend>
+        <label class="mode"><input type="radio" name="mode" value="main" checked> <span><b>With my domain</b><small>From anywhere</small></span></label>
+        <label class="mode" data-case="pc vm"><input type="radio" name="mode" value="join"> <span><b>Add to my Clavarium</b><small>Joins your main one</small></span></label>
+        <label class="mode"><input type="radio" name="mode" value="trial"> <span><b>Just try it</b><small>This machine only, no sign-in</small></span></label>
+      </fieldset>
+    </section>
+
+    <section>
+      <h2><span class="n">1</span> Your settings</h2>
+      <p class="sub">This form stays in your browser. <a href="security.html">Security</a></p>
+      <form class="form" id="f" autocomplete="off" novalidate>
+        <div class="row" data-for="main join">
+          <label><span data-for="main">Your domain</span><span data-for="join">This PC's address</span>
+            <input id="domaine" placeholder="home.example.org" inputmode="url" autocapitalize="off" spellcheck="false">
+          </label>
+          <label>Who can sign in <small data-case="pc vm">emails; the first is the admin</small><small data-case="ubuntu">your email, the admin</small>
+            <textarea id="ops" rows="1" placeholder="you@example.org" autocapitalize="off" spellcheck="false"></textarea>
+          </label>
+        </div>
+        <div class="row" data-for="main">
+          <label>Your relay <small>A small rented server that passes visitors in. Nothing opens at home.</small>
+            <input id="relais" placeholder="relay.example.net" autocapitalize="off" spellcheck="false">
+          </label>
+        </div>
+        <div class="row" data-for="join">
+          <label>Your main Clavarium <small>Its address. You type its invite code on this PC.</small>
+            <input id="principal" placeholder="main.example.org" autocapitalize="off" spellcheck="false">
+          </label>
+        </div>
+
+        <details class="adv">
+          <summary>More settings</summary>
+          <div class="row">
+            <label data-case="pc vm">Name <input id="nom" value="Maison" maxlength="30"></label>
+            <label data-case="pc vm">Time zone <select id="fuseau"></select></label>
+            <label data-case="pc vm">Keyboard <select id="clavier"><option value="fr">French (fr)</option><option value="us" selected>English US (us)</option><option value="gb">English UK (gb)</option><option value="de">German (de)</option><option value="be">Belgian (be)</option><option value="ch">Swiss (ch)</option><option value="es">Spanish (es)</option><option value="it">Italian (it)</option></select></label>
+            <label>Updates <select id="canal"><option value="latest" selected>Stable</option><option value="beta">Beta</option><option value="next">Development</option></select></label>
+          </div>
+          <div class="row" data-for="main"><label>Relay SSH account <small>with sudo</small><input id="compte" value="ubuntu" autocapitalize="off" spellcheck="false"></label></div>
+          <label data-case="pc vm">SSH public key <small>optional</small>
+            <input id="cle" placeholder="ssh-ed25519 AAAA… you@laptop" autocapitalize="off" spellcheck="false">
+          </label>
+          <details class="json" data-case="pc vm">
+            <summary>See the settings file</summary>
+            <pre id="json"></pre>
+          </details>
+        </details>
+
+        <p class="err" id="err" role="alert" hidden></p>
+      </form>
+    </section>
+
+    <section>
+      <h2><span class="n">2</span> <span data-case="pc vm">Download</span><span data-case="ubuntu">Your command</span></h2>
+      <div class="way" data-case="pc vm">
+        <div class="warn" data-case="pc"><b>⚠ It erases the PC's disk.</b> Use an empty machine. It asks first.</div>
+        <button class="btn p big" id="dl" type="button" aria-disabled="true" aria-describedby="err">Download your install image</button>
+        <div class="prog" id="prog" hidden><div class="bar"><i id="bar"></i></div><p class="note" id="stage" role="status"></p></div>
+        <div class="done" id="done" role="status" hidden>
+          <p><b>✓ <span id="fname"></span></b>, your settings inside.</p>
+          <p class="note">Image checked: <code id="sum"></code> · <a href="https://github.com/clavarium/install-image">Source</a></p>
+        </div>
+        <p data-case="pc">Write it to a USB stick with <a href="https://etcher.balena.io/">balenaEtcher</a>.</p>
+      </div>
+      <div class="way" data-case="ubuntu">
+        <div class="cmd"><code id="cmd"></code><button type="button">Copy</button></div>
+        <p class="note mute" id="cmdwait" hidden>Fill in step 1 to get your command.</p>
+        <p class="note"><b>It takes over</b> Multipass, the firewall and the web front. Best on a machine kept for it. <a class="rs" href="https://clavarium.org/install.sh">Read the script</a></p>
+      </div>
+    </section>
+
+    <section>
+      <h2><span class="n">3</span> Start</h2>
+      <div class="way" data-case="pc">
+        <ul class="ticks">
+          <li><b>Plug the PC into your router</b> by cable.</li>
+          <li><b>Start it from the stick:</b> F7, F10, F12 or Esc.</li>
+          <li><b>Type yes</b> when it names your disk.</li>
+        </ul>
+        <p class="end">About 20 minutes. <span data-for="join">Type the invite code, then open</span><span data-for="main">Open</span><span data-for="join main"> the address on screen, with the password it shows.</span><span data-for="trial">It shows its address, for that machine only. No password.</span></p>
+      </div>
+      <div class="way" data-case="vm">
+        <ul class="ticks">
+          <li><b>Create a VM:</b> 8 GB RAM, 4 CPUs, 40 GB, UEFI, nested virtualization on.</li>
+          <li><b>Start it from the image</b> (as a USB disk) and type yes.</li>
+        </ul>
+        <p class="end">About 20 minutes. <span data-for="join">Type the invite code, then open</span><span data-for="main">Open</span><span data-for="join main"> the address on screen, with the password it shows.</span><span data-for="trial">It shows its address, for that machine only. No password.</span></p>
+      </div>
+      <div class="way" data-case="ubuntu">
+        <ul class="ticks">
+          <li><b>Paste the command</b> on the machine.</li>
+          <li data-for="main"><b>It shows a key:</b> add it to the relay's SSH account, then point your domain to the relay.</li>
+        </ul>
+        <p class="end">About 5 minutes. <span data-for="main">Open your address.</span><span data-for="trial">No password. From your computer:</span></p>
+        <div class="cmd" data-for="trial"><code>ssh -L 7717:127.0.0.1:7717 you@that-machine</code><button type="button">Copy</button></div>
+        <p data-for="trial">Then open http://127.0.0.1:7717</p>
+      </div>
+    </section>
+
+    <section>
+      <h2>Limits</h2>
+      <ul class="limits">
+        <li data-case="pc vm">One internal disk only, for now. The stick speaks French, for now.</li>
+        <li data-case="pc vm">To remove it: erase the disk.</li>
+        <li data-case="ubuntu">To remove it: reinstall Ubuntu.</li>
+        <li>What an agent reads goes to its AI provider.</li>
+      </ul>
+    </section>
+
+    <section>
+      <h2>Questions</h2>
+      <details data-case="pc vm"><summary>Where do my settings go?</summary><p>Nowhere. The page writes them into your image, in your browser.</p></details>
+      <details data-case="ubuntu"><summary>Where do my settings go?</summary><p>Nowhere. The page writes them into the command, in your browser.</p></details>
+      <details data-case="pc vm"><summary>No network cable?</summary><p>Plug in a phone and share its connection over USB.</p></details>
+      <details data-case="pc vm"><summary>I said no, or it stopped.</summary><p>Nothing was changed. Restart from the stick.</p></details>
+      <details data-case="pc vm"><summary>Does the image get old?</summary><p>No. It always installs the latest Clavarium, which then updates itself at night.</p></details>
+    </section>
+  </main>
+
+  <footer>
+    <div class="meta"><span>Free and open source, MIT.</span><a class="rs" href="https://clavarium.org/install.sh">Read the script</a><a href="index.html">Home</a><a href="install.html">Install</a><a href="faq.html">FAQ</a><a href="security.html">Security</a><a href="built-to-last.html">Built to last</a><a href="https://github.com/clavarium/clavarium">GitHub</a><span>Not affiliated with the AI vendors named.</span></div>
+  </footer>
+</div>
+</body>
+</html>

@@ -14,6 +14,7 @@
  */
 import { lstat, readdir, realpath, open, rename, unlink, mkdir, rm } from 'node:fs/promises';
 import { createReadStream, constants, readFileSync, existsSync } from 'node:fs';
+import { Readable } from 'node:stream';
 import { randomBytes } from 'node:crypto';
 import { join, sep, dirname } from 'node:path';
 import { Refusal } from './conversations.mjs';
@@ -102,12 +103,28 @@ export const PAGE_HEADERS = Object.freeze({
     'cache-control': 'no-store',
     'cross-origin-resource-policy': 'same-origin',
 });
+/* THE ZOOM'S RELAY (18-12): the viewer zooms a page from outside it, but a pinch or Ctrl-wheel ON the page is the
+   page's own. This short script, added at its end, tells the window around it the pinch's ratio and the wheel's step,
+   by message -- nothing else, and in the same box (no same-origin, the rules above unchanged). The window takes them
+   only from that frame, only as a bounded number (web/app.js, the preview's zoom). */
+export const ZOOM_RELAY = '<script data-clavarium-zoom>(()=>{if(parent===window)return;const P=parent;let a=0;'
+    + 'const d=(t)=>Math.hypot(t[0].clientX-t[1].clientX,t[0].clientY-t[1].clientY);'
+    + "addEventListener('touchstart',(e)=>{if(e.touches.length===2)a=Math.max(1,d(e.touches));},{passive:true,capture:true});"
+    + "addEventListener('touchmove',(e)=>{if(!a||e.touches.length!==2)return;e.preventDefault();P.postMessage({clavariumZoom:'pinch',ratio:d(e.touches)/a},'*');},{passive:false,capture:true});"
+    + "const end=(e)=>{if(e.touches.length<2)a=0;};addEventListener('touchend',end,true);addEventListener('touchcancel',end,true);"
+    + "addEventListener('wheel',(e)=>{if(!e.ctrlKey)return;e.preventDefault();P.postMessage({clavariumZoom:'wheel',dy:e.deltaY},'*');},{passive:false,capture:true});"
+    + '})();</script>';
+const RELAY = Buffer.from(ZOOM_RELAY, 'utf8');
 export async function page(root, relative) {
     const file = await download(root, relative);
     file.stream.on('error', () => {});
     if (!/\.html?$/i.test(file.name)) { file.stream.destroy(); throw new Refusal(400, 'Only an HTML file is shown as a page.'); }
     if (file.size > PAGE_MAX) { file.stream.destroy(); throw new Refusal(413, 'This page is too large to be shown here. Download it.'); }
-    return file;
+    /* The page as written, then the relay: after its end a browser still runs it, in the body. */
+    const source = file.stream;
+    const stream = Readable.from((async function* withRelay() { for await (const piece of source) yield piece; yield RELAY; })(), { objectMode: false });
+    stream.on('error', () => {});
+    return { ...file, size: file.size + RELAY.length, stream };
 }
 
 /* A MAIL FILE'S PAGE WITH ITS REMOTE PICTURES (05-11): only when the reader asks for them ("Show them").
@@ -627,7 +644,7 @@ export async function viewPage(root, relative) {
     const end = html.search(/<\/body\s*>(?![\s\S]*<\/body\s*>)/i);
     /* And Annotepage's hands (#453): picking an element, its numbers, scrolling to one -- talked to by the client of
        the page around it (« ✨ Ask the AI »), never on the network (the same box forbids it). */
-    const added = VIEW_LISTENER + annotateFrame();
+    const added = VIEW_LISTENER + annotateFrame() + ZOOM_RELAY;
     const body = Buffer.from(end < 0 ? html + added : html.slice(0, end) + added + html.slice(end), 'utf8');
     return { body, headers: { ...VIEW_HEADERS, 'content-length': body.length, 'x-folio-version': version, 'x-page-version': String(pageVersion(text)) } };
 }

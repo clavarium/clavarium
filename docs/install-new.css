@@ -1,0 +1,62 @@
+/* Experimental install page (install-new.html). */
+.form{display:grid;gap:14px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px}
+.form label{display:grid;gap:4px;font-weight:650;font-size:.95rem;min-width:0}
+.form small{font-weight:400;color:var(--mute);font-size:.82rem}
+.form input,.form textarea,.form select{font:16px var(--sans);color:var(--ink);background:var(--bg);border:1.5px solid var(--mute);border-radius:8px;padding:9px 10px;width:100%;min-width:0}
+.form input:focus,.form textarea:focus,.form select:focus{border-color:var(--f)}
+.form [aria-invalid="true"]{border-color:var(--u)}
+.mode:has(input:focus-visible),.case:has(input:focus-visible){outline:2px solid var(--f);outline-offset:2px}
+.row{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(220px,1fr))}
+.modes{border:0;padding:0;margin:0;display:grid;gap:8px;grid-template-columns:repeat(auto-fit,minmax(200px,1fr))}
+.modes legend{font-weight:650;font-size:.95rem;margin-bottom:6px;padding:0}
+.mode{display:flex!important;grid-template-columns:none!important;gap:10px;align-items:flex-start;border:1.5px solid var(--line);border-radius:10px;padding:10px 12px;cursor:pointer}
+.mode:has(input:checked){border-color:var(--f);background:var(--f-bg)}
+.mode input{width:auto;margin-top:4px;accent-color:var(--f)}
+.mode span{display:grid}
+.adv,.json{margin:0;background:var(--bg)}
+.json{margin:12px 0 0}
+main details{padding:0 14px}
+main details[open]{padding-bottom:10px}
+main summary{padding:11px 0;min-height:44px;box-sizing:border-box}
+.sub a{display:inline-block;padding:12px 0}
+.mute{color:var(--mute)}
+.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.adv .row{margin:10px 0}
+.json pre{font:13px/1.45 var(--mono);background:var(--code);color:var(--code-ink);border-radius:8px;padding:12px;overflow-x:auto;margin:10px 0 4px}
+.err{margin:0;color:var(--u);font-weight:650}
+.way p{margin:0}
+.warn{background:var(--u-bg);border-left:4px solid var(--u);border-radius:6px;padding:10px 12px;font-size:.95rem}
+.btn{cursor:pointer;font:650 1rem var(--sans);background:none}
+.btn.p{background:var(--f);color:var(--on)}
+.btn.big{padding:14px 20px;font-size:1.05rem;justify-self:start}
+.btn:disabled,.btn[aria-disabled="true"]{opacity:.5;cursor:default}
+.prog .bar{height:10px;background:var(--line);border-radius:99px;overflow:hidden}
+.prog .bar i{display:block;height:100%;width:0;background:var(--f);transition:width .2s}
+.done{background:var(--f-bg);border-radius:8px;padding:10px 12px;display:grid;gap:4px}
+.done code{font-size:.85rem}
+[hidden]{display:none!important}
+.way .cmd code{white-space:pre-wrap;word-break:break-all}
+.cases{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));border:0;padding:0;margin:0;min-width:0}
+.case{display:flex;gap:10px;align-items:flex-start;background:var(--card);border:1.5px solid var(--line);border-radius:12px;padding:14px;cursor:pointer}
+.case:has(input:checked){border-color:var(--f);background:var(--f-bg)}
+.case input{margin-top:5px;accent-color:var(--f)}
+.case span{display:grid;gap:2px}
+.case small{color:var(--mute);font-size:.88rem}
+.way{display:grid;gap:12px;min-width:0;max-width:720px}
+.ticks{list-style:none;padding:0;margin:0;display:grid;gap:10px}
+.ticks li{padding-left:26px;position:relative}
+.ticks li::before{content:"→";position:absolute;left:0;color:var(--f);font-weight:700}
+.end{font-weight:650;margin:6px 0 0}
+
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark}}
+:root[data-theme="dark"]{color-scheme:dark}
+
+.tight{padding-top:14px}
+.needs{color:var(--mute);font-size:.92rem;margin:10px 0 0}
+@media (max-width:560px){.cases{grid-template-columns:1fr 1fr}.case{padding:10px}}
+h2 .n{display:inline-grid;place-items:center;width:30px;height:30px;border-radius:50%;background:var(--f);color:var(--on);font-size:1rem;margin-right:8px;vertical-align:2px}
+.exp-banner{background:var(--u-bg);color:var(--u);border:1px dashed var(--u);border-radius:8px;padding:6px 12px;font-size:.85rem;font-weight:600;text-align:center}
+.exp-banner a{color:inherit}
+.case.off{opacity:1;cursor:default;color:var(--mute);border-style:dashed}
+.tight .modes{margin-top:18px}
+.tight .modes legend{font-size:1.3rem;font-weight:700;margin-bottom:14px}

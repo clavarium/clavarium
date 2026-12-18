@@ -1199,7 +1199,8 @@
         const next = way > 0 ? TEXT_STEPS.find((x) => x > textScale + 0.001) : [...TEXT_STEPS].reverse().find((x) => x < textScale - 0.001);
         applyText(next ?? textScale);
     };
-    for (const b of document.querySelectorAll('.text-size button')) {
+    /* [data-text]: the viewer's zoom (18-12) borrows the look of this control, not its buttons. */
+    for (const b of document.querySelectorAll('.text-size button[data-text]')) {
         b.addEventListener('click', () => stepText(b.dataset.text === 'larger' ? 1 : b.dataset.text === 'smaller' ? -1 : 0));
     }
     /* Ctrl + and Ctrl -, Ctrl 0: taken before the terminal sees them. */
@@ -1214,7 +1215,10 @@
     /* A picture large in the chat's viewer zooms itself, with a pinch or the wheel: the text is not grown under it.
        So does the map of Access (links.js). */
     const inViewer = (event) => event.target instanceof Element && Boolean(event.target.closest('.parley-zoom, .lk-scroller'));
+    /* Over a file's preview that zooms (18-12): the gesture is its zoom, not the text's size. */
+    const inPreview = (event) => Boolean(zoomed) && event.target instanceof Element && Boolean(event.target.closest('#viewer'));
     addEventListener('wheel', (event) => {
+        if (event.ctrlKey && inPreview(event)) { event.preventDefault(); event.stopPropagation(); wheelZoom(event.deltaY); return; }
         if (!event.ctrlKey || inViewer(event)) return;
         event.preventDefault(); event.stopPropagation();
         if (Date.now() - wheelAt < 120 || event.deltaY === 0) return;
@@ -1226,19 +1230,79 @@
     let pinch = null;
     const spread = (touches) => Math.hypot(touches[0].clientX - touches[1].clientX, touches[0].clientY - touches[1].clientY);
     /* tap-ok: two fingers: the text's size (16-12). */
-    document.addEventListener('touchstart', (event) => { if (event.touches.length === 2 && !inViewer(event)) pinch = { from: spread(event.touches), scale: textScale }; }, { passive: true, capture: true });
+    document.addEventListener('touchstart', (event) => {
+        if (event.touches.length !== 2) return;
+        if (inPreview(event)) pinch = { from: spread(event.touches), zoom: zoomed.z };
+        else if (!inViewer(event)) pinch = { from: spread(event.touches), scale: textScale };
+    }, { passive: true, capture: true });
     document.addEventListener('touchmove', (event) => {
         if (!pinch || event.touches.length !== 2) return;
         event.preventDefault();
         const ratio = spread(event.touches) / Math.max(1, pinch.from);
+        if (pinch.zoom !== undefined) { setZoom(pinch.zoom * ratio); return; }
         applyText(pinch.scale * ratio, { save: false, terminalToo: false });
     }, { passive: false, capture: true });
-    const endPinch = (event) => { if (!pinch || event.touches.length >= 2) return; pinch = null; applyText(textScale); };
+    const endPinch = (event) => { if (!pinch || event.touches.length >= 2) return; const was = pinch; pinch = null; if (was.zoom === undefined) applyText(textScale); };
     /* tap-ok: two fingers: the text's size (16-12). */
     document.addEventListener('touchend', endPinch, { capture: true });
     document.addEventListener('touchcancel', endPinch, { capture: true });
     window.clavariumText = () => ({ scale: textScale, terminal: terminal.options.fontSize });
     applyText(textScale, { save: false });
+
+    /* ---------- the zoom of a file's preview (18-12) ---------- */
+    /* A page, a PDF or a picture opens at this device's text size (a tablet reads bigger) and zooms on its own:
+       pinch, Ctrl and the wheel (a trackpad's pinch) over the viewer, or − / +. Gone with the viewer; the text size
+       of the rest is not touched. A page's own gestures come by message from the relay the server puts in it
+       (files.mjs ZOOM_RELAY): only from that frame, only a number, bounded. */
+    const ZOOM_MIN = 0.5; const ZOOM_MAX = 4;
+    const ZOOM_STEPS = [0.5, 0.67, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4];
+    /* { z, apply(z), settle(z), frame }: what is zoomed now, or null. */
+    let zoomed = null;
+    let zoomSettle = 0;
+    const clampZoom = (z) => Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, Math.round(z * 100) / 100));
+    function setZoom(z) {
+        if (!zoomed || !Number.isFinite(z)) return;
+        const next = clampZoom(z);
+        $('preview-zoom-now').textContent = `${Math.round(next * 100)}%`;
+        if (next === zoomed.z && zoomed.applied) return;
+        /* A PDF or a picture: the same middle of it kept in sight. */
+        const b = $('preview-body');
+        const fx = (b.scrollLeft + b.clientWidth / 2) / Math.max(1, b.scrollWidth); const fy = (b.scrollTop + b.clientHeight / 2) / Math.max(1, b.scrollHeight);
+        zoomed.z = next; zoomed.applied = true;
+        zoomed.apply(next);
+        if (!zoomed.frame) { b.scrollLeft = fx * b.scrollWidth - b.clientWidth / 2; b.scrollTop = fy * b.scrollHeight - b.clientHeight / 2; }
+        /* Drawn again sharp once the fingers rest, not at every move. */
+        clearTimeout(zoomSettle);
+        const was = zoomed;
+        if (was.settle) zoomSettle = setTimeout(() => { if (zoomed === was) void was.settle(was.z); }, 300);
+    }
+    function startZoom({ apply, settle = null, frame = null }) {
+        zoomed = { z: clampZoom(textScale), apply, settle, frame, applied: false };
+        $('preview-zoom').hidden = false;
+        setZoom(zoomed.z);
+    }
+    function stopZoom() { zoomed = null; clearTimeout(zoomSettle); $('preview-zoom').hidden = true; $('preview-body').classList.remove('pz-wide'); }
+    const stepZoom = (way) => {
+        if (!zoomed) return;
+        const z = zoomed.z;
+        setZoom((way > 0 ? ZOOM_STEPS.find((x) => x > z + 0.001) : [...ZOOM_STEPS].reverse().find((x) => x < z - 0.001)) ?? z);
+    };
+    /* A wheel's notch is one step or so; a trackpad's pinch, many small ones. */
+    const wheelZoom = (dy) => { if (zoomed && Number.isFinite(dy) && dy !== 0) setZoom(zoomed.z * Math.exp(-Math.max(-50, Math.min(50, dy)) / 200)); };
+    $('preview-zoom-out').addEventListener('click', () => stepZoom(-1));
+    $('preview-zoom-in').addEventListener('click', () => stepZoom(1));
+    addEventListener('message', (event) => {
+        const d = event.data;
+        if (!zoomed?.frame || event.source !== zoomed.frame.contentWindow || !d || typeof d !== 'object') return;
+        /* Its ratio is from the pinch's start, measured in the page's own pixels, which grow with the zoom: so times the zoom now. */
+        if (d.clavariumZoom === 'pinch' && typeof d.ratio === 'number' && Number.isFinite(d.ratio)) setZoom(zoomed.z * Math.min(4, Math.max(0.25, d.ratio)));
+        else if (d.clavariumZoom === 'wheel' && typeof d.dy === 'number') wheelZoom(d.dy);
+    });
+    /* A frame zoomed as a browser does: laid out at width / z, drawn z times larger, nothing to pan sideways. */
+    function zoomBox(frame) {
+        const box = el('div', 'pz-box'); frame.classList.add('pz-frame'); box.append(frame);
+        return { box, apply: (z) => box.style.setProperty('--pz', String(z)) };
+    }
 
     /* ---------- one conversation ---------- */
     const MLIVE_SAY = { stop: 'stopping', force: 'forcing off', sleep: 'going to sleep', start: 'starting' };
@@ -1629,9 +1693,11 @@
     }
     const groupsInOrder = () => [...new Set(conversations.filter((c) => c.group).sort((a, b) => (a.groupRank ?? 0) - (b.groupRank ?? 0)).map((c) => c.group))];
     groupChooser($('group-name'), groupsInOrder); groupChooser($('newconv-group'), groupsInOrder);
-    /* WHEN IT WAS LAST USED: what was said in its chat, and what its agent said it does (Parley) -- never what
-       its terminal shows. A tool with no chat (a plain terminal): the keys typed in it by hand. */
-    const activityOf = (c) => Math.max(...[c.talk?.lastAt, c.talk?.stepAt, c.talk ? null : c.lastActiveAt, c.createdAt].map((x) => (x ? new Date(x).getTime() : 0)));
+    /* WHEN IT WAS LAST USED: what was said in its chat -- the person, and its agent's tell and ask (Parley) --
+       never what its agent says it is doing (doing, status: 18-12, owner: a poll that found nothing lifted idle
+       conversations), nor what its terminal shows. A working conversation still shows as working in its row.
+       A tool with no chat (a plain terminal): the keys typed in it by hand. */
+    const activityOf = (c) => Math.max(...[c.talk?.lastAt, c.talk ? null : c.lastActiveAt, c.createdAt].map((x) => (x ? new Date(x).getTime() : 0)));
     const whenWords = (t) => {
         if (!t) return '';
         const d = new Date(t); const now = new Date();
@@ -13056,6 +13122,8 @@
     };
     const TEXTS = ['txt', 'md', 'markdown', 'csv', 'tsv', 'json', 'log', 'yaml', 'yml', 'toml', 'ini', 'xml', 'html', 'css', 'js', 'mjs', 'ts', 'py', 'sh', 'sql', 'c', 'h', 'go', 'rs', 'java', 'rb', 'php', 'tex', 'eml'];
     const PDF_PAGES = 30;
+    /* Canvas pixels: one page at most, all pages together at most (18-12: a zoomed PDF, bounded). */
+    const PDF_PIXELS_ONE = 8e6; const PDF_PIXELS_ALL = 96e6;
     /* Beyond this, a Markdown file is shown as its text: formatting it would hold the page. */
     const MD_MAX = 512 * 1024;
     let shownUrl = null;
@@ -13067,6 +13135,7 @@
         for (const url of mdUrls) URL.revokeObjectURL(url);
         mdUrls.clear();
         editing = null;
+        stopZoom();
         delete $('viewer').dataset.editing;
         $('viewer-card').querySelector('.edit-mode')?.remove();
         $('preview-body').replaceChildren();
@@ -13330,7 +13399,7 @@
             get.innerHTML = '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11"/><path d="m7 11 5 5 5-5"/><path d="M5 20h14"/></svg>';
             get.append(document.createTextNode(' Download'));
             box.append(icon, el('b', 'preview-cannot-name', name), el('p', 'hint', why), get);
-            $('preview-body').replaceChildren(box); note('');
+            stopZoom(); $('preview-body').replaceChildren(box); note('');
         };
         /* Its bytes: read from the server, or already here (an attachment of a mail: this page's rules fetch no blob:). */
         const readIt = async () => {
@@ -13394,6 +13463,12 @@
             shownUrl = URL.createObjectURL(new Blob([bytes], { type: PICTURES[kind] }));
             const img = document.createElement('img'); img.alt = name; img.src = shownUrl;
             body.append(img); note('');
+            /* Its zoom (18-12): a share of its width as first shown, whole in the space. */
+            img.decode().then(() => {
+                if (!img.isConnected) return;
+                const fit = img.getBoundingClientRect().width; let z0 = null;
+                startZoom({ apply: (z) => { z0 ??= z; body.classList.add('pz-wide'); img.style.width = `${Math.max(16, Math.round(fit * (z / z0)))}px`; } });
+            }).catch(() => { /* not drawn: no zoom */ });
             offerCopy({ picture: new Blob([bytes], { type: PICTURES[kind] }) });
         } else if (SHEETS.includes(kind)) {
             /* A WORKBOOK: each sheet a table, tabs between them; its cells as text, never as markup. */
@@ -13437,20 +13512,42 @@
                 pdfjs.GlobalWorkerOptions.workerSrc = `${base}/pdf.worker.mjs`;
                 const doc = await pdfjs.getDocument({ data: bytes, isEvalSupported: false, enableXfa: false }).promise;
                 const pages = Math.min(doc.numPages, PDF_PAGES);
-                const width = Math.max(320, body.clientWidth - 2);
-                for (let n = 1; n <= pages; n++) {
-                    const page = await doc.getPage(n);
+                const width = Math.min(1100, Math.max(320, body.clientWidth - 2));
+                /* Each page drawn at `cssWidth`, sharp for this screen, but bounded (18-12): a canvas is memory,
+                   and a zoomed PDF of many pages would take it all. */
+                const drawn = [];
+                const draw = async (page, n, cssWidth) => {
                     const fit = page.getViewport({ scale: 1 });
-                    const ratio = Math.min(2, window.devicePixelRatio || 1);
-                    const viewport = page.getViewport({ scale: (Math.min(width, 1100) / fit.width) * ratio });
+                    const cssHeight = cssWidth * (fit.height / fit.width);
+                    const ratio = Math.min(2, window.devicePixelRatio || 1, Math.sqrt(PDF_PIXELS_ONE / (cssWidth * cssHeight)), Math.sqrt(PDF_PIXELS_ALL / pages / (cssWidth * cssHeight)));
+                    const viewport = page.getViewport({ scale: (cssWidth / fit.width) * ratio });
                     const canvas = document.createElement('canvas');
                     canvas.width = Math.floor(viewport.width); canvas.height = Math.floor(viewport.height);
-                    canvas.style.width = `${Math.floor(viewport.width / ratio)}px`;
+                    canvas.style.width = `${Math.floor(cssWidth)}px`;
                     canvas.setAttribute('aria-label', `Page ${n} of ${doc.numPages}`);
-                    body.append(canvas);
                     await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise;
-                    if ($('viewer').hidden) return;
+                    return canvas;
+                };
+                for (let n = 1; n <= pages; n++) {
+                    const page = await doc.getPage(n);
+                    const canvas = await draw(page, n, width);
+                    if ($('viewer').hidden || $('preview-name').textContent !== name) return;
+                    body.append(canvas); drawn.push({ page, n, canvas, at: width });
                 }
+                /* Its zoom: wider at once (stretched), drawn again sharp when the gesture rests; the last asked wins. */
+                let z0 = null; let round = 0;
+                startZoom({
+                    apply: (z) => { z0 ??= z; body.classList.add('pz-wide'); for (const d of drawn) d.canvas.style.width = `${Math.floor(width * (z / z0))}px`; },
+                    settle: async (z) => {
+                        const mine = ++round; const want = width * (z / z0);
+                        for (const d of drawn) {
+                            if (Math.abs(d.at - want) < 1) continue;
+                            const canvas = await draw(d.page, d.n, want);
+                            if (mine !== round || !d.canvas.isConnected) return;
+                            d.canvas.replaceWith(canvas); d.canvas = canvas; d.at = want;
+                        }
+                    },
+                });
                 note(doc.numPages > pages ? `The first ${pages} pages of ${doc.numPages}. Download the file to read the rest.` : `${doc.numPages} page${doc.numPages > 1 ? 's' : ''}.`);
             } catch { cannot('This PDF could not be shown here.'); }
         } else if (kind === 'eml') {
@@ -13472,14 +13569,17 @@
                 frame.setAttribute('referrerpolicy', 'no-referrer');
                 frame.title = `${name}, a page written by the tool`;
                 frame.src = `${API}/files/page?${new URLSearchParams({ c: filesC(), r: tab, p: inner })}`;
+                const zoom = zoomBox(frame);
                 const toggle = document.createElement('button'); toggle.type = 'button'; toggle.textContent = 'Show its source';
                 let shown = 'page';
                 toggle.addEventListener('click', () => {
                     shown = shown === 'page' ? 'source' : 'page';
-                    body.replaceChildren(toggle, shown === 'page' ? frame : source());
+                    body.replaceChildren(toggle, shown === 'page' ? zoom.box : source());
                     toggle.textContent = shown === 'page' ? 'Show its source' : 'Show it as a page';
+                    if (shown === 'page') startZoom({ apply: zoom.apply, frame }); else stopZoom();
                 });
-                body.append(toggle, frame);
+                body.append(toggle, zoom.box);
+                startZoom({ apply: zoom.apply, frame });
                 note('A page written by the tool, shown in a closed frame: it reaches nothing outside itself. Never type a password into it.');
             } else if ((kind === 'md' || kind === 'markdown') && text.length <= MD_MAX) {
                 /* Markdown: formatted, its text one tap away (the choice kept on this device). */
@@ -14012,8 +14112,11 @@
         /* ✨ Ask the AI by Annotepage (06-12, #453): its panel beside the page, a request pinned on an element of it */
         const annotBtn = el('button', 'fv-annot-btn', `✨ ${uiSaid('fed-ask-ai', 'Ask the AI')}`); annotBtn.type = 'button'; annotBtn.id = 'edit-annot'; annotBtn.setAttribute('aria-pressed', 'false');
         bar.append(save, cancel, notesBtn, asksBtn, annotBtn, info);
-        const stage = el('div', 'fv-stage'); stage.append(frame);
+        /* Zoomed as a page shown is (18-12); its pinch and Ctrl-wheel come from the relay the server adds. */
+        const zoom = zoomBox(frame);
+        const stage = el('div', 'fv-stage'); stage.append(zoom.box);
         $('preview-body').replaceChildren(ask, stage, bar);
+        startZoom({ apply: zoom.apply, frame });
         let annotVersion = -1;
         annot.onAdded = (change) => {
             if (!frame.isConnected) return;
