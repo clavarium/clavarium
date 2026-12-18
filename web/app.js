@@ -3201,7 +3201,11 @@
     /* ITS KEPT WORK FOLDER'S SIZE (#509): what it has and holds, read from the server now and then (not at each
        paint); larger at once, smaller once its machine is stopped and never below what it holds (the server and the
        host refuse it all the same, said here). */
-    const WORK_CHOICES_GB = [1, 2, 5, 10, 20, 50, 100, 200];
+    /* Its steps and labels: web/machinesize.js, the one source of Settings and of the chat's card (#618). */
+    const SIZES = window.clavariumMachineSize;
+    const optionOf = (x) => { const o = document.createElement('option'); o.value = String(x.value); o.textContent = x.label; o.disabled = x.disabled === true; return o; };
+    /* What « Change... » on a card of the chat picked ({ name, memoryMb?, cpus?, diskGb?, workMb? }), until shown. */
+    let sizePicked = null;
     let workSizeSeen = { name: '', at: 0, data: null, asking: false };
     function paintWorkSize(here, kept) {
         const form = $('work-size');
@@ -3232,17 +3236,11 @@
         const of = `${here.name}/${d.sizeMb}/${d.usedMb}/${d.running}`;
         if (pick.dataset.of === of || document.activeElement === pick) return;
         pick.dataset.of = of;
-        /* Never below what it holds, with the margin the host keeps (64 MB and a tenth). */
-        const least = d.usedMb === null ? d.sizeMb : d.usedMb + 64 + Math.floor(d.usedMb / 10);
-        const sizes = [...new Set([d.sizeMb, ...WORK_CHOICES_GB.map((g) => g * 1024)])].filter((m) => m >= d.minMb && m <= d.maxMb).sort((a, b) => a - b);
-        pick.replaceChildren(...sizes.map((m) => {
-            const o = document.createElement('option'); o.value = String(m);
-            const why = m === d.sizeMb ? uiSaid('set-work-now', '(now)') : m < least ? uiSaid('set-work-too-small', '(too small)') : m < d.sizeMb && d.running ? uiSaid('set-work-stop-first', '(stop it first)') : '';
-            o.textContent = why ? `${sizeWords(m)} ${why}` : sizeWords(m);
-            o.disabled = m !== d.sizeMb && (m < least || (m < d.sizeMb && d.running));
-            return o;
-        }));
+        /* Never below what it holds, with the margin the host keeps (machinesize.js, workOptions). */
+        pick.replaceChildren(...SIZES.workOptions(d, uiSaid).map(optionOf));
         pick.value = String(d.sizeMb);
+        /* A size proposed in the chat (#618, « Change... »): picked here, applied only once asked. */
+        if (sizePicked?.name === here.name && sizePicked.workMb && [...pick.options].some((o) => o.value === String(sizePicked.workMb) && !o.disabled)) { pick.value = String(sizePicked.workMb); delete sizePicked.workMb; }
     }
     $('work-size').addEventListener('submit', async (event) => {
         event.preventDefault();
@@ -3317,6 +3315,24 @@
         if (bigger) memory.value = String(bigger);
         memory.scrollIntoView({ block: 'center' });
         memory.focus({ preventScroll: true });
+    }
+    /* « Change... » on a card of a setting its AI proposed (#618, server/proposals.mjs): the place of Settings that does it
+       by hand, the proposed values already picked in its own lists -- applied only once asked there. */
+    async function openProposed(id) {
+        const m = /^settings:([a-z]+)\.([a-z][a-z0-9-]{0,31})(?:\.([a-z0-9=,]*))?$/.exec(String(id));
+        if (!m) return;
+        const [, place, name, given] = m;
+        if (name !== current && conversations.some((x) => x.name === name)) select(name);
+        if (name !== current) return;
+        if (place === 'machine') {
+            const v = Object.fromEntries(String(given ?? '').split(',').map((x) => x.split('=')).filter(([k, x]) => k && Number.isFinite(Number(x))).map(([k, x]) => [k, Number(x)]));
+            sizePicked = { name, memoryMb: v.memory, cpus: v.cpus, diskGb: v.disk, workMb: v.work };
+            $('machine-memory').dataset.of = ''; $('work-size-mb').dataset.of = '';
+        }
+        await openAccess(false);
+        openChapter(place);
+        const at = place === 'machine' ? (sizePicked?.workMb && sizePicked.memoryMb === undefined && sizePicked.cpus === undefined && sizePicked.diskGb === undefined ? $('work-size') : $('machine-size')) : document.querySelector(`[data-chapter="${place}"]`);
+        at?.scrollIntoView({ block: 'center' });
     }
     /* "Give it more disk...": its disk, ready to be chosen -- the next size up already picked, applied only once asked. */
     async function openDisk() {
@@ -3480,8 +3496,7 @@
         catch (error) { $('panel-error').textContent = error.message; $('panel-error').hidden = false; }
         finally { b.disabled = false; b.textContent = uiSaid('set-check-folders', 'Check shared folders'); }
     });
-    const MEMORY_CHOICES = [768, 1024, 1536, 2048, 3072, 4096, 6144, 8192, 12288, 16384];
-    const DISK_CHOICES = [8, 10, 16, 20, 32, 48, 64, 96, 128, 192, 256];
+    const { MEMORY_CHOICES, DISK_CHOICES } = SIZES;
     /* WHEN ITS MACHINE IS SHORT: its agent told (a line you can change), or a command run when it has no agent. */
     async function paintReact(here) {
         if (!here) return;
@@ -3551,20 +3566,19 @@
         const memory = $('machine-memory'); const disk = $('machine-disk'); const cores = $('machine-cpus');
         const of = `${here?.name}/${here?.memoryMb}/${here?.diskGb}/${here?.memoryMinMb}/${here?.cpus}`;
         if (here && memory.dataset.of !== of && document.activeElement !== memory && document.activeElement !== disk && document.activeElement !== cores) {
-            /* Cores: 1 to those of the server, which its machines share. */
-            const most = Math.max(here.hostCpus ?? 1, here.cpus ?? 1);
-            cores.replaceChildren(...Array.from({ length: most }, (_, i) => i + 1).map((n) => { const o = document.createElement('option'); o.value = String(n); o.textContent = `${n}${n === (here.cpus ?? 1) ? ' (now)' : ''}${n === most && n > 1 ? ' (all of this server)' : ''}`; return o; }));
-            cores.value = String(here.cpus ?? 1);
-            const least = here.memoryMinMb ?? 512;
-            /* In a shared machine (#221): its limit there, up to the machine's own memory. */
-            const mems = [...new Set([...MEMORY_CHOICES.filter((m) => m >= least && (!here.sharedMachine || m <= (here.machineMb ?? m))), here.memoryMb])].sort((a, b) => a - b);
-            memory.replaceChildren(...mems.map((m) => { const o = document.createElement('option'); o.value = String(m); o.textContent = `${sizeWords(m)}${m === here.memoryMb ? ' (now)' : ''}${m === least ? ' (least for its tool)' : ''}`; return o; }));
-            memory.value = String(here.memoryMb);
-            const now = here.diskGb ?? 8;
-            const disks = [...new Set([now, ...DISK_CHOICES.filter((d) => d > now)])].sort((a, b) => a - b);
-            disk.replaceChildren(...disks.map((d) => { const o = document.createElement('option'); o.value = String(d); o.textContent = `${d} GB${d === now ? ' (now)' : ''}`; return o; }));
-            disk.value = String(now);
+            /* Cores: 1 to those of the server; memory from what its tool needs (in a shared machine, #221, up to the
+               machine's own); a disk only larger -- machinesize.js, the one source of these lists and of the chat's card. */
+            const o = SIZES.sizeOptions(here);
+            cores.replaceChildren(...o.cpus.map(optionOf)); cores.value = String(here.cpus ?? 1);
+            memory.replaceChildren(...o.memory.map(optionOf)); memory.value = String(here.memoryMb);
+            disk.replaceChildren(...o.disk.map(optionOf)); disk.value = String(here.diskGb ?? 8);
             memory.dataset.of = of;
+        }
+        /* A size proposed in the chat (#618, « Change... »): picked in these very lists, applied only once asked. */
+        if (here && sizePicked?.name === here.name && !sizePicked.shown) {
+            sizePicked.shown = true;
+            const put = (select, value) => { if (value !== undefined && [...select.options].some((x) => x.value === String(value))) select.value = String(value); };
+            put(memory, sizePicked.memoryMb); put(cores, sizePicked.cpus); put(disk, sizePicked.diskGb);
         }
         /* Not ready (built, restarted, moved): its sizes are shown, and chosen once it is. */
         $('machine-size').hidden = !here || here.phase === 'failed';
@@ -4319,7 +4333,7 @@
             /* A message attached to a card (#180), from its menu: its id, as the card opens it again. */
             card: (m) => attachToCard({ kind: 'message', ref: m.id, title: String(m.short || m.text || '').replace(/\s+/g, ' ').trim().slice(0, 80) }),
             /* The buttons of a line of the machine: what this screen may do. */
-            act: (id, line) => { if (id === 'seen-done') return; if (id.startsWith('salon:')) { void openSalon(id.slice('salon:'.length)); return; } if (id === 'seen') void markSeen(); else if (id === 'memory') void openMemory(); else if (id === 'disk') void openDisk(); else if (id === 'room') seeTerminal(); else if (id === 'restart') void restartMachine(false); else if (id === 'terminal') seeTerminal(); else if (id === 'signinlink') void signinLinkToMe(); else if (id === 'signincode') openSigninCode(); else if (tetherAct(id, () => thread?.refresh?.(), line?.choice)) return; else if (id.startsWith('flash:')) void flashFromThread(id.slice('flash:'.length)); else if (id.startsWith('review:')) void openGit(id.slice('review:'.length)); else openCommits(id); },
+            act: (id, line) => { if (id === 'seen-done') return; if (id.startsWith('salon:')) { void openSalon(id.slice('salon:'.length)); return; } if (id === 'seen') void markSeen(); else if (id.startsWith('settings:')) void openProposed(id); else if (id.startsWith('unrefuse:')) void post(`${API}/conversations/${encodeURIComponent(name)}/proposals/undo`, { token: id.slice('unrefuse:'.length) }).then(() => thread?.refresh?.()).catch((error) => alert(error.message)); else if (id === 'memory') void openMemory(); else if (id === 'disk') void openDisk(); else if (id === 'room') seeTerminal(); else if (id === 'restart') void restartMachine(false); else if (id === 'terminal') seeTerminal(); else if (id === 'signinlink') void signinLinkToMe(); else if (id === 'signincode') openSigninCode(); else if (tetherAct(id, () => thread?.refresh?.(), line?.choice)) return; else if (id.startsWith('flash:')) void flashFromThread(id.slice('flash:'.length)); else if (id.startsWith('review:')) void openGit(id.slice('review:'.length)); else openCommits(id); },
             /* What it opens over the thread (a picture, its media, a search...) is a step of this page's: one Back closes it. */
             back: { open: (name, close) => nav.over(`chat-${name}`, () => close(), { stack: true }), closed: (step) => { if (step) nav.drop(step); } },
             /* Files attached to a message: wherever the chat may be written in. */
@@ -4461,7 +4475,9 @@
     /* "commits:<repository>.<to>.<from>.<n>": those commits, in the review ("See the 3 commits"). A commit a
        line names (7 to 40 hexadecimal characters, a digit among them) is a link to its review, on a line about
        a repository; the agent's own messages are never read for this. */
-    const ACTIONS = { memory: 'More memory...', disk: 'Give it more disk...', room: 'See what takes room', restart: 'Restart...', terminal: 'See the terminal', review: 'Open the review', signinlink: 'Show me the link', signincode: 'Paste the code', seen: '\u2713 Seen', allow: 'Accept', deny: 'Refuse', flash: 'Plug it in and start' };
+    const ACTIONS = { memory: 'More memory...', disk: 'Give it more disk...', room: 'See what takes room', restart: 'Restart...', terminal: 'See the terminal', review: 'Open the review', signinlink: 'Show me the link', signincode: 'Paste the code', seen: '\u2713 Seen', allow: 'Accept', deny: 'Refuse', flash: 'Plug it in and start', unrefuse: 'Undo' };
+    /* A no to a setting its AI proposed is undone this long after (server/proposals.mjs, LIMITS.undoMinutes). */
+    const UNDO_MS = 10 * 60_000;
     const COMMITS = /^commits:([a-z0-9][a-z0-9-]*)\.([0-9a-f]{7,40})\.([0-9a-f]{7,40})\.(\d{1,4})$/;
     /* A Tether call an agent asked the owner to allow, offered right in the thread: allow:<id> / deny:<id>. */
     const DEMANDE = /^(allow|deny|always|flash):[0-9a-f-]{36}$/;
@@ -4484,8 +4500,8 @@
     function machineLines(data) {
         if (!Array.isArray(data?.messages)) return data;
         const kindOf = (id) => String(id).split(':')[0];
-        const may = (id) => (id === 'terminal' || id === 'room' || id === 'signincode' ? !noTerminal() : id === 'disk' ? !narrow() : (id === 'memory' || id === 'restart' || id === 'seen' || id === 'seen-done' || id === 'signinlink' || DEMANDE.test(id) || /^review:[a-z0-9][a-z0-9._-]*$/.test(id) || COMMITS.test(id)));
-        const label = (id) => { const n = Number(COMMITS.exec(id)?.[4] ?? 0); return n ? (n === 1 ? 'See the commit' : `See the ${n} commits`) : id === 'signincode' ? uiSaid('set-signin-code-act', ACTIONS.signincode) : ACTIONS[kindOf(id)]; };
+        const may = (id) => /^unrefuse:[a-z0-9]{8,64}$/.test(String(id)) || (id === 'terminal' || id === 'room' || id === 'signincode' ? !noTerminal() : id === 'disk' ? !narrow() : (id === 'memory' || id === 'restart' || id === 'seen' || id === 'seen-done' || id === 'signinlink' || DEMANDE.test(id) || /^review:[a-z0-9][a-z0-9._-]*$/.test(id) || COMMITS.test(id)));
+        const label = (id) => { const n = Number(COMMITS.exec(id)?.[4] ?? 0); return n ? (n === 1 ? 'See the commit' : `See the ${n} commits`) : id === 'signincode' ? uiSaid('set-signin-code-act', ACTIONS.signincode) : kindOf(id) === 'unrefuse' ? uiSaid('set-undo', ACTIONS.unrefuse) : ACTIONS[kindOf(id)]; };
         const linksOf = (m) => {
             const repo = (m.actions ?? []).map((id) => /^review:([a-z0-9][a-z0-9-]*)$/.exec(id)?.[1]).find(Boolean);
             if (!repo) return [];
@@ -4516,7 +4532,7 @@
             if (!may(String(r.yes?.id ?? ''))) { const { yes: _y, no: _n, others: _o, ...shown } = r; return shown; }
             return r;
         };
-        const actionsOf = (m) => (m.actions ?? []).filter(may).filter((id) => !(id === 'restart' && restartedAt && String(m.at ?? '') < restartedAt)).filter((id) => !(FIXED_GOES.has(id) && fixedAt && String(m.at ?? '') < fixedAt)).filter((id) => !(DEMANDE.test(id) && settled.has(id.slice(id.indexOf(':') + 1)))).filter((id) => !((id === 'signinlink' || id === 'signincode') && String(m.at ?? '') < signinAt))
+        const actionsOf = (m) => (m.actions ?? []).filter(may).filter((id) => !(kindOf(id) === 'unrefuse' && Date.now() - Date.parse(String(m.at ?? '')) > UNDO_MS)).filter((id) => !(id === 'restart' && restartedAt && String(m.at ?? '') < restartedAt)).filter((id) => !(FIXED_GOES.has(id) && fixedAt && String(m.at ?? '') < fixedAt)).filter((id) => !(DEMANDE.test(id) && settled.has(id.slice(id.indexOf(':') + 1)))).filter((id) => !((id === 'signinlink' || id === 'signincode') && String(m.at ?? '') < signinAt))
             .map((id) => (id === 'seen' && seenAt && String(m.at ?? '') <= seenAt ? { id: 'seen-done', label: seenWords } : { id, label: label(id) }));
         /* A MEMBER'S WORDS (13-12): the server marks them "[address, a member] ..." for the AI to know who speaks; shown
            as its name above them, not as text written before what it said. */
@@ -6003,7 +6019,7 @@
         const allTargets = Array.isArray(tether?.targets) ? tether.targets : [];
         for (const tgt of allTargets) {
             /* requests to the AI (06-12): given with every conversation, not an access of its own */
-            if (tgt.connector === 'annotepage') continue;
+            if (tgt.connector === 'annotepage' || tgt.connector === 'settings') continue;
             const level = tgt.grants?.[`conversation:${name}`]?.level;
             if (!level || level === 'none') continue;
             const acct = tetherAccount(tgt.id);
@@ -8990,6 +9006,16 @@
         });
         room.append(mem, disk, cores);
         box.append(room);
+        /* AI PROPOSALS (#618): its conversations' AIs may propose more room or an access; off, they may not. */
+        const propose = el('label', 'op-proposals'); const tick = el('input'); tick.type = 'checkbox'; tick.checked = o.proposals !== false;
+        propose.append(tick, el('span', '', uiSaid('set-ai-proposals', 'AI proposals')));
+        tick.addEventListener('change', async () => {
+            $('operators-error').hidden = true;
+            try { await post(`${API}/operators/${encodeURIComponent(o.email)}/proposals`, { on: tick.checked }); }
+            catch (error) { $('operators-error').textContent = error.message; $('operators-error').hidden = false; }
+            await paintOperators();
+        });
+        box.append(propose);
         /* What it takes now, its work folders whole (#509); past its room, said: it keeps working, grows nothing. */
         if (o.used && q.mb > 0) {
             const u = o.used; const past = Array.isArray(o.over) ? o.over : [];

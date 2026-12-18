@@ -23,7 +23,8 @@ import { fileURLToPath } from 'node:url';
 import pty from 'node-pty';
 import { attachBridge } from './bridge.mjs';
 import { attachCommand } from './tmux.mjs';
-import { handleApi, readBody } from './api.mjs';
+import { handleApi, readBody, giveResource } from './api.mjs';
+import { Proposals, SETTINGS } from './proposals.mjs';
 import { Conversations, DRAWN_MS, Refusal } from './conversations.mjs';
 import { HISTORY_LOOK_MS } from './retention.mjs';
 import { Store, JsonFile } from './store.mjs';
@@ -142,6 +143,7 @@ export const FILES = {
     '/chatdock.js': ['web/chatdock.js', 'text/javascript; charset=utf-8'],
     /* A file shown as text: its language, by its name or its #! line (app.js preview colours it). */
     '/code-lang.js': ['web/code-lang.js', 'text/javascript; charset=utf-8'],
+    '/machinesize.js': ['web/machinesize.js', 'text/javascript; charset=utf-8'],
     /* What changed, version by version (Settings, Updates: the dot on the version; app.js lookNews). */
     '/whats-new.json': ['web/whats-new.json', 'application/json; charset=utf-8'],
     /* The desk, the home page (desktop.mjs keeps its places). */
@@ -248,6 +250,10 @@ function memberContext({ email, ownership, people, resources, rooms, binders, te
         recordList: (id) => record(id)?.list?.id ?? null,
         /* A call waiting for a person (Tether), by its id: who asks, and what it uses. */
         approval: (id) => { try { return tethers?.waiting?.(String(id ?? '')) ?? null; } catch { return null; } },
+        /* What its registry asks of whoever says yes to a setting its AI proposed (proposals.mjs, #618). */
+        proposalGate: (name, card) => talk?.proposals?.gate(name, card, { assetOf: resourceAsset }) ?? null,
+        /* Undoing a no: the rights of saying yes to it. */
+        proposalUndoGate: (name, token) => talk?.proposals?.undoGate(name, String(token ?? '')) ?? null,
         /* The conversation an address names (?c=). */
         conversationAsked: () => String(query.get('c') ?? ''),
         /* The room an address names (?room=): dictation said in it (#515). */
@@ -779,10 +785,18 @@ export async function startHome({ speak = null, castAgainMs, port, host, dataDir
     /* Voice boxes are Tether targets too (boxes.mjs): their connector reaches them through `boxes`, made below. */
     /* A person's own browser, paired through the Tether extension, which connects out to this server (browsers.mjs). */
     let tethers = null;
+    /* ITS SETTINGS, PROPOSED BY ITS AI (#618, proposals.mjs): a Tether target of every conversation, whose connector is
+       Clavarium's -- what it may propose, checked, and applied once a person said yes, by the functions Settings uses. */
+    const proposals = new Proposals({ conversations: all, resources: folders, timed: new JsonFile(`${dataDir}/proposals-timed.json`, []), past: new JsonFile(`${dataDir}/proposals-past.json`, { asked: [], refused: [], cards: [] }), kept: new JsonFile(`${dataDir}/proposals-measures.json`, {}),
+        attach: (name, resource, access) => giveResource({ conversations: all, resources: folders, gitKeeper, guide, health }, name, resource, access),
+        /* Only the names its owner may see: a proposal never reveals another person's folder. */
+        mayList: (name, r) => { const owner = ownership?.ownerAtUse?.(`conversation:${name}`); return !owner || Boolean(ownership.may(owner, folders.assetOf(r), 'r')); } });
     const browsers = new Browsers({ dataDir, store: () => tethers?.store(), log: (line) => console.log(line) });
-    tethers = new Tethers({ dataDir, resources: folders, conversations: () => all.list().map((c) => c.name), secrets, dockets, browsers, connectors: { voicebox: { run: (...a) => voiceboxConnector(boxes).run(...a) }, [REQUESTS]: annotateConnector(annotations), ...(tetherConnectors ?? {}) } });
+    tethers = new Tethers({ dataDir, resources: folders, conversations: () => all.list().map((c) => c.name), secrets, dockets, browsers, connectors: { voicebox: { run: (...a) => voiceboxConnector(boxes).run(...a) }, [REQUESTS]: annotateConnector(annotations), [SETTINGS]: proposals.connector(), ...(tetherConnectors ?? {}) } });
     /* Requests to the AI (#453): each conversation's AI reads, answers and marks done its own, through Tether. */
     tethers.offerRequests();
+    tethers.offerSettings();
+    const stopProposals = proposals.start();
     /* The SSH keys made here open machines too (sshmachine.mjs): Tether asks the private half by name; "used by" names them. */
     tethers.sshKeys = gitAccess;
     gitAccess.machinesUsing(machinesUsing(tethers));
@@ -899,6 +913,15 @@ export async function startHome({ speak = null, castAgainMs, port, host, dataDir
     };
     /* A Tether call waiting for the owner is said in its conversation's thread, with Accept / Refuse. */
     tethers.announce = (name, event) => { try { return talk.event(name, event); } catch { return null; } };
+    talk.proposals = proposals;
+    proposals.ask = (name, args) => tethers.proposeAs(name, args);
+    proposals.pending = (name) => tethers.proposalsWaiting(name);
+    proposals.tell = (name, line) => wakeups.say(name, line);
+    proposals.say = (name, event) => talk.event(name, event);
+    proposals.exec = (name, argv, opts) => vms.exec(name, argv, opts);
+    /* An administrator may turn AI proposals off for a member (people.mjs): its conversations then propose nothing. */
+    proposals.enabled = (name) => { const owner = ownership?.ownerAtUse?.(`conversation:${name}`); return !owner || people?.roleOf?.(owner) !== 'member' || people.proposalsOn(owner); };
+    proposals.gateCtx = { assetOf: (n) => { const kind = folders.get?.(String(n ?? ''))?.type; return ownership?.assetOf(kind === 'git' || kind === 'mailbox' ? kind : 'folder', String(n ?? '')) ?? ''; } };
     tethers.quiet = (name) => { const c = all.get(name); return Boolean(c?.asleep || c?.stopped); };
     /* DELEGATED SIGN-IN (15-11, #362): a tool that must sign in is signed in by another conversation's browser
        (its companion), the code it reads typed back into that tool: see signinhelp.mjs. */
@@ -973,6 +996,9 @@ export async function startHome({ speak = null, castAgainMs, port, host, dataDir
         if (all.list().find((c) => c.name === name)?.ai === true) void wakeups.say(name, line).catch(() => {});
     };
     const health = new Health({ vms, conversations: all, resources: folders, links: linkGuard, beat, seen: new Store(`${dataDir}/health-seen.json`), ...(healthSettleMs === undefined ? {} : { settleMs: healthSettleMs }) });
+    /* Its measures, beside the AI's reason on a card it proposes and for its limits (#618). */
+    proposals.health = health;
+    health.measured = (name, record) => proposals.sample(name, record);
     const stopHealth = health.start(healthEveryMs, { quietMs: quietStartMs });
     /* What is wrong with its machine is said in its chat too, where it happened. */
     /* And what its owner chose that it does on top (healthreact.mjs): its agent told, or a command run. */
@@ -1266,7 +1292,7 @@ export async function startHome({ speak = null, castAgainMs, port, host, dataDir
         screen: await quick(screenNow(), 1500, null), catalogue: await quick(catalogue.providers().catch(() => []), 1500, []),
     }) });
     const { server, listening } = serve(port, all, folders, { gate, memberGate, personOf, originOk, shortcuts, voice, sharing, secrets, network, signin, mailboxes, gitReview, platform, answerer, wakeups, alerts, talk, gitAccess, gitKeeper, shelf, health, setup, guide, capacity, updates, instance, certificate, team, reacting, machinesMove, serverLogs, history, events, wifi, binders, meshcentral, tethers, accounts, groups, boxes, catalogue, rooms, machineList, features, annotations, ownership, speaker: speak ?? ((text) => speech.speak(text)), desks: new Desks({ file: new JsonFile(`${dataDir}/desktops.json`, {}) }), apikeys, relayJoin: host.length ? new RelayJoin({ host: asHost }) : null, bundles: new Bundles({ dir: `${dataDir}/imports`, folder: (name) => folders.folder(name) }), repair: (name) => repairTerminal(name) });
-    server.on('close', () => { closing = true; stopBinders(); stopTethers(); clearInterval(historyTimer); clearInterval(secretsTimer); clearInterval(trimTimer); clearInterval(historyPass); history.save(); stopVmWatch(); stopShelf(); stopHealth(); stopNetworkWatch(); stopUpdates(); stopWatch(); clearInterval(mailTimer); clearInterval(restartTimer); clearInterval(expiryTimer); clearInterval(answerTimer); clearInterval(wakeTimer); clearInterval(docketTimer); clearInterval(stopSigninHelp); dockets.stop(); clearInterval(gitTimer); talk.stop(); });
+    server.on('close', () => { closing = true; stopBinders(); stopTethers(); stopProposals(); clearInterval(historyTimer); clearInterval(secretsTimer); clearInterval(trimTimer); clearInterval(historyPass); history.save(); stopVmWatch(); stopShelf(); stopHealth(); stopNetworkWatch(); stopUpdates(); stopWatch(); clearInterval(mailTimer); clearInterval(restartTimer); clearInterval(expiryTimer); clearInterval(answerTimer); clearInterval(wakeTimer); clearInterval(docketTimer); clearInterval(stopSigninHelp); dockets.stop(); clearInterval(gitTimer); talk.stop(); });
     let closing = false;
     boxes.attach(server, WebSocketServer);
     browsers.attach(server, WebSocketServer); server.on('close', () => browsers.shutdown());

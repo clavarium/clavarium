@@ -4,12 +4,14 @@
     "fr": [
       "Dans un fichier ouvert, « Infos du fichier » : taille, type et dates ; ses empreintes SHA-256, SHA-1 et MD5 sur demande, à copier d'un tap.",
       "Un script, un JSON ou un Markdown montré en texte s'affiche en couleurs, selon son langage.",
-      "L'historique de travail de l'outil d'IA (pas le chat) : archivé après une semaine, effacé après 3 mois, à régler par conversation ; restaurable."
+      "L'historique de travail de l'outil d'IA (pas le chat) : archivé après une semaine, effacé après 3 mois, à régler par conversation ; restaurable.",
+      "L'IA peut proposer un changement — plus de mémoire, un dossier de travail plus grand, un accès pour un temps — vous dites oui ou non dans le chat."
     ],
     "en": [
       "In an open file, “File info”: size, type and dates; its SHA-256, SHA-1 and MD5 checksums on request, copied in a tap.",
       "A script, a JSON or a Markdown file shown as text is now coloured by its language.",
-      "The AI tool's own working log (not the chat): archived after a week, deleted after 3 months, set per conversation; archives can be restored."
+      "The AI tool's own working log (not the chat): archived after a week, deleted after 3 months, set per conversation; archives can be restored.",
+      "The AI can propose a change — more memory, a bigger work folder, an access for a while — you say yes or no in the chat."
     ]
   },
   {

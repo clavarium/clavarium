@@ -227,10 +227,11 @@ const CUT_AFTER_MAX = 300;
 import { wavOf } from './boxes.mjs';
 import { FILE_MAX } from './setup.mjs';
 import { demandeView } from './demandes.mjs';
+import { machineRoom, workRoom } from './proposals.mjs';
 import { mcpAdd, mcpImport, mcpRefresh, mcpRights, mcpSeen, mcpNewTools, forgetKey } from './mcpx.mjs';
 import { BACK_PATH, backPage } from './mcpoauth.mjs';
 import { say as binderSay } from 'clavarium-binder/host';
-import { growOver, roomRefusal, overRoom, roomUsed } from './people.mjs';
+import { overRoom, roomUsed } from './people.mjs';
 import { accessOverview } from './accessmap.mjs';
 
 const BODY_MAX = 16 * 1024;
@@ -274,6 +275,22 @@ export const ASSET_ROUTES = Object.freeze([
     ['POST', /^\/api\/(secrets)\/([A-Z][A-Z0-9_]{0,39})\/(owner|group|person)$/, 'old', 'admin'],
 ]);
 
+
+/* THE ONE GIVE TO A CONVERSATION, as its own settings do it: a folder, a repository, a mailbox attached at an access
+   (none: taken off). Settings › Access, a room's « give to all its AIs », and a proposal its AI made that a person
+   approved (proposals.mjs, #618) call this same one. */
+export async function giveResource({ conversations, resources, gitKeeper, guide, health }, conversation, name, access, shared = false) {
+    if (!conversations.list().some((c) => c.name === conversation && c.phase === 'ready')) throw new Refusal(404, 'No such conversation, or it is not ready.');
+    /* A second writer next to one that sends by itself: confirmed first. */
+    if (access === 'write') gitKeeper?.beforeWriter(name, conversation, shared === true);
+    /* Its automatic sending goes with the write attachment -- forgotten BEFORE the change, so that a change that fails
+       half-way (unmounted, not mounted again) never leaves settings to come back later. */
+    if (access !== 'write') gitKeeper?.forgetAttachment(name, conversation);
+    await resources.attach(conversation, name, access);
+    void guide?.changed(conversation).catch(() => {});
+    /* Newly attached: its links looked at (and its mounts), not waited for. */
+    if (access !== 'none') void health?.check?.(conversation, { asked: true })?.catch?.(() => {});
+}
 
 export async function handleApi(request, response, conversations, headers, resources, originOk = sameOrigin, shortcuts, voice, sharing, secrets, network, signin, mailboxes, gitReview, platform, answerer, wakeups, alerts, talk, gitAccess, gitKeeper, shelf, health, setup, repair, guide, capacity, updates, instance, certificate, team, reacting, machinesMove, serverLogs, history, events, bundles, wifi, binders, meshcentral, tethers, accounts, groups, catalogue, rooms, machineList, annotations, theOwnership = null, speaker = null) {
     const { pathname } = new URL(request.url ?? '/', 'http://local');
@@ -731,7 +748,7 @@ export async function handleApi(request, response, conversations, headers, resou
                 const browsersNow = tethers.browsers ? { browsers: tethers.browsers.all(), browsersWaiting: tethers.browsers.waiting() } : {};
                 /* Each MCP server's kept sign-in client, as the page shows it: its id, a secret kept or not -- never the secret. */
                 /* requests to the AI (06-12): given with every conversation, never shown as an access of its own */
-                if (Array.isArray(data.targets)) data.targets = data.targets.filter((x) => x.connector !== 'annotepage');
+                if (Array.isArray(data.targets)) data.targets = data.targets.filter((x) => x.connector !== 'annotepage' && x.connector !== 'settings');
                 const targets = Array.isArray(data.targets) && tethers.oauth?.shown ? data.targets.map((x) => { if (x.kind !== 'mcp') return x; const client = tethers.oauth.shown(x.id); return client ? { ...x, client } : x; }) : data.targets;
                 return send(200, { given: tethers.given(), changes: tethers.changes(), ...data, ...(targets ? { targets } : {}), ...(approvals ? { approvals } : {}), ...browsersNow }), true;
             }
@@ -805,7 +822,7 @@ export async function handleApi(request, response, conversations, headers, resou
             /* WHO HAS ACCESS TO ONE THING (#431): one route for every type (and the old ones, one release), ownership.mjs. */
             if (ownership && assetRoute()) return await accessRoute(), true;
             if (pathname === '/api/groups' && team?.people) return send(200, { groups: team.people.groups().map((g) => ({ ...g, given: team.grants?.of(`group:${g.name}`, 'conversation').map((x) => ({ name: x.name, rights: x.rights })) ?? [] })) }), true;
-            if (pathname === '/api/operators') return send(200, team ? { operators: team.list().map((o) => ({ ...o, role: team.people?.roleOf(o.email) ?? 'admin', ...(team.people?.roleOf(o.email) === 'member' ? { given: givenTo(o.email), quota: team.people?.quotaOf?.(o.email) ?? null, ...roomOf(o.email) } : {}) })), me: identity, defaultRole: team.people?.defaultRole?.() ?? 'admin', ...(ownership && ownership.mode !== 'registry' ? { accessMode: ownership.mode } : {}) } : { local: true }), true;
+            if (pathname === '/api/operators') return send(200, team ? { operators: team.list().map((o) => ({ ...o, role: team.people?.roleOf(o.email) ?? 'admin', ...(team.people?.roleOf(o.email) === 'member' ? { given: givenTo(o.email), quota: team.people?.quotaOf?.(o.email) ?? null, proposals: team.people?.proposalsOn?.(o.email) !== false, ...roomOf(o.email) } : {}) })), me: identity, defaultRole: team.people?.defaultRole?.() ?? 'admin', ...(ownership && ownership.mode !== 'registry' ? { accessMode: ownership.mode } : {}) } : { local: true }), true;
             if (pathname === '/api/binder/people' && binders) return send(200, { people: binders.people(identity), changes: `${BOOT}:${binders.changes()}` }), true;
             if (pathname === '/api/certificate' && certificate) return send(200, await certificate.about({ fresh: query.get('fresh') === '1' })), true;
             /* This server's disk and memory (capacity.mjs): everything for Settings; only whether it is high for the list. */
@@ -1134,7 +1151,14 @@ export async function handleApi(request, response, conversations, headers, resou
         if (tetherOp && tethers && mcpGone?.kind === 'mcp') { const r = await tethers.act('remove-target', body, ''); if (!r.ok) throw new Refusal(400, r.text); forgetKey(secrets, mcpGone); accessGone(); return send(200, r.data ?? { ok: true }), true; }
         /* A browser taken away: its tokens and its socket go too. */
         if (tetherOp && tethers && mcpGone?.kind === 'browser') { const r = await tethers.act('remove-target', body, ''); if (!r.ok) throw new Refusal(400, r.text); tethers.browsers?.forget(mcpGone.id); accessGone(); return send(200, r.data ?? { ok: true }), true; }
-        if (tetherOp && tethers) { const r = await tethers.act(tetherOp[1], body, request.member?.email ?? ''); if (!r.ok) throw new Refusal(400, r.text); if (tetherOp[1] === 'remove-target') accessGone(); return send(200, r.data ?? { ok: true }), true; }
+        /* A SETTING ITS AI PROPOSED (#618), said yes to: a member within the room an administrator gave it, as Settings
+           checks it (the gate checked its rights before); refused here, nothing is decided. */
+        const proposed = tetherOp?.[1] === 'decide' && tethers && talk?.proposals ? tethers.waiting?.(String(body?.id ?? '')) : null;
+        const proposer = proposed?.verb === 'propose' && String(proposed.agent?.id ?? '').startsWith('conversation:') ? String(proposed.agent.id).slice('conversation:'.length) : '';
+        if (proposer && body?.decision === 'yes') await talk.proposals.room(proposer, proposed.card, request.member ?? null);
+        if (tetherOp && tethers) { const r = await tethers.act(tetherOp[1], body, request.member?.email ?? ''); if (!r.ok) throw new Refusal(400, r.text);
+            /* Said no (#618): the same setting waits 7 days, unless the server measures new pressure. */
+            if (proposer && body?.decision === 'no') talk.proposals.refused(proposer, proposed.card, proposed); if (tetherOp[1] === 'remove-target') accessGone(); return send(200, r.data ?? { ok: true }), true; }
         /* A calendar's agenda, read now through Tether as the owner's own read (agenda.mjs, 16-11): seen in its asset
            panel, so the calendar need not stay open elsewhere. A POST, for this site's own pages only (checked above). */
         if (pathname === '/api/tether/agenda' && tethers) return send(200, await readAgenda(tethers, body ?? {}, { who: { id: `person:${identity || 'owner'}`, name: identity || 'Owner' } })), true;
@@ -1265,6 +1289,14 @@ export async function handleApi(request, response, conversations, headers, resou
             team.people.setQuota(email, { mb: body.mb, diskGb: body.diskGb, cpus: body.cpus });
             return send(200, { operators: team.people.list() }), true;
         }
+        /* AI proposals for a member's conversations (#618): on or off, an administrator's choice. */
+        const proposalsOf = /^\/api\/operators\/([^/]{3,200})\/proposals$/.exec(pathname);
+        if (proposalsOf && team?.people) {
+            const email = decodeURIComponent(proposalsOf[1]).trim().toLowerCase();
+            if (!team.list().some((o) => o.email === email)) throw new Refusal(404, 'No such account.');
+            team.people.setProposals(email, body?.on);
+            return send(200, { operators: team.people.list() }), true;
+        }
         const op = /^\/api\/operators\/([^/]{3,200})\/(password|disable|enable|remove)$/.exec(pathname);
         if (op && team) {
             const email = decodeURIComponent(op[1]).trim().toLowerCase();
@@ -1308,19 +1340,7 @@ export async function handleApi(request, response, conversations, headers, resou
         const retell = (conversation) => { void guide?.changed(conversation).catch(() => {}); };
         /* THE ONE GIVE TO A CONVERSATION, as its own settings do it: a folder, a repository, a mailbox attached at
            an access; a secret handed or taken back. A room's « give to all its AIs » calls the same, once for each. */
-        const attachResource = async (conversation, name, access, shared) => {
-            if (!conversations.list().some((c) => c.name === conversation && c.phase === 'ready')) throw new Refusal(404, 'No such conversation, or it is not ready.');
-            /* A second writer next to one that sends by itself: confirmed first. */
-            if (access === 'write') gitKeeper?.beforeWriter(name, conversation, shared === true);
-            /* Its automatic sending goes with the write attachment -- forgotten
-               BEFORE the change, so that a change that fails half-way (unmounted,
-               not mounted again) never leaves settings to come back later. */
-            if (access !== 'write') gitKeeper?.forgetAttachment(name, conversation);
-            await resources.attach(conversation, name, access);
-            retell(conversation);
-            /* Newly attached: its links looked at (and its mounts), not waited for. */
-            if (access !== 'none') void health?.check?.(conversation, { asked: true })?.catch?.(() => {});
-        };
+        const attachResource = (conversation, name, access, shared) => giveResource({ conversations, resources, gitKeeper, guide, health }, conversation, name, access, shared);
         const handSecret = async (conversation, name, attached) => {
             if (!conversations.list().some((c) => c.name === conversation)) throw new Refusal(404, 'No such conversation.');
             secrets.attach(conversation, name, attached);
@@ -1461,12 +1481,8 @@ export async function handleApi(request, response, conversations, headers, resou
             /* A member grows it within the disk room an administrator gave it (people.mjs, roomOver -- the one rule
                of its machine's size): what it takes beyond the host's own size is counted there. Smaller: always. */
             if (request.member && Number.isInteger(sizeMb)) {
-                const quota = request.member.quota(); const used = request.member.used();
-                const was = conversations.workGb(c); const want = conversations.workGb({ ...c, workMb: sizeMb });
-                const over = growOver(quota, { ...used, diskGb: used.diskGb - was }, { mb: 0, diskGb: was, cpus: 0 }, { mb: 0, diskGb: want, cpus: 0 });
-                if (over?.none) return send(409, { error: 'An administrator has not given you room for conversations: its work folder can only be made smaller.' }), true;
-                if (over?.past) return send(409, { error: roomRefusal(over) }), true;
-                if (over) return send(409, { error: `Not enough disk left: this work folder can have ${Math.floor(Math.max(0, over.left))} GB at most, of your ${over.of} GB.` }), true;
+                const r = workRoom(request.member, conversations.workGb(c), conversations.workGb({ ...c, workMb: sizeMb }));
+                if (r) return send(r.status, { error: r.error }), true;
             }
             return send(200, await conversations.resizeWork(conversation, sizeMb)), true;
         }
@@ -1495,6 +1511,10 @@ export async function handleApi(request, response, conversations, headers, resou
             if (!conversations.list().some((c) => c.name === conversation)) throw new Refusal(404, 'No such conversation.');
             return send(200, await health.checkFolders(conversation)), true;
         }
+        /* A no undone (#618): the same proposal asked again, a few minutes after it was refused (the gate checked the
+           rights of saying yes to it). */
+        const undoOf = /^\/api\/conversations\/([^/]+)\/proposals\/undo$/.exec(pathname);
+        if (undoOf && talk?.proposals) return send(200, await talk.proposals.undo(decodeURIComponent(undoOf[1]), String(body?.token ?? ''))), true;
         const machine = /^\/api\/conversations\/([^/]+)\/(restart|machine|health)$/.exec(pathname);
         if (machine) {
             const conversation = decodeURIComponent(machine[1]);
@@ -1509,17 +1529,11 @@ export async function handleApi(request, response, conversations, headers, resou
             if (request.member && typeof body?.action !== 'string') {
                 const m = request.member; const c = conversations.list().find((x) => x.name === conversation);
                 if (!c) return send(404, { error: 'No such conversation.' }), true;
-                const quota = m.quota(); const used = m.used();
-                const want = { mb: body.memoryMb ?? c.memoryMb ?? 0, diskGb: body.diskGb ?? c.diskGb ?? 0, cpus: body.cpus ?? c.cpus ?? 1 };
-                const was = { mb: c.memoryMb ?? 0, diskGb: c.diskGb ?? 0, cpus: c.cpus ?? 1 };
-                for (const [k, what] of [['mb', 'memory'], ['diskGb', 'disk'], ['cpus', 'cores']]) if (!Number.isFinite(Number(want[k]))) return send(400, { error: `Its ${what} is a number.` }), true;
-                /* Its room (people.mjs, growOver -- one rule with a new conversation): none, never grown; past it, nothing
-                   grows (smaller always passes); else within it. Its work folder counts with its disk, unchanged here. */
-                const work = conversations.workGb?.(c) ?? 0;
-                const over = growOver(quota, { mb: used.mb - was.mb, diskGb: used.diskGb - was.diskGb - work, cpus: used.cpus - was.cpus }, { ...was, diskGb: was.diskGb + work }, { ...want, diskGb: Number(want.diskGb) + work });
-                if (over?.none) return send(409, { error: 'An administrator has not given you room for conversations: it can only be made smaller.' }), true;
-                if (over?.past) return send(409, { error: roomRefusal(over) }), true;
-                if (over) { const u = over.unit ? ` ${over.unit}` : ''; return send(409, { error: `Not enough ${over.what} left: ${over.left}${u} for this conversation, of your ${over.of}${u}.` }), true; }
+                /* Its room (people.mjs, growOver -- one rule with a new conversation and a proposal its AI made,
+                   proposals.mjs): none, never grown; past it, nothing grows (smaller always passes); else within it.
+                   Its work folder counts with its disk, unchanged here. */
+                const r = machineRoom(m, c, { memoryMb: body.memoryMb, diskGb: body.diskGb, cpus: body.cpus }, conversations.workGb?.(c) ?? 0);
+                if (r) return send(r.status, { error: r.error }), true;
             }
             /* One action on its machine, or the owner's choice for its way down (conversations.mjs, machineAction). */
             if (typeof body?.action === 'string') return send(202, await conversations.machineAction(conversation, body.action)), true;

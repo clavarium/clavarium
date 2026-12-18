@@ -13,6 +13,7 @@
  * to, a command run on a machine. The accept waits HOLD_S seconds with Undo before it is sent to
  * Tether (the page holds it; Tether has no undo once decided). */
 import { isPublicMailDomain } from './mailproviders.mjs';
+import { proposalView } from './proposals.mjs';
 export const HOLD_S = 5;
 const KINDS = new Set(['mail', 'calendar', 'contacts', 'files', 'terminal', 'browser', 'screen', 'device']);
 
@@ -130,6 +131,8 @@ function leaseView(q, c) {
    as shown -- given only by a caller that knows the person sees that conversation; else none. */
 export function demandeView(q, { conv = '' } = {}) {
     if (q?.card?.kind === 'lease') return leaseView(q, q.card);
+    /* A setting its AI proposes (#618, proposals.mjs): before -> after, Apply / Refuse, « Change... »; never « Always ». */
+    if (q?.card?.kind === 'propose') return proposalView(q, { conv });
     const c = q?.card ?? {}; const about = c.about ?? {};
     const kind = KINDS.has(c.kind) ? c.kind : 'other';
     /* Its own domain, to tell who is outside it -- none at a public provider (mailproviders.mjs): no « externe », no

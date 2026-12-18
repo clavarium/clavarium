@@ -91,6 +91,8 @@ export const MEMBER_ROUTES = Object.freeze([
     /* Its history (retention.mjs): seen by who reads it; archived, deleted or restored by its owner -- it removes data. */
     ['GET', new RegExp(`^/api/conversations/${NAME}/history$`), (h) => [{ asset: conv(h[1]), letter: 'r' }]],
     ['POST', new RegExp(`^/api/conversations/${NAME}/history$`), (h) => [{ asset: conv(h[1]), letter: 'own' }]],
+    /* Undo a no to a setting its AI proposed (#618): the rights of saying yes to it, as its registry names them. */
+    ['POST', new RegExp(`^/api/conversations/${NAME}/proposals/undo$`), (h, b, ctx) => ctx.proposalUndoGate?.(h[1], b?.token) ?? never('Proposals are not available here.'), true],
     /* Its folders and keys: listed (filtered), made (its own), removed or replaced (its owner). */
     /* Its own address (16-12): nothing of anybody else. */
     ['GET', /^\/api\/me$/, () => []],
@@ -149,6 +151,14 @@ export const MEMBER_ROUTES = Object.freeze([
     ['POST', /^\/api\/tether\/decide$/, (h, b, ctx) => {
         const q = ctx.approval?.(String(b?.id ?? ''));
         if (!q) return never('This request is no longer waiting.');
+        /* A SETTING ITS AI PROPOSES (#618, proposals.mjs): the rights its registry names for that item -- a machine's
+           size, its owner's; an access, w on the conversation and that asset's own right for that level (as Settings
+           asks them). Its own conversation's only: the target is the one Clavarium gives, the agent a conversation. */
+        if (q.verb === 'propose') {
+            const agent = String(q.agent?.id ?? '');
+            if (q.target?.id !== 'settings' || !agent.startsWith('conversation:')) return never('This proposal is not one of a conversation\'s settings.');
+            return ctx.proposalGate?.(agent.slice('conversation:'.length), q.card) ?? never('Proposals are not available here.');
+        }
         const asset = q.target?.id ? ctx.tetherAsset(q.target.id) : '';
         const agent = String(q.agent?.id ?? '');
         return [{ asset: '', letter: 'any', of: [...(agent.startsWith('conversation:') ? [{ asset: agent, letter: 'own' }] : []), ...(asset ? [{ asset, letter: 'own' }] : [])], why: 'Only the owner of this conversation, or of what it uses, decides this.' }];

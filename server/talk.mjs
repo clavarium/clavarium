@@ -196,6 +196,8 @@ export const EVENT_LEVELS = Object.freeze({
     /* Something that happened later to what its agent did (a mail that came back, an invitation declined):
        news, raised to needs-you when it failed or was refused (tethers.mjs). */
     'tether-notice': 'news',
+    /* A setting its AI proposed, refused (#618, proposals.mjs): Undo offered a few minutes. */
+    'proposal-refused': 'news',
 });
 const TONES = ['warn', 'bad'];
 /* The last message as one plain line, for the list of conversations (18-12: "[Priorities](list:…)" showed raw): a
@@ -726,7 +728,7 @@ export class Talk {
         if (serious.length === 0 && record.state !== 'Running') return;
         const keys = serious.map((p) => p.key ?? p.text);
         const before = new Set(r.machineKeys ?? []);
-        const fresh = serious.filter((p) => !before.has(p.key ?? p.text));
+        let fresh = serious.filter((p) => !before.has(p.key ?? p.text));
         if (keys.join('|') !== (r.machineKeys ?? []).join('|')) this.#store.put({ ...r, machineKeys: keys });
         /* What went away, said once, the machine running: the lines that asked for it ask no more (app.js). */
         const gone = record.state === 'Running' ? [...before].filter((k) => !keys.includes(k)) : [];
@@ -734,6 +736,10 @@ export class Talk {
             const said = [...new Set(gone.map((k) => (/^disk:/.test(k) ? 'Its disk has room again.' : k === 'memory-low' ? 'Its memory is no longer short.' : /^oom:/.test(k) ? '' : 'What was wrong with its machine is gone.')).filter(Boolean))];
             if (said.length) this.event(name, { kind: 'machine-ok', text: said.join(' '), topic: 'Machine', brief: 'Fixed' });
         }
+        /* Its work folder almost full or full (#618): the card to make it larger -- the next size Settings offers --
+           instead of words only (proposals.mjs); said in words when none can be offered. */
+        const offered = fresh.filter((p) => (p.key === 'work-low' || p.key === 'work-full') && this.proposals?.offerWork?.(name, record.disks?.['/work'], p.text) === true);
+        fresh = fresh.filter((p) => !offered.includes(p));
         if (fresh.length === 0) return;
         this.event(name, {
             kind: 'machine-problem',
@@ -755,6 +761,8 @@ export class Talk {
     /* Set by the server (15-11): its machine restarted and nothing written since -- posted to its docket, which
        tells it once it is free. (name, why) -> whether it was posted. */
     restarted = null;
+    /* Set by the server (#618, proposals.mjs): its settings proposed by its AI, and the card a short work folder offers. */
+    proposals = null;
     renewed(name, text, started = true) {
         const r = this.#store.get(name);
         if (r?.on !== true) return;
