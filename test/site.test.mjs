@@ -45,8 +45,9 @@ test('every page has a title and a viewport, and runs no script from elsewhere',
     }
 });
 
-test('the real pages are open to search engines; the moved ones are not', () => {
-    for (const page of PAGES) assert.equal(/name="robots"/.test(read(page)), redirectOf(read(page)) !== undefined, page);
+/* An experimental page (18-12: tried for real, banner on top) stays out of search engines too. */
+test('the real pages are open to search engines; the moved and experimental ones are not', () => {
+    for (const page of PAGES) assert.equal(/name="robots"/.test(read(page)), redirectOf(read(page)) !== undefined || /class="exp-banner"/.test(read(page)), page);
 });
 
 test('every relative link, picture, stylesheet and film leads somewhere', () => {
@@ -91,7 +92,7 @@ test('every page has the same header and the same footer (the install page: with
     assert.match(ref, /install\.sh \| sudo bash/);
     for (const p of pages) {
         const f = foot(p);
-        if (p === 'install.html') assert.equal(f, ref.replace(/ {4}<p class="cmd-label">[\s\S]*?<\/div>\n(?= {4}<div class="meta">)/, ''), p);
+        if (p === 'install.html' || p === 'install-new.html') assert.equal(f, ref.replace(/ {4}<p class="cmd-label">[\s\S]*?<\/div>\n(?= {4}<div class="meta">)/, ''), p);
         else assert.equal(f, ref, p);
         assert.equal(top(p), refTop, `${p}: its header`);
     }
