@@ -34,10 +34,11 @@
         <label class="case"><input type="radio" name="case" value="pc" checked><span><b>A dedicated PC</b><small>Mini PC · USB stick</small></span></label>
         <label class="case"><input type="radio" name="case" value="ubuntu"><span><b>An existing Ubuntu</b><small>One command</small></span></label>
         <label class="case"><input type="radio" name="case" value="vm"><span><b>A virtual machine</b><small>Same image</small></span></label>
-        <label class="case off"><input type="radio" name="case" value="cloud" disabled><span><b>An online server</b><small>Soon</small></span></label>
+        <label class="case"><input type="radio" name="case" value="cloud"><span><b>An online server</b><small>Rented, with its own address</small></span></label>
       </fieldset>
       <p class="needs" data-case="pc vm">Needs: an Intel or AMD PC, 8 GB RAM, internet, your AI subscription or key.</p>
       <p class="needs" data-case="ubuntu">Needs: Ubuntu Server 24.04 or 26.04 that runs virtual machines, 8 GB RAM, your AI subscription or key.</p>
+      <p class="needs" data-case="cloud">Needs: Ubuntu Server 24.04 or 26.04 that runs virtual machines (a dedicated server, or nested virtualization), 8 GB RAM, ports 80 and 443 open, your AI subscription or key.</p>
       <fieldset class="modes">
         <legend>How?</legend>
         <label class="mode"><input type="radio" name="mode" value="main" checked> <span><b>With my domain</b><small>From anywhere</small></span></label>
@@ -54,11 +55,11 @@
           <label><span data-for="main">Your domain</span><span data-for="join">This PC's address</span>
             <input id="domaine" placeholder="home.example.org" inputmode="url" autocapitalize="off" spellcheck="false">
           </label>
-          <label>Who can sign in <small data-case="pc vm">emails; the first is the admin</small><small data-case="ubuntu">your email, the admin</small>
+          <label>Who can sign in <small data-case="pc vm">emails; the first is the admin</small><small data-case="ubuntu cloud">your email, the admin</small>
             <textarea id="ops" rows="1" placeholder="you@example.org" autocapitalize="off" spellcheck="false"></textarea>
           </label>
         </div>
-        <div class="row" data-for="main">
+        <div class="row" data-for="main" data-case="pc vm ubuntu">
           <label>Your relay <small>A small rented server that passes visitors in. Nothing opens at home.</small>
             <input id="relais" placeholder="relay.example.net" autocapitalize="off" spellcheck="false">
           </label>
@@ -77,7 +78,7 @@
             <label data-case="pc vm">Keyboard <select id="clavier"><option value="fr">French (fr)</option><option value="us" selected>English US (us)</option><option value="gb">English UK (gb)</option><option value="de">German (de)</option><option value="be">Belgian (be)</option><option value="ch">Swiss (ch)</option><option value="es">Spanish (es)</option><option value="it">Italian (it)</option></select></label>
             <label>Updates <select id="canal"><option value="latest" selected>Stable</option><option value="beta">Beta</option><option value="next">Development</option></select></label>
           </div>
-          <div class="row" data-for="main"><label>Relay SSH account <small>with sudo</small><input id="compte" value="ubuntu" autocapitalize="off" spellcheck="false"></label></div>
+          <div class="row" data-for="main" data-case="pc vm"><label>Relay SSH account <small>with sudo</small><input id="compte" value="ubuntu" autocapitalize="off" spellcheck="false"></label></div>
           <label data-case="pc vm">SSH public key <small>optional</small>
             <input id="cle" placeholder="ssh-ed25519 AAAA… you@laptop" autocapitalize="off" spellcheck="false">
           </label>
@@ -92,7 +93,7 @@
     </section>
 
     <section>
-      <h2><span class="n">2</span> <span data-case="pc vm">Download</span><span data-case="ubuntu">Your command</span></h2>
+      <h2><span class="n">2</span> <span data-case="pc vm">Download</span><span data-case="ubuntu">Your command</span><span data-case="cloud">Your command or script</span></h2>
       <div class="way" data-case="pc vm">
         <div class="warn" data-case="pc"><b>⚠ It erases the PC's disk.</b> Use an empty machine. It asks first.</div>
         <button class="btn p big" id="dl" type="button" aria-disabled="true" aria-describedby="err">Download your install image</button>
@@ -103,8 +104,15 @@
         </div>
         <p data-case="pc">Write it to a USB stick with <a href="https://etcher.balena.io/">balenaEtcher</a>.</p>
       </div>
-      <div class="way" data-case="ubuntu">
-        <div class="cmd"><code id="cmd"></code><button type="button">Copy</button></div>
+      <fieldset class="modes" data-case="cloud">
+        <legend class="vh">How do you run it?</legend>
+        <label class="mode"><input type="radio" name="way" value="ssh" checked> <span><b>I am connected over SSH</b><small>Paste one command</small></span></label>
+        <label class="mode"><input type="radio" name="way" value="script"> <span><b>A post-install script</b><small>Given when you create the server</small></span></label>
+      </fieldset>
+      <div class="way" data-case="ubuntu cloud">
+        <div class="cmd" data-way="ssh"><code id="cmd"></code><button type="button">Copy</button></div>
+        <div data-way="script"><button class="btn p big" id="dlscript" type="button" aria-disabled="true" aria-describedby="err">Download clavarium-setup.sh</button>
+          <p class="note">Give it as the server's post-install script (also called user data or cloud-init). It runs once, at the first start.</p></div>
         <p class="note mute" id="cmdwait" hidden>Fill in step 1 to get your command.</p>
         <p class="note"><b>It takes over</b> Multipass, the firewall and the web front. Best on a machine kept for it. <a class="rs" href="https://clavarium.org/install.sh">Read the script</a></p>
       </div>
@@ -127,6 +135,17 @@
         </ul>
         <p class="end">About 20 minutes. <span data-for="join">Type the invite code, then open</span><span data-for="main">Open</span><span data-for="join main"> the address on screen, with the password it shows.</span><span data-for="trial">It shows its address, for that machine only. No password.</span></p>
       </div>
+      <div class="way" data-case="cloud">
+        <ul class="ticks">
+          <li data-for="main"><b>Point your domain</b> to the server's address (DNS, an A record).</li>
+          <li data-way="ssh"><b>Paste the command</b> on the server.</li>
+          <li data-way="script"><b>Create the server</b> with the script: it installs itself.</li>
+        </ul>
+        <p class="end">About 5 minutes. <span data-for="main">Open your address. The certificate comes as soon as the domain points to the server.</span><span data-for="trial">No password. From your computer:</span></p>
+        <div class="cmd" data-for="trial"><code>ssh -L 7717:127.0.0.1:7717 you@the-server</code><button type="button">Copy</button></div>
+        <p data-for="trial">Then open http://127.0.0.1:7717</p>
+        <p class="note" data-way="script">What it did: /var/log/clavarium-setup.log on the server.</p>
+      </div>
       <div class="way" data-case="ubuntu">
         <ul class="ticks">
           <li><b>Paste the command</b> on the machine.</li>
@@ -141,9 +160,10 @@
     <section>
       <h2>Limits</h2>
       <ul class="limits">
-        <li data-case="pc vm">One internal disk only, for now. The stick speaks French, for now.</li>
+        <li data-case="pc vm">One internal disk only, for now.</li>
         <li data-case="pc vm">To remove it: erase the disk.</li>
-        <li data-case="ubuntu">To remove it: reinstall Ubuntu.</li>
+        <li data-case="ubuntu cloud">To remove it: reinstall Ubuntu.</li>
+        <li data-case="cloud">Most small cloud VMs cannot run virtual machines: check before renting.</li>
         <li>What an agent reads goes to its AI provider.</li>
       </ul>
     </section>
@@ -151,7 +171,7 @@
     <section>
       <h2>Questions</h2>
       <details data-case="pc vm"><summary>Where do my settings go?</summary><p>Nowhere. The page writes them into your image, in your browser.</p></details>
-      <details data-case="ubuntu"><summary>Where do my settings go?</summary><p>Nowhere. The page writes them into the command, in your browser.</p></details>
+      <details data-case="ubuntu cloud"><summary>Where do my settings go?</summary><p>Nowhere. The page writes them into the command, in your browser.</p></details>
       <details data-case="pc vm"><summary>No network cable?</summary><p>Plug in a phone and share its connection over USB.</p></details>
       <details data-case="pc vm"><summary>I said no, or it stopped.</summary><p>Nothing was changed. Restart from the stick.</p></details>
       <details data-case="pc vm"><summary>Does the image get old?</summary><p>No. It always installs the latest Clavarium, which then updates itself at night.</p></details>

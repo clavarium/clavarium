@@ -31,17 +31,20 @@
   var LOCALE = ({ fr: 'fr_FR', de: 'de_DE', es: 'es_ES', it: 'it_IT' })[LANG] || 'en_US';
   LOCALE += '.UTF-8';
 
-  function mode() { var m = pick('mode'); return (m === 'join' && pick('case') === 'ubuntu') ? 'main' : m; }
+  /* The cases that take a command, not an image. */
+  function byCommand() { var k = pick('case'); return k === 'ubuntu' || k === 'cloud'; }
+  function mode() { var m = pick('mode'); return (m === 'join' && byCommand()) ? 'main' : m; }
 
   function settings() {
-    var m = mode(), stick = pick('case') !== 'ubuntu';
+    var m = mode(), stick = !byCommand();
     var s = { '$schema': 'https://clavarium.org/install/settings-v1.json', version: 1 };
     if (stick) s.name = plain(val('nom'));
     if (m !== 'trial') {
       s.domain = host('domaine');
       s.operators = ($('ops').value.match(/[^\s<>,;]+@[^\s<>,;]+/g) || []).map(function (x) { return x.toLowerCase(); });
     }
-    if (m === 'main') { s.relay = host('relais'); s.relay_user = val('compte'); }
+    if (m === 'main' && pick('case') !== 'cloud') s.relay = host('relais');
+    if (m === 'main' && stick) s.relay_user = val('compte');
     if (m === 'join') s.relay = host('principal');
     if (stick) { s.timezone = $('fuseau').value; s.locale = LOCALE; s.keyboard = $('clavier').value; }
     s.channel = $('canal').value;
@@ -57,7 +60,7 @@
       if (!s.domain) return [m === 'join' ? "Type this PC's address." : 'Type your domain, or choose Trial in More settings.', 'domaine'];
       if (!RX.dom.test(s.domain)) return [m === 'join' ? 'Address: for example pc2.example.org' : 'Domain: for example home.example.org', 'domaine'];
       if (!s.operators.length) return ['Type at least one email.', 'ops'];
-      if (pick('case') === 'ubuntu' && s.operators.length > 1) return ['One email here; add others later in Clavarium.', 'ops'];
+      if (byCommand() && s.operators.length > 1) return ['One email here; add others later in Clavarium.', 'ops'];
       for (var i = 0; i < s.operators.length; i++) if (!RX.mail.test(s.operators[i])) return ['This email does not look right: ' + s.operators[i], 'ops'];
     }
     if (s.relay !== undefined) {
@@ -72,15 +75,27 @@
   }
 
   function q(x) { return /^[A-Za-z0-9._@\/:+-]+$/.test(x) ? x : "'" + x.replace(/'/g, "'\\''") + "'"; }
-  function command(s) {
-    var c = 'curl -fsSL https://clavarium.org/install.sh | sudo bash';
-    var a = [];
-    if (s.domain) {
-      a.push('--domain', q(s.domain), '--admin', q(s.operators[0]), '--relay', q(s.relay));
-      if (s.relay_user && s.relay_user !== 'root') a.push('--relay-user', q(s.relay_user));
-    }
+  /* install.sh's own options: --local to try; else --domain and --operator, and --relay when a
+     relay passes visitors in (without one, this machine answers on ports 80 and 443 itself). */
+  function args(s) {
+    var a = s.domain ? ['--domain', q(s.domain), '--operator', q(s.operators[0])] : ['--local'];
+    if (s.relay) a.push('--relay', q(s.relay));
     if (s.channel !== 'latest') a.push('--channel', s.channel);
-    return a.length ? c + ' -s -- ' + a.join(' ') : c;
+    return a.join(' ');
+  }
+  function command(s) { return 'curl -fsSL https://clavarium.org/install.sh | sudo bash -s -- ' + args(s); }
+  /* The post-install script: run once as root at the server's first start (cloud-init user data). */
+  function script(s) {
+    return ['#!/bin/bash',
+      '# Clavarium setup, made by clavarium.org/install-new.html. Runs once, as root,',
+      '# at the server\'s first start. What it did: /var/log/clavarium-setup.log',
+      'set -euo pipefail',
+      'exec >> /var/log/clavarium-setup.log 2>&1',
+      'echo "clavarium-setup: start $(date -u +%FT%TZ)"',
+      '# The network first: up to 10 minutes.',
+      'for i in $(seq 1 60); do curl -fsSI https://clavarium.org/ >/dev/null && break; sleep 10; done',
+      'curl -fsSL https://clavarium.org/install.sh | bash -s -- ' + args(s),
+      'echo "clavarium-setup: done $(date -u +%FT%TZ)"', ''].join('\n');
   }
 
   function slug(s) { return (s.name || 'clavarium').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'clavarium'; }
@@ -88,10 +103,11 @@
   var busy = false, touched = false;
   function refresh() {
     if (pick('case') === 'ubuntu' && pick('mode') === 'join') document.querySelector('input[name=mode][value=main]').checked = true;
-    var m = mode(), k = pick('case');
-    $$('[data-for],[data-case]').forEach(function (el) {
+    var m = mode(), k = pick('case'), w = k === 'cloud' ? pick('way') : 'ssh';
+    $$('[data-for],[data-case],[data-way]').forEach(function (el) {
       el.hidden = (el.dataset.for && el.dataset.for.split(' ').indexOf(m) < 0) ||
-                  (el.dataset.case && el.dataset.case.split(' ').indexOf(k) < 0);
+                  (el.dataset.case && el.dataset.case.split(' ').indexOf(k) < 0) ||
+                  (el.dataset.way && el.dataset.way !== w);
     });
     $('domaine').placeholder = m === 'join' ? 'pc2.example.org' : 'home.example.org';
     var s = settings(), p = problem(s), e = p ? p[0] : '';
@@ -101,7 +117,8 @@
     $('json').textContent = JSON.stringify(s, null, 2);
     $('dl').setAttribute('aria-disabled', String(!!e || busy));
     $('cmd').textContent = e ? '' : command(s);
-    $('cmd').parentNode.hidden = !!e; $('cmd').parentNode.querySelector('button').disabled = !!e;
+    if (e) $('cmd').parentNode.hidden = true; $('cmd').parentNode.querySelector('button').disabled = !!e;
+    $('dlscript').setAttribute('aria-disabled', String(!!e));
     $('cmdwait').hidden = !e;
   }
 
@@ -189,5 +206,11 @@
   main.addEventListener('change', function () { if (!busy) $('done').hidden = true; refresh(); });
   $('f').addEventListener('focusout', function () { touched = true; refresh(); });
   $('dl').addEventListener('click', build);
+  $('dlscript').addEventListener('click', function () {
+    var s = settings(); if (problem(s)) { touched = true; refresh(); return; }
+    var url = URL.createObjectURL(new Blob([script(s)], { type: 'text/x-shellscript' }));
+    var a = document.createElement('a'); a.href = url; a.download = 'clavarium-setup.sh'; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 60000);
+  });
   refresh();
 })();
