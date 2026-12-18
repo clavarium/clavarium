@@ -134,13 +134,16 @@ export function readTools(text) {
             if ((t.state.skip ?? []).some((d) => !t.state.keep.some((k) => d === k || d.startsWith(`${k}/`)))) throw new Error(`${t.id}: state "skip" names paths inside "keep"`);
             state = Object.freeze({ keep: Object.freeze([...t.state.keep]), skip: Object.freeze([...(t.state.skip ?? [])]) });
         }
+        /* Optional: ITS TIDY (18-12, retention.mjs): a script of config/launch beside its launcher, which alone knows
+           where the tool keeps its own working log, and archives, deletes, restores and measures it as the person chose. */
+        if (t.tidy !== undefined && !/^[a-z][a-z0-9-]{0,40}\.sh$/.test(t.tidy)) throw new Error(`${t.id}: tidy is the name of a script of config/launch, such as "${t.id}-tidy.sh"`);
         /* Optional: ITS LAUNCHER, a script of config/launch shown at /tools/launch: run at each start,
            given the rights chosen (full, ask) then the command; it sets what the tool needs,
            then runs it. Clavarium knows nothing more of the tool. */
         if (t.launch !== undefined && !/^[a-z][a-z0-9-]{0,40}\.sh$/.test(t.launch)) throw new Error(`${t.id}: launch is the name of a script of config/launch, such as "${t.id}.sh"`);
         /* Repairs an existing machine is given once (see FIXES in conversations.mjs). */
         const fixups = t.install.includes('npm-writable') ? NPM_WRITABLE : [];
-        return Object.freeze({ id: t.id, label: t.label, ...(t.instructions ? { instructions: t.instructions } : {}), ...(t.logs ? { logs: Object.freeze([...t.logs]) } : {}), ...(state ? { state } : {}), command: Object.freeze([...t.command]), ...(t.launch ? { launch: t.launch } : {}), ...(t.resume ? { resume: Object.freeze([...t.resume]) } : {}), memoryMb: t.memoryMb, ...(rights ? { rights } : {}), steps: Object.freeze(steps), fixups: Object.freeze(fixups), signin });
+        return Object.freeze({ id: t.id, label: t.label, ...(t.instructions ? { instructions: t.instructions } : {}), ...(t.logs ? { logs: Object.freeze([...t.logs]) } : {}), ...(state ? { state } : {}), ...(t.tidy ? { tidy: t.tidy } : {}), command: Object.freeze([...t.command]), ...(t.launch ? { launch: t.launch } : {}), ...(t.resume ? { resume: Object.freeze([...t.resume]) } : {}), memoryMb: t.memoryMb, ...(rights ? { rights } : {}), steps: Object.freeze(steps), fixups: Object.freeze(fixups), signin });
     });
 }
 

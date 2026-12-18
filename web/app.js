@@ -3623,6 +3623,8 @@
         segOf($('m-escalate')).set(String(here?.stopEscalate !== false));
         /* Its watchdog: off, or how long it waits (a custom one shown in its field). */
         paintWatchdog(here);
+        /* Its history: after how long it is archived and deleted, and what it uses (server/retention.mjs). */
+        paintHistory(here);
         /* Whether its tool asks before acting -- for a tool that can be given every right in its machine. */
         $('rights-box').hidden = !here?.rights;
         paintAi(here);
@@ -15734,6 +15736,63 @@
             catch (error) { $('panel-error').textContent = error.message; $('panel-error').hidden = false; }
         });
     }
+    /* ITS HISTORY (server/retention.mjs): its AI's past sessions archived (compressed, restorable) after one delay, deleted
+       after another, never before they are archived; read from the server now and then (not at each paint). Only who
+       may change it (the gate's answer, mayChange) is offered the choices. */
+    const HISTORY_DAYS = { '1w': 7, '1m': 30, '3m': 91, '6m': 182, '1y': 365, '2y': 730, never: Infinity };
+    const historyWord = (v) => ({ '1w': uiSaid('set-hist-1w', '1 week'), '1m': uiSaid('set-hist-1m', '1 month'), '3m': uiSaid('set-hist-3m', '3 months'), '6m': uiSaid('set-hist-6m', '6 months'), '1y': uiSaid('set-hist-1y', '1 year'), '2y': uiSaid('set-hist-2y', '2 years'), never: uiSaid('set-hist-never', 'Never') })[v] ?? v;
+    const historyFits = (archive, keep) => archive === 'never' || HISTORY_DAYS[keep] >= HISTORY_DAYS[archive];
+    let historySeen = { name: '', at: 0, data: null, asking: false };
+    function paintHistory(here, again = false) {
+        if (!here || here.phase === 'failed') { $('history-box').hidden = true; return; }
+        const name = here.name;
+        if ((again || historySeen.name !== name || Date.now() - historySeen.at > 60_000) && !historySeen.asking) {
+            if (historySeen.name !== name) historySeen = { name, at: 0, data: null, asking: false };
+            historySeen.asking = true;
+            void fetch(`${API}/conversations/${encodeURIComponent(name)}/history`).then((r) => (r.ok ? r.json() : null)).catch(() => null).then((data) => {
+                if (historySeen.name !== name) return;
+                historySeen = { name, at: Date.now(), data, asking: false };
+                drawHistory();
+            });
+        }
+        drawHistory();
+    }
+    function drawHistory() {
+        const d = historySeen.data;
+        const unmanaged = d?.unmanaged ?? [];
+        $('history-box').hidden = !d || (!d.possible && unmanaged.length === 0);
+        if ($('history-box').hidden) return;
+        for (const id of ['history-archive-row', 'history-keep-row', 'history-used']) $(id).hidden = !d.possible;
+        const fill = (pick, choices, now, ok) => {
+            if (document.activeElement === pick) return;
+            pick.replaceChildren(...choices.map((v) => { const o = document.createElement('option'); o.value = v; o.textContent = historyWord(v); o.disabled = !ok(v); return o; }));
+            pick.value = now; pick.disabled = !d.mayChange;
+        };
+        fill($('history-archive'), d.archives, d.archive, (v) => historyFits(v, d.keep));
+        fill($('history-keep'), d.keeps, d.keep, (v) => historyFits(d.archive, v));
+        const size = (n) => sizeWords(Math.max(1, Math.round(n / (1024 * 1024))));
+        $('history-used').textContent = d.bytes === null ? uiSaid('set-hist-unknown', 'Size not known yet')
+            : d.archivedBytes > 0 ? uiSaid('set-hist-used-arch', 'Uses {size} · {archived} archived', { size: size(d.bytes), archived: size(d.archivedBytes) })
+            : uiSaid('set-hist-used', 'Uses {size}', { size: size(d.bytes) });
+        /* What its tools said (deleted only, busy, a fault), and those not managed yet: one short line each. */
+        const lines = [...(d.notes ?? []), ...unmanaged.map((t) => uiSaid('set-hist-unmanaged', 'History of {tool}: not managed yet', { tool: t }))];
+        $('history-notes').replaceChildren(...lines.map((t) => { const x = document.createElement('small'); x.textContent = t; return x; }));
+        $('history-restore').hidden = !(d.mayChange && d.archivedBytes > 0);
+    }
+    async function setHistory(body) {
+        const name = current;
+        $('panel-error').hidden = true;
+        try { const r = await post(`${API}/conversations/${encodeURIComponent(name)}/history`, body); if (historySeen.name === name) historySeen.data = { ...historySeen.data, ...r }; }
+        catch (error) { $('panel-error').textContent = error.message; $('panel-error').hidden = false; }
+        drawHistory();
+    }
+    $('history-archive').addEventListener('change', () => { void setHistory({ archive: $('history-archive').value }).then(() => $('history-archive').blur()); });
+    $('history-keep').addEventListener('change', () => { void setHistory({ keep: $('history-keep').value }).then(() => $('history-keep').blur()); });
+    $('history-restore').addEventListener('click', async () => {
+        const b = $('history-restore'); b.disabled = true; b.textContent = uiSaid('set-hist-restoring', 'Restoring…');
+        await setHistory({ restore: true });
+        b.disabled = false; b.textContent = uiSaid('set-hist-restore', 'Restore archived');
+    });
     /* ITS WATCHDOG (server/watchdog.mjs): Off, 15 min (the default, #512), 30 min, 1 h, or minutes of its own. */
     const DOG_CHOICES = [15, 30, 60];
     function paintWatchdog(here) {

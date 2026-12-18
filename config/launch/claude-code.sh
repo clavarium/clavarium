@@ -15,6 +15,8 @@ case "$mode" in
     *) echo "launch: the first argument is full or ask" >&2; exit 64 ;;
 esac
 [ $# -gt 0 ] || { echo "launch: no command to run" >&2; exit 64; }
+# ITS OWN WORKING LOG (not the chat), tidied as the person chose (claude-code-tidy.sh), in the background: never holds its start.
+if [ -n "$CLAVARIUM_HISTORY_DELETE_DAYS" ] && [ -r "$(dirname "$0")/claude-code-tidy.sh" ]; then (sh "$(dirname "$0")/claude-code-tidy.sh" tidy >/dev/null 2>&1 &); fi
 here="$(dirname "$0")"
 if sh -n "$here/start-agent.sh" 2>/dev/null; then . "$here/start-agent.sh"; settings_guard .claude.json json; fi   # its safety nets; without them, it starts all the same
 tools_off() { for n in $(mcp_names); do claude mcp remove --scope user "$n" >/dev/null 2>&1; done; }

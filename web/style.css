@@ -2038,6 +2038,9 @@ button.inline.more-recent { text-decoration: none; }
 .set-row > .set-what { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .set-row > .set-what > :is(b, label, span:first-child) { font-size: .875rem; font-weight: 600; color: var(--ink); }
 .set-row > .set-what > small { font-size: .75rem; color: var(--ink2); }
+/* Its AI tool's history: what its tools said, a line each (app.js, drawHistory). */
+#history-notes { display: contents; }
+#history-notes > small { display: block; font-size: .75rem; color: var(--ink2); }
 .set-row > .set-control { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; min-width: 0; }
 .set-row > .set-control > :is(input, select) { width: 16rem; }
 @media (max-width: 560px) { .set-row { grid-template-columns: minmax(0, 1fr); } .set-row > .set-control { justify-content: flex-start; } .set-row > .set-control > :is(input, select) { width: 100%; } }

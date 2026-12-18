@@ -12,6 +12,7 @@ import { attachCommand, SOCKET } from './tmux.mjs';
 import { WORK, VM_USER, SHARING_STEP, stepLine, vmName, WAIT_FRESH_MS } from './vm.mjs';
 import { resumeOrFresh } from './tools.mjs';
 import { TOOLS_PATH, LAUNCH } from './toolbox.mjs';
+import { KEEP_CHOICES, KEEP_DEFAULT, ARCHIVE_CHOICES, ARCHIVE_DEFAULT, HISTORY_EVERY_MS, keepOf, archiveOf, fits, historyEnv, readReport } from './retention.mjs';
 import { homeExcludes, wholeStream, readManifest, workEmpty, unpackHere, restoreWork, CARRY } from './carry.mjs';
 import { availableParallelism } from 'node:os';
 import { spawn } from 'node:child_process';
@@ -801,7 +802,9 @@ export class Conversations {
            turned off, and its rules read again after its memory is summarized: the default (06-12). The owner may
            give them back (otherTools); the launcher is told by its environment (config/launch/own-tools.mjs). */
         const launcher = ['sh', `${TOOLS_PATH}/${LAUNCH}/${tool.launch}`, c.askFirst === true ? 'ask' : 'full', ...run];
-        return tool.launch ? (c.otherTools === true ? ['env', 'CLAVARIUM_OTHER_TOOLS=1', ...launcher] : launcher) : run;
+        /* Its own working log, as the person chose (retention.mjs): its launcher runs its tidy with it. */
+        const told = [...(c.otherTools === true ? ['CLAVARIUM_OTHER_TOOLS=1'] : []), ...(tool.tidy ? historyEnv(c) : [])];
+        return tool.launch ? (told.length ? ['env', ...told, ...launcher] : launcher) : run;
     }
 
     /* Whether its AI uses Clavarium's tools only (true, the default: its own questions, reminders, cloud pages
@@ -846,6 +849,95 @@ export class Conversations {
         if (typeof given !== 'string' || given.length > 100 || !/^(|-|[a-z0-9][a-z0-9._-]*)$/.test(given)) throw new Refusal(400, 'Give a binder\'s id, "-" for none, or nothing for the automatic choice.');
         this.#store.patch(name, { tasksBinder: given || undefined });
         return this.#store.get(name);
+    }
+
+    /* ITS AI TOOL'S OWN WORKING LOG (18-12, retention.mjs): after how long it is archived and deleted -- the person's
+       choice, kept here; the doing is each tool's own tidy, in its machine. Changed by its owner (access.mjs). */
+    setHistory(name, { archive, keep } = {}) {
+        const c = this.#store.get(name);
+        if (!c) throw new Refusal(404, 'No such conversation.');
+        if (archive !== undefined && !ARCHIVE_CHOICES.includes(archive)) throw new Refusal(400, `Archive history after: one of ${ARCHIVE_CHOICES.join(', ')}.`);
+        if (keep !== undefined && !KEEP_CHOICES.includes(keep)) throw new Refusal(400, `Delete history after: one of ${KEEP_CHOICES.join(', ')}.`);
+        if (archive === undefined && keep === undefined) throw new Refusal(400, 'Say {archive}, {keep} or {restore: true}.');
+        const a = archive ?? archiveOf(c); const k = keep ?? keepOf(c);
+        if (!fits(a, k)) throw new Refusal(400, 'History cannot be deleted before it is archived: choose a later deletion, or an earlier archive.');
+        this.#store.patch(name, { historyArchive: a === ARCHIVE_DEFAULT ? undefined : a, historyKeep: k === KEEP_DEFAULT ? undefined : k });
+        return this.#historyWords(name);
+    }
+    /* Its AIs -- the one it runs and those it ran before: each with its tidy, or not managed yet (a plain shell has no
+       AI log: not said). */
+    #historyTools(c) {
+        const ids = [...new Set([c.tool, ...Object.keys(c.toolsStarted ?? {})])];
+        return ids.map((id) => this.#tools.find((t) => t.id === id)).filter((t) => t && (t.tidy || t.instructions));
+    }
+    #historyWords(name) {
+        const c = this.#store.get(name);
+        const tools = this.#historyTools(c);
+        const seen = c.historySeen ?? {};
+        return { archive: archiveOf(c), keep: keepOf(c), archives: [...ARCHIVE_CHOICES], keeps: [...KEEP_CHOICES], possible: tools.some((t) => t.tidy),
+            unmanaged: tools.filter((t) => !t.tidy).map((t) => t.label), bytes: seen.bytes ?? null, archivedBytes: seen.archivedBytes ?? null, at: seen.at ?? null, notes: seen.notes ?? [] };
+    }
+    /* Each of its tools' tidy, in its machine, in turn -> the reports, with the tool's label; null when not running. */
+    async #historyRun(name, mode) {
+        const c = this.#store.get(name);
+        const tidies = this.#historyTools(c).filter((t) => t.tidy);
+        if (tidies.length === 0) return [];
+        if ((await this.#vms.state(name).catch(() => undefined)) !== 'Running') return null;
+        const out = [];
+        for (const t of tidies) {
+            const r = await this.#vms.exec(name, ['env', ...historyEnv(c), 'sh', `${TOOLS_PATH}/${LAUNCH}/${t.tidy}`, mode], { timeoutMs: 30 * 60_000 }).catch((error) => ({ code: -1, stdout: '', stderr: error.message }));
+            const report = readReport(r.stdout) ?? { bytes: 0, archivedBytes: 0, sessions: 0, archived: 0, removed: 0, restored: 0, busy: false, error: `${t.label}: its tidy did not answer (${firstLine(r.stderr) || `exit ${r.code}`})` };
+            out.push({ tool: t.label, ...report });
+        }
+        return out;
+    }
+    #historyKeepSeen(name, reports, at) {
+        const notes = reports.flatMap((r) => [r.note, r.error].filter(Boolean));
+        this.#store.patch(name, { historySeen: { bytes: reports.reduce((n, r) => n + r.bytes, 0), archivedBytes: reports.reduce((n, r) => n + r.archivedBytes, 0), at: new Date(at).toISOString(), notes } });
+    }
+    /* Read when its settings open: measured in its machine when it runs (never woken for it), else the last one kept. */
+    async historyOf(name) {
+        const c = this.#store.get(name);
+        if (!c) throw new Refusal(404, 'No such conversation.');
+        if (c.phase === 'ready' && !this.#acts.has(name)) {
+            const reports = await this.#historyRun(name, 'measure').catch(() => null);
+            if (reports?.length) this.#historyKeepSeen(name, reports, Date.now());
+        }
+        return this.#historyWords(name);
+    }
+    /* ITS PASS (once a day, main.mjs): each tidy archives, then deletes, then measures. Never woken, never while
+       another action runs on it. -> { archived, removed, errors } or { skipped } */
+    async pruneHistory(name, now = Date.now()) {
+        const c = this.#store.get(name);
+        if (!c) throw new Refusal(404, 'No such conversation.');
+        if (c.phase !== 'ready' || this.#acts.has(name)) return { skipped: 'busy' };
+        const reports = await this.#historyRun(name, 'tidy');
+        if (!reports) return { skipped: 'asleep' };
+        if (reports.length) this.#historyKeepSeen(name, reports, now);
+        this.#store.patch(name, { historyPassAt: new Date(now).toISOString() });
+        return { archived: reports.reduce((n, r) => n + r.archived, 0), removed: reports.reduce((n, r) => n + r.removed, 0), errors: reports.filter((r) => r.error).map((r) => r.error) };
+    }
+    /* RESTORED (the person's Restore, or its AI through the same API): every archived session plain again. */
+    async restoreHistory(name) {
+        const c = this.#store.get(name);
+        if (!c) throw new Refusal(404, 'No such conversation.');
+        if (c.phase !== 'ready') throw new Refusal(409, 'Not now: its machine is busy.');
+        const reports = await this.#historyRun(name, 'restore');
+        if (!reports) throw new Refusal(409, 'Its machine is not running: open the conversation first.', { retry: false });
+        if (reports.length) this.#historyKeepSeen(name, reports, Date.now());
+        return { ...this.#historyWords(name), restored: reports.reduce((n, r) => n + r.restored, 0) };
+    }
+    /* Every conversation whose machine runs, one after the other, once a day each; said (and a broken one alerted). */
+    async pruneHistoryAll(say = () => {}, now = Date.now()) {
+        for (const name of this.awake()) {
+            const last = Date.parse(this.#store.get(name)?.historyPassAt ?? '');
+            if (Number.isFinite(last) && now - last < HISTORY_EVERY_MS - 60 * 60_000) continue;
+            try {
+                const r = await this.pruneHistory(name, now);
+                if (r.removed || r.archived) say(`${name}: its AI's log, ${r.archived} session(s) archived, ${r.removed} deleted`);
+                for (const e of r.errors ?? []) say(`${name}: ${e}`, true);
+            } catch (error) { say(`${name}: its AI's log: ${error.message}`); }
+        }
     }
 
     /* THE NAME A PERSON READS, changed at any time; its identifier stays.

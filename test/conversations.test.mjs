@@ -561,6 +561,18 @@ test('every right in its own machine by default, at EVERY start of its tool (fir
     }
 });
 
+test("a tool with a tidy: its launcher is told how long its own working log is kept (retention.mjs)", async (t) => {
+    const b = bench(t);
+    const tools = readTools(JSON.stringify([{ id: 'bold', label: 'Bold', command: ['bold'], launch: 'bold.sh', tidy: 'bold-tidy.sh', memoryMb: 1024, install: [] }]));
+    const all = b.make({ tools });
+    all.create({ name: 'demo', tool: 'bold' });
+    await all.built;
+    const tool = async () => { const argv = await all.open('demo'); all.left('demo'); return argv.slice(argv.indexOf('/work') + 1, argv.indexOf(';')); };
+    assert.deepEqual(await tool(), ['env', 'CLAVARIUM_HISTORY_ARCHIVE_DAYS=7', 'CLAVARIUM_HISTORY_DELETE_DAYS=91', 'sh', '/tools/launch/bold.sh', 'full', 'bold']);
+    all.setHistory('demo', { archive: 'never', keep: '1y' });
+    assert.deepEqual((await tool()).slice(0, 3), ['env', 'CLAVARIUM_HISTORY_ARCHIVE_DAYS=0', 'CLAVARIUM_HISTORY_DELETE_DAYS=365']);
+});
+
 test('a tool with a launcher starts through it, told the rights chosen; its launcher missing and not repaired, it does not start at all', async (t) => {
     const b = bench(t);
     const tools = readTools(JSON.stringify([{ id: 'bold', label: 'Bold', command: ['bold'], launch: 'bold.sh', rights: { full: ['--every-right'], ask: ['--asks'] }, memoryMb: 1024, install: [] }]));

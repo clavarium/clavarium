@@ -205,7 +205,7 @@
         </section>
         <section class="settings-group" id="panel-group-resources" data-group="resources" role="tabpanel" aria-label="Resources">
         <details class="chapter" id="chapter-machine" data-chapter="machine">
-          <summary><span class="chapter-title" data-said="set-ch-machine">Machine</span><span class="chapter-about">Health, size, restart.</span></summary>
+          <summary><span class="chapter-title" data-said="set-ch-machine">Machine</span><span class="chapter-about">Health, size, history, restart.</span></summary>
           <div class="chapter-body">
             <!-- WHERE IT RUNS (#221, 14-11): its own machine, or a shared one and who else lives there -- its stop or
                  restart stops them too; Copy... and Move... open the wizard (#cm, below). -->
@@ -223,6 +223,13 @@
             <div class="set-row"><div class="set-what"><b data-said="set-mesc">If a stop hangs</b></div><div class="set-control"><div class="parley-seg kit-seg" id="m-escalate" role="group" aria-label="If a stop hangs"><button type="button" data-on="true" data-said="set-mesc-auto">Force it</button><button type="button" data-on="false" data-said="set-mesc-ask">Ask me</button></div></div></div>
             <!-- ITS WATCHDOG (server/watchdog.mjs): mute or full that long, forced off then started, once. -->
             <div class="set-row" id="m-dog-row"><div class="set-what"><b data-said="set-mdog">Watchdog</b><small data-said="set-mdog-what">Restarts it if stuck</small></div><div class="set-control"><div class="parley-seg kit-seg" id="m-dog" role="group" aria-label="Watchdog"><button type="button" data-min="0" data-said="set-mdog-off">Off</button><button type="button" data-min="15">15 min</button><button type="button" data-min="30">30 min</button><button type="button" data-min="60">1 h</button><button type="button" data-min="custom" data-said="set-mdog-custom">Custom</button></div><label class="m-dog-min" id="m-dog-custom" hidden><input type="number" id="m-dog-min" min="10" max="1440" step="5" inputmode="numeric" aria-label="Minutes"> min</label></div></div>
+            <!-- ITS AI TOOL'S OWN WORKING LOG, not the chat (server/retention.mjs; each tool's tidy, config/launch): archived
+                 (compressed, restorable), then deleted; what it uses, and what its tools said. -->
+            <div id="history-box" hidden>
+            <div class="set-row"><div class="set-what"><b data-said="set-hist">AI tool's history</b><small data-said="set-hist-what">Its own working log, not the chat</small><small id="history-used" role="status"></small><span id="history-notes"></span></div><div class="set-control"><button type="button" id="history-restore" data-said="set-hist-restore" hidden>Restore archived</button></div></div>
+            <div class="set-row" id="history-archive-row"><div class="set-what"><label for="history-archive" data-said="set-hist-archive">Archive history after</label><small id="history-archive-hint" data-said="set-hist-archive-what">Compressed, can be restored</small></div><div class="set-control"><select id="history-archive" aria-describedby="history-archive-hint"></select></div></div>
+            <div class="set-row" id="history-keep-row"><div class="set-what"><label for="history-keep" data-said="set-hist-keep">Delete history after</label><small id="history-keep-hint" data-said="set-hist-keep-what">Removed for good</small></div><div class="set-control"><select id="history-keep" aria-describedby="history-keep-hint"></select></div></div>
+            </div>
             <div class="panel-top"><b id="machine-size-title">Memory, cores and disk</b></div>
             <form id="machine-size" autocomplete="off">
               <label for="machine-memory">Memory</label>

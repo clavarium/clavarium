@@ -5,6 +5,8 @@
 mode="$1"; shift
 case "$mode" in full|ask) ;; *) echo "launch: the first argument is full or ask" >&2; exit 64 ;; esac
 [ $# -gt 0 ] || { echo "launch: no command to run" >&2; exit 64; }
+# ITS OWN WORKING LOG (not the chat), tidied as the person chose (codex-tidy.sh), in the background: never holds its start.
+if [ -n "$CLAVARIUM_HISTORY_DELETE_DAYS" ] && [ -r "$(dirname "$0")/codex-tidy.sh" ]; then (sh "$(dirname "$0")/codex-tidy.sh" tidy >/dev/null 2>&1 &); fi
 here="$(dirname "$0")"
 if sh -n "$here/start-agent.sh" 2>/dev/null; then . "$here/start-agent.sh"; settings_guard .codex/config.toml; fi   # its safety nets; without them, it starts all the same
 tools_off() { node "$here/toml-block.mjs" .codex/config.toml tools '[projects."/work"]

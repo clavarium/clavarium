@@ -47,6 +47,9 @@
  *                                                archived into volumes (nothing deleted) -> {split}; read back as `split` in GET .../talk
  *   POST /api/conversations/<name>/tool          {tool}: changes its AI, in the same conversation (202: goes on; `toolSwitch`, then `toolSwitchFailed`)
  *   POST /api/conversations/<name>/chat-name     {name}: the name the chat gives its tool ('' : the neutral word of the dictionary)
+ *   GET  /api/conversations/<name>/history       {archive, keep, archives, keeps, possible, bytes, archivedBytes, at, mayChange}: after how long its
+ *                                                AI's past sessions are archived and deleted, and what they use (retention.mjs)
+ *   POST /api/conversations/<name>/history       {archive?, keep?} | {restore: true}: changed (its owner's), or every archived session put back
  *   POST /api/conversations/<name>/tasks-binder  {binder}: the binder shown beside its chat ('' automatic, '-' none, else an id)
  *   POST /api/conversations/<name>/voice-mark    {on}: what is dictated into its terminal starts with a microphone sign (AI tools only)
  *   POST /api/conversations/<name>/talk/file?name=<file name>   the body IS a file the person attaches -> {path, name, size}
@@ -421,6 +424,13 @@ export async function handleApi(request, response, conversations, headers, resou
         /* ITS KEPT WORK FOLDER'S SIZE (#509): read; changed below (POST). Its owner's, as its machine's size (access.mjs). */
         const workSizeOf = /^\/api\/conversations\/([^/]+)\/work-size$/.exec(pathname);
         if (workSizeOf && request.method === 'GET') return send(200, await conversations.workSize(decodeURIComponent(workSizeOf[1]))), true;
+        /* ITS HISTORY (retention.mjs): read by who reads it; changed or restored below (POST), its owner's (access.mjs). */
+        const historyAt = /^\/api\/conversations\/([^/]+)\/history$/.exec(pathname);
+        if (historyAt && request.method === 'GET') {
+            const name = decodeURIComponent(historyAt[1]);
+            /* Whether this one may change it: the gate's own answer, said to its page (its choices shown, not offered). */
+            return send(200, { ...(await conversations.historyOf(name)), mayChange: request.member ? request.member.may(`conversation:${name}`, 'own') : true }), true;
+        }
         if (request.method === 'GET' && pathname === '/api/voice') return send(200, { available: voice?.current() !== undefined, engine: voice?.model ?? null }), true;
         if (request.method === 'GET' && pathname === '/api/dictation' && voice) return send(200, voice.about()), true;
         if (request.method === 'GET' && pathname === '/api/dictation/models' && voice) return send(200, await voice.models(query.get('provider') ?? '', query.get('secret') ?? '')), true;
@@ -1538,6 +1548,11 @@ export async function handleApi(request, response, conversations, headers, resou
         if (changingAi) return send(202, await conversations.switchTool(decodeURIComponent(changingAi[1]), body.tool)), true;
         const naming = /^\/api\/conversations\/([^/]+)\/chat-name$/.exec(pathname);
         if (naming) return send(200, conversations.setChatName(decodeURIComponent(naming[1]), body.name)), true;
+        if (historyAt) {
+            const conversation = decodeURIComponent(historyAt[1]);
+            if (body?.restore === true) return send(200, await conversations.restoreHistory(conversation)), true;
+            return send(200, conversations.setHistory(conversation, { archive: body?.archive, keep: body?.keep })), true;
+        }
         const beside = /^\/api\/conversations\/([^/]+)\/tasks-binder$/.exec(pathname);
         if (beside) return send(200, conversations.setTasksBinder(decodeURIComponent(beside[1]), body.binder)), true;
         /* The list: folders and order, the same on every device (conversations.mjs). */

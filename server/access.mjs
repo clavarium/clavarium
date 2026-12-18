@@ -88,6 +88,9 @@ export const MEMBER_ROUTES = Object.freeze([
     /* Its kept work folder's size (#509): its owner's, as its machine's size (within its room: api.mjs). */
     ['GET', new RegExp(`^/api/conversations/${NAME}/work-size$`), (h) => [{ asset: conv(h[1]), letter: 'own' }]],
     ['POST', new RegExp(`^/api/conversations/${NAME}/work-size$`), (h) => [{ asset: conv(h[1]), letter: 'own' }]],
+    /* Its history (retention.mjs): seen by who reads it; archived, deleted or restored by its owner -- it removes data. */
+    ['GET', new RegExp(`^/api/conversations/${NAME}/history$`), (h) => [{ asset: conv(h[1]), letter: 'r' }]],
+    ['POST', new RegExp(`^/api/conversations/${NAME}/history$`), (h) => [{ asset: conv(h[1]), letter: 'own' }]],
     /* Its folders and keys: listed (filtered), made (its own), removed or replaced (its owner). */
     /* Its own address (16-12): nothing of anybody else. */
     ['GET', /^\/api\/me$/, () => []],

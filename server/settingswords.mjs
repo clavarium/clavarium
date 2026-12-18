@@ -16,6 +16,11 @@ export const SETTINGS_WORDS_FR = {
     'set-signin-code-title': 'Code de connexion', 'set-signin-code-send': 'Envoyer', 'set-signin-code-bad': 'Ce n\'est pas un code.',
     'set-signin-code-late': 'L\'outil n\'attend plus de code.', 'set-signin-code-failed': 'Non envoyé. Réessayez.', 'set-signin-code-rejected': 'Code refusé. Collez-le à nouveau.',
     'set-companion-yours': 'Votre choix, votre responsabilité',
+    /* Machine › its history (retention.mjs): archived, then deleted. */
+    'set-hist-archive': 'Archiver l\'historique après', 'set-hist-keep': 'Supprimer l\'historique après', 'set-hist': 'Historique de l\'outil d\'IA', 'set-hist-what': 'Son propre journal de travail, pas le chat', 'set-hist-unmanaged': 'Historique de {tool} : pas encore géré',
+    'set-hist-restore': 'Restaurer les archives', 'set-hist-archive-what': 'Compressé, restaurable', 'set-hist-keep-what': 'Supprimé définitivement', 'set-hist-restoring': 'Restauration…', 'set-hist-unknown': 'Taille pas encore connue',
+    'set-hist-used': 'Occupe {size}', 'set-hist-used-arch': 'Occupe {size} · {archived} archivés',
+    'set-hist-1w': '1 semaine', 'set-hist-1m': '1 mois', 'set-hist-3m': '3 mois', 'set-hist-6m': '6 mois', 'set-hist-1y': '1 an', 'set-hist-2y': '2 ans', 'set-hist-never': 'Jamais',
     /* Chat › when its thread is archived (talk.mjs setSplit). */
     'set-chat-split': 'Archiver son fil', 'set-split-2000': 'Tous les 2 000 messages', 'set-split-5000': 'Tous les 5 000',
     'set-split-week': 'Chaque semaine', 'set-split-day': 'Chaque jour', 'set-split-never': 'Jamais',
