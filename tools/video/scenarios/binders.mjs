@@ -5,6 +5,7 @@
  * to type, what you see), the person asks for the change on screen, the words defined. */
 import { join } from 'node:path';
 import { tool } from '../stage.mjs';
+import { openingCard, endingCard } from '../tutorial.mjs';
 
 const CONV = 'my-assistant';
 const ASK = 'Make me a priorities list with my tasks for this week.';
@@ -20,16 +21,16 @@ const CARDS = [
 ];
 const ADDED = ['Call the accountant', 56, 95, 15];
 
-export default {
+const SC = {
     name: 'binders',
     title: 'Your lists, with your AI',
-    opening: 'Your lists, with your AI.',
     page: 'tutorials/binders.html',
     formats: ['desk'],
     tools: [tool('claude-code', 'Claude Code')],
     /* The page and the slides: what a reader learns. `steps` match `lines` one to one (the last line, the closing
        card, has none); `tests` prove it still works this way: changed, the tutorial is made again (stale.mjs). */
     tutorial: {
+        feature: 'lists',
         lead: 'A binder is a list of cards: tasks, clients, ideas. You keep it with your assistant: ask for one in the chat, it opens beside it.',
         needs: ['Clavarium installed.', 'A conversation with an assistant: you talk to it in its chat.'],
         steps: [
@@ -52,7 +53,12 @@ export default {
             'Move "Plan the team offsite" to done.',
             'Show my priorities as a board.',
         ],
-        next: [['How to use it', '../how-to-use-it.html'], ['Questions', '../faq.html'], ['Install', '../install.html']],
+        /* Named on the last card, the last slide and the page: the features a person who keeps lists meets next. */
+        related: [
+            { title: 'Chat with your AI from anywhere', href: 'parley.html', line: 'Where you ask for your lists: the chat, on any screen.' },
+            { title: 'Your mail and calendar, with your AI', href: 'mail-and-calendar.html', line: 'It reads, sorts and drafts. You approve what goes out.' },
+            { title: 'Work, home, club: kept apart', href: 'work-home-club.html', line: 'One assistant per life: its own machine, mail, files and keys.' },
+        ],
         tests: ['e2e/list-window.e2e.mjs', 'test/chatdock.test.mjs', 'test/kit-guard.test.mjs'],
     },
     lines: [
@@ -63,7 +69,7 @@ export default {
         'Top right: urgent and important. Do those first.',
         'Ask for a change. The list follows by itself.',
         'Find all your lists again under Binders.',
-        'Clavarium. Your lists, with your AI.',
+        'Interested in other features? Scan the code for more tutorials.',
     ],
     gaps: [0.4, 0.7, 0.7, 0.7, 0.7, 0.7, 0.7, 0.7],
 
@@ -92,10 +98,10 @@ export default {
         await box.waitFor({ timeout: 60_000 });
         await f.settled();
         await sleep(600);
-        /* Opens on its kind: one of many small tutorials, each said so from the first frame (18-12). */
-        await card('Your lists, with your AI', { sub: 'Tutorial' });
+        /* Opens on its kind: a tutorial of ONE feature, said from the first frame (18-12, the owner). */
+        await openingCard(card, SC);
         f.begin();
-        await sleep(2400);
+        await sleep(3400);
         await badge();
         await uncard();
         await cue(0);
@@ -148,10 +154,14 @@ export default {
         await spot(added, 2400).catch(() => {});
         await sleep(2500);
         await cue(6);
+        /* The pointer goes where the words are (Binders): never left over the matrix as a ring (poster, 18-12 review). */
+        await f.point(page.locator('#view-lists'), 300).catch(() => {});
         await spot(page.locator('#view-lists'), 2600).catch(() => {});
         await f.quiet();
         await cue(7);
-        await card('Your lists, with your AI.', { sub: 'clavarium.org' });
+        /* Ends on the others: related features named, a code to scan to the index of tutorials. */
+        await endingCard(card, SC);
     },
 };
+export default SC;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

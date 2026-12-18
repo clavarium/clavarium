@@ -276,3 +276,14 @@ video.explainer-video{border:0;border-radius:12px}
 .tuto code.say{display:block;width:fit-content;max-width:100%;margin:6px 0 2px;padding:8px 12px;border-radius:14px 14px 14px 4px;background:var(--f-bg,rgba(46,125,95,.12));border:1px solid var(--line);font:inherit;white-space:normal}
 .tuto .see{display:block;overflow-wrap:anywhere;color:var(--ink2,inherit);opacity:.8;font-size:.95em}
 .tuto .tuto-tries{list-style:none;padding:0;display:grid;gap:6px}
+/* A tutorial says what it is under its title (one feature of Clavarium), and ends on the others: the index of
+   tutorials (docs/tutorials/index.html), one entry per tutorial, its poster beside its words. */
+.tuto .tuto-one{margin:6px 0 0;color:var(--f);font-weight:600}
+.tuto .tuto-related{list-style:none;padding:0;display:grid;gap:10px}
+.tuto .tuto-related a{font-weight:600}
+.tuto .tuto-index{list-style:none;padding:0;margin:0;display:grid;gap:22px}
+.tuto .tuto-entry{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:18px;align-items:start}
+.tuto .tuto-entry h2{margin:0 0 4px}
+.tuto .tuto-entry p{margin:4px 0}
+.tuto .tuto-poster img{display:block;width:100%;height:auto;border:1px solid var(--line);border-radius:10px}
+@media (max-width:640px){.tuto .tuto-entry{grid-template-columns:1fr;gap:10px}}

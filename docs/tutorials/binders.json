@@ -1,8 +1,29 @@
 {
   "name": "binders",
   "made": "2026-12-18",
+  "title": "Your lists, with your AI",
+  "feature": "How to use one Clavarium feature: lists.",
+  "lead": "A binder is a list of cards: tasks, clients, ideas. You keep it with your assistant: ask for one in the chat, it opens beside it.",
+  "poster": "binders-desk-poster.png",
+  "related": [
+    {
+      "title": "Chat with your AI from anywhere",
+      "href": "parley.html",
+      "line": "Where you ask for your lists: the chat, on any screen."
+    },
+    {
+      "title": "Your mail and calendar, with your AI",
+      "href": "mail-and-calendar.html",
+      "line": "It reads, sorts and drafts. You approve what goes out."
+    },
+    {
+      "title": "Work, home, club: kept apart",
+      "href": "work-home-club.html",
+      "line": "One assistant per life: its own machine, mail, files and keys."
+    }
+  ],
   "from": {
-    "tools/video/scenarios/binders.mjs": "60bce2706b3f2630c96705920768f798f2ed50d57a807e2e81572c539f3a79bf",
+    "tools/video/scenarios/binders.mjs": "102e91bff6e677b4810d7bc66871aa860f9c5a50707f3ab50de2df9a4b19b025",
     "e2e/list-window.e2e.mjs": "ae3287b2aa9193a691df645e1405f50598e73d0eb61e60f9f30f93b6dd21bb62",
     "test/chatdock.test.mjs": "c39c540981589908d74c10b7782a1a8bb4b4ab628eba0ba1fb8535d7037b1b84",
     "test/kit-guard.test.mjs": "f3a687d2cd36869bb0280a1f548932a0cd2543cb5f7f6036e12fbfc6709de503"

@@ -8,7 +8,7 @@
  * Out, per scenario and format: <out>/<name>-<format>.mp4 (subtitles as a track, English, on by default;
  * --burn: drawn into the picture, for X), <name>.srt, <name>-<format>-poster.png. Default out: docs/shots. */
 import { readdirSync, mkdirSync, mkdtempSync, rmSync, writeFileSync, readFileSync, readdirSync as ls } from 'node:fs';
-import { writeTutorial, vttOf } from './tutorial.mjs';
+import { writeTutorial, writeIndex, vttOf, openingOf } from './tutorial.mjs';
 import { tmpdir } from 'node:os';
 import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -72,7 +72,7 @@ async function make(sc, { bench, bridge }) {
                 const setup = await b.person();
                 const ctx = { b, bridge, ...(await sc.seed(b, setup, { bridge })) };
                 await setup.page.close();
-                const f = await filmed(b, format, vids, { opening: sc.opening });
+                const f = await filmed(b, format, vids, { opening: sc.tutorial ? openingOf(sc) : sc.opening });
                 const cued = cueing(f, said, sc.gaps);
                 /* A second screen in the corner (a phone that scans a code, a device that is shared): filmed beside
                    the first from when it is opened, laid over it at assembly. */
@@ -136,7 +136,7 @@ async function make(sc, { bench, bridge }) {
                     ffmpeg(['-ss', at.toFixed(2), '-i', out, '-frames:v', '1', '-vf', 'scale=1280:-2', '-q:v', '4', jpg]);
                     return readFileSync(jpg);
                 });
-                console.log(`${sc.name}: tutorial ${writeTutorial(sc, shots, `${sc.name}-${format}.mp4`)}`);
+                console.log(`${sc.name}: tutorial ${await writeTutorial(sc, shots, `${sc.name}-${format}.mp4`)}`);
             }
         }
     } finally { rmSync(work, { recursive: true, force: true }); }
@@ -150,4 +150,6 @@ for (const name of asked.length ? asked : all) {
     const sc = (await import(pathToFileURL(join(HERE, 'scenarios', `${name}.mjs`)).href)).default;
     await make(sc, tools);
 }
+/* The index of tutorials, from their stamps: made again each time, so it never misses one. */
+console.log(`tutorials index: ${writeIndex()}`);
 process.exit(0);
