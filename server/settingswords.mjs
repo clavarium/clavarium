@@ -388,6 +388,7 @@ export const SETTINGS_WORDS_FR = {
     'set-mv-from': 'De', 'set-mv-to': 'À', 'set-mv-cc': 'Cc', 'set-mv-files': 'Pièces jointes', 'set-mv-empty': '(sans texte)',
     'set-mv-cut': 'Message long : son début seulement', 'set-mv-viewer': 'Ouvrir dans le lecteur',
     'set-pv-thread': 'Voir le fil', 'set-pv-fold': 'Replier',
+    'set-lc-v-list': 'Tableau', 'set-lc-v-columns': 'Kanban', 'set-lc-v-cards': 'Tuiles', 'set-lc-v-matrix': 'Matrice',
     'set-wn-title': 'Nouveautés', 'set-wn-new': 'Nouveau',
     'set-lc-cards': '{n} fiches', 'set-lc-card': '1 fiche', 'set-lc-none': 'Aucune fiche', 'set-lc-one': 'Fiche #{n} · {list}', 'set-lc-gone': 'Classeur introuvable',
     'set-mv-f-inbox': 'Boîte de réception', 'set-mv-f-sent': 'Envoyés', 'set-mv-f-drafts': 'Brouillons', 'set-mv-f-archive': 'Archives',
