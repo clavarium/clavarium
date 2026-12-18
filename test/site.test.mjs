@@ -68,8 +68,12 @@ test('the addresses of the former site lead to a page of this one', () => {
     }
 });
 
-test('every setup offered for download is one the import reads', async () => {
-    const { readSetup } = await import('../server/setup.mjs');
+/* The pre-push check of a site-only change runs this file in a bare copy, with no node_modules (18-12: main
+   refused for it): the server's modules then cannot load, and this one test says so instead of failing. */
+test('every setup offered for download is one the import reads', async (t) => {
+    let setup;
+    try { setup = await import('../server/setup.mjs'); } catch (e) { if (e?.code === 'ERR_MODULE_NOT_FOUND') return t.skip('no node_modules here'); throw e; }
+    const { readSetup } = setup;
     const { readTools } = await import('../server/tools.mjs');
     const tools = readTools(readFileSync(join(ROOT, '..', 'config', 'tools.json'), 'utf8'));
     const setups = FILES.filter((x) => x.endsWith('.clavarium.json'));
