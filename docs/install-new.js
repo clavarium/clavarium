@@ -43,11 +43,27 @@
     return mode() !== 'trial' && (k === 'pc' || k === 'vm' || (k === 'cloud' && pick('way') === 'script'));
   }
   function password() { return wantsPassword() ? $('mdp').value : ''; }
+  /* ITS STRENGTH (18-12, the owner: "based on entropy"): zxcvbn (Dropbox, MIT) estimates how many guesses would
+     find it -- words, names, dates, keyboard rows and l33t spellings counted for what they are -- and here, its
+     own words too (the address, the e-mail). Score 4, ten billion guesses or more, is asked: the hash in the
+     script could be tried offline. In the page, nothing sent. Not loaded yet (a moment): no score, no refusal
+     by it; the download waits for it (withPassword). */
+  var STRONG = 4;
+  var SAYS = ['very weak', 'weak', 'fair', 'good', 'strong'];
+  function strength(pw, s) {
+    if (!pw || typeof window.zxcvbn !== 'function') return null;
+    var own = [s && s.domain, 'clavarium'].concat((s && s.operators) || []).filter(Boolean);
+    var r = window.zxcvbn(pw.slice(0, 100), own);
+    var why = (r.feedback && (r.feedback.warning || (r.feedback.suggestions || [])[0])) || '';
+    return { score: r.score, why: why.replace(/\.$/, '').toLowerCase() };
+  }
   async function withPassword(s) {
     var pw = password();
     if (!pw) return s;
     var b = window.dcodeIO && window.dcodeIO.bcrypt;
     if (!b) throw new Error('the password could not be scrambled here (reload the page)');
+    var f = strength(pw, s);
+    if (!f || f.score < STRONG) throw new Error('the strength of the password could not be checked here (reload the page)');
     var hash = await new Promise(function (ok, no) { b.hash(pw, 12, function (e, h) { if (e) no(e); else ok(h); }); });
     if (!/^\$2[aby]\$12\$[./A-Za-z0-9]{53}$/.test(hash)) throw new Error('the password could not be scrambled here');
     s.password_hash = hash;
@@ -88,7 +104,8 @@
       if (!RX.host.test(s.relay)) return [m === 'join' ? 'Main Clavarium: for example main.example.org' : 'Relay: a name like relay.example.net, or an IPv4 address.', f];
     }
     var pw = password();
-    if (pw && pw.length < 10) return ['Admin password: 10 characters or more, or leave it empty.', 'mdp'];
+    var f = strength(pw, s);
+    if (f && f.score < STRONG) return ['Choose a stronger admin password, or leave it empty.', 'mdp'];
     if (pw && new TextEncoder().encode(pw).length > 72) return ['Admin password: 72 characters at most.', 'mdp'];
     if (s.relay_user !== undefined && !RX.user.test(s.relay_user)) return ['Relay SSH account: a user name like root or ubuntu.', 'compte'];
     if (s.timezone !== undefined && !RX.tz.test(s.timezone)) return ['Time zone: for example Europe/Paris.', 'fuseau'];
@@ -151,9 +168,17 @@
     $('pwrow').hidden = !wantsPassword();
     $('mdp').type = $('mdpvoir').checked ? 'text' : 'password';
     var s = settings(), p = problem(s), e = p ? p[0] : '';
+    var pf = strength(password(), s);
+    $('mdpforce').hidden = !pf;
+    if (pf) { $('mdpbar').value = Math.max(pf.score, 0.4); $('mdpdit').textContent = SAYS[pf.score]; }
+    $('mdpwhy').hidden = !(pf && pf.score < STRONG);
+    $('mdpwhy').textContent = pf && pf.score < STRONG ? (pf.why ? pf.why.charAt(0).toUpperCase() + pf.why.slice(1) + '. ' : '') + 'A few unusual words make it strong.' : '';
     $$('#f [aria-invalid]').forEach(function (el) { el.removeAttribute('aria-invalid'); el.removeAttribute('aria-describedby'); });
     if (p && touched) { $(p[1]).setAttribute('aria-invalid', 'true'); $(p[1]).setAttribute('aria-describedby', 'err'); }
-    $('err').hidden = !(e && touched); $('err').textContent = touched ? e : '';
+    /* The password's own reason is under its field (18-12 review): not said twice. */
+    var near = p && p[1] === 'mdp';
+    $('mdp').setAttribute('aria-describedby', 'mdpdit mdpwhy');
+    $('err').hidden = !(e && touched) || near; $('err').textContent = touched && !near ? e : '';
     $('json').textContent = JSON.stringify(password() ? Object.assign({}, s, { password_hash: '(scrambled when you download)' }) : s, null, 2);
     $('dl').setAttribute('aria-disabled', String(!!e || busy));
     $('cmd').textContent = e ? '' : command(s);

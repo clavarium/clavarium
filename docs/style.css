@@ -265,3 +265,6 @@ video.explainer-video{display:block;width:100%;aspect-ratio:16/9;border:1px soli
 video.explainer-video{border:0;border-radius:12px}
 @media (max-width:520px){.explainer-play{border-width:6px;border-radius:16px}video.explainer-video{border-radius:10px}}
 .explainer{margin-bottom:clamp(40px,7vw,72px)}
+/* An experimental page (18-12): a banner on top, also for pages made by a tool (docs/tutorials). */
+.exp-banner{background:var(--u-bg);color:var(--u);border:1px dashed var(--u);border-radius:8px;padding:6px 12px;font-size:.85rem;font-weight:600;text-align:center}
+.exp-banner a{color:inherit}

@@ -275,6 +275,8 @@ footer button.careful { border-style: dashed; color: var(--ink2); }
 #viewer-card > .row:first-child > button { flex: none; }
 #viewer a.button { display: inline-flex; align-items: center; min-height: 40px; padding: 0 14px; border-radius: 8px; background: transparent; border: 1px solid var(--brass); color: var(--brass-ink); font-weight: 600; text-decoration: none; }
 #viewer button { min-height: 40px; }
+/* Not the points of a list's matrix (a list opened beside the chat): their size is their charge, a round point (18-12: oval). */
+#viewer .binder-dot { min-height: 0; }
 #viewer p { margin: 0; }
 #preview-body { overflow: auto; flex: 1; min-height: 0; }
 #preview-body .preview-media { display: block; width: 100%; max-width: 720px; margin: 16px auto; }

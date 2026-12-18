@@ -1,0 +1,23 @@
+1
+00:00:04,169 --> 00:00:06,315
+Ask your assistant for a list.
+
+2
+00:00:08,119 --> 00:00:12,768
+It answers with a card: the list, and how many cards it holds.
+
+3
+00:00:13,217 --> 00:00:17,536
+One tap opens it beside the chat, in the Eisenhower matrix.
+
+4
+00:00:17,887 --> 00:00:21,804
+Urgent and important at the top right: do it first.
+
+5
+00:00:22,254 --> 00:00:26,104
+Ask for a change. The list follows by itself.
+
+6
+00:00:27,729 --> 00:00:30,758
+Clavarium. Your lists, with your AI.

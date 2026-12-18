@@ -198,6 +198,12 @@ export const EVENT_LEVELS = Object.freeze({
     'tether-notice': 'news',
 });
 const TONES = ['warn', 'bad'];
+/* The last message as one plain line, for the list of conversations (18-12: "[Priorities](list:…)" showed raw): a
+   link reads as its words, the marks of bold and code go; 90 characters. */
+export const plainLine = (text) => String(text)
+    .replace(/!?\[([^\]\n]*)\]\([^)\s]*\)/g, '$1')
+    .replace(/\*\*|__|`/g, '')
+    .replace(/\s+/g, ' ').trim().slice(0, 90);
 /* Bounds of a line: its text, its group (topic), what the grouped line says of it (brief), its buttons. */
 const EVENT_TEXT_MAX = 500;
 const TOPIC_MAX = 40;
@@ -466,7 +472,7 @@ export class Talk {
             const asks = open.some((q) => !person.some((p) => p.at >= q.at && !(p.answers && p.answers !== q.id)));
             const needs = asks || (now.status?.state === 'waiting' && String(now.status.at ?? '') > personAt);
             /* What it says it does (status, doing) is not given: it lifted idle conversations in Recent (18-12). */
-            return { waiting: now.waiting, state: now.status?.state ?? null, needs, ...(last ? { lastAt: last.at, lastFrom: last.from === 'person' ? 'person' : 'agent', lastText: String(last.short || last.text || '').replace(/\s+/g, ' ').trim().slice(0, 90) } : {}) };
+            return { waiting: now.waiting, state: now.status?.state ?? null, needs, ...(last ? { lastAt: last.at, lastFrom: last.from === 'person' ? 'person' : 'agent', lastText: plainLine(last.short || last.text || '') } : {}) };
         } catch { return { waiting: 0, state: null }; }
     }
 

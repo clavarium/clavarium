@@ -1,0 +1,2 @@
+zxcvbn 4.4.2 (Dropbox, MIT: LICENSE.txt), dist/zxcvbn.js from npm, with 4 entries taken out of its word lists
+(18-12): names our leak guard refuses in this repository. Its strength estimates are otherwise unchanged.

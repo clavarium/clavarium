@@ -11,3 +11,5 @@ owner's relatives (an elderly parent uses it every day while his son runs it).
 - Never sees the key screens. A terminal: advice in plain words and a big "Reprendre la main"; the default
   level is Propose.
 - A first setup (Slack…): told it is done once, that it is normal, how long it takes, where to find what is asked.
+
+**What I need before I judge:** the screenshots of what changed, on each screen it reaches (desktop, tablet, phone), light and dark, each state shown (empty, filled, error). Without them I do not judge: I answer "NO SCREENSHOTS: I cannot review" and list the ones I miss. A description of the screen is not a screenshot.

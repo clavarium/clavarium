@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Store } from '../server/store.mjs';
-import { Talk, SYSTEM_MAX, EVENT_LEVELS, TYPING_QUIET_MS, RETRY_MS, REREAD_AFTER_MS, SETTLED_MS, READY_MAX_MS, typeCommand, TYPED_AT, RENUDGE_MS, enterCommand, ENTER_AFTER_MS, TYPED_KNOWN_MS, HEALTH_KNOWN_MS } from '../server/talk.mjs';
+import { Talk, plainLine, SYSTEM_MAX, EVENT_LEVELS, TYPING_QUIET_MS, RETRY_MS, REREAD_AFTER_MS, SETTLED_MS, READY_MAX_MS, typeCommand, TYPED_AT, RENUDGE_MS, enterCommand, ENTER_AFTER_MS, TYPED_KNOWN_MS, HEALTH_KNOWN_MS } from '../server/talk.mjs';
 import { Readable } from 'node:stream';
 import { WAKE, REREAD, URGENT } from 'clavarium-parley/host';
 import { packageFile } from '../server/parley.mjs';
@@ -840,4 +840,10 @@ test('after a restart with nothing written since, its docket is told once the to
     await new Promise((r) => setTimeout(r, 200));
     assert.equal(posted.length, 1, 'once');
     assert.deepEqual(b.typed, [], 'nothing typed: its docket tells it when it is free');
+});
+
+test('the last message in the list of conversations reads plain: a link as its words, no marks', () => {
+    assert.equal(plainLine('Here they are:\n\n[Priorities](list:abc123)'), 'Here they are: Priorities');
+    assert.equal(plainLine('**Done**: see `notes.md` and [the card](list:l1/4).'), 'Done: see notes.md and the card.');
+    assert.equal(plainLine('x'.repeat(120)).length, 90);
 });

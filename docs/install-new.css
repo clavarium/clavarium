@@ -1,6 +1,6 @@
 /* Experimental install page (install-new.html). */
 .form{display:grid;gap:14px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px}
-.form label{display:grid;gap:4px;font-weight:650;font-size:.95rem;min-width:0}
+.form label{display:grid;gap:4px;align-content:end;font-weight:650;font-size:.95rem;min-width:0}
 .form small{font-weight:400;color:var(--mute);font-size:.82rem}
 .form input,.form textarea,.form select{font:16px var(--sans);color:var(--ink);background:var(--bg);border:1.5px solid var(--mute);border-radius:8px;padding:9px 10px;width:100%;min-width:0}
 .form input:focus,.form textarea:focus,.form select:focus{border-color:var(--f)}
@@ -29,7 +29,8 @@ main summary{padding:11px 0;min-height:44px;box-sizing:border-box}
 .btn{cursor:pointer;font:650 1rem var(--sans);background:none}
 .btn.p{background:var(--f);color:var(--on)}
 .btn.big{padding:14px 20px;font-size:1.05rem;justify-self:start}
-.btn:disabled,.btn[aria-disabled="true"]{opacity:.5;cursor:default}
+/* Disabled: plainly so, and still readable (18-12 review: a faded green read half-enabled, 2:1). */
+.btn:disabled,.btn[aria-disabled="true"]{background:var(--bg);color:var(--mute);border:1.5px dashed var(--mute);cursor:not-allowed}
 .prog .bar{height:10px;background:var(--line);border-radius:99px;overflow:hidden}
 .prog .bar i{display:block;height:100%;width:0;background:var(--f);transition:width .2s}
 .done{background:var(--f-bg);border-radius:8px;padding:10px 12px;display:grid;gap:4px}
@@ -55,10 +56,24 @@ main summary{padding:11px 0;min-height:44px;box-sizing:border-box}
 .needs{color:var(--mute);font-size:.92rem;margin:10px 0 0}
 @media (max-width:560px){.cases{grid-template-columns:1fr 1fr}.case{padding:10px}}
 h2 .n{display:inline-grid;place-items:center;width:30px;height:30px;border-radius:50%;background:var(--f);color:var(--on);font-size:1rem;margin-right:8px;vertical-align:2px}
-.exp-banner{background:var(--u-bg);color:var(--u);border:1px dashed var(--u);border-radius:8px;padding:6px 12px;font-size:.85rem;font-weight:600;text-align:center}
-.exp-banner a{color:inherit}
 .case.off{opacity:1;cursor:default;color:var(--mute);border-style:dashed}
 .tight .modes{margin-top:18px}
 .tight .modes legend{font-size:1.3rem;font-weight:700;margin-bottom:14px}
 .form label.check{display:flex;align-items:center;gap:8px;font-weight:500;align-self:end;justify-self:start;padding-bottom:10px}
 .form label.check input{width:auto;margin:0}
+/* The strength of the chosen password (18-12): a bar and one short word, under the field. */
+.form .force{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.form .force meter{flex:1;min-width:0;height:10px}
+.form .force small{color:var(--mute,inherit);font-weight:600;min-width:5.5em;text-align:right}
+/* Who can sign in (18-12, the owner: it did not look like the field beside it): one line like the others, growing
+   when several addresses are typed; no resize handle. */
+.form textarea#ops{resize:none;overflow:hidden;line-height:normal;field-sizing:content;min-height:0}
+/* The password, its bar and "Show password" in one column (18-12 review: the checkbox stood alone, far from its field); the checkbox row a fingertip high. */
+.form .pwcol{display:grid;gap:2px;min-width:0}
+.form .pwcol label.check{min-height:44px;align-items:center;padding-bottom:0}
+/* The reason a password is weak, right under its bar; the download a step below its choice cards; a checkbox drawn at a readable size (18-12, 2nd review). */
+.form .why{color:var(--u,inherit);font-weight:600}
+.way [data-way="script"] > .btn{margin-top:14px}
+.form label.check input{width:20px;height:20px}
+.way [data-way="script"] > .btn{margin-bottom:10px}
+#cmdwait{font-weight:600;margin:0 0 10px}

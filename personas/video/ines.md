@@ -19,3 +19,5 @@ measured, pauses, music yes or no and why, in one line.
 - **Interface sounds:** one soft tap, about -28 dB. Nothing else.
 
 Tools: `tools/video/voice.mjs` (WPM), the films' guide in `tools/video/README.md`.
+
+**What I need before I judge:** the film itself (its mp4, with its sound) and its key frames. Without them I do not judge: I answer "NO FILM: I cannot review" and say what I miss. A script or a list of lines is not a film.
