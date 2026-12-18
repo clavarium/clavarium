@@ -75,18 +75,28 @@
   }
 
   function q(x) { return /^[A-Za-z0-9._@\/:+-]+$/.test(x) ? x : "'" + x.replace(/'/g, "'\\''") + "'"; }
-  /* install.sh's own options: --local to try; else --domain and --operator, and --relay when a
-     relay passes visitors in (without one, this machine answers on ports 80 and 443 itself). */
+  /* WHAT clavarium.org/install.sh TAKES (docs/install.sh, the script people run; checked 18-12 against it, not
+     against deploy/install.sh): --local to try; --channel; and to go online in the same command --domain, --admin,
+     with --relay (a relay passes visitors in) or --direct (this server answers on 80 and 443 itself). Those last go
+     to `clavarium online`, which reads its questions from the keyboard. */
+  function online(s) {
+    var a = ['--domain', q(s.domain), '--admin', q(s.operators[0])];
+    if (s.relay) a.push('--relay', q(s.relay)); else if (pick('case') === 'cloud') a.push('--direct');
+    return a;
+  }
   function args(s) {
-    var a = s.domain ? ['--domain', q(s.domain), '--operator', q(s.operators[0])] : ['--local'];
-    if (s.relay) a.push('--relay', q(s.relay));
+    var a = s.domain ? online(s) : ['--local'];
     if (s.channel !== 'latest') a.push('--channel', s.channel);
     return a.join(' ');
   }
   function command(s) { return 'curl -fsSL https://clavarium.org/install.sh | sudo bash -s -- ' + args(s); }
-  /* The post-install script: run once as root at the server's first start (cloud-init user data). */
+  /* The post-install script: run once as root at the server's first start (cloud-init user data). No keyboard
+     there: it installs (this machine only), then goes online by `clavarium online --port` itself, the chosen
+     password's hash with it. Online fails (the domain does not point here yet): it says so in its log, and the
+     same line run by hand later finishes it. */
   function script(s) {
-    return ['#!/bin/bash',
+    var install = 'curl -fsSL https://clavarium.org/install.sh | bash -s --' + (s.channel !== 'latest' ? ' --channel ' + s.channel : '');
+    var lines = ['#!/bin/bash',
       '# Clavarium setup, made by clavarium.org/install-new.html. Runs once, as root,',
       '# at the server\'s first start. What it did: /var/log/clavarium-setup.log',
       'set -euo pipefail',
@@ -94,8 +104,14 @@
       'echo "clavarium-setup: start $(date -u +%FT%TZ)"',
       '# The network first: up to 10 minutes.',
       'for i in $(seq 1 60); do curl -fsSI https://clavarium.org/ >/dev/null && break; sleep 10; done',
-      'curl -fsSL https://clavarium.org/install.sh | bash -s -- ' + args(s),
-      'echo "clavarium-setup: done $(date -u +%FT%TZ)"', ''].join('\n');
+      install + ' < /dev/null'];
+    if (s.domain) {
+      var on = ['/usr/local/bin/clavarium', 'online', '--port', '--domain', q(s.domain), '--admin', q(s.operators[0]), '--yes'];
+      if (s.password_hash) on.push('--password-hash', q(s.password_hash));
+      lines.push('# Online: HTTPS on ports 80 and 443 of this server, its administrator.', on.join(' ') + ' < /dev/null');
+    }
+    lines.push('echo "clavarium-setup: done $(date -u +%FT%TZ)"', '');
+    return lines.join('\n');
   }
 
   function slug(s) { return (s.name || 'clavarium').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'clavarium'; }
