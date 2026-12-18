@@ -4309,7 +4309,7 @@
             },
             /* A mail it cites ([Subject](mail:TARGET/ID), Parley's schemes), what a request answers, the mail that came back:
                a chip that opens the mail viewer, read when tapped, by whoever may read that mailbox (else the viewer says so). */
-            schemes: { mail: { icon: 'mail', open: (ref, label) => { void openMailRef(ref, { label, of: name }); } } },
+            schemes: { mail: { icon: 'mail', open: (ref, label) => { void openMailRef(ref, { label, of: name }); } }, list: { icon: 'file-spreadsheet', open: (ref, label) => { void openListWindow(ref, label); } } },
             /* A reaction to one of its messages: wherever the chat may be written in. */
             ...(!MEMBER_PAGE ? { react: (to, reaction) => post(talkPath(name, '/react'), { to, reaction }) } : {}),
             /* A message pinned at the top of the chat (5 at most, either side): wherever the chat may be written in. */
@@ -13160,6 +13160,10 @@
         const said = window.clavariumDock.lastReply($('simple-thread'));
         $('viewer-last-text').textContent = said;
         $('viewer-last-text').title = said;
+        /* Its line ends before the chat's own buttons on its first band (its settings, its lists...): never under them. */
+        const kids = [...($('simple-thread').querySelector(':scope > .parley-top')?.children ?? [])].filter((k) => k.offsetWidth);
+        const left = Math.min(...kids.map((k) => k.getBoundingClientRect().left));
+        if (Number.isFinite(left)) $('viewer-last').style.right = `${Math.max(12, Math.round($('viewer-chat').getBoundingClientRect().right - left + 8))}px`;
     };
     const foldChat = (open) => {
         $('viewer-chat').toggleAttribute('data-open', open);
@@ -13189,6 +13193,63 @@
         chatSeen = new MutationObserver(() => { if (!chatLastAsked) chatLastAsked = requestAnimationFrame(paintChatLast); });
         chatSeen.observe($('simple-thread'), { childList: true, subtree: true, characterData: true });
     }
+    /* A LIST OFFERED IN THE CHAT, AS A CARD (18-12, the owner chose it among three): Parley's chip of a list
+       (data-ref list:ID or list:ID/N) dressed as a file is -- its badge, its name, how many cards (or which card),
+       an arrow -- on a line of its own. What the lists hold is read once in a while, not per message. */
+    const listsKnown = { at: 0, by: new Map(), asked: null };
+    function listsKnownNow() {
+        if (Date.now() - listsKnown.at < 30_000) return Promise.resolve(listsKnown.by);
+        listsKnown.asked ??= binderCall('lists', {}).then((r) => {
+            if (r?.ok && Array.isArray(r.data)) { listsKnown.by = new Map(r.data.map((l) => [l.id, l])); listsKnown.at = Date.now(); }
+            listsKnown.asked = null; return listsKnown.by;
+        });
+        return listsKnown.asked;
+    }
+    function dressListChips(root) {
+        const chips = [...(root?.querySelectorAll?.('.parley-refchip[data-scheme="list"]:not([data-dressed])') ?? [])];
+        if (!chips.length) return;
+        for (const b of chips) {
+            b.dataset.dressed = '';
+            const badge = document.createElement('span'); badge.className = 'list-mark';
+            /* The Binders tab's own sign: the same thing, the same picture. */
+            b.querySelector('.parley-sign')?.remove();
+            badge.innerHTML = '<svg class="parley-sign" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m3 17 2 2 4-4"/><path d="m3 7 2 2 4-4"/><path d="M13 6h8"/><path d="M13 12h8"/><path d="M13 18h8"/></svg>';
+            b.prepend(badge);
+            const sub = document.createElement('small'); sub.className = 'list-sub';
+            b.querySelector('.parley-refchip-text')?.after(sub);
+            b.insertAdjacentHTML('beforeend', '<svg class="list-go" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>');
+        }
+        void listsKnownNow().then((by) => {
+            for (const b of chips) {
+                const m = /^list:([^/]+)(?:\/(\d+))?$/.exec(b.dataset.ref ?? ''); const l = m ? by.get(m[1]) : null;
+                const sub = b.querySelector('.list-sub'); if (!sub) continue;
+                sub.textContent = !l ? uiSaid('set-lc-gone', 'List not found') : m[2] ? uiSaid('set-lc-one', 'Card #{n} · {list}', { n: m[2], list: l.title })
+                    : l.count === 1 ? uiSaid('set-lc-card', '1 card') : l.count ? uiSaid('set-lc-cards', '{n} cards', { n: l.count }) : uiSaid('set-lc-none', 'No card');
+                b.setAttribute('aria-label', `${b.title} — ${sub.textContent}`);
+            }
+        });
+    }
+    new MutationObserver(() => dressListChips($('simple-thread'))).observe($('simple-thread'), { childList: true, subtree: true });
+    /* A LIST IN THE WINDOW (18-12, the owner): a list its AI offers in the chat ([Lots](list:lots-2), one card:
+       list:lots-2/607) opens there alone, as a file does -- that one binder, on that card, its chat beside it. */
+    let listWin = null;
+    async function openListWindow(ref, label = '') {
+        const m = /^(?:list:)?([A-Za-z0-9][A-Za-z0-9_.-]{0,80})(?:\/(\d{1,9}))?$/.exec(String(ref ?? '').trim());
+        if (!m) return;
+        const [, id, card] = m;
+        closePreview();
+        $('preview-name').textContent = label || id;
+        for (const b of ['preview-download', 'preview-where', 'preview-edit']) $(b).hidden = true;
+        offerCopy(null);
+        nav.over('viewer', () => { if (!$('viewer').hidden) closePreview(); return undefined; });
+        $('viewer').dataset.list = id;
+        $('viewer').hidden = false;
+        dockChat(window.clavariumDock.wanted({ chatOn: Boolean(thread) && threadOf === current && !$('simple-thread').hidden, elsewhere: listsShown || panelShown }));
+        const holder = document.createElement('div'); holder.className = 'binder-holder';
+        $('preview-body').replaceChildren(holder);
+        const view = await mountBinder(holder, (l) => l.id === id, { of: () => current, place: card ? { list: id, page: 'card', card } : { list: id }, still: () => holder.isConnected });
+        if (holder.isConnected) listWin = view; else view?.destroy?.();
+    }
     /* The file is shown in a WINDOW over the screen, wherever it was asked
        from: closing it leaves the terminal, or the list, as it was. */
     function closePreview() {
@@ -13200,6 +13261,7 @@
         stopZoom();
         delete $('viewer').dataset.editing;
         $('viewer-card').querySelector('.edit-mode')?.remove();
+        listWin?.destroy?.(); listWin = null; delete $('viewer').dataset.list;
         $('preview-body').replaceChildren();
         $('preview-edit').hidden = true; $('preview-download').hidden = false;
         $('viewer').classList.remove('viewer-sheet');

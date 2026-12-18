@@ -22,8 +22,14 @@ class Node {
     appendChild(n) { n.remove(); n.parentNode = this; this.children.push(n); return n; }
     insertBefore(n, ref) { if (!ref) return this.appendChild(n); n.remove(); n.parentNode = this; this.children.splice(this.children.indexOf(ref), 0, n); return n; }
     contains(n) { for (let x = n; x; x = x.parentNode) if (x === this) return true; return false; }
-    /* Only the selectors chatdock.js asks: a list of classes, and `button`. */
-    matches(sel) { return sel.split(',').map((s) => s.trim()).some((s) => (s.startsWith('.') ? this.cls.includes(s.slice(1)) : this.name === s)); }
+    /* Only the selectors chatdock.js asks: a list of classes, and `button:not(.a-class)`. */
+    matches(sel) {
+        return sel.split(',').map((s) => s.trim()).some((s) => {
+            if (s.startsWith('.')) return this.cls.includes(s.slice(1));
+            const not = /^(\w+):not\(\.([\w-]+)\)$/.exec(s);
+            return not ? this.name === not[1] && !this.cls.includes(not[2]) : this.name === s;
+        });
+    }
     querySelectorAll(sel) {
         const m = /^\.([\w-]+)\[data-from="(\w+)"\]$/.exec(sel); const out = [];
         const walk = (n) => { for (const c of n.children) { if (c.cls.includes(m[1]) && c.attrs['data-from'] === m[2]) out.push(c); walk(c); } };
@@ -87,6 +93,13 @@ test('the last words of its AI, on one line: its name, time and buttons left out
     assert.equal(lastReply(long, 20), `${'x'.repeat(19)}…`);
     assert.equal(lastReply(el('div')), '', 'none yet');
     assert.equal(lastReply(null), '');
+});
+
+test('a chip it cites (a list, a mail) is read by its name in the last words; its other buttons are not (18-12)', () => {
+    const root = el('div', {}, el('div', { cls: 'parley-said', attrs: { 'data-from': 'agent' } },
+        el('div', { cls: 'parley-md' }, el('p', { text: 'Here: ' }, el('button', { cls: 'parley-refchip', text: 'Lots' }), el('span', { text: ', or ' }), el('button', { cls: 'parley-refchip', text: 'Priorities' }), el('span', { text: '.' }))),
+        el('button', { cls: 'parley-react-open', text: 'React' })));
+    assert.equal(lastReply(root), 'Here: Lots, or Priorities.');
 });
 
 test('which files take the chat with them: its chat on, from its conversation, not a mail sheet nor a room\'s file', () => {
