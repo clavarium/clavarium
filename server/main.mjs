@@ -139,6 +139,8 @@ export const FILES = {
     '/seen.js': ['web/seen.js', 'text/javascript; charset=utf-8'],
     /* The chat beside a file shown (the same chat, moved): app.js preview. */
     '/chatdock.js': ['web/chatdock.js', 'text/javascript; charset=utf-8'],
+    /* A file shown as text: its language, by its name or its #! line (app.js preview colours it). */
+    '/code-lang.js': ['web/code-lang.js', 'text/javascript; charset=utf-8'],
     /* What changed, version by version (Settings, Updates: the dot on the version; app.js lookNews). */
     '/whats-new.json': ['web/whats-new.json', 'application/json; charset=utf-8'],
     /* The desk, the home page (desktop.mjs keeps its places). */
@@ -180,8 +182,8 @@ export const FILES = {
     '/vendor/mammoth.js': [packageFile('mammoth', 'mammoth.browser.min.js'), 'text/javascript; charset=utf-8'],
     /* Drawings in the chat (```mermaid), at the version package.json fixes: asked for only when one is shown. */
     '/vendor/mermaid.js': [packageFile('mermaid', 'dist/mermaid.min.js'), 'text/javascript; charset=utf-8'],
-    /* Code coloured in the chat: Prism and the languages it is given, one file; asked for only when code is shown. */
-    '/vendor/prism.js': [['web/prism-manual.js', ...['core', 'clike', 'markup', 'css', 'javascript', 'typescript', 'json', 'python', 'bash', 'markup-templating', 'php', 'sql', 'yaml', 'diff', 'markdown', 'ini', 'apacheconf']
+    /* Code coloured in the chat and in a file shown as text: Prism and the languages it is given, one file; asked for only when code is shown. */
+    '/vendor/prism.js': [['web/prism-manual.js', ...['core', 'clike', 'markup', 'css', 'javascript', 'typescript', 'json', 'python', 'bash', 'markup-templating', 'php', 'sql', 'yaml', 'diff', 'markdown', 'ini', 'apacheconf', 'toml', 'c', 'cpp', 'go', 'rust', 'java', 'ruby']
         .map((l) => packageFile('prismjs', `components/prism-${l}.min.js`))], 'text/javascript; charset=utf-8'],
 };
 /* Formulas in the chat are drawn by Parley with its own copy of KaTeX, loaded on the first formula

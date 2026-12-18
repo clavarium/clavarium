@@ -2,10 +2,12 @@
   {
     "version": "0.3.2-beta.22",
     "fr": [
-      "Dans un fichier ouvert, « Infos du fichier » : taille, type et dates ; ses empreintes SHA-256, SHA-1 et MD5 sur demande, à copier d'un tap."
+      "Dans un fichier ouvert, « Infos du fichier » : taille, type et dates ; ses empreintes SHA-256, SHA-1 et MD5 sur demande, à copier d'un tap.",
+      "Un script, un JSON ou un Markdown montré en texte s'affiche en couleurs, selon son langage."
     ],
     "en": [
-      "In an open file, “File info”: size, type and dates; its SHA-256, SHA-1 and MD5 checksums on request, copied in a tap."
+      "In an open file, “File info”: size, type and dates; its SHA-256, SHA-1 and MD5 checksums on request, copied in a tap.",
+      "A script, a JSON or a Markdown file shown as text is now coloured by its language."
     ]
   },
   {

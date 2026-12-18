@@ -294,6 +294,21 @@ footer button.careful { border-style: dashed; color: var(--ink2); }
 #preview-body .preview-video { max-height: 100%; background: #000; border-radius: 6px; }
 #preview-body img, #preview-body canvas { display: block; max-width: 100%; height: auto; margin: 0 auto 10px; background: #fff; border-radius: 4px; }
 #preview-body pre { white-space: pre-wrap; overflow-wrap: anywhere; font: .8125rem/1.45 ui-monospace, Menlo, Consolas, monospace; color: var(--ink); margin: 0; }
+/* A file shown as text, coloured by its language (18-12, app.js colourFile): the chat's code palette (parley-ui.css
+   --parley-tok-*, the same values, test/code-lang.test.mjs checks), each readable on this window in its theme (AA). */
+#preview-body pre.source {
+  --parley-tok-comment: #8b949e; --parley-tok-keyword: #ff7ac6; --parley-tok-string: #a5e3a1; --parley-tok-number: #ffb86b; --parley-tok-function: #d2a8ff; --parley-tok-tag: #79b8ff; --parley-tok-attr: #ffb86b; --parley-tok-deleted: #ff8a80; --parley-tok-inserted: #a5e3a1;
+}
+/* Code keeps its lines (a wrapped line would break its indentation): it scrolls sideways instead; a shebang reads as the comment it is. */
+#preview-body pre.source[data-lang] { white-space: pre; overflow-wrap: normal; overflow-x: auto; max-width: 100%; padding-bottom: 6px; scrollbar-width: thin; scrollbar-color: var(--line) transparent;
+  /* A line going on past the edge is shown by a shade at the right edge, gone once scrolled to its end (or when all fits). */
+  background: linear-gradient(to left, var(--panel), var(--panel)) right center / 20px 100% no-repeat local,
+    linear-gradient(to left, color-mix(in srgb, var(--ink) 22%, transparent), transparent) right center / 14px 100% no-repeat scroll; }
+#preview-body pre.source[data-lang]:focus-visible { outline: 2px solid var(--brass); outline-offset: 2px; }
+#preview-body pre.source .parley-tok-shebang { color: var(--parley-tok-comment); font-style: italic; }
+:root[data-theme="light"] #preview-body pre.source {
+  --parley-tok-comment: #6a737d; --parley-tok-keyword: #a1267d; --parley-tok-string: #116329; --parley-tok-number: #8a4b00; --parley-tok-function: #5a32a3; --parley-tok-tag: #0b5cad; --parley-tok-attr: #8a4b00; --parley-tok-deleted: #b3261e; --parley-tok-inserted: #116329;
+}
 
 
 /* A word said for a moment (text copied). */

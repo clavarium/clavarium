@@ -4440,7 +4440,8 @@
         return run;
     }
     const LANGS = { js: 'javascript', javascript: 'javascript', mjs: 'javascript', jsx: 'javascript', ts: 'typescript', typescript: 'typescript', tsx: 'typescript', json: 'json', python: 'python', py: 'python', bash: 'bash', sh: 'bash', shell: 'bash', zsh: 'bash', console: 'bash',
-        php: 'php', sql: 'sql', html: 'markup', xml: 'markup', svg: 'markup', markup: 'markup', css: 'css', yaml: 'yaml', yml: 'yaml', diff: 'diff', patch: 'diff', markdown: 'markdown', md: 'markdown', ini: 'ini', conf: 'apacheconf', apache: 'apacheconf', apacheconf: 'apacheconf', htaccess: 'apacheconf' };
+        php: 'php', sql: 'sql', html: 'markup', xml: 'markup', svg: 'markup', markup: 'markup', css: 'css', yaml: 'yaml', yml: 'yaml', diff: 'diff', patch: 'diff', markdown: 'markdown', md: 'markdown', ini: 'ini', conf: 'apacheconf', apache: 'apacheconf', apacheconf: 'apacheconf', htaccess: 'apacheconf',
+        toml: 'toml', c: 'c', cpp: 'cpp', 'c++': 'cpp', go: 'go', golang: 'go', rust: 'rust', rs: 'rust', java: 'java', ruby: 'ruby', rb: 'ruby' };
     async function colourCode(code, lang) {
         const known = LANGS[String(lang).toLowerCase()];
         if (!known) return null;
@@ -13186,6 +13187,36 @@
         return scriptsLoaded.get(url);
     };
     const TEXTS = ['txt', 'md', 'markdown', 'csv', 'tsv', 'json', 'log', 'yaml', 'yml', 'toml', 'ini', 'xml', 'html', 'css', 'js', 'mjs', 'ts', 'py', 'sh', 'sql', 'c', 'h', 'go', 'rs', 'java', 'rb', 'php', 'tex', 'eml'];
+    /* Shown as text too: the other kinds a person writes (as `editable` takes them), and a file with no extension that is text (no NUL near its start). */
+    const MORE_TEXTS = ['conf', 'cfg', 'env', 'cjs', 'tsx', 'jsx', 'vue', 'kt', 'swift', 'lua', 'pl', 'r', 'srt', 'vtt', 'cpp', 'cc', 'hpp', 'bash', 'zsh', 'diff', 'patch', 'jsonc', 'bashrc', 'zshrc', 'profile', 'gitignore', 'editorconfig'];
+    const textKind = (kind) => TEXTS.includes(kind) || MORE_TEXTS.includes(kind) || kind === '';
+    /* A FILE SHOWN AS TEXT, COLOURED BY ITS LANGUAGE (18-12; code-lang.js says which): the chat's Prism and its palette,
+       its token tree made into spans whose text is text -- never HTML of the file. Too long, it stays plain. */
+    function colourFile(pre, name, text) {
+        const C = window.clavariumCodeLang;
+        const lang = C?.langOf(name, text) ?? '';
+        if (!lang) return 'none';
+        if (!C.fits(text)) return 'long';
+        pre.dataset.lang = lang;
+        /* Its long lines scroll sideways: reachable by the keyboard, named. */
+        pre.tabIndex = 0; pre.setAttribute('role', 'region'); pre.setAttribute('aria-label', `Text of ${name}`);
+        const spans = (list, depth) => list.flatMap((t) => {
+            if (typeof t === 'string') return [t];
+            if (!t || typeof t !== 'object' || depth > 12) return [];
+            const span = document.createElement('span'); span.className = 'parley-tok';
+            for (const n of [t.type, ...(Array.isArray(t.alias) ? t.alias : [t.alias])]) if (typeof n === 'string' && /^[a-z][a-z-]{0,30}$/.test(n)) span.classList.add(`parley-tok-${n}`);
+            span.append(...(Array.isArray(t.content) ? spans(t.content, depth + 1) : [String(t.content ?? '')]));
+            return [span];
+        });
+        colourCode(text, lang).then((tree) => {
+            if (!Array.isArray(tree) || pre.textContent !== text) return;
+            /* Its text selected meanwhile (a refused copy selects it all): selected again once coloured. */
+            const sel = window.getSelection(); const held = sel && !sel.isCollapsed && sel.containsNode(pre, true);
+            pre.replaceChildren(...spans(tree, 0)); pre.classList.add('coloured');
+            if (held) selectAll(pre);
+        }, () => { /* Prism not loaded: the text stays plain */ });
+        return 'coloured';
+    }
     const PDF_PAGES = 30;
     /* Canvas pixels: one page at most, all pages together at most (18-12: a zoomed PDF, bounded). */
     const PDF_PIXELS_ONE = 8e6; const PDF_PIXELS_ALL = 96e6;
@@ -13763,9 +13794,9 @@
             player.src = shownUrl; $('preview-body').replaceChildren(player); note('');
             return;
         }
-        const known = PICTURES[kind] || kind === 'pdf' || TEXTS.includes(kind) || SHEETS.includes(kind) || kind === 'docx';
+        const known = PICTURES[kind] || kind === 'pdf' || textKind(kind) || SHEETS.includes(kind) || kind === 'docx';
         if (!known) { cannot(`${size ? `${sizeOf(size)} · ` : ''}This kind of file cannot be shown here.`); return; }
-        if (size > (TEXTS.includes(kind) && kind !== 'eml' ? TEXT_MAX : PREVIEW_MAX)) { cannot(`${sizeOf(size)} · Too large to be shown here.`); return; }
+        if (size > (textKind(kind) && kind !== 'eml' ? TEXT_MAX : PREVIEW_MAX)) { cannot(`${sizeOf(size)} · Too large to be shown here.`); return; }
         note('Loading...');
         let bytes;
         try { bytes = await readIt(); } catch (error) { if (opts.mailRef) { if (!$('viewer').hidden && $('preview-name').textContent === name) mailState(error); return; } cannot(error.message); return; }
@@ -13865,8 +13896,11 @@
         } else if (kind === 'eml') {
             showMail({ bytes, name, tab, inner, from, note, ref: opts.mailRef });
         } else {
+            /* No extension: shown as text only when it is text. */
+            if (kind === '' && new Uint8Array(bytes, 0, Math.min(bytes.byteLength, 8192)).includes(0)) { cannot(`${size ? `${sizeOf(size)} · ` : ''}This kind of file cannot be shown here.`); return; }
             const text = new TextDecoder('utf-8', { fatal: false }).decode(bytes);
-            const source = () => { const pre = document.createElement('pre'); pre.className = 'source'; pre.textContent = text; return pre; };
+            let coloured = 'none';
+            const source = () => { const pre = document.createElement('pre'); pre.className = 'source'; pre.textContent = text; coloured = colourFile(pre, name, text); return pre; };
             /* Copy: all its text, the source of a page too. Refused, the text is shown and selected. */
             offerCopy({ text }, { select: () => { if (!body.querySelector('pre.source')) body.querySelector('button')?.click(); return selectAll(body.querySelector('pre.source')); } });
             /* A page written by the tool is SHOWN AS A PAGE -- in a frame that is
@@ -13925,7 +13959,7 @@
                 /* Refused copy: the text is shown and selected. */
                 offerCopy({ text }, { select: () => { show('text', false); return selectAll(raw); } });
                 note('');
-            } else { body.append(source()); note(offline && (kind === 'html' || kind === 'htm') ? 'This conversation is offline: its page is shown as text, not run.' : ''); }
+            } else { body.append(source()); note(offline && (kind === 'html' || kind === 'htm') ? 'This conversation is offline: its page is shown as text, not run.' : coloured === 'long' ? 'Too long to colour: shown plain.' : ''); }
         }
     }
     /* A MAIL FILE (.eml), as a mail program shows it (05-11): subject, who, when, its words, its
