@@ -13,7 +13,7 @@
   var OCT = '(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])';
   /* The same rules as the stick's settings-v1 schema (install-image repository). */
   var RX = {
-    nom: /^([A-Za-z0-9]([A-Za-z0-9 ._-]{0,28}[A-Za-z0-9.])?)?$/,
+    name: /^([A-Za-z0-9]([A-Za-z0-9 ._-]{0,28}[A-Za-z0-9.])?)?$/,
     dom: /^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}$/,
     host: new RegExp('^((([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,24})|((' + OCT + '\\.){3}' + OCT + '))$'),
     mail: /^[a-z0-9._+-]{1,64}@([a-z0-9-]{1,63}\.)+[a-z]{2,24}$/,
@@ -26,44 +26,48 @@
   var host = function (id) { return val(id).toLowerCase().replace(/^[a-z][a-z0-9+.-]*:\/\//, '').replace(/[\/?#].*$/, '').replace(/:\d+$/, ''); };
   /* Accents are typed freely; the stick takes plain letters (é -> e). */
   var plain = function (x) { return x.normalize('NFD').replace(/[̀-ͯ]/g, ''); };
+  /* The stick's messages follow the locale's language (English when it has no translation). */
+  var LANG = (navigator.language || 'en-US').toLowerCase().split('-')[0];
+  var LOCALE = ({ fr: 'fr_FR', de: 'de_DE', es: 'es_ES', it: 'it_IT' })[LANG] || 'en_US';
+  LOCALE += '.UTF-8';
 
   function mode() { var m = pick('mode'); return (m === 'join' && pick('case') === 'ubuntu') ? 'main' : m; }
 
   function settings() {
     var m = mode(), stick = pick('case') !== 'ubuntu';
     var s = { '$schema': 'https://clavarium.org/install/settings-v1.json', version: 1 };
-    if (stick) s.nom = plain(val('nom'));
+    if (stick) s.name = plain(val('nom'));
     if (m !== 'trial') {
-      s.domaine = host('domaine');
-      s.operateurs = ($('ops').value.match(/[^\s<>,;]+@[^\s<>,;]+/g) || []).map(function (x) { return x.toLowerCase(); });
+      s.domain = host('domaine');
+      s.operators = ($('ops').value.match(/[^\s<>,;]+@[^\s<>,;]+/g) || []).map(function (x) { return x.toLowerCase(); });
     }
-    if (m === 'main') { s.relais = host('relais'); s.compte_relais = val('compte'); }
-    if (m === 'join') s.relais = host('principal');
-    if (stick) { s.fuseau = $('fuseau').value; s.clavier = $('clavier').value; }
-    s.canal = $('canal').value;
-    if (stick && val('cle')) s.cle_ssh = val('cle');
+    if (m === 'main') { s.relay = host('relais'); s.relay_user = val('compte'); }
+    if (m === 'join') s.relay = host('principal');
+    if (stick) { s.timezone = $('fuseau').value; s.locale = LOCALE; s.keyboard = $('clavier').value; }
+    s.channel = $('canal').value;
+    if (stick && val('cle')) s.ssh_key = val('cle');
     return s;
   }
 
   /* What is wrong, and in which field: [message, field id], or null. */
   function problem(s) {
     var m = mode();
-    if (s.nom !== undefined && (!/^[\p{L}\p{N} ._-]*$/u.test(val('nom')) || !RX.nom.test(s.nom))) return ['Name: letters, digits, spaces, dots or dashes.', 'nom'];
-    if (s.domaine !== undefined) {
-      if (!s.domaine) return [m === 'join' ? "Type this PC's address." : 'Type your domain, or choose Trial in More settings.', 'domaine'];
-      if (!RX.dom.test(s.domaine)) return [m === 'join' ? 'Address: for example pc2.example.org' : 'Domain: for example home.example.org', 'domaine'];
-      if (!s.operateurs.length) return ['Type at least one email.', 'ops'];
-      if (pick('case') === 'ubuntu' && s.operateurs.length > 1) return ['One email here; add others later in Clavarium.', 'ops'];
-      for (var i = 0; i < s.operateurs.length; i++) if (!RX.mail.test(s.operateurs[i])) return ['This email does not look right: ' + s.operateurs[i], 'ops'];
+    if (s.name !== undefined && (!/^[\p{L}\p{N} ._-]*$/u.test(val('nom')) || !RX.name.test(s.name))) return ['Name: letters, digits, spaces, dots or dashes.', 'nom'];
+    if (s.domain !== undefined) {
+      if (!s.domain) return [m === 'join' ? "Type this PC's address." : 'Type your domain, or choose Trial in More settings.', 'domaine'];
+      if (!RX.dom.test(s.domain)) return [m === 'join' ? 'Address: for example pc2.example.org' : 'Domain: for example home.example.org', 'domaine'];
+      if (!s.operators.length) return ['Type at least one email.', 'ops'];
+      if (pick('case') === 'ubuntu' && s.operators.length > 1) return ['One email here; add others later in Clavarium.', 'ops'];
+      for (var i = 0; i < s.operators.length; i++) if (!RX.mail.test(s.operators[i])) return ['This email does not look right: ' + s.operators[i], 'ops'];
     }
-    if (s.relais !== undefined) {
+    if (s.relay !== undefined) {
       var f = m === 'join' ? 'principal' : 'relais';
-      if (!s.relais) return [m === 'join' ? 'Type the address of your main Clavarium.' : 'Type your relay: its name or IPv4 address.', f];
-      if (!RX.host.test(s.relais)) return [m === 'join' ? 'Main Clavarium: for example main.example.org' : 'Relay: a name like relay.example.net, or an IPv4 address.', f];
+      if (!s.relay) return [m === 'join' ? 'Type the address of your main Clavarium.' : 'Type your relay: its name or IPv4 address.', f];
+      if (!RX.host.test(s.relay)) return [m === 'join' ? 'Main Clavarium: for example main.example.org' : 'Relay: a name like relay.example.net, or an IPv4 address.', f];
     }
-    if (s.compte_relais !== undefined && !RX.user.test(s.compte_relais)) return ['Relay SSH account: a user name like root or ubuntu.', 'compte'];
-    if (s.fuseau !== undefined && !RX.tz.test(s.fuseau)) return ['Time zone: for example Europe/Paris.', 'fuseau'];
-    if (s.cle_ssh && !RX.key.test(s.cle_ssh)) return ['SSH key: one line, like ssh-ed25519 AAAA… you@laptop', 'cle'];
+    if (s.relay_user !== undefined && !RX.user.test(s.relay_user)) return ['Relay SSH account: a user name like root or ubuntu.', 'compte'];
+    if (s.timezone !== undefined && !RX.tz.test(s.timezone)) return ['Time zone: for example Europe/Paris.', 'fuseau'];
+    if (s.ssh_key && !RX.key.test(s.ssh_key)) return ['SSH key: one line, like ssh-ed25519 AAAA… you@laptop', 'cle'];
     return null;
   }
 
@@ -71,15 +75,15 @@
   function command(s) {
     var c = 'curl -fsSL https://clavarium.org/install.sh | sudo bash';
     var a = [];
-    if (s.domaine) {
-      a.push('--domain', q(s.domaine), '--admin', q(s.operateurs[0]), '--relay', q(s.relais));
-      if (s.compte_relais && s.compte_relais !== 'root') a.push('--relay-user', q(s.compte_relais));
+    if (s.domain) {
+      a.push('--domain', q(s.domain), '--admin', q(s.operators[0]), '--relay', q(s.relay));
+      if (s.relay_user && s.relay_user !== 'root') a.push('--relay-user', q(s.relay_user));
     }
-    if (s.canal !== 'latest') a.push('--channel', s.canal);
+    if (s.channel !== 'latest') a.push('--channel', s.channel);
     return a.length ? c + ' -s -- ' + a.join(' ') : c;
   }
 
-  function slug(s) { return (s.nom || 'clavarium').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'clavarium'; }
+  function slug(s) { return (s.name || 'clavarium').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'clavarium'; }
 
   var busy = false, touched = false;
   function refresh() {
