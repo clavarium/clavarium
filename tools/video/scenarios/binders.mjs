@@ -92,8 +92,10 @@ export default {
         await box.waitFor({ timeout: 60_000 });
         await f.settled();
         await sleep(600);
+        /* Opens on its kind: one of many small tutorials, each said so from the first frame (18-12). */
+        await card('Your lists, with your AI', { sub: 'Tutorial' });
         f.begin();
-        await sleep(900);
+        await sleep(2400);
         await badge();
         await uncard();
         await cue(0);

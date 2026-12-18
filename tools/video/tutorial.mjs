@@ -86,7 +86,7 @@ ${sections}
 function slides(sc, shots) {
     const steps = stepsOf(sc);
     const n = steps.length + 2;
-    const items = [`<section class="s on" aria-label="1 of ${n}"><div class="t"><h1>${esc(sc.title)}</h1><p>${esc(sc.tutorial.lead)}</p></div></section>`,
+    const items = [`<section class="s on" aria-label="1 of ${n}"><div class="t"><span class="k">Clavarium tutorial</span><h1>${esc(sc.title)}</h1><p>${esc(sc.tutorial.lead)}</p></div></section>`,
         ...steps.map((s, i) => `<section class="s" aria-label="${i + 2} of ${n}"><img alt="" src="data:image/jpeg;base64,${shots[i].toString('base64')}"><p><b>${i + 1}.</b> ${esc(s.do)}${s.type ? `<br><code>${esc(s.type)}</code>` : ''}${s.see ? `<br><small>You see: ${esc(s.see)}</small>` : ''}</p><p class="zoom">Tap the picture to enlarge it; on a phone, turn it sideways.</p></section>`),
         `<section class="s" aria-label="${n} of ${n}"><div class="t"><h1>${esc(sc.lines.at(-1))}</h1><p>clavarium.org</p></div></section>`];
     return `<!doctype html>
@@ -103,7 +103,7 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:18px/1
 .s p{margin:0;max-width:60ch;text-align:center}
 .s code{display:inline-block;margin-top:6px;padding:2px 8px;border-radius:6px;background:var(--code);font:.95em ui-monospace,monospace}
 .zoom{color:var(--mute);font-size:.8rem}@media (min-width:900px){.zoom{display:none}}
-.t{text-align:center;max-width:30ch}.t h1{font-size:2rem;margin:0 0 .4em;text-wrap:balance}.t p{color:var(--mute)}
+.t{text-align:center;max-width:30ch}.t h1{font-size:2rem;margin:0 0 .4em;text-wrap:balance}.t p{color:var(--mute)}.t .k{display:block;font:700 .8rem/1 system-ui,sans-serif;letter-spacing:.12em;text-transform:uppercase;color:var(--mute);margin:0 0 .8em}
 nav{position:fixed;left:0;right:0;bottom:0;display:flex;justify-content:center;gap:12px;padding:8px}
 nav button{font:inherit;min-width:48px;min-height:44px;padding:6px 16px;border:1px solid var(--line);border-radius:8px;background:transparent;color:inherit}
 nav span{align-self:center;color:var(--mute);font-size:.9rem}
