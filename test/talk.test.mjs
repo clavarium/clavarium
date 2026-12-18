@@ -703,6 +703,37 @@ test('what this server says in a chat (a restart, a machine put to sleep) is no 
     assert.equal(after.lastAt, before.lastAt);
 });
 
+test('what the agent says it is doing (doing, status) lifts nothing in Recent: the last message and its time stay those said (18-12)', async (t) => {
+    const b = bench(t);
+    await b.talk.set('helper', true);
+    b.parley('tell', 'Half written.');
+    await until('read', () => b.talk.brief('helper')?.lastText === 'Half written.');
+    const before = b.talk.brief('helper');
+    await new Promise((r) => setTimeout(r, 20));
+    b.parley('doing', 'checking the mail'); b.parley('status', 'working');
+    await until('steps', () => b.talk.of('helper').steps.length === 2);
+    const after = b.talk.brief('helper');
+    assert.equal(after.state, 'working', 'still shown at work');
+    assert.deepEqual([after.lastAt, after.lastText, after.stepAt], [before.lastAt, 'Half written.', undefined]);
+});
+
+test('a quiet tell (a routine check that found nothing) shows in the chat, lifts nothing in Recent (18-12)', async (t) => {
+    const b = bench(t);
+    await b.talk.set('helper', true);
+    b.parley('tell', 'Half written.');
+    await until('read', () => b.talk.brief('helper')?.lastText === 'Half written.');
+    const before = b.talk.brief('helper');
+    await new Promise((r) => setTimeout(r, 20));
+    /* As parley tell --quiet writes it. */
+    const out = join(b.bridge, 'from-agent.jsonl');
+    const line = { ...JSON.parse(readFileSync(out, 'utf8').trim().split('\n').at(-1)), id: 'abcd0123', at: new Date().toISOString(), text: 'Checked the mail: nothing new.', quiet: true };
+    writeFileSync(out, `${readFileSync(out, 'utf8')}${JSON.stringify(line)}\n`);
+    await until('shown', () => b.talk.of('helper').messages.at(-1)?.text === 'Checked the mail: nothing new.');
+    if (b.talk.of('helper').messages.at(-1).quiet !== true) { t.skip('the Parley installed does not keep quiet yet'); return; }
+    const after = b.talk.brief('helper');
+    assert.deepEqual([after.lastAt, after.lastText], [before.lastAt, 'Half written.']);
+});
+
 test('the thread is kept in this server\'s data, out of its machine: a line the tool rewrote or deleted, the person\'s too, is shown as it was, said where it happened; forgotten with the conversation', async (t) => {
     const b = bench(t);
     await b.talk.set('helper', true);

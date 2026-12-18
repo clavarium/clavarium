@@ -1629,9 +1629,11 @@
     }
     const groupsInOrder = () => [...new Set(conversations.filter((c) => c.group).sort((a, b) => (a.groupRank ?? 0) - (b.groupRank ?? 0)).map((c) => c.group))];
     groupChooser($('group-name'), groupsInOrder); groupChooser($('newconv-group'), groupsInOrder);
-    /* WHEN IT WAS LAST USED: what was said in its chat, and what its agent said it does (Parley) -- never what
-       its terminal shows. A tool with no chat (a plain terminal): the keys typed in it by hand. */
-    const activityOf = (c) => Math.max(...[c.talk?.lastAt, c.talk?.stepAt, c.talk ? null : c.lastActiveAt, c.createdAt].map((x) => (x ? new Date(x).getTime() : 0)));
+    /* WHEN IT WAS LAST USED: what was said in its chat -- the person, and its agent's tell and ask (Parley) --
+       never what its agent says it is doing (doing, status: 18-12, owner: a poll that found nothing lifted idle
+       conversations), nor what its terminal shows. A working conversation still shows as working in its row.
+       A tool with no chat (a plain terminal): the keys typed in it by hand. */
+    const activityOf = (c) => Math.max(...[c.talk?.lastAt, c.talk ? null : c.lastActiveAt, c.createdAt].map((x) => (x ? new Date(x).getTime() : 0)));
     const whenWords = (t) => {
         if (!t) return '';
         const d = new Date(t); const now = new Date();
