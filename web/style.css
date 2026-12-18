@@ -3783,3 +3783,11 @@ html[data-role="member"] #assets .as-group-add, html[data-role="member"] #assets
 .parley-refchip[data-scheme="list"] .parley-refchip-text { grid-area: t; align-self: end; font-weight: 600; }
 .parley-refchip[data-scheme="list"] .list-sub { grid-area: s; align-self: start; color: var(--ink2); font-size: .8125rem; }
 .parley-refchip[data-scheme="list"] .list-go { grid-area: g; width: 18px; height: 18px; fill: none; stroke: var(--ink2); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+/* WHAT'S NEW (18-12, app.js lookNews): the kit's point on Settings and on its Updates chapter, the lines inside. */
+summary > .news-mark { margin-left: 6px; vertical-align: middle; }
+#nav-settings { position: relative; }
+#nav-settings > .news-mark { position: absolute; top: 6px; right: 6px; }
+#updates-whatsnew { display: grid; gap: 4px; margin: 8px 14px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; }
+#updates-whatsnew small { color: var(--ink2); }
+#updates-whatsnew ul { margin: 0 0 4px; padding-left: 1.2em; }

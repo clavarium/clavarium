@@ -10095,6 +10095,48 @@
         };
         box.textContent = lines[w.mode] ?? '';
     }
+    /* WHAT'S NEW (18-12, the owner chose it: a point on the version, never a window). web/whats-new.json, newest first, comes
+       with each release: what this device has not seen yet is marked on Settings and on its Updates chapter, for whoever
+       may read the updates (the owner); opened, it is seen. A first visit marks nothing: nothing to catch up on. */
+    const NEWS_SEEN = 'clavarium-news-seen';
+    let newsNewest = '';
+    function newsDots(on) {
+        for (const at of [$('nav-settings'), $('settings-updates-top')?.querySelector('summary')]) {
+            if (!at) continue;
+            at.querySelector(':scope > .news-mark')?.remove();
+            /* The kit's point (its colour the accent's: warn), named "New". */
+            if (on) at.append(KIT.StatusDot({ state: 'warn', label: uiSaid('set-wn-new', 'New'), cls: 'news-mark' }));
+        }
+    }
+    async function lookNews() {
+        const all = await fetch('/whats-new.json').then((r) => (r.ok ? r.json() : [])).catch(() => []);
+        if (!Array.isArray(all) || !all.length || typeof all[0]?.version !== 'string') return;
+        newsNewest = all[0].version;
+        let seen = null; try { seen = localStorage.getItem(NEWS_SEEN); } catch { /* private window: nothing marked */ }
+        if (seen === null) { try { localStorage.setItem(NEWS_SEEN, newsNewest); } catch { /* the same */ } }
+        const at = all.findIndex((e) => e.version === seen);
+        const fresh = seen === null ? [] : at < 0 ? all.slice(0, 1) : all.slice(0, at);
+        const fr = /^fr\b/i.test(navigator.language ?? '');
+        const list = $('updates-whatsnew-list'); list.replaceChildren();
+        for (const e of fresh.length ? fresh.slice(0, 5) : all.slice(0, 1)) {
+            const lines = (fr ? e.fr : e.en) ?? [];
+            if (!lines.length) continue;
+            const head = document.createElement('small'); head.textContent = e.version; list.append(head);
+            const ul = document.createElement('ul');
+            for (const line of lines) { const li = document.createElement('li'); li.textContent = String(line); ul.append(li); }
+            list.append(ul);
+        }
+        $('updates-whatsnew').hidden = !list.children.length;
+        if (!fresh.length) return;
+        /* Only for whoever may read the updates. */
+        if (await fetch(`${API}/updates`).then((r) => r.ok).catch(() => false)) newsDots(true);
+    }
+    $('settings-updates-top')?.addEventListener('toggle', () => {
+        if (!$('settings-updates-top').open || !newsNewest) return;
+        try { localStorage.setItem(NEWS_SEEN, newsNewest); } catch { /* private window */ }
+        newsDots(false);
+    });
+    setTimeout(() => { void lookNews(); }, 3000);
     async function paintUpdates() {
         clearTimeout(updatesTimer);
         const u = await fetch(`${API}/updates`).then((r) => (r.ok ? r.json() : null)).catch(() => null);

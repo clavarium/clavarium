@@ -1,0 +1,6 @@
+[
+  { "version": "0.3.2-beta.21", "fr": ["Un petit point « Nouveau » sur la version, dans les Réglages : ce qui a changé, en quelques lignes.", "Après une mise à jour, chaque IA éveillée relit ses consignes d'elle-même."], "en": ["A small “New” dot on the version, in Settings: what changed, in a few lines.", "After an update, each AI awake reads its instructions again by itself."] },
+  { "version": "0.3.2-beta.20", "fr": ["Demande un classeur à l'IA : elle répond par une carte qui l'ouvre d'un tap, le chat à côté."], "en": ["Ask the AI for a list: it answers with a card that opens it in a tap, the chat beside it."] },
+  { "version": "0.3.2-beta.19", "fr": ["Un mail envoyé depuis une boîte Microsoft s'ouvre d'un tap depuis le chat, comme les autres."], "en": ["A mail sent from a Microsoft mailbox opens in a tap from the chat, as the others do."] },
+  { "version": "0.3.2-beta.18", "fr": ["Parler à l'IA en lisant un fichier : le chat reste dans l'aperçu, à côté en paysage, en bas en portrait."], "en": ["Talk to the AI while reading a file: the chat stays in the preview, beside it on a wide screen, below it upright."] }
+]
