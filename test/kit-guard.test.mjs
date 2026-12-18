@@ -87,7 +87,8 @@ const ALLOWED = {
     'native-confirm': {},
     'segmented-class': {},
     'pressed-loop': {},
-    'chip-css': { 'style.css': 19 },
+    /* 20 (18-12): .parley-refchip, Parley's own chip of a list, dressed as a card (app.js dressListChips): no new family. */
+    'chip-css': { 'style.css': 20 },
     'loading-css': { 'style.css': 5 },
     'loading-words': { 'app.js': 14 },
     'svg-by-hand': { 'app.js': 4, 'index.html': 7 },

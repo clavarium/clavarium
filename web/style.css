@@ -3773,3 +3773,13 @@ html[data-role="member"] #assets .as-group-add, html[data-role="member"] #assets
   /* Its settings button on a band of its own: in a narrow column, laid over the thread it would cover its words. */
   #viewer-chat > #simple-thread > .parley-top { margin-bottom: 0; }
 }
+
+/* A LIST OFFERED IN THE CHAT, AS A CARD (18-12, app.js dressListChips): Parley's chip of a list, on a line of its own,
+   drawn as a file is -- its badge, its name and how many cards, an arrow; wide enough for a thumb. */
+.parley .parley-refchip[data-scheme="list"] { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "b t g" "b s g"; align-items: center; column-gap: 12px; row-gap: 0; width: 100%; max-width: 30rem; min-height: 56px; margin: 6px 0; padding: 8px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); color: var(--ink); text-align: left; }
+.parley .parley-refchip[data-scheme="list"]:hover { border-color: var(--brass); }
+.parley-refchip[data-scheme="list"] .list-mark { grid-area: b; display: grid; place-items: center; width: 38px; height: 38px; border-radius: 10px; background: color-mix(in srgb, var(--brass) 16%, transparent); color: var(--brass); }
+.parley-refchip[data-scheme="list"] .list-mark .parley-sign { width: 20px; height: 20px; color: inherit; }
+.parley-refchip[data-scheme="list"] .parley-refchip-text { grid-area: t; align-self: end; font-weight: 600; }
+.parley-refchip[data-scheme="list"] .list-sub { grid-area: s; align-self: start; color: var(--ink2); font-size: .8125rem; }
+.parley-refchip[data-scheme="list"] .list-go { grid-area: g; width: 18px; height: 18px; fill: none; stroke: var(--ink2); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
