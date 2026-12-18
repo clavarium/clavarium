@@ -135,6 +135,8 @@ export const FILES = {
     '/features.js': ['web/features.js', 'text/javascript; charset=utf-8'],
     '/kit.js': ['web/kit.js', 'text/javascript; charset=utf-8'],
     '/seen.js': ['web/seen.js', 'text/javascript; charset=utf-8'],
+    /* The chat beside a file shown (the same chat, moved): app.js preview. */
+    '/chatdock.js': ['web/chatdock.js', 'text/javascript; charset=utf-8'],
     /* The desk, the home page (desktop.mjs keeps its places). */
     '/desk.js': ['web/desk.js', 'text/javascript; charset=utf-8'],
     /* A mail file (.eml) read as a mail program shows it (the file viewer, app.js showMail). */

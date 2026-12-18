@@ -1216,7 +1216,7 @@
        So does the map of Access (links.js). */
     const inViewer = (event) => event.target instanceof Element && Boolean(event.target.closest('.parley-zoom, .lk-scroller'));
     /* Over a file's preview that zooms (18-12): the gesture is its zoom, not the text's size. */
-    const inPreview = (event) => Boolean(zoomed) && event.target instanceof Element && Boolean(event.target.closest('#viewer'));
+    const inPreview = (event) => Boolean(zoomed) && event.target instanceof Element && Boolean(event.target.closest('#viewer')) && !event.target.closest('#viewer-chat');
     addEventListener('wheel', (event) => {
         if (event.ctrlKey && inPreview(event)) { event.preventDefault(); event.stopPropagation(); wheelZoom(event.deltaY); return; }
         if (!event.ctrlKey || inViewer(event)) return;
@@ -4223,7 +4223,7 @@
         /* The bar's dictation types into the terminal: not while the chat is in front, which has its own. */
         if ((wanted || offer) && simple && stopListening) stopVoice();
         paintSimple();
-        if (!wanted) { thread?.destroy(); thread = null; threadOf = ''; return; }
+        if (!wanted) { dockChat(false); thread?.destroy(); thread = null; threadOf = ''; return; }
         if (thread && threadOf === current) { if (look !== false) void thread.refresh(); return; }
         thread?.destroy(); thread = null; threadOf = '';
         const name = current;
@@ -13127,6 +13127,46 @@
     /* Beyond this, a Markdown file is shown as its text: formatting it would hold the page. */
     const MD_MAX = 512 * 1024;
     let shownUrl = null;
+    /* THE CHAT BESIDE THE FILE (18-12, chatdock.js): the conversation's chat itself, moved into the window while a file is
+       open, put back where it was when it closes -- the same bar, its draft, its microphone and its modes, never a copy.
+       Wide and on its side, the whole chat on the right; upright or narrow, its bar under the file, its AI's last words
+       on one line, the thread on demand (style.css). Turning the screen is the stylesheet's alone. The window is then
+       not modal: the chat in it, and what the page says beside it (dictation, notices), are all in reach. */
+    let chatUndock = null; let chatSeen = null; let chatLastAsked = 0;
+    const paintChatLast = () => {
+        chatLastAsked = 0;
+        const said = window.clavariumDock.lastReply($('simple-thread'));
+        $('viewer-last-text').textContent = said;
+        $('viewer-last-text').title = said;
+    };
+    const foldChat = (open) => {
+        $('viewer-chat').toggleAttribute('data-open', open);
+        $('viewer-last').setAttribute('aria-expanded', String(open));
+        $('viewer-last-fold').textContent = open ? uiSaid('set-pv-fold', 'Fold') : uiSaid('set-pv-thread', 'Show the thread');
+    };
+    $('viewer-last').addEventListener('click', () => foldChat(!$('viewer-chat').hasAttribute('data-open')));
+    function dockChat(on) {
+        if (!on) {
+            if (!chatUndock) return;
+            chatSeen?.disconnect(); chatSeen = null;
+            if (chatLastAsked) cancelAnimationFrame(chatLastAsked);
+            chatLastAsked = 0;
+            const back = chatUndock; chatUndock = null; back();
+            $('viewer-chat').hidden = true; foldChat(false);
+            delete $('viewer').dataset.chat;
+            $('viewer').setAttribute('aria-modal', 'true');
+            return;
+        }
+        if (chatUndock) return;
+        chatUndock = window.clavariumDock.dock($('simple-thread'), $('viewer-chat'));
+        if (!chatUndock) return;
+        $('viewer-chat').hidden = false; foldChat(false);
+        $('viewer').dataset.chat = '';
+        $('viewer').setAttribute('aria-modal', 'false');
+        paintChatLast();
+        chatSeen = new MutationObserver(() => { if (!chatLastAsked) chatLastAsked = requestAnimationFrame(paintChatLast); });
+        chatSeen.observe($('simple-thread'), { childList: true, subtree: true, characterData: true });
+    }
     /* The file is shown in a WINDOW over the screen, wherever it was asked
        from: closing it leaves the terminal, or the list, as it was. */
     function closePreview() {
@@ -13142,6 +13182,7 @@
         $('preview-edit').hidden = true; $('preview-download').hidden = false;
         $('viewer').classList.remove('viewer-sheet');
         offerCopy(null);
+        dockChat(false);
         const was = !$('viewer').hidden;
         $('viewer').hidden = true;
         /* Its step goes with it, whoever closed it. */
@@ -13367,6 +13408,9 @@
         /* A mail cited by its reference: a sheet over the thread (a panel at the right on a wide screen), the thread seen behind. */
         $('viewer').classList.toggle('viewer-sheet', Boolean(opts.mailRef));
         $('viewer').hidden = false;
+        /* Opened from a conversation whose chat is on: its chat comes too (chatdock.js). */
+        dockChat(window.clavariumDock.wanted({ chatOn: Boolean(thread) && threadOf === current && !$('simple-thread').hidden, mail: Boolean(opts.mailRef),
+            room: typeof from === 'string' && from.includes('/rooms/'), elsewhere: listsShown || panelShown || (!from && filesC() !== current) }));
         /* Text in a folder this conversation may write in: editable here. */
         $('preview-edit').hidden = Boolean(from) || !editable(name, size) || !canWrite(tab);
         $('preview-edit').onclick = () => { void editFile(tab, inner, name); };
@@ -13729,7 +13773,7 @@
     /* Outside the window, or Escape: closed too -- unless what is edited is not saved. */
     $('viewer').addEventListener('click', (event) => { if (event.target === $('viewer')) leavePreview(); });
     /* Escape, even from the text being edited: the window is left as with its button (asked first if not saved). */
-    document.addEventListener('keydown', (event) => { if (event.key === 'Escape' && !$('viewer').hidden && !event.defaultPrevented && !event.target.closest?.('.fb-note-new')) { event.preventDefault(); event.stopPropagation(); leavePreview(); } }, true);
+    document.addEventListener('keydown', (event) => { if (event.key === 'Escape' && !$('viewer').hidden && !event.defaultPrevented && !event.target.closest?.('.fb-note-new, #viewer-chat')) { event.preventDefault(); event.stopPropagation(); leavePreview(); } }, true);
 
     /* ---------- a text file, edited here ---------- */
     /* A plain editor: the text, its lines, Save and Cancel. It is saved at the

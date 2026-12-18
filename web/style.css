@@ -3743,3 +3743,33 @@ html[data-role="member"] #assets .as-group-add, html[data-role="member"] #assets
 /* A TAP THAT MOVED A LITTLE (16-12, Parley's kit, tapTolerant, installed by kit.js): no double-tap zoom to wait for
    on any button or link. */
 :where(button, [role="button"], a[href], summary, label) { touch-action: manipulation; }
+
+/* THE CHAT BESIDE THE FILE (18-12, chatdock.js): the conversation's chat itself, moved into the window while a file is
+   open. Upright or narrow: the file on top, under it the chat's bar and its settings button, its AI's last words on one
+   line and the thread on demand. Wide and on its side: the file on about three quarters, the whole chat on the right. */
+#viewer[data-chat] { padding: 0; }
+#viewer[data-chat] #viewer-card { width: 100%; max-width: none; border: 0; border-radius: 0; padding-bottom: 0; }
+#viewer-chat { position: relative; display: flex; flex-direction: column; flex: none; min-height: 0; margin: 0 -12px; padding: 0 12px max(6px, env(safe-area-inset-bottom)); border-top: 1px solid var(--line); background: var(--bg); }
+#viewer-chat[hidden] { display: none; }
+#viewer-chat > #simple-thread { flex: 1; min-height: 0; }
+#viewer-last { position: absolute; z-index: 4; top: 0; left: 12px; right: calc(12px + 3em); display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 2px; border: 0; background: none; color: var(--ink2); font-size: .875rem; text-align: left; cursor: pointer; }
+#viewer-last-text { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#viewer-last-fold { flex: none; padding: 1px 8px; border: 1px solid var(--line); border-radius: 7px; font-style: normal; font-size: .75rem; }
+@media not all and (min-width: 900px) and (orientation: landscape) {
+  /* Its first band: the last words on the left (above), its settings button on the right. */
+  #viewer-chat > #simple-thread > .parley-top { min-height: 40px; margin-bottom: 0; justify-content: flex-end; pointer-events: none; }
+  #viewer-chat > #simple-thread > .parley-top > * { pointer-events: auto; }
+  #viewer-chat > #simple-thread > .parley-top > .parley-status { display: none; }
+  #viewer-chat:not([data-open]) > #simple-thread > .parley-main { display: none; }
+  #viewer-chat[data-open] > #simple-thread > .parley-main { flex: none; height: min(38vh, 22rem); }
+}
+@media (min-width: 900px) and (orientation: landscape) {
+  #viewer[data-chat] #viewer-card { display: grid; grid-template-columns: minmax(0, 3fr) minmax(340px, 1fr); grid-template-rows: auto auto minmax(0, 1fr); column-gap: 0; row-gap: 8px; padding-right: 0; }
+  #viewer[data-chat] #viewer-card > .row:first-child { grid-column: 1 / -1; padding-right: 12px; }
+  #viewer[data-chat] #preview-note { grid-column: 1; grid-row: 2; }
+  #viewer[data-chat] #preview-body { grid-column: 1; grid-row: 3; }
+  #viewer-chat { grid-column: 2; grid-row: 2 / 4; margin: 0 0 0 12px; padding: 0 12px max(8px, env(safe-area-inset-bottom)); border-top: 0; border-left: 1px solid var(--line); }
+  #viewer-last { display: none; }
+  /* Its settings button on a band of its own: in a narrow column, laid over the thread it would cover its words. */
+  #viewer-chat > #simple-thread > .parley-top { margin-bottom: 0; }
+}
