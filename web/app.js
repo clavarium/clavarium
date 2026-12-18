@@ -13364,7 +13364,69 @@
     }
     /* The file is shown in a WINDOW over the screen, wherever it was asked
        from: closing it leaves the terminal, or the list, as it was. */
+    /* THE FILE'S PARTICULARS (18-12, the owner's ask): size, made, changed, kind -- read at once; its SHA-256,
+       SHA-1 and MD5 only on "Compute" (a large file takes a while), each with its Copy. */
+    function hideFileInfo() {
+        $('preview-info-box').hidden = true; $('preview-info-box').replaceChildren();
+        $('preview-info').setAttribute('aria-expanded', 'false');
+    }
+    async function toggleFileInfo(tab, inner) {
+        const box = $('preview-info-box');
+        if (!box.hidden) { hideFileInfo(); return; }
+        box.hidden = false; $('preview-info').setAttribute('aria-expanded', 'true');
+        const shown = shownToken;
+        let live = null;
+        const ask = async (sums) => {
+            const r = await fetch(`${API}/files/info?${new URLSearchParams({ c: filesC(), r: tab, p: inner, ...(sums ? { sums: '1' } : {}) })}`);
+            const body = await r.json().catch(() => ({}));
+            if (!r.ok) throw new Error(body.error || 'Could not read it.');
+            return body;
+        };
+        const row = (dl, label, value, copy) => {
+            const dt = document.createElement('dt'); dt.textContent = label;
+            const dd = document.createElement('dd');
+            const v = document.createElement(copy ? 'code' : 'span'); v.textContent = value; dd.append(v);
+            if (copy) {
+                const b = document.createElement('button'); b.type = 'button'; b.className = 'ico'; b.title = `Copy ${label}`; b.setAttribute('aria-label', `Copy ${label}`);
+                const icon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>';
+                const tick = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+                b.innerHTML = icon;
+                /* "Copied" by its shape (a tick) and its name, not by colour alone; said by the sheet's live line. */
+                const said = (ok) => { b.classList.toggle('done', ok); b.innerHTML = ok ? tick : icon; const w = ok ? `${label} copied` : `Copy ${label}`; b.title = w; b.setAttribute('aria-label', w); };
+                b.onclick = async () => { try { await navigator.clipboard.writeText(value); said(true); if (live) live.textContent = `${label} copied`; setTimeout(() => said(false), 1500); } catch { const r = document.createRange(); r.selectNodeContents(v); getSelection().removeAllRanges(); getSelection().addRange(r); } };
+                dd.append(b);
+            }
+            dl.append(dt, dd);
+        };
+        const when = (iso) => new Date(iso).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
+        box.replaceChildren(KIT.Bone(), KIT.Bone()); KIT.loading(box);
+        let info;
+        try { info = await ask(false); } catch (e) { KIT.loading(box, false); if (shown === shownToken) box.replaceChildren(Object.assign(document.createElement('p'), { className: 'error', textContent: e.message || 'Could not read it.' })); return; }
+        if (shown !== shownToken || box.hidden) return;
+        const dl = document.createElement('dl');
+        row(dl, 'Size', `${fileSize(info.size)}${info.size >= 1024 ? ` (${info.size.toLocaleString()} bytes)` : ''}`);
+        const ext = /\.([^./]+)$/.exec(info.name)?.[1];
+        if (ext) row(dl, 'Type', ext.toUpperCase());
+        row(dl, 'Created', info.created ? when(info.created) : 'Not kept by this disk');
+        row(dl, 'Modified', when(info.modified));
+        const sums = document.createElement('div'); sums.className = 'info-sums';
+        live = Object.assign(document.createElement('span'), { className: 'sr' }); live.setAttribute('aria-live', 'polite');
+        const go = document.createElement('button'); go.type = 'button'; go.textContent = 'Compute checksums';
+        go.onclick = async () => {
+            go.disabled = true; go.textContent = 'Computing…'; live.textContent = 'Computing checksums…';
+            try {
+                const got = await ask(true);
+                if (shown !== shownToken || box.hidden) return;
+                const sdl = document.createElement('dl');
+                for (const [k, label] of [['sha256', 'SHA-256'], ['sha1', 'SHA-1'], ['md5', 'MD5']]) row(sdl, label, got.sums[k], true);
+                sums.replaceChildren(sdl); live.textContent = 'Checksums ready.';
+            } catch (e) { go.disabled = false; go.textContent = 'Compute checksums'; sums.querySelector('.error')?.remove(); sums.append(Object.assign(document.createElement('p'), { className: 'error', textContent: e.message || 'Could not compute them.' })); live.textContent = e.message || 'Could not compute them.'; }
+        };
+        sums.append(go);
+        KIT.loading(box, false); box.replaceChildren(dl, sums, live);
+    }
     function closePreview() {
+        hideFileInfo();
         if ($('viewer').classList.contains('viewer-full')) { $('viewer').classList.remove('viewer-full'); $('preview-full').setAttribute('aria-pressed', 'false'); try { if (document.fullscreenElement === $('viewer')) document.exitFullscreen?.(); } catch { /* already out */ } }
         if (shownUrl) { URL.revokeObjectURL(shownUrl); shownUrl = null; }
         for (const url of mdUrls) URL.revokeObjectURL(url);
@@ -13596,6 +13658,9 @@
         /* From the terminal or the chat, a way to the folder it sits in: the Assets tab, on it (Files, on a device). */
         $('preview-where').hidden = Boolean(from) || (!$('files').hidden && !$('files').classList.contains('embedded')) || noTerminal() || (assetsShown);
         { const word = 'Show in Assets'; $('preview-where').title = word; $('preview-where').setAttribute('aria-label', word); }
+        /* A file kept in a folder here: its particulars at a tap (18-12) -- not for a page's own blob or a machine's disk. */
+        $('preview-info').hidden = Boolean(from) || Boolean(opts.own);
+        $('preview-info').onclick = () => toggleFileInfo(tab, inner);
         $('preview-where').onclick = async () => {
             closePreview();
             const folder = inner.split('/').slice(0, -1).join('/');

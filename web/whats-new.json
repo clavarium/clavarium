@@ -1,5 +1,14 @@
 [
   {
+    "version": "0.3.2-beta.22",
+    "fr": [
+      "Dans un fichier ouvert, « Infos du fichier » : taille, type et dates ; ses empreintes SHA-256, SHA-1 et MD5 sur demande, à copier d'un tap."
+    ],
+    "en": [
+      "In an open file, “File info”: size, type and dates; its SHA-256, SHA-1 and MD5 checksums on request, copied in a tap."
+    ]
+  },
+  {
     "version": "0.3.2-beta.21",
     "fr": [
       "Un petit point « Nouveau » sur la version, dans les Réglages : ce qui a changé, en quelques lignes.",

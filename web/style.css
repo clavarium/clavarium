@@ -279,6 +279,17 @@ footer button.careful { border-style: dashed; color: var(--ink2); }
 #viewer .binder-dot { min-height: 0; }
 #viewer p { margin: 0; }
 #preview-body { overflow: auto; flex: 1; min-height: 0; }
+/* A file's particulars (18-12): a small sheet under the bar, its sums wrapping by the sign, never wider than the card. */
+#preview-info-box { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin: 0 0 8px; display: grid; gap: 8px; max-height: 45vh; overflow: auto; }
+#preview-info-box dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 14px; margin: 0; align-items: baseline; }
+#preview-info-box dt { color: var(--ink2); }
+#preview-info-box dd { margin: 0; min-width: 0; display: flex; align-items: baseline; gap: 6px; }
+#preview-info-box dd code { overflow-wrap: anywhere; font-size: .85em; }
+#preview-info-box dd .ico { flex: none; }
+#preview-info-box dd .ico.done { color: var(--ok); }
+#preview-info-box .info-sums > button { justify-self: start; }
+#preview-info[aria-expanded="true"] { border-color: var(--ink2); color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink2); }
+@media (max-width: 520px) { #preview-info-box dl { grid-template-columns: minmax(0, 1fr); gap: 0 0; } #preview-info-box dd { margin-bottom: 6px; } #preview-info-box .info-sums dd { margin-bottom: 12px; align-items: center; } }
 #preview-body .preview-media { display: block; width: 100%; max-width: 720px; margin: 16px auto; }
 #preview-body .preview-video { max-height: 100%; background: #000; border-radius: 6px; }
 #preview-body img, #preview-body canvas { display: block; max-width: 100%; height: auto; margin: 0 auto 10px; background: #fff; border-radius: 4px; }

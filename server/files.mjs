@@ -15,7 +15,7 @@
 import { lstat, readdir, realpath, open, rename, unlink, mkdir, rm } from 'node:fs/promises';
 import { createReadStream, constants, readFileSync, existsSync } from 'node:fs';
 import { Readable } from 'node:stream';
-import { randomBytes } from 'node:crypto';
+import { randomBytes, createHash } from 'node:crypto';
 import { join, sep, dirname } from 'node:path';
 import { Refusal } from './conversations.mjs';
 import { blocksOf, applyBlocks, viewOf, applyBox, versionOf as textVersion } from 'clavarium-folio/edit';
@@ -742,7 +742,23 @@ export async function keepAttached(root, relative) {
     throw new Refusal(409, 'No free name for the copy.');
 }
 
-export const CHANGE_ROUTES = ['/files/thumb', '/files/text', '/files/blocks', '/files/view', '/files/boxes', '/files/asks', '/files/save', '/files/make', '/files/rename', '/files/move', '/files/remove', '/files/taken', '/files/keep'];
+export const CHANGE_ROUTES = ['/files/thumb', '/files/info', '/files/text', '/files/blocks', '/files/view', '/files/boxes', '/files/asks', '/files/save', '/files/make', '/files/rename', '/files/move', '/files/remove', '/files/taken', '/files/keep'];
+/* A FILE'S PARTICULARS (18-12, the owner's ask): its size, when it was made (when the disk keeps it), when it
+   last changed -- and, only when asked (`sums`), its SHA-256, SHA-1 and MD5, read once through the three. A
+   link as the last segment is refused, as for a download: what is described is what is there. */
+export async function fileInfo(root, relative, { sums = false } = {}) {
+    const { base, real } = await inside(root, relative);
+    const info = await lstat(real);
+    if (!info.isFile() || (await lstat(join(base, String(relative ?? '')))).isSymbolicLink()) throw new Refusal(400, 'Not a file.');
+    const out = { name: real.split(sep).pop(), size: info.size, modified: info.mtime.toISOString(),
+        created: info.birthtimeMs > 0 ? info.birthtime.toISOString() : null };
+    if (!sums) return out;
+    const hashes = { sha256: createHash('sha256'), sha1: createHash('sha1'), md5: createHash('md5') };
+    for await (const chunk of createReadStream(real)) for (const h of Object.values(hashes)) h.update(chunk);
+    out.sums = Object.fromEntries(Object.entries(hashes).map(([k, h]) => [k, h.digest('hex')]));
+    return out;
+}
+
 export async function changeRoute(method, route, params, request, folder, ok = () => {}, { offline = false } = {}) {
     if (!CHANGE_ROUTES.includes(route)) return undefined;
     const p = params.get('p') ?? '';
@@ -752,6 +768,7 @@ export async function changeRoute(method, route, params, request, folder, ok = (
         if (attached) return { picture: await picture(await bridgeFiles(folder()), `${attached[1]}/${attached[2]}`) };
         return { picture: await picture(folder(), p) };
     }
+    if (method === 'GET' && route === '/files/info') return [200, await fileInfo(folder(), p, { sums: params.get('sums') === '1' })];
     if (method === 'GET' && route === '/files/text') return [200, await readText(folder(), p)];
     if (method === 'GET' && route === '/files/blocks') return [200, await readBlocks(folder(), p)];
     if (method === 'GET' && route === '/files/asks') return [200, await readAsks(folder(), p)];
