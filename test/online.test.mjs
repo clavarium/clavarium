@@ -144,6 +144,20 @@ test('--port: DNS, ports free, a real test on 80 then 443, and only then server 
         assert.match(w.printed.at(-2), /SIGN IN WITH \(shown ONCE.*lost: sudo clavarium password EMAIL/);
     } finally { done(); }
 });
+test('--password-hash: the password chosen on the install page goes to install.sh as its hash; anything else is refused', async () => {
+    const hash = `$2b$12$${'a'.repeat(53)}`;
+    assert.equal(parseOnline(['--port', '--domain', 'clav.example.com', '--password-hash', hash]).passwordHash, hash);
+    for (const bad of ['plain-password', '$2b$04$' + 'a'.repeat(53), '$2b$12$' + 'a'.repeat(52), `${hash};rm`]) {
+        assert.throws(() => parseOnline(['--port', '--domain', 'clav.example.com', '--password-hash', bad]), /bcrypt hash/, bad);
+    }
+    const { root, P, done } = place();
+    try {
+        const w = world({ root, dns: { 'clav.example.com': [HOME_IP] }, caddy: [[CERT], [CERT]] });
+        await online(parseOnline(['--port', '--domain', 'clav.example.com', '--password-hash', hash]), w.sys, P);
+        const runs = installRuns(w.log);
+        assert.deepEqual(runs[0].argv.slice(-2), ['--password-hash', hash]);
+    } finally { done(); }
+});
 const readdirLeft = (root) => { try { return readdirSync(root).filter((f) => f.startsWith('clavarium-test-')).length; } catch { return 0; } };
 
 test('--port: a closed port is said exactly, and nothing changes', async () => {

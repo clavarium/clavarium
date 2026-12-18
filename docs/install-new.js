@@ -35,6 +35,25 @@
   function byCommand() { var k = pick('case'); return k === 'ubuntu' || k === 'cloud'; }
   function mode() { var m = pick('mode'); return (m === 'join' && byCommand()) ? 'main' : m; }
 
+  /* THE ADMIN'S PASSWORD, CHOSEN (18-12): asked where nobody watches a terminal (a stick, a VM, a cloud server's
+     post-install script); a command typed in a terminal shows a made one there. Only its bcrypt hash goes out,
+     made in this browser at download (withPassword): the password never leaves the page. */
+  function wantsPassword() {
+    var k = pick('case');
+    return mode() !== 'trial' && (k === 'pc' || k === 'vm' || (k === 'cloud' && pick('way') === 'script'));
+  }
+  function password() { return wantsPassword() ? $('mdp').value : ''; }
+  async function withPassword(s) {
+    var pw = password();
+    if (!pw) return s;
+    var b = window.dcodeIO && window.dcodeIO.bcrypt;
+    if (!b) throw new Error('the password could not be scrambled here (reload the page)');
+    var hash = await new Promise(function (ok, no) { b.hash(pw, 12, function (e, h) { if (e) no(e); else ok(h); }); });
+    if (!/^\$2[aby]\$12\$[./A-Za-z0-9]{53}$/.test(hash)) throw new Error('the password could not be scrambled here');
+    s.password_hash = hash;
+    return s;
+  }
+
   function settings() {
     var m = mode(), stick = !byCommand();
     var s = { '$schema': 'https://clavarium.org/install/settings-v1.json', version: 1 };
@@ -68,6 +87,9 @@
       if (!s.relay) return [m === 'join' ? 'Type the address of your main Clavarium.' : 'Type your relay: its name or IPv4 address.', f];
       if (!RX.host.test(s.relay)) return [m === 'join' ? 'Main Clavarium: for example main.example.org' : 'Relay: a name like relay.example.net, or an IPv4 address.', f];
     }
+    var pw = password();
+    if (pw && pw.length < 10) return ['Admin password: 10 characters or more, or leave it empty.', 'mdp'];
+    if (pw && new TextEncoder().encode(pw).length > 72) return ['Admin password: 72 characters at most.', 'mdp'];
     if (s.relay_user !== undefined && !RX.user.test(s.relay_user)) return ['Relay SSH account: a user name like root or ubuntu.', 'compte'];
     if (s.timezone !== undefined && !RX.tz.test(s.timezone)) return ['Time zone: for example Europe/Paris.', 'fuseau'];
     if (s.ssh_key && !RX.key.test(s.ssh_key)) return ['SSH key: one line, like ssh-ed25519 AAAA… you@laptop', 'cle'];
@@ -126,11 +148,13 @@
                   (el.dataset.way && el.dataset.way !== w);
     });
     $('domaine').placeholder = m === 'join' ? 'pc2.example.org' : 'home.example.org';
+    $('pwrow').hidden = !wantsPassword();
+    $('mdp').type = $('mdpvoir').checked ? 'text' : 'password';
     var s = settings(), p = problem(s), e = p ? p[0] : '';
     $$('#f [aria-invalid]').forEach(function (el) { el.removeAttribute('aria-invalid'); el.removeAttribute('aria-describedby'); });
     if (p && touched) { $(p[1]).setAttribute('aria-invalid', 'true'); $(p[1]).setAttribute('aria-describedby', 'err'); }
     $('err').hidden = !(e && touched); $('err').textContent = touched ? e : '';
-    $('json').textContent = JSON.stringify(s, null, 2);
+    $('json').textContent = JSON.stringify(password() ? Object.assign({}, s, { password_hash: '(scrambled when you download)' }) : s, null, 2);
     $('dl').setAttribute('aria-disabled', String(!!e || busy));
     $('cmd').textContent = e ? '' : command(s);
     if (e) $('cmd').parentNode.hidden = true; $('cmd').parentNode.querySelector('button').disabled = !!e;
@@ -158,6 +182,7 @@
     if (busy) return;
     var s = settings();
     if (problem(s)) { touched = true; refresh(); return; }
+    try { s = await withPassword(s); } catch (err) { $('err').hidden = false; $('err').textContent = 'Not done: ' + err.message + '.'; return; }
     var text = JSON.stringify(s, null, 2) + '\n', bytes = new TextEncoder().encode(text);
     if (bytes.length > SLOT) { $('err').hidden = false; $('err').textContent = 'Settings too long.'; return; }
     busy = true; refresh(); $('done').hidden = true; $('prog').hidden = false;
@@ -222,8 +247,9 @@
   main.addEventListener('change', function () { if (!busy) $('done').hidden = true; refresh(); });
   $('f').addEventListener('focusout', function () { touched = true; refresh(); });
   $('dl').addEventListener('click', build);
-  $('dlscript').addEventListener('click', function () {
+  $('dlscript').addEventListener('click', async function () {
     var s = settings(); if (problem(s)) { touched = true; refresh(); return; }
+    try { s = await withPassword(s); } catch (err) { $('err').hidden = false; $('err').textContent = 'Not done: ' + err.message + '.'; return; }
     var url = URL.createObjectURL(new Blob([script(s)], { type: 'text/x-shellscript' }));
     var a = document.createElement('a'); a.href = url; a.download = 'clavarium-setup.sh'; document.body.appendChild(a); a.click(); a.remove();
     setTimeout(function () { URL.revokeObjectURL(url); }, 60000);

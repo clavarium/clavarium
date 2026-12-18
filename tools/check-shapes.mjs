@@ -43,8 +43,10 @@ const RULES = [
         find: /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g,
         /* example.com's own sub-domains are examples too (sam@work.example.com, 21-11). */
         allow: (m) => /@(([a-z0-9-]+\.)*example\.(com|org|net)|users\.noreply\.github\.com)$/i.test(m),
-        /* A compressed film's random bytes make address shapes (21-11: an address shape found in a webm): no address is readable there. */
-        skip: (file) => /\.(webm|mp4)$/i.test(file),
+        /* A compressed film's random bytes make address shapes (21-11: an address shape found in a webm): no address is readable there.
+           docs/vendor/ (18-12): a library kept exactly as its authors published it, their own copyright notice
+           with their addresses, which a licence forbids taking out; nothing of ours is written there. */
+        skip: (file) => /\.(webm|mp4)$/i.test(file) || file.startsWith('docs/vendor/'),
     },
     {
         name: 'a machine address',

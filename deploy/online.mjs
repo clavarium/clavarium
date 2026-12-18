@@ -83,15 +83,17 @@ export class Failed extends Error {}
 
 /* ------------------------------ parameters ------------------------------ */
 export const USAGE = [
-    'usage: sudo clavarium online --relay HOST --domain NAME [--relay-user USER] [--relay-port N] [--admin EMAIL]',
+    'usage: sudo clavarium online --relay HOST --domain NAME [--relay-user USER] [--relay-port N] [--admin EMAIL] [--password-hash H]',
     '                             [--relay-fingerprint SHA256:...] [--keep-setup-key] [--yes]',
-    '   or: sudo clavarium online --relay PRINCIPAL --domain NAME --join CODE [--admin EMAIL]',
+    '   or: sudo clavarium online --relay PRINCIPAL --domain NAME --join CODE [--admin EMAIL] [--password-hash H]',
     '   or: sudo clavarium online --relay HOST --domain NAME --relay-ports TLS,HTTP --relay-fingerprint SHA256:... [--relay-port N]',
-    '   or: sudo clavarium online --port --domain NAME [--admin EMAIL]',
+    '   or: sudo clavarium online --port --domain NAME [--admin EMAIL] [--password-hash H]',
 ].join('\n');
 
+/* A bcrypt hash as dex reads it, cost 10 to 14 (install.sh checks the same). */
+const BCRYPT = /^\$2[aby]\$1[0-4]\$[./A-Za-z0-9]{53}$/;
 export function parseOnline(args) {
-    const o = { askRelay: false, relay: '', user: 'root', relayPort: '22', domain: '', admin: '', fingerprint: '', keepSetupKey: false, yes: false, port: false, join: '', ports: null };
+    const o = { askRelay: false, relay: '', user: 'root', relayPort: '22', domain: '', admin: '', passwordHash: '', fingerprint: '', keepSetupKey: false, yes: false, port: false, join: '', ports: null };
     const value = (i, name) => { const v = args[i + 1]; if (v === undefined || v.startsWith('--')) throw new Bad(`${name} needs a value`); return v; };
     for (let i = 0; i < args.length; i++) {
         const a = args[i];
@@ -101,6 +103,8 @@ export function parseOnline(args) {
             case '--relay-port': o.relayPort = value(i, a); i++; break;
             case '--domain': o.domain = value(i, a); i++; break;
             case '--admin': o.admin = value(i, a); i++; break;
+            /* Its password CHOSEN on the install page: only its bcrypt hash came (install.sh --password-hash). */
+            case '--password-hash': o.passwordHash = value(i, a); i++; if (!BCRYPT.test(o.passwordHash)) throw new Bad('--password-hash is a bcrypt hash, like $2b$12$ and 53 more characters (the install page makes it)'); break;
             case '--relay-fingerprint': o.fingerprint = value(i, a); i++; break;
             case '--keep-setup-key': o.keepSetupKey = true; break;
             case '--yes': o.yes = true; break;
@@ -577,6 +581,7 @@ async function switchToServer(sys, P, o) {
     const argv = ['/bin/bash', join(app, 'deploy', 'install.sh'), '--keep-release', '--domain', o.domain, '--operator', o.admin, '--port', port];
     if (o.relay) argv.push('--relay', o.relay, '--relay-port', o.relayPort, '--relay-installed');
     if (o.relay && o.ports) argv.push('--relay-ports', `${o.ports.tls},${o.ports.http}`);
+    if (o.passwordHash) argv.push('--password-hash', o.passwordHash);
     sys.print('');
     sys.print('Switching to server mode: HTTPS, sign-in, the administrator...');
     const r = await sys.run(argv, { stream: true, inherit: true, env: { CLAVARIUM_PASSWORDS_TO: P.passwords } });

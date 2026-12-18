@@ -7,9 +7,10 @@
 <meta name="robots" content="noindex">
 <meta name="description" content="Experimental install page: a USB stick or a command, your settings inside.">
 <link rel="stylesheet" href="style.css?v=20261129">
-<link rel="stylesheet" href="install-new.css?v=20261218b">
+<link rel="stylesheet" href="install-new.css?v=20261218bp">
 <script src="site.js?v=20261129" defer></script>
-<script src="install-new.js?v=20261218c" defer></script>
+<script src="vendor/bcryptjs-2.4.3/bcrypt.min.js" defer></script>
+<script src="install-new.js?v=20261218d" defer></script>
 </head>
 <body>
 <div class="wrap">
@@ -58,6 +59,13 @@
           <label>Who can sign in <small data-case="pc vm">emails; the first is the admin</small><small data-case="ubuntu cloud">your email, the admin</small>
             <textarea id="ops" rows="1" placeholder="you@example.org" autocapitalize="off" spellcheck="false"></textarea>
           </label>
+        </div>
+        <!-- THE ADMIN'S PASSWORD, chosen here (18-12): only its bcrypt hash goes into the file (install-new.js, withPassword). -->
+        <div class="row" id="pwrow" data-for="main join" data-case="pc vm cloud">
+          <label>Admin password <small>Optional, 10 characters or more. It never leaves this page: only a scrambled form does.</small>
+            <input id="mdp" type="password" autocomplete="new-password" autocapitalize="off" spellcheck="false">
+          </label>
+          <label class="check"><input type="checkbox" id="mdpvoir"> Show it</label>
         </div>
         <div class="row" data-for="main" data-case="pc vm ubuntu">
           <label>Your relay <small>A small rented server that passes visitors in. Nothing opens at home.</small>

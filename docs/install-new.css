@@ -60,3 +60,5 @@ h2 .n{display:inline-grid;place-items:center;width:30px;height:30px;border-radiu
 .case.off{opacity:1;cursor:default;color:var(--mute);border-style:dashed}
 .tight .modes{margin-top:18px}
 .tight .modes legend{font-size:1.3rem;font-weight:700;margin-bottom:14px}
+.form label.check{display:flex;align-items:center;gap:8px;font-weight:500;align-self:end;justify-self:start;padding-bottom:10px}
+.form label.check input{width:auto;margin:0}
