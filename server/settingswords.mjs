@@ -387,6 +387,7 @@ export const SETTINGS_WORDS_FR = {
     'set-mv-partial': 'Sans non lu ni pièces jointes, pour l\'instant', 'set-mv-unread': 'Non lu', 'set-mv-has-files': 'Pièces jointes',
     'set-mv-from': 'De', 'set-mv-to': 'À', 'set-mv-cc': 'Cc', 'set-mv-files': 'Pièces jointes', 'set-mv-empty': '(sans texte)',
     'set-mv-cut': 'Message long : son début seulement', 'set-mv-viewer': 'Ouvrir dans le lecteur',
+    'set-pv-thread': 'Voir le fil', 'set-pv-fold': 'Replier',
     'set-mv-f-inbox': 'Boîte de réception', 'set-mv-f-sent': 'Envoyés', 'set-mv-f-drafts': 'Brouillons', 'set-mv-f-archive': 'Archives',
     'set-mv-f-junk': 'Indésirables', 'set-mv-f-trash': 'Supprimés',
     'set-ct-title': 'Contacts', 'set-ct-search': 'Chercher un contact', 'set-ct-failed': 'Carnet illisible pour le moment.',
