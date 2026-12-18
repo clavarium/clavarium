@@ -1,23 +1,31 @@
 1
-00:00:04,169 --> 00:00:06,315
-Ask your assistant for a list.
+00:00:01,407 --> 00:00:05,925
+A binder is a list of cards: tasks, clients, ideas.
 
 2
-00:00:08,119 --> 00:00:12,768
-It answers with a card: the list, and how many cards it holds.
+00:00:06,476 --> 00:00:09,930
+Ask your assistant for one, in plain words.
 
 3
-00:00:13,217 --> 00:00:17,536
-One tap opens it beside the chat, in the Eisenhower matrix.
+00:00:10,479 --> 00:00:13,653
+It makes the list, and answers with a link.
 
 4
-00:00:17,887 --> 00:00:21,804
-Urgent and important at the top right: do it first.
+00:00:14,203 --> 00:00:17,572
+Tap it. The list opens beside the chat.
 
 5
-00:00:22,254 --> 00:00:26,104
-Ask for a change. The list follows by itself.
+00:00:18,122 --> 00:00:21,594
+Top right: urgent and important. Do those first.
 
 6
-00:00:27,729 --> 00:00:30,758
+00:00:22,144 --> 00:00:25,979
+Ask for a change. The list follows by itself.
+
+7
+00:00:29,749 --> 00:00:32,514
+Find all your lists again under Binders.
+
+8
+00:00:33,065 --> 00:00:36,048
 Clavarium. Your lists, with your AI.

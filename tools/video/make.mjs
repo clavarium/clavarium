@@ -8,7 +8,7 @@
  * Out, per scenario and format: <out>/<name>-<format>.mp4 (subtitles as a track, English, on by default;
  * --burn: drawn into the picture, for X), <name>.srt, <name>-<format>-poster.png. Default out: docs/shots. */
 import { readdirSync, mkdirSync, mkdtempSync, rmSync, writeFileSync, readFileSync, readdirSync as ls } from 'node:fs';
-import { writeTutorial } from './tutorial.mjs';
+import { writeTutorial, vttOf } from './tutorial.mjs';
 import { tmpdir } from 'node:os';
 import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -126,6 +126,10 @@ async function make(sc, { bench, bridge }) {
             console.log(`${sc.name}-${format}: ${out} (${total.toFixed(1)} s), key frames: ${sc.name}-${format}-keys.png`);
             /* A tutorial: its slides and its page, from the same film, one picture per step (the end of its line). */
             if (sc.tutorial && format === sc.formats[0]) {
+                /* Its captions for the page (a <track> reads WebVTT), and a poster from a still moment: the frame
+                   before the closing line, not one where something is loading (18-12 review: a spinner on it). */
+                writeFileSync(join(OUT, `${sc.name}-${format}.vtt`), vttOf(srt));
+                ffmpeg(['-ss', Math.max(0, starts.at(-1) - 0.4).toFixed(2), '-i', out, '-frames:v', '1', join(OUT, `${sc.name}-${format}-poster.png`)]);
                 const shots = sc.lines.slice(0, -1).map((_, i) => {
                     const at = Math.min(total - 0.5, starts[i] + said[i].seconds + 0.3);
                     const jpg = join(work, `step${i}.jpg`);

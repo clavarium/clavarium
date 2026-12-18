@@ -2,7 +2,7 @@
   "name": "binders",
   "made": "2026-12-18",
   "from": {
-    "tools/video/scenarios/binders.mjs": "f785068ae6020caac2b83fa0b15396163cc610d572d9f8fe7600ad1c022dbbd0",
+    "tools/video/scenarios/binders.mjs": "7e97761cb9c61f6bceafcf6ae223f58f97b85aaf7932a0e906c1c0265d468b32",
     "e2e/list-window.e2e.mjs": "ae3287b2aa9193a691df645e1405f50598e73d0eb61e60f9f30f93b6dd21bb62",
     "test/chatdock.test.mjs": "c39c540981589908d74c10b7782a1a8bb4b4ab628eba0ba1fb8535d7037b1b84",
     "test/kit-guard.test.mjs": "f3a687d2cd36869bb0280a1f548932a0cd2543cb5f7f6036e12fbfc6709de503"

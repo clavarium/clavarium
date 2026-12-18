@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Your lists, with your AI · Clavarium tutorial</title>
-<meta name="description" content="Binders are lists you keep with your AI: priorities, clients, batches. Ask for one in the chat; it opens beside it.">
+<meta name="description" content="A binder is a list of cards: tasks, clients, ideas. You keep it with your assistant: ask for one in the chat, it opens beside it.">
 <meta name="robots" content="noindex">
-<link rel="stylesheet" href="../style.css?v=20261218">
+<link rel="stylesheet" href="../style.css?v=20261218c">
 <script src="../site.js?v=20261129" defer></script>
 </head>
 <body>
@@ -17,31 +17,64 @@
     <a class="gh" href="https://github.com/clavarium/clavarium">GitHub</a>
   </header>
   <!-- Made by tools/video/make.mjs from tools/video/scenarios/binders.mjs: never edited by hand. -->
-  <main>
+  <main class="tuto">
     <div class="exp-banner">Experimental page, being fine-tuned.</div>
     <div class="page-hero">
       <span class="kind f">Tutorial</span>
       <h1>Your lists, with your AI</h1>
-      <p class="lead">Binders are lists you keep with your AI: priorities, clients, batches. Ask for one in the chat; it opens beside it.</p>
+      <p class="lead">A binder is a list of cards: tasks, clients, ideas. You keep it with your assistant: ask for one in the chat, it opens beside it.</p>
     </div>
     <section>
-      <video class="demo" muted playsinline controls preload="none" poster="../shots/binders-desk-poster.png" aria-label="Your lists, with your AI"><source src="../shots/binders-desk.mp4" type="video/mp4"></video>
-      <p class="small">Demo: invented data, scripted assistant. <a href="binders-slides.html">The same as slides</a> (one file, works offline).</p>
+      <video class="demo tuto-film" width="1920" height="1080" muted playsinline controls preload="none" poster="../shots/binders-desk-poster.png" aria-label="Your lists, with your AI"><source src="../shots/binders-desk.mp4" type="video/mp4"><track kind="captions" src="../shots/binders-desk.vtt" srclang="en" label="English" default></video>
+      <p class="small"><a href="binders-slides.html">The same as slides</a>: one file, works offline, to show someone.</p>
+    </section>
+    <section>
+      <h2>What you need</h2>
+      <ul>
+        <li>Clavarium installed.</li>
+        <li>A conversation with an assistant: you talk to it in its chat.</li>
+      </ul>
     </section>
     <section>
       <h2>Step by step</h2>
-      <ol>
-        <li>Ask your assistant for a list.</li>
-        <li>It answers with a card: the list, and how many cards it holds.</li>
-        <li>One tap opens it beside the chat, in the Eisenhower matrix.</li>
-        <li>Urgent and important at the top right: do it first.</li>
-        <li>Ask for a change. The list follows by itself.</li>
+      <ol class="tuto-steps">
+        <li>Open the chat of a conversation with your assistant.</li>
+        <li>Ask for a list, in plain words.
+          <code class="say">Make me a priorities list with my tasks for this week.</code></li>
+        <li>Your assistant makes the list and answers with a link to it.
+          <span class="see">You see: a link with the list's name and how many cards it holds.</span></li>
+        <li>Tap the link.
+          <span class="see">You see: the list opens beside the chat; a priorities list opens in its matrix.</span></li>
+        <li>Read the matrix: urgency goes right, importance goes up. Top right (Do) is urgent and important: do it first. Top left (Plan): plan it. Bottom right (Delegate): hand it over. Bottom left (Later): later. The square says what to do; the colour of a point says who does it.</li>
+        <li>Ask for a change in the chat.
+          <code class="say">Add: call the accountant, urgent and important.</code>
+          <span class="see">You see: the new card appears in the list by itself, a few seconds later.</span></li>
+        <li>Find all your lists again under Binders, at the top of the conversation.</li>
       </ol>
+    </section>
+    <section>
+      <h2>What it can do</h2>
+      <ul>
+        <li>Four ways to see a list: Table, Board, Tiles, Matrix.</li>
+        <li>Each card can be yours or handed to your assistant: the colour of its point says who carries it.</li>
+        <li>You choose which lists each assistant can read or change.</li>
+        <li>Ready-made kinds of list: priorities, a simple list, a list of projects in steps.</li>
+      </ul>
+    </section>
+    <section>
+      <h2>Sentences to try</h2>
+      <ul class="tuto-tries">
+        <li><code class="say">Make me a list of my clients, with their next step.</code></li>
+        <li><code class="say">Move &quot;Plan the team offsite&quot; to done.</code></li>
+        <li><code class="say">Show my priorities as a board.</code></li>
+      </ul>
+    </section>
+    <section>
+      <h2>Next</h2>
+      <p class="tuto-next"><a href="../how-to-use-it.html">How to use it</a> · <a href="../faq.html">Questions</a> · <a href="../install.html">Install</a></p>
     </section>
   </main>
   <footer>
-    <p class="cmd-label">Install on your server, in one line:</p>
-    <div class="cmd"><code>curl -fsSL https://clavarium.org/install.sh | sudo bash</code><button type="button">Copy</button></div>
     <div class="meta"><span>Free and open source, MIT.</span><a href="../index.html">Home</a><a href="../install.html">Install</a><a href="../faq.html">FAQ</a></div>
   </footer>
 </div>

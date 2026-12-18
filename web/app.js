@@ -8841,6 +8841,7 @@
         if (now.changes === binderChanges) return;
         const read = await Promise.all([...binderViews].map((one) => Promise.resolve(one.view.refresh()).then((ok) => ok !== false, () => false)));
         if (read.every(Boolean)) binderChanges = now.changes;
+        recountListChips();
     }
     function watchBinders() {
         if (binderTimer) return;
@@ -13262,6 +13263,17 @@
             b.querySelector('.parley-refchip-text')?.after(sub);
             b.insertAdjacentHTML('beforeend', '<svg class="list-go" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>');
         }
+        countListChips(chips);
+    }
+    /* The count under each list in the chat, read again when the binders changed (18-12: "5 cards" stayed after a
+       sixth was added, the list open beside it). */
+    function recountListChips() {
+        const chips = [...document.querySelectorAll('.parley-refchip[data-scheme="list"][data-dressed]')];
+        if (!chips.length) return;
+        listsKnown.at = 0;
+        countListChips(chips);
+    }
+    function countListChips(chips) {
         void listsKnownNow().then((by) => {
             for (const b of chips) {
                 const m = /^list:([^/]+)(?:\/(\d+|list|columns|cards|matrix))?$/.exec(b.dataset.ref ?? ''); const l = m ? by.get(m[1]) : null;
