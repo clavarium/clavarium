@@ -91,6 +91,8 @@ export function commonText() {
         '- Git: commit your work. The person reviews it and sends it from their screen, or the server sends it by itself where they allowed it. You have no push key: never push.',
         '- Check out branches in the main folder of the repository or under /work, never in /tmp: /tmp is emptied when the machine restarts.',
         '- Secrets are environment variables: never print them, never write them to a file or a commit.',
+        /* A long or nested command makes some tools ask the person in the terminal, even when everything is allowed (18-12). */
+        '- Shell commands short: a long script in a file, run in one line; no deletion inside a compound command.',
         /* Installed by the server in every machine (toolbox.mjs): the tool is never asked to install it. */
         '- To talk to the person, when their chat is on: parley guide says how (parley --help, every command).',
         /* Dictation into the terminal is marked once per message (app.js); in the chat, parley read says it. */
