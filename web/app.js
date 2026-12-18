@@ -886,6 +886,28 @@
         watched = f; growth.observe(f);
     });
     addEventListener('focusin', () => setTimeout(tellSeen, 2500));
+    /* A TABLET TURNED, THE PAGE CUT IN TWO (18-12, the owner: a file open with its chat, the microphone on, no keyboard;
+       turned upright then on its side, the window held about half the screen, a blank under it, the page sliding):
+       not seen on a simulated tablet. So, a touch screen turned tells, once settled, the heights of what holds the
+       page (one line in the journal, seen-size with turn=1), and the window's own. */
+    let turnedWidth = innerWidth; let turnTimer = null;
+    addEventListener('resize', () => {
+        if (!touchScreen || Math.abs(innerWidth - turnedWidth) <= 40) return;
+        turnedWidth = innerWidth; clearTimeout(turnTimer);
+        turnTimer = setTimeout(() => {
+            const vv = window.visualViewport; const h = (id) => document.getElementById(id)?.getBoundingClientRect().height;
+            const probe = document.createElement('div'); probe.style.cssText = 'position:fixed;top:0;left:0;width:1px;height:100dvh;visibility:hidden;pointer-events:none';
+            document.body.append(probe); const dvhH = probe.getBoundingClientRect().height; probe.remove();
+            const main = document.querySelector('#room > main'); let afterMain = 0;
+            for (let s = main?.nextElementSibling; s; s = s.nextElementSibling) afterMain += s.getBoundingClientRect().height;
+            const root = document.documentElement.style;
+            const said = { turn: 1, inner: innerHeight, vvH: vv?.height, vvTop: vv?.offsetTop, vvW: vv?.width, bodyH: document.body.getBoundingClientRect().height,
+                appH: h('app'), roomH: h('room'), mainH: main?.getBoundingClientRect().height, mainTop: main?.getBoundingClientRect().top, afterMain,
+                viewerH: document.getElementById('viewer')?.hidden ? -1 : h('viewer'), dvhH, scrollY, screenH: screen.height, dpr: devicePixelRatio,
+                seenH: parseFloat(root.getPropertyValue('--seen-h')), seenTop: parseFloat(root.getPropertyValue('--seen-top')), kept: seenKept };
+            fetch('/api/seen-size', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(said), keepalive: true }).catch(() => {});
+        }, 1500);
+    });
     addEventListener('focusin', holdSoon); addEventListener('focusout', holdSoon); addEventListener('resize', holdSoon);
     addEventListener('input', () => requestAnimationFrame(keepFieldSeen), { passive: true });
     watchViewport();

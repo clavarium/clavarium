@@ -18,3 +18,10 @@ test('numbers only, one line, then quiet for 10 s; a foreign page refused', asyn
     r = answer(); await handleSeenSize(ask('{}', { origin: false }), r, opts); assert.equal(r.code, 403);
     r = answer(); await handleSeenSize(ask('x'.repeat(3000)), r, opts); assert.equal(r.code, 413);
 });
+
+test('a turned screen tells the heights of what holds the page (18-12, a window cut in two on a turned tablet)', async () => {
+    const lines = []; const t = 10_000_000;
+    const opts = { originOk: () => true, headers: {}, log: (l) => lines.push(l), now: () => t };
+    await handleSeenSize(ask(JSON.stringify({ turn: 1, inner: 880, bodyH: 880, mainH: 423, afterMain: 400, viewerH: 423, dvhH: 880, scrollY: 0 })), answer(), opts);
+    assert.deepEqual(lines, ['seen-size inner=880 bodyH=880 turn=1 mainH=423 afterMain=400 viewerH=423 dvhH=880 scrollY=0']);
+});
