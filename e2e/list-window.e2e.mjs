@@ -17,7 +17,9 @@ test('a list its AI offers opens alone in the window, on a card when it names on
     await first.api('/api/binder', { op: 'grant', args: { list: made.id, to: 'conversation:reader', access: 'write' } });
     const card = (await first.api('/api/binder', { op: 'add', args: { list: made.id, title: 'Shorten point 2' } })).body.data;
     const other = (await first.api('/api/binder', { op: 'create-list', args: { template: 'simple' } })).body.data;
-    writeFileSync(join(b.dir, 'data', 'work', 'reader', '.parley', 'from-agent.jsonl'), said('r1', `Here: [Batches](list:${made.id}), or the card [Shorten point 2](list:${made.id}/${card.id}).`));
+    const prio = (await first.api('/api/binder', { op: 'create-list', args: { template: 'priorities' } })).body.data;
+    await first.api('/api/binder', { op: 'grant', args: { list: prio.id, to: 'conversation:reader', access: 'write' } });
+    writeFileSync(join(b.dir, 'data', 'work', 'reader', '.parley', 'from-agent.jsonl'), said('r1', `Here: [Batches](list:${made.id}), or the card [Shorten point 2](list:${made.id}/${card.id}), or [Priorities](list:${prio.id}/matrix).`));
     for (const [name, viewport, touch] of [['desktop', { width: 1366, height: 800 }, false], ['tablet', { width: 820, height: 1180 }, true], ['phone', { width: 390, height: 800 }, true]]) {
         const context = await b.browser.newContext({ viewport, isMobile: touch, hasTouch: touch });
         const me = await b.person({ context, at: '/?c=reader' });
@@ -32,6 +34,13 @@ test('a list its AI offers opens alone in the window, on a card when it names on
         assert.equal(await page.locator('#preview-name').textContent(), 'Batches', name);
         assert.equal(await page.locator(`#preview-body [role=tab][data-list="${other.id}"]`).count(), 0, `${name}: that list alone`);
         assert.equal(await page.evaluate(() => document.getElementById('simple-thread').parentElement.id), 'viewer-chat', `${name}: its chat beside it`);
+        /* Its AI adds a card meanwhile: it shows by itself (18-12). */
+        const added = (await first.api('/api/binder', { op: 'add', args: { list: made.id, title: `Added while open ${name}` } })).body.data;
+        await me.until('the card its AI added', async () => (await page.locator(`#preview-body [data-record="${added.id}"]`).count()) >= 1, 20_000);
+        await page.locator('#preview-close').click();
+        /* In a view (18-12): its matrix, Eisenhower's. */
+        await chip('Priorities').click();
+        await me.until('its matrix', async () => (await page.locator('#preview-body .binder-seg [data-view="matrix"][aria-pressed="true"]').count()) === 1, 20_000);
         await page.locator('#preview-close').click();
         await chip('Shorten point 2').click();
         await me.until('the card', async () => /Approve|Discuss/.test(await page.locator('#preview-body').innerText().catch(() => '')), 20_000);

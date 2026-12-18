@@ -134,7 +134,7 @@ export function ownText({ name, tool, shared, workKept, resources = [], chat, on
     /* A mail cited by its reference (06-11), every time one is spoken of (14-12, the operator asked for it again and again): a chip the person opens in the mail viewer (Parley's schemes, app.js openMailRef). */
     if (chat) out.push('- To cite a mail, write [its subject](mail:REF) with the ref Tether gives (ref: mail:...), copied whole: the person opens it with a tap. Do it each time you speak of a mail (found, read, sent, to answer): they should never have to ask for it again.');
     /* A list (binder) offered in the chat (18-12, the owner): a chip that opens that one list in the window, its chat beside (app.js openListWindow). */
-    if (chat) out.push('- When the person asks to see a list (a binder, "classeur", its cards), give it as a button, alone on its line: [its name](list:ID), the id binder shows in brackets; one card: [its title](list:ID/NUMBER). Unsure which list? One line for each candidate. They open it with a tap.');
+    if (chat) out.push('- When the person asks to see a list (a binder, "classeur", its cards), give it as a button, alone on its line: [its name](list:ID), the id binder shows in brackets; one card: [its title](list:ID/NUMBER); in a view: [its name](list:ID/matrix), or /columns, /cards, /list (the Eisenhower matrix is /matrix). Unsure which list? One line for each candidate. They open it with a tap.');
     /* The thread is kept whole: after a restart, its end is read, and further back on demand. */
     if (chat && reread) out.push(`- After a restart: ${plain(reread, 60)}, the end of the chat; it says how to read further back.`);
     /* 02-11: the one command a tool may ask of the server. */

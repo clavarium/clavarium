@@ -10095,6 +10095,48 @@
         };
         box.textContent = lines[w.mode] ?? '';
     }
+    /* WHAT'S NEW (18-12, the owner chose it: a point on the version, never a window). web/whats-new.json, newest first, comes
+       with each release: what this device has not seen yet is marked on Settings and on its Updates chapter, for whoever
+       may read the updates (the owner); opened, it is seen. A first visit marks nothing: nothing to catch up on. */
+    const NEWS_SEEN = 'clavarium-news-seen';
+    let newsNewest = '';
+    function newsDots(on) {
+        for (const at of [$('nav-settings'), $('settings-updates-top')?.querySelector('summary')]) {
+            if (!at) continue;
+            at.querySelector(':scope > .news-mark')?.remove();
+            /* The kit's point (its colour the accent's: warn), named "New". */
+            if (on) at.append(KIT.StatusDot({ state: 'warn', label: uiSaid('set-wn-new', 'New'), cls: 'news-mark' }));
+        }
+    }
+    async function lookNews() {
+        const all = await fetch('/whats-new.json').then((r) => (r.ok ? r.json() : [])).catch(() => []);
+        if (!Array.isArray(all) || !all.length || typeof all[0]?.version !== 'string') return;
+        newsNewest = all[0].version;
+        let seen = null; try { seen = localStorage.getItem(NEWS_SEEN); } catch { /* private window: nothing marked */ }
+        if (seen === null) { try { localStorage.setItem(NEWS_SEEN, newsNewest); } catch { /* the same */ } }
+        const at = all.findIndex((e) => e.version === seen);
+        const fresh = seen === null ? [] : at < 0 ? all.slice(0, 1) : all.slice(0, at);
+        const fr = /^fr\b/i.test(navigator.language ?? '');
+        const list = $('updates-whatsnew-list'); list.replaceChildren();
+        for (const e of fresh.length ? fresh.slice(0, 5) : all.slice(0, 1)) {
+            const lines = (fr ? e.fr : e.en) ?? [];
+            if (!lines.length) continue;
+            const head = document.createElement('small'); head.textContent = e.version; list.append(head);
+            const ul = document.createElement('ul');
+            for (const line of lines) { const li = document.createElement('li'); li.textContent = String(line); ul.append(li); }
+            list.append(ul);
+        }
+        $('updates-whatsnew').hidden = !list.children.length;
+        if (!fresh.length) return;
+        /* Only for whoever may read the updates. */
+        if (await fetch(`${API}/updates`).then((r) => r.ok).catch(() => false)) newsDots(true);
+    }
+    $('settings-updates-top')?.addEventListener('toggle', () => {
+        if (!$('settings-updates-top').open || !newsNewest) return;
+        try { localStorage.setItem(NEWS_SEEN, newsNewest); } catch { /* private window */ }
+        newsDots(false);
+    });
+    setTimeout(() => { void lookNews(); }, 3000);
     async function paintUpdates() {
         clearTimeout(updatesTimer);
         const u = await fetch(`${API}/updates`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
@@ -13193,6 +13235,7 @@
         chatSeen = new MutationObserver(() => { if (!chatLastAsked) chatLastAsked = requestAnimationFrame(paintChatLast); });
         chatSeen.observe($('simple-thread'), { childList: true, subtree: true, characterData: true });
     }
+    const LIST_VIEW_WORDS = { list: 'Table', columns: 'Board', cards: 'Tiles', matrix: 'Matrix' };
     /* A LIST OFFERED IN THE CHAT, AS A CARD (18-12, the owner chose it among three): Parley's chip of a list
        (data-ref list:ID or list:ID/N) dressed as a file is -- its badge, its name, how many cards (or which card),
        an arrow -- on a line of its own. What the lists hold is read once in a while, not per message. */
@@ -13221,10 +13264,12 @@
         }
         void listsKnownNow().then((by) => {
             for (const b of chips) {
-                const m = /^list:([^/]+)(?:\/(\d+))?$/.exec(b.dataset.ref ?? ''); const l = m ? by.get(m[1]) : null;
+                const m = /^list:([^/]+)(?:\/(\d+|list|columns|cards|matrix))?$/.exec(b.dataset.ref ?? ''); const l = m ? by.get(m[1]) : null;
+                const inView = m?.[2] && !/^\d+$/.test(m[2]) ? m[2] : '';
                 const sub = b.querySelector('.list-sub'); if (!sub) continue;
-                sub.textContent = !l ? uiSaid('set-lc-gone', 'List not found') : m[2] ? uiSaid('set-lc-one', 'Card #{n} · {list}', { n: m[2], list: l.title })
+                sub.textContent = !l ? uiSaid('set-lc-gone', 'List not found') : m[2] && !inView ? uiSaid('set-lc-one', 'Card #{n} · {list}', { n: m[2], list: l.title })
                     : l.count === 1 ? uiSaid('set-lc-card', '1 card') : l.count ? uiSaid('set-lc-cards', '{n} cards', { n: l.count }) : uiSaid('set-lc-none', 'No card');
+                if (l && inView) sub.textContent += ` · ${uiSaid(`set-lc-v-${inView}`, LIST_VIEW_WORDS[inView])}`;
                 b.setAttribute('aria-label', `${b.title} — ${sub.textContent}`);
             }
         });
@@ -13233,10 +13278,44 @@
     /* A LIST IN THE WINDOW (18-12, the owner): a list its AI offers in the chat ([Lots](list:lots-2), one card:
        list:lots-2/607) opens there alone, as a file does -- that one binder, on that card, its chat beside it. */
     let listWin = null;
+    /* THE FILE SHOWN FOLLOWED (18-12, the owner: "a file updated must update in the preview, without going back to
+       the top"): its line in its folder looked at every few seconds; changed (its size or its time), it is read and
+       drawn again where it is, the place read in it kept. Not while it is edited (that has its own, editFile). */
+    let shownToken = 0;
+    function followShown(tab, inner, name, opts) {
+        const token = ++shownToken;
+        const c = filesC();
+        const folder = inner.split('/').slice(0, -1).join('/');
+        const base = inner.split('/').pop();
+        let seen = null; let busy = false;
+        const look = async () => {
+            if (token !== shownToken || $('viewer').hidden) { clearInterval(timer); return; }
+            if (document.hidden || busy || editing) return;
+            busy = true;
+            try {
+                const r = await fetch(`${API}/files?${new URLSearchParams({ c, r: tab, p: folder })}`);
+                if (!r.ok) return;
+                const e = ((await r.json()).entries ?? []).find((x) => x.name === base && !x.folder);
+                if (!e) return;
+                const mark = `${e.size}|${e.modified}`;
+                if (seen === null || mark === seen) { seen = mark; return; }
+                seen = mark;
+                const body = $('preview-body'); const top = body.scrollTop; const left = body.scrollLeft;
+                await preview(tab, inner, name, e.size, undefined, { ...opts, again: true });
+                if (token !== shownToken) return;
+                const put = () => { body.scrollTop = top; body.scrollLeft = left; };
+                put(); requestAnimationFrame(put); setTimeout(put, 400); setTimeout(put, 1200);
+            } catch { /* looked at again later */ } finally { busy = false; }
+        };
+        const timer = setInterval(() => { void look(); }, 4000);
+        void look();
+    }
     async function openListWindow(ref, label = '') {
-        const m = /^(?:list:)?([A-Za-z0-9][A-Za-z0-9_.-]{0,80})(?:\/(\d{1,9}))?$/.exec(String(ref ?? '').trim());
+        const m = /^(?:list:)?([A-Za-z0-9][A-Za-z0-9_.-]{0,80})(?:\/(\d{1,9}|list|columns|cards|matrix))?$/.exec(String(ref ?? '').trim());
         if (!m) return;
-        const [, id, card] = m;
+        const [, id, after] = m;
+        const card = /^\d+$/.test(after ?? '') ? after : undefined;
+        const inView = card ? '' : after ?? '';
         closePreview();
         $('preview-name').textContent = label || id;
         for (const b of ['preview-download', 'preview-where', 'preview-edit']) $(b).hidden = true;
@@ -13248,7 +13327,28 @@
         const holder = document.createElement('div'); holder.className = 'binder-holder';
         $('preview-body').replaceChildren(holder);
         const view = await mountBinder(holder, (l) => l.id === id, { of: () => current, place: card ? { list: id, page: 'card', card } : { list: id }, still: () => holder.isConnected });
-        if (holder.isConnected) listWin = view; else view?.destroy?.();
+        if (holder.isConnected) listWin = view; else { view?.destroy?.(); return; }
+        /* IN A VIEW (18-12, the owner: "open the Eisenhower matrix"): list:ID/matrix (or columns, cards, list) opens it
+           in that view, as its own switch would; a view the list cannot have (a matrix without urgency and importance)
+           leaves it in its usual one. */
+        if (inView) {
+            for (let i = 0; i < 30 && holder.isConnected; i++) {
+                const button = holder.querySelector(`.binder-seg [data-view="${inView}"]`);
+                if (button) { if (button.getAttribute('aria-pressed') !== 'true') button.click(); break; }
+                await new Promise((r) => setTimeout(r, 100));
+            }
+        }
+        /* KEPT CURRENT (18-12, the owner: "I talk with the chat to update the list"): what its AI changes shows by
+           itself, read again when the binders' change number moves, as the chat's tasks are (watchTasks). */
+        let seen = (await peopleNow())?.changes;
+        const timer = setInterval(async () => {
+            if (listWin !== view || !holder.isConnected) { clearInterval(timer); return; }
+            if (document.hidden) return;
+            const now = await peopleNow();
+            if (!now || now.changes === seen) return;
+            seen = now.changes;
+            void view.refresh?.();
+        }, 4000);
     }
     /* The file is shown in a WINDOW over the screen, wherever it was asked
        from: closing it leaves the terminal, or the list, as it was. */
@@ -13261,7 +13361,7 @@
         stopZoom();
         delete $('viewer').dataset.editing;
         $('viewer-card').querySelector('.edit-mode')?.remove();
-        listWin?.destroy?.(); listWin = null; delete $('viewer').dataset.list;
+        listWin?.destroy?.(); listWin = null; delete $('viewer').dataset.list; shownToken++;
         $('preview-body').replaceChildren();
         $('preview-edit').hidden = true; $('preview-download').hidden = false;
         $('viewer').classList.remove('viewer-sheet');
@@ -13469,7 +13569,13 @@
     /* `opts.own`: a blob address of the page's own (an attachment of a mail), let go with the window; `opts.within`: the mail it came from;
        `opts.bytes`: its bytes, already read. */
     async function preview(tab, inner, name, size, from, opts = {}) {
-        closePreview();
+        /* `again`: the same file read anew while it is shown (followShown): its window, its chat and its step kept. */
+        const again = opts.again === true;
+        if (again) {
+            if (shownUrl) { URL.revokeObjectURL(shownUrl); shownUrl = null; }
+            for (const url of mdUrls) URL.revokeObjectURL(url);
+            mdUrls.clear(); stopZoom(); $('preview-body').replaceChildren();
+        } else closePreview();
         if (opts.own) mdUrls.add(opts.own);
         const address = from ?? `${API}/files/download?${new URLSearchParams({ c: filesC(), r: tab, p: inner })}`;
         $('preview-name').textContent = name;
@@ -13483,7 +13589,7 @@
             const folder = inner.split('/').slice(0, -1).join('/');
             showInAssets(tab, folder);
         };
-        nav.over('viewer', ({ history: back }) => {
+        if (!again) nav.over('viewer', ({ history: back }) => {
             /* Back with changes not saved: asked first, never lost by a stray gesture. */
             if (back && dirty()) { askDiscard(); return false; }
             if (!$('viewer').hidden) closePreview();
@@ -13493,7 +13599,8 @@
         $('viewer').classList.toggle('viewer-sheet', Boolean(opts.mailRef));
         $('viewer').hidden = false;
         /* Opened from a conversation whose chat is on: its chat comes too (chatdock.js). */
-        dockChat(window.clavariumDock.wanted({ chatOn: Boolean(thread) && threadOf === current && !$('simple-thread').hidden, mail: Boolean(opts.mailRef),
+        if (!again && !from && !opts.bytes && !opts.mailRef) followShown(tab, inner, name, opts);
+        if (!again) dockChat(window.clavariumDock.wanted({ chatOn: Boolean(thread) && threadOf === current && !$('simple-thread').hidden, mail: Boolean(opts.mailRef),
             room: typeof from === 'string' && from.includes('/rooms/'), elsewhere: listsShown || panelShown || (!from && filesC() !== current) }));
         /* Text in a folder this conversation may write in: editable here. */
         $('preview-edit').hidden = Boolean(from) || !editable(name, size) || !canWrite(tab);

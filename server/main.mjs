@@ -53,6 +53,8 @@ import { Alerts } from './alerts.mjs';
 import { Talk, escapeCommand } from './talk.mjs';
 import { Toolbox } from './toolbox.mjs';
 import { Guide, commonText } from './guide.mjs';
+/* How long after the start every machine awake gets its guide again (main.mjs, 18-12). */
+const GUIDE_AFTER_START_MS = 90_000;
 import { SignInMailboxes } from './signin.mjs';
 import { Mailboxes, recentMessages } from './mailbox.mjs';
 import { Grants } from './grants.mjs';
@@ -137,6 +139,8 @@ export const FILES = {
     '/seen.js': ['web/seen.js', 'text/javascript; charset=utf-8'],
     /* The chat beside a file shown (the same chat, moved): app.js preview. */
     '/chatdock.js': ['web/chatdock.js', 'text/javascript; charset=utf-8'],
+    /* What changed, version by version (Settings, Updates: the dot on the version; app.js lookNews). */
+    '/whats-new.json': ['web/whats-new.json', 'application/json; charset=utf-8'],
     /* The desk, the home page (desktop.mjs keeps its places). */
     '/desk.js': ['web/desk.js', 'text/javascript; charset=utf-8'],
     /* A mail file (.eml) read as a mail program shows it (the file viewer, app.js showMail). */
@@ -863,6 +867,12 @@ export async function startHome({ speak = null, castAgainMs, port, host, dataDir
     all.renewed = (name, text, running) => talk.renewed(name, text, running);
     /* Its guide changed while its tool ran (15-11): its docket tells it to read it again. */
     guide.told = (name, line) => { if (dockets.on(name)) dockets.post(name, { kind: 'guide-changed', text: line }); };
+    /* AFTER AN UPDATE (18-12, the owner): each machine awake gets its guide as this release writes it, once, a while
+       after the start -- not only the one opened on a screen. Changed since its tool read it: its docket tells it
+       (guide.told), and the docket is read when the tool is free. */
+    setTimeout(async () => {
+        for (const name of all.awake()) await guide.prepared(name, false);
+    }, GUIDE_AFTER_START_MS).unref?.();
     /* Restarted with nothing written since (15-11): its docket tells it, once its tool is ready and free. */
     talk.restarted = (name, why) => {
         if (!dockets.on(name)) return false;
