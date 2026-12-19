@@ -176,31 +176,33 @@ import { judge, workDisk, WORK_LOW_PERCENT } from '../server/health.mjs';
 import { HealthDocket, WORK_LEVELS } from '../server/healthdocket.mjs';
 
 test('its own work disk, read here: almost full and full are said with the way out, never as a broken folder', () => {
-    const at = (availableMb) => judge({ state: 'Running', answering: true, oomKills: 0, memory: { totalMb: 2048, availableMb: 1500 }, disks: { '/': { availableMb: 4000, sizeMb: 8000 }, '/work': { sizeMb: 10000, availableMb, own: true } } });
+    /* Its person's level held two looks in a row (TWO LEVELS, 19-12). */
+    const at = (availableMb) => { const r = { state: 'Running', answering: true, oomKills: 0, memory: { totalMb: 2048, availableMb: 1500 }, disks: { '/': { availableMb: 4000, sizeMb: 8000 }, '/work': { sizeMb: 10000, availableMb, own: true } } }; return judge(r, { ...r, ...judge(r) }); };
     assert.equal(at(5000).level, 'ok');
-    const low = at(800);
+    assert.equal(at(800).level, 'ok', '92 %: its AI only');
+    const low = at(200);
     assert.deepEqual(low.problems.map((p) => [p.level, p.key]), [['warn', 'work-low']]);
-    assert.match(low.problems[0].text, /92% full: 800 MB left of 10000 MB\. Make it larger \(Machine, Work folder\)/);
+    assert.match(low.problems[0].text, /98% full: 200 MB left of 10000 MB\. Make it larger \(Machine, Work folder\)/);
     const full = at(3);
     assert.deepEqual(full.problems.map((p) => [p.level, p.key]), [['bad', 'work-full']]);
     assert.match(full.problems[0].text, /full \(10000 MB\): writing in it fails with « Input\/output error »/);
-    assert.equal(WORK_LOW_PERCENT, 90);
+    assert.equal(WORK_LOW_PERCENT, 97);
     /* A real folder: its numbers, from its own file system. */
     const d = workDisk(tmpdir());
     assert.ok(d.own && d.sizeMb > 0 && d.availableMb >= 0 && d.availableMb <= d.sizeMb);
     assert.equal(workDisk('/no/such/folder'), undefined);
 });
 
-test('its agent is told at 90 % and when full, once each, naming the size and Input/output error', () => {
+test('its agent is told at 80 % and when full, once each, naming the size and Input/output error', () => {
     const posted = []; const kept = new Map();
     const hd = new HealthDocket({ store: { get: (n) => kept.get(n), put: (r) => kept.set(r.name, r) }, dockets: { on: () => true, post: (name, e) => { posted.push(e); return e; } } });
     const look = (availableMb) => hd.judged('demo', { state: 'Running', answering: true, disks: { '/work': { sizeMb: 10000, availableMb, own: true } } });
-    look(2000); look(900); look(900);
+    look(3000); look(1500); look(1400);
     assert.equal(posted.length, 1);
-    assert.match(posted[0].text, /^Work folder at 91% \(\/work, 900 MB left of 10000 MB\): when full, writes there fail with "Input\/output error"/);
-    assert.match(posted[0].text, /Clean up first: caches, build outputs, old logs, \/tmp, package caches\. Only if that is not enough, as a last resort, propose a bigger work folder: tether propose settings/);
+    assert.match(posted[0].text, /^Work folder at 85% \(\/work, 1500 MB left of 10000 MB\): when full, writes there fail with "Input\/output error"/);
+    assert.match(posted[0].text, /Clean up first: caches, build outputs, old logs, \/tmp, package caches\. Ask the person for more only on a real need, never for comfort: .* propose a bigger work folder: tether propose settings/);
     look(10);
     assert.equal(posted.length, 2);
     assert.match(posted[1].text, /^Work folder full \(\/work, 100 % used, 10 MB free of 10000 MB\): writes there fail with "Input\/output error" -- it is NOT a broken mount/);
-    assert.deepEqual(WORK_LEVELS, [90, 99]);
+    assert.deepEqual(WORK_LEVELS, [80, 90]);
 });

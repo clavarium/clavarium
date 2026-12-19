@@ -180,9 +180,12 @@ test('memory saturated and a full disk are said; memory and disk are changed fro
     await me.chapter('health');
     await me.page.locator('#health-check').click();
     await me.until('it is said', async () => /whole machine ran out of memory 2 times/.test(await me.page.locator('#machine-health').innerText()));
+    /* Its person's level: two looks in a row (TWO LEVELS, 19-12). */
+    await me.page.locator('#health-check').click();
+    await me.until('held: said to its person', async () => /Its memory is 97% full/.test(await me.page.locator('#machine-health').innerText()));
     const said = await me.page.locator('#machine-health').innerText();
-    assert.match(said, /Its memory is almost full: 20 MB free of 768 MB/);
-    assert.match(said, /Its disk is almost full: 50 MB left/);
+    assert.match(said, /Its memory is 97% full: 20 MB free of 768 MB/);
+    assert.match(said, /Its disk is 99% full: 50 MB left/);
     /* Its chat is on: its agent is given one event for its disk and one for the machine out of memory (healthdocket.mjs). */
     const posted = async () => (await me.api('/api/conversations/roomy/docket')).body.events.filter((e) => e.kind === 'machine-health').map((e) => e.text);
     await me.until('its agent has them in its docket', async () => (await posted()).length >= 2);
@@ -199,9 +202,10 @@ test('memory saturated and a full disk are said; memory and disk are changed fro
     assert.equal(await me.page.locator('#machine-disk option[value="8"]').innerText(), '8 GB (now)');
     /* Over its screen: "More memory..." opens its memory, the next size up picked, nothing applied yet. */
     await me.page.goBack();
-    assert.match(await me.page.locator('#health-text').innerText(), /whole machine ran out of memory 2 times/);
-    /* Its disk short of room: what takes it (its terminal) and a larger disk are offered too. */
-    assert.deepEqual(await me.page.locator('#health-strip .health-actions button:visible').allInnerTexts(), ['More memory...', 'See what takes room', 'Give it more disk...', 'Restart...', '\u2713 Seen']);
+    /* One short line each, the AI having tried; programs stopped twice: its AI only (3 in 24 h for its person). */
+    assert.equal(await me.page.locator('#health-text').innerText(), 'Memory almost full, despite the AI. Disk almost full, despite the AI.');
+    /* One button each: more memory, a larger disk. */
+    assert.deepEqual(await me.page.locator('#health-strip .health-actions button:visible').allInnerTexts(), ['More memory...', 'Make it larger\u2026', '\u2713 Seen']);
     await me.page.locator('#health-disk').click();
     await me.until('its disk, ready to be chosen', async () => (await me.page.evaluate(() => document.activeElement?.id)) === 'machine-disk');
     assert.equal(await me.page.locator('#machine-disk').inputValue(), '10');
@@ -212,12 +216,12 @@ test('memory saturated and a full disk are said; memory and disk are changed fro
     /* Its chat says it too, where it happened, with the same ways out; and the terminal is shown only when asked. */
     await me.page.goBack();
     await me.page.locator('#view-chat').click();
-    const line = me.page.locator('#simple-thread .parley-system', { hasText: 'whole machine ran out of memory' });
-    await me.until('a line of the machine in its chat', async () => /whole machine ran out of memory 2 times/.test(await line.first().innerText().catch(() => '')));
+    const line = me.page.locator('#simple-thread .parley-system', { hasText: 'Its memory is 97% full' });
+    await me.until('a line of the machine in its chat', async () => /Its memory is 97% full/.test(await line.first().innerText().catch(() => '')));
     assert.deepEqual(await line.first().locator('button').allInnerTexts(), ['More memory...', 'Restart...', 'See the terminal', '\u2713 Seen']);
-    assert.equal(await me.page.locator('#health-room').isVisible(), true, 'the strip offers its terminal over the chat');
+    assert.equal(await me.page.locator('#health-room').isVisible(), false, 'the strip: one button each, its terminal in the line');
     /* One line per problem (Parley 0.17.53): its lines, and their ways out, one tap away under « details ». */
-    await me.page.locator('#simple-thread .parley-issue', { hasText: 'whole machine ran out of memory' }).first().locator('.parley-issue-more').click();
+    await me.page.locator('#simple-thread .parley-issue', { hasText: 'Its memory is 97% full' }).first().locator('.parley-issue-more').click();
     await line.first().locator('button', { hasText: 'See the terminal' }).click();
     assert.equal(await me.page.locator('#simple').isVisible(), false);
     if (!(await me.page.locator('#panel').isVisible())) await me.page.locator('#folders').click();
@@ -281,7 +285,8 @@ test('Needs you for a machine that needs a hand, not for programs once stopped f
     await me.create('short');
     report(b, 'quiet', { oom: 5, oomMachine: 0, oomLimit: 5 });
     report(b, 'short', { diskLeftMb: 50 });
-    for (const n of ['quiet', 'short']) await me.api(`/api/conversations/${n}/health`, {});
+    /* Two looks: its person's level held (TWO LEVELS, 19-12). */
+    for (const n of ['quiet', 'short', 'quiet', 'short']) await me.api(`/api/conversations/${n}/health`, {});
     await me.page.reload();
     await me.until('short needs you', async () => (await me.page.locator('#recent .list-fold[data-section="needs"]').count()) === 1);
     const needsRows = () => me.page.evaluate(() => { const out = []; let on = false; for (const el of document.querySelectorAll('#recent > *')) { if (el.matches('.list-fold')) on = el.dataset.section === 'needs'; else if (on && el.matches('.item')) out.push(el.dataset.name); } return out; });
@@ -300,7 +305,7 @@ test('Needs you for a machine that needs a hand, not for programs once stopped f
     assert.equal(await me.page.locator('#health-strip').isVisible(), false);
     /* Something else comes: it calls again. */
     report(b, 'short', { diskLeftMb: 50, availableMb: 20 });
-    await me.api('/api/conversations/short/health', {});
+    await me.api('/api/conversations/short/health', {}); await me.api('/api/conversations/short/health', {});
     await me.page.reload();
     await me.until('memory short now: back in Needs you', async () => (await needsRows()).includes('short'));
     assert.deepEqual(me.errors, []);

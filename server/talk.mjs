@@ -746,7 +746,7 @@ export class Talk {
         /* What went away, said once, the machine running: the lines that asked for it ask no more (app.js). */
         const gone = record.state === 'Running' ? [...before].filter((k) => !keys.includes(k)) : [];
         if (gone.length) {
-            const said = [...new Set(gone.map((k) => (/^disk:/.test(k) ? 'Its disk has room again.' : k === 'memory-low' ? 'Its memory is no longer short.' : /^oom:/.test(k) ? '' : 'What was wrong with its machine is gone.')).filter(Boolean))];
+            const said = [...new Set(gone.map((k) => (/^disk:/.test(k) ? 'Its disk has room again.' : k === 'memory-low' ? 'Its memory is no longer short.' : /^oom/.test(k) ? '' : 'What was wrong with its machine is gone.')).filter(Boolean))];
             if (said.length) this.event(name, { kind: 'machine-ok', text: said.join(' '), topic: 'Machine', brief: 'Fixed' });
         }
         /* Its work folder almost full (#618/#642, the owner 19-12): its AI is told (healthdocket.mjs: clean up first,
@@ -761,7 +761,7 @@ export class Talk {
             tone: fresh.some((p) => p.level === 'bad') ? 'bad' : 'warn',
             topic: 'Machine',
             /* Its name on the one line a problem is in the simple view (Parley, 03-11). */
-            brief: fresh.some((p) => p.kind === 'memory' || /^oom:|^memory/.test(p.key ?? '')) ? 'Out of memory' : fresh.every((p) => p.kind === 'disk') ? 'Disk almost full' : fresh.every((p) => p.kind === 'link') ? 'Shared folder' : 'Machine problem',
+            brief: fresh.some((p) => p.kind === 'memory' || /^oom|^memory/.test(p.key ?? '')) ? 'Out of memory' : fresh.every((p) => p.kind === 'disk') ? 'Disk almost full' : fresh.every((p) => p.kind === 'link') ? 'Shared folder' : 'Machine problem',
             /* What can be done: a disk short of room is looked at (what takes it) or made larger --
                a restart frees nothing; otherwise more memory where memory is short, a restart, its terminal. */
             /* A link in a folder (linkguard.mjs) is the folder's business: a restart changes nothing. */

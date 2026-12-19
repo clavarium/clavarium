@@ -42,6 +42,10 @@ export const SETTINGS_WORDS_FR = {
     /* Its kept work folder's size (#509). */
     'set-work-size': 'Dossier de travail', 'set-work-size-hint': 'Agrandi aussitôt · réduit une fois arrêtée', 'set-work-size-apply': 'Appliquer',
     'set-work-used': '{used} utilisés sur {size}', 'set-work-unknown': 'Occupation inconnue pour le moment', 'set-work-now': '(actuel)', 'set-work-stop-first': '(arrêtez-la d\'abord)',
+    /* Its machine short, said to its person (health.mjs ALERTS, TWO LEVELS 19-12): one line, the AI having tried. */
+    'health-memory-high': 'Mémoire presque pleine, malgré l\'IA.', 'health-disk-high': 'Disque presque plein, malgré l\'IA.',
+    'health-work-high': 'Dossier de travail presque plein, malgré l\'IA.', 'health-work-full': 'Dossier de travail plein : l\'écriture échoue.',
+    'health-oom-often': 'Des programmes s\'arrêtent faute de mémoire.', 'health-grow': 'Agrandir…',
     'set-work-too-small': '(trop petit)', 'set-work-done': 'Il a maintenant {size}.', 'set-work-same': 'Choisissez une autre taille.', 'set-work-full': 'presque plein', 'set-work-is-full': 'plein',
     'set-free-of': '{free} libres sur {total}', 'set-left-of': '{free} restants sur {total}', 'set-highest': 'au plus {n} % en 1 h', 'set-mem-est': 'estimé (mémoire prise sur le serveur)',
     'set-core': '1 cœur', 'set-cores': '{n} cœurs',

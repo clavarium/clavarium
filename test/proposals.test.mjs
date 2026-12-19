@@ -321,9 +321,9 @@ test('the server, its work folder short: its AI told by its docket, once, with t
     const posted = []; const kept = new Map();
     const hd = new HealthDocket({ store: { get: (n) => kept.get(n), put: (r) => kept.set(r.name, r) }, dockets: { on: () => true, post: (name, e) => { posted.push(e); return e; } } });
     const look = (availableMb) => hd.judged('den', { state: 'Running', answering: true, disks: { '/work': { sizeMb: 10000, availableMb, own: true } } });
-    look(800); look(780); look(800);
+    look(1500); look(1400); look(1500);
     assert.equal(posted.length, 1, 'once');
-    assert.equal(posted[0].text, 'Work folder at 92% (/work, 800 MB left of 10000 MB): when full, writes there fail with "Input/output error". Clean up first: caches, build outputs, old logs, /tmp, package caches. Only if that is not enough, as a last resort, propose a bigger work folder: tether propose settings machine work=SIZE need=GB tried="what you freed" --why "the measure (92 % used, 800 MB free)"; then say what you did (docket done ID "what").');
+    assert.equal(posted[0].text, 'Work folder at 85% (/work, 1500 MB left of 10000 MB): when full, writes there fail with "Input/output error". Clean up first: caches, build outputs, old logs, /tmp, package caches. Ask the person for more only on a real need, never for comfort: when, after cleaning, the measure stays high or a job cannot run -- then propose a bigger work folder: tether propose settings machine work=SIZE need=GB tried="what you freed" --why "the measure (85 % used, 1500 MB free)"; then say what you did (docket done ID "what").');
 });
 
 const DAY = 86_400_000;
@@ -573,4 +573,16 @@ test('an administrator turns AI proposals off for a member: its conversations pr
     assert.equal(people.list().find((x) => x.email === KID).proposals, false);
     assert.throws(() => people.setProposals(OWNER, false), /member only/);
     assert.equal(people.setProposals(KID, true), true);
+});
+
+test('TWO LEVELS (19-12): after its cleanup, its AI asks the person only on a real need -- a proposal with no measured high level is refused', async (t) => {
+    const h = await home(t);
+    /* Told at 80 % (healthdocket.mjs), it cleaned up to 70 %: nothing measured short any more, its need covered. */
+    h.health.record = { memory: { totalMb: 1000, availableMb: 500 }, oomKills: 0, disks: disks(70, 70) };
+    for (const values of [{ disk: '16G', need: '1G' }, { work: '5G', need: '1G' }]) {
+        const r = await h.ask('machine', values);
+        assert.equal(r.ok, false, JSON.stringify(values));
+        assert.match(r.text, /70 % used .*measured by the server.*propose only above/);
+    }
+    assert.deepEqual(h.waiting(), [], 'no card for comfort');
 });

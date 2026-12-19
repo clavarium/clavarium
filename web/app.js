@@ -3376,15 +3376,20 @@
         state.dataset.health = serious ? level : '';
         if (!serious) return;
         $('health-strip').dataset.level = level;
-        $('health-text').textContent = shown.map((p) => p.text).join(' ');
+        /* Its machine short (TWO LEVELS, 19-12): one short line in the reader's words, the AI having tried; one button for
+           each (more memory, a larger disk), nothing else -- its AI looked at what takes the room already. */
+        $('health-text').textContent = shown.map((p) => (p.say ? uiSaid(p.say.k, p.say.t) : p.text)).join(' ');
+        const short = shown.every((p) => p.say);
         /* What can be done, from here: more memory where memory is short, a restart, its terminal when the chat is in front.
            A disk short of room: what takes it, in the terminal, and (on a wide screen) a larger disk -- a restart frees nothing. */
         const disk = shown.some((p) => p.kind === 'disk'); const diskOnly = shown.every((p) => p.kind === 'disk');
         $('health-memory').hidden = !shown.some((p) => p.kind === 'memory');
-        $('health-room').hidden = !disk || noTerminal();
-        $('health-disk').hidden = !disk || narrow();
-        $('health-restart').hidden = diskOnly;
-        $('health-terminal').hidden = !simple || noTerminal() || disk;
+        $('health-room').hidden = !disk || noTerminal() || short;
+        $('health-disk').hidden = !disk || (narrow() && !short);
+        const grow = $('health-disk'); grow.dataset.plain ??= grow.textContent;
+        grow.textContent = short ? uiSaid('health-grow', 'Make it larger…') : grow.dataset.plain;
+        $('health-restart').hidden = diskOnly || short;
+        $('health-terminal').hidden = !simple || noTerminal() || disk || short;
         /* "Seen", for every screen: it no longer calls its owner until something else comes (a device: only here). */
         $('health-dismiss').onclick = () => { healthDismissed = key; $('health-strip').hidden = true; void markSeen(); };
     }

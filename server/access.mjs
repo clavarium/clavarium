@@ -59,7 +59,7 @@ export const MEMBER_ROUTES = Object.freeze([
     ['POST', /^\/api\/voice\/wake$/, (h, b, ctx) => dictating(ctx)],
     /* An answer read aloud (POST /api/voice/speak, 16-12): as dictation, for the conversation or room it is read in. */
     ['POST', /^\/api\/voice\/speak$/, (h, b, ctx) => dictating(ctx)],
-    /* A conversation: its chat read (r), written in (w); its health read. */
+    /* A conversation: its chat read (r), written in (w). */
     ['GET', new RegExp(`^/api/conversations/${NAME}/talk$`), (h) => [{ asset: conv(h[1]), letter: 'r' }]],
     ['GET', new RegExp(`^/api/conversations/${NAME}/talk/search$`), (h) => [{ asset: conv(h[1]), letter: 'r' }]],
     ['POST', new RegExp(`^/api/conversations/${NAME}/talk$`), (h) => [{ asset: conv(h[1]), letter: 'w' }]],
@@ -67,7 +67,8 @@ export const MEMBER_ROUTES = Object.freeze([
     ['POST', new RegExp(`^/api/conversations/${NAME}/talk/file$`), (h) => [{ asset: conv(h[1]), letter: 'w' }]],
     /* Its chat's other actions -- a reaction, a pin, a split, the tool invited: w on it, as writing. */
     ['POST', new RegExp(`^/api/conversations/${NAME}/talk/(react|pin|split|invite)$`), (h) => [{ asset: conv(h[1]), letter: 'w' }]],
-    ['GET', new RegExp(`^/api/conversations/${NAME}/health$`), (h) => [{ asset: conv(h[1]), letter: 'r' }]],
+    /* Its health: who may change its settings (TWO LEVELS, 19-12): one who only reads it is never called for its machine. */
+    ['GET', new RegExp(`^/api/conversations/${NAME}/health$`), settings],
     /* A tool's sign-in code pasted (signincode.mjs): typed into its terminal, so x on it -- as the members' older page had it. */
     ['POST', new RegExp(`^/api/conversations/${NAME}/signin-code$`), (h) => [{ asset: conv(h[1]), letter: 'x' }]],
     /* Its terminal that does not come, though its machine runs (16-12): its channel closed and opened again, its tmux

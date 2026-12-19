@@ -27,26 +27,26 @@ const look = ({ disk = 50, work, mem = 30, oom } = {}) => ({
 });
 const texts = (b) => b.posted.map((p) => p.text);
 
-test('disk: one event at 85%, one more at 95%, none while it stays; again only after going under 80%', (t) => {
+test('disk: one event at 80%, one more at 90%, none while it stays; again only after going under 75% (TWO LEVELS: its AI before its person)', (t) => {
     const b = bench(t);
     b.h.judged('site', look({ disk: 70 }));
     assert.equal(b.posted.length, 0);
-    b.h.judged('site', look({ disk: 91 }));
-    assert.deepEqual(texts(b), ['Disk of your machine at 91% (/): free space -- caches, temporary files, build outputs -- then say what you did (docket done ID "what").']);
+    b.h.judged('site', look({ disk: 86 }));
+    assert.deepEqual(texts(b), ['Disk of your machine at 86% (/): free space -- caches, temporary files, build outputs. Ask the person for a bigger disk only on a real need, never for comfort: when, after cleaning, the measure stays high or a job cannot run (tether propose settings machine disk=SIZE need=GB tried="what you freed"); then say what you did (docket done ID "what").']);
     assert.equal(b.posted[0].kind, KIND);
-    assert.deepEqual(b.posted[0].data, { health: 'disk', path: '/', percent: 91, level: 85 });
-    b.h.judged('site', look({ disk: 92 })); b.h.judged('site', look({ disk: 86 })); b.h.judged('site', look({ disk: 81 }));
+    assert.deepEqual(b.posted[0].data, { health: 'disk', path: '/', percent: 86, level: 80 });
+    b.h.judged('site', look({ disk: 87 })); b.h.judged('site', look({ disk: 81 })); b.h.judged('site', look({ disk: 76 }));
     assert.equal(b.posted.length, 1, 'no repeat while it stays at that level, nor just under it');
-    b.h.judged('site', look({ disk: 96 }));
+    b.h.judged('site', look({ disk: 91 }));
     assert.equal(b.posted.length, 2, 'worse: the next level');
-    assert.match(b.posted[1].text, /at 96% \(\/\)/);
-    b.h.judged('site', look({ disk: 99 })); b.h.judged('site', look({ disk: 91 }));
-    assert.equal(b.posted.length, 2, 'under 95% but not under 90%: nothing');
-    b.h.judged('site', look({ disk: 89 })); b.h.judged('site', look({ disk: 95 }));
-    assert.equal(b.posted.length, 3, 'under 90%, then 95% again: told again');
-    b.h.judged('site', look({ disk: 60 })); b.h.judged('site', look({ disk: 97 }));
+    assert.match(b.posted[1].text, /at 91% \(\/\)/);
+    b.h.judged('site', look({ disk: 94 })); b.h.judged('site', look({ disk: 86 }));
+    assert.equal(b.posted.length, 2, 'under 90% but not under 85%: nothing');
+    b.h.judged('site', look({ disk: 84 })); b.h.judged('site', look({ disk: 90 }));
+    assert.equal(b.posted.length, 3, 'under 85%, then 90% again: told again');
+    b.h.judged('site', look({ disk: 55 })); b.h.judged('site', look({ disk: 92 }));
     assert.equal(b.posted.length, 4, 'well again, then at once past both: one event, the worse');
-    assert.equal(b.posted[3].data.level, 95);
+    assert.equal(b.posted[3].data.level, 90);
 });
 
 test('the work folder is its own disk, said so', (t) => {
@@ -60,18 +60,18 @@ test('the work folder is its own disk, said so', (t) => {
 
 test('memory: only when high at two looks in a row; once per level, again after going under it', (t) => {
     const b = bench(t);
-    b.h.judged('site', look({ mem: 95 }));
+    b.h.judged('site', look({ mem: 90 }));
     b.h.judged('site', look({ mem: 40 }));
-    b.h.judged('site', look({ mem: 95 }));
+    b.h.judged('site', look({ mem: 90 }));
     assert.equal(b.posted.length, 0, 'a peak is not news');
-    b.h.judged('site', look({ mem: 93 }));
-    assert.deepEqual(texts(b), ['Memory of your machine at 93% for several minutes: stop what is no longer needed -- servers, watchers, builds left running -- then say what you did (docket done ID "what").']);
-    b.h.judged('site', look({ mem: 94 })); b.h.judged('site', look({ mem: 88 })); b.h.judged('site', look({ mem: 91 }));
+    b.h.judged('site', look({ mem: 89 }));
+    assert.deepEqual(texts(b), ['Memory of your machine at 89% for several minutes: stop what is no longer needed -- servers, watchers, builds left running. Ask the person for more memory only on a real need, never for comfort: when, after that, it stays high or a job cannot run (tether propose settings machine memory=SIZE tried="what you stopped"); then say what you did (docket done ID "what").']);
+    b.h.judged('site', look({ mem: 90 })); b.h.judged('site', look({ mem: 82 })); b.h.judged('site', look({ mem: 86 }));
     assert.equal(b.posted.length, 1);
-    b.h.judged('site', look({ mem: 98 }));
+    b.h.judged('site', look({ mem: 95 }));
     assert.equal(b.posted.length, 2, 'worse');
-    assert.equal(b.posted[1].data.level, 97);
-    b.h.judged('site', look({ mem: 50 })); b.h.judged('site', look({ mem: 92 })); b.h.judged('site', look({ mem: 92 }));
+    assert.equal(b.posted[1].data.level, 92);
+    b.h.judged('site', look({ mem: 50 })); b.h.judged('site', look({ mem: 88 })); b.h.judged('site', look({ mem: 88 }));
     assert.equal(b.posted.length, 3, 'back after going well under');
 });
 
@@ -132,13 +132,13 @@ test('not where its owner turned on its own reaction (healthreact.mjs): one way 
 
 test('no repeat across a restart of the server; a post that failed is tried again; forgotten with its conversation', (t) => {
     const b = bench(t);
-    b.h.judged('site', look({ disk: 90, mem: 95 }));
-    b.h.judged('site', look({ disk: 90, mem: 95 }));
+    b.h.judged('site', look({ disk: 85, mem: 95 }));
+    b.h.judged('site', look({ disk: 85, mem: 95 }));
     assert.equal(b.posted.length, 2);
     const again = b.make();
-    again.judged('site', look({ disk: 90, mem: 95 }));
+    again.judged('site', look({ disk: 85, mem: 95 }));
     assert.equal(b.posted.length, 2, 'what was posted is kept');
-    again.judged('site', look({ disk: 96, mem: 95 }));
+    again.judged('site', look({ disk: 91, mem: 95 }));
     assert.equal(b.posted.length, 3);
 
     b.world.fail = true;
