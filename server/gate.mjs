@@ -55,3 +55,14 @@ export function makeOriginCheck(publicOrigin) {
         return origin === `http://${host}` || origin === `https://${host}`;
     };
 }
+
+/* LOCAL MODE (no public address, the server on 127.0.0.1): whom the request was addressed to (#650). A page of
+   another site whose name was made to point at 127.0.0.1 (DNS rebinding) reaches this port with its own name in
+   Host -- and Origin == Host then holds. So in local mode, Host must be a name of this machine itself: 127.0.0.1,
+   localhost or [::1]. Any port: a browser through ssh -L may use another one on its side; the name alone is what a
+   foreign page cannot choose. Behind the edge (a public address declared), the proxies make Host: not looked at. */
+const LOOPBACK_HOST = /^(?:127\.0\.0\.1|localhost|\[::1\])(?::\d{1,5})?$/i;
+export function makeHostCheck(publicOrigin) {
+    if (publicOrigin) return () => true;
+    return (headers) => typeof headers.host === 'string' && LOOPBACK_HOST.test(headers.host);
+}
