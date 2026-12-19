@@ -164,7 +164,8 @@ export async function bench(t, { stopDelayMs = 60_000, launchSeconds = '1', micr
             const end = Date.now() + ms;
             for (;;) { if (await check()) return; if (Date.now() > end) throw new Error(`never happened: ${what}`); await wait(100); }
         };
-        const state = () => page.locator('#state').innerText();
+        /* Its state's word, in English whatever the screen's language (data-word). */
+        const state = () => page.locator('#state').evaluate((e) => e.dataset.word ?? e.textContent);
         const sees = (text, ms) => until(`the terminal shows ${JSON.stringify(text)}`, async () => (await screen()).includes(text), ms);
         /* Waits until a command has PRINTED `line` as its last line and the
            prompt is back under it. `sees` is not enough before measuring where

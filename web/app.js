@@ -122,7 +122,8 @@
         return false;
     };
 
-    const say = (label, kind) => { state.textContent = label; state.dataset.state = kind; };
+    /* Its state, in the screen's language (« en ligne », « endormie »…); `kind` stays the page's own. */
+    const say = (label, kind) => { state.textContent = label ? uiSaid(`set-state-${label.replace(/ /g, '-')}`, label) : label; state.dataset.word = label; state.dataset.state = kind; };
     /* THE MASCOT (02-11): a small animal drawn above the words while a conversation goes to sleep, sleeps,
        or wakes. All of it is HERE -- the drawing -- and in style.css under .mascot -- its poses: another
        animal, or other movements, is changed in one place. Poses: 'asleep' (lies, eyes shut, breathes, z's),
@@ -578,7 +579,7 @@
         const bar = sheet?.querySelector(':scope > header.topbar .bar-right') ?? sheet?.querySelector(':scope > header.topbar') ?? sheet?.querySelector(':scope > .panel-top');
         if (!bar || sheet.querySelector('.settings-search')) return;
         const field = document.createElement('input'); field.type = 'search'; field.className = 'settings-search';
-        field.placeholder = 'Search'; field.setAttribute('aria-label', 'Search these settings'); field.autocomplete = 'off';
+        field.placeholder = uiSaid('set-search', 'Search'); field.setAttribute('aria-label', uiSaid('set-search-here', 'Search these settings')); field.autocomplete = 'off';
         bar.prepend(field);
         const items = () => {
             const chapters = [...sheet.querySelectorAll('details.chapter')];
@@ -626,8 +627,8 @@
     if (listPinned) listFolded = false;
     const paintPin = () => {
         $('list-pin').setAttribute('aria-pressed', String(listPinned));
-        const label = listPinned ? 'The list stays open: click to let it fold when something is opened' : 'Keep the list open: it no longer folds when something is opened';
-        $('list-pin').title = label; $('list-pin').setAttribute('aria-label', listPinned ? 'Unpin the list' : 'Keep the list open');
+        const label = listPinned ? uiSaid('set-pin-on-tip', 'The list stays open: click to let it fold when something is opened') : uiSaid('set-pin-off-tip', 'Keep the list open: it no longer folds when something is opened');
+        $('list-pin').title = label; $('list-pin').setAttribute('aria-label', listPinned ? uiSaid('set-pin-on', 'Unpin the list') : uiSaid('set-pin-off', 'Keep the list open'));
     };
     const pin = (on) => {
         listPinned = on;
@@ -1741,7 +1742,7 @@
         if (!t) return '';
         const d = new Date(t); const now = new Date();
         /* Today: how long ago, not the clock -- the list is sorted by it, so "2 min" reads better than "15:05". */
-        if (d.toDateString() === now.toDateString()) { const m = Math.max(0, Math.floor((now - d) / 60_000)); return m < 1 ? 'now' : m < 60 ? `${m} min` : `${Math.floor(m / 60)} h`; }
+        if (d.toDateString() === now.toDateString()) { const m = Math.max(0, Math.floor((now - d) / 60_000)); return m < 1 ? uiSaid('set-time-now', 'now') : m < 60 ? `${m} min` : `${Math.floor(m / 60)} h`; }
         const y = new Date(now); y.setDate(now.getDate() - 1);
         if (d.toDateString() === y.toDateString()) return 'yesterday';
         return now - d < 6 * 86_400_000 ? d.toLocaleDateString([], { weekday: 'short' }) : d.toLocaleDateString([], { day: 'numeric', month: 'short' });
@@ -1890,7 +1891,7 @@
         if (!String(g).startsWith('\u0001')) {
             const add = document.createElement('button'); add.type = 'button'; add.className = 'group-add'; add.textContent = '+';
             const where = g === NONE ? '' : g;
-            add.title = where ? `New conversation in ${label}` : 'New conversation';
+            add.title = where ? uiSaid('set-new-conv-in', 'New conversation in {g}', { g: label }) : uiSaid('desk-new-conv', 'New conversation');
             add.setAttribute('aria-label', add.title);
             add.addEventListener('click', (event) => { event.stopPropagation(); void openNew({ group: where }); });
             box.append(add);
@@ -2401,7 +2402,7 @@
         }
         const status = $('newconv-status');
         const general = !at && Boolean(text);
-        status.textContent = general ? text : 'Ready in a few minutes';
+        status.textContent = general ? text : uiSaid('set-x-ready-min', 'Ready in a few minutes');
         status.classList.toggle('error', general);
         if (at === 'id' || at === 'memory') $('newconv-more').open = true;
         if (at) $(`newconv-${at}`).focus();
@@ -2423,7 +2424,7 @@
         const mems = [...new Set([least, ...MEMORY_CHOICES.filter((m) => m > least)])];
         select.replaceChildren(...mems.map((m) => { const o = document.createElement('option'); o.value = String(m); o.textContent = sizeWords(m); return o; }));
         select.value = String(mems.includes(was) ? was : least);
-        $('newconv-memory-least').textContent = tool ? `${tool.label} needs ${sizeWords(least)} at least` : '';
+        $('newconv-memory-least').textContent = tool ? uiSaid('set-x-needs', '{tool} needs {size} at least', { tool: tool.label, size: sizeWords(least) }) : '';
         /* Cores: 1 to what this server has (learnt from any machine we know), default 1. */
         const hostCpus = Math.max(1, ...conversations.map((c) => c.hostCpus ?? 1));
         const cpus = $('newconv-cpus'); const wasCpus = Number(cpus.value) || 1;
@@ -2440,7 +2441,7 @@
         box.replaceChildren(...newTools.map((t) => {
             const b = el('button'); b.type = 'button'; b.setAttribute('role', 'radio'); b.dataset.tool = t.id;
             b.setAttribute('aria-checked', String(t.id === chosenTool));
-            b.append(el('b', '', t.label), el('small', '', t.ai ? 'AI agent' : 'A terminal, no AI'));
+            b.append(el('b', '', t.label), el('small', '', t.ai ? uiSaid('set-x-ai-agent', 'AI agent') : uiSaid('set-x-no-ai', 'A terminal, no AI')));
             b.addEventListener('click', () => {
                 chosenTool = t.id;
                 for (const other of box.children) other.setAttribute('aria-checked', String(other === b));
@@ -4629,6 +4630,8 @@
         await paintThread();
         if (talk.on && name === current) focusTerminalUnasked();
     }
+    /* A language named in itself (« français »), for a sentence in that language. */
+    function languageSaid(tag) { try { return new Intl.DisplayNames([tag], { type: 'language' }).of(tag.split('-')[0]) ?? tag; } catch { return tag; } }
     function languageName(tag) { try { return new Intl.DisplayNames(['en'], { type: 'language' }).of(tag.split('-')[0]) ?? tag; } catch { return tag; } }
     async function paintTalkBox() {
         const here = conversations.find((x) => x.name === current);
@@ -4649,9 +4652,9 @@
         $('talk-invite').hidden = !talk.on;
         $('talk-declare').hidden = !talk.on;
         if (talk.on) $('talk-declare').textContent = talk.tools
-            ? `Then "Ask the tool to use it": it is told to talk to you here, in ${languageName(deviceLang())}.`
-            : 'The tools folder (/tools) is not in place yet: the tool cannot be asked.';
-        if (!talk.on && talk.possible === false) { $('talk-about').textContent = 'Needs its work folder kept here (it works on its machine\'s disk)'; $('talk-about').hidden = false; }
+            ? uiSaid('set-talk-then', 'Then « Ask the tool to use it »: it talks to you here, in {lang}.', { lang: languageSaid(deviceLang()) })
+            : uiSaid('set-talk-no-tools', 'The tools folder (/tools) is not in place yet: the tool cannot be asked.');
+        if (!talk.on && talk.possible === false) { $('talk-about').textContent = uiSaid('set-talk-needs-here', 'Needs its work folder kept here (it works on its machine\'s disk)'); $('talk-about').hidden = false; }
     }
     convSwitch('talk-on', 'talk', async () => { await paintTalkBox(); void paintThread(); void paintGuide(conversations.find((x) => x.name === current)); });
     const panelTry = async (job) => {
@@ -4757,7 +4760,7 @@
         await readTalk(); await paintThread();
     });
     $('talk-invite').addEventListener('click', async () => {
-        try { await post(`${API}/conversations/${encodeURIComponent(current)}/talk/invite`, { lang: deviceLang() }); $('talk-invite').textContent = 'Asked'; setTimeout(() => { $('talk-invite').textContent = 'Ask the tool to use it'; }, 2500); }
+        try { await post(`${API}/conversations/${encodeURIComponent(current)}/talk/invite`, { lang: deviceLang() }); $('talk-invite').textContent = uiSaid('set-talk-asked', 'Asked'); setTimeout(() => { $('talk-invite').textContent = uiSaid('set-x-ask-tool', 'Ask the tool to use it'); }, 2500); }
         catch (error) { $('panel-error').textContent = error.message; $('panel-error').hidden = false; }
     });
     /* Settings: the language of the chat screen, and the owner's own words. */
@@ -5133,8 +5136,12 @@
        opened shows its files (the Files sheet, moved in), a repository its
        branches. On a phone, the list, then one asset with "All assets". */
     /* BINDER'S LISTS, AS THIS PAGE NAMES THEM: the one place for the word (Assets, a conversation's tab). */
-    const LISTS_WORD = { many: 'Binders', one: 'Binder', a: 'a binder', its: 'Its binders' };
-    $('view-lists-word').textContent = LISTS_WORD.many; $('listnew-head').textContent = `New ${LISTS_WORD.one.toLowerCase()}`;
+    /* The USB device of the owner's browser, said in the screen's language (its title is the server's English). */
+    const targetTitle = (tgt) => (tgt?.id === 'usb-device' ? uiSaid('set-usb-device', tgt.title) : tgt?.title);
+    const LISTS_WORD = { get many() { return uiSaid('set-lists-many', 'Binders'); }, get one() { return uiSaid('set-acc-kind-list', 'Binder'); },
+        get a() { return uiSaid('set-lists-a', 'a binder'); }, get its() { return uiSaid('set-lists-its', 'Its binders'); } };
+    const sayListsWord = () => { $('view-lists-word').textContent = LISTS_WORD.many; $('listnew-head').textContent = uiSaid('set-lists-new', 'New binder'); };
+    sayListsWord();
     const ASSET_KINDS = [['git', 'Git repositories', 'git-branch'], ['folder', 'Folders', 'folder'], ['mailbox', 'Mailboxes', 'mail'], ['agenda', 'Calendars', 'calendar'], ['contacts', 'Contacts', 'users'], ['secret', 'Secrets', 'key-round'], ['list', LISTS_WORD.many, ''], ['acces', 'Accesses', 'link']];
     /* The same kinds, their titles in the screen's language (asked at each painting: the words may come late). */
     const assetKinds = () => ASSET_KINDS.map(([k, title, icon]) => [k, uiSaid(`set-as-k-${k}`, title), icon]);
@@ -5999,7 +6006,7 @@
             out.push({ key: `${kind}:${r.name}`, kind, name: r.name, resource: r, box, sub: kind === 'git' ? gitSub(r) : kind === 'mailbox' ? boxSub(box) : '', tone: box?.failure ? 'bad' : '' });
         }
         for (const s2 of Array.isArray(secrets) ? secrets : []) out.push({ key: `secret:${s2.name}`, kind: 'secret', name: s2.name, secret: s2, ...secretItem(s2, uiSaid('set-as-name-only', 'name only')) });
-        for (const tgt of Array.isArray(tether?.targets) ? tether.targets : []) out.push({ key: `connexion:${tgt.id}`, kind: tetherCat(tgt.kind), name: tgt.title, target: tgt, live: true, sub: targetSub(tgt) });
+        for (const tgt of Array.isArray(tether?.targets) ? tether.targets : []) out.push({ key: `connexion:${tgt.id}`, kind: tetherCat(tgt.kind), name: targetTitle(tgt), target: tgt, live: true, sub: targetSub(tgt) });
         for (const l of lists?.ok && Array.isArray(lists.data) ? lists.data.filter((x) => !x.archived) : []) out.push({ key: `list:${l.id}`, kind: 'list', name: l.title, list: l, sub: cardsSub(l.count) });
         return out;
     }
@@ -6070,7 +6077,7 @@
             if (!level || level === 'none') continue;
             const acct = tetherAccount(tgt.id);
             const siblings = allTargets.filter((o) => o.id !== tgt.id && tetherAccount(o.id) === acct).map((o) => connexionSub(o.kind));
-            items.push({ key: `connexion:${tgt.id}`, kind: tetherCat(tgt.kind), name: tgt.title, target: tgt, siblings, live: true, right: { key: 'connexion', value: level }, sub: targetSub(tgt) });
+            items.push({ key: `connexion:${tgt.id}`, kind: tetherCat(tgt.kind), name: targetTitle(tgt), target: tgt, siblings, live: true, right: { key: 'connexion', value: level }, sub: targetSub(tgt) });
         }
         const givenLists = lists?.ok && Array.isArray(lists.data) ? lists.data.filter((l) => !l.archived && listGivenTo(l, name)) : [];
         for (const l of givenLists) items.push({ key: `list:${l.id}`, kind: 'list', name: l.title, list: l, right: { key: 'list', value: l.grants?.[`conversation:${name}`] ?? l.access }, sub: cardsSub(l.count) });
@@ -6803,7 +6810,7 @@
                 const form = el('form', 'set-row secret-rename'); form.autocomplete = 'off';
                 const name = el('input'); name.id = 'secret-rename-name'; name.value = chosen.name; name.maxLength = 40; name.pattern = '[A-Z][A-Z0-9_]*'; name.spellcheck = false; name.autocapitalize = 'characters'; name.setAttribute('aria-label', 'New name');
                 const go = el('button', '', 'Rename'); go.type = 'submit';
-                const what = el('div', 'set-what'); what.append(el('span', '', 'Name'), el('small', '', 'Applies at next start'));
+                const what = el('div', 'set-what'); what.append(el('span', '', uiSaid('set-name', 'Name')), el('small', '', uiSaid('set-next-start', 'Applies at next start')));
                 const control = el('div', 'set-control'); control.append(name, go);
                 form.append(what, control);
                 form.addEventListener('submit', async (event) => {
@@ -7695,7 +7702,7 @@
             const users = Object.keys(tgt.grants ?? {}).filter((id) => id.startsWith('conversation:')).map((id) => id.slice('conversation:'.length));
             const acct = tetherAccount(tgt.id);
             const siblings = allTargets.filter((o) => o.id !== tgt.id && tetherAccount(o.id) === acct).map((o) => connexionSub(o.kind));
-            items.push({ key: `connexion:${tgt.id}`, kind: tetherCat(tgt.kind), name: tgt.title, target: tgt, siblings, live: true, ...usedBy(users, `connexion:${tgt.id}`),
+            items.push({ key: `connexion:${tgt.id}`, kind: tetherCat(tgt.kind), name: targetTitle(tgt), target: tgt, siblings, live: true, ...usedBy(users, `connexion:${tgt.id}`),
                 sub: siblings.length ? uiSaid('set-as-linked', 'linked: {list}', { list: siblings.join(', ') }) : targetSub(tgt) });
         }
         /* Binder's lists: given to a conversation (read, write) in Binder itself. */
@@ -9637,6 +9644,9 @@
         $('cassets-search').placeholder = uiSaid('set-search', 'Search');
         $('assets-search').placeholder = uiSaid('set-search', 'Search');
         for (const e of document.querySelectorAll('[data-said-placeholder]')) { e.dataset.enPlaceholder ??= e.placeholder; e.placeholder = uiSaid(e.dataset.saidPlaceholder, e.dataset.enPlaceholder); }
+        for (const e of document.querySelectorAll('[data-said-title]')) { e.dataset.enTitle ??= e.title; e.title = uiSaid(e.dataset.saidTitle, e.dataset.enTitle); }
+        for (const e of document.querySelectorAll('[data-said-aria]')) { e.dataset.enAria ??= e.getAttribute('aria-label') ?? ''; e.setAttribute('aria-label', uiSaid(e.dataset.saidAria, e.dataset.enAria)); }
+        sayListsWord(); paintPin();
         /* The lists of assets drawn before the words came: drawn again, the kit's words in the screen's language. */
         try { if (place === 'assets') void paintAssets(); if (assetsShown) void paintRoomAssets(); } catch { /* not drawn yet */ }
         /* The list, a conversation's bar and settings, a room's: drawn again in the screen's language -- only when it has
@@ -9834,9 +9844,9 @@
         /* With no shortcut, one line: how to add one (this is the only place to remove them). */
         $('settings-shortcuts-hint').textContent = saved.length ? 'Added under the terminal, with "+ Shortcut".' : 'No shortcut yet · add one under the terminal, with "+ Shortcut".';
         $('settings-people').textContent = (platform.operators ?? []).length
-            ? `Administrators: ${platform.operators.join(', ')}`
+            ? uiSaid('set-admins-list', 'Administrators: {list}', { list: platform.operators.join(', ') })
             : 'Development mode: anyone on this machine is the operator';
-        $('settings-address').textContent = `Address: ${platform.address ?? 'not declared'}`;
+        $('settings-address').textContent = uiSaid('set-address', 'Address: {a}', { a: platform.address ?? uiSaid('set-address-none', 'not declared') });
         $('settings-about').textContent = `Clavarium ${platform.version ?? ''}`;
         void paintInstance(); void paintCompanionGeneral();
         if ($('settings-wifi-top').open) void paintWifi();
@@ -10071,7 +10081,7 @@
         const view = await readCompanions();
         if (!view) return;
         fillCompanions($('companion-general'), [['', 'None']], view.general, null);
-        $('companion-general-hint').textContent = companionWarn(view, view.general) || 'Signs the tools in with its browser';
+        $('companion-general-hint').textContent = companionWarn(view, view.general) || uiSaid('set-companion-general-hint', 'Signs the tools in with its browser');
         $('companion-clicks').checked = view.clicks === true;
     }
     $('companion-clicks').addEventListener('change', async () => {
@@ -10093,7 +10103,7 @@
         const general = view.general && view.general !== name ? conversations.find((c) => c.name === view.general) : null;
         const own = view.per?.[name] ?? '';
         fillCompanions($('companion-here'), [['', general ? `As in Settings: ${shownName(general)}` : 'As in Settings: none'], [COMPANION_NONE, 'None']], own, name);
-        $('companion-here-hint').textContent = companionWarn(view, own || (general ? view.general : '')) || 'Signs its tool in with its browser';
+        $('companion-here-hint').textContent = companionWarn(view, own || (general ? view.general : '')) || uiSaid('set-companion-here-hint', 'Signs its tool in with its browser');
     }
     $('companion-here').addEventListener('change', async () => {
         const v = $('companion-here').value;
@@ -10392,13 +10402,19 @@
     const levelOf = (high, usedPercent, aboveMb, reserveMb) => (!high ? 'ok' : usedPercent > 95 || aboveMb < reserveMb / 2 ? 'bad' : 'warn');
     /* How far from the reserve, in words: why "Short" is said. */
     const aboveWords = (aboveMb, reserveMb) => (aboveMb >= 0 ? `${GB(aboveMb)} above the ${GB(reserveMb)} reserve` : `${GB(-aboveMb)} into the ${GB(reserveMb)} reserve: new machines are refused`);
+    /* The fixed names of a breakdown's rows, in the screen's language (a machine's own name stays as it is). */
+    const PART_WORDS = { "This server's data": 'set-p-data', 'folders given to machines': 'set-p-folders', 'work folders': 'set-p-work',
+        'put aside (archived)': 'set-p-aside', 'tools given to machines': 'set-p-tools', 'Shared folders': 'set-p-shared', Machines: 'set-x-machines',
+        'Other machines': 'set-p-other-machines', 'Work folders on this disk': 'set-p-work-here', 'The system and other programs': 'set-p-system',
+        'What takes it': 'set-p-what-takes', 'measuring...': 'set-p-measuring', 'not measured yet': 'set-curve-none', 'ready-made machine (being made)': 'set-p-shelf' };
+    const partWord = (w) => (typeof w === 'string' && PART_WORDS[w] ? uiSaid(PART_WORDS[w], w) : w);
     function parts(dl, rows) {
         dl.replaceChildren();
         for (const [label, value, sub, slot] of rows) {
             if (value === null || value === undefined) continue;
-            const dt = document.createElement('dt'); dt.textContent = label; if (sub) dt.className = 'sub';
+            const dt = document.createElement('dt'); dt.textContent = partWord(label); if (sub) dt.className = 'sub';
             if (slot !== undefined) dt.prepend(KIT.ShareKey(slot));
-            const dd = document.createElement('dd'); dd.textContent = typeof value === 'number' ? GB(value) : value; dd.className = [sub ? 'sub' : '', typeof value === 'number' ? '' : 'words'].filter(Boolean).join(' ');
+            const dd = document.createElement('dd'); dd.textContent = typeof value === 'number' ? GB(value) : partWord(value); dd.className = [sub ? 'sub' : '', typeof value === 'number' ? '' : 'words'].filter(Boolean).join(' ');
             dl.append(dt, dd);
         }
     }
@@ -10430,7 +10446,7 @@
             /* As the server judges it (capacity.mjs): fuller than 85 %, or less free than 1.5 times the reserve. */
             const high = d.usedPercent > 85 || d.freeMb < 1.5 * r.reserve.diskMb;
             const state = document.createElement('span'); state.className = 'server-state'; state.textContent = 'Short'; state.hidden = !high;
-            const figures = document.createElement('span'); figures.className = 'server-figures'; figures.textContent = `${GB(d.freeMb)} free of ${GB(d.sizeMb)}`;
+            const figures = document.createElement('span'); figures.className = 'server-figures'; figures.textContent = uiSaid('set-free-of', '{free} free of {total}', { free: GB(d.freeMb), total: GB(d.sizeMb) });
             head.append(title, state, figures);
             const bar = document.createElement('div'); bar.className = 'server-meter'; bar.setAttribute('role', 'meter'); bar.setAttribute('aria-label', `${title.textContent}: taken`); bar.setAttribute('aria-valuemin', '0'); bar.setAttribute('aria-valuemax', '100');
             for (const k of ['fill', 'zone', 'mark']) { const x = document.createElement('span'); x.className = k; bar.append(x); }
@@ -10449,13 +10465,13 @@
                 if (machines) {
                     const rest = Math.max(0, d.sizeMb - d.freeMb - m.each.reduce((a, x) => a + x.mb, 0));
                     share = shareOf(m.each.map((x) => ({ key: x.name, label: machineTitle(x.name), mb: x.mb })), rest, d.freeMb, uiSaid('set-share-else', 'Everything else'));
-                    const each = [...m.each.slice(0, 8).map((x) => [machineTitle(x.name), x.mb, true, share.slot.get(x.name)]), ...(m.each.length > 8 ? [[`${m.each.length - 8} more`, m.each.slice(8).reduce((a, x) => a + x.mb, 0), true]] : []), ...(m.shelfMb ? [['ready-made machine', m.shelfMb, true]] : []), ['images', m.imagesMb, true]];
+                    const each = [...m.each.slice(0, 8).map((x) => [machineTitle(x.name), x.mb, true, share.slot.get(x.name)]), ...(m.each.length > 8 ? [[uiSaid('set-p-more', '{n} more', { n: m.each.length - 8 }), m.each.slice(8).reduce((a, x) => a + x.mb, 0), true]] : []), ...(m.shelfMb ? [['ready-made machine', m.shelfMb, true]] : []), ['images', m.imagesMb, true]];
                     rows.push(['Machines', sum(each)], ...each);
                     if (m.othersMb) rows.push(['Other machines', m.othersMb]);
                 }
                 /* WHERE EACH WORK FOLDER IS: kept with the shared folders, or on its machine's own disk. */
                 const here = conversations.filter((x) => (x.work === 'disk' ? machines : d.holds.includes('folders'))).map((x) => x.title || x.name);
-                if (here.length) rows.push(['Work folders on this disk', here.length > 6 ? `${here.slice(0, 6).join(', ')} and ${here.length - 6} more` : here.join(', ')]);
+                if (here.length) rows.push(['Work folders on this disk', here.length > 6 ? uiSaid('set-p-and-more', '{list} and {n} more', { list: here.slice(0, 6).join(', '), n: here.length - 6 }) : here.join(', ')]);
                 const known = sum(rows.filter(([, , sub]) => !sub));
                 const rest = d.sizeMb - d.freeMb - known;
                 if (rest > 50) rows.push(['The system and other programs', rest]);
@@ -10999,9 +11015,9 @@
         const nowAt = values.findLastIndex((v) => v !== null); const now = nowAt < 0 ? undefined : values[nowAt];
         /* Its last look estimated: « ≈ », the words on hover (17-12). */
         const nowEst = est[nowAt] === true;
-        const nowEl = el('span', 'curve-now', now === undefined ? 'not measured yet' : `${nowEst ? '≈' : ''}${Math.round(now)} %`); if (nowEst) nowEl.title = estimatedWords();
-        head.append(el('b', '', label), nowEl, el('span', 'curve-max', known.length ? `highest ${Math.round(Math.max(...known))} %` : ''));
-        const svg = svgEl('svg', { viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: 'none', role: 'img', 'aria-label': `${label} over time: ${now === undefined ? 'not measured yet' : `${Math.round(now)} % now`}${known.length ? `, highest ${Math.round(Math.max(...known))} %` : ''}` });
+        const nowEl = el('span', 'curve-now', now === undefined ? uiSaid('set-curve-none', 'not measured yet') : `${nowEst ? '≈' : ''}${Math.round(now)} %`); if (nowEst) nowEl.title = estimatedWords();
+        head.append(el('b', '', uiSaid(`set-${key}`, label)), nowEl, el('span', 'curve-max', known.length ? uiSaid('set-curve-top', 'highest {n} %', { n: Math.round(Math.max(...known)) }) : ''));
+        const svg = svgEl('svg', { viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: 'none', role: 'img', 'aria-label': `${uiSaid('set-curve-over', '{what} over time', { what: uiSaid(`set-${key}`, label) })}: ${now === undefined ? uiSaid('set-curve-none', 'not measured yet') : uiSaid('set-curve-now', '{n} % now', { n: Math.round(now) })}${known.length ? `, ${uiSaid('set-curve-top', 'highest {n} %', { n: Math.round(Math.max(...known)) })}` : ''}` });
         const x = (t) => ((t - r.from) / Math.max(1, r.to - r.from)) * W;
         const y = (v) => bottom - (v / 100) * (bottom - top);
         svg.append(svgEl('line', { x1: 0, x2: W, y1: bottom, y2: bottom, class: 'curve-base' }));
@@ -11026,7 +11042,7 @@
         const plot = el('div', 'curve-plot'); plot.append(svg, tip);
         const foot = el('div', 'curve-foot'); foot.append(el('span', '', curveTime(r.from, r.span)), el('span', '', 'now'));
         box.append(head, plot, foot);
-        if (Number.isFinite(level)) box.append(el('small', 'hint curve-legend', '..... the reserve: what must stay free'));
+        if (Number.isFinite(level)) box.append(el('small', 'hint curve-legend', uiSaid('set-curve-legend', '..... the reserve: what must stay free')));
         /* Said, not only on hover (a tablet has none): what a red dot is, and how many. */
         /* A machine's memory keeps one line for it, drawn or not, read or not (18-12: it came after the figures and
            pushed what is under the curves down): on one line, its whole words on hover and for a screen reader. */
@@ -11080,7 +11096,7 @@
        (one stacked chart), then ranked. One colour per conversation, given by the order of the names: a
        conversation keeps its colour whatever its rank, and from one span or measure to the next. */
     const USAGE_WORD = { memory: 'Memory', cpu: 'CPU', disk: 'Disk' };
-    const USAGE_SPAN = { '1h': '1 h', '24h': '24 h', '7d': '7 days' };
+    const USAGE_SPAN = { '1h': '1 h', '24h': '24 h', get '7d'() { return uiSaid('set-7-days', '7 days'); } };
     const usage = { r: null, measure: 'memory', span: '24h', focus: null };
     const uEsc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
     const uKey = (m) => (m === 'cpu' ? 'cores' : `${m}Gb`);
@@ -11363,21 +11379,21 @@
             $('reserve-disk').value = String(Math.round((set.diskMb / 1024) * 100) / 100); $('reserve-memory').value = String(Math.round((set.memoryMb / 1024) * 100) / 100);
             $('reserve-disk-percent').value = String(set.diskPercent); $('reserve-memory-percent').value = String(set.memoryPercent);
         }
-        $('reserve-now').textContent = r.known ? `Kept free now: ${GB(r.reserve.diskMb)} of disk, ${GB(r.reserve.memoryMb)} of memory.` : '';
+        $('reserve-now').textContent = r.known ? uiSaid('set-reserve-now', 'Kept free now: {d} of disk, {m} of memory.', { d: GB(r.reserve.diskMb), m: GB(r.reserve.memoryMb) }) : '';
         /* What was promised, only said: never refused for it. */
         const promised = (line, p, words) => {
             line.hidden = !p; if (!p) return;
             line.dataset.over = String(p.over);
             line.textContent = `${words(GB(p.mb), GB(p.totalMb))}${p.over ? ' That is more than there is: fine while they do not all fill up.' : ''}`;
         };
-        promised($('promised-disk'), r.promised?.disk, (mb, total) => `Disks promised to machines, at their largest: ${mb} of ${total}.`);
-        promised($('promised-memory'), r.promised?.memory, (mb, total) => `Memory given to running machines: ${mb} of ${total}.`);
+        promised($('promised-disk'), r.promised?.disk, (mb, total) => uiSaid('set-promised-disk', 'Disks promised to machines, at their largest: {mb} of {total}.', { mb, total }));
+        promised($('promised-memory'), r.promised?.memory, (mb, total) => uiSaid('set-promised-mem', 'Memory given to running machines: {mb} of {total}.', { mb, total }));
         $('server-unknown').hidden = r.known;
         $('server-disks').hidden = !r.disk; $('server-memory').hidden = !r.memory;
         if (r.disk) { paintDisks(r); KIT.loading($('server-disks'), false, 'server-disks'); }
         if (r.memory) {
             const mem = r.memory;
-            $('server-memory-figures').textContent = `${GB(mem.freeMb)} free of ${GB(mem.totalMb)}`;
+            $('server-memory-figures').textContent = uiSaid('set-free-of', '{free} free of {total}', { free: GB(mem.freeMb), total: GB(mem.totalMb) });
             meter($('server-memory-meter'), mem.usedPercent, r.reserve.memoryMb, mem.totalMb, levelOf(r.high.memory, mem.usedPercent, mem.freeMb - r.reserve.memoryMb, r.reserve.memoryMb));
             $('server-memory-state').textContent = 'Short'; $('server-memory-state').hidden = !r.high.memory;
             $('server-memory-note').textContent = aboveWords(mem.freeMb - r.reserve.memoryMb, r.reserve.memoryMb);
@@ -11387,8 +11403,8 @@
             const share = shareOf(named, rest, mem.freeMb);
             $('server-memory-share').replaceChildren(...(r.machines.length ? [shareDonut(share.slices, uiSaid('set-share-memory', 'Memory by machine'), mem.totalMb - mem.freeMb, mem.totalMb)] : []));
             parts($('server-memory-parts'), [
-                [`Running machines (${r.machines.length})`, held],
-                ...named.map(({ key, label, x }) => [label, x.sizeMb ? `uses ${GB(x.rssMb)} · given ${GB(x.sizeMb)}` : `uses ${GB(x.rssMb)}`, true, share.slot.get(key)]),
+                [uiSaid('set-p-running', 'Running machines ({n})', { n: r.machines.length }), held],
+                ...named.map(({ key, label, x }) => [label, x.sizeMb ? uiSaid('set-p-uses-given', 'uses {u} · given {g}', { u: GB(x.rssMb), g: GB(x.sizeMb) }) : uiSaid('set-p-uses', 'uses {u}', { u: GB(x.rssMb) }), true, share.slot.get(key)]),
                 ['The system and other programs', rest, false, 'rest'],
             ]);
             delete $('server-memory').dataset.loading; $('server-memory-meter').classList.remove('kit-bone');
@@ -11538,7 +11554,7 @@
         if (r.current) {
             lines.push(`Made ${day(r.current.builtAt)}${r.current.sizeMb ? ` · ${(r.current.sizeMb / 1024).toFixed(1)} GB` : ''} · holds ${r.current.tools.join(', ') || 'no tool'}`);
             lines.push(r.current.fresh ? `next rebuild around ${day(r.current.refreshAt)}` : `older than ${r.maxAgeDays} days: new conversations take longer`);
-        } else lines.push('None yet: new conversations take several minutes');
+        } else lines.push(uiSaid('set-x-none-yet-slow', 'None yet: new conversations take several minutes'));
         if (r.building) lines.push(`rebuilding since ${new Date(r.building.since).toLocaleTimeString()} (${r.building.step})`);
         if (r.error && !r.building) lines.push(`last rebuild failed: ${r.error}`);
         $('shelf-state').textContent = lines.join(' · ');
