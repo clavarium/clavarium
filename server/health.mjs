@@ -73,7 +73,7 @@ export const PROBE = [
        session from the tool's folder: left in a dead one, every tool it serves fails, the tool restarted or not. */
     `for p in $(pgrep -f '${TOOLS_HOST_PATTERN}' 2>/dev/null); do [ -d "/proc/$p/cwd/." ] || { echo "stale $p"; break; }; done`,
     `tmux -L ${SOCKET} capture-pane -p -t '=${SESSION}:' 2>/dev/null | grep -c -i -E '${LOOSE_WORDS}' | awk '{print "screen", $1+0}'`,
-    `if [ -f ${RESTART_OUTSIDE} ]; then echo "restart asked"; fi`,
+    `if [ -f ${RESTART_OUTSIDE} ] && [ ! -L ${RESTART_OUTSIDE} ]; then if head -c 16 ${RESTART_OUTSIDE} | grep -qE "^[[:space:]]*fresh"; then echo "restart asked fresh"; else echo "restart asked"; fi; fi`,
     /* THE NAMES IN ITS /run/secrets, for the secrets' guard (main.mjs, secrets.mjs reconcile): read
        here, in the look made anyway, not by a command of their own. How many, then the first of them. */
     `echo "secrets $(ls -1 ${SECRETS_DIR} 2>/dev/null | wc -l)"`,
@@ -135,6 +135,7 @@ export function readProbe(text, paths = []) {
         if (parts[0] === 'stale' && parts.length === 2 && a !== undefined) facts.stale = true;
         if (parts[0] === 'screen' && parts.length === 2 && a !== undefined) facts.screenLoose = a;
         if (line.trim() === 'restart asked') facts.restartAsked = true;
+        if (line.trim() === 'restart asked fresh') { facts.restartAsked = true; facts.restartFresh = true; }
         /* A name that is not a plain one (the agent may put anything there) is kept as '?': it
            matches nothing that is given, so the guard writes the folder again, as it would have. */
         if (parts[0] === 'secrets' && parts.length === 2 && a !== undefined) facts.secrets = { count: a, names: [] };
@@ -330,7 +331,7 @@ export class Health {
             at, state, answering: true, memory: facts.memory, oomKills: facts.oomKills ?? 0, ...(facts.psi ? { psi: facts.psi } : {}), ...(facts.oomKinds ? { oomKinds: facts.oomKinds } : {}), disks: facts.disks,
             paths, missing: loose(), ...(remounted.length ? { remounted } : {}), ...(failed.length ? { failed } : {}), ...(links ? { links } : {}),
             ...(failed.some((f) => f.path === '/work' && STUCK_MOUNT.test(f.why ?? '')) ? { stuckWork: true } : {}),
-            ...(facts.stale ? { stale: true } : {}), ...(facts.screenLoose ? { screenLoose: facts.screenLoose } : {}), ...(facts.restartAsked ? { restartAsked: true } : {}),
+            ...(facts.stale ? { stale: true } : {}), ...(facts.screenLoose ? { screenLoose: facts.screenLoose } : {}), ...(facts.restartAsked ? { restartAsked: true } : {}), ...(facts.restartFresh ? { restartFresh: true } : {}),
             /* What was put back stays said until a later look finds nothing to put back. */
         });
     }

@@ -382,6 +382,8 @@ export const SETTINGS_WORDS_FR = {
     'set-mt-stop': 'Arrêt de sa machine', 'set-mt-force': 'Arrêt forcé de sa machine', 'set-mt-sleep': 'Mise en veille', 'set-mt-start': 'Démarrage de sa machine',
     'set-stopped-page': 'Arrêtée. Elle démarre quand vous la démarrez.',
     /* Its watchdog (watchdog.mjs, 09-11). */
+    'set-fresh-weekly': 'Nouvelle session chaque semaine', 'set-fresh-weekly-what': 'Proposée à son IA, jamais imposée', 'set-fresh-new': 'Nouvelle session', 'set-fresh-new-what': 'Chat et fichiers restent',
+    'set-fresh-now': 'Repartir à neuf', 'set-fresh-now-q': 'Nouvelle session ? Ce qui tourne s’arrête.', 'set-fresh-now-yes': 'Lancer', 'set-fresh-done': 'Nouvelle session à {time}.',
     'set-mdog': 'Chien de garde', 'set-mdog-what': 'La redémarre si elle bloque', 'set-mdog-off': 'Désactivé', 'set-mdog-custom': 'Autre',
     /* Settings, Machines (machinelist.mjs, 09-11): the list, the machine manager, the server's two choices. */
     'set-ch-s-machines': 'Machines', 'set-ml-about': 'État et mémoire.', 'set-ml-none': 'Aucune machine',

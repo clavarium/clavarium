@@ -222,6 +222,8 @@
     const loading = () => { if (tabNow() !== 'terminal') return; show('Loading the terminal\u2026'); $('notice-spin').hidden = false; notice.dataset.loading = 'yes'; };
     /* A restart: when the page first saw it (when the server did not say), and the clock that tells it. */
     const restartSeen = new Map(); let restartTicking = 0;
+    /* The conversation whose fresh start was last painted: its « Started fresh » line is not carried to another. */
+    let paintedFresh = null;
     /* A START TOLD STEP BY STEP (a build, a restart, a wake: `progress`, see
        server/conversations.mjs): what it is, "Step 3 of 6" with the time so
        far, the step under way large with a wheel, those passed as one small
@@ -3633,6 +3635,10 @@
         /* When its tool starts: its last session, or a new one -- for a tool that can take one up. */
         $('resume-box').hidden = !here?.resumes;
         segOf($('resume-on')).set(String(here?.resume !== false));
+        /* Its fresh start (freshstart.mjs): for an AI that can take up its session. */
+        for (const id of ['fresh-weekly-row', 'fresh-now-row']) $(id).hidden = !(here?.resumes && here?.ai);
+        $('fresh-weekly').set(here?.weeklyFresh !== false);
+        if (paintedFresh !== current) { paintedFresh = current; $('fresh-said').hidden = true; }
         /* A stop that hangs: forced by itself (the default), or asked first. */
         segOf($('m-escalate')).set(String(here?.stopEscalate !== false));
         /* Its watchdog: off, or how long it waits (a custom one shown in its field). */
@@ -3765,6 +3771,28 @@
             catch (error) { $('panel-error').textContent = error.message; $('panel-error').hidden = false; }
         });
     }
+    /* ITS FRESH START: once a week suggested to its AI, or now (asked first: what runs is interrupted). */
+    $('fresh-weekly').addEventListener('change', async () => {
+        const on = $('fresh-weekly').checked;
+        $('panel-error').hidden = true;
+        try { await post(`${API}/conversations/${encodeURIComponent(current)}/fresh-start`, { weekly: on }); await refresh(); paintMachine(conversations.find((x) => x.name === current)); }
+        catch (error) { $('fresh-weekly').set(!on); $('panel-error').textContent = error.message; $('panel-error').hidden = false; }
+    });
+    $('fresh-now').addEventListener('click', () => {
+        const name = current;
+        /* Under its row, as its machine's questions (askMachine): the line, Cancel (focused), then the action; Escape cancels. */
+        const ask = KIT.InlineConfirm(null, { element: $('fresh-confirm'), opener: $('fresh-now'), question: uiSaid('set-fresh-now-q', 'New session now? What runs stops.'), yes: uiSaid('set-fresh-now-yes', 'Start now'), cancel: uiSaid('set-mconf-no', 'Cancel'), danger: false,
+            ids: { question: 'fresh-confirm-text', yes: 'fresh-confirm-yes', cancel: 'fresh-confirm-no' },
+            onYes: async () => {
+                $('panel-error').hidden = true;
+                try {
+                    await post(`${API}/conversations/${encodeURIComponent(name)}/fresh-start`, { now: true });
+                    ask.close();
+                    const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+                    if (current === name) { $('fresh-said').textContent = uiSaid('set-fresh-done', 'Started fresh at {time}.', { time }); $('fresh-said').hidden = false; }
+                } catch (error) { ask.close(); $('panel-error').textContent = error.message; $('panel-error').hidden = false; }
+            } });
+    });
     $('machine-later-cancel').addEventListener('click', async () => {
         $('panel-error').hidden = true;
         try { await post(`${API}/conversations/${encodeURIComponent(current)}/machine/cancel`, {}); await refresh(); paintMachine(conversations.find((x) => x.name === current)); }

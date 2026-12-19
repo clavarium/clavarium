@@ -100,10 +100,12 @@ export function readTools(text) {
             if (t.signin.refused !== undefined && (typeof t.signin.refused !== 'string' || !t.signin.refused.trim() || t.signin.refused.length > 80)) throw new Error(`${t.id}: signin "refused" is a short text`);
             signin = Object.freeze({ ...(t.signin.refused ? { refused: t.signin.refused } : {}), senders: Object.freeze([...t.signin.senders]), links: Object.freeze([...t.signin.links]), ...(screen ? { screen } : {}) });
         }
-        /* Optional: the command that starts it taking up its last session
-           ("claude --continue"); used instead of `command` once it has run on
-           its disk, unless the owner chose to start it fresh. */
-        if (t.resume !== undefined && (!isArgv(t.resume) || t.resume.includes(';'))) throw new Error(`${t.id}: resume must be an argument vector`);
+        /* Optional: IT CAN TAKE UP ITS LAST SESSION. With a launcher: `true`, and the launcher knows how (its own
+           resume words, config/launch/start-agent.sh): the server only tells it the mode of each start
+           (CLAVARIUM_START=resume|fresh, 18-12: what a tool needs lives in its launcher, the core stays generic).
+           Without one: the command that does it ("x --continue"), used instead of `command`. */
+        if (t.resume === true && !t.launch) throw new Error(`${t.id}: resume true needs a launcher (launch), which knows how its tool resumes`);
+        if (t.resume !== undefined && t.resume !== true && (!isArgv(t.resume) || t.resume.includes(';'))) throw new Error(`${t.id}: resume must be an argument vector`);
         /* Optional: FULL RIGHTS IN ITS OWN MACHINE. `full`: what is added to
            the command that starts it (the first start, a resume, a fresh
            start: every start goes through one place, conversations.mjs) for
@@ -143,7 +145,7 @@ export function readTools(text) {
         if (t.launch !== undefined && !/^[a-z][a-z0-9-]{0,40}\.sh$/.test(t.launch)) throw new Error(`${t.id}: launch is the name of a script of config/launch, such as "${t.id}.sh"`);
         /* Repairs an existing machine is given once (see FIXES in conversations.mjs). */
         const fixups = t.install.includes('npm-writable') ? NPM_WRITABLE : [];
-        return Object.freeze({ id: t.id, label: t.label, ...(t.instructions ? { instructions: t.instructions } : {}), ...(t.logs ? { logs: Object.freeze([...t.logs]) } : {}), ...(state ? { state } : {}), ...(t.tidy ? { tidy: t.tidy } : {}), command: Object.freeze([...t.command]), ...(t.launch ? { launch: t.launch } : {}), ...(t.resume ? { resume: Object.freeze([...t.resume]) } : {}), memoryMb: t.memoryMb, ...(rights ? { rights } : {}), steps: Object.freeze(steps), fixups: Object.freeze(fixups), signin });
+        return Object.freeze({ id: t.id, label: t.label, ...(t.instructions ? { instructions: t.instructions } : {}), ...(t.logs ? { logs: Object.freeze([...t.logs]) } : {}), ...(state ? { state } : {}), ...(t.tidy ? { tidy: t.tidy } : {}), command: Object.freeze([...t.command]), ...(t.launch ? { launch: t.launch } : {}), ...(t.resume === true ? { resume: true } : t.resume ? { resume: Object.freeze([...t.resume]) } : {}), memoryMb: t.memoryMb, ...(rights ? { rights } : {}), steps: Object.freeze(steps), fixups: Object.freeze(fixups), signin });
     });
 }
 

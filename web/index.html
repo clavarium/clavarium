@@ -218,6 +218,11 @@
             <p id="machine-restarted" class="hint" role="status" hidden></p>
             <div id="resume-box" hidden>
             <div class="set-row"><div class="set-what"><b>When its tool starts</b><small id="resume-hint">After a wake or restart</small></div><div class="set-control"><div class="parley-seg kit-seg" id="resume-on" role="group" aria-label="When its tool starts"><button type="button" data-on="true">Resume its last session</button><button type="button" data-on="false">Start fresh</button></div></div></div>
+            <!-- A FRESH START (server/freshstart.mjs): suggested to its AI once a week, or done now by its owner. -->
+            <div class="set-row set-switch" id="fresh-weekly-row" hidden><div class="set-what"><b data-said="set-fresh-weekly">Weekly fresh start</b><small id="fresh-weekly-hint" data-said="set-fresh-weekly-what">Suggested to its AI, never forced</small></div><div class="set-control"><button type="button" id="fresh-weekly" data-switch aria-label="Weekly fresh start" aria-describedby="fresh-weekly-hint"></button></div></div>
+            <div class="set-row" id="fresh-now-row" hidden><div class="set-what"><b data-said="set-fresh-new">New session</b><small id="fresh-now-hint" data-said="set-fresh-new-what">Chat and files stay</small></div><div class="set-control"><button type="button" id="fresh-now" aria-describedby="fresh-now-hint" data-said="set-fresh-now">Start fresh now</button></div></div>
+            <div id="fresh-confirm" class="m-confirm" hidden></div>
+            <p id="fresh-said" class="hint" role="status" hidden></p>
             </div>
             <!-- A STOP THAT HANGS: forced by itself (the default), or asked first (conversations.mjs, stopEscalate). -->
             <div class="set-row"><div class="set-what"><b data-said="set-mesc">If a stop hangs</b></div><div class="set-control"><div class="parley-seg kit-seg" id="m-escalate" role="group" aria-label="If a stop hangs"><button type="button" data-on="true" data-said="set-mesc-auto">Force it</button><button type="button" data-on="false" data-said="set-mesc-ask">Ask me</button></div></div></div>

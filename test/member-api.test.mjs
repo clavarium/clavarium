@@ -191,6 +191,12 @@ test('its own conversations: their name, sleep, wake, restart, delete; never tho
     assert.equal((await b.as(AUNT, '/api/conversations/mine/erase', { body: { confirm: 'mine' } })).status, 403, 'another member');
     /* Its own: let through to the deleting (the bench's stand-in VM manager may not answer it: never a 403). */
     assert.notEqual((await b.as(KID, '/api/conversations/mine/sleep', { body: {} })).status, 403);
+    /* Its fresh start (18-12): its own, as its restart. A shell has no session to start fresh: refused, never a 403. */
+    const weekly = await b.as(KID, '/api/conversations/mine/fresh-start', { body: { weekly: false } });
+    assert.equal(weekly.status, 200, await weekly.clone().text());
+    const now = await b.as(KID, '/api/conversations/mine/fresh-start', { body: { now: true } });
+    assert.equal(now.status, 409, await now.clone().text());
+    assert.equal((await b.as(AUNT, '/api/conversations/mine/fresh-start', { body: { now: true } })).status, 403, 'another member');
     const erased = await b.as(KID, '/api/conversations/mine/erase', { body: { confirm: 'mine' } });
     assert.notEqual(erased.status, 403, await erased.clone().text());
 });
@@ -670,7 +676,10 @@ test('step 4: one who may write in a conversation changes its settings (name, ch
     assert.equal((await b.as(KID, '/api/conversations/family/chat-name', { body: { name: 'Home' } })).status < 300, true);
     assert.equal((await b.as(KID, '/api/conversations/family/talk', { body: { on: true } })).status < 300, true);
     assert.notEqual((await b.as(KID, '/api/conversations/family/health/seen', { body: { key: 'x' } })).status, 403);
-    for (const p of ['sleep', 'resume', 'restart', 'erase', 'machine']) assert.equal((await b.as(KID, `/api/conversations/family/${p}`, { body: {} })).status, 403, p);
+    for (const p of ['sleep', 'resume', 'restart', 'erase', 'machine', 'fresh-start']) assert.equal((await b.as(KID, `/api/conversations/family/${p}`, { body: {} })).status, 403, p);
+    /* Its fresh start (18-12): neither now nor its weekly suggestion, for one who only writes in it. */
+    for (const body of [{ now: true }, { weekly: false }]) assert.equal((await b.as(KID, '/api/conversations/family/fresh-start', { body })).status, 403, JSON.stringify(body));
+    assert.equal((await b.as(AUNT, '/api/conversations/family/fresh-start', { body: { now: true } })).status, 403, 'reading only');
     for (const p of ['title', 'chat-name', 'health/seen']) assert.equal((await b.as(AUNT, `/api/conversations/family/${p}`, { body: { title: 'x', name: 'x' } })).status, 403, `reading only: ${p}`);
     assert.equal((await b.as(AUNT, '/api/conversations/family/talk', { body: { on: false } })).status, 403);
 });

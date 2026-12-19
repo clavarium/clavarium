@@ -81,6 +81,8 @@ export const MEMBER_ROUTES = Object.freeze([
     ['POST', new RegExp(`^/api/conversations/${NAME}/sleep$`), (h) => [{ asset: conv(h[1]), letter: 'own' }]],
     ['POST', new RegExp(`^/api/conversations/${NAME}/resume$`), (h) => [{ asset: conv(h[1]), letter: 'own' }]],
     ['POST', new RegExp(`^/api/conversations/${NAME}/restart$`), (h) => [{ asset: conv(h[1]), letter: 'own' }]],
+    /* Its fresh start (18-12): its owner's, as its restart; its AI asks its own through its docket, never through this. */
+    ['POST', new RegExp(`^/api/conversations/${NAME}/fresh-start$`), (h) => [{ asset: conv(h[1]), letter: 'own' }]],
     ['POST', new RegExp(`^/api/conversations/${NAME}/erase$`), (h) => [{ asset: conv(h[1]), letter: 'own' }]],
     /* Its machine: its owner starts, stops or cuts it off, or sizes it within its room; the rest is an administrator's. */
     ['POST', new RegExp(`^/api/conversations/${NAME}/machine$`), (h, b) => [{ asset: conv(h[1]), letter: 'own' },

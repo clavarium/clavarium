@@ -265,7 +265,7 @@ export class Conversations {
        be known here: it is said 'resume'. Mirrors #command. */
     #resumeStep(c, tool) {
         if (!tool?.resume) return [];
-        if (c.resume === false) return ['fresh'];
+        if (c.resume === false || c.freshNext === true) return ['fresh'];
         if (c.toolStarted === true) return ['resume'];
         return [c.toolStarted === false ? 'first' : 'fresh'];
     }
@@ -795,21 +795,24 @@ export class Conversations {
        session is made: a screen that comes back attaches to the tool as it is. */
     #command(name, tool) {
         const c = this.#store.get(name);
-        const resume = tool.resume && c.resume !== false && c.toolStarted === true;
-        if (c.toolStarted !== true) this.#store.patch(name, { toolStarted: true });
+        /* A FRESH START ITS AI ASKED FOR (18-12, `docket restart --fresh`): this start only; the owner's choice stays. */
+        const resume = tool.resume && c.resume !== false && c.toolStarted === true && c.freshNext !== true;
+        if (c.toolStarted !== true || c.freshNext !== undefined) this.#store.patch(name, { toolStarted: true, freshNext: undefined });
         /* Every right in its own machine, unless the owner chose to be asked
            first: added at EVERY start, a resume included (a tool does not
            keep it from its last session). */
         const rights = tool.rights ? (c.askFirst === true ? tool.rights.ask : tool.rights.full) : [];
-        const run = resume ? resumeOrFresh([...tool.resume, ...rights], [...tool.command, ...rights]) : [...tool.command, ...rights];
-        /* Through its launcher: told the rights chosen, it sets what the tool needs, then runs it. */
+        const plain = [...tool.command, ...rights];
+        /* Through its launcher: told the rights chosen and the mode of this start (CLAVARIUM_START), it sets what the
+           tool needs, then runs it -- resuming its last session its own way (start-agent.sh), or a new one. */
+        const run = tool.launch || !resume ? plain : resumeOrFresh([...tool.resume, ...rights], plain);
         /* Its own tools that do what Clavarium's do (its questions, its reminders, its cloud pages and connectors)
            turned off, and its rules read again after its memory is summarized: the default (06-12). The owner may
            give them back (otherTools); the launcher is told by its environment (config/launch/own-tools.mjs). */
         const launcher = ['sh', `${TOOLS_PATH}/${LAUNCH}/${tool.launch}`, c.askFirst === true ? 'ask' : 'full', ...run];
         /* Its own working log, as the person chose (retention.mjs): its launcher runs its tidy with it. */
-        const told = [...(c.otherTools === true ? ['CLAVARIUM_OTHER_TOOLS=1'] : []), ...(tool.tidy ? historyEnv(c) : [])];
-        return tool.launch ? (told.length ? ['env', ...told, ...launcher] : launcher) : run;
+        const told = [`CLAVARIUM_START=${resume ? 'resume' : 'fresh'}`, ...(c.otherTools === true ? ['CLAVARIUM_OTHER_TOOLS=1'] : []), ...(tool.tidy ? historyEnv(c) : [])];
+        return tool.launch ? ['env', ...told, ...launcher] : run;
     }
 
     /* Whether its AI uses Clavarium's tools only (true, the default: its own questions, reminders, cloud pages
@@ -1058,6 +1061,26 @@ export class Conversations {
         return this.#store.get(name);
     }
 
+    /* ONCE A WEEK, A FRESH START SUGGESTED to its AI (freshstart.mjs): on (the default, not written) or off. */
+    setWeeklyFresh(name, on) {
+        const c = this.#store.get(name);
+        if (!c) throw new Refusal(404, 'No such conversation.');
+        if (typeof on !== 'boolean') throw new Refusal(400, 'Say true (suggested once a week) or false (never).');
+        this.#store.patch(name, { weeklyFresh: on ? undefined : false });
+        return this.#store.get(name);
+    }
+    /* Set by the server (main.mjs): its tool restarted into a new session, said in its chat and its docket. -> done. */
+    freshStart = async () => false;
+    /* ITS OWNER'S « Start fresh now » (Settings): refused where it cannot be done, never half. */
+    async startFresh(name) {
+        const c = this.#busyCheck(name);
+        const tool = this.#tools.find((t) => t.id === c.tool);
+        if (!tool?.resume || !tool.instructions) throw new Refusal(409, `${tool?.label ?? c.tool} always starts a new session.`);
+        if ((await this.#vms.state(name).catch(() => undefined)) !== 'Running') throw new Refusal(409, 'Its machine is not running: open the conversation first.', { retry: false });
+        if (!(await this.freshStart(name))) throw new Refusal(502, 'Its tool could not be restarted.');
+        return { done: true };
+    }
+
     /* The state of its machine once `done(state)` holds, or as it is when the time is up. */
     async #until(name, done, ms) {
         const end = Date.now() + ms;
@@ -1104,9 +1127,11 @@ export class Conversations {
        it. Its tmux is ended and the tool started again in its terminal (`ready`), taking up its last
        session, as after any start. A machine that does not run is left as it is: its next opening starts
        the tool anyway. Resolves with whether the tool was restarted. */
-    async restartTool(name) {
+    /* `fresh`: a new session this time (its AI asked, `docket restart --fresh`, or its owner from Settings), its last not taken up. */
+    async restartTool(name, { fresh = false } = {}) {
         this.#busyCheck(name);
         if ((await this.#vms.state(name).catch(() => undefined)) !== 'Running') return false;
+        if (fresh) this.#store.patch(name, { freshNext: true });
         this.drop(name);
         await this.#vms.exec(name, ['tmux', '-L', SOCKET, 'kill-server'], { timeoutMs: 10_000 }).catch(() => {});
         this.ready(name);

@@ -1,12 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Conversations, Refusal, SESSION } from '../server/conversations.mjs';
 import { Store } from '../server/store.mjs';
 import { Vms, vmName } from '../server/vm.mjs';
-import { readTools, resumeOrFresh } from '../server/tools.mjs';
+import { readTools, loadTools, resumeOrFresh } from '../server/tools.mjs';
 
 const TOOLS = readTools(JSON.stringify([
     { id: 'tool', label: 'Tool', command: ['tool', '--go'], memoryMb: 1024, install: [['sudo', 'install-tool']] },
@@ -568,9 +568,9 @@ test("a tool with a tidy: its launcher is told how long its own working log is k
     all.create({ name: 'demo', tool: 'bold' });
     await all.built;
     const tool = async () => { const argv = await all.open('demo'); all.left('demo'); return argv.slice(argv.indexOf('/work') + 1, argv.indexOf(';')); };
-    assert.deepEqual(await tool(), ['env', 'CLAVARIUM_HISTORY_ARCHIVE_DAYS=7', 'CLAVARIUM_HISTORY_DELETE_DAYS=91', 'sh', '/tools/launch/bold.sh', 'full', 'bold']);
+    assert.deepEqual(await tool(), ['env', 'CLAVARIUM_START=fresh', 'CLAVARIUM_HISTORY_ARCHIVE_DAYS=7', 'CLAVARIUM_HISTORY_DELETE_DAYS=91', 'sh', '/tools/launch/bold.sh', 'full', 'bold']);
     all.setHistory('demo', { archive: 'never', keep: '1y' });
-    assert.deepEqual((await tool()).slice(0, 3), ['env', 'CLAVARIUM_HISTORY_ARCHIVE_DAYS=0', 'CLAVARIUM_HISTORY_DELETE_DAYS=365']);
+    assert.deepEqual((await tool()).slice(0, 4), ['env', 'CLAVARIUM_START=fresh', 'CLAVARIUM_HISTORY_ARCHIVE_DAYS=0', 'CLAVARIUM_HISTORY_DELETE_DAYS=365']);
 });
 
 test('a tool with a launcher starts through it, told the rights chosen; its launcher missing and not repaired, it does not start at all', async (t) => {
@@ -583,13 +583,85 @@ test('a tool with a launcher starts through it, told the rights chosen; its laun
     all.create({ name: 'demo', tool: 'bold' });
     await all.built;
     const tool = async () => { const argv = await all.open('demo'); all.left('demo'); return argv.slice(argv.indexOf('/work') + 1, argv.indexOf(';')); };
-    assert.deepEqual(await tool(), ['sh', '/tools/launch/bold.sh', 'full', 'bold', '--every-right']);
+    assert.deepEqual(await tool(), ['env', 'CLAVARIUM_START=fresh', 'sh', '/tools/launch/bold.sh', 'full', 'bold', '--every-right']);
     all.setAskFirst('demo', true);
-    assert.deepEqual(await tool(), ['sh', '/tools/launch/bold.sh', 'ask', 'bold', '--asks']);
+    assert.deepEqual(await tool(), ['env', 'CLAVARIUM_START=fresh', 'sh', '/tools/launch/bold.sh', 'ask', 'bold', '--asks']);
     assert.deepEqual(asked, ['demo bold.sh', 'demo bold.sh'], 'looked at before each start');
     /* Not there, and /tools could not be put back: refused, said, nothing half started. */
     why = '/tools could not be put in place: mount failed';
     await assert.rejects(all.open('demo'), (error) => error.status === 503 && /cannot start: \/tools could not be put in place: mount failed/.test(error.message));
+});
+
+test('the MODE of each start is all the core says to a launcher (18-12): resume or fresh, the command always plain -- how its tool resumes is the launcher\'s; a fresh start asked is for that start only', async (t) => {
+    const b = bench(t);
+    const tools = readTools(JSON.stringify([
+        { id: 'bold', label: 'Bold', instructions: '.bold/RULES.md', command: ['bold'], launch: 'bold.sh', resume: true, rights: { full: ['--every-right'], ask: ['--asks'] }, memoryMb: 1024, install: [] },
+        { id: 'again', label: 'Again', instructions: '.again/RULES.md', command: ['again'], resume: ['again', '--continue'], memoryMb: 1024, install: [] }]));
+    const all = b.make({ tools });
+    all.launcherReady = async () => '';
+    all.create({ name: 'demo', tool: 'bold' });
+    all.create({ name: 'old', tool: 'again' });
+    await all.built;
+    const tool = async (name) => { const argv = await all.open(name); all.left(name); return argv.slice(argv.indexOf('/work') + 1, argv.indexOf(';')); };
+    const LAUNCH = ['sh', '/tools/launch/bold.sh', 'full', 'bold', '--every-right'];
+    assert.deepEqual(await tool('demo'), ['env', 'CLAVARIUM_START=fresh', ...LAUNCH], 'its first start: nothing to take up');
+    assert.deepEqual(await tool('demo'), ['env', 'CLAVARIUM_START=resume', ...LAUNCH], 'then its last session, the launcher\'s way: no resume words in the core');
+    /* Its AI (or its owner) asks a fresh start: that one start only, the owner's choice untouched. */
+    assert.equal(await all.restartTool('demo', { fresh: true }), true);
+    assert.equal(all.get('demo').freshNext, true);
+    assert.deepEqual(await tool('demo'), ['env', 'CLAVARIUM_START=fresh', ...LAUNCH], 'a new session');
+    assert.equal(all.get('demo').freshNext, undefined, 'used once');
+    assert.equal(all.get('demo').resume, undefined, 'the owner\'s choice stays');
+    assert.deepEqual(await tool('demo'), ['env', 'CLAVARIUM_START=resume', ...LAUNCH], 'the next start takes up its session again');
+    /* Its own tools given back: said beside the mode. */
+    all.setOwnTools('demo', false);
+    assert.deepEqual(await tool('demo'), ['env', 'CLAVARIUM_START=resume', 'CLAVARIUM_OTHER_TOOLS=1', ...LAUNCH]);
+    /* A tool without a launcher: its own resume command, still; a fresh start asked is its plain command. */
+    await tool('old');
+    assert.deepEqual(await tool('old'), resumeOrFresh(['again', '--continue'], ['again']));
+    await all.restartTool('old', { fresh: true });
+    assert.deepEqual(await tool('old'), ['again']);
+    assert.deepEqual(await tool('old'), resumeOrFresh(['again', '--continue'], ['again']));
+    /* A machine that does not run: nothing asked, nothing kept for later. */
+    b.states.set(vmName('old'), 'Stopped');
+    assert.equal(await all.restartTool('old', { fresh: true }), false);
+    assert.equal(all.get('old').freshNext, undefined);
+    /* `resume: true` says only that it can: it needs a launcher that knows how. */
+    assert.throws(() => readTools(JSON.stringify([{ id: 'x', label: 'X', command: ['x'], resume: true, memoryMb: 1024, install: [] }])), /resume true needs a launcher/);
+    /* Every tool of this server that resumes does it through its launcher, which says how. */
+    for (const t2 of loadTools().filter((x) => x.resume)) {
+        assert.equal(t2.resume, true, t2.id);
+        assert.match(readFileSync(new URL(`../config/launch/${t2.launch}`, import.meta.url), 'utf8'), /^resume_words='[^']+'$/m, `${t2.launch} says its resume words`);
+    }
+});
+
+test('its owner\'s fresh start (18-12): refused where it cannot be done -- a tool with no session to leave, a machine that does not run; done through the server\'s restart, said', async (t) => {
+    const b = bench(t);
+    const tools = readTools(JSON.stringify([
+        { id: 'bold', label: 'Bold', instructions: '.bold/RULES.md', command: ['bold'], launch: 'bold.sh', resume: true, memoryMb: 1024, install: [] },
+        { id: 'tool', label: 'Tool', command: ['tool'], memoryMb: 1024, install: [] }]));
+    const all = b.make({ tools });
+    all.launcherReady = async () => '';
+    all.create({ name: 'demo', tool: 'bold' });
+    all.create({ name: 'plain', tool: 'tool' });
+    await all.built;
+    const asked = [];
+    all.freshStart = async (name) => { asked.push(name); return all.restartTool(name, { fresh: true }); };
+    assert.deepEqual(await all.startFresh('demo'), { done: true });
+    assert.deepEqual(asked, ['demo']);
+    assert.equal(all.get('demo').freshNext, true);
+    await assert.rejects(all.startFresh('plain'), (e) => e.status === 409 && /always starts a new session/.test(e.message));
+    b.states.set(vmName('demo'), 'Stopped');
+    await assert.rejects(all.startFresh('demo'), (e) => e.status === 409 && /not running/.test(e.message));
+    await assert.rejects(all.startFresh('nobody'), (e) => e.status === 404);
+    /* Its weekly suggestion: on by default, not written; off kept. */
+    assert.equal(all.get('demo').weeklyFresh, undefined);
+    all.setWeeklyFresh('demo', false);
+    assert.equal(all.get('demo').weeklyFresh, false);
+    assert.equal(all.list().find((c) => c.name === 'demo').weeklyFresh, false, 'the page reads it');
+    all.setWeeklyFresh('demo', true);
+    assert.equal(all.get('demo').weeklyFresh, undefined);
+    assert.throws(() => all.setWeeklyFresh('demo', 'yes'), /true/);
 });
 
 test('a terminal that does not come is repaired: its channel closed, its tmux kept when it answers, made again when it does not; refused when that cannot help', async (t) => {

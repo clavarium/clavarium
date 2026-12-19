@@ -8,10 +8,7 @@
     "command": [
       "claude"
     ],
-    "resume": [
-      "claude",
-      "--continue"
-    ],
+    "resume": true,
     "memoryMb": 2048,
     "state": {
       "keep": [
@@ -95,10 +92,7 @@
     "command": [
       "opencode"
     ],
-    "resume": [
-      "opencode",
-      "--continue"
-    ],
+    "resume": true,
     "memoryMb": 2048,
     "state": {
       "keep": [
@@ -204,11 +198,7 @@
     "command": [
       "codex"
     ],
-    "resume": [
-      "codex",
-      "resume",
-      "--last"
-    ],
+    "resume": true,
     "memoryMb": 2048,
     "state": {
       "keep": [
@@ -263,10 +253,7 @@
     "command": [
       "vibe"
     ],
-    "resume": [
-      "vibe",
-      "--continue"
-    ],
+    "resume": true,
     "memoryMb": 2048,
     "state": {
       "keep": [
@@ -338,11 +325,7 @@
     "command": [
       "gemini"
     ],
-    "resume": [
-      "gemini",
-      "--resume",
-      "latest"
-    ],
+    "resume": true,
     "memoryMb": 2048,
     "state": {
       "keep": [

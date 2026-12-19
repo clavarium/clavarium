@@ -71,6 +71,7 @@ import { GitKeeper } from './gitkeeper.mjs';
 import { GitRunner } from './gitrunner.mjs';
 import { Shelf } from './shelf.mjs';
 import { Health, RESTART_OUTSIDE, TOOLS_HOST_PATTERN } from './health.mjs';
+import { WeeklyFresh, freshText, FRESH_SAID, EVERY_MS as WEEKLY_FRESH_EVERY_MS } from './freshstart.mjs';
 import { Revive } from './revive.mjs';
 import { LinkGuard, removedLine, toolLine } from './linkguard.mjs';
 import { Setup } from './setup.mjs';
@@ -943,17 +944,33 @@ export async function startHome({ speak = null, castAgainMs, port, host, dataDir
             if (!toolbox.stale(name)) continue;
             try { if (talk.event(name, { kind: 'tools-updated', text: 'Tools updated: restart it to use them all. Its work picks up where it was.', topic: 'Tools', actions: ['restart'] })) toolbox.told(name); } catch { /* its chat is off */ }
             /* Its tool told too, by its docket (15-11, its owner's ask): it takes them up when it suits it, never mid-work. */
-            try { if (dockets.on(name)) dockets.post(name, { kind: 'tools-updated', text: `Clavarium was updated to ${JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version}: your tools (parley, docket, the MCP servers given to you) are new. When nothing runs, touch /work/.parley/restart-asked to take them up; your work picks up where it was.` }); } catch { /* its docket may be off */ }
+            try { if (dockets.on(name)) dockets.post(name, { kind: 'tools-updated', text: `Clavarium was updated to ${JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version}: your tools (parley, docket, the MCP servers given to you) are new. When nothing runs, run docket restart to take them up; your work picks up where it was.` }); } catch { /* its docket may be off */ }
         }
     });
     /* A TOOL THAT ASKS TO BE RESTARTED (02-11: to take up its tools, after an update): its tool restarted by this server
        once its turn has ended (its pulse no longer busy), said in its chat; once per ten minutes at most. */
     const restartedAt = new Map();
+    /* Its tool restarted as asked (resume or fresh: conversations.mjs restartTool), said in its chat; a fresh one tells its new
+       session first what the last one left (freshstart.mjs). Also its owner's « Start fresh now » (api.mjs). */
+    const freshRestart = async (name, asked = { mode: 'resume' }) => {
+        const fresh = asked.mode === 'fresh';
+        const done = await all.restartTool(name, { fresh });
+        if (!done) return false;
+        try { talk.event(name, { kind: 'restarted', text: fresh ? FRESH_SAID : 'Its tool was restarted as it asked: its work picks up where it was.', topic: 'Restarted' }); } catch { /* its chat is off */ }
+        if (fresh) try { if (dockets.on(name)) dockets.post(name, { kind: 'fresh-start', text: freshText(asked) }); } catch { /* its docket may be off */ }
+        return true;
+    };
+    all.freshStart = (name) => freshRestart(name, { mode: 'fresh' });
     /* ITS TOOL STILL IN A FOLDER THAT CAME LOOSE, or asking from outside /work (16-11, revive.mjs): restarted
        by the server, its tool only; told through its docket first (read as it starts), its chat after. */
     const revive = new Revive({
         /* Its tools' host stopped first (it starts again at the tool's first tool, from the folder put back). */
-        restart: async (name) => { await vms.exec(name, ['sh', '-c', `for p in $(pgrep -f '${TOOLS_HOST_PATTERN}'); do kill "$p"; done; true`], { timeoutMs: 10_000 }).catch(() => {}); return all.restartTool(name); },
+        restart: async (name, { fresh = false } = {}) => {
+            await vms.exec(name, ['sh', '-c', `for p in $(pgrep -f '${TOOLS_HOST_PATTERN}'); do kill "$p"; done; true`], { timeoutMs: 10_000 }).catch(() => {});
+            const done = await all.restartTool(name, { fresh });
+            if (done && fresh) try { if (dockets.on(name)) dockets.post(name, { kind: 'fresh-start', text: freshText() }); } catch { /* its docket may be off */ }
+            return done;
+        },
         restartMachine: async (name) => { const r = await all.machineAction(name, 'restart', { wait: true }); return r?.ok !== false; },
         busy: (name) => talk.pulse(name)?.busy === true,
         taken: (name) => vms.exec(name, ['rm', '-f', RESTART_OUTSIDE], { timeoutMs: 10_000 }),
@@ -964,7 +981,7 @@ export async function startHome({ speak = null, castAgainMs, port, host, dataDir
                 return;
             }
             const text = step === 'done'
-                ? (why === 'stuck' ? 'Its work folder could not be mounted again: its machine was restarted, the folder is back. Its work picks up where it was.' : loose ? 'Its work folder had come loose: its tool was restarted to see it again. Its work picks up where it was.' : 'Its tool was restarted as it asked: its work picks up where it was.')
+                ? (why === 'stuck' ? 'Its work folder could not be mounted again: its machine was restarted, the folder is back. Its work picks up where it was.' : loose ? 'Its work folder had come loose: its tool was restarted to see it again. Its work picks up where it was.' : why === 'fresh' ? FRESH_SAID : 'Its tool was restarted as it asked: its work picks up where it was.')
                 : 'Its tool could not be restarted: open its terminal and type exit, it starts again.';
             try { talk.event(name, { kind: step === 'done' ? 'restarted' : 'machine-problem', text, topic: step === 'done' ? 'Restarted' : 'Machine', ...(step === 'done' ? {} : { tone: 'warn' }) }); } catch { /* its chat is off */ }
             if (step === 'failed') events.add({ kind: 'machine', text: `${name}: ${text}`, conversation: name });
@@ -973,15 +990,20 @@ export async function startHome({ speak = null, castAgainMs, port, host, dataDir
     const restartTimer = setInterval(() => {
         void revive.tick().catch(() => {});
         for (const name of all.awake()) {
-            if (!talk.restartAsked(name)) continue;
+            /* Asked through its docket (`docket restart [--fresh]`, 18-12), or by the older file beside its chat (a plain restart). */
+            const asked = dockets.restartRequest(name) ?? (talk.restartAsked(name) ? { mode: 'resume' } : null);
+            if (!asked) continue;
             if (talk.pulse(name)?.busy) continue;
+            dockets.restartTaken(name);
             talk.restartTaken(name);
-            if (Date.now() - (restartedAt.get(name) ?? 0) < 10 * 60_000) continue;
+            if (Date.now() - (restartedAt.get(name) ?? 0) < 10 * 60_000) {
+                /* A fresh start is never dropped unsaid: its AI saved its memory for it. */
+                if (asked.mode === 'fresh') try { if (dockets.on(name)) dockets.post(name, { kind: 'restart-refused', text: 'Your fresh start was not done: your tool was restarted less than 10 minutes ago. Ask again in a few minutes (docket restart --fresh).' }); } catch { /* its docket may be off */ }
+                continue;
+            }
             restartedAt.set(name, Date.now());
             /* Its tool only, never its machine (04-11: a machine restarted so did not start again). */
-            void all.restartTool(name).then((done) => {
-                if (done) try { talk.event(name, { kind: 'restarted', text: 'Its tool was restarted as it asked: its work picks up where it was.', topic: 'Restarted' }); } catch { /* its chat is off */ }
-            }).catch(() => {});
+            void freshRestart(name, asked).catch(() => {});
         }
     }, 15_000); restartTimer.unref?.();
     /* The health of each machine, and folders that came loose put back: see health.mjs. */
@@ -1315,6 +1337,9 @@ export async function startHome({ speak = null, castAgainMs, port, host, dataDir
     /* (A member too: its address, for the one decision -- an access it may use.) */
     const consoles = attachConsole(server, { tethers, gate: (headers) => { const who = gate(headers); if (who !== undefined) return who; const m = memberGate(headers); return m !== undefined && personOf ? personOf(m).email : undefined; }, decide: (who, asset, letter) => ownership.decide(who, asset, letter), originOk });
     /* The wake word's weekly threshold tuning (Sunday from 03:00, each box's own time): looked at every 10 minutes. */
+    /* ONCE A WEEK, A FRESH START SUGGESTED to each AI (freshstart.mjs): through its docket, at its quiet minute, never forced. */
+    const weeklyFresh = new WeeklyFresh({ list: () => all.list(), awake: () => all.awake(), docketOn: (name) => dockets.on(name), post: (name, event) => dockets.post(name, event), store: new JsonFile(`${dataDir}/weekly-fresh.json`, {}) });
+    const weeklyFreshTimer = setInterval(() => { try { weeklyFresh.tick(); } catch (error) { console.error(`weekly fresh start: ${error.message}`); } }, WEEKLY_FRESH_EVERY_MS); weeklyFreshTimer.unref?.(); server.on('close', () => clearInterval(weeklyFreshTimer));
     const wakeWeekly = setInterval(() => { try { boxes.wakeWeekly(); } catch (error) { console.error(`wake tuning: ${error.message}`); } }, 10 * 60_000); wakeWeekly.unref?.(); server.on('close', () => clearInterval(wakeWeekly));
     /* A collect session's clock: the stations asked, its end, the speaker told to stop (boxcollect.mjs). */
     const collectTick = setInterval(() => { boxes.collectTick().catch((error) => console.error(`box collect: ${error.message}`)); }, 30_000); collectTick.unref?.(); server.on('close', () => clearInterval(collectTick));

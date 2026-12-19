@@ -36,6 +36,7 @@
  *   POST /api/conversations/<name>/ask-first     {on}: its tool asks before acting (true), or acts without asking in its machine (false, the default), from its next start
  *   POST /api/conversations/<name>/own-tools     {on}: its AI uses Clavarium's tools only (true, the default), or its own as well (false), from its next start
  *   POST /api/conversations/<name>/resume        {on}: its tool takes up its last session when it starts (true), or starts fresh
+ *   POST /api/conversations/<name>/fresh-start   {weekly: bool} suggested to its AI once a week, or {now: true}: its tool in a new session
  *   POST /api/conversations/<name>/terminal/repair   its terminal does not come though its machine runs: repaired
  *   POST /api/conversations/<name>/talk          {text, answers?, files?, via?}: written in its chat; files from .../talk/file; via 'voice': dictated
  *                                                aloud: true with via 'voice': its answer is read aloud there (the tool is told)
@@ -1586,6 +1587,14 @@ export async function handleApi(request, response, conversations, headers, resou
         if (marking) return send(200, conversations.setVoiceMark(decodeURIComponent(marking[1]), body.on)), true;
         const resuming = /^\/api\/conversations\/([^/]+)\/resume$/.exec(pathname);
         if (resuming) return send(200, conversations.setResume(decodeURIComponent(resuming[1]), body.on)), true;
+        /* ITS FRESH START (freshstart.mjs): {weekly}: suggested to its AI once a week or not; {now: true}: done at once. Its owner's (access.mjs). */
+        const freshening = /^\/api\/conversations\/([^/]+)\/fresh-start$/.exec(pathname);
+        if (freshening) {
+            const conversation = decodeURIComponent(freshening[1]);
+            if (body.now === true) return send(200, await conversations.startFresh(conversation)), true;
+            if (body.weekly !== undefined) return send(200, conversations.setWeeklyFresh(conversation, body.weekly)), true;
+            throw new Refusal(400, 'Say {weekly: true|false} or {now: true}.');
+        }
         const repairing = /^\/api\/conversations\/([^/]+)\/terminal\/repair$/.exec(pathname);
         if (repairing && repair) {
             const conversation = decodeURIComponent(repairing[1]);

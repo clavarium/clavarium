@@ -92,6 +92,15 @@ export class Dockets {
     }
     #line(name, line) { try { this.#event(name, line); } catch { /* its chat may be off */ } }
 
+    /* ITS TOOL ASKS TO BE RESTARTED (18-12, `docket restart [--fresh]`): { mode: 'resume'|'fresh', note?, handoff? }, or null.
+       Its folder is never made for it. */
+    #own(name) { const dir = this.#dir(name); const info = lstatSync(dir, { throwIfNoEntry: false }); return info?.isDirectory() && !info.isSymbolicLink() ? dir : null; }
+    restartRequest(name) {
+        if (!this.on(name)) return null;
+        try { const dir = this.#own(name); const d = dir && new Docket(dir); return d ? d.restartAsked() : null; } catch { return null; }
+    }
+    restartTaken(name) { try { const dir = this.#own(name); if (dir) new Docket(dir).restartTaken(); } catch { /* gone already */ } }
+
     /* Does a wake-up of this conversation go through its docket? */
     on(name) { return this.#chatOn(name) === true; }
 

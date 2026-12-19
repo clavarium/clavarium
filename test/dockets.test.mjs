@@ -212,3 +212,22 @@ test('18-12: stopped while a tick waits on its tool, the tick writes nothing mor
     await dockets.tick();
     assert.deepEqual(writes, [], 'a tick after the stop does nothing');
 });
+
+/* 18-12: `docket restart [--fresh]` asks the server to restart its tool; it reads the request once, never makes the folder for it. */
+test('docket restart: the request read as the tool wrote it -- fresh, with its handoff and note -- then taken; none where the chat is off', async (t) => {
+    const b = bench(t);
+    assert.equal(b.dockets.restartRequest('worker'), null, 'nothing asked: and its folder is not made for it');
+    b.dockets.post('worker', { kind: 'arrival', text: 'x' });
+    assert.equal(b.dockets.restartRequest('worker'), null);
+    assert.equal(b.tool('restart').code, 0);
+    assert.equal(b.dockets.restartRequest('worker').mode, 'resume');
+    b.dockets.restartTaken('worker');
+    assert.equal(b.dockets.restartRequest('worker'), null, 'taken: asked once');
+    const { writeFileSync } = await import('node:fs');
+    writeFileSync(join(b.work, 'handoff.md'), 'where things stand');
+    const r = b.tool('restart', '--fresh', '--handoff', 'handoff.md', '--note', 'card #12 half done');
+    assert.equal(r.code, 0, r.err);
+    assert.deepEqual(b.dockets.restartRequest('worker'), { mode: 'fresh', at: b.dockets.restartRequest('worker').at, note: 'card #12 half done', handoff: join(b.work, 'handoff.md') });
+    b.world.chat = false;
+    assert.equal(b.dockets.restartRequest('worker'), null, 'its chat off: its docket is not read');
+});
