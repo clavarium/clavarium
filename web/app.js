@@ -13320,9 +13320,10 @@
             return;
         }
         if (chatUndock) return;
-        chatUndock = window.clavariumDock.dock($('simple-thread'), $('viewer-chat'));
-        if (!chatUndock) return;
+        /* Shown first: the chat lands in it where it was read (#652). */
         $('viewer-chat').hidden = false; foldChat(false);
+        chatUndock = window.clavariumDock.dock($('simple-thread'), $('viewer-chat'));
+        if (!chatUndock) { $('viewer-chat').hidden = true; return; }
         $('viewer').dataset.chat = '';
         $('viewer').setAttribute('aria-modal', 'false');
         paintChatLast();
