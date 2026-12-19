@@ -45,10 +45,11 @@ test('Binders, walked back: a card is one step over its binder (Back, its "‹",
         const card = lists.locator('.binder-record');
         const backButton = lists.locator('.binder-record [data-act="back"]');
         const tab = (id) => p.locator(`#${id}`).getAttribute('aria-pressed');
-        /* A binder chosen: its tab, or on a narrow screen its picker. */
+        /* A binder chosen: its tab, or on a narrow screen the title button and its list. */
         const choose = async (id) => {
-            const picker = lists.locator('.binder-picker select');
-            if (await picker.isVisible()) await picker.selectOption(id); else await tap(lists.locator(`.binder-tabs [data-list="${id}"]`));
+            const opener = lists.locator('.binder-switch');
+            if (await opener.isVisible()) { await tap(opener); await tap(p.locator(`.binder-sheet-item[data-list="${id}"]`).last()); }
+            else await tap(lists.locator(`.binder-tabs [data-list="${id}"]`));
         };
         const query = () => p.evaluate(() => Object.fromEntries(new URLSearchParams(location.search)));
         /* Nothing past the edges of the screen, but in what scrolls sideways on purpose (the binder chips, a board). */
