@@ -40,6 +40,7 @@ import { appendFileSync, readFileSync, writeFileSync, mkdirSync, statSync, rmSyn
 import { createHash } from 'node:crypto';
 import { Refusal, SESSION } from './conversations.mjs';
 import { SOCKET } from './tmux.mjs';
+import { inTurn } from './typeturn.mjs';
 import { isConversationName } from './names.mjs';
 
 export const TICK_MS = 8000;
@@ -249,7 +250,10 @@ export class Answerer {
         return lines.slice(-SCREEN_LINES).join('\n').slice(-SCREEN_MAX);
     }
 
-    async #type(name, answer) {
+    /* In its terminal's turn (typeturn.mjs, #665): its text and its Enter, no other line of this server between. */
+    #type(name, answer) { return inTurn(name, () => this.#typeNow(name, answer)); }
+
+    async #typeNow(name, answer) {
         const to = ['-t', PANE];
         const tmux = ['tmux', '-L', SOCKET];
         if (answer.action === 'text') {

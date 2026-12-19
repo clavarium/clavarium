@@ -70,6 +70,7 @@ import { importFile } from './files.mjs';
 import { KEYS } from 'clavarium-parley/ui';
 import { Refusal, SESSION } from './conversations.mjs';
 import { SOCKET } from './tmux.mjs';
+import { inTurn } from './typeturn.mjs';
 import { isConversationName } from './names.mjs';
 
 export const FOLDER = '.parley';
@@ -517,6 +518,11 @@ export class Talk {
     async #type(name, line) {
         const what = line === WAKE ? 'wake' : line === URGENT ? 'urgent' : line.length > 60 ? `${line.slice(0, 60)}...` : line;
         await this.#warm(name);
+        /* In its terminal's turn (typeturn.mjs, #665): no other line of this server between this one and its Enter. */
+        return inTurn(name, () => this.#typeNow(name, line, what));
+    }
+
+    async #typeNow(name, line, what) {
         const ran = await this.#vms.exec(name, typeCommand(line), { timeoutMs: 30_000 }).catch((error) => ({ code: -1, stderr: error?.message }));
         if (ran.code === 0) { this.#ranAt.set(name, this.#now()); this.#log(`talk: ${name}: typed (${what})`); return true; }
         const why = `exit ${ran.code}${ran.stderr ? `: ${String(ran.stderr).trim().slice(0, 200)}` : ''}`;

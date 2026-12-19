@@ -14,6 +14,7 @@
       "Sur votre propre fiche, « C'est moi » : l'arbre s'ouvre sur vous, marqué « Moi ». Visible par vous seul.",
       "Un classeur dans Ressources s'ouvre sur ses réglages — qui y a accès, quelles conversations s'en servent — ; ses fiches sont dans l'onglet « Fiches ».",
       "Les pages en français le sont davantage : réglages, nouvelle conversation, mesures du serveur, infobulles.",
+      "Deux messages arrivant en même temps dans le terminal d'une IA ne se mélangent plus.",
       "Un terminal réveillé après un double-tap juste avant la mise en veille reprend la frappe aussitôt.",
       "Le même terminal sur deux écrans : celui où vous tapez garde sa taille, rien ne sort de sa vue."
     ],
@@ -30,6 +31,7 @@
       "On your own card, “This is me”: the tree opens on you, marked “Me”. Only you see it.",
       "A binder in Assets opens on its settings — who has access, which conversations use it; its cards are on its “Cards” tab.",
       "French pages say more in French: settings, new conversation, server figures, tooltips.",
+      "Two messages arriving at once in an AI's terminal no longer run into each other.",
       "A terminal woken after a double-tap just before sleep takes your typing again at once.",
       "One terminal on two screens: the one you type on keeps its size, nothing slips out of sight."
     ]

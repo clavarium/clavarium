@@ -38,6 +38,7 @@ import { lstatSync, readdirSync } from 'node:fs';
 import { randomUUID, randomBytes, createHash } from 'node:crypto';
 import { Refusal, SESSION } from './conversations.mjs';
 import { SOCKET } from './tmux.mjs';
+import { inTurn } from './typeturn.mjs';
 import { isConversationName } from './names.mjs';
 
 export const TICK_MS = 5000;
@@ -360,7 +361,8 @@ export class Wakeups {
     }
     async #send(name, text) {
         const keys = ['tmux', '-L', SOCKET, 'send-keys', '-t', PANE, '-l', '--', text, ';', 'send-keys', '-t', PANE, 'Enter'];
-        return (await this.#vms.exec(name, keys, { timeoutMs: 30_000 })).code === 0;
+        /* In its terminal's turn (typeturn.mjs, #665): never between another line of this server and its Enter. */
+        return inTurn(name, async () => (await this.#vms.exec(name, keys, { timeoutMs: 30_000 })).code === 0);
     }
 
     /* A line from this server itself (a repository that could not be read,
