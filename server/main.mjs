@@ -102,7 +102,7 @@ import { Watchdog } from './watchdog.mjs';
 import { MachineList } from './machinelist.mjs';
 import { WakeLearn } from './wakelearn.mjs';
 import { BoxCollect } from './boxcollect.mjs';
-import { Boxes, handleBoxes, voiceboxConnector, syncTargets, PAIR_PATH as BOX_PAIR_PATH, FIRMWARE_PATH as BOX_FIRMWARE_PATH, CAST_PATH, CAST_MAX } from './boxes.mjs';
+import { Boxes, handleBoxes, voiceboxConnector, castRights, syncTargets, PAIR_PATH as BOX_PAIR_PATH, FIRMWARE_PATH as BOX_FIRMWARE_PATH, CAST_PATH, CAST_MAX } from './boxes.mjs';
 import { Pocket } from './pocket.mjs';
 import { Speech } from './speech.mjs';
 import { Features, handleFeatures, cached } from './features.mjs';
@@ -406,8 +406,8 @@ function serve(port, conversations, resources, { gate = () => 'local', memberGat
                 request.member = { ...person, still, may: mayOne, mayRead: (asset) => mayOne(asset, 'r'), listId: ctx.listId };
                 request.stillAllowed = request.member.still;
                 /* Voice boxes: those it may see; its own managed (boxes.mjs answers, after the gate). */
-                if (boxes && pathname === '/api/boxes' && request.method === 'GET') { response.writeHead(200, { ...HEADERS, 'content-type': 'application/json; charset=utf-8' }).end(JSON.stringify(boxes.all().filter((x) => mayOne(`box:${x.id}`, 'r')).map((x) => ({ ...x, conversation: x.conversation && mayOne(String(x.conversation).startsWith('room:') ? String(x.conversation) : `conversation:${x.conversation}`, 'r') ? x.conversation : null, mine: Boolean(o?.owns(person.email, `box:${x.id}`)) })))); return; }
-                if (boxes && pathname.startsWith('/api/boxes/') && await handleBoxes(request, response, boxes, originOk, HEADERS)) return;
+                if (boxes && pathname === '/api/boxes' && request.method === 'GET') { response.writeHead(200, { ...HEADERS, 'content-type': 'application/json; charset=utf-8' }).end(JSON.stringify(boxes.all().filter((x) => mayOne(`box:${x.id}`, 'r')).map((x) => ({ ...x, conversation: x.conversation && mayOne(String(x.conversation).startsWith('room:') ? String(x.conversation) : `conversation:${x.conversation}`, 'r') ? x.conversation : null, mine: Boolean(o?.owns(person.email, `box:${x.id}`)), ...(ownership ? { cast: castRights(ownership, boxes).has(x.id) } : {}) })))); return; }
+                if (boxes && pathname.startsWith('/api/boxes/') && await handleBoxes(request, response, boxes, originOk, HEADERS, null, null, ownership ? castRights(ownership, boxes) : null)) return;
                 /* Its desk: under its own name, as an administrator's is under theirs. */
                 if (pathname === '/api/desktop' && desks) { await handleDesktop(request, response, desks, member, originOk, HEADERS); return; }
                 if (await handleApi(request, response, conversations, HEADERS, resources, originOk, shortcuts, voice, sharing, secrets, network, signin, mailboxes, gitReview, platform, answerer, wakeups, alerts, talk, gitAccess, gitKeeper, shelf, health, setup, repair, guide, capacity, updates, instance, certificate, team, reacting, machinesMove, serverLogs, history, events, bundles, wifi, binders, meshcentral, tethers, accounts, groups, catalogue, rooms, machineList, annotations, ownership, speaker)) return;
@@ -437,7 +437,7 @@ function serve(port, conversations, resources, { gate = () => 'local', memberGat
         if (features && ((request.method === 'POST' && pathname === '/api/setup/export') || (request.method === 'GET' && pathname === '/api/setup/bundle' && !request.url.includes('stats=1')))) response.once('finish', () => { if (response.statusCode === 200) features.exported(); });
         /* Settings, Access, API keys: made and revoked by an administrator only (past the gate). */
         if (apikeys && pathname.startsWith('/api/apikeys') && await handleApiKeys(request, response, apikeys.keys, originOk, HEADERS, events)) return;
-        if (boxes && pathname.startsWith('/api/boxes') && await handleBoxes(request, response, boxes, originOk, HEADERS, (text) => QRCode.toString(text, { type: 'svg', margin: 1, errorCorrectionLevel: 'M' }), castFile)) return;
+        if (boxes && pathname.startsWith('/api/boxes') && await handleBoxes(request, response, boxes, originOk, HEADERS, (text) => QRCode.toString(text, { type: 'svg', margin: 1, errorCorrectionLevel: 'M' }), castFile, ownership ? castRights(ownership, boxes) : null)) return;
         if (conversations && await handleApi(request, response, conversations, HEADERS, resources, originOk, shortcuts, voice, sharing, secrets, network, signin, mailboxes, gitReview, platform, answerer, wakeups, alerts, talk, gitAccess, gitKeeper, shelf, health, setup, repair, guide, capacity, updates, instance, certificate, team, reacting, machinesMove, serverLogs, history, events, bundles, wifi, binders, meshcentral, tethers, accounts, groups, catalogue, rooms, machineList, annotations, ownership, speaker)) return;
         if (pathname === '/manifest.webmanifest' && request.method === 'GET') { sendManifest(response, request.url); return; }
         const file = FILES[pathname];
@@ -803,7 +803,7 @@ export async function startHome({ speak = null, castAgainMs, port, host, dataDir
         /* Only the names its owner may see: a proposal never reveals another person's folder. */
         mayList: (name, r) => { const owner = ownership?.ownerAtUse?.(`conversation:${name}`); return !owner || Boolean(ownership.may(owner, folders.assetOf(r), 'r')); } });
     const browsers = new Browsers({ dataDir, store: () => tethers?.store(), log: (line) => console.log(line) });
-    tethers = new Tethers({ dataDir, resources: folders, conversations: () => all.list().map((c) => c.name), secrets, dockets, browsers, connectors: { voicebox: { run: (...a) => voiceboxConnector(boxes).run(...a) }, [REQUESTS]: annotateConnector(annotations), [SETTINGS]: proposals.connector(), ...(tetherConnectors ?? {}) } });
+    tethers = new Tethers({ dataDir, resources: folders, conversations: () => all.list().map((c) => c.name), secrets, dockets, browsers, connectors: { voicebox: { run: (...a) => voiceboxConnector(boxes, { mayCast: (id) => castRights(ownership, boxes).may(id) }).run(...a) }, [REQUESTS]: annotateConnector(annotations), [SETTINGS]: proposals.connector(), ...(tetherConnectors ?? {}) } });
     /* Requests to the AI (#453): each conversation's AI reads, answers and marks done its own, through Tether. */
     tethers.offerRequests();
     tethers.offerSettings();
@@ -1233,7 +1233,7 @@ export async function startHome({ speak = null, castAgainMs, port, host, dataDir
         note: (name, event) => (/^room:/.test(name) ? null : talk.event(name, event)),
         /* Each conversation's thread knows its boxes: their names, and the ids its agent answers. */
         origin: () => publicOrigin ?? null, castAgainMs,
-        changed: () => { try { rooms?.boxesBound(boxes.all()); } catch (error) { console.error(`voice boxes in rooms: ${error.message}`); } for (const c of all.list()) talk.speakers(c.name, boxes.speakersOf(c.name)); try { syncTargets(tethers.store(), boxes.all()); } catch (error) { console.error(`voice boxes in Tether: ${error.message}`); } },
+        changed: () => { try { rooms?.boxesBound(boxes.all()); } catch (error) { console.error(`voice boxes in rooms: ${error.message}`); } for (const c of all.list()) talk.speakers(c.name, boxes.speakersOf(c.name)); try { syncTargets(tethers.store(), boxes.all()); } catch (error) { console.error(`voice boxes in Tether: ${error.message}`); } try { castRights(ownership, boxes).prune(); } catch (error) { console.error(`voice boxes, cast: ${error.message}`); } },
         speak: (text) => speech.speak(text),
         log: (line) => events.add({ kind: 'server', text: line }) });
     /* Rooms (#268): a thread shared by several AIs, the person and boxes (rooms.mjs). */

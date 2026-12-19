@@ -170,3 +170,28 @@ test('a TV (a prototype): administrators only; a box on its socket finds and sho
     assert.equal((await fetch(`${base}${path}x`)).status, 404, 'another token');
     assert.equal((await fetch(`${base}/c/cast/${path.split('/').pop().slice(0, 10)}`)).status, 404);
 });
+
+/* CASTING, A RIGHT OF ITS OWN (19-12, the owner's word): off for every box until given; given by the box's owner (or an
+   administrator) to the conversation it speaks in -- never by one who may only make it speak, never on another's box;
+   the box moved, it is gone. */
+test('the right to cast: off by default; its owner gives it, one who only makes it speak cannot; gone when the box moves', async (t) => {
+    const b = await bench(t);
+    const right = (who, id, on) => b.as(who, `/api/boxes/${id}/cast-right`, { body: { on } });
+    const castOf = async (id) => (await answer(await b.as(OWNER, '/api/boxes'))).body.find((x) => x.id === id).cast;
+    assert.equal(await castOf(OTHER), false, 'an existing box: off');
+    assert.equal((await answer(await right(KID, MINE, true))).status, 409, 'in no conversation yet');
+    await b.give(KID, 'family', 'write');
+    assert.equal((await b.as(KID, `/api/boxes/${MINE}/move`, { body: { conversation: 'family' } })).status, 200);
+    assert.equal(await castOf(MINE), false, 'moved in: still off');
+    assert.equal((await b.as(OWNER, `/api/assets/box/${MINE}/access`, { method: 'PUT', body: { subject: `person:${AUNT}`, level: 'speak' } })).status, 200);
+    assert.equal((await right(AUNT, MINE, true)).status, 403, 'it may make it speak, not give casting');
+    assert.equal((await right(KID, OTHER, true)).status, 403, 'not its box');
+    assert.deepEqual(await answer(await right(KID, MINE, true)), { status: 200, body: { cast: true } });
+    assert.equal(await castOf(MINE), true);
+    assert.equal((await answer(await b.as(KID, '/api/boxes'))).body[0].cast, true, 'its owner sees it');
+    assert.deepEqual(await answer(await right(KID, MINE, false)), { status: 200, body: { cast: false } }, 'taken back');
+    await right(KID, MINE, true);
+    assert.equal((await b.as(OWNER, `/api/boxes/${MINE}/move`, { body: { conversation: 'work' } })).status, 200);
+    assert.equal(await castOf(MINE), false, 'moved: the right stays with the conversation it was given to -- none for the new one');
+    assert.deepEqual(await answer(await right(OWNER, OTHER, true)), { status: 200, body: { cast: true } }, 'an administrator, on its own box');
+});

@@ -293,6 +293,13 @@ export class Ownership {
             if (typeof letter !== 'string' || letter.length !== 1 || !(RIGHTS[type] ?? '').includes(letter) || !this.#types.has(type) || !this.thing(a)) return false;
             return Boolean(this.#grants?.can?.(s, a, letter));
         }
+        /* A conversation (its AI, through Tether: a voice box it may cast through, 19-12): its own line of the table,
+           letter by letter, as an API client -- nothing through its people, its owner or a group. */
+        if (/^conversation:/.test(s)) {
+            const [type] = split(a);
+            if (typeof letter !== 'string' || letter.length !== 1 || !(RIGHTS[type] ?? '').includes(letter) || !this.#types.has(type) || !this.thing(a)) return false;
+            return Boolean(this.#grants?.can?.(s, a, letter));
+        }
         if (letter === 'chgrp') return this.mayChgrp(s, a, target.group ?? '');
         if (letter === 'edit') return this.mayEdit(s, a, target.subject, target.level);
         if (letter === 'own') return this.isAdmin(s) ? Boolean(this.thing(a)) : this.#mode === 'registry' && this.owns(s, a);

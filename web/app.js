@@ -15638,7 +15638,14 @@
             vol.addEventListener('input', () => { volSaid.textContent = `${vol.value} %`; });
             vol.addEventListener('change', async () => { await post(`${API}/boxes/${b.id}/volume`, { level: Number(vol.value) }).catch((error) => { volSaid.textContent = error.message; }); });
             const volRow = el('label', 'box-volume'); volRow.append('Volume ', vol, volSaid);
-            const acts = el('div', 'action-row'); acts.append(whereRow, place, volRow, rename, remove);
+            /* Its AI may cast (19-12): show or play on a screen or a speaker of its Wi-Fi -- a right of its own, off until
+               given; for a conversation only, taken when it moves. */
+            const castRow = el('label', 'box-cast'); const cast = el('input'); cast.type = 'checkbox'; cast.checked = b.cast === true;
+            cast.setAttribute('aria-label', `${b.name}: its AI can cast`); castRow.title = 'Its AI may show or play on a screen or a speaker of its Wi-Fi';
+            castRow.hidden = !conv;
+            cast.addEventListener('change', async () => { try { cast.checked = (await post(`${API}/boxes/${b.id}/cast-right`, { on: cast.checked })).cast === true; } catch (error) { cast.checked = !cast.checked; castRow.title = error.message; } });
+            castRow.append(cast, ' Can cast');
+            const acts = el('div', 'action-row'); acts.append(whereRow, castRow, place, volRow, rename, remove);
             card.append(head, acts);
             card.append(boxWake(b), boxCollect(b));
             /* TESTED FROM HERE (01-11): its sound -- it says a test sentence -- and its microphone -- it listens

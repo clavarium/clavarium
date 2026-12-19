@@ -47,7 +47,8 @@ test('step 2b: the three types declared, one level each; may() for admin, owner,
         assert.equal(h.own.rightsOf(ADMIN, asset), spec.letters);
         assert.equal(h.own.rightsOf(KID, asset), '');
         await h.own.setGroup(asset, 'family', spec.levels[1].id, { actor: ADMIN });
-        assert.equal(h.own.rightsOf(KID, asset), spec.letters, `${type}: its group`);
+        /* (Its one level's letters: all its type takes -- but a box's x, its conversation's right to cast, 19-12: never a person's level.) */
+        assert.equal(h.own.rightsOf(KID, asset), type === 'box' ? 'rw' : spec.letters, `${type}: its group`);
         await h.own.setOwner(asset, STRANGER, { actor: ADMIN });
         assert.equal(h.own.rightsOf(STRANGER, asset), spec.letters);
         assert.deepEqual(h.own.answer(asset).through.map((x) => x.conversation), ['work'], `${type}: who reaches it, shown`);
@@ -68,7 +69,7 @@ test('step 2b: gone, its gifts and owner go -- a shared machine its last convers
     h.tethers.store().putTarget({ id: 'slack', title: 'Slack', kind: 'mcp', connector: 'mcp', config: { url: 'https://other.example.com' } });
     assert.equal(h.own.ownerOf('access:slack'), null, 'a new access of that id is nobody\'s (its creation stamp)');
     assert.throws(() => h.grants.give('apikey:11111111-2222-4333-8444-555555555555', 'access:slack', 'x'), /member or a group only/);
-    assert.throws(() => h.grants.give('conversation:mine', `box:${BOX}`, 'r'), /API key only/);
+    assert.throws(() => h.grants.give('conversation:mine', `box:${BOX}`, 'r'), /only to cast/);
 });
 
 /* AUDIT 1 OF STEP 2b (10-12). */
