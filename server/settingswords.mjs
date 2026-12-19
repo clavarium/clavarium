@@ -119,6 +119,13 @@ export const SETTINGS_WORDS_FR = {
     'set-who-r-group': 'groupe d\'accès', 'set-who-r-named': 'nommé', 'set-who-r-both': 'chat + terminal sur {name}',
     'set-who-r-chat': 'chat sur {name}', 'set-who-r-terminal': 'terminal sur {name}', 'set-who-r-else': 'Tous les autres', 'set-who-r-none': 'aucun accès',
     /* An account removed, a person taken out of a group: asked in the page first (#505). */
+    /* An account's row and the new account's line (19-12: they were English on a French page). */
+    'set-op-password': 'Nouveau mot de passe', 'set-op-disable': 'Désactiver', 'set-op-enable': 'Activer', 'set-op-you': 'Vous',
+    'set-op-disabled': 'Désactivé', 'set-op-locked': 'Bloqué jusqu\'à {time}', 'set-op-email': 'Adresse e-mail', 'set-op-add': 'Ajouter',
+    'set-op-lock-tip': 'Bloqué 15 min après 5 échecs.', 'set-op-last-admin': 'Le dernier admin n\'est jamais bloqué ni retiré.',
+    /* A connected account's permissions (Google, Microsoft). */
+    'set-perms': 'Autorisations :', 'set-perms-files': 'Fichiers : reconnectez-vous pour les ajouter.', 'set-perms-unchecked': 'Autorisations pas encore vérifiées.',
+    'set-perms-check': 'Vérifier les autorisations', 'set-perms-recheck': 'Vérifier à nouveau', 'set-perms-checking': 'Vérification…',
     'set-op-remove': 'Supprimer ce compte…', 'set-op-remove-q': 'Supprimer {name} ?', 'set-op-loses': 'Il perd {what}.',
     'set-op-loses-conv-1': 'sa conversation', 'set-op-loses-conv-n': 'ses {n} conversations', 'set-op-loses-groups': 'sa place dans {groups}',
     'set-op-and': ' et ', 'set-op-loses-nothing': 'Il ne pourra plus se connecter.', 'set-op-remove-yes': 'Supprimer', 'set-op-cancel': 'Annuler',

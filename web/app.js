@@ -6832,18 +6832,18 @@
                     perms.replaceChildren();
                     if (Array.isArray(authorized)) {
                         const line = el('p', 'hint');
-                        line.append(el('b', '', 'Permissions: '));
+                        line.append(el('b', '', `${uiSaid('set-perms', 'Permissions:')} `));
                         line.append(document.createTextNode(KINDS3.map((k) => `${k} ${authorized.includes(k) ? '✓' : '✗'}`).join('   ')));
                         perms.append(line);
                         /* An account connected before Microsoft files (#521): its token does not carry them. */
-                        if (KINDS3.includes('files') && !authorized.includes('files')) perms.append(el('p', 'hint', 'Files: sign in again to add them.'));
-                    } else { perms.append(el('p', 'hint', 'Permissions not checked yet.')); }
-                    const btn = el('button', '', Array.isArray(authorized) ? 'Re-check' : 'Check permissions');
+                        if (KINDS3.includes('files') && !authorized.includes('files')) perms.append(el('p', 'hint', uiSaid('set-perms-files', 'Files: sign in again to add them.')));
+                    } else { perms.append(el('p', 'hint', uiSaid('set-perms-unchecked', 'Permissions not checked yet.'))); }
+                    const btn = el('button', '', Array.isArray(authorized) ? uiSaid('set-perms-recheck', 'Re-check') : uiSaid('set-perms-check', 'Check permissions'));
                     btn.type = 'button';
                     btn.addEventListener('click', async () => {
-                        btn.disabled = true; btn.textContent = 'Checking…';
+                        btn.disabled = true; btn.textContent = uiSaid('set-perms-checking', 'Checking…');
                         try { const got = await post(`${API}/accounts/verify`, { id: t.id }); draw(got.authorized); }
-                        catch (e) { perms.append(el('p', 'error', e.message)); btn.disabled = false; btn.textContent = 'Re-check'; }
+                        catch (e) { perms.append(el('p', 'error', e.message)); btn.disabled = false; btn.textContent = uiSaid('set-perms-recheck', 'Re-check'); }
                     });
                     perms.append(btn);
                 };
@@ -9203,10 +9203,10 @@
             const address = el('b', 'op-email'); address.title = o.email;
             o.email.split(/(?<=@)|(?=\.)/).forEach((part, i) => { if (i) address.append(el('wbr')); address.append(part); });
             name.append(address);
-            const word = o.locked ? `Locked until ${new Date(o.locked).toLocaleTimeString([], { timeStyle: 'short' })}` : o.enabled ? (o.email === got.me ? 'You' : '') : 'Disabled';
+            const word = o.locked ? uiSaid('set-op-locked', 'Locked until {time}', { time: new Date(o.locked).toLocaleTimeString([], { timeStyle: 'short' }) }) : o.enabled ? (o.email === got.me ? uiSaid('set-op-you', 'You') : '') : uiSaid('set-op-disabled', 'Disabled');
             if (word) name.append(el('small', '', word));
-            const buttons = [['password', 'New password']];
-            if (o.email !== got.me) buttons.push(o.enabled ? ['disable', 'Disable'] : ['enable', 'Enable']);
+            const buttons = [['password', uiSaid('set-op-password', 'New password')]];
+            if (o.email !== got.me) buttons.push(o.enabled ? ['disable', uiSaid('set-op-disable', 'Disable')] : ['enable', uiSaid('set-op-enable', 'Enable')]);
             const acts = el('div', 'set-control');
             /* ITS ROLE (#419): an administrator does everything; a member sees only what it is given. Never one's own. */
             if (o.email !== got.me) {
