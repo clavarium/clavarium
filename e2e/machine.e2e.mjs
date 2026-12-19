@@ -65,8 +65,8 @@ test('a machine that does not answer is said over the terminal; Restart is asked
     await me.type('MARK=before-restart; echo set rights:$RIGHTS');
     /* Every right in its machine: the default, given at its first start. */
     await me.sees('\nset rights:full');
-    /* Its tools (Parley, Docket) were installed in it by the server (never by the tool), from /tools, offline. */
-    assert.match(readFileSync(join(vmHome(b, 'silent'), 'npm-installs'), 'utf8'), /^\/tools\/clavarium-parley-\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?\.tgz\n\/tools\/clavarium-docket-\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?\.tgz\n\/tools\/clavarium-binder-\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?\.tgz\n$/);
+    /* Its tools (Parley, Docket, Binder, Tether) were installed in it by the server (never by the tool), from /tools, offline. */
+    assert.match(readFileSync(join(vmHome(b, 'silent'), 'npm-installs'), 'utf8'), /^\/tools\/clavarium-parley-\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?\.tgz\n\/tools\/clavarium-docket-\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?\.tgz\n\/tools\/clavarium-binder-\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?\.tgz\n\/tools\/clavarium-tether-\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?\.tgz\n$/);
     report(b, 'silent', { silent: true });
     await me.page.locator('#folders').click();
     await me.chapter('health');
@@ -121,8 +121,8 @@ test('a machine that does not answer is said over the terminal; Restart is asked
     await me.type('echo "mark:${MARK:-gone} resumed:${RESUMED:-no} rights:${RIGHTS:-none}"');
     /* ... asking before acting now, as the owner chose before the restart. */
     await me.sees('\nmark:gone resumed:1 rights:ask');
-    /* Known there already: not installed again (Parley, Docket and Binder, once each). */
-    assert.equal(readFileSync(join(vmHome(b, 'silent'), 'npm-installs'), 'utf8').split('\n').filter(Boolean).length, 3);
+    /* Known there already: not installed again (Parley, Docket, Binder and Tether, once each). */
+    assert.equal(readFileSync(join(vmHome(b, 'silent'), 'npm-installs'), 'utf8').split('\n').filter(Boolean).length, 4);
     /* Looked at again after the start: nothing wrong, nothing said over the terminal. */
     await me.until('looked at after the restart', async () => (await me.api('/api/conversations/silent/health')).body?.level === 'ok');
     await me.page.locator('#folders').click();
@@ -363,11 +363,11 @@ test('its watchdog in its Machine chapter; Settings, Machines: each machine, For
     const me = await b.person();
     await me.create('watched', 'Shell', { chat: false });
     await me.create('other', 'Shell', { chat: false });
-    /* Its watchdog: one hour by default; Off, then minutes of its own. */
+    /* Its watchdog: a quarter of an hour by default (0.3.1-next.70, #512: an hour frozen was too long); Off, then minutes of its own. */
     await me.page.locator('#folders').click();
     await me.chapter('machine');
     const dog = me.page.locator('#m-dog');
-    assert.equal(await dog.locator('button[aria-pressed="true"]').innerText(), '1 h');
+    assert.equal(await dog.locator('button[aria-pressed="true"]').innerText(), '15 min');
     await dog.locator('button[data-min="0"]').click();
     await me.until('off', async () => (await me.api('/api/conversations/other/machine')).body.watchdog.on === false);
     await dog.locator('button[data-min="custom"]').click();

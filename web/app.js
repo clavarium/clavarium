@@ -10929,7 +10929,7 @@
     }
     function estimatedWords() { return uiSaid('set-mem-est', 'estimated (memory taken on the server)'); }
     const curveTime = (t, span) => new Date(t).toLocaleString([], span === '7d' ? { weekday: 'short', hour: '2-digit', minute: '2-digit' } : { hour: '2-digit', minute: '2-digit' });
-    function drawCurve(r, key, label) {
+    function drawCurve(r, key, label, of = '') {
         const W = 300; const H = 72; const top = 4; const bottom = H - 4;
         const box = el('figure', 'curve'); box.dataset.measure = key;
         const values = r[key] ?? [];
@@ -10969,7 +10969,10 @@
         box.append(head, plot, foot);
         if (Number.isFinite(level)) box.append(el('small', 'hint curve-legend', '..... the reserve: what must stay free'));
         /* Said, not only on hover (a tablet has none): what a red dot is, and how many. */
-        if (est.some((e, i) => e === true && values[i] !== null)) box.append(el('small', 'hint curve-legend curve-legend-est', `- - - ${estimatedWords()}`));
+        /* A machine's memory keeps one line for it, drawn or not, read or not (18-12: it came after the figures and
+           pushed what is under the curves down): on one line, its whole words on hover and for a screen reader. */
+        if (est.some((e, i) => e === true && values[i] !== null)) { const l = el('small', 'hint curve-legend curve-legend-est', `- - - ${estimatedWords()}`); l.title = estimatedWords(); box.append(l); }
+        else if (of && of !== 'server' && key === 'memory') box.append(el('small', 'hint curve-legend', '\u00a0'));
         if (r.marks?.length) box.append(el('small', 'hint curve-legend curve-legend-oom', `● ${r.marks.length === 1 ? 'a program was' : `${r.marks.length} times a program was`} stopped for lack of memory`));
         return box;
     }
@@ -10984,7 +10987,7 @@
             const plot = el('div', 'curve-plot'); plot.append(KIT.Bone());
             const foot = el('div', 'curve-foot'); foot.append(el('span', '', '\u00a0'));
             f.append(head, plot, foot);
-            if (of === 'server' && key !== 'cpu') f.append(el('small', 'hint curve-legend', '\u00a0'));
+            if ((of === 'server' && key !== 'cpu') || (of !== 'server' && key === 'memory')) f.append(el('small', 'hint curve-legend', '\u00a0'));
             return f;
         }));
         box.hidden = false; KIT.loading(box);
@@ -11000,7 +11003,7 @@
         const r = await fetch(`${API}/history?of=${encodeURIComponent(of)}&span=${span}`).then((x) => (x.ok ? x.json() : null)).catch(() => null);
         if (box.dataset.of !== of) return;
         box.hidden = !r; if (!r) { delete box.dataset.drawn; curvesAt.delete(box); return; }
-        box.querySelector('.curves-row').replaceChildren(...CURVES.map(([key, label]) => drawCurve(r, key, label)));
+        box.querySelector('.curves-row').replaceChildren(...CURVES.map(([key, label]) => drawCurve(r, key, label, of)));
         KIT.loading(box, false);
     }
     for (const box of document.querySelectorAll('.curves')) {

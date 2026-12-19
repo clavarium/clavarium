@@ -170,6 +170,9 @@ test('the desk: the page of arrival, placed anywhere, moved, folded, sized, tidi
     assert.equal(new Set(places.map((p) => p.left)).size, 2, JSON.stringify(places));
     assert.ok(places.every((p) => p.whole), 'each label whole');
     await shot(me.page, 'bureau-lieux-2x2');
+    /* The bench pins the list open (07-12); a pinned list never folds: unpinned here, as a person does with its pin. */
+    if ((await me.page.locator('#list-pin').getAttribute('aria-pressed')) === 'true') await me.page.locator('#list-pin').click();
+    await me.until('the list unpinned', async () => (await me.page.locator('#list-pin').getAttribute('aria-pressed')) === 'false');
     await me.page.locator('#nav-home').click();
     await me.until('the desk again by Home', async () => me.page.locator('#deck').isVisible());
     assert.equal(await me.page.locator('#nav-home').getAttribute('aria-current'), 'page');

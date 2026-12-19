@@ -1783,6 +1783,7 @@ select.pill { appearance: auto; }
 .curve-tip { position: absolute; top: 0; right: 0; padding: 1px 6px; border-radius: 4px; background: var(--panel); border: 1px solid var(--line); font-size: .75rem; color: var(--ink); font-variant-numeric: tabular-nums; pointer-events: none; }
 .curve-foot { display: flex; justify-content: space-between; font-size: .6875rem; color: var(--ink2); margin-top: 2px; }
 .curve-legend { display: block; margin-top: 2px; font-size: .6875rem; }
+.curve-legend-est { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* Settings, Usage: who takes the memory, the CPU and the disk. One fixed colour per conversation
    (a validated categorical order, a step per theme): the colour follows the conversation, never its rank.
@@ -2617,6 +2618,12 @@ body.as-dragging #assets-rows .as-row { touch-action: none; }
   #viewer-card > .row:first-child > #preview-name { flex: 1 0 100%; order: 9; white-space: normal; overflow-wrap: anywhere; }
 }
 @keyframes fv-rise { from { transform: translateY(40%); opacity: 0; } to { transform: none; opacity: 1; } }
+/* Editing on a tablet (18-12): the switch, the zoom and the head's buttons (File info since 0.3.2-next.132) leave
+   the name too little room beside them -- it goes on its own line, whole, as on a phone. */
+@media (min-width: 761px) and (max-width: 1024px) {
+  #viewer-card > .row:first-child:has(> .edit-mode) { flex-wrap: wrap; }
+  #viewer-card > .row:first-child:has(> .edit-mode) > #preview-name { flex: 1 0 100%; order: 9; white-space: normal; overflow-wrap: anywhere; }
+}
 @media (prefers-reduced-motion: reduce) { #preview-body .fv-stage > .fv-annot { animation: none; } }
 
 /* A MAIL FILE (.eml), as a mail program shows it (app.js showMail): its head, its words, its attachments. */

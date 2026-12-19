@@ -215,6 +215,13 @@ export async function bench(t, { stopDelayMs = 60_000, launchSeconds = '1', micr
             });
             if (folding) await until('the list is open again', async () => page.evaluate(() => { const app = document.getElementById('app'); return app.dataset.list === 'open' && !app.classList.contains('sliding'); }));
         }
+        /* ONE CONVERSATION OPENS AT START (16-12, 0.3.2-next.107): a person who can reach exactly one lands in it, on
+           the bare address; its list is one Back away. A test that starts from the list goes Back to it, as they do. */
+        async function fromTheOne() {
+            await until('in its one conversation, opened at start', async () => page.evaluate(() => document.getElementById('app')?.dataset.view === 'room' && new URLSearchParams(location.search).has('c')), 20_000);
+            await page.goBack();
+            await until('Back, the list', async () => page.evaluate(() => document.getElementById('app')?.dataset.view === 'list' && !new URLSearchParams(location.search).has('c')));
+        }
         /* A place of the menu at the bottom left ('settings', 'assets', 'access'), the list opened first if it was folded. */
         async function nav(which) { await unfold(); await page.locator(`#nav-${which}`).click(); }
         /* Waits until the terminal in the machine has the page's size. A screen
@@ -333,7 +340,7 @@ export async function bench(t, { stopDelayMs = 60_000, launchSeconds = '1', micr
         async function menu() { if (await page.locator('#menu').isVisible() && (await page.locator('header').getAttribute('data-menu')) !== 'open') await page.locator('#menu').click(); }
         /* On a phone: the keys behind "More". */
         async function more() { if ((await page.locator('#keys').getAttribute('data-more')) !== 'true') await page.locator('#keys-more').click(); }
-        return { page, context, errors, screen, until, state, sees, printed, type, api, create, unfold, nav, fullSize, openAccess, addAsset, openAsset, leaveAssets, newFolder, files, access, review, chapter, menu, more };
+        return { page, context, errors, screen, until, state, sees, printed, type, api, create, unfold, fromTheOne, nav, fullSize, openAccess, addAsset, openAsset, leaveAssets, newFolder, files, access, review, chapter, menu, more };
     }
     return { origin, dir, person, browser, sshRoot, engineKeys, engineLanguages, engineUrl: `http://127.0.0.1:${engine.address().port}/v1/audio/transcriptions` };
 }

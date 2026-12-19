@@ -62,7 +62,7 @@ const cut = (text, max) => { const s = String(text ?? '').replace(/\s+/g, ' ').t
 
 export class Dockets {
     #resources; #store; #say; #event; #alert; #idle; #awake; #chatOn; #now; #every; #zone; #acked;
-    #listening = new Map(); #zoned = new Set(); #busy = false;
+    #listening = new Map(); #zoned = new Set(); #busy = false; #stopped = false;
     /* The reminders a key set: plan id -> its name, for the line its chat shows. */
     #setBy = new Map();
 
@@ -137,7 +137,8 @@ export class Dockets {
     }
 
     #listen(name) { if (!this.#listening.has(name)) { try { this.#listening.set(name, this.#docket(name).listen({ every: this.#every })); } catch { /* not there yet */ } } }
-    stop() { for (const off of this.#listening.values()) off(); this.#listening.clear(); }
+    /* Stopped (the server closing): a tick still under way writes nothing more -- its folder may be gone. */
+    stop() { this.#stopped = true; for (const off of this.#listening.values()) off(); this.#listening.clear(); }
 
     /* What the tool did: said in its chat; a failure alerts its owner. */
     #heard(name, e) {
@@ -154,11 +155,12 @@ export class Dockets {
 
     /* Every few seconds: the reminders due posted; what waits told, or told again; what was never handled said. */
     async tick() {
-        if (this.#busy) return;
+        if (this.#busy || this.#stopped) return;
         this.#busy = true;
         try {
             const now = this.#now();
             for (const name of this.#awake()) {
+                if (this.#stopped) return;
                 if (!this.on(name)) continue;
                 let d;
                 try { d = this.#docket(name); } catch { continue; }
@@ -191,13 +193,15 @@ export class Dockets {
                     this.#line(name, { kind: 'docket-unhandled', text: `And ${grouped} more not handled meanwhile.`, tone: 'warn', topic: 'Not handled' });
                     grouped = 0;
                 }
+                if (this.#stopped) return;
                 if (JSON.stringify(told) !== JSON.stringify(record.told ?? {}) || grouped !== (record.grouped ?? 0)) this.#store.put({ ...record, told, grouped });
             }
         } finally { this.#busy = false; }
     }
 
     start(everyMs = TICK_MS) {
-        const timer = setInterval(() => { void this.tick(); }, everyMs);
+        /* A tick that fails (its file cannot be written) is said in the log, never left to end the server. */
+        const timer = setInterval(() => { this.tick().catch((error) => console.error(`dockets: ${error.message}`)); }, everyMs);
         timer.unref?.();
         return timer;
     }

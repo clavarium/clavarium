@@ -143,6 +143,8 @@ test('Binders, walked back: a card is one step over its binder (Back, its "‹",
 
         /* In Assets: the binder opened, a card; Back: its binder, still there; "‹": the same; Back: Assets. */
         await p.goto(`${b.origin}/`);
+        /* Its one conversation opens at start (0.3.2-next.107): the list, one Back away. */
+        await who.fromTheOne();
         await who.until(`${at}: the conversations`, async () => p.locator('#nav-assets').isVisible(), 30_000);
         await tap(p.locator('#nav-assets'));
         const row = p.locator('#assets-rows .as-row[data-asset="list:batches"]');

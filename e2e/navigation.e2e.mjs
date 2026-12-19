@@ -85,6 +85,8 @@ async function walk(t, { phone }) {
     assert.equal((await me.api('/api/conversations/coder/group', { group: 'Work' })).status, 200);
     /* THE LIST, THEN A CONVERSATION: a step; Back comes back to the list (and never out of the app). */
     await page.goto(`${b.origin}/`);
+    /* Its one conversation opens at start (0.3.2-next.107): Back, the list. */
+    await me.fromTheOne();
     await until('the list', async () => await shown('#items .item'));
     await openCoder();
     await page.goBack();

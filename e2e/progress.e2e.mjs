@@ -15,7 +15,7 @@ const WAKE = ['starting', 'answering', 'folders', 'tool'];
 
 /* Every state of the panel the page shows, as it changes, and every word of it. */
 const record = (page) => page.evaluate(() => {
-    window.clavariumSeen = []; window.clavariumWords = new Set();
+    window.e2eSteps = []; window.clavariumWords = new Set();
     setInterval(() => {
         const notice = document.getElementById('notice');
         if (!notice || notice.hidden || notice.dataset.progress === undefined) return;
@@ -23,7 +23,7 @@ const record = (page) => page.evaluate(() => {
         const now = items.find((li) => li.dataset.state === 'now');
         const seen = { title: document.getElementById('notice-title').textContent, count: document.getElementById('notice-count').textContent.replace(/ · \d+:\d\d$/, ''),
             steps: items.map((li) => li.dataset.step), now: now?.dataset.step, words: now?.textContent, done: items.filter((li) => li.dataset.state === 'done').map((li) => li.dataset.step) };
-        if (JSON.stringify(window.clavariumSeen.at(-1)) !== JSON.stringify(seen)) window.clavariumSeen.push(seen);
+        if (JSON.stringify(window.e2eSteps.at(-1)) !== JSON.stringify(seen)) window.e2eSteps.push(seen);
         /* The line of the list says the step the panel says. */
         /* The row is the kit's ConvCard (its time is a <small> too): the step is one of its lines. */
         const lines = [...(document.querySelector('#list .item[aria-current="true"]')?.querySelectorAll('small') ?? [])].map((x) => x.textContent);
@@ -32,7 +32,7 @@ const record = (page) => page.evaluate(() => {
         window.clavariumWords.add(notice.innerText); window.clavariumWords.add(document.getElementById('state').innerText);
     }, 40);
 });
-const taken = (page) => page.evaluate(() => { const seen = window.clavariumSeen; window.clavariumSeen = []; return seen; });
+const taken = (page) => page.evaluate(() => { const seen = window.e2eSteps; window.e2eSteps = []; return seen; });
 const words = (page) => page.evaluate(() => [...window.clavariumWords].join('\n'));
 
 /* What the page showed, in order: the same steps throughout, each step reached after the one before. */

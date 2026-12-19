@@ -191,3 +191,24 @@ test('29-11: its lines are given in the reader\'s words (a word and its values),
     const done = b.lines.find((l) => l[1] === 'docket-done')[3];
     assert.deepEqual(done, { k: 'line-docket-done-said', v: { text: 'Morning review', said: 'three PRs' }, t: 'Handled: Morning review -- three PRs' });
 });
+
+test('18-12: stopped while a tick waits on its tool, the tick writes nothing more (the server closing: its folder may be gone)', async (t) => {
+    const dir = mkdtempSync(join(tmpdir(), 'clv-docket-stop-'));
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    const work = join(dir, 'work', 'worker'); mkdirSync(work, { recursive: true });
+    let typed; const pending = new Promise((r) => { typed = r; });
+    const writes = [];
+    const store = new Store(join(dir, 'dockets.json'));
+    const put = store.put.bind(store); store.put = (x) => { writes.push(x.name); put(x); };
+    const dockets = new Dockets({ store, resources: { workFolder: () => work }, say: () => pending, awake: () => ['worker'], chatOn: () => true, idle: () => true });
+    t.after(() => dockets.stop());
+    dockets.post('worker', { kind: 'arrival', text: 'New in handoff: a.md' });
+    const ticking = dockets.tick();
+    await settle();
+    dockets.stop();
+    typed(true);
+    await ticking;
+    assert.deepEqual(writes, [], 'nothing written once stopped');
+    await dockets.tick();
+    assert.deepEqual(writes, [], 'a tick after the stop does nothing');
+});

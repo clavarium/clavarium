@@ -516,8 +516,9 @@ if (area === 'vm') {
             appendFileSync(join(home(vm), 'npm-installs'), `${archive}\n`);
             process.exit(0);
         }
-        /* The machine's tools (Parley, Docket, Binder): the ones installed in it. */
-        if (program === 'parley' || program === 'docket' || program === 'binder') {
+        /* The machine's tools (Parley, Docket, Binder, Tether: MACHINE_TOOLS): the ones installed in it -- never
+           this computer's own, whatever its PATH has (a host with its own tether said another version). */
+        if (program === 'parley' || program === 'docket' || program === 'binder' || program === 'tether') {
             const bin = inVm(vm, `/usr/local/bin/${program}`);
             if (!existsSync(bin)) { console.error(`${program}: command not found`); process.exit(127); }
             const r = spawnSync(bin, rest, { encoding: 'utf8', cwd: root(vm) });

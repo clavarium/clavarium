@@ -48,6 +48,8 @@ test('both Settings keep their size while their figures are read, say they are b
             if (OLD) for (const file of ['app.js', 'kit.js', 'style.css']) { const body = head(file); await context.route(`**/${file}`, (route) => route.fulfill({ body, contentType: file.endsWith('.css') ? 'text/css' : 'text/javascript' })); }
             const me = await b.person({ context, chapters: { machine: true, 's-resources': true } });
             const { page } = me;
+            /* Its one conversation opens at start (0.3.2-next.107): Back, the list, as before. */
+            await me.fromTheOne();
             const name = `${OLD ? 'old' : 'new'}-${screen}-${scheme}`;
             /* Once without waiting: the sizes this device remembers (a size, never a figure). */
             const settled = async (scope) => {

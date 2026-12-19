@@ -44,7 +44,7 @@ test('the chat screen: parley installed by the server from /tools, the tool asks
     assert.doesNotMatch(invited, /npm|install -g|\.tgz/, 'the tool is never asked to install anything');
     assert.match(invited, /under \/work, never in \/tmp/, 'where to check out its branches');
     /* Installed by the server, before: in the machine's /usr/local (here, under the stand-in machine's root, whose PATH the shell is given). */
-    assert.match(readFileSync(join(process.env.FAKE_VM_DIR, 'vms', 'clv-helper', 'npm-installs'), 'utf8'), /^\/tools\/clavarium-parley-\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?\.tgz\n\/tools\/clavarium-docket-\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?\.tgz\n\/tools\/clavarium-binder-\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?\.tgz\n$/);
+    assert.match(readFileSync(join(process.env.FAKE_VM_DIR, 'vms', 'clv-helper', 'npm-installs'), 'utf8'), /^\/tools\/clavarium-parley-\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?\.tgz\n\/tools\/clavarium-docket-\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?\.tgz\n\/tools\/clavarium-binder-\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?\.tgz\n\/tools\/clavarium-tether-\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?\.tgz\n$/);
     await me.type('clear; export PATH="$FAKE_VM_ROOT"/usr/local/bin:$PATH; grep -c sha256 "$FAKE_VM_ROOT"/tools/index.json');
     /* One checksum per tool of the index: Parley, Docket, Binder and Tether (0.2.265: the tools under the relay). */
     await me.printed('4', 30_000);
@@ -228,6 +228,8 @@ test('the chat screen: parley installed by the server from /tools, the tool asks
     /* Many ready answers, for the phone below. */
     for (const n of [1, 2, 3, 4]) await me.api('/api/shortcuts', { label: `Ready answer ${n}`, text: `Answer ${n}.`, enter: true });
     const pocket = await b.person({ phone: true, locale: 'fr-FR' });
+    /* Its one conversation opens at start (0.3.2-next.107): Back, the list, and from there. */
+    await pocket.fromTheOne();
     await pocket.page.locator('#items .item', { hasText: 'helper' }).click();
     await pocket.until('the phone opens on its chat', async () => (await pocket.page.locator('#simple-thread .parley-said[data-kind=ask]').count()) > 0);
     assert.equal(await pocket.page.locator('#view-chat').getAttribute('aria-pressed'), 'true', 'its chat first, its terminal one tap away');
@@ -290,6 +292,8 @@ test('the chat: a long message then a question from the tool, both whole while t
     await me.page.locator('#view-chat').click();
     const told = me.page.locator('#simple-thread .parley-said[data-kind=say]').last();
     await me.until('the message there', async () => (await told.count()) === 1 && (await told.innerText()).includes('Ligne 1'));
-    assert.equal(await told.locator('[data-clip], .parley-unfold').count(), 0, 'whole: not clipped, no « see more », under its question');
+    /* Whole: its last line there, nothing clipped, no « see more » (a « fold » of its own is there since Parley 0.17.121). */
+    assert.ok((await told.innerText()).includes('Ligne 20'), 'whole: its last line');
+    assert.equal(await told.locator('[data-clip], .parley-unfold[aria-expanded="false"]').count(), 0, 'whole: not clipped, no « see more », under its question');
     assert.equal(await me.page.locator('#simple-thread .parley-said[data-kind=ask]').count(), 1);
 });
