@@ -134,7 +134,9 @@
      password's hash with it. Online fails (the domain does not point here yet): it says so in its log, and the
      same line run by hand later finishes it. */
   function script(s) {
-    var install = 'curl -fsSL https://clavarium.org/install.sh | bash -s --' + (s.channel !== 'latest' ? ' --channel ' + s.channel : '');
+    /* Fetched to a file, then run with no keyboard (18-12, a real run on a test VM): `curl … | bash -s -- < /dev/null`
+       gave bash /dev/null in place of the pipe, so nothing was installed (curl: failure writing output). */
+    var install = 'bash /root/clavarium-install.sh' + (s.channel !== 'latest' ? ' --channel ' + s.channel : '');
     var lines = ['#!/bin/bash',
       '# Clavarium setup, made by clavarium.org/install-new.html. Runs once, as root,',
       '# at the server\'s first start. What it did: /var/log/clavarium-setup.log',
@@ -143,6 +145,7 @@
       'echo "clavarium-setup: start $(date -u +%FT%TZ)"',
       '# The network first: up to 10 minutes.',
       'for i in $(seq 1 60); do curl -fsSI https://clavarium.org/ >/dev/null && break; sleep 10; done',
+      'curl -fsSL --retry 5 -o /root/clavarium-install.sh https://clavarium.org/install.sh',
       install + ' < /dev/null'];
     if (s.domain) {
       var on = ['/usr/local/bin/clavarium', 'online', '--port', '--domain', q(s.domain), '--admin', q(s.operators[0]), '--yes'];
