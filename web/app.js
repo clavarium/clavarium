@@ -12041,9 +12041,12 @@
                 runHook: $('gitview-runhook').checked, checkCommand: $('gitview-checkcommand').value, checkSeconds: Number($('gitview-checkseconds').value),
                 requireForSend: $('gitview-require').checked, refreshMinutes: Number($('gitview-refreshminutes').value), alert: $('gitview-alert').checked, tellMoves: $('gitview-tellmoves').checked,
             });
+            /* What was saved is shown before « Saved. » is said (#656): Send hidden at once when passing checks are now
+               required, not once the settings are read back (a slow server showed Send under « Saved. »). */
+            gitRequire = $('gitview-require').checked;
+            if (gitState === 'ahead') showSend($('gitview-checks-state').classList.contains('passed'), gitCommits);
             $('gitview-keep-said').textContent = 'Saved.';
             await paintKeep();
-            if (gitState === 'ahead') showSend($('gitview-checks-state').classList.contains('passed'), gitCommits);
         } catch (error) { $('gitview-error').textContent = error.message; $('gitview-error').hidden = false; }
     });
     $('gitview-remote').addEventListener('submit', async (event) => {

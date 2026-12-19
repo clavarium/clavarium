@@ -16,7 +16,8 @@
       "Les pages en français le sont davantage : réglages, nouvelle conversation, mesures du serveur, infobulles.",
       "Deux messages arrivant en même temps dans le terminal d'une IA ne se mélangent plus.",
       "Un terminal réveillé après un double-tap juste avant la mise en veille reprend la frappe aussitôt.",
-      "Le même terminal sur deux écrans : celui où vous tapez garde sa taille, rien ne sort de sa vue."
+      "Le même terminal sur deux écrans : celui où vous tapez garde sa taille, rien ne sort de sa vue.",
+      "Pendant la connexion d'une IA, aucun rappel n'est plus tapé dans le champ où va son code."
     ],
     "en": [
       "In an open file, “File info”: size, type and dates; its SHA-256, SHA-1 and MD5 checksums on request, copied in a tap.",
@@ -33,7 +34,8 @@
       "French pages say more in French: settings, new conversation, server figures, tooltips.",
       "Two messages arriving at once in an AI's terminal no longer run into each other.",
       "A terminal woken after a double-tap just before sleep takes your typing again at once.",
-      "One terminal on two screens: the one you type on keeps its size, nothing slips out of sight."
+      "One terminal on two screens: the one you type on keeps its size, nothing slips out of sight.",
+      "While an AI signs in, no reminder is typed into the field its code goes to."
     ]
   },
   {

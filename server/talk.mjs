@@ -100,6 +100,8 @@ const PANE = `=${SESSION}:`;
 export const TYPING_QUIET_MS = 4000;
 /* A line that waits is tried again this often (a machine that does not run is not touched: only its state is asked). */
 export const RETRY_MS = 10_000;
+/* A line held at the last moment (#type's `hold`): not typed, not failed. */
+const HELD = Symbol('held');
 /* THE LINE AND ITS ENTER ARE TYPED APART, this long apart. Arriving in one
    read, "text" and Enter look like a paste to a tool that guesses pastes from
    how fast the keys come (measured in tmux: send-keys of both in one command
@@ -515,11 +517,16 @@ export class Talk {
        bytes down it are copy-mode keys while the pane is scrolled back, and the line was lost, said
        typed. That terminal, into the same tmux pane, when the command fails. Each line said in the log,
        and each one lost, with why. */
-    async #type(name, line) {
+    /* `hold`: its sign-in code prompt looked at again in its turn, just before typing (#664: free when looked at, its
+       tool came to that prompt while its terminal was being opened) -- held, HELD and nothing typed. */
+    async #type(name, line, { hold = false } = {}) {
         const what = line === WAKE ? 'wake' : line === URGENT ? 'urgent' : line.length > 60 ? `${line.slice(0, 60)}...` : line;
         await this.#warm(name);
         /* In its terminal's turn (typeturn.mjs, #665): no other line of this server between this one and its Enter. */
-        return inTurn(name, () => this.#typeNow(name, line, what));
+        return inTurn(name, async () => {
+            if (hold && await Promise.resolve(this.#holdLine?.(name)).catch(() => false)) return HELD;
+            return this.#typeNow(name, line, what);
+        });
     }
 
     async #typeNow(name, line, what) {
@@ -868,7 +875,9 @@ export class Talk {
         /* At its sign-in code prompt: a line typed now would go into that field (signinhelp.mjs). It waits. */
         if (await Promise.resolve(this.#holdLine?.(name)).catch(() => false)) return waits('signing-in', RETRY_MS);
         if (renudge) this.#log(`talk: ${name}: still unread ${Math.round((this.#now() - Date.parse(r.typedAt ?? '')) / 1000)} s after its line: typed again (${(r.renudged ?? 0) + 1})`);
-        if (!(await this.#type(name, urgent ? URGENT : WAKE).catch((error) => { this.#log(`talk: ${name}: NOT typed: ${error?.message}`); return false; }))) return waits('failed', RETRY_MS);
+        const typed = await this.#type(name, urgent ? URGENT : WAKE, { hold: true }).catch((error) => { this.#log(`talk: ${name}: NOT typed: ${error?.message}`); return false; });
+        if (typed === HELD) return waits('signing-in', RETRY_MS);
+        if (!typed) return waits('failed', RETRY_MS);
         this.#store.put({ ...this.#store.get(name), pending: false, woke: true, why: null, again: false, renudge: false, typedAt: new Date(this.#now()).toISOString(), toldRead: this.#readCount(name), toldUnread: unread, renudged: renudge ? (r.renudged ?? 0) + 1 : 0 });
         return 'typed';
     }

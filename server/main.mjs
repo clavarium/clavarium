@@ -767,7 +767,7 @@ export async function startHome({ speak = null, castAgainMs, port, host, dataDir
     const atCodePrompt = async (name) => { try { return (await signinHelp?.atCodePrompt(name, (argv, options) => vms.exec(name, argv, options))) === true; } catch { return false; } };
     const dockets = new Dockets({ store: new Store(`${dataDir}/dockets.json`), resources: folders,
         /* Not while its tool waits for a sign-in code: the line would go into that field; the docket tries again. */
-        say: async (name, line) => ((await atCodePrompt(name)) ? false : wakeups.say(name, line)),
+        say: async (name, line) => ((await atCodePrompt(name)) ? false : wakeups.say(name, line, { held: atCodePrompt })),
         event: (name, line) => talk.event(name, line),
         alert: (message) => { void alerts.tell({ ...message, title: `${instance.name()}: ${message.title}` }); },
         /* Not in a turn: its pulse ended, or is old (Parley's own measure). */

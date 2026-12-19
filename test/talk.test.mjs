@@ -51,7 +51,7 @@ function bench(t, { work = 'kept', tools = true, before = [] } = {}) {
     const make = () => new Talk({ store: new Store(join(dir, 'talk.json')), words: new Store(join(dir, 'talk-words.json')), vms, toolbox, terminal, health,
         conversations: { list: () => [...before, 'helper'].map((name) => ({ name, work })), awake: () => (world.awake ? [...before, 'helper'] : []) },
         resources: { workFolder: (name) => join(dir, 'work', name), of: () => world.attached.map((name) => ({ name, access: 'read' })) },
-        warm: async (name) => { warmed.push(name); }, alert: (payload) => alerted.push(payload), listenEveryMs: 30, now: () => world.clock, keptDir: join(dir, 'data', 'talk-kept'), log: (line) => logged.push(line) });
+        warm: async (name) => { warmed.push(name); world.onWarm?.(name); }, holdLine: (name) => world.hold?.(name) === true, alert: (payload) => alerted.push(payload), listenEveryMs: 30, now: () => world.clock, keptDir: join(dir, 'data', 'talk-kept'), log: (line) => logged.push(line) });
     const talk = make();
     t.after(() => talk.stop());
     const bridge = join(dir, 'work', 'helper', '.parley');
@@ -276,6 +276,24 @@ test('the line waits: while somebody types in its terminal, while it sleeps, whi
     b.world.awake = true; b.world.clock += RETRY_MS + 1;
     await until('nothing waits', () => b.talk.of('helper').wake.waits === false);
     assert.equal(b.typed.length, 4);
+});
+
+/* #664 (19-12): free when looked at, its terminal then opened (seconds on a loaded machine) and its tool came to its
+   sign-in code prompt meanwhile: the line went into that field. Looked at again in its turn, just before it is typed. */
+test('the line is not typed into a sign-in code prompt its tool came to while its terminal was being opened', async (t) => {
+    const b = bench(t);
+    await b.talk.set('helper', true);
+    let atPrompt = false;
+    b.world.hold = () => atPrompt;
+    b.world.onWarm = () => { atPrompt = true; };
+    assert.equal((await b.talk.say('helper', 'hello')).told, 'signing-in');
+    assert.deepEqual(b.typed, [], 'nothing typed into its code prompt');
+    assert.equal(b.talk.of('helper').wake.why, 'signing-in');
+    /* Signed in: the prompt gone, the line is typed, once. */
+    b.world.onWarm = null; atPrompt = false;
+    b.world.clock += RETRY_MS + 1;
+    await until('typed once the prompt is gone', () => b.typed.length === 2);
+    assert.deepEqual(b.typed, [WAKE, 'Enter']);
 });
 
 test('the owner is alerted when the tool asks or says it waits, in the words of the chat screen; not for the rest', async (t) => {
