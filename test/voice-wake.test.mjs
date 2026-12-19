@@ -70,3 +70,14 @@ test('POST /api/voice/wake: this site only, a WAV only, and a member as for a ph
     assert.equal((await kid.json()).send, true);
     assert.equal((await b.clip(wavOf(1.6), { who: KID, q: '' })).status, 403, 'none named');
 });
+
+/* THE WORD CHOSEN (#540): the page names the word it woke on; the clip is read for that one. */
+test('POST /api/voice/wake?word=: the clip read for the word the page woke on; unsaid, Mésange', async (t) => {
+    let says = 'Hey Jarvis.';
+    const b = await bench(t, () => says);
+    assert.deepEqual(await (await b.clip(wavOf(1.6), { q: '?c=family&word=hey_jarvis' })).json(), { heard: 'Hey Jarvis.', ok: true, send: true });
+    assert.equal((await (await b.clip(wavOf(1.6))).json()).send, false, 'unsaid: Mésange is looked for');
+    says = 'Mésange.';
+    assert.equal((await (await b.clip(wavOf(1.6), { q: '?c=family&word=hey_jarvis' })).json()).send, false, 'not the word it woke on');
+    assert.equal((await (await b.clip(wavOf(1.6), { q: '?c=family&word=nothing' })).json()).send, true, 'a word not offered: Mésange');
+});

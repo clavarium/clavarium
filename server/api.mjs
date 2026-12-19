@@ -168,7 +168,7 @@
  *   POST /api/voice/speak?part=             {text}: an answer read aloud (aloud.mjs) -> a WAV of its part `part`, header
  *                                           x-parts: how many, x-part-text: its words (URI-encoded, 17-12: where a cut
  *                                           answer stopped); the voice boxes' voice (speech.mjs); SPEAK_PER_MINUTE a person
- *   POST /api/voice/wake?lang=              the body IS the WAV of the wake word's 1.6 s (web/wake-core.js) ->
+ *   POST /api/voice/wake?lang=&word=       the body IS the WAV of the wake word's 1.6 s (web/wake-core.js) ->
  *                                           {heard, ok, send}: the voice boxes' rule (wakecheck.mjs); send false: not sent
  *   GET  /api/dictation                     the engine chosen in Settings (never a key: a secret's name)
  *   POST /api/dictation                     {language, main: {provider, url, model, secret}, backup: {...} | {provider: 'none'}}: chosen, at once
@@ -462,10 +462,11 @@ export async function handleApi(request, response, conversations, headers, resou
             for await (const chunk of request) { size += chunk.length; if (size > WAKE_CLIP_MAX) throw new Refusal(413, 'The wake clip is too long.'); parts.push(chunk); }
             const audio = Buffer.concat(parts);
             /* Under a quarter of a second of sound: no word could be in it (a box's check is skipped there too). */
-            if (audio.length < 44 + 8_000) return send(200, pageVerdict('')), true;
+            const word = query.get('word') ?? undefined;   /* the one it woke on (#540): read in what is heard */
+            if (audio.length < 44 + 8_000) return send(200, pageVerdict('', word)), true;
             const hear = (wav, lang) => (voice ? hearBox(voice, wav, lang) : transcribe(undefined, wav));
             const { heard } = await heardAgain(hear, audio, query.get('lang') ?? undefined);
-            return send(200, pageVerdict(heard)), true;
+            return send(200, pageVerdict(heard, word)), true;
         }
         if (request.method === 'POST' && (pathname === '/api/voice' || (pathname === '/api/dictation/try' && voice))) {
             if (!originOk(request.headers) || request.headers['content-type'] !== 'audio/wav') {

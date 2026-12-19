@@ -78,7 +78,8 @@ export const SETTINGS_WORDS_FR = {
     'set-ab-search': 'Chercher', 'set-ab-owner': 'Propriétaire', 'set-ab-all': 'Tous', 'set-ab-admins': 'Les administrateurs',
     'set-ab-own-admins': 'Aux administrateurs', 'set-ab-own': 'À {name}', 'set-ab-owned-by': 'propriétaire : {name}',
     /* The wake word, this device's (Settings > This device > Voice). */
-    'set-ch-s-voice': 'Voix', 'set-wake': 'Détection du mot-clé', 'set-wake-hint': 'Mot-clé : « Mésange » · cet appareil seulement',
+    'set-ch-s-voice': 'Voix', 'set-wake': 'Détection du mot-clé', 'set-wake-hint': 'Mot-clé : « {word} » · cet appareil seulement',
+    'set-wake-word': 'Mot pour lancer la dictée',
     'set-wake-end': 'Mot de fin', 'set-wake-end-default': 'envoie', 'set-wake-end-hint': 'Dites « {words} » pour envoyer',
     'set-wake-refused': 'Pas envoyé : mot d\'éveil non entendu',
     'set-wake-read': 'Lire les réponses à voix haute', 'set-wake-read-hint': 'Message dicté · cet appareil seulement',

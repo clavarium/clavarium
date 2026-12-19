@@ -39,10 +39,28 @@ export async function heardAgain(hear, wav, lang) {
     return { heard, ok: wakeHeard(heard) };
 }
 
+/* THE OTHER WORDS A PAGE MAY WAKE ON (19-12, #540; web/wake-core.js WAKE_WORDS): each read in what the clip is
+   dictated into -- the name itself, as Whisper writes it in French or English (« Et Jarvis », « Ok Nabou »,
+   « Alexia », « Mycroft »). Mésange keeps its own rule above (wakeHeard). The voice box keeps « Mésange ». */
+const WORD_HEARD = {
+    hey_jarvis: /\b(?:j|dj|ch|g)[ae]r?v[iy]s?\b|\bjarv|\bjervi|\bjavis\b/,
+    /* Measured (19-12, Whisper on synthetic voices): « Okinabu », « OKNabu », « Okay Nabus », « Okay, Nobu », and with a
+       French accent « Aucun abus », « Ok, n'a bu », « OK, l'amu ». */
+    okay_nabu: /n[aoe]bu|nabou|\bnabo\b|\bna ?bou?\b|\bn a bu|\baucun (?:n )?abu|\bok(?:ay|e)? l amu\b/,
+    alexa: /\b[ao]?l[ae]x[ae]\b|\balexia\b|\blexa\b/,
+    /* « Hey, McCroft », « Macroft », « McRoth », « mickroff », « Hey McRav », « Et Mitroft » (19-12). */
+    hey_mycroft: /\bm[aiy]?c+ ?r[ao](?:f|th|v|ugh)|\bmi[ck]+ ?r[ao]f|\bmy ?cr[ao]ft|\bmitro?ft/,
+};
+/* The word a page woke on, by its id: one offered, else Mésange (an old page, a word no longer offered). */
+export const wakeHeardFor = (word, text) => {
+    const rule = Object.hasOwn(WORD_HEARD, String(word ?? '')) ? WORD_HEARD[word] : null;
+    return rule ? rule.test(plainWords(text)) : wakeHeard(text);
+};
+
 /* THE PAGE'S VERDICT (16-12): the box's own rule, with what the page cannot tell -- no voice level measured on its
    scale (WAKE_FAINT is the box microphone's), and no end reason yet (the clip is checked as the sentence starts).
-   `send` false: what was dictated stays in its box, not sent. */
-export const pageVerdict = (heard) => {
-    const ok = wakeHeard(heard);
+   `send` false: what was dictated stays in its box, not sent. `word`: the one it woke on (#540), Mésange unsaid. */
+export const pageVerdict = (heard, word) => {
+    const ok = wakeHeardFor(word, heard);
     return { heard: String(heard ?? ''), ok, send: !dropsWake(ok, NaN, '', heard) };
 };

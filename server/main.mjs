@@ -134,6 +134,11 @@ export const FILES = {
     '/wake/mww.js': ['web/wake/mww.js', 'text/javascript; charset=utf-8'],
     '/wake/mww.wasm': ['web/wake/mww.wasm', 'application/wasm'],
     '/wake/wake.tflite': ['web/wake/wake.tflite', 'application/octet-stream'],
+    /* The other words offered (#540, wake-core.js WAKE_WORDS): ESPHome's microWakeWord models, Apache-2.0. */
+    '/wake/hey_jarvis.tflite': ['web/wake/hey_jarvis.tflite', 'application/octet-stream'],
+    '/wake/okay_nabu.tflite': ['web/wake/okay_nabu.tflite', 'application/octet-stream'],
+    '/wake/alexa.tflite': ['web/wake/alexa.tflite', 'application/octet-stream'],
+    '/wake/hey_mycroft.tflite': ['web/wake/hey_mycroft.tflite', 'application/octet-stream'],
     '/icons.js': ['web/icons.js', 'text/javascript; charset=utf-8'],
     '/links.js': ['web/links.js', 'text/javascript; charset=utf-8'],
     '/accessboard.js': ['web/accessboard.js', 'text/javascript; charset=utf-8'],

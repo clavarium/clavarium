@@ -2776,7 +2776,18 @@
     const WAKE = 'clavarium-wake';
     /* Its END WORDS (wake-core.js): kept beside it; never set, the page's language says them; empty, none. */
     const WAKE_END = 'clavarium-wake-end';
+    /* ITS WORD (19-12, #540): chosen from a list (wake-core.js WAKE_WORDS), « Mésange » unless chosen; kept beside it. */
+    const WAKE_WORD = 'clavarium-wake-word';
     let wake = null;
+    const wakeWordId = () => { try { return localStorage.getItem(WAKE_WORD); } catch { return null; } };
+    const wakeWord = () => window.clavariumVoice?.wakeWords?.of(wakeWordId()) ?? { id: 'mesange', name: 'Mésange' };
+    function setWakeWord(id) {
+        const word = window.clavariumVoice?.wakeWords?.of(id);
+        try { if (!word || word.id === 'mesange') localStorage.removeItem(WAKE_WORD); else localStorage.setItem(WAKE_WORD, word.id); } catch { /* this page only */ }
+        paintWake();
+    }
+    /* The line under the switch, here and in the chat's menu (Parley's « wake-sub »): the word chosen. */
+    const wakeHint = () => uiSaid('set-wake-hint', 'Wake word: “{word}” · this device only', { word: wakeWord().name });
     const wakeEndSetting = () => { try { return localStorage.getItem(WAKE_END); } catch { return null; } };
     const wakeEndDefault = () => uiSaid('set-wake-end-default', 'send');
     const wakeEndWords = () => window.clavariumVoice?.wakeEnd?.endWordsOf(wakeEndSetting(), wakeEndDefault()) ?? [];
@@ -2793,7 +2804,7 @@
         if (!W) { b.click(); return true; }
         const words = wakeEndWords();
         const verdict = () => Promise.resolve(check?.()).then((v) => (v?.send === true ? true : uiSaid('set-wake-refused', 'Not sent: the wake word was not heard')));
-        const ends = { endWords: W.endPhrases(words), silenceMs: W.END_SILENCE_MS, startMs: W.START_MS, maxMs: W.LONGEST_MS, check: verdict };
+        const ends = { endWords: W.endPhrases(words, wakeWord().name), silenceMs: W.END_SILENCE_MS, startMs: W.START_MS, maxMs: W.LONGEST_MS, check: verdict };
         if (chat?.dictate) { void chat.dictate(ends); return true; }
         if (b === $('mic')) { void parleyUi().then(({ endOf }) => (endOf ? dictateTerminal({ ...ends, endOf }) : dictateTerminal(null))).catch(() => b.click()); return true; }
         b.click(); return true;
@@ -2834,7 +2845,13 @@
             if (document.activeElement !== field) field.value = wakeEndSetting() ?? wakeEndDefault();
             $('wake-end-said').textContent = ends.length ? uiSaid('set-wake-end-hint', 'Say “{words}” to send', { words: ends.join(', ') }) : '';
             $('wake-end-said').hidden = ends.length === 0;
+            const pick = $('wake-word'); const list = window.clavariumVoice?.wakeWords?.list ?? [];
+            if (pick.options.length !== list.length) pick.replaceChildren(...list.map((w) => new Option(w.name, w.id)));
+            pick.value = wakeWord().id;
+            $('wake-hint').textContent = wakeHint();
         }
+        try { if (chatWords) chatWords['wake-sub'] = wakeHint(); } catch { /* not read yet */ }
+        for (const sub of document.querySelectorAll('.parley-wake .parley-switch-sub:not(.parley-wake-end)')) sub.textContent = wakeHint();
         try { if (thread) { thread.wake = on; thread.wakeEnd = ends; } } catch { /* not drawn yet */ }
         try { if (salonThread) { salonThread.wake = on; salonThread.wakeEnd = ends; } } catch { /* not set up yet */ }
         if (!voiceOn || !window.clavariumVoice?.wakeWord) { wake?.set(false); return; }
@@ -2845,10 +2862,12 @@
                 flash(kind === 'mic' ? uiSaid('set-wake-no-mic', 'Microphone refused: wake word off') : uiSaid('set-wake-failed', 'Wake word unavailable here: turned off'), undefined, 6000);
             },
         });
+        wake.choose?.(wakeWord().id);
         void wake.set(on);
     }
     document.getElementById('wake-on')?.addEventListener('change', (event) => setWake(event.target.checked));
     document.getElementById('wake-end')?.addEventListener('change', (event) => setWakeEnd(event.target.value));
+    document.getElementById('wake-word')?.addEventListener('change', (event) => setWakeWord(event.target.value));
     /* The icons came after the files were drawn: drawn again with them. */
     window.addEventListener('clavarium-icons-ready', () => { if (document.querySelector('.icon:not([data-drawn])')) void paintFiles({ keep: true }).catch(() => {}); });
     void offerVoice();
@@ -4270,6 +4289,8 @@
     let chatWords = null;
     async function readWords() {
         if (!chatWords) chatWords = await fetch(`${API}/talk/words?${new URLSearchParams({ lang: deviceLang() })}`).then((r) => (r.ok ? r.json() : {})).catch(() => ({}));
+        /* The chat's wake word line names the word chosen here (#540). */
+        if (typeof chatWords['wake-sub'] === 'string') chatWords['wake-sub'] = wakeHint();
         return chatWords;
     }
     /* The same on this server's own page and on a device's (which speaks for its own conversation). */
