@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Tethers, USB_DEVICE } from '../server/tethers.mjs';
 
-test('the USB device is offered once to each conversation at "propose"; taken back, it stays taken back', async (t) => {
+test('the USB device (19-12, the owner\'s word) is no longer given to every conversation: given on purpose only, an earlier grant kept, a copy carries it', async (t) => {
     const dir = mkdtempSync(join(tmpdir(), 'clv-tdev-'));
     t.after(() => rmSync(dir, { recursive: true, force: true }));
     const work = join(dir, 'work'); mkdirSync(work);
@@ -14,15 +14,24 @@ test('the USB device is offered once to each conversation at "propose"; taken ba
     const make = () => new Tethers({ dataDir: dir, resources, conversations: () => names, secrets: { reveal: () => undefined } });
     let tethers = make();
     await tethers.act('state', {}, '');
-    const level = () => tethers.store().target(USB_DEVICE).grants['conversation:alpha']?.level;
-    assert.equal(tethers.store().target(USB_DEVICE).kind, 'device');
-    assert.equal(level(), 'propose');
-    tethers.store().grant(USB_DEVICE, 'conversation:alpha', null);
+    const level = (name) => tethers.store().target(USB_DEVICE).grants?.[`conversation:${name}`]?.level;
+    assert.equal(tethers.store().target(USB_DEVICE).kind, 'device', 'the target is still there, to be given');
+    assert.equal(level('alpha'), undefined, 'a new conversation is not given the USB device');
+    /* given on purpose (Assets), as any asset: kept across a restart */
+    tethers.store().grant(USB_DEVICE, 'conversation:alpha', 'propose');
     names.push('beta');
     tethers = make();
     await tethers.act('state', {}, '');
-    assert.equal(level(), undefined, 'taken back by the owner, not offered again');
-    assert.equal(tethers.store().target(USB_DEVICE).grants['conversation:beta']?.level, 'propose');
+    assert.equal(level('alpha'), 'propose', 'a grant given (or one of before) stays');
+    assert.equal(level('beta'), undefined, 'another new conversation: still not given');
+    /* a copy of a conversation that has it carries it; a copy of one without, not */
+    tethers.copyGrants('alpha', 'gamma');
+    tethers.copyGrants('beta', 'delta');
+    assert.equal(level('gamma'), 'propose');
+    assert.equal(level('delta'), undefined);
+    /* taken back by the person: gone */
+    tethers.store().grant(USB_DEVICE, 'conversation:alpha', null);
+    assert.equal(level('alpha'), undefined);
 });
 
 test('requests to the AI (06-12, #453): one target, given to every conversation at "free", never counted, copied or exported as an access', async (t) => {

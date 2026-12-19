@@ -129,6 +129,9 @@ CODE="/opt/clavarium"
 UPDATER_NODE="$CODE/current/node/bin/node"
 UPDATER="$CODE/current/app/deploy/updater.mjs"
 UPDATE_STATE="/var/lib/clavarium/update"
+# BACKUPS (verbs "backup ..."): the release's own program, as root; its settings, root's only.
+BACKUPS="$CODE/current/app/deploy/backups.mjs"
+BACKUP_ETC="/etc/clavarium/backup"
 # WI-FI (verbs "wifi ..."): root's record of the last switch, read back by
 # "wifi status"; the unit a switch runs in; how long a new network has to
 # give a working one before the switch goes back, how long one activation may
@@ -190,7 +193,7 @@ CADDYFILE="/etc/caddy/Caddyfile"
 MESH_CADDY="/etc/caddy/clavarium-meshcentral.caddy"
 
 refuse() { echo "REFUSED: $*" >&2; exit 78; }
-usage() { echo "usage: clavarium-host [--say-only [--data DIR] [--mnt DIR]] <vm|shelf|folder|work|view|tools|mounts|operator|machines|disks|net|git|server|update|wifi|meshcentral|relay> <verb> [arguments]" >&2; exit 64; }
+usage() { echo "usage: clavarium-host [--say-only [--data DIR] [--mnt DIR]] <vm|shelf|folder|work|view|tools|mounts|operator|machines|disks|net|git|server|update|wifi|meshcentral|relay|backup> <verb> [arguments]" >&2; exit 64; }
 
 SAY="no"; DATA=""; MNT=""; TEST=""
 while [ $# -gt 0 ]; do
@@ -966,7 +969,7 @@ AREA="$1"; VERB="$2"; shift 2
 # the server's account (its probes every few seconds made some 800 lines in ten minutes, 31-10). Reading
 # verbs, and commands run inside a machine (the server's own probes, mostly), are not written.
 case "$AREA $VERB" in
-    "vm exec"|"vm ping"|"vm states"|"vm info"|"server logs"|"server room"|"server usage"|"shelf info"|"shelf room"|"shelf list"|"shelf size"|"shelf exec"|"git read"|"work room"|"work size"|"disks list"|"disks room"|"machines places"|"machines moving"|"machines old"|"net taps"|"net leases"|"wifi status"|"wifi scan"|"path held"|"disk room"|"update check"|"meshcentral status"|"operator "*) : ;;
+    "vm exec"|"vm ping"|"vm states"|"vm info"|"server logs"|"server room"|"server usage"|"shelf info"|"shelf room"|"shelf list"|"shelf size"|"shelf exec"|"git read"|"work room"|"work size"|"disks list"|"disks room"|"machines places"|"machines moving"|"machines old"|"net taps"|"net leases"|"wifi status"|"wifi scan"|"path held"|"disk room"|"update check"|"meshcentral status"|"backup status"|"backup snapshots"|"backup ssh-key"|"backup test"|"operator "*) : ;;
     # A one-time code is not written down, even spent.
     "relay join") [ "$SAY" = yes ] || logger -t clavarium-host -- "relay join (a home asks to join the relay)" 2>/dev/null || true ;;
     *) [ "$SAY" = yes ] || logger -t clavarium-host -- "$AREA $VERB$(printf ' %.80s' "$@" | head -c 400)" 2>/dev/null || true ;;
@@ -1380,8 +1383,12 @@ OOMScoreAdjust=-900'
         #   machineage <one of our VMs> <seconds its qemu has run>
         #   cpu <total ticks> <idle ticks> <cores>        (for the curves: a difference of two looks)
         #   machinecpu <one of our VMs> <ticks it used>
+        #   swap <total MB> <free MB>                     (17-12: whether the server itself swaps)
+        #   swapio <pages in> <pages out> <page bytes>    (since boot: a rate is a difference of two looks)
+        #   psi <some avg10> <some avg60> <full avg10> <full avg60>   (memory pressure, in hundredths of a %)
+        #   machineswap <one of our VMs> <swapped MB>
         [ $# -eq 0 ] || usage
-        if [ "$SAY" = "yes" ]; then printf '%s\n' "df $SHELF_STORE $DATA $MNT" "/proc/meminfo" "resident memory of the processes of our machines"; exit 0; fi
+        if [ "$SAY" = "yes" ]; then printf '%s\n' "df $SHELF_STORE $DATA $MNT" "/proc/meminfo /proc/vmstat /proc/pressure/memory" "resident and swapped memory of the processes of our machines"; exit 0; fi
         store="$SHELF_STORE"; [ -d "$store" ] || store="/var"
         for place in "machines:$store" "data:$DATA" "folders:$MNT"; do
             what="${place%%:*}"; at="${place#*:}"
@@ -1390,12 +1397,19 @@ OOMScoreAdjust=-900'
             [ -n "$sizes" ] && printf 'place %s %s %s\n' "$what" "$(stat -c %d -- "$at")" "$sizes"
         done
         awk '/^MemTotal:/{t=$2} /^MemAvailable:/{a=$2} END{printf "memory %d %d\n", t/1024, a/1024}' /proc/meminfo
+        awk '/^SwapTotal:/{t=$2; n++} /^SwapFree:/{f=$2; n++} END{if (n == 2) printf "swap %d %d\n", t/1024, f/1024}' /proc/meminfo
+        awk -v pb="$(getconf PAGESIZE 2>/dev/null || echo 4096)" '/^pswpin /{i=$2; n++} /^pswpout /{o=$2; n++} END{if (n == 2 && pb ~ /^[0-9]+$/) printf "swapio %d %d %d\n", i, o, pb}' /proc/vmstat
+        if [ -r /proc/pressure/memory ]; then
+            awk '{for (k=2; k<=NF; k++) {split($k, kv, "="); v[$1 kv[1]]=kv[2]}} END{if (("someavg10" in v) && ("fullavg10" in v)) printf "psi %d %d %d %d\n", v["someavg10"]*100+0.5, v["someavg60"]*100+0.5, v["fullavg10"]*100+0.5, v["fullavg60"]*100+0.5}' /proc/pressure/memory
+        fi
         # A machine is a qemu process whose disk is in one of our instances.
         for pid in $(pgrep qemu-system || true); do
             vm="$(tr '\0' '\n' < "/proc/$pid/cmdline" 2>/dev/null | grep -oE '/instances/clv(shelf)?-[a-z0-9-]+/' | head -1 | cut -d/ -f3)" || vm=""
             [ -n "$vm" ] || continue
             rss="$(awk '/^VmRSS:/{print int($2/1024)}' "/proc/$pid/status" 2>/dev/null)" || rss=""
             [ -n "$rss" ] && printf 'machine %s %s\n' "$vm" "$rss"
+            swp="$(awk '/^VmSwap:/{print int($2/1024)}' "/proc/$pid/status" 2>/dev/null)" || swp=""
+            [ -n "$swp" ] && printf 'machineswap %s %s\n' "$vm" "$swp"
             age="$(ps -o etimes= -p "$pid" 2>/dev/null | tr -d ' ')" || age=""
             case "$age" in ''|*[!0-9]*) ;; *) printf 'machineage %s %s\n' "$vm" "$age" ;; esac
             ticks="$(awk '{print $14 + $15}' "/proc/$pid/stat" 2>/dev/null)" || ticks=""
@@ -2445,6 +2459,48 @@ OOMScoreAdjust=-900'
         rm -f -- "$MESH_STATE/last"
         echo "uninstalled"
         exit 0 ;;
+    "backup status"|"backup ssh-key"|"backup rekey")
+        # ENCRYPTED BACKUPS (#609, deploy/backups.mjs, as root): what happened (no secret in it); this box's
+        # public SSH key for an SFTP place (made once); a new recovery key, printed once and never kept.
+        [ $# -eq 0 ] || usage
+        run "$UPDATER_NODE" "$BACKUPS" "$VERB" ;;
+    "backup test"|"backup set"|"backup change"|"backup connect")
+        # The place, its secrets, a recovery key: on standard input only, as JSON, never as arguments (ps shows
+        # those to everyone). Each word is checked again there. A set or a change writes the units: they are
+        # loaded and their timers started here. A connect (a fresh install reading a backup) writes them too, but
+        # its timers wait for the restore: a box not restored yet has nothing to back up.
+        [ $# -eq 0 ] || usage
+        if [ "$SAY" = "yes" ]; then echo "$UPDATER_NODE $BACKUPS $VERB < (JSON on standard input)"; exit 0; fi
+        case "$VERB" in
+            test) exec "$UPDATER_NODE" "$BACKUPS" "$VERB" ;;
+        esac
+        "$UPDATER_NODE" "$BACKUPS" "$VERB"
+        systemctl daemon-reload
+        [ "$VERB" != "connect" ] || exit 0
+        systemctl enable --now --quiet clavarium-backup-local.timer clavarium-backup-remote.timer clavarium-backup-check.timer clavarium-backup-trial.timer
+        exit 0 ;;
+    "backup programs")
+        # restic and rclone at their pinned releases (deploy/backup-programs.mjs), fetched when missing: what the
+        # updater does at each run, asked again from Settings, Backups ("Try again"). Idempotent.
+        [ $# -eq 0 ] || usage
+        run "$UPDATER_NODE" "$CODE/current/app/deploy/backup-programs.mjs" ensure ;;
+    "backup snapshots")
+        # <local|remote>: the backups kept there, newest first.
+        [ $# -eq 1 ] && [[ "$1" =~ ^(local|remote)$ ]] || usage
+        run "$UPDATER_NODE" "$BACKUPS" snapshots "$1" ;;
+    "backup restore")
+        # <local|remote> <backup id>: THIS WHOLE SERVER put back as that backup holds it. Written down, then run in a
+        # unit of its own (clavarium-backup-restore.service, deploy/backups.mjs restore-run): it stops this server.
+        [ $# -eq 2 ] && [[ "$1" =~ ^(local|remote)$ ]] && [[ "$2" =~ ^[0-9a-f]{8,64}$ ]] || usage
+        if [ "$SAY" = "yes" ]; then printf '%s\n' "$UPDATER_NODE $BACKUPS restore $1 $2" "systemctl start --no-block clavarium-backup-restore.service"; exit 0; fi
+        "$UPDATER_NODE" "$BACKUPS" restore "$1" "$2"
+        systemctl daemon-reload
+        exec systemctl start --no-block clavarium-backup-restore.service ;;
+    "backup now")
+        # <local|remote|check|trial>: a pass (or a check, a test restore) now, in its unit (after the one running, if any), and this returns at once.
+        [ $# -eq 1 ] && [[ "$1" =~ ^(local|remote|check|trial)$ ]] || usage
+        [ "$SAY" = "yes" ] || [ -f "$BACKUP_ETC/settings.json" ] || refuse "backups are not set up"
+        run systemctl start --no-block "clavarium-backup@$1.service" ;;
     *)
         refuse "unknown verb: $AREA $VERB" ;;
 esac

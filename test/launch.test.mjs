@@ -212,9 +212,9 @@ test('screen-watch: a long link broken over full lines is put back in one; type 
 
 test('where a tool keeps its state (#351): paths in its home, without "..", its cache inside them; every assistant says it', () => {
     const one = (state) => readTools(JSON.stringify([{ id: 'x', label: 'X', command: ['x'], memoryMb: 768, install: [], state }]));
-    assert.deepEqual(one({ keep: ['.x', '.x.json'], skip: ['.x/cache'] })[0].state, { keep: ['.x', '.x.json'], skip: ['.x/cache'] });
-    assert.deepEqual(one({ keep: ['.x'] })[0].state, { keep: ['.x'], skip: [] });
-    for (const bad of [{}, { keep: [] }, { keep: ['/etc'] }, { keep: ['../x'] }, { keep: ['.'] }, { keep: ['.x'], skip: ['.y/cache'] }, { keep: ['a b'] }]) assert.throws(() => one(bad), /state/, JSON.stringify(bad));
+    assert.deepEqual(one({ keep: ['.x', '.x.json'], skip: ['.x/cache'], secrets: ['.x/token'] })[0].state, { keep: ['.x', '.x.json'], skip: ['.x/cache'], secrets: ['.x/token'] });
+    assert.deepEqual(one({ keep: ['.x'] })[0].state, { keep: ['.x'], skip: [], secrets: [] });
+    for (const bad of [{}, { keep: [] }, { keep: ['/etc'] }, { keep: ['../x'] }, { keep: ['.'] }, { keep: ['.x'], skip: ['.y/cache'] }, { keep: ['a b'] }, { keep: ['.x'], secrets: ['.ssh/id_ed25519'] }]) assert.throws(() => one(bad), /state/, JSON.stringify(bad));
     const tools = loadTools();
     for (const id of ['claude-code', 'opencode', 'codex', 'vibe', 'gemini']) assert.ok(tools.find((t) => t.id === id)?.state?.keep.length, `${id} says where its state is`);
 });
@@ -328,8 +328,8 @@ const netBench = (t, id) => {
     put('tether-mcp', 'exit 0'); put('docket', `echo "$*" >> "${dir}/said"`); put('claude', 'exit 0');
     const file = join(dir, NETS[id][1]); mkdirSync(dirname(file), { recursive: true });
     const runs = () => (existsSync(join(dir, 'runs')) ? readFileSync(join(dir, 'runs'), 'utf8').split('\n').filter(Boolean) : []);
-    const start = (body, soon = '2') => { rmSync(join(dir, 'runs'), { force: true }); put('agent', `echo "run $*" >> "${dir}/runs"\nF="${file}"\n${body}`);
-        const r = spawnSync('sh', [join(LAUNCH, `${id}.sh`), 'full', 'agent', 'a b'], { env: { HOME: dir, PATH: `${bin}:${node}:/usr/bin:/bin`, PARLEY_DIR: join(dir, 'nochat'), DOCKET_DIR: docket, CLAVARIUM_START_SOON: soon }, encoding: 'utf8', timeout: 60_000 });
+    const start = (body, soon = '2', more = {}) => { rmSync(join(dir, 'runs'), { force: true }); put('agent', `echo "run $*" >> "${dir}/runs"\nF="${file}"\n${body}`);
+        const r = spawnSync('sh', [join(LAUNCH, `${id}.sh`), 'full', 'agent', 'a b'], { env: { HOME: dir, PATH: `${bin}:${node}:/usr/bin:/bin`, PARLEY_DIR: join(dir, 'nochat'), DOCKET_DIR: docket, CLAVARIUM_START_SOON: soon, ...more }, encoding: 'utf8', timeout: 60_000 });
         spawnSync('sleep', ['0.4']); return r; };
     const said = () => (existsSync(join(dir, 'said')) ? readFileSync(join(dir, 'said'), 'utf8') : '');
     const aside = () => readdirSync(dirname(file)).filter((f) => f.startsWith(`${file.split('/').pop()}.broken-`));
@@ -358,6 +358,21 @@ for (const id of Object.keys(NETS)) {
         /* It fails whatever its settings: three starts, no more, and they are as they were. */
         writeFileSync(b.file, toml ? 'model = "other"\n' : '{"model": "other"}');
         assert.equal(b.start('exit 9').status, 9); assert.equal(b.runs().length, 3); assert.match(readFileSync(b.file, 'utf8'), /other/); assert.equal(b.aside().length, 1);
+    });
+    test(`${id}: told the mode of its start (18-12): resume runs it with its own resume words, a new session when it has none; fresh, or nothing said, runs it as given`, (t) => {
+        const b = netBench(t, id);
+        const words = readFileSync(join(LAUNCH, `${id}.sh`), 'utf8').match(/^resume_words='([^']+)'$/m)?.[1];
+        assert.ok(words, `${id}.sh says how its tool resumes`);
+        assert.equal(b.start('sleep 3', '2', { CLAVARIUM_START: 'resume', CLAVARIUM_RESUME_GRACE: '2' }).status, 0);
+        assert.deepEqual(b.runs(), [`run ${words} a b`], 'its last session, taken up');
+        /* No session of its own here: it says so at once, and a new one starts. */
+        const r = b.start(`case "$*" in "${words} "*) exit 1;; esac; sleep 3`, '2', { CLAVARIUM_START: 'resume', CLAVARIUM_RESUME_GRACE: '2' });
+        assert.equal(r.status, 0, r.stderr); assert.deepEqual(b.runs(), [`run ${words} a b`, 'run a b']); assert.match(r.stdout, /No session to take up here: a new one starts/);
+        assert.equal(b.said(), '', 'not a failed start: never told as one');
+        for (const more of [{ CLAVARIUM_START: 'fresh' }, {}]) { assert.equal(b.start('exit 0', '2', more).status, 0); assert.deepEqual(b.runs(), ['run a b'], JSON.stringify(more)); }
+        /* A tool that ran and was quit stays quit: a resume that ends late is not started again. */
+        assert.equal(b.start('sleep 3; exit 4', '2', { CLAVARIUM_START: 'resume', CLAVARIUM_RESUME_GRACE: '2' }).status, 4);
+        assert.deepEqual(b.runs(), [`run ${words} a b`]);
     });
     test(`${id}: settings that cannot be read, no good copy yet: it starts, they are kept beside (30-11)`, (t) => {
         const b = netBench(t, id); writeFileSync(b.file, '{ "half": [ = \n');

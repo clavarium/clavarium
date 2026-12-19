@@ -1,39 +1,31 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { generateKeyPairSync } from 'node:crypto';
 import { bench, SKIP } from './bench.mjs';
 
-/* A device paired by the API, as a phone that scanned the code would be. */
-async function pairDevice(me, origin, grants, label) {
-    const shared = (await me.api('/api/shares', { grants, label })).body;
-    const { publicKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' });
-    const r = await fetch(`${origin}/c/api/pair`, { method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: JSON.stringify({ code: new URL(shared.url).hash.slice(1), key: publicKey.export({ format: 'jwk' }), label }) });
-    assert.equal(r.status, 201);
-}
-test('three places at the bottom left -- Assets, Access, Settings; Access is people, conversations and assets, a device among the people with its card; Export and Import are in Settings; a conversation opens its own Assets; old addresses lead to their place; Back walks them', { skip: SKIP }, async (t) => {
+test('three places at the bottom left -- Assets, Access, Settings; Access is people, conversations and assets, and the voice boxes; Export and Import are in Settings; a conversation opens its own Assets; old addresses lead to their place; Back walks them', { skip: SKIP }, async (t) => {
     const b = await bench(t);
     const me = await b.person();
     const page = me.page;
     await me.create('garden');
     await me.api('/api/resources', { name: 'seeds' });
-    await pairDevice(me, b.origin, [{ asset: 'folder:seeds', rights: 'r' }], 'Kitchen tablet');
     /* On a wide screen the list above is the menu: the bar holds the places of the whole. */
     /* Home (the desk) is a place too since 0.2.477. */
     assert.deepEqual(await page.locator('#nav button:visible').allInnerTexts(), ['Home', 'Assets', 'Access', 'Settings']);
     const navBox = await page.locator('#nav').boundingBox(); const listBox = await page.locator('#list').boundingBox();
     assert.ok(navBox.x < 5 && navBox.y >= listBox.y + listBox.height - 1, 'under the list, bottom left');
     for (const id of ['#links-open', '#assets-open', '#sharing-open', '#settings-open', '#access-tabs', '#tab-devices']) assert.equal(await page.locator(id).count(), 0, `${id} is gone`);
-    /* Access: people, conversations, assets (#506); a device among the people, its card; a new device starts there. */
+    /* Access: people, conversations, assets (#506); the voice boxes a pane of their own (15-12: no device any more). */
     await page.locator('#nav-access').click();
     assert.equal(await page.locator('#nav-access').getAttribute('aria-current'), 'page');
     await me.until('Access is drawn', async () => (await page.locator('#access-board .ab-row[data-id="conversation:garden"]').count()) === 1 && (await page.locator('#access-board .ab-row[data-id="folder:seeds"]').count()) === 1);
-    assert.equal(await page.locator('#map-new-device').isVisible(), true);
+    assert.equal(await page.locator('#map-boxes').isVisible(), true);
     assert.equal(await page.locator('#flows-export').isVisible(), false, 'Export is in Settings now');
-    const card = await me.openDevice('Kitchen tablet');
-    assert.deepEqual(await card.locator('.kit-aspanel-foot button').allInnerTexts(), ['+ Give more', 'Rename', 'Revoke device']);
-    assert.equal(await card.locator('.given-row').count(), 1, 'what it has');
     assert.equal(await page.locator('#map-mode').isVisible(), false, 'no Flows on this page');
-    assert.equal(await page.locator('#ab-wires path').count(), 1, 'a line only for what is touched: the device\'s own, to seeds');
+    /* Access › Voice boxes: its pane, and back to the map. */
+    await page.locator('#map-boxes').click();
+    await me.until('the voice boxes', async () => (await page.locator('#voice-boxes').isVisible()) && !(await page.locator('#access-board').isVisible()));
+    await page.locator('#boxes-close').click();
+    await me.until('the map again', async () => page.locator('#access-board').isVisible());
     await page.locator('#access-close').click();
     await me.until('Access is closed, and its address with it', async () => !(await page.locator('#access').isVisible()) && new URL(page.url()).searchParams.get('open') === null);
     /* Assets, a place of its own, with its address. Access folded the list (14-11): it is opened first. */
@@ -53,17 +45,12 @@ test('three places at the bottom left -- Assets, Access, Settings; Access is peo
     await page.locator('#cassets-attach').click();
     await me.until('the picker', async () => page.locator('#cassets-detail .kit-aspick').isVisible());
     assert.equal(await page.locator('#access-assets-here').count(), 0, 'one way to give');
-    assert.equal(await page.locator('#cassets-detail .kit-aspick .kit-newasset .as-kinds button').count(), 12, 'or a new one, of every kind (a voice box, a device, an MCP server, a machine, a browser too)');
+    assert.equal(await page.locator('#cassets-detail .kit-aspick .kit-newasset .as-kinds button').count(), 11, 'or a new one, of every kind (a voice box, an MCP server, a machine, a browser too)');
     await page.locator('#cassets-detail .kit-aspick-row[data-name="seeds"]').click();
     await page.locator('#cassets-detail .kit-aspick-give .kit-aspick-go').click();
     await me.until('seeds is read by garden', async () => (await me.api('/api/conversations')).body[0].resources.some((r) => r.name === 'seeds' && r.access === 'read'));
-    /* Share with a device: the map, on this conversation (its Settings). */
-    await page.locator('#folders').click();
-    await me.chapter('sharing');
-    await page.locator('#access-devices-here').click();
-    await me.until('Access, on garden', async () => (await page.locator('#ab-detail').isVisible()) && /garden/.test(await page.locator('#ab-detail h3').first().innerText()) && (await page.locator('#access-board .ab-row.ab-on[data-id="conversation:garden"]').count()) === 1);
     /* The addresses of the screens that came before lead to their place; Settings has its own. */
-    for (const [old, where, flows] of [['links', 'access', false], ['who-gets-what', 'access', false], ['flows', 'access', true], ['sharing', 'access', false], ['devices', 'access', false], ['assets', 'assets', false]]) {
+    for (const [old, where, flows] of [['links', 'access', false], ['who-gets-what', 'access', false], ['flows', 'access', true], ['sharing', 'access', false], ['devices', 'access', false], ['boxes', 'access', false], ['assets', 'assets', false]]) {
         await page.goto(`${b.origin}/?c=garden&open=${old}`);
         await me.until(`?open=${old} opens ${where}`, async () => page.locator(`#${where}`).isVisible());
         if (where === 'access') assert.equal(await page.locator('#flows').isVisible(), flows, `${old}: flows or map`);

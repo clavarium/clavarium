@@ -15,8 +15,8 @@ test('the chat screen: parley installed by the server from /tools, the tool asks
     await me.page.locator('#folders').click();
     await me.until('it says what it is', async () => /What the tool posts there is read by this server/.test(await me.page.locator('#talk-about').innerText()));
     assert.equal(await me.page.locator('#talk-invite').isVisible(), false);
-    await me.page.locator('#talk-on button[data-on=true]').click();
-    await me.until('it says what the tool will be asked', async () => /it is told to talk to you here, in French/.test(await me.page.locator('#talk-declare').innerText().catch(() => '')));
+    await me.page.locator('#talk-on').check();
+    await me.until('it says what the tool will be asked', async () => /il parle français/.test(await me.page.locator('#talk-declare').innerText().catch(() => '')));
     /* What its tool is told about where it is (guide.mjs): the exact text behind "see", made from these
        settings; the owner's lines, as text; in its machine, and pointed to from its own instruction file. */
     await me.chapter('general');          /* its chapter, folded until opened (Settings pages, 05-11) */
@@ -44,7 +44,7 @@ test('the chat screen: parley installed by the server from /tools, the tool asks
     assert.doesNotMatch(invited, /npm|install -g|\.tgz/, 'the tool is never asked to install anything');
     assert.match(invited, /under \/work, never in \/tmp/, 'where to check out its branches');
     /* Installed by the server, before: in the machine's /usr/local (here, under the stand-in machine's root, whose PATH the shell is given). */
-    assert.match(readFileSync(join(process.env.FAKE_VM_DIR, 'vms', 'clv-helper', 'npm-installs'), 'utf8'), /^\/tools\/clavarium-parley-\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?\.tgz\n\/tools\/clavarium-docket-\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?\.tgz\n\/tools\/clavarium-binder-\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?\.tgz\n$/);
+    assert.match(readFileSync(join(process.env.FAKE_VM_DIR, 'vms', 'clv-helper', 'npm-installs'), 'utf8'), /^\/tools\/clavarium-parley-\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?\.tgz\n\/tools\/clavarium-docket-\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?\.tgz\n\/tools\/clavarium-binder-\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?\.tgz\n\/tools\/clavarium-tether-\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?\.tgz\n$/);
     await me.type('clear; export PATH="$FAKE_VM_ROOT"/usr/local/bin:$PATH; grep -c sha256 "$FAKE_VM_ROOT"/tools/index.json');
     /* One checksum per tool of the index: Parley, Docket, Binder and Tether (0.2.265: the tools under the relay). */
     await me.printed('4', 30_000);
@@ -224,117 +224,58 @@ test('the chat screen: parley installed by the server from /tools, the tool asks
     await me.page.locator('#simple-thread .parley-reply', { hasText: 'Go on' }).click();
     await me.until('sent in one tap', async () => (await me.api('/api/conversations/helper/talk')).body.messages.some((m) => m.text === 'Go on, please.'));
     assert.equal(await me.page.locator('#simple-thread .parley-send b').count(), 0, 'as text, never as markup');
-    /* The chat is where it opens, everywhere: from the list on a phone, and on a device it was shared with. */
-    /* Many ready answers, for the shared phone below. */
+    /* The chat is where it opens, everywhere: from the list on a phone too. */
+    /* Many ready answers, for the phone below. */
     for (const n of [1, 2, 3, 4]) await me.api('/api/shortcuts', { label: `Ready answer ${n}`, text: `Answer ${n}.`, enter: true });
     const pocket = await b.person({ phone: true, locale: 'fr-FR' });
+    /* Its one conversation opens at start (0.3.2-next.107): Back, the list, and from there. */
+    await pocket.fromTheOne();
     await pocket.page.locator('#items .item', { hasText: 'helper' }).click();
     await pocket.until('the phone opens on its chat', async () => (await pocket.page.locator('#simple-thread .parley-said[data-kind=ask]').count()) > 0);
     assert.equal(await pocket.page.locator('#view-chat').getAttribute('aria-pressed'), 'true', 'its chat first, its terminal one tap away');
-    /* Its terminal went with it, one screen at a time: the computer says so, and takes it back. */
-    await me.until('the computer is told', async () => /now open on another screen/.test(await me.page.locator('#notice-text').innerText().catch(() => '')) && me.page.locator('#notice').isVisible());
-    await me.page.locator('#notice-action', { hasText: 'Use it here' }).click();
-    await me.until('back here', async () => (await me.state()) === 'live' && !(await me.page.locator('#notice').isVisible()));
-    await me.page.locator('#folders').click();
-    await me.chapter('sharing');
-    await me.page.locator('#share').click();
-    await me.until('the basket holds it', async () => (await me.page.locator('#share-basket .folder').count()) === 1);
-    /* It talks through the app: its chat is proposed, not its terminal; in the basket « None » is not offered (Remove is). */
-    const parts = me.page.locator('#share-basket .kit-rights-pick button');
-    assert.deepEqual(await parts.evaluateAll((bs) => bs.map((b) => [b.dataset.value, b.getAttribute('aria-pressed')])), [['terminal', 'false'], ['chat', 'true'], ['both', 'false']]);
-    assert.match(await me.page.locator('#sharing-summary').innerText(), /will be able to write in the chat of helper, and see its files\./);
-    await me.page.fill('#sharing-label', 'A phone');
-    await me.page.locator('#sharing-new').click();
-    await me.until('a code is shown', async () => me.page.locator('#sharing-qr').isVisible());
-    const code = (await me.page.locator('#sharing-link').innerText()).replace(/^https?:\/\/[^/]+/, '');
-    await me.page.locator('#sharing-close').click();
-    /* Back where it was opened from, its settings; then its chat. */
-    await me.until('its settings again', async () => (await me.page.locator('#folders').getAttribute('aria-pressed')) === 'true');
-    await me.page.goBack();
-    const device = await b.person({ phone: true, at: code, locale: 'fr-FR' });
-    await device.until('the device is welcomed to a chat', async () => /as in a messaging app/.test(await device.page.locator('#notice-text').innerText().catch(() => '')));
-    await device.page.locator('#notice-action', { hasText: 'Start' }).click();
-    await device.until('the device opens on its chat', async () => (await device.page.locator('#simple-thread .parley-said[data-kind=ask]').count()) > 0);
+    /* Its terminal is open on both (16-12): the computer is not put aside. */
+    assert.equal(await me.state(), 'live');
+    /* (15-12: no device paired by a code any more; what a phone does in the chat is tried on this one, signed in.) */
     /* On a phone: the keyboard never comes up by itself; opened by a finger, it stays open after sending. */
-    const phoneBox = device.page.locator('#simple-thread .parley-box');
-    const focused = () => device.page.evaluate(() => document.activeElement?.className ?? '');
+    const phoneBox = pocket.page.locator('#simple-thread .parley-box');
+    const focused = () => pocket.page.evaluate(() => document.activeElement?.className ?? '');
     assert.notEqual(await focused(), 'parley-box', 'not focused by the page');
     await phoneBox.tap();
-    await phoneBox.fill('From the shared phone.');
-    await device.page.locator('#simple-thread .parley-send').tap();
-    await device.until('sent', async () => (await phoneBox.inputValue()) === '');
+    await phoneBox.fill('From the phone.');
+    await pocket.page.locator('#simple-thread .parley-send').tap();
+    await pocket.until('sent', async () => (await phoneBox.inputValue()) === '');
     assert.equal(await focused(), 'parley-box', 'the keyboard stays open');
     await phoneBox.press('Enter');
     assert.equal(await phoneBox.inputValue(), '\n', 'on a touch screen Enter is a new line; the button sends');
     await phoneBox.fill('');
     /* Many ready answers: one line, the rest one tap away, the keyboard left as it was. */
-    const more = device.page.locator('#simple-thread .parley-replies-more');
-    await device.until('folded, said how many more', async () => /^\d+ de plus$/.test(await more.innerText().catch(() => '')));
-    const shownLine = () => device.page.locator('#simple-thread .parley-replies').evaluate((e) => e.getBoundingClientRect().height);
+    const more = pocket.page.locator('#simple-thread .parley-replies-more');
+    await pocket.until('folded, said how many more', async () => /^\d+ de plus$/.test(await more.innerText().catch(() => '')));
+    const shownLine = () => pocket.page.locator('#simple-thread .parley-replies').evaluate((e) => e.getBoundingClientRect().height);
     const folded = await shownLine();
     await more.tap();
     assert.ok((await shownLine()) > folded * 1.5, 'unfolded on a tap');
     assert.equal(await focused(), 'parley-box', 'the keyboard, open, stays open');
-    await me.until('written from the device, read here', async () => (await me.api('/api/conversations/helper/talk')).body.messages.some((m) => m.text === 'From the shared phone.'));
-    const pairing = await device.page.evaluate(() => document.documentElement.dataset.pairing);
-    /* Its chat alone: files travel in the chat, both ways -- what the tool showed, and what this phone attaches -- and nothing more. */
-    assert.equal(await device.page.locator('#files-open').isVisible(), false, 'no file browser');
-    assert.equal((await device.api(`/c/api/${pairing}/files?r=work&p=`)).status, 403, 'refused by the server too');
-    await device.page.locator('#simple-thread .parley-said[data-kind=show] .parley-open').first().tap();
-    await device.until('what the tool showed opens', async () => (await device.page.locator('#preview-body pre').innerText().catch(() => '')).includes('38 orders, 3 late'));
-    assert.equal(await device.page.locator('#preview-where').isVisible(), false, 'no way to the folder it sits in');
-    await device.page.locator('#preview-close').tap();
-    await device.page.locator('#simple-thread input[type=file]').setInputFiles({ name: 'dad.txt', mimeType: 'text/plain', buffer: Buffer.from('a photo of dad') });
-    await device.until('shown above the box', async () => (await device.page.locator('#simple-thread .parley-pending').innerText().catch(() => '')).includes('dad.txt'));
+    await me.until('written from the phone, read here', async () => (await me.api('/api/conversations/helper/talk')).body.messages.some((m) => m.text === 'From the phone.'));
+    /* Files travel in the chat, both ways: what the tool showed, and what this phone attaches. */
+    await pocket.page.locator('#simple-thread .parley-said[data-kind=show] .parley-open').first().tap();
+    await pocket.until('what the tool showed opens', async () => (await pocket.page.locator('#preview-body pre').innerText().catch(() => '')).includes('38 orders, 3 late'));
+    await pocket.page.locator('#preview-close').tap();
+    await pocket.page.locator('#simple-thread input[type=file]').setInputFiles({ name: 'dad.txt', mimeType: 'text/plain', buffer: Buffer.from('a photo of dad') });
+    await pocket.until('shown above the box', async () => (await pocket.page.locator('#simple-thread .parley-pending').innerText().catch(() => '')).includes('dad.txt'));
     await phoneBox.fill('The photo.');
-    await device.page.locator('#simple-thread .parley-send').tap();
+    await pocket.page.locator('#simple-thread .parley-send').tap();
     await me.until('the tool is given its path', async () => (await me.api('/api/conversations/helper/talk')).body.messages.some((m) => m.text === 'The photo.' && /^\/work\/\.parley\/files\/[0-9a-f-]{36}\/dad\.txt$/.test(m.files?.[0]?.path ?? '')));
-    assert.equal(await device.page.locator('#simple-thread .parley-pending').count(), 0, 'gone from above the box once sent');
-    await device.page.locator('#simple-thread .parley-said[data-from=person]', { hasText: 'The photo.' }).locator('.parley-open').tap();
-    await device.until('it opens from its message', async () => (await device.page.locator('#preview-body pre').innerText().catch(() => '')).includes('a photo of dad'));
-    await device.page.locator('#preview-close').tap();
-    assert.equal((await device.api(`/c/api/${pairing}/conversations/helper/talk`, { on: false })).status, 400, 'a device writes; turning it off is not a device\'s');
-    assert.equal((await me.api('/api/conversations/helper/talk')).body.on, true);
-    /* Its chat alone: no way to the terminal on the page, and none on the server either. */
-    assert.equal(await device.page.locator('#simple-toggle').isVisible(), false);
-    assert.equal(await device.page.locator('#keys button[data-keys]').first().isVisible(), false, 'no keys');
-    assert.equal(await device.page.evaluate((d) => new Promise((done) => { const ws = new WebSocket(`ws://${location.host}/c/terminal?d=${d}&c=helper`); ws.onopen = () => { ws.close(); done('opened'); }; ws.onclose = () => done('refused'); }), pairing), 'refused');
-    /* What it may write in, it may dictate into, and it has the owner's ready answers there. */
-    assert.equal((await device.api(`/c/api/${pairing}/shortcuts`)).status, 200);
-    await device.until('dictation and ready answers in its chat', async () => (await device.page.locator('#simple-thread .parley-mic').isVisible()) && (await device.page.locator('#simple-thread .parley-reply').count()) > 0);
-    /* A device given its terminal alone, at the same time: the terminal, and nothing of the chat. */
-    const typing = await b.person({ phone: true, at: (await me.api('/api/conversations/helper/share', { rights: 'x' })).body.url.replace(/^https?:\/\/[^/]+/, '') });
-    await typing.until('welcomed to its terminal', async () => /Tap the dark screen/.test(await typing.page.locator('#notice-text').innerText().catch(() => '')));
-    await typing.page.locator('#notice-action', { hasText: 'Start' }).click();
-    await typing.until('its terminal is live', async () => (await typing.state()) === 'live');
-    assert.deepEqual([await typing.page.locator('#simple').isVisible(), await typing.page.locator('#simple-toggle').isVisible()], [false, false], 'no chat, no way to it');
-    const typingId = await typing.page.evaluate(() => document.documentElement.dataset.pairing);
-    assert.equal((await typing.api(`/c/api/${typingId}/conversations/helper/talk`)).status, 403);
+    assert.equal(await pocket.page.locator('#simple-thread .parley-pending').count(), 0, 'gone from above the box once sent');
+    /* Dictation and ready answers in its chat. */
+    await pocket.until('dictation and ready answers in its chat', async () => (await pocket.page.locator('#simple-thread .parley-mic').isVisible()) && (await pocket.page.locator('#simple-thread .parley-reply').count()) > 0);
     /* Turned off: it opens on its terminal again, as it did before. */
     await me.api('/api/conversations/helper/talk', { on: false });
     await pocket.page.reload();
     await pocket.until('the terminal again', async () => (await pocket.state()) === 'live');
     assert.equal(await pocket.page.locator('#simple').isVisible(), false, 'off: nothing changed');
-    await me.until('the computer is told again', async () => /now open on another screen/.test(await me.page.locator('#notice-text').innerText().catch(() => '')) && me.page.locator('#notice').isVisible());
-    await me.page.locator('#notice-action', { hasText: 'Use it here' }).click();
-    /* The device given its chat alone says so plainly -- and cannot turn it on. */
-    await device.page.reload();
-    await device.until('it says the chat is not on', async () => /The chat is not turned on/.test(await device.page.locator('#chat-off').innerText().catch(() => '')) && await device.page.locator('#chat-off').isVisible());
-    assert.equal((await device.api(`/c/api/${pairing}/conversations/helper/talk`, { on: true })).status, 409, 'it is off: nothing to write in, and nothing turns it on');
-    assert.equal((await me.api('/api/conversations/helper/talk')).body.on, false);
-    /* Changed later, in the conversation's Sharing chapter: its terminal is given too, and the device opens on it. */
-    await me.page.locator('#folders').click();
-    await me.chapter('sharing');
-    const row = me.page.locator('#share-here .given-row', { hasText: 'A phone' });
-    await me.until('the device is listed with its parts', async () => (await row.count()) === 1);
-    /* Said in the owner's language (this screen is French: 0.2.364, the settings in French too). */
-    assert.match(await me.page.locator('#share-here').innerText(), /Chat coupé/);
-    await row.locator('.kit-rights-pick button[data-value=both]').click();
-    await me.until('its terminal is given', async () => (await me.api('/api/devices')).body.find((d) => d.id === pairing)?.grants[0].rights === 'rwx');
-    await device.page.reload();
-    await device.until('the device has its terminal now', async () => (await device.state()) === 'live');
-    assert.equal(await device.page.locator('#chat-off').isVisible(), false);
-    assert.deepEqual([me.errors, pocket.errors, device.errors, typing.errors], [[], [], [], []]);
+    assert.equal(await me.state(), 'live', 'both screens at once, still');
+    assert.deepEqual([me.errors, pocket.errors], [[], []]);
 });
 
 /* A MESSAGE THEN ITS QUESTION (08-12, the owner: « a message followed by a question comes folded »): both whole on the
@@ -351,6 +292,8 @@ test('the chat: a long message then a question from the tool, both whole while t
     await me.page.locator('#view-chat').click();
     const told = me.page.locator('#simple-thread .parley-said[data-kind=say]').last();
     await me.until('the message there', async () => (await told.count()) === 1 && (await told.innerText()).includes('Ligne 1'));
-    assert.equal(await told.locator('[data-clip], .parley-unfold').count(), 0, 'whole: not clipped, no « see more », under its question');
+    /* Whole: its last line there, nothing clipped, no « see more » (a « fold » of its own is there since Parley 0.17.121). */
+    assert.ok((await told.innerText()).includes('Ligne 20'), 'whole: its last line');
+    assert.equal(await told.locator('[data-clip], .parley-unfold[aria-expanded="false"]').count(), 0, 'whole: not clipped, no « see more », under its question');
     assert.equal(await me.page.locator('#simple-thread .parley-said[data-kind=ask]').count(), 1);
 });

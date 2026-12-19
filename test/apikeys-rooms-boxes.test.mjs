@@ -5,7 +5,7 @@ import { mkdtempSync, rmSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ApiKeys, handleExternal, handleApiKeys, roomThreadOf, TOOLS, SPEAK_MAX, SPEAK_PER_MIN } from '../server/apikeys.mjs';
-import { Grants, MemoryStore, apiKeySubject, pairingSubject } from '../server/grants.mjs';
+import { Grants, MemoryStore, apiKeySubject } from '../server/grants.mjs';
 import { Rooms } from '../server/rooms.mjs';
 import { Boxes } from '../server/boxes.mjs';
 import { Store, JsonFile } from '../server/store.mjs';
@@ -70,9 +70,10 @@ test('rights: a room and a box are given to an API key only, at their own levels
     assert.equal(grants.give(key, room, 'r'), 'r'); assert.equal(grants.give(key, room, 'w'), 'rw');
     assert.equal(grants.give(key, box, 'r'), 'r'); assert.equal(grants.give(key, box, 'rw'), 'rw');
     for (const asset of [room, box]) {
-        assert.throws(() => grants.give(key, asset, 'x'), /rights/, asset);
-        assert.throws(() => grants.give(pairingSubject('11111111-2222-4333-8444-666666666666'), asset, 'r'), /API key only/, asset);
-        assert.throws(() => grants.give('conversation:alpha', asset, 'r'), /API key only/, asset);
+        /* (A box takes x since 19-12 -- its conversation's right to cast -- never an API key's.) */
+        assert.throws(() => grants.give(key, asset, 'x'), asset === box ? /never uses its terminal/ : /rights/, asset);
+        assert.throws(() => grants.give('pairing:11111111-2222-4333-8444-666666666666', asset, 'r'), /Not somebody a right can be given to/, asset);
+        assert.throws(() => grants.give('conversation:alpha', asset, 'r'), asset === box ? /only to cast/ : /API key only/, asset);
     }
     for (const asset of ['room:all', 'room:*', 'box:kitchen', 'room:', 'box:../x']) assert.throws(() => grants.give(key, asset, 'r'), /Not an asset/, asset);
 });

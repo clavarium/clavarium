@@ -10,7 +10,7 @@ test('Batches beside the chat: none until its tool makes its binder of batches; 
     await page.setViewportSize({ width: 1280, height: 820 });
     await me.create('coder');
     await page.locator('#folders').click();
-    await page.locator('#talk-on button[data-on=true]').click();
+    await page.locator('#talk-on').check();
     await page.goBack();
     const run = async (line, mark) => {
         await page.locator('#view-terminal').click();

@@ -3,7 +3,7 @@
  * Three things, all made of what the other parts already keep -- nothing
  * here stores a right (grants.mjs does):
  *
- *   the map     every device, conversation and asset, and the rights between
+ *   the map     every conversation and asset, and the rights between
  *               them, as nodes and links; cut into FLOWS: groups that touch
  *               nothing else (connected components), each named after its
  *               most linked conversation, or a name the owner gave it.
@@ -11,8 +11,7 @@
  *               stable order, no time in it, a format number and the version
  *               of Clavarium. Secrets by name only; a repository by its
  *               address, the commit it is at and how it is reached, never a
- *               key; a mailbox without its password; a device as "to pair",
- *               never its keys. All of it, or one flow.
+ *               key; a mailbox without its password. All of it, or one flow.
  *   import      a file read, shown in full before anything is done (what is
  *               new, what exists already, what is missing), then made: assets
  *               first, then the machines one at a time, then the links.
@@ -24,11 +23,13 @@
  * full in the preview; nothing is ever shown as HTML by the page.
  *
  * What cannot be made from a file (a secret's value, a mailbox's password, a
- * private repository's token, a device's pairing) is REMEMBERED AS TO DO, with
+ * private repository's token) is REMEMBERED AS TO DO, with
  * its links, in a small store of its own: it is drawn dashed on the map,
  * exported again as it came, and done by itself when the owner adds what was
- * missing (a secret of that name, a repository or a mailbox of that name), or
- * pairs a device of that name.
+ * missing (a secret of that name, a repository or a mailbox of that name).
+ *
+ * A DEVICE in a file (a phone given things by a code, until 15-12; a person of
+ * the site's setups) is no longer made: said in the preview, with its links.
  *
  * The file (format 2), kept close to the setups of the public site (format 1,
  * still read: see fromV1):
@@ -53,14 +54,13 @@ export const LINKS_MAX = 2000;
 export const FLOW_NAME_MAX = 60;
 const LABEL_MAX = 40;
 const TEXT_MAX = 4000;
-const KINDS = ['device', 'conversation', 'folder', 'git', 'mailbox', 'secret'];
+const KINDS = ['conversation', 'folder', 'git', 'mailbox', 'secret'];
 const ASSETS = ['folder', 'git', 'mailbox', 'secret'];
 const ACCESS = ['none', 'ssh-key', 'token', 'password'];
 const BUILD_MS = 20 * 60_000;
 
 /* What a link gives, in words: the same words in the file and on the page. */
-const DEVICE_PARTS = { x: 'terminal', rw: 'chat', rwx: 'terminal and chat', r: 'chat, read only', rx: 'terminal and chat, read only' };
-const GIVES = { conversation: DEVICE_PARTS, folder: { r: 'read', rw: 'write' }, git: { r: 'read', rw: 'write' }, mailbox: { r: 'read' }, secret: { x: 'use' } };
+const GIVES = { folder: { r: 'read', rw: 'write' }, git: { r: 'read', rw: 'write' }, mailbox: { r: 'read' }, secret: { x: 'use' } };
 export const wordsOf = (type, rights) => GIVES[type]?.[rights];
 export const rightsOf = (type, words) => Object.entries(GIVES[type] ?? {}).find(([, w]) => w === words)?.[0];
 
@@ -129,9 +129,12 @@ export function flowsOf(nodes, links) {
 
 const slug = (text) => String(text ?? '').toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^[^a-z]+/, '').slice(0, 32).replace(/-+$/, '');
 
+/* What a person (or a device) of a file becomes: nothing, said. */
+const personNote = (name) => `"${name}" is a person: give them an account here (Settings, Members), then what they may use. Not made.`;
+
 /* A SETUP OF THE PUBLIC SITE (format 1): drawings of what Clavarium does,
    with people, agents, assets and scripts. Read as far as it goes: a person
-   is a device to pair; an agent a conversation (its tool found by name); an
+   is said, not made (a member has an account here); an agent a conversation (its tool found by name); an
    asset an empty folder; a key a secret's name. A script is not built here
    yet: said, not made. */
 function fromV1(doc, tools, notes) {
@@ -139,7 +142,7 @@ function fromV1(doc, tools, notes) {
     const toolOf = (label) => tools.find((t) => t.id === label || t.label.toLowerCase() === String(label ?? '').toLowerCase())?.id ?? String(label ?? '');
     for (const n of Array.isArray(doc.nodes) ? doc.nodes : []) {
         if (!n || typeof n !== 'object' || typeof n.id !== 'string') continue;
-        if (n.kind === 'person') { ids.set(n.id, `device:${String(n.name ?? '').slice(0, LABEL_MAX)}`); nodes.push({ id: ids.get(n.id), kind: 'device', name: String(n.name ?? '').slice(0, LABEL_MAX) }); }
+        if (n.kind === 'person') notes.push(personNote(String(n.name ?? '').slice(0, LABEL_MAX)));
         else if (n.kind === 'asset') { const name = slug(n.name); ids.set(n.id, `folder:${name}`); nodes.push({ id: `folder:${name}`, kind: 'folder', name, was: String(n.name ?? '') }); }
         else if (n.kind === 'agent') {
             const name = slug(n.name); ids.set(n.id, `conversation:${name}`);
@@ -151,11 +154,9 @@ function fromV1(doc, tools, notes) {
         const a = ids.get(l?.from); const b = ids.get(l?.to);
         if (!a || !b) continue;
         const [ta, tb] = [typeOf(a), typeOf(b)];
-        if (l.kind === 'talk') {
-            if (ta === 'device' && tb === 'conversation') links.push({ from: a, to: b, gives: 'chat' });
-            else if (ta === 'conversation' && tb === 'device') links.push({ from: b, to: a, gives: 'chat' });
-        } else if (ta === 'folder' && (tb === 'conversation' || tb === 'device')) links.push({ from: b, to: a, gives: l.kind === 'both' || l.kind === 'write' ? 'write' : 'read' });
-        else if ((ta === 'conversation' || ta === 'device') && tb === 'folder') links.push({ from: a, to: b, gives: 'write' });
+        if (l.kind === 'talk') continue;
+        if (ta === 'folder' && tb === 'conversation') links.push({ from: b, to: a, gives: l.kind === 'both' || l.kind === 'write' ? 'write' : 'read' });
+        else if (ta === 'conversation' && tb === 'folder') links.push({ from: a, to: b, gives: 'write' });
     }
     /* Two links between the same two: the larger one. */
     const merged = new Map();
@@ -183,6 +184,9 @@ export function readSetup(text, tools) {
     else if (doc.version !== FORMAT) throw new Refusal(400, `This setup is of format ${String(doc.version).slice(0, 10)}; this Clavarium reads formats 1 and ${FORMAT}.`);
     if (doc.links === undefined) doc = { ...doc, links: [] };
     if (!Array.isArray(doc.nodes) || !Array.isArray(doc.links)) throw new Refusal(400, 'This setup has no list of nodes or of links.');
+    /* A device of a file from before 15-12: said, with its links, never made. */
+    const devices = new Set(doc.nodes.filter((n) => n?.kind === 'device').map((n) => { notes.push(personNote(String(n.name ?? '').slice(0, LABEL_MAX))); return n.id; }));
+    if (devices.size) doc = { ...doc, nodes: doc.nodes.filter((n) => !devices.has(n?.id)), links: doc.links.filter((l) => !devices.has(l?.from) && !devices.has(l?.to)) };
     if (doc.nodes.length > NODES_MAX) throw new Refusal(413, `Too many things in one setup: at most ${NODES_MAX}.`);
     if (doc.links.length > LINKS_MAX) throw new Refusal(413, `Too many links in one setup: at most ${LINKS_MAX}.`);
     const nodes = new Map(); const names = new Set();
@@ -191,7 +195,7 @@ export function readSetup(text, tools) {
         if (n.id !== `${n.kind}:${n.name}`) throw new Refusal(400, `A node's id is its kind and its name: "${n.id.slice(0, 60)}".`);
         if (nodes.has(n.id)) throw new Refusal(400, `Two nodes have the same name: "${n.name.slice(0, 60)}".`);
         /* One name for one thing: a folder and a repository of the same name would be one folder here. */
-        const named = `${n.kind === 'device' || n.kind === 'secret' || n.kind === 'conversation' ? n.kind : 'asset'}:${n.name}`;
+        const named = `${n.kind === 'secret' || n.kind === 'conversation' ? n.kind : 'asset'}:${n.name}`;
         if (names.has(named)) throw new Refusal(400, `Two nodes have the same name: "${n.name.slice(0, 60)}".`);
         names.add(named); nodes.set(n.id, n);
     }
@@ -211,7 +215,6 @@ export function readSetup(text, tools) {
    node itself, its settings made plain. */
 function checkNode(n, tools) {
     const bad = (why) => ({ ok: false, why });
-    if (n.kind === 'device') return oneLine(n.name, LABEL_MAX) ? { ok: true } : bad(`A device's name is one line of at most ${LABEL_MAX} characters.`);
     if (n.kind === 'secret') return isSecretName(n.name) ? { ok: true } : bad('A secret is named like a variable: capitals, digits and underscores.');
     if (!isConversationName(n.name)) return bad('Not a plain name: lower-case letters, digits and hyphens, 32 at most. Refused.');
     if (n.kind === 'conversation') {
@@ -267,27 +270,27 @@ export class Setup {
     #store; #p; #tools; #version; #job = null; #pollMs; #fill = null;
 
     /* `parts`: what keeps each thing (conversations, resources, secrets,
-       devices, shortcuts, wakeups, answerer, talk, gitKeeper, gitAccess,
+       shortcuts, wakeups, answerer, talk, gitKeeper, gitAccess,
        mailboxes, signin, network). `store`: the names of flows, and what an
        import could not make yet. */
     constructor({ store, version = '0.0.0', pollMs = 1000, ...parts }) {
         this.#store = store; this.#p = parts; this.#version = version; this.#pollMs = pollMs;
         this.#tools = () => parts.conversations.tools();
+        /* Devices waiting to be paired, from an import before 15-12: there is no pairing any more. */
+        for (const t of this.#todo('device')) this.#store.remove(t.name);
     }
 
     #todo(kind) { return this.#store.all().filter((x) => x.kind === kind); }
 
     /* ---------- the map ---------- */
 
-    /* Everything there is, as the page draws it and as a file says it. A
-       device is known here by its pairing; in a file, by its name. */
+    /* Everything there is, as the page draws it and as a file says it. */
     #model() {
         const p = this.#p;
         const nodes = []; const links = [];
         const conversations = p.conversations.list();
         const resources = p.resources.list();
         const secrets = p.secrets?.list() ?? [];
-        const devices = p.devices?.all() ?? [];
         const kindOfResource = (r) => (r.type === 'mailbox' || r.type === 'git' ? r.type : 'folder');
         for (const c of conversations) {
             const chat = Boolean(p.talk?.brief(c.name));
@@ -315,12 +318,6 @@ export class Setup {
                 links.push({ from: agent, to: `connexion:${t.id}`, rights: grant?.level === 'watch' ? 'r' : 'rw' });
             }
         }
-        const labels = new Set();
-        for (const d of devices) {
-            nodes.push({ id: `device:${d.id}`, kind: 'device', name: d.label, sub: 'paired' });
-            labels.add(d.label);
-            for (const g of d.grants) links.push({ from: `device:${d.id}`, to: g.asset, rights: g.rights });
-        }
         const has = new Set(nodes.map((n) => n.id));
         /* What an import could not make yet. */
         for (const t of this.#todo('secret')) {
@@ -330,11 +327,6 @@ export class Setup {
         for (const t of this.#todo('asset')) {
             if (has.has(t.asset) || resources.some((r) => r.name === nameOf(t.asset))) continue;
             nodes.push({ id: t.asset, kind: typeOf(t.asset), name: nameOf(t.asset), sub: `${typeOf(t.asset) === 'git' ? 'repository' : 'mailbox'}: to connect`, pending: 'connect', record: t.settings }); has.add(t.asset);
-        }
-        for (const t of this.#todo('device')) {
-            if (labels.has(t.label)) continue;
-            nodes.push({ id: `pair:${t.label}`, kind: 'device', name: t.label, sub: 'to pair', pending: 'pair' }); has.add(`pair:${t.label}`);
-            for (const g of t.grants) if (has.has(g.asset) || g.asset.startsWith('conversation:')) links.push({ from: `pair:${t.label}`, to: g.asset, rights: g.rights, pending: true });
         }
         for (const t of [...this.#todo('secret'), ...this.#todo('asset')]) {
             for (const l of t.links ?? []) {
@@ -360,7 +352,6 @@ export class Setup {
 
     /* What the page draws: nodes, links, and the flows with their names. */
     graph() {
-        this.tidy();
         const { nodes, links } = this.#model();
         const flows = flowsOf(nodes, links).map((f) => ({ ...f, name: this.#flowName(f.around, nodes) }));
         return { nodes: nodes.map(({ record, ...n }) => n), links, flows };
@@ -392,13 +383,8 @@ export class Setup {
             keep = new Set(f.nodes);
         }
         const p = this.#p;
-        /* A device is named in a file: two of the same name are told apart. */
-        const fileId = new Map(); const taken = new Set();
-        for (const n of [...nodes].sort(byKindThenName)) {
-            let name = n.name;
-            if (n.kind === 'device') { let i = 2; while (taken.has(name)) name = `${n.name.slice(0, LABEL_MAX - 4)} (${i++})`; taken.add(name); }
-            fileId.set(n.id, `${n.kind}:${name}`);
-        }
+        const fileId = new Map();
+        for (const n of [...nodes].sort(byKindThenName)) fileId.set(n.id, `${n.kind}:${n.name}`);
         const out = [];
         for (const n of nodes) {
             if (keep && !keep.has(n.id)) continue;
@@ -484,7 +470,6 @@ export class Setup {
         const here = this.#model();
         const items = []; const target = new Map();
         const existing = (n) => {
-            if (n.kind === 'device') return here.nodes.some((x) => x.kind === 'device' && x.name === n.name && !x.pending);
             if (n.kind === 'conversation') return p.conversations.list().some((c) => c.name === n.name);
             if (n.kind === 'secret') return (p.secrets?.list() ?? []).some((s) => s.name === n.name);
             return p.resources.list().some((r) => r.name === n.name);
@@ -501,12 +486,12 @@ export class Setup {
             let name = n.name;
             if (act === 'rename') {
                 name = String(asked.as ?? '').trim();
-                const ok = n.kind === 'device' ? oneLine(name, LABEL_MAX) : n.kind === 'secret' ? false : isConversationName(name);
-                const clash = n.kind === 'device' ? here.nodes.some((x) => x.kind === 'device' && x.name === name) : takenNames.has(`${n.kind === 'conversation' ? 'conversation' : 'asset'}:${name}`) || nodes.some((m) => m !== n && m.name === name && m.kind === n.kind);
+                const ok = n.kind === 'secret' ? false : isConversationName(name);
+                const clash = takenNames.has(`${n.kind === 'conversation' ? 'conversation' : 'asset'}:${name}`) || nodes.some((m) => m !== n && m.name === name && m.kind === n.kind);
                 if (!ok || clash) { items.push({ ...item, status: 'exists', act: 'rename', choices: n.kind === 'conversation' ? ['keep', 'rename', 'replace'] : ['keep', 'rename'], as: name, why: !ok ? 'Not a plain name for it.' : 'This name is taken too.', blocked: true }); target.set(n.id, null); continue; }
             }
             target.set(n.id, `${n.kind}:${name}`);
-            const status = exists && act !== 'rename' ? 'exists' : n.kind === 'device' ? 'to pair' : n.kind === 'secret' ? (exists ? 'exists' : 'missing')
+            const status = exists && act !== 'rename' ? 'exists' : n.kind === 'secret' ? (exists ? 'exists' : 'missing')
                 : n.kind === 'mailbox' ? 'to connect' : n.kind === 'git' ? this.#gitPlan(n) : 'new';
             const out = { ...item, status, act, ...(exists ? { choices: n.kind === 'conversation' ? ['keep', 'rename', 'replace'] : n.kind === 'secret' ? ['keep'] : ['keep', 'rename'] } : {}), ...(act === 'rename' ? { as: name } : {}) };
             if (n.kind === 'conversation') {
@@ -523,7 +508,6 @@ export class Setup {
             }
             if (n.kind === 'mailbox') { out.sub = `${String(n.user ?? '')} at ${String(n.host)}`; out.why = 'Its password is not in the file: add it in Assets, under this name.'; }
             if (n.kind === 'secret' && status === 'missing') out.why = 'Its value is not in the file: add a secret of this name in Assets. It is then handed where the file says.';
-            if (n.kind === 'device') out.why = exists && act === 'keep' ? 'A device of this name is paired here: it is given what the file says.' : 'Pair it from the map (Pair) once imported: it gets what the file says.';
             items.push(out);
         }
         /* The links, each said in words, with what stops one. */
@@ -535,7 +519,7 @@ export class Setup {
             const refuse = (why) => outLinks.push({ ...line, status: 'refused', why });
             if (!a || !b || a.status === 'refused' || b.status === 'refused' || a.blocked || b.blocked) { refuse('One end is not made.'); continue; }
             const [ta, tb] = [a.kind, b.kind];
-            const fits = (ta === 'device' && ['conversation', 'folder', 'git', 'mailbox'].includes(tb)) || (ta === 'conversation' && ASSETS.includes(tb));
+            const fits = ta === 'conversation' && ASSETS.includes(tb);
             const rights = fits ? rightsOf(tb, line.gives) : undefined;
             if (!fits || !rights) { refuse(`"${line.gives.slice(0, 40)}" from a ${ta} to a ${tb} is not a right here.`); continue; }
             line.rights = rights;
@@ -545,8 +529,8 @@ export class Setup {
                 line.confirm = `Automatic sending to ${branches.join(', ') || '(none)'}: this conversation would send its commits by itself. Tick to set it now; otherwise set it later in its Access.`;
                 line.confirmed = choices?.confirm?.[`${l.from}|${l.to}`] === true;
             }
-            line.status = a.status === 'to pair' || b.status === 'missing' || b.status === 'to connect' ? 'later' : 'new';
-            if (line.status === 'later') line.why = a.status === 'to pair' ? 'Given once the device is paired.' : 'Made once it is added here.';
+            line.status = b.status === 'missing' || b.status === 'to connect' ? 'later' : 'new';
+            if (line.status === 'later') line.why = 'Made once it is added here.';
             outLinks.push(line);
         }
         const shortcuts = only !== undefined && only !== null && only !== '' ? [] : doc.shortcuts.map((s) => {
@@ -565,8 +549,8 @@ export class Setup {
             flows: fileFlows.map((f, i) => ({ index: i, around: f.around, name: (doc.flows.find((x) => x?.around === f.around)?.name ?? nameOf(f.around)).toString().slice(0, FLOW_NAME_MAX), size: f.nodes.length })),
             flow: only === undefined || only === null || only === '' ? null : Number(only),
             items, links: outLinks, shortcuts, notes,
-            missing: { secrets: items.filter((i) => i.kind === 'secret' && i.status === 'missing').map((i) => i.name), connect: items.filter((i) => i.status === 'to connect').map((i) => i.name), pair: items.filter((i) => i.status === 'to pair').map((i) => i.as ?? i.name) },
-            said: `${[[counts('new'), 'to make'], [counts('exists'), 'already here'], [counts('missing') + counts('to connect'), 'to add yourself'], [counts('to pair'), 'to pair'], [counts('refused'), 'refused']].filter(([n]) => n > 0).map(([n, w]) => `${n} ${w}`).join(', ') || 'Nothing'}.`,
+            missing: { secrets: items.filter((i) => i.kind === 'secret' && i.status === 'missing').map((i) => i.name), connect: items.filter((i) => i.status === 'to connect').map((i) => i.name) },
+            said: `${[[counts('new'), 'to make'], [counts('exists'), 'already here'], [counts('missing') + counts('to connect'), 'to add yourself'], [counts('refused'), 'refused']].filter(([n]) => n > 0).map(([n, w]) => `${n} ${w}`).join(', ') || 'Nothing'}.`,
             ready: !items.some((i) => i.blocked),
             target: Object.fromEntries(target),
         };
@@ -645,17 +629,6 @@ export class Setup {
                 return p.shortcuts.add({ label: s.label, text: s.text, enter: s.enter });
             });
         }
-        /* Devices: remembered, to pair; one of the same name already paired is given its part. */
-        for (const i of items.filter((x) => x.kind === 'device')) {
-            const grants = plan.links.filter((l) => l.from === i.id && l.status !== 'refused').map((l) => ({ asset: to(l.to), rights: l.rights }));
-            const real = (p.devices?.all() ?? []).find((d) => d.label === nameOf(to(i.id)));
-            if (i.status === 'exists' && real) {
-                for (const g of grants) await this.#try(job, `${real.label}: ${wordsOf(typeOf(g.asset), g.rights)} of ${nameOf(g.asset)}`, async () => { if (!this.#exists(g.asset)) { this.#later(g.asset, `device:${real.id}`, g.rights); return 'skipped'; } p.devices.give(real.id, g.asset, g.rights); return undefined; });
-                continue;
-            }
-            this.#store.put({ name: `device:${nameOf(to(i.id))}`, kind: 'device', label: nameOf(to(i.id)), grants });
-            this.#step(job, `Device ${nameOf(to(i.id))}: to pair`, 'skipped');
-        }
         /* The machines, one at a time; each, once ready, gets its links and settings. */
         for (const i of items.filter((x) => x.kind === 'conversation')) {
             const n = node.get(i.id); const name = nm(i.id);
@@ -686,8 +659,8 @@ export class Setup {
         for (const f of doc.flows) {
             const around = to(String(f?.around ?? ''));
             if (!around || !oneLine(String(f?.name ?? ''), FLOW_NAME_MAX)) continue;
-            const live = around.startsWith('device:') ? (this.graph().nodes.find((x) => x.kind === 'device' && x.name === nameOf(around))?.id ?? `pair:${nameOf(around)}`) : around;
-            this.#store.put({ name: `flow:${live}`, kind: 'flow', label: String(f.name).trim() });
+            if (around.startsWith('device:')) continue;
+            this.#store.put({ name: `flow:${around}`, kind: 'flow', label: String(f.name).trim() });
         }
         this.#step(job, job.failed ? `Done, ${job.failed} step(s) failed.` : 'Done.', job.failed ? 'failed' : 'done');
     }
@@ -785,23 +758,13 @@ export class Setup {
         for (const l of t.links ?? []) {
             try {
                 if (l.from.startsWith('conversation:') && this.#p.conversations.get(nameOf(l.from))?.phase === 'ready') await this.#p.resources.attach(nameOf(l.from), r.name, r.type !== 'mailbox' && l.rights === 'rw' ? 'write' : 'read');
-                else if (l.from.startsWith('device:')) this.#p.devices.give(nameOf(l.from), asset, l.rights);
             } catch { /* said by the map: the link is simply not there */ }
         }
-    }
-    /* A device to pair: what it will get, for a code made by the usual way
-       (POST /api/shares). Forgotten once a device of that name is paired. */
-    toPair(label) {
-        const t = this.#store.get(`device:${String(label ?? '')}`);
-        if (!t) throw new Refusal(404, 'No device of this name waits to be paired.');
-        return { label: t.label, grants: t.grants.filter((g) => this.#exists(g.asset) && !g.asset.startsWith('secret:')) };
     }
     /* Not wanted after all. */
     drop(id) {
         const key = String(id ?? '');
-        if (!/^(device|secret|asset|signin):/.test(key) || !this.#store.get(key)) throw new Refusal(404, 'Nothing of this name waits.');
+        if (!/^(secret|asset|signin):/.test(key) || !this.#store.get(key)) throw new Refusal(404, 'Nothing of this name waits.');
         this.#store.remove(key);
     }
-    /* The page's map shows a device to pair until one of that name is paired. */
-    tidy() { const labels = new Set((this.#p.devices?.all() ?? []).map((d) => d.label)); for (const t of this.#todo('device')) if (labels.has(t.label)) this.#store.remove(t.name); }
 }

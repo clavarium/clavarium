@@ -121,6 +121,8 @@ test('a group: listed first, opened in the asset panel, given to every member, m
 
     /* A phone: the list, then the group; « ‹ Assets » back. */
     const phone = await b.person({ phone: true });
+    /* Its one conversation opens at start (0.3.2-next.107): the list, one Back away, has the menu. */
+    await phone.fromTheOne();
     await phone.page.locator('#nav-assets').tap();
     const phead = phone.page.locator(`#assets-rows .kit-aslist-open[data-group="${kitchen.id}"]`);
     await phone.until('the groups on a phone', async () => (await phead.count()) === 1);

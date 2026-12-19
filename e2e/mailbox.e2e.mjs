@@ -13,7 +13,7 @@ test('a mailbox becomes a folder of files that a conversation can read and never
     let refuse = true;
     const b = await bench(t, { mailReader: async (settings) => { if (refuse || settings.password !== 'mail-pass') throw new Error('refused'); return INBOX; } });
     const me = await b.person();
-    await me.create('reads-mail');
+    await me.create('reads-mail', 'Shell', { chat: false }); // its chat off: no docket wake typed into what it types (#647)
     /* Its form left the page (02-11: New mailbox connects IMAP and SMTP live, through Tether); the read-only
        copy as files is still kept by the server, asked for here as the page asked for it. */
     const add = (password) => me.api('/api/mailboxes', { name: 'inbox', host: 'imap.example.com', user: 'me@example.com', password });

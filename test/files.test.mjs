@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync, mkdirSync, writeFileSync, symlinkSync, readFileSyn
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
-import { list, download, importFile, inside, isFileName, make, renameIn, move, remove, readText, saveText, picture, taken, walk, changeRoute, EDIT_MAX, THUMB_MAX, DEPTH_MAX, BATCH_FILES, PAGE_HEADERS, VIEW_LISTENER, annotateFrame } from '../server/files.mjs';
+import { list, download, importFile, inside, isFileName, make, renameIn, move, remove, readText, saveText, picture, taken, walk, changeRoute, EDIT_MAX, THUMB_MAX, DEPTH_MAX, BATCH_FILES, PAGE_HEADERS, VIEW_LISTENER, annotateFrame, ZOOM_RELAY } from '../server/files.mjs';
 import { existsSync, statSync, utimesSync } from 'node:fs';
 
 function folder(t) {
@@ -85,7 +85,7 @@ test('a page written by a tool is answered with rules of its own: nobody, no net
     const file = await page(b.root, 'report.html');
     assert.equal(file.name, 'report.html');
     let text = ''; for await (const piece of file.stream) text += piece;
-    assert.equal(text, '<h1>done</h1>');
+    assert.equal(text, `<h1>done</h1>${ZOOM_RELAY}`);
     await assert.rejects(page(b.root, 'notes.txt'), /Only an HTML file/);
     await assert.rejects(page(b.root, '../outside.html'), /leaves the folder|No such/);
     writeFileSync(join(b.root, 'huge.html'), Buffer.alloc(PAGE_MAX + 1, 32));
@@ -282,8 +282,8 @@ test('an HTML page edited where it is seen: its blocks marked, run in the box of
     writeFileSync(join(root, 'notes.md'), '# x');
     const view = (p, o) => changeRoute('GET', '/files/view', new URLSearchParams({ p }), {}, () => root, undefined, o);
     const got = await view('deck.html');
-    assert.equal(got.page.body.toString(), `<body><section class="s"><p data-folio="0" class="a">x</p></section><script>go()</script>${VIEW_LISTENER}${annotateFrame()}</body>`);
-    assert.equal((await view('bare.html')).page.body.toString(), `<p data-folio="0">y</p>${VIEW_LISTENER}${annotateFrame()}`);
+    assert.equal(got.page.body.toString(), `<body><section class="s"><p data-folio="0" class="a">x</p></section><script>go()</script>${VIEW_LISTENER}${annotateFrame()}${ZOOM_RELAY}</body>`);
+    assert.equal((await view('bare.html')).page.body.toString(), `<p data-folio="0">y</p>${VIEW_LISTENER}${annotateFrame()}${ZOOM_RELAY}`);
     /* Annotepage's hands (#453): one script, the page's own mark (the morph passes over it), nothing closed early. */
     assert.match(annotateFrame(), /^<script data-folio-own>/);
     assert.equal(annotateFrame().match(/<\/script/gi).length, 1);
@@ -355,4 +355,50 @@ test("files: a page's notes kept beside it by block id; they follow a block move
         assert.deepEqual(r.blocks.map((b) => b.notes?.[0]?.text ?? null), [null, 'à voir', 'neuf']);
         assert.match(JSON.parse(readFileSync(j(root, 'p.json'), 'utf8')).blocks[2].id, /^[0-9a-f]{10}$/);
     } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('files: a page shown gets the zoom relay at its end, its size counted, its box unchanged (18-12)', async (t) => {
+    const { page, PAGE_HEADERS, ZOOM_RELAY } = await import('../server/files.mjs');
+    const b = folder(t);
+    writeFileSync(join(b.root, 'deck.html'), '<!doctype html><html><body><p>slides</p></body></html>');
+    const file = await page(b.root, 'deck.html');
+    const got = await text(file.stream);
+    assert.ok(got.startsWith('<!doctype html><html><body><p>slides</p></body></html>'), 'the page first, as written: its doctype keeps it out of quirks mode');
+    assert.ok(got.endsWith(ZOOM_RELAY));
+    assert.equal(file.size, Buffer.byteLength(got), 'content-length is the page and the relay');
+    /* one script, closed once; it runs; it only posts to its parent, never fetches */
+    assert.match(ZOOM_RELAY, /^<script data-clavarium-zoom>[\s\S]*<\/script>$/);
+    assert.equal(ZOOM_RELAY.match(/<\/script/gi).length, 1);
+    const code = ZOOM_RELAY.replace(/^<script[^>]*>/, '').replace(/<\/script>$/, '');
+    assert.doesNotThrow(() => new Function(code));
+    assert.match(code, /parent===window/);
+    assert.doesNotMatch(code, /fetch|XMLHttpRequest|location|cookie|localStorage/);
+    /* the box it is shown in is unchanged: a sandbox without same-origin, no network */
+    const csp = PAGE_HEADERS['content-security-policy'];
+    assert.match(csp, /^sandbox allow-scripts;/);
+    assert.doesNotMatch(csp, /allow-same-origin/);
+    assert.match(csp, /default-src 'none'/);
+    assert.match(csp, /script-src 'unsafe-inline'/, 'the relay is inline, as the page\'s own scripts');
+});
+
+test("a file's particulars: size and dates at once, its three sums only when asked, never through a link", async (t) => {
+    const { root } = folder(t);
+    const { fileInfo } = await import('../server/files.mjs');
+    const plain = await fileInfo(root, 'q3.txt');
+    assert.equal(plain.name, 'q3.txt');
+    assert.equal(plain.size, 10);
+    assert.ok(!Number.isNaN(Date.parse(plain.modified)));
+    assert.ok(plain.created === null || !Number.isNaN(Date.parse(plain.created)));
+    assert.equal(plain.sums, undefined);
+    const summed = await fileInfo(root, 'q3.txt', { sums: true });
+    assert.equal(summed.sums.md5.length, 32);
+    assert.equal(summed.sums.sha1.length, 40);
+    const { createHash } = await import('node:crypto');
+    assert.equal(summed.sums.sha256, createHash('sha256').update('q3 is fine').digest('hex'));
+    await assert.rejects(() => fileInfo(root, 'link-to-secret'), /Not a file|leaves/);
+    await assert.rejects(() => fileInfo(root, 'out'), /Not a file/);
+    await assert.rejects(() => fileInfo(root, '../secret.txt'), /leaves/);
+    const routed = await changeRoute('GET', '/files/info', new URLSearchParams({ p: 'q3.txt', sums: '1' }), {}, () => root);
+    assert.equal(routed[0], 200);
+    assert.equal(routed[1].sums.md5, createHash('md5').update('q3 is fine').digest('hex'));
 });

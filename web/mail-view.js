@@ -12,7 +12,7 @@
  *
  * Pure: no DOM, no network. The page (app.js) draws it in a frame that runs nothing (sandbox without
  * scripts or same-origin); the server (files.mjs) uses the same code when remote pictures are asked for.
- * Loaded as a classic script (index.html, device.html): window.clavariumMail. */
+ * Loaded as a classic script (index.html): window.clavariumMail. */
 (function (root) {
     /* ---------- bytes and words ---------- */
     const latin = (bytes) => {

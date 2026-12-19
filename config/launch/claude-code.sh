@@ -15,6 +15,8 @@ case "$mode" in
     *) echo "launch: the first argument is full or ask" >&2; exit 64 ;;
 esac
 [ $# -gt 0 ] || { echo "launch: no command to run" >&2; exit 64; }
+# ITS OWN WORKING LOG (not the chat), tidied as the person chose (claude-code-tidy.sh), in the background: never holds its start.
+if [ -n "$CLAVARIUM_HISTORY_DELETE_DAYS" ] && [ -r "$(dirname "$0")/claude-code-tidy.sh" ]; then (sh "$(dirname "$0")/claude-code-tidy.sh" tidy >/dev/null 2>&1 &); fi
 here="$(dirname "$0")"
 if sh -n "$here/start-agent.sh" 2>/dev/null; then . "$here/start-agent.sh"; settings_guard .claude.json json; fi   # its safety nets; without them, it starts all the same
 tools_off() { for n in $(mcp_names); do claude mcp remove --scope user "$n" >/dev/null 2>&1; done; }
@@ -59,12 +61,14 @@ node "$(dirname "$0")/screen-watch.mjs" \
     'keys:Select login method:=Enter' \
     'link:https://(claude\.ai|claude\.com|console\.anthropic\.com)/\S*oauth\S*' \
     'code:Paste code here' \
-    'notice:(update|updated|installed)[^\n]{0,80}restart=Your tool was updated: when nothing runs, touch /work/.parley/restart-asked to take it up.' \
+    'notice:(update|updated|installed)[^\n]{0,80}restart=Your tool was updated: when nothing runs, run docket restart to take it up.' \
     </dev/null >/dev/null 2>&1 &
 mcp_warn || echo "launch: its tools could not be read: it starts without them" >&2
 # CLAVARIUM'S TOOLS ONLY (06-12, the default): its own question box, timers, cloud pages and connectors turned off,
 # as far as it allows (own-tools.mjs, the same for every AI); given back when the owner chose so.
 own=on; [ "${CLAVARIUM_OTHER_TOOLS:-}" = 1 ] && own=off; unset CLAVARIUM_OTHER_TOOLS
 node "$here/own-tools.mjs" claude-code "$own" || echo "launch: its own tools could not be turned off: the rule is said all the same" >&2
+# How it takes up its last session (start-agent.sh: the server says only resume or fresh).
+resume_words='--continue'
 command -v start_agent >/dev/null 2>&1 && start_agent "$@"
 exec "$@"

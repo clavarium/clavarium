@@ -19,6 +19,19 @@ import { createGzip, createGunzip } from 'node:zlib';
 export const HOME_LEFT_OUT = ['./.cache', './.npm', 'node_modules', './.local/share/Trash', './snap', './.clavarium-import.*'];
 export const homeExcludes = (skip = []) => [...HOME_LEFT_OUT, ...skip.map((a) => `./${a}`)];
 
+/* ITS HOME MIRRORED FOR THE BACKUPS (#609, 3.14): the whole home, as rsync takes it (`/x` only at the top, a bare name
+   anywhere), without what rebuilds itself: the list above, and the generic caches of the usual languages and tools --
+   nothing named after one tool here; a tool's own additions are its `state.skip`. A mirror, not an archive: only
+   what changed is read again by the backup. `whole`: the owner's setting "everything, caches too". */
+export const MIRROR_LEFT_OUT = ['/.cargo/registry', '/.rustup', '/go/pkg/mod', '.venv', '/.local/share/pnpm', '/.gradle/caches', '/.m2/repository', '/.ollama/models', '/.vscode-server'];
+export const MIRROR = 'home';
+export function mirrorExcludes(skip = [], { whole = false } = {}) {
+    const asRsync = (word) => (word.startsWith('./') ? word.slice(1) : word);
+    const always = ['/.clavarium-import.*'];
+    if (whole) return always;
+    return [...new Set([...HOME_LEFT_OUT.map(asRsync), ...MIRROR_LEFT_OUT, ...always, ...skip.map((a) => `/${a}`)])];
+}
+
 /* Where the parts wait in its work folder: never shown as its work, never carried in it. */
 export const CARRY = '.clavarium-carry';
 

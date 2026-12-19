@@ -2,7 +2,7 @@
  *
  * Only the VM manager and the privileged host commands are stand-ins (see
  * fake-clavarium-host.mjs): everything the product itself does
- * -- pages, API, WebSocket bridge, tmux sessions, files, pairing -- runs for
+ * -- pages, API, WebSocket bridge, tmux sessions, files -- runs for
  * real. A test here fails for the reasons a person would be let down.
  *
  * The browser comes from the `playwright` package, or from wherever
@@ -56,9 +56,9 @@ export const tmuxOf = (name) => `${process.env.FAKE_TMUX_PREFIX ?? 'e2e-'}clv-${
 /* Starts everything; `t.after` takes it all down, tmux servers included. */
 /* `tools`: other tools than the two plain shells (the pictures of the site are
    taken on this bench, with the names a reader knows). */
-export async function bench(t, { stopDelayMs = 60_000, launchSeconds = '1', microphone, mailReader, tools, answerFetcher, alertSend, serverRoomMs, historyEveryMs, tetherTargets, tetherConnectors, sshProbe, operators, members } = {}) {
+export async function bench(t, { stopDelayMs = 60_000, launchSeconds = '1', microphone, hears = () => 'said out loud', mailReader, tools, answerFetcher, alertSend, serverRoomMs, historyEveryMs, tetherTargets, tetherConnectors, sshProbe, operators, members, beforeWarm, welcome = false, dataFiles = {} } = {}) {
     const dir = mkdtempSync(join(tmpdir(), 'clv-e2e-'));
-    /* A speech-to-text engine that hears the same sentence whatever it is sent. */
+    /* A speech-to-text engine that hears the same sentence whatever it is sent (`hears(n)`: the n-th one's, if given). */
     /* `engineKeys`: the authorization each request carried (Settings' key reaches the engine, and only it). */
     /* `engineLanguages`: the language each request asked for (null: none, left to the engine). */
     const engineKeys = [];
@@ -68,7 +68,7 @@ export async function bench(t, { stopDelayMs = 60_000, launchSeconds = '1', micr
         const parts = []; request.on('data', (c) => parts.push(c));
         request.on('end', () => {
             engineLanguages.push(/name="language"\r\n\r\n([^\r]*)/.exec(Buffer.concat(parts).toString('latin1'))?.[1] ?? null);
-            response.end(JSON.stringify({ text: 'said out loud' }));
+            response.end(JSON.stringify({ text: hears(engineLanguages.length - 1) }));
         });
     });
     await new Promise((ready) => engine.listen(0, '127.0.0.1', ready));
@@ -88,9 +88,11 @@ export async function bench(t, { stopDelayMs = 60_000, launchSeconds = '1', micr
     const gitSsh = installFakeSsh(sshRoot);
     process.env.FAKE_VM_LAUNCH_SECONDS = launchSeconds;
     /* The first start's welcome (features.mjs) already passed: these tests begin where a person who
-       skipped it does. */
+       skipped it does (`welcome`: a fresh install, its welcome shown). */
     mkdirSync(join(dir, 'data'), { recursive: true });
-    writeFileSync(join(dir, 'data', 'features.json'), JSON.stringify({ welcomeDone: true }));
+    if (!welcome) writeFileSync(join(dir, 'data', 'features.json'), JSON.stringify({ welcomeDone: true }));
+    /* `dataFiles`: files of the server's data there before it starts ({ 'backups.json': value }). */
+    for (const [file, value] of Object.entries(dataFiles)) writeFileSync(join(dir, 'data', file), JSON.stringify(value));
     /* `tetherTargets`: Tether targets there from the start (a mailbox that leads nowhere: what is checked is the
        request and its decision, never a send). Tether's own store, as it writes it. */
     if (tetherTargets) {
@@ -103,6 +105,8 @@ export async function bench(t, { stopDelayMs = 60_000, launchSeconds = '1', micr
     if (members) writeFileSync(join(dir, 'data', 'people.json'), JSON.stringify({ admins: operators.filter((o) => !members.includes(o)), members }));
     const server = await startHome({
         ...(operators ? { operators } : {}),
+        /* Held while the terminal opens before a line of the server is typed (e2e/wake-typing.e2e.mjs, #644). */
+        ...(beforeWarm ? { beforeWarm } : {}),
         port: 0, dataDir: join(dir, 'data'), tools: tools ? readTools(JSON.stringify(tools)) : TOOLS, stopDelayMs, mailReader, gitLocalRemotes: true, gitSsh,
         /* A test machine may have little free disk: no reserve beyond the cap. */
         gitReserveBytes: 0,
@@ -127,6 +131,8 @@ export async function bench(t, { stopDelayMs = 60_000, launchSeconds = '1', micr
         host: [process.execPath, join(HERE, 'fake-clavarium-host.mjs')],
         /* What the updater would write: an installation only once a test writes update.conf (updates.e2e.mjs). */
         updateState: join(dir, 'update', 'state.json'), updateConf: join(dir, 'update', 'update.conf'),
+        /* What the backups would write (deploy/backups.mjs): written by the stand-in host's backup verbs. */
+        backupStatus: join(dir, 'backup', 'status.json'),
     });
     const origin = `http://127.0.0.1:${server.address().port}`;
     /* `microphone`: a WAV file the browser will hear as its microphone. */
@@ -162,7 +168,8 @@ export async function bench(t, { stopDelayMs = 60_000, launchSeconds = '1', micr
             const end = Date.now() + ms;
             for (;;) { if (await check()) return; if (Date.now() > end) throw new Error(`never happened: ${what}`); await wait(100); }
         };
-        const state = () => page.locator('#state').innerText();
+        /* Its state's word, in English whatever the screen's language (data-word). */
+        const state = () => page.locator('#state').evaluate((e) => e.dataset.word ?? e.textContent);
         const sees = (text, ms) => until(`the terminal shows ${JSON.stringify(text)}`, async () => (await screen()).includes(text), ms);
         /* Waits until a command has PRINTED `line` as its last line and the
            prompt is back under it. `sees` is not enough before measuring where
@@ -215,6 +222,13 @@ export async function bench(t, { stopDelayMs = 60_000, launchSeconds = '1', micr
             });
             if (folding) await until('the list is open again', async () => page.evaluate(() => { const app = document.getElementById('app'); return app.dataset.list === 'open' && !app.classList.contains('sliding'); }));
         }
+        /* ONE CONVERSATION OPENS AT START (16-12, 0.3.2-next.107): a person who can reach exactly one lands in it, on
+           the bare address; its list is one Back away. A test that starts from the list goes Back to it, as they do. */
+        async function fromTheOne() {
+            await until('in its one conversation, opened at start', async () => page.evaluate(() => document.getElementById('app')?.dataset.view === 'room' && new URLSearchParams(location.search).has('c')), 20_000);
+            await page.goBack();
+            await until('Back, the list', async () => page.evaluate(() => document.getElementById('app')?.dataset.view === 'list' && !new URLSearchParams(location.search).has('c')));
+        }
         /* A place of the menu at the bottom left ('settings', 'assets', 'access'), the list opened first if it was folded. */
         async function nav(which) { await unfold(); await page.locator(`#nav-${which}`).click(); }
         /* Waits until the terminal in the machine has the page's size. A screen
@@ -239,19 +253,6 @@ export async function bench(t, { stopDelayMs = 60_000, launchSeconds = '1', micr
             }
             await page.locator('#nav-access').click();
             await until('Access is shown', async () => (await page.locator('#access').isVisible()) && (await page.locator('#access-board').isVisible()));
-        }
-        /* A device's own card: touched among the people of Access (#506), its detail the same card as everywhere. */
-        async function openDevice(label) {
-            await openAccess('map');
-            const phone = (page.viewportSize()?.width ?? 1000) <= 600;
-            if (phone) await page.locator('#ab-tabs [data-col="people"]').click();
-            const row = page.locator('#access-board .ab-row[data-id^="pairing:"]', { hasText: label }).first();
-            await until(`${label} is among the people`, async () => (await row.count()) === 1);
-            /* Already shown (Access opened on it): a second tap would put it away. */
-            const shown = async () => (await page.locator('#ab-detail').isVisible()) && (await page.locator('#ab-detail .device-panel', { hasText: label }).count()) === 1;
-            if (!(await shown())) await row.click();
-            await until(`the card of ${label}`, shown);
-            return page.locator('#ab-detail .device-panel');
         }
         /* In the server's Assets: the one "+ New", its kind, then its form. */
         async function addAsset(kind) {
@@ -346,7 +347,7 @@ export async function bench(t, { stopDelayMs = 60_000, launchSeconds = '1', micr
         async function menu() { if (await page.locator('#menu').isVisible() && (await page.locator('header').getAttribute('data-menu')) !== 'open') await page.locator('#menu').click(); }
         /* On a phone: the keys behind "More". */
         async function more() { if ((await page.locator('#keys').getAttribute('data-more')) !== 'true') await page.locator('#keys-more').click(); }
-        return { page, context, errors, screen, until, state, sees, printed, type, api, create, unfold, nav, fullSize, openAccess, openDevice, addAsset, openAsset, leaveAssets, newFolder, files, access, review, chapter, menu, more };
+        return { page, context, errors, screen, until, state, sees, printed, type, api, create, unfold, fromTheOne, nav, fullSize, openAccess, addAsset, openAsset, leaveAssets, newFolder, files, access, review, chapter, menu, more };
     }
     return { origin, dir, person, browser, sshRoot, engineKeys, engineLanguages, engineUrl: `http://127.0.0.1:${engine.address().port}/v1/audio/transcriptions` };
 }

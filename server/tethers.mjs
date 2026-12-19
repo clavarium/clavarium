@@ -25,6 +25,7 @@ import { keeper } from 'clavarium-tether/host';
 import { mailRef, oneLine } from 'clavarium-tether/verbs';
 import { JsonFile } from './store.mjs';
 import { demandeView } from './demandes.mjs';
+import { SETTINGS } from './proposals.mjs';
 
 export const FOLDER = '.tether';
 /* The keeper takes what the agents asked, this often. */
@@ -35,7 +36,10 @@ export const USB_DEVICE = 'usb-device';
    "free" -- each reaches only its own conversation's requests (the conversation is who asks, never the call). Not an
    access worth listing or copying: offered with every conversation, as a voice box is. */
 export const REQUESTS = 'annotepage';
-export const offeredWith = (t) => t.kind === 'device' || t.kind === 'voicebox' || t.connector === REQUESTS;
+/* ITS SETTINGS (#618, proposals.mjs): one target, given to every conversation at "watch" -- it acts on nothing; its AI
+   only PROPOSES a change there (Tether's propose, always asked of a person), applied once a person said yes. */
+export { SETTINGS };
+export const offeredWith = (t) => t.kind === 'device' || t.kind === 'voicebox' || t.connector === REQUESTS || t.connector === SETTINGS;
 /* Accepted calls whose result is awaited, at most (an act that never ends is forgotten after these). */
 const ACTING_MAX = 200;
 /* Notices already said (their ids), at most: each said once, across restarts. */
@@ -109,8 +113,19 @@ export function noticeRe(kind, targetId, messageId, text) {
     return { ref, label: subject || { k: 'req-a-message', t: 'a message' }, lead: { k: 'line-re-sent', t: 'the mail sent' } };
 }
 
+/* THE MAIL SENT (14-12, the owner: "the button to the sent email" on the line that says it was sent): Tether journals
+   the reference of a mail it sent (`ref`, mail:TARGET/ID, 0.1.5 on); the line carries it as a chip (Parley's `re`)
+   that opens it in the mail viewer, and the request's id (`brief`), so the page puts the same chip on its card's
+   decided line (app.js machineLines, Parley's `state.re`) -- the one the simple view shows. A draft or a send for later gives none: nothing to open yet. */
+const SENDS = new Set(['mail.send', 'mail.reply', 'mail.forward']);
+export function sentRe(verb, ref) {
+    const r = typeof ref === 'string' ? ref.trim() : '';
+    if (!SENDS.has(verb) || !r.startsWith('mail:') || r.length > 2000 || /\s/.test(r)) return null;
+    return { ref: r, label: { k: 'line-open-mail', t: 'Open the mail' } };
+}
+
 export class Tethers {
-    #keeper; #resources; #conversations; #secrets; #dockets; #timers = []; #changes = 0; #seen = new Map(); #offered; #noticed; #ended = new Map(); #granted = new Map(); #acting = []; #resumed = false;
+    #keeper; #resources; #conversations; #secrets; #dockets; #timers = []; #changes = 0; #seen = new Map(); #noticed; #ended = new Map(); #granted = new Map(); #acting = []; #resumed = false;
     /* Set by the server (main.mjs): whether a conversation is asleep or stopped -- its autonomy ends then. */
     quiet = () => false;
     /* Set by the server once the thread is ready (main.mjs): (name, event) => talk.event(...).
@@ -119,6 +134,8 @@ export class Tethers {
     /* Set by the server too (main.mjs): the rooms (rooms.mjs) -- a call held for an AI at work for a room is said in
        that room as well (held: the rooms it went to), and closed there (closed) when it is decided. */
     rooms = null;
+    /* Set by the server too (main.mjs): a conversation's name as shown (its title), for the request card. */
+    titleOf = (name) => name;
 
     /* `resources`: Resources (workFolder). `conversations()`: the names of the conversations.
        `secrets`: the vault, read by name for a connector only (reveal). `dockets`: { on(name), post(name,
@@ -133,7 +150,6 @@ export class Tethers {
     constructor({ dataDir, resources, conversations, secrets, connectors, browsers = null, dockets = null, now = () => Date.now(), make = keeper }) {
         if (browsers) { connectors = { ...(connectors ?? {}), browser: browsers.connector }; this.browsers = browsers; }
         this.#resources = resources; this.#conversations = conversations; this.#secrets = secrets; this.#dockets = dockets;
-        this.#offered = new JsonFile(`${dataDir}/tether-offered.json`, []);
         this.#noticed = new JsonFile(`${dataDir}/tether-notices-seen.json`, []);
         this.#keeper = make(`${dataDir}/tether`, { sides: () => this.#sides(), secrets: (name, opts) => this.#reveal(name, opts), notify: (n) => this.#notified(n), now, ...(connectors ? { connectors } : {}) });
         /* Every change a page shows -- a new approval waiting, one decided, the targets,
@@ -178,11 +194,14 @@ export class Tethers {
             const text = [what, r.target?.title ? `(${r.target.title})` : '', r.why ? `-- ${r.why}` : ''].filter(Boolean).join(' ');
             /* `request`: the card Parley draws (demandes.mjs); the text and its buttons stay for an older screen. */
             let request;
-            try { request = demandeView(r); } catch { request = undefined; }
+            /* Its own chat: whoever reads it sees that conversation, so the card names it. */
+            try { request = demandeView(r, { conv: String(this.titleOf(name) ?? name) }); } catch { request = undefined; }
             const event = { kind: 'tether-demande', text: text || (r.verb ?? 'A Tether call'), topic: TOPIC_REQUEST, tone: 'warn', actions: [`allow:${r.id}`, `deny:${r.id}`], ...(request ? { request } : {}) };
             try { this.announce(name, event); } catch { /* its chat is off */ }
-            /* At work for a room (a message of it not yet answered): the same card there, decided there as here. */
-            try { const ids = this.rooms?.held(name, event); if (Array.isArray(ids) && ids.length) this.#seen.get(r.id).rooms = ids; } catch { /* its rooms' */ }
+            /* At work for a room (a message of it not yet answered): the same card there, decided there as here -- without
+               the conversation's name: a room's people may not see that conversation. */
+            const inRoom = request ? { ...event, request: (({ conv, ...rest }) => rest)(request) } : event;
+            try { const ids = this.rooms?.held(name, inRoom); if (Array.isArray(ids) && ids.length) this.#seen.get(r.id).rooms = ids; } catch { /* its rooms' */ }
         }
         /* An approved call only the owner's browser can do (a device to flash): said once, with where to do it. */
         let jobs = [];
@@ -229,7 +248,8 @@ export class Tethers {
         const [call] = this.#acting.splice(i, 1);
         const failed = l.ok === false;
         const text = resultLine(call.verb, failed ? (l.error ?? '') : undefined);
-        try { this.announce(call.name, { kind: 'tether-done', text, topic: TOPIC_REQUEST, ...(failed ? { tone: 'bad', level: 'needs-you' } : {}) }); } catch { /* its chat is off */ }
+        const re = failed ? null : sentRe(call.verb, l.ref);
+        try { this.announce(call.name, { kind: 'tether-done', text, topic: TOPIC_REQUEST, ...(failed ? { tone: 'bad', level: 'needs-you' } : {}), ...(re ? { re, brief: call.id } : {}) }); } catch { /* its chat is off */ }
     }
 
     /* A NOTICE (Tether calls `notify`): said once in the thread of the conversation whose agent did it,
@@ -283,16 +303,8 @@ export class Tethers {
         return value;
     }
 
-    /* The USB device is offered to every conversation once, at "propose": each flash still asks the
-       owner. Offered once only (the target remembers it): taken back by the owner, it stays taken back. */
-    #offerDevice(agent) {
-        try {
-            const offered = this.#offered.get();
-            if (offered.includes(agent) || !this.#keeper.store.target(USB_DEVICE)) return;
-            if (!this.#keeper.store.target(USB_DEVICE).grants?.[agent]) this.#keeper.store.grant(USB_DEVICE, agent, 'propose');
-            this.#offered.set([...offered, agent]);
-        } catch { /* a Tether without devices */ }
-    }
+    /* The USB device is NOT offered to every conversation any more (19-12, the owner's word): a person gives it to
+       the one that flashes a voice box, as any asset (Assets); grants given before stay, until taken back. */
 
     /* Requests to the AI: the target made once at the server's start (main.mjs), then given to each conversation. */
     #requests = false;
@@ -307,6 +319,17 @@ export class Tethers {
         catch (error) { console.error(`requests to the AI not offered: ${error.message}`); return Promise.resolve(); }
         /* its tools listed at each start (test-c 06-12: never listed, an AI saw none): the keeper lists only on a change */
         return Promise.resolve(this.#keeper.refresh?.(REQUESTS)).catch((error) => console.error(`requests to the AI not listed: ${error.message}`));
+    }
+    /* Its settings (#618): the target made once (offerSettings, main.mjs), given to each conversation at "watch" -- and
+       put back there at each look: nobody raises it (a proposal is asked whatever the level; nothing else goes there). */
+    #settings = false;
+    offerSettings() {
+        try { this.#keeper.store.putTarget({ id: SETTINGS, title: 'Your settings (propose a change)', kind: 'device', connector: SETTINGS, config: {} }); this.#settings = true; }
+        catch (error) { console.error(`its settings not offered: ${error.message}`); }
+    }
+    #offerSettings(agent) {
+        if (!this.#settings) return;
+        try { const g = this.#keeper.store.target(SETTINGS)?.grants?.[agent]; if (g?.level !== 'watch' || g.rules?.length) this.#keeper.store.grant(SETTINGS, agent, 'watch'); } catch { /* offered again at the next look */ }
     }
     #offerRequests(agent) {
         if (!this.#requests) return;
@@ -323,8 +346,8 @@ export class Tethers {
             if (info === undefined) { try { mkdirSync(dir); } catch { continue; } }
             else if (!info.isDirectory() || info.isSymbolicLink()) continue;
             out.push({ dir, who: { id: `${AGENT}${name}`, kind: 'agent', name } });
-            this.#offerDevice(`${AGENT}${name}`);
             this.#offerRequests(`${AGENT}${name}`);
+            this.#offerSettings(`${AGENT}${name}`);
         }
         return out;
     }
@@ -367,11 +390,14 @@ export class Tethers {
         const t = oneLine(target, 100); const a = oneLine(agent, 100);
         if (t !== String(target ?? '') || a !== String(agent ?? '')) return 'Not a target or an agent as this server names them.';
         if (!a.startsWith(AGENT)) return 'An access is given here to a conversation.';
+        if (t === SETTINGS) return 'Its settings are not an access: its AI only proposes there, and a person says yes or no each time.';
         return '';
     }
     act(op, args, identity = '') {
         const who = { id: `person:${identity || 'owner'}`, kind: 'person', name: identity || 'Owner' };
         if (op === 'level') { const why = this.#refused(args?.target, args?.agent, args?.level); if (why) return { ok: false, text: why }; }
+        /* Its settings take no rule and no level (#618): a proposal is always one person's yes. */
+        if (['allow', 'unallow', 'level', 'remove-target'].includes(op) && String(args?.target ?? '') === SETTINGS) return { ok: false, text: 'Its settings are not an access: its AI only proposes there, and a person says yes or no each time.' };
         /* the time picked on an autonomy's card, for the line that closes it */
         if (op === 'decide' && Number.isInteger(args?.args?.minutes)) { this.#granted.set(String(args.id ?? ''), args.args.minutes); if (this.#granted.size > 50) this.#granted.delete(this.#granted.keys().next().value); }
         return this.#keeper.act(String(op ?? ''), args && typeof args === 'object' ? args : {}, who);
@@ -396,7 +422,13 @@ export class Tethers {
     /* A call waiting for a person, by its id (#510: who may decide it is asked of the one gate): { agent, target, verb } or null. */
     /* An autonomy running, by its id (#515): { id, agent, lines } or null. */
     lease(id) { const l = (this.#keeper.leases?.() ?? []).find((x) => x.id === id); return l ? { id: l.id, agent: l.agent, lines: l.lines } : null; }
-        waiting(id) { const q = (this.#keeper.approvals?.() ?? []).find((x) => x.id === id); return q ? { id: q.id, agent: q.agent, target: q.target, verb: q.verb } : null; }
+        waiting(id) { const q = (this.#keeper.approvals?.() ?? []).find((x) => x.id === id); return q ? { id: q.id, agent: q.agent, target: q.target, verb: q.verb, ...(q.verb === 'propose' ? { card: q.card, why: q.why } : {}) } : null; }
+
+    /* A setting proposed in a conversation's name (#618, proposals.mjs: its work folder almost full): Tether's propose, as
+       its AI would make it -- the same card, the same decision. Resolves once decided (or refused at once). */
+    /* Its proposals waiting for a person (#618): their cards, for one waiting a setting at most. */
+    proposalsWaiting(name) { return (this.#keeper.approvals?.() ?? []).filter((q) => q.verb === 'propose' && q.agent?.id === `${AGENT}${name}`).map((q) => q.card); }
+    proposeAs(name, args) { return this.#keeper.act('propose', args, { id: `${AGENT}${name}`, kind: 'agent', name }); }
 
     /* The store behind it, for the Assets page to create/give/remove targets. */
     store() { return this.#keeper.store; }
@@ -413,11 +445,12 @@ export class Tethers {
     }
 
     /* A COPY of a conversation (#221) is given what its original was given: each target at the same level, with
-       the same allow rules. Not a device or a voice box: those are offered with the original itself. */
+       the same allow rules. Not a voice box or what every conversation is offered: those come with it. The USB
+       device, given on purpose now (19-12), is carried like an access. */
     copyGrants(from, to) {
         const store = this.#keeper.store;
         for (const t of store.targets()) {
-            if (offeredWith(t)) continue;
+            if (offeredWith(t) && t.id !== USB_DEVICE) continue;
             const g = t.grants?.[`${AGENT}${from}`];
             if (!g?.level) continue;
             if (this.#refused(t.id, `${AGENT}${to}`, g.level)) continue;

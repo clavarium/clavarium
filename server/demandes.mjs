@@ -12,6 +12,8 @@
  * the owner's domain (not a draft), any delete, a change or delete of an event others are invited
  * to, a command run on a machine. The accept waits HOLD_S seconds with Undo before it is sent to
  * Tether (the page holds it; Tether has no undo once decided). */
+import { isPublicMailDomain } from './mailproviders.mjs';
+import { proposalView } from './proposals.mjs';
 export const HOLD_S = 5;
 const KINDS = new Set(['mail', 'calendar', 'contacts', 'files', 'terminal', 'browser', 'screen', 'device']);
 
@@ -125,12 +127,22 @@ function leaseView(q, c) {
     };
 }
 
-export function demandeView(q) {
+/* `conv` (16-12, Parley 0.17.122: « L'IA de « {conv} » demande votre autorisation »): the asking conversation's name
+   as shown -- given only by a caller that knows the person sees that conversation; else none. */
+export function demandeView(q, { conv = '' } = {}) {
     if (q?.card?.kind === 'lease') return leaseView(q, q.card);
+    /* A setting its AI proposes (#618, proposals.mjs): before -> after, Apply / Refuse, « Change... »; never « Always ». */
+    if (q?.card?.kind === 'propose') return proposalView(q, { conv });
     const c = q?.card ?? {}; const about = c.about ?? {};
     const kind = KINDS.has(c.kind) ? c.kind : 'other';
-    const own = String(c.self ?? '').split('@')[1] ?? '';
+    /* Its own domain, to tell who is outside it -- none at a public provider (mailproviders.mjs): no « externe », no
+       "outside your domain" shown there. But what leaves leaves: for what keeps one safe (irreversible), every
+       recipient of such a sender counts as outside (`leaving`). */
+    const selfDomain = String(c.self ?? '').split('@')[1] ?? '';
+    const publicSender = isPublicMailDomain(selfDomain);
+    const own = publicSender ? '' : selfDomain;
     const outside = (list) => (own ? (list ?? []).filter((x) => !String(x).toLowerCase().endsWith(`@${own}`)) : []);
+    const leaving = (list) => (publicSender ? (list ?? []).filter(Boolean) : outside(list));
     const chips = (list, ext = []) => (list ?? []).map((x) => ({ text: String(x), ...(ext.includes(x) ? { ext: true } : {}) }));
     const fact = (key, value) => [w(`req-fact-${key}`), value];
     const where = q?.target?.title ?? '';
@@ -156,7 +168,7 @@ export function demandeView(q) {
         else if (c.action === 'flag') { v.title = w('req-mail-flag', { subject: aboutSubject, flag: String(c.flag ?? '') }); v.yes = 'mark'; }
         else if (c.action === 'delete') { v.title = w('req-mail-delete', { subject: aboutSubject }); v.yes = 'delete'; v.irreversible = true; }
         else v.title = raw(c.action ?? 'mail');
-        if (sending && !c.draft && ext.length) v.irreversible = true;
+        if (sending && !c.draft && leaving(recipients).length) v.irreversible = true;
         if (about.from && c.action !== 'reply') v.facts.push(fact('from', String(about.from)));
         if (about.date && !sending) v.facts.push(fact('date', when(about.date)));
         /* A reply goes to the original's sender (and, to all, to its other recipients): said with their addresses even
@@ -170,7 +182,8 @@ export function demandeView(q) {
             const mark = (list) => list.map((x) => ({ text: x, ...(away.has(addr(x)) ? { ext: true } : {}) }));
             v.facts.push(fact('to', mark(back)));
             if (others.length) v.facts.push(fact('cc', mark(others)));
-            if (away.size && !c.draft) { if (!v.risk.includes(w('req-risk-outside'))) v.risk.push(w('req-risk-outside')); v.irreversible = true; }
+            if (away.size && !c.draft && !v.risk.includes(w('req-risk-outside'))) v.risk.push(w('req-risk-outside'));
+            if (leaving([...back, ...others].map(addr)).length && !c.draft) v.irreversible = true;
         }
         /* A reply carries the original quoted under it, as mail programs do (Tether's quoteReply): said in one line (06-11). */
         if (c.action === 'reply') v.facts.push(fact('quoted', w('req-quoted-original')));
@@ -193,19 +206,27 @@ export function demandeView(q) {
         const was = c.action === 'create' ? null : about;
         const ev = c.action === 'create' ? c : { ...about, ...Object.fromEntries(Object.entries(c).filter(([k]) => ['title', 'start', 'end', 'where'].includes(k))) };
         const name = quoted(was?.title || c.title, 'req-an-event');
+        const at = (x) => { const t = Date.parse(String(x ?? '')); return Number.isFinite(t) ? t : String(x ?? ''); };
+        const moved = c.action === 'update' && ((c.start !== undefined && at(c.start) !== at(about.start)) || (c.end !== undefined && at(c.end) !== at(about.end)));
         const guests = c.action === 'create' || c.action === 'update' ? (c.with?.length ? c.with : (about.attendees ?? [])) : (about.attendees ?? []);
         const ext = outside(c.with ?? []);
         if (c.action === 'respond') v.title = w(`req-cal-respond${about.start ? '-when' : ''}`, { answer: w(`req-yes-${answer || 'answer'}`), name: quoted(about.title, 'req-an-invitation'), ...(about.start ? { when: when(about.start, about.end) } : {}) });
         else if (c.action === 'create') v.title = w(`req-cal-create${c.start ? '-when' : ''}`, { name: c.title ? quoted(c.title) : w('req-new-event'), ...(c.start ? { when: when(c.start, c.end) } : {}) });
         else if (c.action === 'delete') v.title = w(`req-cal-delete${about.start ? '-when' : ''}`, { name, ...(about.start ? { when: when(about.start, about.end) } : {}) });
-        else if (c.action === 'update') v.title = (c.start && c.start !== about.start) ? w('req-cal-move', { name, when: when(c.start, c.end ?? about.end) }) : w('req-cal-change', { name });
+        /* 16-12, the owner: a renamed event was said « Déplacer »: moved only when its time really changes (the same
+           time written another way is no move), its before -> after then the times; a rename shows the names. */
+        else if (c.action === 'update') v.title = moved ? w('req-cal-move', { name, when: when(c.start, c.end ?? about.end) }) : w('req-cal-change', { name });
         else if (c.action === 'attach') v.title = w('req-cal-attach', { files: filesLine(c.files), name });
         else v.title = raw(c.action ?? 'calendar');
         /* Before -> after: what changes of a change, and the event itself otherwise. */
-        if (c.action === 'update' && was?.start) {
+        if (c.action === 'update' && was?.start && moved) {
             v.before = [when(was.start, was.end), was.where].filter(Boolean);
             v.after = [when(ev.start, ev.end), ev.where].filter(Boolean);
             sub.push(w('req-was', { when: when(was.start, was.end) }));
+        } else if (c.action === 'update' && was?.start) {
+            const changed = ['title', 'where'].filter((k) => c[k] !== undefined && String(c[k]) !== String(was[k] ?? ''));
+            if (changed.length) { v.before = changed.map((k) => String(was[k] ?? '')).filter(Boolean); v.after = changed.map((k) => String(c[k])); }
+            sub.push(when(was.start, was.end));
         } else if (ev.start) { if (c.action !== 'respond' && c.action !== 'delete' && c.action !== 'create') sub.push(when(ev.start, ev.end)); if (ev.where) v.facts.push(fact('where', String(ev.where))); }
         if (guests.length && ['update', 'delete'].includes(c.action)) { sub.push(count(guests.length, 'req-guests-told')); v.irreversible = true; }
         if (about.clashes?.length) v.risk.push(w('req-risk-clash', { what: { list: about.clashes.map(String) } }));
@@ -215,7 +236,7 @@ export function demandeView(q) {
         if (c.online === 'teams' || (c.action === 'create' && (c.with ?? []).length && !c.online)) v.facts.push(fact('online', w('req-teams')));
         if (where) sub.unshift(where);
         if (c.notes) v.quote = String(c.notes);
-        v.yes = c.action === 'respond' ? (answer || 'answer') : c.action === 'create' ? ((c.with ?? []).length ? 'create-invite' : 'create') : c.action === 'delete' ? 'delete' : c.action === 'update' ? (v.before ? 'move' : 'change') : 'accept';
+        v.yes = c.action === 'respond' ? (answer || 'answer') : c.action === 'create' ? ((c.with ?? []).length ? 'create-invite' : 'create') : c.action === 'delete' ? 'delete' : c.action === 'update' ? (moved ? 'move' : 'change') : 'accept';
         if (c.action === 'delete') v.irreversible = true;
     } else if (c.kind === 'contacts') {
         const who = (x) => (x ? String(x) : w('req-a-contact'));
@@ -264,5 +285,6 @@ export function demandeView(q) {
         /* "Always allow ...": behind "⋯", as before. */
         ...(q?.rule ? { others: [{ id: `always:${id}`, label: q.rule.value ? w('req-always', { what: String(q.rule.value) }) : w('req-always-this') }] } : {}),
         hold: HOLD_S,
+        ...(typeof conv === 'string' && conv.trim() ? { conv: conv.trim() } : {}),
     };
 }

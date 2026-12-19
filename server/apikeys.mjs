@@ -63,8 +63,8 @@
  *   Its chat must be on (a docket is there only then).
  *
  * THE SECRET IS SHOWN ONCE. It is made here (32 random bytes, "clv_" before
- * them), given back by `create` and never again: only its sha256 is kept, as
- * a pairing's session is (devices.mjs). A 256-bit random secret needs no salt
+ * them), given back by `create` and never again: only its sha256 is kept.
+ * A 256-bit random secret needs no salt
  * nor slow hash: nobody guesses it, and a copy of the store opens nothing.
  * Compared in constant time, with every key looked at.
  *
@@ -126,6 +126,7 @@
  *   POST /api/ext/v1/binders/<list>/records/<id>         (write) {title?, description?, fields?, due?}
  *   POST /api/ext/v1/binders/<list>/records/<id>/move    (write) {state}: never past a gate a person did not tick
  *   POST /api/ext/v1/binders/<list>/records/<id>/notes   (write) {text}
+ *   POST /api/ext/v1/binders/<list>/records/<id>/attachments   (write) {kind: mail|event|file|link, ref, title?}: what it stands on
  *   POST /api/ext/v1/binders/<list>/records/<id>/archive|restore  (write)
  *   POST /api/ext/mcp                   the same as MCP tools (clavarium_status, clavarium_jobs, clavarium_job_log, clavarium_conversations,
  *                                       clavarium_read, clavarium_say, clavarium_rooms, clavarium_room_read,
@@ -134,7 +135,7 @@
  *                                       clavarium_room_change, clavarium_room_remove, clavarium_reminders, clavarium_remind,
  *                                       clavarium_reminder_cancel, clavarium_binders, clavarium_binder_records,
  *                                       clavarium_binder_record, clavarium_binder_add, clavarium_binder_edit,
- *                                       clavarium_binder_move, clavarium_binder_note, clavarium_binder_archive), JSON-RPC over HTTP
+ *                                       clavarium_binder_move, clavarium_binder_note, clavarium_binder_attach, clavarium_binder_archive), JSON-RPC over HTTP
  *                                       (Streamable HTTP, stateless, JSON answers; also at /api/ext/v1/mcp). A tool
  *                                       that needs a scope (status, jobs, create rooms) is listed only to a key given it.
  *   A conversation, room, box or list not given, or not there, is the same 403: a key learns nothing of what it was not given.
@@ -152,6 +153,8 @@ import { binderTargets, gate } from './access.mjs';
 import { isConversationName } from './names.mjs';
 import { masked, lookOf } from './rooms.mjs';
 import { PROFILE_MAX_S } from './profile.mjs';
+import { SOURCE_RULE, TIME_RULE } from 'clavarium-binder/server';
+import { addNudges, isMatrix, matrixMissing } from 'clavarium-binder/host';
 
 export const KEY_PREFIX = 'clv_';
 export const DEFAULT_DAYS = 90;
@@ -510,7 +513,9 @@ export async function statusOf({ conversations, talk, health, answerer, capacity
     try { const u = updates?.about(); if (u?.installed) update = { channel: u.channel ?? null, available: u.available ?? null }; } catch { /* not said */ }
     return {
         at: new Date().toISOString(),
-        server: { known: Boolean(brief?.known), memory: part(brief?.memory), disk: part(brief?.disk), cpu: { usedPercent: cpu, cores: room?.cpu?.cores ?? null } },
+        server: { known: Boolean(brief?.known), memory: part(brief?.memory), disk: part(brief?.disk), cpu: { usedPercent: cpu, cores: room?.cpu?.cores ?? null },
+            /* 17-12: whether it swaps; the rest of its memory's pressure is Diagnostics' (clavarium_load). */
+            swap: room?.swap ? { totalMb: room.swap.totalMb, freeMb: room.swap.freeMb } : null },
         conversations: list,
         counts: Object.fromEntries(['awake', 'working', 'needs-you', 'asleep'].map((s) => [s, list.filter((c) => c.state === s).length])),
         versions: { clavarium: platform?.version ?? null, ...components, ...(update ? { update } : {}) },
@@ -570,7 +575,7 @@ const CONVERSATION_ARG = { type: 'string', description: 'The conversation\'s id,
 export const STATUS_TOOL = {
     name: 'clavarium_status',
     title: 'Clavarium status',
-    description: 'Read-only state of this Clavarium: server memory, disk and CPU; each conversation with its name and state (asleep, awake, working, needs-you); versions. No conversation content.',
+    description: 'Read-only state of this Clavarium: server memory, swap, disk and CPU; each conversation with its name and state (asleep, awake, working, needs-you); versions. No conversation content.',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
 };
@@ -592,7 +597,7 @@ export const JOB_LOG_TOOL = {
 export const LOAD_TOOL = {
     name: 'clavarium_load',
     title: 'Load of this Clavarium',
-    description: 'Read-only: what this server asked of the host, by 5-minute window (each kind of command, how many, the time), its own event loop delay (p50/p99/max ms) and processor time. The newest window first.',
+    description: 'Read-only: what this server asked of the host, by 5-minute window (each kind of command, how many, the time), its own event loop delay (p50/p99/max ms) and processor time, the newest window first; and its memory now (memory): available, swap (size, free, KB a second in and out since the look before), memory pressure (PSI some/full avg10 and avg60, %), and each machine\'s process here (resident and swapped MB, its conversation).',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
 };
@@ -724,22 +729,51 @@ export const BINDER_RECORDS_TOOL = tool('clavarium_binder_records', 'Records of 
     { binder: BINDER_ARG, state: { type: 'string' }, archived: { type: 'boolean' } }, ['binder'], false);
 export const BINDER_RECORD_TOOL = tool('clavarium_binder_record', 'Read a record',
     'One record of a binder list, with its description and its notes.', { binder: BINDER_ARG, record: RECORD_ARG }, ['binder', 'record'], false);
+/* Its sources (16-12, Binder 0.1.71-next.3): attached at once, as Binder's own add --attach / attach: []. */
+const ATTACH_ARG = { type: 'array', maxItems: 20, description: 'What the card comes from, attached at once: "REF" or "REF | title" (a mail\'s ref as Tether gives it, mail:TARGET/MESSAGE-ID; event:ID; a file path; a link), or {kind, ref, title}.',
+    items: { anyOf: [{ type: 'string', minLength: 1, maxLength: 600 }, { type: 'object', properties: { kind: { type: 'string' }, ref: { type: 'string' }, title: { type: 'string' } }, required: ['ref'] }] } };
+/* What a key is told after an add (#601, 19-12): Binder's nudges, but what a matrix card lacks said with the tools
+   a key has -- Binder's MCP wording names an owner on edit, a show and a people tool, none of them a key's: who
+   carries a card is a person's choice, never given to a key. Binder's other lines (no dates, no source) name the
+   edit and attach tools, which a key has; a test checks every tool, argument and field named is one of the key's. */
+export function keyNudges(d, who) {
+    const { list: l, record: r } = d;
+    const own = matrixMissing(l, r, 'mcp');
+    const rest = addNudges(d, who, 'mcp').filter((x) => x !== own);
+    if (!own) return rest;
+    const lack = r.course ? [] : ['urgence', 'importance'].filter((f) => r.fields?.[f] === undefined && !(f === 'urgence' && r.urgencyFrom && r.due));
+    return [...(isMatrix(l) && lack.length ? [`Not on the matrix yet: it needs ${lack.join(' and ')} (0 to 100): ${BINDER_EDIT_TOOL.name}, record ${r.id}, fields { ${lack.map((f) => `${f}: ..`).join(', ')} }.`] : []),
+        ...(!(r.owners ?? []).length ? ['Nobody carries it yet: a person of this binder gives it its owner; a key cannot.'] : []), ...rest];
+}
+/* A matrix card in time (16-12, Binder 0.1.71-next.4): passed through as Binder's own add and edit take them. */
+const TIME_ARGS = {
+    start: { type: ['string', 'null'], description: 'The day work can begin (2027-05-12): before it, a matrix does not show it.' },
+    urgencyFrom: { type: ['string', 'null'], description: 'Automatic urgency: it rises on its own from this date (2026-12-01) to the due date (needs a due date).' },
+    course: { description: 'In a matrix: urgency and importance planned at 2 to 4 dates: "2026-12-01 40 60 linear; due-3 90 80 ease-in"; or an array of {at, u, i, ease}.', anyOf: [{ type: 'string', maxLength: 600 }, { type: 'array', maxItems: 4, items: { type: 'object' } }, { type: 'null' }] },
+    repeat: { type: ['string', 'integer', 'null'], description: 'Recurrent (it never closes): "on" or a number of days (7, 14).' },
+};
 export const BINDER_ADD_TOOL = tool('clavarium_binder_add', 'Add a record',
-    'Add a record to a binder list, signed with this key\'s name: a title, and a description, a state (not past a gate), fields, a due date. The list must have been given to this key to write.',
-    { binder: BINDER_ARG, title: { type: 'string', minLength: 1, maxLength: 200 }, description: { type: 'string' }, state: { type: 'string' }, fields: FIELDS_ARG, due: DUE_ARG }, ['binder', 'title'], true);
+    `Add a record to a binder list, signed with this key's name: a title, and a description, a state (not past a gate), fields, a due date. The list must have been given to this key to write. ${SOURCE_RULE.replace('(add --attach REF, or attach)', '(attach: [])').replace(/--attach /g, 'attach: ')} ${TIME_RULE.replace(/--urgency-from/g, 'urgencyFrom:').replace(/--(start|due|course|repeat)\b/g, '$1:')}`,
+    { binder: BINDER_ARG, title: { type: 'string', minLength: 1, maxLength: 200 }, description: { type: 'string' }, state: { type: 'string' }, fields: FIELDS_ARG, due: DUE_ARG, attach: ATTACH_ARG,
+        ...TIME_ARGS }, ['binder', 'title'], true);
 export const BINDER_EDIT_TOOL = tool('clavarium_binder_edit', 'Change a record',
     'Change a record\'s title, description, fields or due date. The list must have been given to this key to write.',
-    { binder: BINDER_ARG, record: RECORD_ARG, title: { type: 'string', minLength: 1, maxLength: 200 }, description: { type: ['string', 'null'] }, fields: FIELDS_ARG, due: DUE_ARG }, ['binder', 'record'], true);
+    { binder: BINDER_ARG, record: RECORD_ARG, title: { type: 'string', minLength: 1, maxLength: 200 }, description: { type: ['string', 'null'] }, fields: FIELDS_ARG, due: DUE_ARG, ...TIME_ARGS }, ['binder', 'record'], true);
 export const BINDER_MOVE_TOOL = tool('clavarium_binder_move', 'Move a record',
     'Move a record to another state of its list. Past a gate, only a record a person approved: a key never approves. The list must have been given to this key to write.',
     { binder: BINDER_ARG, record: RECORD_ARG, state: { type: 'string', description: 'A state\'s id or name.' } }, ['binder', 'record', 'state'], true);
 export const BINDER_NOTE_TOOL = tool('clavarium_binder_note', 'Add a note to a record',
     'Add a note to a record, signed with this key\'s name. The list must have been given to this key to write.',
     { binder: BINDER_ARG, record: RECORD_ARG, text: { type: 'string', minLength: 1, maxLength: 2000 } }, ['binder', 'record', 'text'], true);
+/* What a card stands on, attached to it (17-12): what Binder's nudge after an add asks for ("the attach tool"). */
+export const BINDER_ATTACH_KINDS = ['mail', 'event', 'file', 'link'];
+export const BINDER_ATTACH_TOOL = tool('clavarium_binder_attach', 'Attach a source to a record',
+    'Attach what a record comes from: a mail (its ref as Tether gives it, mail:TARGET/MESSAGE-ID), an event (its id), a file (/work/PATH) or a link, with a title the card shows (a mail: subject · sender · date). Never paste its text into the card. The list must have been given to this key to write.',
+    { binder: BINDER_ARG, record: RECORD_ARG, kind: { type: 'string', enum: BINDER_ATTACH_KINDS }, ref: { type: 'string', minLength: 1, maxLength: 600 }, title: { type: 'string', maxLength: 200 } }, ['binder', 'record', 'kind', 'ref'], true);
 export const BINDER_ARCHIVE_TOOL = tool('clavarium_binder_archive', 'Archive a record',
     'Archive a record (or restore it: "restore": true). Never deleted: only a person deletes. The list must have been given to this key to write.',
     { binder: BINDER_ARG, record: RECORD_ARG, restore: { type: 'boolean' } }, ['binder', 'record'], true);
-const BINDER_TOOLS = [BINDERS_TOOL, BINDER_RECORDS_TOOL, BINDER_RECORD_TOOL, BINDER_ADD_TOOL, BINDER_EDIT_TOOL, BINDER_MOVE_TOOL, BINDER_NOTE_TOOL, BINDER_ARCHIVE_TOOL];
+const BINDER_TOOLS = [BINDERS_TOOL, BINDER_RECORDS_TOOL, BINDER_RECORD_TOOL, BINDER_ADD_TOOL, BINDER_EDIT_TOOL, BINDER_MOVE_TOOL, BINDER_NOTE_TOOL, BINDER_ATTACH_TOOL, BINDER_ARCHIVE_TOOL];
 export const TOOLS = [STATUS_TOOL, JOBS_TOOL, JOB_LOG_TOOL, LOAD_TOOL, PROFILE_TOOL, LOGS_TOOL, CONVERSATIONS_TOOL, READ_TOOL, SAY_TOOL, WAKE_TOOL, SLEEP_TOOL, STOP_TOOL, REMINDERS_TOOL, REMIND_TOOL, REMINDER_CANCEL_TOOL,
     ROOMS_TOOL, ROOM_READ_TOOL, ROOM_SAY_TOOL, ROOM_CREATE_TOOL, ROOM_CHANGE_TOOL, ROOM_REMOVE_TOOL, BOXES_TOOL, BOX_SAY_TOOL, ...BINDER_TOOLS];
 /* The tools that need a scope of the server: listed only to a key given it. */
@@ -1015,13 +1049,23 @@ export async function handleExternal(request, response, { keys, status, chats = 
     };
     const recordRead = (id, list, record) => { const d = recordIn(id, list, record, 'read'); return { record: recordShown(d.record, d.list, true) }; };
     const binderSaid = (id, list, what) => said(id, 'asset', `Binder "${String(keys.binderTitle(list)).slice(0, 60)}": ${what}`);
-    const RECORD_FIELDS = ['title', 'description', 'fields', 'due'];
+    const RECORD_FIELDS = ['title', 'description', 'fields', 'due', 'start', 'urgencyFrom', 'course', 'repeat'];
     const recordAdding = (id, list, body) => {
         keys.mayBinder(id, list, 'write');
-        onlyFields(body, ['title', 'description', 'state', 'fields', 'due']);
-        const r = asked(id, 'add', { list, title: body.title, description: body.description, state: body.state, fields: body.fields, due: body.due });
+        onlyFields(body, ['title', 'description', 'state', 'fields', 'due', 'attach', 'start', 'urgencyFrom', 'course', 'repeat']);
+        if (body.attach !== undefined && !Array.isArray(body.attach)) throw new Refusal(400, 'attach: a list of what the card comes from.');
+        const attach = Array.isArray(body.attach) ? body.attach.slice(0, 20) : [];
+        const time = Object.fromEntries(['start', 'urgencyFrom', 'course', 'repeat'].filter((k) => body[k] !== undefined && body[k] !== null).map((k) => [k, body[k]]));
+        const r = asked(id, 'add', { list, title: body.title, description: body.description, state: body.state, fields: body.fields, due: body.due, ...time, ...(attach.length ? { attach } : {}) });
         binderSaid(id, list, `#${r.id} added`);
-        return { ok: true, record: recordRead(id, list, String(r.id)).record };
+        /* Its sources, as Binder says them; nothing attached: the nudge, while the caller still has its source at hand. */
+        const missed = Array.isArray(r.missed) ? r.missed.map((m) => String(m).slice(0, 200)) : [];
+        const d = recordIn(id, list, String(r.id), 'read');
+        const record = recordShown(d.record, d.list, true);
+        /* Binder's own nudges, worded for a tool (not its command line): nothing attached; a matrix card with no due,
+           start or course; a matrix field missing. */
+        const next = keyNudges(d, keys.binderWho(id)).join('\n');
+        return { ok: true, record, ...(r.sources ? { attached: Number(r.sources) || 0 } : {}), ...(missed.length ? { notAttached: missed } : {}), ...(next ? { next } : {}) };
     };
     const recordEditing = (id, list, record, body) => {
         recordIn(id, list, record, 'write');
@@ -1044,6 +1088,15 @@ export async function handleExternal(request, response, { keys, status, chats = 
         if (typeof body.text !== 'string' || !body.text.trim()) throw new Refusal(400, 'Say something: text.');
         asked(id, 'note', { id: record, text: body.text });
         binderSaid(id, list, `#${record} noted`);
+        return { ok: true, record: recordRead(id, list, record).record };
+    };
+    const recordAttaching = (id, list, record, body) => {
+        recordIn(id, list, record, 'write');
+        onlyFields(body, ['kind', 'ref', 'title']);
+        if (!BINDER_ATTACH_KINDS.includes(body.kind)) throw new Refusal(400, `kind: one of ${BINDER_ATTACH_KINDS.join(', ')}.`);
+        if (typeof body.ref !== 'string' || !body.ref.trim()) throw new Refusal(400, 'ref: what to attach (a mail\'s ref, an event\'s id, a file path, a link).');
+        asked(id, 'attach', { id: record, kind: body.kind, ref: body.ref.trim(), ...(typeof body.title === 'string' && body.title.trim() ? { title: body.title.trim() } : {}) });
+        binderSaid(id, list, `#${record}: ${body.kind} attached`);
         return { ok: true, record: recordRead(id, list, record).record };
     };
     const recordArchiving = (id, list, record, restore) => {
@@ -1112,7 +1165,7 @@ export async function handleExternal(request, response, { keys, status, chats = 
                 note(id, 201); return send(201, done);
             } catch (error) { return refused(ownError(error, id)); }
         }
-        const binderRoute = /^\/v1\/binders(?:\/([^/]+)\/records(?:\/([^/]+)(?:\/(move|notes|archive|restore))?)?)?$/.exec(route);
+        const binderRoute = /^\/v1\/binders(?:\/([^/]+)\/records(?:\/([^/]+)(?:\/(move|notes|attachments|archive|restore))?)?)?$/.exec(route);
         if (binderRoute) {
             const [, listRef, recordRef, verb] = binderRoute;
             const allowed = !listRef ? 'GET' : verb ? 'POST' : 'GET, POST';
@@ -1130,8 +1183,8 @@ export async function handleExternal(request, response, { keys, status, chats = 
                 if (verb === 'archive' || verb === 'restore') { const done = recordArchiving(id, list, record, verb === 'restore'); note(id, 200); return send(200, done); }
                 const body = await jsonOf(16_384);
                 const done = record === undefined ? recordAdding(id, list, body) : verb === 'move' ? recordMoving(id, list, record, body)
-                    : verb === 'notes' ? recordNoting(id, list, record, body) : recordEditing(id, list, record, body);
-                const code = record === undefined || verb === 'notes' ? 201 : 200;
+                    : verb === 'notes' ? recordNoting(id, list, record, body) : verb === 'attachments' ? recordAttaching(id, list, record, body) : recordEditing(id, list, record, body);
+                const code = record === undefined || verb === 'notes' || verb === 'attachments' ? 201 : 200;
                 note(id, code); return send(code, done);
             } catch (error) { return refused(ownError(error, id)); }
         }
@@ -1247,7 +1300,7 @@ export async function handleExternal(request, response, { keys, status, chats = 
                     if (name === LOAD_TOOL.name || name === PROFILE_TOOL.name || name === LOGS_TOOL.name) {
                         if (!keys.may(id, 'diagnostics')) throw new Refusal(403, `This key was not given the scope "${SCOPES.diagnostics.label}".`);
                         if (!diagnostics) throw new Refusal(404, 'Not available on this server.');
-                        if (name === LOAD_TOOL.name) return result(diagnostics.load());
+                        if (name === LOAD_TOOL.name) return result(await diagnostics.load());
                         if (name === PROFILE_TOOL.name) return result(await diagnostics.profile(args.seconds ?? 10));
                         const r = await diagnostics.logs(typeof args.source === 'string' ? args.source : 'clavarium', typeof args.span === 'string' ? args.span : '10m', { from: typeof args.from === 'string' ? args.from : undefined, until: typeof args.until === 'string' ? args.until : undefined, lines: Number.isInteger(args.lines) ? args.lines : 2000 });
                         return result(r.pending ? r : { ...r, text: masked(r.text ?? '') });
@@ -1268,6 +1321,7 @@ export async function handleExternal(request, response, { keys, status, chats = 
                         const { binder: list, record, ...rest } = args;
                         const done = name === BINDER_ADD_TOOL.name ? recordAdding(id, list, rest) : name === BINDER_EDIT_TOOL.name ? recordEditing(id, list, record, rest)
                             : name === BINDER_MOVE_TOOL.name ? recordMoving(id, list, record, rest) : name === BINDER_NOTE_TOOL.name ? recordNoting(id, list, record, rest)
+                            : name === BINDER_ATTACH_TOOL.name ? recordAttaching(id, list, record, rest)
                             : recordArchiving(id, list, record, rest.restore === true);
                         note(id, 201, what);
                         return send(200, { jsonrpc: '2.0', id: msg.id, result: { content: [{ type: 'text', text: JSON.stringify(done) }], structuredContent: done, isError: false } });

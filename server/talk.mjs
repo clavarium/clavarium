@@ -59,6 +59,7 @@
  * What the tool prints in its terminal is never read. And it works as far as
  * the tool agrees to use it.
  */
+import { conversed } from './converse.mjs';
 import { posix, join } from 'node:path';
 import { randomUUID, createHash } from 'node:crypto';
 import { mkdirSync, lstatSync, rmSync, readFileSync, writeFileSync, readdirSync } from 'node:fs';
@@ -69,6 +70,7 @@ import { importFile } from './files.mjs';
 import { KEYS } from 'clavarium-parley/ui';
 import { Refusal, SESSION } from './conversations.mjs';
 import { SOCKET } from './tmux.mjs';
+import { inTurn } from './typeturn.mjs';
 import { isConversationName } from './names.mjs';
 
 export const FOLDER = '.parley';
@@ -98,6 +100,8 @@ const PANE = `=${SESSION}:`;
 export const TYPING_QUIET_MS = 4000;
 /* A line that waits is tried again this often (a machine that does not run is not touched: only its state is asked). */
 export const RETRY_MS = 10_000;
+/* A line held at the last moment (#type's `hold`): not typed, not failed. */
+const HELD = Symbol('held');
 /* THE LINE AND ITS ENTER ARE TYPED APART, this long apart. Arriving in one
    read, "text" and Enter look like a paste to a tool that guesses pastes from
    how fast the keys come (measured in tmux: send-keys of both in one command
@@ -195,8 +199,16 @@ export const EVENT_LEVELS = Object.freeze({
     /* Something that happened later to what its agent did (a mail that came back, an invitation declined):
        news, raised to needs-you when it failed or was refused (tethers.mjs). */
     'tether-notice': 'news',
+    /* A setting its AI proposed, refused (#618, proposals.mjs): Undo offered a few minutes. */
+    'proposal-refused': 'news',
 });
 const TONES = ['warn', 'bad'];
+/* The last message as one plain line, for the list of conversations (18-12: "[Priorities](list:…)" showed raw): a
+   link reads as its words, the marks of bold and code go; 90 characters. */
+export const plainLine = (text) => String(text)
+    .replace(/!?\[([^\]\n]*)\]\([^)\s]*\)/g, '$1')
+    .replace(/\*\*|__|`/g, '')
+    .replace(/\s+/g, ' ').trim().slice(0, 90);
 /* Bounds of a line: its text, its group (topic), what the grouped line says of it (brief), its buttons. */
 const EVENT_TEXT_MAX = 500;
 const TOPIC_MAX = 40;
@@ -452,7 +464,8 @@ export class Talk {
             /* What the person or the tool said -- never a line of this server (a restart, a machine put to sleep):
                those are no one using it, and would lift it in Recent. */
             /* Nor what was said in a room (03-11): the room moves up in Recent, not each conversation in it. */
-            const last = (now.messages ?? []).filter((m) => m.kind !== 'doing' && !m.room && (m.from === 'person' || m.from === 'agent')).at(-1);
+            /* Nor a quiet tell (18-12): a routine check that found nothing for the person shows in its chat, lifts nothing. */
+            const last = (now.messages ?? []).filter((m) => m.kind !== 'doing' && !m.room && !m.quiet && (m.from === 'person' || m.from === 'agent')).at(-1);
             /* IT NEEDS ITS OWNER while a question of it is open (neither answered nor closed) and the owner wrote
                nothing since -- but the answer to ANOTHER question, which says nothing of this one (two asked, one
                answered: the other still waits, seen 22-10); or while it said it waits, and the owner wrote nothing since. */
@@ -463,9 +476,8 @@ export class Talk {
             const open = messages.filter((m) => m.from === 'agent' && m.kind === 'ask' && !m.closed && !answered.has(m.id));
             const asks = open.some((q) => !person.some((p) => p.at >= q.at && !(p.answers && p.answers !== q.id)));
             const needs = asks || (now.status?.state === 'waiting' && String(now.status.at ?? '') > personAt);
-            /* What it said it does (status, doing): it is at work, even without a message. */
-            const stepAt = (now.steps ?? []).filter((m) => !m.room).map((m) => m.at).sort().at(-1) ?? null;
-            return { waiting: now.waiting, state: now.status?.state ?? null, needs, ...(stepAt ? { stepAt } : {}), ...(last ? { lastAt: last.at, lastFrom: last.from === 'person' ? 'person' : 'agent', lastText: String(last.short || last.text || '').replace(/\s+/g, ' ').trim().slice(0, 90) } : {}) };
+            /* What it says it does (status, doing) is not given: it lifted idle conversations in Recent (18-12). */
+            return { waiting: now.waiting, state: now.status?.state ?? null, needs, ...(last ? { lastAt: last.at, lastFrom: last.from === 'person' ? 'person' : 'agent', lastText: plainLine(last.short || last.text || '') } : {}) };
         } catch { return { waiting: 0, state: null }; }
     }
 
@@ -505,9 +517,19 @@ export class Talk {
        bytes down it are copy-mode keys while the pane is scrolled back, and the line was lost, said
        typed. That terminal, into the same tmux pane, when the command fails. Each line said in the log,
        and each one lost, with why. */
-    async #type(name, line) {
+    /* `hold`: its sign-in code prompt looked at again in its turn, just before typing (#664: free when looked at, its
+       tool came to that prompt while its terminal was being opened) -- held, HELD and nothing typed. */
+    async #type(name, line, { hold = false } = {}) {
         const what = line === WAKE ? 'wake' : line === URGENT ? 'urgent' : line.length > 60 ? `${line.slice(0, 60)}...` : line;
         await this.#warm(name);
+        /* In its terminal's turn (typeturn.mjs, #665): no other line of this server between this one and its Enter. */
+        return inTurn(name, async () => {
+            if (hold && await Promise.resolve(this.#holdLine?.(name)).catch(() => false)) return HELD;
+            return this.#typeNow(name, line, what);
+        });
+    }
+
+    async #typeNow(name, line, what) {
         const ran = await this.#vms.exec(name, typeCommand(line), { timeoutMs: 30_000 }).catch((error) => ({ code: -1, stderr: error?.message }));
         if (ran.code === 0) { this.#ranAt.set(name, this.#now()); this.#log(`talk: ${name}: typed (${what})`); return true; }
         const why = `exit ${ran.code}${ran.stderr ? `: ${String(ran.stderr).trim().slice(0, 200)}` : ''}`;
@@ -578,10 +600,13 @@ export class Talk {
            never lose a message: on any trouble the text is sent as it came. */
         let said = text ?? '';
         if (this.#screen && said) { try { said = await this.#screen(name, said); } catch { said = text ?? ''; } }
-        try { this.#parley(name).say(said, answers, attached, { via: via === 'voice' ? 'voice' : undefined, ...(extra && typeof extra === 'object' ? { picked: extra.picked, replies: extra.replies, about: extra.about, by: extra.by, room: extra.room } : {}) }); } catch (error) { if (error instanceof RangeError) throw new Refusal(400, error.message); if (error?.code === 'ENOSPC') throw new Refusal(507, WORK_FULL); throw error; }
-        if (extra?.quick === true) { void this.#wake(name).catch(() => {}); return { ok: true, told: 'later' }; }
+        try { this.#parley(name).say(said, answers, attached, { via: via === 'voice' ? 'voice' : undefined, ...(extra && typeof extra === 'object' ? { picked: extra.picked, replies: extra.replies, about: extra.about, by: extra.by, writer: extra.writer, room: extra.room } : {}), ...(via === 'voice' && extra?.aloud === true ? { aloud: true, ...(extra.converse === true ? { converse: true } : {}) } : {}), ...(via === 'voice' && extra?.cut && typeof extra.cut === 'object' ? { cut: { after: typeof extra.cut.after === 'string' ? extra.cut.after : '' } } : {}) }); } catch (error) { if (error instanceof RangeError) throw new Refusal(400, error.message); if (error?.code === 'ENOSPC') throw new Refusal(507, WORK_FULL); throw error; }
+        /* A page's voice conversation (17-12): its end words end it, its start words start it -- the boxes' rule. */
+        const talked = via === 'voice' && !extra?.by ? conversed(said, { converse: extra?.converse === true, aloud: extra?.aloud === true }) : undefined;
+        const turn = talked ? { converse: talked } : {};
+        if (extra?.quick === true) { void this.#wake(name).catch(() => {}); return { ok: true, told: 'later', ...turn }; }
         const told = await this.#wake(name);
-        return { ...this.of(name), told };
+        return { ...this.of(name), told, ...turn };
     }
 
     /* THE OWNER REACTS to a message of the tool (`reaction` null: taken
@@ -716,14 +741,19 @@ export class Talk {
         if (serious.length === 0 && record.state !== 'Running') return;
         const keys = serious.map((p) => p.key ?? p.text);
         const before = new Set(r.machineKeys ?? []);
-        const fresh = serious.filter((p) => !before.has(p.key ?? p.text));
+        let fresh = serious.filter((p) => !before.has(p.key ?? p.text));
         if (keys.join('|') !== (r.machineKeys ?? []).join('|')) this.#store.put({ ...r, machineKeys: keys });
         /* What went away, said once, the machine running: the lines that asked for it ask no more (app.js). */
         const gone = record.state === 'Running' ? [...before].filter((k) => !keys.includes(k)) : [];
         if (gone.length) {
-            const said = [...new Set(gone.map((k) => (/^disk:/.test(k) ? 'Its disk has room again.' : k === 'memory-low' ? 'Its memory is no longer short.' : /^oom:/.test(k) ? '' : 'What was wrong with its machine is gone.')).filter(Boolean))];
+            const said = [...new Set(gone.map((k) => (/^disk:/.test(k) ? 'Its disk has room again.' : k === 'memory-low' ? 'Its memory is no longer short.' : /^oom/.test(k) ? '' : 'What was wrong with its machine is gone.')).filter(Boolean))];
             if (said.length) this.event(name, { kind: 'machine-ok', text: said.join(' '), topic: 'Machine', brief: 'Fixed' });
         }
+        /* Its work folder almost full (#618/#642, the owner 19-12): its AI is told (healthdocket.mjs: clean up first,
+           propose as a last resort), its person in words. Almost COMPLETELY full and nothing of its AI waiting, the
+           server's own card to make it larger (proposals.mjs, once an episode) -- instead of the words, that look. */
+        const carded = record.disks?.['/work']?.own ? this.proposals?.workShort?.(name, record.disks['/work']) === true : false;
+        if (carded) fresh = fresh.filter((p) => p.key !== 'work-low' && p.key !== 'work-full');
         if (fresh.length === 0) return;
         this.event(name, {
             kind: 'machine-problem',
@@ -731,7 +761,7 @@ export class Talk {
             tone: fresh.some((p) => p.level === 'bad') ? 'bad' : 'warn',
             topic: 'Machine',
             /* Its name on the one line a problem is in the simple view (Parley, 03-11). */
-            brief: fresh.some((p) => p.kind === 'memory' || /^oom:|^memory/.test(p.key ?? '')) ? 'Out of memory' : fresh.every((p) => p.kind === 'disk') ? 'Disk almost full' : fresh.every((p) => p.kind === 'link') ? 'Shared folder' : 'Machine problem',
+            brief: fresh.some((p) => p.kind === 'memory' || /^oom|^memory/.test(p.key ?? '')) ? 'Out of memory' : fresh.every((p) => p.kind === 'disk') ? 'Disk almost full' : fresh.every((p) => p.kind === 'link') ? 'Shared folder' : 'Machine problem',
             /* What can be done: a disk short of room is looked at (what takes it) or made larger --
                a restart frees nothing; otherwise more memory where memory is short, a restart, its terminal. */
             /* A link in a folder (linkguard.mjs) is the folder's business: a restart changes nothing. */
@@ -745,6 +775,9 @@ export class Talk {
     /* Set by the server (15-11): its machine restarted and nothing written since -- posted to its docket, which
        tells it once it is free. (name, why) -> whether it was posted. */
     restarted = null;
+    /* Set by the server (#618, proposals.mjs): its settings proposed by its AI, and the server's own card when its work
+       folder is almost completely full (a last resort). */
+    proposals = null;
     renewed(name, text, started = true) {
         const r = this.#store.get(name);
         if (r?.on !== true) return;
@@ -842,7 +875,9 @@ export class Talk {
         /* At its sign-in code prompt: a line typed now would go into that field (signinhelp.mjs). It waits. */
         if (await Promise.resolve(this.#holdLine?.(name)).catch(() => false)) return waits('signing-in', RETRY_MS);
         if (renudge) this.#log(`talk: ${name}: still unread ${Math.round((this.#now() - Date.parse(r.typedAt ?? '')) / 1000)} s after its line: typed again (${(r.renudged ?? 0) + 1})`);
-        if (!(await this.#type(name, urgent ? URGENT : WAKE).catch((error) => { this.#log(`talk: ${name}: NOT typed: ${error?.message}`); return false; }))) return waits('failed', RETRY_MS);
+        const typed = await this.#type(name, urgent ? URGENT : WAKE, { hold: true }).catch((error) => { this.#log(`talk: ${name}: NOT typed: ${error?.message}`); return false; });
+        if (typed === HELD) return waits('signing-in', RETRY_MS);
+        if (!typed) return waits('failed', RETRY_MS);
         this.#store.put({ ...this.#store.get(name), pending: false, woke: true, why: null, again: false, renudge: false, typedAt: new Date(this.#now()).toISOString(), toldRead: this.#readCount(name), toldUnread: unread, renudged: renudge ? (r.renudged ?? 0) + 1 : 0 });
         return 'typed';
     }

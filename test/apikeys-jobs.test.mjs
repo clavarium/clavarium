@@ -148,7 +148,8 @@ test('MCP diagnostics: clavarium_load, clavarium_profile, clavarium_logs listed 
     const { keys, opts, grants } = home(t);
     const asked = [];
     opts.diagnostics = {
-        load: () => ({ everyMs: 300_000, windows: [{ open: true, commands: 3, loop: { p50: 950, p99: 1100, max: 1200, cpuMs: 4000 } }] }),
+        /* 17-12: with the server's memory under pressure, read when asked. */
+        load: async () => { asked.push(['load']); return { everyMs: 300_000, windows: [{ open: true, commands: 3, loop: { p50: 950, p99: 1100, max: 1200, cpuMs: 4000 } }], memory: { known: true, swap: { totalMb: 4096, freeMb: 1024, usedMb: 3072 }, psi: { someAvg10: 2.85 }, machines: [{ vm: 'clv-alpha', conversation: 'alpha', rssMb: 3180, swapMb: 412 }] } }; },
         profile: async (s) => { asked.push(['profile', s]); return { seconds: s, self: [{ fn: 'tick', at: 'server/talk.mjs:10', ms: 900 }], total: [] }; },
         logs: async (source, span) => { asked.push(['logs', source, span]); return { source, span, text: `a line\ntoken ${SECRET_LIKE}\n`, lines: 2 }; },
     };
@@ -164,15 +165,17 @@ test('MCP diagnostics: clavarium_load, clavarium_profile, clavarium_logs listed 
     }
     const load = await tool(diag.secret, 'clavarium_load');
     assert.equal(load.body.result.structuredContent.windows[0].loop.p50, 950);
+    assert.equal(load.body.result.structuredContent.memory.psi.someAvg10, 2.85);
+    assert.equal(load.body.result.structuredContent.memory.machines[0].swapMb, 412);
     const prof = await tool(diag.secret, 'clavarium_profile', { seconds: 5 });
     assert.equal(prof.body.result.structuredContent.self[0].fn, 'tick');
     const logs = await tool(diag.secret, 'clavarium_logs', { source: 'updates', span: '1' });
     assert.match(logs.body.result.structuredContent.text, /^a line/);
     assert.equal(JSON.stringify(logs.body).includes(SECRET_LIKE), false, 'a secret in the logs masked');
-    assert.deepEqual(asked, [['profile', 5], ['logs', 'updates', '1']]);
+    assert.deepEqual(asked, [['load'], ['profile', 5], ['logs', 'updates', '1']]);
     const refused = await tool(plain.secret, 'clavarium_load');
     assert.ok(refused.body.error || refused.body.result?.isError || refused.status === 403, JSON.stringify(refused.body));
-    assert.equal(asked.length, 2, 'nothing asked without the scope');
+    assert.equal(asked.length, 3, 'nothing asked without the scope');
 });
 
 test('a scope given to a key afterwards, or taken back: its line in the table, its tools listed then not', async (t) => {

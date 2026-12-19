@@ -507,3 +507,26 @@ test('19-11: hand-overs between AIs, a bucket of 60 an hour by default (0: none)
     assert.equal(said.length, 80); assert.deepEqual(told.get('hugo')[0].handovers, { perHour: 0 });
     assert.equal(rooms.change(r.id, { perHour: null }).perHour, 60, 'back to the default');
 });
+
+test('an answer goes back to whoever asked, `to` said or not (16-12)', async (t) => {
+    const { rooms, said } = setup(t);
+    const r = rooms.create({ name: 'La maison', conversations: ['hugo', 'compta'] });
+    const hugo = r.members.find((m) => m.ref === 'hugo');
+    const compta = r.members.find((m) => m.ref === 'compta');
+    const asked = rooms.answered('hugo', { room: r.id, text: 'Le budget suit ?', to: [compta.id] });
+    await new Promise((ok) => setTimeout(ok, 20));
+    const before = said.length;
+    const answer = rooms.answered('compta', { room: r.id, text: 'Oui, à 3 % près.', re: asked.slice(0, 8) });
+    assert.deepEqual(rooms.read(r.id).messages.find((m) => m.id === answer).to, [hugo.id], 'back to the one who asked');
+    await new Promise((ok) => setTimeout(ok, 20));
+    assert.equal(said.length, before + 1, 'and handed to it');
+    assert.equal(said.at(-1).name, 'hugo');
+    const own = rooms.answered('compta', { room: r.id, text: 'Et toi ?', re: answer.slice(0, 8) });
+    assert.deepEqual(rooms.read(r.id).messages.find((m) => m.id === own).to ?? [], [], 'never to itself');
+    const again = rooms.answered('hugo', { room: r.id, text: 'Merci !', re: answer.slice(0, 8) });
+    assert.deepEqual(rooms.read(r.id).messages.find((m) => m.id === again).to ?? [], [], 'an answer sent back is not sent back again: no loop');
+    await new Promise((ok) => setTimeout(ok, 20));
+    assert.equal(said.length, before + 1, 'nothing more handed over');
+    const told = rooms.answered('compta', { room: r.id, text: 'Pour la box.', re: asked.slice(0, 8), to: [hugo.id] });
+    assert.deepEqual(rooms.read(r.id).messages.find((m) => m.id === told).to, [hugo.id], 'a `to` said is kept');
+});

@@ -10,10 +10,10 @@ test('what the tool makes where it works is seen in Files, at once, and can be d
     await me.create('writer');
     await me.type('pwd; echo "the report" > report.txt; mkdir drafts; echo ok');
     await me.sees('\nok');
-    /* Nothing was attached, nothing was asked of the tool: its work is there, in its Assets beside the USB device
-       of the browser every conversation may ask for (tethers.mjs, given « propose » to each). */
+    /* Nothing was attached, nothing was asked of the tool: its work is there, alone in its Assets (the USB device
+       of the browser is no longer given to every conversation -- 19-12, tethers.mjs). */
     await me.files('work');
-    assert.deepEqual(await me.page.locator('#cassets-rows .as-row').evaluateAll((l) => l.map((x) => x.dataset.asset)), ['folder:work', 'connexion:usb-device']);
+    assert.deepEqual(await me.page.locator('#cassets-rows .as-row').evaluateAll((l) => l.map((x) => x.dataset.asset)), ['folder:work']);
     await me.until('the file is listed', async () => (await me.page.locator('#files-rows').innerText()).includes('report.txt'));
     assert.equal(await me.page.locator('#files-import').isVisible(), true, 'and a file can be handed to the tool the same way');
     await me.page.locator('#files-rows .file', { hasText: 'report.txt' }).click();

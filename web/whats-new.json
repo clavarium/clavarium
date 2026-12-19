@@ -1,0 +1,45 @@
+[
+  {
+    "version": "0.3.2",
+    "fr": [
+      "Un point « Nouveau » dans les Réglages : ce qui a changé, en quelques lignes.",
+      "Parlez à l'IA en lisant un fichier : le chat reste à côté, ou en dessous.",
+      "Un fichier ouvert se zoome, suit les changements de l'IA et montre ses infos ; le code s'affiche en couleurs.",
+      "Demandez un classeur à l'IA : une carte l'ouvre d'un tap, et il suit ses changements.",
+      "Un classeur dans Ressources a deux onglets : « Réglages » et « Fiches ».",
+      "Classeur Personnes : reliez les gens et notez leurs dates clés, même « vers 1850 ».",
+      "Nouvelle vue « Relations » : l'arbre de la famille, ou le cercle autour d'une personne.",
+      "Conversation à voix haute, dans la page comme sur le boîtier ; une réponse peut être lue.",
+      "Dites « Mésange » (ou un autre mot, au choix) pour dicter sans toucher l'écran (en option, par appareil).",
+      "L'IA vous dérange moins ; pour plus de mémoire ou un accès, elle propose, vous décidez.",
+      "« Repartir à neuf » : une nouvelle session pour l'IA, proposée chaque semaine ; le chat et les fichiers restent.",
+      "Un mail dont parle l'IA s'ouvre d'un tap depuis le chat, Microsoft compris.",
+      "Les membres voient les demandes qu'ils peuvent décider, et ce que l'IA montre dans un salon.",
+      "Une page de maintenance pendant une mise à jour, au lieu d'une erreur.",
+      "Sauvegardes chiffrées : ici toutes les heures, ailleurs chaque jour (serveur SFTP, stockage S3), avec une restauration d'essai chaque mois.",
+      "Réglages en quatre onglets ; un membre de la famille ne voit que ce dont il se sert.",
+      "Mémoire ou disque presque plein : l'IA fait d'abord le ménage ; vous n'êtes prévenu que si ça ne suffit pas.",
+      "Une IA peut caster une image, une vidéo ou un son par son boîtier vocal, si vous lui en donnez le droit."
+    ],
+    "en": [
+      "A “New” dot in Settings: what changed, in a few lines.",
+      "Talk to the AI while reading a file: the chat stays beside it, or below.",
+      "An open file zooms, follows the AI's changes and shows its info; code is shown in colour.",
+      "Ask the AI for a list: a card opens it in a tap, and it follows the AI's changes.",
+      "A list in Assets has two tabs: “Settings” and “Cards”.",
+      "People list: link people and note their key dates, even “about 1850”.",
+      "New “Relations” view: the family tree, or the circle around one person.",
+      "Voice conversation, in the page as on the box; an answer can be read aloud.",
+      "Say “Mésange” (or another word of your choice) to dictate without touching the screen (optional, per device).",
+      "The AI disturbs you less; for more memory or an access, it proposes, you decide.",
+      "“Start fresh”: a new session for the AI, suggested every week; the chat and files stay.",
+      "A mail the AI speaks of opens in a tap from the chat, Microsoft included.",
+      "Members see the requests they may decide, and what the AI shows in a room.",
+      "A maintenance page during an update, instead of an error.",
+      "Encrypted backups: here every hour, elsewhere every day (SFTP server, S3 storage), with a test restore every month.",
+      "Settings in four tabs; a family member sees only what they use.",
+      "Memory or disk almost full: the AI cleans up first; you are told only if that is not enough.",
+      "An AI can cast a picture, a video or a sound through its voice box, if you give it the right."
+    ]
+  }
+]

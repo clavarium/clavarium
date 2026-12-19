@@ -65,6 +65,8 @@ test('two conversations in one shared machine: made once, a place each, its tool
     assert.match(first, /^vm smount clv-assist mail work mail 1000 1000 1001 1001$/m, 'its work, for its own user');
     assert.match(first, /exec clv-assist -- sudo -n npm install -g tool/, 'the tool installed for the machine, as root');
     assert.match(first, /exec clv-assist -- sudo -n clavarium-enter mail -- tool --init/, 'its settings as its own user');
+    /* Its locale given back after --reset-env (14-12): without it, tmux shows accents as "_". */
+    assert.match(readFileSync(new URL('../config/machine/clavarium-enter', import.meta.url), 'utf8'), /--reset-env -- env [^\n]*LANG=C\.UTF-8/, 'the door gives its user a UTF-8 locale');
     assert.equal(b.store.get('mail').phase, 'ready');
     assert.deepEqual(b.store.get('mail').machineUser, { uid: 1001, gid: 1001 });
     assert.equal(b.store.get('mail').work, 'kept', 'its work always kept here');
@@ -343,4 +345,21 @@ test('moved out of a shared machine: its own machine left by an attempt cut shor
     await b.all.moveToOwn('mail'); await b.all.built;
     assert.deepEqual(asked[0], [1024, false], 'removed before the room was asked');
     assert.equal(b.store.get('mail').sharedMachine, undefined);
+});
+
+test('a shared machine\'s tool installed again by Clavarium beside an opening, as root, at most once a day; its door turns the tool\'s own updater off', async (t) => {
+    const b = bench(t);
+    b.all.create({ name: 'mail', tool: 'tool', machine: 'assist' });
+    await b.all.built;
+    const machineSteps = (lines) => lines.filter((l) => / sudo -n npm install -g /.test(l) || /sudo -n npm i(nstall)? .*-g/.test(l));
+    const before = machineSteps(b.calls).length;
+    await b.all.open('mail'); b.all.left('mail');
+    await new Promise((r) => setTimeout(r, 50));
+    const after = machineSteps(b.calls).length;
+    assert.equal(after, before + 1, 'installed again once, beside the opening');
+    await b.all.open('mail'); b.all.left('mail');
+    await new Promise((r) => setTimeout(r, 50));
+    assert.equal(machineSteps(b.calls).length, after, 'not again the same day');
+    const door = readFileSync(new URL('../config/machine/clavarium-enter', import.meta.url), 'utf8');
+    assert.match(door, /--reset-env -- env [^\n]*DISABLE_AUTOUPDATER=1/, 'its own updater off for a conversation\'s user');
 });

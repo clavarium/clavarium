@@ -681,7 +681,7 @@
  },
  {
   "method": "GET",
-  "path": "/api/files/thumb|text|blocks"
+  "path": "/api/files/thumb|info|text|blocks"
  },
  {
   "method": "GET",

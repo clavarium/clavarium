@@ -10,7 +10,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { generateKeyPairSync } from 'node:crypto';
 import { writeFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { bench, SKIP } from './bench.mjs';
@@ -56,11 +55,6 @@ async function walk(t, { phone }) {
     const me = await b.person({ context });
     const page = me.page;
     const { head } = await setUp(b, me);
-    /* One device paired already: the map still offers a new one, as plainly as the first. */
-    const shared = (await me.api('/api/shares', { grants: [{ asset: 'folder:notes', rights: 'r' }], label: 'Kitchen tablet' })).body;
-    const { publicKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' });
-    const paired = await fetch(`${b.origin}/c/api/pair`, { method: 'POST', headers: { origin: b.origin, 'content-type': 'application/json' }, body: JSON.stringify({ code: new URL(shared.url).hash.slice(1), key: publicKey.export({ format: 'jwk' }), label: 'Kitchen tablet' }) });
-    assert.equal(paired.status, 201);
     const tag = phone ? 'phone' : 'tablet';
     const pressed = async (id) => (await page.locator(id).getAttribute('aria-pressed')) === 'true';
     const shown = (sel) => page.locator(sel).isVisible();
@@ -91,6 +85,8 @@ async function walk(t, { phone }) {
     assert.equal((await me.api('/api/conversations/coder/group', { group: 'Work' })).status, 200);
     /* THE LIST, THEN A CONVERSATION: a step; Back comes back to the list (and never out of the app). */
     await page.goto(`${b.origin}/`);
+    /* Its one conversation opens at start (0.3.2-next.107): Back, the list. */
+    await me.fromTheOne();
     await until('the list', async () => await shown('#items .item'));
     await openCoder();
     await page.goBack();
@@ -214,17 +210,6 @@ async function walk(t, { phone }) {
     await page.goBack();
     await until('Back now leaves the conversation: Copy and the terminal took no step any more', async () => new URL(page.url()).searchParams.get('c') === null);
     await openCoder();
-
-    /* A DEVICE TO PAIR, from its settings: Access, and Back to its settings. */
-    await page.locator('#folders').click();
-    await me.chapter('sharing');
-    await page.locator('#share').click();
-    await until('what the device gets', async () => shown('#share-compose'));
-    assert.equal(await page.locator('#sharing-close').innerText(), '‹ coder');
-    await page.goBack();
-    await until('Back: its settings, as they were', async () => (await pressed('#folders')) && await shown('#panel') && !(await shown('#access')));
-    await page.goBack();
-    await until('then its chat', inChat);
     if (phone) { await page.goBack(); await until('the list', async () => shown('#list')); }
 
     /* THE PAGES OF THE MENU: each a step, its link "< Conversations"; Back and Escape close it. */
@@ -251,24 +236,23 @@ async function walk(t, { phone }) {
         await page.locator(way).click();
         await until(`${way} closes it`, async () => !(await shown('#newconv')) && new URL(page.url()).searchParams.get('open') === null);
     }
-    /* Access: all the devices, a step over the map. */
+    /* Access: the voice boxes, a step over the map (15-12: no device any more). */
     await listOut();
     await page.locator('#nav-access').click();
-    await until('Access', async () => (await page.locator('#access-board .ab-row').count()) > 0 || await shown('#map-all-devices'));
+    await until('Access', async () => (await page.locator('#access-board .ab-row').count()) > 0);
     await shot(page, `${tag}-access-map`);
-    await bothWays(() => page.locator('#map-all-devices').click(), () => shown('#share-manage'), async () => (await shown('#access-map')) && !(await shown('#share-manage')), 'all devices');
-    await page.locator('#map-all-devices').click();
-    assert.equal(await page.locator('#share-manage-close').innerText(), '‹ Access');
-    await page.locator('#share-manage-close').click();
+    await bothWays(() => page.locator('#map-boxes').click(), () => shown('#voice-boxes'), async () => (await shown('#access-map')) && !(await shown('#voice-boxes')), 'the voice boxes');
+    await page.locator('#map-boxes').click();
+    assert.equal(await page.locator('#boxes-close').innerText(), '‹ Access');
+    await page.locator('#boxes-close').click();
     await until('"< Access": the map', () => shown('#access-map'));
-    /* EACH COLUMN OF ACCESS HAS ITS "+", with things in it already: a new device, a new conversation, a new asset; Back, Access. */
-    const onMap = async () => (await shown('#access-map')) && !(await shown('#sharing')) && !(await shown('#newconv')) && !(await shown('#assets'));
+    /* EACH COLUMN OF ACCESS HAS ITS "+", with things in it already: a new conversation, a new asset; Back, Access. */
+    const onMap = async () => (await shown('#access-map')) && !(await shown('#voice-boxes')) && !(await shown('#newconv')) && !(await shown('#assets'));
     for (const [kind, title, word, opened] of [
-        ['device', 'Devices', 'New device', () => shown('#share-compose')],
         ['conversation', 'Conversations', 'New conversation', () => shown('#newconv')],
-        ['asset', 'Assets', 'New asset', async () => (await shown('#assets')) && (await page.locator('#assets-detail .as-kinds button').count()) === 12],
+        ['asset', 'Assets', 'New asset', async () => (await shown('#assets')) && (await page.locator('#assets-detail .as-kinds button').count()) === 11],
     ]) {
-        if (phone) await page.locator('#ab-tabs button', { hasText: title === 'Devices' ? 'People' : title }).click();
+        if (phone) await page.locator('#ab-tabs button', { hasText: title }).click();
         const plus = page.locator(`#access-board [data-add="${kind}"] >> visible=true`);
         await until(`the "+" of ${title}`, async () => (await plus.count()) === 1);
         assert.equal(await plus.getAttribute('aria-label'), word);
@@ -280,24 +264,12 @@ async function walk(t, { phone }) {
     await until('the form of a new folder', () => shown('#folder-box'));
     await page.goBack();
     await until('Back: the map', onMap);
-    /* A new device from the map: Back to the map. */
-    await bothWays(() => page.locator('#map-new-device').click(), () => shown('#share-compose'), async () => (await shown('#access-map')) && !(await shown('#sharing')), 'a new device, from the map');
-    await page.locator('#map-new-device').click();
-    await until('compose', () => shown('#share-compose'));
-    assert.equal(await page.locator('#sharing-close').innerText(), '‹ Access');
-    await page.locator('#sharing-close').click();
-    await until('"< Access"', () => shown('#access-map'));
-    /* From an asset of the Assets page: Back to that asset. */
+    /* An asset of the Assets page: no « Share with a device » any more (15-12). */
     await listOut();
     await page.locator('#nav-assets').click();
     await page.locator('#assets-rows .as-row[data-asset="folder:notes"]').click();
     await until('notes, in Assets', async () => /a=folder%3Anotes/.test(page.url()));
-    const share = page.locator('#assets-detail button', { hasText: 'Share with a device...' });
-    await bothWays(() => share.click(), () => shown('#share-compose'), async () => (await shown('#assets')) && /a=folder%3Anotes/.test(page.url()) && !(await shown('#access')), 'a device to share an asset with');
-    await share.click();
-    assert.equal(await page.locator('#sharing-close').innerText(), '‹ Assets');
-    await page.locator('#sharing-close').click();
-    await until('"< Assets"', () => shown('#assets'));
+    assert.equal(await page.locator('#assets-detail button', { hasText: /with a device/ }).count(), 0);
     await me.leaveAssets();
     await until('Assets closed', async () => !(await shown('#assets')));
 

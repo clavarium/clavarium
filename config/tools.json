@@ -4,13 +4,11 @@
     "instructions": ".claude/CLAUDE.md",
     "label": "Claude Code",
     "launch": "claude-code.sh",
+    "tidy": "claude-code-tidy.sh",
     "command": [
       "claude"
     ],
-    "resume": [
-      "claude",
-      "--continue"
-    ],
+    "resume": true,
     "memoryMb": 2048,
     "state": {
       "keep": [
@@ -20,6 +18,9 @@
       "skip": [
         ".claude/shell-snapshots",
         ".claude/statsig"
+      ],
+      "secrets": [
+        ".claude/.credentials.json"
       ]
     },
     "rights": {
@@ -86,6 +87,7 @@
     "id": "opencode",
     "instructions": ".config/opencode/AGENTS.md",
     "launch": "opencode.sh",
+    "tidy": "opencode-tidy.sh",
     "logs": [
       ".local/share/opencode/log"
     ],
@@ -93,10 +95,7 @@
     "command": [
       "opencode"
     ],
-    "resume": [
-      "opencode",
-      "--continue"
-    ],
+    "resume": true,
     "memoryMb": 2048,
     "state": {
       "keep": [
@@ -105,6 +104,9 @@
       ],
       "skip": [
         ".local/share/opencode/log"
+      ],
+      "secrets": [
+        ".local/share/opencode/auth.json"
       ]
     },
     "rights": {
@@ -202,11 +204,7 @@
     "command": [
       "codex"
     ],
-    "resume": [
-      "codex",
-      "resume",
-      "--last"
-    ],
+    "resume": true,
     "memoryMb": 2048,
     "state": {
       "keep": [
@@ -214,6 +212,9 @@
       ],
       "skip": [
         ".codex/log"
+      ],
+      "secrets": [
+        ".codex/auth.json"
       ]
     },
     "rights": {
@@ -236,6 +237,7 @@
       "npm-writable"
     ],
     "launch": "codex.sh",
+    "tidy": "codex-tidy.sh",
     "signin": {
       "senders": [
         "openai.com"
@@ -256,17 +258,18 @@
     "instructions": ".vibe/AGENTS.md",
     "label": "Mistral Vibe",
     "launch": "vibe.sh",
+    "tidy": "vibe-tidy.sh",
     "command": [
       "vibe"
     ],
-    "resume": [
-      "vibe",
-      "--continue"
-    ],
+    "resume": true,
     "memoryMb": 2048,
     "state": {
       "keep": [
         ".vibe"
+      ],
+      "secrets": [
+        ".vibe/.env"
       ]
     },
     "rights": {
@@ -329,19 +332,19 @@
     "id": "gemini",
     "instructions": ".gemini/GEMINI.md",
     "launch": "gemini.sh",
+    "tidy": "gemini-tidy.sh",
     "label": "Gemini CLI",
     "command": [
       "gemini"
     ],
-    "resume": [
-      "gemini",
-      "--resume",
-      "latest"
-    ],
+    "resume": true,
     "memoryMb": 2048,
     "state": {
       "keep": [
         ".gemini"
+      ],
+      "secrets": [
+        ".gemini/oauth_creds.json"
       ]
     },
     "rights": {

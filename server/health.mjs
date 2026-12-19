@@ -52,6 +52,9 @@ export const PROBE = [
     /* Which kind, from the kernel's own words: the whole machine short ("Out of memory"), or a program
        at the limit it was given ("Memory cgroup out of memory"). Read with sudo when it may; else not said. */
     '( sudo -n dmesg 2>/dev/null || dmesg 2>/dev/null ) | awk \'/Memory cgroup out of memory: Killed process/{l++; next} /Out of memory: Killed process/{g++} END{if (NR) print "oomkinds", g+0, l+0}\'',
+    /* The kernel's pressure (PSI), when it says it: the share of the last minute some work waited for memory or CPU,
+       in hundredths of a percent (#618: what a proposal for more is measured against). */
+    'for k in memory cpu; do [ -r /proc/pressure/$k ] && awk -v k=$k \'$1=="some"{split($3,a,"="); printf "psi %s %d\\n", k, a[2]*100}\' /proc/pressure/$k; done',
     'df -Pm / | awk \'NR==2{print "disk /", $4, $2}\'',
     'for p in "$@"; do',
     '  if awk -v p="$p" \'$2==p{f=1} END{exit !f}\' /proc/mounts; then',
@@ -70,7 +73,7 @@ export const PROBE = [
        session from the tool's folder: left in a dead one, every tool it serves fails, the tool restarted or not. */
     `for p in $(pgrep -f '${TOOLS_HOST_PATTERN}' 2>/dev/null); do [ -d "/proc/$p/cwd/." ] || { echo "stale $p"; break; }; done`,
     `tmux -L ${SOCKET} capture-pane -p -t '=${SESSION}:' 2>/dev/null | grep -c -i -E '${LOOSE_WORDS}' | awk '{print "screen", $1+0}'`,
-    `if [ -f ${RESTART_OUTSIDE} ]; then echo "restart asked"; fi`,
+    `if [ -f ${RESTART_OUTSIDE} ] && [ ! -L ${RESTART_OUTSIDE} ]; then if head -c 16 ${RESTART_OUTSIDE} | grep -qE "^[[:space:]]*fresh"; then echo "restart asked fresh"; else echo "restart asked"; fi; fi`,
     /* THE NAMES IN ITS /run/secrets, for the secrets' guard (main.mjs, secrets.mjs reconcile): read
        here, in the look made anyway, not by a command of their own. How many, then the first of them. */
     `echo "secrets $(ls -1 ${SECRETS_DIR} 2>/dev/null | wc -l)"`,
@@ -88,12 +91,31 @@ export const STAGGER_MS = 5_000;
 const PROBE_MS = 15_000;
 /* What the clock waits for one conversation's look before it goes on. */
 const LOOK_MS = 60_000;
-/* Below this, memory or disk is said to be almost full. */
-const MEMORY_LOW_MB = 120;
+/* TWO LEVELS (19-12, the owner): its AI is told EARLY -- it cleans up, most of the time that is enough
+   (healthdocket.mjs: `ai`, a first level and a second) -- and its person is called (the banner, « Needs you ») only at
+   a HIGHER level, the AI having not managed (`person`). No delay: a folder that fills fast would block before its
+   person is told. Two readings in a row (`sustained`), then said until `rearm` points under it; a kept work folder
+   FULL (WORK_FULL_MB) at once. Programs stopped for lack of memory: its AI each time, its person at `oom.person` in
+   `oom.hours`. The owner's own reaction (healthreact.mjs) comes at the AI's level. */
+export const ALERTS = Object.freeze({
+    memory: Object.freeze({ ai: [85, 92], person: 97 }),
+    disk: Object.freeze({ ai: [80, 90], person: 95 }),
+    work: Object.freeze({ ai: [80, 90], person: 97 }),
+    oom: Object.freeze({ person: 3, hours: 24 }),
+    rearm: 5, sustained: 2,
+});
+/* Below this, a disk the server keeps a work folder on is said to be almost full (noted quietly). */
 const DISK_LOW_MB = 1024;
-/* ITS KEPT WORK FOLDER (#509): almost full from this much used, full with this little left. */
-export const WORK_LOW_PERCENT = 90;
+/* ITS KEPT WORK FOLDER (#509): almost full from this much used (its person), full with this little left. */
+export const WORK_LOW_PERCENT = ALERTS.work.person;
 export const WORK_FULL_MB = 16;
+const pctUsed = (total, free) => Math.round(100 * (total - free) / total);
+/* A level held across looks: `n` readings in a row at it or above, `on` once said (until `rearm` points under it). */
+const held = (was, pct, level) => {
+    const n = pct >= level ? (was?.n ?? 0) + 1 : 0;
+    const on = was?.on === true ? pct >= level - ALERTS.rearm : n >= ALERTS.sustained;
+    return { n, on };
+};
 /* Its kept work folder as this server sees it (its own disk, mounted here): { sizeMb, availableMb, own: true }, or
    undefined. Read with no command: the share's own « df /work » in the machine is not trusted to say it. */
 export function workDisk(path) {
@@ -125,12 +147,14 @@ export function readProbe(text, paths = []) {
         const [a, b, c] = parts.slice(1).map(whole);
         if (parts[0] === 'memory' && parts.length === 3 && a !== undefined && b !== undefined) facts.memory = { totalMb: Math.round(a / 1024), availableMb: Math.round(b / 1024) };
         if (parts[0] === 'oom' && parts.length === 2 && a !== undefined) facts.oomKills = a;
+        if (parts[0] === 'psi' && parts.length === 3 && (parts[1] === 'memory' || parts[1] === 'cpu') && b !== undefined && b <= 10000) (facts.psi ??= {})[parts[1]] = Math.round(b / 100);
         if (parts[0] === 'oomkinds' && parts.length === 3 && a !== undefined && b !== undefined) facts.oomKinds = { machine: a, limit: b };
         if (parts[0] === 'disk' && parts.length === 4 && disks.has(parts[1]) && b !== undefined && c !== undefined) facts.disks[parts[1]] = { availableMb: b, sizeMb: c };
         if (parts[0] === 'mount' && parts.length === 3 && expected.has(parts[2]) && MOUNT_STATES.has(parts[1])) facts.mounts[parts[2]] = parts[1];
         if (parts[0] === 'stale' && parts.length === 2 && a !== undefined) facts.stale = true;
         if (parts[0] === 'screen' && parts.length === 2 && a !== undefined) facts.screenLoose = a;
         if (line.trim() === 'restart asked') facts.restartAsked = true;
+        if (line.trim() === 'restart asked fresh') { facts.restartAsked = true; facts.restartFresh = true; }
         /* A name that is not a plain one (the agent may put anything there) is kept as '?': it
            matches nothing that is given, so the guard writes the folder again, as it would have. */
         if (parts[0] === 'secrets' && parts.length === 2 && a !== undefined) facts.secrets = { count: a, names: [] };
@@ -150,9 +174,14 @@ const TEXT_MAX = 300;
    says what it is about (`kind`: state, answer, memory, disk, mount), and
    `key` names it whatever its numbers: the same problem seen at the next
    look has the same key (a chat says a problem once: see talk.mjs). */
-export function judge(record) {
+/* `before`: the look before, as it was kept (its levels held, its kills counted); `now`: this look's time. */
+export function judge(record, before = null, now = Date.now()) {
     const problems = [];
-    const add = (level, kind, key, text) => problems.push({ level, kind, key, text });
+    const add = (level, kind, key, text, say) => problems.push({ level, kind, key, text, ...(say ? { say } : {}) });
+    /* What its AI is told of (healthdocket.mjs) and its owner's own reaction acts on (healthreact.mjs): the same keys. */
+    const early = [];
+    const pressure = {};
+    const was = before?.pressure ?? {};
     const s = record.state;
     if (s === undefined) add('bad', 'state', 'gone', 'Its machine no longer exists.');
     else if (s === 'Starting' || s === 'Restarting') add('info', 'state', 'starting', 'Its machine is starting.');
@@ -167,26 +196,54 @@ export function judge(record) {
         /* THE WHOLE MACHINE short of memory is said, each time it happens again; a program stopped at the
            limit it was given (on purpose, often) is only noted, quietly. When the kind cannot be told, noted. */
         const kinds = record.oomKinds;
-        if (kinds && kinds.machine > 0) add('warn', 'memory', `oom-machine:${kinds.machine}`, `The whole machine ran out of memory${kinds.machine === 1 ? '' : ` ${kinds.machine} times`} since it started: a program in it was stopped. Its files are safe.`);
+        /* Its person: at ALERTS.oom.person in ALERTS.oom.hours (its AI, each time: healthdocket.mjs). The count is since its
+           machine started: lower than the one before, it started again. */
+        if (kinds && Number.isInteger(kinds.machine)) {
+            const last = was.oom ?? { count: 0, at: [] };
+            const added = kinds.machine < last.count ? kinds.machine : kinds.machine - last.count;
+            const at = [...last.at, ...Array.from({ length: Math.min(added, 20) }, () => now)].filter((t) => now - t < ALERTS.oom.hours * 3_600_000).slice(-20);
+            pressure.oom = { count: kinds.machine, at };
+            if (at.length >= ALERTS.oom.person) add('warn', 'memory', 'oom-machine', `The whole machine ran out of memory ${at.length} times in ${ALERTS.oom.hours} hours: programs in it were stopped. Its files are safe.`, { k: 'health-oom-often', t: 'Programs stop for lack of memory.' });
+            else if (kinds.machine > 0) add('info', 'memory', 'oom-machine-noted', `The whole machine ran out of memory${kinds.machine === 1 ? '' : ` ${kinds.machine} times`} since it started: a program in it was stopped (its AI was told). Its files are safe.`);
+        }
         const limited = kinds ? kinds.limit : 0;
         if (limited > 0) add('info', 'memory', 'oom-limit', `${limited} program${limited === 1 ? ' was' : 's were'} stopped at the memory limit given to ${limited === 1 ? 'it' : 'them'}, since it started. The machine itself had room.`);
         if (!kinds && record.oomKills > 0) add('info', 'memory', 'oom', `${record.oomKills} program${record.oomKills === 1 ? ' was' : 's were'} stopped for lack of memory since it started (whether the machine or a limit of their own, it could not be told). Its files are safe.`);
-        if (record.memory && record.memory.totalMb > 0 && record.memory.availableMb < Math.max(MEMORY_LOW_MB, record.memory.totalMb * 0.05)) add('warn', 'memory', 'memory-low', `Its memory is almost full: ${record.memory.availableMb} MB free of ${record.memory.totalMb} MB.`);
+        if (record.memory && record.memory.totalMb > 0) {
+            const pct = pctUsed(record.memory.totalMb, record.memory.availableMb);
+            const ai = held(was.memoryAi, pct, ALERTS.memory.ai[0]); const person = held(was.memory, pct, ALERTS.memory.person);
+            pressure.memoryAi = ai; pressure.memory = person;
+            const text = `Its memory is ${pct}% full: ${record.memory.availableMb} MB free of ${record.memory.totalMb} MB.`;
+            if (ai.on) early.push({ level: 'warn', kind: 'memory', key: 'memory-low', text });
+            if (person.on) add('warn', 'memory', 'memory-low', text, { k: 'health-memory-high', t: 'Memory almost full, despite the AI.' });
+        }
         for (const [path, d] of Object.entries(record.disks ?? {})) {
             /* ITS KEPT WORK FOLDER, read on this server (#509: workDisk below): its own disk, of the size its owner
                chose. Full, a write in it fails in the machine with « Input/output error » (the share cannot say
                « no space left »): said as full, with the way out. */
             if (path === '/work' && d.own) {
-                const used = Math.round(100 * (d.sizeMb - d.availableMb) / d.sizeMb);
-                if (d.availableMb <= WORK_FULL_MB) add('bad', 'disk', 'work-full', `Its work folder is full (${d.sizeMb} MB): writing in it fails with « Input/output error ». Make it larger (Machine, Work folder) or remove files.`);
-                else if (used >= WORK_LOW_PERCENT) add('warn', 'disk', 'work-low', `Its work folder is ${used}% full: ${d.availableMb} MB left of ${d.sizeMb} MB. Make it larger (Machine, Work folder) or remove files.`);
+                const used = pctUsed(d.sizeMb, d.availableMb);
+                const ai = held(was.workAi, used, ALERTS.work.ai[0]); const person = held(was.work, used, ALERTS.work.person);
+                pressure.workAi = ai; pressure.work = person;
+                const text = `Its work folder is ${used}% full: ${d.availableMb} MB left of ${d.sizeMb} MB. Make it larger (Machine, Work folder) or remove files.`;
+                if (ai.on || d.availableMb <= WORK_FULL_MB) early.push({ level: 'warn', kind: 'disk', key: d.availableMb <= WORK_FULL_MB ? 'work-full' : 'work-low', text });
+                if (d.availableMb <= WORK_FULL_MB) add('bad', 'disk', 'work-full', `Its work folder is full (${d.sizeMb} MB): writing in it fails with « Input/output error ». Make it larger (Machine, Work folder) or remove files.`, { k: 'health-work-full', t: 'Work folder full: writing fails.' });
+                else if (person.on) add('warn', 'disk', 'work-low', text, { k: 'health-work-high', t: 'Work folder almost full, despite the AI.' });
+                continue;
+            }
+            if (path === '/' && d.sizeMb > 0) {
+                const used = pctUsed(d.sizeMb, d.availableMb);
+                const ai = held(was.diskAi, used, ALERTS.disk.ai[0]); const person = held(was.disk, used, ALERTS.disk.person);
+                pressure.diskAi = ai; pressure.disk = person;
+                const text = `Its disk is ${used}% full: ${d.availableMb} MB left of ${d.sizeMb} MB.`;
+                if (ai.on) early.push({ level: 'warn', kind: 'disk', key: 'disk:/', text });
+                if (person.on) add('warn', 'disk', 'disk:/', text, { k: 'health-disk-high', t: 'Disk almost full, despite the AI.' });
                 continue;
             }
             if (!(d.sizeMb > 0 && d.availableMb < Math.max(DISK_LOW_MB, d.sizeMb * 0.1))) continue;
             /* A work folder kept here is on THIS SERVER's disk: short of room, every conversation that keeps
                one would say it at once. Noted quietly; the server's own gauge says it, once. */
-            if (path === '/') add('warn', 'disk', 'disk:/', `Its disk is almost full: ${d.availableMb} MB left of ${d.sizeMb} MB.`);
-            else add('info', 'server-disk', `disk:${path}`, `Its work folder (${path}) is kept on this server, whose disk is almost full: ${d.availableMb} MB left of ${d.sizeMb} MB.`);
+            add('info', 'server-disk', `disk:${path}`, `Its work folder (${path}) is kept on this server, whose disk is almost full: ${d.availableMb} MB left of ${d.sizeMb} MB.`);
         }
         for (const path of record.remounted ?? []) add('info', 'mount', `remounted:${path}`, `${path} had come loose in the machine: it was mounted again.`);
         /* Several at once (11-12: a frozen machine, 20 folders « already mounted »): ONE line, the paths named
@@ -209,7 +266,9 @@ export function judge(record) {
     for (const l of record.links?.found ?? []) add('warn', 'link', `link:${l.folder}/${l.path}`, `/resources/${l.folder}/${l.path} is a link its machine cannot follow (${WHY[l.kind] ?? l.kind}): make it point inside the folder, or remove it.`);
     const order = ['ok', 'info', 'warn', 'bad'];
     const level = problems.reduce((worst, p) => (order.indexOf(p.level) > order.indexOf(worst) ? p.level : worst), 'ok');
-    return { level, problems: problems.slice(0, PROBLEMS_MAX).map((p) => ({ ...p, text: p.text.slice(0, TEXT_MAX) })) };
+    /* A machine not looked at inside keeps what was held (asleep, it says nothing new). */
+    const kept = s === 'Running' ? pressure : (before?.pressure ?? {});
+    return { level, problems: problems.slice(0, PROBLEMS_MAX).map((p) => ({ ...p, text: p.text.slice(0, TEXT_MAX) })), early, pressure: kept };
 }
 
 export class Health {
@@ -323,10 +382,10 @@ export class Health {
         }
         const links = await this.#lookLinks(name, asked);
         return this.#keep(name, {
-            at, state, answering: true, memory: facts.memory, oomKills: facts.oomKills ?? 0, ...(facts.oomKinds ? { oomKinds: facts.oomKinds } : {}), disks: facts.disks,
+            at, state, answering: true, memory: facts.memory, oomKills: facts.oomKills ?? 0, ...(facts.psi ? { psi: facts.psi } : {}), ...(facts.oomKinds ? { oomKinds: facts.oomKinds } : {}), disks: facts.disks,
             paths, missing: loose(), ...(remounted.length ? { remounted } : {}), ...(failed.length ? { failed } : {}), ...(links ? { links } : {}),
             ...(failed.some((f) => f.path === '/work' && STUCK_MOUNT.test(f.why ?? '')) ? { stuckWork: true } : {}),
-            ...(facts.stale ? { stale: true } : {}), ...(facts.screenLoose ? { screenLoose: facts.screenLoose } : {}), ...(facts.restartAsked ? { restartAsked: true } : {}),
+            ...(facts.stale ? { stale: true } : {}), ...(facts.screenLoose ? { screenLoose: facts.screenLoose } : {}), ...(facts.restartAsked ? { restartAsked: true } : {}), ...(facts.restartFresh ? { restartFresh: true } : {}),
             /* What was put back stays said until a later look finds nothing to put back. */
         });
     }
@@ -389,12 +448,14 @@ export class Health {
     }
 
     #keep(name, record) {
-        const kept = { ...record, ...judge(record) };
+        const kept = { ...record, ...judge(record, this.#records.get(name) ?? null, this.#now()) };
         /* What was marked seen and is gone is forgotten: back later, it calls its owner again. */
         const seen = this.#seen?.get(name);
         if (seen && record.state === 'Running' && record.answering === true) { const still = seen.keys.filter((k) => kept.problems.some((p) => p.key === k)); if (still.length !== seen.keys.length) this.#seen.put(still.length ? { ...seen, keys: still } : { name, keys: [] }); }
         this.#records.set(name, kept);
         try { this.judged(name, kept); } catch { /* told, nothing more */ }
+        /* Its measures kept day by day (#618, proposals.mjs): what a proposal for more is weighed against. */
+        try { this.measured?.(name, kept); } catch { /* the next look */ }
         return kept;
     }
 

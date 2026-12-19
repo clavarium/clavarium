@@ -16,31 +16,48 @@
     const REPEAT_AFTER_MS = 400;
     const REPEAT_EVERY_MS = 60;
 
-    /* A paired device gets the same page with less in it, and asks its own
-       door: see server/door.mjs. */
-    /* A MEMBER (#419) has the page of a device: the same screens, what it was given only, at /m/ (member.js). */
-    const MEMBER = document.documentElement.dataset.door === 'member';
-    const DEVICE = document.documentElement.dataset.door === 'device' || MEMBER;
     /* A MEMBER ON THE ADMINISTRATORS' PAGE (#431): the same page; the server filters what it answers
        (access.mjs) and the administrators' parts are hidden, never a second set of screens. */
     const MEMBER_PAGE = document.documentElement.dataset.role === 'member';
+    /* WHAT A MEMBER MAY USE (19-12, first-glance audit item 4): « + » once a room is given it (data-makes), Access once
+       it owns something (data-owns); nothing else is shown (style.css). Asked again when its own conversations change. */
+    let memberMine = -1;
+    async function memberUses(mine) {
+        if (mine === memberMine) return;
+        memberMine = mine;
+        try {
+            const r = await fetch(`${API}/me`); if (!r.ok) return;
+            const me = await r.json();
+            document.documentElement.toggleAttribute('data-makes', me.makes === true);
+            document.documentElement.toggleAttribute('data-owns', me.owns === true || mine > 0);
+        } catch { memberMine = -1; }
+    }
     /* THE KIT (kit.js): the pieces every screen shares -- the state's point, the conversation's card... */
     const KIT = window.clavariumKit;
-    /* On a paired device, every request names the pairing it speaks for:
-       the address is completed once the device has signed in. */
-    let API = MEMBER ? '/m/api' : DEVICE ? '/c/api' : '/api';
-    let pairing = '';
-    let deviceShared = [];
-    /* The parts of its conversation this device was given: its terminal, its
-       chat ('write', 'read' or null). Only those are shown -- and the server
-       refuses the others whatever this page does. Nothing until the server said (/me): a
-       terminal button shown before that was a terminal the device had not been given. */
+    /* ONE OF A FEW (the kit's Segmented, Parley's): a group of the page taken over once -- its buttons, its ids, its own
+       clicks kept; the arrow keys move in it -- and pressed by .set(value). `key`: its buttons' data-<key>, else the
+       first one they carry. Every group of the page is taken over at once (below); one made later, when first set. */
+    const SEGS = new WeakMap();
+    const segKey = (g) => Object.keys(g.querySelector('button')?.dataset ?? {}).find((k) => k !== 'said') ?? 'value';
+    const segOf = (g, key) => { if (!SEGS.has(g)) SEGS.set(g, KIT.Segmented({ element: g, key: key ?? segKey(g), radio: g.getAttribute('role') === 'radiogroup' })); return SEGS.get(g); };
+    for (const g of document.querySelectorAll('.kit-seg')) if (g.querySelector('button')) segOf(g);
+    /* THE PAGE'S YES / NO (15-12): each <button data-switch> of the page made the kit's switch in place -- its id, its
+       <label for>, its name kept; `.checked`, `.set(on)` and its `change` event, as a tick box's. `data-inline`: its
+       words written beside it. */
+    for (const b of document.querySelectorAll('button[data-switch]')) {
+        KIT.Switch({ element: b, on: b.getAttribute('aria-checked') === 'true', inline: 'inline' in b.dataset, label: 'inline' in b.dataset ? b.textContent.trim() : (b.getAttribute('aria-label') ?? '') });
+    }
+    const API = '/api';
+    /* The parts of the open conversation a member was given: its terminal, its chat ('write', 'read' or null).
+       Only those are shown -- and the server refuses the others whatever this page does. */
     let deviceParts = { terminal: false, chat: null };
     let partsMoved = false;
     /* What Parley mounted for the chat screen, and for which conversation. */
     let thread = null;
+    /* Who looks (16-12): its own address, asked once (GET /api/me) -- its chat names the others, never itself. */
+    let viewerEmail = ''; let viewerAsked = false;
     let threadOf = '';
-    const noTerminal = () => (DEVICE || MEMBER_PAGE) && !deviceParts.terminal;
+    const noTerminal = () => MEMBER_PAGE && !deviceParts.terminal;
     /* A MEMBER'S PARTS ARE THOSE OF THE ONE OPEN, at once (#510): taken from the list when it is opened -- never the
        last one's, nor « nothing » until the next look at the list 10 s later (its chat said off for 15 s, its
        terminal never opened). `null`: not known yet (the list not read). */
@@ -68,6 +85,8 @@
         let chosen = kept;
         listWidth(kept);
         let drag = null;
+        /* tap-exempt (16-12): dragged, never tapped. */
+        handle.dataset.tap = 'off';
         handle.addEventListener('pointerdown', (e) => { if (e.button !== 0) return; drag = { id: e.pointerId }; handle.setPointerCapture(e.pointerId); handle.dataset.dragging = 'true'; e.preventDefault(); });
         handle.addEventListener('pointermove', (e) => { if (!drag || e.pointerId !== drag.id) return; listWidth(e.clientX - document.getElementById('app').getBoundingClientRect().left); });
         const end = (e) => { if (!drag || e.pointerId !== drag.id) return; drag = null; delete handle.dataset.dragging; chosen = Number(handle.getAttribute('aria-valuenow')); keepWidth(chosen); };
@@ -103,11 +122,11 @@
         /* Made a member while this administrators' page was open (#419): its own page, at once. */
         /* Since #431 a member's answers on the common routes are marked too, refused or not: an administrators'
            page that gets one goes to the member's page at once (audit 29-11). */
-        if (!DEVICE && !MEMBER_PAGE && r.headers.get('x-clavarium-role') === 'member') { location.replace('/'); return true; }
+        if (!MEMBER_PAGE && r.headers.get('x-clavarium-role') === 'member') { location.replace('/'); return true; }
         const update = r.headers.get('x-clavarium-update') ?? '';
         if (update || r.headers.get('x-clavarium-down')) {
             const [kind, to] = update ? update.split(' ') : ['', ''];
-            location.replace(`${MEMBER ? '/m' : DEVICE ? '/c' : ''}/maintenance.html?${new URLSearchParams({ kind, ...(to ? { to } : {}), back: location.pathname + location.search })}`);
+            location.replace(`/maintenance.html?${new URLSearchParams({ kind, ...(to ? { to } : {}), back: location.pathname + location.search })}`);
             return true;
         }
         const version = r.headers.get('x-clavarium-version') ?? '';
@@ -116,7 +135,8 @@
         return false;
     };
 
-    const say = (label, kind) => { state.textContent = label; state.dataset.state = kind; };
+    /* Its state, in the screen's language (« en ligne », « endormie »…); `kind` stays the page's own. */
+    const say = (label, kind) => { state.textContent = label ? uiSaid(`set-state-${label.replace(/ /g, '-')}`, label) : label; state.dataset.word = label; state.dataset.state = kind; };
     /* THE MASCOT (02-11): a small animal drawn above the words while a conversation goes to sleep, sleeps,
        or wakes. All of it is HERE -- the drawing -- and in style.css under .mascot -- its poses: another
        animal, or other movements, is changed in one place. Poses: 'asleep' (lies, eyes shut, breathes, z's),
@@ -216,6 +236,8 @@
     const loading = () => { if (tabNow() !== 'terminal') return; show('Loading the terminal\u2026'); $('notice-spin').hidden = false; notice.dataset.loading = 'yes'; };
     /* A restart: when the page first saw it (when the server did not say), and the clock that tells it. */
     const restartSeen = new Map(); let restartTicking = 0;
+    /* The conversation whose fresh start was last painted: its « Started fresh » line is not carried to another. */
+    let paintedFresh = null;
     /* A START TOLD STEP BY STEP (a build, a restart, a wake: `progress`, see
        server/conversations.mjs): what it is, "Step 3 of 6" with the time so
        far, the step under way large with a wheel, those passed as one small
@@ -226,6 +248,7 @@
        machine"); to come, the same words, grey, after an empty circle. The
        line of the list says what the panel says. `{tool}` is the tool's name. */
     const STEP_WORDS = {
+        waiting: ['Server ready', 'Preparing… your conversation starts in a moment'],
         stopping: ['Machine stopped', 'Stopping the machine'],
         setting: ['Memory and disk set', 'Setting its memory and disk'],
         starting: ['Machine started', 'Starting the machine'],
@@ -291,7 +314,7 @@
         const now = mstepRunning(a);
         if (!now) return '';
         const done = (a.steps ?? []).filter((x) => x.state === 'ok').map((x) => mstepSaid(x.id));
-        return `${mstepSaid(now.id)} \u00b7 ${clockOf(now.s)} / ${clockOf(now.limit)}${done.length ? ` \u2014 ${uiSaid('set-mstep-done', 'Done: {steps}', { steps: done.join(', ') })}` : ''}${now.past && MNEXT.has(now.id) && !DEVICE ? ` \u2014 ${uiSaid('set-mpast', 'Past its time: Force now moves on')}` : ''}`;
+        return `${mstepSaid(now.id)} \u00b7 ${clockOf(now.s)} / ${clockOf(now.limit)}${done.length ? ` \u2014 ${uiSaid('set-mstep-done', 'Done: {steps}', { steps: done.join(', ') })}` : ''}${now.past && MNEXT.has(now.id) ? ` \u2014 ${uiSaid('set-mpast', 'Past its time: Force now moves on')}` : ''}`;
     };
     function paintMlive(el, c) {
         const a = c?.machine;
@@ -324,8 +347,8 @@
             const x = (a.steps ?? []).find((y) => y.id === li.dataset.step);
             li.querySelector('small').textContent = x?.state === 'run' && running ? `${clockOf(running.s)} / ${clockOf(running.limit)}` : x?.s !== undefined ? `${x.s} s` : x?.state === 'todo' ? `${mlimit(x.id)} s` : '';
         }
-        el.querySelector('.m-force-now').hidden = DEVICE || !running || !running.past || !MNEXT.has(running.id);
-        el.querySelector('.m-force-stop').hidden = DEVICE || a.kind === 'force';
+        el.querySelector('.m-force-now').hidden = !running || !running.past || !MNEXT.has(running.id);
+        el.querySelector('.m-force-stop').hidden = a.kind === 'force';
         el.querySelector('.row').hidden = el.querySelector('.m-force-now').hidden && el.querySelector('.m-force-stop').hidden;
     }
     /* The report of its last action, in one line: how it ended, its steps and their seconds, the memory freed, what to do. */
@@ -548,9 +571,7 @@
     /* A conversation's bar (its page, or a device's: no list to fold; its state in words and its own controls on the right). */
     {
         const old = document.getElementById('room')?.querySelector(':scope > header');
-        if (old) old.replaceWith(DEVICE
-            ? KIT.TopBar({ variant: 'main', title: $('name'), actions: [...old.children].filter((n) => n.id !== 'name') })
-            : KIT.TopBar({ variant: 'main', fold: $('fold'), back: { element: $('back'), label: 'Conversations' }, state: $('state'), title: $('name'), actions: [$('jobs-room'), $('views')] }));
+        if (old) old.replaceWith(KIT.TopBar({ variant: 'main', fold: $('fold'), back: { element: $('back'), label: 'Conversations' }, state: $('state'), title: $('name'), actions: [$('jobs-room'), $('views')] }));
     }
     /* A room (the device page has none): its dot, its name, under it who speaks now (only then); on its right who is
        in it (07-11: small stacked avatars, a click opens the list) then its settings, in the same group of views a
@@ -559,7 +580,7 @@
         const top = $('salon').querySelector(':scope > .panel-top');
         const t = $('salon-title'); const name = document.createElement('span'); name.id = 'salon-name'; name.textContent = t.textContent; t.replaceChildren(name);
         const live = document.createElement('small'); live.id = 'salon-live'; live.className = 'salon-live'; live.hidden = true;
-        const views = document.createElement('div'); views.className = 'views'; views.setAttribute('role', 'group'); views.setAttribute('aria-label', 'Room'); views.append($('salon-settings'));
+        const views = KIT.Segmented({ look: 'quiet', label: 'Room', cls: 'bar-views' }); views.append($('salon-settings'));
         const strip = $('salon').querySelector('.salon-bar');
         topBar(top, { variant: 'main', state: { id: 'salon-state' }, sub: [live], actions: [$('salon-who'), views] });
         strip?.remove();
@@ -572,7 +593,7 @@
         const bar = sheet?.querySelector(':scope > header.topbar .bar-right') ?? sheet?.querySelector(':scope > header.topbar') ?? sheet?.querySelector(':scope > .panel-top');
         if (!bar || sheet.querySelector('.settings-search')) return;
         const field = document.createElement('input'); field.type = 'search'; field.className = 'settings-search';
-        field.placeholder = 'Search'; field.setAttribute('aria-label', 'Search these settings'); field.autocomplete = 'off';
+        field.placeholder = uiSaid('set-search', 'Search'); field.setAttribute('aria-label', uiSaid('set-search-here', 'Search these settings')); field.autocomplete = 'off';
         bar.prepend(field);
         const items = () => {
             const chapters = [...sheet.querySelectorAll('details.chapter')];
@@ -620,8 +641,8 @@
     if (listPinned) listFolded = false;
     const paintPin = () => {
         $('list-pin').setAttribute('aria-pressed', String(listPinned));
-        const label = listPinned ? 'The list stays open: click to let it fold when something is opened' : 'Keep the list open: it no longer folds when something is opened';
-        $('list-pin').title = label; $('list-pin').setAttribute('aria-label', listPinned ? 'Unpin the list' : 'Keep the list open');
+        const label = listPinned ? uiSaid('set-pin-on-tip', 'The list stays open: click to let it fold when something is opened') : uiSaid('set-pin-off-tip', 'Keep the list open: it no longer folds when something is opened');
+        $('list-pin').title = label; $('list-pin').setAttribute('aria-label', listPinned ? uiSaid('set-pin-on', 'Unpin the list') : uiSaid('set-pin-off', 'Keep the list open'));
     };
     const pin = (on) => {
         listPinned = on;
@@ -629,7 +650,6 @@
         paintPin();
     };
     paintPin();
-    if (DEVICE) $('list-pin').hidden = true;
     $('list-pin').addEventListener('click', () => { pin(!listPinned); if (listPinned && listFolded) $('fold').click(); });
     /* THE LIST SLIDES, THE PAGE IS LAID OUT ONCE. Animating the grid's columns laid the whole page out (and
        redrew the terminal) at every frame: it stuttered. The columns change once, the room taking the whole
@@ -681,7 +701,7 @@
         terminal.options.theme = light ? LIGHT : DARK;
         document.querySelector('meta[name=theme-color]')?.setAttribute('content', light ? LIGHT.background : DARK.background);
         /* What is chosen, said by the choice pressed: never a button that names the other one. */
-        for (const b of $('theme').children) b.setAttribute('aria-pressed', String(b.dataset.theme === themeChoice));
+        segOf($('theme')).set(themeChoice);
     };
     /* light, dark, or system (as the device says, and as it changes). */
     const systemLight = window.matchMedia?.('(prefers-color-scheme: light)');
@@ -698,7 +718,7 @@
     const fit = new FitAddon.FitAddon();
     terminal.loadAddon(fit);
     terminal.open($('terminal'));
-    if (!DEVICE) applyFold(listFolded);
+    applyFold(listFolded);
     fit.fit();
     window.clavariumTerminal = terminal; /* for the end-to-end proof */
 
@@ -883,6 +903,28 @@
         watched = f; growth.observe(f);
     });
     addEventListener('focusin', () => setTimeout(tellSeen, 2500));
+    /* A TABLET TURNED, THE PAGE CUT IN TWO (18-12, the owner: a file open with its chat, the microphone on, no keyboard;
+       turned upright then on its side, the window held about half the screen, a blank under it, the page sliding):
+       not seen on a simulated tablet. So, a touch screen turned tells, once settled, the heights of what holds the
+       page (one line in the journal, seen-size with turn=1), and the window's own. */
+    let turnedWidth = innerWidth; let turnTimer = null;
+    addEventListener('resize', () => {
+        if (!touchScreen || Math.abs(innerWidth - turnedWidth) <= 40) return;
+        turnedWidth = innerWidth; clearTimeout(turnTimer);
+        turnTimer = setTimeout(() => {
+            const vv = window.visualViewport; const h = (id) => document.getElementById(id)?.getBoundingClientRect().height;
+            const probe = document.createElement('div'); probe.style.cssText = 'position:fixed;top:0;left:0;width:1px;height:100dvh;visibility:hidden;pointer-events:none';
+            document.body.append(probe); const dvhH = probe.getBoundingClientRect().height; probe.remove();
+            const main = document.querySelector('#room > main'); let afterMain = 0;
+            for (let s = main?.nextElementSibling; s; s = s.nextElementSibling) afterMain += s.getBoundingClientRect().height;
+            const root = document.documentElement.style;
+            const said = { turn: 1, inner: innerHeight, vvH: vv?.height, vvTop: vv?.offsetTop, vvW: vv?.width, bodyH: document.body.getBoundingClientRect().height,
+                appH: h('app'), roomH: h('room'), mainH: main?.getBoundingClientRect().height, mainTop: main?.getBoundingClientRect().top, afterMain,
+                viewerH: document.getElementById('viewer')?.hidden ? -1 : h('viewer'), dvhH, scrollY, screenH: screen.height, dpr: devicePixelRatio,
+                seenH: parseFloat(root.getPropertyValue('--seen-h')), seenTop: parseFloat(root.getPropertyValue('--seen-top')), kept: seenKept };
+            fetch('/api/seen-size', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(said), keepalive: true }).catch(() => {});
+        }, 1500);
+    });
     addEventListener('focusin', holdSoon); addEventListener('focusout', holdSoon); addEventListener('resize', holdSoon);
     addEventListener('input', () => requestAnimationFrame(keepFieldSeen), { passive: true });
     watchViewport();
@@ -924,12 +966,16 @@
        said. Times can be shortened by a test (window.clavariumTimes). */
     const PROOF_BYTES = 32;
     const FOCUS_REPORTS = '\x1b[?1004h';
-    const times = () => ({ loading: 1500, quiet: 10_000, look: 12_000, repair: 30_000, offer: 180_000, retry: 3000, ...(window.clavariumTimes ?? {}) });
+    const times = () => ({ loading: 1500, quiet: 10_000, look: 12_000, again: 6000, repair: 30_000, offer: 180_000, retry: 3000, ...(window.clavariumTimes ?? {}) });
     let slowTimers = [];
     const clearSlow = () => { for (const timer of slowTimers) clearTimeout(timer); slowTimers = []; };
     /* When this wait began (kept across the tries made by the page itself), and whether the server repaired it meanwhile. */
     let waitingSince = 0;
     let repairedFor = '';
+    /* Opened again in silence before any repair (16-12: a network that blinks, another screen at the same terminal):
+       so many times in a wait, each later than the last. */
+    const QUIET_TRIES = 2;
+    let quietTries = 0;
     let resumeWait = false;
     const disconnect = () => { wanted = false; clearSlow(); socket?.close(); socket = undefined; stopVoice?.(); };
 
@@ -943,18 +989,18 @@
         disconnect();
         if (!NAME.test(current)) return;
         const name = current;
-        if (!again || !waitingSince) { waitingSince = Date.now(); repairedFor = ''; }
+        if (!again || !waitingSince) { waitingSince = Date.now(); repairedFor = ''; quietTries = 0; }
         wanted = true;
         if (!again) notice.hidden = true;
         say('connecting', 'connecting');
         fit.fit();
         const scheme = location.protocol === 'https:' ? 'wss' : 'ws';
-        const where = MEMBER ? `/m/terminal?c=${encodeURIComponent(name)}&cols=${terminal.cols}&rows=${terminal.rows}${resume ? '&resume=1' : ''}` : DEVICE ? `/c/terminal?d=${pairing}&c=${encodeURIComponent(name)}&cols=${terminal.cols}&rows=${terminal.rows}${resume ? '&resume=1' : ''}` : `/terminal?c=${encodeURIComponent(name)}&cols=${terminal.cols}&rows=${terminal.rows}${resume ? '&resume=1' : ''}`;
+        const where = `/terminal?c=${encodeURIComponent(name)}&cols=${terminal.cols}&rows=${terminal.rows}${resume ? '&resume=1' : ''}`;
         const mine = new WebSocket(`${scheme}://${location.host}${where}`);
         socket = mine;
         mine.binaryType = 'arraybuffer';
         let failure = ''; let machineGone = false; let retry = false;
-        let output = false; let came = 0;
+        let output = false; let came = 0; let heard = false;
         const T = times();
         const waited = Date.now() - waitingSince;
         const later = (ms, run) => slowTimers.push(setTimeout(() => { if (socket === mine && !output && name === current) run(); }, Math.max(0, ms - waited)));
@@ -964,6 +1010,14 @@
         later(T.look, () => void explainMachine(true));
         /* Repaired already in this wait, and still nothing: said plainly, with the restart. */
         if (repairedFor === name) slowTimers.push(setTimeout(() => { if (socket === mine && !output && name === current) stuck(name); }, T.repair));
+        /* Nothing yet, and nothing said of a start (a machine waking says so: its wait goes on): opened again, in
+           silence, after a while that grows (T.again, then twice that); then only, repaired. */
+        else if (quietTries < QUIET_TRIES) slowTimers.push(setTimeout(() => {
+            if (socket !== mine || output || name !== current) return;
+            /* A start being told: its wait goes on, repaired at the usual time if it never comes. */
+            if (heard) { later(T.repair, () => void repairTerminal(name)); return; }
+            quietTries += 1; connect({ again: true });
+        }, T.again * 2 ** quietTries));
         else later(T.repair, () => void repairTerminal(name));
         later(T.offer, () => void explainMachine(true, true));
         /* Open means the bridge answered, not that the machine is awake yet. */
@@ -994,10 +1048,15 @@
                and whatever is typed meanwhile lands in a garbled screen. */
             if (message.type === 'ready') { say('live', 'live'); fadeAway(notice); fit.fit(); sendSize(); setTimeout(() => { fit.fit(); sendSize(); }, 300); }
             /* A start told step by step: the same panel as a build or a restart. */
+            if (message.type === 'status') heard = true;
             if (message.type === 'status' && message.progress) {
                 if (message.text) say(String(message.text), 'connecting');
                 const told = message.progress;
                 progressPanel(`${name}/open`, () => (socket === mine && !output ? told : undefined));
+            } else if (message.type === 'status' && output) {
+                /* Its terminal there already, opened again under it (another screen's repair, 16-12): a word in the
+                   header, never a notice over what it shows (it was clicked instead of the terminal). */
+                say(String(message.text), 'connecting');
             } else if (message.type === 'status') {
                 say(String(message.text), 'connecting');
                 /* In the middle of the screen too: a small word in the header is
@@ -1019,20 +1078,19 @@
         mine.onclose = (event) => {
             if (socket !== mine || !wanted) return;       /* we moved on, or closed it ourselves */
             if (event.code === CLOSE_ASLEEP) {
-                say('asleep', 'waiting');
+                say('asleep', 'off');
                 show(uiSaid('set-asleep-page', 'Asleep. It wakes only when you wake it.'), uiSaid('set-wake-it', 'Wake it'), connect); mascot('asleep');
-                if (DEVICE) void refresh();
             } else if (event.code === CLOSE_TAKEN) {
-                say('open elsewhere', 'waiting');
+                say('open elsewhere', 'off');
                 show('This conversation is now open on another screen.', 'Use it here', connect);
             } else if (event.code === CLOSE_ENDED) {
                 say('ended', 'ended');
                 show(home ? 'The tool has exited. Its machine will stop in a minute.' : 'The tool has exited. The session is over.', 'Start it again', connect);
             } else if (event.code === CLOSE_FAILED) {
-                say('not available', 'ended');
+                say('not available', 'problem');
                 /* Its machine is gone (a backup put back elsewhere, a machine
                    deleted by hand): the owner can have it built again. */
-                if (machineGone && !DEVICE) show(`${failure} What was on its disk is lost; its folders are kept.`, 'Build its machine again', () => void rebuild());
+                if (machineGone) show(`${failure} What was on its disk is lost; its folders are kept.`, 'Build its machine again', () => void rebuild());
                 /* Its machine is starting: tried again by itself, for as long as a start may take. */
                 else if (retry && Date.now() - waitingSince < T.offer) {
                     say('starting', 'connecting');
@@ -1048,15 +1106,12 @@
                     if (notice.hidden || notice.dataset.loading) loading();
                     slowTimers.push(setTimeout(() => { if (name === current && (!socket || socket === mine)) connect({ again: true }); }, T.retry));
                     socket = undefined; wanted = true;
-                    if (DEVICE) void refresh();
                     return;
                 } else { show(failure || 'The terminal could not be opened.', 'Try again', connect); void explainMachine(false, Date.now() - waitingSince >= T.offer); }
                 /* On a device this is often the owner closing the conversation:
                    asking again says so in plain words, instead of an error. */
-                if (DEVICE) void refresh();
             } else {
                 say('reconnecting', 'connecting');
-                if (DEVICE) void refresh();       /* removed meanwhile? then say it, do not retry for ever */
                 setTimeout(() => { if (socket === mine && wanted) connect({ resume: true }); }, RETRY_MS);
             }
         };
@@ -1081,6 +1136,7 @@
        the Escape arrived glued to the next sequence and was read as part of
        it. Keeping the focus where it is sends the Escape alone. */
     for (const zone of ['keys', 'shortcut-row']) {
+        /* tap-ok: keeps the focus; its buttons act on click (16-12). */
         $(zone).addEventListener('pointerdown', (event) => { if (event.target.closest('button')) event.preventDefault(); });
     }
     /* A KEY HELD DOWN REPEATS. Sent at once when the finger (or the mouse)
@@ -1100,6 +1156,8 @@
         let delay = null; let every = null;
         const stop = () => { clearTimeout(delay); clearInterval(every); delay = null; every = null; };
         stopRepeats.add(stop);
+        /* tap-exempt (16-12): sent at the press itself (and repeated while held), never on a click. */
+        button.dataset.tap = 'off';
         button.addEventListener('pointerdown', (event) => {
             if (event.button !== 0) return;
             stop();
@@ -1146,6 +1204,7 @@
     });
     /* A choice made in it, or a touch anywhere else, folds it away. */
     $('menu-items').addEventListener('click', (event) => { if (event.target.closest('button') && !event.target.closest('.text-size')) closeMenu(); });
+    /* tap-ok: a press outside closes the menu (16-12). */
     document.addEventListener('pointerdown', (event) => { if (header?.dataset.menu === 'open' && !event.target.closest('header')) closeMenu(); });
 
     /* ---------- the size of the text: one setting of this device ---------- */
@@ -1179,7 +1238,8 @@
         const next = way > 0 ? TEXT_STEPS.find((x) => x > textScale + 0.001) : [...TEXT_STEPS].reverse().find((x) => x < textScale - 0.001);
         applyText(next ?? textScale);
     };
-    for (const b of document.querySelectorAll('.text-size button')) {
+    /* [data-text]: the viewer's zoom (18-12) borrows the look of this control, not its buttons. */
+    for (const b of document.querySelectorAll('.text-size button[data-text]')) {
         b.addEventListener('click', () => stepText(b.dataset.text === 'larger' ? 1 : b.dataset.text === 'smaller' ? -1 : 0));
     }
     /* Ctrl + and Ctrl -, Ctrl 0: taken before the terminal sees them. */
@@ -1194,7 +1254,10 @@
     /* A picture large in the chat's viewer zooms itself, with a pinch or the wheel: the text is not grown under it.
        So does the map of Access (links.js). */
     const inViewer = (event) => event.target instanceof Element && Boolean(event.target.closest('.parley-zoom, .lk-scroller'));
+    /* Over a file's preview that zooms (18-12): the gesture is its zoom, not the text's size. */
+    const inPreview = (event) => Boolean(zoomed) && event.target instanceof Element && Boolean(event.target.closest('#viewer')) && !event.target.closest('#viewer-chat');
     addEventListener('wheel', (event) => {
+        if (event.ctrlKey && inPreview(event)) { event.preventDefault(); event.stopPropagation(); wheelZoom(event.deltaY); return; }
         if (!event.ctrlKey || inViewer(event)) return;
         event.preventDefault(); event.stopPropagation();
         if (Date.now() - wheelAt < 120 || event.deltaY === 0) return;
@@ -1205,25 +1268,117 @@
        once they lift (not at every move: each new size is sent to the machine). */
     let pinch = null;
     const spread = (touches) => Math.hypot(touches[0].clientX - touches[1].clientX, touches[0].clientY - touches[1].clientY);
-    document.addEventListener('touchstart', (event) => { if (event.touches.length === 2 && !inViewer(event)) pinch = { from: spread(event.touches), scale: textScale }; }, { passive: true, capture: true });
+    /* tap-ok: two fingers: the text's size (16-12). */
+    document.addEventListener('touchstart', (event) => {
+        if (event.touches.length !== 2) return;
+        if (inPreview(event)) pinch = { from: spread(event.touches), zoom: zoomed.z };
+        else if (!inViewer(event)) pinch = { from: spread(event.touches), scale: textScale };
+    }, { passive: true, capture: true });
     document.addEventListener('touchmove', (event) => {
         if (!pinch || event.touches.length !== 2) return;
         event.preventDefault();
         const ratio = spread(event.touches) / Math.max(1, pinch.from);
+        if (pinch.zoom !== undefined) { setZoom(pinch.zoom * ratio); return; }
         applyText(pinch.scale * ratio, { save: false, terminalToo: false });
     }, { passive: false, capture: true });
-    const endPinch = (event) => { if (!pinch || event.touches.length >= 2) return; pinch = null; applyText(textScale); };
+    const endPinch = (event) => { if (!pinch || event.touches.length >= 2) return; const was = pinch; pinch = null; if (was.zoom === undefined) applyText(textScale); };
+    /* tap-ok: two fingers: the text's size (16-12). */
     document.addEventListener('touchend', endPinch, { capture: true });
     document.addEventListener('touchcancel', endPinch, { capture: true });
     window.clavariumText = () => ({ scale: textScale, terminal: terminal.options.fontSize });
     applyText(textScale, { save: false });
 
+    /* ---------- the zoom of a file's preview (18-12) ---------- */
+    /* A page, a PDF or a picture opens at this device's text size (a tablet reads bigger) and zooms on its own:
+       pinch, Ctrl and the wheel (a trackpad's pinch) over the viewer, or − / +. Gone with the viewer; the text size
+       of the rest is not touched. A page's own gestures come by message from the relay the server puts in it
+       (files.mjs ZOOM_RELAY): only from that frame, only a number, bounded. */
+    const ZOOM_MIN = 0.5; const ZOOM_MAX = 4;
+    const ZOOM_STEPS = [0.5, 0.67, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4];
+    /* { z, apply(z), settle(z), frame }: what is zoomed now, or null. */
+    let zoomed = null;
+    let zoomSettle = 0;
+    const clampZoom = (z) => Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, Math.round(z * 100) / 100));
+    function setZoom(z) {
+        if (!zoomed || !Number.isFinite(z)) return;
+        const next = clampZoom(z);
+        $('preview-zoom-now').textContent = `${Math.round(next * 100)}%`;
+        if (next === zoomed.z && zoomed.applied) return;
+        /* A PDF or a picture: the same middle of it kept in sight. */
+        const b = $('preview-body');
+        const fx = (b.scrollLeft + b.clientWidth / 2) / Math.max(1, b.scrollWidth); const fy = (b.scrollTop + b.clientHeight / 2) / Math.max(1, b.scrollHeight);
+        zoomed.z = next; zoomed.applied = true;
+        zoomed.apply(next);
+        if (!zoomed.frame) { b.scrollLeft = fx * b.scrollWidth - b.clientWidth / 2; b.scrollTop = fy * b.scrollHeight - b.clientHeight / 2; }
+        /* Drawn again sharp once the fingers rest, not at every move. */
+        clearTimeout(zoomSettle);
+        const was = zoomed;
+        if (was.settle) zoomSettle = setTimeout(() => { if (zoomed === was) void was.settle(was.z); }, 300);
+    }
+    /* ITS CORNER (#658, 19-12): floating (a touch screen, a narrow one), − 100% + sits in the bottom right corner of the
+       file itself -- never over the chat docked under it or beside it (its bar, its send button), nor over a control of
+       the window: a bar at the foot of the file (Page mode's « Ask the AI », Save...) pushes it up above it. */
+    const ZOOM_GAP = 10;
+    const ZOOM_CONTROLS = 'button, a[href], input, select, textarea, summary, [role=button], [role=tab], [contenteditable=""], [contenteditable=true]';
+    function placeZoom() {
+        const z = $('preview-zoom');
+        z.style.right = ''; z.style.bottom = '';
+        if (z.hidden || getComputedStyle(z).position !== 'absolute' || !z.offsetParent) return;
+        const host = z.offsetParent.getBoundingClientRect(); const hs = getComputedStyle(z.offsetParent);
+        const body = $('preview-body').getBoundingClientRect();
+        if (!body.width || !body.height) return;
+        const own = z.getBoundingClientRect();
+        const right = body.right - ZOOM_GAP; let bottom = body.bottom - ZOOM_GAP;
+        /* The controls in sight in the window, but its own and the top bar's. */
+        const top = $('viewer-card').querySelector(':scope > .row');
+        const controls = [...$('viewer').querySelectorAll(ZOOM_CONTROLS)].filter((c) => !z.contains(c) && !top?.contains(c) && c.getClientRects().length)
+            .map((c) => c.getBoundingClientRect()).filter((r) => r.width && r.height);
+        for (let i = 0; i < 12; i++) {
+            const box = { l: right - own.width, r: right, t: bottom - own.height, b: bottom };
+            const under = controls.filter((r) => r.left < box.r && box.l < r.right && r.top < box.b && box.t < r.bottom);
+            if (!under.length) break;
+            bottom = Math.min(...under.map((r) => r.top)) - ZOOM_GAP / 2;
+        }
+        bottom = Math.max(bottom, body.top + own.height);
+        z.style.right = `${Math.max(0, Math.round(host.right - (parseFloat(hs.borderRightWidth) || 0) - right))}px`;
+        z.style.bottom = `${Math.max(0, Math.round(host.bottom - (parseFloat(hs.borderBottomWidth) || 0) - bottom))}px`;
+    }
+    let zoomPlaceAsked = 0;
+    const placeZoomSoon = () => { if (!zoomPlaceAsked && !$('preview-zoom').hidden) zoomPlaceAsked = requestAnimationFrame(() => { zoomPlaceAsked = 0; placeZoom(); }); };
+    if (typeof ResizeObserver === 'function') { const ro = new ResizeObserver(placeZoomSoon); ro.observe($('preview-body')); ro.observe($('viewer-chat')); ro.observe($('viewer')); }
+    /* A bar drawn or changed under it (Page mode's, its buttons shown or hidden): placed again. */
+    new MutationObserver(placeZoomSoon).observe($('preview-body'), { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden', 'class', 'style'] });
+    addEventListener('resize', placeZoomSoon);
+    function startZoom({ apply, settle = null, frame = null }) {
+        zoomed = { z: clampZoom(textScale), apply, settle, frame, applied: false };
+        $('preview-zoom').hidden = false;
+        setZoom(zoomed.z);
+        placeZoom();
+    }
+    function stopZoom() { zoomed = null; clearTimeout(zoomSettle); $('preview-zoom').hidden = true; $('preview-body').classList.remove('pz-wide'); }
+    const stepZoom = (way) => {
+        if (!zoomed) return;
+        const z = zoomed.z;
+        setZoom((way > 0 ? ZOOM_STEPS.find((x) => x > z + 0.001) : [...ZOOM_STEPS].reverse().find((x) => x < z - 0.001)) ?? z);
+    };
+    /* A wheel's notch is one step or so; a trackpad's pinch, many small ones. */
+    const wheelZoom = (dy) => { if (zoomed && Number.isFinite(dy) && dy !== 0) setZoom(zoomed.z * Math.exp(-Math.max(-50, Math.min(50, dy)) / 200)); };
+    $('preview-zoom-out').addEventListener('click', () => stepZoom(-1));
+    $('preview-zoom-in').addEventListener('click', () => stepZoom(1));
+    addEventListener('message', (event) => {
+        const d = event.data;
+        if (!zoomed?.frame || event.source !== zoomed.frame.contentWindow || !d || typeof d !== 'object') return;
+        /* Its ratio is from the pinch's start, measured in the page's own pixels, which grow with the zoom: so times the zoom now. */
+        if (d.clavariumZoom === 'pinch' && typeof d.ratio === 'number' && Number.isFinite(d.ratio)) setZoom(zoomed.z * Math.min(4, Math.max(0.25, d.ratio)));
+        else if (d.clavariumZoom === 'wheel' && typeof d.dy === 'number') wheelZoom(d.dy);
+    });
+    /* A frame zoomed as a browser does: laid out at width / z, drawn z times larger, nothing to pan sideways. */
+    function zoomBox(frame) {
+        const box = el('div', 'pz-box'); frame.classList.add('pz-frame'); box.append(frame);
+        return { box, apply: (z) => box.style.setProperty('--pz', String(z)) };
+    }
+
     /* ---------- one conversation ---------- */
-    /* True while a first-time visitor is reading the welcome: the terminal is
-       not opened behind it, or its first output would wipe the welcome away
-       (seen on the live site: the "Start" button vanished before it could be
-       pressed). */
-    let welcoming = false;
     const MLIVE_SAY = { stop: 'stopping', force: 'forcing off', sleep: 'going to sleep', start: 'starting' };
     const MLIVE_TITLE = { stop: () => uiSaid('set-mt-stop', 'Stopping its machine'), force: () => uiSaid('set-mt-force', 'Forcing its machine off'), sleep: () => uiSaid('set-mt-sleep', 'Going to sleep'), start: () => uiSaid('set-mt-start', 'Starting its machine') };
     /* What can be done to the conversation shown, from what is known of it now. */
@@ -1231,18 +1386,18 @@
         const c = conversations.find((x) => x.name === current);
         const usable = Boolean(c) && c.phase === 'ready' && !holds(c);
         $('archive').hidden = !c;
-        $('reset-machine').hidden = $('erase-conversation').hidden = !c || DEVICE;
-        $('files-open').hidden = $('share').hidden = !usable;
-        /* Given its chat alone: the files of the chat open from the chat; Files holds only what was given to the device itself. */
-        if (noTerminal()) $('files-open').hidden = deviceShared.length === 0;
+        $('reset-machine').hidden = $('erase-conversation').hidden = !c;
+        $('files-open').hidden = !usable;
+        /* A member (16-12, the owner's rule): its conversation's files, as it has the conversation -- where they are kept here. */
+        if (MEMBER_PAGE && c?.work !== 'kept' && !(c?.resources ?? []).length) $('files-open').hidden = true;
         paintMachineActs(c);
         /* At hand, on top of its settings: wake when asleep, else restart, sleep, its terminal. */
         $('quick-wake').hidden = !c || c.asleep !== true;
         $('hand-terminal').hidden = !usable || noTerminal();
-        $('panel-actions').hidden = DEVICE || !c;
-        $('m-danger').hidden = DEVICE || !c;
+        $('panel-actions').hidden = !c;
+        $('m-danger').hidden = !c;
         /* Its own sheet is there as soon as it exists: archiving one that failed is done from it. */
-        $('folders').hidden = DEVICE || !c;
+        $('folders').hidden = !c;
     }
     /* ITS MACHINE'S FIVE BUTTONS, never hidden: greyed when they do not apply, with why in their title. */
     function paintMachineActs(c) {
@@ -1277,12 +1432,10 @@
         const [line, yes] = MCONFIRM[kind]();
         const where = near ?? (kind === 'force' ? $('m-danger') : $('panel-actions'));
         where.after($('m-confirm'));
-        $('m-confirm-text').textContent = line;
-        $('m-confirm-yes').textContent = yes;
-        $('m-confirm-yes').className = kind === 'force' ? 'danger' : 'primary';
-        $('m-confirm-yes').onclick = () => { $('m-confirm').hidden = true; if (kind === 'restart') void restartMachine(true); else void machineAct(kind); };
-        $('m-confirm').hidden = false;
-        $('m-confirm-yes').focus();
+        /* The kit's (Parley's): the line, Cancel (focused), then the action; Escape cancels. */
+        const ask = KIT.InlineConfirm(null, { element: $('m-confirm'), opener: document.activeElement, question: line, yes, danger: kind === 'force',
+            ids: { question: 'm-confirm-text', yes: 'm-confirm-yes', cancel: 'm-confirm-no' },
+            onYes: () => { ask.close(); if (kind === 'restart') void restartMachine(true); else void machineAct(kind); } });
     }
     /* One action on its machine; its steps come with the list (refreshed faster meanwhile). */
     async function machineAct(kind) {
@@ -1299,7 +1452,6 @@
     function enter(keepSheets = false) {
         /* Dictation says which conversation it is for (#510: a member's phrase is for one it may write in). */
         document.documentElement.dataset.conversation = current; delete document.documentElement.dataset.room;
-        if (welcoming) return;
         const c = conversations.find((x) => x.name === current);
         $('name').textContent = (c ? shownName(c) : current) || uiSaid('set-no-conv', 'No conversation');
         pageTitle = current ? (c ? shownName(c) : current) : ''; paintTitle();
@@ -1363,16 +1515,16 @@
         /* STOPPED BY ITS OWNER: it stays stopped until somebody starts it. */
         /* Read for a copy just now (#221): started or woken without its tool, put back as it was after -- said, not « Stopped ». */
         if (c && c.lentTo && !socket && c.phase === 'ready') { say('read for a copy', 'connecting'); show(uiSaid('set-lent-page', 'Read for its copy « {t} » · nothing to do', { t: c.lentTo })); $('notice-spin').hidden = false; return; }
-        if (c && c.stopped === true && !socket && c.phase === 'ready') { say('stopped', 'waiting'); show(uiSaid('set-stopped-page', 'Stopped. It starts when you start it.'), uiSaid('set-m-start', 'Start'), connect); return; }
+        if (c && c.stopped === true && !socket && c.phase === 'ready') { say('stopped', 'off'); show(uiSaid('set-stopped-page', 'Stopped. It starts when you start it.'), uiSaid('set-m-start', 'Start'), connect); return; }
         if (c && c.phase === 'moving') { disconnect(); say('moving', 'connecting'); show(`Moving its work: ${c.step ?? 'working'}... The tool is stopped meanwhile and starts again by itself.`); $('notice-spin').hidden = false; return; }
-        if (c && c.phase === 'failed') { disconnect(); say('failed', 'ended'); show(c.error ?? 'This conversation could not be built.', DEVICE ? undefined : 'Build it again', () => void rebuild()); return; }
+        if (c && c.phase === 'failed') { disconnect(); say('failed', 'problem'); show(c.error ?? 'This conversation could not be built.', 'Build it again', () => void rebuild()); return; }
         /* Given its chat and not its terminal: the chat is the whole page, and no terminal is ever opened. */
         /* A member's parts not known yet (#510): nothing opened, nothing said off -- the list read, it is entered again. */
         if (MEMBER_PAGE && !partsKnown) { disconnect(); say('', 'connecting'); return; }
         if (noTerminal()) { chatAlone(); return; }
         $('room').removeAttribute('data-no-terminal');
         /* Asleep because somebody asked: it stays asleep until somebody asks. */
-        if (c && c.asleep === true && !socket) { say('asleep', 'waiting'); show(`${uiSaid('set-asleep-page', 'Asleep. It wakes only when you wake it.')}${c.sizeAtWake ? ` When it wakes, its machine is restarted with its new size (${laterWords(c.sizeAtWake)}), and the tool takes up its session.` : ''}`, uiSaid('set-wake-it', 'Wake it'), connect); mascot('asleep'); return; }
+        if (c && c.asleep === true && !socket) { say('asleep', 'off'); show(`${uiSaid('set-asleep-page', 'Asleep. It wakes only when you wake it.')}${c.sizeAtWake ? ` When it wakes, its machine is restarted with its new size (${laterWords(c.sizeAtWake)}), and the tool takes up its session.` : ''}`, uiSaid('set-wake-it', 'Wake it'), connect); mascot('asleep'); return; }
         if (!socket) { terminal.reset(); connect(); }
         void watchSignIn();
     }
@@ -1405,8 +1557,8 @@
         if (place !== 'conversations') showPlace('conversations');
         resetTabs();
         const address = name ? `?c=${encodeURIComponent(name)}` : location.pathname;
-        if (step && name && !DEVICE && nav.last(['room']) < 0) nav.push('room', ({ quiet }) => { if (!quiet) select(''); }, { address });
-        else if (!DEVICE) nav.replace(address);
+        if (step && name && nav.last(['room']) < 0) nav.push('room', ({ quiet }) => { if (!quiet) select(''); }, { address });
+        else nav.replace(address);
         view(name ? 'room' : 'list');
         paint();
         enter();
@@ -1419,7 +1571,7 @@
        the right pane (Settings, Assets, Access, New, the server gauge): called from those
        clicks, never from showPlace/enterPlace (they also run on reload, address, Back). */
     function foldOnOpen() {
-        if (DEVICE || listFolded || listPinned) return;
+        if (listFolded || listPinned) return;
         listFolded = true;
         try { localStorage.setItem('clavarium-list', 'folded'); } catch { /* a private window */ }
         applyFold(true); fit.fit?.();
@@ -1439,7 +1591,7 @@
     let appName = 'Clavarium';
     let pageTitle = '';
     const INSTALL_NAME = 'clavarium-install-name';
-    const MANIFEST = MEMBER ? '/m/manifest.webmanifest' : DEVICE ? '/c/manifest.webmanifest' : '/manifest.webmanifest';
+    const MANIFEST = '/manifest.webmanifest';
     const manifestLink = document.querySelector('link[rel="manifest"]');
     const installName = () => { try { return localStorage.getItem(INSTALL_NAME) ?? ''; } catch { return ''; } };
     const pointManifest = (name) => { if (manifestLink) manifestLink.href = name ? `${MANIFEST}?name=${encodeURIComponent(name)}` : MANIFEST; };
@@ -1462,7 +1614,7 @@
         return j;
     };
     /* The name a person reads; a conversation made before free names is read by its identifier. */
-    const shownName = (c) => (c && typeof c.title === 'string' && c.title ? c.title : DEVICE && c && typeof c.chatName === 'string' && c.chatName ? c.chatName : c?.name ?? '');
+    const shownName = (c) => (c && typeof c.title === 'string' && c.title ? c.title : c?.name ?? '');
     /* It needs its owner: it asks or waits, its answerer asks, it failed, its machine is unwell. Said even when it is hidden. */
     /* Its tool asks or waits for its owner, and the owner has not written since (talk.mjs, brief). */
     const talkNeeds = (c) => Boolean(c.talk && (c.talk.needs ?? (c.talk.waiting > 0 || c.talk.state === 'waiting')));
@@ -1585,7 +1737,8 @@
                 const o = el('div', 'chooser-option'); o.id = `${id}-o${i}`; o.setAttribute('role', 'option');
                 o.append(el('span', '', c.label), ...(c.hint ? [el('small', 'hint', c.hint)] : []));
                 /* Picked on pointer down: before the field loses its focus (a tap on a phone too). */
-                o.addEventListener('pointerdown', (event) => { event.preventDefault(); pick(c); });
+                /* tap-exempt (16-12): picked at the press itself. */
+                o.dataset.tap = 'off'; o.addEventListener('pointerdown', (event) => { event.preventDefault(); pick(c); });
                 o.addEventListener('pointermove', () => { if (at !== i) { at = i; mark(); } });
                 return o;
             }) : [el('div', 'chooser-none', empty)]));
@@ -1600,7 +1753,8 @@
             else if (event.key === 'Enter') { event.preventDefault(); if (!list.hidden && shown[at]) pick(shown[at]); }
             else if (event.key === 'Escape') { if (!list.hidden) { close(); event.preventDefault(); event.stopPropagation(); } }
         });
-        open.addEventListener('pointerdown', (event) => { event.preventDefault(); if (list.hidden) { input.focus(); draw(); } else close(); });
+        /* tap-exempt (16-12): opened at the press itself. */
+        open.dataset.tap = 'off'; open.addEventListener('pointerdown', (event) => { event.preventDefault(); if (list.hidden) { input.focus(); draw(); } else close(); });
         /* An Add button beside it (#505): the highlighted choice, else the first that matches what is typed, else the list opened. */
         wrap.pickNow = () => {
             if (!list.hidden && shown[at]) { pick(shown[at]); return; }
@@ -1613,14 +1767,16 @@
     }
     const groupsInOrder = () => [...new Set(conversations.filter((c) => c.group).sort((a, b) => (a.groupRank ?? 0) - (b.groupRank ?? 0)).map((c) => c.group))];
     groupChooser($('group-name'), groupsInOrder); groupChooser($('newconv-group'), groupsInOrder);
-    /* WHEN IT WAS LAST USED: what was said in its chat, and what its agent said it does (Parley) -- never what
-       its terminal shows. A tool with no chat (a plain terminal): the keys typed in it by hand. */
-    const activityOf = (c) => Math.max(...[c.talk?.lastAt, c.talk?.stepAt, c.talk ? null : c.lastActiveAt, c.createdAt].map((x) => (x ? new Date(x).getTime() : 0)));
+    /* WHEN IT WAS LAST USED: what was said in its chat -- the person, and its agent's tell and ask (Parley) --
+       never what its agent says it is doing (doing, status: 18-12, owner: a poll that found nothing lifted idle
+       conversations), nor what its terminal shows. A working conversation still shows as working in its row.
+       A tool with no chat (a plain terminal): the keys typed in it by hand. */
+    const activityOf = (c) => Math.max(...[c.talk?.lastAt, c.talk ? null : c.lastActiveAt, c.createdAt].map((x) => (x ? new Date(x).getTime() : 0)));
     const whenWords = (t) => {
         if (!t) return '';
         const d = new Date(t); const now = new Date();
         /* Today: how long ago, not the clock -- the list is sorted by it, so "2 min" reads better than "15:05". */
-        if (d.toDateString() === now.toDateString()) { const m = Math.max(0, Math.floor((now - d) / 60_000)); return m < 1 ? 'now' : m < 60 ? `${m} min` : `${Math.floor(m / 60)} h`; }
+        if (d.toDateString() === now.toDateString()) { const m = Math.max(0, Math.floor((now - d) / 60_000)); return m < 1 ? uiSaid('set-time-now', 'now') : m < 60 ? `${m} min` : `${Math.floor(m / 60)} h`; }
         const y = new Date(now); y.setDate(now.getDate() - 1);
         if (d.toDateString() === y.toDateString()) return 'yesterday';
         return now - d < 6 * 86_400_000 ? d.toLocaleDateString([], { weekday: 'short' }) : d.toLocaleDateString([], { day: 'numeric', month: 'short' });
@@ -1640,7 +1796,7 @@
         /* Found by a search while hidden: said. */
         if (c.hidden === true && query) chips.push({ text: uiSaid('set-list-hidden', 'hidden'), cls: 'shared-mark', tone: 'note' });
         /* Made by a member (29-11): whose it is, by the name before the @. */
-        if (c.owner && !DEVICE) chips.push({ text: String(c.owner).split('@')[0], icon: 'person', cls: 'shared-mark', tone: 'note', wide: true });
+        if (c.owner) chips.push({ text: String(c.owner).split('@')[0], icon: 'person', cls: 'shared-mark', tone: 'note', wide: true });
         /* Several models answer its simple questions; or they stopped, and it waits for its owner. */
         const waking = (c.wakeups?.items ?? []).filter((w) => w.on).length;
         if (waking > 0) chips.push({ text: uiSaid(waking > 1 ? 'set-list-wakeups' : 'set-list-wakeup', waking > 1 ? '{n} wake-ups' : '1 wake-up', { n: waking }), cls: 'shared-mark', tone: 'note' });
@@ -1766,10 +1922,10 @@
         });
         box.append(head);
         /* A conversation added right here, in this group (01-11): the same form as anywhere, its group filled. */
-        if (!DEVICE && !String(g).startsWith('\u0001')) {
+        if (!String(g).startsWith('\u0001')) {
             const add = document.createElement('button'); add.type = 'button'; add.className = 'group-add'; add.textContent = '+';
             const where = g === NONE ? '' : g;
-            add.title = where ? `New conversation in ${label}` : 'New conversation';
+            add.title = where ? uiSaid('set-new-conv-in', 'New conversation in {g}', { g: label }) : uiSaid('desk-new-conv', 'New conversation');
             add.setAttribute('aria-label', add.title);
             add.addEventListener('click', (event) => { event.stopPropagation(); void openNew({ group: where }); });
             box.append(add);
@@ -1781,7 +1937,7 @@
     let wordsAsked = false;
     function paintListShow() {
         const box = $('list-show'); if (!box) return;
-        box.hidden = DEVICE || roomsNow().length === 0;
+        box.hidden = roomsNow().length === 0;
         /* Its words (and a room's « … parle… ») in the screen's language: read once, then painted again. */
         if (!box.hidden && !wordsAsked) { wordsAsked = true; void readWords().then(() => paint(), () => { wordsAsked = false; }); }
         for (const b of box.querySelectorAll('button')) {
@@ -1870,10 +2026,10 @@
         const heading = (text) => { const h = document.createElement('h3'); h.className = 'list-head'; h.textContent = text; return h; };
         const groups = groupsInOrder();
         /* ROOMS ONLY: the rooms alone (a search among them); offered once there is one. */
-        const onlyRooms = roomsOnly && !DEVICE && roomsNow().length > 0;
+        const onlyRooms = roomsOnly && roomsNow().length > 0;
         paintListShow();
         if (onlyRooms) groupsOpen = false;
-        else if (query || DEVICE) {
+        else if (query) {
             /* A search: everything found, in its place. */
             items.append(...shown.filter((c) => !c.group).map((c) => itemButton(c)));
         } else {
@@ -1948,7 +2104,7 @@
         if (groupsOpen && !onlyRooms) unfolding(GROUPS, [...items.children]);
         /* ROOMS (03-11): their own list, after the groups of conversations; a search finds them by name. */
         const roomsShown = roomsNow().filter((r) => !query || r.name.toLowerCase().includes(String(query).toLowerCase())).sort((a, b) => Number(roomMuted(a)) - Number(roomMuted(b)));
-        if (!DEVICE && roomsShown.length) {
+        if (roomsShown.length) {
             const b = document.createElement('button'); b.type = 'button'; b.className = 'list-head list-fold'; b.dataset.section = 'rooms';
             const open = onlyRooms || !folded.has(ROOMS); b.setAttribute('aria-expanded', String(open));
             const chevron = document.createElement('span'); chevron.className = 'list-chevron'; chevron.setAttribute('aria-hidden', 'true'); chevron.textContent = open ? '\u25BE' : '\u25B8';
@@ -1960,7 +2116,7 @@
         /* THE OPEN ONE, MARKED ONCE (07-11): at its first place in the list (À vous, Récent, then its group). */
         for (const extra of [...top.querySelectorAll('[aria-current="true"]'), ...items.querySelectorAll('[aria-current="true"]')].slice(1)) extra.removeAttribute('aria-current');
         /* FAIRE LE MÉNAGE (07-11): at the bottom, only when something has been idle 12 h or more. */
-        const tidy = !DEVICE && !query ? tidyNow() : [];
+        const tidy = !query ? tidyNow() : [];
         if (tidy.length) {
             const b = document.createElement('button'); b.type = 'button'; b.id = 'tidy-open'; b.className = 'tidy-open';
             b.textContent = uiSaid('set-tidy-open', 'Tidy up ({n})', { n: tidy.length });
@@ -1974,20 +2130,18 @@
         if (query) hits.forEach((h, i) => { h.toggleAttribute('data-chosen', i === chosenHit); if (i === chosenHit) h.scrollIntoView?.({ block: 'nearest' }); });
         $('search-none').hidden = !query || hits.length > 0;
         const toggle = $('hidden-toggle');
-        toggle.hidden = DEVICE || hidden.length === 0 || Boolean(query) || onlyRooms;
+        toggle.hidden = hidden.length === 0 || Boolean(query) || onlyRooms;
         toggle.textContent = showHidden ? uiSaid('set-list-hide-hidden', 'Hide {n} hidden', { n: hidden.length }) : uiSaid('set-list-n-hidden', '{n} hidden', { n: hidden.length });
         toggle.setAttribute('aria-expanded', String(showHidden));
         const calling = hidden.some(needsYou);
         toggle.dataset.needs = String(calling);
         toggle.title = calling ? 'A hidden conversation needs you' : '';
-        if (calling && !showHidden) { const dot = document.createElement('span'); dot.className = 'needs-dot'; dot.setAttribute('aria-label', 'one needs you'); toggle.append(' ', dot); }
+        if (calling && !showHidden) toggle.append(' ', KIT.StatusDot({ state: 'wait', label: 'one needs you' }));
         $('empty').hidden = conversations.length > 0;
-        paintDeviceCount();
     }
 
     /* THE SEARCH: a step of its own (Back closes it); Escape empties it, then closes it. */
     function openSearch() {
-        if (DEVICE) return;
         /* Asked for: the keyboard comes with it, lock or not. */
         /* The list folded away (a pick folds it, 14-11): it comes back, or the field would be typed in out of sight. */
         /* At once, not slid: the slide ends by giving the terminal the keys, the search needs them. */
@@ -2028,7 +2182,7 @@
     });
     /* "/" or Ctrl+K, from anywhere but a field and the terminal (its tool needs its keys). */
     document.addEventListener('keydown', (event) => {
-        if (DEVICE || event.defaultPrevented || event.isComposing || event.altKey) return;
+        if (event.defaultPrevented || event.isComposing || event.altKey) return;
         const slash = event.key === '/' && !event.ctrlKey && !event.metaKey;
         const k = (event.ctrlKey || event.metaKey) && (event.key === 'k' || event.key === 'K');
         if (!slash && !k) return;
@@ -2092,8 +2246,9 @@
         } catch (error) { show(error.message, 'Back', () => { notice.hidden = true; }); }
         await refresh();
     }
+    /* tap-ok: a drag past its own threshold; under it a tap, clicked (16-12). */
     $('items').addEventListener('pointerdown', (event) => {
-        if (DEVICE || query || event.button !== 0) return;
+        if (query || event.button !== 0) return;
         const el = event.target.closest('.item:not(.copy), .group-head:not([data-fixed])');
         if (!el) return;
         endDrag();
@@ -2157,69 +2312,45 @@
         try {
             const mark = (x) => (x ? `${x.phase}/${x.asleep === true}/${holds(x)}/${Boolean(x.machine)}/${x.stopped === true}/${Boolean(x.lentTo)}` : '');
             const before = mark(conversations.find((x) => x.name === current));
-            if (DEVICE) {
-                const mePath = () => `${API}/me?c=${encodeURIComponent(current)}`;
-                let r = await fetch(mePath());
-                if (leaving(r)) return;
-                /* A member whose account was changed or removed (#419): said plainly, nothing more tried. */
-                if (MEMBER && r.status === 403) { shut(uiSaid('set-member-gone', 'Nothing is shared with you now.')); return; }
-                if (r.status === 401) {
-                    /* The session ended: the device signs again, quietly. */
-                    const door = await window.clavariumDoor();
-                    if (!door.ok) { shut(door.message); return; }
-                    /* The conversation shown was taken away, another one remains: it is shown instead. */
-                    if (door.pairing !== pairing) { location.reload(); return; }
-                    r = await fetch(mePath());
-                }
-                if (!r.ok) throw new Error('no api');
-                const me = await r.json();
-                /* What this device was given for itself, next to its conversations. */
-                deviceShared = me.shared ?? [];
-                if (me.name) deviceParts = { terminal: me.terminal === true, chat: me.chat ?? null };
-                /* The conversation shown was taken back and another remains: the page starts over on it. */
-                if (current && me.name !== current) { location.reload(); return; }
-                conversations = me.name ? [me] : []; current = me.name ?? '';
-            } else {
-                const r = await fetch(`${API}/conversations`);
-                if (leaving(r)) return;
-                if (!r.ok) throw new Error('no api');
-                conversations = await r.json();
-                /* A member (#431): the parts it was given of the one shown, as a device's (its chat, its terminal). */
-                if (MEMBER_PAGE) {
-                    const was = partsKnown ? JSON.stringify(deviceParts) : '';
-                    const p = memberParts(current); partsKnown = p !== null; deviceParts = p ?? { terminal: false, chat: null };
-                    /* Given more, or less, meanwhile (or known only now): the page follows at once -- its terminal opened, or taken away. */
-                    if (current && partsKnown && was !== JSON.stringify(deviceParts)) partsMoved = true;
-                }
-                /* Its own conversation: its settings shown (its name, its machine, its health), not one only given. */
-                if (MEMBER_PAGE) document.documentElement.toggleAttribute('data-mine', conversations.find((x) => x.name === current)?.mine === true);
-                /* Its settings for one it may write in too (#431 step 4); its machine, its owner's alone. */
-                if (MEMBER_PAGE) document.documentElement.toggleAttribute('data-manage', conversations.find((x) => x.name === current)?.manage === true);
-                /* Its tabs follow: no empty « Resources » for one whose machine is its owner's. */
-                /* Its machine, and who has access to it (the owner's word, step 4): its owner's alone. */
-                if (MEMBER_PAGE) { const own = conversations.find((x) => x.name === current)?.mine === true; for (const id of ['chapter-machine', 'chapter-access']) { const m = document.getElementById(id); if (m && m.hidden !== !own) m.hidden = !own; } }
-                /* The rooms, for the list (their rows, Recent). */
-                try { await loadRooms(); } catch { /* not set up yet */ }
-                await readDevices();
-                $('list').hidden = false; $('back').hidden = false; $('nav').hidden = false; $('list-resize').hidden = false;
+            const r = await fetch(`${API}/conversations`);
+            if (leaving(r)) return;
+            if (!r.ok) throw new Error('no api');
+            conversations = await r.json();
+            /* A member (#431): the parts it was given of the one shown, as a device's (its chat, its terminal). */
+            if (MEMBER_PAGE) {
+                const was = partsKnown ? JSON.stringify(deviceParts) : '';
+                const p = memberParts(current); partsKnown = p !== null; deviceParts = p ?? { terminal: false, chat: null };
+                /* Given more, or less, meanwhile (or known only now): the page follows at once -- its terminal opened, or taken away. */
+                if (current && partsKnown && was !== JSON.stringify(deviceParts)) partsMoved = true;
             }
+            /* Its own conversation: its settings shown (its name, its machine, its health), not one only given. */
+            if (MEMBER_PAGE) document.documentElement.toggleAttribute('data-mine', conversations.find((x) => x.name === current)?.mine === true);
+            /* Its settings for one it may write in too (#431 step 4); its machine, its owner's alone. */
+            if (MEMBER_PAGE) document.documentElement.toggleAttribute('data-manage', conversations.find((x) => x.name === current)?.manage === true);
+            if (MEMBER_PAGE) void memberUses(conversations.filter((x) => x.mine === true).length);
+            /* Its tabs follow: no empty « Resources » for one whose machine is its owner's. */
+            /* Its machine, and who has access to it (the owner's word, step 4): its owner's alone. */
+            if (MEMBER_PAGE) { const own = conversations.find((x) => x.name === current)?.mine === true; for (const id of ['chapter-machine', 'chapter-access']) { const m = document.getElementById(id); if (m && m.hidden !== !own) m.hidden = !own; } }
+            /* The rooms, for the list (their rows, Recent). */
+            try { await loadRooms(); } catch { /* not set up yet */ }
+            $('list').hidden = false; $('back').hidden = false; $('nav').hidden = false; $('list-resize').hidden = false;
             home = true;
             if (conversations.find((x) => x.name === current)?.answerer?.needs) $('room').setAttribute('data-asking', '');
             paint();
             paintChips();
             paintHealth();
             /* The desk shown: its cards say the states of now (its places are not read again). */
-            if (!DEVICE && place === 'deck') { try { paintDeskStates(); } catch { /* not set up yet */ } }
-            if (!DEVICE) void paintGauge();
+            if (place === 'deck') { try { paintDeskStates(); } catch { /* not set up yet */ } }
+            void paintGauge();
             /* The chats of the others, kept for a switch at once (15-11): what moved, fetched in the background. */
-            if (!DEVICE) void keepChats();
+            void keepChats();
             const now = mark(conversations.find((x) => x.name === current));
             paintActions();
             if (partsMoved) { partsMoved = false; enter(true); void chatFirst(); } else if (before !== now || now.startsWith('building') || now.startsWith('restarting') || now.startsWith('moving')) enter(true);
         } catch { /* a server without VMs has no list: the page is one terminal */ }
         /* The panel is open: what the answerer did meanwhile is said there. */
-        if (!DEVICE && panelShown) { void paintAnswerer(); paintWakeups(); paintMachine(conversations.find((x) => x.name === current)); }
-        if (!DEVICE && home) void paintJobs();
+        if (panelShown) { void paintAnswerer(); paintWakeups(); paintMachine(conversations.find((x) => x.name === current)); }
+        if (home) void paintJobs();
         /* A start told step by step is asked about more often: its tool appears soon after its last step. */
         clearTimeout(pollTimer);
         const every = conversations.some(holds) || conversations.some((c) => c.machine) ? 1500 : conversations.some((c) => c.phase === 'building' || c.phase === 'moving' || c.phase === 'restarting') ? 2500 : 10000;
@@ -2237,7 +2368,10 @@
     const jobsSeen = () => { try { return localStorage.getItem(JOBS_SEEN) ?? ''; } catch { return ''; } };
     async function paintJobs() {
         try { const r = await fetch(`${API}/jobs`); if (!r.ok) return; jobsNow = await r.json(); } catch { return; }
-        const failed = jobsNow.done.filter((j) => j.result === 'failed' && String(j.endedAt) > jobsSeen()).length;
+        /* A failure counts while it is the last word on its conversation: built again since (or building), it is over. */
+        const later = (j) => jobsNow.running.some((r) => r.conversation && r.conversation === j.conversation)
+            || jobsNow.done.some((d) => d !== j && d.conversation && d.conversation === j.conversation && String(d.endedAt) > String(j.endedAt));
+        const failed = jobsNow.done.filter((j) => j.result === 'failed' && String(j.endedAt) > jobsSeen() && !later(j)).length;
         const n = jobsNow.running.length;
         /* Two places, one state: by the list's title, and in the bar of the conversation open (its list folded
            away, or a phone's, a screen of its own) -- shorter there, the bar is narrow. */
@@ -2306,7 +2440,7 @@
         }
         const status = $('newconv-status');
         const general = !at && Boolean(text);
-        status.textContent = general ? text : 'Ready in a few minutes';
+        status.textContent = general ? text : uiSaid('set-x-ready-min', 'Ready in a few minutes');
         status.classList.toggle('error', general);
         if (at === 'id' || at === 'memory') $('newconv-more').open = true;
         if (at) $(`newconv-${at}`).focus();
@@ -2328,7 +2462,7 @@
         const mems = [...new Set([least, ...MEMORY_CHOICES.filter((m) => m > least)])];
         select.replaceChildren(...mems.map((m) => { const o = document.createElement('option'); o.value = String(m); o.textContent = sizeWords(m); return o; }));
         select.value = String(mems.includes(was) ? was : least);
-        $('newconv-memory-least').textContent = tool ? `${tool.label} needs ${sizeWords(least)} at least` : '';
+        $('newconv-memory-least').textContent = tool ? uiSaid('set-x-needs', '{tool} needs {size} at least', { tool: tool.label, size: sizeWords(least) }) : '';
         /* Cores: 1 to what this server has (learnt from any machine we know), default 1. */
         const hostCpus = Math.max(1, ...conversations.map((c) => c.hostCpus ?? 1));
         const cpus = $('newconv-cpus'); const wasCpus = Number(cpus.value) || 1;
@@ -2345,7 +2479,7 @@
         box.replaceChildren(...newTools.map((t) => {
             const b = el('button'); b.type = 'button'; b.setAttribute('role', 'radio'); b.dataset.tool = t.id;
             b.setAttribute('aria-checked', String(t.id === chosenTool));
-            b.append(el('b', '', t.label), el('small', '', t.ai ? 'AI agent' : 'A terminal, no AI'));
+            b.append(el('b', '', t.label), el('small', '', t.ai ? uiSaid('set-x-ai-agent', 'AI agent') : uiSaid('set-x-no-ai', 'A terminal, no AI')));
             b.addEventListener('click', () => {
                 chosenTool = t.id;
                 for (const other of box.children) other.setAttribute('aria-checked', String(other === b));
@@ -2386,7 +2520,7 @@
     $('newconv-oc-key').addEventListener('change', () => { $('newconv-oc-new').hidden = $('newconv-oc-key').value !== ocNew; });
     for (const b of $('newconv-oc-mode').querySelectorAll('[data-m]')) b.addEventListener('click', () => {
         ocMode = b.dataset.m;
-        for (const x of $('newconv-oc-mode').querySelectorAll('[data-m]')) x.setAttribute('aria-checked', String(x === b));
+        segOf($('newconv-oc-mode')).set(ocMode);
         $('newconv-oc-set').hidden = ocMode !== 'set'; $('newconv-oc-raw').hidden = ocMode === 'set';
     });
     /* -> { provider, model, secret } for the server, a new secret made first; null: nothing to set up. */
@@ -2427,7 +2561,6 @@
         b.addEventListener('click', () => { for (const other of $('newconv-where').querySelectorAll('[data-where]')) other.setAttribute('aria-checked', String(other === b)); paintWhere(); });
     }
     async function openNew({ push = true, group = null } = {}) {
-        if (DEVICE) return;
         newError('', '');
         if (group !== null) $('newconv-group').value = group;
         if (place !== 'new') {
@@ -2525,7 +2658,6 @@
             row.append(b);
         }
         const quiet = (text, run) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'quiet'; b.textContent = text; b.addEventListener('click', run); row.append(b); };
-        if (DEVICE) return;
         if (removing) quiet('Done', () => { removing = false; void paintShortcuts(); });
         else {
             quiet('+ Shortcut', () => { $('shortcut-new').hidden = false; $('shortcut-error').hidden = true; $('shortcut-enter').checked = true; focusField($('shortcut-label')); });
@@ -2539,7 +2671,7 @@
     const asReplies = (all) => (Array.isArray(all) ? all : []).filter((x) => x.starter !== true).map((x) => ({ label: x.label, text: x.text, send: x.enter === true }));
     /* A device has them when it may type into its terminal, or write in its chat. */
     async function loadReplies() {
-        if ((DEVICE || MEMBER_PAGE) && !deviceParts.terminal && deviceParts.chat !== 'write') return [];
+        if (MEMBER_PAGE && !deviceParts.terminal && deviceParts.chat !== 'write') return [];
         try { const r = await fetch(`${API}/shortcuts`); return r.ok ? asReplies(await r.json()) : []; } catch { return []; }
     }
     $('shortcut-cancel').addEventListener('click', () => { $('shortcut-new').hidden = true; });
@@ -2567,37 +2699,72 @@
     const voiceLine = $('voice-line');
     const sayVoice = (text, kind) => { voiceLine.textContent = text; voiceLine.dataset.state = kind; voiceLine.hidden = text === ''; };
     function stopVoice() {
-        stopListening?.(); stopListening = null; clearTimeout(enterTimer);
+        stopListening?.(); stopListening = null; clearTimeout(enterTimer); enterTimer = undefined;
         $('mic').setAttribute('aria-pressed', 'false'); $('mic').textContent = 'Dictate';
         sayVoice('', '');
     }
     const chatBox = () => (simple && !$('simple-thread').hidden ? $('simple-thread').querySelector('.parley-box') : null);
     const backTo = () => { if (!chatBox()) focusTerminal(); };
-    $('mic').addEventListener('click', async () => {
+    $('mic').addEventListener('click', () => {
         if (stopListening) { stopVoice(); backTo(); return; }
+        void dictateTerminal(null);
+    });
+    /* `ends`: null (the button), or { endWords, silenceMs, endOf } for a dictation the wake word started: it ENDS ON
+       ITS OWN -- Enter at once after its end word (taken off), or after its quiet ("auto" on: the shorter wait). */
+    /* Woken (16-12, as the box): nobody speaking in `startMs`, it stops; never longer than `maxMs`; and Enter only once
+       `check()` says the word was heard again -- else what was typed stays on the line, not entered, and a line says why. */
+    async function dictateTerminal(ends) {
+        let typed = false; let longest;
+        const finish = () => {
+            clearTimeout(enterTimer); clearTimeout(longest);
+            const check = typed ? ends?.check : null;
+            if (typed && !check) send('\r');
+            stopVoice(); backTo();
+            if (!check) return;
+            void Promise.resolve().then(check).catch(() => false).then((verdict) => {
+                if (verdict === true) { send('\r'); return; }
+                const note = typeof verdict === 'string' ? verdict : '';
+                sayVoice(note, 'calibrating');
+                setTimeout(() => { if (!stopListening && voiceLine.textContent === note) sayVoice('', ''); }, 15_000);
+            });
+        };
+        const quietFor = () => {
+            clearTimeout(enterTimer);
+            const wait = typed ? Math.min(ends.silenceMs, autoEnter ? AUTO_ENTER_MS : Infinity) : (ends.startMs ?? ends.silenceMs);
+            enterTimer = setTimeout(finish, wait);
+        };
         try {
-            stopListening = await window.clavariumVoice.listen({
-                state: (word) => sayVoice(WORDS[word] ?? word, word),
-                speech: () => clearTimeout(enterTimer),
-                phrase: (text) => {
+            const opening = window.clavariumVoice.listen({
+                state: (word) => { sayVoice(WORDS[word] ?? word, word); if (ends && word === 'listening' && enterTimer === undefined) quietFor(); },
+                speech: () => { clearTimeout(enterTimer); enterTimer = undefined; },
+                phrase: (said) => {
                     /* The chat came up meanwhile, or there is no terminal: nothing is typed behind it. */
                     if (chatBox() || noTerminal()) return;
-                    /* Its tool is told it was dictated (it may hold recognition mistakes): never in a shell, where it would break a command. */
-                    const mark = conversations.find((x) => x.name === current)?.voiceMark === true && !markedSinceEnter ? '\u{1F3A4} ' : '';
-                    send(`${mark}${text} `);
-                    if (mark) markedSinceEnter = true;
-                    sayVoice(`Typed: ${text}`, 'listening');
-                    if (autoEnter) { clearTimeout(enterTimer); enterTimer = setTimeout(() => send('\r'), AUTO_ENTER_MS); }
+                    const end = ends ? ends.endOf(said, ends.endWords) : { text: said, ended: false };
+                    const text = end.text;
+                    if (text) {
+                        /* Its tool is told it was dictated (it may hold recognition mistakes): never in a shell, where it would break a command. */
+                        const mark = conversations.find((x) => x.name === current)?.voiceMark === true && !markedSinceEnter ? '\u{1F3A4} ' : '';
+                        send(`${mark}${text} `); typed = true;
+                        if (mark) markedSinceEnter = true;
+                        sayVoice(`Typed: ${text}`, 'listening');
+                    }
+                    if (end.ended) { finish(); return; }
+                    if (ends) quietFor();
+                    else if (autoEnter) { clearTimeout(enterTimer); enterTimer = setTimeout(() => send('\r'), AUTO_ENTER_MS); }
                 },
                 error: (message) => sayVoice(message, 'calibrating'),
             });
+            stopListening = await opening;
             $('mic').setAttribute('aria-pressed', 'true'); $('mic').textContent = 'Stop';
+            if (ends) quietFor();
+            if (ends?.maxMs) longest = setTimeout(() => { if (stopListening) finish(); }, ends.maxMs);
         } catch {
             sayVoice('The microphone is not available. Allow it for this site, then try again.', 'calibrating');
             setTimeout(() => { if (!stopListening) sayVoice('', ''); }, 6000);
         }
         backTo();
-    });
+    }
     $('auto').addEventListener('click', () => {
         autoEnter = !autoEnter;
         $('auto').setAttribute('aria-pressed', String(autoEnter));
@@ -2608,9 +2775,9 @@
     let voiceOn = false;
     const chatVoice = () => (voiceOn && window.clavariumVoice ? window.clavariumVoice : null);
     async function offerVoice() {
-        if (DEVICE && !pairing) return;          /* asked again by start(), once there is a pairing to ask with */
         voiceOn = window.clavariumVoice ? await window.clavariumVoice.available() : false;
         $('mic').hidden = $('auto').hidden = !voiceOn;
+        paintWake();
         keysForChat();
         if (thread) thread.voice = chatVoice();
         /* A room's chat too (#515): opened before the answer came, it gets its microphone now. */
@@ -2619,6 +2786,105 @@
     /* The chat alone: no row of keys at all; its dictation is the chat's own button. */
     function keysForChat() { if (noTerminal()) $('keys').hidden = true; }
     window.addEventListener('clavarium-voice-ready', () => { void offerVoice(); });
+    /* THE WAKE WORD: "Mésange" starts a dictation as its button does -- the chat's when the chat is in sight, else
+       the terminal's. ONE setting shown in two places: Settings > This device > Voice (#wake-on) and the chat's view
+       menu (Parley's `wake`), both through setWake(). This browser's own choice (localStorage), off at first; nothing
+       is loaded while it is off (voice.js, wake-core.js). Shown only where dictation is. */
+    const WAKE = 'clavarium-wake';
+    /* Its END WORDS (wake-core.js): kept beside it; never set, the page's language says them; empty, none. */
+    const WAKE_END = 'clavarium-wake-end';
+    /* ITS WORD (19-12, #540): chosen from a list (wake-core.js WAKE_WORDS), « Mésange » unless chosen; kept beside it. */
+    const WAKE_WORD = 'clavarium-wake-word';
+    let wake = null;
+    const wakeWordId = () => { try { return localStorage.getItem(WAKE_WORD); } catch { return null; } };
+    const wakeWord = () => window.clavariumVoice?.wakeWords?.of(wakeWordId()) ?? { id: 'mesange', name: 'Mésange' };
+    function setWakeWord(id) {
+        const word = window.clavariumVoice?.wakeWords?.of(id);
+        try { if (!word || word.id === 'mesange') localStorage.removeItem(WAKE_WORD); else localStorage.setItem(WAKE_WORD, word.id); } catch { /* this page only */ }
+        paintWake();
+    }
+    /* The line under the switch, here and in the chat's menu (Parley's « wake-sub »): the word chosen. */
+    const wakeHint = () => uiSaid('set-wake-hint', 'Wake word: “{word}” · this device only', { word: wakeWord().name });
+    const wakeEndSetting = () => { try { return localStorage.getItem(WAKE_END); } catch { return null; } };
+    const wakeEndDefault = () => uiSaid('set-wake-end-default', 'send');
+    const wakeEndWords = () => window.clavariumVoice?.wakeEnd?.endWordsOf(wakeEndSetting(), wakeEndDefault()) ?? [];
+    function setWakeEnd(text) {
+        const t = String(text ?? '').trim();
+        try { if (t === wakeEndDefault()) localStorage.removeItem(WAKE_END); else localStorage.setItem(WAKE_END, t); } catch { /* this page only */ }
+        paintWake();
+    }
+    /* A dictation the word started ends on its own: the chat's (Parley's dictate) or the terminal's. */
+    /* `check()` (voice.js): the promise of the word heard again by the server; refused, a short line says it was not sent. */
+    function dictateWoken(b, check) {
+        const W = window.clavariumVoice?.wakeEnd;
+        const chat = $('simple-thread').contains(b) ? thread : b.classList.contains('parley-mic') ? salonThread : null;
+        if (!W) { b.click(); return true; }
+        const words = wakeEndWords();
+        const verdict = () => Promise.resolve(check?.()).then((v) => (v?.send === true ? true : uiSaid('set-wake-refused', 'Not sent: the wake word was not heard')));
+        const ends = { endWords: W.endPhrases(words, wakeWord().name), silenceMs: W.END_SILENCE_MS, startMs: W.START_MS, maxMs: W.LONGEST_MS, check: verdict };
+        if (chat?.dictate) { void chat.dictate(ends); return true; }
+        if (b === $('mic')) { void parleyUi().then(({ endOf }) => (endOf ? dictateTerminal({ ...ends, endOf }) : dictateTerminal(null))).catch(() => b.click()); return true; }
+        b.click(); return true;
+    }
+    /* READ ANSWERS ALOUD (16-12): ONE setting of this device, in two places as the wake word -- Settings > This device
+       > Voice (#read-aloud) and the chat's dictation menu (Parley's `readAloud`) -- both through setReadAloud(). On, a
+       message dictated here goes with `aloud` (its tool answers for the ear) and its answer is read (Parley). */
+    const READ_ALOUD = 'clavarium-read-aloud';
+    const readAloudOn = () => { try { return localStorage.getItem(READ_ALOUD) === 'on'; } catch { return false; } };
+    function setReadAloud(on) {
+        try { if (on) localStorage.setItem(READ_ALOUD, 'on'); else localStorage.removeItem(READ_ALOUD); } catch { /* this page only */ }
+        paintReadAloud();
+    }
+    function paintReadAloud() {
+        const on = readAloudOn();
+        const box = document.getElementById('read-aloud');
+        if (box) box.checked = on;
+        try { if (thread) thread.readAloud = on; } catch { /* not drawn yet */ }
+        try { if (salonThread) salonThread.readAloud = on; } catch { /* not set up yet */ }
+    }
+    document.getElementById('read-aloud')?.addEventListener('change', (event) => setReadAloud(event.target.checked));
+    const wakeWanted = () => { try { return localStorage.getItem(WAKE) === 'on'; } catch { return false; } };
+    const wakeOn = () => voiceOn && wakeWanted();
+    const shownMic = () => [...document.querySelectorAll('.parley-mic'), $('mic')].find((b) => b && !b.hidden && b.getClientRects().length > 0 && b.getAttribute('aria-pressed') !== 'true');
+    function setWake(on) {
+        try { if (on) localStorage.setItem(WAKE, 'on'); else localStorage.removeItem(WAKE); } catch { /* this page only */ }
+        paintWake();
+    }
+    /* Both places drawn from what is kept, and the listener told. */
+    function paintWake() {
+        paintReadAloud();
+        const on = wakeOn();
+        const box = document.getElementById('wake-on');
+        const ends = wakeEndWords();
+        if (box) {
+            $('settings-ch-wake').hidden = !voiceOn; box.checked = on;
+            const field = $('wake-end');
+            if (document.activeElement !== field) field.value = wakeEndSetting() ?? wakeEndDefault();
+            $('wake-end-said').textContent = ends.length ? uiSaid('set-wake-end-hint', 'Say “{words}” to send', { words: ends.join(', ') }) : '';
+            $('wake-end-said').hidden = ends.length === 0;
+            const pick = $('wake-word'); const list = window.clavariumVoice?.wakeWords?.list ?? [];
+            if (pick.options.length !== list.length) pick.replaceChildren(...list.map((w) => new Option(w.name, w.id)));
+            pick.value = wakeWord().id;
+            $('wake-hint').textContent = wakeHint();
+        }
+        try { if (chatWords) chatWords['wake-sub'] = wakeHint(); } catch { /* not read yet */ }
+        for (const sub of document.querySelectorAll('.parley-wake .parley-switch-sub:not(.parley-wake-end)')) sub.textContent = wakeHint();
+        try { if (thread) { thread.wake = on; thread.wakeEnd = ends; } } catch { /* not drawn yet */ }
+        try { if (salonThread) { salonThread.wake = on; salonThread.wakeEnd = ends; } } catch { /* not set up yet */ }
+        if (!voiceOn || !window.clavariumVoice?.wakeWord) { wake?.set(false); return; }
+        wake ??= window.clavariumVoice.wakeWord({
+            onWake: (check) => { const b = shownMic(); return b ? dictateWoken(b, check) : false; },
+            onFail: (kind) => {
+                setWake(false);
+                flash(kind === 'mic' ? uiSaid('set-wake-no-mic', 'Microphone refused: wake word off') : uiSaid('set-wake-failed', 'Wake word unavailable here: turned off'), undefined, 6000);
+            },
+        });
+        wake.choose?.(wakeWord().id);
+        void wake.set(on);
+    }
+    document.getElementById('wake-on')?.addEventListener('change', (event) => setWake(event.target.checked));
+    document.getElementById('wake-end')?.addEventListener('change', (event) => setWakeEnd(event.target.value));
+    document.getElementById('wake-word')?.addEventListener('change', (event) => setWakeWord(event.target.value));
     /* The icons came after the files were drawn: drawn again with them. */
     window.addEventListener('clavarium-icons-ready', () => { if (document.querySelector('.icon:not([data-drawn])')) void paintFiles({ keep: true }).catch(() => {}); });
     void offerVoice();
@@ -2628,6 +2894,13 @@
        given to it is counted on "Assets", and shown there. */
     let assetsShown = false; let roomPick = '';
     let listsShown = false; let listsOf = ''; let listsView = null;   /* its Lists tab: below */
+    /* The conversations a list is given to: from its grants (an administrator's page), or from `given` (a member's: the
+       server says only those it may read, never who else holds the list -- 16-12). */
+    function listConversations(l) {
+        if (Array.isArray(l?.given)) return l.given.map(String);
+        return Object.keys(l?.grants ?? {}).filter((k) => k.startsWith('conversation:')).map((k) => k.slice('conversation:'.length));
+    }
+    function listGivenTo(l, name) { return listConversations(l).includes(name); }
     /* A secret near or past its expiry (secrets.mjs, WARN_DAYS): a dot on Assets, and on the
        Assets of a conversation that has it. Read with the list, at most once a minute. */
     let secretsKnown = []; let secretsReadAt = 0;
@@ -2638,15 +2911,13 @@
         $('view-assets').toggleAttribute('data-attention', secretsKnown.some((s) => secretDue(s) && s.conversations.includes(current)));
         paintAssetsCount();
     }
-    async function readSecretsNow() { if (!DEVICE) markSecrets(await (await fetch(`${API}/secrets`)).json().catch(() => [])); }
+    async function readSecretsNow() { markSecrets(await (await fetch(`${API}/secrets`)).json().catch(() => [])); }
     /* « Assets N »: N, the rows its tab lists (givenCount). */
     function paintAssetsCount() {
-        if (DEVICE) return;
         const n = givenCount(conversations.find((x) => x.name === current));
         $('assets-count').textContent = n ? String(n) : '';
     }
     function paintChips() {
-        if (DEVICE) return;
         const c = conversations.find((x) => x.name === current);
         $('views').hidden = !c;
         paintAssetsCount();
@@ -2657,6 +2928,8 @@
         /* Lists: a tab once it was given one; counted, what waits for the owner's tick. */
         const given = c?.lists ?? null;
         $('view-lists').hidden = !given?.lists;
+        /* Its terminal: a tab only for one who may use it (#653: a member given the chat alone saw it, and it led nowhere). */
+        $('view-terminal').hidden = noTerminal();
         $('lists-count').textContent = given?.waiting ? String(given.waiting) : '';
         $('view-lists').title = given?.waiting ? `${given.waiting} to approve` : LISTS_WORD.its;
         if (listsShown && !given?.lists) leaveLists();
@@ -2667,12 +2940,11 @@
     }
     let roomSig = '';
     function paintViews() {
-        if (DEVICE) return;
         const now = tabNow();
         /* The "Loading the terminal..." veil belongs to the terminal: leaving it for the chat (or
            any other tab) takes the veil away, so a tab already there is not covered. */
         if (notice.dataset.loading && now !== 'terminal') notice.hidden = true;
-        for (const [id, tab] of [['view-chat', 'chat'], ['view-terminal', 'terminal'], ['view-assets', 'assets'], ['view-lists', 'lists'], ['folders', 'settings']]) $(id).setAttribute('aria-pressed', String(now === tab));
+        segOf($('views')).set(now);
     }
     /* THE FOUR TABS: Chat, Terminal, Assets, Settings. The one it opened on
        takes no step; any other is one step (one only, whichever other tab is
@@ -2687,6 +2959,7 @@
         if (which === 'assets') { closePanelZone(); void openRoomAssets(pick); return; }
         if (which === 'settings') { closeRoomAssets(); openPanelZone(); return; }
         if (which === 'lists') { closeRoomAssets(); closePanelZone(); void openRoomLists(pick); return; }
+        if (which === 'terminal' && noTerminal()) which = 'chat';
         closeRoomAssets(); closePanelZone(); closeRoomLists();
         if ((which === 'chat') !== simple) toggleSimple(); else { paintViews(); if (!simple) focusTerminal(); }
     }
@@ -2698,7 +2971,7 @@
         return (r >= 0 && nav.step(r).home) || tabNow();
     }
     function goTab(which, { pick } = {}) {
-        if (DEVICE || !current) { showTab(which, pick); return; }
+        if (!current) { showTab(which, pick); return; }
         const home = homeTab();
         const t = nav.last(['tab']);
         if (which === home) nav.cut(nav.first(['tab', 'asset', 'review', 'over']));
@@ -2712,8 +2985,7 @@
     }
     /* Another conversation, or the same one started again: its first tab, nothing open over it. */
     function resetTabs() {
-        if (!DEVICE) nav.cut(nav.first(['tab', 'binder', 'asset', 'review', 'over']));
-        else nav.cut(nav.first(['over']));
+        nav.cut(nav.first(['tab', 'binder', 'asset', 'review', 'over']));
         closeRoomAssets(); closePanelZone(); closeRoomLists();
         $('files').hidden = $('copy').hidden = true;
     }
@@ -2726,7 +2998,7 @@
     /* ITS LISTS: Binder's screen, cut to the lists given to it (read or write). Its binder and
        card are in the address (?c=coder&binder=batches&card=3): a reload finds them again. */
     const listsAddress = (p) => {
-        if (DEVICE || !listsShown || place !== 'conversations' || !current) return;
+        if (!listsShown || place !== 'conversations' || !current) return;
         const q = new URLSearchParams({ c: current, ...(p?.list ? { binder: p.list } : {}), ...(p?.page === 'card' && p.card ? { card: p.card } : {}) });
         nav.replace(`?${q}`);
     };
@@ -2734,13 +3006,13 @@
     const tabFromChat = () => nav.top()?.kind === 'tab' && nav.top().home === 'chat';
     const listsSteps = binderSteps(() => listsView, { address: listsAddress, covered: tabFromChat, fromBack: () => nav.close('tab'), fromClose: () => showTab('chat') });
     async function openRoomLists(at = null) {
-        if (DEVICE || !current) return;
+        if (!current) return;
         listsShown = true; $('clists').hidden = false; paintViews();
         if (listsView && listsOf === current) { if (at) await listsView.go(at); else void listsView.refresh(); listsAddress(listsView.place); return; }
         const name = current; listsOf = name;
         /* The binders of the one before go at once: never shown under this one's name while its own load. */
         listsView?.destroy(); listsView = null; $('clists-binder').replaceChildren();
-        const view = await mountBinder($('clists-binder'), (l) => Boolean(l.grants?.[`conversation:${name}`]), { of: () => name, place: at, steps: listsSteps, still: () => listsOf === name && current === name });
+        const view = await mountBinder($('clists-binder'), (l) => listGivenTo(l, name), { of: () => name, place: at, steps: listsSteps, still: () => listsOf === name && current === name });
         if (listsOf === name) listsView = view;
     }
     function closeRoomLists() {
@@ -2748,7 +3020,7 @@
         listsShown = false; $('clists').hidden = true; paintViews();
         /* Left with a card open (the tab changed, Back to the chat): its binder, the next time. */
         if (listsView && listsView.place.page !== 'list') void listsView.go({ list: listsView.place.list });
-        if (!DEVICE && place === 'conversations' && current) nav.replace(`?c=${encodeURIComponent(current)}`);
+        if (place === 'conversations' && current) nav.replace(`?c=${encodeURIComponent(current)}`);
     }
     /* Its last list taken back: its first tab again. */
     function leaveLists() {
@@ -2789,17 +3061,6 @@
         catch (error) { $(errorId).textContent = error.message; $(errorId).hidden = false; }
         await refresh();
     };
-    /* A row of mode buttons; `chosen` is pressed; `pick(value)` on another. */
-    function modes(options, chosen, pick, label) {
-        const group = document.createElement('div'); group.className = 'levels'; group.setAttribute('role', 'group'); group.setAttribute('aria-label', label);
-        for (const [value, text] of options) {
-            const b = document.createElement('button'); b.type = 'button'; b.textContent = text; b.dataset.value = value;
-            b.setAttribute('aria-pressed', String(value === chosen));
-            b.addEventListener('click', async () => { if (value === chosen) return; for (const other of group.children) other.disabled = true; b.textContent = '...'; await pick(value); });
-            group.append(b);
-        }
-        return group;
-    }
 
     /* AUTOMATIC SENDING, FOR ONE CONVERSATION AND ONE REPOSITORY. Set where
        the conversation is given the repository for writing, because that is
@@ -2886,7 +3147,7 @@
         paintConvStates(here);
         /* Where the tool works, and the way to the other place. */
         const kept = here?.work === 'kept';
-        $('work-box').hidden = DEVICE || !here;
+        $('work-box').hidden = !here;
         /* One short line; the why behind its ⓘ. */
         $('work-now-text').textContent = kept ? 'Kept here · shown in Files' : 'On the disk of its machine';
         $('work-now-why').textContent = kept
@@ -2906,7 +3167,7 @@
         };
         paintWorkSize(here, kept);
         /* Its tool's memory, exported as one file, or put back from one (#351): the person's own act, from here. */
-        $('carry-box').hidden = DEVICE || !here;
+        $('carry-box').hidden = !here;
         /* Its machine must run to be read: stopped or asleep, said there, with the one button that starts it
            (14-11: a raw « Its machine is not running » came back as the file). */
         const down = here?.stopped === true || here?.asleep === true;
@@ -2954,11 +3215,11 @@
             show(uiSaid('set-carry-ask', '« {file} » into « {name} »? Its memory is replaced.', { file: file.name, name }),
                 uiSaid('set-carry-go', 'Import'), () => carryImport(name, file, false, reminders), () => { notice.hidden = true; focusTerminal(); });
         };
-        void paintAnswerer(); paintWakeups(); void paintTalkBox(); void paintShareHere();
+        void paintAnswerer(); paintWakeups(); void paintTalkBox();
         paintMachine(here);
         void paintGuide(here);
         const offline = here?.offline === true;
-        for (const b of $('network').children) b.setAttribute('aria-pressed', String((b.dataset.online === 'true') !== offline));
+        segOf($('network')).set(String(!offline));
         /* A shared machine has one network: Offline could not cut this agent alone (#410). */
         const oneNetwork = Boolean(here?.sharedMachine);
         $('network').querySelector('[data-online="false"]').disabled = oneNetwork;
@@ -2988,9 +3249,15 @@
         .some((x) => !x.closest('[hidden]') && x.textContent.trim());
     let marking;
     const markAttention = () => { clearTimeout(marking); marking = setTimeout(() => {
-        for (const chapter of document.querySelectorAll('details.chapter')) chapter.toggleAttribute('data-attention', asksForYou(chapter));
+        /* Its colour that of the worst inside: a fault red, else the warning's. */
+        for (const chapter of document.querySelectorAll('details.chapter')) {
+            if (!asksForYou(chapter)) { chapter.removeAttribute('data-attention'); continue; }
+            const bad = [...chapter.querySelectorAll('.callout.bad, .status-line[data-tone="bad"]')].some((x) => !x.closest('[hidden]') && x.textContent.trim());
+            chapter.setAttribute('data-attention', bad ? 'bad' : '');
+        }
         /* And on its category, in the side list of Settings. */
-        for (const b of document.querySelectorAll('.settings-tabs button[data-group]')) b.toggleAttribute('data-attention', Boolean(b.closest('.sheet')?.querySelector(`.settings-group[data-group="${b.dataset.group}"] details.chapter[data-attention]`)));
+        /* And the line at hand atop Advanced (19-12): an update out, a conversation not well, a box away. */
+        for (const b of document.querySelectorAll('.settings-tabs button[data-group]')) b.toggleAttribute('data-attention', Boolean(b.closest('.sheet')?.querySelector(`.settings-group[data-group="${b.dataset.group}"] :is(details.chapter[data-attention], #settings-hand .hand-chip:is([data-tone="warn"], [data-tone="bad"]))`)));
     }, 150); };
     new MutationObserver(markAttention).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['hidden', 'data-tone', 'class'] });
     /* Reached by a link (or a button that leads to it): opened, and said for a moment. */
@@ -3018,11 +3285,15 @@
     /* ITS KEPT WORK FOLDER'S SIZE (#509): what it has and holds, read from the server now and then (not at each
        paint); larger at once, smaller once its machine is stopped and never below what it holds (the server and the
        host refuse it all the same, said here). */
-    const WORK_CHOICES_GB = [1, 2, 5, 10, 20, 50, 100, 200];
+    /* Its steps and labels: web/machinesize.js, the one source of Settings and of the chat's card (#618). */
+    const SIZES = window.clavariumMachineSize;
+    const optionOf = (x) => { const o = document.createElement('option'); o.value = String(x.value); o.textContent = x.label; o.disabled = x.disabled === true; return o; };
+    /* What « Change... » on a card of the chat picked ({ name, memoryMb?, cpus?, diskGb?, workMb? }), until shown. */
+    let sizePicked = null;
     let workSizeSeen = { name: '', at: 0, data: null, asking: false };
     function paintWorkSize(here, kept) {
         const form = $('work-size');
-        form.hidden = DEVICE || !here || !kept || here.phase === 'failed';
+        form.hidden = !here || !kept || here.phase === 'failed';
         if (form.hidden) return;
         const name = here.name;
         if ((workSizeSeen.name !== name || Date.now() - workSizeSeen.at > 60_000) && !workSizeSeen.asking) {
@@ -3049,17 +3320,11 @@
         const of = `${here.name}/${d.sizeMb}/${d.usedMb}/${d.running}`;
         if (pick.dataset.of === of || document.activeElement === pick) return;
         pick.dataset.of = of;
-        /* Never below what it holds, with the margin the host keeps (64 MB and a tenth). */
-        const least = d.usedMb === null ? d.sizeMb : d.usedMb + 64 + Math.floor(d.usedMb / 10);
-        const sizes = [...new Set([d.sizeMb, ...WORK_CHOICES_GB.map((g) => g * 1024)])].filter((m) => m >= d.minMb && m <= d.maxMb).sort((a, b) => a - b);
-        pick.replaceChildren(...sizes.map((m) => {
-            const o = document.createElement('option'); o.value = String(m);
-            const why = m === d.sizeMb ? uiSaid('set-work-now', '(now)') : m < least ? uiSaid('set-work-too-small', '(too small)') : m < d.sizeMb && d.running ? uiSaid('set-work-stop-first', '(stop it first)') : '';
-            o.textContent = why ? `${sizeWords(m)} ${why}` : sizeWords(m);
-            o.disabled = m !== d.sizeMb && (m < least || (m < d.sizeMb && d.running));
-            return o;
-        }));
+        /* Never below what it holds, with the margin the host keeps (machinesize.js, workOptions). */
+        pick.replaceChildren(...SIZES.workOptions(d, uiSaid).map(optionOf));
         pick.value = String(d.sizeMb);
+        /* A size proposed in the chat (#618, « Change... »): picked here, applied only once asked. */
+        if (sizePicked?.name === here.name && sizePicked.workMb && [...pick.options].some((o) => o.value === String(sizePicked.workMb) && !o.disabled)) { pick.value = String(sizePicked.workMb); delete sizePicked.workMb; }
     }
     $('work-size').addEventListener('submit', async (event) => {
         event.preventDefault();
@@ -3111,21 +3376,26 @@
         state.dataset.health = serious ? level : '';
         if (!serious) return;
         $('health-strip').dataset.level = level;
-        $('health-text').textContent = shown.map((p) => p.text).join(' ');
+        /* Its machine short (TWO LEVELS, 19-12): one short line in the reader's words, the AI having tried; one button for
+           each (more memory, a larger disk), nothing else -- its AI looked at what takes the room already. */
+        $('health-text').textContent = shown.map((p) => (p.say ? uiSaid(p.say.k, p.say.t) : p.text)).join(' ');
+        const short = shown.every((p) => p.say);
         /* What can be done, from here: more memory where memory is short, a restart, its terminal when the chat is in front.
            A disk short of room: what takes it, in the terminal, and (on a wide screen) a larger disk -- a restart frees nothing. */
         const disk = shown.some((p) => p.kind === 'disk'); const diskOnly = shown.every((p) => p.kind === 'disk');
-        $('health-memory').hidden = DEVICE || !shown.some((p) => p.kind === 'memory');
-        $('health-room').hidden = !disk || noTerminal();
-        $('health-disk').hidden = DEVICE || !disk || narrow();
-        $('health-restart').hidden = DEVICE || diskOnly;
-        $('health-terminal').hidden = !simple || noTerminal() || disk;
+        $('health-memory').hidden = !shown.some((p) => p.kind === 'memory');
+        $('health-room').hidden = !disk || noTerminal() || short;
+        $('health-disk').hidden = !disk || (narrow() && !short);
+        const grow = $('health-disk'); grow.dataset.plain ??= grow.textContent;
+        grow.textContent = short ? uiSaid('health-grow', 'Make it larger…') : grow.dataset.plain;
+        $('health-restart').hidden = diskOnly || short;
+        $('health-terminal').hidden = !simple || noTerminal() || disk || short;
         /* "Seen", for every screen: it no longer calls its owner until something else comes (a device: only here). */
-        $('health-dismiss').onclick = () => { healthDismissed = key; $('health-strip').hidden = true; if (!DEVICE) void markSeen(); };
+        $('health-dismiss').onclick = () => { healthDismissed = key; $('health-strip').hidden = true; void markSeen(); };
     }
     /* "More memory...": its memory, ready to be chosen -- the next size up already picked, applied only once asked. */
     async function openMemory() {
-        if (DEVICE || !current) return;
+        if (!current) return;
         await openAccess(false);
         openChapter('machine');
         const memory = $('machine-memory');
@@ -3135,9 +3405,27 @@
         memory.scrollIntoView({ block: 'center' });
         memory.focus({ preventScroll: true });
     }
+    /* « Change... » on a card of a setting its AI proposed (#618, server/proposals.mjs): the place of Settings that does it
+       by hand, the proposed values already picked in its own lists -- applied only once asked there. */
+    async function openProposed(id) {
+        const m = /^settings:([a-z]+)\.([a-z][a-z0-9-]{0,31})(?:\.([a-z0-9=,]*))?$/.exec(String(id));
+        if (!m) return;
+        const [, place, name, given] = m;
+        if (name !== current && conversations.some((x) => x.name === name)) select(name);
+        if (name !== current) return;
+        if (place === 'machine') {
+            const v = Object.fromEntries(String(given ?? '').split(',').map((x) => x.split('=')).filter(([k, x]) => k && Number.isFinite(Number(x))).map(([k, x]) => [k, Number(x)]));
+            sizePicked = { name, memoryMb: v.memory, cpus: v.cpus, diskGb: v.disk, workMb: v.work };
+            $('machine-memory').dataset.of = ''; $('work-size-mb').dataset.of = '';
+        }
+        await openAccess(false);
+        openChapter(place);
+        const at = place === 'machine' ? (sizePicked?.workMb && sizePicked.memoryMb === undefined && sizePicked.cpus === undefined && sizePicked.diskGb === undefined ? $('work-size') : $('machine-size')) : document.querySelector(`[data-chapter="${place}"]`);
+        at?.scrollIntoView({ block: 'center' });
+    }
     /* "Give it more disk...": its disk, ready to be chosen -- the next size up already picked, applied only once asked. */
     async function openDisk() {
-        if (DEVICE || !current) return;
+        if (!current) return;
         await openAccess(false);
         openChapter('machine');
         /* Its kept work folder full or almost (#509): its size, the next one up picked, applied only once asked. */
@@ -3159,11 +3447,11 @@
     /* Its terminal, asked for: never shown by itself in place of its chat. */
     /* "Seen": what its machine says now no longer puts it in Needs you (health.mjs). */
     async function markSeen() {
-        if (!current || DEVICE) return;
+        if (!current) return;
         try { const record = await post(`${API}/conversations/${encodeURIComponent(current)}/health/seen`, {}); const c = conversations.find((x) => x.name === current); if (c) c.health = record; paint(); paintHealth(); if (thread && threadOf === current) void thread.refresh(); }
         catch (error) { show(error.message, 'Back', () => { notice.hidden = true; }); }
     }
-    function seeTerminal() { if (DEVICE) { simple = false; paintSimple(); focusTerminal(); } else goTab('terminal'); paintHealth(); }
+    function seeTerminal() { goTab('terminal'); paintHealth(); }
     $('health-memory').addEventListener('click', () => { void openMemory(); });
     $('health-terminal').addEventListener('click', seeTerminal);
     $('health-room').addEventListener('click', seeTerminal);
@@ -3173,7 +3461,7 @@
        offered only when its machine is not well, or when the wait is far
        longer than a start takes (`long`): never while it merely starts. */
     async function explainMachine(waiting, long = false) {
-        if (DEVICE || !home || !current) return;
+        if (!home || !current) return;
         const name = current;
         let record;
         try { record = await post(`${API}/conversations/${encodeURIComponent(name)}/health`, {}); } catch { return; }
@@ -3209,7 +3497,7 @@
         /* Repaired in silence: a repair that works is only a slower load. Said only if it does not help (stuck). */
         say('connecting', 'connecting');
         if (notice.hidden || notice.dataset.loading) loading();
-        try { await post(DEVICE ? `${API}/terminal/repair?${new URLSearchParams({ c: name })}` : `${API}/conversations/${encodeURIComponent(name)}/terminal/repair`, {}); }
+        try { await post(`${API}/conversations/${encodeURIComponent(name)}/terminal/repair`, {}); }
         catch (error) {
             if (name !== current) return;
             if (error.retry) { show('Its machine is starting: its terminal comes as soon as it is there.'); $('notice-spin').hidden = false; return; }
@@ -3224,8 +3512,16 @@
     function stuck(name, why) {
         if (name !== current) return;
         say('no terminal', 'ended');
-        show(`${why ? `${why} ` : ''}Its terminal does not come, though its machine runs, and repairing it did not help.${DEVICE ? ' Tell its owner: restarting its machine usually brings it back.' : ' Restarting its machine usually brings it back: the tool is stopped and started again; its files and its chat stay.'}`, 'Try again', connect);
-        $('notice-restart').hidden = DEVICE;
+        /* A member (16-12): its own words, never the administrators' -- and the restart only where it is its own. */
+        if (MEMBER_PAGE) {
+            show(uiSaid('set-terminal-stuck-member', 'Its terminal does not come back. Tell an admin.'), uiSaid('set-try-again', 'Try again'), () => connect());
+            const mine = conversations.find((x) => x.name === name)?.mine === true;
+            $('notice-restart').hidden = !mine;
+            if (mine) $('notice-restart').onclick = () => restartMachine(false);
+            return;
+        }
+        show(`${why ? `${why} ` : ''}Its terminal does not come, though its machine runs, and repairing it did not help. Restarting its machine usually brings it back: the tool is stopped and started again; its files and its chat stay.`, 'Try again', connect);
+        $('notice-restart').hidden = false;
         $('notice-restart').onclick = () => restartMachine(false);
     }
     /* RESTARTING ITS MACHINE: asked first, in words, over the terminal. */
@@ -3289,11 +3585,10 @@
         catch (error) { $('panel-error').textContent = error.message; $('panel-error').hidden = false; }
         finally { b.disabled = false; b.textContent = uiSaid('set-check-folders', 'Check shared folders'); }
     });
-    const MEMORY_CHOICES = [768, 1024, 1536, 2048, 3072, 4096, 6144, 8192, 12288, 16384];
-    const DISK_CHOICES = [8, 10, 16, 20, 32, 48, 64, 96, 128, 192, 256];
+    const { MEMORY_CHOICES, DISK_CHOICES } = SIZES;
     /* WHEN ITS MACHINE IS SHORT: its agent told (a line you can change), or a command run when it has no agent. */
     async function paintReact(here) {
-        if (!here || DEVICE) return;
+        if (!here) return;
         const s = await fetch(`${API}/conversations/${encodeURIComponent(here.name)}/health-react`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
         if (!s) return;
         $('react-on').checked = s.on;
@@ -3341,8 +3636,8 @@
         void paintReact(here);
         /* Its curves: asked again when it changes, or once in a while (paintCurves). */
         const curves = $('machine-curves');
-        if (curves.dataset.of !== (here?.name ?? '')) { curves.dataset.of = here?.name ?? ''; curves.dataset.span = '1h'; for (const x of curves.querySelectorAll('.curves-span button')) x.setAttribute('aria-pressed', String(x.dataset.span === '1h')); }
-        if (!DEVICE) void paintCurves(curves); else curves.hidden = true;
+        if (curves.dataset.of !== (here?.name ?? '')) { curves.dataset.of = here?.name ?? ''; curves.dataset.span = '1h'; segOf(curves.querySelector('.curves-span')).set('1h'); }
+        void paintCurves(curves);
         /* General: what it is. */
         const facts = $('general-facts'); facts.replaceChildren();
         const fact = (term, value) => { const dt = document.createElement('dt'); dt.textContent = term; const dd = document.createElement('dd'); dd.textContent = value; facts.append(dt, dd); };
@@ -3360,23 +3655,22 @@
         const memory = $('machine-memory'); const disk = $('machine-disk'); const cores = $('machine-cpus');
         const of = `${here?.name}/${here?.memoryMb}/${here?.diskGb}/${here?.memoryMinMb}/${here?.cpus}`;
         if (here && memory.dataset.of !== of && document.activeElement !== memory && document.activeElement !== disk && document.activeElement !== cores) {
-            /* Cores: 1 to those of the server, which its machines share. */
-            const most = Math.max(here.hostCpus ?? 1, here.cpus ?? 1);
-            cores.replaceChildren(...Array.from({ length: most }, (_, i) => i + 1).map((n) => { const o = document.createElement('option'); o.value = String(n); o.textContent = `${n}${n === (here.cpus ?? 1) ? ' (now)' : ''}${n === most && n > 1 ? ' (all of this server)' : ''}`; return o; }));
-            cores.value = String(here.cpus ?? 1);
-            const least = here.memoryMinMb ?? 512;
-            /* In a shared machine (#221): its limit there, up to the machine's own memory. */
-            const mems = [...new Set([...MEMORY_CHOICES.filter((m) => m >= least && (!here.sharedMachine || m <= (here.machineMb ?? m))), here.memoryMb])].sort((a, b) => a - b);
-            memory.replaceChildren(...mems.map((m) => { const o = document.createElement('option'); o.value = String(m); o.textContent = `${sizeWords(m)}${m === here.memoryMb ? ' (now)' : ''}${m === least ? ' (least for its tool)' : ''}`; return o; }));
-            memory.value = String(here.memoryMb);
-            const now = here.diskGb ?? 8;
-            const disks = [...new Set([now, ...DISK_CHOICES.filter((d) => d > now)])].sort((a, b) => a - b);
-            disk.replaceChildren(...disks.map((d) => { const o = document.createElement('option'); o.value = String(d); o.textContent = `${d} GB${d === now ? ' (now)' : ''}`; return o; }));
-            disk.value = String(now);
+            /* Cores: 1 to those of the server; memory from what its tool needs (in a shared machine, #221, up to the
+               machine's own); a disk only larger -- machinesize.js, the one source of these lists and of the chat's card. */
+            const o = SIZES.sizeOptions(here);
+            cores.replaceChildren(...o.cpus.map(optionOf)); cores.value = String(here.cpus ?? 1);
+            memory.replaceChildren(...o.memory.map(optionOf)); memory.value = String(here.memoryMb);
+            disk.replaceChildren(...o.disk.map(optionOf)); disk.value = String(here.diskGb ?? 8);
             memory.dataset.of = of;
         }
+        /* A size proposed in the chat (#618, « Change... »): picked in these very lists, applied only once asked. */
+        if (here && sizePicked?.name === here.name && !sizePicked.shown) {
+            sizePicked.shown = true;
+            const put = (select, value) => { if (value !== undefined && [...select.options].some((x) => x.value === String(value))) select.value = String(value); };
+            put(memory, sizePicked.memoryMb); put(cores, sizePicked.cpus); put(disk, sizePicked.diskGb);
+        }
         /* Not ready (built, restarted, moved): its sizes are shown, and chosen once it is. */
-        $('machine-size').hidden = DEVICE || !here || here.phase === 'failed';
+        $('machine-size').hidden = !here || here.phase === 'failed';
         const waiting = here && (here.phase !== 'ready' || holds(here)) ? (here.phase === 'moving' ? 'Available once it has moved.' : here.phase === 'restarting' || (here.phase === 'ready' && here.progress?.kind !== 'build') ? 'Available once it has restarted.' : 'Available once its machine is built.') : '';
         for (const id of ['machine-memory', 'machine-cpus', 'machine-disk', 'machine-size-apply']) $(id).disabled = Boolean(waiting);
         $('machine-size').toggleAttribute('data-waiting', Boolean(waiting));
@@ -3390,7 +3684,7 @@
         $('machine-size-apply').textContent = here?.asleep === true ? 'Keep for its wake' : 'Apply...';
         /* In a shared machine (#221): its memory is its limit there (no restart), cores and disk the machine's; the
            machine's own memory below, which restarts all in it. */
-        const sharedHere = Boolean(here?.sharedMachine) && !DEVICE;
+        const sharedHere = Boolean(here?.sharedMachine);
         for (const id of ['machine-cpus', 'machine-disk']) { $(id).hidden = sharedHere; $(id).previousElementSibling.hidden = sharedHere; }
         $('machine-memory').previousElementSibling.textContent = sharedHere ? 'Its limit' : 'Memory';
         $('machine-size-title').textContent = sharedHere ? 'Memory' : 'Memory, cores and disk';
@@ -3398,7 +3692,7 @@
         $('shared-size').hidden = !sharedHere || here.phase !== 'ready';
         /* Where it runs (#221, 14-11): its own machine, or a shared one and who else is there; Copy... and Move...
            open the wizard, for one that is ready. */
-        $('where-row').hidden = DEVICE || !here;
+        $('where-row').hidden = !here;
         if (here) {
             $('where-now').textContent = whereWords(here);
             /* Its machine shared with others: stopping or restarting it stops them too -- said where it runs. */
@@ -3426,19 +3720,25 @@
             $('shared-disk').value = String(diskNow);
         }
         /* When its tool starts: its last session, or a new one -- for a tool that can take one up. */
-        $('resume-box').hidden = DEVICE || !here?.resumes;
-        for (const b of $('resume-on').children) b.setAttribute('aria-pressed', String((b.dataset.on === 'true') === (here?.resume !== false)));
+        $('resume-box').hidden = !here?.resumes;
+        segOf($('resume-on')).set(String(here?.resume !== false));
+        /* Its fresh start (freshstart.mjs): for an AI that can take up its session. */
+        for (const id of ['fresh-weekly-row', 'fresh-now-row']) $(id).hidden = !(here?.resumes && here?.ai);
+        $('fresh-weekly').set(here?.weeklyFresh !== false);
+        if (paintedFresh !== current) { paintedFresh = current; $('fresh-said').hidden = true; }
         /* A stop that hangs: forced by itself (the default), or asked first. */
-        for (const b of $('m-escalate').children) b.setAttribute('aria-pressed', String((b.dataset.on === 'true') === (here?.stopEscalate !== false)));
+        segOf($('m-escalate')).set(String(here?.stopEscalate !== false));
         /* Its watchdog: off, or how long it waits (a custom one shown in its field). */
         paintWatchdog(here);
+        /* Its history: after how long it is archived and deleted, and what it uses (server/retention.mjs). */
+        paintHistory(here);
         /* Whether its tool asks before acting -- for a tool that can be given every right in its machine. */
-        $('rights-box').hidden = DEVICE || !here?.rights;
+        $('rights-box').hidden = !here?.rights;
         paintAi(here);
-        for (const b of $('ask-first').children) b.setAttribute('aria-pressed', String((b.dataset.on === 'true') === (here?.askFirst === true)));
+        $('ask-first').set(here?.askFirst === true);
         /* Its AI uses Clavarium's tools only (the default) -- for an AI, not a plain shell. */
-        $('own-tools-row').hidden = DEVICE || !here?.ai;
-        for (const b of $('own-tools').children) b.setAttribute('aria-pressed', String((b.dataset.on === 'true') === (here?.otherTools !== true)));
+        $('own-tools-row').hidden = !here?.ai;
+        $('own-tools').set(here?.otherTools !== true);
         void paintConvHand(here);
         paintConvStates(here);
     }
@@ -3448,13 +3748,13 @@
     /* Its tiles while they are read, at once as its settings open: never those of the one shown before. */
     function convHandLoading(here) {
         const box = $('panel-tiles');
-        if (DEVICE || !here || here.asleep || here.phase !== 'ready') return;
+        if (!here || here.asleep || here.phase !== 'ready') return;
         if (box.dataset.of === here.name && box.children.length) return;
         box.dataset.of = here.name; box.replaceChildren(...handTilesLoading()); box.hidden = false; KIT.loading(box);
     }
     async function paintConvHand(here) {
         const box = $('panel-tiles');
-        if (DEVICE || !here || here.asleep || here.phase !== 'ready') { box.hidden = true; return; }
+        if (!here || here.asleep || here.phase !== 'ready') { box.hidden = true; return; }
         convHandLoading(here);
         /* One reading at a time, awaited by every painting meanwhile: never tiles drawn without it while it comes. */
         if (convHandAt.of !== here.name || Date.now() - convHandAt.at > 30_000) { convHandAt.of = here.name; convHandAt.at = Date.now(); convHandAt.h = handHistory(here.name); }
@@ -3464,7 +3764,9 @@
         const tiles = [];
         const mem = health?.memory;
         const memUsed = mem?.totalMb ? 100 - (mem.availableMb / mem.totalMb) * 100 : lastOf(h?.memory);
-        if (memUsed !== null && memUsed !== undefined) tiles.push(handTile(uiSaid('set-memory', 'Memory'), memUsed, mem ? uiSaid('set-free-of', '{free} free of {total}', { free: GB(mem.availableMb), total: GB(mem.totalMb) }) : '', h?.memory, levelAt(memUsed)));
+        /* Not seen inside: its last figure may be its process's here, estimated (17-12) -- said so. */
+        const lastEst = (() => { const v = h?.memory ?? []; for (let i = v.length - 1; i >= 0; i -= 1) if (v[i] !== null && v[i] !== undefined) return h.memoryEstimated?.[i] === true; return false; })();
+        if (memUsed !== null && memUsed !== undefined) tiles.push(handTile(uiSaid('set-memory', 'Memory'), memUsed, mem ? uiSaid('set-free-of', '{free} free of {total}', { free: GB(mem.availableMb), total: GB(mem.totalMb) }) : lastEst ? estimatedWords() : '', h?.memory, levelAt(memUsed), null, h?.memoryEstimated));
         const diskLeft = health?.disks?.['/']?.availableMb;
         const diskUsed = lastOf(h?.disk) ?? (diskLeft !== undefined && here.diskGb ? 100 - (diskLeft / (here.diskGb * 1024)) * 100 : null);
         if (diskUsed !== null) tiles.push(handTile(uiSaid('set-disk', 'Disk'), diskUsed, diskLeft !== undefined ? uiSaid('set-left-of', '{free} left of {total}', { free: GB(diskLeft), total: `${here.diskGb} GB` }) : `${here.diskGb} GB`, h?.disk, levelAt(diskUsed)));
@@ -3476,15 +3778,14 @@
     }
     /* What each folded chapter of a conversation says: its state now. */
     function paintConvStates(here) {
-        if (DEVICE || !here) return;
+        if (!here) return;
         const join = (...parts) => parts.filter(Boolean).join(' · ');
         chapterNow('general', join(here.title || here.name, here.group, here.toolLabel ?? here.tool));
         chapterNow('machine', join(sizeWords(here.memoryMb), uiSaid(here.cpus === 1 ? 'set-core' : 'set-cores', here.cpus === 1 ? '1 core' : '{n} cores', { n: here.cpus ?? 1 }), here.diskGb ? `${here.diskGb} GB` : ''));
         const given = givenCount(here);
         chapterNow('access', join(uiSaid(given === 1 ? 'set-acc-asset-1' : 'set-acc-asset-n', given === 1 ? '1 asset' : '{n} assets', { n: given }), here.offline ? uiSaid('set-offline', 'offline') : ''));
-        const shared = $('share-here').children.length;
-        chapterNow('sharing', shared ? uiSaid(shared === 1 ? 'set-device' : 'set-devices', shared === 1 ? '1 device' : '{n} devices', { n: shared }) : uiSaid('set-no-device', 'No device'));
-        const chatOn = levelsWord('talk-on');
+        /* Said once its switch was drawn from what is kept (as the pressed button said it before). */
+        const chatOn = !$('talk-on').dataset.known ? '' : $('talk-on').checked ? uiSaid('set-on', 'On') : uiSaid('set-off', 'Off');
         chapterNow('chat', join(chatOn ? `${uiSaid('set-chat', 'Chat')} ${chatOn.toLowerCase()}` : '', here.chatName ? `“${here.chatName}”` : ''));
         const w = here.wakeups?.items ?? [];
         chapterNow('wakeups', w.length ? uiSaid('set-wakeups-on', '{on} of {n} on', { on: w.filter((x) => x.on).length, n: w.length }) : uiSaid('set-none', 'None'));
@@ -3497,7 +3798,7 @@
     /* ITS AI (#404): one list, the one before offered to go back, a confirmation before anything changes. */
     function paintAi(here) {
         const box = $('ai-box');
-        box.hidden = DEVICE || here?.switches !== true;
+        box.hidden = here?.switches !== true;
         if (box.hidden) { box.wanted = ''; $('ai-sure').hidden = true; return; }
         if (!box.tools && !box.asking) {
             box.asking = true;
@@ -3541,20 +3842,15 @@
         catch (error) { $('panel-error').textContent = error.message; $('panel-error').hidden = false; $('ai-choice').value = aiHere()?.tool ?? ''; }
         paintMachine(aiHere());
     });
-    for (const b of $('ask-first').children) {
-        b.addEventListener('click', async () => {
-            $('panel-error').hidden = true;
-            try { await post(`${API}/conversations/${encodeURIComponent(current)}/ask-first`, { on: b.dataset.on === 'true' }); await refresh(); paintMachine(conversations.find((x) => x.name === current)); }
-            catch (error) { $('panel-error').textContent = error.message; $('panel-error').hidden = false; }
-        });
-    }
-    for (const b of $('own-tools').children) {
-        b.addEventListener('click', async () => {
-            $('panel-error').hidden = true;
-            try { await post(`${API}/conversations/${encodeURIComponent(current)}/own-tools`, { on: b.dataset.on === 'true' }); await refresh(); paintMachine(conversations.find((x) => x.name === current)); }
-            catch (error) { $('panel-error').textContent = error.message; $('panel-error').hidden = false; }
-        });
-    }
+    /* A switch of a conversation's settings: its value posted; refused, it is drawn back as it was and the reason said. */
+    const convSwitch = (id, path, then) => $(id).addEventListener('change', async () => {
+        const on = $(id).checked;
+        $('panel-error').hidden = true;
+        try { await post(`${API}/conversations/${encodeURIComponent(current)}/${path}`, { on }); await then(); }
+        catch (error) { $(id).set(!on); $('panel-error').textContent = error.message; $('panel-error').hidden = false; }
+    });
+    convSwitch('ask-first', 'ask-first', async () => { await refresh(); paintMachine(conversations.find((x) => x.name === current)); });
+    convSwitch('own-tools', 'own-tools', async () => { await refresh(); paintMachine(conversations.find((x) => x.name === current)); });
     for (const b of $('resume-on').children) {
         b.addEventListener('click', async () => {
             $('panel-error').hidden = true;
@@ -3562,6 +3858,28 @@
             catch (error) { $('panel-error').textContent = error.message; $('panel-error').hidden = false; }
         });
     }
+    /* ITS FRESH START: once a week suggested to its AI, or now (asked first: what runs is interrupted). */
+    $('fresh-weekly').addEventListener('change', async () => {
+        const on = $('fresh-weekly').checked;
+        $('panel-error').hidden = true;
+        try { await post(`${API}/conversations/${encodeURIComponent(current)}/fresh-start`, { weekly: on }); await refresh(); paintMachine(conversations.find((x) => x.name === current)); }
+        catch (error) { $('fresh-weekly').set(!on); $('panel-error').textContent = error.message; $('panel-error').hidden = false; }
+    });
+    $('fresh-now').addEventListener('click', () => {
+        const name = current;
+        /* Under its row, as its machine's questions (askMachine): the line, Cancel (focused), then the action; Escape cancels. */
+        const ask = KIT.InlineConfirm(null, { element: $('fresh-confirm'), opener: $('fresh-now'), question: uiSaid('set-fresh-now-q', 'New session now? What runs stops.'), yes: uiSaid('set-fresh-now-yes', 'Start now'), cancel: uiSaid('set-mconf-no', 'Cancel'), danger: false,
+            ids: { question: 'fresh-confirm-text', yes: 'fresh-confirm-yes', cancel: 'fresh-confirm-no' },
+            onYes: async () => {
+                $('panel-error').hidden = true;
+                try {
+                    await post(`${API}/conversations/${encodeURIComponent(name)}/fresh-start`, { now: true });
+                    ask.close();
+                    const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+                    if (current === name) { $('fresh-said').textContent = uiSaid('set-fresh-done', 'Started fresh at {time}.', { time }); $('fresh-said').hidden = false; }
+                } catch (error) { ask.close(); $('panel-error').textContent = error.message; $('panel-error').hidden = false; }
+            } });
+    });
     $('machine-later-cancel').addEventListener('click', async () => {
         $('panel-error').hidden = true;
         try { await post(`${API}/conversations/${encodeURIComponent(current)}/machine/cancel`, {}); await refresh(); paintMachine(conversations.find((x) => x.name === current)); }
@@ -3693,7 +4011,7 @@
     }
     function openCm(kind) {
         const here = conversations.find((x) => x.name === current);
-        if (DEVICE || !here || here.phase !== 'ready') return;
+        if (!here || here.phase !== 'ready') return;
         if (cm.of !== here.name) { $('cm-new-name').value = ''; $('cm-copy-title').value = ''; }
         Object.assign(cm, { of: here.name, kind, place: kind === 'copy' || here.sharedMachine ? '' : (sharedMachines().find((m) => m.name !== here.sharedMachine)?.name ?? 'new') });
         $('machine-names').replaceChildren(...sharedMachines().map((m) => Object.assign(document.createElement('option'), { value: m.name })));
@@ -3815,8 +4133,8 @@
         $('guide-see').textContent = open ? 'hide' : 'see';
     }
     async function paintGuide(here) {
-        $('guide-box').hidden = DEVICE || !here;
-        if (DEVICE || !here) return;
+        $('guide-box').hidden = !here;
+        if (!here) return;
         if (guideOf !== here.name) { guideOf = here.name; guideOpen(false); $('guide-said').textContent = ''; delete $('guide-lines').dataset.edited; }
         if (!$('guide-shown').hidden) await readGuide();
     }
@@ -3880,7 +4198,7 @@
        one that talks through the app opens on its chat, whatever it is. */
     let simplePref = false;
     /* (A device's page has no plain screen: only the terminal, or a chat.) */
-    try { const kept = localStorage.getItem('clavarium-simple'); if (kept !== null) simplePref = kept === '1' && !DEVICE; } catch { /* a private window */ }
+    try { const kept = localStorage.getItem('clavarium-simple'); if (kept !== null) simplePref = kept === '1'; } catch { /* a private window */ }
     let simple = simplePref;
     const saysNow = () => {
         const b = terminal.buffer.active; const lines = [];
@@ -3893,7 +4211,7 @@
         const box = $('simple-files');
         const c = conversations.find((x) => x.name === current);
         let entries = [];
-        if (c?.work === 'kept' || DEVICE) {
+        if (c?.work === 'kept') {
             const listing = await fetch(`${API}/files?${new URLSearchParams({ c: current, r: 'work', p: '' })}`).then((r) => (r.ok ? r.json() : { entries: [] })).catch(() => ({ entries: [] }));
             entries = (listing.entries ?? []).filter((e) => !e.folder).sort((a, b) => String(b.modified).localeCompare(String(a.modified))).slice(0, 8);
         }
@@ -3916,7 +4234,6 @@
         $('simple-toggle').setAttribute('aria-pressed', String(simple));
         /* Where the tool talks through the app, the plain screen is its chat. */
         const chatting = talk.on && talkOf === current;
-        $('simple-toggle').hidden = DEVICE && (!chatting || noTerminal());
         $('simple-toggle').textContent = simple ? (chatting ? uiSaid('set-sv-terminal', 'Terminal') : uiSaid('set-sv-its-screen', 'Its screen')) : chatting ? uiSaid('set-sv-chat', 'Chat') : uiSaid('set-sv-simple', 'Simple');
         paintViews();
         if (!simple) return;
@@ -3959,11 +4276,11 @@
     const kept = new Map();
     /* Kept once loaded: an import() asked again resolves only after the next frame, a blank one. */
     let parleyLoaded = null;
-    const parleyUi = () => (parleyLoaded ? Promise.resolve(parleyLoaded) : import(new URL('vendor/parley-ui.js', new URL(DEVICE ? '/c/' : '/', location.href)).href).then((m) => { parleyLoaded = m; return m; }));
+    const parleyUi = () => (parleyLoaded ? Promise.resolve(parleyLoaded) : import(new URL('vendor/parley-ui.js', new URL('/', location.href)).href).then((m) => { parleyLoaded = m; return m; }));
     const keptOf = (name) => { if (!kept.has(name)) kept.set(name, { state: null, thread: null, mark: '' }); return kept.get(name); };
     let keeping = false;
     async function keepChats() {
-        if (DEVICE || keeping || document.hidden) return;
+        if (keeping || document.hidden) return;
         keeping = true;
         try {
             for (const n of [...kept.keys()]) if (!conversations.some((x) => x.name === n && x.talk)) kept.delete(n);
@@ -3998,14 +4315,14 @@
     const deviceLang = () => (navigator.language || 'en');
     let chatWords = null;
     async function readWords() {
-        /* A device asks its own door only once it has its pairing (start): asked before, it was refused (401), and kept empty. */
-        if (DEVICE && !pairing) return {};
         if (!chatWords) chatWords = await fetch(`${API}/talk/words?${new URLSearchParams({ lang: deviceLang() })}`).then((r) => (r.ok ? r.json() : {})).catch(() => ({}));
+        /* The chat's wake word line names the word chosen here (#540). */
+        if (typeof chatWords['wake-sub'] === 'string') chatWords['wake-sub'] = wakeHint();
         return chatWords;
     }
     /* The same on this server's own page and on a device's (which speaks for its own conversation). */
     const talkPath = (name, tail = '', params = {}) => {
-        const q = new URLSearchParams({ ...(DEVICE ? { c: name } : {}), ...Object.fromEntries(Object.entries(params).filter(([, v]) => v !== undefined && v !== null).map(([k, v]) => [k, String(v)])) });
+        const q = new URLSearchParams({ ...Object.fromEntries(Object.entries(params).filter(([, v]) => v !== undefined && v !== null).map(([k, v]) => [k, String(v)])) });
         return `${API}/conversations/${encodeURIComponent(name)}/talk${tail}${String(q) ? `?${q}` : ''}`;
     };
     /* WHAT THE CHAT SHOWS AT FIRST, chosen on each device (Settings, Chat screen): the newest
@@ -4018,7 +4335,7 @@
         /* A device not given the chat does not ask for it: the server would refuse. */
         /* A member whose parts are not known yet (#510): nothing concluded -- its chat is neither on nor off. */
         if (current && MEMBER_PAGE && !partsKnown) return talk;
-        if (!current || ((DEVICE || MEMBER_PAGE) && deviceParts.chat === null)) { talk = { on: false, messages: [] }; talkOf = current; return talk; }
+        if (!current || (MEMBER_PAGE && deviceParts.chat === null)) { talk = { on: false, messages: [] }; talkOf = current; return talk; }
         /* Whether it is on, nothing of the thread: asked every few seconds. */
         /* No answer (the network cut for a moment, the server restarting): what was known is kept. Taken
            for "off", the chat would be taken down and drawn again -- its box with it, and a tablet's keyboard. */
@@ -4042,8 +4359,8 @@
         /* Not known yet -- the list not read, its chat not asked, or it is being built or moved: nothing said
            rather than a wrong screen (14-11: « chat is off », then « Its screen: connecting », then the chat). */
         const here = conversations.find((x) => x.name === current);
-        const unknown = !DEVICE && (!here || here.phase !== 'ready' || talkOf !== current);
-        const offer = !unknown && !DEVICE && !wanted && !noTerminal();
+        const unknown = (!here || here.phase !== 'ready' || talkOf !== current);
+        const offer = !unknown && !wanted && !noTerminal();
         $('simple-plain').hidden = wanted || offer || unknown;
         $('chat-turn').hidden = !offer;
         if (offer) {
@@ -4057,15 +4374,14 @@
         /* Its chat alone was given, and the owner has not turned it on: said, not left blank. */
         const partsUnknown = MEMBER_PAGE && !partsKnown;
         $('chat-off').hidden = partsUnknown || !(noTerminal() && !wanted);
-        if (noTerminal() && !partsUnknown) { $('room').setAttribute('data-chat', ''); keysForChat(); say(wanted ? 'chat' : 'chat off', wanted ? 'live' : 'waiting'); }
+        if (noTerminal() && !partsUnknown) { $('room').setAttribute('data-chat', ''); keysForChat(); say(wanted ? 'chat' : 'chat off', wanted ? 'live' : 'off'); }
         /* The bar's dictation types into the terminal: not while the chat is in front, which has its own. */
         if ((wanted || offer) && simple && stopListening) stopVoice();
         paintSimple();
-        if (!wanted) { thread?.destroy(); thread = null; threadOf = ''; return; }
+        if (!wanted) { dockChat(false); thread?.destroy(); thread = null; threadOf = ''; return; }
         if (thread && threadOf === current) { if (look !== false) void thread.refresh(); return; }
         thread?.destroy(); thread = null; threadOf = '';
         const name = current;
-        /* From where this page is: a device's page lives under /c/, and nothing else is open to it. */
         const [{ mount, since }, words] = await Promise.all([parleyUi(), readWords()]);
         if (name !== current || (thread && threadOf === current)) return;
         threadOf = name;
@@ -4095,6 +4411,7 @@
             k.mark = '';
             return data;
         };
+        if (!viewerAsked) { viewerAsked = true; void fetch(`${API}/me`).then((r) => (r.ok ? r.json() : null)).catch(() => null).then((got) => { viewerEmail = String(got?.email ?? ''); if (viewerEmail && thread) void thread.refresh(); }); }
         thread = mount(box, {
             words, view: chatView,
             onView: (v) => { chatView = v; try { localStorage.setItem('clavarium-chat-view', v); } catch { /* as above */ } },
@@ -4114,30 +4431,30 @@
             /* The whole thread searched, however little of it is shown. */
             search: (q) => fetch(talkPath(name, '/search', { q })).then((r) => (r.ok ? r.json() : { matches: [], count: 0 })),
             /* `via: 'voice'`: part of it was dictated, said to the tool. */
-            send: (text, answers, files, extra) => post(talkPath(name), { text, answers, quick: true, ...(files ? { files: files.map((f) => (f.note ? { path: f.path, note: f.note } : f.path)) } : {}), ...(extra?.via === 'voice' ? { via: 'voice' } : {}),
+            send: (text, answers, files, extra) => post(talkPath(name), { text, answers, quick: true, ...(files ? { files: files.map((f) => (f.note ? { path: f.path, note: f.note } : f.path)) } : {}), ...(extra?.via === 'voice' ? { via: 'voice', ...(extra.aloud === true ? { aloud: true } : {}), ...(extra.converse === true ? { converse: true } : {}), ...(extra.cut && typeof extra.cut === 'object' ? { cut: extra.cut } : {}) } : {}),
                 /* The choices ticked, the answers of a group, the zone of a picture the answer is about. */
                 ...(extra?.picked ? { picked: extra.picked } : {}), ...(extra?.replies ? { replies: extra.replies } : {}), ...(extra?.about ? { about: extra.about } : {}) }),
             /* Formulas: Parley's own KaTeX, served here. Zones and people may point to a file of a shared folder (file:/work/...). */
-            math: { url: new URL('vendor/katex/katex.mjs', new URL(DEVICE ? '/c/' : '/', location.href)).href },
+            math: { url: new URL('vendor/katex/katex.mjs', new URL('/', location.href)).href },
             refs: {
                 label: (ref) => (/^file:\/(work|resources)\//.test(ref) ? 'Open' : null),
                 open: (ref) => { const m = /^file:\/(work|resources\/[^/]+)\/(.+)$/.exec(ref); if (!m) return; const tab = m[1] === 'work' ? 'work' : m[1].slice('resources/'.length); void openFromChat(tab, m[2]); },
             },
             /* A mail it cites ([Subject](mail:TARGET/ID), Parley's schemes), what a request answers, the mail that came back:
                a chip that opens the mail viewer, read when tapped, by whoever may read that mailbox (else the viewer says so). */
-            schemes: { mail: { icon: 'mail', open: (ref, label) => { void openMailRef(ref, { label, of: name }); } } },
+            schemes: { mail: { icon: 'mail', open: (ref, label) => { void openMailRef(ref, { label, of: name }); } }, list: { icon: 'file-spreadsheet', open: (ref, label) => { void openListWindow(ref, label); } } },
             /* A reaction to one of its messages: wherever the chat may be written in. */
-            ...(!MEMBER_PAGE && (!DEVICE || deviceParts.chat === 'write') ? { react: (to, reaction) => post(talkPath(name, '/react'), { to, reaction }) } : {}),
+            ...(!MEMBER_PAGE ? { react: (to, reaction) => post(talkPath(name, '/react'), { to, reaction }) } : {}),
             /* A message pinned at the top of the chat (5 at most, either side): wherever the chat may be written in. */
-            ...(!MEMBER_PAGE && (!DEVICE || deviceParts.chat === 'write') ? { pin: (to, on) => post(talkPath(name, '/pin'), { to, on }) } : {}),
+            ...(!MEMBER_PAGE ? { pin: (to, on) => post(talkPath(name, '/pin'), { to, on }) } : {}),
             /* A message attached to a card (#180), from its menu: its id, as the card opens it again. */
-            ...(!DEVICE ? { card: (m) => attachToCard({ kind: 'message', ref: m.id, title: String(m.short || m.text || '').replace(/\s+/g, ' ').trim().slice(0, 80) }) } : {}),
+            card: (m) => attachToCard({ kind: 'message', ref: m.id, title: String(m.short || m.text || '').replace(/\s+/g, ' ').trim().slice(0, 80) }),
             /* The buttons of a line of the machine: what this screen may do. */
-            act: (id, line) => { if (id === 'seen-done') return; if (id.startsWith('salon:')) { void openSalon(id.slice('salon:'.length)); return; } if (id === 'seen') void markSeen(); else if (id === 'memory') void openMemory(); else if (id === 'disk') void openDisk(); else if (id === 'room') seeTerminal(); else if (id === 'restart') void restartMachine(false); else if (id === 'terminal') seeTerminal(); else if (id === 'signinlink') void signinLinkToMe(); else if (id === 'signincode') openSigninCode(); else if (tetherAct(id, () => thread?.refresh?.(), line?.choice)) return; else if (id.startsWith('flash:')) void flashFromThread(id.slice('flash:'.length)); else if (id.startsWith('review:')) void openGit(id.slice('review:'.length)); else openCommits(id); },
+            act: (id, line) => { if (id === 'seen-done') return; if (id.startsWith('salon:')) { void openSalon(id.slice('salon:'.length)); return; } if (id === 'seen') void markSeen(); else if (id.startsWith('settings:')) void openProposed(id); else if (id.startsWith('unrefuse:')) void post(`${API}/conversations/${encodeURIComponent(name)}/proposals/undo`, { token: id.slice('unrefuse:'.length) }).then(() => thread?.refresh?.()).catch((error) => alert(error.message)); else if (id === 'memory') void openMemory(); else if (id === 'disk') void openDisk(); else if (id === 'room') seeTerminal(); else if (id === 'restart') void restartMachine(false); else if (id === 'terminal') seeTerminal(); else if (id === 'signinlink') void signinLinkToMe(); else if (id === 'signincode') openSigninCode(); else if (tetherAct(id, () => thread?.refresh?.(), line?.choice)) return; else if (id.startsWith('flash:')) void flashFromThread(id.slice('flash:'.length)); else if (id.startsWith('review:')) void openGit(id.slice('review:'.length)); else openCommits(id); },
             /* What it opens over the thread (a picture, its media, a search...) is a step of this page's: one Back closes it. */
             back: { open: (name, close) => nav.over(`chat-${name}`, () => close(), { stack: true }), closed: (step) => { if (step) nav.drop(step); } },
             /* Files attached to a message: wherever the chat may be written in. */
-            ...((!DEVICE && !MEMBER_PAGE) || deviceParts.chat === 'write' ? { attach: { upload: (file) => attachToChat(name, file) } } : {}),
+            ...(!MEMBER_PAGE || deviceParts.chat === 'write' ? { attach: { upload: (file) => attachToChat(name, file) } } : {}),
             /* Its terminal, when this device was given it. */
             /* A file the tool showed opens in the window when it is in its work folder or an attached folder ("work:report.html"). */
             open: (file) => { if (!file.open) return; const at = file.open.indexOf(':'); const tab = file.open.slice(0, at); const inner = file.open.slice(at + 1); void openFromChat(tab, inner); },
@@ -4146,6 +4463,8 @@
             /* Named as its owner chose, else by the neutral word of the dictionary; its tool, small, in the detailed view. */
             /* What is being written is kept per conversation: another one looked at, it is there again. */
             draft: name,
+            /* Who looks (16-12): the others' names above their words, never its own. */
+            viewer: () => viewerEmail,
             markdown: true, agentName: conversations.find((x) => x.name === name)?.chatName ?? '', agentTool: conversations.find((x) => x.name === name)?.toolLabel ?? '',
             /* Its pictures, from the shared folders only, by the same route as the thumbnails of Files (type proved by the bytes, never SVG). */
             picture: (file) => { if (!file.open) return null; const at = file.open.indexOf(':'); return `${API}/files/thumb?${new URLSearchParams({ c: name, r: file.open.slice(0, at), p: file.open.slice(at + 1) })}`; },
@@ -4156,13 +4475,13 @@
             forget: (secretName) => post(`${API}/conversations/${encodeURIComponent(name)}/secrets/${encodeURIComponent(secretName)}/forget`, {}).then(() => { goneSecrets.add(secretName); chatSecrets[secretName] = { gone: true }; if (thread && threadOf === name) void thread.refresh(); }),
             remind: (o) => post(talkPath(name, '/remind'), o?.urgent ? { urgent: true } : {}),
             /* The helpers of the terminal, in the chat: this page's voice, the owner's ready answers, the keyboard rule of this device. */
-            voice: chatVoice(), autoSend: chatAuto, autoSendMs: chatAutoMs, onAutoSendMs: keepAutoMs,
+            voice: chatVoice(), autoSend: chatAuto, autoSendMs: chatAutoMs, onAutoSendMs: keepAutoMs, wake: wakeOn(), onWake: setWake, wakeEnd: wakeEndWords(), readAloud: readAloudOn(), onReadAloud: setReadAloud,
             onAutoSend: (on) => { chatAuto = on; try { localStorage.setItem('clavarium-chat-auto', on ? '1' : '0'); } catch { /* as above */ } },
             touch: touchScreen,
         });
         const replies = await loadReplies();
         if (thread && threadOf === name) thread.replies = replies;
-        if (!DEVICE) { tasksChanges = -1; void paintTasks(name); watchTasks(); }
+        tasksChanges = -1; void paintTasks(name); watchTasks();
     }
     /* ITS BATCHES, BESIDE ITS CHAT: Parley's panel, fed from the binder of batches given to
        this conversation (Binder's "batches" template). Its tool keeps them there (binder); the
@@ -4181,22 +4500,26 @@
         if (chosen === '-') return null;
         const lists = await binderCall('lists', {});
         if (!lists.ok || !Array.isArray(lists.data)) return undefined;
-        const given = lists.data.filter((l) => !l.archived && l.grants?.[`conversation:${name}`]);
+        const given = lists.data.filter((l) => !l.archived && listGivenTo(l, name));
         return (chosen && given.find((l) => l.id === chosen)) || given.find((l) => l.template === TASKS_TEMPLATE) || null;
     }
     /* A card's description, as the panel shows it: plain words, no Markdown signs. */
     const plainText = (md) => String(md ?? '').replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/\*\*|__|`/g, '').replace(/^\s*[-*]\s+/gm, '').replace(/\s+/g, ' ').trim();
     async function paintTasks(name) {
-        if (DEVICE || !thread || threadOf !== name) return;
+        if (!thread || threadOf !== name) return;
         const list = await batchesOf(name);
         if (list === undefined || !thread || threadOf !== name) return;
         if (!list) { thread.side = null; return; }
         const shown = await binderCall('show', { list: list.id });
         if (!shown.ok || !thread || threadOf !== name) return;
         const states = new Map(shown.data.list.states.map((st) => [st.id, st]));
+        /* Its states said as Binder says them, in the page's language (« Proposé »); its title is the person's own. */
+        const [{ stateLabel }, words] = await binderPartsNow().catch(() => [{}, {}]);
+        const said = (st) => (typeof stateLabel === 'function' ? stateLabel(st, words) : st?.name ?? '');
+        if (!thread || threadOf !== name) return;
         const nameOf = (id) => binderPeople.find((p) => p.id === id)?.name ?? id.replace(/^[a-z]+:/, '');
         const items = shown.data.records.map((r) => ({
-            id: r.id, title: r.title, text: plainText(r.description), state: states.get(r.state)?.name ?? '', done: Boolean(states.get(r.state)?.done), checked: r.approved === true,
+            id: r.id, title: r.title, text: plainText(r.description), state: said(states.get(r.state)), done: Boolean(states.get(r.state)?.done), checked: r.approved === true,
             /* Its own conversation owning it goes without saying. */
             owner: r.owners.filter((o) => o !== `conversation:${name}`).map(nameOf).join(', '), tone: TASKS_TONE[r.state] ?? '' }));
         thread.side = { onFold: (on) => keepTasksFolded(name, on), title: list.title, items, folded: tasksFolded(name) ?? false,
@@ -4232,7 +4555,7 @@
        token tree, never from its HTML. */
     const loaded = new Map();
     const script = (path) => {
-        if (!loaded.has(path)) loaded.set(path, new Promise((done, fail) => { const s2 = document.createElement('script'); s2.src = new URL(path, new URL(DEVICE ? '/c/' : '/', location.href)).href; s2.onload = done; s2.onerror = () => { loaded.delete(path); fail(new Error('not loaded')); }; document.head.append(s2); }));
+        if (!loaded.has(path)) loaded.set(path, new Promise((done, fail) => { const s2 = document.createElement('script'); s2.src = new URL(path, new URL('/', location.href)).href; s2.onload = done; s2.onerror = () => { loaded.delete(path); fail(new Error('not loaded')); }; document.head.append(s2); }));
         return loaded.get(path);
     };
     let drawn = 0;
@@ -4250,7 +4573,8 @@
         return run;
     }
     const LANGS = { js: 'javascript', javascript: 'javascript', mjs: 'javascript', jsx: 'javascript', ts: 'typescript', typescript: 'typescript', tsx: 'typescript', json: 'json', python: 'python', py: 'python', bash: 'bash', sh: 'bash', shell: 'bash', zsh: 'bash', console: 'bash',
-        php: 'php', sql: 'sql', html: 'markup', xml: 'markup', svg: 'markup', markup: 'markup', css: 'css', yaml: 'yaml', yml: 'yaml', diff: 'diff', patch: 'diff', markdown: 'markdown', md: 'markdown', ini: 'ini', conf: 'apacheconf', apache: 'apacheconf', apacheconf: 'apacheconf', htaccess: 'apacheconf' };
+        php: 'php', sql: 'sql', html: 'markup', xml: 'markup', svg: 'markup', markup: 'markup', css: 'css', yaml: 'yaml', yml: 'yaml', diff: 'diff', patch: 'diff', markdown: 'markdown', md: 'markdown', ini: 'ini', conf: 'apacheconf', apache: 'apacheconf', apacheconf: 'apacheconf', htaccess: 'apacheconf',
+        toml: 'toml', c: 'c', cpp: 'cpp', 'c++': 'cpp', go: 'go', golang: 'go', rust: 'rust', rs: 'rust', java: 'java', ruby: 'ruby', rb: 'ruby' };
     async function colourCode(code, lang) {
         const known = LANGS[String(lang).toLowerCase()];
         if (!known) return null;
@@ -4268,7 +4592,9 @@
     /* "commits:<repository>.<to>.<from>.<n>": those commits, in the review ("See the 3 commits"). A commit a
        line names (7 to 40 hexadecimal characters, a digit among them) is a link to its review, on a line about
        a repository; the agent's own messages are never read for this. */
-    const ACTIONS = { memory: 'More memory...', disk: 'Give it more disk...', room: 'See what takes room', restart: 'Restart...', terminal: 'See the terminal', review: 'Open the review', signinlink: 'Show me the link', signincode: 'Paste the code', seen: '\u2713 Seen', allow: 'Accept', deny: 'Refuse', flash: 'Plug it in and start' };
+    const ACTIONS = { memory: 'More memory...', disk: 'Give it more disk...', room: 'See what takes room', restart: 'Restart...', terminal: 'See the terminal', review: 'Open the review', signinlink: 'Show me the link', signincode: 'Paste the code', seen: '\u2713 Seen', allow: 'Accept', deny: 'Refuse', flash: 'Plug it in and start', unrefuse: 'Undo' };
+    /* A no to a setting its AI proposed is undone this long after (server/proposals.mjs, LIMITS.undoMinutes). */
+    const UNDO_MS = 10 * 60_000;
     const COMMITS = /^commits:([a-z0-9][a-z0-9-]*)\.([0-9a-f]{7,40})\.([0-9a-f]{7,40})\.(\d{1,4})$/;
     /* A Tether call an agent asked the owner to allow, offered right in the thread: allow:<id> / deny:<id>. */
     const DEMANDE = /^(allow|deny|always|flash):[0-9a-f-]{36}$/;
@@ -4283,7 +4609,6 @@
     };
     const COMMIT = /^commit:([a-z0-9][a-z0-9-]*)\.([0-9a-f]{7,40})$/;
     function openCommits(id) {
-        if (DEVICE) return;
         const many = COMMITS.exec(id); const one = COMMIT.exec(id);
         if (many) void openGit(many[1], { commit: many[2], base: many[3], tab: Number(many[4]) > 1 ? 'commits' : 'changes' });
         else if (one) void openGit(one[1], { commit: one[2] });
@@ -4292,10 +4617,10 @@
     function machineLines(data) {
         if (!Array.isArray(data?.messages)) return data;
         const kindOf = (id) => String(id).split(':')[0];
-        const may = (id) => (id === 'terminal' || id === 'room' || id === 'signincode' ? !noTerminal() : id === 'disk' ? !DEVICE && !narrow() : (id === 'memory' || id === 'restart' || id === 'seen' || id === 'seen-done' || id === 'signinlink' || DEMANDE.test(id) || /^review:[a-z0-9][a-z0-9._-]*$/.test(id) || COMMITS.test(id)) && !DEVICE);
-        const label = (id) => { const n = Number(COMMITS.exec(id)?.[4] ?? 0); return n ? (n === 1 ? 'See the commit' : `See the ${n} commits`) : id === 'signincode' ? uiSaid('set-signin-code-act', ACTIONS.signincode) : ACTIONS[kindOf(id)]; };
+        const may = (id) => /^unrefuse:[a-z0-9]{8,64}$/.test(String(id)) || (id === 'terminal' || id === 'room' || id === 'signincode' ? !noTerminal() : id === 'disk' ? !narrow() : (id === 'memory' || id === 'restart' || id === 'seen' || id === 'seen-done' || id === 'signinlink' || DEMANDE.test(id) || /^review:[a-z0-9][a-z0-9._-]*$/.test(id) || COMMITS.test(id)));
+        const label = (id) => { const n = Number(COMMITS.exec(id)?.[4] ?? 0); return n ? (n === 1 ? 'See the commit' : `See the ${n} commits`) : id === 'signincode' ? uiSaid('set-signin-code-act', ACTIONS.signincode) : kindOf(id) === 'unrefuse' ? uiSaid('set-undo', ACTIONS.unrefuse) : ACTIONS[kindOf(id)]; };
         const linksOf = (m) => {
-            const repo = DEVICE ? null : (m.actions ?? []).map((id) => /^review:([a-z0-9][a-z0-9-]*)$/.exec(id)?.[1]).find(Boolean);
+            const repo = (m.actions ?? []).map((id) => /^review:([a-z0-9][a-z0-9-]*)$/.exec(id)?.[1]).find(Boolean);
             if (!repo) return [];
             return [...new Set(String(m.text ?? '').match(/\b[0-9a-f]{7,40}\b/g) ?? [])].filter((x) => /\d/.test(x)).slice(0, 8).map((x) => ({ text: x, id: `commit:${repo}.${x}` }));
         };
@@ -4311,19 +4636,27 @@
         const signinAt = data.messages.filter((m) => m.from === 'system' && m.event === 'signin-help').map((m) => String(m.at ?? '')).sort().pop() ?? '';
         /* A Tether demande decided (here, from Assets, or by the agent) is marked done in the thread,
            carrying its id: Accept / Refuse are then offered no more on the line that asked. */
-        const settled = new Map(data.messages.filter((m) => m.from === 'system' && m.event === 'tether-done' && m.brief).map((m) => [String(m.brief), m]));
+        const settled = new Map(data.messages.filter((m) => m.from === 'system' && m.event === 'tether-done' && m.brief && !m.re).map((m) => [String(m.brief), m]));
+        /* The mail it sent (14-12): the result line carries the request's id and the mail (`re`); its card's decided line offers it. */
+        const made = new Map(data.messages.filter((m) => m.from === 'system' && m.event === 'tether-done' && m.brief && m.re && typeof m.re === 'object').map((m) => [String(m.brief), m.re]));
         /* Its card (Parley's request, demandes.mjs): decided, it folds to one line -- accepted, refused, or no longer
            waiting (timed out, taken back by the agent, stopped); where this screen may not decide, no buttons. */
         const requestOf = (m) => {
             const r = m.request;
             const id = /^allow:(.+)$/.exec(String(r.yes?.id ?? ''))?.[1] ?? '';
             const done = id ? settled.get(id) : null;
-            if (done) { const o = String(done.outcome ?? ''); return { ...r, state: { decision: o === 'yes' || o === 'always' ? 'yes' : o === 'no' ? 'no' : 'ended', at: String(done.at ?? ''), ...(r.kind === 'lease' && done.text ? { text: done.text } : {}) /* a said line ({ k, v, t }): Parley words it */ } }; }
+            if (done) { const o = String(done.outcome ?? ''); return { ...r, state: { decision: o === 'yes' || o === 'always' ? 'yes' : o === 'no' ? 'no' : 'ended', at: String(done.at ?? ''), ...(r.kind === 'lease' && done.text ? { text: done.text } : {}) /* a said line ({ k, v, t }): Parley words it */, ...(made.has(id) ? { re: made.get(id) } : {}) } }; }
             if (!may(String(r.yes?.id ?? ''))) { const { yes: _y, no: _n, others: _o, ...shown } = r; return shown; }
             return r;
         };
-        const actionsOf = (m) => (m.actions ?? []).filter(may).filter((id) => !(id === 'restart' && restartedAt && String(m.at ?? '') < restartedAt)).filter((id) => !(FIXED_GOES.has(id) && fixedAt && String(m.at ?? '') < fixedAt)).filter((id) => !(DEMANDE.test(id) && settled.has(id.slice(id.indexOf(':') + 1)))).filter((id) => !((id === 'signinlink' || id === 'signincode') && String(m.at ?? '') < signinAt))
+        const actionsOf = (m) => (m.actions ?? []).filter(may).filter((id) => !(kindOf(id) === 'unrefuse' && Date.now() - Date.parse(String(m.at ?? '')) > UNDO_MS)).filter((id) => !(id === 'restart' && restartedAt && String(m.at ?? '') < restartedAt)).filter((id) => !(FIXED_GOES.has(id) && fixedAt && String(m.at ?? '') < fixedAt)).filter((id) => !(DEMANDE.test(id) && settled.has(id.slice(id.indexOf(':') + 1)))).filter((id) => !((id === 'signinlink' || id === 'signincode') && String(m.at ?? '') < signinAt))
             .map((id) => (id === 'seen' && seenAt && String(m.at ?? '') <= seenAt ? { id: 'seen-done', label: seenWords } : { id, label: label(id) }));
+        /* A MEMBER'S WORDS (13-12): the server marks them "[address, a member] ..." for the AI to know who speaks; shown
+           as its name above them, not as text written before what it said. */
+        const MEMBER_MARK = /^\[([^\]\n]{1,120}), a member\] ?/;
+        /* (16-12) Who typed it known (writer): Parley names it for the others only; the mark, older words alone. */
+        const unmark = (m) => { if (m.from !== 'person' || m.by) return m; const hit = MEMBER_MARK.exec(String(m.text ?? '')); return hit ? { ...m, text: String(m.text).slice(hit[0].length), ...(m.writer ? {} : { by: { name: hit[1], kind: 'person' } }) } : m; };
+        data = { ...data, messages: data.messages.map(unmark) };
         return { ...data, messages: data.messages.map((m) => (m.from === 'system' ? { ...m, ...(m.event === 'signin-help' && SIGNIN_SAID[m.text] ? { text: uiSaid(SIGNIN_SAID[m.text], m.text) } : {}), actions: actionsOf(m), links: linksOf(m), ...(m.request && typeof m.request === 'object' ? { request: requestOf(m) } : {}) } : m)) };
     }
     /* ITS MACHINE, on the side of the detailed chat: as this page last knew it. */
@@ -4333,7 +4666,7 @@
         const h = c.health ?? null;
         const state = c.asleep === true ? ['Asleep', ''] : h?.state === 'Running' ? (h.answering === false ? ['Not answering', 'bad'] : ['Running', 'ok']) : h?.state ? [h.state, 'warn'] : c.phase ? [String(c.phase), ''] : null;
         /* An autonomy running (Tether's lease): Parley's banner, its Stop where this screen may decide. */
-        const lease = { lease: c.lease ? { ...c.lease, ...(DEVICE ? {} : { stop: `lease-stop:${c.lease.id}` }) } : null };
+        const lease = { lease: c.lease ? { ...c.lease, stop: `lease-stop:${c.lease.id}` } : null };
         const about = [...(state ? [{ label: 'State', text: state[0], tone: state[1] }] : []),
             ...(c.memoryMb ? [{ label: 'Memory', text: sizeWords(c.memoryMb) }] : []), ...(c.diskGb ? [{ label: 'Disk', text: `${c.diskGb} GB` }] : []),
             ...(h?.problems ?? []).filter((x) => x && (x.level === 'warn' || x.level === 'bad')).slice(0, 3).map((x) => ({ label: 'Problem', text: String(x.text ?? ''), tone: x.level }))];
@@ -4341,7 +4674,7 @@
     }
     /* A file the person attaches: sent first, put where the tool finds it; the message then carries its path. */
     async function attachToChat(name, file) {
-        const r = await fetch(`${API}/conversations/${encodeURIComponent(name)}/talk/file?${new URLSearchParams({ name: file.name, ...(DEVICE ? { c: name } : {}) })}`, { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: file });
+        const r = await fetch(`${API}/conversations/${encodeURIComponent(name)}/talk/file?${new URLSearchParams({ name: file.name, })}`, { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: file });
         const j = await r.json().catch(() => ({}));
         if (!r.ok) throw new Error(j.error || 'The file could not be sent.');
         return j;
@@ -4367,38 +4700,33 @@
         await paintThread();
         if (talk.on && name === current) focusTerminalUnasked();
     }
+    /* A language named in itself (« français »), for a sentence in that language. */
+    function languageSaid(tag) { try { return new Intl.DisplayNames([tag], { type: 'language' }).of(tag.split('-')[0]) ?? tag; } catch { return tag; } }
     function languageName(tag) { try { return new Intl.DisplayNames(['en'], { type: 'language' }).of(tag.split('-')[0]) ?? tag; } catch { return tag; } }
     async function paintTalkBox() {
-        if (DEVICE) { $('talk-box').hidden = true; $('voice-mark-box').hidden = true; return; }
         const here = conversations.find((x) => x.name === current);
         if (document.activeElement !== $('chat-name')) $('chat-name').value = here?.chatName ?? '';
         void paintTasksBinder(here);
         void paintChatSplit();
         if (document.activeElement !== $('title-name')) $('title-name').value = shownName(here);
-        $('title-box').hidden = $('hide-box').hidden = $('group-box').hidden = DEVICE || !here;
+        $('title-box').hidden = $('hide-box').hidden = $('group-box').hidden = !here;
         if (document.activeElement !== $('group-name')) $('group-name').value = here?.group ?? '';
         $('group-rename-form').hidden = !here?.group;
         if (document.activeElement !== $('group-rename')) $('group-rename').value = here?.group ?? '';
         $('group-up').hidden = $('group-down').hidden = !here?.group;
-        for (const b of $('hide-on').children) b.setAttribute('aria-pressed', String((b.dataset.on === 'true') === (here?.hidden === true)));
+        segOf($('hide-on')).set(String(here?.hidden === true));
         $('voice-mark-box').hidden = !here?.ai;
-        for (const b of $('voice-mark').children) b.setAttribute('aria-pressed', String((b.dataset.on === 'true') === (here?.voiceMark === true)));
+        $('voice-mark').set(here?.voiceMark === true);
         await readTalk();
-        for (const b of $('talk-on').children) b.setAttribute('aria-pressed', String((b.dataset.on === 'true') === talk.on));
+        $('talk-on').set(talk.on); $('talk-on').dataset.known = 'true';
         $('talk-invite').hidden = !talk.on;
         $('talk-declare').hidden = !talk.on;
         if (talk.on) $('talk-declare').textContent = talk.tools
-            ? `Then "Ask the tool to use it": it is told to talk to you here, in ${languageName(deviceLang())}.`
-            : 'The tools folder (/tools) is not in place yet: the tool cannot be asked.';
-        if (!talk.on && talk.possible === false) { $('talk-about').textContent = 'Needs its work folder kept here (it works on its machine\'s disk)'; $('talk-about').hidden = false; }
+            ? uiSaid('set-talk-then', 'Then « Ask the tool to use it »: it talks to you here, in {lang}.', { lang: languageSaid(deviceLang()) })
+            : uiSaid('set-talk-no-tools', 'The tools folder (/tools) is not in place yet: the tool cannot be asked.');
+        if (!talk.on && talk.possible === false) { $('talk-about').textContent = uiSaid('set-talk-needs-here', 'Needs its work folder kept here (it works on its machine\'s disk)'); $('talk-about').hidden = false; }
     }
-    for (const b of $('talk-on').children) {
-        b.addEventListener('click', async () => {
-            $('panel-error').hidden = true;
-            try { await post(`${API}/conversations/${encodeURIComponent(current)}/talk`, { on: b.dataset.on === 'true' }); await paintTalkBox(); void paintThread(); void paintGuide(conversations.find((x) => x.name === current)); }
-            catch (error) { $('panel-error').textContent = error.message; $('panel-error').hidden = false; }
-        });
-    }
+    convSwitch('talk-on', 'talk', async () => { await paintTalkBox(); void paintThread(); void paintGuide(conversations.find((x) => x.name === current)); });
     const panelTry = async (job) => {
         $('panel-error').hidden = true;
         try { await job(); await refresh(); await paintTalkBox(); }
@@ -4428,7 +4756,7 @@
     for (const b of $('hide-on').children) {
         b.addEventListener('click', async () => {
             $('panel-error').hidden = true;
-            try { await post(`${API}/conversations/${encodeURIComponent(current)}/hidden`, { on: b.dataset.on === 'true' }); await refresh(); for (const x of $('hide-on').children) x.setAttribute('aria-pressed', String(x === b)); }
+            try { await post(`${API}/conversations/${encodeURIComponent(current)}/hidden`, { on: b.dataset.on === 'true' }); await refresh(); segOf($('hide-on')).set(b.dataset.on); }
             catch (error) { $('panel-error').textContent = error.message; $('panel-error').hidden = false; }
         });
     }
@@ -4436,9 +4764,9 @@
        Shown only once it was given a binder. */
     async function paintTasksBinder(here) {
         const row = $('tasks-binder-row'); const pick = $('tasks-binder');
-        if (DEVICE || !here) { row.hidden = true; return; }
+        if (!here) { row.hidden = true; return; }
         const lists = await binderCall('lists', {});
-        const given = lists.ok && Array.isArray(lists.data) ? lists.data.filter((l) => !l.archived && l.grants?.[`conversation:${here.name}`]) : [];
+        const given = lists.ok && Array.isArray(lists.data) ? lists.data.filter((l) => !l.archived && listGivenTo(l, here.name)) : [];
         row.hidden = given.length === 0;
         if (row.hidden || document.activeElement === pick) return;
         const option = (value, text) => { const o = document.createElement('option'); o.value = value; o.textContent = text; return o; };
@@ -4483,13 +4811,7 @@
         try { await post(`${API}/conversations/${encodeURIComponent(current)}/chat-name`, { name: $('chat-name').value }); await refresh(); thread?.destroy(); thread = null; threadOf = ''; void paintThread(); $('chat-name').blur(); await paintTalkBox(); }
         catch (error) { $('panel-error').textContent = error.message; $('panel-error').hidden = false; }
     });
-    for (const b of $('voice-mark').children) {
-        b.addEventListener('click', async () => {
-            $('panel-error').hidden = true;
-            try { await post(`${API}/conversations/${encodeURIComponent(current)}/voice-mark`, { on: b.dataset.on === 'true' }); await refresh(); await paintTalkBox(); }
-            catch (error) { $('panel-error').textContent = error.message; $('panel-error').hidden = false; }
-        });
-    }
+    convSwitch('voice-mark', 'voice-mark', async () => { await refresh(); await paintTalkBox(); });
     /* From the Chat tab: on, then its tool is asked to use it -- the same two steps as in its settings. */
     $('chat-turn-on').addEventListener('click', async () => {
         const name = current; const button = $('chat-turn-on');
@@ -4508,13 +4830,12 @@
         await readTalk(); await paintThread();
     });
     $('talk-invite').addEventListener('click', async () => {
-        try { await post(`${API}/conversations/${encodeURIComponent(current)}/talk/invite`, { lang: deviceLang() }); $('talk-invite').textContent = 'Asked'; setTimeout(() => { $('talk-invite').textContent = 'Ask the tool to use it'; }, 2500); }
+        try { await post(`${API}/conversations/${encodeURIComponent(current)}/talk/invite`, { lang: deviceLang() }); $('talk-invite').textContent = uiSaid('set-talk-asked', 'Asked'); setTimeout(() => { $('talk-invite').textContent = uiSaid('set-x-ask-tool', 'Ask the tool to use it'); }, 2500); }
         catch (error) { $('panel-error').textContent = error.message; $('panel-error').hidden = false; }
     });
     /* Settings: the language of the chat screen, and the owner's own words. */
     let wordsSettings = null;
     async function paintWords() {
-        if (DEVICE) return;
         wordsSettings = await fetch(`${API}/talk/settings`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
         if (!wordsSettings) return;
         const select = $('words-lang');
@@ -4539,7 +4860,6 @@
     async function paintChatWindow() {
         const option = ([value, text], chosen) => { const o = document.createElement('option'); o.value = value; o.textContent = text; o.selected = value === chosen; return o; };
         $('chat-window').replaceChildren(...CHAT_WINDOWS.map((c) => option(c, chatWindow)));
-        if (DEVICE) return;
         const now = await fetch(`${API}/talk/window`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
         if (now) $('chat-window-ai').replaceChildren(...CHAT_WINDOWS.filter(([v]) => now.choices.includes(v)).map((c) => option(c, now.ai)));
     }
@@ -4574,7 +4894,6 @@
     ];
     const THREAD_LEVELS = [['needs-you', 'Needs you'], ['news', 'News'], ['trace', 'Trace']];
     async function paintThreadLevels() {
-        if (DEVICE) return;
         const now = await fetch(`${API}/talk/thread`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
         if (!now) return;
         const box = $('thread-levels');
@@ -4591,14 +4910,18 @@
     /* BINDERS (#49): Binder's own settings -- how many binders an agent may make, whether
        agents may add columns, fields or change a binder's type -- read and set through it. */
     async function paintBinderSettings() {
-        if (DEVICE) return;
         const got = await binderCall('settings', {});
         if (!got.ok) return;
         const s = got.data;
         if (document.activeElement !== $('binders-agent-lists')) $('binders-agent-lists').value = String(s.agentLists ?? '');
-        for (const [id, on] of [['binders-agent-columns', s.agentColumns === true], ['binders-agent-fields', s.agentFields === true]]) {
-            for (const b of $(id).children) b.setAttribute('aria-pressed', String((b.dataset.on === 'true') === on));
-        }
+        /* Reports (13-12): on by default on the beta and development channels. */
+        try {
+            const r = await post(`${API}/binder/reports`, {});
+            $('binders-reports').set(r.on === true);
+            $('binders-reports-note').textContent = r.chosen ? uiSaid('set-reports-chosen', 'AIs note their bugs in « Reports »')
+                : uiSaid(r.default ? 'set-reports-default-on' : 'set-reports-default-off', r.default ? 'On by default on this channel' : 'Off by default on this channel');
+        } catch { /* an older server */ }
+        $('binders-agent-columns').set(s.agentColumns === true); $('binders-agent-fields').set(s.agentFields === true);
     }
     async function saveBinderSetting(change) {
         $('binders-error').hidden = true;
@@ -4608,8 +4931,14 @@
         await paintBinderSettings();
     }
     $('binders-agent-lists').addEventListener('change', () => void saveBinderSetting({ agentLists: $('binders-agent-lists').value }));
+    $('binders-reports').addEventListener('change', async () => {
+        $('binders-error').hidden = true;
+        try { await post(`${API}/binder/reports`, { on: $('binders-reports').checked }); $('binders-saved').textContent = 'Saved.'; setTimeout(() => { $('binders-saved').textContent = ''; }, 2500); }
+        catch (error) { $('binders-error').textContent = error.message; $('binders-error').hidden = false; }
+        await paintBinderSettings();
+    });
     for (const [id, key] of [['binders-agent-columns', 'agentColumns'], ['binders-agent-fields', 'agentFields']]) {
-        for (const b of $(id).children) b.addEventListener('click', () => void saveBinderSetting({ [key]: b.dataset.on === 'true' }));
+        $(id).addEventListener('change', () => void saveBinderSetting({ [key]: $(id).checked }));
     }
     async function saveThreadLevel(kind, level) {
         $('thread-error').hidden = true;
@@ -4686,7 +5015,6 @@
     /* ---------- wake-ups: an arrival, or the clock ---------- */
     const wakeupSays = (w) => (w.kind === 'arrival' ? `When something ${w.onlyNew ? 'new arrives' : 'arrives or changes'} in ${w.resource}${w.quiet > 0 ? `, still for ${w.quiet} s` : ''}` : w.kind === 'every' ? `Every ${w.minutes} minute${w.minutes > 1 ? 's' : ''}` : w.kind === 'cron' ? `By the clock: ${w.line}` : w.kind === 'call' ? 'When its address is called from outside' : `Every day at ${w.at}`);
     function paintWakeups() {
-        if (DEVICE) { $('wakeups-box').hidden = true; return; }
         const here = conversations.find((x) => x.name === current);
         const mine = here?.wakeups;
         $('wakeups-box').hidden = !mine;
@@ -4699,7 +5027,8 @@
             const said = document.createElement('p'); said.className = 'hint'; said.textContent = `Typed: ${w.message}`;
             const last = document.createElement('p'); last.className = 'hint wakeup-last'; last.textContent = w.last ? `Last: ${agoSaid(w.last.at)} · ${w.last.what}` : 'Not yet.'; last.title = w.last ? new Date(w.last.at).toLocaleString() : '';
             const acts = document.createElement('div'); acts.className = 'row';
-            acts.append(modes([['on', 'On'], ['off', 'Off']], w.on ? 'on' : 'off', async (value) => { await post(`${API}/conversations/${encodeURIComponent(current)}/wakeups/${w.id}`, { on: value === 'on' }); await refresh(); paintWakeups(); }, `This wake-up: ${wakeupSays(w)}`));
+            /* On or off: the kit's switch; refused, drawn again from what is kept. */
+            acts.append(KIT.Switch({ on: w.on, label: `This wake-up: ${wakeupSays(w)}`, onChange: async (on) => { try { await post(`${API}/conversations/${encodeURIComponent(current)}/wakeups/${w.id}`, { on }); } catch { /* drawn again below */ } await refresh(); paintWakeups(); } }));
             const remove = document.createElement('button'); remove.type = 'button'; remove.textContent = 'Remove';
             remove.addEventListener('click', async () => { await post(`${API}/conversations/${encodeURIComponent(current)}/wakeups/${w.id}/remove`, {}); await refresh(); paintWakeups(); });
             acts.append(remove);
@@ -4721,7 +5050,7 @@
     const DOCKET_STATES = { waiting: 'waits', done: 'done', failed: 'could not be done' };
     async function paintDocket() {
         const of = current;
-        const d = DEVICE || !of ? null : await fetch(`${API}/conversations/${encodeURIComponent(of)}/docket`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+        const d = !of ? null : await fetch(`${API}/conversations/${encodeURIComponent(of)}/docket`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
         if (of !== current) return;
         $('docket-box').hidden = !d?.on;
         if (!d?.on) return;
@@ -4780,7 +5109,6 @@
     /* ---------- answers in the owner's place ---------- */
     let platformSaid;
     async function paintAnswerer() {
-        if (DEVICE) { $('answerer-box').hidden = true; return; }
         platformSaid ??= await fetch(`${API}/platform`).then((r) => r.json()).catch(() => ({}));
         const about = platformSaid.answerer;
         const mine = conversations.find((x) => x.name === current)?.answerer;
@@ -4795,8 +5123,9 @@
             $('answerer-objectives').value = mine.objectives; $('answerer-charter').value = mine.charter; $('answerer-limit').value = String(mine.limit);
             $('answerer-box').dataset.of = `${current}/${mine.objectives}/${mine.charter}/${mine.limit}`;
         }
-        for (const b of $('answerer-on').children) b.setAttribute('aria-pressed', String((b.dataset.on === 'true') === mine.on));
-        $('answerer-on').children[0].textContent = mine.on ? 'On (save)' : 'On';
+        $('answerer-on').set(mine.on);
+        /* On, what was written is saved again by Save (it was « On (save) »). */
+        $('answerer-save').hidden = !mine.on;
         $('answerer-resume').hidden = !mine.needs;
         $('answerer-state').textContent = !mine.on ? 'Off: nobody answers but you.'
             : mine.needs ? `It stopped and waits for you. ${mine.needs.why}`
@@ -4820,16 +5149,16 @@
         }
     }
     $('answerer-log-box').addEventListener('toggle', () => { if ($('answerer-log-box').open) void paintAnswererLog(); });
-    for (const b of $('answerer-on').children) {
-        b.addEventListener('click', async () => {
-            $('panel-error').hidden = true;
-            try {
-                await post(`${API}/conversations/${encodeURIComponent(current)}/answerer`, { on: b.dataset.on === 'true', objectives: $('answerer-objectives').value, charter: $('answerer-charter').value, limit: Number($('answerer-limit').value || 0) });
-                $('answerer-box').dataset.of = '';
-                await refresh(); await paintAnswerer();
-            } catch (error) { $('panel-error').textContent = error.message; $('panel-error').hidden = false; }
-        });
-    }
+    const saveAnswerer = async (on, fromSwitch = false) => {
+        $('panel-error').hidden = true;
+        try {
+            await post(`${API}/conversations/${encodeURIComponent(current)}/answerer`, { on, objectives: $('answerer-objectives').value, charter: $('answerer-charter').value, limit: Number($('answerer-limit').value || 0) });
+            $('answerer-box').dataset.of = '';
+            await refresh(); await paintAnswerer();
+        } catch (error) { if (fromSwitch) $('answerer-on').set(!on); $('panel-error').textContent = error.message; $('panel-error').hidden = false; }
+    };
+    $('answerer-on').addEventListener('change', () => void saveAnswerer($('answerer-on').checked, true));
+    $('answerer-save').addEventListener('click', () => void saveAnswerer(true));
     $('answerer-resume').addEventListener('click', async () => {
         try { await post(`${API}/conversations/${encodeURIComponent(current)}/answerer/resume`, {}); await refresh(); await paintAnswerer(); }
         catch (error) { $('panel-error').textContent = error.message; $('panel-error').hidden = false; }
@@ -4847,7 +5176,7 @@
     /* `atAccess`: on its Access chapter (a link that asks for it). The settings button keeps the tab the person was
        on (14-11: it jumped from Resources to Access by itself, each time the settings were opened or painted again). */
     async function openAccess(giving = false, { atAccess = true } = {}) {
-        if (DEVICE || !current) return;
+        if (!current) return;
         if (place !== 'conversations') leavePlace();
         if (giving) { openGive(); return; }
         goTab('settings');
@@ -4877,8 +5206,12 @@
        opened shows its files (the Files sheet, moved in), a repository its
        branches. On a phone, the list, then one asset with "All assets". */
     /* BINDER'S LISTS, AS THIS PAGE NAMES THEM: the one place for the word (Assets, a conversation's tab). */
-    const LISTS_WORD = { many: 'Binders', one: 'Binder', a: 'a binder', its: 'Its binders' };
-    $('view-lists-word').textContent = LISTS_WORD.many; $('listnew-head').textContent = `New ${LISTS_WORD.one.toLowerCase()}`;
+    /* The USB device of the owner's browser, said in the screen's language (its title is the server's English). */
+    const targetTitle = (tgt) => (tgt?.id === 'usb-device' ? uiSaid('set-usb-device', tgt.title) : tgt?.title);
+    const LISTS_WORD = { get many() { return uiSaid('set-lists-many', 'Binders'); }, get one() { return uiSaid('set-acc-kind-list', 'Binder'); },
+        get a() { return uiSaid('set-lists-a', 'a binder'); }, get its() { return uiSaid('set-lists-its', 'Its binders'); } };
+    const sayListsWord = () => { $('view-lists-word').textContent = LISTS_WORD.many; $('listnew-head').textContent = uiSaid('set-lists-new', 'New binder'); };
+    sayListsWord();
     const ASSET_KINDS = [['git', 'Git repositories', 'git-branch'], ['folder', 'Folders', 'folder'], ['mailbox', 'Mailboxes', 'mail'], ['agenda', 'Calendars', 'calendar'], ['contacts', 'Contacts', 'users'], ['secret', 'Secrets', 'key-round'], ['list', LISTS_WORD.many, ''], ['acces', 'Accesses', 'link']];
     /* The same kinds, their titles in the screen's language (asked at each painting: the words may come late). */
     const assetKinds = () => ASSET_KINDS.map(([k, title, icon]) => [k, uiSaid(`set-as-k-${k}`, title), icon]);
@@ -4936,7 +5269,7 @@
         line.append(summary, el('pre', '', rest));
         return line;
     }
-    const kindIcon = (kind) => { const name = kind === 'send' || kind === 'demandes' ? 'arrow-up' : kind === 'box' ? 'mic' : kind === 'device' ? 'smartphone' : kind === 'mcp' ? 'link' : kind === 'browser' ? 'globe' : kind === 'machine' ? 'square-terminal' : ASSET_KINDS.find((k) => k[0] === kind)?.[2]; const holder = el('span', 'as-ic'); holder.dataset.kind = kind; const svg = kind === 'list' ? listIcon() : name ? window.clavariumIcons?.icon(name) : null; if (svg) holder.append(svg); return holder; };
+    const kindIcon = (kind) => { const name = kind === 'send' || kind === 'demandes' ? 'arrow-up' : kind === 'box' ? 'mic' : kind === 'mcp' ? 'link' : kind === 'browser' ? 'globe' : kind === 'machine' ? 'square-terminal' : ASSET_KINDS.find((k) => k[0] === kind)?.[2]; const holder = el('span', 'as-ic'); holder.dataset.kind = kind; const svg = kind === 'list' ? listIcon() : name ? window.clavariumIcons?.icon(name) : null; if (svg) holder.append(svg); return holder; };
     /* A list (Binder's): the set has no such sign, so it is drawn here, in its style. */
     function listIcon() {
         const SVG = 'http://www.w3.org/2000/svg';
@@ -4949,10 +5282,10 @@
     const cardOf = (item) => ({ key: item.key, kind: item.kind, name: item.name, sub: item.sub ?? '', live: item.live,
         state: item.dot === 'bad' || item.tone === 'bad' ? 'problem' : item.dot === 'warn' ? 'wait' : '', tone: item.dot || item.tone || '',
         holders: item.holders, right: item.right, count: item.count });
-    /* Who has an asset, for its row: the conversations (their name as shown), then the devices given it. */
-    const holdersOf = (names, key) => [...names.map((n) => ({ name: shownName(conversations.find((c) => c.name === n)) || n })), ...sharedDevices.filter((d) => (d.grants ?? []).some((g) => g.asset === key)).map((d) => ({ name: d.name ?? d.id }))];
+    /* Who has an asset, for its row: the conversations (their name as shown). */
+    const holdersOf = (names) => names.map((n) => ({ name: shownName(conversations.find((c) => c.name === n)) || n }));
     /* Who uses it, for the list (its holders) and for its panel's title (the number, as before: step 3 redraws it). */
-    const usedBy = (names, key) => ({ holders: holdersOf(names, key), badge: String(names.length), badgeTitle: `Used by ${names.length} conversation${names.length === 1 ? '' : 's'}`, badgeTone: 'count' });
+    const usedBy = (names, key) => ({ holders: holdersOf(names), badge: String(names.length), badgeTitle: `Used by ${names.length} conversation${names.length === 1 ? '' : 's'}`, badgeTone: 'count' });
     /* A row pinned above the list (To send, Demandes): the same card, its number on its right. */
     const pinnedCard = (entry, { chosen, onOpen, extra = '' }) => KIT.AssetCard({ key: entry.key, kind: entry.kind, name: entry.name, sub: entry.sub, count: entry.count },
         { cls: `as-row ts-entry${extra ? ` ${extra}` : ''}`, current: entry.key === chosen, onOpen });
@@ -4984,6 +5317,7 @@
             d.dx = d.x0 - r.left; d.dy = d.y0 - r.top;
             document.body.append(d.ghost); document.body.classList.add('as-dragging');
         };
+        /* tap-ok: a drag after a long press; a tap, clicked (16-12). */
         holder.addEventListener('pointerdown', (e) => {
             const row = e.target.closest('.as-row[data-asset]:not(.ts-entry)');
             /* Only in the view by group, once there is a group to drag to. */
@@ -5082,17 +5416,13 @@
                 return true;
             } });
     }
-    /* A GROUP OPENED (05-11, assets step 5): the same panel as an asset (kit AssetPanel). Who has it: a conversation or a
-       device given a level gets it on every member that takes it, « None » takes it from every member (kit groupFanOut);
+    /* A GROUP OPENED (05-11, assets step 5): the same panel as an asset (kit AssetPanel). Who has it: a conversation
+       given a level gets it on every member that takes it, « None » takes it from every member (kit groupFanOut);
        those skipped are said once. A right stays stored asset by asset: the group is only a label. Then its members (each
        opens), Rename, Remove (the assets stay). */
     let groupSaid = null;
     /* One holder's level of each member: { [key]: level }. */
     function groupCurrent(members, row) {
-        if (String(row.id).startsWith('device:')) {
-            const grants = sharedDevices.find((d) => `device:${d.id}` === row.id)?.grants ?? [];
-            return Object.fromEntries(members.map((m) => [m.key, KIT.rightOf(KIT.rightsKey(m), grants.find((g) => g.asset === m.key)?.rights, 'device')]));
-        }
         const name = String(row.id).slice('conversation:'.length);
         return Object.fromEntries(members.map((m) => [m.key, KIT.rightOf(KIT.rightsKey(m), memberCurrent(m, name))]));
     }
@@ -5108,13 +5438,6 @@
             if (c.phase !== 'ready' && g.level === 'none') continue;
             rows.push({ id, name: shownName(c) || c.name, sub: has(g) || (c.toolLabel ?? ''), level: g.level, ready: c.phase === 'ready', parts: parts(g, now) });
         }
-        for (const d of sharedDevices) {
-            if (!(d.grants ?? []).some((x) => members.some((m) => m.key === x.asset))) continue;
-            const id = `device:${d.id}`;
-            const now = groupCurrent(members, { id });
-            const g = KIT.groupLevel(members, now, 'device');
-            rows.push({ id, name: d.label ?? d.name ?? d.id, sub: has(g) || undefined, level: g.level, parts: parts(g, now) });
-        }
         return rows;
     }
     async function setGroupAccess(group, members, row, level) {
@@ -5122,15 +5445,10 @@
         const fan = KIT.groupFanOut({ members, level, holder: row.holder, current: groupCurrent(members, row) });
         let ok = true;
         for (const x of fan.give) {
-            if (row.holder === 'device') {
-                const id = String(row.id).slice('device:'.length);
-                try { if (x.stored) await post(`${API}/devices/${id}/give`, { asset: x.key, rights: x.stored }); else await post(`${API}/devices/${id}/take`, { asset: x.key }); }
-                catch (error) { sayAsErr(error); ok = false; }
-            } else await applyMemberGrant(x.m, String(row.id).slice('conversation:'.length), x.stored ?? x.level);
+            await applyMemberGrant(x.m, String(row.id).slice('conversation:'.length), x.stored ?? x.level);
             /* The first refusal stops it, said (a repository shared for writing asks its confirmation there). */
             if (!ok || !err.hidden) { ok = false; break; }
         }
-        if (row.holder === 'device') await readDevices();
         groupSaid = { id: group.id, text: KIT.skippedSaid(fan.skip) };
         await paintAssets();
         return ok;
@@ -5140,7 +5458,7 @@
         if (groupSaid?.id !== group.id) groupSaid = null;
         const parts = [];
         if (members.length) {
-            const levels = { conversation: KIT.groupLevels(members, 'conversation'), device: KIT.groupLevels(members, 'device') };
+            const levels = { conversation: KIT.groupLevels(members, 'conversation') };
             const model = KIT.accessModel({ key: 'group', holders: groupHolders(members), levels });
             parts.push(KIT.AccessList(model, { key: 'group', name: group.label, levels, onChange: (row, level) => setGroupAccess(group, members, row, level) }));
             if (groupSaid?.text) parts.push(el('p', 'hint as-group-skipped', groupSaid.text));
@@ -5292,7 +5610,7 @@
     async function sendDetail(holder, names) {
         const progress = el('p', 'status-line ts-progress'); progress.setAttribute('role', 'status');
         const meter = el('div', 'ts-meter'); const meterFill = el('i'); meter.append(meterFill); meter.setAttribute('aria-hidden', 'true');
-        const filters = el('div', 'levels ts-filters'); filters.setAttribute('role', 'group'); filters.setAttribute('aria-label', 'Show');
+        const filters = KIT.Segmented({ key: 'filter', label: 'Show', cls: 'ts-filters' });
         const list = el('div', 'ts-rows');
         const bar = el('div', 'action-row ts-bar');
         const together = el('button', '', 'Review together'); together.type = 'button'; together.dataset.act = 'send-review';
@@ -5393,10 +5711,11 @@
             }
             filters.replaceChildren(...TS_FILTERS.map(([key, word]) => {
                 const n = key === 'all' ? rows.length : count(key);
-                const b = el('button', '', `${word} ${n}`); b.type = 'button'; b.dataset.filter = key; b.setAttribute('aria-pressed', String(filter === key));
+                const b = el('button', '', `${word} ${n}`); b.type = 'button'; b.dataset.filter = key;
                 b.addEventListener('click', () => { filter = key; sure = ''; paint(); if (!review.hidden) paintReview(); });
                 return b;
             }));
+            filters.set(filter);
         }
         function paintButtons() {
             const p = picked();
@@ -5733,7 +6052,7 @@
     const GIVE = 'give:';
     let giveQuery = ''; let giveChosen = ''; let giveNew = { kind: '', level: '' };
     function openGive() {
-        if (DEVICE || !current) return;
+        if (!current) return;
         giveQuery = ''; giveChosen = ''; giveNew = { kind: '', level: '' };
         if (justMade?.to) justMade = null;
         $('cassets-error').hidden = true;
@@ -5757,7 +6076,7 @@
             out.push({ key: `${kind}:${r.name}`, kind, name: r.name, resource: r, box, sub: kind === 'git' ? gitSub(r) : kind === 'mailbox' ? boxSub(box) : '', tone: box?.failure ? 'bad' : '' });
         }
         for (const s2 of Array.isArray(secrets) ? secrets : []) out.push({ key: `secret:${s2.name}`, kind: 'secret', name: s2.name, secret: s2, ...secretItem(s2, uiSaid('set-as-name-only', 'name only')) });
-        for (const tgt of Array.isArray(tether?.targets) ? tether.targets : []) out.push({ key: `connexion:${tgt.id}`, kind: tetherCat(tgt.kind), name: tgt.title, target: tgt, live: true, sub: targetSub(tgt) });
+        for (const tgt of Array.isArray(tether?.targets) ? tether.targets : []) out.push({ key: `connexion:${tgt.id}`, kind: tetherCat(tgt.kind), name: targetTitle(tgt), target: tgt, live: true, sub: targetSub(tgt) });
         for (const l of lists?.ok && Array.isArray(lists.data) ? lists.data.filter((x) => !x.archived) : []) out.push({ key: `list:${l.id}`, kind: 'list', name: l.title, list: l, sub: cardsSub(l.count) });
         return out;
     }
@@ -5772,7 +6091,7 @@
         return true;
     }
     /* The levels a new asset of that kind is given at (a live link made: Read watches, Write proposes -- targetLevel). */
-    const newLevels = (kind) => (['secret', 'box', 'device'].includes(kind) ? [] : kind === 'mailbox' ? ['read'] : ['read', 'write']);
+    const newLevels = (kind) => (['secret', 'box'].includes(kind) ? [] : kind === 'mailbox' ? ['read'] : ['read', 'write']);
     function paintGive(detail, data, items) {
         const c = conversations.find((x) => x.name === current);
         const who = shownName(c) || current;
@@ -5808,7 +6127,9 @@
         const c = conversations.find((x) => x.name === name);
         const mine = new Map((c?.resources ?? []).map((r) => [r.name, r.access]));
         const items = [];
-        if (c?.work === 'kept') items.push({ key: 'folder:work', kind: 'folder', name: 'work', own: true, sub: uiSaid('set-as-work', 'where its tool works'), badge: 'write', badgeTone: 'write', right: { level: 'write' } });
+        /* (A member: written only where it writes in the conversation -- 16-12.) */
+        const workRight = MEMBER_PAGE && c?.manage !== true ? 'read' : 'write';
+        if (c?.work === 'kept') items.push({ key: 'folder:work', kind: 'folder', name: 'work', own: true, sub: uiSaid('set-as-work', 'where its tool works'), badge: workRight, badgeTone: workRight, right: { level: workRight } });
         for (const r of (Array.isArray(all) ? all : []).filter((x) => mine.has(x.name))) {
             const kind = kindOf(r); const access = mine.get(r.name);
             const box = kind === 'mailbox' ? (Array.isArray(boxes) ? boxes : []).find((m) => m.name === r.name) : undefined;
@@ -5821,15 +6142,15 @@
         const allTargets = Array.isArray(tether?.targets) ? tether.targets : [];
         for (const tgt of allTargets) {
             /* requests to the AI (06-12): given with every conversation, not an access of its own */
-            if (tgt.connector === 'annotepage') continue;
+            if (tgt.connector === 'annotepage' || tgt.connector === 'settings') continue;
             const level = tgt.grants?.[`conversation:${name}`]?.level;
             if (!level || level === 'none') continue;
             const acct = tetherAccount(tgt.id);
             const siblings = allTargets.filter((o) => o.id !== tgt.id && tetherAccount(o.id) === acct).map((o) => connexionSub(o.kind));
-            items.push({ key: `connexion:${tgt.id}`, kind: tetherCat(tgt.kind), name: tgt.title, target: tgt, siblings, live: true, right: { key: 'connexion', value: level }, sub: targetSub(tgt) });
+            items.push({ key: `connexion:${tgt.id}`, kind: tetherCat(tgt.kind), name: targetTitle(tgt), target: tgt, siblings, live: true, right: { key: 'connexion', value: level }, sub: targetSub(tgt) });
         }
-        const givenLists = lists?.ok && Array.isArray(lists.data) ? lists.data.filter((l) => !l.archived && l.grants?.[`conversation:${name}`]) : [];
-        for (const l of givenLists) items.push({ key: `list:${l.id}`, kind: 'list', name: l.title, list: l, right: { key: 'list', value: l.grants[`conversation:${name}`] }, sub: cardsSub(l.count) });
+        const givenLists = lists?.ok && Array.isArray(lists.data) ? lists.data.filter((l) => !l.archived && listGivenTo(l, name)) : [];
+        for (const l of givenLists) items.push({ key: `list:${l.id}`, kind: 'list', name: l.title, list: l, right: { key: 'list', value: l.grants?.[`conversation:${name}`] ?? l.access }, sub: cardsSub(l.count) });
         return items;
     }
     /* What the bar's « Assets N » counts: the rows its tab lists (givenItems), from what this page last read of the live
@@ -5841,7 +6162,7 @@
         try { return givenCountNow(c); } catch { return (c.resources?.length ?? 0) + (c.secrets?.length ?? 0) + (c.work === 'kept' ? 1 : 0); }   /* painted before this part of the page ran */
     }
     function givenCountNow(c) {
-        if (Date.now() - givenKnown.at > 60_000 && !DEVICE) {
+        if (Date.now() - givenKnown.at > 60_000) {
             givenKnown.at = Date.now();
             void Promise.all([getJson('/tether', {}), binderCall('lists', {})]).then(([tether, lists]) => { keepGiven(tether, lists); paintAssetsCount(); }).catch(() => {});
         }
@@ -5857,7 +6178,7 @@
         watchTether();
         const c = conversations.find((x) => x.name === current);
         roomSig = JSON.stringify([current, c?.resources, c?.secrets, c?.work]);
-        const [all, secrets, boxes, tether, lists] = await Promise.all([getJson('/resources', []), getJson('/secrets', []), getJson('/mailboxes', []), getJson('/tether', {}), binderCall('lists', {}), readDevices()]);
+        const [all, secrets, boxes, tether, lists] = await Promise.all([getJson('/resources', []), getJson('/secrets', []), getJson('/mailboxes', []), getJson('/tether', {}), binderCall('lists', {})]);
         keepGiven(tether, lists); paintAssetsCount();
         if (stale()) return;
         /* The calls this conversation's agent asked the owner to allow: validated here,
@@ -5938,7 +6259,7 @@
         assetStep();
     }
     async function openRoomAssets(pick) {
-        if (DEVICE || !current) return;
+        if (!current) return;
         $('copy').hidden = true;
         if (!$('files').classList.contains('embedded')) $('files').hidden = true;
         if (pick !== undefined) roomPick = pick;
@@ -6005,7 +6326,7 @@
     }
 
     /* ---- the server's ---- */
-    let assetOpen = ''; let assetsAdding = ''; let assetsQuery = ''; let remoteShown = ''; let remoteEditing = false; let listOpen = ''; let listsSig = '';
+    let assetOpen = ''; let assetsAdding = ''; let assetsQuery = ''; let remoteShown = ''; let remoteEditing = false; let listOpen = ''; let listCards = ''; let listsSig = '';
     /* How the Assets list is arranged: by the owner's groups or by type. A per-viewer convenience, kept in the
        browser once chosen; never chosen (''), groups as soon as one exists, else types (kit assetListModel). */
     let assetsBy = '';
@@ -6017,7 +6338,7 @@
     let assetsView = null; let assetsAt = null;
     const assetsSteps = binderSteps(() => assetsView, { address: () => remember() });
     /* A list given to a conversation, or taken back: a grant of Binder's. */
-    const givenTo = (l) => Object.keys(l.grants ?? {}).filter((id) => id.startsWith('conversation:'));
+    const givenTo = (l) => listConversations(l).map((n) => `conversation:${n}`);
     async function grantList(list, name, value) {
         $(asErrId()).hidden = true;
         const done = await binderCall('grant', { list, to: `conversation:${name}`, access: value === 'none' ? null : value });
@@ -6102,7 +6423,8 @@
             cardSteps ??= P.stepper({ open: (name, close) => nav.over(`demande-${name}`, () => close(), { stack: true }), closed: (step) => { if (step) nav.drop(step); } });
             for (const q of approvals) {
                 if (!q.view) continue;
-                const view = withWho && q.agent?.name ? { ...q.view, sub: [q.agent.name, ...(Array.isArray(q.view.sub) ? q.view.sub : [q.view.sub])].filter(Boolean) } : q.view;
+                /* (Its conversation's name, `conv`, goes through as it is: Parley's card says it; not again in its sub.) */
+                const view = withWho && q.agent?.name && !q.view.conv ? { ...q.view, sub: [q.agent.name, ...(Array.isArray(q.view.sub) ? q.view.sub : [q.view.sub])].filter(Boolean) } : q.view;
                 /* The mail it answers (its `re`): opened in the mail viewer, Reply writing in the chat of the conversation that asks. */
                 const schemes = { mail: { icon: 'mail', open: (ref, label) => { void openMailRef(ref, { label, of: String(q.agent?.id ?? '').startsWith('conversation:') ? q.agent.id.slice('conversation:'.length) : current }); } } };
                 box.append(P.requestCard(view, { act, words, steps: cardSteps, host: document.body, schemes }));
@@ -6115,7 +6437,7 @@
        a decided one would wait for the next click. A light watch of the one number that
        moves with every change (tethers.changes) repaints the open surface when it moves. */
     let tetherSeen = null; let tetherTimer = 0;
-    const tetherViewOpen = () => !DEVICE && (place === 'assets' || assetsShown);
+    const tetherViewOpen = () => (place === 'assets' || assetsShown);
     function watchTether() {
         if (tetherTimer || !tetherViewOpen()) return;
         const tick = async () => {
@@ -6145,14 +6467,14 @@
        when asked for), one ending. The words, once each. */
     const newKinds = () => [['folder', uiSaid('set-na-k-folder', 'Folder')], ['git', uiSaid('set-na-k-git', 'Git repository')], ['mailbox', uiSaid('set-na-k-mailbox', 'Mailbox')],
         ['agenda', uiSaid('set-na-k-agenda', 'Calendar')], ['contacts', uiSaid('set-na-k-contacts', 'Contacts')], ['secret', uiSaid('set-na-k-secret', 'Secret')], ['list', uiSaid('set-na-k-list', LISTS_WORD.one)],
-        /* Step 4: a voice box (paired with a code) and a device (the share sheet, its code) are two kinds of it too. */
-        ['box', uiSaid('set-na-k-box', 'Voice box')], ['device', uiSaid('set-na-k-device', 'Device')], ['mcp', uiSaid('set-na-k-mcp', 'MCP server')], ['machine', uiSaid('set-na-k-machine', 'Machine (SSH)')], ['browser', uiSaid('set-na-k-browser', 'Browser')]]
+        /* Step 4: a voice box (paired with a code) is a kind of it too. */
+        ['box', uiSaid('set-na-k-box', 'Voice box')], ['mcp', uiSaid('set-na-k-mcp', 'MCP server')], ['machine', uiSaid('set-na-k-machine', 'Machine (SSH)')], ['browser', uiSaid('set-na-k-browser', 'Browser')]]
         .map(([kind, label]) => ({ kind, label, icon: kindIcon(kind) }));
     /* A voice box's steps after its kind (the flow: "A NEW VOICE BOX", with the boxes), and the one under way. */
     const BOX_STEPS = ['where', 'plug', 'pair'];
     let boxFlow = null;
     /* `boxHost` { where, repaint, close }: the frame a voice box is added in -- where it speaks (preselected),
-       how that frame draws itself again, and closes. A device is the share sheet itself, opened on `where`. */
+       how that frame draws itself again, and closes. */
     function newAssetBox(opts) {
         const host = opts.boxHost ?? { where: '', repaint: () => {}, close: () => {} };
         const box = opts.kind === 'box' && !opts.made;
@@ -6164,7 +6486,6 @@
                 made: boxMade ? { said: uiSaid('set-na-box-made', '{name} answers in {where}', { name: boxMade.name, where: whereName(boxMade.where) }) } : null,
                 onAnother: () => { startBoxFlow(host); host.repaint(); }, onDone: () => { stopBoxWait(); boxFlow = null; host.close(); } } : {}),
             onKind: (k) => {
-                if (k === 'device') { newDevice(host.where); return; }
                 if (k === 'box') startBoxFlow(host);
                 opts.onKind?.(k);
             },
@@ -6219,7 +6540,7 @@
     const asErrId = () => (place === 'assets' ? 'assets-error' : 'cassets-error');
     const sayAsErr = (error) => { const e = $(asErrId()); if (e) { e.textContent = error.message; e.hidden = false; } };
     const repaintAsset = () => (place === 'assets' ? paintAssets() : paintRoomAssets());
-    /* Who has it: every conversation (the ready ones offered, any other that has it kept), then the devices given it. */
+    /* Who has it: every conversation (the ready ones offered, any other that has it kept). */
     function accessHolders(chosen) {
         const rows = [];
         /* A member: the conversations it manages (owns, or may write in), to give its assets to (#431 step 4). */
@@ -6228,24 +6549,14 @@
             if (c.phase !== 'ready' && ['none', 'off'].includes(value)) continue;
             rows.push({ id: `conversation:${c.name}`, name: shownName(c) || c.name, sub: c.toolLabel ?? '', value, ready: c.phase === 'ready' });
         }
-        if (!chosen.target && ['folder', 'git', 'mailbox'].includes(chosen.kind)) {
-            for (const d of sharedDevices) { const g = (d.grants ?? []).find((x) => x.asset === chosen.key); if (g) rows.push({ id: `device:${d.id}`, name: d.label ?? d.name ?? d.id, value: g.rights }); }
-        }
         return rows;
     }
     async function setAccess(chosen, row, level, stored) {
         $(asErrId()).hidden = true;
         try {
-            if (row.holder === 'device') {
-                const id = String(row.id).slice('device:'.length);
-                if (stored) await post(`${API}/devices/${id}/give`, { asset: chosen.key, rights: stored });
-                else await post(`${API}/devices/${id}/take`, { asset: chosen.key });
-                await readDevices();
-            } else {
-                await applyMemberGrant(chosen, String(row.id).slice('conversation:'.length), stored ?? level);
-                /* A secret: its tool has it, or no longer, at its next start (said where it was changed, its tab). */
-                if (chosen.kind === 'secret' && place !== 'assets' && row.id === `conversation:${current}`) secretNote(chosen.name, level !== 'none');
-            }
+            await applyMemberGrant(chosen, String(row.id).slice('conversation:'.length), stored ?? level);
+            /* A secret: its tool has it, or no longer, at its next start (said where it was changed, its tab). */
+            if (chosen.kind === 'secret' && place !== 'assets' && row.id === `conversation:${current}`) secretNote(chosen.name, level !== 'none');
         } catch (error) { sayAsErr(error); return false; }
         await repaintAsset();
         return true;
@@ -6467,7 +6778,13 @@
     async function assetPanel(detail, chosen, { from = '', back, tether = {}, groups = [], gits = [], stale = () => false } = {}) {
         const inMenu = !from;
         const r = chosen.resource;
-        const parts = []; const foot = [];
+        let parts = []; let foot = [];
+        /* A BINDER IN ASSETS, TWO TABS (first-glance audit 19-12, the owner's choice): « Settings » first -- who has it,
+           the conversations that use it, Delete --, its cards on « Cards (7) ». Assets is for managing it; its cards
+           are used from the conversation. */
+        const tabbed = inMenu && chosen.kind === 'list' && Boolean(chosen.list?.id);
+        const onCards = tabbed && listCards === chosen.key;
+        if (tabbed) listOpen = onCards ? chosen.key : '';
         const t = chosen.target;
         const copyBox = (chosen.kind === 'mailbox' || chosen.kind === 'folder') && !t;
         /* WHAT IT IS. */
@@ -6515,18 +6832,18 @@
                     perms.replaceChildren();
                     if (Array.isArray(authorized)) {
                         const line = el('p', 'hint');
-                        line.append(el('b', '', 'Permissions: '));
+                        line.append(el('b', '', `${uiSaid('set-perms', 'Permissions:')} `));
                         line.append(document.createTextNode(KINDS3.map((k) => `${k} ${authorized.includes(k) ? '✓' : '✗'}`).join('   ')));
                         perms.append(line);
                         /* An account connected before Microsoft files (#521): its token does not carry them. */
-                        if (KINDS3.includes('files') && !authorized.includes('files')) perms.append(el('p', 'hint', 'Files: sign in again to add them.'));
-                    } else { perms.append(el('p', 'hint', 'Permissions not checked yet.')); }
-                    const btn = el('button', '', Array.isArray(authorized) ? 'Re-check' : 'Check permissions');
+                        if (KINDS3.includes('files') && !authorized.includes('files')) perms.append(el('p', 'hint', uiSaid('set-perms-files', 'Files: sign in again to add them.')));
+                    } else { perms.append(el('p', 'hint', uiSaid('set-perms-unchecked', 'Permissions not checked yet.'))); }
+                    const btn = el('button', '', Array.isArray(authorized) ? uiSaid('set-perms-recheck', 'Re-check') : uiSaid('set-perms-check', 'Check permissions'));
                     btn.type = 'button';
                     btn.addEventListener('click', async () => {
-                        btn.disabled = true; btn.textContent = 'Checking…';
+                        btn.disabled = true; btn.textContent = uiSaid('set-perms-checking', 'Checking…');
                         try { const got = await post(`${API}/accounts/verify`, { id: t.id }); draw(got.authorized); }
-                        catch (e) { perms.append(el('p', 'error', e.message)); btn.disabled = false; btn.textContent = 'Re-check'; }
+                        catch (e) { perms.append(el('p', 'error', e.message)); btn.disabled = false; btn.textContent = uiSaid('set-perms-recheck', 'Re-check'); }
                     });
                     perms.append(btn);
                 };
@@ -6563,7 +6880,7 @@
                 const form = el('form', 'set-row secret-rename'); form.autocomplete = 'off';
                 const name = el('input'); name.id = 'secret-rename-name'; name.value = chosen.name; name.maxLength = 40; name.pattern = '[A-Z][A-Z0-9_]*'; name.spellcheck = false; name.autocapitalize = 'characters'; name.setAttribute('aria-label', 'New name');
                 const go = el('button', '', 'Rename'); go.type = 'submit';
-                const what = el('div', 'set-what'); what.append(el('span', '', 'Name'), el('small', '', 'Applies at next start'));
+                const what = el('div', 'set-what'); what.append(el('span', '', uiSaid('set-name', 'Name')), el('small', '', uiSaid('set-next-start', 'Applies at next start')));
                 const control = el('div', 'set-control'); control.append(name, go);
                 form.append(what, control);
                 form.addEventListener('submit', async (event) => {
@@ -6582,15 +6899,14 @@
                 parts.push(el('p', 'hint', 'Handed to its tool as a variable and a file, the next time it starts. Its value is never shown.'));
             }
         }
-        /* WHO HAS IT: a row per conversation and device, its right set in place ("None" first). */
+        /* WHO HAS IT: a row per conversation, its right set in place ("None" first). */
         const own = chosen.own;
+        /* What a level is: in the page's language, in the fold of who can reach it when there is one (19-12). */
+        const levelsWhat = `${uiSaid('set-levels-what', 'A level is:')} ${[uiSaid('set-level-watch-is', 'watch (read only)'), uiSaid('set-level-propose-is', 'propose (asks before each action)'), uiSaid('set-level-frame-is', 'frame (acts within its rules, asks for the rest)'), uiSaid('set-level-free-is', 'free (acts, kept in the journal)')].join(', ')}.`;
+        let levelsFolded = false;
         const model = own ? null : KIT.accessModel({ key: KIT.rightsKey(chosen), holders: accessHolders(chosen), from: from ? `conversation:${from}` : '' });
         if (model) {
-            /* Given to a device: from here too (the map shows who has it). */
-            /* Sharing with a paired device is the administrators' (the older way, #431): not offered to a member. */
-            const share = !t && !MEMBER_PAGE && ['folder', 'git', 'mailbox'].includes(chosen.kind) ? el('button', 'as-link', uiSaid('set-acc-share', 'Share with a device...')) : null;
-            if (share) { share.type = 'button'; share.addEventListener('click', () => { void openCompose([[chosen.key, 'r']]); }); }
-            parts.push(KIT.AccessList(model, { key: KIT.rightsKey(chosen), kind: chosen.kind, name: chosen.name, onChange: (row, level, stored) => setAccess(chosen, row, level, stored), actions: [share] }));
+            parts.push(KIT.AccessList(model, { key: KIT.rightsKey(chosen), kind: chosen.kind, name: chosen.name, onChange: (row, level, stored) => setAccess(chosen, row, level, stored) }));
             /* Who has access among people (#431): the same block as on a conversation's page. */
             if (chosen.kind === 'folder') parts.push(accessBlock('folder', chosen.name));
             if (chosen.kind === 'secret') parts.push(accessBlock('secret', chosen.name));
@@ -6599,17 +6915,17 @@
             /* A list (#431 step 4): the same block. */
             if (chosen.kind === 'list' && chosen.list?.id) parts.push(accessBlock('list', chosen.list.id));
             /* Step 2b: a Tether access (who may give it), a voice box (who may make it speak). */
-            if (t && t.kind === 'voicebox' && t.config?.box) parts.push(accessBlock('box', t.config.box));
-            else if (t && t.kind !== 'device' && t.connector !== 'annotepage') parts.push(accessBlock('access', t.id));
+            if (t && t.kind === 'voicebox' && t.config?.box) { parts.push(accessBlock('box', t.config.box, { more: levelsWhat })); levelsFolded = true; }
+            else if (t && t.kind !== 'device' && t.connector !== 'annotepage') { parts.push(accessBlock('access', t.id, { more: t.kind === 'mcp' ? '' : levelsWhat })); levelsFolded = true; }
         }
         /* A CALENDAR'S AGENDA (16-11): its events, under who has it -- read through Tether as the owner's own read
            (agenda.mjs), so the calendar need not stay open elsewhere. The owner's page only: a device reads no calendar. */
-        if (t?.kind === 'calendar' && !DEVICE) parts.push(agendaPart(t));
+        if (t?.kind === 'calendar') parts.push(agendaPart(t));
         /* A MACHINE'S SHARED CONSOLE (16-11): live, under who has it (sshconsole.mjs). The owner's page only: not given to devices. */
-        if (t?.kind === 'ssh' && !DEVICE) parts.push(...consoleParts(t, tether, from));
+        if (t?.kind === 'ssh') parts.push(...consoleParts(t, tether, from));
         /* A MAILBOX'S MAIL, AN ADDRESS BOOK'S CONTACTS (16-11): read the same way (mailview.mjs, contactview.mjs). */
-        if (t?.kind === 'mail' && !DEVICE) parts.push(mailPart(t));
-        if (t?.kind === 'contacts' && !DEVICE) parts.push(contactsPart(t));
+        if (t?.kind === 'mail') parts.push(mailPart(t));
+        if (t?.kind === 'contacts') parts.push(contactsPart(t));
         /* WHAT IS IN IT. */
         if (copyBox) {
             /* Its files: at once in a conversation; in the menu, a button opens them in the panel (the files sheet, moved in). */
@@ -6625,10 +6941,9 @@
         if (chosen.kind === 'list') {
             if (inMenu) {
                 /* The list itself, Binder's screen, here: that list alone. */
-                const open = el('button', '', listOpen === chosen.key ? 'Close' : 'Open'); open.type = 'button'; open.dataset.act = 'open-list';
                 const holder = el('div', 'binder-holder as-binder');
-                open.addEventListener('click', () => { listOpen = listOpen === chosen.key ? '' : chosen.key; void paintAssets(); });
-                parts.push({ title: 'Cards', extra: [open], body: [holder] });
+                const cardsPart = { body: [holder], cls: 'as-cards-part' };
+                parts.push(cardsPart);
                 const id = chosen.list.id;
                 if (listOpen === chosen.key) {
                     /* Drawn again (the lists changed): on the card it showed, if it showed one; after a reload, the card of the address. */
@@ -6640,9 +6955,9 @@
                 }
             } else {
                 /* In a conversation, its cards are in its Lists tab. */
-                const open = el('button', '', 'Open'); open.type = 'button'; open.dataset.act = 'open-list';
+                const open = el('button', 'as-cards-btn', uiSaid('set-as-cards-see', 'See the cards ({n})', { n: chosen.list.count ?? 0 })); open.type = 'button'; open.dataset.act = 'open-list';
                 open.addEventListener('click', () => { goTab('lists'); });
-                parts.push({ title: 'Cards', extra: [open], body: [el('p', 'hint', `${chosen.list.count} card${chosen.list.count === 1 ? '' : 's'}`)] });
+                parts.push({ body: [open], cls: 'as-cards-part' });
             }
         }
         let gitHolder = null;
@@ -6667,15 +6982,15 @@
             gitHolder = el('div', 'as-git');
             parts.push({ title: 'Settings', extra: [edit], body });
             /* What THIS conversation's agent may send by itself: under the right it depends on (it writes), seen from it. */
-            if (!inMenu && !DEVICE && model?.here?.level === 'write') parts.push(autoSending(from, chosen.name));
+            if (!inMenu && model?.here?.level === 'write') parts.push(autoSending(from, chosen.name));
             parts.push(gitHolder);
         }
         if (t) {
             /* An MCP server's rights say themselves (Off / Read / All with approval / All / Custom): no levels' words under them. */
-            if (t.kind !== 'mcp') parts.push(el('p', 'hint', 'A level is: watch (read only), propose (asks before each action), frame (acts within its rules, asks for the rest), free (acts, kept in the journal).'));
+            if (t.kind !== 'mcp' && !levelsFolded) parts.push(el('p', 'hint', levelsWhat));
             /* Calls waiting for a person (propose/frame). Accept or refuse each. */
             /* A machine's terminal inputs are proposed beside its console (consoleAsk), not here again. */
-            const waiting = (Array.isArray(tether.approvals) ? tether.approvals : []).filter((q) => (q.target?.id ?? q.target) === t.id && !(t.kind === 'ssh' && !DEVICE && String(q.verb ?? '').startsWith('terminal.')));
+            const waiting = (Array.isArray(tether.approvals) ? tether.approvals : []).filter((q) => (q.target?.id ?? q.target) === t.id && !(t.kind === 'ssh' && String(q.verb ?? '').startsWith('terminal.')));
             if (waiting.length) {
                 const box = el('div', 'as-users');
                 for (const q of waiting) {
@@ -6684,7 +6999,7 @@
                     if (q.why) what.append(el('small', 'hint', ` — ${q.why}`));
                     const yes = el('button', 'primary', 'Accept'); yes.type = 'button'; yes.addEventListener('click', () => { yes.disabled = true; void decideTether(q.id, 'yes', repaintAsset); });
                     const no = el('button', 'danger', 'Refuse'); no.type = 'button'; no.addEventListener('click', () => { no.disabled = true; void decideTether(q.id, 'no', repaintAsset); });
-                    const acts = el('div', 'levels'); acts.append(yes, no);
+                    const acts = el('div', 'action-row tether-decide'); acts.append(yes, no);
                     line.append(what, acts);
                     /* EDIT BEFORE APPROVING (16-11): an MCP call's texts shown whole (a reply's text...), changed here, then
                        approved as changed; Tether checks them again against the tool. */
@@ -6733,6 +7048,14 @@
             const there = el('button', 'as-link', uiSaid('set-acc-in-assets', 'Open in Assets')); there.type = 'button'; there.dataset.act = 'in-assets';
             there.addEventListener('click', () => { void openAssetsPlace(chosen.key); });
             foot.push(there);
+        }
+        if (tabbed) {
+            const tabs = KIT.Segmented({ options: [{ value: 'settings', label: uiSaid('set-as-tab-settings', 'Settings') },
+                { value: 'cards', label: uiSaid('set-as-tab-cards', 'Cards ({n})', { n: chosen.list.count ?? 0 }) }],
+            value: onCards ? 'cards' : 'settings', label: chosen.name, cls: 'as-tabs',
+            onChange: (v) => { listCards = v === 'cards' ? chosen.key : ''; void paintAssets(); } });
+            const cardsPart = parts.find((x) => x && x.cls === 'as-cards-part');
+            if (onCards) { parts = [tabs, cardsPart]; foot = []; } else parts = [tabs, ...parts.filter((x) => x !== cardsPart)];
         }
         /* Its right said once: by its own row's picker when it has one (« Lire » pressed), else by the head's badge. */
         const card = { ...cardOf(chosen), holders: undefined, right: inMenu || model?.here ? undefined : chosen.right, chips: [inMenu && groups && !own ? { node: groupChip(chosen, groups) } : null, ...chipsOf(chosen)] };
@@ -6934,6 +7257,7 @@
         v.sendJson = sendJson;
         term.onData(sendKeys);
         term.onResize(({ cols, rows }) => sendJson({ type: 'resize', cols, rows }));
+        /* tap-ok: keeps the focus; its buttons act on click (16-12). */
         keys.addEventListener('pointerdown', (event) => { if (event.target.closest('button')) event.preventDefault(); });
         wireKeys(keys.querySelectorAll('button[data-keys]'), sendKeys, () => term.focus());
         take.addEventListener('click', () => { sendJson({ type: 'take-back' }); term.focus(); });
@@ -6945,6 +7269,7 @@
         reopen.addEventListener('click', () => { reopen.hidden = true; consoleConnect(v); });
         /* Where the focus is, kept across paints: given back once the console is in the new panel. */
         root.addEventListener('focusin', () => { v.focused = true; });
+        /* tap-ok: a press outside: not focused (16-12). */
         document.addEventListener('pointerdown', (event) => { if (!root.contains(event.target)) v.focused = false; }, true);
         return v;
     }
@@ -6993,6 +7318,8 @@
         }
         if (!(st.agents ?? []).length) chips.push(el('small', 'hint', uiSaid('set-sc-no-ai', 'No assistant on it now')));
         const live = el('span', `sc-live${v.phase === 'live' ? ' on' : ''}`, v.phase === 'live' ? uiSaid('set-sc-live', 'live') : v.phase === 'connecting' ? uiSaid('set-sc-connecting', 'connecting…') : uiSaid('set-sc-off', 'closed'));
+        /* Its point: live green, connecting grey (it prepares), closed a ring -- never the orange of attention. */
+        live.prepend(KIT.StatusDot({ state: v.phase === 'live' ? 'ok' : v.phase === 'connecting' ? 'busy' : 'sleep' }));
         v.presence.replaceChildren(...chips, el('span', 'sc-space'), live);
         /* The one line that says the state (aria-live). */
         let text; let tone = '';
@@ -7432,7 +7759,7 @@
     let assetsPainting = 0;
     /* EVERY ASSET AS THE ASSETS PAGE READS IT: its items (the same detail opens from Access, #506), and what came with them. */
     async function assetItems() {
-        const [all, boxes, secrets, keys, lists, tether, assetGroups] = await Promise.all([getJson('/resources', []), getJson('/mailboxes', []), getJson('/secrets', []), getJson('/git-keys', []), binderCall('lists', {}), getJson('/tether', {}), getJson('/asset-groups', []), readDevices()]);
+        const [all, boxes, secrets, keys, lists, tether, assetGroups] = await Promise.all([getJson('/resources', []), getJson('/mailboxes', []), getJson('/secrets', []), getJson('/git-keys', []), binderCall('lists', {}), getJson('/tether', {}), getJson('/asset-groups', [])]);
         const items = [];
         for (const r of all) {
             const kind = kindOf(r);
@@ -7448,7 +7775,7 @@
             const users = Object.keys(tgt.grants ?? {}).filter((id) => id.startsWith('conversation:')).map((id) => id.slice('conversation:'.length));
             const acct = tetherAccount(tgt.id);
             const siblings = allTargets.filter((o) => o.id !== tgt.id && tetherAccount(o.id) === acct).map((o) => connexionSub(o.kind));
-            items.push({ key: `connexion:${tgt.id}`, kind: tetherCat(tgt.kind), name: tgt.title, target: tgt, siblings, live: true, ...usedBy(users, `connexion:${tgt.id}`),
+            items.push({ key: `connexion:${tgt.id}`, kind: tetherCat(tgt.kind), name: targetTitle(tgt), target: tgt, siblings, live: true, ...usedBy(users, `connexion:${tgt.id}`),
                 sub: siblings.length ? uiSaid('set-as-linked', 'linked: {list}', { list: siblings.join(', ') }) : targetSub(tgt) });
         }
         /* Binder's lists: given to a conversation (read, write) in Binder itself. */
@@ -7459,7 +7786,7 @@
         return { items, tether, assetGroups, keys, secrets, lists };
     }
     async function paintAssets() {
-        if (place !== 'assets' || DEVICE) return;
+        if (place !== 'assets') return;
         watchTether();
         const mine = ++assetsPainting;
         const { items, tether, assetGroups, keys, secrets, lists } = await assetItems();
@@ -7504,7 +7831,7 @@
         }
         if (chosenGroup) { groupPanel(detail, chosenGroup, items, { back, choose }); return; }
         if (onDemandes) {
-            const body = [el('p', 'hint', 'Each is a Tether call its agent asked you to allow. Accept, and it runs; refuse, and it is told so.'),
+            const body = [el('p', 'hint', [uiSaid('set-dem-about', 'What the AIs ask you to allow.'), uiSaid('set-dem-yes', 'Yes: it is done.'), uiSaid('set-dem-no', 'No: nothing is done, and the AI knows.')].join(' ')),
                 allApprovals.length ? demandesList(allApprovals, { withWho: true, after: () => paintAssets() }) : el('p', 'hint', 'Nothing is waiting now.')];
             detail.append(KIT.AssetPanel({ key: 'demandes:all', kind: 'demandes', name: 'Demandes', count: allApprovals.length }, { back: { onBack: () => { if (!nav.close('asset')) back(); } }, parts: body }));
             return;
@@ -7562,7 +7889,6 @@
     $('assets-new').addEventListener('click', () => { placeAssetStep(); assetsAdding = 'choose'; remoteEditing = false; $('assets-error').hidden = true; void paintAssets(); });
     /* The Assets place, on one asset (`key`), its remote form open (`remote`). */
     async function openAssetsPlace(key, { remote = false, push = true } = {}) {
-        if (DEVICE) return;
         if (key !== undefined) { assetOpen = key; assetsAdding = ''; }
         remoteEditing = remote;
         enterPlace('assets', push);
@@ -7580,7 +7906,7 @@
     /* ---------- ROOMS (#268): one thread for several AIs, the person and boxes ---------- */
     let rooms = [];
     let boxesKnown = [];
-    const loadBoxes = async () => { if (DEVICE) return boxesKnown; try { const r = await fetch(`${API}/boxes`); if (r.ok) { const got = await r.json(); boxesKnown = Array.isArray(got) ? got : []; } } catch { /* kept as known */ } return boxesKnown; };
+    const loadBoxes = async () => { try { const r = await fetch(`${API}/boxes`); if (r.ok) { const got = await r.json(); boxesKnown = Array.isArray(got) ? got : []; } } catch { /* kept as known */ } return boxesKnown; };
     const loadRooms = async () => { try { const r = await fetch(`${API}/rooms`); rooms = r.ok ? await r.json() : []; } catch { rooms = []; } return rooms; };
     const huePick = KIT.hueOf;
     /* Its members as small chips, each by its shape: a person round, an AI a rounded square, a box an outline. */
@@ -7618,7 +7944,6 @@
     function salonLeft() { salonThread?.destroy(); salonThread = null; salonId = ''; delete document.documentElement.dataset.room; }
     /* `step`: picked by the owner (the list, the deck): as a conversation picked, the list folds. */
     async function openSalon(id, push = true, { step = false } = {}) {
-        if (DEVICE) return;
         const mine = ++salonAsked;
         /* The same room again: as the same conversation again, read again, not drawn again (its draft, where it was). */
         if (place === 'salon' && salonId === id && salonThread) {
@@ -7702,7 +8027,7 @@
             view: chatView, onView: (v) => { chatView = v; try { localStorage.setItem('clavarium-chat-view', v); } catch { /* as above */ } },
             math: { url: new URL('vendor/katex/katex.mjs', new URL('/', location.href)).href },
             diagram: drawDiagram, highlight: colourCode, touch: touchScreen,
-            voice: chatVoice(), autoSend: chatAuto, autoSendMs: chatAutoMs, onAutoSendMs: keepAutoMs, onAutoSend: (on) => { chatAuto = on; try { localStorage.setItem('clavarium-chat-auto', on ? '1' : '0'); } catch { /* as above */ } },
+            voice: chatVoice(), autoSend: chatAuto, autoSendMs: chatAutoMs, onAutoSendMs: keepAutoMs, wake: wakeOn(), onWake: setWake, wakeEnd: wakeEndWords(), readAloud: readAloudOn(), onReadAloud: setReadAloud, onAutoSend: (on) => { chatAuto = on; try { localStorage.setItem('clavarium-chat-auto', on ? '1' : '0'); } catch { /* as above */ } },
             draft: `room:${id}`,
             act: (action, line) => { tetherAct(action, () => salonThread?.refresh?.(), line?.choice); },
         });
@@ -7899,7 +8224,6 @@
         focusFirst($('salon-box-newasset'));
     });
     async function openSalonNew(push = true, editing = null) {
-        if (DEVICE) return;
         salonEditing = editing;
         enterPlace('salon-new', push);
         /* « <name> · Settings », as a conversation's; a room to be made: « New room ». */
@@ -7933,7 +8257,7 @@
     const salonRemove = $('salon-new-remove');
     salonRemove.addEventListener('click', () => {
         const r = salonEditing; if (!r) return;
-        salonRemoveAsk = KIT.InlineConfirm(salonRemove, { question: uiSaid('set-room-remove-what', 'The thread goes · AIs and boxes stay'), yes: uiSaid('set-room-remove-yes', 'Remove {name}', { name: r.name }), keep: uiSaid('set-room-keep', 'Keep'),
+        salonRemoveAsk = KIT.InlineConfirm(salonRemove, { question: uiSaid('set-room-remove-what', 'The thread goes · AIs and boxes stay'), yes: uiSaid('set-room-remove-yes', 'Remove {name}', { name: r.name }), cancel: uiSaid('set-mconf-no', 'Cancel'),
             onYes: async () => { try { await post(`${API}/rooms/${r.id}/remove`, {}); salonEditing = null; await loadRooms(); paint(); openDeck(false); } catch (error) { $('salon-new-error').textContent = error.message; $('salon-new-error').hidden = false; } } });
     });
     /* Back from a room's settings: to the room; from a new one: where it was opened from. */
@@ -7953,8 +8277,9 @@
     async function openFeature(what, s = {}) {
         const chapter = String(s.chapter ?? '');
         if (what === 'new' || (chapter === 'new' && what === 'settings')) { await openNew(); return; }
+        if (what === 'restore') { await openSettings(); openChapter('s-backup')?.scrollIntoView({ block: 'start' }); await paintBackups(); openBackupSetup('s3', 'restore'); return; }
         if (what === 'boxes' || chapter === 'boxes') {
-            await openAccessPage('devices');
+            await openAccessPage('boxes');
             /* "Add a voice box": the New asset box, on its kind, where the boxes are. */
             if (s.id === 'boxes:add') openBoxNew();
             $('boxes')?.scrollIntoView({ block: 'start' });
@@ -7975,7 +8300,7 @@
         await openSettings();
         if (/^s-[a-z-]{1,30}$/.test(chapter)) openChapter(chapter)?.scrollIntoView({ block: 'start' });
     }
-    const features = DEVICE ? undefined : window.clavariumFeatures?.({
+    const features = window.clavariumFeatures?.({
         API, post, word: (key, en, vars) => uiSaid(key, en, vars), loadWords: () => readWords(),
         lang: () => { try { return chatWords?.lang ?? 'en'; } catch { return 'en'; } },
         mascot: () => `${MASCOTS[MASCOT]()}<span class="m-z">z</span><span class="m-z">z</span><span class="m-z">z</span>`,
@@ -7983,6 +8308,8 @@
         /* The export of Settings, Backup (links.js): the server keeps its day as the backup's. */
         backup: async () => { $('flows-export').click(); },
         open: (what, s) => openFeature(what, s),
+        /* Backups are made here (a server installed with install.sh, an administrator), none set up yet. */
+        restorable: async () => { const r = await fetch(`${API}/backup`).catch(() => null); return Boolean(r?.ok && (await r.json().catch(() => null))?.configured === false); },
         welcomed: () => { if (place === 'deck') void paintDeckFeatures(conversations.length); },
     });
     async function paintSettingsFeatures() {
@@ -8047,7 +8374,8 @@
                 { title: uiSaid('desk-add-rooms', 'Rooms'), items: roomsNow().map((r) => ({ id: `r:${r.id}`, name: r.name, sign: deskMini(`r:${r.id}`) })) },
                 { title: uiSaid('desk-add-assets', 'Assets'), items: [...deskAssets].map(([id, a]) => ({ id, name: a.name, what: uiSaid(`set-acc-kind-${a.kind}`, ASSET_WORD[a.kind] ?? a.kind), sign: deskMini(id) })) },
             ],
-            create: [{ label: uiSaid('desk-new-conv', 'New conversation'), run: () => { void openNew(); } }, { label: uiSaid('desk-new-room', 'New room'), run: () => { void openSalonNew(); } }],
+            /* A member: a new conversation once a room is given it, never a new room (19-12, the server refuses both otherwise). */
+            get create() { return [...(!MEMBER_PAGE || document.documentElement.hasAttribute('data-makes') ? [{ label: uiSaid('desk-new-conv', 'New conversation'), run: () => { void openNew(); } }] : []), ...(MEMBER_PAGE ? [] : [{ label: uiSaid('desk-new-room', 'New room'), run: () => { void openSalonNew(); } }])]; },
             word: (key, en, vars) => uiSaid(key, en, vars),
         });
         return desk;
@@ -8085,7 +8413,7 @@
         features.show($(on), welcoming ? 'welcome' : 'home');
     }
     /* The desk folds the list away, as the other places of the menu do (16-11: the operator). */
-    function openDeck(push = true) { if (DEVICE) return; if (!narrow()) foldOnOpen(); enterPlace('deck', push); void paintDeck(); }
+    function openDeck(push = true) { if (!narrow()) foldOnOpen(); enterPlace('deck', push); void paintDeck(); }
     /* « Home » in the menu: the desk, said plainly (its title, top left, was not seen as a way there). */
     $('nav-home').addEventListener('click', () => openDeck());
     $('deck-close').addEventListener('click', () => leavePlace());
@@ -8278,13 +8606,11 @@
 
     /* ---------- who gets what, and flows: see links.js ---------- */
     /* What those sheets share with the rest of the page: the requests, the
-       automatic sending form of Access, the share sheet for a device to pair. */
-    const links = DEVICE ? undefined : window.clavariumLinks?.({
-        API: () => API, refresh, focusTerminal, openAssets: () => { void openAssets(); }, newDevice: () => newDevice(''), newConversation: () => createFromMap(),
+       automatic sending form of Access. */
+    const links = window.clavariumLinks?.({
+        API: () => API, refresh, focusTerminal, openAssets: () => { void openAssets(); }, newConversation: () => createFromMap(),
         newAsset: () => newAssetFromMap(),
         autoSending: (conversation, name) => autoSending(conversation, name),
-        partsFor: (name) => partsFor(name),
-        deviceCard: (id) => { const d = sharedDevices.find((x) => x.id === id); return d ? devicePanel(d, '', true) : null; },
         /* The map says when it turns to its flows by itself (a box's "Trace it"). */
         modeIs: (mode) => { if (mode !== mapMode) { mapMode = mode; paintTabs(); subStep(); } },
         /* Its box rising from the bottom on a phone: over the screen, closed by Back. */
@@ -8292,12 +8618,11 @@
         sheetClosed: () => { nav.dropOver('map-sheet'); },
         toFlows: () => openAccessPage('map', { mode: 'flows' }),
         leave: () => leavePlace(),
-        pairNew: async (grants, label) => { await openCompose(grants.map((g) => [g.asset, g.rights])); $('sharing-label').value = label; sayChoice(); },
     });
 
     /* ---------- THE ACCESS PAGE (#506): see accessboard.js ---------- */
     /* Its detail is the page's own, the same as everywhere: an asset's panel (as Assets opens it), a conversation's
-       "People with access" and what it uses, a device's card, a shared machine's block. Nothing is set elsewhere. */
+       "People with access" and what it uses, a shared machine's block. Nothing is set elsewhere. */
     const assetKeyOf = (id, items) => {
         const [type, ...rest] = id.split(':'); const name = rest.join(':');
         if (type === 'access') return `connexion:${name}`;
@@ -8306,12 +8631,6 @@
     };
     async function accessDetail(n, host, data) {
         const [type, ...rest] = n.id.split(':'); const name = rest.join(':');
-        if (type === 'pairing') {
-            await readDevices();
-            const d = sharedDevices.find((x) => x.id === name);
-            host.append(d ? devicePanel(d, '', true) : el('p', 'hint', uiSaid('set-ab-gone', 'It is no longer there.')));
-            return '';
-        }
         if (type === 'conversation') {
             host.append(accessBlock('conversation', name));
             const uses = (data.links ?? []).filter((l) => l.from === n.id && l.kind === 'attached');
@@ -8340,11 +8659,11 @@
         await assetPanel(host, chosen, { tether: got.tether, groups: got.assetGroups });
         return 'head';
     }
-    const board = DEVICE ? undefined : window.clavariumAccessBoard?.({
+    const board = window.clavariumAccessBoard?.({
         API: () => API,
         say: (key, en, vars) => uiSaid(key, en, vars),
         detail: (n, host, data) => accessDetail(n, host, data),
-        actions: { add: MEMBER_PAGE ? null : (kind) => { if (kind === 'device') newDevice(''); else if (kind === 'conversation') createFromMap(); else newAssetFromMap(); },
+        actions: { add: MEMBER_PAGE ? null : (kind) => { if (kind === 'conversation') createFromMap(); else newAssetFromMap(); },
             account: MEMBER_PAGE ? null : (email) => { void openSettings().then(() => { openChapter('s-operators')?.scrollIntoView({ block: 'start' }); document.querySelector(`#operators-rows [data-email="${CSS.escape(email)}"]`)?.scrollIntoView({ block: 'center' }); }); } },
         /* Its detail rising from the bottom on a phone or a tablet: over the screen, closed by Back. */
         sheetOpened: (close) => { nav.over('access-sheet', () => close()); },
@@ -8358,14 +8677,14 @@
        that came before (links, flows, devices, sharing) lead to it. Opened
        from the conversations, a place is one step; another place of the menu
        takes the place of the first, so that the conversations stay one Back
-       away. Inside Access, its flows and the list of all devices are a step
-       over the map; inside Assets, one asset opened. */
-    const TABS = ['map', 'devices'];
-    const FORMER = { access: ['map', 'map'], map: ['map', 'map'], links: ['map', 'map'], 'who-gets-what': ['map', 'map'], flows: ['map', 'flows'], devices: ['map', 'map'], sharing: ['map', 'map'] };
+       away. Inside Access, its flows and the voice boxes are a step over the
+       map; inside Assets, one asset opened. */
+    const TABS = ['map', 'boxes'];
+    /* Addresses kept from before: the devices' page (gone 15-12) opens the voice boxes it held. */
+    const FORMER = { access: ['map', 'map'], map: ['map', 'map'], links: ['map', 'map'], 'who-gets-what': ['map', 'map'], flows: ['map', 'flows'], boxes: ['boxes', 'map'], devices: ['boxes', 'map'], sharing: ['map', 'map'] };
     let place = 'conversations';
     let accessTab = 'map'; let mapMode = 'map'; let accessFor = '';
     let placeFrom = 'list';      /* the screen (list or room) a place goes back to */
-    let composing = false;       /* what a device gets, being chosen (a step of its own, or the place itself) */
     function showPlace(which) {
         place = which;
         app.dataset.place = which;
@@ -8386,7 +8705,6 @@
         /* A room left: its row no longer marked (as a conversation left). */
         if (which !== 'salon') { try { const was = salonId; salonLeft(); if (was) paint(); } catch { /* not yet set up */ } }
         $('newconv').hidden = which !== 'new';
-        if (which !== 'access') composing = false;
         /* What the conversation had open (its tab) waits under the place, as it was. */
         if (which !== 'conversations') { for (const id of ['files', 'copy']) $(id).hidden = true; view('room'); }
         if (which !== 'assets' || !$('assets').contains($('gitview'))) shutGit();
@@ -8403,14 +8721,14 @@
         const query = q.toString();
         return query ? `?${query}` : location.pathname;
     }
-    const remember = () => { if (!DEVICE) nav.replace(placeAddress()); };
+    const remember = () => { nav.replace(placeAddress()); };
     /* `push`: false when the address itself asked for it (a reload, Back to an entry of before). */
     function enterPlace(which, push = true) {
         if (place === 'conversations') {
             placeFrom = app.dataset.view === 'room' ? 'room' : 'list';
             nav.cut(nav.first(['review', 'over', 'create']));
             showPlace(which);
-            if (push && !DEVICE) { nav.push('place', ({ quiet }) => leftPlace(quiet), { address: placeAddress() }); return; }
+            if (push) { nav.push('place', ({ quiet }) => leftPlace(quiet), { address: placeAddress() }); return; }
         } else {
             /* Another place of the menu: what was open in the one before goes. */
             const p = nav.last(['place']);
@@ -8436,57 +8754,55 @@
         }
         if (list && !nav.close('room')) view('list');
     }
-    /* How many devices were given something: said on the link of the map that lists them. */
-    function paintDeviceCount() { $('map-all-devices').textContent = uiSaid('set-ab-devices', 'Devices and voice boxes'); }
     function paintTabs() {
         $('access-map').hidden = accessTab !== 'map';
         /* The page itself, or (a setup being imported, from Settings) its flows over it. */
         $('access-board').hidden = mapMode === 'flows';
-        $('sharing').hidden = accessTab !== 'devices';
-        for (const b of $('map-mode').querySelectorAll('[data-mode]')) b.setAttribute('aria-pressed', String(b.dataset.mode === mapMode));
+        $('voice-boxes').hidden = accessTab !== 'boxes';
+        segOf($('map-mode')).set(mapMode);
         if (accessFor && !conversations.some((c) => c.name === accessFor)) accessFor = '';
         $('access-for').hidden = !accessFor;
         $('access-for-name').textContent = accessFor;
     }
-    /* Inside Access: the flows, or all the devices, are a step over the map; the map again closes it. */
-    const deeper = () => accessTab === 'devices' || mapMode === 'flows';
+    /* Inside Access: the flows, or the voice boxes, are a step over the map; the map again closes it. */
+    const deeper = () => accessTab === 'boxes' || mapMode === 'flows';
     function subStep() {
         const sub = nav.last(['sub']);
         if (deeper()) {
             if (sub >= 0) nav.cut(sub + 1);
             else nav.push('sub', ({ quiet }) => {
-                accessTab = 'map'; mapMode = 'map'; face('manage');
+                accessTab = 'map'; mapMode = 'map';
                 if (!quiet && place === 'access') { paintTabs(); remember(); void board?.open({ pin: accessFor ? `conversation:${accessFor}` : null }); }
             }, { address: placeAddress() });
         } else if (sub >= 0) nav.cut(sub);
         remember();
     }
-    /* `of`: the conversation it is filtered on ('' for none; left as it is when not given).
-       `face`: on the devices tab, 'compose' keeps what openCompose prepared. */
+    /* `of`: the conversation it is filtered on ('' for none; left as it is when not given). */
     /* BINDER'S SCREEN (clavarium-binder), where a list is seen: one list of Assets opened, a
        conversation's Lists tab. Binder has no filter: the lists it is answered are cut here to
        those `keep` says. Every screen shown is read again when the lists changed. */
     let binderPeople = []; let binderChanges = -1; let binderTimer = null; let binderParts = null;
     const binderViews = new Set();
+    /* Binder's page code and its words in the page's language, read once. */
+    function binderPartsNow() { binderParts ??= Promise.all([import(new URL('vendor/binder-ui.js', new URL('/', location.href)).href), fetch(`/vendor/binder-${binderLang()}.json`).then((r) => r.json()).catch(() => ({}))]); return binderParts; }
     function binderLang() { return /^fr\b/i.test(navigator.language ?? '') ? 'fr' : 'en'; }
     function binderCall(op, args) {
         return fetch(`${API}/binder`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ op, args }) })
             .then((r) => r.json()).catch(() => ({ ok: false, text: 'The server could not be reached.' }));
     }
     /* What a page drew from the lists, to know when they changed. */
-    function binderSig(lists) { return JSON.stringify((Array.isArray(lists) ? lists : []).map((l) => [l.id, l.title, l.archived, l.count, l.grants])); }
+    function binderSig(lists) { return JSON.stringify((Array.isArray(lists) ? lists : []).map((l) => [l.id, l.title, l.archived, l.count, l.grants, l.given])); }
     /* `of`: the conversation its cards are of (its Binders tab); else the one the list was given to. */
     /* `still()`: whether it is still wanted once its parts are read (another one asked meanwhile: not drawn). */
     async function mountBinder(holder, keep, { onLists, of, place: at = null, steps = null, still = () => true } = {}) {
-        binderParts ??= Promise.all([import(new URL('vendor/binder-ui.js', new URL('/', location.href)).href), fetch(`/vendor/binder-${binderLang()}.json`).then((r) => r.json()).catch(() => ({}))]);
-        const [[{ mount }, words], seen] = await Promise.all([binderParts, peopleNow()]);
+        const [[{ mount }, words], seen] = await Promise.all([binderPartsNow(), peopleNow()]);
         if (seen) { binderPeople = seen.people; binderChanges = seen.changes; }
         if (!holder.isConnected || !still()) return null;
         let shown = [];
         let first = true; let showing = null;
         const whose = () => {
             if (of) return of();
-            const given = [...new Set(shown.flatMap((l) => Object.keys(l.grants ?? {})).filter((k) => k.startsWith('conversation:')).map((k) => k.slice('conversation:'.length)))];
+            const given = [...new Set(shown.flatMap((l) => listConversations(l)))];
             return given.includes(current) ? current : given[0] ?? '';
         };
         const view = mount(holder, {
@@ -8516,7 +8832,7 @@
             /* Where it is: a step of this page's Back (below). */
             place: at, onPlace: steps?.onPlace, onBack: steps?.onBack,
             /* ACT (02-11): quick actions suggested for a card (server/suggest.mjs); done here. */
-            ...(DEVICE ? {} : { actions: (r, l) => cardActions(r, l, whose), discuss: (r, l) => discussCard(r, l, whose), endings: (r, l, kind) => endCard(r, l, kind) }),
+            actions: (r, l) => cardActions(r, l, whose), discuss: (r, l) => discussCard(r, l, whose), endings: (r, l, kind) => endCard(r, l, kind),
         });
         binderViews.add({ box: holder.firstElementChild, view });
         watchBinders();
@@ -8567,7 +8883,7 @@
     }
     /* A message of its chat: the Chat tab, at that message (Parley's reveal, by its id as read shows it). */
     async function openCardMessage(name, ref) {
-        if (DEVICE || !toConversation(name)) return;
+        if (!toConversation(name)) return;
         goTab('chat');
         for (let i = 0; i < 50 && !(thread && threadOf === name); i++) await new Promise((r) => setTimeout(r, 100));
         if (thread && threadOf === name && current === name && typeof thread.reveal === 'function') await thread.reveal(String(ref ?? '').trim());
@@ -8576,7 +8892,7 @@
     function openCardFile(name, ref) {
         const path = String(ref ?? '').trim().replace(/^file:/, '');
         const m = /^\/(work|resources\/[^/]+)\/(.+)$/.exec(path.startsWith('/') ? path : `/work/${path}`);
-        if (DEVICE || !m || m[2].split('/').includes('..') || !toConversation(name)) return;
+        if (!m || m[2].split('/').includes('..') || !toConversation(name)) return;
         const tab = m[1] === 'work' ? 'work' : m[1].slice('resources/'.length);
         void preview(tab, m[2], m[2].split('/').pop(), 0);
     }
@@ -8593,21 +8909,25 @@
        writes in. */
     function openMailRef(ref, { label = '', of = current, room = '' } = {}) {
         /* Cited in a room: read for the conversation of the AI that cited it (the server finds it, and says which). */
-        if (room) return preview('', '', `${String(label || '').trim() || uiSaid('set-mail-mail', 'Mail')}.eml`, 0, `${API}/rooms/${room}/mail/open?${new URLSearchParams({ ref })}`, { mailRef: { ref, of: '', label, room } });
-        const q = new URLSearchParams({ ref, ...(of ? { c: of } : {}) });
+        /* An old reference (a bare uid): its subject, the chip's text, for the server to find it by (mailref.mjs). */
+        const s = !/^mail:/.test(String(ref)) && String(label || '').trim() ? { s: String(label).trim().slice(0, 400) } : {};
+        if (room) return preview('', '', `${String(label || '').trim() || uiSaid('set-mail-mail', 'Mail')}.eml`, 0, `${API}/rooms/${room}/mail/open?${new URLSearchParams({ ref, ...s })}`, { mailRef: { ref, of: '', label, room } });
+        const q = new URLSearchParams({ ref, ...(of ? { c: of } : {}), ...s });
         const name = `${String(label || '').trim() || uiSaid('set-mail-mail', 'Mail')}.eml`;
         return preview('', '', name, 0, `${API}/mail/open?${q}`, { mailRef: { ref, of, label } });
     }
     /* Reply, from the viewer: nothing is sent -- the chat of its conversation is given the start of a request
        to its AI (« Reply to this mail: » and the reference), for the person to finish and send. */
-    async function replyToMail({ ref, of }) {
+    async function replyToMail({ ref, of }) { await fillChat(of, `${uiSaid('set-mail-reply-ask', 'Reply to this mail:')} ${ref}\n`); }
+    /* The chat box of a conversation given a sentence to finish and send: nothing is sent from here. */
+    async function fillChat(of, text) {
         closePreview();
-        if (!DEVICE && of && of !== current && !toConversation(of)) return;
+        if (of && of !== current && !toConversation(of)) return;
         goTab('chat');
         for (let i = 0; i < 40; i++) {
             const box = document.querySelector('#chat textarea.parley-box, #simple-thread textarea.parley-box, textarea.parley-box');
             if (box && box.offsetParent !== null) {
-                box.value = `${uiSaid('set-mail-reply-ask', 'Reply to this mail:')} ${ref}\n`;
+                box.value = text;
                 box.dispatchEvent(new Event('input', { bubbles: true })); box.focus();
                 box.setSelectionRange?.(box.value.length, box.value.length);
                 return;
@@ -8618,7 +8938,7 @@
     /* A commit or a branch of a repository of its conversation (ref "repository:sha" / "repository:branch"): the git review, at it. */
     function openCardGit(name, ref, kind) {
         const raw = String(ref ?? '').trim(); const at = raw.indexOf(':');
-        if (at < 1 || DEVICE || !toConversation(name)) return;
+        if (at < 1 || !toConversation(name)) return;
         const repo = raw.slice(0, at); const rest = raw.slice(at + 1).trim();
         if (!repo || !rest) return;
         void openGit(repo, kind === 'commit' ? { commit: rest } : { branch: rest });
@@ -8643,11 +8963,12 @@
         const close = () => { box.remove(); document.removeEventListener('keydown', esc, true); };
         const esc = (e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
         document.addEventListener('keydown', esc, true);
+        /* tap-ok: a press on the backdrop closes it (16-12). */
         x.onclick = close; box.addEventListener('pointerdown', (e) => { if (e.target === box) close(); });
         list.textContent = 'Loading...';
         /* The cards of every binder this page may change, the conversation's own binder first. */
         const lists = ((await binderCall('lists', {})).data ?? []).filter((l) => !l.archived && l.access === 'write');
-        const own = (l) => Object.keys(l.grants ?? {}).includes(`conversation:${current}`);
+        const own = (l) => listGivenTo(l, current);
         lists.sort((a, b) => Number(own(b)) - Number(own(a)));
         const cards = [];
         for (const l of lists.slice(0, 12)) { const r = await binderCall('show', { list: l.id }); for (const rec of r.data?.records ?? []) cards.push({ list: l, rec }); }
@@ -8682,6 +9003,7 @@
         if (now.changes === binderChanges) return;
         const read = await Promise.all([...binderViews].map((one) => Promise.resolve(one.view.refresh()).then((ok) => ok !== false, () => false)));
         if (read.every(Boolean)) binderChanges = now.changes;
+        recountListChips();
     }
     function watchBinders() {
         if (binderTimer) return;
@@ -8723,25 +9045,21 @@
             },
         };
     }
-    async function openAccessPage(tab = accessTab, { mode, of, face: shown = 'manage', push = true, pin } = {}) {
-        if (DEVICE) return;
+    async function openAccessPage(tab = accessTab, { mode, of, push = true, pin } = {}) {
         /* Assets left Access: a conversation's own, or the server's. */
         if (tab === 'assets') { if (of) { leavePlace(); goTab('assets'); } else await openAssetsPlace(undefined, { push }); return; }
         if (of !== undefined) accessFor = of;
         const arriving = place !== 'access';
         accessTab = TABS.includes(tab) ? tab : 'map';
         if (mode) mapMode = mode;
-        else if (accessTab === 'devices') mapMode = 'map';
+        else if (accessTab === 'boxes') mapMode = 'map';
         if (arriving) enterPlace('access', push);
-        else if (shown !== 'compose') { nav.cut(nav.first(['compose'])); composing = false; if (push) subStep(); else remember(); }
+        else { nav.cut(nav.first(['compose'])); if (push) subStep(); else remember(); }
         paintTabs();
-        /* A device may have been paired meanwhile: counted again on the way in. */
-        if (arriving) void readDevices().then(paintDeviceCount);
         if (accessTab === 'map') {
             if (mapMode === 'flows') await links?.openFlows();
             else { $('flows').hidden = true; await board?.open({ pin: pin ?? (accessFor ? `conversation:${accessFor}` : null) }); }
-        } else if (shown === 'compose') { paintCompose(); face('compose'); }
-        else { face('manage'); await paintManage(); }
+        } else await paintBoxes();
     }
     /* Back and forward to an entry this page did not make: walked by its address. */
     async function followAddress() {
@@ -8762,28 +9080,24 @@
         /* Assets, a place of its own now (it was a tab of Access); Lists, a kind of asset now. */
         /* A card of a binder of Assets (?open=assets&a=list:batches&card=3): that binder opened, on it. */
         const a = q.get('a') ?? ''; const card = q.get('card') ?? '';
-        if (open === 'assets' && a.startsWith('list:') && /^\d{1,9}$/.test(card)) { listOpen = a; assetsAt = { list: a.slice(5), card }; }
+        if (open === 'assets' && a.startsWith('list:') && /^\d{1,9}$/.test(card)) { listOpen = a; listCards = a; assetsAt = { list: a.slice(5), card }; }
         if (open === 'assets' || open === 'lists' || (open === 'access' && q.get('tab') === 'assets')) { await openAssetsPlace(q.get('a') ?? undefined, { push: false }); return; }
         const former = FORMER[open === 'access' ? (q.get('tab') ?? 'map') : open];
         if (former) { await openAccessPage(former[0], { mode: former[1], of: q.get('for') ?? '', push: false }); return; }
         leftPlace(false);
     }
-    nav.outside = () => { if (!DEVICE) void followAddress(); };
+    nav.outside = () => { void followAddress(); };
     $('nav-conversations').addEventListener('click', () => { leavePlace({ list: true }); });
     $('nav-access').addEventListener('click', () => { foldOnOpen(); if (place !== 'access' || accessTab !== 'map' || mapMode !== 'map') void openAccessPage('map', { mode: 'map' }); });
     $('nav-assets').addEventListener('click', () => { foldOnOpen(); if (place !== 'assets') void openAssetsPlace(); });
-    $('map-new-device').addEventListener('click', () => newDevice(accessFor));
-    /* Every device and what each was given, by device or by thing: a step over the map. */
-    $('map-all-devices').addEventListener('click', () => { void openAccessPage('devices'); });
-    /* Voice boxes are on the page of all devices: opened there, at them. */
-    $('map-voice-boxes').addEventListener('click', async () => { await openAccessPage('devices'); $('boxes')?.scrollIntoView({ block: 'start' }); });
-    $('share-manage-close').addEventListener('click', () => { if (!nav.close('sub')) void openAccessPage('map', { push: false }); });
+    /* The voice boxes: a step over the map (from its bar, or the former map's). */
+    $('map-boxes').addEventListener('click', () => { void openAccessPage('boxes'); });
+    $('map-voice-boxes').addEventListener('click', () => { void openAccessPage('boxes'); });
+    $('boxes-close').addEventListener('click', () => { if (!nav.close('sub')) void openAccessPage('map', { push: false }); });
     $('nav-settings').addEventListener('click', () => { foldOnOpen(); if (place !== 'settings') void openSettings(); });
     $('access-close').addEventListener('click', () => leavePlace());
     $('access-for-clear').addEventListener('click', () => { accessFor = ''; void openAccessPage(accessTab, { push: false }); });
     for (const b of $('map-mode').querySelectorAll('[data-mode]')) b.addEventListener('click', () => { if (b.dataset.mode !== mapMode || accessTab !== 'map') void openAccessPage('map', { mode: b.dataset.mode }); });
-    /* From a conversation's own sheet: Access, on that conversation alone. */
-    $('access-devices-here').addEventListener('click', () => { void openAccessPage('map', { of: current }); });
 
     /* ---------- Settings: this device, and the platform ---------- */
     /* What a member may use, conversation by conversation (#419): Chat to read, Chat, Chat and terminal, Terminal. */
@@ -8835,6 +9149,16 @@
         });
         room.append(mem, disk, cores);
         box.append(room);
+        /* AI PROPOSALS (#618): its conversations' AIs may propose more room or an access; off, they may not. */
+        const propose = el('label', 'op-proposals'); const tick = el('input'); tick.type = 'checkbox'; tick.checked = o.proposals !== false;
+        propose.append(tick, el('span', '', uiSaid('set-ai-proposals', 'AI proposals')));
+        tick.addEventListener('change', async () => {
+            $('operators-error').hidden = true;
+            try { await post(`${API}/operators/${encodeURIComponent(o.email)}/proposals`, { on: tick.checked }); }
+            catch (error) { $('operators-error').textContent = error.message; $('operators-error').hidden = false; }
+            await paintOperators();
+        });
+        box.append(propose);
         /* What it takes now, its work folders whole (#509); past its room, said: it keeps working, grows nothing. */
         if (o.used && q.mb > 0) {
             const u = o.used; const past = Array.isArray(o.over) ? o.over : [];
@@ -8873,11 +9197,16 @@
         };
         for (const o of got.operators) {
             const row = el('div', 'list-item folder'); row.dataset.email = o.email; row.dataset.role = o.role ?? 'admin';
-            const name = el('div', 'set-what'); name.append(el('b', '', o.email));
-            const word = o.locked ? `Locked until ${new Date(o.locked).toLocaleTimeString([], { timeStyle: 'short' })}` : o.enabled ? (o.email === got.me ? 'You' : '') : 'Disabled';
+            const name = el('div', 'set-what');
+            /* ITS ADDRESS, READABLE (#643): whole on its line when it fits, else broken after its @ or before a dot, never
+               mid-word ("kid@ / e.com" beside its menus on a tablet); the whole address on hover. */
+            const address = el('b', 'op-email'); address.title = o.email;
+            o.email.split(/(?<=@)|(?=\.)/).forEach((part, i) => { if (i) address.append(el('wbr')); address.append(part); });
+            name.append(address);
+            const word = o.locked ? uiSaid('set-op-locked', 'Locked until {time}', { time: new Date(o.locked).toLocaleTimeString([], { timeStyle: 'short' }) }) : o.enabled ? (o.email === got.me ? uiSaid('set-op-you', 'You') : '') : uiSaid('set-op-disabled', 'Disabled');
             if (word) name.append(el('small', '', word));
-            const buttons = [['password', 'New password']];
-            if (o.email !== got.me) buttons.push(o.enabled ? ['disable', 'Disable'] : ['enable', 'Enable']);
+            const buttons = [['password', uiSaid('set-op-password', 'New password')]];
+            if (o.email !== got.me) buttons.push(o.enabled ? ['disable', uiSaid('set-op-disable', 'Disable')] : ['enable', uiSaid('set-op-enable', 'Enable')]);
             const acts = el('div', 'set-control');
             /* ITS ROLE (#419): an administrator does everything; a member sees only what it is given. Never one's own. */
             if (o.email !== got.me) {
@@ -8923,7 +9252,7 @@
                     const who = o.email.split('@')[0];
                     const question = `${uiSaid('set-op-remove-q', 'Remove {name}?', { name: who })} ${lost.length ? uiSaid('set-op-loses', 'It loses {what}.', { what: lost.join(uiSaid('set-op-and', ' and ')) }) : uiSaid('set-op-loses-nothing', 'It can no longer sign in.')}`;
                     if (!gone.isConnected) return;
-                    KIT.InlineConfirm(gone, { question, keep: uiSaid('set-op-cancel', 'Cancel'), yes: uiSaid('set-op-remove-yes', 'Remove'), onYes: () => act([o.email, 'remove']) });
+                    KIT.InlineConfirm(gone, { question, cancel: uiSaid('set-op-cancel', 'Cancel'), yes: uiSaid('set-op-remove-yes', 'Remove'), onYes: () => act([o.email, 'remove']) });
                 });
                 end.append(gone);
                 rows.append(end);
@@ -8939,10 +9268,11 @@
     /* WHO HAS ACCESS, ONE BLOCK FOR EVERY TYPE (#431, server/ownership.mjs): its owner, its access group and level,
        the people or groups besides, read from /api/assets/<type>/<name>/access -- the levels are the type's own,
        by name, with their words; never a letter on the screen. Then who reaches it through a conversation. */
-    function accessBlock(type, name) {
+    function accessBlock(type, name, { more } = {}) {
         const box = el('div', 'access-who'); box.dataset.kind = type; box.dataset.name = name;
-        /* A device: never. A member: only for an asset it owns (the server answers it then, #431 step 4). */
-        if (DEVICE) { box.hidden = true; return box; }
+        /* Who can reach it, and why: information, folded behind « Why? » (19-12); open, it stays open when painted again. */
+        let whyOpen = false;
+        /* A member: only for an asset it owns (the server answers it then, #431 step 4). */
         const base = `${API}/assets/${type}/${encodeURIComponent(name)}`;
         /* Room kept for the arrow drawn over a choice's right end: its whole text shows (a long group name, a long level). */
         const select = (pairs, value, aria) => { const sel = el('select'); sel.setAttribute('aria-label', aria); sel.style.paddingRight = '32px'; for (const [v, l] of pairs) { const o = el('option', '', l); o.value = v; sel.append(o); } sel.value = value; return sel; };
@@ -8962,7 +9292,9 @@
         };
         const paint = async () => {
             const got = await fetch(`${base}/access`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
-            if (!got) { box.hidden = true; return; }
+            /* Not readable here: hidden -- what a level is still said, alone, when it was to be in the fold. */
+            if (!got) { if (more) { box.hidden = false; box.classList.add('access-who-bare'); box.replaceChildren(el('p', 'hint', more)); } else box.hidden = true; return; }
+            box.classList.remove('access-who-bare');
             const keep = fail.hidden ? null : fail;
             box.hidden = false; box.replaceChildren(el('b', '', uiSaid('set-who', 'People with access')));
             const levels = got.levels.map((l) => [l.id, uiSaid(l.word, l.label)]);
@@ -9008,15 +9340,19 @@
                 const add = el('button', 'access-who-add-go', uiSaid('set-who-add-go', 'Add')); add.type = 'button';
                 add.setAttribute('aria-label', `Add to ${name}`);
                 /* On pointer down: the field keeps its focus and its highlighted choice; Enter or Space on the button too. */
-                add.addEventListener('pointerdown', (event) => { event.preventDefault(); pickIt.pickNow(); });
+                /* tap-exempt (16-12): picked at the press itself. */
+                add.dataset.tap = 'off'; add.addEventListener('pointerdown', (event) => { event.preventDefault(); pickIt.pickNow(); });
                 add.addEventListener('click', (event) => { if (event.detail === 0) pickIt.pickNow(); });
                 const line = el('div', 'access-who-others');
                 const pickRow = el('div', 'access-who-pick'); pickRow.append(pickIt, add);
                 line.append(el('span', '', uiSaid('set-who-besides', 'Other people')), pickRow);
                 box.append(line);
             }
-            /* WHO CAN REACH IT, AND WHY: one row each, its reason on the right -- the same data as before, readable. */
-            const why = el('div', 'access-who-why');
+            /* WHO CAN REACH IT, AND WHY: one row each, its reason on the right -- the same data as before, readable. Folded
+               behind a discreet « Why? » (19-12, the owner: information, not a setting); the levels' line with it (more). */
+            const why = el('details', 'access-who-why'); why.open = whyOpen;
+            why.addEventListener('toggle', () => { whyOpen = why.open; });
+            why.append(el('summary', 'access-who-why-open', uiSaid('set-who-why-open', 'Why?')));
             why.append(el('small', 'hint', uiSaid('set-who-why', 'Who can reach it, and why')));
             const reason = (label, text) => { const r = el('div', 'access-who-reason'); r.append(el('span', '', label), el('small', 'hint', text)); why.append(r); };
             const lv = (id) => ` · ${nameOfLevel(id)}`;
@@ -9025,7 +9361,7 @@
             if (got.group) reason(got.group, `${uiSaid('set-who-r-group', 'access group')}${lv(got.groupLevel)}`);
             for (const e of got.entries) reason(e.name.split('@')[0], `${uiSaid('set-who-r-named', 'named')}${lv(e.level)}`);
             /* Reached through a conversation it is attached to: who has its chat, who its terminal. */
-            const who = (w) => (w.kind === 'group' ? w.name : w.kind === 'device' ? uiSaid('set-who-device', 'a device') : w.kind === 'apikey' ? uiSaid('set-who-apikey', 'an API key') : w.name.split('@')[0]);
+            const who = (w) => (w.kind === 'group' ? w.name : w.kind === 'apikey' ? uiSaid('set-who-apikey', 'an API key') : w.name.split('@')[0]);
             for (const t of got.through ?? []) {
                 const label = t.title || t.conversation;
                 const by = new Map();
@@ -9034,6 +9370,7 @@
                 for (const [n, h] of by) reason(n, uiSaid(h.chat && h.terminal ? 'set-who-r-both' : h.chat ? 'set-who-r-chat' : 'set-who-r-terminal', h.chat && h.terminal ? 'chat + terminal on {name}' : h.chat ? 'chat on {name}' : 'terminal on {name}', { name: label }));
             }
             reason(uiSaid('set-who-r-else', 'Everyone else'), uiSaid('set-who-r-none', 'no access'));
+            if (more) why.append(el('p', 'hint access-who-levels', more));
             box.append(why);
             box.append(keep ?? fail);
         };
@@ -9071,7 +9408,7 @@
             for (const p of g.people) {
                 const chip = el('button', 'group-chip', `${p.split('@')[0]} ×`); chip.type = 'button'; chip.title = p; chip.setAttribute('aria-label', `Take ${p} out of ${g.name}`);
                 /* Asked in the page first (#505): never out of a group by a stray tap. */
-                chip.addEventListener('click', () => KIT.InlineConfirm(chip, { question: uiSaid('set-group-out-q', 'Take {name} out of {group}?', { name: p.split('@')[0], group: g.name }), keep: uiSaid('set-op-cancel', 'Cancel'), yes: uiSaid('set-group-out', 'Take out'),
+                chip.addEventListener('click', () => KIT.InlineConfirm(chip, { question: uiSaid('set-group-out-q', 'Take {name} out of {group}?', { name: p.split('@')[0], group: g.name }), cancel: uiSaid('set-op-cancel', 'Cancel'), yes: uiSaid('set-group-out', 'Take out'),
                     onYes: async () => { try { await post(`${API}/groups`, { name: g.name, people: g.people.filter((x) => x !== p) }); } catch (error) { fail(error); } await paintGroups(ops); } }));
                 people.append(chip);
             }
@@ -9160,7 +9497,7 @@
         }
     }
     async function paintApiKeys() {
-        const got = DEVICE ? null : await fetch(`${API}/apikeys`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+        const got = await fetch(`${API}/apikeys`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
         $('settings-ch-apikeys').hidden = !got || !Array.isArray(got.keys);
         if (!got || !Array.isArray(got.keys)) return;
         const [, , lists] = await Promise.all([loadRooms(), loadBoxes(), binderCall('lists', {})]);
@@ -9330,7 +9667,7 @@
        the order of the others unchanged. While a search is typed, every group is searched and shown (CSS). */
     /* A MEMBER'S SETTINGS (#431): only what concerns it -- this screen of its own (theme, text, sounds); the
        server's chapters are the administrators' (and refused to it by the server anyway). */
-    const MEMBER_CHAPTERS = new Set(['settings-ch-screen']);
+    const MEMBER_CHAPTERS = new Set(['settings-ch-screen', 'settings-ch-wake']);
     /* THE LANGUAGE OF ONE'S PAGE (#515): a choice of the account, kept by the server -- the server's when none. */
     function langPick(value, aria) {
         const sel = el('select'); sel.setAttribute('aria-label', aria);
@@ -9338,7 +9675,7 @@
         sel.value = value;
         return sel;
     }
-    if (!DEVICE && document.getElementById('me-lang-slot')) void getJson('/me/lang', null).then((got) => {
+    if (document.getElementById('me-lang-slot')) void getJson('/me/lang', null).then((got) => {
         /* No accounts (this machine only): the server's own setting says it all. */
         if (!got?.accounts) return;
         const sel = langPick(got.lang ?? '', uiSaid('set-lang-mine', 'Language of my page')); sel.id = 'me-lang';
@@ -9352,8 +9689,12 @@
     function settingsTabs(sheet) {
         const nav = sheet?.querySelector('.settings-tabs'); if (!nav) return;
         const buttons = [...nav.querySelectorAll('button[data-group]')];
-        const groupOf = (key) => sheet.querySelector(`.settings-group[data-group="${key}"]`);
+        /* Several sections may make one tab (19-12: Settings in four -- Advanced is the server's resources, its
+           updates, its diagnostics and the rest): a tab's chapters are those of all its sections. */
+        const chaptersOf = (key) => [...sheet.querySelectorAll(`.settings-group[data-group="${key}"] details.chapter`)];
         const kept = `clavarium-tab-${sheet.id}`;
+        /* A tab kept before the four (19-12): the one that holds its chapters now. */
+        const was = { resources: 'advanced', automatic: 'advanced', diagnostics: 'advanced', chat: 'general' };
         const show = (key, { keep = true } = {}) => {
             for (const b of buttons) { const on = b.dataset.group === key; b.setAttribute('aria-selected', String(on)); b.tabIndex = on ? 0 : -1; }
             for (const g of sheet.querySelectorAll('.settings-group[data-group]')) g.classList.toggle('tab-off', g.dataset.group !== key);
@@ -9367,7 +9708,7 @@
             if (sheet.dataset.searching === 'on') return;
             /* Written only when it changes: setting `hidden` again to the same value is a mutation too, and this runs
                from the observer below -- a loop that froze a member's page (29-11). */
-            for (const b of buttons) { const g = groupOf(b.dataset.group); const h = !g || ![...g.querySelectorAll('details.chapter')].some((d) => !d.hidden); if (b.hidden !== h) b.hidden = h; }
+            for (const b of buttons) { const h = !chaptersOf(b.dataset.group).some((d) => !d.hidden); if (b.hidden !== h) b.hidden = h; }
             if (buttons.find((b) => b.dataset.group === sheet.dataset.tab)?.hidden) show(buttons.find((b) => !b.hidden)?.dataset.group ?? buttons[0].dataset.group, { keep: false });
         };
         for (const b of buttons) b.addEventListener('click', () => { show(b.dataset.group); b.focus(); });
@@ -9378,7 +9719,7 @@
             event.preventDefault(); const b = shown[(to + shown.length) % shown.length]; show(b.dataset.group); b.focus();
         });
         let first = buttons[0].dataset.group;
-        try { const k = localStorage.getItem(kept); if (buttons.some((b) => b.dataset.group === k)) first = k; } catch { /* as above */ }
+        try { let k = localStorage.getItem(kept); if (sheet.id === 'settings') k = was[k] ?? k; if (buttons.some((b) => b.dataset.group === k)) first = k; } catch { /* as above */ }
         show(first, { keep: false });
         sheet.showTab = show; sheet.refreshTabs = refresh;
         new MutationObserver(() => refresh()).observe(sheet, { subtree: true, attributes: true, attributeFilter: ['hidden'] });
@@ -9397,6 +9738,9 @@
         $('cassets-search').placeholder = uiSaid('set-search', 'Search');
         $('assets-search').placeholder = uiSaid('set-search', 'Search');
         for (const e of document.querySelectorAll('[data-said-placeholder]')) { e.dataset.enPlaceholder ??= e.placeholder; e.placeholder = uiSaid(e.dataset.saidPlaceholder, e.dataset.enPlaceholder); }
+        for (const e of document.querySelectorAll('[data-said-title]')) { e.dataset.enTitle ??= e.title; e.title = uiSaid(e.dataset.saidTitle, e.dataset.enTitle); }
+        for (const e of document.querySelectorAll('[data-said-aria]')) { e.dataset.enAria ??= e.getAttribute('aria-label') ?? ''; e.setAttribute('aria-label', uiSaid(e.dataset.saidAria, e.dataset.enAria)); }
+        sayListsWord(); paintPin();
         /* The lists of assets drawn before the words came: drawn again, the kit's words in the screen's language. */
         try { if (place === 'assets') void paintAssets(); if (assetsShown) void paintRoomAssets(); } catch { /* not drawn yet */ }
         /* The list, a conversation's bar and settings, a room's: drawn again in the screen's language -- only when it has
@@ -9439,7 +9783,7 @@
        what is left in words; a click opens Resources. From what is read already (/api/server, a machine's health,
        /api/history): no new call to the server. */
     const levelAt = (p, high = false) => (p >= 95 ? 'bad' : p >= 85 || high ? 'warn' : 'ok');
-    function handTile(label, percent, sub, values, level, reservePercent) {
+    function handTile(label, percent, sub, values, level, reservePercent, estimated = []) {
         const t = el('button', 'tile'); t.type = 'button'; t.dataset.level = level;
         const k = el('span', 'tile-k'); k.append(el('b', '', label), el('span', 'tile-n', percent === null ? '—' : `${Math.round(percent)} %`));
         const bar = el('span', 'tile-bar'); const fill = el('i'); fill.style.width = `${Math.max(0, Math.min(100, percent ?? 0))}%`; bar.append(fill);
@@ -9447,10 +9791,13 @@
         t.append(k, bar);
         const known = (values ?? []).map((v, i) => [i, v]).filter(([, v]) => v !== null && v !== undefined);
         if (known.length > 1) {
-            const n = values.length - 1; let d = '';
-            for (const [i, v] of known) d += `${d ? 'L' : 'M'}${((i / n) * 100).toFixed(1)},${(22 - (v / 100) * 20).toFixed(1)}`;
+            /* Joined across a missing look, as before; an estimated memory dashed (17-12). */
+            const n = values.length - 1; const vs = known.map(([, v]) => v); const es = known.map(([i]) => estimated?.[i] === true);
+            const { solid, dashed } = memoryTrace(vs, es, (k) => (known[k][0] / n) * 100, (v) => 22 - (v / 100) * 20);
             const svg = svgEl('svg', { viewBox: '0 0 100 22', preserveAspectRatio: 'none', class: 'tile-spark', 'aria-hidden': 'true' });
-            svg.append(svgEl('path', { d, 'vector-effect': 'non-scaling-stroke' })); t.append(svg);
+            if (solid) svg.append(svgEl('path', { d: solid, 'vector-effect': 'non-scaling-stroke' }));
+            if (dashed) svg.append(svgEl('path', { d: dashed, class: 'tile-spark-est', 'vector-effect': 'non-scaling-stroke' }));
+            t.append(svg);
         } else t.append(el('span', 'tile-spark'));
         t.append(el('span', 'tile-sub', sub));
         t.setAttribute('aria-label', `${label}: ${percent === null ? '—' : `${Math.round(percent)} %`}, ${sub}`);
@@ -9474,7 +9821,6 @@
     /* Shown at once as Settings opens, at its final size: the tiles and a chip still being read. */
     let handFactsRead = false;
     function settingsHandLoading() {
-        if (DEVICE) return;
         $('settings-hand').hidden = false;
         const tiles = $('settings-tiles');
         if (!tiles.children.length) { tiles.replaceChildren(...handTilesLoading()); tiles.hidden = false; KIT.loading(tiles); }
@@ -9482,7 +9828,6 @@
         if (!facts.children.length) { handFactsRead = false; facts.replaceChildren(KIT.Bone({ cls: 'hand-chip' })); facts.hidden = false; KIT.loading(facts); }
     }
     async function paintSettingsHand(r = lastServer) {
-        if (DEVICE) return;
         lastServer = r;
         $('settings-hand').hidden = false;
         const h = await handHistory('server');
@@ -9519,7 +9864,7 @@
         KIT.loading($('settings-facts'), false);
     }
     let handBoxes = null;
-    $('hand-check').addEventListener('click', () => { const sheet = $('settings'); sheet.showTab?.('automatic'); openChapter('s-updates'); $('updates-check').click(); $('settings-updates-top').scrollIntoView({ block: 'start' }); });
+    $('hand-check').addEventListener('click', () => { openChapter('s-updates'); $('updates-check').click(); $('settings-updates-top').scrollIntoView({ block: 'start' }); });
     $('hand-activity').addEventListener('click', () => { openChapter('s-events')?.scrollIntoView({ block: 'start' }); });
     $('hand-restart').addEventListener('click', () => { openChapter('s-advanced'); $('server-restarts').scrollIntoView({ block: 'center' }); });
     /* THE STATE OF EACH FOLDED CHAPTER OF SETTINGS, read from what its own painting left (and three small looks:
@@ -9527,7 +9872,6 @@
     const optionText = (id) => { const s = $(id); return s?.selectedOptions?.[0]?.textContent?.replace(/\s*\(.*\)$/, '') ?? ''; };
     const levelsWord = (id) => [...($(id)?.children ?? [])].find((b) => b.getAttribute('aria-pressed') === 'true')?.textContent ?? '';
     async function paintSettingsStates() {
-        if (DEVICE) return;
         const join = (...parts) => parts.filter(Boolean).join(' · ');
         chapterNow('s-screen', join(levelsWord('theme'), document.querySelector('#settings-text .text-now')?.textContent));
         const alerts = $('alerts-state').textContent.trim();
@@ -9544,7 +9888,8 @@
         const members = accountRows.filter((r) => r.dataset.role === 'member').length;
         const admins = accountRows.length - members;
         chapterNow('s-operators', accountRows.length ? `${uiSaid(admins === 1 ? 'set-admin-1' : 'set-admins', admins === 1 ? '1 administrator' : '{n} administrators', { n: admins })}${members ? ` · ${uiSaid(members === 1 ? 'set-member-1' : 'set-members', members === 1 ? '1 member' : '{n} members', { n: members })}` : ''}` : '');
-        chapterNow('s-backup', uiSaid('set-backup-now', 'Export · import'));
+        /* Backups set up: the place elsewhere, its last pass, in one line (the worse of the two said when not OK). */
+        bkFolded();
         const shelf = $('shelf-state').textContent.split(' · ')[0];
         const keys = $('git-hosts').children.length;
         chapterNow('s-advanced', join(shelf, uiSaid(keys === 1 ? 'set-git-key' : 'set-git-keys', keys === 1 ? '1 git key' : '{n} git keys', { n: keys }), uiSaid('set-restart', 'restart')));
@@ -9594,15 +9939,15 @@
         /* With no shortcut, one line: how to add one (this is the only place to remove them). */
         $('settings-shortcuts-hint').textContent = saved.length ? 'Added under the terminal, with "+ Shortcut".' : 'No shortcut yet · add one under the terminal, with "+ Shortcut".';
         $('settings-people').textContent = (platform.operators ?? []).length
-            ? `Administrators: ${platform.operators.join(', ')}`
+            ? uiSaid('set-admins-list', 'Administrators: {list}', { list: platform.operators.join(', ') })
             : 'Development mode: anyone on this machine is the operator';
-        $('settings-address').textContent = `Address: ${platform.address ?? 'not declared'}`;
+        $('settings-address').textContent = uiSaid('set-address', 'Address: {a}', { a: platform.address ?? uiSaid('set-address-none', 'not declared') });
         $('settings-about').textContent = `Clavarium ${platform.version ?? ''}`;
         void paintInstance(); void paintCompanionGeneral();
         if ($('settings-wifi-top').open) void paintWifi();
         if ($('settings-mesh-top').open) void paintScreen();
         if ($('settings-usage-top').open) void paintUsage();
-        await Promise.all([paintHosts(), paintShelf(), paintServer(), paintUpdates(), paintMachines()]);
+        await Promise.all([paintHosts(), paintShelf(), paintServer(), paintUpdates(), paintMachines(), paintBackups()]);
         await paintSettingsStates();
     }
 
@@ -9664,7 +10009,10 @@
         for (const what of ['model-row', 'secret-row', 'try']) dq(slot, what).hidden = none;
         if (none) { dq(slot, 'newkey').hidden = true; dq(slot, 'heard').hidden = true; }
         if (none) dq(slot, 'dot').dataset.off = ''; else delete dq(slot, 'dot').dataset.off;
+        dictDot(slot);
     };
+    /* Its point (a StatusDot): none chosen, off (a ring); the main one down, attention; else ready. */
+    const dictDot = (slot) => { const d = dq(slot, 'dot'); d.dataset.state = 'off' in d.dataset ? 'sleep' : 'down' in d.dataset ? 'warn' : 'ok'; };
     async function paintDictation() {
         const [about, secrets] = await Promise.all([getJson('/dictation', null), getJson('/secrets', [])]);
         if (!about) { $('settings-dictation').textContent = 'Not set from here'; $('dictation-form').hidden = true; return; }
@@ -9681,6 +10029,7 @@
         if (about.secretMissing) dictationSay(`The secret "${about.secret}" is gone: choose another key.`);
         else if (backup?.secretMissing) dictationSay(`Backup: the secret "${backup.secret}" is gone: choose another key.`);
         if (about.down) dq('main', 'dot').dataset.down = ''; else delete dq('main', 'dot').dataset.down;
+        dictDot('main');
         dictationProviders = about.providers;
         const names = secrets.map((s2) => s2.name);
         for (const slot of ['main', 'backup']) {
@@ -9824,11 +10173,10 @@
         select.value = [...select.options].some((o) => o.value === value) ? value : first[0][0];
     }
     async function paintCompanionGeneral() {
-        if (DEVICE) return;
         const view = await readCompanions();
         if (!view) return;
         fillCompanions($('companion-general'), [['', 'None']], view.general, null);
-        $('companion-general-hint').textContent = companionWarn(view, view.general) || 'Signs the tools in with its browser';
+        $('companion-general-hint').textContent = companionWarn(view, view.general) || uiSaid('set-companion-general-hint', 'Signs the tools in with its browser');
         $('companion-clicks').checked = view.clicks === true;
     }
     $('companion-clicks').addEventListener('change', async () => {
@@ -9842,15 +10190,15 @@
         await paintCompanionGeneral();
     });
     async function paintCompanionHere() {
-        $('companion-here-row').hidden = DEVICE;
-        if (DEVICE || !current) return;
+        $('companion-here-row').hidden = false;
+        if (!current) return;
         const name = current;
         const view = await readCompanions();
         if (!view || name !== current) return;
         const general = view.general && view.general !== name ? conversations.find((c) => c.name === view.general) : null;
         const own = view.per?.[name] ?? '';
         fillCompanions($('companion-here'), [['', general ? `As in Settings: ${shownName(general)}` : 'As in Settings: none'], [COMPANION_NONE, 'None']], own, name);
-        $('companion-here-hint').textContent = companionWarn(view, own || (general ? view.general : '')) || 'Signs its tool in with its browser';
+        $('companion-here-hint').textContent = companionWarn(view, own || (general ? view.general : '')) || uiSaid('set-companion-here-hint', 'Signs its tool in with its browser');
     }
     $('companion-here').addEventListener('change', async () => {
         const v = $('companion-here').value;
@@ -9941,6 +10289,48 @@
         };
         box.textContent = lines[w.mode] ?? '';
     }
+    /* WHAT'S NEW (18-12, the owner chose it: a point on the version, never a window). web/whats-new.json, newest first, comes
+       with each release: what this device has not seen yet is marked on Settings and on its Updates chapter, for whoever
+       may read the updates (the owner); opened, it is seen. A first visit marks nothing: nothing to catch up on. */
+    const NEWS_SEEN = 'clavarium-news-seen';
+    let newsNewest = '';
+    function newsDots(on) {
+        for (const at of [$('nav-settings'), $('settings-updates-top')?.querySelector('summary')]) {
+            if (!at) continue;
+            at.querySelector(':scope > .news-mark')?.remove();
+            /* The kit's point (its colour the accent's: warn), named "New". */
+            if (on) at.append(KIT.StatusDot({ state: 'warn', label: uiSaid('set-wn-new', 'New'), cls: 'news-mark' }));
+        }
+    }
+    async function lookNews() {
+        const all = await fetch('/whats-new.json').then((r) => (r.ok ? r.json() : [])).catch(() => []);
+        if (!Array.isArray(all) || !all.length || typeof all[0]?.version !== 'string') return;
+        newsNewest = all[0].version;
+        let seen = null; try { seen = localStorage.getItem(NEWS_SEEN); } catch { /* private window: nothing marked */ }
+        if (seen === null) { try { localStorage.setItem(NEWS_SEEN, newsNewest); } catch { /* the same */ } }
+        const at = all.findIndex((e) => e.version === seen);
+        const fresh = seen === null ? [] : at < 0 ? all.slice(0, 1) : all.slice(0, at);
+        const fr = /^fr\b/i.test(navigator.language ?? '');
+        const list = $('updates-whatsnew-list'); list.replaceChildren();
+        for (const e of fresh.length ? fresh.slice(0, 5) : all.slice(0, 1)) {
+            const lines = (fr ? e.fr : e.en) ?? [];
+            if (!lines.length) continue;
+            const head = document.createElement('small'); head.textContent = e.version; list.append(head);
+            const ul = document.createElement('ul');
+            for (const line of lines) { const li = document.createElement('li'); li.textContent = String(line); ul.append(li); }
+            list.append(ul);
+        }
+        $('updates-whatsnew').hidden = !list.children.length;
+        if (!fresh.length) return;
+        /* Only for whoever may read the updates. */
+        if (await fetch(`${API}/updates`).then((r) => r.ok).catch(() => false)) newsDots(true);
+    }
+    $('settings-updates-top')?.addEventListener('toggle', () => {
+        if (!$('settings-updates-top').open || !newsNewest) return;
+        try { localStorage.setItem(NEWS_SEEN, newsNewest); } catch { /* private window */ }
+        newsDots(false);
+    });
+    setTimeout(() => { void lookNews(); }, 3000);
     async function paintUpdates() {
         clearTimeout(updatesTimer);
         const u = await fetch(`${API}/updates`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
@@ -10061,6 +10451,523 @@
         const u = lastUpdates;
         if (!failed && u && !u.checkError) { $('updates-news').textContent = u.available ? `${u.available} is out.` : `Nothing newer to install: you have ${u.version}.`; $('updates-news').hidden = false; $('updates-news').dataset.tone = u.available ? 'warn' : 'ok'; }
     });
+    /* ---------- Backups (#609, server/backups.mjs): on this server every hour, off-site every day; set up in three steps ---------- */
+    let lastBackups = null; let backupsTimer = null; let bkKind = 's3'; let bkKey = ''; let bkAfterKey = null; let bkMode = 'setup'; let bkChosen = null; let bkLost = 0;
+    const bkBytes = (n) => (typeof n !== 'number' || !Number.isFinite(n) ? '' : n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : n >= 1e6 ? `${Math.round(n / 1e6)} MB` : `${Math.max(1, Math.round(n / 1e3))} KB`);
+    /* A backup's moment, the same everywhere in this chapter: "Today 01:30", "Yesterday 01:30", "Tue 15 Dec 01:30". */
+    function bkWhen(t) {
+        const d = new Date(t); if (!Number.isFinite(d.getTime())) return '';
+        const lang = (() => { try { return chatWords?.lang ?? undefined; } catch { return undefined; } })();
+        const hm = d.toLocaleTimeString(lang, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+        const day = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+        const gap = Math.round((day(new Date()) - day(d)) / 86_400_000);
+        if (gap === 0) return uiSaid('set-bk-today', 'Today {t}', { t: hm });
+        if (gap === 1) return uiSaid('set-bk-yesterday', 'Yesterday {t}', { t: hm });
+        return `${d.toLocaleDateString(lang, { weekday: 'short', day: 'numeric', month: 'short' })} ${hm}`;
+    }
+    /* What went wrong, said where it was done: under the recovery key or the Test button while setting up, else at the end. */
+    const backupsError = (text) => {
+        const err = $('backups-error');
+        const anchor = $('backups-setup').hidden ? null
+            : !$('bk-step-where').hidden ? (bkMode === 'restore' ? $('bk-recovery-row') : $('bk-test-said'))
+            : !$('bk-step-pick').hidden ? $('bk-step-pick').querySelector('.bk-acts')
+            : !$('bk-step-confirm').hidden ? $('bk-step-confirm').querySelector('.bk-acts') : null;
+        if (anchor) anchor.after(err); else $('backups').append(err);
+        err.textContent = text ?? ''; err.hidden = !text;
+    };
+    /* One screen of the chapter at a time: its rows, or a step of setting up or restoring -- brought into sight under the page's bar. */
+    function bkShow(step) {
+        for (const [id, s] of [['bk-step-where', 'where'], ['bk-step-pick', 'pick'], ['bk-step-confirm', 'confirm'], ['bk-step-run', 'run'], ['bk-step-key', 'key']]) $(id).hidden = s !== step;
+        const rowsShown = step === 'rows';
+        if (step !== 'where') bkScanStop();
+        $('backups-setup').hidden = rowsShown;
+        $('backups-rows').hidden = !rowsShown || !lastBackups?.configured;
+        /* The chapter's own title kept in sight with the step. */
+        if (!rowsShown) { for (const id of ['backups-start', 'backups-restore-start', 'backups-now', 'backups-now-said']) $(id).hidden = true; $('backups-banner').hidden = true; ($('backups').closest('details.chapter') ?? $('backups')).scrollIntoView({ block: 'start' }); }
+    }
+    /* One tier in one line: under way, failed and why, or when and how much. */
+    /* A pass waiting for memory: what frees it, and that it tries again by itself (every 15 min, deploy/backups.mjs). */
+    const bkMemDo = () => uiSaid('set-bk-wait-mem-do', 'Put a conversation to sleep, or wait: next try in 15 min');
+    function bkTierWords(t) {
+        if (!t || (!t.lastAt && !t.running)) return uiSaid('set-bk-never', 'Not yet');
+        if (t.running) return t.running.waiting === 'memory' ? (t.running.needMiB ? uiSaid('set-bk-wait-mem-gb', 'Waiting for memory (needs {need} GB free, {free} free now) · try {n} of {of}', { need: (t.running.needMiB / 1024).toFixed(1), free: ((t.running.freeMiB ?? 0) / 1024).toFixed(1), n: t.running.tryNo ?? 1, of: t.running.tries ?? 4 }) : uiSaid('set-bk-wait-mem', 'Waiting for free memory')) : uiSaid('set-bk-running', 'Under way · {p} %', { p: t.running.percent ?? 0 });
+        if (t.ok === false) return uiSaid('set-bk-failed', 'Failed: {why}', { why: t.why ?? '' });
+        return [bkWhen(t.lastOkAt), bkBytes(t.bytes)].filter(Boolean).join(' · ');
+    }
+    /* The folded chapter says the same as its status line, in its colour: what is now (an alert, a restore under way
+       or not done, the first copy to come), "OK" and the last copy off-site only when all is well. */
+    function bkFolded() {
+        const about = document.querySelector('details.chapter[data-chapter="s-backup"] > summary .chapter-about');
+        const bk = lastBackups; const tone = $('backups-line').dataset.tone ?? '';
+        if (!bk?.configured && bk?.programs?.ok !== false && $('bk-step-run').hidden) { chapterNow('s-backup', uiSaid('set-backup-now', 'Export · import')); if (about) delete about.dataset.tone; return; }
+        chapterNow('s-backup', tone === 'ok' && $('bk-step-run').hidden ? [uiSaid('set-bk-all-ok', 'OK'), bkTierWords(bk.remote)].join(' · ') : $('backups-state').textContent);
+        if (about) { if (tone && tone !== 'ok') about.dataset.tone = tone; else delete about.dataset.tone; }
+    }
+    /* Back up now, asked from here (the moment it was asked): under way until both copies are newer, or one fails. */
+    let bkNowAsked = null; let bkNowEnd = ''; const bkKeepWhy = {};
+    function bkNowSaid() {
+        const b = lastBackups; const said = $('backups-now-said'); const button = $('backups-now');
+        const running = Boolean(b?.local?.running || b?.remote?.running);
+        if (bkNowAsked && b) {
+            const after = (tier) => b[tier]?.lastAt && b[tier].lastAt !== bkNowAsked[tier] && !b[tier].running;
+            if (after('local') && after('remote')) { bkNowEnd = b.local.ok === false || b.remote.ok === false ? 'failed' : b.remote.lastAt; bkNowAsked = null; }
+        }
+        button.disabled = Boolean(bkNowAsked) || running;
+        said.hidden = button.hidden || !(bkNowAsked || running || bkNowEnd);
+        delete said.dataset.tone;
+        if (bkNowAsked || running) said.textContent = uiSaid('set-bk-backing-up', 'Backing up...');
+        else if (bkNowEnd === 'failed') { said.textContent = `✗ ${uiSaid('set-bk-now-failed', 'Not backed up: see below')}`; said.dataset.tone = 'bad'; }
+        else if (bkNowEnd) { said.textContent = `✓ ${uiSaid('set-bk-now-done', 'Backed up {t}', { t: bkWhen(bkNowEnd).replace(/^.* /, '') })}`; said.dataset.tone = 'ok'; }
+    }
+    /* What to do about an alert, in one line: the banner says it under the title. */
+    const bkDo = (kind, body = '') => ({
+        fail: /disk|space|room/i.test(body) ? uiSaid('set-bk-do-space', 'Free space (Resources), then Back up now.') : uiSaid('set-bk-do-fail', 'Read the reason below, then Back up now.'),
+        space: uiSaid('set-bk-do-space-low', 'Free space (Resources) before backups stop.'),
+        late: uiSaid('set-bk-do-late', 'Check this server stays on, then Back up now.'),
+        gone: uiSaid('set-bk-do-gone', 'Check who can reach the storage, then Back up now.'),
+        prune: uiSaid('set-bk-do-prune', 'Nothing to do: the old backups are kept.'),
+        programs: uiSaid('set-bk-do-programs', 'Check this server reaches the internet, then try again.'),
+        check: uiSaid('set-bk-do-check', 'Check now; if it fails again, change storage.'),
+        trial: uiSaid('set-bk-do-check', 'Check now; if it fails again, change storage.'),
+    }[kind] ?? '');
+    /* A row of the chapter: its name and a line under it, its value, and what may be done. */
+    function bkRow(name, value, { hint = '', tone = '', control = null } = {}) {
+        const row = el('div', 'set-row');
+        const what = el('div', 'set-what'); what.append(el('span', '', name));
+        const v = el('small', '', value); if (tone) v.dataset.tone = tone; what.append(v);
+        if (hint) what.append(el('small', 'hint', hint));
+        row.append(what);
+        if (control) { const c = el('div', 'set-control'); c.append(...[control].flat()); row.append(c); }
+        return row;
+    }
+    /* A line inside a row: a name, why, and its one action -- the actions aligned in their own column. */
+    function bkLine(name, why, action) {
+        const line = el('div', 'bk-home');
+        const what = el('span', 'bk-line-what'); what.append(el('span', '', name)); if (why) what.append(el('small', 'hint', why));
+        line.append(what); if (action) line.append(action);
+        return line;
+    }
+    const bkButton = (text, onClick, cls = '') => { const b = el('button', cls, text); b.type = 'button'; b.addEventListener('click', onClick); return b; };
+    async function bkChange(body) {
+        backupsError();
+        try { lastBackups = await post(`${API}/backup/change`, body); } catch (error) { backupsError(error.message); }
+        await paintBackups();
+    }
+    async function paintBackups() {
+        clearTimeout(backupsTimer);
+        const r = await fetch(`${API}/backup`).catch(() => null);
+        /* Not on a server installed with install.sh, or not an administrator: nothing shown. */
+        if (!r?.ok) { $('backups').hidden = true; return; }
+        const b = await r.json().catch(() => null);
+        if (!b) return;
+        lastBackups = b; $('backups').hidden = false; bkLost = 0;
+        if (['asked', 'running'].includes(b.restore?.state) || !$('bk-step-run').hidden) { bkRunning(b.restore); return; }
+        const setting = !$('backups-setup').hidden;
+        $('backups-start').hidden = b.configured || setting;
+        $('backups-restore-start').hidden = b.configured || setting;
+        $('backups-now').hidden = !b.configured || setting;
+        /* The dot and the line never say other than the rows: an alert is red and said in a banner with what to do;
+           "OK" only once both copies have been made. */
+        /* The worst first: a fault before a warning (the disk getting full). */
+        /* restic or rclone missing (an update could not fetch them): nothing works without them, set up or not -- first. */
+        /* Said plainly; which program and the error under Details. */
+        const missing = b.programs?.ok === false ? { kind: 'programs', title: uiSaid('set-bk-programs', 'Backup programs not installed'),
+            body: /download/.test(b.programs.why ?? '') ? uiSaid('set-bk-programs-down', 'A program backups need could not be downloaded.') : uiSaid('set-bk-programs-bad', 'A program backups need could not be installed.'), why: b.programs.why ?? '' } : null;
+        const alerts = [...(missing ? [missing] : []), ...(b.configured ? (b.alerts ?? []) : [])];
+        const alert = alerts.find((a) => a.kind !== 'space') ?? alerts[0] ?? null;
+        const alertTone = alert ? (alert.kind === 'space' ? 'warn' : 'bad') : '';
+        $('backups-line').dataset.tone = !b.configured && !missing ? '' : alert ? alertTone : { ok: 'ok', running: 'warn', waiting: 'warn' }[b.summary] ?? 'warn';
+        $('backups-state').textContent = missing ? uiSaid('set-bk-not-ready', 'Not ready') : !b.configured ? uiSaid('set-bk-off', 'Not set up')
+            : alert ? alert.title
+            : b.summary === 'running' ? ([b.local, b.remote].some((t) => t?.running?.waiting === 'memory') ? uiSaid('set-bk-wait-mem', 'Waiting for free memory') : uiSaid('set-bk-under-way', 'Under way'))
+            : b.summary === 'waiting' ? uiSaid('set-bk-waiting', 'First backup to come')
+            : uiSaid('set-bk-all-ok', 'OK');
+        $('backups-banner').hidden = !alert || setting;
+        if (alert) {
+            $('backups-banner').classList.toggle('bad', alertTone === 'bad');
+            $('backups-banner-title').textContent = alert.title; $('backups-banner-body').textContent = (alert.body ?? '').replace(/^./, (c) => c.toUpperCase()); $('backups-banner-body').hidden = !alert.body;
+            $('backups-banner-do').textContent = bkDo(alert.kind, alert.body ?? '');
+        }
+        $('backups-banner-retry').hidden = alert?.kind !== 'programs';
+        $('backups-banner-why').hidden = !alert?.why; $('backups-banner-why-text').textContent = alert?.why ?? '';
+        bkFolded();
+        const rows = $('backups-rows'); rows.hidden = !b.configured || setting;
+        if (!b.configured) { rows.replaceChildren(); return; }
+        const every = el('select'); every.setAttribute('aria-label', uiSaid('set-bk-elsewhere', 'Off-site'));
+        for (const [v, t] of [['day', uiSaid('set-bk-daily', 'Every day')], ['6h', uiSaid('set-bk-6h', 'Every 6 hours')]]) { const o = el('option', '', t); o.value = v; every.append(o); }
+        every.value = b.every; every.addEventListener('change', () => { void bkChange({ every: every.value }); });
+        const secrets = el('button'); secrets.type = 'button'; secrets.setAttribute('aria-label', uiSaid('set-bk-secrets', 'Include secrets'));
+        KIT.Switch({ element: secrets, on: b.secrets, label: uiSaid('set-bk-secrets', 'Include secrets') });
+        secrets.addEventListener('change', () => { void bkChange({ secrets: secrets.checked }); });
+        const whole = el('button'); whole.type = 'button';
+        KIT.Switch({ element: whole, on: b.homesWhole, inline: true, label: uiSaid('set-bk-caches', 'Caches too') });
+        whole.addEventListener('change', () => { void bkChange({ homesWhole: whole.checked }); });
+        const list = [
+            bkRow(uiSaid('set-bk-here', 'On this server'), bkTierWords(b.local), { hint: b.local?.running?.waiting === 'memory' ? bkMemDo() : uiSaid('set-bk-here-hint', 'Every hour · not if the server is lost'), tone: b.local?.ok === false ? 'bad' : '' }),
+            bkRow(uiSaid('set-bk-elsewhere', 'Off-site'), bkTierWords(b.remote), { hint: b.remote?.running?.waiting === 'memory' ? bkMemDo() : '', tone: b.remote?.ok === false ? 'bad' : '', control: every }),
+            bkRow(uiSaid('set-bk-place', 'Storage'), b.where ?? '', { hint: b.kind === 'ftp' ? uiSaid('set-bk-ftp-plain', 'Less safe: password readable, folder erasable') : uiSaid('set-bk-encrypted', 'Encrypted here: the host sees nothing'), tone: b.kind === 'ftp' ? 'warn' : '', control: bkButton(uiSaid('set-bk-change', 'Change'), () => { openBackupSetup(b.kind === 'ftps' || b.kind === 'ftp' ? 'ftp' : (b.kind ?? 's3')); if (b.kind === 'ftp') { $('bk-ftp-tls').set?.(false); bkFtpSaid(); } }) }),
+            /* Protection (the design's row): could the copies off-site be erased by whoever takes this server? */
+            /* Its state as the provider said it (asked at set up and each check); what to do when not protected. */
+            b.protection === 'on' ? bkRow(uiSaid('set-bk-protect', 'Protection'), uiSaid('set-bk-protect-on', 'Protected: the provider keeps old versions'), { tone: 'ok' })
+                : b.protection === 'off' ? bkRow(uiSaid('set-bk-protect', 'Protection'), uiSaid('set-bk-protect-off', 'Not protected: erasable if this server is hacked'),
+                    { tone: 'warn', hint: b.kind === 's3' ? uiSaid('set-bk-protect-do', 'Turn on versions at the provider.') : uiSaid('set-bk-protect-s3', 'An S3 storage with versions would protect them.') })
+                : bkRow(uiSaid('set-bk-protect', 'Protection'), uiSaid('set-bk-protect-unknown', 'Unknown: check versions at the provider'), { tone: 'warn' }),
+            bkRow(uiSaid('set-bk-secrets', 'Include secrets'), b.secrets ? uiSaid('set-bk-in', 'Included') : uiSaid('set-bk-out', 'Not included'), { control: secrets }),
+        ];
+        /* Each conversation's settings (its tools' settings and sign-ins, mirrored into its kept work folder): their size, never cut. */
+        if (b.homes.length) {
+            const row = bkRow(uiSaid('set-bk-homes', 'Conversations\' settings'), uiSaid('set-bk-homes-hint', 'Each tool\'s settings and sign-ins'), { control: whole });
+            const box = el('div', 'bk-homes');
+            for (const h of b.homes) box.append(bkLine(h.title || h.name, h.bytes === null ? uiSaid('set-bk-not-yet', 'not yet') : bkBytes(h.bytes), null));
+            row.querySelector('.set-what').append(box); list.push(row);
+        }
+        /* Not in a backup: its work on its machine's own disk -- kept here in one click. */
+        if (b.notSaved.length) {
+            const row = bkRow(uiSaid('set-bk-not-saved', 'Not backed up'), (b.notSaved.length === 1 ? uiSaid('set-bk-not-saved-1', '1 conversation: work on its machine') : uiSaid('set-bk-not-saved-n', '{n} conversations: work on their machine', { n: b.notSaved.length })), { tone: 'warn' });
+            const box = el('div', 'bk-homes');
+            for (const c of b.notSaved) {
+                const keep = bkButton(uiSaid('set-bk-keep-here', 'Keep it here'), async () => {
+                    keep.disabled = true; backupsError();
+                    try { await post(`${API}/conversations/${encodeURIComponent(c.name)}/work`, { to: 'kept' }); delete bkKeepWhy[c.name]; keep.textContent = uiSaid('set-bk-moving', 'Moving...'); } catch (error) { bkKeepWhy[c.name] = error.message; keep.disabled = false; void paintBackups(); }
+                });
+                const line = bkLine(c.title || c.name, '', keep);
+                /* Not moved: why, on its line -- refused at once, or failed on the way. */
+                const why = bkKeepWhy[c.name] ?? c.moved ?? '';
+                /* A short line in plain words; the full text (its paths) folded under Details. */
+                if (why) {
+                    const plain = /symbolic links/i.test(why) ? uiSaid('set-bk-keep-links', 'Not moved: some links in this project point outside it. It stays on its machine.')
+                        : /\bMB\b/.test(why) ? uiSaid('set-bk-keep-room', 'Not moved: not enough room here. It stays on its machine.')
+                        : uiSaid('set-bk-keep-failed', 'Not moved: it stays on its machine. See Details.');
+                    const said = el('small', '', plain); said.dataset.tone = 'bad';
+                    const more = el('details', 'bk-why'); more.append(el('summary', '', uiSaid('set-bk-details', 'Details')), el('small', '', why));
+                    line.querySelector('.bk-line-what').append(said, more);
+                }
+                box.append(line);
+            }
+            row.querySelector('.set-what').append(box); list.push(row);
+        }
+        /* After a restore (3.16): the machines built again one by one, their homes put back. Each one left: why, and its one action. */
+        const rb = b.rebuild;
+        if (rb && rb.total) {
+            const running = !rb.endedAt;
+            const count = (s) => rb.items.filter((x) => x.state === s).length;
+            const [ready, toReconnect, failed] = [count('ready'), count('reconnect'), count('failed')];
+            /* One built again (its Build again): its name alone, no count that would not move. */
+            const value = running ? (rb.done >= rb.total ? uiSaid('set-bk-rb-one', 'Building: {name}', { name: rb.current ?? '' }) : uiSaid('set-bk-rb-running', 'Building {done} / {total}: {name}', { done: Math.min(rb.done + 1, rb.total), total: rb.total, name: rb.current ?? '' }))
+                : [ready ? uiSaid('set-bk-rb-ready', '{n} ready', { n: ready }) : '', toReconnect ? uiSaid('set-bk-rb-reconnect', '{n} to reconnect', { n: toReconnect }) : '', failed ? uiSaid('set-bk-rb-failed', '{n} not built', { n: failed }) : ''].filter(Boolean).join(' · ');
+            const row = bkRow(uiSaid('set-bk-rb', 'Machines'), value, { hint: running ? uiSaid('set-bk-rb-hint', 'One at a time, then each home put back') : '', tone: (toReconnect || failed) && !running ? 'warn' : '' });
+            /* Every machine counted is a line: the ready ones too, so the count and the lines agree. */
+            if (rb.items.some((i) => i.state !== 'waiting')) {
+                const box = el('div', 'bk-homes');
+                for (const x of rb.items.filter((i) => i.state === 'ready')) box.append(bkLine(x.title || x.name, uiSaid('set-bk-rb-ok', 'Ready'), null));
+                for (const x of rb.items.filter((i) => ['building', 'home'].includes(i.state))) box.append(bkLine(x.title || x.name, uiSaid('set-bk-rb-building', 'Building...'), null));
+                for (const x of rb.items.filter((i) => i.state === 'reconnect')) box.append(bkLine(x.title || x.name, uiSaid('set-bk-rb-sign-in', 'Open it and sign in to its tool again'), bkButton(uiSaid('set-bk-rb-open', 'Open'), () => { closeSettingsForChat(x.name); })));
+                for (const x of rb.items.filter((i) => i.state === 'failed')) {
+                    const again = bkButton(uiSaid('set-bk-rb-again', 'Build again'), async () => {
+                        again.disabled = true; again.textContent = uiSaid('set-bk-rb-building', 'Building...'); backupsError();
+                        try { await post(`${API}/backup/rebuild`, { name: x.name }); } catch (error) { backupsError(error.message); }
+                        await paintBackups();
+                    });
+                    again.disabled = running;
+                    /* The cause in plain words and the next step; the host's own words folded under Details. */
+                    const why = x.why ?? '';
+                    const plain = /memory/i.test(why) ? uiSaid('set-bk-rb-memory', 'Not enough memory: put a conversation to sleep, then build again')
+                        : /disk is full|no space/i.test(why) ? uiSaid('set-bk-rb-disk', 'Not built: this server\'s disk is full. Free space (Resources), then Build again.')
+                        : uiSaid('set-bk-rb-other', 'Not built: its machine did not start. Build again; if it fails, see Details.');
+                    const line = bkLine(x.title || x.name, plain, again);
+                    if (why && !/memory/i.test(why)) {
+                        const more = el('details', 'bk-why'); more.append(el('summary', '', uiSaid('set-bk-details', 'Details')), el('small', '', why));
+                        line.querySelector('.bk-line-what').append(more);
+                    }
+                    box.append(line);
+                }
+                row.querySelector('.set-what').append(box);
+            }
+            list.push(row);
+        }
+        /* Read back (3.11): checked each week, a test restore each month. */
+        const v = b.verify ?? {};
+        const vBad = v.checkOk === false || v.trialOk === false;
+        const vWords = [v.checking ? uiSaid('set-bk-checking', 'Checking...') : v.checkedAt ? (v.checkOk ? uiSaid('set-bk-checked', 'Checked {when}', { when: bkWhen(v.checkedAt) }) : uiSaid('set-bk-check-failed', 'Check failed: {why}', { why: v.checkWhy ?? '' })) : '',
+            v.trying ? uiSaid('set-bk-trying', 'Test restore...') : v.triedAt ? (v.trialOk ? uiSaid('set-bk-tried', 'Test restore {when}', { when: bkWhen(v.triedAt) }) : uiSaid('set-bk-trial-failed', 'Test restore failed: {why}', { why: v.trialWhy ?? '' })) : ''].filter(Boolean).join(' · ');
+        const checkNow = bkButton(uiSaid('set-bk-check-now', 'Check now'), async () => {
+            checkNow.disabled = true; backupsError();
+            try { await post(`${API}/backup/now`, { tier: 'check' }); } catch (error) { backupsError(error.message); }
+            backupsTimer = setTimeout(() => { void paintBackups(); }, 3000);
+        });
+        checkNow.disabled = Boolean(v.checking || v.trying);
+        list.push(bkRow(uiSaid('set-bk-verified', 'Last check'), vWords || uiSaid('set-bk-never', 'Not yet'), { hint: uiSaid('set-bk-verified-hint', 'Checked weekly, a test restore monthly'), tone: vBad ? 'bad' : '', control: checkNow }));
+        /* A new recovery key: asked once more in place; the old one then opens nothing. */
+        const rekey = bkButton(uiSaid('set-bk-new-key', 'New key...'), () => KIT.InlineConfirm(rekey, { question: uiSaid('set-bk-new-key-sure', 'The old key will open nothing.'), yes: uiSaid('set-bk-new-key-yes', 'Make a new key'), danger: false,
+            onYes: async () => { backupsError(); try { const out = await post(`${API}/backup/rekey`); showRecovery(out, null); } catch (error) { backupsError(error.message); await paintBackups(); } },
+            onCancel: () => { void paintBackups(); } }));
+        list.push(bkRow(uiSaid('set-bk-recovery', 'Recovery key'), b.recoveryAt ? uiSaid('set-bk-made', 'Made {when}', { when: bkWhen(b.recoveryAt) }) : '', { control: rekey }));
+        /* The whole server put back as a backup holds it; the last one undone is said. */
+        const undone = b.restore?.state === 'rolled-back' || b.restore?.state === 'failed';
+        list.push(bkRow(uiSaid('set-bk-restore-row', 'Restore'), undone ? uiSaid('set-bk-restore-undone', 'Last restore not done: nothing changed') : b.restore?.state === 'done' ? uiSaid('set-bk-restore-done', 'Restored {when}', { when: bkWhen(b.restore.endedAt) }) : uiSaid('set-bk-restore-hint', 'The whole server, as a backup holds it'),
+            { tone: undone ? 'bad' : '', control: bkButton(uiSaid('set-bk-restore-choose', 'Choose a backup...'), () => { void bkChooseHere(); }) }));
+        rows.replaceChildren(...list);
+        /* Under way, or the first copies still to come: looked at again while Settings is open. */
+        bkNowSaid();
+        if ((bkNowAsked || b.local?.running || b.remote?.running || !b.remote?.lastAt || v.checking || v.trying || (b.rebuild && !b.rebuild.endedAt)) && !$('settings').hidden) backupsTimer = setTimeout(() => { void paintBackups(); }, 3000);
+    }
+    /* A conversation to reconnect: Settings left for it (its tool's sign-in is in its terminal). */
+    const closeSettingsForChat = (name) => { if (!toConversation(name)) backupsError(uiSaid('set-bk-rb-gone', 'This conversation is not here any more.')); };
+    /* SET UP: where (S3 first, or SFTP with this server's own key), how often, secrets in or not. */
+    function bkKindSet(kind) {
+        bkKind = kind; segOf($('bk-kind')).set(kind);
+        $('bk-s3').hidden = kind !== 's3'; $('bk-sftp').hidden = kind !== 'sftp'; $('bk-webdav').hidden = kind !== 'webdav'; $('bk-ftp').hidden = kind !== 'ftp'; $('bk-login').hidden = kind !== 'webdav' && kind !== 'ftp';
+        $('bk-kind-hint').textContent = { s3: uiSaid('set-bk-s3-hint', 'A bucket at a provider. Recommended.'), sftp: uiSaid('set-bk-sftp-hint', 'A folder on a NAS or a server, over SSH.'), webdav: uiSaid('set-bk-dav-hint', 'A Nextcloud or another WebDAV folder.'), ftp: uiSaid('set-bk-ftp-hint', 'A folder on an FTP server.') }[kind];
+        bkFtpSaid(); bkTestSaid('');
+        if (kind === 'sftp' && !$('bk-pubkey').textContent) void fetch(`${API}/backup/ssh-key`).then((r) => (r.ok ? r.json() : null)).then((k) => { $('bk-pubkey').textContent = k?.publicKey ?? ''; }).catch(() => {});
+    }
+    /* Plain FTP: allowed, its risk said where it is chosen (the data stays encrypted, the password does not). TLS is on until turned off. */
+    const bkFtpSaid = () => { $('bk-ftp-plain').hidden = $('bk-ftp-tls').checked !== false; };
+    $('bk-ftp-tls').addEventListener('change', bkFtpSaid);
+    /* The recovery key typed, or its QR scanned with this device's camera -- where the browser reads QR codes
+       itself (BarcodeDetector: phones and tablets mostly); elsewhere the button is not shown. Nothing leaves the page. */
+    let bkScanning = null;
+    const bkCanScan = () => typeof window.BarcodeDetector === 'function' && Boolean(navigator.mediaDevices?.getUserMedia);
+    function bkScanStop() {
+        if (!bkScanning) { $('bk-scan-view').hidden = true; return; }
+        clearTimeout(bkScanning.timer); for (const t of bkScanning.stream?.getTracks?.() ?? []) t.stop();
+        $('bk-scan-video').srcObject = null; $('bk-scan-view').hidden = true; bkScanning = null;
+    }
+    $('bk-scan').addEventListener('click', async () => {
+        backupsError(); bkScanStop();
+        try {
+            const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
+            const detector = new window.BarcodeDetector({ formats: ['qr_code'] });
+            bkScanning = { stream, timer: null };
+            const video = $('bk-scan-video'); video.srcObject = stream; $('bk-scan-view').hidden = false; await video.play().catch(() => {});
+            const look = async () => {
+                if (!bkScanning) return;
+                const found = await detector.detect(video).catch(() => []);
+                const key = found.map((f) => f.rawValue).find((v) => String(v).replace(/[\s-]/g, '').length === 26);
+                if (key) { $('bk-recovery').value = key; bkScanStop(); bkTestSaid(`✓ ${uiSaid('set-bk-scanned', 'Key read from the sheet')}`, 'ok'); return; }
+                /* A QR code, not this one: said while the camera goes on looking. */
+                if (found.length) bkTestSaid(`✗ ${uiSaid('set-bk-scan-other', 'This QR code is not a recovery key.')}`, 'bad');
+                bkScanning.timer = setTimeout(look, 300);
+            };
+            void look();
+        } catch { bkScanStop(); backupsError(uiSaid('set-bk-no-camera', 'No camera allowed: type the key instead.')); }
+    });
+    $('bk-scan-stop').addEventListener('click', bkScanStop);
+    /* The answer of Test, next to it: a tick when the place is ready. */
+    const bkTestSaid = (text, tone = '') => { $('bk-test-said').textContent = text; $('bk-test-said').hidden = !text; if (tone) $('bk-test-said').dataset.tone = tone; else delete $('bk-test-said').dataset.tone; };
+    function openBackupSetup(kind = 's3', mode = 'setup') {
+        bkMode = mode; bkShow('where'); backupsError(); bkTestSaid('');
+        /* Restoring on a fresh install: the place and the recovery key; how often and the secrets come with the backup. */
+        $('bk-every-row').hidden = mode === 'restore'; $('bk-secrets-row').hidden = mode === 'restore'; $('bk-recovery-row').hidden = mode !== 'restore'; $('bk-recovery').value = '';
+        $('bk-next').textContent = mode === 'restore' ? uiSaid('set-bk-open', 'Open') : uiSaid('set-bk-next', 'Next');
+        if (lastBackups) { $('bk-every').value = lastBackups.every ?? 'day'; $('bk-secrets').set?.(lastBackups.configured ? lastBackups.secrets : true); }
+        $('bk-ftp-tls').set?.(true);
+        /* Changing a storage already set up: what becomes of the old one, said before anything is typed. */
+        const changing = mode === 'setup' && lastBackups?.configured;
+        $('bk-change-said').hidden = !changing;
+        if (changing) $('bk-change-said').textContent = uiSaid('set-bk-change-said', 'Old backups stay at {where}; a new storage gets a new sheet.', { where: lastBackups.where ?? '' });
+        bkScanStop(); $('bk-scan').hidden = !bkCanScan();
+        $('bk-pubkey').hidden = true; $('bk-pubkey-show').setAttribute('aria-expanded', 'false');
+        bkKindSet(kind);
+        ({ s3: $('bk-endpoint'), sftp: $('bk-host'), webdav: $('bk-dav-url'), ftp: $('bk-ftp-host') }[kind] ?? $('bk-endpoint')).focus({ preventScroll: true });
+    }
+    const closeBackupSetup = () => { bkScanStop(); bkShow('rows'); $('bk-secret').value = ''; $('bk-login-pass').value = ''; $('bk-recovery').value = ''; backupsError(); void paintBackups(); };
+    const bkPlace = () => (bkKind === 's3'
+        ? { kind: 's3', endpoint: $('bk-endpoint').value.trim(), bucket: $('bk-bucket').value.trim(), path: $('bk-s3-path').value.trim(), accessKey: $('bk-access').value.trim(), secretKey: $('bk-secret').value }
+        : bkKind === 'sftp' ? { kind: 'sftp', host: $('bk-host').value.trim(), port: $('bk-port').value.trim() || 22, user: $('bk-user').value.trim(), path: $('bk-sftp-path').value.trim() }
+        : bkKind === 'webdav' ? { kind: 'webdav', url: $('bk-dav-url').value.trim(), user: $('bk-login-user').value.trim(), password: $('bk-login-pass').value, path: $('bk-login-path').value.trim() }
+        : { kind: $('bk-ftp-tls').checked === false ? 'ftp' : 'ftps', host: $('bk-ftp-host').value.trim(), port: $('bk-ftp-port').value.trim() || 21, user: $('bk-login-user').value.trim(), password: $('bk-login-pass').value, path: $('bk-login-path').value.trim() });
+    for (const b of $('bk-kind').querySelectorAll('[data-k]')) b.addEventListener('click', () => bkKindSet(b.dataset.k));
+    $('backups-start').addEventListener('click', () => openBackupSetup('s3'));
+    $('backups-restore-start').addEventListener('click', () => openBackupSetup('s3', 'restore'));
+    $('bk-cancel').addEventListener('click', closeBackupSetup);
+    /* This server's SSH key: folded until asked for (it is long, and only for an SFTP place). */
+    $('bk-pubkey-show').addEventListener('click', () => { const open = $('bk-pubkey').hidden; $('bk-pubkey').hidden = !open; $('bk-pubkey-show').setAttribute('aria-expanded', String(open)); $('bk-pubkey-show').textContent = open ? uiSaid('set-bk-hide', 'Hide') : uiSaid('set-bk-show', 'Show'); });
+    $('bk-pubkey-copy').addEventListener('click', () => { void navigator.clipboard?.writeText($('bk-pubkey').textContent).then(() => { $('bk-pubkey-copy').textContent = uiSaid('set-bk-copied', 'Copied'); }).catch(() => {}); });
+    $('bk-test').addEventListener('click', async () => {
+        backupsError(); $('bk-test').disabled = true; bkTestSaid(uiSaid('set-bk-testing', 'Trying...'));
+        try {
+            const t = await post(`${API}/backup/test`, { place: bkPlace() });
+            /* One line under the buttons, whatever the answer: reached, or not and why. */
+            if (t.state === 'empty') bkTestSaid(`✓ ${uiSaid('set-bk-t-empty', 'Storage reached')}`, 'ok');
+            else if (t.state === 'backup') bkTestSaid(`✓ ${uiSaid('set-bk-t-backup', 'Storage reached: it holds a backup already')}`, 'warn');
+            else bkTestSaid(`✗ ${uiSaid('set-bk-t-unreachable', 'Not reached: {why}', { why: t.why ?? '' })}`, 'bad');
+        } catch (error) { bkTestSaid(`✗ ${error.message}`, 'bad'); }
+        $('bk-test').disabled = false;
+    });
+    $('bk-next').addEventListener('click', async () => {
+        backupsError(); $('bk-next').disabled = true;
+        if (bkMode === 'restore') {
+            /* The key's shape first, here: a key too short is not the storage's fault. */
+            const signs = $('bk-recovery').value.replace(/[\s-]/g, '');
+            if (signs.length !== 26 || !/^[0-9A-Za-z]+$/.test(signs)) {
+                backupsError(signs.length < 26 ? uiSaid('set-bk-key-short', 'Key incomplete: 26 characters expected, {n} typed.', { n: signs.length })
+                    : signs.length > 26 ? uiSaid('set-bk-key-long', 'Key too long: 26 characters expected, {n} typed.', { n: signs.length })
+                    : uiSaid('set-bk-key-signs', 'Letters and digits only, as on the sheet.'));
+                $('bk-next').disabled = false; return;
+            }
+            bkTestSaid(uiSaid('set-bk-opening', 'Opening the backups...'));
+            try {
+                const out = await post(`${API}/backup/connect`, { place: bkPlace(), recovery: $('bk-recovery').value });
+                $('bk-secret').value = ''; $('bk-login-pass').value = ''; $('bk-recovery').value = ''; bkTestSaid('');
+                bkPick((out.snapshots ?? []).map((x) => ({ ...x, tier: 'remote' })), out.where);
+            } catch (error) { bkTestSaid(''); backupsError(error.message); }
+            $('bk-next').disabled = false;
+            return;
+        }
+        bkTestSaid(uiSaid('set-bk-preparing', 'Preparing the place...'));
+        try {
+            const out = await post(`${API}/backup/setup`, { place: bkPlace(), every: $('bk-every').value, secrets: $('bk-secrets').checked });
+            $('bk-secret').value = ''; $('bk-login-pass').value = '';
+            /* The same place again (its access changed): no new key, the next pass goes on. */
+            if (!out.recovery) { closeBackupSetup(); return; }
+            showRecovery(out, async () => { await post(`${API}/backup/now`, { tier: 'remote' }).catch((error) => backupsError(error.message)); });
+        } catch (error) { bkTestSaid(''); backupsError(error.message); }
+        $('bk-next').disabled = false;
+    });
+    /* RESTORE, step 2: which backup -- newest first, on this server and off-site; its moment and size first. */
+    let bkWhere = '';
+    function bkPick(list, where = lastBackups?.where ?? '') {
+        bkChosen = null; bkWhere = where ?? '';
+        bkShow('pick'); backupsError();
+        $('bk-restore').disabled = true;
+        const box = $('bk-snaps');
+        if (!list.length) { box.replaceChildren(el('p', 'hint', uiSaid('set-bk-no-snaps', 'No backup there yet.'))); return; }
+        /* The same moment kept here and off-site is one backup: one line, put back from this server (quicker). */
+        const byMinute = new Map();
+        for (const x of list) {
+            const at = String(x.time).slice(0, 16); const was = byMinute.get(at);
+            if (!was) byMinute.set(at, { ...x, tiers: [x.tier] });
+            else { was.tiers.push(x.tier); if (x.tier === 'local') Object.assign(was, { ...x, tiers: was.tiers }); }
+        }
+        box.replaceChildren(...[...byMinute.values()].map((x) => {
+            const b = el('button', 'bk-snap'); b.type = 'button'; b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', 'false'); b.title = x.short ?? '';
+            const main = el('span', 'bk-snap-when'); main.append(el('span', '', bkWhen(x.time))); if (x.bytes) main.append(el('span', 'bk-nowrap', ` · ${bkBytes(x.bytes)}`));
+            const both = x.tiers.includes('local') && x.tiers.includes('remote');
+            b.append(main, el('small', '', both ? uiSaid('set-bk-both', 'On this server and off-site') : x.tier === 'local' ? uiSaid('set-bk-here', 'On this server') : uiSaid('set-bk-elsewhere', 'Off-site')));
+            b.addEventListener('click', () => { for (const o of box.children) o.setAttribute('aria-checked', String(o === b)); bkChosen = x; $('bk-restore').disabled = false; });
+            return b;
+        }));
+    }
+    async function bkChooseHere() {
+        backupsError();
+        const [here, there] = await Promise.all(['local', 'remote'].map((tier) => fetch(`${API}/backup/snapshots?tier=${tier}`).then((r) => (r.ok ? r.json() : [])).catch(() => [])));
+        bkPick([...here.map((x) => ({ ...x, tier: 'local' })), ...there.map((x) => ({ ...x, tier: 'remote' }))].sort((a, b) => String(b.time).localeCompare(String(a.time))));
+    }
+    $('bk-pick-cancel').addEventListener('click', closeBackupSetup);
+    /* RESTORE, step 3: asked once more, on a screen of its own -- what is replaced, and that nothing is lost. */
+    $('bk-restore').addEventListener('click', () => {
+        if (!bkChosen) return;
+        bkShow('confirm'); backupsError();
+        $('bk-confirm-what').textContent = uiSaid('set-bk-confirm-what', 'The backup of {when} replaces everything on this server.', { when: [bkWhen(bkChosen.time), bkWhere].filter(Boolean).join(' · ') });
+        /* The old server still running matters only when this one is a new install taking its place. */
+        $('bk-confirm-old').hidden = bkMode !== 'restore';
+        $('bk-confirm-cancel').focus({ preventScroll: true });
+    });
+    $('bk-confirm-cancel').addEventListener('click', () => { bkShow('pick'); });
+    $('bk-confirm-yes').addEventListener('click', async () => {
+        backupsError(); $('bk-confirm-yes').disabled = true;
+        try { await post(`${API}/backup/restore`, { tier: bkChosen.tier, id: bkChosen.id }); bkRunning({ state: 'asked' }); } catch (error) { backupsError(error.message); }
+        $('bk-confirm-yes').disabled = false;
+    });
+    /* RESTORE, step 4: followed step by step in the status. The server stops on the way: its silence is said, then the
+       page comes back by itself -- or on its domain, a server restored as one. Its end says done, or not and why. */
+    const BK_STEPS = [['Reading the backup', 'set-bk-st-read'], ['Checking it', 'set-bk-st-check'], ['Setting aside what is here', 'set-bk-st-aside'], ['Stopping the services', 'set-bk-st-stop'], ['Putting the files back', 'set-bk-st-put'], ['Starting the services', 'set-bk-st-start']];
+    function bkRunning(r) {
+        clearTimeout(backupsTimer);
+        bkShow('run');
+        const said = $('bk-run-said');
+        const end = r && ['done', 'failed', 'rolled-back'].includes(r.state);
+        /* The line at the top says the same as the screen under it. */
+        $('backups-line').dataset.tone = !end ? 'warn' : r.state === 'done' ? 'ok' : 'bad';
+        $('backups-state').textContent = !end ? uiSaid('set-bk-restoring', 'Restoring') : r.state === 'done' ? uiSaid('set-bk-run-title-done', 'Restored') : uiSaid('set-bk-run-title-not', 'Not restored');
+        bkFolded();
+        const at = end && r.state === 'done' ? BK_STEPS.length : r?.step ? BK_STEPS.findIndex(([s]) => s === r.step) : !r ? BK_STEPS.length - 1 : -1;
+        /* Done, under way, where it stopped (a restore not done), still to come. */
+        $('bk-run-steps').replaceChildren(...BK_STEPS.map(([s, key], i) => { const li = el('li', '', uiSaid(key, s)); li.dataset.state = i < at ? 'done' : i === at ? (end ? 'failed' : 'now') : 'todo'; return li; }));
+        $('bk-run-close').hidden = Boolean(end);
+        $('bk-run-end').hidden = !end;
+        if (end) {
+            $('bk-run-title').textContent = r.state === 'done' ? uiSaid('set-bk-run-title-done', 'Restored') : uiSaid('set-bk-run-title-not', 'Not restored');
+            said.dataset.tone = r.state === 'done' ? 'ok' : 'bad';
+            /* Said for a person, with the next step; the technical reason folded under Details. */
+            said.textContent = r.state === 'done' ? uiSaid('set-bk-run-done', 'Everything is back. The page opens again.')
+                : r.state === 'rolled-back' ? uiSaid('set-bk-run-back', 'Clavarium did not restart with this backup. Nothing changed. Try an older backup.')
+                : uiSaid('set-bk-run-failed', 'This backup could not be put back. Nothing changed. Try an older backup.');
+            $('bk-run-why').hidden = r.state === 'done' || !r.why; $('bk-run-why-text').textContent = r.why ?? '';
+            $('bk-run-older').hidden = r.state === 'done';
+            if (r.state === 'done') setTimeout(() => location.reload(), 4000);
+            return;
+        }
+        $('bk-run-title').textContent = uiSaid('set-bk-restoring', 'Restoring'); delete said.dataset.tone; $('bk-run-why').hidden = true; $('bk-run-older').hidden = true;
+        said.textContent = !r ? (bkLost > 20 ? uiSaid('set-bk-run-elsewhere', 'Restarting. On its domain? Open it there.') : uiSaid('set-bk-run-away', 'Server restarting...')) : '';
+        backupsTimer = setTimeout(async () => {
+            const got = await fetch(`${API}/backup/restore`).then((x) => (x.ok ? x.json() : null)).catch(() => null);
+            if (!got) bkLost++; else bkLost = 0;
+            bkRunning(got);
+        }, 3000);
+    }
+    $('bk-run-older').addEventListener('click', () => { void bkChooseHere(); });
+    $('bk-run-ok').addEventListener('click', () => { if ($('bk-run-title').textContent === uiSaid('set-bk-run-title-done', 'Restored')) { location.reload(); return; } bkShow('rows'); void paintBackups(); });
+    /* THE RECOVERY SHEET: the key shown this once, printed or saved by this browser alone; typed back before going on. */
+    function showRecovery(out, after) {
+        bkKey = out.recovery; bkAfterKey = after;
+        bkShow('key');
+        /* Cut only between groups: each group with its dash, never a line that starts with one. */
+        const groups = bkKey.split('-');
+        $('bk-key').replaceChildren(...groups.map((g, i) => el('span', 'bk-key-g', i < groups.length - 1 ? `${g}-` : g)));
+        $('bk-qr').innerHTML = out.qr ?? '';
+        /* Its full date, never "Today": sheets of an old key and a new one told apart on paper. */
+        const lang = (() => { try { return chatWords?.lang ?? undefined; } catch { return undefined; } })();
+        const made = new Date();
+        const full = `${made.toLocaleDateString(lang, { day: 'numeric', month: 'short', year: 'numeric' })}, ${made.toLocaleTimeString(lang, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })}`;
+        $('bk-sheet-where').textContent = [out.where ?? lastBackups?.where, uiSaid('set-bk-made', 'Made {when}', { when: full })].filter(Boolean).join(' · ');
+        $('bk-retype').value = ''; $('bk-retype-said').hidden = true; $('bk-done').disabled = true; $('bk-retype').focus({ preventScroll: true });
+    }
+    $('bk-retype').addEventListener('input', () => {
+        const typed = $('bk-retype').value.trim().toUpperCase();
+        const right = typed === bkKey.replace(/-/g, '').slice(-4);
+        $('bk-done').disabled = !right;
+        /* Four characters, not these: said at once, under the field. */
+        $('bk-retype-said').hidden = right || typed.length < 4;
+        $('bk-retype-said').textContent = uiSaid('set-bk-retype-wrong', 'Not these: look again at the end of the key.');
+    });
+    $('bk-done').addEventListener('click', async () => {
+        const after = bkAfterKey; bkKey = ''; bkAfterKey = null;
+        $('bk-key').textContent = ''; $('bk-qr').replaceChildren(); $('bk-retype').value = '';
+        bkShow('rows');
+        if (after) await after();
+        await paintBackups();
+        /* The first pass off-site starts once the homes are mirrored: looked at again until it shows. */
+        backupsTimer = setTimeout(() => { void paintBackups(); }, 3000);
+    });
+    /* Printed from a page of its own, written here: the key never goes back to the server for it. */
+    const printSheet = () => {
+        const w = window.open('', '_blank', 'width=700,height=800');
+        if (!w) { backupsError(uiSaid('set-bk-popup', 'Allow pop-up windows, then try again.')); return; }
+        const sheet = $('bk-sheet').cloneNode(true);
+        sheet.querySelector('.bk-sheet-acts')?.remove();
+        w.document.write('<!doctype html><meta charset="utf-8"><title>Clavarium</title><style>body{font:16px system-ui,sans-serif;margin:40px;color:#000}.bk-key{font:600 28px ui-monospace,monospace;letter-spacing:.06em;margin:24px 0}.bk-qr svg{width:180px;height:180px}small{display:block;margin-top:8px}.bk-key-g{display:inline-block;white-space:nowrap}ol{padding-left:1.4em;margin:16px 0 0}.bk-fill{display:flex;gap:6px;align-items:flex-end;margin-top:28px}.bk-fill-line{flex:1;border-bottom:1px solid #000;height:1.2em}</style><body></body>'); w.document.close();
+        w.document.body.append(w.document.importNode(sheet, true));
+        w.focus(); w.print();
+    };
+    $('bk-print').addEventListener('click', printSheet);
+    $('bk-save').addEventListener('click', printSheet);
+    /* BACK UP NOW: the button held while the copies are made (here, then off-site), its end said beside it. */
+    /* restic and rclone fetched again; the banner goes once they are there, or says the new reason. */
+    $('backups-banner-retry').addEventListener('click', async () => {
+        const button = $('backups-banner-retry');
+        button.disabled = true; button.textContent = uiSaid('set-bk-installing', 'Installing...'); backupsError();
+        try { await post(`${API}/backup/programs`, {}); } catch (error) { backupsError(error.message); }
+        button.disabled = false; button.textContent = uiSaid('set-bk-retry', 'Try again');
+        await paintBackups();
+    });
+    $('backups-now').addEventListener('click', async () => {
+        backupsError(); bkNowEnd = ''; bkNowAsked = { local: lastBackups?.local?.lastAt ?? null, remote: lastBackups?.remote?.lastAt ?? null }; bkNowSaid();
+        try { await post(`${API}/backup/now`, { tier: 'local' }); await post(`${API}/backup/now`, { tier: 'remote' }); } catch (error) { backupsError(error.message); bkNowAsked = null; }
+        await paintBackups();
+    });
+
     async function applyUpdate() {
         updatesError();
         const version = $('updates-apply').dataset.version;
@@ -10107,13 +11014,19 @@
     const levelOf = (high, usedPercent, aboveMb, reserveMb) => (!high ? 'ok' : usedPercent > 95 || aboveMb < reserveMb / 2 ? 'bad' : 'warn');
     /* How far from the reserve, in words: why "Short" is said. */
     const aboveWords = (aboveMb, reserveMb) => (aboveMb >= 0 ? `${GB(aboveMb)} above the ${GB(reserveMb)} reserve` : `${GB(-aboveMb)} into the ${GB(reserveMb)} reserve: new machines are refused`);
+    /* The fixed names of a breakdown's rows, in the screen's language (a machine's own name stays as it is). */
+    const PART_WORDS = { "This server's data": 'set-p-data', 'folders given to machines': 'set-p-folders', 'work folders': 'set-p-work',
+        'put aside (archived)': 'set-p-aside', 'tools given to machines': 'set-p-tools', 'Shared folders': 'set-p-shared', Machines: 'set-x-machines',
+        'Other machines': 'set-p-other-machines', 'Work folders on this disk': 'set-p-work-here', 'The system and other programs': 'set-p-system',
+        'What takes it': 'set-p-what-takes', 'measuring...': 'set-p-measuring', 'not measured yet': 'set-curve-none', 'ready-made machine (being made)': 'set-p-shelf' };
+    const partWord = (w) => (typeof w === 'string' && PART_WORDS[w] ? uiSaid(PART_WORDS[w], w) : w);
     function parts(dl, rows) {
         dl.replaceChildren();
         for (const [label, value, sub, slot] of rows) {
             if (value === null || value === undefined) continue;
-            const dt = document.createElement('dt'); dt.textContent = label; if (sub) dt.className = 'sub';
+            const dt = document.createElement('dt'); dt.textContent = partWord(label); if (sub) dt.className = 'sub';
             if (slot !== undefined) dt.prepend(KIT.ShareKey(slot));
-            const dd = document.createElement('dd'); dd.textContent = typeof value === 'number' ? GB(value) : value; dd.className = [sub ? 'sub' : '', typeof value === 'number' ? '' : 'words'].filter(Boolean).join(' ');
+            const dd = document.createElement('dd'); dd.textContent = typeof value === 'number' ? GB(value) : partWord(value); dd.className = [sub ? 'sub' : '', typeof value === 'number' ? '' : 'words'].filter(Boolean).join(' ');
             dl.append(dt, dd);
         }
     }
@@ -10145,7 +11058,7 @@
             /* As the server judges it (capacity.mjs): fuller than 85 %, or less free than 1.5 times the reserve. */
             const high = d.usedPercent > 85 || d.freeMb < 1.5 * r.reserve.diskMb;
             const state = document.createElement('span'); state.className = 'server-state'; state.textContent = 'Short'; state.hidden = !high;
-            const figures = document.createElement('span'); figures.className = 'server-figures'; figures.textContent = `${GB(d.freeMb)} free of ${GB(d.sizeMb)}`;
+            const figures = document.createElement('span'); figures.className = 'server-figures'; figures.textContent = uiSaid('set-free-of', '{free} free of {total}', { free: GB(d.freeMb), total: GB(d.sizeMb) });
             head.append(title, state, figures);
             const bar = document.createElement('div'); bar.className = 'server-meter'; bar.setAttribute('role', 'meter'); bar.setAttribute('aria-label', `${title.textContent}: taken`); bar.setAttribute('aria-valuemin', '0'); bar.setAttribute('aria-valuemax', '100');
             for (const k of ['fill', 'zone', 'mark']) { const x = document.createElement('span'); x.className = k; bar.append(x); }
@@ -10164,13 +11077,13 @@
                 if (machines) {
                     const rest = Math.max(0, d.sizeMb - d.freeMb - m.each.reduce((a, x) => a + x.mb, 0));
                     share = shareOf(m.each.map((x) => ({ key: x.name, label: machineTitle(x.name), mb: x.mb })), rest, d.freeMb, uiSaid('set-share-else', 'Everything else'));
-                    const each = [...m.each.slice(0, 8).map((x) => [machineTitle(x.name), x.mb, true, share.slot.get(x.name)]), ...(m.each.length > 8 ? [[`${m.each.length - 8} more`, m.each.slice(8).reduce((a, x) => a + x.mb, 0), true]] : []), ...(m.shelfMb ? [['ready-made machine', m.shelfMb, true]] : []), ['images', m.imagesMb, true]];
+                    const each = [...m.each.slice(0, 8).map((x) => [machineTitle(x.name), x.mb, true, share.slot.get(x.name)]), ...(m.each.length > 8 ? [[uiSaid('set-p-more', '{n} more', { n: m.each.length - 8 }), m.each.slice(8).reduce((a, x) => a + x.mb, 0), true]] : []), ...(m.shelfMb ? [['ready-made machine', m.shelfMb, true]] : []), ['images', m.imagesMb, true]];
                     rows.push(['Machines', sum(each)], ...each);
                     if (m.othersMb) rows.push(['Other machines', m.othersMb]);
                 }
                 /* WHERE EACH WORK FOLDER IS: kept with the shared folders, or on its machine's own disk. */
                 const here = conversations.filter((x) => (x.work === 'disk' ? machines : d.holds.includes('folders'))).map((x) => x.title || x.name);
-                if (here.length) rows.push(['Work folders on this disk', here.length > 6 ? `${here.slice(0, 6).join(', ')} and ${here.length - 6} more` : here.join(', ')]);
+                if (here.length) rows.push(['Work folders on this disk', here.length > 6 ? uiSaid('set-p-and-more', '{list} and {n} more', { list: here.slice(0, 6).join(', '), n: here.length - 6 }) : here.join(', ')]);
                 const known = sum(rows.filter(([, , sub]) => !sub));
                 const rest = d.sizeMb - d.freeMb - known;
                 if (rest > 50) rows.push(['The system and other programs', rest]);
@@ -10681,15 +11594,42 @@
        was stopped for lack of memory. Hovered or touched: the value and the time under it. */
     const CURVES = [['memory', 'Memory'], ['cpu', 'CPU'], ['disk', 'Disk']];
     const svgEl = (tag, attrs) => { const e = document.createElementNS(SVG, tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, String(v)); return e; };
+    /* A MEMORY LINE, ESTIMATED APART (17-12): where history.mjs took a machine's memory from its process on this
+       server (no fresh look inside), the line is dashed -- one way, wherever a machine's memory is drawn (its
+       curve, its tile). → { solid, dashed }: two path strings; `est` [bool] beside `values`; a gap where a value
+       is null or `gap(i)` says the looks were too far apart. A lone estimated point is a short dashed stroke. */
+    function memoryTrace(values, est, px, py, gap = () => false) {
+        let solid = ''; let dashed = ''; let prev = -1; let solidAt = -1;
+        const P = (i) => `${px(i).toFixed(1)},${py(values[i]).toFixed(1)}`;
+        values.forEach((v, i) => {
+            if (v === null || v === undefined) { prev = -1; return; }
+            const X = px(i).toFixed(1); const Y = py(v).toFixed(1);
+            const joined = prev >= 0 && !gap(i);
+            const e = est?.[i] === true;
+            if (joined && (e || est?.[prev] === true)) dashed += `M${P(prev)}L${X},${Y}`;
+            else if (joined) { solid += `${solidAt === prev ? '' : `M${P(prev)}`}L${X},${Y}`; solidAt = i; }
+            const lone = e && !joined && (values[i + 1] === null || values[i + 1] === undefined);
+            if (lone) dashed += `M${(px(i) - 2).toFixed(1)},${Y}L${(px(i) + 2).toFixed(1)},${Y}`;
+            prev = i;
+        });
+        return { solid, dashed };
+    }
+    function estimatedWords() { return uiSaid('set-mem-est', 'estimated (memory taken on the server)'); }
     const curveTime = (t, span) => new Date(t).toLocaleString([], span === '7d' ? { weekday: 'short', hour: '2-digit', minute: '2-digit' } : { hour: '2-digit', minute: '2-digit' });
-    function drawCurve(r, key, label) {
+    function drawCurve(r, key, label, of = '') {
         const W = 300; const H = 72; const top = 4; const bottom = H - 4;
         const box = el('figure', 'curve'); box.dataset.measure = key;
-        const values = r[key] ?? []; const known = values.filter((v) => v !== null);
+        const values = r[key] ?? [];
+        /* An estimated memory is no "highest" (17-12). */
+        const est = key === 'memory' ? r.memoryEstimated ?? [] : [];
+        const known = values.filter((v, i) => v !== null && est[i] !== true);
         const head = el('figcaption', 'curve-head');
-        const now = [...values].reverse().find((v) => v !== null);
-        head.append(el('b', '', label), el('span', 'curve-now', now === undefined ? 'not measured yet' : `${Math.round(now)} %`), el('span', 'curve-max', known.length ? `highest ${Math.round(Math.max(...known))} %` : ''));
-        const svg = svgEl('svg', { viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: 'none', role: 'img', 'aria-label': `${label} over time: ${now === undefined ? 'not measured yet' : `${Math.round(now)} % now`}${known.length ? `, highest ${Math.round(Math.max(...known))} %` : ''}` });
+        const nowAt = values.findLastIndex((v) => v !== null); const now = nowAt < 0 ? undefined : values[nowAt];
+        /* Its last look estimated: « ≈ », the words on hover (17-12). */
+        const nowEst = est[nowAt] === true;
+        const nowEl = el('span', 'curve-now', now === undefined ? uiSaid('set-curve-none', 'not measured yet') : `${nowEst ? '≈' : ''}${Math.round(now)} %`); if (nowEst) nowEl.title = estimatedWords();
+        head.append(el('b', '', uiSaid(`set-${key}`, label)), nowEl, el('span', 'curve-max', known.length ? uiSaid('set-curve-top', 'highest {n} %', { n: Math.round(Math.max(...known)) }) : ''));
+        const svg = svgEl('svg', { viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: 'none', role: 'img', 'aria-label': `${uiSaid('set-curve-over', '{what} over time', { what: uiSaid(`set-${key}`, label) })}: ${now === undefined ? uiSaid('set-curve-none', 'not measured yet') : uiSaid('set-curve-now', '{n} % now', { n: Math.round(now) })}${known.length ? `, ${uiSaid('set-curve-top', 'highest {n} %', { n: Math.round(Math.max(...known)) })}` : ''}` });
         const x = (t) => ((t - r.from) / Math.max(1, r.to - r.from)) * W;
         const y = (v) => bottom - (v / 100) * (bottom - top);
         svg.append(svgEl('line', { x1: 0, x2: W, y1: bottom, y2: bottom, class: 'curve-base' }));
@@ -10697,9 +11637,9 @@
         if (Number.isFinite(level)) svg.append(svgEl('line', { x1: 0, x2: W, y1: y(level), y2: y(level), class: 'curve-reserve' }));
         /* A gap in the looks (the server was down, the machine asleep) is a gap in the line. */
         const step = r.span === '7d' ? 15 * 60_000 : 60_000;
-        let d = ''; let prev = null;
-        r.t.forEach((t, i) => { const v = values[i]; if (v === null) { prev = null; return; } d += `${prev === null || t - prev > 3 * step ? 'M' : 'L'}${x(t).toFixed(1)},${y(v).toFixed(1)}`; prev = t; });
-        if (d) svg.append(svgEl('path', { d, class: 'curve-line', 'vector-effect': 'non-scaling-stroke' }));
+        const trace = memoryTrace(values, est, (i) => x(r.t[i]), y, (i) => { let j = i - 1; while (j >= 0 && values[j] === null) j -= 1; return j < 0 || r.t[i] - r.t[j] > 3 * step; });
+        if (trace.solid) svg.append(svgEl('path', { d: trace.solid, class: 'curve-line', 'vector-effect': 'non-scaling-stroke' }));
+        if (trace.dashed) svg.append(svgEl('path', { d: trace.dashed, class: 'curve-line curve-est', 'vector-effect': 'non-scaling-stroke' }));
         for (const t of r.marks ?? []) { const m = svgEl('circle', { cx: x(t), cy: top + 3, r: 3, class: 'curve-mark' }); const title = svgEl('title', {}); title.textContent = `${curveTime(t, r.span)}: a program was stopped for lack of memory`; m.append(title); svg.append(m); }
         const cross = svgEl('line', { x1: 0, x2: 0, y1: top, y2: bottom, class: 'curve-cross' }); cross.style.display = 'none'; svg.append(cross);
         const tip = el('span', 'curve-tip'); tip.hidden = true;
@@ -10708,21 +11648,25 @@
             const at = svg.getBoundingClientRect(); const t = r.from + ((event.clientX - at.left) / at.width) * (r.to - r.from);
             let best = 0; r.t.forEach((u, i) => { if (Math.abs(u - t) < Math.abs(r.t[best] - t)) best = i; });
             cross.setAttribute('x1', x(r.t[best])); cross.setAttribute('x2', x(r.t[best])); cross.style.display = '';
-            tip.textContent = `${curveTime(r.t[best], r.span)}: ${values[best] === null ? 'not measured' : `${Math.round(values[best])} %`}`; tip.hidden = false;
+            tip.textContent = `${curveTime(r.t[best], r.span)}: ${values[best] === null ? 'not measured' : `${Math.round(values[best])} %${est[best] === true ? ` · ${estimatedWords()}` : ''}`}`; tip.hidden = false;
         });
         svg.addEventListener('pointerleave', () => { cross.style.display = 'none'; tip.hidden = true; });
         const plot = el('div', 'curve-plot'); plot.append(svg, tip);
         const foot = el('div', 'curve-foot'); foot.append(el('span', '', curveTime(r.from, r.span)), el('span', '', 'now'));
         box.append(head, plot, foot);
-        if (Number.isFinite(level)) box.append(el('small', 'hint curve-legend', '..... the reserve: what must stay free'));
+        if (Number.isFinite(level)) box.append(el('small', 'hint curve-legend', uiSaid('set-curve-legend', '..... the reserve: what must stay free')));
         /* Said, not only on hover (a tablet has none): what a red dot is, and how many. */
+        /* A machine's memory keeps one line for it, drawn or not, read or not (18-12: it came after the figures and
+           pushed what is under the curves down): on one line, its whole words on hover and for a screen reader. */
+        if (est.some((e, i) => e === true && values[i] !== null)) { const l = el('small', 'hint curve-legend curve-legend-est', `- - - ${estimatedWords()}`); l.title = estimatedWords(); box.append(l); }
+        else if (of && of !== 'server' && key === 'memory') box.append(el('small', 'hint curve-legend', '\u00a0'));
         if (r.marks?.length) box.append(el('small', 'hint curve-legend curve-legend-oom', `● ${r.marks.length === 1 ? 'a program was' : `${r.marks.length} times a program was`} stopped for lack of memory`));
         return box;
     }
     /* Its three curves while they are read (14-11): their names, « … », a bone where each line goes -- the size
        they will have; those of another machine are never left in sight meanwhile. The server's say its reserve. */
     function curvesLoading(box, of = box.dataset.of) {
-        if (DEVICE || !of || box.dataset.drawn === of) return;
+        if (!of || box.dataset.drawn === of) return;
         box.dataset.drawn = of;
         box.querySelector('.curves-row').replaceChildren(...CURVES.map(([key, label]) => {
             const f = el('figure', 'curve'); f.dataset.measure = key; f.dataset.loading = '';
@@ -10730,7 +11674,7 @@
             const plot = el('div', 'curve-plot'); plot.append(KIT.Bone());
             const foot = el('div', 'curve-foot'); foot.append(el('span', '', '\u00a0'));
             f.append(head, plot, foot);
-            if (of === 'server' && key !== 'cpu') f.append(el('small', 'hint curve-legend', '\u00a0'));
+            if ((of === 'server' && key !== 'cpu') || (of !== 'server' && key === 'memory')) f.append(el('small', 'hint curve-legend', '\u00a0'));
             return f;
         }));
         box.hidden = false; KIT.loading(box);
@@ -10746,14 +11690,14 @@
         const r = await fetch(`${API}/history?of=${encodeURIComponent(of)}&span=${span}`).then((x) => (x.ok ? x.json() : null)).catch(() => null);
         if (box.dataset.of !== of) return;
         box.hidden = !r; if (!r) { delete box.dataset.drawn; curvesAt.delete(box); return; }
-        box.querySelector('.curves-row').replaceChildren(...CURVES.map(([key, label]) => drawCurve(r, key, label)));
+        box.querySelector('.curves-row').replaceChildren(...CURVES.map(([key, label]) => drawCurve(r, key, label, of)));
         KIT.loading(box, false);
     }
     for (const box of document.querySelectorAll('.curves')) {
         box.querySelector('.curves-span').addEventListener('click', (event) => {
             const b = event.target.closest('button[data-span]'); if (!b) return;
             box.dataset.span = b.dataset.span;
-            for (const x of box.querySelectorAll('.curves-span button')) x.setAttribute('aria-pressed', String(x === b));
+            segOf(box.querySelector('.curves-span')).set(b.dataset.span);
             void paintCurves(box, { force: true });
         });
     }
@@ -10764,7 +11708,7 @@
        (one stacked chart), then ranked. One colour per conversation, given by the order of the names: a
        conversation keeps its colour whatever its rank, and from one span or measure to the next. */
     const USAGE_WORD = { memory: 'Memory', cpu: 'CPU', disk: 'Disk' };
-    const USAGE_SPAN = { '1h': '1 h', '24h': '24 h', '7d': '7 days' };
+    const USAGE_SPAN = { '1h': '1 h', '24h': '24 h', get '7d'() { return uiSaid('set-7-days', '7 days'); } };
     const usage = { r: null, measure: 'memory', span: '24h', focus: null };
     const uEsc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
     const uKey = (m) => (m === 'cpu' ? 'cores' : `${m}Gb`);
@@ -10886,6 +11830,7 @@
         const hit = svgEl('rect', { x: M.l, y: 0, width: Math.max(0, pw), height: H, fill: 'transparent' }); svg.append(hit);
         usageGeo = { x, y, W, H, M, tops, cross, ymax, pw, t0, t1 };
         svg.setAttribute('aria-label', `${USAGE_WORD[m]} per conversation, ${USAGE_SPAN[usage.span]}. The table below gives the same figures.`);
+        /* tap-ok: shows a value, acts on nothing (16-12). */
         hit.addEventListener('pointermove', usageHover); hit.addEventListener('pointerdown', usageHover);
         hit.addEventListener('pointerleave', () => { $('usage-tip').hidden = true; cross.setAttribute('visibility', 'hidden'); });
         hit.addEventListener('click', (event) => { const p = usagePick(event); if (!p) return; const L = usageGeo.tops.find((q) => q.key !== '__sys' && p.v >= q.lo[p.i] && p.v <= q.hi[p.i] && q.hi[p.i] > q.lo[p.i]); usageFocus(L ? L.key : null); });
@@ -10969,8 +11914,8 @@
     }
     function paintUsageAll() {
         const r = usage.r; if (!r) return;
-        for (const b of $('usage-measure').children) b.setAttribute('aria-pressed', String(b.dataset.m === usage.measure));
-        for (const b of $('usage-span').children) b.setAttribute('aria-pressed', String(b.dataset.span === usage.span));
+        segOf($('usage-measure')).set(usage.measure);
+        segOf($('usage-span')).set(usage.span);
         const who = usageWho(r);
         paintUsageTiles(r, who); paintUsageLegend(who); paintUsageChart(r, who); paintUsageList(r, who);
     }
@@ -10990,7 +11935,7 @@
         paintUsageAll();
     }
     $('usage-measure').addEventListener('click', (event) => { const b = event.target.closest('button[data-m]'); if (!b) return; usage.measure = b.dataset.m; paintUsageAll(); });
-    $('usage-span').addEventListener('click', (event) => { const b = event.target.closest('button[data-span]'); if (!b) return; usage.span = b.dataset.span; for (const x of $('usage-span').children) x.setAttribute('aria-pressed', String(x === b)); void paintUsage(); });
+    $('usage-span').addEventListener('click', (event) => { const b = event.target.closest('button[data-span]'); if (!b) return; usage.span = b.dataset.span; segOf($('usage-span')).set(b.dataset.span); void paintUsage(); });
     /* Usage (#203) is kept out of sight while it is reworked on real machines (operator, 30-10). */
     const USAGE_SHOWN = false;
     $('settings-usage-top').addEventListener('toggle', () => { if ($('settings-usage-top').open) void paintUsage(); });
@@ -11010,7 +11955,6 @@
         box.replaceChildren(b); KIT.loading(box, true, key);
     }
     function serverLoading() {
-        if (DEVICE) return;
         curvesLoading($('server-curves'));
         const disks = $('server-disks');
         if (!disks.children.length) {
@@ -11047,21 +11991,21 @@
             $('reserve-disk').value = String(Math.round((set.diskMb / 1024) * 100) / 100); $('reserve-memory').value = String(Math.round((set.memoryMb / 1024) * 100) / 100);
             $('reserve-disk-percent').value = String(set.diskPercent); $('reserve-memory-percent').value = String(set.memoryPercent);
         }
-        $('reserve-now').textContent = r.known ? `Kept free now: ${GB(r.reserve.diskMb)} of disk, ${GB(r.reserve.memoryMb)} of memory.` : '';
+        $('reserve-now').textContent = r.known ? uiSaid('set-reserve-now', 'Kept free now: {d} of disk, {m} of memory.', { d: GB(r.reserve.diskMb), m: GB(r.reserve.memoryMb) }) : '';
         /* What was promised, only said: never refused for it. */
         const promised = (line, p, words) => {
             line.hidden = !p; if (!p) return;
             line.dataset.over = String(p.over);
             line.textContent = `${words(GB(p.mb), GB(p.totalMb))}${p.over ? ' That is more than there is: fine while they do not all fill up.' : ''}`;
         };
-        promised($('promised-disk'), r.promised?.disk, (mb, total) => `Disks promised to machines, at their largest: ${mb} of ${total}.`);
-        promised($('promised-memory'), r.promised?.memory, (mb, total) => `Memory given to running machines: ${mb} of ${total}.`);
+        promised($('promised-disk'), r.promised?.disk, (mb, total) => uiSaid('set-promised-disk', 'Disks promised to machines, at their largest: {mb} of {total}.', { mb, total }));
+        promised($('promised-memory'), r.promised?.memory, (mb, total) => uiSaid('set-promised-mem', 'Memory given to running machines: {mb} of {total}.', { mb, total }));
         $('server-unknown').hidden = r.known;
         $('server-disks').hidden = !r.disk; $('server-memory').hidden = !r.memory;
         if (r.disk) { paintDisks(r); KIT.loading($('server-disks'), false, 'server-disks'); }
         if (r.memory) {
             const mem = r.memory;
-            $('server-memory-figures').textContent = `${GB(mem.freeMb)} free of ${GB(mem.totalMb)}`;
+            $('server-memory-figures').textContent = uiSaid('set-free-of', '{free} free of {total}', { free: GB(mem.freeMb), total: GB(mem.totalMb) });
             meter($('server-memory-meter'), mem.usedPercent, r.reserve.memoryMb, mem.totalMb, levelOf(r.high.memory, mem.usedPercent, mem.freeMb - r.reserve.memoryMb, r.reserve.memoryMb));
             $('server-memory-state').textContent = 'Short'; $('server-memory-state').hidden = !r.high.memory;
             $('server-memory-note').textContent = aboveWords(mem.freeMb - r.reserve.memoryMb, r.reserve.memoryMb);
@@ -11071,8 +12015,8 @@
             const share = shareOf(named, rest, mem.freeMb);
             $('server-memory-share').replaceChildren(...(r.machines.length ? [shareDonut(share.slices, uiSaid('set-share-memory', 'Memory by machine'), mem.totalMb - mem.freeMb, mem.totalMb)] : []));
             parts($('server-memory-parts'), [
-                [`Running machines (${r.machines.length})`, held],
-                ...named.map(({ key, label, x }) => [label, x.sizeMb ? `uses ${GB(x.rssMb)} · given ${GB(x.sizeMb)}` : `uses ${GB(x.rssMb)}`, true, share.slot.get(key)]),
+                [uiSaid('set-p-running', 'Running machines ({n})', { n: r.machines.length }), held],
+                ...named.map(({ key, label, x }) => [label, x.sizeMb ? uiSaid('set-p-uses-given', 'uses {u} · given {g}', { u: GB(x.rssMb), g: GB(x.sizeMb) }) : uiSaid('set-p-uses', 'uses {u}', { u: GB(x.rssMb) }), true, share.slot.get(key)]),
                 ['The system and other programs', rest, false, 'rest'],
             ]);
             delete $('server-memory').dataset.loading; $('server-memory-meter').classList.remove('kit-bone');
@@ -11102,11 +12046,9 @@
         const today = d.toDateString() === new Date().toDateString();
         return uiSaid('set-ml-since', 'since {t}', { t: today ? d.toLocaleTimeString([], { timeStyle: 'short' }) : d.toLocaleDateString([], { day: 'numeric', month: 'short' }) });
     };
-    let machinesAsk = null;
     let machinesTimer;
     async function paintMachines() {
         clearTimeout(machinesTimer);
-        if (DEVICE) { $('settings-ch-machines').hidden = true; return; }
         listLoading($('machines-rows'), 'machines', 2);
         const r = await fetch(`${API}/server/machines`).then((x) => (x.ok ? x.json() : null)).catch(() => null);
         $('settings-ch-machines').hidden = !r;
@@ -11142,35 +12084,33 @@
                 : [uiSaid('set-ml-mute', 'Not answering'), g.downSince ? sinceSaid(g.downSince) : '', g.asked ? uiSaid('set-ml-asked', 'waits for you') : ''].filter(Boolean).join(' · ');
             $('manager-restart').disabled = Boolean(g.reviving);
             $('manager-restart').classList.toggle('primary', Boolean(g.asked));
-            for (const b of $('manager-mode').children) b.setAttribute('aria-pressed', String(b.dataset.mode === g.mode));
+            segOf($('manager-mode')).set(g.mode);
         }
         $('manager-row').hidden = !g;
-        for (const b of $('pressure-way').children) b.setAttribute('aria-pressed', String(b.dataset.way === r.pressure));
+        segOf($('pressure-way')).set(r.pressure);
         /* While it is in sight and something moves (an action, a restart of the manager): looked at again. */
         if ($('settings-ch-machines').open && !$('settings').hidden && (g?.reviving || r.machines.some((m) => m.action))) machinesTimer = setTimeout(() => { void paintMachines(); }, 3000);
     }
     /* Asked in the page, in one line: what is lost. */
     function askMachines(ask) {
-        machinesAsk = ask;
-        $('machines-confirm-text').textContent = ask.kind === 'force'
-            ? uiSaid('set-ml-force-q', 'Force stop {name}? Nothing is saved.', { name: machineTitle(ask.name) })
-            : uiSaid('set-ml-revive-q', 'Restart the manager? All machines are resumed.');
-        $('machines-confirm-yes').textContent = ask.kind === 'force' ? uiSaid('set-m-force', 'Force stop') : uiSaid('set-ml-revive-yes', 'Restart');
-        $('machines-confirm').hidden = false;
-        $('machines-confirm-yes').focus();
+        /* The kit's (Parley's): the question, Cancel (focused), then the action; Escape cancels. */
+        const asked = KIT.InlineConfirm(null, { element: $('machines-confirm'), opener: document.activeElement,
+            question: ask.kind === 'force'
+                ? uiSaid('set-ml-force-q', 'Force stop {name}? Nothing is saved.', { name: machineTitle(ask.name) })
+                : uiSaid('set-ml-revive-q', 'Restart the manager? All machines are resumed.'),
+            yes: ask.kind === 'force' ? uiSaid('set-m-force', 'Force stop') : uiSaid('set-ml-revive-yes', 'Restart'),
+            ids: { question: 'machines-confirm-text', yes: 'machines-confirm-yes', cancel: 'machines-confirm-no' },
+            onYes: () => {
+                asked.close();
+                if (ask.kind === 'force') void machinesPost(`/server/machines/${encodeURIComponent(ask.name)}/force`, {});
+                else { $('manager-restart').disabled = true; $('manager-line').dataset.tone = 'warn'; $('manager-line').textContent = uiSaid('set-ml-reviving', 'Restarting…'); void machinesPost('/server/vm-manager/restart', { confirm: true }); }
+            } });
     }
     async function machinesPost(path, body) {
         $('machines-error').hidden = true;
         try { await post(`${API}${path}`, body); } catch (error) { $('machines-error').textContent = error.message; $('machines-error').hidden = false; }
         await paintMachines();
     }
-    $('machines-confirm-no').addEventListener('click', () => { machinesAsk = null; $('machines-confirm').hidden = true; });
-    $('machines-confirm-yes').addEventListener('click', () => {
-        const ask = machinesAsk; machinesAsk = null; $('machines-confirm').hidden = true;
-        if (!ask) return;
-        if (ask.kind === 'force') void machinesPost(`/server/machines/${encodeURIComponent(ask.name)}/force`, {});
-        else { $('manager-restart').disabled = true; $('manager-line').dataset.tone = 'warn'; $('manager-line').textContent = uiSaid('set-ml-reviving', 'Restarting…'); void machinesPost('/server/vm-manager/restart', { confirm: true }); }
-    });
     $('manager-restart').addEventListener('click', () => askMachines({ kind: 'revive' }));
     for (const b of $('manager-mode').children) b.addEventListener('click', () => void machinesPost('/server/vm-manager', { mode: b.dataset.mode }));
     for (const b of $('pressure-way').children) b.addEventListener('click', () => void machinesPost('/server/pressure', { way: b.dataset.way }));
@@ -11178,7 +12118,6 @@
     /* THE SMALL GAUGE at the bottom of the list: only when disk or memory is
        short. A click opens Settings, at This server. */
     async function paintGauge() {
-        if (DEVICE) return;
         const r = await fetch(`${API}/server/brief`).then((x) => (x.ok ? x.json() : null)).catch(() => null);
         const g = $('server-gauge');
         /* The VM manager does not answer: said here, whatever the room. */
@@ -11227,7 +12166,7 @@
         if (r.current) {
             lines.push(`Made ${day(r.current.builtAt)}${r.current.sizeMb ? ` · ${(r.current.sizeMb / 1024).toFixed(1)} GB` : ''} · holds ${r.current.tools.join(', ') || 'no tool'}`);
             lines.push(r.current.fresh ? `next rebuild around ${day(r.current.refreshAt)}` : `older than ${r.maxAgeDays} days: new conversations take longer`);
-        } else lines.push('None yet: new conversations take several minutes');
+        } else lines.push(uiSaid('set-x-none-yet-slow', 'None yet: new conversations take several minutes'));
         if (r.building) lines.push(`rebuilding since ${new Date(r.building.since).toLocaleTimeString()} (${r.building.step})`);
         if (r.error && !r.building) lines.push(`last rebuild failed: ${r.error}`);
         $('shelf-state').textContent = lines.join(' · ');
@@ -11433,7 +12372,7 @@
         for (const b of $('gitview-tabs').querySelectorAll('[data-tab]')) b.setAttribute('aria-selected', String(b.dataset.tab === gitTab));
         for (const tab of ['changes', 'commits', 'checks']) $(`gitview-pane-${tab}`).hidden = tab !== gitTab;
         $('gitview-layout').hidden = gitTab !== 'changes' || reviewNarrow();
-        for (const b of $('gitview-layout').querySelectorAll('[data-layout]')) b.setAttribute('aria-pressed', String(b.dataset.layout === gitLayout));
+        segOf($('gitview-layout')).set(gitLayout);
     }
     /* On a phone, one file at a time: "1 / 3". */
     function showFile(at) {
@@ -11565,7 +12504,7 @@
         if (!$('files').classList.contains('embedded')) $('files').hidden = true;
         let host = null; let home = '';
         if (place === 'assets') host = $('assets');
-        else if (!DEVICE && current) {
+        else if (current) {
             /* From the chat or another tab: the Assets tab opened on it; closing gives back the tab it was in. */
             if (!assetsShown) {
                 const from = tabNow();
@@ -11580,11 +12519,9 @@
         const g = $('gitview');
         if (host && g.parentNode !== host) host.append(g);
         g.classList.toggle('inset', Boolean(host));
-        if (!DEVICE) {
-            const r = nav.last(['review']);
-            if (r >= 0) nav.cut(r + 1);
-            else { const step = nav.push('review', ({ quiet }) => { const to = gitBack; shutGit(); if (!quiet) { if (to?.go) to.go(); else focusTerminal(); } }); step.home = home; }
-        }
+        const r = nav.last(['review']);
+        if (r >= 0) nav.cut(r + 1);
+        else { const step = nav.push('review', ({ quiet }) => { const to = gitBack; shutGit(); if (!quiet) { if (to?.go) to.go(); else focusTerminal(); } }); step.home = home; }
         gitShown = name; gitCommit = commit; gitBase = commit ? base : ''; gitAsked = target; gitAskedBranch = branch; gitBack = back; gitTab = tab;
         g.hidden = false; g.scrollTop = 0;
         await paintGit();
@@ -11653,9 +12590,12 @@
                 runHook: $('gitview-runhook').checked, checkCommand: $('gitview-checkcommand').value, checkSeconds: Number($('gitview-checkseconds').value),
                 requireForSend: $('gitview-require').checked, refreshMinutes: Number($('gitview-refreshminutes').value), alert: $('gitview-alert').checked, tellMoves: $('gitview-tellmoves').checked,
             });
+            /* What was saved is shown before « Saved. » is said (#656): Send hidden at once when passing checks are now
+               required, not once the settings are read back (a slow server showed Send under « Saved. »). */
+            gitRequire = $('gitview-require').checked;
+            if (gitState === 'ahead') showSend($('gitview-checks-state').classList.contains('passed'), gitCommits);
             $('gitview-keep-said').textContent = 'Saved.';
             await paintKeep();
-            if (gitState === 'ahead') showSend($('gitview-checks-state').classList.contains('passed'), gitCommits);
         } catch (error) { $('gitview-error').textContent = error.message; $('gitview-error').hidden = false; }
     });
     $('gitview-remote').addEventListener('submit', async (event) => {
@@ -11725,7 +12665,7 @@
         const form = $('connexion-new');
         const was = form.dataset.provider;
         form.dataset.provider = provider;
-        for (const b of $('connexion-provider').querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.provider === provider));
+        segOf($('connexion-provider')).set(provider);
         const classic = provider === 'classic';
         /* Nextcloud (#521): its server instead of an email, its files instead of mail, all three ticked at first. */
         const nextcloud = provider === 'nextcloud';
@@ -11776,7 +12716,7 @@
         const who = MAILBOX_PROVIDER[provider];
         const kinds = ACCOUNT_OWN[provider] ?? accountSupported[provider] ?? ['mail'];
         const all = kinds.includes('calendar') && kinds.includes('contacts');
-        const own = !$('connexion-own').hidden && $('connexion-client-id').value.trim();
+        const own = !$('connexion-own').hidden && ($('connexion-client-id').value ?? '').trim();
         $('connexion-notice').textContent = `${own ? 'Clavarium signs in as your own app.' : `Clavarium signs in as Thunderbird's app — that is what ${who} sees.`}${all ? ' Mail, calendar and contacts together.' : ''} After you allow, your browser lands on an error page — that is normal, nothing is running at that address. Copy the whole address from the bar and paste it below.`;
     }
     $('connexion-client-id').addEventListener('input', () => connexionNotice());
@@ -12039,7 +12979,7 @@
         if (!kinds.length) { $('connexion-error').textContent = 'Choose at least one.'; $('connexion-error').hidden = false; return; }
         const btn = $('connexion-open'); btn.disabled = true;
         try {
-            const own = $('connexion-own').hidden ? {} : { clientId: $('connexion-client-id').value.trim(), clientSecret: $('connexion-client-secret').value.trim() };
+            const own = $('connexion-own').hidden ? {} : { clientId: ($('connexion-client-id').value ?? '').trim(), clientSecret: ($('connexion-client-secret').value ?? '').trim() };
             const { url } = await post(`${API}/accounts/consent`, { provider: $('connexion-new').dataset.provider, user: $('connexion-email').value.trim(), kinds, ...(own.clientId ? own : {}) });
             window.open(url, '_blank', 'noopener');
             $('connexion-paste').hidden = false;
@@ -12131,7 +13071,7 @@
         btn.disabled = false; btn.textContent = was;
     });
     setConnexionProvider('google');
-    if (!DEVICE) getJson('/accounts', null).then((d) => { if (d?.supported) { accountSupported = { ...d.supported, ...ACCOUNT_OWN }; setConnexionProvider($('connexion-new').dataset.provider || 'google'); } });
+    getJson('/accounts', null).then((d) => { if (d?.supported) { accountSupported = { ...d.supported, ...ACCOUNT_OWN }; setConnexionProvider($('connexion-new').dataset.provider || 'google'); } });
     $('list-new').addEventListener('submit', async (event) => {
         event.preventDefault();
         $('assets-error').hidden = true; $('cassets-error').hidden = true;
@@ -12141,7 +13081,8 @@
             const key = `list:${made.data.id}`;
             const attaching = inGive($('list-box'));
             await assetMade($('list-box'), { key, name: made.data.title ?? $('listnew-template').selectedOptions[0]?.textContent ?? '', give: (to, level) => grantList(made.data.id, to, level) });
-            if (!attaching) { listOpen = key; remember(); }
+            /* Made: opened on its Settings, as every binder in Assets. */
+            if (!attaching) remember();
         } else newAssetError($('list-box'), made.text);
         await paintAssets();
     });
@@ -12229,6 +13170,8 @@
     const STEP_PX = 18;                      /* one wheel notch per this much finger travel */
     let touchY = null; let carried = 0;
     const area = $('terminal');
+    /* tap-exempt (16-12): scrolled and pressed by the finger itself (its own long press, its own scroll) -- a slid finger never clicks it. */
+    area.dataset.tap = 'off';
 
     /* ---------- selecting text: what is selected is copied ---------- */
     /* As in a terminal on a desktop: text selected is text copied, with a word
@@ -12299,6 +13242,7 @@
             $('copy-text').value = text; showCopy(); focusField($('copy-text')); $('copy-text').select();
         }
     }
+    /* tap-ok: the terminal, data-tap off above (16-12). */
     area.addEventListener('touchstart', (event) => {
         clearTimeout(pressTimer);
         if (event.touches.length !== 1) return;
@@ -12330,6 +13274,7 @@
         event.preventDefault();            /* not a tap: no click, no link, no keyboard */
         void copySelection();
     };
+    /* tap-ok: the terminal, data-tap off above (16-12). */
     area.addEventListener('touchend', endPress, { passive: false });
     area.addEventListener('touchcancel', () => { clearTimeout(pressTimer); selecting = false; pressAt = null; });
     area.addEventListener('contextmenu', (event) => { if (touchScreen) event.preventDefault(); });
@@ -12355,6 +13300,7 @@
         settle = [setTimeout(look, 350), setTimeout(look, 1100)];
     });
 
+    /* tap-ok: the terminal, data-tap off above (16-12). */
     area.addEventListener('touchstart', (event) => { if (event.touches.length === 1) { touchY = event.touches[0].clientY; carried = 0; } }, { passive: true });
     area.addEventListener('touchmove', (event) => {
         if (selecting || touchY === null || event.touches.length !== 1) return;
@@ -12369,6 +13315,7 @@
         }
         event.preventDefault();
     }, { passive: false });
+    /* tap-ok: the terminal, data-tap off above (16-12). */
     area.addEventListener('touchend', () => { touchY = null; });
 
     /* ---------- files ---------- */
@@ -12462,51 +13409,25 @@
         return box;
     }
 
-    /* THE DEVICE'S FILES (/c/, assets step 6): the owner's one list (kit AssetList), scoped to this device -- by type, its
-       right on each row, no « + New », no « Give… » -- and the one chosen opened in the asset panel (AssetPanel), its
-       files inside it, read-only unless given to write. On a phone, the list or the one opened (« ‹ Files » back to the
-       list); wider, both side by side. One thing only: opened at once. */
-    let filesListing = false;
-    function paintDeviceAssets(items) {
-        const sheet = $('files');
-        const model = KIT.assetListModel({ items, scope: `device:${pairing}`, kinds: assetKinds() });
-        const chosen = items.find((i) => i.name === filesOf) ?? null;
-        sheet.dataset.open = chosen && (!filesListing || items.length <= 1) ? 'detail' : 'list';
-        sheet.dataset.many = String(items.length > 1);
-        paintAssetList($('files-assets'), model, { chosen: chosen?.key ?? '',
-            onOpen: (key) => { const i = items.find((x) => x.key === key); if (!i) return; filesListing = false; if (filesOf !== i.name) { filesOf = i.name; filesAt = ''; } void paintFiles(); } });
-        const holder = $('files-panel');
-        if (!chosen) { holder.replaceChildren(); holder.append($('files-body')); $('files-body').hidden = true; return; }
-        $('files-body').hidden = false;
-        const panel = KIT.AssetPanel(chosen, { back: items.length > 1 ? { label: `‹ ${uiSaid('set-dev-files', 'Files')}`, onBack: () => { filesListing = true; sheet.dataset.open = 'list'; } } : null,
-            parts: [{ title: uiSaid('set-dev-files', 'Files'), body: [$('files-body')] }], cls: 'files-asset' });
-        holder.replaceChildren(panel);
-    }
     /* `keep`: an error just said stays (painted after a change that failed in part). */
     async function paintFiles({ keep = false } = {}) {
-        const ownerOthers = DEVICE ? [] : (await (await fetch(`${API}/resources`)).json().catch(() => [])).map((r) => ({ name: r.name, access: r.type === 'mailbox' ? 'read' : 'write', yours: true }));
+        const ownerOthers = (await (await fetch(`${API}/resources`)).json().catch(() => [])).map((r) => ({ name: r.name, access: r.type === 'mailbox' || r.access === 'read' ? 'read' : 'write', yours: true }));
         /* First, where the tool works -- when that is kept here; then what is attached. */
         const here = conversations.find((x) => x.name === current);
         const attachedHere = here?.resources ?? [];
-        /* ON A DEVICE (/c/, assets step 6): what it sees is the kit's (deviceItems), drawn as the owner's one list. */
-        const seen = DEVICE ? KIT.deviceItems({ shared: deviceShared, resources: attachedHere, work: here?.work, chatOnly: noTerminal(), conversation: shownName(here) || current }) : [];
-        const mine = DEVICE ? seen.map((i) => ({ name: i.name, access: i.access, given: i.via === 'device', own: i.via === 'work' })) : [...(here?.work === 'kept' ? [{ name: 'work', access: 'write', own: true }] : []), ...attachedHere.map((r) => ({ ...r })),
-            /* On a device: what it was given for itself, whatever the conversation. */
-            ...deviceShared.filter((s) => !attachedHere.some((r) => r.name === s.name)).map((s) => ({ name: s.name, access: s.access, given: true })),
+        /* (A member: its work folder written only where it writes in the conversation -- 16-12.) */
+        const mine = [...(here?.work === 'kept' ? [{ name: 'work', access: MEMBER_PAGE && here.manage !== true ? 'read' : 'write', own: true }] : []), ...attachedHere.map((r) => ({ ...r })),
             /* For the owner: everything else that is kept here, attached to this conversation or not. */
             ...ownerOthers.filter((o) => !attachedHere.some((r) => r.name === o.name))];
         /* Browsed from the Assets menu: that folder alone, as the owner has it. */
         if (filesOwner && place === 'assets') mine.splice(0, mine.length, ...ownerOthers.filter((o) => o.name === filesOwner).map((o) => ({ ...o, yours: false })));
-        /* Given to the device to write, attached to the conversation to read: the larger of the two holds. */
-        for (const r of mine) if (deviceShared.some((s) => s.name === r.name && s.access === 'write')) r.access = 'write';
         filesTabs = mine;
         if (!mine.some((r) => r.name === filesOf)) { filesOf = mine[0]?.name ?? ''; filesAt = ''; }
         const tabs = $('files-tabs');
         tabs.replaceChildren();
-        if (DEVICE) paintDeviceAssets(seen);
-        for (const r of DEVICE ? [] : mine) {
+        for (const r of mine) {
             const b = document.createElement('button');
-            b.type = 'button'; b.textContent = r.own ? 'work - where the tool works' : `${r.name} - ${r.access === 'write' ? 'read-write' : 'read-only'}${r.given ? ' (given to this device)' : r.yours ? ' (not attached here)' : ''}`; b.setAttribute('role', 'tab');
+            b.type = 'button'; b.textContent = r.own ? 'work - where the tool works' : `${r.name} - ${r.access === 'write' ? 'read-write' : 'read-only'}${r.yours ? ' (not attached here)' : ''}`; b.setAttribute('role', 'tab');
             b.setAttribute('aria-selected', r.name === filesOf ? 'true' : 'false');
             b.addEventListener('click', () => { filesOf = r.name; filesAt = ''; void paintFiles(); });
             tabs.append(b);
@@ -12517,10 +13438,9 @@
         filesWritable = mine.find((r) => r.name === filesOf)?.access === 'write';
         $('files-actions').hidden = !filesOf || !filesWritable;
         $('files-readonly').hidden = !filesOf || filesWritable;
-        $('files-readonly').textContent = mine.find((r) => r.name === filesOf)?.given ? 'Read-only: given to this device to read. Nothing can be added or changed here.'
-            : filesOwner && place === 'assets' ? 'Read-only: a copy of the mail. Nothing can be added or changed here.' : uiSaid('set-files-read-only', 'Read-only: attached to this conversation to read. Nothing can be added or changed here.');
+        $('files-readonly').textContent = filesOwner && place === 'assets' ? 'Read-only: a copy of the mail. Nothing can be added or changed here.' : uiSaid('set-files-read-only', 'Read-only: attached to this conversation to read. Nothing can be added or changed here.');
         $('files-views').hidden = !filesOf;
-        for (const b of $('files-views').querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.view === filesView));
+        segOf($('files-views')).set(filesView);
         if (!filesOf) { rows.replaceChildren(); path.replaceChildren(); $('files-empty').hidden = true; return; }
         let listing;
         try {
@@ -12661,18 +13581,18 @@
             acts.append(label, select, button('Move', () => { void moveTo(inner, select.value); }, 'primary'), button('Cancel', menu));
             select.focus();
         }
+        /* Asked in place (the kit's): what is lost, Cancel (focused), then Delete; Escape cancels. */
         function confirmDelete() {
-            acts.replaceChildren();
-            acts.classList.add('confirm');
-            const p = document.createElement('p'); p.className = 'sure';
-            p.textContent = entry.folder ? `Delete the folder "${entry.name}" and everything in it? This cannot be undone.` : `Delete "${entry.name}"? This cannot be undone.`;
-            const yes = button(entry.folder ? 'Delete the folder' : 'Delete', async () => {
-                yes.disabled = true;
-                try { await post(`${API}/files/remove?${filesQuery({ p: inner })}`, {}); filesSaid(`Deleted "${entry.name}".`); await paintFiles(); }
-                catch (error) { yes.disabled = false; filesFailed(error.message); }
-            }, 'danger');
-            acts.append(p, yes, button('Cancel', menu));
-            yes.focus();
+            const box = document.createElement('div');
+            acts.replaceChildren(box);
+            KIT.InlineConfirm(null, { element: box, cancel: 'Cancel',
+                question: entry.folder ? `Delete the folder "${entry.name}" and everything in it? This cannot be undone.` : `Delete "${entry.name}"? This cannot be undone.`,
+                yes: entry.folder ? 'Delete the folder' : 'Delete',
+                onYes: async () => {
+                    try { await post(`${API}/files/remove?${filesQuery({ p: inner })}`, {}); filesSaid(`Deleted "${entry.name}".`); await paintFiles(); }
+                    catch (error) { filesFailed(error.message); }
+                },
+                onCancel: menu });
         }
         menu();
         wrap.append(acts);
@@ -12937,7 +13857,7 @@
         if (!carriesFiles(event)) return;
         event.preventDefault();
         dragDepth++;
-        $('files-drop-text').textContent = !filesOf ? 'There is no folder here to upload into.' : filesWritable ? `Drop to upload into ${[filesOf, filesAt].filter(Boolean).join('/')}${DEVICE ? '' : `, in ${current}`}` : 'This folder is read-only: nothing can be added here.';
+        $('files-drop-text').textContent = !filesOf ? 'There is no folder here to upload into.' : filesWritable ? `Drop to upload into ${[filesOf, filesAt].filter(Boolean).join('/')}, in ${current}` : 'This folder is read-only: nothing can be added here.';
         dropZone.dataset.allowed = String(Boolean(filesOf && filesWritable));
         /* Over the part of the sheet in sight, wherever it was scrolled to. */
         dropZone.style.top = `${$('files').scrollTop + 8}px`; dropZone.style.height = `${$('files').clientHeight - 16}px`;
@@ -12989,24 +13909,300 @@
         return scriptsLoaded.get(url);
     };
     const TEXTS = ['txt', 'md', 'markdown', 'csv', 'tsv', 'json', 'log', 'yaml', 'yml', 'toml', 'ini', 'xml', 'html', 'css', 'js', 'mjs', 'ts', 'py', 'sh', 'sql', 'c', 'h', 'go', 'rs', 'java', 'rb', 'php', 'tex', 'eml'];
+    /* Shown as text too: the other kinds a person writes (as `editable` takes them), and a file with no extension that is text (no NUL near its start). */
+    const MORE_TEXTS = ['conf', 'cfg', 'env', 'cjs', 'tsx', 'jsx', 'vue', 'kt', 'swift', 'lua', 'pl', 'r', 'srt', 'vtt', 'cpp', 'cc', 'hpp', 'bash', 'zsh', 'diff', 'patch', 'jsonc', 'bashrc', 'zshrc', 'profile', 'gitignore', 'editorconfig'];
+    const textKind = (kind) => TEXTS.includes(kind) || MORE_TEXTS.includes(kind) || kind === '';
+    /* A FILE SHOWN AS TEXT, COLOURED BY ITS LANGUAGE (18-12; code-lang.js says which): the chat's Prism and its palette,
+       its token tree made into spans whose text is text -- never HTML of the file. Too long, it stays plain. */
+    function colourFile(pre, name, text) {
+        const C = window.clavariumCodeLang;
+        const lang = C?.langOf(name, text) ?? '';
+        if (!lang) return 'none';
+        if (!C.fits(text)) return 'long';
+        pre.dataset.lang = lang;
+        /* Its long lines scroll sideways: reachable by the keyboard, named. */
+        pre.tabIndex = 0; pre.setAttribute('role', 'region'); pre.setAttribute('aria-label', `Text of ${name}`);
+        const spans = (list, depth) => list.flatMap((t) => {
+            if (typeof t === 'string') return [t];
+            if (!t || typeof t !== 'object' || depth > 12) return [];
+            const span = document.createElement('span'); span.className = 'parley-tok';
+            for (const n of [t.type, ...(Array.isArray(t.alias) ? t.alias : [t.alias])]) if (typeof n === 'string' && /^[a-z][a-z-]{0,30}$/.test(n)) span.classList.add(`parley-tok-${n}`);
+            span.append(...(Array.isArray(t.content) ? spans(t.content, depth + 1) : [String(t.content ?? '')]));
+            return [span];
+        });
+        colourCode(text, lang).then((tree) => {
+            if (!Array.isArray(tree) || pre.textContent !== text) return;
+            /* Its text selected meanwhile (a refused copy selects it all): selected again once coloured. */
+            const sel = window.getSelection(); const held = sel && !sel.isCollapsed && sel.containsNode(pre, true);
+            pre.replaceChildren(...spans(tree, 0)); pre.classList.add('coloured');
+            if (held) selectAll(pre);
+        }, () => { /* Prism not loaded: the text stays plain */ });
+        return 'coloured';
+    }
     const PDF_PAGES = 30;
+    /* Canvas pixels: one page at most, all pages together at most (18-12: a zoomed PDF, bounded). */
+    const PDF_PIXELS_ONE = 8e6; const PDF_PIXELS_ALL = 96e6;
     /* Beyond this, a Markdown file is shown as its text: formatting it would hold the page. */
     const MD_MAX = 512 * 1024;
     let shownUrl = null;
+    /* THE CHAT BESIDE THE FILE (18-12, chatdock.js): the conversation's chat itself, moved into the window while a file is
+       open, put back where it was when it closes -- the same bar, its draft, its microphone and its modes, never a copy.
+       Wide and on its side, the whole chat on the right; upright or narrow, its bar under the file, its AI's last words
+       on one line, the thread on demand (style.css). Turning the screen is the stylesheet's alone. The window is then
+       not modal: the chat in it, and what the page says beside it (dictation, notices), are all in reach. */
+    let chatUndock = null; let chatSeen = null; let chatLastAsked = 0;
+    const paintChatLast = () => {
+        chatLastAsked = 0;
+        const said = window.clavariumDock.lastReply($('simple-thread'));
+        $('viewer-last-text').textContent = said;
+        $('viewer-last-text').title = said;
+        /* Its line ends before the chat's own buttons on its first band (its settings, its lists...): never under them. */
+        const kids = [...($('simple-thread').querySelector(':scope > .parley-top')?.children ?? [])].filter((k) => k.offsetWidth);
+        const left = Math.min(...kids.map((k) => k.getBoundingClientRect().left));
+        if (Number.isFinite(left)) $('viewer-last').style.right = `${Math.max(12, Math.round($('viewer-chat').getBoundingClientRect().right - left + 8))}px`;
+    };
+    const foldChat = (open) => {
+        $('viewer-chat').toggleAttribute('data-open', open);
+        $('viewer-last').setAttribute('aria-expanded', String(open));
+        $('viewer-last-fold').textContent = open ? uiSaid('set-pv-fold', 'Fold') : uiSaid('set-pv-thread', 'Show the thread');
+    };
+    $('viewer-last').addEventListener('click', () => foldChat(!$('viewer-chat').hasAttribute('data-open')));
+    function dockChat(on) {
+        if (!on) {
+            if (!chatUndock) return;
+            chatSeen?.disconnect(); chatSeen = null;
+            if (chatLastAsked) cancelAnimationFrame(chatLastAsked);
+            chatLastAsked = 0;
+            const back = chatUndock; chatUndock = null; back();
+            $('viewer-chat').hidden = true; foldChat(false);
+            delete $('viewer').dataset.chat;
+            $('viewer').setAttribute('aria-modal', 'true');
+            return;
+        }
+        if (chatUndock) return;
+        /* Shown first: the chat lands in it where it was read (#652). */
+        $('viewer-chat').hidden = false; foldChat(false);
+        chatUndock = window.clavariumDock.dock($('simple-thread'), $('viewer-chat'));
+        if (!chatUndock) { $('viewer-chat').hidden = true; return; }
+        $('viewer').dataset.chat = '';
+        $('viewer').setAttribute('aria-modal', 'false');
+        paintChatLast();
+        chatSeen = new MutationObserver(() => { if (!chatLastAsked) chatLastAsked = requestAnimationFrame(paintChatLast); });
+        chatSeen.observe($('simple-thread'), { childList: true, subtree: true, characterData: true });
+    }
+    /* A list's views, as Binder names them (tree: a People list's Relations, Binder 0.1.72) -- one word set for the
+       chip's count and for opening it (19-12: list:ID/tree, its AI's own word after binder view ID tree, was read as
+       no list at all, « List not found », and its tap did nothing). "relations", the word the page shows, is the tree. */
+    const LIST_VIEW_WORDS = { list: 'Table', columns: 'Board', cards: 'Tiles', matrix: 'Matrix', tree: 'Relations' };
+    const LIST_REF = /^(?:list:)?([A-Za-z0-9][A-Za-z0-9_.-]{0,80})(?:\/(\d{1,9}|list|columns|cards|matrix|tree|relations))?$/i;
+    const listRef = (ref) => {
+        const m = LIST_REF.exec(String(ref ?? '').trim());
+        if (!m) return null;
+        const after = (m[2] ?? '').toLowerCase();
+        return /^\d+$/.test(after) ? { id: m[1], card: after, view: '' } : { id: m[1], card: '', view: after === 'relations' ? 'tree' : after };
+    };
+    /* A LIST OFFERED IN THE CHAT, AS A CARD (18-12, the owner chose it among three): Parley's chip of a list
+       (data-ref list:ID or list:ID/N) dressed as a file is -- its badge, its name, how many cards (or which card),
+       an arrow -- on a line of its own. What the lists hold is read once in a while, not per message. */
+    const listsKnown = { at: 0, by: new Map(), asked: null };
+    function listsKnownNow() {
+        if (Date.now() - listsKnown.at < 30_000) return Promise.resolve(listsKnown.by);
+        listsKnown.asked ??= binderCall('lists', {}).then((r) => {
+            if (r?.ok && Array.isArray(r.data)) { listsKnown.by = new Map(r.data.map((l) => [l.id, l])); listsKnown.at = Date.now(); }
+            listsKnown.asked = null; return listsKnown.by;
+        });
+        return listsKnown.asked;
+    }
+    function dressListChips(root) {
+        const chips = [...(root?.querySelectorAll?.('.parley-refchip[data-scheme="list"]:not([data-dressed])') ?? [])];
+        if (!chips.length) return;
+        for (const b of chips) {
+            b.dataset.dressed = '';
+            const badge = document.createElement('span'); badge.className = 'list-mark';
+            /* The Binders tab's own sign: the same thing, the same picture. */
+            b.querySelector('.parley-sign')?.remove();
+            badge.innerHTML = '<svg class="parley-sign" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m3 17 2 2 4-4"/><path d="m3 7 2 2 4-4"/><path d="M13 6h8"/><path d="M13 12h8"/><path d="M13 18h8"/></svg>';
+            b.prepend(badge);
+            const sub = document.createElement('small'); sub.className = 'list-sub';
+            b.querySelector('.parley-refchip-text')?.after(sub);
+            b.insertAdjacentHTML('beforeend', '<svg class="list-go" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>');
+        }
+        countListChips(chips);
+    }
+    /* The count under each list in the chat, read again when the binders changed (18-12: "5 cards" stayed after a
+       sixth was added, the list open beside it). */
+    function recountListChips() {
+        const chips = [...document.querySelectorAll('.parley-refchip[data-scheme="list"][data-dressed]')];
+        if (!chips.length) return;
+        listsKnown.at = 0;
+        countListChips(chips);
+    }
+    function countListChips(chips) {
+        void listsKnownNow().then((by) => {
+            for (const b of chips) {
+                const m = listRef(b.dataset.ref); const l = m ? by.get(m.id) : null;
+                const inView = m?.view ?? '';
+                const sub = b.querySelector('.list-sub'); if (!sub) continue;
+                sub.textContent = !l ? uiSaid('set-lc-gone', 'List not found') : m.card ? uiSaid('set-lc-one', 'Card #{n} · {list}', { n: m.card, list: l.title })
+                    : l.count === 1 ? uiSaid('set-lc-card', '1 card') : l.count ? uiSaid('set-lc-cards', '{n} cards', { n: l.count }) : uiSaid('set-lc-none', 'No card');
+                if (l && inView) sub.textContent += ` · ${uiSaid(`set-lc-v-${inView}`, LIST_VIEW_WORDS[inView])}`;
+                b.setAttribute('aria-label', `${b.title} — ${sub.textContent}`);
+            }
+        });
+    }
+    new MutationObserver(() => dressListChips($('simple-thread'))).observe($('simple-thread'), { childList: true, subtree: true });
+    /* A LIST IN THE WINDOW (18-12, the owner): a list its AI offers in the chat ([Lots](list:lots-2), one card:
+       list:lots-2/607) opens there alone, as a file does -- that one binder, on that card, its chat beside it. */
+    let listWin = null;
+    /* THE FILE SHOWN FOLLOWED (18-12, the owner: "a file updated must update in the preview, without going back to
+       the top"): its line in its folder looked at every few seconds; changed (its size or its time), it is read and
+       drawn again where it is, the place read in it kept. Not while it is edited (that has its own, editFile). */
+    let shownToken = 0;
+    function followShown(tab, inner, name, opts) {
+        const token = ++shownToken;
+        const c = filesC();
+        const folder = inner.split('/').slice(0, -1).join('/');
+        const base = inner.split('/').pop();
+        let seen = null; let busy = false;
+        const look = async () => {
+            if (token !== shownToken || $('viewer').hidden) { clearInterval(timer); return; }
+            if (document.hidden || busy || editing) return;
+            busy = true;
+            try {
+                const r = await fetch(`${API}/files?${new URLSearchParams({ c, r: tab, p: folder })}`);
+                if (!r.ok) return;
+                const e = ((await r.json()).entries ?? []).find((x) => x.name === base && !x.folder);
+                if (!e) return;
+                const mark = `${e.size}|${e.modified}`;
+                if (seen === null || mark === seen) { seen = mark; return; }
+                seen = mark;
+                const body = $('preview-body'); const top = body.scrollTop; const left = body.scrollLeft;
+                await preview(tab, inner, name, e.size, undefined, { ...opts, again: true });
+                if (token !== shownToken) return;
+                const put = () => { body.scrollTop = top; body.scrollLeft = left; };
+                put(); requestAnimationFrame(put); setTimeout(put, 400); setTimeout(put, 1200);
+            } catch { /* looked at again later */ } finally { busy = false; }
+        };
+        const timer = setInterval(() => { void look(); }, 4000);
+        void look();
+    }
+    async function openListWindow(ref, label = '') {
+        const m = listRef(ref);
+        if (!m) return;
+        const { id, view: inView } = m; const card = m.card || undefined;
+        closePreview();
+        $('preview-name').textContent = label || id;
+        for (const b of ['preview-download', 'preview-where', 'preview-edit']) $(b).hidden = true;
+        offerCopy(null);
+        nav.over('viewer', () => { if (!$('viewer').hidden) closePreview(); return undefined; });
+        $('viewer').dataset.list = id;
+        $('viewer').hidden = false;
+        dockChat(window.clavariumDock.wanted({ chatOn: Boolean(thread) && threadOf === current && !$('simple-thread').hidden, elsewhere: listsShown || panelShown }));
+        const holder = document.createElement('div'); holder.className = 'binder-holder';
+        $('preview-body').replaceChildren(holder);
+        const view = await mountBinder(holder, (l) => l.id === id, { of: () => current, place: card ? { list: id, page: 'card', card } : { list: id }, still: () => holder.isConnected });
+        if (holder.isConnected) listWin = view; else { view?.destroy?.(); return; }
+        /* IN A VIEW (18-12, the owner: "open the Eisenhower matrix"): list:ID/matrix (or columns, cards, list) opens it
+           in that view, as its own switch would; a view the list cannot have (a matrix without urgency and importance)
+           leaves it in its usual one. */
+        if (inView) {
+            for (let i = 0; i < 30 && holder.isConnected; i++) {
+                const button = holder.querySelector(`.binder-seg [data-view="${inView}"]`);
+                if (button) { if (button.getAttribute('aria-pressed') !== 'true') button.click(); break; }
+                await new Promise((r) => setTimeout(r, 100));
+            }
+        }
+        /* KEPT CURRENT (18-12, the owner: "I talk with the chat to update the list"): what its AI changes shows by
+           itself, read again when the binders' change number moves, as the chat's tasks are (watchTasks). */
+        let seen = (await peopleNow())?.changes;
+        const timer = setInterval(async () => {
+            if (listWin !== view || !holder.isConnected) { clearInterval(timer); return; }
+            if (document.hidden) return;
+            const now = await peopleNow();
+            if (!now || now.changes === seen) return;
+            seen = now.changes;
+            void view.refresh?.();
+        }, 4000);
+    }
     /* The file is shown in a WINDOW over the screen, wherever it was asked
        from: closing it leaves the terminal, or the list, as it was. */
+    /* THE FILE'S PARTICULARS (18-12, the owner's ask): size, made, changed, kind -- read at once; its SHA-256,
+       SHA-1 and MD5 only on "Compute" (a large file takes a while), each with its Copy. */
+    function hideFileInfo() {
+        $('preview-info-box').hidden = true; $('preview-info-box').replaceChildren();
+        $('preview-info').setAttribute('aria-expanded', 'false');
+    }
+    async function toggleFileInfo(tab, inner) {
+        const box = $('preview-info-box');
+        if (!box.hidden) { hideFileInfo(); return; }
+        box.hidden = false; $('preview-info').setAttribute('aria-expanded', 'true');
+        const shown = shownToken;
+        let live = null;
+        const ask = async (sums) => {
+            const r = await fetch(`${API}/files/info?${new URLSearchParams({ c: filesC(), r: tab, p: inner, ...(sums ? { sums: '1' } : {}) })}`);
+            const body = await r.json().catch(() => ({}));
+            if (!r.ok) throw new Error(body.error || 'Could not read it.');
+            return body;
+        };
+        const row = (dl, label, value, copy) => {
+            const dt = document.createElement('dt'); dt.textContent = label;
+            const dd = document.createElement('dd');
+            const v = document.createElement(copy ? 'code' : 'span'); v.textContent = value; dd.append(v);
+            if (copy) {
+                const b = document.createElement('button'); b.type = 'button'; b.className = 'ico'; b.title = `Copy ${label}`; b.setAttribute('aria-label', `Copy ${label}`);
+                const icon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>';
+                const tick = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+                b.innerHTML = icon;
+                /* "Copied" by its shape (a tick) and its name, not by colour alone; said by the sheet's live line. */
+                const said = (ok) => { b.classList.toggle('done', ok); b.innerHTML = ok ? tick : icon; const w = ok ? `${label} copied` : `Copy ${label}`; b.title = w; b.setAttribute('aria-label', w); };
+                b.onclick = async () => { try { await navigator.clipboard.writeText(value); said(true); if (live) live.textContent = `${label} copied`; setTimeout(() => said(false), 1500); } catch { const r = document.createRange(); r.selectNodeContents(v); getSelection().removeAllRanges(); getSelection().addRange(r); } };
+                dd.append(b);
+            }
+            dl.append(dt, dd);
+        };
+        const when = (iso) => new Date(iso).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
+        box.replaceChildren(KIT.Bone(), KIT.Bone()); KIT.loading(box);
+        let info;
+        try { info = await ask(false); } catch (e) { KIT.loading(box, false); if (shown === shownToken) box.replaceChildren(Object.assign(document.createElement('p'), { className: 'error', textContent: e.message || 'Could not read it.' })); return; }
+        if (shown !== shownToken || box.hidden) return;
+        const dl = document.createElement('dl');
+        row(dl, 'Size', `${fileSize(info.size)}${info.size >= 1024 ? ` (${info.size.toLocaleString()} bytes)` : ''}`);
+        const ext = /\.([^./]+)$/.exec(info.name)?.[1];
+        if (ext) row(dl, 'Type', ext.toUpperCase());
+        row(dl, 'Created', info.created ? when(info.created) : 'Not kept by this disk');
+        row(dl, 'Modified', when(info.modified));
+        const sums = document.createElement('div'); sums.className = 'info-sums';
+        live = Object.assign(document.createElement('span'), { className: 'sr' }); live.setAttribute('aria-live', 'polite');
+        const go = document.createElement('button'); go.type = 'button'; go.textContent = 'Compute checksums';
+        go.onclick = async () => {
+            go.disabled = true; go.textContent = 'Computing…'; live.textContent = 'Computing checksums…';
+            try {
+                const got = await ask(true);
+                if (shown !== shownToken || box.hidden) return;
+                const sdl = document.createElement('dl');
+                for (const [k, label] of [['sha256', 'SHA-256'], ['sha1', 'SHA-1'], ['md5', 'MD5']]) row(sdl, label, got.sums[k], true);
+                sums.replaceChildren(sdl); live.textContent = 'Checksums ready.';
+            } catch (e) { go.disabled = false; go.textContent = 'Compute checksums'; sums.querySelector('.error')?.remove(); sums.append(Object.assign(document.createElement('p'), { className: 'error', textContent: e.message || 'Could not compute them.' })); live.textContent = e.message || 'Could not compute them.'; }
+        };
+        sums.append(go);
+        KIT.loading(box, false); box.replaceChildren(dl, sums, live);
+    }
     function closePreview() {
+        hideFileInfo();
         if ($('viewer').classList.contains('viewer-full')) { $('viewer').classList.remove('viewer-full'); $('preview-full').setAttribute('aria-pressed', 'false'); try { if (document.fullscreenElement === $('viewer')) document.exitFullscreen?.(); } catch { /* already out */ } }
         if (shownUrl) { URL.revokeObjectURL(shownUrl); shownUrl = null; }
         for (const url of mdUrls) URL.revokeObjectURL(url);
         mdUrls.clear();
         editing = null;
+        stopZoom();
         delete $('viewer').dataset.editing;
         $('viewer-card').querySelector('.edit-mode')?.remove();
+        listWin?.destroy?.(); listWin = null; delete $('viewer').dataset.list; shownToken++;
         $('preview-body').replaceChildren();
         $('preview-edit').hidden = true; $('preview-download').hidden = false;
         $('viewer').classList.remove('viewer-sheet');
         offerCopy(null);
+        dockChat(false);
         const was = !$('viewer').hidden;
         $('viewer').hidden = true;
         /* Its step goes with it, whoever closed it. */
@@ -13080,7 +14276,7 @@
     const mdUrls = new Set();
     let mdWords = null;
     async function markdownPage(text, slots) {
-        const P = await import(new URL('vendor/parley-ui.js', new URL(DEVICE ? '/c/' : '/', location.href)).href);
+        const P = await import(new URL('vendor/parley-ui.js', new URL('/', location.href)).href);
         if (!mdWords) mdWords = await readWords().catch(() => ({}));
         const all = { words: mdWords, urls: mdUrls, ...slots };
         if (typeof P.renderMarkdown === 'function') return P.renderMarkdown(text, all);
@@ -13209,23 +14405,30 @@
     /* `opts.own`: a blob address of the page's own (an attachment of a mail), let go with the window; `opts.within`: the mail it came from;
        `opts.bytes`: its bytes, already read. */
     async function preview(tab, inner, name, size, from, opts = {}) {
-        closePreview();
+        /* `again`: the same file read anew while it is shown (followShown): its window, its chat and its step kept. */
+        const again = opts.again === true;
+        if (again) {
+            if (shownUrl) { URL.revokeObjectURL(shownUrl); shownUrl = null; }
+            for (const url of mdUrls) URL.revokeObjectURL(url);
+            mdUrls.clear(); stopZoom(); $('preview-body').replaceChildren();
+        } else closePreview();
         if (opts.own) mdUrls.add(opts.own);
         const address = from ?? `${API}/files/download?${new URLSearchParams({ c: filesC(), r: tab, p: inner })}`;
         $('preview-name').textContent = name;
         $('preview-download').href = address; $('preview-download').setAttribute('download', name);
         /* From the terminal, a way to the folder it sits in. */
         /* From the terminal or the chat, a way to the folder it sits in: the Assets tab, on it (Files, on a device). */
-        $('preview-where').hidden = Boolean(from) || (!$('files').hidden && !$('files').classList.contains('embedded')) || noTerminal() || (!DEVICE && assetsShown);
-        { const word = DEVICE ? 'Show in Files' : 'Show in Assets'; $('preview-where').title = word; $('preview-where').setAttribute('aria-label', word); }
+        $('preview-where').hidden = Boolean(from) || (!$('files').hidden && !$('files').classList.contains('embedded')) || noTerminal() || (assetsShown);
+        { const word = 'Show in Assets'; $('preview-where').title = word; $('preview-where').setAttribute('aria-label', word); }
+        /* A file kept in a folder here: its particulars at a tap (18-12) -- not for a page's own blob or a machine's disk. */
+        $('preview-info').hidden = Boolean(from) || Boolean(opts.own);
+        $('preview-info').onclick = () => toggleFileInfo(tab, inner);
         $('preview-where').onclick = async () => {
             closePreview();
             const folder = inner.split('/').slice(0, -1).join('/');
-            if (!DEVICE) { showInAssets(tab, folder); return; }
-            filesOf = tab; filesAt = folder;
-            await paintFiles(); showFiles();
+            showInAssets(tab, folder);
         };
-        nav.over('viewer', ({ history: back }) => {
+        if (!again) nav.over('viewer', ({ history: back }) => {
             /* Back with changes not saved: asked first, never lost by a stray gesture. */
             if (back && dirty()) { askDiscard(); return false; }
             if (!$('viewer').hidden) closePreview();
@@ -13234,6 +14437,10 @@
         /* A mail cited by its reference: a sheet over the thread (a panel at the right on a wide screen), the thread seen behind. */
         $('viewer').classList.toggle('viewer-sheet', Boolean(opts.mailRef));
         $('viewer').hidden = false;
+        /* Opened from a conversation whose chat is on: its chat comes too (chatdock.js). */
+        if (!again && !from && !opts.bytes && !opts.mailRef) followShown(tab, inner, name, opts);
+        if (!again) dockChat(window.clavariumDock.wanted({ chatOn: Boolean(thread) && threadOf === current && !$('simple-thread').hidden, mail: Boolean(opts.mailRef),
+            room: typeof from === 'string' && from.includes('/rooms/'), elsewhere: listsShown || panelShown || (!from && filesC() !== current) }));
         /* Text in a folder this conversation may write in: editable here. */
         $('preview-edit').hidden = Boolean(from) || !editable(name, size) || !canWrite(tab);
         $('preview-edit').onclick = () => { void editFile(tab, inner, name); };
@@ -13249,7 +14456,7 @@
             };
         }
         /* A file of the shared folders: attached to a card from here (#180). */
-        $('preview-attach').hidden = (Boolean(from) && !opts.mailRef) || DEVICE;
+        $('preview-attach').hidden = (Boolean(from) && !opts.mailRef);
         /* Full screen: the file takes the whole screen (the real API where granted, else a cover); kept while it is open. */
         const full = (on) => { $('viewer').classList.toggle('viewer-full', on); $('preview-full').setAttribute('aria-pressed', String(on)); const w2 = on ? 'Leave full screen' : 'Full screen'; $('preview-full').title = w2; $('preview-full').setAttribute('aria-label', w2); try { if (on) $('viewer').requestFullscreen?.().catch(() => {}); else if (document.fullscreenElement === $('viewer')) document.exitFullscreen?.(); } catch { /* the cover stands in */ } };
         $('preview-full').onclick = () => full(!$('viewer').classList.contains('viewer-full'));
@@ -13266,7 +14473,7 @@
             get.innerHTML = '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11"/><path d="m7 11 5 5 5-5"/><path d="M5 20h14"/></svg>';
             get.append(document.createTextNode(' Download'));
             box.append(icon, el('b', 'preview-cannot-name', name), el('p', 'hint', why), get);
-            $('preview-body').replaceChildren(box); note('');
+            stopZoom(); $('preview-body').replaceChildren(box); note('');
         };
         /* Its bytes: read from the server, or already here (an attachment of a mail: this page's rules fetch no blob:). */
         const readIt = async () => {
@@ -13279,12 +14486,20 @@
         };
         /* A mail that cannot be opened by its reference: one clear line (gone, not theirs, unreachable), never a download. */
         const mailState = (error) => {
-            const LINES = { gone: ['set-mail-gone', 'This mail is no longer in the mailbox.'], 'not-yours': ['set-mail-not-yours', 'This mailbox is not yours to open.'], 'old-ref': ['set-mail-old-ref', 'Old reference: ask the AI to attach it again.'], unreachable: ['set-mail-unreachable', 'The mailbox cannot be reached just now.'] };
+            const LINES = { gone: ['set-mail-gone', 'This mail is no longer in the mailbox.'], 'not-yours': ['set-mail-not-yours', 'This mailbox is not yours to open.'], 'old-ref': ['set-mail-old-ref', 'Cited before mails had a fixed address.'], unreachable: ['set-mail-unreachable', 'The mailbox cannot be reached just now.'] };
             const line = LINES[error.kind];
             const box = el('div', 'preview-cannot mail-state'); box.dataset.kind = error.kind || 'error'; box.setAttribute('role', 'status');
             const icon = el('div', 'preview-cannot-icon'); icon.setAttribute('aria-hidden', 'true');
             icon.innerHTML = '<svg class="ic" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg>';
             box.append(icon, el('b', 'mail-state-line', line ? uiSaid(line[0], line[1]) : error.message));
+            /* Not found on its own (16-12): said plainly, and the AI asked in one tap -- the chat box filled, never sent. */
+            if (error.kind === 'old-ref') {
+                box.append(el('p', 'hint mail-state-more', uiSaid('set-mail-old-ref-more', 'It is no longer found on its own.')));
+                const ask = el('button', 'quiet mail-state-ask', uiSaid('set-mail-old-ref-ask', 'Ask the AI to find it')); ask.type = 'button';
+                const subject = String(opts.mailRef.label || '').trim() || uiSaid('set-mail-mail', 'Mail');
+                ask.addEventListener('click', () => { void fillChat(opts.mailRef.of, uiSaid('set-mail-old-ref-say', 'Find and attach the mail “{subject}”', { subject })); });
+                box.append(ask);
+            }
             if (error.kind === 'unreachable' || !line) {
                 const again = el('button', 'quiet mail-state-retry', uiSaid('set-mail-retry', 'Try again')); again.type = 'button';
                 again.addEventListener('click', () => { void openMailRef(opts.mailRef.ref, { label: opts.mailRef.label, of: opts.mailRef.of, room: opts.mailRef.of ? '' : opts.mailRef.room }); });
@@ -13310,9 +14525,9 @@
             player.src = shownUrl; $('preview-body').replaceChildren(player); note('');
             return;
         }
-        const known = PICTURES[kind] || kind === 'pdf' || TEXTS.includes(kind) || SHEETS.includes(kind) || kind === 'docx';
+        const known = PICTURES[kind] || kind === 'pdf' || textKind(kind) || SHEETS.includes(kind) || kind === 'docx';
         if (!known) { cannot(`${size ? `${sizeOf(size)} · ` : ''}This kind of file cannot be shown here.`); return; }
-        if (size > (TEXTS.includes(kind) && kind !== 'eml' ? TEXT_MAX : PREVIEW_MAX)) { cannot(`${sizeOf(size)} · Too large to be shown here.`); return; }
+        if (size > (textKind(kind) && kind !== 'eml' ? TEXT_MAX : PREVIEW_MAX)) { cannot(`${sizeOf(size)} · Too large to be shown here.`); return; }
         note('Loading...');
         let bytes;
         try { bytes = await readIt(); } catch (error) { if (opts.mailRef) { if (!$('viewer').hidden && $('preview-name').textContent === name) mailState(error); return; } cannot(error.message); return; }
@@ -13322,11 +14537,17 @@
             shownUrl = URL.createObjectURL(new Blob([bytes], { type: PICTURES[kind] }));
             const img = document.createElement('img'); img.alt = name; img.src = shownUrl;
             body.append(img); note('');
+            /* Its zoom (18-12): a share of its width as first shown, whole in the space. */
+            img.decode().then(() => {
+                if (!img.isConnected) return;
+                const fit = img.getBoundingClientRect().width; let z0 = null;
+                startZoom({ apply: (z) => { z0 ??= z; body.classList.add('pz-wide'); img.style.width = `${Math.max(16, Math.round(fit * (z / z0)))}px`; } });
+            }).catch(() => { /* not drawn: no zoom */ });
             offerCopy({ picture: new Blob([bytes], { type: PICTURES[kind] }) });
         } else if (SHEETS.includes(kind)) {
             /* A WORKBOOK: each sheet a table, tabs between them; its cells as text, never as markup. */
             try {
-                await loadScript(`${DEVICE ? '/c/vendor' : '/vendor'}/xlsx.js`);
+                await loadScript(`/vendor/xlsx.js`);
                 const book = window.XLSX.read(new Uint8Array(bytes), { type: 'array', cellDates: true, dense: true });
                 const tabs = el('div', 'sheet-tabs'); tabs.setAttribute('role', 'tablist');
                 const view = el('div', 'sheet-view');
@@ -13351,7 +14572,7 @@
         } else if (kind === 'docx') {
             /* A WORD DOCUMENT, as a readable page: in a frame where nothing runs, as a page written by the tool. */
             try {
-                await loadScript(`${DEVICE ? '/c/vendor' : '/vendor'}/mammoth.js`);
+                await loadScript(`/vendor/mammoth.js`);
                 const made = await window.mammoth.convertToHtml({ arrayBuffer: bytes });
                 const frame = document.createElement('iframe'); frame.className = 'doc-frame'; frame.setAttribute('sandbox', ''); frame.title = name;
                 const dark = document.documentElement.dataset.theme === 'dark' || (!document.documentElement.dataset.theme && matchMedia('(prefers-color-scheme: dark)').matches);
@@ -13360,32 +14581,57 @@
             } catch { cannot('This document could not be read here.'); }
         } else if (kind === 'pdf') {
             try {
-                const base = DEVICE ? '/c/vendor' : '/vendor';
+                const base = '/vendor';
                 const pdfjs = await import(`${base}/pdf.mjs`);
                 pdfjs.GlobalWorkerOptions.workerSrc = `${base}/pdf.worker.mjs`;
                 const doc = await pdfjs.getDocument({ data: bytes, isEvalSupported: false, enableXfa: false }).promise;
                 const pages = Math.min(doc.numPages, PDF_PAGES);
-                const width = Math.max(320, body.clientWidth - 2);
-                for (let n = 1; n <= pages; n++) {
-                    const page = await doc.getPage(n);
+                const width = Math.min(1100, Math.max(320, body.clientWidth - 2));
+                /* Each page drawn at `cssWidth`, sharp for this screen, but bounded (18-12): a canvas is memory,
+                   and a zoomed PDF of many pages would take it all. */
+                const drawn = [];
+                const draw = async (page, n, cssWidth) => {
                     const fit = page.getViewport({ scale: 1 });
-                    const ratio = Math.min(2, window.devicePixelRatio || 1);
-                    const viewport = page.getViewport({ scale: (Math.min(width, 1100) / fit.width) * ratio });
+                    const cssHeight = cssWidth * (fit.height / fit.width);
+                    const ratio = Math.min(2, window.devicePixelRatio || 1, Math.sqrt(PDF_PIXELS_ONE / (cssWidth * cssHeight)), Math.sqrt(PDF_PIXELS_ALL / pages / (cssWidth * cssHeight)));
+                    const viewport = page.getViewport({ scale: (cssWidth / fit.width) * ratio });
                     const canvas = document.createElement('canvas');
                     canvas.width = Math.floor(viewport.width); canvas.height = Math.floor(viewport.height);
-                    canvas.style.width = `${Math.floor(viewport.width / ratio)}px`;
+                    canvas.style.width = `${Math.floor(cssWidth)}px`;
                     canvas.setAttribute('aria-label', `Page ${n} of ${doc.numPages}`);
-                    body.append(canvas);
                     await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise;
-                    if ($('viewer').hidden) return;
+                    return canvas;
+                };
+                for (let n = 1; n <= pages; n++) {
+                    const page = await doc.getPage(n);
+                    const canvas = await draw(page, n, width);
+                    if ($('viewer').hidden || $('preview-name').textContent !== name) return;
+                    body.append(canvas); drawn.push({ page, n, canvas, at: width });
                 }
+                /* Its zoom: wider at once (stretched), drawn again sharp when the gesture rests; the last asked wins. */
+                let z0 = null; let round = 0;
+                startZoom({
+                    apply: (z) => { z0 ??= z; body.classList.add('pz-wide'); for (const d of drawn) d.canvas.style.width = `${Math.floor(width * (z / z0))}px`; },
+                    settle: async (z) => {
+                        const mine = ++round; const want = width * (z / z0);
+                        for (const d of drawn) {
+                            if (Math.abs(d.at - want) < 1) continue;
+                            const canvas = await draw(d.page, d.n, want);
+                            if (mine !== round || !d.canvas.isConnected) return;
+                            d.canvas.replaceWith(canvas); d.canvas = canvas; d.at = want;
+                        }
+                    },
+                });
                 note(doc.numPages > pages ? `The first ${pages} pages of ${doc.numPages}. Download the file to read the rest.` : `${doc.numPages} page${doc.numPages > 1 ? 's' : ''}.`);
             } catch { cannot('This PDF could not be shown here.'); }
         } else if (kind === 'eml') {
             showMail({ bytes, name, tab, inner, from, note, ref: opts.mailRef });
         } else {
+            /* No extension: shown as text only when it is text. */
+            if (kind === '' && new Uint8Array(bytes, 0, Math.min(bytes.byteLength, 8192)).includes(0)) { cannot(`${size ? `${sizeOf(size)} · ` : ''}This kind of file cannot be shown here.`); return; }
             const text = new TextDecoder('utf-8', { fatal: false }).decode(bytes);
-            const source = () => { const pre = document.createElement('pre'); pre.className = 'source'; pre.textContent = text; return pre; };
+            let coloured = 'none';
+            const source = () => { const pre = document.createElement('pre'); pre.className = 'source'; pre.textContent = text; coloured = colourFile(pre, name, text); return pre; };
             /* Copy: all its text, the source of a page too. Refused, the text is shown and selected. */
             offerCopy({ text }, { select: () => { if (!body.querySelector('pre.source')) body.querySelector('button')?.click(); return selectAll(body.querySelector('pre.source')); } });
             /* A page written by the tool is SHOWN AS A PAGE -- in a frame that is
@@ -13400,14 +14646,17 @@
                 frame.setAttribute('referrerpolicy', 'no-referrer');
                 frame.title = `${name}, a page written by the tool`;
                 frame.src = `${API}/files/page?${new URLSearchParams({ c: filesC(), r: tab, p: inner })}`;
+                const zoom = zoomBox(frame);
                 const toggle = document.createElement('button'); toggle.type = 'button'; toggle.textContent = 'Show its source';
                 let shown = 'page';
                 toggle.addEventListener('click', () => {
                     shown = shown === 'page' ? 'source' : 'page';
-                    body.replaceChildren(toggle, shown === 'page' ? frame : source());
+                    body.replaceChildren(toggle, shown === 'page' ? zoom.box : source());
                     toggle.textContent = shown === 'page' ? 'Show its source' : 'Show it as a page';
+                    if (shown === 'page') startZoom({ apply: zoom.apply, frame }); else stopZoom();
                 });
-                body.append(toggle, frame);
+                body.append(toggle, zoom.box);
+                startZoom({ apply: zoom.apply, frame });
                 note('A page written by the tool, shown in a closed frame: it reaches nothing outside itself. Never type a password into it.');
             } else if ((kind === 'md' || kind === 'markdown') && text.length <= MD_MAX) {
                 /* Markdown: formatted, its text one tap away (the choice kept on this device). */
@@ -13425,12 +14674,12 @@
                 const formatted = document.createElement('div'); formatted.className = 'parley md-view'; formatted.dataset.theme = document.documentElement.dataset.theme === 'light' ? 'light' : 'dark';
                 formatted.append(page);
                 const raw = source();
-                const switcher = document.createElement('div'); switcher.className = 'md-switch'; switcher.setAttribute('role', 'group'); switcher.setAttribute('aria-label', 'Show');
+                const switcher = KIT.Segmented({ key: 'show', label: 'Show', look: 'quiet', cls: 'md-mode' });
                 const choice = (label, what) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = label; b.dataset.show = what; b.addEventListener('click', () => show(what, true)); return b; };
                 const asFormatted = choice('Formatted', 'formatted'); const asText = choice('Text', 'text');
                 switcher.append(asFormatted, asText);
                 const show = (what, keep) => {
-                    asFormatted.setAttribute('aria-pressed', String(what === 'formatted')); asText.setAttribute('aria-pressed', String(what === 'text'));
+                    switcher.set(what);
                     formatted.dataset.theme = document.documentElement.dataset.theme === 'light' ? 'light' : 'dark';
                     body.replaceChildren(switcher, what === 'text' ? raw : formatted);
                     if (keep) { try { localStorage.setItem('clavarium-md-show', what); } catch { /* a private window: not kept */ } }
@@ -13441,7 +14690,7 @@
                 /* Refused copy: the text is shown and selected. */
                 offerCopy({ text }, { select: () => { show('text', false); return selectAll(raw); } });
                 note('');
-            } else { body.append(source()); note(offline && (kind === 'html' || kind === 'htm') ? 'This conversation is offline: its page is shown as text, not run.' : ''); }
+            } else { body.append(source()); note(offline && (kind === 'html' || kind === 'htm') ? 'This conversation is offline: its page is shown as text, not run.' : coloured === 'long' ? 'Too long to colour: shown plain.' : ''); }
         }
     }
     /* A MAIL FILE (.eml), as a mail program shows it (05-11): subject, who, when, its words, its
@@ -13487,7 +14736,7 @@
         head.append(details, all);
         view.append(head);
         /* Reply: never sent from here -- the AI is asked in the chat, and its answer comes back as a request to approve. */
-        if (ref && (ref.of || DEVICE) && ((!DEVICE && !MEMBER_PAGE) || deviceParts.chat === 'write')) {
+        if (ref && (ref.of) && (!MEMBER_PAGE || deviceParts.chat === 'write')) {
             const acts = el('div', 'mail-acts');
             const reply = el('button', 'mail-reply', uiSaid('set-mail-reply', 'Reply…')); reply.type = 'button';
             reply.addEventListener('click', () => { void replyToMail({ ref: ref.got?.ref || ref.ref, of: ref.of }); });
@@ -13540,12 +14789,12 @@
             view.append(list);
         }
         /* Message, or its source. */
-        const switcher = el('div', 'md-switch'); switcher.setAttribute('role', 'group'); switcher.setAttribute('aria-label', 'Show');
+        const switcher = KIT.Segmented({ key: 'show', label: 'Show', look: 'quiet', cls: 'md-mode' });
         const choice = (label, what) => { const b = el('button', '', label); b.type = 'button'; b.dataset.show = what; b.addEventListener('click', () => show(what)); return b; };
         const asMail = choice(uiSaid('set-mail-message', 'Message'), 'mail'); const asSource = choice(uiSaid('set-mail-source', 'Source'), 'source');
         switcher.append(asMail, asSource);
         function show(what) {
-            asMail.setAttribute('aria-pressed', String(what === 'mail')); asSource.setAttribute('aria-pressed', String(what === 'source'));
+            switcher.set(what);
             /* The frame is kept as it is (moved, not made again): hidden, not removed. */
             if (!view.isConnected) body.replaceChildren(switcher, view, source);
             view.hidden = what !== 'mail'; source.hidden = what !== 'source';
@@ -13557,7 +14806,7 @@
     /* Outside the window, or Escape: closed too -- unless what is edited is not saved. */
     $('viewer').addEventListener('click', (event) => { if (event.target === $('viewer')) leavePreview(); });
     /* Escape, even from the text being edited: the window is left as with its button (asked first if not saved). */
-    document.addEventListener('keydown', (event) => { if (event.key === 'Escape' && !$('viewer').hidden && !event.defaultPrevented && !event.target.closest?.('.fb-note-new')) { event.preventDefault(); event.stopPropagation(); leavePreview(); } }, true);
+    document.addEventListener('keydown', (event) => { if (event.key === 'Escape' && !$('viewer').hidden && !event.defaultPrevented && !event.target.closest?.('.fb-note-new, #viewer-chat')) { event.preventDefault(); event.stopPropagation(); leavePreview(); } }, true);
 
     /* ---------- a text file, edited here ---------- */
     /* A plain editor: the text, its lines, Save and Cancel. It is saved at the
@@ -13568,8 +14817,8 @@
         const known = filesTabs.find((r) => r.name === tab);
         if (known) return known.access === 'write';
         const here = conversations.find((x) => x.name === current);
-        if (tab === 'work') return here?.work === 'kept' && !noTerminal();
-        return (here?.resources ?? []).some((r) => r.name === tab && r.access === 'write') || deviceShared.some((s) => s.name === tab && s.access === 'write');
+        if (tab === 'work') return here?.work === 'kept' && (!MEMBER_PAGE || here.manage === true);
+        return (here?.resources ?? []).some((r) => r.name === tab && r.access === 'write');
     };
     const dirty = () => editing !== null && editing.area.value !== editing.saved;
     /* Leaving the window: unsaved changes are asked about first, never lost by a stray tap. */
@@ -13667,9 +14916,9 @@
     function modeSwitch(fmt, now, go) {
         $('viewer-card').querySelector('.edit-mode')?.remove();
         const wrap = el('span', 'edit-mode');
-        const seg = el('span', 'seg'); seg.setAttribute('role', 'group');
+        const seg = KIT.Segmented({ key: 'mode', look: 'quiet', cls: 'edit-seg' });
         for (const [mode, label] of [...(fmt === 'html' ? [['view', uiSaid('fed-view', 'Page')]] : []), ['blocks', uiSaid('fed-blocks', 'Blocks')], ['text', uiSaid('fed-text', 'Text')]]) {
-            const b = el('button', '', label); b.type = 'button'; b.dataset.mode = mode; b.setAttribute('aria-pressed', String(mode === now));
+            const b = el('button', '', label); b.type = 'button'; b.dataset.mode = mode;
             b.addEventListener('click', () => {
                 if (mode === now) return;
                 const go2 = () => { setEditMode(fmt, mode); go(mode); };
@@ -13677,6 +14926,7 @@
             });
             seg.append(b);
         }
+        seg.set(now);
         wrap.append(el('span', 'kind', FMT_NAMES[fmt]), seg);
         $('preview-name').after(wrap);
     }
@@ -13756,7 +15006,7 @@
         if (b.type === 'formule') {
             /* drawn as the chat draws it (Parley's KaTeX); its source shown if it cannot be drawn */
             v.className = 'fb-view fb-math'; const shown = el('span', 'mono', d.tex); v.append(shown, el('small', '', uiSaid('fed-add-math', 'Formula')));
-            void parleyUi().then((P) => { blockMath ??= P.mathFrom({ url: new URL('vendor/katex/katex.mjs', new URL(DEVICE ? '/c/' : '/', location.href)).href }); return blockMath?.(d.tex, true); }).then((m) => { if (m) shown.replaceWith(m); }).catch(() => { /* its source stays */ });
+            void parleyUi().then((P) => { blockMath ??= P.mathFrom({ url: new URL('vendor/katex/katex.mjs', new URL('/', location.href)).href }); return blockMath?.(d.tex, true); }).then((m) => { if (m) shown.replaceWith(m); }).catch(() => { /* its source stays */ });
             return v;
         }
         if (b.type === 'image') { v.className = 'fb-view fb-img'; const f = el('span'); f.append(el('span', '', `\u{1F5BC} ${d.chemin || '…'}`)); if (d.legende) f.append(el('small', '', d.legende)); v.append(f); return v; }
@@ -13939,8 +15189,11 @@
         /* ✨ Ask the AI by Annotepage (06-12, #453): its panel beside the page, a request pinned on an element of it */
         const annotBtn = el('button', 'fv-annot-btn', `✨ ${uiSaid('fed-ask-ai', 'Ask the AI')}`); annotBtn.type = 'button'; annotBtn.id = 'edit-annot'; annotBtn.setAttribute('aria-pressed', 'false');
         bar.append(save, cancel, notesBtn, asksBtn, annotBtn, info);
-        const stage = el('div', 'fv-stage'); stage.append(frame);
+        /* Zoomed as a page shown is (18-12); its pinch and Ctrl-wheel come from the relay the server adds. */
+        const zoom = zoomBox(frame);
+        const stage = el('div', 'fv-stage'); stage.append(zoom.box);
         $('preview-body').replaceChildren(ask, stage, bar);
+        startZoom({ apply: zoom.apply, frame });
         let annotVersion = -1;
         annot.onAdded = (change) => {
             if (!frame.isConnected) return;
@@ -14346,6 +15599,7 @@
         };
         /* the bubble over words chosen in the block open: 📌 a note, ✨ a request */
         const bubble = el('div', 'fb-bubble'); bubble.hidden = true;
+        /* tap-ok: keeps the selection; acts on click (16-12). */
         const bub = (label, kind) => { const b = el('button', '', label); b.type = 'button'; b.addEventListener('pointerdown', (event) => event.preventDefault()); b.addEventListener('click', (event) => { event.stopPropagation(); const quote = bubble.dataset.quote; bubble.hidden = true; const i = on; close(); asking = { i, quote, kind }; draw(); doc.querySelector('.fb-ask-new input')?.focus(); }); bubble.append(b); };
         /* 📌 and ✨ everywhere (04-12): notes in the file (Markdown, HTML, LaTeX) or beside it (a page) */
         bub(`📌 ${uiSaid('fed-note', 'Note')}`, 'note');
@@ -14398,13 +15652,14 @@
                 const raw = x.type === 'raw';
                 const blk = el('div', `fb-blk${raw ? ' raw' : ''}${i === on ? ' on' : ''}${x.changed || x.from === null ? ' changed' : ''}${x.ai ? ' ai' : ''}`);
                 blk.dataset.i = String(i);
-                const grip = el('span', 'fb-grip', '⋮⋮'); grip.setAttribute('aria-hidden', 'true'); grip.draggable = true;
+                const grip = el('span', 'fb-grip', '⋮⋮'); grip.setAttribute('aria-hidden', 'true'); grip.draggable = true; grip.dataset.tap = 'off'; /* tap-exempt (16-12): dragged by the finger */
                 grip.addEventListener('dragstart', (event) => { close(); dragged = i; event.dataTransfer.effectAllowed = 'move'; try { event.dataTransfer.setData('text/plain', String(i)); } catch { /* old browser */ } });
                 blk.addEventListener('dragover', (event) => { if (dragged >= 0) { event.preventDefault(); blk.classList.add('drop'); } });
                 blk.addEventListener('dragleave', () => blk.classList.remove('drop'));
                 blk.addEventListener('drop', (event) => { event.preventDefault(); const from = dragged; dragged = -1; if (from >= 0 && from !== i) move(from, i); });
                 grip.addEventListener('dragend', () => { dragged = -1; });
                 /* by finger (03-12, batch 3): the grip followed with pointer events; the block under the finger marked, dropped there */
+                /* tap-ok: the grip, data-tap off where made (16-12). */
                 grip.addEventListener('pointerdown', (event) => {
                     if (event.pointerType === 'mouse') return;
                     event.preventDefault(); close(); try { grip.setPointerCapture(event.pointerId); } catch { /* followed on the grip anyway */ } let over = -1;
@@ -14713,8 +15968,7 @@
         if (/^\.parley\/files\/[0-9a-f-]{36}\/[^/]+$/.test(clean)) { await preview(tab, clean, clean.split('/').pop(), 0); return; }
         const asFolder = await fetch(`${API}/files?${new URLSearchParams({ c: current, r: tab, p: clean })}`).catch(() => null);
         if (asFolder?.ok) {
-            if (!DEVICE) { showInAssets(tab, clean); return; }
-            filesOf = tab; filesAt = clean; await paintFiles(); showFiles(); return;
+            showInAssets(tab, clean); return;
         }
         await preview(tab, clean, clean.split('/').pop(), 0);
     }
@@ -14746,10 +16000,7 @@
         const asFolder = await fetch(`${API}/files?${new URLSearchParams({ c: current, r: tab, p: inner })}`);
         if (asFolder.ok) {
             notice.hidden = true;
-            if (!DEVICE) { showInAssets(tab, inner); return; }
-            filesOf = tab; filesAt = inner;
-            await paintFiles();
-            showFiles();
+            showInAssets(tab, inner);
             return;
         }
         const parent = inner.split('/').slice(0, -1).join('/');
@@ -14798,11 +16049,10 @@
         },
     });
 
-    /* FILES, a sheet over the screen: on a device's page only (the owner's are in the Assets tab of a conversation). */
+    /* FILES, a sheet over the screen (the owner's are in the Assets tab of a conversation). */
     function showFiles() { if ($('assets-detail').contains($('files'))) unembedFiles(); nav.over('files', () => { if (!$('files').classList.contains('embedded')) { $('files').hidden = true; focusTerminal(); } }); $('files').hidden = false; }
-    /* On a device, Files opens on its list (a phone): the one to open is chosen there. */
-    $('files-open').addEventListener('click', async () => { filesListing = DEVICE; await paintFiles(); showFiles(); });
-    $('files-close').addEventListener('click', () => { filesListing = false; if (!nav.dropOver('files')) { $('files').hidden = true; focusTerminal(); } });
+    $('files-open').addEventListener('click', async () => { await paintFiles(); showFiles(); });
+    $('files-close').addEventListener('click', () => { if (!nav.dropOver('files')) { $('files').hidden = true; focusTerminal(); } });
 
     /* ---------- sign-in mailbox ---------- */
     /* While a conversation with a mailbox is open, the page asks every few
@@ -14813,7 +16063,7 @@
     let signinTimer;
     async function watchSignIn() {
         clearTimeout(signinTimer);
-        if (DEVICE || !home || !current) { $('signin-strip').hidden = true; return; }
+        if (!home || !current) { $('signin-strip').hidden = true; return; }
         const name = current;
         try {
             const r = await fetch(`${API}/conversations/${encodeURIComponent(name)}/signin`);
@@ -14856,268 +16106,17 @@
     });
     $('signin-remove').addEventListener('click', async () => { await post(`${API}/conversations/${encodeURIComponent(current)}/signin`, { host: '' }).catch(() => {}); await paintSignIn(); void watchSignIn(); });
 
-    /* ---------- sharing ---------- */
-    /* SHARING, in one sheet with three faces:
-         compose  what a device gets -- a BASKET you add to, not a grid to fill
-                  in. For a new device it ends on a code; for a device already
-                  paired it just saves.
-         code     the code, and whether it was used.
-         manage   who has what: by device, and by thing.
-       Opened from a conversation (that conversation in the basket), from a
-       folder (that folder, to read), or from "Devices & sharing" (who has
-       what). Nothing is ever chosen for the owner but the thing they came
-       from; writing is never chosen for them. */
-    const KINDS = [['', 'All'], ['conversation', 'Conversations'], ['folder', 'Folders'], ['git', 'Repositories'], ['mailbox', 'Mailboxes']];
-    const KIND_WORD = { conversation: 'conversation', folder: 'folder', git: 'repository', mailbox: 'mailbox', agenda: 'calendar', contacts: 'address book', acces: 'access' };
-    const ago = (date) => {
-        if (!date) return 'never opened';
-        const minutes = Math.max(0, Math.round((Date.now() - Date.parse(date)) / 60000));
-        return minutes < 1 ? 'opened just now' : minutes < 60 ? `opened ${minutes} min ago` : minutes < 1440 ? `opened ${Math.round(minutes / 60)} h ago` : `opened ${Math.round(minutes / 1440)} d ago`;
-    };
-    let sharedDevices = [];          /* every device with what it was given, as last read */
-    let basket = new Map();          /* asset -> rights */
-    let shareTarget = '';            /* '' : a new device; otherwise the device being changed */
-    let shareKind = ''; let catalog = []; let codeTimers = [];
-    const readDevices = async () => { sharedDevices = DEVICE || MEMBER_PAGE ? [] : await (await fetch(`${API}/devices`)).json().catch(() => []); if (!Array.isArray(sharedDevices)) sharedDevices = []; return sharedDevices; };
-    const devicesWith = (asset) => sharedDevices.filter((d) => d.grants.some((g) => g.asset === asset));
-    const face = (which) => {
-        for (const id of ['share-compose', 'share-code', 'share-manage']) $(id).hidden = id !== `share-${which}`;
-        for (const timer of codeTimers) clearInterval(timer); codeTimers = [];
-        /* Choosing what a device gets, or its code: a step of its own, with its way back. */
-        $('sharing-top').hidden = which === 'manage';
-    };
-
-    /* A DEVICE'S RIGHT ON ONE THING (07-11, assets step 6): the kit's RightsPicker, its device column -- a folder, a
-       repository: Read, Write; a mailbox: Read; a conversation in parts: Terminal, Chat, Both. « None » takes it back
-       where it is given; in the share basket it is not offered (« Remove » is). Was levelControl, partsControl, fixedRight. */
-    const talksHere = (name) => Boolean(conversations.find((c) => c.name === name)?.talk);
-    /* What is proposed when a conversation is added: its chat where it talks through the app, else its terminal. */
-    const partsFor = (name) => (talksHere(name) ? 'rw' : 'x');
-    function deviceRight(type, name, rights, onChange, { who = '', none = true } = {}) {
-        const levels = KIT.rightsFor(type, 'device').filter((l) => none || l !== 'none');
-        return KIT.RightsPicker({ key: type, holder: 'device', value: rights, levels, label: uiSaid('set-acc-what', 'What {who} may do with {name}', { who: who || 'it', name }), onChange });
-    }
-    /* Its chat given while it is off: said, so that nobody wonders why the device shows nothing. */
-    function chatOff(type, name, rights) {
-        if (type !== 'conversation' || !String(rights ?? '').includes('r') || talksHere(name)) return null;
-        const off = el('small', 'hint parts-off', uiSaid('set-dev-chat-off', 'Chat off: the device waits'));
-        off.title = 'Given, and waiting: the device sees its chat once you turn it on, in This conversation, then General.';
-        return off;
-    }
-    /* One thing given, or to give, to a device: the asset it is (an AssetCard row), its right and gestures on its right. */
-    function deviceThing(asset, { sub, actions = [], cls = '' } = {}) {
-        const at = asset.indexOf(':'); const type = asset.slice(0, at); const name = asset.slice(at + 1);
-        const row = KIT.AssetCard({ key: asset, kind: type, name, sub: sub ?? KIND_WORD[type] ?? type }, { tag: 'div', cls: `given-row dev-thing${cls ? ` ${cls}` : ''}`, actions });
-        row.dataset.asset = asset;
-        return row;
-    }
-    /* A right set from any of these places: given at its level, or taken back (« None »). */
-    async function setDeviceRight(id, asset, level, stored) {
-        if (level === 'none') await post(`${API}/devices/${id}/take`, { asset }).catch(() => {});
-        else await post(`${API}/devices/${id}/give`, { asset, rights: stored }).catch(() => {});
-    }
-
-    async function loadCatalog() {
-        const things = await (await fetch(`${API}/resources`)).json().catch(() => []);
-        const attached = new Set((conversations.find((x) => x.name === current)?.resources ?? []).map((r) => r.name));
-        catalog = [
-            ...conversations.filter((c) => c.phase === 'ready').map((c) => ({ asset: `conversation:${c.name}`, type: 'conversation', name: c.name, near: c.name === current })),
-            ...things.map((r) => { const type = r.type === 'mailbox' || r.type === 'git' ? r.type : 'folder'; return { asset: `${type}:${r.name}`, type, name: r.name, near: attached.has(r.name) }; }),
-        ];
-    }
-    function sayChoice() {
-        const who = shareTarget ? (sharedDevices.find((d) => d.id === shareTarget)?.label ?? 'This device') : ($('sharing-label').value.trim() || 'The new device');
-        const talks = [...basket].filter(([a]) => a.startsWith('conversation:'));
-        const whole = talks.filter(([, r]) => r.includes('x')).map(([a]) => a.split(':')[1]);
-        const chats = talks.filter(([, r]) => r.includes('r')).map(([a]) => a.split(':')[1]);
-        const rest = [...basket].filter(([a]) => !a.startsWith('conversation:')).map(([a, r]) => `${r === 'rw' ? 'change' : 'read'} ${a.split(':')[1]}`);
-        const parts = [whole.length ? `use ${whole.join(', ')} - the whole terminal, as root in its machine, with the files of that conversation` : '',
-            chats.length ? `write in the chat of ${chats.join(', ')}${whole.length ? '' : ', and see its files'}` : '', rest.join(', ')].filter(Boolean);
-        $('sharing-summary').textContent = basket.size === 0 ? 'Nothing is chosen yet.' : `${who} will be able to ${parts.join('; and ')}.`;
-        const named = shareTarget !== '' || $('sharing-label').value.trim() !== '';
-        $('sharing-new').disabled = basket.size === 0 || !named;
-        $('sharing-new').textContent = shareTarget ? 'Save changes' : `Show a code${$('sharing-label').value.trim() ? ` for ${$('sharing-label').value.trim()}` : ''}`;
-    }
-    function paintCompose() {
-        /* Who: a new device, or one that is already paired. */
-        const who = $('share-who'); who.replaceChildren();
-        const chip = (id, text) => {
-            const b = document.createElement('button'); b.type = 'button'; b.textContent = text; b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', String(shareTarget === id));
-            b.addEventListener('click', () => {
-                shareTarget = id;
-                if (id) basket = new Map(sharedDevices.find((d) => d.id === id).grants.map((g) => [g.asset, g.rights]));
-                paintCompose();
-            });
-            who.append(b);
-        };
-        chip('', '+ New device');
-        for (const d of sharedDevices) chip(d.id, d.label);
-        $('share-name-row').hidden = shareTarget !== '';
-        const suggest = $('share-suggest'); suggest.replaceChildren();
-        for (const text of ['My phone', 'My tablet', "Dad's tablet"]) {
-            const b = document.createElement('button'); b.type = 'button'; b.textContent = text;
-            b.addEventListener('click', () => { $('sharing-label').value = text; sayChoice(); });
-            suggest.append(b);
-        }
-        /* The basket: only what is given carries a control. */
-        const box = $('share-basket'); box.replaceChildren();
-        for (const [asset, rights] of basket) {
-            const [type, name] = asset.split(':');
-            const out = el('button', '', uiSaid('set-dev-remove', 'Remove')); out.type = 'button'; out.setAttribute('aria-label', `Remove ${name} from what it will get`);
-            out.addEventListener('click', () => { basket.delete(asset); paintCompose(); });
-            const right = deviceRight(type, name, rights, (level, stored) => { basket.set(asset, stored); paintCompose(); }, { none: false });
-            const row = deviceThing(asset, { actions: [right, out], cls: 'folder' });
-            const off = chatOff(type, name, rights); if (off) row.append(off);
-            box.append(row);
-        }
-        $('share-basket-title').textContent = `It will get (${basket.size})`;
-        $('share-basket-empty').hidden = basket.size > 0;
-        /* What can be added: near things first, then by kind and name. */
-        const filters = $('share-filters'); filters.replaceChildren();
-        for (const [kind, text] of KINDS) {
-            if (kind && !catalog.some((c) => c.type === kind)) continue;
-            const b = document.createElement('button'); b.type = 'button'; b.textContent = text; b.setAttribute('aria-pressed', String(shareKind === kind));
-            b.addEventListener('click', () => { shareKind = kind; paintCompose(); });
-            filters.append(b);
-        }
-        $('share-search').hidden = catalog.length <= 8;
-        const wanted = $('share-search').hidden ? '' : $('share-search').value.trim().toLowerCase();
-        const add = $('share-add'); add.replaceChildren();
-        const order = (c) => `${c.near ? 0 : 1}${KINDS.findIndex(([k]) => k === c.type)}${c.name}`;
-        for (const c of [...catalog].sort((a, b2) => order(a).localeCompare(order(b2)))) {
-            if ((shareKind && c.type !== shareKind) || (wanted && !c.name.includes(wanted))) continue;
-            const plus = el('button'); plus.type = 'button';
-            if (basket.has(c.asset)) { plus.textContent = uiSaid('set-dev-added', 'Added'); plus.disabled = true; }
-            else {
-                plus.textContent = uiSaid('set-dev-add', '+ Add'); plus.setAttribute('aria-label', `Add ${c.name}`);
-                /* A conversation is given whole; anything else to read -- writing is asked for, never assumed. */
-                plus.addEventListener('click', () => { basket.set(c.asset, c.type === 'conversation' ? partsFor(c.name) : 'r'); paintCompose(); });
-            }
-            add.append(deviceThing(c.asset, { sub: `${KIND_WORD[c.type]}${c.near && c.type !== 'conversation' ? ', attached here' : ''}`, actions: [plus], cls: 'folder' }));
-        }
-        sayChoice();
-    }
-    /* `start`: [[asset, rights], ...] put in the basket; `target`: a paired device to change instead of a new one.
-       A step of its own over where it was opened (the map, all devices, an asset of Assets); from a
-       conversation, it is the place itself. Its "<" says where it goes back to, and goes there. */
-    async function openCompose(start = [], target = '') {
-        await Promise.all([loadCatalog(), readDevices()]);
-        shareTarget = target; shareKind = '';
-        basket = new Map(target ? sharedDevices.find((d) => d.id === target)?.grants.map((g) => [g.asset, g.rights]) ?? [] : []);
-        for (const [asset, rights] of start) basket.set(asset, rights);
-        $('sharing-label').value = ''; $('share-search').value = ''; $('sharing-error').hidden = true;
-        $('sharing-title').textContent = target ? `What ${sharedDevices.find((d) => d.id === target)?.label ?? 'this device'} gets` : 'Share with a new device';
-        if (!composing) {
-            let back;
-            if (place === 'conversations') {
-                const c = conversations.find((x) => x.name === current);
-                back = current ? shownName(c) || current : 'Conversations';
-                accessTab = 'devices'; mapMode = 'map';
-                enterPlace('access');
-            } else {
-                const from = place === 'assets' ? 'assets' : accessTab === 'devices' ? 'devices' : 'map';
-                back = { assets: uiSaid('set-as-assets', 'Assets'), devices: 'All devices', map: uiSaid('set-nav-access', 'Access') }[from];
-                if (place !== 'access') showPlace('access');
-                accessTab = 'devices';
-                nav.push('compose', ({ quiet }) => {
-                    composing = false; face('manage');
-                    if (quiet) return;
-                    if (from === 'assets') { showPlace('assets'); void paintAssets(); return; }
-                    accessTab = from === 'devices' ? 'devices' : 'map'; paintTabs();
-                    if (from === 'devices') void paintManage(); else void board?.open({ pin: accessFor ? `conversation:${accessFor}` : null });
-                });
-            }
-            $('sharing-close').textContent = `‹ ${back}`;
-            composing = true;
-        }
-        paintTabs(); paintCompose(); face('compose');
-    }
-    $('sharing-label').addEventListener('input', sayChoice);
-    $('share-search').addEventListener('input', paintCompose);
-
-    /* Who has what. */
-    function takeBack(button, question, run) {
-        const sure = document.createElement('button'); sure.type = 'button'; sure.className = 'danger'; sure.textContent = question;
-        const keep = document.createElement('button'); keep.type = 'button'; keep.textContent = 'Keep';
-        keep.addEventListener('click', () => { void repaintDevices(); });
-        sure.addEventListener('click', async () => { await run().catch(() => {}); await repaintDevices(); void refresh(); });
-        const ask = document.createElement('span'); ask.className = 'callout bad confirm'; ask.setAttribute('role', 'alertdialog'); ask.append(keep, sure);
-        button.replaceWith(ask); sure.focus();
-    }
-    /* One thing a device has, its right set in place; « None » takes it back. */
-    function deviceGrantRow(device, g) {
-        const [type, name] = g.asset.split(':');
-        const right = deviceRight(type, name, g.rights, async (level, stored) => { await setDeviceRight(device.id, g.asset, level, stored); await repaintDevices(); if (level === 'none') void refresh(); }, { who: device.label });
-        const row = deviceThing(g.asset, { actions: [right] });
-        const off = chatOff(type, name, g.rights); if (off) row.append(off);
-        return row;
-    }
-    let manageBy = 'device';
-    const deviceShut = new Set();      /* the device panels folded on this page */
-    /* After a change to a device: its list (the Devices pane) or the map, drawn again. */
-    async function repaintDevices() {
-        if (place === 'access' && accessTab === 'devices') { await paintManage(); return; }
-        await readDevices(); if (mapMode === 'flows') await links?.changed(); else await board?.changed();
-    }
-    const thingsSaid = (n) => (n === 1 ? uiSaid('set-dev-things-1', '1 thing') : uiSaid('set-dev-things-n', '{n} things', { n }));
-    /* ONE DEVICE OPENED (07-11, assets step 6): the asset panel -- its head (its name, how many things, when it was
-       last seen; folded here), what it has (each thing with its right, « None » takes it back), then + Give more,
-       Rename, Revoke device (asked in place). On the map's card of the device too (`onMap`: never folded). */
-    function devicePanel(device, only, onMap = false) {
-        const shut = !onMap && deviceShut.has(device.id);
-        const fold = el('button', 'card-fold', shut ? uiSaid('set-dev-expand', 'Expand') : uiSaid('set-dev-collapse', 'Collapse')); fold.type = 'button';
-        fold.setAttribute('aria-expanded', String(!shut)); fold.setAttribute('aria-label', `${fold.textContent} ${device.label}`);
-        fold.addEventListener('click', () => { if (shut) deviceShut.delete(device.id); else deviceShut.add(device.id); void repaintDevices(); });
-        const seen = uiSaid('set-dev-seen', '{ago} · paired {date}', { ago: ago(device.seenAt), date: new Date(device.createdAt).toLocaleDateString() });
-        const given = el('div', 'given');
-        const mine = only ? device.grants.filter((g) => g.asset === only) : device.grants;
-        for (const g of mine) given.append(deviceGrantRow(device, g));
-        /* Several chats given while off: said once for the panel, not under each. */
-        const waiting = [...given.querySelectorAll('.parts-off')];
-        if (waiting.length > 1) {
-            for (const w of waiting) w.remove();
-            const once = el('p', 'hint parts-off', `${waiting.length} chats are off: the device waits until you turn each on (the conversation's General).`); once.title = waiting[0].title;
-            given.prepend(once);
-        }
-        if (only && mine.length === 0) {
-            const give = el('button', 'primary', `Give ${accessFor}`); give.type = 'button';
-            give.addEventListener('click', async () => { give.disabled = true; await post(`${API}/devices/${device.id}/give`, { asset: only, rights: partsFor(accessFor) }).catch(() => {}); await repaintDevices(); void refresh(); });
-            given.append(deviceThing(only, { sub: 'not shared', actions: [give] }));
-        }
-        /* What the filter leaves out is named, never only counted. */
-        if (only && device.grants.length > mine.length) given.append(el('p', 'hint', `It also has: ${device.grants.filter((g) => g.asset !== only).map((g) => { const [type, what] = g.asset.split(':'); return `${what} (${KIND_WORD[type] ?? type})`; }).join(', ')}.`));
-        const more = el('button', '', uiSaid('set-dev-more', '+ Give more')); more.type = 'button';
-        more.addEventListener('click', () => { void openCompose([], device.id); });
-        const rename = el('button', '', uiSaid('set-dev-rename', 'Rename')); rename.type = 'button';
-        const revoke = KIT.AssetDelete({ label: uiSaid('set-dev-revoke', 'Revoke device'), lost: uiSaid('set-dev-revoke-q', '{name} loses everything, now', { name: device.label }), yes: uiSaid('set-dev-revoke-yes', 'Revoke'),
-            onYes: async () => { await post(`${API}/devices/${device.id}/revoke`).catch(() => {}); await repaintDevices(); void refresh(); } });
-        const panel = KIT.AssetPanel({ key: `device:${device.id}`, kind: 'device', name: device.label, sub: `${thingsSaid(device.grants.length)} · ${seen}`, tone: device.seenAt ? '' : 'warn' },
-            { cls: 'device-panel', actions: onMap ? [] : [fold], parts: [{ title: uiSaid('set-dev-has', 'What it has'), body: [given] }], foot: [more, rename, revoke] });
-        panel.dataset.device = device.id;
-        if (shut) for (const part of panel.children) if (!part.classList.contains('as-title')) part.hidden = true;
-        rename.addEventListener('click', () => {
-            const name = panel.querySelector('.kit-asset-name');
-            const field = document.createElement('input'); field.value = device.label; field.maxLength = 40; field.setAttribute('aria-label', uiSaid('set-dev-name', 'Name of this device'));
-            const save = el('button', 'primary', uiSaid('set-dev-save', 'Save')); save.type = 'button';
-            const done = async () => { if (field.value.trim()) await post(`${API}/devices/${device.id}/rename`, { label: field.value.trim() }).catch(() => {}); await repaintDevices(); };
-            save.addEventListener('click', () => { void done(); });
-            field.addEventListener('keydown', (event) => { if (event.key === 'Enter') void done(); event.stopPropagation(); });
-            name?.replaceWith(field); rename.replaceWith(save); focusField(field); if (document.activeElement === field) field.select();
-        });
-        return panel;
-    }
-    /* ---- voice boxes (boxes.mjs): pairing codes, the flash from this browser, the list ---- */
     /* THE WAKE WORD THAT LEARNS (wakelearn.mjs): normal, or each wake clip kept with its label to train a better one. */
     function boxWake(b) {
         const part = el('div', 'box-wake');
-        const choice = el('div', 'levels'); choice.setAttribute('role', 'group'); choice.setAttribute('aria-label', uiSaid('box-wake', 'Wake word'));
+        const choice = KIT.Segmented({ key: 'mode', label: uiSaid('box-wake', 'Wake word') });
         const modes = [['normal', uiSaid('box-wake-normal', 'Normal')], ['learn', uiSaid('box-wake-learn', 'Learns from home')]].map(([mode, word]) => { const x = el('button', '', word); x.type = 'button'; x.dataset.mode = mode; choice.append(x); return x; });
         const lines = el('div', 'box-wake-lines');
         const row = el('div', 'action-row box-wake-row'); row.append(el('span', '', uiSaid('box-wake', 'Wake word')), choice);
         part.append(row, lines);
         const day = (iso) => new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
         const paint = (w) => {
-            for (const x of modes) x.setAttribute('aria-pressed', String(x.dataset.mode === w.mode));
+            choice.set(w.mode);
             lines.replaceChildren();
             if (w.mode !== 'learn' && !w.kept) return;
             lines.append(el('small', 'hint', uiSaid('box-wake-kept', '{kept} kept \u00b7 {real} real \u00b7 {false} false \u00b7 {near} near', { kept: w.kept, real: w.real, false: w.false, near: w.near ?? 0 })));
@@ -15222,7 +16221,7 @@
                 rename.replaceWith(save); head.firstChild.replaceWith(field); focusField(field);
             });
             const remove = el('button', '', 'Remove'); remove.type = 'button';
-            remove.addEventListener('click', () => takeBack(remove, `Remove ${b.name}: its key stops working now, and it goes back to its setup`, () => post(`${API}/boxes/${b.id}/revoke`)));
+            remove.addEventListener('click', () => takeBack(remove, `${b.name}: its key stops working now, and it goes back to its setup`, 'Remove', () => post(`${API}/boxes/${b.id}/revoke`)));
             /* Its conversation: where what it hears is said, and whose answers it speaks. Changed here at any time. */
             const where = el('select'); where.setAttribute('aria-label', `Conversation of ${b.name}`);
             for (const c of conversations) { const o = el('option', '', shownName(c)); o.value = c.name; where.append(o); }
@@ -15242,7 +16241,14 @@
             vol.addEventListener('input', () => { volSaid.textContent = `${vol.value} %`; });
             vol.addEventListener('change', async () => { await post(`${API}/boxes/${b.id}/volume`, { level: Number(vol.value) }).catch((error) => { volSaid.textContent = error.message; }); });
             const volRow = el('label', 'box-volume'); volRow.append('Volume ', vol, volSaid);
-            const acts = el('div', 'action-row'); acts.append(whereRow, place, volRow, rename, remove);
+            /* Its AI may cast (19-12): show or play on a screen or a speaker of its Wi-Fi -- a right of its own, off until
+               given; for a conversation only, taken when it moves. */
+            const castRow = el('label', 'box-cast'); const cast = el('input'); cast.type = 'checkbox'; cast.checked = b.cast === true;
+            cast.setAttribute('aria-label', `${b.name}: its AI can cast`); castRow.title = 'Its AI may show or play on a screen or a speaker of its Wi-Fi';
+            castRow.hidden = !conv;
+            cast.addEventListener('change', async () => { try { cast.checked = (await post(`${API}/boxes/${b.id}/cast-right`, { on: cast.checked })).cast === true; } catch (error) { cast.checked = !cast.checked; castRow.title = error.message; } });
+            castRow.append(cast, ' Can cast');
+            const acts = el('div', 'action-row'); acts.append(whereRow, castRow, place, volRow, rename, remove);
             card.append(head, acts);
             card.append(boxWake(b), boxCollect(b));
             /* TESTED FROM HERE (01-11): its sound -- it says a test sentence -- and its microphone -- it listens
@@ -15362,6 +16368,9 @@
         const tether = await getJson('/tether', {});
         const jobs = Array.isArray(tether.jobs) ? tether.jobs : [];
         if (boxFlow?.step !== 'plug') return;
+        /* The USB device is given on purpose now (19-12): its conversation without it cannot flash -- said here. */
+        const usb = (Array.isArray(tether.targets) ? tether.targets : []).find((t) => t.id === 'usb-device');
+        $('box-usb').hidden = !usb || !boxFlow.where || boxFlow.where.startsWith('room:') || Boolean(usb.grants?.[`conversation:${boxFlow.where}`]?.level);
         $('box-jobs').replaceChildren(...jobs.map((j) => jobCard(j, () => { if (boxFlow?.step === 'plug') void paintBoxJobs(); })));
     }
     const boxGo = (step) => { if (!boxFlow) return; boxFlow.step = step; $('box-error').hidden = true; boxFlow.host.repaint(); };
@@ -15438,126 +16447,12 @@
         focusFirst($('box-newasset'));
     }
     $('box-new').addEventListener('click', () => { if (!$('box-newasset').hidden) { stopBoxWait(); boxFlow = null; closeBoxNew(); } else openBoxNew(); });
-    async function paintManage() {
-        await readDevices();
-        void paintBoxes();
-        $('share-by-device').setAttribute('aria-pressed', String(manageBy === 'device')); $('share-by-thing').setAttribute('aria-pressed', String(manageBy === 'thing'));
-        const rows = $('sharing-devices'); rows.replaceChildren(); rows.hidden = manageBy !== 'device';
-        const things = $('share-things'); things.replaceChildren(); things.hidden = manageBy !== 'thing';
-        $('sharing-none').hidden = sharedDevices.length > 0;
-        /* Filtered on one conversation (opened from it): each device with what it has of that conversation, or a way to give it. */
-        const only = accessFor && conversations.some((c) => c.name === accessFor) ? `conversation:${accessFor}` : '';
-        $('share-by').hidden = Boolean(only);
-        if (manageBy === 'device' || only) {
-            rows.hidden = false; things.hidden = true;
-            for (const device of [...sharedDevices].sort((a, b2) => String(b2.seenAt ?? '').localeCompare(String(a.seenAt ?? '')))) {
-                rows.append(devicePanel(device, only));
-            }
-            return;
-        }
-        /* By thing: who can see this folder? Each thing (an AssetCard), who has it (the kit's AccessList, devices only:
-           each with its right, « None » takes it back). What nobody has is folded away, each with « Share… ». */
-        await loadCatalog();
-        const alone = [];
-        for (const c of catalog) {
-            const holders = devicesWith(c.asset);
-            if (holders.length === 0) { alone.push(c); continue; }
-            const block = el('details', 'thing'); block.dataset.asset = c.asset; block.open = true;
-            const top = el('summary');
-            top.append(KIT.AssetCard({ key: c.asset, kind: c.type, name: c.name, sub: `${KIND_WORD[c.type]} · ${holders.length === 1 ? uiSaid('set-device', '1 device') : uiSaid('set-devices', '{n} devices', { n: holders.length })}` }, { tag: 'span' }));
-            block.append(top);
-            const model = KIT.accessModel({ key: c.type, holders: holders.map((d) => ({ id: `device:${d.id}`, name: d.label, sub: ago(d.seenAt), value: d.grants.find((g) => g.asset === c.asset).rights })) });
-            block.append(KIT.AccessList(model, { key: c.type, name: c.name, title: '', give: false,
-                onChange: async (row, level, stored) => { await setDeviceRight(row.id.slice('device:'.length), c.asset, level, stored); await repaintDevices(); if (level === 'none') void refresh(); } }));
-            things.append(block);
-        }
-        const rest = el('details', 'thing');
-        rest.append(el('summary', '', uiSaid('set-dev-not-shared', 'Not shared ({n})', { n: alone.length })));
-        for (const c of alone) {
-            const give = el('button', '', uiSaid('set-dev-share', 'Share…')); give.type = 'button';
-            give.addEventListener('click', () => { void openCompose([[c.asset, c.type === 'conversation' ? partsFor(c.name) : 'r']]); });
-            rest.append(deviceThing(c.asset, { actions: [give] }));
-        }
-        things.append(rest);
+    /* A box taken back: asked in place (the kit's InlineConfirm), then the list again. */
+    function takeBack(button, question, yes, run) {
+        KIT.InlineConfirm(button, { question, yes, cls: 'callout bad',
+            onYes: async () => { await run().catch(() => {}); await paintBoxes(); void refresh(); },
+            onCancel: () => { void paintBoxes(); } });
     }
-    /* Devices are a tab of Access. */
-    async function openManage() { await openAccessPage('devices'); }
-    $('share-by-device').addEventListener('click', () => { manageBy = 'device'; void paintManage(); });
-    $('share-by-thing').addEventListener('click', () => { manageBy = 'thing'; void paintManage(); });
-    /* A NEW DEVICE: a kind of New asset (05-11, step 4) -- the share sheet, the same for every way in (the Device
-       kind of the box, the map's "+", "+ New device" here and on the map). On a conversation (`of`), it is offered it. */
-    function newDevice(of = '') {
-        const c = String(of ?? '');
-        void openCompose(c && !c.startsWith('room:') ? [[`conversation:${c}`, partsFor(c)]] : []);
-    }
-    /* Filtered on a conversation, a new device is offered that conversation. */
-    $('share-new-device').addEventListener('click', () => newDevice(accessFor));
-    /* From a conversation: that conversation, and nothing else, is in the basket. */
-    $('share').addEventListener('click', () => { void openCompose([[`conversation:${current}`, partsFor(current)]]); });
-    /* The Sharing chapter of a conversation: who has it, and which parts -- changed there, at once. */
-    async function paintShareHere() {
-        if (DEVICE) return;
-        await readDevices();
-        const box = $('share-here'); box.replaceChildren();
-        const asset = `conversation:${current}`;
-        /* The devices that have it (the kit's AccessList): each with its parts, « None » takes it back. */
-        const holders = devicesWith(asset).map((d) => ({ id: `device:${d.id}`, name: d.label, sub: ago(d.seenAt), value: d.grants.find((x) => x.asset === asset).rights }));
-        if (holders.length) {
-            box.append(KIT.AccessList(KIT.accessModel({ key: 'conversation', holders }), { key: 'conversation', name: current, title: '', give: false,
-                onChange: async (row, level, stored) => { await setDeviceRight(row.id.slice('device:'.length), asset, level, stored); await paintShareHere(); if (level === 'none') void refresh(); } }));
-            const off = chatOff('conversation', current, holders.find((h) => String(h.value).includes('r'))?.value);
-            if (off) box.append(off);
-        }
-        $('share-here-none').hidden = holders.length > 0;
-    }
-    /* Back from choosing or from the code: where it was opened from, as Back and Escape. */
-    const leaveCompose = () => { void refresh(); if (!nav.close('compose')) leavePlace(); };
-    $('sharing-close').addEventListener('click', leaveCompose);
-
-    $('sharing-new').addEventListener('click', async () => {
-        $('sharing-error').hidden = true;
-        try {
-            if (shareTarget) {
-                /* A device already paired: what changed is given or taken, and that is all. */
-                const before = new Map(sharedDevices.find((d) => d.id === shareTarget).grants.map((g) => [g.asset, g.rights]));
-                for (const [asset, rights] of basket) if (before.get(asset) !== rights) await post(`${API}/devices/${shareTarget}/give`, { asset, rights });
-                for (const asset of before.keys()) if (!basket.has(asset)) await post(`${API}/devices/${shareTarget}/take`, { asset });
-                /* Back where it was opened, on that device's card when that is the map. */
-                const device = shareTarget;
-                await readDevices(); leaveCompose();
-                if (place === 'access' && accessTab === 'map') void board?.open({ pin: `pairing:${device}` });
-                return;
-            }
-            const label = $('sharing-label').value.trim();
-            const known = new Set((await readDevices()).map((d) => d.id));
-            const shared = await post(`${API}/shares`, { grants: [...basket].map(([asset, rights]) => ({ asset, rights })), label });
-            face('code');
-            $('sharing-qr').src = `data:image/svg+xml;base64,${btoa(shared.qr)}`;
-            $('sharing-link').textContent = shared.url;
-            $('sharing-copy').textContent = 'Copy the link';
-            $('sharing-copy').onclick = async () => { try { await navigator.clipboard.writeText(shared.url); $('sharing-copy').textContent = 'Copied'; } catch { $('sharing-copy').textContent = 'Select the link above and copy it'; } };
-            $('share-done').hidden = true; $('share-cancel').hidden = false;
-            $('share-waiting').textContent = `Waiting for ${label}...`;
-            /* How long it works, counted down; and whether it was used, looked for. */
-            const until = Date.now() + shared.minutes * 60_000;
-            const count = () => {
-                const left = Math.max(0, Math.round((until - Date.now()) / 1000));
-                $('sharing-status').textContent = left > 0 ? `Works once, for ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}.` : 'This code is too old now. Make another.';
-            };
-            count();
-            const arrived = async () => {
-                const now = (await readDevices()).find((d) => !known.has(d.id));
-                if (!now) return;
-                for (const timer of codeTimers) clearInterval(timer); codeTimers = [];
-                $('share-waiting').textContent = `${now.label} is connected.`; $('sharing-status').textContent = '';
-                $('share-done').hidden = false; $('share-cancel').hidden = true;
-            };
-            codeTimers = [setInterval(count, 1000), setInterval(() => { void arrived(); }, 2500)];
-            $('share-cancel').onclick = async () => { await post(`${API}/shares/cancel`, { code: new URL(shared.url).hash.slice(1) }).catch(() => {}); await openCompose([...basket]); $('sharing-label').value = label; sayChoice(); };
-        } catch (error) { $('sharing-error').textContent = error.message; $('sharing-error').hidden = false; }
-    });
-    /* Done: the device is paired; back where it was opened. */
-    $('share-done').addEventListener('click', leaveCompose);
 
     /* ---------- resting and archiving ---------- */
     async function sleepMachine() {
@@ -15573,7 +16468,6 @@
     $('m-start').addEventListener('click', () => void machineAct('start'));
     $('m-stop').addEventListener('click', () => askMachine('stop'));
     $('m-force').addEventListener('click', () => askMachine('force'));
-    $('m-confirm-no').addEventListener('click', () => { $('m-confirm').hidden = true; });
     for (const b of $('m-escalate').children) {
         b.addEventListener('click', async () => {
             $('panel-error').hidden = true;
@@ -15581,6 +16475,63 @@
             catch (error) { $('panel-error').textContent = error.message; $('panel-error').hidden = false; }
         });
     }
+    /* ITS HISTORY (server/retention.mjs): its AI's past sessions archived (compressed, restorable) after one delay, deleted
+       after another, never before they are archived; read from the server now and then (not at each paint). Only who
+       may change it (the gate's answer, mayChange) is offered the choices. */
+    const HISTORY_DAYS = { '1w': 7, '1m': 30, '3m': 91, '6m': 182, '1y': 365, '2y': 730, never: Infinity };
+    const historyWord = (v) => ({ '1w': uiSaid('set-hist-1w', '1 week'), '1m': uiSaid('set-hist-1m', '1 month'), '3m': uiSaid('set-hist-3m', '3 months'), '6m': uiSaid('set-hist-6m', '6 months'), '1y': uiSaid('set-hist-1y', '1 year'), '2y': uiSaid('set-hist-2y', '2 years'), never: uiSaid('set-hist-never', 'Never') })[v] ?? v;
+    const historyFits = (archive, keep) => archive === 'never' || HISTORY_DAYS[keep] >= HISTORY_DAYS[archive];
+    let historySeen = { name: '', at: 0, data: null, asking: false };
+    function paintHistory(here, again = false) {
+        if (!here || here.phase === 'failed') { $('history-box').hidden = true; return; }
+        const name = here.name;
+        if ((again || historySeen.name !== name || Date.now() - historySeen.at > 60_000) && !historySeen.asking) {
+            if (historySeen.name !== name) historySeen = { name, at: 0, data: null, asking: false };
+            historySeen.asking = true;
+            void fetch(`${API}/conversations/${encodeURIComponent(name)}/history`).then((r) => (r.ok ? r.json() : null)).catch(() => null).then((data) => {
+                if (historySeen.name !== name) return;
+                historySeen = { name, at: Date.now(), data, asking: false };
+                drawHistory();
+            });
+        }
+        drawHistory();
+    }
+    function drawHistory() {
+        const d = historySeen.data;
+        const unmanaged = d?.unmanaged ?? [];
+        $('history-box').hidden = !d || (!d.possible && unmanaged.length === 0);
+        if ($('history-box').hidden) return;
+        for (const id of ['history-archive-row', 'history-keep-row', 'history-used']) $(id).hidden = !d.possible;
+        const fill = (pick, choices, now, ok) => {
+            if (document.activeElement === pick) return;
+            pick.replaceChildren(...choices.map((v) => { const o = document.createElement('option'); o.value = v; o.textContent = historyWord(v); o.disabled = !ok(v); return o; }));
+            pick.value = now; pick.disabled = !d.mayChange;
+        };
+        fill($('history-archive'), d.archives, d.archive, (v) => historyFits(v, d.keep));
+        fill($('history-keep'), d.keeps, d.keep, (v) => historyFits(d.archive, v));
+        const size = (n) => sizeWords(Math.max(1, Math.round(n / (1024 * 1024))));
+        $('history-used').textContent = d.bytes === null ? uiSaid('set-hist-unknown', 'Size not known yet')
+            : d.archivedBytes > 0 ? uiSaid('set-hist-used-arch', 'Uses {size} · {archived} archived', { size: size(d.bytes), archived: size(d.archivedBytes) })
+            : uiSaid('set-hist-used', 'Uses {size}', { size: size(d.bytes) });
+        /* What its tools said (deleted only, busy, a fault), and those not managed yet: one short line each. */
+        const lines = [...(d.notes ?? []), ...unmanaged.map((t) => uiSaid('set-hist-unmanaged', 'History of {tool}: not managed yet', { tool: t }))];
+        $('history-notes').replaceChildren(...lines.map((t) => { const x = document.createElement('small'); x.textContent = t; return x; }));
+        $('history-restore').hidden = !(d.mayChange && d.archivedBytes > 0);
+    }
+    async function setHistory(body) {
+        const name = current;
+        $('panel-error').hidden = true;
+        try { const r = await post(`${API}/conversations/${encodeURIComponent(name)}/history`, body); if (historySeen.name === name) historySeen.data = { ...historySeen.data, ...r }; }
+        catch (error) { $('panel-error').textContent = error.message; $('panel-error').hidden = false; }
+        drawHistory();
+    }
+    $('history-archive').addEventListener('change', () => { void setHistory({ archive: $('history-archive').value }).then(() => $('history-archive').blur()); });
+    $('history-keep').addEventListener('change', () => { void setHistory({ keep: $('history-keep').value }).then(() => $('history-keep').blur()); });
+    $('history-restore').addEventListener('click', async () => {
+        const b = $('history-restore'); b.disabled = true; b.textContent = uiSaid('set-hist-restoring', 'Restoring…');
+        await setHistory({ restore: true });
+        b.disabled = false; b.textContent = uiSaid('set-hist-restore', 'Restore archived');
+    });
     /* ITS WATCHDOG (server/watchdog.mjs): Off, 15 min (the default, #512), 30 min, 1 h, or minutes of its own. */
     const DOG_CHOICES = [15, 30, 60];
     function paintWatchdog(here) {
@@ -15589,10 +16540,7 @@
         const custom = on && !DOG_CHOICES.includes(min);
         if ($('m-dog').dataset.of !== (here?.name ?? '')) { $('m-dog').dataset.of = here?.name ?? ''; $('m-dog').dataset.custom = 'false'; }
         const choosing = $('m-dog').dataset.custom === 'true';
-        for (const b of $('m-dog').children) {
-            const pressed = b.dataset.min === '0' ? !on : b.dataset.min === 'custom' ? custom || (on && choosing) : on && !choosing && Number(b.dataset.min) === min;
-            b.setAttribute('aria-pressed', String(pressed));
-        }
+        segOf($('m-dog')).set(!on ? '0' : custom || choosing ? 'custom' : String(min));
         $('m-dog-custom').hidden = !(custom || (on && choosing));
         if (document.activeElement !== $('m-dog-min')) $('m-dog-min').value = String(min);
     }
@@ -15671,19 +16619,6 @@
     /* "<" of a conversation (a phone): the list, as Back does. */
     $('back').addEventListener('click', () => { if (!nav.close('room')) select(''); });
 
-    /* A device whose door is closed: say why, and leave nothing on screen
-       that can no longer work (a tester found Files still offered after the
-       device had been removed). */
-    function shut(message) {
-        disconnect(); clearTimeout(pollTimer);
-        say('not connected', 'ended');
-        for (const id of ['keys', 'shortcuts', 'files-open', 'files', 'tool', 'copy-open', 'copy']) $(id).hidden = true;
-        $('chips').replaceChildren();
-        show(message);
-    }
-    /* A new code opened in the same tab is a new pairing: the page starts over. */
-    if (DEVICE) window.addEventListener('hashchange', () => { if (location.hash.length > 1) location.reload(); });
-
     /* ---------- start ---------- */
     /* ---------- install as an app ---------- */
     /* The page can be installed; it now SAYS so, with a button, instead of
@@ -15696,7 +16631,7 @@
     let installEvent = null;
     let installOffered = false;
     /* 06-11: offered where it is seen -- a button at the top of the list too, not only in Settings › This device. */
-    const offerInstall = () => { installOffered = true; $('install').hidden = false; $('install-row').hidden = false; if (!DEVICE) $('install-top').hidden = false; };
+    const offerInstall = () => { installOffered = true; $('install').hidden = false; $('install-row').hidden = false; $('install-top').hidden = false; };
     /* Chrome reads the manifest again when its address changes, and may then
        offer the install anew: that offer, if it comes soon, is the one used. */
     let freshOffer = null;
@@ -15708,7 +16643,7 @@
     /* The top button is the same gesture: Settings at This device, its Install pressed. */
     $('install-top').addEventListener('click', () => { $('nav-settings').click(); openChapter('s-screen'); $('install-row').scrollIntoView({ block: 'center' }); $('install').click(); });
     if (apple && !asApp) offerInstall();
-    /* FIRST A NAME FOR THIS DEVICE, then the browser's own question. */
+    /* FIRST A NAME FOR THE INSTALLED APP, then the browser's own question. */
     $('install').addEventListener('click', async () => {
         const back = () => { notice.hidden = true; focusTerminal(); };
         if (installEvent) {
@@ -15717,9 +16652,7 @@
             focusField($('install-name'));
             return;
         }
-        show(DEVICE
-            ? 'To install it: touch the Share button of the browser (the square with an arrow), then "Add to Home Screen". IMPORTANT, on an iPhone or iPad: the installed app does not share anything with this page, so it will ask to be paired again -- ask the person who shared this conversation for a new code, and open it once the app is installed.'
-            : 'To install it: touch the Share button of the browser (the square with an arrow), then "Add to Home Screen". The app will ask you to sign in once.',
+        show('To install it: touch the Share button of the browser (the square with an arrow), then "Add to Home Screen". The app will ask you to sign in once.',
         'Back', back);
     });
 
@@ -15745,136 +16678,15 @@
         else installEvent = asked;
     });
 
-    /* ---------- the other conversations of this device ---------- */
-    /* A device may have been given several conversations, each by a code of
-       its own. One is shown at a time; the others are a tap away. */
-    let memberMayMake = false;
-    function offerOthers(others) {
-        $('others').hidden = MEMBER && others.length === 0 && !memberMayMake;
-        $('others').textContent = others.length > 0 ? `Conversations (${others.length + 1})` : MEMBER ? 'Conversations' : 'This device';
-        $('others').onclick = () => {
-            const rows = $('others-rows');
-            rows.replaceChildren();
-            const line = (label, id, isCurrent, conversation) => {
-                const row = document.createElement('div'); row.className = 'folder';
-                const name = document.createElement('b'); name.textContent = isCurrent ? `${label} (shown now)` : label;
-                const open = document.createElement('button'); open.type = 'button'; open.className = 'primary'; open.textContent = 'Open'; open.hidden = isCurrent;
-                open.addEventListener('click', () => { void window.clavariumShowPairing(id, conversation); });
-                const leave = document.createElement('button'); leave.type = 'button'; leave.textContent = 'Remove from this device'; leave.hidden = MEMBER;
-                leave.addEventListener('click', () => {
-                    leave.textContent = 'Yes, remove it'; leave.className = 'danger';
-                    leave.onclick = async () => { await window.clavariumLeave(id); location.reload(); };
-                });
-                row.append(name, open, leave); rows.append(row);
-            };
-            if (current || !MEMBER) line(current || 'Shared files', pairing, true, current || null);
-            for (const o of others) line(o.name ?? 'Shared files', o.pairing, false, o.name);
-            if (MEMBER) { $('others-add').hidden = true; $('others-head').textContent = 'Your conversations'; $('others-hint').textContent = 'Shared with you by an administrator, or made by you.'; void offerNew(); }
-            $('files').hidden = true; $('copy').hidden = true;
-            $('others-sheet').hidden = false;
-        };
+    /* The one conversation a person can reach, when there is exactly one in its list ('' otherwise). */
+    function onlyConversation() {
+        const shown = conversations.filter((c) => c && typeof c.name === 'string' && c.hidden !== true);
+        return shown.length === 1 ? shown[0].name : '';
     }
-    $('others-close').addEventListener('click', () => { $('others-sheet').hidden = true; focusTerminal(); });
-    /* A MEMBER'S OWN CONVERSATIONS (29-11): offered when an administrator gave it room; sizes only within what is left. */
-    const gbWords = (mb) => `${Math.round(mb / 1024 * 10) / 10} GB`;
-    async function offerNew() {
-        const got = await fetch('/m/api/tools').then((r) => (r.ok ? r.json() : null)).catch(() => null);
-        const form = $('others-new');
-        form.hidden = !got || !(got.quota?.mb > 0);
-        if (form.hidden) return false;
-        const left = { mb: got.quota.mb - got.used.mb, diskGb: got.quota.diskGb > 0 ? got.quota.diskGb - got.used.diskGb : Infinity, cpus: got.quota.cpus > 0 ? got.quota.cpus - got.used.cpus : Infinity };
-        /* Its disk holds its machine's and its kept work folder's whole size (#509): the machine gets what is left after that. */
-        const workGb = Number(got.workGb) || 0;
-        const fill = (sel, values, word) => { const was = sel.value; sel.replaceChildren(...values.map((v) => { const o = document.createElement('option'); o.value = String(v); o.textContent = word(v); return o; })); if (values.map(String).includes(was)) sel.value = was; sel.disabled = values.length === 0; };
-        const tools = got.tools.filter((t) => t.memoryMb <= left.mb);
-        fill($('new-tool'), tools.map((t) => t.id), (id) => tools.find((t) => t.id === id).label);
-        const sizes = () => {
-            const min = tools.find((t) => t.id === $('new-tool').value)?.memoryMb ?? 1024;
-            fill($('new-mb'), [...new Set([min, 2048, 4096, 8192, 16384])].filter((v) => v >= min && v <= left.mb && v <= 16384).sort((a, b) => a - b), (v) => `${gbWords(v)} RAM`);
-            fill($('new-disk'), [got.diskMinGb, 20, 40, 80].filter((v, i, a) => v >= got.diskMinGb && v + workGb <= left.diskGb && a.indexOf(v) === i), (v) => `${v} GB disk`);
-            fill($('new-cpus'), [1, 2, 4].filter((v) => v <= left.cpus), (v) => (v === 1 ? '1 core' : `${v} cores`));
-        };
-        $('new-tool').onchange = sizes; sizes();
-        const room = [`${gbWords(Math.max(0, left.mb))} RAM`, Number.isFinite(left.diskGb) ? `${Math.max(0, left.diskGb)} GB disk` : '', Number.isFinite(left.cpus) ? `${Math.max(0, left.cpus)} ${left.cpus === 1 ? 'core' : 'cores'}` : ''].filter(Boolean).join(' · ');
-        $('new-left').textContent = `Left for you: ${room}`;
-        if (workGb) $('new-left').textContent += ` (each takes ${workGb} GB more for its work folder)`;
-        /* Past its room (a room lowered, or its work folders counted whole): it keeps working, grows nothing -- said. */
-        const past = Array.isArray(got.over) ? got.over : [];
-        const none = past.length > 0 || !tools.length || $('new-mb').disabled || $('new-disk').disabled || $('new-cpus').disabled;
-        $('new-go').disabled = none;
-        if (past.length) $('new-left').textContent = `You are past your room: ${past.map((o) => `${o.used}${o.unit ? ` ${o.unit}` : ''} of ${o.what} used of ${o.of}${o.unit ? ` ${o.unit}` : ''}`).join(', ')}. Everything keeps working; nothing new or larger until you are back under it.`;
-        else if (none) $('new-left').textContent = `No room left (${room}). Ask an administrator for more.`;
-        return true;
-    }
-    $('others-new').addEventListener('submit', async (event) => {
-        event.preventDefault();
-        $('new-error').hidden = true; $('new-go').disabled = true;
-        try {
-            const r = await fetch('/m/api/conversations', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ title: $('new-title').value.trim(), tool: $('new-tool').value, memoryMb: Number($('new-mb').value), diskGb: Number($('new-disk').value), cpus: Number($('new-cpus').value) }) });
-            const out = await r.json().catch(() => ({}));
-            if (!r.ok) throw new Error(out.error ?? `The server answered ${r.status}.`);
-            $('new-title').value = '';
-            await window.clavariumShowPairing('member', out.name);
-        } catch (error) { $('new-error').textContent = error.message; $('new-error').hidden = false; $('new-go').disabled = false; }
-    });
-    /* A link pasted instead of scanned: only its code is taken, and it is
-       handed to this page exactly as a scanned one would be. */
-    $('others-add').addEventListener('submit', (event) => {
-        event.preventDefault();
-        const code = /#([A-Za-z0-9_-]{43})\s*$/.exec($('others-link').value.trim())?.[1];
-        if (!code) { $('others-error').textContent = 'This is not a link to a shared conversation. It ends with "#" and a long code.'; $('others-error').hidden = false; return; }
-        $('others-link').value = '';
-        location.hash = code;
-    });
-
     async function start() {
         void readAppName();
-        if (DEVICE) {
-            view('room');
-            const fresh = location.hash.length > 1;      /* arriving with a code: a first visit */
-            say(fresh ? 'pairing' : 'connecting', 'connecting');
-            const door = await window.clavariumDoor();
-            memberMayMake = MEMBER && door.mayMake === true;
-            /* Nothing yet, room to make one (29-11): its form at once. */
-            if (!door.ok && memberMayMake) { pairing = 'member'; current = ''; shut(door.message); $('state').hidden = true; offerOthers([]); $('others').onclick(); return; }
-            if (!door.ok) { shut(door.message); return; }
-            pairing = door.pairing; API = MEMBER ? '/m/api' : `/c/api/${pairing}`; current = door.conversation ?? '';
-            document.documentElement.dataset.pairing = pairing;      /* not a secret: a name, useless without the key */
-            offerOthers(door.others);
-            welcoming = fresh && door.conversation !== null;
-            await refresh();
-            if (door.conversation === null) {
-                /* Given folders and no conversation: this page is their files, and nothing else. */
-                for (const id of ['keys', 'shortcuts', 'copy-open', 'theme', 'files-close']) $(id).hidden = true;
-                $('name').textContent = 'Shared files'; pageTitle = 'Shared files'; paintTitle();
-                say('', 'ended'); $('state').hidden = true; notice.hidden = true;
-                await paintFiles(); $('files').hidden = false;
-                $('files-none').textContent = 'Nothing is shared with this device any more.';
-                return;
-            }
-            void offerVoice();          /* only now is there a session to ask with */
-            if (fresh && home) {
-                /* The one thing a first-time visitor is told, before the dark screen. */
-                const c = conversations[0];
-                $('name').textContent = c?.name ?? '';
-                await readTalk();
-                /* Said for what it was given: its chat, its terminal, or both. */
-                const how = noTerminal() && !talk.on ? 'You will talk with it here, as in a messaging app, once the person who shared it turns its chat on.'
-                    : talk.on ? `You talk with it here, as in a messaging app: write below, or press Dictate and speak.${noTerminal() ? '' : ' Its terminal is one tap away.'}`
-                        : 'Tap the dark screen to type, or press Dictate and speak. The buttons under it send ready-made answers.';
-                show(`You are connected to "${c?.name}", an assistant that works in writing. ${how}${installOffered ? ' To keep it at hand, "Install the app" at the top puts it on this device like any other app.' : ''}`, 'Start', () => { welcoming = false; notice.hidden = true; enter(); void chatFirst(); });
-                return;
-            }
-            enter();
-            /* Where it talks through the app, the chat is what this device opens on. */
-            void chatFirst();
-            /* A link to a mail (?mail=mail:...): opened over it, if this device may read that mailbox (else it says so). */
-            if (/^mail:/.test(new URLSearchParams(location.search).get('mail') ?? '')) void openMailRef(new URLSearchParams(location.search).get('mail'), { of: current });
-            return;
-        } else {
-            view(current ? 'room' : 'list');
-            if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
-        }
+        view(current ? 'room' : 'list');
+        if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
         await refresh();
         if (!home) { view('room'); if (!NAME.test(current)) current = ''; }
         enter();
@@ -15898,14 +16710,22 @@
         if (home && new URLSearchParams(location.search).has('open')) await followAddress();
         /* THE FIRST START (Features, features.js): nothing made yet, the welcome not passed -- the home
            page opens on it, once; passed ("Skip", or a conversation made), it never comes back by itself. */
-        else if (home && !DEVICE && !MEMBER_PAGE && !current && conversations.length === 0) {
+        else if (home && !MEMBER_PAGE && !current && conversations.length === 0) {
             const d = await features?.refresh().catch(() => null);
             if (d?.welcome && place === 'conversations' && !conversations.length) openDeck(false);
+        }
+        /* ONE CONVERSATION (16-12, the owner's word): a person who can reach exactly one -- a member given one, most
+           often -- lands in it, on every screen; the list stays one Back away (and its button). Only at a start on
+           the bare address, never over a place kept by this tab (a reload after going back to the list: the list's own
+           entry is marked, below, before the conversation is put over it). */
+        else if (home && !current && !location.search && place === 'conversations' && !Number.isInteger(history.state?.nav) && history.state?.oneOpened !== true && onlyConversation()) {
+            try { history.replaceState({ ...(history.state ?? {}), oneOpened: true }, '', location.pathname); } catch { /* a page that keeps no history */ }
+            select(onlyConversation(), { step: true });
         }
         /* THE DESK, the page of arrival (16-11): the bare address opens on it where the list sits beside it; on a
            phone the list stays the first screen, the desk one tap away (its title). An address that names a
            conversation or a place opens on that instead. */
-        else if (home && !DEVICE && !current && !location.search && place === 'conversations' && !narrow()) openDeck(false);
+        else if (home && !current && !location.search && place === 'conversations' && !narrow()) openDeck(false);
     }
     void start();
 })();

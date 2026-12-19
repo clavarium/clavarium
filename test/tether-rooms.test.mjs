@@ -39,6 +39,9 @@ test('a call held while its AI works for a room: its card in that room; none in 
     assert.deepEqual(card[0].actions, mine.actions, 'the same Accept / Refuse as in its chat');
     assert.equal(card[0].request.yes.id, mine.request.yes.id, 'the same card');
     assert.equal(card[0].request.sub[0], 'Alpha', 'named by the AI that asks');
+    /* Its conversation's name (Parley 0.17.122's band): in its own chat; never in a room, whose people may not see it. */
+    assert.equal(mine.request.conv, 'alpha', 'its chat: the conversation named');
+    assert.equal('conv' in card[0].request, false, 'a room: never the conversation');
     assert.equal(lines(other.id).length, 0, 'nothing in a room nobody of it works for');
 
     const id = card[0].actions[0].slice('allow:'.length);

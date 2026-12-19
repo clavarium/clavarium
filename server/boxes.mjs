@@ -17,47 +17,73 @@
  * device door. Nothing is kept of the audio, here or on the box -- but the wake word's own
  * 1.6 s of a box set to learn it (wakelearn.mjs), and what a box hears in a COLLECT session (boxcollect.mjs).
  */
+import { CHAT_IN, CHAT_OUT, queued, cutAfter, PCM_BYTES_MS } from './converse.mjs';
 import { spawn as spawnProcess } from 'node:child_process';
 import { createWriteStream, mkdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { randomBytes, randomUUID, createHash, timingSafeEqual } from 'node:crypto';
 import { Refusal } from './conversations.mjs';
 import { WIRE, cutoffOf, scoreOf } from './wakelearn.mjs';
 import { STOP_PHRASE } from './boxcollect.mjs';
+import { WAKE_FAINT, dropsWake as dropsWakeWith, heardAgain } from './wakecheck.mjs';
 
 export const CODE_MINUTES = 10;
 export const PAIR_PATH = '/c/api/box/pair';
 export const LINK_PATH = '/c/api/box/ws';
 /* A firmware a box downloads to update itself: a one-use address, kept a few minutes. */
 export const FIRMWARE_PATH = '/c/api/box/firmware/';
+/* SHOWN ON A TV (16-12, a prototype, path A of the study): a TV fetches what a box had it load at a short-lived
+   address under /c/ (no sign-on: the token is the right, it names ONE item and nothing else). An image lives
+   CAST_MINUTES; its first fetch starts CAST_AGAIN_MS in which the receiver may fetch it again (Default Media
+   Receiver often does, and asks by ranges); then it is gone: 404. Never written in a log. */
+export const CAST_PATH = '/c/cast/';
+export const CAST_MINUTES = 10;
+export const CAST_AGAIN_MS = 30_000;
+export const CAST_MAX = 20 * 1024 * 1024;
+const CAST_TYPES = /^(image\/(jpeg|png|webp|gif)|video\/mp4|audio\/(mpeg|mp4|aac))$/;
+/* WHAT A DEVICE IS, for an AI that casts (19-12): its kind by its Cast model name (mDNS "md") -- a screen (a TV, a
+   Chromecast, a Nest Hub), a speaker (a Google Home or Nest, a Chromecast Audio), a group of speakers -- else unknown.
+   Each device also says its protocol: Google Cast alone today; another (DLNA, AirPlay) comes beside it, same fields. */
+export const CAST_PROTOCOL = 'googlecast';
+export function castKind(model = '', name = '') {
+    const m = String(model);
+    if (/cast group|^group$/i.test(m)) return 'group';
+    if (/hub|smart display|show\b|portal/i.test(m)) return 'screen';
+    if (/chromecast audio|google home|nest mini|nest audio|home mini|home max|nest wifi|speaker|soundbar|sound bar|\bjbl\b|sonos|bose|harman|marshall|\baudio\b|\blink\b/i.test(m)) return 'speaker';
+    if (/chromecast|google tv|android tv|\btv\b|bravia|shield|vizio|hisense|\btcl\b|philips|sony|xiaomi|mi box|projector|display|monitor|fire/i.test(m)) return 'screen';
+    if (!m && /\btv\b|t[ée]l[ée]/i.test(String(name))) return 'screen';
+    return 'unknown';
+}
+/* The exact type of what is cast: given whole (image/png), else found from the file's first bytes, else from the
+   address's ending, else the kind's usual one. A kind given (image, video, audio) wins over what the bytes suggest
+   for MP4 (a video, or a sound in an MP4 box). */
+const CAST_EXT = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', gif: 'image/gif', mp4: 'video/mp4', m4v: 'video/mp4', mp3: 'audio/mpeg', m4a: 'audio/mp4', aac: 'audio/aac' };
+const CAST_USUAL = { image: 'image/jpeg', video: 'video/mp4', audio: 'audio/mpeg' };
+export function castTypeOf({ type = '', bytes = null, url = '' } = {}) {
+    const t = String(type ?? '').toLowerCase().trim();
+    if (t.includes('/')) return t;
+    if (Buffer.isBuffer(bytes) && bytes.length >= 12) {
+        const b = bytes;
+        if (b[0] === 0xff && b[1] === 0xd8) return 'image/jpeg';
+        if (b.subarray(0, 4).toString('hex') === '89504e47') return 'image/png';
+        if (b.subarray(0, 4).toString('latin1') === 'GIF8') return 'image/gif';
+        if (b.subarray(0, 4).toString('latin1') === 'RIFF' && b.subarray(8, 12).toString('latin1') === 'WEBP') return 'image/webp';
+        if (b.subarray(4, 8).toString('latin1') === 'ftyp') return t === 'audio' || /^M4A/.test(b.subarray(8, 12).toString('latin1')) ? 'audio/mp4' : 'video/mp4';
+        if (b.subarray(0, 3).toString('latin1') === 'ID3') return 'audio/mpeg';
+        if (b[0] === 0xff && (b[1] & 0xf6) === 0xf0) return 'audio/aac';
+        if (b[0] === 0xff && (b[1] & 0xe0) === 0xe0) return 'audio/mpeg';
+    }
+    const ext = /\.([a-z0-9]{2,4})$/i.exec(String(url ?? '').split(/[?#]/)[0])?.[1]?.toLowerCase();
+    const byExt = ext ? CAST_EXT[ext] : '';
+    if (byExt && (!t || byExt.startsWith(`${t}/`))) return byExt;
+    return CAST_USUAL[t] ?? '';
+}
 export const FIRMWARE_MINUTES = 10;
-/* THE WAKE WORD HEARD AGAIN (03-11): « Mésange » and what a dictation makes of it (mes anges, mais sange...). */
+/* THE WAKE WORD HEARD AGAIN: the rule is shared with the page (wakecheck.mjs); the box's clip is at most 3 s. */
 export const CLIP_MAX_BYTES = 16_000 * 2 * 3;
-export const WAKE_HEARD = /\bm[ae]i?s+\s?an?ge?s?\b|\b[ml][ae]s anges?\b|\bmesange|\bmaisange|\bmessage?s?\b|\bmessenge?s?\b/;   /* « Messenges »: Whisper's reading of the server's own voice saying it */
-/* ON BY DEFAULT since 21-11 (the owner, #396: a box woke on the radio some 8 times a morning, the word never heard,
-   each time a sentence sent): a wake whose word is not heard again sends nothing. CLAVARIUM_WAKE_DROP=0 turns it off. */
+export { WAKE_HEARD, wakeHeard, wakeBySoundOnly, WAKE_FAINT } from './wakecheck.mjs';
+/* Read when this module loads, as before the rule moved (its tests load it again with CLAVARIUM_WAKE_DROP=0). */
 export const WAKE_DROP = process.env.CLAVARIUM_WAKE_DROP !== '0';
-/* THE WORD BY ITS SOUND (05-11): on a lone word, Whisper writes « Mise en jeu », « Les ongles », « Mes doigts »
-   for « Mésange » -- 14 of 21 real calls of 05-11 were marked ✗ by the spelling alone. Read by its sound: a first
-   word in m/l ending on an s/z sound, then a word in an/en/on (« mise en… », « les ongles », « mes anges »), or
-   « mes doigts ». Measured on the 22 real cases of 05-11: 19 of 21 calls heard (11 before), the one talk of
-   the room (« Oui, à l'ombre ») not. */
-const WAKE_SOUND = /^(?:\S+ )?[ml](?:a|e|i|ai|ei)(?:s|z|ss|se|ze|sse) (?:a|e|o)n|^m[ae]s doi/;
-export const wakeHeard = (text) => { const t = plainWords(text); return WAKE_HEARD.test(t) || WAKE_SOUND.test(t.replace(/^l /, '')); };
-/* Heard by its sound only (« Mise en œuvre », « Mise en jeu »), not by its spelling: the real calls read so had a
-   firm voice; with a faint one it is the room's talk (06-11, 23h20: « Mise en œuvre… moment », voice 396). */
-export const wakeBySoundOnly = (text) => { const t = plainWords(text); return !WAKE_HEARD.test(t) && WAKE_SOUND.test(t.replace(/^l /, '')); };
-/* DROPPED IN SILENCE (05-11, the owner's go): a wake whose word is not heard again AND whose voice was faint --
-   the room's talk from afar, not someone speaking to the box. Every real call of 05-11 that the word missed
-   had a firm voice or none measured; the false wake of 05-11, 429. Said by one discreet line in the thread. */
-export const WAKE_FAINT = 600;
-/* 06-11: a radio or a TV read a whole news flash after a false wake (120 s, cut by the length limit, no voice measured):
-   a sentence never ended is not someone speaking to the box -- not heard AND cut by the length limit is dropped too. */
-/* 06-11 (again): the wake's own 1.6 s held no word at all (heard: nothing) -- the word was certainly not said: a radio's
-   music or jingle. A real call missed by the check always held words (its sentence begun). */
-/* NOT "a second miss within 10 min": checked against the owner's calls of 05-11, it would have dropped a real one (05:18,
-   five minutes after a missed 05:13). A radio that says words after a false wake still comes through; nothing is answered. */
-export const dropsWake = (ok, voice, reason = '', heard = 'x') => !ok && (WAKE_DROP || reason === 'timeout' || !String(heard ?? '').trim() || (Number.isFinite(voice) && voice > 0 && voice < WAKE_FAINT));
-const plainWords = (t) => String(t).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z\s]/g, ' ').replace(/\s+/g, ' ').trim();
+export const dropsWake = (ok, voice, reason = '', heard = 'x') => dropsWakeWith(ok, voice, reason, heard, WAKE_DROP);
 export const SENTENCE_MAX = 300 * 32_000 + 32_000;      /* 5 min of 16 kHz 16-bit mono, and some slack */
 export const TRIES_PER_MINUTE = 10;
 export const NAME_MAX = 40;
@@ -117,7 +143,8 @@ export function pcmOfWav(wav) {
 }
 
 /* Text for the ear: what a written message holds and a voice should not read. */
-export function forSpeech(text, { callOthers = false } = {}) {
+/* `max`: its longest (a box: 1 500 characters; the page's reading cuts it itself, at a sentence, aloud.mjs). */
+export function forSpeech(text, { callOthers = false, max = 1500 } = {}) {
     const said = String(text ?? '')
         .replace(/```[\s\S]*?```/g, ' ')
         .replace(/`([^`]*)`/g, '$1')
@@ -132,7 +159,7 @@ export function forSpeech(text, { callOthers = false } = {}) {
         .replace(/(?<![\p{L}])m[eéè]s[\s-]+anges?(?![\p{L}])/giu, 'le mot d\'éveil')   /* what sounds like it: « mes anges » woke it (31-10) */
         .replace(/\s+/g, ' ')
         .trim()
-        .slice(0, 1500);
+        .slice(0, max);
     /* Nor another assistant's call: « OK Google » said in an example woke the Google Home beside it (31-10).
        Only speakTo() calls it, on purpose. */
     return callOthers ? said : said.replace(/\b(?:ok|okay|hey|dis)[\s,]+(?:google|siri|alexa)\b/giu, 'l\'appel de l\'enceinte');
@@ -211,8 +238,8 @@ export function soundOf(pcm) {
 }
 
 export const DOING_WITHIN_MS = 120_000;
-export const CHAT_IN = /\b(?:mode conversation|on discute|discutons|let'?s (?:talk|chat))\b/i;
-export const CHAT_OUT = /\b(?:merci,? c'est tout|c'est tout pour (?:moi|l'instant)|(?:fin|arr[eê]te|stop)\w*\b.{0,20}\b(?:conversation|[ée]couter)|that'?s all)\b/i;
+/* The words that start and end a conversation: one rule for the boxes and the page (converse.mjs, 17-12). */
+export { CHAT_IN, CHAT_OUT };
 export const TEST_SOUND = 'Test du son. Un, deux, trois. Si tu m\'entends, le son marche.';
 export const TEST_MIC = 'Test du micro. Parle-moi, je t\'écoute.';
 export const TEST_MIC_MS = 45_000;
@@ -286,14 +313,14 @@ export function piecesOf(pcm, { least = 8, most = 14 } = {}) {
 
 export class Boxes {
     #file; #codes = new Map(); #links = new Map(); #tries = []; #now;
-    #exists; #hear; #say; #note; #speak; #log; #removed; #changed; #images = new Map(); #origin; #spawn; #fetch; #streams = new Map(); #recordDir; #parts; #keep; #react; #learn; #collect; #stopSay = new Map();
+    #exists; #hear; #say; #note; #speak; #log; #removed; #changed; #images = new Map(); #casts = new Map(); #castSeen = new Map(); #castAgainMs; #origin; #spawn; #fetch; #streams = new Map(); #recordDir; #parts; #keep; #react; #learn; #collect; #stopSay = new Map();
 
     /* file: a JsonFile holding [{ id, name, conversation, keyHash, firmware, createdAt, seenAt }].
        exists(conversation), hear(wav) -> text, say(conversation, text, room), speak(text) -> PCM 16 kHz. */
-    constructor({ file, removed = () => {}, exists = () => true, hear, say, note = null, speak, changed = () => {}, origin = () => null, now = () => Date.now(), log = () => {}, spawn = spawnProcess, fetcher = fetch, recordDir = null, parts = null, keep = null, react = async () => null, learn = null, collect = null }) {
+    constructor({ file, removed = () => {}, exists = () => true, hear, say, note = null, speak, changed = () => {}, origin = () => null, now = () => Date.now(), log = () => {}, castAgainMs = CAST_AGAIN_MS, spawn = spawnProcess, fetcher = fetch, recordDir = null, parts = null, keep = null, react = async () => null, learn = null, collect = null }) {
         this.#removed = removed; this.#react = react; this.#learn = learn; this.#collect = collect;
         this.#spawn = spawn; this.#fetch = fetcher; this.#recordDir = recordDir; this.#parts = parts; this.#keep = keep;
-        this.#file = file; this.#changed = changed; this.#origin = origin; this.#exists = exists; this.#hear = hear; this.#say = say; this.#note = note; this.#speak = speak; this.#now = now; this.#log = log;
+        this.#castAgainMs = castAgainMs; this.#file = file; this.#changed = changed; this.#origin = origin; this.#exists = exists; this.#hear = hear; this.#say = say; this.#note = note; this.#speak = speak; this.#now = now; this.#log = log;
     }
 
     #all() { const v = this.#file.get(); return Array.isArray(v) ? v : []; }
@@ -421,6 +448,62 @@ export class Boxes {
             return { ok: true };
         } finally { this.#images.delete(token); }
     }
+    /* What the box can cast to on its Wi-Fi: each device with its protocol and kind (castKind), kept as last seen so
+       that a cast knows what it casts to. */
+    async castFind(id) {
+        const a = await this.command(id, { t: 'cast.find' }, 20_000);
+        if (a?.t === 'cast.failed') throw new Refusal(502, `The box could not search: ${String(a.why ?? 'no reason given')}.`);
+        const devices = (Array.isArray(a?.devices) ? a.devices : []).map((d) => ({ id: String(d?.id ?? ''), name: String(d?.name ?? ''), model: String(d?.model ?? ''), ip: String(d?.ip ?? ''), port: Number(d?.port) || 8009, protocol: CAST_PROTOCOL, kind: castKind(d?.model, d?.name) })).filter((d) => d.id);
+        this.#castSeen.set(id, devices);
+        return { devices };
+    }
+    /* An item shown or played on one of them: its bytes offered at a one-item address (see CAST_PATH), the box told to
+       have the device load it -- or an http(s) address given, which the device fetches itself. The one-item address
+       goes to the box alone, never back to whoever asked; a new one from the same box takes the place of the last.
+       A speaker is never sent a picture or a video. `repin`: the person chose that device again after its certificate
+       changed. */
+    async castShow(id, { device, bytes = null, url = '', type, repin = false } = {}) {
+        if (!this.#links.has(id)) throw new Refusal(409, 'This voice box is not connected.');
+        if (!String(device ?? '').trim()) throw new Refusal(400, 'Which device? Search first.');
+        const given = typeof url === 'string' && url !== '';
+        if (given && !/^https?:\/\/[^\s]{3,500}$/.test(url)) throw new Refusal(400, 'An http(s) address under 500 characters.');
+        type = castTypeOf({ type, bytes, url });
+        if (given ? !/^(image|video|audio)\/[a-z0-9.+-]{1,60}$/.test(type) : !CAST_TYPES.test(type)) throw new Refusal(400, 'Only a picture (JPEG, PNG, WebP, GIF), an MP4 video or a sound (MP3, AAC) is shown.');
+        const seen = (this.#castSeen.get(id) ?? []).find((d) => d.id === String(device));
+        if (seen?.kind === 'speaker' && !type.startsWith('audio/')) throw new Refusal(400, `${seen.name || 'This device'} is a speaker: a sound only.`);
+        let address = url;
+        let token = null;
+        if (!given) {
+            if (!Buffer.isBuffer(bytes) || !bytes.length) throw new Refusal(400, 'Nothing to show.');
+            if (bytes.length > CAST_MAX) throw new Refusal(413, 'Too large to show (20 MB at most).');
+            const origin = this.#origin();
+            if (!origin || !/^https:\/\//.test(origin)) throw new Refusal(409, 'This server has no public https address: a TV could not fetch it.');
+            for (const [k, v] of this.#casts) if (v.box === id) this.#casts.delete(k);
+            token = randomBytes(24).toString('base64url');
+            this.#casts.set(token, { box: id, bytes, type, until: this.#now() + CAST_MINUTES * 60_000, usedAt: 0 });
+            address = `${origin}${CAST_PATH}${token}`;
+        }
+        let a;
+        try { a = await this.command(id, { t: 'cast.show', device: String(device), url: address, type, ...(repin ? { repin: true } : {}) }, 40_000); }
+        catch (error) { if (token) this.#casts.delete(token); throw error; }
+        if (a?.t !== 'cast.done') {
+            if (token) this.#casts.delete(token);
+            throw Object.assign(new Refusal(502, `The device did not take it: ${String(a?.why ?? a?.detail ?? 'no reason given')}.`), a?.fingerprint ? { fingerprint: String(a.fingerprint) } : {});
+        }
+        this.#log(`voice box ${this.#all().find((b) => b.id === id)?.name ?? id}: cast to ${seen?.name || 'a device'} (${type}${bytes ? `, ${Math.round(bytes.length / 1024)} KB` : ''})`);
+        return { ok: true, device: String(a.device ?? device), fingerprint: String(a.fingerprint ?? ''), type };
+    }
+    /* What a cast address serves: its item while it lives (see CAST_PATH), its first fetch starting its last window;
+       undefined for anything else. */
+    castItem(token) {
+        const now = this.#now();
+        for (const [k, v] of this.#casts) if (v.until < now || (v.usedAt && now - v.usedAt > this.#castAgainMs)) this.#casts.delete(k);
+        const item = this.#casts.get(String(token ?? ''));
+        if (!item) return undefined;
+        if (!item.usedAt) item.usedAt = now;
+        return { bytes: item.bytes, type: item.type };
+    }
+
     image(token) {
         const now = this.#now();
         for (const [k, v] of this.#images) if (v.until < now) this.#images.delete(k);
@@ -711,6 +794,8 @@ export class Boxes {
             /* SENTENCE BY SENTENCE: the first is said while the next ones are made -- the answer starts sooner
                (31-10: a few seconds of silence before each answer). The box queues them, one after the other. */
             const parts = sentencesOf(opening ? `On discute. ${words}` : words);
+            /* What it says, part by part, timed: where it was when its word or its button cuts it (17-12). */
+            if (!l.saying?.length || this.#now() > l.saying.at(-1).end) l.saying = [];
             let next = this.#speak(parts[0]);
             for (const [i, part] of parts.entries()) {
                 let pcm;
@@ -719,6 +804,7 @@ export class Boxes {
                 /* Listened after only when what it says calls for an answer (03-11: "en fonction de la réponse"): the
                    agent says so by asking (parley ask), not the box by guessing. */
                 l.play(pcm, i + 1 === parts.length && (question || chatting) ? 'listen' : null);
+                l.saying = queued(l.saying, part, pcm.length / PCM_BYTES_MS, this.#now());
             }
         }
     }
@@ -818,6 +904,8 @@ export class Boxes {
                 r.out.end(() => { void this.#recorded(link, r); });
             }
             if (m.t === 'listen.start') { link.listening = true; link.startScore = scoreOf(m.score); link.clipPcm = null; link.clipScore = null; }
+            /* ITS ANSWER CUT SHORT by its word or its button (17-12): the sentence it was saying goes with what is said next. */
+            if (m.t === 'listen.start') { link.cutAfter = m.cut === 'its own speech' && ['wake', 'button'].includes(String(m.reason)) ? { after: cutAfter(link.saying, this.#now()) } : null; link.saying = []; }
             if (m.t === 'listen.start') { link.why = whyOf(m); link.wakeCheck = null; link.voice = NaN; link.endReason = ''; link.startReason = String(m.reason ?? ''); link.clipSeen = false; }   /* its clip, if any, comes after listen.start: an older check never carries over */
             if (m.t === 'listen.start') { if (this.stop(box.id)) this.#log(`voice box ${box.name}: stopped playing, someone speaks`); sentence = []; size = 0; return; }
             if (m.t === 'listen.end') link.listening = false;
@@ -865,7 +953,8 @@ export class Boxes {
                 if (m.name === 'mute.off') link.muted = false;
                 return;
             }
-            if ((m.t === 'ack' || m.t === 'wifi.scan.result') && typeof m.id === 'string') { link.waiting.get(m.id)?.(m); link.waiting.delete(m.id); }
+            /* An answer to a command waiting for it (`command`): its ack, a Wi-Fi scan, a TV search or a TV shown. */
+            if (['ack', 'wifi.scan.result', 'cast.found', 'cast.done', 'cast.failed'].includes(m.t) && typeof m.id === 'string') { link.waiting.get(m.id)?.(m); link.waiting.delete(m.id); }
         });
         socket.on('close', () => { if (link.recording) { const r = link.recording; link.recording = null; r.out.end(() => { void this.#recorded(link, r); }); }
             if (this.#links.get(box.id) === link) { this.stop(box.id); this.#links.delete(box.id); this.#log(`voice box ${box.name}: disconnected`); } });
@@ -905,8 +994,7 @@ export class Boxes {
     /* The 1.6 s before the sentence, heard again: is the wake word in it? Its words, and whether it reads as the word. */
     async #checkWake(link, pcm, { score = null, near = false } = {}) {
         if (pcm.length < 8_000) return null;
-        const heard = String(await this.#hear(wavOf(pcm), link.box().lang) ?? '').trim();
-        const ok = wakeHeard(heard);
+        const { heard, ok } = await heardAgain(this.#hear, wavOf(pcm), link.box().lang);
         /* Counted, and kept when the box learns (the clip only: never the sentence), with the box's score. */
         const box = link.box();
         /* Not during a collect session: a radio asked for on purpose would count as the room's false wakes (tuning). */
@@ -998,7 +1086,8 @@ export class Boxes {
             link.relay = 0;
             text = `(réponse entendue de l'appareil, pas de la personne) ${text}`;
         }
-        try { await this.#say(box.conversation, text, { id: box.id, name: box.name, kind: 'box', ...(box.place ? { place: box.place } : {}), why: `${(link.chat || CHAT_IN.test(text)) && !CHAT_OUT.test(text) ? 'en conversation : réponse courte, parlée · ' : ''}${link.why ? `${link.why} · ` : ''}${soundOf(pcm)}` }); } catch (error) { this.#log(`voice box ${box.name}: ${seconds} s heard and dictated, but not said in ${box.conversation} (${error.message})`); await lost("Pardon, je n'ai pas pu transmettre ta phrase. Tu peux répéter ?"); return; }
+        const cut = link.cutAfter; link.cutAfter = null;
+        try { await this.#say(box.conversation, text, { id: box.id, name: box.name, kind: 'box', ...(box.place ? { place: box.place } : {}), why: `${(link.chat || CHAT_IN.test(text)) && !CHAT_OUT.test(text) ? 'en conversation : réponse courte, parlée · ' : ''}${link.why ? `${link.why} · ` : ''}${soundOf(pcm)}` }, ...(cut ? [{ cut }] : [])); } catch (error) { this.#log(`voice box ${box.name}: ${seconds} s heard and dictated, but not said in ${box.conversation} (${error.message})`); await lost("Pardon, je n'ai pas pu transmettre ta phrase. Tu peux répéter ?"); return; }
         this.#log(`voice box ${box.name}: ${seconds} s heard, said in ${box.conversation}`);
         link.heardAt = this.#now();
         if (WAITING_WORDS) this.#waitFor(link, text);
@@ -1108,12 +1197,19 @@ export class Boxes {
  *   POST /api/boxes/<id>/collect         {until, from?, tag?, after?, radio?, every?, volume?, stations?} -> the same;
  *                                          {on: false}: stopped now
  *   GET  /api/boxes/collect-export?tag=radio&day=YYYY-MM-DD   -> a zip of the wake clips kept (any day: all)
+ *   POST /api/boxes/<id>/cast-right       {on} -> {cast}: its conversation's AI may cast through it (Tether
+ *                                          voicebox-cast-find, voicebox-cast) -- off until given; taken when it moves
+ *   POST /api/boxes/<id>/cast/find        -> {devices: [{id, name, model, ip, port}]}: the TVs its Wi-Fi has (a prototype,
+ *                                          administrators only: not in the members' table, not a tool of any AI)
+ *   POST /api/boxes/<id>/cast/show        {device, conversation, path} (a file of its work folder) or {device, image
+ *                                          (base64), type}; repin? -> {ok, device, fingerprint}: the TV loads it from a
+ *                                          one-item address (CAST_PATH) that is never handed back
  */
-export async function handleBoxes(request, response, boxes, originOk, headers = {}, qr = null) {
+export async function handleBoxes(request, response, boxes, originOk, headers = {}, qr = null, castFile = null, castRight = null) {
     const { pathname } = new URL(request.url ?? '/', 'http://local');
     const send = (status, body) => { response.writeHead(status, { ...headers, 'content-type': 'application/json; charset=utf-8' }).end(JSON.stringify(body)); return true; };
     try {
-        if (request.method === 'GET' && pathname === '/api/boxes') return send(200, boxes.all());
+        if (request.method === 'GET' && pathname === '/api/boxes') return send(200, castRight ? boxes.all().map((b) => ({ ...b, cast: castRight.has(b.id) })) : boxes.all());
         const asked = request.method === 'GET' && /^\/api\/boxes\/([0-9a-f-]{36})\/wake$/.exec(pathname);
         if (asked) return send(200, boxes.wakeStats(asked[1]));
         const collecting = request.method === 'GET' && /^\/api\/boxes\/([0-9a-f-]{36})\/collect$/.exec(pathname);
@@ -1128,7 +1224,9 @@ export async function handleBoxes(request, response, boxes, originOk, headers = 
         if (!originOk(request.headers)) return send(403, { error: 'This request does not come from this site.' });
         /* (A member's body: read once already, before the gate -- main.mjs.) */
         let body = request.readFirst;
-        if (body === undefined) { let text = ''; for await (const piece of request) { text += piece; if (text.length > 8192) return send(413, { error: 'Too long.' }); } body = text ? JSON.parse(text) : {}; }
+        /* (A picture sent to be shown on a TV: up to CAST_MAX, as base64.) */
+        const most = /\/cast\/show$/.test(pathname) ? Math.ceil(CAST_MAX * 4 / 3) + 8192 : 8192;
+        if (body === undefined) { let text = ''; for await (const piece of request) { text += piece; if (text.length > most) return send(413, { error: 'Too long.' }); } body = text ? JSON.parse(text) : {}; }
         if (pathname === '/api/boxes/code') {
             const made = boxes.code(String(body.conversation ?? ''), body.name, body.zone);
             /* With this page's address: the key, and a link (its QR code) that opens the box's page filled in. */
@@ -1138,6 +1236,21 @@ export async function handleBoxes(request, response, boxes, originOk, headers = 
             const link = `${SETUP_ADDRESS}?k=${key}`;
             return send(201, { ...made, key, link, qr: qr ? await qr(link) : undefined });
         }
+        /* TV (a prototype): searched, then shown -- the item from a conversation's work folder (read as its Files read
+           it: castFile) or a picture given. */
+        const cast = /^\/api\/boxes\/([0-9a-f-]{36})\/cast\/(find|show)$/.exec(pathname);
+        if (cast) {
+            if (cast[2] === 'find') return send(200, await boxes.castFind(cast[1]));
+            let item;
+            if (typeof body.image === 'string') item = { bytes: Buffer.from(body.image, 'base64'), type: String(body.type ?? '') };
+            else if (castFile && typeof body.path === 'string') item = await castFile(String(body.conversation ?? ''), body.path);
+            else return send(400, { error: 'Show what? A file of a conversation (conversation, path), or a picture (image, type).' });
+            try { return send(200, await boxes.castShow(cast[1], { device: body.device, ...item, repin: body.repin === true })); }
+            catch (error) { if (error?.fingerprint) return send(error.status ?? 502, { error: error.message, fingerprint: error.fingerprint }); throw error; }
+        }
+        /* Whether its conversation's AI may cast through it (19-12): a line of the one table, given or taken here. */
+        const right = /^\/api\/boxes\/([0-9a-f-]{36})\/cast-right$/.exec(pathname);
+        if (right && castRight) return send(200, { cast: await castRight.set(right[1], body.on === true) });
         const m = /^\/api\/boxes\/([0-9a-f-]{36})\/([a-z-]+)$/.exec(pathname);
         if (!m) return false;
         const [, id, what] = m;
@@ -1174,10 +1287,23 @@ export async function handleBoxes(request, response, boxes, originOk, headers = 
    target per box, given to its conversation at "free" (nothing in it is risky), taken back when
    the box moves or goes. */
 export const targetOf = (box) => `voicebox-${box.id.slice(0, 8)}`;
-export function voiceboxConnector(boxes) {
+export function voiceboxConnector(boxes, { mayCast = () => false } = {}) {
     return {
         async run(verb, t, a = {}) {
             const id = t.config?.box;
+            /* CASTING (19-12): a right of its own on the box, given by a person to its conversation (POST
+               /api/boxes/<id>/cast-right; off until then) and asked of the one decision at each call -- never implied by
+               making it speak. */
+            if (verb === 'voicebox.cast-find' || verb === 'voicebox.cast') {
+                if (!mayCast(id)) throw new Refusal(403, 'This voice box may not cast for this conversation: its owner turns « Can cast » on in Settings, Voice boxes.');
+                if (verb === 'voicebox.cast-find') {
+                    const { devices } = await boxes.castFind(id);
+                    if (!devices.length) return { text: 'Nothing to cast to was found on its Wi-Fi.' };
+                    return { text: `${devices.length} found:\n${devices.map((d) => `- ${d.name || d.id} (id ${d.id}): ${d.kind}${d.model ? `, ${d.model}` : ''}, ${d.protocol}`).join('\n')}` };
+                }
+                const r = await boxes.castShow(id, { device: a.device, ...(a.url ? { url: String(a.url) } : { bytes: Buffer.from(String(a.image ?? ''), 'base64') }), type: a.type });
+                return { text: `Cast (${r.type}): the device shows or plays it now, until something else is cast.` };
+            }
             if (verb === 'voicebox.volume') { const r = await boxes.setVolume(id, a.level); return { text: r?.offline ? `Volume ${a.level} kept: the box is offline, it gets it when it comes back.` : `Volume set to ${a.level}.` }; }
             if (verb === 'voicebox.listen') { await boxes.listen(id, String(a.url), String(a.name ?? '')); return { text: `Playing ${a.name || a.url}: it goes on until it ends, voicebox-stop, or the person presses the button or says the wake word.` }; }
             if (verb === 'voicebox.speak') { await boxes.speakTo(id, String(a.text ?? '')); return { text: 'Said aloud; the box listens now: what it hears in the next 20 s comes back in the conversation, marked as the device\'s answer.' }; }
@@ -1186,6 +1312,34 @@ export function voiceboxConnector(boxes) {
             if (verb === 'voicebox.update') { await boxes.update(id, a.image, a.version); return { text: `Installed${a.version ? ` (${a.version})` : ''}: the box restarts and comes back in a moment.` }; }
             if (verb === 'voicebox.alert') { await boxes.command(id, { t: 'alert', text: String(a.text ?? '').slice(0, 300) }, 10 * 60_000); return { text: 'The alert was seen: someone pressed its button.' }; }
             throw new Error(`${verb} is not for a voice box`);
+        },
+    };
+}
+/* THE RIGHT TO CAST (19-12, the owner's word: a box given to a conversation has rights of their own -- listen and answer,
+   speak, cast): a line of the one table, `box:<id>` for `conversation:<name>` with 'x', given by a person (the route's
+   gate: 'give' x, the box's owner or an administrator), read by the one decision at each cast. For the conversation the
+   box is in now alone: moved, or in a room, its lines go (prune). */
+export function castRights(ownership, boxes) {
+    const boxOf = (id) => boxes.all().find((b) => b.id === id);
+    const holder = (b) => (b?.conversation && !String(b.conversation).startsWith('room:') ? `conversation:${b.conversation}` : '');
+    const may = (id) => { const who = holder(boxOf(id)); return Boolean(who && ownership?.decide(who, `box:${id}`, 'x')); };
+    return {
+        has: may, may,
+        async set(id, on) {
+            const b = boxOf(id);
+            if (!b) throw new Refusal(404, 'No such voice box.');
+            const who = holder(b);
+            if (on && !who) throw new Refusal(409, 'This voice box speaks in no conversation: place it in one first.');
+            ownership?.links(`box:${id}`, ['conversation'], on ? { [who]: 'x' } : {});
+            return may(id);
+        },
+        /* Lines left for a conversation the box no longer speaks in: taken. */
+        prune() {
+            for (const b of boxes.all()) {
+                const who = holder(b);
+                const keep = who && ownership?.decide(who, `box:${b.id}`, 'x');
+                ownership?.links(`box:${b.id}`, ['conversation'], keep ? { [who]: 'x' } : {});
+            }
         },
     };
 }

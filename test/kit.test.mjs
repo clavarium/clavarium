@@ -20,7 +20,7 @@ class Node {
     getAttribute(k) { return this.attributes[k] ?? null; }
     removeAttribute(k) { delete this.attributes[k]; }
     addEventListener(type, fn) { (this.listeners[type] ??= []).push(fn); }
-    click() { for (const fn of this.listeners.click ?? []) fn({}); }
+    click() { const e = { type: 'click', target: this }; for (let n = this; n; n = n.parent) for (const fn of n.listeners?.click ?? []) fn(e); }
     get isConnected() { return Boolean(this.parent); }
     replaceWith(other) { const i = this.parent.children.indexOf(this); other.parent = this.parent; this.parent.children[i] = other; this.parent = null; }
     focus() { globalThis.document.activeElement = this; }
@@ -30,6 +30,8 @@ class Node {
 }
 globalThis.document = { createElement: (tag) => new Node(tag), createElementNS: (ns, tag) => new Node(tag), activeElement: null };
 const window = {};
+/* The switch is Parley's (its kit, served beside it): loaded first, as the page does. */
+new Function(readFileSync(new URL('../node_modules/clavarium-parley/ui/parley-kit.js', import.meta.url), 'utf8'))();
 new Function('window', web('kit.js'))(window);
 const KIT = window.clavariumKit;
 
@@ -41,9 +43,35 @@ test('the states are the list\'s six, worst first; older names say the same stat
     assert.equal(KIT.stateOf('asleep'), 'sleep');
     assert.equal(KIT.stateOf('busy'), 'busy');
     assert.equal(KIT.stateOf('nonsense'), 'ok');
-    /* Every state has its colour in the page's style, and no other. */
-    const css = web('style.css');
-    for (const s of ['problem', 'wait', 'work', 'busy', 'sleep']) assert.match(css, new RegExp(`\\.state-dot\\[data-state="${s}"\\]`), s);
+    /* Every state has its colour in Parley's style (the shared palette), and none written here. */
+    const css = readFileSync(new URL('../node_modules/clavarium-parley/ui/parley-ui.css', import.meta.url), 'utf8');
+    for (const s of KIT.STATES) if (s !== 'ok') assert.match(css, new RegExp(`\\.parley-state-dot\\[data-state="${s}"\\] \\{[^}]*var\\(--state-`), s);
+    assert.doesNotMatch(web('style.css'), /(?<!kit-conv > )\.state-dot\[data-state="[a-z]+"\] \{[^}]*background/, 'no state colour of its own');
+});
+
+test('one palette, one meaning per colour: Parley\'s state tokens are this page\'s colours, in both themes; each point >= 3:1', () => {
+    const css = readFileSync(new URL('../node_modules/clavarium-parley/ui/parley-ui.css', import.meta.url), 'utf8');
+    const style = web('style.css');
+    const block = (text, sel) => { const i = text.indexOf(sel); assert.ok(i >= 0, sel); return text.slice(i, text.indexOf('}', i)); };
+    const tok = (b, n) => (b.match(new RegExp(`--${n}:\\s*(#[0-9a-f]{6})`)) ?? [])[1];
+    const mine = { light: block(style, ':root[data-theme="light"] {'), dark: block(style, ':root {') };
+    const theirs = { light: block(css, ':root, .parley[data-theme="light"] {'), dark: block(css, ':root[data-theme="dark"], .parley[data-theme="dark"] {') };
+    const MEANS = { ok: 'ok', waits: 'wait', working: 'brass-ink', busy: 'ink2', attention: 'warn', problem: 'danger', off: 'ink2' };
+    const lum = (h) => { const c = [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)); return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; };
+    const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+    for (const theme of ['light', 'dark']) {
+        for (const [state, own] of Object.entries(MEANS)) {
+            const value = tok(theirs[theme], `state-${state}`);
+            assert.equal(value, tok(mine[theme], own), `${theme}: --state-${state} is this page's --${own}`);
+            for (const bg of ['bg', 'panel', 'bar']) assert.ok(ratio(value, tok(mine[theme], bg)) >= 3, `${theme}: --state-${state} on --${bg}`);
+        }
+    }
+    /* Before app.js says the theme, this page is dark: its dark ones, whatever the system. */
+    assert.match(style, /:root:not\(\[data-theme="light"\]\) \{ --state-ok: var\(--ok\); --state-waits: var\(--wait\); --state-working: var\(--brass-ink\);/);
+    /* "Waits for you" is blue wherever it is said; connecting and asleep are never the orange of attention. */
+    for (const sel of ['.needs-mark {', '#simple-state[data-needs="true"] {', '.kit-chip[data-tone="need"] {']) assert.match(block(style, sel), /var\(--(?:state-waits|wait)\)/, sel);
+    assert.doesNotMatch(style, /#state\[data-state="(?:waiting|off|ended|connecting)"\][^{]*\{[^}]*var\(--(?:warn|state-attention|wait|state-waits)\)/);
+    assert.doesNotMatch(web('app.js'), /say\([^;]*'waiting'\)/, 'the terminal\'s state words: live, connecting, off, ended, problem');
 });
 
 test('a name has its colour, always the same, and its initial', () => {
@@ -63,7 +91,10 @@ test('a point says its state, in the one vocabulary', () => {
     const d = KIT.StatusDot({ state: 'waits', label: 'waits for you' });
     assert.ok(d.classes.includes('state-dot'));
     assert.equal(d.dataset.state, 'wait');
-    assert.equal(d.title, 'waits for you');
+    assert.equal(d.getAttribute('title'), 'waits for you'); assert.equal(d.getAttribute('aria-label'), 'waits for you');
+    assert.ok(d.classes.includes('parley-state-dot'), 'Parley\'s point');
+    assert.equal(KIT.StatusDot({ state: 'connecting' }).dataset.state, 'busy', 'connecting: the machine prepares');
+    assert.equal(KIT.StatusDot({ state: 'warn', cls: 'x' }).classes.join(' '), 'parley-state-dot state-dot x');
 });
 
 test('a switch is a switch: role, its state, its name, and it turns', () => {
@@ -85,20 +116,43 @@ test('a segmented choice presses the one chosen, and only it', () => {
     b.click();
     assert.deepEqual([a.getAttribute('aria-pressed'), b.getAttribute('aria-pressed')], ['false', 'true']);
     assert.deepEqual(seen, ['rooms']);
+    assert.ok(g.classes.includes('parley-seg') && g.classes.includes('kit-seg'), 'Parley\'s, with the page\'s class');
+    assert.equal(b.dataset?.value ?? b.getAttribute('data-value'), 'rooms');
 });
 
-test('a confirmation takes the button\'s place: Keep first and focused, then the action; Keep puts the button back', async () => {
+test('a group of the page taken over: its buttons, its key; set() presses one; the page\'s groups all go through the kit', () => {
+    const g = new Node('div'); g.id = 'theme';
+    for (const v of ['light', 'dark', 'system']) { const b = new Node('button'); b.setAttribute('data-theme', v); g.append(b); }
+    const seg = KIT.Segmented({ element: g, key: 'theme' });
+    assert.equal(seg, g); assert.equal(g.id, 'theme'); assert.equal(g.getAttribute('role'), 'group');
+    seg.set('system');
+    assert.deepEqual(g.children.map((b) => b.getAttribute('aria-pressed')), ['false', 'false', 'true']);
+    const app = web('app.js'); const index = web('index.html');
+    assert.match(app, /const segOf = \(g, key\) => \{ if \(!SEGS\.has\(g\)\) SEGS\.set\(g, KIT\.Segmented\(\{ element: g,/);
+    assert.match(app, /for \(const g of document\.querySelectorAll\('\.kit-seg'\)\) if \(g\.querySelector\('button'\)\) segOf\(g\);/);
+    for (const id of ['theme', 'network', 'hide-on', 'resume-on', 'm-escalate', 'm-dog', 'files-views', 'gitview-layout', 'map-mode', 'manager-mode', 'pressure-way', 'usage-measure', 'usage-span', 'views', 'connexion-provider', 'mailbox-provider', 'newconv-oc-mode'])
+        assert.match(index, new RegExp(`id="${id}"[^>]*class="[^"]*\\bparley-seg kit-seg|class="[^"]*\\bparley-seg\\b[^"]*kit-seg[^"]*"[^>]*id="${id}"|id="${id}" class="parley-seg[^"]*kit-seg`), id);
+    assert.doesNotMatch(app, /setAttribute\('aria-pressed', String\(\(b\.dataset\.(?:on|online)/, 'no group pressed by hand');
+});
+
+test('a confirmation takes the button\'s place (Parley\'s): Cancel first and focused, then the action; Cancel and Escape put the button back', async () => {
     const host = new Node('div'); const button = new Node('button'); host.append(button);
     let done = 0;
     const { element } = KIT.InlineConfirm(button, { question: 'Remove it?', yes: 'Remove', onYes: () => { done += 1; } });
     assert.equal(host.children[0], element);
     assert.equal(element.getAttribute('role'), 'alertdialog');
+    assert.ok(element.classes.includes('kit-confirm') && element.classes.includes('parley-confirm'));
     const [keep, yes] = element.all((n) => n.tagName === 'BUTTON');
-    assert.equal(keep.textContent, 'Keep');
+    assert.equal(keep.textContent, 'Cancel', 'the way out, one word everywhere');
     assert.equal(document.activeElement, keep);
     assert.ok(yes.classes.includes('danger'));
     yes.click(); await Promise.resolve();
     assert.equal(done, 1);
+    keep.click();
+    assert.equal(host.children[0], button, 'Cancel: the button back'); assert.equal(document.activeElement, button);
+    const again = KIT.InlineConfirm(button, { yes: 'Remove' });
+    for (const fn of again.element.listeners.keydown) fn({ key: 'Escape', preventDefault() {}, stopPropagation() {} });
+    assert.equal(host.children[0], button, 'Escape: the same');
     keep.click();
     assert.equal(host.children[0], button);
 });
@@ -140,11 +194,14 @@ test('one conversation, three sizes: the same avatar, point, name, line and chip
 
 test('the pages load the kit before app.js, the server serves it, and app.js draws a conversation only with it', () => {
     assert.deepEqual(FILES['/kit.js'], ['web/kit.js', 'text/javascript; charset=utf-8']);
-    for (const [page, kit, app] of [['index.html', '<script src="/kit.js">', '<script src="/app.js">'], ['device.html', '<script src="kit.js">', '<script src="app.js">']]) {
+    for (const [page, kit, app] of [['index.html', '<script src="/kit.js">', '<script src="/app.js">']]) {
         const html = web(page);
         assert.ok(html.includes(kit), page);
         assert.ok(html.indexOf(kit) < html.indexOf(app), `${page}: the kit first`);
+        const parley = page === 'index.html' ? '<script src="/vendor/parley-kit.js">' : '<script src="vendor/parley-kit.js">';
+        assert.ok(html.includes(parley) && html.indexOf(parley) < html.indexOf(kit), `${page}: Parley's kit before it (its switch)`);
     }
+    assert.match(FILES['/vendor/parley-kit.js'][0], /clavarium-parley[\\/]ui[\\/]parley-kit\.js$/);
     const app = web('app.js');
     for (const size of ['row', 'card', 'member']) assert.match(app, new RegExp(`KIT\\.ConvCard\\([^\\n]*size: '${size}'`), size);
     /* The hand-drawn copies are gone: the old card's plate and picture, the members' avatar, their switch. */
@@ -220,15 +277,14 @@ test('new asset: a kind of several steps (a voice box) says the one at hand', ()
     assert.equal(answered.find('kit-steps-count').textContent, '5 / 5');
 });
 
-test('a voice box and a device are kinds of the one box; every way in opens it, and the box is paired as before', () => {
+test('a voice box is a kind of the one box (a device no more, 15-12); every way in opens it, and the box is paired as before', () => {
     const app = web('app.js'); const html = web('index.html');
-    assert.match(app, /\['box', uiSaid\('set-na-k-box', 'Voice box'\)\], \['device', uiSaid\('set-na-k-device', 'Device'\)\]/);
+    assert.match(app, /\['box', uiSaid\('set-na-k-box', 'Voice box'\)\]/);
+    assert.doesNotMatch(app, /set-na-k-device|newDevice|openCompose/);
     /* One pairing code for every caller, the same request as before. */
     assert.equal((app.match(/\/boxes\/code/g) ?? []).length, 1, 'one place asks for a pairing code');
     assert.match(app, /function pairCode\(/);
-    /* One new device, for every way in. */
-    assert.equal((app.match(/openCompose\(accessFor/g) ?? []).length, 0);
-    for (const id of ['map-new-device', 'share-new-device']) assert.match(app, new RegExp(`\\$\\('${id}'\\)\\.addEventListener\\('click', \\(\\) => newDevice\\(accessFor\\)\\)`), id);
+    for (const id of ['map-new-device', 'share-new-device']) assert.doesNotMatch(html, new RegExp(`id="${id}"`), id);
     /* Its form, steps one at a time, keeps the names the page knew. */
     for (const id of ['box-new', 'box-newasset', 'box-add', 'box-conversation', 'box-room', 'box-code', 'box-ready', 'box-qr', 'box-link', 'box-key', 'box-code-shown', 'salon-new-box-add']) assert.match(html, new RegExp(`id="${id}"`), id);
 });
@@ -243,7 +299,7 @@ test('the page makes every asset with the one box, and gives its git key with th
     /* One verb for the forms' main button. */
     for (const form of ['folder-new', 'git-new', 'mailbox-new', 'list-new', 'secret-new']) {
         const part = html.slice(html.indexOf(`id="${form}"`), html.indexOf('</form>', html.indexOf(`id="${form}"`)));
-        assert.match(part, /<button type="submit" class="primary">Create<\/button>/, form);
+        assert.match(part, /<button type="submit" class="primary"[^>]*>Create<\/button>/, form);
     }
 });
 
@@ -345,7 +401,7 @@ test('top bar, sub: no dot without a state, the page\'s own elements kept (ids, 
 test('every top bar of the page is the kit\'s: no header drawn by hand, the old strip gone', () => {
     const app = web('app.js');
     assert.match(app, /KIT\.TopBar\(\{\s*variant,/);
-    assert.equal((app.match(/KIT\.TopBar\(/g) ?? []).length, 3, 'the places\', a conversation\'s, a device\'s');
+    assert.equal((app.match(/KIT\.TopBar\(/g) ?? []).length, 2, 'the places\', a conversation\'s');
     assert.doesNotMatch(app, /createElement\('header'\)/);
     assert.match(web('style.css'), /header\.topbar \{[^}]*height: 52px/);
 });
@@ -368,10 +424,9 @@ test('the rights: one table by kind and holder, "none" first everywhere; the sam
     assert.deepEqual(KIT.rightsFor('secret'), ['none', 'use']);
     assert.deepEqual(KIT.rightsFor('mailbox'), ['none', 'read']);
     for (const k of ['folder', 'git', 'list']) assert.deepEqual(KIT.rightsFor(k), ['none', 'read', 'write'], k);
-    /* A device (levelControl, partsControl): a folder or a repository to read or write, a conversation in parts; a secret, never. */
-    assert.deepEqual(KIT.rightsFor('folder', 'device'), ['none', 'read', 'write']);
-    assert.deepEqual(KIT.rightsFor('conversation', 'device'), ['none', 'terminal', 'chat', 'both']);
-    assert.deepEqual(KIT.rightsFor('secret', 'device'), []);
+    /* One holder now, a conversation (15-12: no device); a conversation itself is given to nobody here. */
+    assert.deepEqual(KIT.rightsFor('conversation'), []);
+    assert.equal('device' in (KIT.RIGHTS.folder ?? {}), false);
     assert.deepEqual(KIT.rightsFor('nonsense'), []);
     /* A live link is a connexion, whatever it links; the lightest real level is what "give the group" gives (giveValue). */
     assert.equal(KIT.rightsKey({ kind: 'agenda', live: true }), 'connexion');
@@ -380,21 +435,18 @@ test('the rights: one table by kind and holder, "none" first everywhere; the sam
     assert.deepEqual(['connexion', 'secret', 'folder', 'list', 'mailbox'].map((k) => KIT.lightest(k)), ['watch', 'use', 'read', 'read', 'read']);
 });
 
-test('the rights as the server keeps them, and back: off and nothing are none; a device\'s r / rw / x / rwx', () => {
+test('the rights as the server keeps them, and back: off and nothing are none; a short r / rw read as read / write', () => {
     for (const v of [undefined, null, '', 'off', 'none']) assert.equal(KIT.rightOf('folder', v), 'none', String(v));
     assert.equal(KIT.rightOf('secret', 'use'), 'use');
     assert.equal(KIT.rightOf('connexion', 'frame'), 'frame');
     assert.equal(KIT.rightOf('folder', 'write'), 'write');
-    assert.equal(KIT.rightOf('folder', 'r', 'device'), 'read');
-    assert.equal(KIT.rightOf('git', 'rw', 'device'), 'write');
-    assert.deepEqual(['x', 'rw', 'rwx'].map((v) => KIT.rightOf('conversation', v, 'device')), ['terminal', 'chat', 'both']);
+    assert.equal(KIT.rightOf('folder', 'r'), 'read');
+    assert.equal(KIT.rightOf('git', 'rw'), 'write');
     assert.equal(KIT.rightOf('folder', 'nonsense'), 'none');
     assert.equal(KIT.storedOf('secret', 'none'), 'off');
     assert.equal(KIT.storedOf('secret', 'use'), 'use');
     assert.equal(KIT.storedOf('list', 'none'), 'none');
     assert.equal(KIT.storedOf('connexion', 'propose'), 'propose');
-    assert.deepEqual(['none', 'read', 'write'].map((l) => KIT.storedOf('folder', l, 'device')), [null, 'r', 'rw']);
-    assert.deepEqual(['terminal', 'chat', 'both'].map((l) => KIT.storedOf('conversation', l, 'device')), ['x', 'rw', 'rwx']);
     /* Each level and back again, for every column of the table. */
     for (const [key, cols] of Object.entries(KIT.RIGHTS)) for (const [holder, levels] of Object.entries(cols)) for (const l of levels) {
         assert.equal(KIT.rightOf(key, KIT.storedOf(key, l, holder), holder), l, `${key}/${holder}/${l}`);
@@ -407,7 +459,7 @@ test('a right, read: its word, its tone, its line; as kept or as a level', () =>
     assert.equal(w.textContent, 'Writes'); assert.equal(w.dataset.tone, 'w'); assert.equal(w.title, 'Reads and writes');
     assert.equal(KIT.RightsBadge({ key: 'secret', value: 'use' }).textContent, 'Uses');
     assert.equal(KIT.RightsBadge({ key: 'secret', value: 'off' }).dataset.level, 'none');
-    assert.equal(KIT.RightsBadge({ key: 'folder', value: 'r', holder: 'device' }).dataset.tone, 'r');
+    assert.equal(KIT.RightsBadge({ key: 'folder', value: 'r' }).dataset.tone, 'r');
     assert.equal(KIT.RightsBadge({ level: 'watch' }).dataset.tone, 'x');
     assert.equal(KIT.RightsBadge({ level: 'nonsense' }).textContent, 'None');
 });
@@ -434,12 +486,8 @@ test('a right, set: the kind\'s levels, None first, the one held pressed; it wai
     const boom = KIT.RightsPicker({ key: 'connexion', value: 'watch', onChange: async () => { throw new Error('refused'); } });
     boom.children[4].click(); await new Promise((ok) => setTimeout(ok, 0));
     assert.equal(boom.children[1].getAttribute('aria-pressed'), 'true');
-    /* A device, as it keeps them; a kind not given to that holder: nothing to choose. */
-    const dev = []; const d = KIT.RightsPicker({ key: 'conversation', holder: 'device', value: 'x', onChange: (l, s) => { dev.push(s); } });
-    assert.equal(d.children[1].getAttribute('aria-pressed'), 'true');
-    d.children[3].click(); await new Promise((ok) => setTimeout(ok, 0));
-    assert.deepEqual(dev, ['rwx']);
-    assert.equal(KIT.RightsPicker({ key: 'secret', holder: 'device' }), null);
+    /* A kind given to nobody here (a conversation itself): nothing to choose. */
+    assert.equal(KIT.RightsPicker({ key: 'conversation' }), null);
 });
 
 test('an asset\'s sign by its kind: the set\'s icon, a binder drawn here, an unknown kind a folder', () => {
@@ -634,21 +682,20 @@ const HOLDERS = [
     { id: 'conversation:devoirs', name: 'Homework', value: 'none' },
     { id: 'conversation:clavarium', name: 'Clavarium dev', value: 'read' },
     { id: 'conversation:sleepy', name: 'Asleep', value: 'none', ready: false },
-    { id: 'device:d1', name: 'Kitchen tablet', value: 'r' },
 ];
 
-test('who has an asset: those given it (conversations, then devices), the ready others to give it to; seen from one, its row first', () => {
+test('who has an asset: the conversations given it, the ready others to give it to; seen from one, its row first', () => {
     const all = KIT.accessModel({ key: 'folder', holders: HOLDERS });
     assert.equal(all.here, null);
-    assert.deepEqual(all.given.map((r) => [r.id, r.holder, r.level]), [['conversation:cuisine', 'conversation', 'write'], ['conversation:clavarium', 'conversation', 'read'], ['device:d1', 'device', 'read']]);
-    assert.deepEqual(all.others.map((r) => r.id), ['conversation:devoirs'], 'a conversation not ready is not offered; a device never is');
-    assert.equal(all.count, 3);
+    assert.deepEqual(all.given.map((r) => [r.id, r.holder, r.level]), [['conversation:cuisine', 'conversation', 'write'], ['conversation:clavarium', 'conversation', 'read']]);
+    assert.deepEqual(all.others.map((r) => r.id), ['conversation:devoirs'], 'a conversation not ready is not offered');
+    assert.equal(all.count, 2);
     assert.equal(all.said, '');
     const seen = KIT.accessModel({ key: 'folder', holders: HOLDERS, from: 'conversation:cuisine' });
     assert.equal(seen.here.id, 'conversation:cuisine');
-    assert.deepEqual(seen.given.map((r) => r.id), ['conversation:clavarium', 'device:d1'], 'then « Also with »');
-    /* A secret: kept "off" / "use"; never a device's. */
-    const secret = KIT.accessModel({ key: 'secret', holders: [{ id: 'conversation:a', name: 'A', value: 'use' }, { id: 'conversation:b', name: 'B', value: 'off' }, { id: 'device:d1', name: 'T', value: 'r' }] });
+    assert.deepEqual(seen.given.map((r) => r.id), ['conversation:clavarium'], 'then « Also with »');
+    /* A secret: kept "off" / "use". */
+    const secret = KIT.accessModel({ key: 'secret', holders: [{ id: 'conversation:a', name: 'A', value: 'use' }, { id: 'conversation:b', name: 'B', value: 'off' }] });
     assert.deepEqual([secret.given.map((r) => r.level), secret.others.map((r) => r.level)], [['use'], ['none']]);
     /* Nobody, everybody, nobody ready: said. */
     assert.equal(KIT.accessModel({ key: 'folder', holders: [{ id: 'conversation:a', name: 'A', value: 'none' }] }).said, 'nobody');
@@ -662,22 +709,19 @@ test('who has it, drawn: a row each with « None » first, its right pressed; «
     assert.equal(box.find('as-chapter').find('kit-access-give').getAttribute('aria-label'), 'Give to…');
     const given = box.all((n) => n.classes.includes('kit-access-given'))[0];
     const rows = given.all((n) => n.classes.includes('given-row'));
-    assert.deepEqual(rows.map((r) => r.dataset.conversation ?? `device:${r.dataset.device}`), ['cuisine', 'clavarium', 'device:d1']);
+    assert.deepEqual(rows.map((r) => r.dataset.conversation), ['cuisine', 'clavarium']);
     const pick = rows[0].find('kit-rights-pick');
     assert.deepEqual(pick.children.map((b) => b.textContent), ['None', 'Read', 'Write']);
     assert.equal(pick.children.find((b) => b.getAttribute('aria-pressed') === 'true').dataset.value, 'write');
-    assert.equal(rows[2].find('kit-access-name').textContent, 'Kitchen tabletDevice', 'a device says so');
-    assert.equal(rows[2].find('kit-rights-pick').dataset.holder, 'device');
     /* The others, behind « + », each at None. */
     const picker = box.find('as-picker');
     assert.equal(picker.hidden, true);
     box.find('kit-access-give').click();
     assert.equal(picker.hidden, false);
     assert.deepEqual(picker.all((n) => n.classes.includes('given-row')).map((r) => r.dataset.conversation), ['devoirs']);
-    /* Set to None: the level, and as the server keeps it (a device's: taken back). */
+    /* Set to None: the level, and as the server keeps it. */
     pick.children[0].click(); await new Promise((r) => setTimeout(r, 0));
-    rows[2].find('kit-rights-pick').children[0].click(); await new Promise((r) => setTimeout(r, 0));
-    assert.deepEqual(changed, [['conversation:cuisine', 'none', 'none'], ['device:d1', 'none', null]]);
+    assert.deepEqual(changed, [['conversation:cuisine', 'none', 'none']]);
     /* Seen from a conversation: its row first, apart; « Also with » the others. */
     const seen = KIT.AccessList(KIT.accessModel({ key: 'folder', holders: HOLDERS, from: 'conversation:cuisine' }), { key: 'folder' });
     assert.equal(seen.find('kit-access-here').find('given-row').dataset.conversation, 'cuisine');
@@ -726,7 +770,7 @@ test('one asset opened: its head (an AssetCard head) under « ‹ Assets », its
     assert.equal(KIT.AssetPanel({ kind: 'secret', name: 'KEY' }).find('as-back'), null);
 });
 
-test('delete, out of the way: refused while used (said why), else asked in place, what is lost, Keep first', async () => {
+test('delete, out of the way: refused while used (said why), else asked in place, what is lost, Cancel first', async () => {
     const blocked = KIT.AssetDelete({ label: 'Delete...', blocked: 'used by 1 conversation: set it to None first' });
     assert.equal(blocked.find('danger-link').disabled, true);
     assert.match(blocked.textContent, /set it to None first/);
@@ -734,9 +778,10 @@ test('delete, out of the way: refused while used (said why), else asked in place
     const free = KIT.AssetDelete({ label: 'Delete...', lost: 'Its value is lost for good.', yes: 'Yes, delete KEY', onYes: () => { gone++; } });
     free.find('danger-link').click();
     const ask = free.find('kit-confirm');
-    assert.equal(ask.find('kit-confirm-q').textContent, 'Its value is lost for good.');
-    assert.deepEqual(ask.children.slice(1).map((b) => b.textContent), ['Keep', 'Yes, delete KEY']);
-    ask.children[2].click(); await new Promise((r) => setTimeout(r, 0));
+    assert.equal(ask.find('parley-confirm-q').textContent, 'Its value is lost for good.');
+    const acts = ask.find('parley-confirm-acts');
+    assert.deepEqual(acts.children.map((b) => b.textContent), ['Cancel', 'Yes, delete KEY']);
+    acts.children[1].click(); await new Promise((r) => setTimeout(r, 0));
     assert.equal(gone, 1);
 });
 
@@ -745,7 +790,7 @@ test('the screens open an asset in the one panel: the Assets menu and a conversa
     assert.equal((app.match(/async function assetPanel\(/g) ?? []).length, 1, 'one panel');
     assert.match(app, /await assetPanel\(detail, chosen, \{ back, tether, groups: assetGroups \}\)/, 'from the menu');
     assert.match(app, /await assetPanel\(detail, chosen, \{ from: current, back, tether, gits, stale \}\)/, 'from a conversation (the last paint draws)');
-    assert.equal((app.match(/KIT\.AccessList\(/g) ?? []).length, 4, 'one list of who has it: an asset\'s, a group\'s (step 5), a thing\'s devices and a conversation\'s Sharing (step 6)');
+    assert.equal((app.match(/KIT\.AccessList\(/g) ?? []).length, 2, 'one list of who has it: an asset\'s, a group\'s (step 5)');
     assert.doesNotMatch(app, /function asTitle|chapter\('Used by'/, 'the old heads and « Used by » are gone');
     /* The tab: a calendar, contacts, an access given live, its binders -- one function (givenItems), which the bar's count
        and a room's « Leurs assets » use too (07-11: the same rows everywhere). */
@@ -820,8 +865,9 @@ test('the screens give from a conversation\'s tab: no Attach, no Detach; Setting
     assert.match(html, /id="access-assets"/);
     assert.match(app, /\$\('access-assets'\)\.addEventListener\('click', \(\) => \{ goTab\('assets'\); \}\)/);
     /* Kept from Settings › Access: its sign-in mailbox (not an asset), a repository's automatic sending, a secret's next start. */
-    assert.match(html, /id="chapter-access"[\s\S]*id="signin-setup"[\s\S]*id="chapter-sharing"/);
-    assert.match(app, /if \(!inMenu && !DEVICE && model\?\.here\?\.level === 'write'\) parts\.push\(autoSending\(from, chosen\.name\)\)/);
+    assert.match(html, /id="chapter-access"[\s\S]*id="signin-setup"/);
+    assert.doesNotMatch(html, /id="chapter-sharing"/, "no Sharing chapter any more (15-12)");
+    assert.match(app, /if \(!inMenu && model\?\.here\?\.level === 'write'\) parts\.push\(autoSending\(from, chosen\.name\)\)/);
     assert.match(html, /id="cassets-note"/);
     assert.match(app, /secretNote\(chosen\.name, level !== 'none'\)/);
     /* Made in Give…: a live link given at Read watches, at Write proposes (as Attach did). */
@@ -848,14 +894,12 @@ test('a group\'s levels: every level one of its members takes, « None » first,
     assert.deepEqual(KIT.groupLevels([MIXED[4]]), ['none', 'watch', 'propose', 'frame', 'free']);
     assert.deepEqual(KIT.groupLevels([MIXED[0], { key: 'connexion:mcp', kind: 'acces', name: 'tools', live: true, target: { kind: 'browser' } }]), ['none', 'read', 'write', 'watch', 'propose', 'frame', 'free'], 'an access has no Read of its own');
     assert.deepEqual(KIT.groupLevels(MIXED.slice(0, 2)), ['none', 'read', 'write']);
-    assert.deepEqual(KIT.groupLevels(MIXED, 'device'), ['none', 'read', 'write'], 'a device: folders and a mailbox only');
     assert.deepEqual(KIT.groupLevels([]), []);
     assert.equal(KIT.memberLevel(MIXED[4], 'read'), 'watch');
     assert.equal(KIT.memberLevel(MIXED[4], 'write'), 'propose');
     assert.equal(KIT.memberLevel(MIXED[4], 'frame'), 'frame');
     assert.equal(KIT.memberLevel(MIXED[5], 'write'), null, 'a mailbox copy only reads');
     assert.equal(KIT.memberLevel(MIXED[2], 'read'), null);
-    assert.equal(KIT.memberLevel(MIXED[2], 'use', 'device'), null);
 });
 
 test('a holder\'s level of a group: the one all its members have, none, or « some » (how many of how many)', () => {
@@ -867,8 +911,6 @@ test('a holder\'s level of a group: the one all its members have, none, or « so
     /* A folder read and a calendar watched: both Read. A calendar alone keeps its own words. */
     assert.equal(KIT.groupLevel([MIXED[0], MIXED[4]], { 'folder:photos': 'read', 'connexion:cal': 'watch' }).level, 'read');
     assert.equal(KIT.groupLevel([MIXED[4]], { 'connexion:cal': 'watch' }).level, 'watch');
-    /* A device: the secrets and the calendar are not counted (never given to a device). */
-    assert.deepEqual(KIT.groupLevel(MIXED, { 'folder:photos': 'read', 'folder:recipes': 'read', 'mailbox:news': 'read' }, 'device'), { level: 'read', has: 3, of: 3 });
 });
 
 test('give the group: each member at the level, its own way of keeping it; a member that cannot is skipped, said once; « None » takes from all', () => {
@@ -887,23 +929,19 @@ test('give the group: each member at the level, its own way of keeping it; a mem
     assert.deepEqual(none.give.map((x) => [x.key, x.stored]), [['folder:photos', 'none'], ['secret:KEY', 'off'], ['connexion:cal', 'none']]);
     assert.deepEqual(none.skip, []);
     assert.equal(KIT.skippedSaid(none.skip), '');
-    /* A device: 'r' / 'rw', the others skipped (never given to a device); None: only those a device takes. */
-    const dev = KIT.groupFanOut({ members: MIXED, level: 'write', holder: 'device' });
-    assert.deepEqual(dev.give.map((x) => [x.key, x.stored]), [['folder:photos', 'rw'], ['folder:recipes', 'rw']]);
-    assert.equal(KIT.skippedSaid(dev.skip), '4 skipped: Secret, not for a device; Calendar, not for a device; Mailbox, Read only');
-    assert.deepEqual(KIT.groupFanOut({ members: MIXED, level: 'none', holder: 'device', current: { 'folder:photos': 'read' } }).give.map((x) => [x.key, x.stored]), [['folder:photos', null]]);
+    /* A kind that takes nothing of a holder: said so, once (no device any more, 15-12). */
+    assert.equal(KIT.skippedSaid([{ kind: 'secret', n: 1, levels: [] }]), '1 skipped: Secret, not given this way');
     assert.equal(KIT.skippedSaid([{ kind: 'secret', n: 1, levels: ['use'] }]), '1 skipped: Secret, Use only');
 });
 
 test('a group\'s « Who has it »: its levels offered, « some » pressed nowhere, how many said; a choice handed to the page', async () => {
-    const levels = { conversation: KIT.groupLevels(MIXED.slice(0, 3)), device: KIT.groupLevels(MIXED.slice(0, 3), 'device') };
+    const levels = { conversation: KIT.groupLevels(MIXED.slice(0, 3)) };
     const model = KIT.accessModel({ key: 'group', levels, holders: [
         { id: 'conversation:cuisine', name: 'Kitchen helper', level: 'some', sub: '1 of 3', parts: [{ name: 'photos', key: 'folder', level: 'read' }] },
         { id: 'conversation:coder', name: 'Coder', level: 'read' },
         { id: 'conversation:homework', name: 'Homework', level: 'none' },
-        { id: 'device:d1', name: 'Kitchen tablet', level: 'read' },
     ] });
-    assert.deepEqual(model.given.map((r) => [r.id, r.level]), [['conversation:cuisine', 'some'], ['conversation:coder', 'read'], ['device:d1', 'read']]);
+    assert.deepEqual(model.given.map((r) => [r.id, r.level]), [['conversation:cuisine', 'some'], ['conversation:coder', 'read']]);
     assert.deepEqual(model.others.map((r) => r.id), ['conversation:homework']);
     const changed = [];
     const list = KIT.AccessList(model, { key: 'group', name: 'Home', levels, onChange: (row, level) => { changed.push([row.id, level]); return true; } });
@@ -915,11 +953,10 @@ test('a group\'s « Who has it »: its levels offered, « some » pressed nowher
     /* What it has of it, each with its right: nothing hidden behind the count. */
     assert.equal(row('cuisine').find('kit-access-parts').textContent, 'photosReads');
     assert.equal(row('coder').find('kit-access-parts'), null, 'all at one level: the pressed button says it');
-    assert.deepEqual(list.all((n) => n.dataset.device === 'd1')[0].find('kit-rights-pick').children.map((b) => b.dataset.value), ['none', 'read', 'write']);
     pick.children[2].click(); await new Promise((r) => setTimeout(r, 0));
     assert.deepEqual(changed, [['conversation:cuisine', 'write']]);
     /* No member: nothing to give (the page says it is empty instead). */
-    assert.deepEqual(KIT.accessModel({ key: 'group', levels: { conversation: [], device: [] }, holders: [{ id: 'conversation:x', name: 'X', level: 'none' }] }).others, []);
+    assert.deepEqual(KIT.accessModel({ key: 'group', levels: { conversation: [] }, holders: [{ id: 'conversation:x', name: 'X', level: 'none' }] }).others, []);
 });
 
 test('an asset\'s group, a chip: no group, its group, « New group… » made in place then placed', async () => {
@@ -976,7 +1013,7 @@ test('the screens open a group in the one panel: who has it given to every membe
     /* Drag to a group kept. */
     assert.match(app, /if \(model\.view === 'group'\) dragToGroups\(\$\('assets-rows'\)\)/);
     for (const k of ['set-group-new', 'set-group-new-dots', 'set-group-name', 'set-group-add', 'set-group-cancel', 'set-group-of', 'set-group-in', 'set-group-has', 'set-group-per-asset', 'set-group-empty-hint',
-        'set-group-rename', 'set-group-save', 'set-group-remove', 'set-group-remove-q', 'set-group-remove-yes', 'set-group-skipped-1', 'set-group-skipped-n', 'set-group-only', 'set-group-no-device']) {
+        'set-group-rename', 'set-group-save', 'set-group-remove', 'set-group-remove-q', 'set-group-remove-yes', 'set-group-skipped-1', 'set-group-skipped-n', 'set-group-only', 'set-group-not-given']) {
         assert.ok(k in SETTINGS_WORDS_FR, k);
         assert.match(app + web('kit.js'), new RegExp(`'${k}'`), k);
     }
@@ -1092,82 +1129,28 @@ test('a room\'s settings: the chapters of every settings page, saved at once (no
     assert.doesNotMatch(app, /\\u25BE`\)/);
 });
 
-/* DEVICE MODE (/c/, assets step 6): the same list and panel, scoped to the device; read-only by its rights, no New, no Give. */
-const ME = { conversation: 'cuisine', work: 'kept', chatOnly: false,
-    resources: [{ name: 'recipes', access: 'read', type: 'folder' }, { name: 'site', access: 'read', type: 'git' }],
-    shared: [{ name: 'recipes', type: 'folder', access: 'write' }, { name: 'family-photos', type: 'folder', access: 'read' }, { name: 'news', type: 'mailbox', access: 'read' }] };
-
-test('what a device sees: its conversation\'s work and what is attached to it, then what was given to the device; the larger right holds', () => {
-    const items = KIT.deviceItems(ME);
-    assert.deepEqual(items.map((i) => [i.key, i.right.level, i.via]), [
-        ['folder:work', 'write', 'work'], ['folder:recipes', 'write', 'device'], ['git:site', 'read', 'conversation'], ['folder:family-photos', 'read', 'device'], ['mailbox:news', 'read', 'device']]);
-    for (const i of items) assert.equal(i.right.holder, 'device');
-    assert.equal(items.find((i) => i.name === 'site').sub, 'With cuisine');
-    assert.equal(items.find((i) => i.name === 'news').sub, 'Given to this device');
-    /* Given its chat alone: only what was given to the device itself. */
-    assert.deepEqual(KIT.deviceItems({ ...ME, chatOnly: true }).map((i) => i.key), ['folder:recipes', 'folder:family-photos', 'mailbox:news']);
-    /* No conversation (a device given folders only): those, and nothing else of the owner's. */
-    assert.deepEqual(KIT.deviceItems({ shared: [{ name: 'album', type: 'folder', access: 'read' }] }).map((i) => i.key), ['folder:album']);
-    assert.deepEqual(KIT.deviceItems({}), []);
-    /* Its work on the disk of its machine: not offered. */
-    assert.equal(KIT.deviceItems({ ...ME, work: 'disk' }).some((i) => i.name === 'work'), false);
-});
-
-test('the list, scoped to a device: by type, never by group, nothing to make or give; the owner\'s scopes keep New and Give', () => {
-    const items = KIT.deviceItems(ME);
-    const m = KIT.assetListModel({ items, groups: GROUPS, by: 'group', scope: 'device:p1', kinds: KINDS });
-    assert.equal(m.view, 'type');
-    assert.deepEqual([m.canGroup, m.canNew, m.canGive], [false, false, false]);
-    assert.deepEqual(m.sections.map((s) => s.kind), ['git', 'folder', 'mailbox']);
-    for (const scope of ['all', 'conversation:cuisine']) {
+/* DEVICE MODE (/c/, assets step 6) is gone (15-12): no device scope, no device's items, no device's words. */
+test('no device scope any more: the list keeps New and Give for the menu and a conversation; nothing of a device in the kit or the page', async () => {
+    for (const scope of ['all', 'conversation:cuisine', 'device:p1']) {
         const own = KIT.assetListModel({ items: ITEMS, scope });
         assert.deepEqual([own.canNew, own.canGive], [true, true], scope);
     }
-    /* Drawn: the same AssetCard rows, each with its right read (a badge, never a picker); no group head, no « + ». */
-    const list = KIT.AssetList(m, { rowCls: 'as-row' });
-    assert.equal(list.dataset.scope, 'device');
-    const rows = list.all((n) => n.classes.includes('as-row'));
-    assert.equal(rows.length, 5);
-    assert.equal(list.all((n) => n.classes.includes('kit-rights-pick')).length, 0);
-    assert.deepEqual(rows.map((r) => r.find('kit-rights').dataset.level), ['read', 'write', 'write', 'read', 'read']);
-    assert.equal(list.find('kit-aslist-fold'), null);
-    /* Opened: the one panel, its right on its head, and nothing to give, rename or delete. */
-    const site = items.find((i) => i.name === 'site');
-    const panel = KIT.AssetPanel(site, { back: { label: '‹ Files', onBack: () => {} }, parts: [document.createElement('div')] });
-    assert.equal(panel.find('as-back').textContent, '‹ Files');
-    assert.equal(panel.find('kit-asset-head').find('kit-rights').textContent, 'Reads');
-    assert.equal(panel.find('kit-access'), null);
-    assert.equal(panel.find('as-foot'), null);
-});
-
-test('a device\'s own sharing on the same pieces: its panel (head gestures, its things, its foot); who has a thing without « Give to… »', () => {
-    const fold = document.createElement('button');
-    const panel = KIT.AssetPanel({ key: 'device:d1', kind: 'device', name: 'Kitchen tablet', sub: '2 things' }, { actions: [fold], parts: [{ title: 'What it has', body: [] }], foot: [document.createElement('button')] });
-    assert.ok(panel.find('kit-asset-head').find('kit-asset-side').children.includes(fold));
-    const box = KIT.AccessList(KIT.accessModel({ key: 'folder', holders: [{ id: 'device:d1', name: 'Kitchen tablet', value: 'r' }] }), { key: 'folder', name: 'recipes', title: '', give: false });
-    assert.equal(box.find('kit-access-give'), null);
-    assert.equal(box.find('as-chapter'), null);
-    assert.equal(box.all((n) => n.classes.includes('given-row')).length, 1);
-    /* A conversation given to a device: its parts are its levels (Terminal, Chat, Both), « None » takes it back. */
-    assert.deepEqual(KIT.RightsPicker({ key: 'conversation', holder: 'device', value: 'rw' }).children.map((b) => [b.dataset.value, b.getAttribute('aria-pressed')]),
-        [['none', 'false'], ['terminal', 'false'], ['chat', 'true'], ['both', 'false']]);
-});
-
-test('the screens: /c/ draws its Files with the one list and panel scoped to the device; the owner\'s device sharing with the kit\'s pieces', async () => {
-    const app = web('app.js'); const device = web('device.html');
+    assert.equal(KIT.deviceItems, undefined);
+    const app = web('app.js'); const kit = web('kit.js');
+    assert.doesNotMatch(app + kit, /deviceItems|devicePanel|paintDeviceAssets|scope: `device:/);
     const { SETTINGS_WORDS_FR } = await import('../server/settingswords.mjs');
-    assert.match(app, /KIT\.deviceItems\(/);
-    assert.match(app, /assetListModel\(\{[^}]*scope: `device:\$\{pairing\}`/);
-    assert.match(device, /id="files-assets"/);
-    assert.match(device, /id="files-panel"/);
-    /* The owner's side: a device's card, by thing, the basket and a conversation's Sharing, on the kit's pieces. */
-    assert.doesNotMatch(app, /function levelControl|function partsControl|const rightControl|const fixedRight|function grantRow/, 'the old controls are gone');
-    assert.match(app, /function devicePanel\(/);
-    assert.match(app, /KIT\.AccessList\(KIT\.accessModel\(\{ key: 'conversation'/);
-    for (const k of ['set-dev-given', 'set-dev-with', 'set-dev-work', 'set-dev-files', 'set-dev-has', 'set-dev-revoke', 'set-dev-revoke-q', 'set-dev-revoke-yes', 'set-dev-more', 'set-dev-rename', 'set-dev-add', 'set-dev-added', 'set-dev-remove', 'set-dev-not-shared', 'set-dev-share', 'set-dev-things-1', 'set-dev-things-n', 'set-dev-chat-off', 'set-dev-save', 'set-dev-name', 'set-dev-collapse', 'set-dev-expand', 'set-dev-seen']) {
-        assert.ok(k in SETTINGS_WORDS_FR, k);
-        assert.ok(SETTINGS_WORDS_FR[k].length <= 48, k);
-        assert.doesNotMatch(SETTINGS_WORDS_FR[k], /\b(tu|ton|ta|tes)\b/i, k);
-        assert.match(app + web('kit.js'), new RegExp(`'${k}'`), k);
-    }
+    assert.deepEqual(Object.keys(SETTINGS_WORDS_FR).filter((k) => k.startsWith('set-dev-')), []);
+});
+
+test('one confirmation in the page: no question drawn by hand; each asked by the kit, its ids kept for the page\'s hooks', () => {
+    const app = web('app.js'); const index = web('index.html');
+    assert.match(index, /<div id="m-confirm" class="m-confirm" hidden><\/div>/);
+    assert.match(index, /<div id="machines-confirm" class="callout" hidden><\/div>/);
+    assert.match(app, /KIT\.InlineConfirm\(null, \{ element: \$\('m-confirm'\)[^]*?ids: \{ question: 'm-confirm-text', yes: 'm-confirm-yes', cancel: 'm-confirm-no' \}/);
+    assert.match(app, /KIT\.InlineConfirm\(null, \{ element: \$\('machines-confirm'\)[^]*?ids: \{ question: 'machines-confirm-text', yes: 'machines-confirm-yes', cancel: 'machines-confirm-no' \}/);
+    assert.match(app, /function takeBack\(button, question, yes, run\) \{\n\s+KIT\.InlineConfirm\(button,/);
+    assert.match(app, /function confirmDelete\(\) \{[^]*?KIT\.InlineConfirm\(null, \{ element: box/);
+    assert.doesNotMatch(app, /keep: uiSaid\(/, 'the way out is Cancel, everywhere');
+    /* A file met twice: the way out first, the choice the page proposes last, on both pages. */
+    assert.match(index, /id="files-ask-skip"[^]*?id="files-ask-replace"[^]*?id="files-ask-keep" class="primary"/);
 });

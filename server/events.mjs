@@ -37,7 +37,6 @@ const SAID = [
     [/^\/api\/conversations\/([^/]+)\/copy$/, 'conversation', (m, b) => `${m[1]} copied${b?.machine ? ` into the shared machine ${clip(String(b.machine), 32)}` : ''}`],
     [/^\/api\/conversations\/([^/]+)\/into-machine$/, 'machine', (m, b) => `${m[1]} moved into the shared machine ${clip(String(b?.machine ?? '?'), 32)}`],
     [/^\/api\/conversations\/([^/]+)\/network$/, 'machine', (m, b) => `${m[1]} ${b.online ? 'put online' : 'put offline'}`],
-    [/^\/api\/conversations\/([^/]+)\/share$/, 'access', (m) => `A pairing code made for ${m[1]}`],
     [/^\/api\/devices\/([^/]+)\/revoke$/, 'access', (m) => `Device ${clip(m[1], 40)} revoked`],
     [/^\/api\/conversations\/([^/]+)\/resources$/, 'access', (m, b) => (b.access === 'none' ? `${clip(b.resource, 40)} taken from ${m[1]}` : `${clip(b.resource, 40)} given to ${m[1]} (${b.access === 'write' ? 'write' : 'read'})`)],
     [/^\/api\/conversations\/([^/]+)\/secrets$/, 'access', (m, b) => `Secret ${clip(b.secret, 40)} ${b.attached ? 'handed to' : 'taken from'} ${m[1]}`],

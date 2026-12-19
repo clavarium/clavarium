@@ -60,7 +60,9 @@ test('its list on the common route: only what it was given, as the list draws it
     const list = await r.json();
     assert.deepEqual(list.map((c) => c.name), ['family']);
     assert.deepEqual(list[0].parts, { terminal: false, chat: 'write' });
-    for (const k of ['secrets', 'resources', 'ephemeralSecrets', 'wakeups', 'answerer', 'machineUser', 'lists', 'health']) assert.equal(list[0][k], undefined, k);
+    for (const k of ['secrets', 'ephemeralSecrets', 'wakeups', 'answerer', 'machineUser', 'lists', 'health']) assert.equal(list[0][k], undefined, k);
+    /* (16-12) Its folders: those of the conversation, as this member has them -- photos, given there for writing. */
+    assert.deepEqual(list[0].resources, [{ name: 'photos', access: 'write' }]);
     assert.deepEqual(await (await b.as(AUNT, '/api/conversations')).json(), []);
     /* The administrator's list is as before. */
     const all = await (await b.as(OWNER, '/api/conversations')).json();
@@ -75,6 +77,42 @@ test('refused by default: every route not in the members\' table, by any method'
         assert.equal(r.status, 403, `${method ?? 'GET'} ${path}`);
         assert.equal(r.headers.get('x-clavarium-role'), 'member');
     }
+});
+
+/* ITS TERMINAL THAT DOES NOT COME (16-12, the owner's tablet): one who writes in the conversation may ask for its
+   repair (its own screen coming back); reading only, not; never « for administrators ». Its machine restarted: its owner's. */
+test('a member who writes in it may ask its terminal repaired; a reader not, never told « for administrators »', async (t) => {
+    const b = await bench(t, ROLES);
+    await give(b, KID, 'family', 'write');
+    const asked = await b.as(KID, '/api/conversations/family/terminal/repair', { body: {} });
+    assert.notEqual(asked.status, 403, await asked.clone().text());
+    assert.doesNotMatch(await asked.text(), /administrators/);
+    await give(b, KID, 'family', 'read');
+    const read = await b.as(KID, '/api/conversations/family/terminal/repair', { body: {} });
+    assert.equal(read.status, 403);
+    assert.doesNotMatch(await read.text(), /for administrators/);
+    assert.equal((await b.as(KID, '/api/conversations/work/terminal/repair', { body: {} })).status, 403, 'not its conversation');
+    assert.equal((await b.as(KID, '/api/conversations/family/restart', { body: {} })).status, 403, 'its machine restarted: not its own');
+});
+
+/* NAMES AS SEEN BY WHOEVER LOOKS (16-12, the owner): who typed each message is kept (Parley's writer) -- an
+   administrator's as a member's; each page knows who looks (GET /api/me), never anybody else's address. */
+test('who typed each message is kept, an administrator\'s as a member\'s; each page told who it is', async (t) => {
+    const b = await bench(t, ROLES);
+    await give(b, KID, 'family', 'write');
+    await b.as(OWNER, '/api/conversations/family/talk', { body: { on: true } });
+    assert.equal((await b.as(KID, '/api/conversations/family/talk', { body: { text: 'from the kid' } })).status, 201);
+    assert.equal((await b.as(OWNER, '/api/conversations/family/talk', { body: { text: 'from the owner' } })).status, 201);
+    for (const who of [OWNER, KID]) {
+        const thread = await (await b.as(who, '/api/conversations/family/talk')).json();
+        const by = Object.fromEntries(thread.messages.filter((m) => m.from === 'person').map((m) => [m.text.replace(/^\[[^\]]*\] /, ''), m.writer?.id]));
+        assert.deepEqual(by, { 'from the kid': KID, 'from the owner': OWNER }, `as ${who} reads it`);
+    }
+    /* A member's page told what it may use (first-glance audit item 4): no room given, nothing of its own. */
+    assert.deepEqual(await (await b.as(KID, '/api/me')).json(), { email: KID, makes: false, owns: false });
+    assert.deepEqual(await (await b.as(OWNER, '/api/me')).json(), { email: OWNER });
+    await b.as(OWNER, `/api/operators/${encodeURIComponent(KID)}/quota`, { body: { mb: 2048, diskGb: 20, cpus: 2 } });
+    assert.deepEqual(await (await b.as(KID, '/api/me')).json(), { email: KID, makes: true, owns: false }, 'a room given: it may make conversations');
 });
 
 test('a conversation\'s routes by its right on it: read, write, none; what it writes is marked as a member\'s; the chat not turned off by it', async (t) => {
@@ -101,6 +139,7 @@ test('it makes its own conversation on the common route, under its room; refused
     assert.equal(made.status, 201, await made.clone().text());
     const list = await (await b.as(KID, '/api/conversations')).json();
     assert.equal(list.find((c) => c.name === 'mine')?.mine, true);
+    assert.equal((await (await b.as(KID, '/api/me')).json()).owns, true, 'its page told it owns something now');
     for (let i = 0; i < 100 && !(await (await b.as(OWNER, '/api/conversations')).json()).every((c) => c.phase === 'ready' || c.phase === 'failed'); i++) await new Promise((r) => setTimeout(r, 100));
 });
 
@@ -156,6 +195,12 @@ test('its own conversations: their name, sleep, wake, restart, delete; never tho
     assert.equal((await b.as(AUNT, '/api/conversations/mine/erase', { body: { confirm: 'mine' } })).status, 403, 'another member');
     /* Its own: let through to the deleting (the bench's stand-in VM manager may not answer it: never a 403). */
     assert.notEqual((await b.as(KID, '/api/conversations/mine/sleep', { body: {} })).status, 403);
+    /* Its fresh start (18-12): its own, as its restart. A shell has no session to start fresh: refused, never a 403. */
+    const weekly = await b.as(KID, '/api/conversations/mine/fresh-start', { body: { weekly: false } });
+    assert.equal(weekly.status, 200, await weekly.clone().text());
+    const now = await b.as(KID, '/api/conversations/mine/fresh-start', { body: { now: true } });
+    assert.equal(now.status, 409, await now.clone().text());
+    assert.equal((await b.as(AUNT, '/api/conversations/mine/fresh-start', { body: { now: true } })).status, 403, 'another member');
     const erased = await b.as(KID, '/api/conversations/mine/erase', { body: { confirm: 'mine' } });
     assert.notEqual(erased.status, 403, await erased.clone().text());
 });
@@ -197,14 +242,16 @@ test('step 2: its own folders -- made, listed (only its own, only its conversati
     assert.equal(made.status, 201, await made.clone().text());
     assert.equal((await made.json()).type, 'folder', 'a folder only, nothing cloned');
     const list = await (await b.as(KID, '/api/resources')).json();
-    assert.deepEqual(list.map((r) => r.name), ['notes'], 'its own only: not photos, not bank');
+    /* (16-12) Its own, and photos through « family » (given there): never bank, of a conversation it does not have. */
+    assert.deepEqual(list.map((r) => r.name).sort(), ['notes', 'photos'], 'not bank');
+    assert.equal(list.find((r) => r.name === 'photos').mine, false);
     assert.deepEqual((await (await b.as(AUNT, '/api/resources')).json()), [], 'another member sees none');
     const given = await b.as(KID, '/api/conversations/mine/resources', { body: { resource: 'notes', access: 'write' } });
     assert.equal(given.status, 200, await given.clone().text());
     assert.equal((await b.as(KID, '/api/conversations/mine/resources', { body: { resource: 'photos', access: 'read' } })).status, 403, 'not its folder');
     /* Since #431 step 4: a conversation it may write in takes what it has, as its own does. */
     assert.equal((await b.as(KID, '/api/conversations/family/resources', { body: { resource: 'notes', access: 'read' } })).status, 200, 'one it may write in');
-    const after = (await (await b.as(KID, '/api/resources')).json())[0];
+    const after = (await (await b.as(KID, '/api/resources')).json()).find((r) => r.name === 'notes');
     assert.deepEqual(Object.keys(after.attachments).sort(), ['family', 'mine']);
     assert.equal((await b.as(AUNT, '/api/resources/notes/remove', { body: {} })).status, 403);
     assert.equal((await b.as(KID, '/api/resources/photos/remove', { body: {} })).status, 403);
@@ -225,10 +272,13 @@ test('step 2: the files of its own folder (listed, written); never another\'s fo
     const up = await fetch(`${b.base}/api/files/import?r=notes&p=&name=a.txt`, { method: 'POST', headers: { 'x-forwarded-email': KID, origin: ORIGIN, 'content-type': 'application/octet-stream' }, body: 'hello' });
     assert.equal(up.status, 201, await up.clone().text());
     assert.ok(JSON.stringify(await (await b.as(KID, '/api/files?r=notes&p=')).json()).includes('a.txt'));
-    assert.equal((await b.as(KID, '/api/files?r=photos&p=')).status, 403, 'the administrators\' folder');
+    assert.equal((await b.as(KID, '/api/files?r=bank&p=')).status, 403, 'the administrators\' folder, of a conversation it does not have');
+    assert.equal((await b.as(KID, '/api/files?r=photos&p=')).status, 200, '(16-12) photos, through « family »');
     assert.equal((await b.as(AUNT, '/api/files?r=notes&p=')).status, 403, 'another member\'s');
-    assert.equal((await b.as(KID, '/api/files?r=work&c=family&p=')).status, 403, 'the chat alone is not the work folder');
-    assert.equal((await b.as(KID, '/api/files/download?r=photos&p=beach.txt')).status, 403);
+    /* (16-12) Its conversation's work folder, as it has the conversation; never one it does not have. */
+    assert.notEqual((await b.as(KID, '/api/files?r=work&c=family&p=')).status, 403, 'the work folder of its conversation');
+    assert.equal((await b.as(KID, '/api/files?r=work&c=work&p=')).status, 403, 'not its conversation');
+    assert.equal((await b.as(KID, '/api/files/download?r=bank&p=statement.txt')).status, 403);
 });
 
 test('step 2: its own keys -- a new name only (never another\'s, never replacing one), names listed (never values), given to its own conversation, replaced, removed', async (t) => {
@@ -277,7 +327,7 @@ test('audit 29-11: a delete that fails half-way still forgets what was given of 
 });
 
 test('audit 29-11: a member\'s new conversation never takes a name something is still kept under -- the next free one', async () => {
-    const { memberCreate } = await import('../server/door.mjs');
+    const { memberCreate } = await import('../server/membercreate.mjs');
     const made = [];
     const conversations = { tools: () => [{ id: 'shell', label: 'Shell', memoryMb: 768 }], list: () => [], create: (c) => { made.push(c); return { ...c }; } };
     const person = { email: KID, still: () => true, quota: () => ({ mb: 4096, diskGb: 40, cpus: 4 }), used: () => ({ mb: 0, diskGb: 0, cpus: 0 }), own: () => {} };
@@ -527,16 +577,16 @@ test('audit 3: what ownership says at a start (a damaged registry) reaches the a
 });
 
 /* AUDIT 4 (#431, 09-12). */
-test('audit 4: through the member\'s own door too, a new conversation never takes a name an archived one still holds things under; refused while the registry is damaged', async (t) => {
-    const b = await bench(t, { ...ROLES, prep: (dir) => writeFileSync(join(dir, 'grants.json'), JSON.stringify([{ name: 'pairing:11111111-2222-4333-8444-555555555555|conversation:mail-helper', subject: 'pairing:11111111-2222-4333-8444-555555555555', asset: 'conversation:mail-helper', rights: 'rw' }])) });
+test('audit 4: on the common route too, a new conversation never takes a name an archived one still holds things under; refused while the registry is damaged', async (t) => {
+    const b = await bench(t, { ...ROLES, prep: (dir) => writeFileSync(join(dir, 'grants.json'), JSON.stringify([{ name: 'apikey:11111111-2222-4333-8444-555555555555|conversation:mail-helper', subject: 'apikey:11111111-2222-4333-8444-555555555555', asset: 'conversation:mail-helper', rights: 'rw' }])) });
     await b.as(OWNER, `/api/operators/${encodeURIComponent(KID)}/quota`, { body: { mb: 4096, diskGb: 40, cpus: 4 } });
-    const made = await b.as(KID, '/m/api/conversations', { body: { title: 'mail-helper', tool: 'shell', memoryMb: 1024 } });
+    const made = await b.as(KID, '/api/conversations', { body: { title: 'mail-helper', tool: 'shell', memoryMb: 1024 } });
     assert.equal(made.status, 201, await made.clone().text());
     assert.notEqual((await made.json()).name, 'mail-helper', 'the archived one\'s name, still holding a gift: not taken');
     await settled(b);
     const broken = await bench(t, { ...ROLES, prep: (dir) => mkdirSync(join(dir, 'ownership.json')) });
     await broken.as(OWNER, `/api/operators/${encodeURIComponent(KID)}/quota`, { body: { mb: 4096, diskGb: 40, cpus: 4 } });
-    assert.equal((await broken.as(KID, '/m/api/conversations', { body: { title: 'x', tool: 'shell', memoryMb: 1024 } })).status, 503);
+    assert.equal((await broken.as(KID, '/api/conversations', { body: { title: 'x', tool: 'shell', memoryMb: 1024 } })).status, 503);
 });
 
 test('audit 4: a conversation or a key an administrator makes with an owner is that owner\'s at once, in the registry', async (t) => {
@@ -563,7 +613,7 @@ test('audit 5: its own conversation leaves a member\'s list when an administrato
 });
 
 test('audit 5: a name is held while its archive or deletion still runs: a member\'s new conversation never takes it', async () => {
-    const { memberCreate } = await import('../server/door.mjs');
+    const { memberCreate } = await import('../server/membercreate.mjs');
     const made = [];
     const conversations = { leaving: new Set(['notes']), list: () => [], tools: () => [{ id: 'shell', label: 'Shell', memoryMb: 512 }], admit: async () => {}, create: (c) => { made.push(c.name); return { ...c }; } };
     const person = { email: KID, still: () => true, quota: () => ({ mb: 4096, diskGb: 40, cpus: 4 }), used: () => ({ mb: 0, diskGb: 0, cpus: 0 }), own: () => {} };
@@ -630,7 +680,10 @@ test('step 4: one who may write in a conversation changes its settings (name, ch
     assert.equal((await b.as(KID, '/api/conversations/family/chat-name', { body: { name: 'Home' } })).status < 300, true);
     assert.equal((await b.as(KID, '/api/conversations/family/talk', { body: { on: true } })).status < 300, true);
     assert.notEqual((await b.as(KID, '/api/conversations/family/health/seen', { body: { key: 'x' } })).status, 403);
-    for (const p of ['sleep', 'resume', 'restart', 'erase', 'machine']) assert.equal((await b.as(KID, `/api/conversations/family/${p}`, { body: {} })).status, 403, p);
+    for (const p of ['sleep', 'resume', 'restart', 'erase', 'machine', 'fresh-start']) assert.equal((await b.as(KID, `/api/conversations/family/${p}`, { body: {} })).status, 403, p);
+    /* Its fresh start (18-12): neither now nor its weekly suggestion, for one who only writes in it. */
+    for (const body of [{ now: true }, { weekly: false }]) assert.equal((await b.as(KID, '/api/conversations/family/fresh-start', { body })).status, 403, JSON.stringify(body));
+    assert.equal((await b.as(AUNT, '/api/conversations/family/fresh-start', { body: { now: true } })).status, 403, 'reading only');
     for (const p of ['title', 'chat-name', 'health/seen']) assert.equal((await b.as(AUNT, `/api/conversations/family/${p}`, { body: { title: 'x', name: 'x' } })).status, 403, `reading only: ${p}`);
     assert.equal((await b.as(AUNT, '/api/conversations/family/talk', { body: { on: false } })).status, 403);
 });

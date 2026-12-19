@@ -90,10 +90,12 @@ test('the desk: the page of arrival, placed anywhere, moved, folded, sized, tidi
     /* A tablet's width: the same desk, fewer columns, nothing over the edge. */
     const was = me.page.viewportSize();
     await me.page.setViewportSize({ width: 820, height: 1180 });
-    await me.until('the desk on a tablet', async () => (await me.page.locator('#desk > .desk-tile').count()) === 4);
+    await me.until('the desk on a tablet, drawn anew at its width', async () => (await me.page.locator('#desk > .desk-tile').count()) === 4 && (await me.page.evaluate(() => getComputedStyle(document.getElementById('desk')).gridTemplateColumns.split(' ').length)) < cols);
     assert.ok(await me.page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), 'no sideways scroll on a tablet');
     await shot(me.page, 'bureau-tablette');
     await me.page.setViewportSize(was);
+    /* Its own width again, the desk drawn anew (its tiles replaced): wait for that, not for the old tiles still there. */
+    await me.until('the desk back at its width', async () => (await me.page.evaluate(() => getComputedStyle(document.getElementById('desk')).gridTemplateColumns.split(' ').length)) === cols);
 
     /* Put on a taken cell: the one there goes to the first free cell. */
     await dragTo(me.page, tile('c:beta'), { cell: await (async () => { await me.page.locator(tile('c:alpha')).waitFor({ state: 'visible' }); const bx = await me.page.locator(tile('c:alpha')).boundingBox(); return [bx.x + 14, bx.y + 14]; })() });
@@ -170,6 +172,9 @@ test('the desk: the page of arrival, placed anywhere, moved, folded, sized, tidi
     assert.equal(new Set(places.map((p) => p.left)).size, 2, JSON.stringify(places));
     assert.ok(places.every((p) => p.whole), 'each label whole');
     await shot(me.page, 'bureau-lieux-2x2');
+    /* The bench pins the list open (07-12); a pinned list never folds: unpinned here, as a person does with its pin. */
+    if ((await me.page.locator('#list-pin').getAttribute('aria-pressed')) === 'true') await me.page.locator('#list-pin').click();
+    await me.until('the list unpinned', async () => (await me.page.locator('#list-pin').getAttribute('aria-pressed')) === 'false');
     await me.page.locator('#nav-home').click();
     await me.until('the desk again by Home', async () => me.page.locator('#deck').isVisible());
     assert.equal(await me.page.locator('#nav-home').getAttribute('aria-current'), 'page');

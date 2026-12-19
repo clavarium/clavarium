@@ -302,3 +302,118 @@ test('the three limits hold with binders and reminders: no secret, no key or acc
     assert.equal(keys.list().length, 1, 'no key made');
     assert.deepEqual(held(), before, 'no right changed, its own nor any');
 });
+
+/* A CARD BORN OF A MAIL, A FILE OR AN EVENT CARRIES IT; A MATRIX CARD IN TIME (16-12, Binder 0.1.71-next.4):
+   clavarium_binder_add says both rules, takes attach: [] and the time options, passes them to Binder's keeper as its
+   own add does, and ends with Binder's nudges -- nothing attached; a matrix card with no due, start or course. */
+test('clavarium_binder_add: its sources attached at once (attach: []), its time on a matrix; the rules said; the nudges when missing', async (t) => {
+    const { keys, binders, tasks, owner, mcp } = home(t);
+    const { BINDER_ADD_TOOL } = await import('../server/apikeys.mjs');
+    const { SOURCE_RULE, TIME_RULE } = await import('clavarium-binder/server');
+    assert.match(BINDER_ADD_TOOL.description, /A card born of a mail, a file or an event carries it: attach it when you make the card \(attach: \[\]\)/);
+    assert.ok(!BINDER_ADD_TOOL.description.includes('--'), 'said as this tool\'s fields, not the command\'s options');
+    assert.ok(SOURCE_RULE && TIME_RULE && BINDER_ADD_TOOL.description.includes('urgencyFrom: 2026-12-01'));
+    for (const k of ['attach', 'start', 'urgencyFrom', 'course', 'repeat']) assert.ok(k in BINDER_ADD_TOOL.inputSchema.properties, k);
+    const matrix = owner('create-list', { template: 'priorities', title: 'Priorities' });
+    const writer = keys.create({ label: 'Planner', binders: { [tasks.id]: 'write', [matrix.id]: 'write' } });
+    const add = async (args) => { const r = await mcp(writer.secret, 'clavarium_binder_add', args); return r.body.result?.structuredContent ?? r.body; };
+    const attachedTo = (id) => binders.act('get', { id }, 'owner@example.com').data.record.attached;
+
+    /* Its sources: a string "REF | title", an object; attached at once, no nudge. */
+    const sourced = await add({ binder: tasks.id, title: 'Quote from Ann', attach: ['https://example.com/quote | Quote · Ann', { kind: 'file', ref: '/work/quotes/quote-ann.pdf', title: 'Quote PDF' }] });
+    assert.equal(sourced.ok, true, JSON.stringify(sourced));
+    assert.equal(sourced.attached, 2);
+    assert.equal(sourced.next, undefined, 'nothing to nudge');
+    assert.deepEqual(attachedTo(sourced.record.id).map((a) => a.title), ['Quote · Ann', 'Quote PDF']);
+    /* Nothing attached: Binder's own line, with its id. */
+    const bare = await add({ binder: tasks.id, title: 'Call the plumber' });
+    assert.match(bare.next, new RegExp(`^No source attached: .*with the attach tool: id ${bare.record.id},`));
+    assert.ok(!/binder attach|--/.test(bare.next), 'a tool\'s wording, not the command line\'s');
+    /* A mail not given by its ref: refused, nothing added. */
+    const before = binders.act('show', { list: tasks.id }, 'owner@example.com').data.records.length;
+    const bad = await mcp(writer.secret, 'clavarium_binder_add', { binder: tasks.id, title: 'Bad', attach: [{ kind: 'mail', ref: 'Quote from Ann' }] });
+    assert.equal(bad.body.result?.isError ?? Boolean(bad.body.error), true);
+    assert.equal(binders.act('show', { list: tasks.id }, 'owner@example.com').data.records.length, before, 'nothing was added');
+    assert.equal((await mcp(writer.secret, 'clavarium_binder_add', { binder: tasks.id, title: 'x', attach: 'one' })).body.result?.isError ?? true, true, 'attach is a list');
+
+    /* A matrix: no due, start or course -- said; with its time -- kept on the card, not said. */
+    const fixed = await add({ binder: matrix.id, title: 'Standing priority', fields: { urgence: 40, importance: 70 }, attach: ['https://example.com/a'] });
+    assert.match(fixed.next, /^Fixed point with no dates: .*with the edit tool/m);
+    assert.ok(!/binder (edit|attach)|--/.test(fixed.next), 'only lines in a tool\'s wording');
+    const timed = await add({ binder: matrix.id, title: 'Tax return', due: '2027-05-20', urgencyFrom: '2027-05-01', start: '2027-04-15', attach: ['https://example.com/tax'] });
+    assert.equal(timed.ok, true, JSON.stringify(timed));
+    assert.ok(!/Fixed point|No source attached/.test(timed.next ?? ''), 'in time, and its source attached: neither of those');
+    const rec = binders.act('get', { id: timed.record.id }, 'owner@example.com').data.record;
+    assert.deepEqual([rec.start, rec.urgencyFrom], ['2027-04-15', '2027-05-01']);
+    const course = await add({ binder: matrix.id, title: 'Planned', course: '2027-01-10 40 60 linear; 2027-01-20 90 80 ease-in', repeat: 7, attach: ['https://example.com/p'] });
+    assert.equal(course.ok, true, JSON.stringify(course));
+    assert.ok(binders.act('get', { id: course.record.id }, 'owner@example.com').data.record.course);
+    /* What the nudge says next: the edit tool sets its time. */
+    const edited = await mcp(writer.secret, 'clavarium_binder_edit', { binder: matrix.id, record: fixed.record.id, due: '2027-03-01', urgencyFrom: '2027-02-01' });
+    assert.equal(edited.status, 200, JSON.stringify(edited.body));
+    assert.equal(binders.act('get', { id: fixed.record.id }, 'owner@example.com').data.record.urgencyFrom, '2027-02-01');
+    /* Not on a matrix: no time nudge. */
+    assert.ok(!String(bare.next).includes('Fixed point'));
+});
+
+/* THE ATTACH TOOL (17-12): what Binder's nudge after an add asks for -- a mail, an event, a file or a link attached to
+   a record, through the same check as the other binder tools: write only, a list given; 403 to a reader. */
+test('clavarium_binder_attach: a source attached to a record, as the nudge says; refused to a reader, a kind not taken, another\'s list', async (t) => {
+    const { keys, binders, tasks, batches, card, opts, mcp } = home(t);
+    const { BINDER_ATTACH_TOOL } = await import('../server/apikeys.mjs');
+    assert.deepEqual(BINDER_ATTACH_TOOL.inputSchema.properties.kind.enum, ['mail', 'event', 'file', 'link']);
+    const writer = keys.create({ label: 'Planner', binders: { [tasks.id]: 'write', [batches.id]: 'read' } });
+    const reader = keys.create({ label: 'Reader', binders: { [tasks.id]: 'read' } });
+    const attached = () => binders.act('get', { id: card.id }, 'owner@example.com').data.record.attached.map((a) => [a.kind, a.ref, a.title]);
+    /* The nudge names it: after an add with nothing attached. */
+    const added = (await mcp(writer.secret, 'clavarium_binder_add', { binder: tasks.id, title: 'Bare' })).body.result.structuredContent;
+    assert.match(added.next, /attach tool/);
+    const r = await mcp(writer.secret, 'clavarium_binder_attach', { binder: tasks.id, record: card.id, kind: 'mail', ref: 'mail:work-mail/quote-1%40example.com', title: 'Quote · Ann · 4 Nov' });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.equal(r.body.result.isError, false);
+    assert.deepEqual(r.body.result.structuredContent.record.attached.map((a) => a.title), ['Quote · Ann · 4 Nov']);
+    assert.equal((await mcp(writer.secret, 'clavarium_binder_attach', { binder: tasks.id, record: card.id, kind: 'link', ref: 'https://example.com/plan' })).status, 200);
+    assert.deepEqual(attached().map((a) => a[0]), ['mail', 'link']);
+    /* Refused: a reader (403), a kind not taken, a record of a list given only to read. */
+    const n = attached().length;
+    const read = await mcp(reader.secret, 'clavarium_binder_attach', { binder: tasks.id, record: card.id, kind: 'link', ref: 'https://example.com/x' });
+    assert.equal(read.status, 403);
+    assert.equal((await mcp(writer.secret, 'clavarium_binder_attach', { binder: tasks.id, record: card.id, kind: 'branch', ref: 'main' })).body.result?.isError ?? true, true);
+    assert.equal((await mcp(writer.secret, 'clavarium_binder_attach', { binder: batches.id, record: card.id, kind: 'link', ref: 'https://example.com/y' })).status, 403);
+    assert.equal(attached().length, n, 'nothing attached by a refusal');
+    /* The same by its address. */
+    const viaRest = await call(opts, { method: 'POST', path: `/api/ext/v1/binders/${tasks.id}/records/${card.id}/attachments`, secret: writer.secret, body: { kind: 'file', ref: '/work/quotes/quote-ann.pdf', title: 'Quote PDF' } });
+    assert.equal(viaRest.status, 201, JSON.stringify(viaRest.body));
+    assert.deepEqual(attached().map((a) => a[0]), ['mail', 'link', 'file']);
+});
+
+/* WHAT A KEY IS TOLD NEXT, IT CAN DO (#601, 19-12): after an add on a matrix, the nudges named an owner field on edit
+   and a people and a show tool a key does not have. Every tool a nudge names is one this key lists, every argument it
+   names is in that tool's schema, every field one of the binder's: built from what the key has, so a tool changed
+   later cannot leave the advice wrong. Nobody carries it: said, but a key never sets an owner (not given). */
+test('clavarium_binder_add on a matrix: every tool, argument and field the nudges name is one this key has (#601)', async (t) => {
+    const { keys, owner, opts, mcp } = home(t);
+    const matrix = owner('create-list', { template: 'priorities', title: 'Priorities' });
+    const writer = keys.create({ label: 'Planner', binders: { [matrix.id]: 'write' } });
+    const listed = (await call(opts, { method: 'POST', path: '/api/ext/mcp', secret: writer.secret, body: { jsonrpc: '2.0', id: 1, method: 'tools/list' } })).body.result.tools;
+    const byName = new Map(listed.map((x) => [x.name, x]));
+    const fieldIds = new Set((await mcp(writer.secret, 'clavarium_binders', {})).body.result.structuredContent.binders.find((l) => l.id === matrix.id).fields.map((f) => f.id));
+    const added = (await mcp(writer.secret, 'clavarium_binder_add', { binder: matrix.id, title: 'Bare on the matrix' })).body.result.structuredContent;
+    assert.equal(added.ok, true, JSON.stringify(added));
+    const next = String(added.next ?? '');
+    assert.match(next, /^Not on the matrix yet: /m, 'what it lacks is still said');
+    assert.match(next, /^Nobody carries it/m, 'no owner is still said');
+    /* Each tool named: "the edit tool" or clavarium_binder_edit. */
+    const named = [...next.matchAll(/\bthe (\w+) tool\b/gi)].map((m) => `clavarium_binder_${m[1]}`).concat([...next.matchAll(/\bclavarium_\w+/g)].map((m) => m[0]));
+    assert.ok(named.length, next);
+    for (const n of named) assert.ok(byName.has(n), `the nudge names ${n}, which this key does not have:\n${next}`);
+    /* Each argument named after a tool, as "name:", is in its schema; each field one of the binder's. */
+    const props = new Set(named.filter((n) => byName.has(n)).flatMap((n) => Object.keys(byName.get(n).inputSchema?.properties ?? {})));
+    for (const m of next.matchAll(/\b(owners?|people|fields|id|record|kind|start|due|urgencyFrom|course):/g)) assert.ok(props.has(m[1]) || ['id', 'record'].includes(m[1]), `the nudge asks for "${m[1]}", no tool of this key takes it:\n${next}`);
+    for (const m of next.matchAll(/fields \{ ([^}]*) \}/g)) for (const f of m[1].split(',').map((x) => x.split(':')[0].trim()).filter(Boolean)) assert.ok(fieldIds.has(f), `field ${f}`);
+    assert.ok(!/\bowner\b/.test(next.replace(/^Nobody carries it.*$/m, '')), 'no owner asked of a key elsewhere');
+    /* And what it is told to send works: the fields by the edit tool place it. */
+    const r = await mcp(writer.secret, 'clavarium_binder_edit', { binder: matrix.id, record: added.record.id, fields: { urgence: 60, importance: 50 } });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.equal(r.body.result.isError, false);
+});

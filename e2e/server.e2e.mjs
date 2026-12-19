@@ -18,9 +18,14 @@ test('This server: its disk and memory in Settings; a small gauge only when it i
        in tabs named as on every settings page. */
     await me.until('Settings are shown', async () => me.page.locator('#settings').isVisible());
     assert.deepEqual(await me.page.evaluate(() => [...document.querySelectorAll('#settings details.chapter')].filter((d) => d.open).map((d) => d.dataset.chapter)), ['s-features']);
-    assert.deepEqual(await me.page.locator('#settings-nav button[data-group]').evaluateAll((all) => all.map((b) => b.textContent.toLowerCase())), ['general', 'this device', 'resources', 'access', 'chat & voice', 'automatic', 'diagnostics', 'advanced']);
-    /* At hand, above the tabs: memory, disk and CPU. */
-    await me.until('the tiles', async () => (await me.page.locator('#settings-tiles .tile').count()) >= 2);
+    /* Four tabs (19-12): the essential first; the gauges, the version, the Wi-Fi and Restart… in Advanced. */
+    assert.deepEqual(await me.page.locator('#settings-nav button[data-group]').evaluateAll((all) => all.map((b) => b.textContent.toLowerCase())), ['general', 'this device', 'sharing & access', 'advanced']);
+    assert.equal(await me.page.locator('#settings-hand').isVisible(), false, 'no gauge on General');
+    /* At hand, one discreet line atop Advanced: memory, disk and CPU, and Restart… beside them. */
+    await me.page.locator('#settings-nav button[data-group="advanced"]').click();
+    await me.until('the tiles', async () => (await me.page.locator('#settings-tiles .tile').count()) >= 2 && me.page.locator('#settings-hand').isVisible());
+    assert.equal(await me.page.locator('#hand-restart').isVisible(), true);
+    assert.ok((await me.page.locator('#settings-hand').boundingBox()).height < 80, 'discreet: two thin lines at most');
     await me.chapter('s-resources');
     const disk = me.page.locator('#server-disks .server-block').first();
     await me.until('the disk is said', async () => (await disk.locator('.server-figures').innerText().catch(() => '')) === '60 GB free of 100 GB');
@@ -67,6 +72,8 @@ test('This server: its disk and memory in Settings; a small gauge only when it i
     await me.until('Updates opened by the link', async () => me.page.locator('#settings-updates-top').evaluate((d) => d.open));
     /* On a phone, the gauge sits at the bottom of the list, within the screen. */
     const phone = await b.person({ phone: true });
+    /* Its one conversation opens at start (0.3.2-next.107): Back, the list. */
+    await phone.fromTheOne();
     const small = phone.page.locator('#server-gauge');
     await phone.until('the gauge is on the phone', async () => small.isVisible());
     const box = await small.boundingBox();

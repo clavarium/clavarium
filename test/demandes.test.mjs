@@ -32,7 +32,7 @@ test('a mail sent outside: its sentence, its recipients marked, its text; irreve
     assert.equal(r.quote, 'Hello,\nYes to option B.', 'the Markdown marks taken off');
     assert.equal(r.irreversible, true);
     assert.deepEqual(r.yes, { id: `allow:${id}`, label: 'Send' });
-    assert.deepEqual(r.no, { id: `deny:${id}`, label: 'Refuse' });
+    assert.deepEqual(r.no, { id: `deny:${id}`, label: 'No' }, 'Parley 0.17.122: a plain No');
     assert.equal(v.hold, HOLD_S);
     assert.equal(r.why, 'you asked');
     const f = fr(v);
@@ -40,7 +40,7 @@ test('a mail sent outside: its sentence, its recipients marked, its text; irreve
     assert.equal(f.sub, 'Work mailbox · 2 lignes · 1 pièce jointe');
     assert.deepEqual(f.risk, ['Part hors de votre domaine']);
     assert.deepEqual([fact(f, 'À').chips[0].text, fact(f, 'Pièces jointes').text], ['sales@example.com', 'plan.pdf (240 Ko)']);
-    assert.deepEqual([f.yes.label, f.no.label], ['Envoyer', 'Refuser']);
+    assert.deepEqual([f.yes.label, f.no.label], ['Envoyer', 'Non']);
 });
 
 test('a mail inside the domain, or a draft: reversible', () => {
@@ -244,4 +244,64 @@ test('a browser act: « Cliquer dans l\'onglet … », « Exécuter un script da
     /* Every word of these cards is said in French. */
     const fr2 = { ...texts('fr'), ...settingsWords('fr') };
     for (const v of [click, ev]) for (const k of keysOf(v)) assert.ok(Object.hasOwn(fr2, k), `fr: ${k}`);
+});
+
+test('an event renamed, its time unchanged (or written another way): « Modifier », never « Déplacer » (16-12)', () => {
+    const about = { title: 'Project', start: '2030-01-08T10:00', end: '2030-01-08T11:00' };
+    for (const start of [undefined, '2030-01-08T10:00', '2030-01-08T10:00:00']) {
+        const v = demandeView(q({ kind: 'calendar', action: 'update', title: 'Project kickoff', ...(start ? { start } : {}), about }));
+        known(v);
+        const r = fr(v);
+        assert.doesNotMatch(r.title, /Déplacer/, `start ${start}`);
+        assert.equal(r.yes.label, 'Modifier');
+        assert.deepEqual(v.before, ['Project']); assert.deepEqual(v.after, ['Project kickoff']);
+    }
+    const moved = fr(demandeView(q({ kind: 'calendar', action: 'update', start: '2030-01-09T10:00', about })));
+    assert.match(moved.title, /Déplacer/);
+});
+
+test('the conversation that asks: named on the card only when given (a caller that knows the person sees it)', () => {
+    const card = { kind: 'mail', action: 'send', to: ['a@example.com'], subject: 'Hi' };
+    assert.equal(demandeView(q(card), { conv: 'Famille' }).conv, 'Famille');
+    for (const conv of [undefined, '', '  ']) assert.equal('conv' in demandeView(q(card), conv === undefined ? undefined : { conv }), false);
+});
+
+/* A SENDER AT A PUBLIC PROVIDER (17-12, the owner): Gmail, Outlook, Free... is nobody's own domain -- no « externe »,
+   no "outside your domain"; a work address, its subdomains too, keeps them. */
+test('from a public provider: no domain notion at all; from a work address (a subdomain too): outside said and marked', async () => {
+    const { isPublicMailDomain, PUBLIC_MAIL_PROVIDERS } = await import('../server/mailproviders.mjs');
+    /* (Made here, not written: an address at a real provider's domain is never in the code.) */
+    const addr = (user, domain) => [user, domain].join('@');
+    for (const d of ['gmail.com', 'outlook.fr', 'hotmail.co.uk', 'yahoo.com.br', 'gmx.de', 'proton.me', 'protonmail.ch', 'free.fr', addr('me', 'orange.fr'), 'tuta.io']) assert.equal(isPublicMailDomain(d), true, d);
+    for (const d of ['example.org', 'mail.example.org', 'outlook.example.org', 'mail.gmail.com', 'gmail.example.com', '']) assert.equal(isPublicMailDomain(d), false, d);
+    assert.ok(PUBLIC_MAIL_PROVIDERS.includes('numericable.fr'));
+    const send = (self, to) => en(demandeView(q({ kind: 'mail', action: 'send', self, to, subject: 'Hi', body: 'Hello' })));
+    const chipsOf = (r) => fact(r, 'To').chips;
+    /* Gmail: neither the other Gmail user nor a company is "outside". */
+    const gmail = send(addr('me', 'gmail.com'), [addr('friend', 'gmail.com'), 'sales@example.com']);
+    assert.ok(!gmail.risk?.length, JSON.stringify(gmail.risk));
+    assert.ok(chipsOf(gmail).every((c) => !c.ext), 'no externe chip');
+    /* (17-12, the owner) But it leaves for real: irreversible, as any mail that leaves. A reply too. */
+    assert.equal(gmail.irreversible, true, 'what leaves leaves');
+    const reply = en(demandeView(q({ kind: 'mail', action: 'reply', self: addr('me', 'gmail.com'), about: { from: addr('friend', 'gmail.com'), subject: 'Plans' } })));
+    assert.equal(reply.irreversible, true);
+    assert.ok(!reply.risk?.length && fact(reply, 'To').chips.every((c) => !c.ext));
+    const draft = en(demandeView(q({ kind: 'mail', action: 'send', self: addr('me', 'gmail.com'), to: ['sales@example.com'], subject: 'Hi', body: 'Hello', draft: true })));
+    assert.equal(draft.irreversible, false, 'a draft stays a draft');
+    const invite = en(demandeView(q({ kind: 'calendar', action: 'create', self: addr('me', 'outlook.fr'), title: 'Dinner', start: '2030-01-10T19:00', end: '2030-01-10T21:00', with: ['ann@example.com'] })));
+    assert.ok(!(invite.risk ?? []).some((x) => /outside/i.test(x)), JSON.stringify(invite.risk));
+    assert.ok(!(fact(invite, 'Guests')?.chips ?? []).some((c) => c.ext));
+    const workInvite = en(demandeView(q({ kind: 'calendar', action: 'create', self: 'me@example.org', title: 'Dinner', start: '2030-01-10T19:00', end: '2030-01-10T21:00', with: ['ann@example.com'] })));
+    assert.ok((workInvite.risk ?? []).some((x) => /outside/i.test(x)), 'from work: the invite outside is said');
+    /* A work address: as before. */
+    const inside = send('me@example.org', ['team@example.org']);
+    assert.equal(inside.irreversible, false, 'inside the company: reversible, as before');
+    assert.ok(!inside.risk?.length);
+    const work = send('me@example.org', ['team@example.org', 'sales@example.com']);
+    assert.deepEqual(work.risk, ['Goes outside your domain']);
+    assert.deepEqual(chipsOf(work).map((c) => [c.text, Boolean(c.ext)]), [['team@example.org', false], ['sales@example.com', true]]);
+    /* A subdomain of a company: its own domain still, the rest outside. */
+    const sub = send('me@eu.example.org', ['ann@eu.example.org', 'sales@example.com']);
+    assert.deepEqual(sub.risk, ['Goes outside your domain']);
+    assert.deepEqual(chipsOf(sub).map((c) => Boolean(c.ext)), [false, true]);
 });

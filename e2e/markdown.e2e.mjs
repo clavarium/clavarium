@@ -72,10 +72,17 @@ test('the chat renders what the tool writes: Markdown built element by element, 
     await me.page.goto(`${b.origin}/?c=notes`);
     const thread = me.page.locator('#simple-thread');
     await me.until('its message, short first', async () => (await thread.locator('.parley-short').first().innerText().catch(() => '')) === 'Disk full: one decision for you');
-    assert.match(await thread.locator('.parley-callout[data-kind=important]').first().innerText(), /Decide: grow the disk/, 'its IMPORTANT box in sight, folded');
-    await thread.locator('.parley-unfold').first().click();
     const first = thread.locator('.parley-said[data-from=agent]').first();
-    await me.until('unfolded: a table, badges, a highlight', async () => (await first.locator('table:not(.parley-chart table)').count()) === 1 && (await first.locator('.parley-badge').count()) === 2 && (await first.locator('mark').count()) === 1);
+    const unfold = first.locator('.parley-unfold');
+    const whole = async () => (await first.locator('table:not(.parley-chart table)').count()) === 1 && (await first.locator('.parley-badge').count()) === 2 && (await first.locator('mark').count()) === 1;
+    /* Of the tool's latest turn: whole (Parley 0.17.121, what is new stays open), with a way to fold it. */
+    await me.until('whole, new: a table, badges, a highlight', async () => await whole() && (await unfold.getAttribute('aria-expanded').catch(() => '')) === 'true');
+    /* Folded by the person: its short line and its IMPORTANT box stay in sight. */
+    await unfold.click();
+    await me.until('folded: no table left', async () => (await unfold.getAttribute('aria-expanded').catch(() => '')) === 'false' && (await first.locator('table:not(.parley-chart table)').count()) === 0);
+    assert.match(await first.locator('.parley-callout[data-kind=important]').innerText(), /Decide: grow the disk/, 'its IMPORTANT box in sight, folded');
+    await unfold.click();
+    await me.until('unfolded: a table, badges, a highlight', whole);
     /* Its code, coloured from Prism's token tree; a Copy button. */
     await me.until('the code is coloured', async () => (await first.locator('.parley-code .parley-tok-keyword').count()) > 0);
     assert.equal(await first.locator('.parley-code pre').innerText(), 'const free = 1.4; // GB');
@@ -172,18 +179,7 @@ test('the chat renders what the tool writes: Markdown built element by element, 
     assert.match(await thread.locator('.parley-pending-picture img').getAttribute('alt'), /^screenshot-\d{4}-\d\d-\d\d-\d{6}\.png/);
     assert.deepEqual(me.errors, []);
 
-    /* A device given the chat alone sees the pictures of its chat, and no other file of the folder. */
-    const share = await me.api('/api/conversations/notes/share', { rights: 'rw' });
-    const device = await b.person({ phone: true, at: share.body.url.replace(/^https?:\/\/[^/]+/, '') });
-    await device.until('the device is welcomed', async () => device.page.locator('#notice-action', { hasText: 'Start' }).isVisible());
-    await device.page.locator('#notice-action', { hasText: 'Start' }).click();
-    await device.until('its chat', async () => (await device.page.locator('#simple-thread .parley-said').count()) > 0);
-    const pairing = await device.page.evaluate(() => document.documentElement.dataset.pairing);
-    await device.page.locator('#simple-thread .parley-unfold').first().tap();
-    await device.until('its pictures are shown there too', async () => device.page.locator('#simple-thread .parley-pictures img').first().evaluate((i) => i.complete && i.naturalWidth === 320).catch(() => false));
-    writeFileSync(join(work, 'private.png'), png(4, 4, [0, 0, 0]));
-    assert.equal((await device.api(`/c/api/${pairing}/files/thumb?c=notes&r=work&p=before.png`)).status, 200, 'a picture placed in a message');
-    assert.equal((await device.api(`/c/api/${pairing}/files/thumb?c=notes&r=work&p=private.png`)).status, 403, 'not one the chat never showed');
+    /* (15-12: a member given the chat alone opens the files its chat shows, and no other: test/removal.test.mjs.) */
 
     /* THE REAL THREAD, replayed, for the pictures of this step (not part of the check). */
     const real = process.env.CLAVARIUM_P5_THREAD;

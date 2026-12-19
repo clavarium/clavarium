@@ -284,7 +284,8 @@
             m.style.left = `${Math.max(8, Math.min(a.left, innerWidth - r.width - 8))}px`;
             m.style.top = `${Math.max(8, Math.min(a.bottom + 4, innerHeight - r.height - 8))}px`;
             m.querySelector('button')?.focus();
-            setTimeout(() => document.addEventListener('pointerdown', outside, true));
+            /* tap-ok: a press outside closes it (16-12). */
+setTimeout(() => document.addEventListener('pointerdown', outside, true));
             m.addEventListener('keydown', (e) => {
                 if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeMenu(); anchor.closest('.desk-tile')?.focus(); }
                 if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
@@ -475,6 +476,7 @@
             render();
         }
 
+        /* tap-ok: a drag past its own threshold; under it a tap, clicked (16-12). */
         grid.addEventListener('pointerdown', down);
         grid.addEventListener('contextmenu', (e) => { if (e.target.closest('.desk-tile')) e.preventDefault(); });
         grid.addEventListener('click', (e) => {

@@ -182,19 +182,6 @@ test('a mail cited by its reference: from a card and from a link, the viewer as 
     assert.equal(await phone.page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'nothing past the edge');
     await phone.page.screenshot({ path: join(CHIPS, 'chips-phone-light.png') });
 
-    /* A device given the chat, not that mailbox: not its to open -- and nothing read for it. */
-    const shared = await me.api('/api/conversations/asker/share', { rights: 'rw' });
-    assert.equal(shared.status, 201);
-    const device = await b.person({ phone: true, at: shared.body.url.replace(/^https?:\/\/[^/]+/, '') });
-    await device.until('the device is paired', async () => Boolean(await device.page.evaluate(() => document.documentElement.dataset.pairing)), 20_000);
-    const pairing = await device.page.evaluate(() => document.documentElement.dataset.pairing);
-    const count = reads.length;
-    const refused = await device.api(`/c/api/${pairing}/mail/open?ref=${encodeURIComponent(REF)}`);
-    assert.equal(refused.status, 403); assert.equal(refused.body.kind, 'not-yours');
-    assert.equal((await device.api(`/c/api/${pairing}/mail/page?ref=${encodeURIComponent(REF)}`)).status, 403);
-    await device.page.goto(`${b.origin}/c/?mail=${encodeURIComponent(REF)}`);
-    await device.until('the line that says it is not theirs', async () => (await device.page.locator('#preview-body .mail-state-line').innerText().catch(() => '')) === 'This mailbox is not yours to open.', 20_000);
-    assert.equal(reads.length, count, 'nothing was read for a device that may not');
-    await device.page.screenshot({ path: join(SHOTS, 'ref-phone-not-yours.png') });
-    assert.deepEqual(me.errors, []); assert.deepEqual(phone.errors, []); assert.deepEqual(device.errors, []);
+    /* (15-12: no device paired by a code any more; one who may not open the mailbox: test/mailref.test.mjs, « not-yours ».) */
+    assert.deepEqual(me.errors, []); assert.deepEqual(phone.errors, []);
 });

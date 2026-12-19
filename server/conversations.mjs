@@ -12,7 +12,8 @@ import { attachCommand, SOCKET } from './tmux.mjs';
 import { WORK, VM_USER, SHARING_STEP, stepLine, vmName, WAIT_FRESH_MS } from './vm.mjs';
 import { resumeOrFresh } from './tools.mjs';
 import { TOOLS_PATH, LAUNCH } from './toolbox.mjs';
-import { homeExcludes, wholeStream, readManifest, workEmpty, unpackHere, restoreWork, CARRY } from './carry.mjs';
+import { KEEP_CHOICES, KEEP_DEFAULT, ARCHIVE_CHOICES, ARCHIVE_DEFAULT, HISTORY_EVERY_MS, keepOf, archiveOf, fits, historyEnv, readReport } from './retention.mjs';
+import { homeExcludes, mirrorExcludes, MIRROR, wholeStream, readManifest, workEmpty, unpackHere, restoreWork, CARRY } from './carry.mjs';
 import { availableParallelism } from 'node:os';
 import { spawn } from 'node:child_process';
 import { readFileSync, createReadStream, createWriteStream, mkdtempSync, rmSync, statSync, copyFileSync, mkdirSync, existsSync } from 'node:fs';
@@ -62,6 +63,8 @@ export const WORK_MAX_MB = 262144;
 /* Repairs made once on machines built before they were part of the recipe
    (see tools.mjs, "npm-writable"): the number goes up when one is added. */
 export const FIXES = 1;
+/* A shared machine's tool installed again by Clavarium (its conversations may not): at most this often. */
+export const SHARED_REFRESH_MS = 24 * 3600_000;
 /* A machine the VM manager is starting already is waited for this long. */
 export const STARTING_MS = 180_000;
 /* A machine just started is asked to answer for this long before a terminal is opened into it. */
@@ -106,6 +109,8 @@ export class Refusal extends Error {
     constructor(status, message, { retry = false } = {}) { super(message); this.status = status; if (retry) this.retry = true; }
 }
 
+/* Said while a machine waits for the rebuild of the ready-made machine to end (#661). */
+const WAIT_STEP = 'Preparing… your conversation starts in a moment';
 /* A machine built: it starts, is prepared, gets its tool, its folders, and
    the tool starts -- a new disk holds no session to take up. */
 const buildProgress = (since) => ({ kind: 'build', steps: ['starting', 'preparing', 'installing', 'folders', 'tool'], at: 0, since, stepSince: since });
@@ -124,6 +129,10 @@ export class Conversations {
        sleep, a resize, a force stop. A second one is refused while it runs; Force stop ends it and
        takes its place. */
     #acts = new Map();
+    /* Put back as its record says once already (putBack), until it is opened again: never a loop. */
+    #putBack = new Set();
+    /* Woken by this server outside its record (main.mjs: a sleeper's memory reclaimed): never put back meanwhile. */
+    outside = () => false;
     /* When an action on each machine last began or ended (#512: the watchdog never takes it for its own). */
     #actedAt = new Map();
     /* Set by the server: an action's outcome, in words -- written in the journal (events.mjs), and
@@ -258,7 +267,7 @@ export class Conversations {
        be known here: it is said 'resume'. Mirrors #command. */
     #resumeStep(c, tool) {
         if (!tool?.resume) return [];
-        if (c.resume === false) return ['fresh'];
+        if (c.resume === false || c.freshNext === true) return ['fresh'];
         if (c.toolStarted === true) return ['resume'];
         return [c.toolStarted === false ? 'first' : 'fresh'];
     }
@@ -314,7 +323,7 @@ export class Conversations {
         return this.#store.all().sort((a, b) => order.indexOf(a.name) - order.indexOf(b.name)).map((c) => {
             const tool = this.#tools.find((t) => t.id === c.tool);
             /* An AI tool has an instruction file; a shell has none: what is dictated there is never marked. */
-            return { ...c, ...(c.lentTo && !this.#borrowed.has(c.name) ? { lentTo: undefined } : {}), rank: order.indexOf(c.name), ...(c.group ? { groupRank: groups.indexOf(c.group) } : {}), toolLabel: tool?.label ?? c.tool, memoryMinMb: tool?.memoryMb, resumes: Boolean(tool?.resume), switches: canSwitch(tool) && !c.sharedMachine, rights: Boolean(tool?.rights), ai: Boolean(tool?.instructions), voiceMark: Boolean(tool?.instructions) && c.voiceMark !== false, cpus: c.cpus ?? 1, hostCpus: availableParallelism() };
+            return { ...c, ...(c.lentTo && !this.#borrowed.has(c.name) ? { lentTo: undefined } : {}), rank: order.indexOf(c.name), ...(c.group ? { groupRank: groups.indexOf(c.group) } : {}), toolLabel: tool?.label ?? c.tool, memoryMinMb: tool?.memoryMb, resumes: Boolean(tool?.resume), switches: canSwitch(tool), rights: Boolean(tool?.rights), ai: Boolean(tool?.instructions), voiceMark: Boolean(tool?.instructions) && c.voiceMark !== false, cpus: c.cpus ?? 1, hostCpus: availableParallelism() };
         });
     }
 
@@ -416,8 +425,29 @@ export class Conversations {
     setOwner(name, owner) { if (!this.#store.get(name)) throw new Refusal(404, 'No such conversation.'); this.#store.patch(name, { owner: owner || undefined }); }
     setAccessGroup(name, group) { if (!this.#store.get(name)) throw new Refusal(404, 'No such conversation.'); this.#store.patch(name, { accessGroup: group || undefined }); }
 
-    /* `again`: a machine built anew for a conversation that had one. */
-    async #build(name, tool, memoryMb, again = false) {
+    /* `again`: a machine built anew for a conversation that had one. In its turn with the ready-made machine
+       (#661): never while that one is being rebuilt. */
+    #build(name, tool, memoryMb, again = false) { return this.#inTurn(name, () => this.#make(name, tool, memoryMb, again)); }
+
+    /* ONE AT A TIME WITH THE VM MANAGER (#661, see shelf.mjs): a machine is made only when no rebuild of the
+       ready-made machine runs. Asked for during one, it waits -- the page says so -- and is made after, never
+       dropped. */
+    async #inTurn(name, make) {
+        if (typeof this.shelf.enter !== 'function') return make();
+        const waits = this.shelf.rebuilding?.() === true;
+        if (waits) {
+            const p = this.#store.get(name)?.progress;
+            this.#store.patch(name, { step: WAIT_STEP, ...(p ? { progress: { ...p, steps: ['waiting', ...p.steps.filter((id) => id !== 'waiting')], at: 0, stepSince: new Date().toISOString() } } : {}) });
+        }
+        const leave = await this.shelf.enter();
+        try {
+            if (!this.#store.get(name)) return undefined; /* archived meanwhile */
+            if (waits) { this.#store.patch(name, { step: 'Starting the machine' }); this.#reach(name, 'starting'); }
+            return await make();
+        } finally { leave(); }
+    }
+
+    async #make(name, tool, memoryMb, again = false) {
         if (this.#store.get(name)?.sharedMachine) return this.#buildShared(name, tool, memoryMb);
         const fail = (what, r) => { this.#store.patch(name, { phase: 'failed', step: undefined, progress: undefined, error: `${what}: ${firstLine(r.stderr) || firstLine(r.stdout) || `exit ${r.code}`}` }); };
         /* The size chosen at creation (stored by create, kept on a rebuild): launched with it, or, for a
@@ -492,7 +522,7 @@ export class Conversations {
             if (!this.#store.get(name)) return undefined; /* archived meanwhile */
             this.#store.patch(name, { step: `Installing ${tool.label} (${i + 1}/${tool.steps.length})` });
             this.#reach(name, 'installing', `${i + 1}/${tool.steps.length}`);
-            const r = await this.#vms.exec(name, step.argv, { input: step.input, timeoutMs: STEP_MS });
+            const r = await this.#rootStep(name, step, () => this.#vms.exec(name, step.argv, { input: step.input, timeoutMs: STEP_MS }));
             if (r.code !== 0) return fail(`Installing ${tool.label} failed at step ${i + 1}`, r);
         }
         /* A new disk holds no session of the tool: its first start is a plain
@@ -562,7 +592,7 @@ export class Conversations {
             if (!this.#store.get(name)) return undefined;
             this.#store.patch(name, { step: `Installing ${tool.label} (${i + 1}/${steps.length})` });
             this.#reach(name, 'installing', `${i + 1}/${steps.length}`);
-            const r = await this.#vms.exec(name, step.argv, { input: step.input, timeoutMs: STEP_MS });
+            const r = await this.#rootStep(name, step, () => this.#vms.exec(name, step.argv, { input: step.input, timeoutMs: STEP_MS }));
             if (r.code !== 0) return fail(`Installing ${tool.label} failed at step ${i + 1}`, r);
         }
         if (this.#holding.has(name)) { this.#store.patch(name, { step: 'Copying', ...NEW_DISK }); this.#fresh.add(name); this.#mountAgain.add(name); return undefined; }
@@ -621,6 +651,7 @@ export class Conversations {
         if (c.asleep) this.#store.patch(name, { asleep: false });
         if (c.stopped) this.#store.patch(name, { stopped: undefined });
         if (c.asleep || c.stopped) { try { this.woken(name, by, c.asleep ? 'asleep' : 'stopped'); } catch { /* said, nothing more */ } }
+        this.#putBack.delete(name);
         this.#watching.set(name, (this.#watching.get(name) ?? 0) + 1);
         /* Another screen is applying the size kept for its wake: this one opens once it is over. */
         await this.#resizing.get(name)?.catch(() => {});
@@ -708,6 +739,10 @@ export class Conversations {
         /* A machine built before a repair was part of the recipe gets it
            once, beside the opening, not in its way. */
         if ((c.fixed ?? 0) < FIXES && tool.fixups.length > 0) void this.#fixup(name, tool);
+        /* A SHARED MACHINE'S TOOL KEPT UP TO DATE (14-12, its owner's choice): its conversations run as their own users,
+           who may not replace what all of them use (their door turns the tool's own updater off); Clavarium installs
+           it again itself, as root, beside an opening, at most once a day per machine. */
+        if (c.sharedMachine) void this.#refreshShared(name, c.sharedMachine, tool);
         /* Its launcher, in /tools: repaired if missing; not there, the tool does not start. */
         if (tool.launch) {
             const why = await this.launcherReady(name, tool.launch).catch((error) => error.message || 'not there');
@@ -783,19 +818,24 @@ export class Conversations {
        session is made: a screen that comes back attaches to the tool as it is. */
     #command(name, tool) {
         const c = this.#store.get(name);
-        const resume = tool.resume && c.resume !== false && c.toolStarted === true;
-        if (c.toolStarted !== true) this.#store.patch(name, { toolStarted: true });
+        /* A FRESH START ITS AI ASKED FOR (18-12, `docket restart --fresh`): this start only; the owner's choice stays. */
+        const resume = tool.resume && c.resume !== false && c.toolStarted === true && c.freshNext !== true;
+        if (c.toolStarted !== true || c.freshNext !== undefined) this.#store.patch(name, { toolStarted: true, freshNext: undefined });
         /* Every right in its own machine, unless the owner chose to be asked
            first: added at EVERY start, a resume included (a tool does not
            keep it from its last session). */
         const rights = tool.rights ? (c.askFirst === true ? tool.rights.ask : tool.rights.full) : [];
-        const run = resume ? resumeOrFresh([...tool.resume, ...rights], [...tool.command, ...rights]) : [...tool.command, ...rights];
-        /* Through its launcher: told the rights chosen, it sets what the tool needs, then runs it. */
+        const plain = [...tool.command, ...rights];
+        /* Through its launcher: told the rights chosen and the mode of this start (CLAVARIUM_START), it sets what the
+           tool needs, then runs it -- resuming its last session its own way (start-agent.sh), or a new one. */
+        const run = tool.launch || !resume ? plain : resumeOrFresh([...tool.resume, ...rights], plain);
         /* Its own tools that do what Clavarium's do (its questions, its reminders, its cloud pages and connectors)
            turned off, and its rules read again after its memory is summarized: the default (06-12). The owner may
            give them back (otherTools); the launcher is told by its environment (config/launch/own-tools.mjs). */
         const launcher = ['sh', `${TOOLS_PATH}/${LAUNCH}/${tool.launch}`, c.askFirst === true ? 'ask' : 'full', ...run];
-        return tool.launch ? (c.otherTools === true ? ['env', 'CLAVARIUM_OTHER_TOOLS=1', ...launcher] : launcher) : run;
+        /* Its own working log, as the person chose (retention.mjs): its launcher runs its tidy with it. */
+        const told = [`CLAVARIUM_START=${resume ? 'resume' : 'fresh'}`, ...(c.otherTools === true ? ['CLAVARIUM_OTHER_TOOLS=1'] : []), ...(tool.tidy ? historyEnv(c) : [])];
+        return tool.launch ? ['env', ...told, ...launcher] : run;
     }
 
     /* Whether its AI uses Clavarium's tools only (true, the default: its own questions, reminders, cloud pages
@@ -840,6 +880,95 @@ export class Conversations {
         if (typeof given !== 'string' || given.length > 100 || !/^(|-|[a-z0-9][a-z0-9._-]*)$/.test(given)) throw new Refusal(400, 'Give a binder\'s id, "-" for none, or nothing for the automatic choice.');
         this.#store.patch(name, { tasksBinder: given || undefined });
         return this.#store.get(name);
+    }
+
+    /* ITS AI TOOL'S OWN WORKING LOG (18-12, retention.mjs): after how long it is archived and deleted -- the person's
+       choice, kept here; the doing is each tool's own tidy, in its machine. Changed by its owner (access.mjs). */
+    setHistory(name, { archive, keep } = {}) {
+        const c = this.#store.get(name);
+        if (!c) throw new Refusal(404, 'No such conversation.');
+        if (archive !== undefined && !ARCHIVE_CHOICES.includes(archive)) throw new Refusal(400, `Archive history after: one of ${ARCHIVE_CHOICES.join(', ')}.`);
+        if (keep !== undefined && !KEEP_CHOICES.includes(keep)) throw new Refusal(400, `Delete history after: one of ${KEEP_CHOICES.join(', ')}.`);
+        if (archive === undefined && keep === undefined) throw new Refusal(400, 'Say {archive}, {keep} or {restore: true}.');
+        const a = archive ?? archiveOf(c); const k = keep ?? keepOf(c);
+        if (!fits(a, k)) throw new Refusal(400, 'History cannot be deleted before it is archived: choose a later deletion, or an earlier archive.');
+        this.#store.patch(name, { historyArchive: a === ARCHIVE_DEFAULT ? undefined : a, historyKeep: k === KEEP_DEFAULT ? undefined : k });
+        return this.#historyWords(name);
+    }
+    /* Its AIs -- the one it runs and those it ran before: each with its tidy, or not managed yet (a plain shell has no
+       AI log: not said). */
+    #historyTools(c) {
+        const ids = [...new Set([c.tool, ...Object.keys(c.toolsStarted ?? {})])];
+        return ids.map((id) => this.#tools.find((t) => t.id === id)).filter((t) => t && (t.tidy || t.instructions));
+    }
+    #historyWords(name) {
+        const c = this.#store.get(name);
+        const tools = this.#historyTools(c);
+        const seen = c.historySeen ?? {};
+        return { archive: archiveOf(c), keep: keepOf(c), archives: [...ARCHIVE_CHOICES], keeps: [...KEEP_CHOICES], possible: tools.some((t) => t.tidy),
+            unmanaged: tools.filter((t) => !t.tidy).map((t) => t.label), bytes: seen.bytes ?? null, archivedBytes: seen.archivedBytes ?? null, at: seen.at ?? null, notes: seen.notes ?? [] };
+    }
+    /* Each of its tools' tidy, in its machine, in turn -> the reports, with the tool's label; null when not running. */
+    async #historyRun(name, mode) {
+        const c = this.#store.get(name);
+        const tidies = this.#historyTools(c).filter((t) => t.tidy);
+        if (tidies.length === 0) return [];
+        if ((await this.#vms.state(name).catch(() => undefined)) !== 'Running') return null;
+        const out = [];
+        for (const t of tidies) {
+            const r = await this.#vms.exec(name, ['env', ...historyEnv(c), 'sh', `${TOOLS_PATH}/${LAUNCH}/${t.tidy}`, mode], { timeoutMs: 30 * 60_000 }).catch((error) => ({ code: -1, stdout: '', stderr: error.message }));
+            const report = readReport(r.stdout) ?? { bytes: 0, archivedBytes: 0, sessions: 0, archived: 0, removed: 0, restored: 0, busy: false, error: `${t.label}: its tidy did not answer (${firstLine(r.stderr) || `exit ${r.code}`})` };
+            out.push({ tool: t.label, ...report });
+        }
+        return out;
+    }
+    #historyKeepSeen(name, reports, at) {
+        const notes = reports.flatMap((r) => [r.note, r.error].filter(Boolean));
+        this.#store.patch(name, { historySeen: { bytes: reports.reduce((n, r) => n + r.bytes, 0), archivedBytes: reports.reduce((n, r) => n + r.archivedBytes, 0), at: new Date(at).toISOString(), notes } });
+    }
+    /* Read when its settings open: measured in its machine when it runs (never woken for it), else the last one kept. */
+    async historyOf(name) {
+        const c = this.#store.get(name);
+        if (!c) throw new Refusal(404, 'No such conversation.');
+        if (c.phase === 'ready' && !this.#acts.has(name)) {
+            const reports = await this.#historyRun(name, 'measure').catch(() => null);
+            if (reports?.length) this.#historyKeepSeen(name, reports, Date.now());
+        }
+        return this.#historyWords(name);
+    }
+    /* ITS PASS (once a day, main.mjs): each tidy archives, then deletes, then measures. Never woken, never while
+       another action runs on it. -> { archived, removed, errors } or { skipped } */
+    async pruneHistory(name, now = Date.now()) {
+        const c = this.#store.get(name);
+        if (!c) throw new Refusal(404, 'No such conversation.');
+        if (c.phase !== 'ready' || this.#acts.has(name)) return { skipped: 'busy' };
+        const reports = await this.#historyRun(name, 'tidy');
+        if (!reports) return { skipped: 'asleep' };
+        if (reports.length) this.#historyKeepSeen(name, reports, now);
+        this.#store.patch(name, { historyPassAt: new Date(now).toISOString() });
+        return { archived: reports.reduce((n, r) => n + r.archived, 0), removed: reports.reduce((n, r) => n + r.removed, 0), errors: reports.filter((r) => r.error).map((r) => r.error) };
+    }
+    /* RESTORED (the person's Restore, or its AI through the same API): every archived session plain again. */
+    async restoreHistory(name) {
+        const c = this.#store.get(name);
+        if (!c) throw new Refusal(404, 'No such conversation.');
+        if (c.phase !== 'ready') throw new Refusal(409, 'Not now: its machine is busy.');
+        const reports = await this.#historyRun(name, 'restore');
+        if (!reports) throw new Refusal(409, 'Its machine is not running: open the conversation first.', { retry: false });
+        if (reports.length) this.#historyKeepSeen(name, reports, Date.now());
+        return { ...this.#historyWords(name), restored: reports.reduce((n, r) => n + r.restored, 0) };
+    }
+    /* Every conversation whose machine runs, one after the other, once a day each; said (and a broken one alerted). */
+    async pruneHistoryAll(say = () => {}, now = Date.now()) {
+        for (const name of this.awake()) {
+            const last = Date.parse(this.#store.get(name)?.historyPassAt ?? '');
+            if (Number.isFinite(last) && now - last < HISTORY_EVERY_MS - 60 * 60_000) continue;
+            try {
+                const r = await this.pruneHistory(name, now);
+                if (r.removed || r.archived) say(`${name}: its AI's log, ${r.archived} session(s) archived, ${r.removed} deleted`);
+                for (const e of r.errors ?? []) say(`${name}: ${e}`, true);
+            } catch (error) { say(`${name}: its AI's log: ${error.message}`); }
+        }
     }
 
     /* THE NAME A PERSON READS, changed at any time; its identifier stays.
@@ -955,6 +1084,26 @@ export class Conversations {
         return this.#store.get(name);
     }
 
+    /* ONCE A WEEK, A FRESH START SUGGESTED to its AI (freshstart.mjs): on (the default, not written) or off. */
+    setWeeklyFresh(name, on) {
+        const c = this.#store.get(name);
+        if (!c) throw new Refusal(404, 'No such conversation.');
+        if (typeof on !== 'boolean') throw new Refusal(400, 'Say true (suggested once a week) or false (never).');
+        this.#store.patch(name, { weeklyFresh: on ? undefined : false });
+        return this.#store.get(name);
+    }
+    /* Set by the server (main.mjs): its tool restarted into a new session, said in its chat and its docket. -> done. */
+    freshStart = async () => false;
+    /* ITS OWNER'S « Start fresh now » (Settings): refused where it cannot be done, never half. */
+    async startFresh(name) {
+        const c = this.#busyCheck(name);
+        const tool = this.#tools.find((t) => t.id === c.tool);
+        if (!tool?.resume || !tool.instructions) throw new Refusal(409, `${tool?.label ?? c.tool} always starts a new session.`);
+        if ((await this.#vms.state(name).catch(() => undefined)) !== 'Running') throw new Refusal(409, 'Its machine is not running: open the conversation first.', { retry: false });
+        if (!(await this.freshStart(name))) throw new Refusal(502, 'Its tool could not be restarted.');
+        return { done: true };
+    }
+
     /* The state of its machine once `done(state)` holds, or as it is when the time is up. */
     async #until(name, done, ms) {
         const end = Date.now() + ms;
@@ -1001,9 +1150,11 @@ export class Conversations {
        it. Its tmux is ended and the tool started again in its terminal (`ready`), taking up its last
        session, as after any start. A machine that does not run is left as it is: its next opening starts
        the tool anyway. Resolves with whether the tool was restarted. */
-    async restartTool(name) {
+    /* `fresh`: a new session this time (its AI asked, `docket restart --fresh`, or its owner from Settings), its last not taken up. */
+    async restartTool(name, { fresh = false } = {}) {
         this.#busyCheck(name);
         if ((await this.#vms.state(name).catch(() => undefined)) !== 'Running') return false;
+        if (fresh) this.#store.patch(name, { freshNext: true });
         this.drop(name);
         await this.#vms.exec(name, ['tmux', '-L', SOCKET, 'kill-server'], { timeoutMs: 10_000 }).catch(() => {});
         this.ready(name);
@@ -1022,15 +1173,16 @@ export class Conversations {
        tool keeps its state in its own folders, so the one left can be gone back to. In order, the old AI working
        until the switch itself: installed if missing (a failure leaves it untouched); then, in one write, the record
        changed, the old session ended, the new one started; a new AI that does not stay up: back to the old one, and
-       why said. One at a time, through the one lock of its machine. -> the record, at once; `this.switched`: its end. */
+       why said. One at a time, through the one lock of its machine. -> the record, at once; `this.switched`: its end.
+       IN A SHARED MACHINE (16-12, the owner's ask) the same: its user, its home, its session, its limits are its own
+       (its door); only the new tool's steps as root touch what all its conversations use -- those are never cut off
+       half-way and run one at a time for the machine (#rootStep); the others' sessions are never stopped. */
     async switchTool(name, to) {
         const c = this.#busyCheck(name);
         const from = this.#tools.find((t) => t.id === c.tool);
         const target = this.#tools.find((t) => t.id === to);
         if (typeof to !== 'string' || !target) throw new Refusal(400, 'This AI is not offered here.');
         if (to === c.tool) throw new Refusal(409, `It already runs ${target.label}.`);
-        /* Not tried on a real shared machine yet (22-11): refused rather than promised. */
-        if (c.sharedMachine) throw new Refusal(409, 'Changing its AI needs its own machine.');
         if (!canSwitch(from)) throw new Refusal(409, `${from?.label ?? c.tool} cannot be changed for another AI.`);
         if (!canSwitch(target)) throw new Refusal(400, `A conversation cannot change to ${target.label}.`);
         if (c.lentTo || this.#store.all().some((x) => x.copyOf === name && x.phase === 'building')) throw new Refusal(409, 'It is being copied: change its AI after.', { retry: true });
@@ -1127,7 +1279,8 @@ export class Conversations {
             if (!this.#store.get(name)) return 'it was archived';
             if (act.preempted) return 'its machine was forced off';
             this.#store.patch(name, { toolSwitch: { to: tool.id, label: tool.label, step: `Installing ${tool.label} (${i + 1}/${steps.length})` } });
-            const r = await run(step.argv, { input: step.input, timeoutMs: STEP_MS });
+            /* (A step as root in a shared machine: not cut off by a force -- #rootStep.) */
+            const r = await this.#rootStep(name, step, (o) => (o?.whole ? this.#vms.exec(name, step.argv, { input: step.input, timeoutMs: STEP_MS }) : run(step.argv, { input: step.input, timeoutMs: STEP_MS })));
             if (act.preempted) return 'its machine was forced off';
             if (r.code !== 0) return `installing ${tool.label} failed at step ${i + 1}: ${firstLine(r.stderr) || firstLine(r.stdout) || `exit ${r.code}`}`;
         }
@@ -1173,6 +1326,55 @@ export class Conversations {
         child.said = '';
         child.stderr.on('data', (d) => { child.said = (child.said + d).slice(-2000); });
         return { name: `${name}-${new Date().toISOString().slice(0, 10)}.clavarium.tar.gz`, stream: child.stdout, child };
+    }
+
+    /* ITS HOME MIRRORED FOR THE BACKUPS (#609, 3.14): its whole home, minus what rebuilds itself (carry.mjs,
+       mirrorExcludes, and its tool's state.skip), copied BY ITS MACHINE into its kept work folder
+       (/work/.clavarium-carry/home/) -- never through the VM manager's output, which stalls past a few kilobytes. A
+       mirror, not an archive: the backup reads again only what changed. Links are copied as links; nothing of it is
+       ever run on this side. A machine asleep is not woken: its last mirror stands. -> { mirrored } or { skipped: why } */
+    async mirrorHome(name, { whole = false } = {}) {
+        const c = this.#store.get(name);
+        if (!c) throw new Refusal(404, 'No such conversation.');
+        if (c.work !== 'kept') return { skipped: 'disk' };
+        if (c.phase !== 'ready') return { skipped: 'busy' };
+        if ((await this.#vms.state(name).catch(() => undefined)) !== 'Running') return { skipped: 'asleep' };
+        const tool = this.#tools.find((t) => t.id === c.tool);
+        const skip = [...new Set([tool, ...Object.keys(c.toolsStarted ?? {}).map((id) => this.#tools.find((t) => t.id === id))].flatMap((t) => t?.state?.skip ?? []))];
+        /* rsync when the machine has it (a mirror kept up to date); else a copy made beside it, then put in its place. */
+        const script = 'set -f; d="' + WORK + '/' + CARRY + '/' + MIRROR + '"; mkdir -p "' + WORK + '/' + CARRY + '" || exit 2; ex=""; for a in $1; do ex="$ex --exclude=$a"; done; '
+            + 'if command -v rsync >/dev/null 2>&1; then rc=0; rsync -a --delete --delete-excluded $ex "$HOME/" "$d/" || rc=$?; [ "$rc" -eq 0 ] || [ "$rc" -eq 24 ]; exit $?; fi; '
+            + 'tx=""; for a in $2; do tx="$tx --exclude=$a"; done; t="$d.new"; rm -rf "$t"; mkdir -p "$t" && '
+            + '{ tar -cf - --warning=no-file-changed -C "$HOME" $tx . ; [ $? -le 1 ]; } | tar -xf - -C "$t" && rm -rf "$d" && mv "$t" "$d"';
+        const tarWords = whole ? ['./.clavarium-import.*'] : homeExcludes(skip);
+        const r = await this.#vms.exec(name, ['sh', '-c', script, 'mirror', mirrorExcludes(skip, { whole }).join(' '), tarWords.join(' ')], { timeoutMs: 60 * 60_000 });
+        if (r.code !== 0) return { failed: firstLine(r.stderr) || `exit ${r.code}` };
+        return { mirrored: true };
+    }
+
+    /* ITS MACHINE IS GONE (a backup put back on a new computer brings its folders, never its machine): its own
+       machine only -- a shared machine's conversations are rebuilt with it when it is opened. */
+    async machineMissing(name) {
+        const c = this.#store.get(name);
+        if (!c || c.sharedMachine || c.phase === 'building') return false;
+        return (await this.#vms.state(name, { fresh: true }).catch(() => undefined)) === undefined;
+    }
+    /* ITS HOME PUT BACK FROM ITS MIRROR (#609, 3.16), after its machine was built again: copied BY ITS MACHINE from
+       /work/.clavarium-carry/home/ over its new home (links as links), then its tool started again, so that it takes up
+       its settings and its sign-in. Nothing removed from the new home. -> { restored } or { skipped: why } or { failed } */
+    async restoreHome(name) {
+        const c = this.#store.get(name);
+        if (!c) throw new Refusal(404, 'No such conversation.');
+        if (c.work !== 'kept') return { skipped: 'disk' };
+        const dir = typeof this.workFolder === 'function' ? this.workFolder(name) : '';
+        if (!dir || !existsSync(join(dir, CARRY, MIRROR))) return { skipped: 'none' };
+        if ((await this.#vms.state(name).catch(() => undefined)) !== 'Running') return { skipped: 'asleep' };
+        const script = 'd="' + WORK + '/' + CARRY + '/' + MIRROR + '"; [ -d "$d" ] || exit 3; '
+            + 'if command -v rsync >/dev/null 2>&1; then rsync -a "$d/" "$HOME/"; else cp -a "$d/." "$HOME/"; fi';
+        const r = await this.#vms.exec(name, ['sh', '-c', script, 'restore-home'], { timeoutMs: 60 * 60_000 });
+        if (r.code !== 0) return { failed: firstLine(r.stderr) || `exit ${r.code}` };
+        await this.restartTool(name).catch(() => {});
+        return { restored: true };
     }
 
     /* EVERYTHING OF IT, CARRIED (14-11, its owner's ask): its manifest with what it was given (accesses, by id), its
@@ -1567,7 +1769,7 @@ export class Conversations {
             }
             /* Its disk and cores are the machine's: those the others there know of (28-11). */
             this.#store.patch(name, { sharedMachine: machine, machineMb: size, memoryMb: memory, ...this.#machineSizesOf(machine) });
-            await this.#buildShared(name, tool, memory);
+            await this.#inTurn(name, () => this.#buildShared(name, tool, memory));
             const now = this.#store.get(name);
             if (!now) return undefined; /* archived meanwhile */
             if (now.phase !== 'ready') {
@@ -1688,6 +1890,32 @@ export class Conversations {
         } catch (error) {
             return back(`${String(error?.message ?? error).replace(/\.?$/, '.')}`);
         } finally { rmSync(dir, { recursive: true, force: true }); }
+    }
+
+    #refreshed = new Map();
+    /* A STEP AS ROOT IN A SHARED MACHINE (16-12): what it writes (node, a tool installed for all) is every
+       conversation's there -- run one at a time for the machine, and never cut off half-way (a conversation forced
+       off meanwhile waits for it: a program half written would be the others' too). Anywhere else, run as it is. */
+    #rootChains = new Map();
+    #rootStep(name, step, run) {
+        const machine = this.#store.get(name)?.sharedMachine;
+        if (!machine || step.argv[0] !== 'sudo') return run();
+        const before = this.#rootChains.get(machine) ?? Promise.resolve();
+        const mine = before.then(() => run({ whole: true }));
+        const tail = mine.catch(() => {});
+        this.#rootChains.set(machine, tail);
+        void tail.then(() => { if (this.#rootChains.get(machine) === tail) this.#rootChains.delete(machine); });
+        return mine;
+    }
+    async #refreshShared(name, machine, tool) {
+        const steps = tool.steps.filter((step) => step.argv[0] === 'sudo');
+        const key = `${machine}:${tool.id}`;
+        if (steps.length === 0 || Date.now() - (this.#refreshed.get(key) ?? 0) < SHARED_REFRESH_MS) return;
+        this.#refreshed.set(key, Date.now());
+        for (const step of steps) {
+            const r = await this.#rootStep(name, step, () => this.#vms.exec(name, step.argv, { input: step.input, timeoutMs: STEP_MS })).catch(() => ({ code: 1 }));
+            if (r.code !== 0) { this.#refreshed.delete(key); return; }
+        }
     }
 
     async #fixup(name, tool) {
@@ -2226,6 +2454,39 @@ export class Conversations {
     /* (One woken the time a copy reads it -- #borrowed -- is not asleep then: its memory is never "reclaimed" under it.) */
     asleep() { return this.#store.all().filter((c) => c.phase === 'ready' && c.asleep === true && !this.#borrowed.has(c.name)).map((c) => c.name); }
 
+    /* PUT BACK AS ITS RECORD SAYS (18-12, "a machine starts by itself"). The VM manager starts again, at its own
+       start, every machine that ran when it stopped -- Multipass: "clv-x needs starting. Starting now..." after a
+       reboot of the host, or its daemon restarted. A conversation recorded asleep or stopped (by its owner, or by this
+       server short of room) whose machine is found running so is put back: asleep, to sleep; stopped, stopped. Once,
+       until it is opened again (never a loop), through the one lock of its machine. Never one recorded awake, never
+       one this server is acting on (an action, an opening, a copy reading it, a size applied, its memory reclaimed:
+       `outside`), never a shared machine (its others decide). Resolves with 'sleep', 'stop', or null. */
+    async putBack(name) {
+        const due = () => {
+            const c = this.#store.get(name);
+            if (!c || c.phase !== 'ready' || c.sharedMachine || (c.asleep !== true && c.stopped !== true)) return null;
+            if (this.#putBack.has(name) || this.#acts.has(name) || this.#borrowed.has(name) || this.#watching.has(name) || this.#resizing.has(name) || this.outside(name)) return null;
+            return c;
+        };
+        if (!due()) return null;
+        if ((await this.#vms.state(name).catch(() => undefined)) !== 'Running') return null;
+        /* Seen running in a shared answer: asked again, alone, before anything is done. */
+        if ((await this.#vms.state(name, { fresh: true }).catch(() => undefined)) !== 'Running') return null;
+        const c = due();
+        if (!c) return null;
+        this.#putBack.add(name);
+        const kind = c.asleep === true ? 'sleep' : 'stop';
+        const report = await this.#perform(name, this.#take(name, kind));
+        try { this.putBackSaid?.(name, kind, report); } catch { /* said, nothing more */ }
+        return report.ok ? kind : null;
+    }
+    /* Every conversation looked at, one at a time (main.mjs: at the start of the server, then now and then). */
+    async putBackAll() {
+        const done = [];
+        for (const c of this.#store.all()) { const kind = await this.putBack(c.name).catch(() => null); if (kind) done.push({ name: c.name, kind }); }
+        return done;
+    }
+
     /* Whether the machine of a conversation runs right now. */
     async running(name) { return (await this.#vms.state(name)) === 'Running'; }
 
@@ -2429,6 +2690,7 @@ export class Conversations {
                            first. From sleep, it is as it was. */
                         if (before !== 'Suspended') { this.#fresh.add(name); this.#mountAgain.add(name); }
                         this.#store.patch(name, { asleep: false, stopped: undefined });
+                        this.#putBack.delete(name);
                     }
                 }
             } else if (kind === 'sleep') {

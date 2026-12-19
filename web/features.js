@@ -47,7 +47,7 @@
     const SHORT = { boxes: 'Boxes', answerer: 'Away', mail: 'Mail', screen: 'Screen' };
 
     window.clavariumFeatures = (env) => {
-        const S = { data: null, step: 1, sel: null, keyOpen: null, moreOpen: false, bannerOpen: false, seeSent: false, busy: null, fx: null, places: new Map(), entered: new Set(), model: {} };
+        const S = { data: null, step: 1, sel: null, keyOpen: null, moreOpen: false, seeSent: false, busy: null, fx: null, places: new Map(), entered: new Set(), model: {} };
         const w = (key, en, vars) => env.word(key, en, vars);
         const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
         const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html !== undefined) e.innerHTML = html; return e; };
@@ -378,18 +378,19 @@
         function shareLine(host) {
             const on = S.data?.sharing?.on !== false;
             const line = el('div', 'ft-share');
-            const sw = btn('', 'ft-sw', async () => { const now = sw.getAttribute('aria-checked') !== 'true'; sw.setAttribute('aria-checked', String(now)); try { const r = await env.post(`${env.API}/features/sharing`, { on: now }); S.data.sharing = r; } catch { sw.setAttribute('aria-checked', String(!now)); } });
-            sw.setAttribute('role', 'switch'); sw.setAttribute('aria-checked', String(on)); sw.setAttribute('aria-labelledby', 'ft-share-lbl');
+            /* The kit's switch (the one of every page): refused, drawn back as it was. */
+            const sw = window.clavariumKit.Switch({ on, onChange: async (now) => { try { const r = await env.post(`${env.API}/features/sharing`, { on: now }); S.data.sharing = r; } catch { sw.set(!now); } } });
+            sw.setAttribute('aria-labelledby', 'ft-share-lbl');
             const lb = el('span', 'ft-lbl', esc(w('features-share-t', 'Help improve Clavarium by sharing anonymous usage information'))); lb.id = 'ft-share-lbl';
             const see = btn(esc(w('features-share-see', 'See what is sent')), 'as-link', () => { S.seeSent = !S.seeSent; render(); }); see.setAttribute('aria-expanded', String(S.seeSent)); see.setAttribute('aria-controls', 'ft-sent');
             line.append(sw, lb, see); host.append(line);
             /* Annotepage's own anonymous statistics (« ✨ Ask the AI » on a page, #453): on as it ships them, the owner's switch. */
             const ap = el('div', 'ft-share');
-            const asw = btn('', 'ft-sw', async () => { const now = asw.getAttribute('aria-checked') !== 'true'; asw.setAttribute('aria-checked', String(now)); try { await env.post(`${env.API}/annotepage/settings`, { statistics: now }); } catch { asw.setAttribute('aria-checked', String(!now)); } });
-            asw.setAttribute('role', 'switch'); asw.setAttribute('aria-checked', 'true'); asw.setAttribute('aria-labelledby', 'ft-ap-lbl');
+            const asw = window.clavariumKit.Switch({ on: true, onChange: async (now) => { try { await env.post(`${env.API}/annotepage/settings`, { statistics: now }); } catch { asw.set(!now); } } });
+            asw.setAttribute('aria-labelledby', 'ft-ap-lbl');
             const alb = el('span', 'ft-lbl', esc(w('features-annotepage-t', 'Send Annotepage\'s anonymous statistics (totals only, once a day)'))); alb.id = 'ft-ap-lbl';
             ap.append(asw, alb); host.append(ap);
-            void fetch(`${env.API}/annotepage/settings`).then((r) => (r.ok ? r.json() : null)).then((j) => { if (j) asw.setAttribute('aria-checked', String(j.statistics !== false)); else ap.remove(); }).catch(() => ap.remove());
+            void fetch(`${env.API}/annotepage/settings`).then((r) => (r.ok ? r.json() : null)).then((j) => { if (j) asw.set(j.statistics !== false); else ap.remove(); }).catch(() => ap.remove());
             if (S.seeSent) {
                 const c = S.data?.counts ?? {};
                 const pre = el('pre', 'ft-sent', esc(JSON.stringify({ day: new Date().toISOString().slice(0, 10), counts: { 'features.ready': c.ready ?? 0, 'features.total': c.total ?? 0 } }, null, 2)));
@@ -415,6 +416,10 @@
                 const acts = el('div', 'ft-acts');
                 acts.append(btn(esc(w('features-continue', 'Continue')), 'ft-go', () => { S.step = 2; render(); }), btn(esc(w('features-skip', 'Skip')), 'as-link', () => { void welcomeDone(); }));
                 pk.append(acts); const imp = el('div', 'ft-acts'); imp.append(importChoice()); pk.append(imp);
+                /* A server lost, this one installed again: its backup put back from here (shown where backups are made). */
+                const back = btn(`<span class="ft-ib">${ic('refresh')}</span><span><b>${esc(w('features-restore-t', 'Restore from a backup'))}</b><span class="ft-h">${esc(w('features-restore-h', 'This server as it was, from its recovery key'))}</span></span>`, 'ft-import', () => { void env.open('restore'); });
+                back.id = 'ft-restore'; back.hidden = true; imp.append(back);
+                void env.restorable?.().then((ok) => { back.hidden = !ok; }).catch(() => {});
                 shareLine(pk);
                 hs.append(legend()); const holder = el('div'); hs.append(holder); houseIn(holder, { enter, want: true, preview: true, key: 'w1' });
             } else {
@@ -424,35 +429,22 @@
                 m.append(acts);
             }
         }
-        function miniHouse() {
-            const cols = 6; let s = '<svg class="ft-mh" viewBox="0 0 118 64" aria-hidden="true"><path class="ft-mshell" d="M4 22 L59 2 L114 22 V62 H4 Z"/>';
-            const nx = nextCap(); const ids = ROOMS.filter((id) => byId(id));
-            ids.forEach((id, i) => { const c = byId(id); const x = 12 + (i % cols) * 16; const y = 28 + Math.floor(i / cols) * 16;
-                const cls = works(c) ? 'on' : nx?.id === id ? 'nx' : ''; s += `<rect class="ft-win ${cls}${S.fx?.lit === id ? ' just' : ''}" x="${x}" y="${y}" width="11" height="11" rx="2"/>`; });
-            return `${s}</svg>`;
-        }
+        /* HOME (19-12, first-glance audit item 5): one thin line, closed with its X -- on this device, until a new
+           step comes up (the steps seen when closed are kept here); the house and its rooms stay in Settings. */
+        const CLOSED = 'clavarium-next-step-closed';
+        const liveSteps = () => caps().filter((c) => c.suggestion).map((c) => c.suggestion.id);
+        const closedHere = () => { try { const seen = JSON.parse(localStorage.getItem(CLOSED) ?? 'null'); return Array.isArray(seen) && liveSteps().every((id) => seen.includes(id)); } catch { return false; } };
         function banner(m) {
-            const nx = nextCap(); const quick = steps().filter((c) => !c.blockedBy.length && (c.suggestion.effort === '2 clicks'));
-            const anyProblem = problems().length > 0;
+            const nx = nextCap();
             if (!S.data?.home?.show) return;
-            if (!nx && !anyProblem) return;
+            if (!nx && !problems().length) return;
             m.append(problemCallouts());
-            if (!nx) return;
+            if (!nx || closedHere()) return;
             const b = el('section', 'ft-banner'); b.setAttribute('aria-label', w('features-your-next', 'Your next step'));
-            const mini = el('div', 'ft-mini'); mini.append(sheep('', 52, 'var(--panel)')); mini.insertAdjacentHTML('beforeend', miniHouse());
-            const tx = el('div', 'ft-txt'); tx.append(el('b', '', `<span class="ft-star">✦</span> ${esc(labelOf(nx.suggestion))} · ${esc(effortOf(nx.suggestion.effort))}`));
-            const sub = el('span', '', esc(benefitOf(nx))); tx.append(sub);
-            const more = quick.filter((c) => c.id !== nx.id);
-            if (more.length) { sub.append(' · '); const l = btn(esc(w('features-and-more', 'and {n} more', { n: Math.min(3, more.length) })), 'as-link', () => { S.bannerOpen = !S.bannerOpen; render(); }); l.setAttribute('aria-expanded', String(S.bannerOpen)); sub.append(l); }
-            tx.append(el('div', 'ft-count', esc(litOf())));
-            const ba = el('div', 'ft-bact'); const go = btn(esc(S.busy === nx.id ? w('features-testing', 'Testing…') : buttonOf(nx.suggestion)), 'ft-go', (e) => { void act(nx, nx.suggestion, e.currentTarget); }); go.disabled = Boolean(S.busy);
-            ba.append(go, btn(ic('x'), 'icon-btn ft-x', () => { void send('dismiss', { id: 'home' }).then(() => toast(w('features-banner-hidden', 'Suggestions hidden until something new comes up.'))).catch(() => {}); }, w('features-not-for-me', 'Not for me')));
-            b.append(mini, tx, ba); m.append(b);
-            if (S.bannerOpen) {
-                const box = el('div', 'ft-more');
-                for (const c of more.slice(0, 3)) { const r = el('div', 'ft-more-row', `${ic(LOOK[c.id]?.[0] ?? 'sparkle')}<b>${esc(labelOf(c.suggestion))}</b><span class="chip">${esc(effortOf(c.suggestion.effort))}</span>`); const g = btn(esc(S.busy === c.id ? w('features-testing', 'Testing…') : buttonOf(c.suggestion)), '', (e) => { void act(c, c.suggestion, e.currentTarget); }); g.disabled = Boolean(S.busy); r.append(g); box.append(r); }
-                m.append(box);
-            }
+            b.append(el('span', 'ft-line', `<span class="ft-star" aria-hidden="true">✦</span> <b>${esc(labelOf(nx.suggestion))}</b><span class="ft-eff"> · ${esc(effortOf(nx.suggestion.effort))}</span>`));
+            const go = btn(esc(S.busy === nx.id ? w('features-testing', 'Testing…') : buttonOf(nx.suggestion)), 'ft-step', (e) => { void act(nx, nx.suggestion, e.currentTarget); }); go.disabled = Boolean(S.busy);
+            const x = btn(ic('x'), 'icon-btn ft-x', () => { try { localStorage.setItem(CLOSED, JSON.stringify(liveSteps())); } catch { /* not kept: shown again next time */ } render(); toast(w('features-banner-hidden', 'Suggestions hidden until something new comes up.')); }, w('features-close-step', 'Close'));
+            b.append(go, x); m.append(b);
         }
         function settings(m, enter) {
             m.append(problemCallouts(), goalChips());

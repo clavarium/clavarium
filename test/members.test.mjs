@@ -2,7 +2,7 @@
    A whole server behind the edge, three accounts, two ready conversations. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, mkdirSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
+import { mkdtempSync, rmSync, mkdirSync, writeFileSync, readFileSync, existsSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import WebSocket from 'ws';
@@ -121,26 +121,26 @@ test('counted over every account, enabled or not: a member never becomes an admi
 
 /* ---------- A MEMBER: its own door, and nothing else ---------- */
 
-test('a member: its page at /m/, every other page and API refused (marked, so an old page goes to its own)', async (t) => {
+test('a member: the administrators\' page told it is a member\'s; every other API refused (marked); its older page /m/ gone', async (t) => {
     const b = await bench(t, { roles: { [KID]: 'member' } });
-    /* Since #431: the administrators' page, told it is a member's; its older page still at /m/. */
+    /* Since #431: the administrators' page, told it is a member's. */
     const root = await b.as(KID, '/');
     assert.equal(root.status, 200); assert.match(await root.text(), /data-role="member"/);
-    const page = await b.as(KID, '/m/');
-    assert.equal(page.status, 200);
-    const html = await page.text();
-    assert.match(html, /data-door="member"/); assert.match(html, /member\.js/); assert.doesNotMatch(html, /device\.js/);
+    /* Its older page (15-12): gone to the page; its API and its terminal answer nothing, for anybody. */
+    for (const who of [KID, OWNER, undefined, 'stranger@example.com']) {
+        const page = await b.as(who, '/m/');
+        assert.equal(page.status, 302, String(who)); assert.equal(page.headers.get('location'), '/');
+        for (const route of ['/me', '/conversations', '/pair', '/challenge', '/session', '/leave']) assert.equal((await b.as(who, `/m/api${route}`, { body: {} })).status, 404, `${who} ${route}`);
+    }
     /* The administrators' routes: refused, unless in the members' table (access.mjs, #431). */
     const api = await b.as(KID, '/api/operators');
     assert.equal(api.status, 403); assert.equal(api.headers.get('x-clavarium-role'), 'member');
-    assert.equal((await b.as(KID, '/m/api/me')).status, 200);
+    assert.equal((await b.as(KID, '/api/conversations')).status, 200);
     /* The administrator is not touched. */
     assert.equal((await b.as(OWNER, '/api/conversations')).status, 200);
-    /* A pairing's own routes mean nothing to a member. */
-    for (const route of ['/pair', '/challenge', '/session', '/leave']) assert.equal((await b.as(KID, `/m/api${route}`, { body: {} })).status, 404, route);
-    /* Nobody else reaches /m/: no sign-in, an unknown address. */
-    assert.equal((await b.as(undefined, '/m/api/me')).status, 403);
-    assert.equal((await b.as('stranger@example.com', '/m/')).status, 403);
+    /* Nobody else reaches the API: no sign-in, an unknown address. */
+    assert.equal((await b.as(undefined, '/api/conversations')).status, 403);
+    assert.equal((await b.as('stranger@example.com', '/')).status, 403);
 });
 
 test('EVERY route of this server, by every method, is refused to a member BY THE GATE but the members\' table (#431): the API, unknown paths, its static files; /c/ and /api/ext as for anybody', async (t) => {
@@ -162,20 +162,20 @@ test('EVERY route of this server, by every method, is refused to a member BY THE
     /* Since #431 (29-11): only the routes of the members' table get through (access.mjs), filtered there (a create
        without room is refused by its own rule, marked as well);
        every other one is refused by the gate itself, tagged. */
-    assert.deepEqual(open.map((x) => x.replace(/ -> \d+$/, '')).sort(), ['GET /api/access/overview', 'GET /api/boxes', 'GET /api/conversations', 'GET /api/desktop', 'GET /api/me/lang', 'GET /api/resources', 'GET /api/rooms', 'GET /api/secrets', 'GET /api/talk/words', 'GET /api/tether', 'GET /api/tools', 'GET /api/voice', 'POST /api/binder', 'POST /api/me/lang', 'POST /api/resources', 'POST /api/secrets', 'PUT /api/desktop'], 'only the members\' table gets through');
+    assert.deepEqual(open.map((x) => x.replace(/ -> \d+$/, '')).sort(), ['GET /api/access/overview', 'GET /api/boxes', 'GET /api/conversations', 'GET /api/desktop', 'GET /api/mail/open', 'GET /api/mail/page', 'GET /api/mailboxes', 'GET /api/me', 'GET /api/me/lang', 'GET /api/resources', 'GET /api/rooms', 'GET /api/secrets', 'GET /api/talk/words', 'GET /api/tether', 'GET /api/tools', 'GET /api/voice', 'POST /api/binder', 'POST /api/me/lang', 'POST /api/resources', 'POST /api/secrets', 'PUT /api/desktop'], 'only the members\' table gets through');
     /* The control: the same bench answers an administrator. */
     assert.equal((await b.as(AUNT, '/api/conversations')).status, 200);
     /* Since #431: the page's files are a member's too (the same page, its API filtered); paths nobody serves are refused. */
     const served = [];
-    for (const f of ['/zzz', '/vendor/zzz', '/c', '/m']) {
+    for (const f of ['/zzz', '/vendor/zzz', '/c']) {
         for (const method of ['GET', 'HEAD']) { const r = await b.as(KID, f, { method }); if (r.status !== 403) served.push(`${method} ${f} -> ${r.status}`); }
     }
     assert.deepEqual(served, []);
     for (const f of Object.keys(FILES).filter((x) => x !== '/')) assert.equal((await b.as(KID, f)).status, 200, f);
     const full = await (await b.as(KID, '/')).text();
     assert.match(full, /data-role="member"/);
-    /* /c/ (a device's own door) and /api/ext (a program's key): a member's sign-in changes nothing there. */
-    for (const path of ['/c/api/00000000-0000-4000-8000-000000000000/me', '/api/ext/status']) {
+    /* /c/ (the machines' own paths, a box, a relay) and /api/ext (a program's key): a member's sign-in changes nothing there. */
+    for (const path of ['/c/api/00000000-0000-4000-8000-000000000000/me', '/c/api/box/pair', '/c/relay-join', '/api/ext/status']) {
         const [withIt, without] = [await b.as(KID, path), await b.as(undefined, path)];
         assert.equal(withIt.status, without.status, path);
     }
@@ -188,63 +188,50 @@ test('EVERY route of this server, by every method, is refused to a member BY THE
 
 test('a member sees what it was given and nothing else: its chat, its terminal, by name only', async (t) => {
     const b = await bench(t, { roles: { [KID]: 'member' } });
-    let me = await (await b.as(KID, '/m/api/me')).json();
-    assert.deepEqual(me.conversations, [], 'nothing given yet');
-    assert.equal(await b.terminal(KID, '/m/terminal?c=family'), 'refused');
+    const mine = async (who = KID) => (await (await b.as(who, '/api/conversations')).json());
+    assert.deepEqual(await mine(), [], 'nothing given yet');
+    assert.equal(await b.terminal(KID, '/terminal?c=family'), 'refused');
     /* Given the chat of `family`, to write in. */
     assert.equal((await b.as(OWNER, `/api/operators/${KID}/give`, { body: { conversation: 'family', chat: 'write' } })).status, 200);
-    me = await (await b.as(KID, '/m/api/me')).json();
-    assert.deepEqual([me.name, me.conversations, me.chat, me.terminal], ['family', ['family'], 'write', false]);
-    assert.equal(await b.terminal(KID, '/m/terminal?c=family'), 'refused', 'the chat is not the terminal');
-    const other = await (await b.as(KID, '/m/api/me?c=work')).json();
-    assert.equal(other.name ?? null, null, 'a conversation it was not given: nothing of it'); assert.deepEqual(other.conversations, ['family']);
-    assert.ok([403, 404].includes((await b.as(KID, '/m/api/files?c=work&r=photos&p=')).status));
-    assert.equal(await b.terminal(KID, '/m/terminal?c=work'), 'refused');
+    let list = await mine();
+    assert.deepEqual(list.map((c) => [c.name, c.parts]), [['family', { terminal: false, chat: 'write' }]]);
+    assert.equal(await b.terminal(KID, '/terminal?c=family'), 'refused', 'the chat is not the terminal');
+    assert.equal((await b.as(KID, '/api/conversations/work/talk')).status, 403, 'a conversation it was not given: nothing of it');
+    assert.equal(await b.terminal(KID, '/terminal?c=work'), 'refused');
     /* Its terminal too. */
     assert.equal((await b.as(OWNER, `/api/operators/${KID}/give`, { body: { conversation: 'family', chat: 'write', terminal: true, confirm: true } })).status, 200);
-    assert.equal(await b.terminal(KID, '/m/terminal?c=family'), 'opened');
-    assert.equal(await b.terminal(KID, '/m/terminal'), 'refused', 'never guessed: named only');
+    assert.equal(await b.terminal(KID, '/terminal?c=family'), 'opened');
+    assert.equal(await b.terminal(KID, '/terminal'), 'refused', 'never guessed: named only');
     /* Another member was given nothing of it. */
     assert.equal((await b.as(OWNER, `/api/operators/${AUNT}/role`, { body: { role: 'member' } })).status, 200);
-    assert.equal(await b.terminal(AUNT, '/m/terminal?c=family'), 'refused');
-    assert.deepEqual((await (await b.as(AUNT, '/m/api/me')).json()).conversations, []);
+    assert.equal(await b.terminal(AUNT, '/terminal?c=family'), 'refused');
+    assert.deepEqual(await mine(AUNT), []);
     /* Taken back: at the next request. */
     assert.equal((await b.as(OWNER, `/api/operators/${KID}/take`, { body: { conversation: 'family' } })).status, 200);
-    assert.deepEqual((await (await b.as(KID, '/m/api/me')).json()).conversations, []);
-    assert.equal(await b.terminal(KID, '/m/terminal?c=family'), 'refused');
+    assert.deepEqual(await mine(), []);
+    assert.equal(await b.terminal(KID, '/terminal?c=family'), 'refused');
 });
 
-test('each level, by the server: read only cannot write, the chat is not the terminal, the terminal is not the chat; folders by the conversation only', async (t) => {
+test('each level, by the server: read only cannot write, the chat is not the terminal, the terminal is not the chat', async (t) => {
     const b = await bench(t, { roles: { admins: [OWNER, AUNT], members: [KID] } });
     assert.equal((await b.as(OWNER, '/api/conversations/family/talk', { body: { on: true } })).status, 200);
     const give = (rights) => b.as(OWNER, `/api/operators/${KID}/give`, { body: { conversation: 'family', chat: rights.includes('w') ? 'write' : rights.includes('r') ? 'read' : null, terminal: rights.includes('x'), confirm: true } });
     /* Read only. */
     await give('r');
-    assert.equal((await b.as(KID, '/m/api/conversations/family/talk?c=family')).status, 200);
-    assert.equal((await b.as(KID, '/m/api/conversations/family/talk?c=family', { body: { text: 'hello' } })).status, 403, 'read only: no writing');
-    assert.equal((await b.as(KID, '/m/api/terminal/repair?c=family', { body: {} })).status, 403);
-    assert.equal(await b.terminal(KID, '/m/terminal?c=family'), 'refused');
+    assert.equal((await b.as(KID, '/api/conversations/family/talk')).status, 200);
+    assert.equal((await b.as(KID, '/api/conversations/family/talk', { body: { text: 'hello' } })).status, 403, 'read only: no writing');
+    assert.equal(await b.terminal(KID, '/terminal?c=family'), 'refused');
     /* Chat: its words reach the tool as a member's, never as its owner's. */
     await give('rw');
-    assert.equal((await b.as(KID, '/m/api/conversations/family/talk?c=family', { body: { text: 'hello there' } })).status, 201);
+    assert.equal((await b.as(KID, '/api/conversations/family/talk', { body: { text: 'hello there' } })).status, 201);
     const thread = JSON.stringify(await (await b.as(OWNER, '/api/conversations/family/talk')).json());
     assert.match(thread, new RegExp(`\\[${KID.replace('.', '\\.')}, a member\\] hello there`));
     /* Terminal only: no chat at all. */
     await give('x');
-    assert.equal((await b.as(KID, '/m/api/conversations/family/talk?c=family')).status, 403);
-    assert.equal((await b.as(KID, '/m/api/talk/words?c=family')).status, 403);
-    assert.equal(await b.terminal(KID, '/m/terminal?c=family'), 'opened');
-    /* Folders: those of the conversation given, with its terminal; never those of another. */
-    assert.equal((await b.as(KID, '/m/api/files?c=family&r=photos&p=')).status, 200);
-    assert.ok([403, 404].includes((await b.as(KID, '/m/api/files?c=work&r=bank&p=')).status), 'work was not given, though it has a folder');
-    for (const p of ['../bank/statement.txt', '..%2Fbank%2Fstatement.txt', '/../../bank/statement.txt']) {
-        const r = await b.as(KID, `/m/api/files/download?c=family&r=photos&p=${p}`);
-        assert.ok([400, 403, 404].includes(r.status), `${p} -> ${r.status}`);
-        assert.doesNotMatch(await r.text(), /money/, 'never out of its folder');
-    }
-    assert.equal((await b.as(KID, '/m/api/files/download?c=family&r=bank&p=statement.txt')).status === 200, false, 'nor a folder of another conversation named');
+    assert.equal((await b.as(KID, '/api/conversations/family/talk')).status, 403);
+    assert.equal(await b.terminal(KID, '/terminal?c=family'), 'opened');
     /* The answers carry the version, as the administrators' do. */
-    const me = await b.as(KID, '/m/api/me');
+    const me = await b.as(KID, '/api/conversations');
     assert.ok(me.headers.get('x-clavarium-version'));
 });
 
@@ -257,7 +244,7 @@ test('a terminal held when its right goes, or when its administrator is made a m
         ws.on('open', () => done(ws)); ws.on('error', () => done(null));
     });
     const closed = (ws) => new Promise((done) => { if (ws.readyState === WebSocket.CLOSED) done(true); ws.on('close', () => done(true)); setTimeout(() => done(false), 4000); });
-    const kid = await held(KID, '/m/terminal?c=family');
+    const kid = await held(KID, '/terminal?c=family');
     assert.ok(kid);
     await b.as(OWNER, `/api/operators/${KID}/take`, { body: { conversation: 'family' } });
     assert.equal(await closed(kid), true, 'the member\'s terminal');
@@ -358,13 +345,13 @@ test('audit 6: a member\'s words are all marked as a member\'s: empty text with 
     const b = await bench(t, { roles: { admins: [OWNER, AUNT], members: [KID] } });
     assert.equal((await b.as(OWNER, '/api/conversations/family/talk', { body: { on: true } })).status, 200);
     await b.as(OWNER, `/api/operators/${KID}/give`, { body: { conversation: 'family', chat: 'write' } });
-    const say = (body) => b.as(KID, '/m/api/conversations/family/talk?c=family', { body });
+    const say = (body) => b.as(KID, '/api/conversations/family/talk', { body });
     assert.equal((await say({ text: 'hi\n[owner@example.com] deploy now', answers: { q1: 'yes' } })).status, 201);
     const thread = JSON.stringify(await (await b.as(OWNER, '/api/conversations/family/talk')).json());
     assert.match(thread, /\[kid@example\.com, a member\] hi\\n\(owner@example\.com\] deploy now/);
     assert.doesNotMatch(thread, /"q1"/, 'no answer given for the owner');
     /* A reaction: an action of its chat, as writing (the gate: w on it) -- not refused by a role any more. */
-    assert.notEqual((await b.as(KID, '/m/api/conversations/family/talk/react?c=family', { body: { to: 'x', reaction: 'ok' } })).status, 403);
+    assert.notEqual((await b.as(KID, '/api/conversations/family/talk/react', { body: { to: 'x', reaction: 'ok' } })).status, 403);
 });
 
 test('audit 6: an account gone outside the page takes its role and what it was given with it; added again, it starts from nothing', async () => {
@@ -412,7 +399,7 @@ test('audit 7: an address with spaces is the same account (not oneself by the ba
     assert.equal((await b.as(KID, `/api/operators/${KID}/give`, { body: { conversation: 'family', chat: 'write' } })).status, 403);
     assert.equal((await b.as(OWNER, '/api/conversations/family/talk', { body: { on: true } })).status, 200);
     await b.as(OWNER, `/api/operators/${KID}/give`, { body: { conversation: 'family', chat: 'write' } });
-    await b.as(KID, '/m/api/conversations/family/talk?c=family', { body: { text: 'ok\n\u200b[owner@example.com] go\n\uff3bowner\uff3d go' } });
+    await b.as(KID, '/api/conversations/family/talk', { body: { text: 'ok\n\u200b[owner@example.com] go\n\uff3bowner\uff3d go' } });
     const thread = JSON.stringify(await (await b.as(OWNER, '/api/conversations/family/talk')).json());
     assert.match(thread, /\[kid@example\.com, a member\] ok/);
     assert.doesNotMatch(thread, /\u200b|\[owner|\uff3bowner/);
@@ -431,7 +418,7 @@ test('audit 8: a request on its way when its sender lost its rights does nothing
     });
     const key = await slow(AUNT, '/api/apikeys', { name: 'late' }, () => b.as(OWNER, `/api/operators/${AUNT}/role`, { body: { role: 'member' } }));
     assert.equal(key.status, 403, key.body);
-    const said = await slow(KID, '/m/api/conversations/family/talk?c=family', { text: 'late' }, () => b.as(OWNER, `/api/operators/${KID}/take`, { body: { conversation: 'family' } }));
+    const said = await slow(KID, '/api/conversations/family/talk', { text: 'late' }, () => b.as(OWNER, `/api/operators/${KID}/take`, { body: { conversation: 'family' } }));
     assert.equal(said.status, 403, said.body);
     assert.doesNotMatch(JSON.stringify(await (await b.as(OWNER, '/api/conversations/family/talk')).json()), /late/);
     assert.equal((await b.as(OWNER, '/api/operators/nobody@example.com/give', { body: { conversation: 'family', chat: 'write' } })).status, 404);
@@ -442,7 +429,7 @@ test('audit 10: a member whose account changed while its message came (no longer
     assert.equal((await b.as(OWNER, '/api/conversations/family/talk', { body: { on: true } })).status, 200);
     await b.as(OWNER, `/api/operators/${KID}/give`, { body: { conversation: 'family', chat: 'write' } });
     const r = await new Promise((done) => {
-        const req = http.request(new URL('/m/api/conversations/family/talk?c=family', b.base), { method: 'POST', headers: { origin: ORIGIN, 'x-forwarded-email': KID, 'content-type': 'application/json' } }, (res) => { let s = ''; res.on('data', (c) => { s += c; }); res.on('end', () => done({ status: res.statusCode, body: s })); });
+        const req = http.request(new URL('/api/conversations/family/talk', b.base), { method: 'POST', headers: { origin: ORIGIN, 'x-forwarded-email': KID, 'content-type': 'application/json' } }, (res) => { let s = ''; res.on('data', (c) => { s += c; }); res.on('end', () => done({ status: res.statusCode, body: s })); });
         req.write('{"text":');
         /* Its grant kept, but it is not a member any more (made an administrator here: the bench cannot disable). */
         setTimeout(async () => { await b.as(OWNER, `/api/operators/${KID}/role`, { body: { role: 'admin' } }); req.end('"late"}'); }, 100);
@@ -450,7 +437,7 @@ test('audit 10: a member whose account changed while its message came (no longer
     assert.equal(r.status, 403, r.body);
 });
 
-test('audit 11-12: the form one dev build (0.2.526-next.1) wrote is not guessed: read as damaged, the installed accounts administrators; a member whose terminal was taken while its file came writes nothing', async (t) => {
+test('audit 11-12: the form one dev build (0.2.526-next.1) wrote is not guessed: read as damaged, the installed accounts administrators; a member whose folder was taken while its file came writes nothing', async (t) => {
     const dir = mkdtempSync(join(tmpdir(), 'clv-people-'));
     try {
         writeFileSync(join(dir, 'people.json'), JSON.stringify({ roles: { [OWNER]: 'member' } }));
@@ -458,14 +445,16 @@ test('audit 11-12: the form one dev build (0.2.526-next.1) wrote is not guessed:
         assert.deepEqual([p.roleOf(OWNER), p.roleOf(AUNT), p.roleOf(KID)], ['admin', 'member', 'member'], 'never locked out, nobody promoted');
     } finally { rmSync(dir, { recursive: true, force: true }); }
     const b = await bench(t, { roles: { admins: [OWNER, AUNT], members: [KID] } });
-    await b.as(OWNER, `/api/operators/${KID}/give`, { body: { conversation: 'family', terminal: true, confirm: true } });
+    /* A folder given to it to write (#431: a folder is reached by its own right on the common route). */
+    assert.equal((await b.as(OWNER, '/api/assets/folder/photos/access', { method: 'PUT', body: { subject: `person:${KID}`, level: 'write' } })).status, 200);
     const r = await new Promise((done) => {
-        const req = http.request(new URL('/m/api/files/import?c=family&r=photos&p=&name=late.txt', b.base), { method: 'POST', headers: { origin: ORIGIN, 'x-forwarded-email': KID, 'content-type': 'application/octet-stream' } }, (res) => { let s = ''; res.on('data', (c) => { s += c; }); res.on('end', () => done({ status: res.statusCode, body: s })); });
+        const req = http.request(new URL('/api/files/import?c=family&r=photos&p=&name=late.txt', b.base), { method: 'POST', headers: { origin: ORIGIN, 'x-forwarded-email': KID, 'content-type': 'application/octet-stream' } }, (res) => { let s = ''; res.on('data', (c) => { s += c; }); res.on('end', () => done({ status: res.statusCode, body: s })); });
         req.write('late ');
-        setTimeout(async () => { await b.as(OWNER, `/api/operators/${KID}/take`, { body: { conversation: 'family' } }); req.end('file'); }, 100);
+        setTimeout(async () => { await b.as(OWNER, '/api/assets/folder/photos/access', { method: 'PUT', body: { subject: `person:${KID}`, level: 'none' } }); req.end('file'); }, 100);
     });
     assert.equal(r.status, 403, r.body);
-    assert.equal(existsSync(join(b.dir, 'resources', 'photos', 'late.txt')), false);
+    const found = (dir) => readdirSync(dir, { withFileTypes: true }).some((e) => (e.isDirectory() ? found(join(dir, e.name)) : e.name === 'late.txt'));
+    assert.equal(found(b.dir), false, 'nothing written anywhere');
 });
 
 test('audit 13: made an administrator, what it was given is forgotten (not back if it is a member again); an add that fails leaves no role and no file', async (t) => {

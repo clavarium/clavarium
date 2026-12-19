@@ -6,8 +6,9 @@ of its own (GitHub topic `clavarium-device`). Clavarium knows only the protocol 
 anyone can build another device that speaks it.
 
 Pairing codes are made in Access › Devices › Voice boxes, or by the page when an assistant
-flashes a device through Tether (`device-flash` with `pair`). What a box hears is said in its
-conversation as the person's message, the room named; what the assistant then says is read
+flashes a device through Tether (`device-flash` with `pair`): a person gives that conversation
+the USB device first, in Assets (no conversation has it by default). What a box hears is said in
+its conversation as the person's message, the room named; what the assistant then says is read
 aloud on this server (an open French voice, nothing sent elsewhere) and played by the box.
 
 The endpoints are under `/c/`: the edge lets a device through without signing in, and the code,

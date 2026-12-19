@@ -138,7 +138,7 @@ test('fail closed: unknown type, missing thing, a malformed person or letter, an
     assert.equal(h.own.assetOf('folder', 'photos'), 'folder:photos');
 });
 
-test('"m" is never given to a person, a group, a conversation or a device; it stays an API key\'s', () => {
+test('"m" is never given to a person, a group or a conversation (nor to a former device: no subject any more); it stays an API key\'s', () => {
     const g = new Grants(new MemoryStore());
     for (const s of [`person:${KID}`, 'group:family', 'conversation:den', 'pairing:11111111-2222-4333-8444-555555555555']) assert.throws(() => g.give(s, 'conversation:den', 'rwm'), /./, s);
     assert.equal(g.give('apikey:11111111-2222-4333-8444-555555555555', 'conversation:den', 'm'), 'rwm');
@@ -236,10 +236,15 @@ test('on the shape of the real data: for every person, every asset and every let
     const before = {};
     for (const who of ACCOUNTS) for (const a of assets) for (const l of 'rwx') before[`${who} ${a} ${l}`] = oldMay(h, who, a, l);
     h.own.importOnce();
+    /* (16-12) Besides: a folder is reached through a conversation it is attached to -- read or write as given there,
+       kept to the person's own letter on that conversation (after the import). Nothing else changes. */
+    const folders = new Map(h.resources.list().map((r) => [r.name, r.attachments ?? {}]));
+    const through = (who, a, l) => a.startsWith('folder:') && 'rw'.includes(l) && Object.entries(folders.get(a.slice(7)) ?? {})
+        .some(([c, level]) => (level === 'write' || l === 'r') && h.own.may(who, `conversation:${c}`, l));
     for (const who of ACCOUNTS) for (const a of assets) for (const l of 'rwx') {
         const type = a.split(':')[0];
         if (!TYPES[type].includes(l)) continue;
-        assert.equal(h.own.may(who, a, l), before[`${who} ${a} ${l}`], `${who} ${a} ${l}`);
+        assert.equal(h.own.may(who, a, l), before[`${who} ${a} ${l}`] || through(who, a, l), `${who} ${a} ${l}`);
     }
     /* The administrator: all of it. */
     for (const a of assets) for (const l of TYPES[a.split(':')[0]]) assert.equal(h.own.may(ADMIN, a, l), true);

@@ -88,7 +88,7 @@ test('dictation: what is said is typed at the cursor, phrase by phrase; with "au
     /* "Send when I stop": a choice of the device, beside the view; spoken, then sent, in one gesture. */
     await me.page.locator('#simple-thread .parley-prefs-open').click();
     await me.page.locator('#simple-thread .parley-auto').click();
-    assert.equal(await me.page.locator('#simple-thread .parley-auto').getAttribute('aria-pressed'), 'true');
+    assert.equal(await me.page.locator('#simple-thread .parley-auto').getAttribute('aria-checked'), 'true');
     /* Send ends the dictation by default (Parley's « stop on send »): it is started again, then speaks and sends itself. */
     if ((await mic.getAttribute('aria-pressed')) !== 'true') await mic.click();
     await me.until('sent by itself', async () => (await said()) >= 2, 30_000);
@@ -101,7 +101,7 @@ test('dictation: what is said is typed at the cursor, phrase by phrase; with "au
 test('folders, from the owner: a read attachment mounts the read-only view, and Files lists, imports and downloads', { skip: SKIP }, async (t) => {
     const b = await bench(t);
     const me = await b.person();
-    await me.create('with-folders');
+    await me.create('with-folders', 'Shell', { chat: false }); // its chat off: no docket wake typed into what it types (#647)
     await me.newFolder('reports');
     const setAccess = (folder, access) => me.access(folder, access);
     await setAccess('reports', 'Write');
@@ -171,7 +171,7 @@ test('one Give… in a conversation\'s tab: what it has not yet, its right, then
     assert.equal(await give.locator('.kit-aspick-row[data-name="seeds"]').count(), 0, 'no longer offered');
     /* Or a new one, of every kind, below the list. */
     const box = give.locator('.kit-newasset');
-    assert.equal(await box.locator('.as-kinds button').count(), 12, 'every kind, a voice box, a device, an MCP server, a machine, a browser too');
+    assert.equal(await box.locator('.as-kinds button').count(), 11, 'every kind, a voice box, an MCP server, a machine, a browser too');
     assert.equal(await box.locator('[aria-current="step"]').innerText().then((x) => x.replace(/\s+/g, ' ').trim()), '1 Kind');
     /* A folder, to read: made, then given by itself. */
     await box.locator('.as-kinds button[data-kind="folder"]').click();
@@ -209,7 +209,7 @@ test('one Give… in a conversation\'s tab: what it has not yet, its right, then
 test('a git repository is added from the page, attached like a folder, and is a repository for the tool', { skip: SKIP }, async (t) => {
     const b = await bench(t);
     const me = await b.person();
-    await me.create('coder');
+    await me.create('coder', 'Shell', { chat: false }); // its chat off: no docket wake typed into what it types (#647)
     await me.addAsset('git');
     await me.page.fill('#git-name', 'site');
     await me.page.locator('#git-new button[type=submit]').click();
@@ -232,17 +232,6 @@ test('a git repository is added from the page, attached like a folder, and is a 
     await me.until('the file is listed', async () => (await me.page.locator('#files-rows').innerText()).includes('README.md'));
     assert.equal((await me.page.locator('#files-rows').innerText()).includes('.git'), false);
     await me.page.locator('#view-terminal').click();
-    /* And it can be given in a share, to read or to write, as any other thing. */
-    await me.page.locator('#folders').click();
-    await me.chapter('sharing');
-    await me.until('its sheet is shown', async () => me.page.locator('#share').isVisible());
-    await me.page.locator('#share').click();
-    const offered = me.page.locator('#share-add .folder', { hasText: 'site' });
-    await me.until('the repository is offered', async () => (await offered.count()) === 1);
-    assert.match(await offered.innerText(), /site\s+repository, attached here/);
-    await offered.locator('button').click();
-    assert.deepEqual(await me.page.locator('#share-basket .folder', { hasText: 'site' }).locator('.kit-rights-pick button').allInnerTexts(), ['Read', 'Write']);
-    await me.page.locator('#sharing-close').click();
     /* An address that is not one is refused before git is run; ssh asks for a key. */
     assert.match((await me.api('/api/resources', { name: 'bad', type: 'git', from: 'file:///etc' })).body.error, /repository address is https/);
     assert.match((await me.api('/api/resources', { name: 'bad', type: 'git', from: 'ssh://git@example.com/x.git' })).body.error, /needs a key/);
@@ -252,7 +241,10 @@ test('what a tool committed is shown to the owner, then sent -- by the server, w
     const { execFileSync } = await import('node:child_process');
     const b = await bench(t);
     const me = await b.person();
-    await me.create('pusher');
+    /* Its terminal only: with its chat on, the folder attached below changes its guide and the server types the
+       wake of its docket (« You have something to handle ») into the terminal -- in the middle of the line typed
+       here, at times (1 run in 10, 19-12). */
+    await me.create('pusher', 'Shell', { chat: false });
     /* A remote, as a hosting service would be (the bench allows a directory for it). */
     const remote = `${b.dir}/remote.git`;
     execFileSync('git', ['init', '--quiet', '--bare', '--initial-branch=main', remote]);
@@ -292,8 +284,9 @@ test('what a tool committed is shown to the owner, then sent -- by the server, w
     await me.leaveAssets();
     /* The page closed: its Assets tab is there again, as it was left; the terminal is one tab away. */
     await me.page.locator('#view-terminal').click();
-    /* a marked count, given time: a whole /work looked through can be slow on a loaded host (1 run in 2) */
-    await me.type('echo "count=$(grep -r "a-token-the-tool-never-sees" ../resources/site /work 2>/dev/null | wc -l)"');
+    /* a marked count, given time: a whole /work looked through can be slow on a loaded host (1 run in 2). The
+       machine's own /work: in the fake machine, under its root (FAKE_VM_ROOT) -- never this computer's /work. */
+    await me.type('echo "count=$(grep -r "a-token-the-tool-never-sees" ../resources/site "${FAKE_VM_ROOT:-}/work" 2>/dev/null | wc -l)"');
     await me.sees('count=0', 60_000);
     assert.deepEqual(me.errors, []);
 });

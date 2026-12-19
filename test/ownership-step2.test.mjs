@@ -52,11 +52,13 @@ test('step 2: only repositories and mailboxes are declared; may() for admin, own
         const letters = h.own.type(type).letters;
         assert.equal(h.own.ownerOf(asset), null);
         for (const l of 'rwx') assert.equal(h.own.may(ADMIN, asset, l), letters.includes(l), `${type} admin ${l}`);
-        for (const l of 'rwx') assert.equal(h.own.may(KID, asset, l), false, `${type}: nothing given, nothing`);
+        for (const l of 'rwx') assert.equal(h.own.may(AUNT, asset, l), false, `${type}: nothing given, nothing`);
+        /* (16-12) The kid has it through its own conversation it is attached to: as far as given there. */
+        assert.equal(h.own.rightsOf(KID, asset), type === 'git' ? 'rw' : 'r', `${type}: through its conversation`);
         await h.own.setOwner(asset, UNCLE, { actor: ADMIN });
         assert.equal(h.own.rightsOf(UNCLE, asset), letters);
         await h.own.setGroup(asset, 'family', 'read', { actor: ADMIN });
-        assert.equal(h.own.rightsOf(KID, asset), 'r');
+        assert.equal(h.own.rightsOf(AUNT, asset), 'r');
         assert.equal(h.own.rightsOf(STRANGER, asset), '');
     }
 });

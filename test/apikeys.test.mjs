@@ -4,8 +4,7 @@ import { mkdtempSync, rmSync, readFileSync, writeFileSync, existsSync } from 'no
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ApiKeys, statusOf, handleExternal, threadOf, KEY_PREFIX, RATE_PER_MIN, DEFAULT_DAYS, READ_MAX } from '../server/apikeys.mjs';
-import { Grants, MemoryStore, apiKeySubject, pairingSubject } from '../server/grants.mjs';
-import { Devices } from '../server/devices.mjs';
+import { Grants, MemoryStore, apiKeySubject } from '../server/grants.mjs';
 import { Store } from '../server/store.mjs';
 import { startHome } from '../server/main.mjs';
 import { withExtRoute, ensureProxySettings, EXT_ROUTE } from '../deploy/updater.mjs';
@@ -109,21 +108,19 @@ test('a key is limited to its calls a minute: then 429, and again after the minu
     assert.equal(codes.filter((c) => c === 401).length, 60); assert.equal(codes.at(-1), 429);
 });
 
-test('rights: a key is given the status and conversations\' chats; a device never the status; a key never a secret, a folder or a terminal', () => {
+test('rights: a key is given the status and conversations\' chats; a former device\'s pairing nothing; a key never a secret, a folder or a terminal', () => {
     const grants = new Grants(new MemoryStore());
     const key = apiKeySubject('11111111-2222-4333-8444-555555555555');
-    const device = pairingSubject('11111111-2222-4333-8444-666666666666');
+    const device = 'pairing:11111111-2222-4333-8444-666666666666';
     assert.equal(grants.give(key, 'server:status', 'r'), 'r');
     assert.equal(grants.give(key, 'conversation:alpha', 'r'), 'r');
     assert.equal(grants.give(key, 'conversation:alpha', 'w'), 'rw');
     for (const rights of ['x', 'rwx']) assert.throws(() => grants.give(key, 'conversation:alpha', rights), /never uses its terminal/, rights);
     for (const asset of ['secret:MODEL_KEY', 'folder:reports', 'git:code', 'mailbox:home']) assert.throws(() => grants.give(key, asset, 'r'), /API key|secret|conversation/, asset);
-    assert.throws(() => grants.give(device, 'server:status', 'r'), /API key/);
+    assert.throws(() => grants.give(device, 'server:status', 'r'), /Not somebody a right can be given to/);
     assert.throws(() => grants.give('conversation:alpha', 'server:status', 'r'), /API key/);
     assert.throws(() => grants.give(key, 'server:status', 'w'), /rights/);
     assert.throws(() => grants.give(key, 'server:anything', 'r'), /Not an asset/);
-    const devices = new Devices(new MemoryStore(), undefined, grants);
-    assert.throws(() => devices.share([{ asset: 'server:status', rights: 'r' }]), /API key, not to a device/);
 });
 
 test('the status says the state and never what a conversation says: no message, no secret, no file', async () => {
@@ -135,12 +132,14 @@ test('the status says the state and never what a conversation says: no message, 
         { name: 'delta', title: 'Delta', tool: 'shell', toolLabel: 'Shell', phase: 'ready' },
     ] };
     const talk = { brief: (name) => ({ alpha: { waiting: 1, state: 'waiting', needs: true, lastText: said, lastFrom: 'agent' }, gamma: { state: 'working', needs: false, lastText: said } }[name] ?? null) };
-    const capacity = { brief: async () => ({ known: true, high: false, memory: { usedPercent: 40, freeMb: 9000, high: false, aboveMb: 1 }, disk: { usedPercent: 60, freeMb: 90_000, high: false } }), room: async () => ({ cpu: { cores: 8 } }) };
+    const capacity = { brief: async () => ({ known: true, high: false, memory: { usedPercent: 40, freeMb: 9000, high: false, aboveMb: 1 }, disk: { usedPercent: 60, freeMb: 90_000, high: false } }), room: async () => ({ cpu: { cores: 8 }, swap: { totalMb: 4096, freeMb: 1024 }, psi: { someAvg10: 2 }, machineSwap: { 'clv-alpha': 3 } }) };
     const history = { series: () => ({ cpu: [10, null, 23, null] }) };
     const s = await statusOf({ conversations, talk, health: { of: () => null }, answerer: { of: () => null }, capacity, history, platform: { version: '0.2.335' }, components: { parley: '0.17.71' } });
     assert.deepEqual(s.conversations.map((c) => [c.id, c.name, c.state]), [['alpha', 'Alpha jobs', 'needs-you'], ['beta', 'beta', 'asleep'], ['gamma', 'Gamma', 'working'], ['delta', 'Delta', 'awake']]);
     assert.deepEqual(Object.keys(s.conversations[0]).sort(), ['id', 'name', 'phase', 'state', 'tool']);
     assert.equal(s.server.memory.usedPercent, 40); assert.equal(s.server.cpu.usedPercent, 23); assert.equal(s.server.cpu.cores, 8);
+    assert.deepEqual(s.server.swap, { totalMb: 4096, freeMb: 1024 }, '17-12: whether it swaps; its pressure and the machines\' are Diagnostics\'');
+    assert.equal(JSON.stringify(s).includes('machineSwap') || JSON.stringify(s).includes('someAvg10'), false);
     assert.equal(s.versions.clavarium, '0.2.335'); assert.equal(s.versions.parley, '0.17.71');
     assert.deepEqual(s.counts, { awake: 1, working: 1, 'needs-you': 1, asleep: 1 });
     const text = JSON.stringify(s);
@@ -208,7 +207,7 @@ test('a real server: administrators manage keys, a program reads the status with
     assert.deepEqual(tools.result.tools.map((x) => x.name), ['clavarium_status', 'clavarium_conversations', 'clavarium_read', 'clavarium_say', 'clavarium_conversation_wake', 'clavarium_conversation_sleep', 'clavarium_conversation_stop',
         'clavarium_reminders', 'clavarium_remind', 'clavarium_reminder_cancel',
         'clavarium_rooms', 'clavarium_room_read', 'clavarium_room_say', 'clavarium_room_change', 'clavarium_room_remove', 'clavarium_boxes', 'clavarium_box_say',
-        'clavarium_binders', 'clavarium_binder_records', 'clavarium_binder_record', 'clavarium_binder_add', 'clavarium_binder_edit', 'clavarium_binder_move', 'clavarium_binder_note', 'clavarium_binder_archive']);
+        'clavarium_binders', 'clavarium_binder_records', 'clavarium_binder_record', 'clavarium_binder_add', 'clavarium_binder_edit', 'clavarium_binder_move', 'clavarium_binder_note', 'clavarium_binder_attach', 'clavarium_binder_archive']);
     /* (clavarium_jobs, clavarium_job_log and clavarium_room_create need a scope this key was not given: not listed.) */
     assert.equal(tools.result.tools[0].annotations.readOnlyHint, true);
     const called = await (await mcp({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'clavarium_status', arguments: {} } })).json();
@@ -306,7 +305,7 @@ test('a conversation is given one by one, to read or to talk; never "all"; one t
     assert.deepEqual(k2.setConversation(key.id, 'beta', null).conversations, [{ name: 'alpha', level: 'talk' }]);
     assert.equal(statusOfError(() => k2.setConversation(key.id, 'gamma', 'read')), 404);
     assert.equal(statusOfError(() => k2.setConversation('11111111-2222-4333-8444-555555555555', 'alpha', 'read')), 404);
-    /* A conversation archived takes its lines with it (devices.forget -> grants.forgetAsset). */
+    /* A conversation archived takes its lines with it (grants.forgetAsset). */
     grants.forgetAsset('conversation:alpha');
     assert.deepEqual(k2.get(key.id).conversations, []);
     assert.ok(keys);

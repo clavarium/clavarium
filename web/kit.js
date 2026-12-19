@@ -4,9 +4,9 @@
  *   StatusDot      the point of a state: problem · wait · work · busy · ok · sleep (the list's six)
  *   Avatar         an initial on a colour drawn from the name (always the same for the same name)
  *   Chips          small pills: what waits, its room, its boxes, a mark
- *   Switch         yes / no (role=switch, aria-checked)
+ *   Switch         yes / no (role=switch, aria-checked): Parley's kit, given as it is (ui/parley-kit.js)
  *   Segmented      one of a few (pressed buttons, aria-pressed)
- *   InlineConfirm  confirm in place of the button: Keep, then the action
+ *   InlineConfirm  confirm in place (Parley's): the question, Cancel, then the action
  *   MemberStack    who is in a room: up to 3 small stacked avatars, "+n" (its bar's right); roomPatch, one
  *                  change of a room's settings as it is saved at once
  *   ConvCard       ONE CONVERSATION, three sizes: `row` (the list, Recent), `card` (the home deck),
@@ -15,8 +15,8 @@
  *   StepFlow       the steps of a gesture, the one at hand marked, "2 / 3"
  *   SecretPicker   a key to choose, or "+ New key…" made in place
  *   NewAsset       ONE BOX to make an asset (05-11, step 3): kinds, the kind's form, one ending;
- *                  opened with a context (a conversation it will be attached to). A voice box and
- *                  a device are two of its kinds too (step 4).
+ *                  opened with a context (a conversation it will be attached to). A voice box is
+ *                  one of its kinds too (step 4).
  *   TopBar         THE BAR atop every page of the right-hand pane, two variants: `main` (a conversation, a room:
  *                  its views on the right) and `sub` (a page of its own or inside one: a way back on the right)
  *   Bone, loading  WHILE IT LOADS (14-11): bars in place of what is read, the area at its final size; then it fades in
@@ -28,7 +28,7 @@
  *                  it (Holders) or, seen from one holder, its right (RightsBadge).
  *   AssetList      THE ONE LIST of assets (06-11, assets step 2): the Assets menu and a conversation's tab, only its
  *                  scope changes; by type or by group; an empty type not shown; assetListModel places the rows.
- *   AccessList     WHO HAS IT (06-11, assets step 3): a row per conversation or device, its RightsPicker; seen from one
+ *   AccessList     WHO HAS IT (06-11, assets step 3): a row per conversation, its RightsPicker; seen from one
  *                  conversation, its row first, then "Also with"; accessModel places the rows.
  *   AssetPanel     ONE ASSET OPENED, the same in the Assets menu and a conversation's tab: head, parts, foot (AssetDelete).
  *                  A group of assets opens in it too (assets step 5): groupLevels, groupLevel, groupFanOut give a level
@@ -36,11 +36,11 @@
  *   AssetPicker    GIVE… (07-11, assets step 4): the one list of what a conversation has not yet, one chosen, its right,
  *                  then « Give »; a new asset below it (NewAsset). assetPickModel places the rows.
  *   RIGHTS         THE ONE TABLE of what an asset can be given at, by its kind and by who gets it (a
- *                  conversation, a device); "none" first. RightsBadge reads a right, RightsPicker sets it.
+ *                  conversation); "none" first. RightsBadge reads a right, RightsPicker sets it.
  *
  * No framework: each piece is a function that returns an element. Words: English here; the page
  * hands its own (`setWords`, app.js `uiSaid`) for the few the kit says by itself.
- * Loaded before app.js (index.html, device.html): window.clavariumKit. */
+ * Loaded before app.js (index.html): window.clavariumKit. */
 (() => {
     /* THE STATES, worst first (the order a folded group sums them in). */
     const STATES = ['problem', 'wait', 'work', 'busy', 'ok', 'sleep'];
@@ -58,10 +58,9 @@
 
     const node = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined && text !== null) e.textContent = String(text); return e; };
 
-    function StatusDot({ state = 'ok', label = '' } = {}) {
-        const d = node('span', 'state-dot'); d.dataset.state = stateOf(state);
-        if (label) d.title = label;
-        return d;
+    /* Parley's (parley-kit.js, loaded before this file): ONE point, its colours the shared state palette (--state-*). */
+    function StatusDot({ state = 'ok', label = '', cls = '' } = {}) {
+        return globalThis.parleyKit.StatusDot({ state, label, cls: `state-dot${cls ? ` ${cls}` : ''}` });
     }
 
     /* `glyph`: an element drawn in place of the initial (a room's sign). */
@@ -90,29 +89,15 @@
         return box;
     }
 
-    /* Yes / no. `onChange(on)`; the page paints again, or calls `.set(on)`. */
-    function Switch({ on = false, label = '', onChange = () => {}, disabled = false } = {}) {
-        const b = node('button', 'kit-switch'); b.type = 'button';
-        b.setAttribute('role', 'switch'); b.setAttribute('aria-checked', String(Boolean(on)));
-        if (label) b.setAttribute('aria-label', label);
-        if (disabled) b.disabled = true;
-        b.set = (v) => b.setAttribute('aria-checked', String(Boolean(v)));
-        b.addEventListener('click', () => { const next = b.getAttribute('aria-checked') !== 'true'; b.set(next); onChange(next); });
-        return b;
-    }
+    /* Yes / no: Parley's kit (ui/parley-kit.js, loaded before this file), the one implementation, here and in the
+       chat. { on, label, sub, offSub, inline, disabled, onChange, element }; `.set(on)`, `.checked`, a `change` event. */
+    function Switch(options = {}) { return globalThis.parleyKit.Switch(options); }
 
     /* One of a few: `options` [{ value, label }], the chosen one pressed. `onChange(value)`. */
-    function Segmented({ options = [], value, label = '', onChange = () => {} } = {}) {
-        const g = node('div', 'kit-seg'); g.setAttribute('role', 'group');
-        if (label) g.setAttribute('aria-label', label);
-        const buttons = options.map((o) => {
-            const b = node('button', '', o.label ?? o.value); b.type = 'button'; b.dataset.value = String(o.value);
-            b.addEventListener('click', () => { g.set(o.value); onChange(o.value); });
-            return b;
-        });
-        g.set = (v) => { for (const b of buttons) b.setAttribute('aria-pressed', String(b.dataset.value === String(v))); };
-        g.append(...buttons); g.set(value);
-        return g;
+    /* Parley's (parley-kit.js): one of a few, aria-pressed, the arrow keys. Made here ({ options, value, label, onChange }),
+       or a group of the page taken over ({ element, key }: its buttons' data-<key>; the page's own clicks kept). */
+    function Segmented(options = {}) {
+        return globalThis.parleyKit.Segmented({ ...options, cls: `kit-seg${options.cls ? ` ${options.cls}` : ''}` });
     }
 
     /* IDLE (07-11, the tidy-up): nothing for 12 h or more. Never one that waits for you, never one asleep.
@@ -136,18 +121,11 @@
 
     /* Confirm in place of `button`: the question, Keep (focused), then the action. Escape keeps.
        Returns { close }. `onYes()` may be async; the action stays pressed till it is done. */
-    function InlineConfirm(button, { question = '', yes = 'Remove', keep, danger = true, onYes = () => {} } = {}) {
-        const ask = node('span', 'kit-confirm'); ask.setAttribute('role', 'alertdialog');
-        if (question) ask.append(node('span', 'kit-confirm-q', question));
-        const k = node('button', '', keep ?? say('kit-keep', 'Keep')); k.type = 'button';
-        const y = node('button', danger ? 'danger' : 'primary', yes); y.type = 'button';
-        ask.append(k, y);
-        const close = () => { if (ask.isConnected) { ask.replaceWith(button); button.focus?.(); } };
-        k.addEventListener('click', close);
-        ask.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); close(); } });
-        y.addEventListener('click', async () => { y.disabled = k.disabled = true; try { await onYes(); } finally { y.disabled = k.disabled = false; } });
-        button.replaceWith(ask); k.focus?.();
-        return { close, element: ask };
+    /* Parley's (parley-kit.js): asked in place, ONE rule -- the question, « Cancel », then the action (its verb); Cancel
+       focused, Escape cancels, a dangerous action red. `element` + `opener`: drawn in a holder of the page instead of
+       a button's place (its ids kept with `ids`). Gives back { element, close, yes, cancel }. */
+    function InlineConfirm(button, { question = '', yes = 'Remove', cancel, danger = true, onYes = () => {}, onCancel = () => {}, element = null, opener = null, ids = {}, cls = '' } = {}) {
+        return globalThis.parleyKit.InlineConfirm(button, { question, yes, cancel: cancel ?? say('set-mconf-no', 'Cancel'), danger, onYes, onCancel, element, opener, ids, cls: `kit-confirm${cls ? ` ${cls}` : ''}` });
     }
 
     /* ONE CONVERSATION (or a room, drawn the same). `m`, what the page knows of it, said once:
@@ -315,7 +293,7 @@
        the deck, a new conversation. The same height, padding, type and places everywhere:
          [fold «] [‹ back, main: a narrow screen's] [dot] [title / its one small line under it] .... [actions] [‹ Back, sub]
        variant  'main': a conversation or a room (its views: tabs, its gear); 'sub': a page (a way back, last).
-       fold     true (a new « button, `onFold`) or the page's own element; null: none (a device's page).
+       fold     true (a new « button, `onFold`) or the page's own element; null: none.
        back     { element?, id?, label, said? } (`said`: the page's key for its words, kept on the label).
        state    { id?, state?, label? } (a dot drawn here) or the page's own element; null: no state, no dot.
        title    words, or the page's element (its id kept); `sub`: words or elements, one line under it.
@@ -351,8 +329,8 @@
             }
         }
         if (state) {
-            const dot = state.tagName ? state : node('span', 'bar-state');
-            if (dot !== state) { if (state.id) dot.id = state.id; dot.dataset.state = stateOf(state.state ?? 'ok'); dot.setAttribute('aria-hidden', 'true'); if (state.label) dot.title = state.label; }
+            const dot = state.tagName ? state : StatusDot({ state: state.state ?? 'ok', cls: 'bar-state' });
+            if (dot !== state) { if (state.id) dot.id = state.id; dot.dataset.beat = 'true'; if (state.label) dot.title = state.label; }
             bar.append(addClass(dot, 'topbar-dot'));
         }
         const head = node('span', 'topbar-title');
@@ -504,17 +482,16 @@
        always: it replaces Off, Detach, Remove all and Take back. A kind not in a holder's column is not given
        to it. `connexion`: a live link (Tether: a mailbox, a calendar, contacts or an access connected). */
     const RIGHTS = {
-        folder: { conversation: ['none', 'read', 'write'], device: ['none', 'read', 'write'] },
-        git: { conversation: ['none', 'read', 'write'], device: ['none', 'read', 'write'] },
-        mailbox: { conversation: ['none', 'read'], device: ['none', 'read'] },
+        folder: { conversation: ['none', 'read', 'write'] },
+        git: { conversation: ['none', 'read', 'write'] },
+        mailbox: { conversation: ['none', 'read'] },
         secret: { conversation: ['none', 'use'] },
         list: { conversation: ['none', 'read', 'write'] },
         connexion: { conversation: ['none', 'watch', 'propose', 'frame', 'free'] },
         /* An external MCP server (Tether's mcp target): the same levels, said by what they let its tools do. */
         mcp: { conversation: ['none', 'watch', 'propose', 'free', 'frame'] },
-        conversation: { device: ['none', 'terminal', 'chat', 'both'] },
     };
-    const HOLDERS = ['conversation', 'device'];
+    const HOLDERS = ['conversation'];
     /* The table's key of an asset: a live link is a connexion, whatever it links; else its kind. */
     const rightsKey = (a) => (a?.target?.kind === 'mcp' ? 'mcp' : a?.live || a?.target ? 'connexion' : a?.kind ?? '');
     const rightsFor = (key, holder = 'conversation') => [...(RIGHTS[key]?.[HOLDERS.includes(holder) ? holder : 'conversation'] ?? [])];
@@ -522,25 +499,16 @@
     const FIRST_LEVEL = { mcp: 'propose' };
     /* The lightest real level (what "give the group" gives): the first after none. */
     const lightest = (key, holder) => rightsFor(key, holder)[1] ?? null;
-    /* AS THE SERVER KEEPS THEM -> a level, and back. A secret is 'off' / 'use' (secrets.mjs); a device's
-       grant is 'r' / 'rw', a conversation given to a device 'x' (terminal), 'rw' (chat), 'rwx' (devices.mjs);
-       the rest keeps the level's own name. Nothing, '', null, 'off': none. */
+    /* AS THE SERVER KEEPS THEM -> a level, and back. A secret is 'off' / 'use' (secrets.mjs); a grant kept
+       short ('r' / 'rw') reads as read / write; the rest keeps the level's own name. Nothing, '', null, 'off': none. */
     function rightOf(key, stored, holder = 'conversation') {
         const s = String(stored ?? '').trim();
         if (!s || s === 'off' || s === 'none') return 'none';
-        if (holder === 'device' || /^(r|rw|x|rwx)$/.test(s)) {
-            if (key === 'conversation') return { x: 'terminal', rw: 'chat', r: 'chat', rwx: 'both', xrw: 'both' }[s] ?? (s in RIGHT_LEVELS ? s : 'none');
-            if (s === 'r') return 'read';
-            if (s === 'rw' || s === 'rwx') return 'write';
-        }
+        if (s === 'r') return 'read';
+        if (s === 'rw' || s === 'rwx') return 'write';
         return s in RIGHT_LEVELS ? s : 'none';
     }
-    function storedOf(key, level, holder = 'conversation') {
-        if (holder === 'device') {
-            if (level === 'none') return null;
-            if (key === 'conversation') return { terminal: 'x', chat: 'rw', both: 'rwx' }[level] ?? null;
-            return { read: 'r', write: 'rw' }[level] ?? null;
-        }
+    function storedOf(key, level) {
         if (key === 'secret') return level === 'use' ? 'use' : 'off';
         return level;
     }
@@ -584,7 +552,7 @@
         const pick = Segmented({ options, value: now, label, onChange: async (l) => {
             if (l === held) return;
             const buttons = pick.children; for (const b of buttons) b.disabled = true;
-            try { if ((await onChange(l, storedOf(key, l, holder))) === false) pick.set(held); else held = l; }
+            try { if ((await onChange(l, storedOf(key, l))) === false) pick.set(held); else held = l; }
             catch { pick.set(held); }
             finally { for (const b of buttons) b.disabled = false; }
         } });
@@ -690,7 +658,7 @@
             main.append(node(s === 'head' ? 'h2' : 'b', 'kit-asset-name', a.name ?? ''));
             if (a.sub || a.state) {
                 const line = node('small', 'kit-asset-sub');
-                if (a.state) { line.append(StatusDot({ state: a.state, label: a.sub ?? '' })); line.dataset.state = stateOf(a.state); }
+                if (a.state) { line.append(StatusDot({ state: a.tone === 'warn' ? 'warn' : a.state, label: a.sub ?? '' })); line.dataset.state = stateOf(a.state); }
                 if (a.tone) line.dataset.tone = a.tone;
                 if (a.sub) line.append(node('span', '', a.sub));
                 main.append(line);
@@ -719,12 +687,11 @@
                                                                                '': groups once one exists, else types
          query   a name searched (any case)     folded   group ids folded shut     kinds   [[kind, title]] in order
        -> { view, canGroup, sections: [{ id, title, kind | group, items, holders, folded, drop, empty }], shown, total } */
-    /* 'device:<pairing>' (07-11, assets step 6): what a device sees on /c/ -- read by its rights, nothing to make or give. */
-    const scopeOf = (scope) => { const s = String(scope ?? 'all'); return s.startsWith('conversation:') ? 'conversation' : s.startsWith('device:') ? 'device' : 'all'; };
+    const scopeOf = (scope) => (String(scope ?? 'all').startsWith('conversation:') ? 'conversation' : 'all');
     function assetListModel({ items = [], groups = [], scope = 'all', by = '', query = '', folded = [], kinds = [] } = {}) {
         const canGroup = scopeOf(scope) === 'all';
-        /* « + New » and « Give… »: the owner's (the menu, a conversation's tab), never a device's. */
-        const canNew = scopeOf(scope) !== 'device'; const canGive = canNew;
+        /* « + New » and « Give… »: the menu's and a conversation's tab's alike. */
+        const canNew = true; const canGive = true;
         const view = canGroup && (by === 'group' || (by !== 'type' && groups.length > 0)) ? 'group' : 'type';
         const q = String(query ?? '').trim().toLowerCase();
         const shown = q ? items.filter((i) => String(i.name ?? '').toLowerCase().includes(q)) : [...items];
@@ -755,32 +722,6 @@
             if (loose.length || (!q && items.length)) sections.push({ id: 'group:', group: '', title: say('set-as-no-group', 'No group'), items: loose, drop: '', empty: loose.length ? '' : groups.length ? 'grouped' : 'nogroups' });
         }
         return { view, canGroup, canNew, canGive, scope: scopeOf(scope), sections, shown: shown.length, total: items.length };
-    }
-
-    /* WHAT A DEVICE SEES (07-11, assets step 6), as the list's items: its conversation's work folder (kept here) and what
-       is attached to it, then what was given to the device itself; given its chat alone, only the latter. The larger of
-       two rights holds (given to write, attached to read). Each with its right as the device has it (a badge, read only).
-         shared     [{ name, type, access }] given to the device (GET /c/api/<pairing>/me, `shared`)
-         resources  [{ name, access, type }] attached to its conversation       work   'kept' | 'disk'
-         chatOnly   given the chat alone                                         conversation  its name */
-    function deviceItems({ shared = [], resources = [], work = '', chatOnly = false, conversation = '' } = {}) {
-        const kind = (t) => (t === 'mailbox' || t === 'git' ? t : 'folder');
-        const out = new Map();
-        const put = (r, via) => {
-            if (!r?.name) return;
-            const access = r.access === 'write' ? 'write' : 'read';
-            const was = out.get(r.name);
-            if (was) { if (access === 'write') was.access = 'write'; if (via === 'device') was.via = 'device'; return; }
-            out.set(r.name, { name: r.name, kind: kind(r.type), access, via });
-        };
-        if (!chatOnly) {
-            if (work === 'kept') put({ name: 'work', access: 'write' }, 'work');
-            for (const r of resources ?? []) put(r, 'conversation');
-        }
-        for (const r of shared ?? []) put(r, 'device');
-        return [...out.values()].map((i) => ({ key: `${i.kind}:${i.name}`, kind: i.kind, name: i.name, access: i.access, via: i.via,
-            right: { key: i.kind, level: i.access, holder: 'device' },
-            sub: i.via === 'work' ? say('set-dev-work', 'Where its tool works') : i.via === 'device' ? say('set-dev-given', 'Given to this device') : say('set-dev-with', 'With {name}').replace('{name}', conversation) }));
     }
 
     /* The list drawn from its model. A row is an AssetCard (`rowCls` added: the page's handle on it); `pinned`,
@@ -884,17 +825,17 @@
         return root;
     }
 
-    /* WHO HAS IT (06-11, assets step 3): ONE LIST of who was given an asset -- each conversation and each device on a
+    /* WHO HAS IT (06-11, assets step 3): ONE LIST of who was given an asset -- each conversation on a
        row, its right set in place (RightsPicker, "None" first). Seen from a conversation, its own row comes first, then
        "Also with" the others. "+ Give to…" opens the conversations that do not have it yet, each at None.
 
        accessModel: the rows placed, no page needed (tested alone).
          key      the table's key (rightsKey)       from    'conversation:x' when seen from it ('' : the Assets menu)
-         holders  [{ id: 'conversation:x' | 'device:y', name, sub?, value | level, ready?: false, hue?, parts?: [{ name, key, level }] }]
+         holders  [{ id: 'conversation:x', name, sub?, value | level, ready?: false, hue?, parts?: [{ name, key, level }] }]
        -> { here, given: [rows], others: [rows], count, said: '' | 'nobody' | 'everyone' | 'noready' } -- a row with its
-          `holder` ('conversation' | 'device') and its `level`; a device is never offered (it is shared from its own sheet). */
-    const holderOf = (id) => (String(id ?? '').startsWith('device:') ? 'device' : 'conversation');
-    /* `levels`: a group's, by holder ({ conversation: [...], device: [...] }, groupLevels); its row's level may be 'some'
+          `holder` ('conversation') and its `level`. */
+    const holderOf = () => 'conversation';
+    /* `levels`: a group's, by holder ({ conversation: [...] }, groupLevels); its row's level may be 'some'
        (part of its members, or not all at one level: no level pressed). */
     function accessModel({ key = '', holders = [], from = '', levels = null } = {}) {
         const levelsOf = (holder) => levels?.[holder] ?? rightsFor(key, holder);
@@ -905,7 +846,7 @@
         }).filter((r) => levelsOf(r.holder).length > 0);
         const here = from ? rows.find((r) => r.id === from) ?? null : null;
         const rest = rows.filter((r) => r !== here);
-        const given = [...rest.filter((r) => r.holder === 'conversation' && r.level !== 'none'), ...rest.filter((r) => r.holder === 'device' && r.level !== 'none')];
+        const given = rest.filter((r) => r.level !== 'none');
         const others = rest.filter((r) => r.holder === 'conversation' && r.level === 'none' && r.ready !== false);
         const count = given.length + (here && here.level !== 'none' ? 1 : 0);
         const convs = rows.filter((r) => r.holder === 'conversation' && r.ready !== false);
@@ -914,10 +855,9 @@
     }
 
     /* The list drawn from its model. `onChange(row, level, stored)` sets one right (the picker waits on it); `kind`, the
-       asset's own kind (a calendar's levels say what they mean); `actions`, more gestures under it (Share with a device…).
+       asset's own kind (a calendar's levels say what they mean); `actions`, more gestures under it.
        Its old handles kept for the pages' tests: .as-chapter .as-add, .as-users, .as-picker, .given-row[data-conversation]. */
-    /* `title`: '' draws no head (the page has its own: a device's thing, a conversation's Sharing); `give`: false, no
-       « + Give to… » (a device is shared from its own sheet). */
+    /* `title`: '' draws no head (the page has its own); `give`: false, no « + Give to… ». */
     function AccessList(model, { key = '', kind = '', name = '', levels = null, onChange = () => {}, actions = [], title, give: giving = true } = {}) {
         const box = node('section', 'kit-access');
         const head = node('div', 'as-chapter kit-access-head');
@@ -932,12 +872,12 @@
         if (head.children.length) box.append(head);
         const row = (r) => {
             const line = node('div', 'given-row kit-access-row');
-            line.dataset[r.holder === 'device' ? 'device' : 'conversation'] = String(r.id).replace(/^[a-z]+:/, '');
+            line.dataset.conversation = String(r.id).replace(/^[a-z]+:/, '');
             line.dataset.level = r.level;
             const who = node('span', 'kit-access-who');
             who.append(Avatar({ name: r.name, hue: r.hue }));
             const nm = node('span', 'kit-access-name', r.name);
-            const sub = r.sub ?? (r.holder === 'device' ? say('set-acc-device', 'Device') : '');
+            const sub = r.sub ?? '';
             if (sub) nm.append(node('small', '', sub));
             /* A group's row given in part: what it has of it, each member with its right (nothing hidden behind « 2 of 3 »). */
             if (r.parts?.length) {
@@ -974,7 +914,7 @@
     }
 
     /* A GROUP OF ASSETS (05-11, assets step 5): only a label its members carry (server groups.mjs); a right stays stored
-       asset by asset. « Give the group » is a shortcut: the level chosen for a conversation or a device is given to
+       asset by asset. « Give the group » is a shortcut: the level chosen for a conversation is given to
        every member that takes it, « None » takes it from every member; a member whose kind cannot take it is skipped,
        and said once. A calendar's, contacts' Read is Watch, Write is Propose (RIGHT_SAME, as their own picker says).
        Members: the page's items (rightsKey reads them); `current`: { [member key]: level } for one holder. */
@@ -1015,7 +955,7 @@
             const l = level === 'none' ? (rightsFor(key, holder).length ? 'none' : null) : memberLevel(m, level, holder);
             if (!l) { if (level !== 'none') skipped.push(m); continue; }
             if ((current[m.key] ?? 'none') === l) continue;
-            give.push({ m, key: m.key, level: l, stored: storedOf(key, l, holder) });
+            give.push({ m, key: m.key, level: l, stored: storedOf(key, l) });
         }
         const skip = [];
         for (const m of skipped) {
@@ -1033,7 +973,7 @@
         const why = skip.map((x) => {
             const kind = say(`set-acc-kind-${x.kind}`, KIND_WORDS[x.kind] ?? x.kind);
             return x.levels.length ? say('set-group-only', '{kind}, {levels} only').replace('{kind}', kind).replace('{levels}', x.levels.map((l) => rightWord(l, 'pick')).join(' / '))
-                : say('set-group-no-device', '{kind}, not for a device').replace('{kind}', kind);
+                : say('set-group-not-given', '{kind}, not given this way').replace('{kind}', kind);
         }).join('; ');
         return say(n === 1 ? 'set-group-skipped-1' : 'set-group-skipped-n', n === 1 ? '1 skipped: {why}' : '{n} skipped: {why}').replace('{n}', String(n)).replace('{why}', why);
     }
@@ -1081,7 +1021,7 @@
          back      { label?, onBack } the way back            parts    [node | { title, extra: [nodes], body: [nodes], cls }]
          foot      [nodes]                                   before   [nodes] above the head (an ending: "✓ created")
        A part's title draws a chapter head (.as-chapter), its `extra` on its right. */
-    /* `actions`: gestures on its head's right (a device's fold). */
+    /* `actions`: gestures on its head's right. */
     function AssetPanel(card, { back = null, parts = [], foot = [], before = [], cls = '', actions = [] } = {}) {
         const root = node('div', `kit-aspanel${cls ? ` ${cls}` : ''}`);
         if (card?.key) root.dataset.asset = card.key;
@@ -1108,7 +1048,7 @@
     }
 
     /* DELETE…, out of the way: refused while `blocked` (said why, beside it); else confirmed in place (InlineConfirm):
-       what is lost, Keep, then `yes`. */
+       what is lost, Cancel, then `yes`. */
     function AssetDelete({ label, blocked = '', lost = '', yes = '', onYes = () => {} } = {}) {
         const box = node('span', 'kit-asdelete');
         const b = node('button', 'as-link danger-link', label ?? say('set-acc-delete', 'Delete…')); b.type = 'button';
@@ -1132,7 +1072,7 @@
 
     window.clavariumKit = {
         collectModel,
-        AssetIcon, AssetCard, Holders, MemberStack, memberStackModel, roomPatch, RightsBadge, RightsPicker, AssetList, assetListModel, deviceItems, AccessList, accessModel, AssetPanel, AssetDelete, AssetPicker, assetPickModel, RIGHT_SAME,
+        AssetIcon, AssetCard, Holders, MemberStack, memberStackModel, roomPatch, RightsBadge, RightsPicker, AssetList, assetListModel, AccessList, accessModel, AssetPanel, AssetDelete, AssetPicker, assetPickModel, RIGHT_SAME,
         memberLevel, groupLevels, groupLevel, groupFanOut, skippedSaid, GroupChip,
         ASSET_ICONS, ASSET_KINDS, RIGHTS, RIGHT_LEVELS, MCP_WORDS, rightsKey, rightsFor, rightOf, storedOf, lightest, rightWord,
         shareSlices, ShareDonut, ShareKey, Bone, loading,
@@ -1140,4 +1080,8 @@
         setWords(fn) { if (typeof fn === 'function') words = fn; },
         StatusDot, Avatar, Chips, Switch, Segmented, InlineConfirm, ConvCard, StepFlow, SecretPicker, NewAsset, TopBar,
     };
+    /* A TAP THAT MOVED A LITTLE (16-12, the owner): every button, link and row of the page -- its own, Parley's chat,
+       Binder's lists -- still clicks, once, when the finger slid a little (Parley's kit, tapTolerant): installed here,
+       once, for the whole page. What follows the finger itself is marked data-tap="off" where it is made. */
+    globalThis.parleyKit?.tapTolerant?.(document);
 })();

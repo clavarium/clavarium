@@ -47,6 +47,10 @@
 #                      sent to sign in. Default: a random string that tells
 #                      nothing. Give one for a third party that connects here.
 #                      Changed later: sudo clavarium client-id [ID]
+#   --password-hash H  the first operator's password, CHOSEN: its bcrypt hash
+#                      ($2b$...), made in the browser by the install page; the
+#                      password itself never left it. Without it, a password is
+#                      made here and shown once at the end
 #   --dry-run          check the parameters, say what would be done, do nothing
 #
 # AFTER --local, going online is one command: `sudo clavarium online --relay
@@ -116,11 +120,11 @@ DEX_LAYER="680f1119fdbcdd7f0ad8985b2534ded871b08b5b77c40f337c38aebd062b59c2"
 DEX_SHA256="217aa675738d1cbaf25fe8d7bc04cb00dbc60f91d8465b76b8d8af963d571337"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
-bad() { echo "install: $*" >&2; echo "usage: install.sh --domain NAME --operator EMAIL [--operator EMAIL...] [--port N] [--relay HOST [--relay-port N]] [--core-only] [--version X.Y.Z | --from-dir DIR] [--updates auto|asap|ask|off] [--update-window HH:MM-HH:MM] [--channel latest|beta|next] [--name NAME] [--client-id ID] [--dry-run]" >&2; echo "   or: install.sh --local [--port N] [same options] [--dry-run]     to try it on this machine, with no domain" >&2; exit 64; }
+bad() { echo "install: $*" >&2; echo "usage: install.sh --domain NAME --operator EMAIL [--operator EMAIL...] [--port N] [--relay HOST [--relay-port N]] [--core-only] [--version X.Y.Z | --from-dir DIR] [--updates auto|asap|ask|off] [--update-window HH:MM-HH:MM] [--channel latest|beta|next] [--name NAME] [--client-id ID] [--password-hash H] [--dry-run]" >&2; echo "   or: install.sh --local [--port N] [same options] [--dry-run]     to try it on this machine, with no domain" >&2; exit 64; }
 refuse() { echo "install: REFUSED: $*" >&2; exit 78; }
 step() { echo "== $*"; }
 
-DOMAIN=""; OPERATORS=""; PORT="7717"; CORE_ONLY="no"; DRY="no"; RELAY=""; RELAY_PORT="22"; RELAY_PORTS=""; LOCAL="no"; KEEP_RELEASE="no"; RELAY_INSTALLED="no"
+DOMAIN=""; OPERATORS=""; PORT="7717"; CORE_ONLY="no"; DRY="no"; RELAY=""; RELAY_PORT="22"; RELAY_PORTS=""; LOCAL="no"; KEEP_RELEASE="no"; RELAY_INSTALLED="no"; PASSWORD_HASH=""
 VERSION=""; FROM_DIR=""; UPDATES=""; WINDOW=""; CHANNEL=""; APP_NAME=""; CLIENT_ID=""
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -141,6 +145,7 @@ while [ $# -gt 0 ]; do
         --relay-ports) RELAY_PORTS="${2:-}"; shift 2 || bad "--relay-ports needs a value" ;;
         --name) APP_NAME="${2:-}"; [ -n "$APP_NAME" ] || bad "--name needs a value"; shift 2 ;;
         --client-id) CLIENT_ID="${2:-}"; [ -n "$CLIENT_ID" ] || bad "--client-id needs a value"; shift 2 ;;
+        --password-hash) PASSWORD_HASH="${2:-}"; [ -n "$PASSWORD_HASH" ] || bad "--password-hash needs a value"; shift 2 ;;
         --dry-run) DRY="yes"; shift ;;
         *) bad "unknown parameter: $1" ;;
     esac
@@ -159,6 +164,9 @@ for operator in "${each[@]}"; do
     [[ "$operator" =~ ^[a-z0-9._+-]{1,64}@([a-z0-9-]{1,63}\.)+[a-z]{2,24}$ ]] || bad "--operator is an e-mail address, lower case: $operator"
 done
 fi
+# A bcrypt hash, as dex reads it (cost 10 to 14): nothing else is written into the identity file.
+[ -z "${PASSWORD_HASH:-}" ] || [ "$LOCAL" != "yes" ] || bad "--local has no sign-in: it takes no --password-hash"
+[ -z "${PASSWORD_HASH:-}" ] || [[ "$PASSWORD_HASH" =~ ^\$2[aby]\$(1[0-4])\$[./A-Za-z0-9]{53}$ ]] || bad "--password-hash is a bcrypt hash, like \$2b\$12\$ and 53 more characters (the install page makes it)"
 [[ "$PORT" =~ ^[0-9]{4,5}$ ]] && [ "$PORT" -ge 1024 ] && [ "$PORT" -le 65535 ] || bad "--port is a number from 1024 to 65535"
 if [ -n "$RELAY" ]; then
     [[ "$RELAY" =~ ^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}$|^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]] || bad "--relay is the name or the address of the relay machine"
@@ -213,6 +221,7 @@ if [ "$DRY" = "yes" ]; then
 would install Clavarium:
   address     $([ "$LOCAL" = "yes" ] && echo "http://127.0.0.1:$PORT, from this machine only (--local)" || echo "https://$DOMAIN")
   operators   $([ "$LOCAL" = "yes" ] && echo "whoever can open a page on this machine: no sign-in" || echo "$OPERATORS")
+  password    $([ -n "$PASSWORD_HASH" ] && echo "chosen on the install page (its hash only)" || ([ "$LOCAL" = "yes" ] && echo "none" || echo "made here, shown once at the end"))
   name        $([ -n "$APP_NAME" ] && echo "$APP_NAME" || echo "drawn from the address; changed in Settings")
   sign-in id  $([ "$LOCAL" = "yes" ] && echo "none (--local): no sign-in" || [ -n "$CLIENT_ID" ] && echo "$CLIENT_ID (given)" || echo "a random string, made at install: tells nothing (sudo clavarium client-id to change)")
   server      127.0.0.1:$PORT, as the account "$ACCOUNT", Node.js $NODE_VERSION
@@ -464,6 +473,17 @@ fi
 rm -rf -- "$work"
 fi
 
+# THE BACKUPS' PROGRAMS (#609): restic, and rclone for the places restic does not reach itself. Exact releases, exact
+# checksums, in every mode: a box installed to try can restore a backup from its first screen. Their pins live in ONE
+# place, deploy/backup-programs.mjs, which the updater runs too (a server updated into backups gets them there).
+# Not fatal: Settings, Backups says why and offers to try again.
+step "backups: programs"
+"$CODE/current/node/bin/node" "$CODE/current/app/deploy/backup-programs.mjs" ensure >/dev/null || echo "install: the backups' programs are not installed (Settings, Backups says why and tries again)" >&2
+# Timers already set up (an install run again, an update of the units): written again for this release.
+if [ -f /etc/clavarium/backup/settings.json ]; then
+    "$CODE/current/node/bin/node" "$CODE/current/app/deploy/backups.mjs" units >/dev/null && systemctl daemon-reload || echo "install: the backups' units could not be written again" >&2
+fi
+
 if [ "$LOCAL" = "yes" ]; then
     echo
     # The keys for going online, as text and as QR codes (a screen and a keyboard may be all there is).
@@ -527,6 +547,11 @@ enablePasswordDB: true
 staticPasswords:
 DEX
     for operator in "${each[@]}"; do
+      if [ -n "${PASSWORD_HASH:-}" ] && [ "$operator" = "${each[0]}" ]; then
+        # CHOSEN (18-12): its hash as the install page made it; its password is the person's alone.
+        hash="$PASSWORD_HASH"
+        PASSWORDS="$PASSWORDS    $operator    (the password you chose on the install page)"$'\n'
+      else
         password="$(openssl rand -base64 18 | tr '+/' '-_')"
         # On standard input: a password never sits on a command line.
         hash="$(printf '%s\n' "$password" | /usr/local/bin/caddy hash-password)"
@@ -534,6 +559,7 @@ DEX
         printf '  - email: "%s"\n    hash: "%s"\n    username: "%s"\n    userID: "%s"\n' \
             "$operator" "$hash" "${operator%%@*}" "$(cat /proc/sys/kernel/random/uuid)" >> "$identity"
         PASSWORDS="$PASSWORDS    $operator    $password"$'\n'
+      fi
     done
     install -o root -g dex -m 0640 "$identity" /etc/dex/config.yaml; rm -f -- "$identity"
 
@@ -563,8 +589,10 @@ skip_provider_button = true
 approval_prompt = "auto"
 http_address = "127.0.0.1:4180"
 upstreams = ["http://127.0.0.1:$PORT/"]
-# A paired device does not sign in: its own door (/c/) checks its key; nor
-# does a program with an API key (/api/ext/, server/apikeys.mjs). The
+# A voice box, a relay joining, a wake-up call and the browser extension do
+# not sign in: each path under /c/ checks its own code or key (the rest of
+# /c/ answers 404); nor does a program with an API key (/api/ext/,
+# server/apikeys.mjs). The
 # identity headers are stripped there, so nobody can claim to be an operator.
 skip_auth_routes = ["^/c/", "^/api/ext/"]
 skip_auth_strip_headers = true

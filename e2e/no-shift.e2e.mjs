@@ -42,12 +42,14 @@ test('both Settings keep their size while their figures are read, say they are b
         for (const scheme of ['light', 'dark']) {
             const phone = screen === 'phone';
             const context = await b.browser.newContext({ viewport, colorScheme: scheme, ...(phone ? { isMobile: true, hasTouch: true } : {}) });
-            await context.addInitScript(() => { try { if (localStorage.getItem('clavarium-tab-settings') === null) { localStorage.setItem('clavarium-tab-settings', 'resources'); localStorage.setItem('clavarium-tab-panel', 'resources'); } } catch { /* an opaque page */ } });
+            await context.addInitScript(() => { try { if (localStorage.getItem('clavarium-tab-settings') === null) { localStorage.setItem('clavarium-tab-settings', 'advanced'); localStorage.setItem('clavarium-tab-panel', 'resources'); } } catch { /* an opaque page */ } });
             await context.addInitScript((theme) => { try { localStorage.setItem('clavarium-theme', theme); } catch { /* an opaque page */ } }, scheme);
             await context.addInitScript(watchShifts);
             if (OLD) for (const file of ['app.js', 'kit.js', 'style.css']) { const body = head(file); await context.route(`**/${file}`, (route) => route.fulfill({ body, contentType: file.endsWith('.css') ? 'text/css' : 'text/javascript' })); }
             const me = await b.person({ context, chapters: { machine: true, 's-resources': true } });
             const { page } = me;
+            /* Its one conversation opens at start (0.3.2-next.107): Back, the list, as before. */
+            await me.fromTheOne();
             const name = `${OLD ? 'old' : 'new'}-${screen}-${scheme}`;
             /* Once without waiting: the sizes this device remembers (a size, never a figure). */
             const settled = async (scope) => {
@@ -83,7 +85,9 @@ test('both Settings keep their size while their figures are read, say they are b
             const before = Object.fromEntries(await Promise.all(areas.map(async (s) => [s, await boxOf(page, s)])));
             if (!OLD) {
                 /* While read: the tiles, the curves and the memory say so, with bones; no figure made up. */
-                assert.equal(await page.locator('#settings-tiles[aria-busy="true"] .kit-bone').first().isVisible(), true, 'the tiles say they are being read');
+                /* One discreet line atop Advanced (19-12): « … » for each figure, a bone for the chips. */
+                assert.equal(await page.locator('#settings-tiles[aria-busy="true"]').isVisible(), true, 'the tiles say they are being read');
+                assert.ok(await page.locator('#settings-hand [aria-busy="true"] .kit-bone').evaluateAll((all) => all.some((b) => b.offsetWidth > 0)), 'a bone where the chips go');
                 assert.deepEqual(await page.locator('#settings-tiles .tile-n').allInnerTexts(), ['…', '…', '…']);
                 assert.equal(await page.locator('#server-curves[aria-busy="true"] .curve').count(), 3, 'the curves keep their room');
                 assert.equal(await page.locator('#server-memory[aria-busy="true"] .share-donut.kit-bone').isVisible(), true, 'the donut keeps its room');
