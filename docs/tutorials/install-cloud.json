@@ -1,0 +1,29 @@
+{
+  "name": "install-cloud",
+  "made": "2026-12-19",
+  "title": "On a rented server",
+  "feature": "How to use one Clavarium feature: installing it on a rented server.",
+  "lead": "A server rented from a host works too. The install page writes a setup script; the server runs it at its first start.",
+  "poster": "install-cloud-desk-poster.png",
+  "related": [
+    {
+      "title": "Just try it, on your Ubuntu",
+      "href": "tutorials/install-try.html",
+      "line": "The simplest install: one command, no domain."
+    },
+    {
+      "title": "Install: choose your setup",
+      "href": "tutorials/install-page.html",
+      "line": "The install page, every setup."
+    },
+    {
+      "title": "How it is kept safe",
+      "href": "security.html",
+      "line": "What runs where, and what stays yours."
+    }
+  ],
+  "from": {
+    "tools/video/scenarios/install-cloud.mjs": "30001a8441fb5e1b4d8be2adbdd10518c9c6923f36adb6f9e838b0f6e1e62295",
+    "test/site.test.mjs": "63e6c859b0b1be203c1705d04ba3df097ecf6a138cfd2bddbc77458ebfd25a3e"
+  }
+}

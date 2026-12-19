@@ -1,0 +1,29 @@
+{
+  "name": "install-page",
+  "made": "2026-12-19",
+  "title": "Install: choose your setup",
+  "feature": "How to use one Clavarium feature: installing it.",
+  "lead": "The install page asks where Clavarium will live and how. It then gives you one command, or an install image with your settings inside.",
+  "poster": "install-page-desk-poster.png",
+  "related": [
+    {
+      "title": "How it is kept safe",
+      "href": "security.html",
+      "line": "What stays in your browser, what goes where."
+    },
+    {
+      "title": "Chat with your AI from anywhere",
+      "href": "parley.html",
+      "line": "What you do first, once it is installed."
+    },
+    {
+      "title": "Your lists, with your AI",
+      "href": "tutorials/binders.html",
+      "line": "Another tutorial: lists beside the chat."
+    }
+  ],
+  "from": {
+    "tools/video/scenarios/install-page.mjs": "9024b0b42c40c00d242ea14363f5ca3066936138951d19683ab376ed35e5e119",
+    "test/site.test.mjs": "63e6c859b0b1be203c1705d04ba3df097ecf6a138cfd2bddbc77458ebfd25a3e"
+  }
+}

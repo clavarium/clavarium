@@ -1,0 +1,29 @@
+{
+  "name": "install-try",
+  "made": "2026-12-19",
+  "title": "Just try it, on your Ubuntu",
+  "feature": "How to use one Clavarium feature: trying it, nothing to set up.",
+  "lead": "The quickest way to try Clavarium: one command on an Ubuntu machine. No domain, no account: it answers only you.",
+  "poster": "install-try-desk-poster.png",
+  "related": [
+    {
+      "title": "Install: choose your setup",
+      "href": "tutorials/install-page.html",
+      "line": "The install page, every setup."
+    },
+    {
+      "title": "Chat with your AI from anywhere",
+      "href": "parley.html",
+      "line": "What you do first, once it is open."
+    },
+    {
+      "title": "How it is kept safe",
+      "href": "security.html",
+      "line": "What runs where, and what stays yours."
+    }
+  ],
+  "from": {
+    "tools/video/scenarios/install-try.mjs": "a9d9fd1c182f3eedf521c78c4791c407107bd0cd96a37104b6fcadefdc706862",
+    "test/site.test.mjs": "63e6c859b0b1be203c1705d04ba3df097ecf6a138cfd2bddbc77458ebfd25a3e"
+  }
+}

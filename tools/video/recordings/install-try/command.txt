@@ -1,0 +1,1 @@
+curl -fsSL https://clavarium.org/install.sh | sudo bash -s -- --local

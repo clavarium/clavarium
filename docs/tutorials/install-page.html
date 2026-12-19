@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Install: choose your setup · Clavarium tutorial</title>
+<meta name="description" content="How to use one Clavarium feature: installing it. The install page asks where Clavarium will live and how. It then gives you one command, or an install image with your settings inside.">
+<meta name="robots" content="noindex">
+<link rel="stylesheet" href="../style.css?v=20261218d">
+<script src="../site.js?v=20261129" defer></script>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <a class="logo" href="../index.html">&gt;_ clavarium</a>
+    <button class="menu" data-open-map>☰ Menu</button>
+    <a class="gh" href="https://github.com/clavarium/clavarium">GitHub</a>
+  </header>
+  <!-- Made by tools/video/make.mjs from tools/video/scenarios/install-page.mjs: never edited by hand. -->
+  <main class="tuto">
+    <div class="exp-banner">Experimental page, being fine-tuned.</div>
+    <div class="page-hero">
+      <span class="kind f">Tutorial</span>
+      <h1>Install: choose your setup</h1>
+      <p class="tuto-one">How to use one Clavarium feature: installing it.</p>
+      <p class="lead">The install page asks where Clavarium will live and how. It then gives you one command, or an install image with your settings inside.</p>
+    </div>
+    <section>
+      <video class="demo tuto-film" width="1920" height="1080" muted playsinline controls preload="none" poster="../shots/install-page-desk-poster.png" aria-label="Install: choose your setup"><source src="../shots/install-page-desk.mp4" type="video/mp4"><track kind="captions" src="../shots/install-page-desk.vtt" srclang="en" label="English" default></video>
+      <p class="tuto-slides"><a href="install-page-slides.html">Open the slides</a> · <a href="install-page-slides.html" download="clavarium-tutorial-install-page-slides.html">Download the slides (one file, works offline)</a></p>
+    </section>
+    <section>
+      <h2>What you need</h2>
+      <ul>
+        <li>A computer with a browser.</li>
+        <li>For a mini PC: a USB stick. For a server: an Ubuntu machine that runs virtual machines.</li>
+      </ul>
+    </section>
+    <section>
+      <h2>Step by step</h2>
+      <ol class="tuto-steps">
+        <li>Open the install page. It can live on four kinds of machine: a small mini PC of its own, your Ubuntu, a virtual machine, a rented server.
+          <span class="see">You see: four choices; &quot;A dedicated PC&quot; is already chosen.</span></li>
+        <li>The simplest: a small, quiet mini PC (an old PC works too), just to try. Choose &quot;Just try it&quot;: nothing to fill in.</li>
+        <li>Download your install image, then write it to a USB stick.
+          <span class="see">You see: its file name and its checksum.</span></li>
+        <li>To reach it from anywhere, choose &quot;With my domain&quot;.</li>
+        <li>Type your domain and your email.
+          <code class="say">home.example.org   you@example.org</code>
+          <span class="see">You see: nothing is sent: the form stays in your browser.</span></li>
+        <li>Type your relay: a small rented server that lets visitors in. Nothing opens at home.
+          <code class="say">relay.example.net</code></li>
+        <li>A rented server instead? Choose &quot;An online server&quot;, then copy your command and paste it there.
+          <code class="say">curl -fsSL https://clavarium.org/install.sh | sudo bash -s -- --domain home.example.org --admin you@example.org --direct</code></li>
+        <li>Updates come from Stable. To change it, open More settings.</li>
+        <li>Follow step 3 on the page: it says how to start, for your setup. For a mini PC: plug it in, start it from the stick, type yes.</li>
+      </ol>
+    </section>
+    <section>
+      <h2>What it can do</h2>
+      <ul>
+        <li>Four setups: a dedicated PC, an existing Ubuntu, a virtual machine, an online server.</li>
+        <li>Three ways: with your domain, added to your main Clavarium, or just to try it.</li>
+        <li>An optional admin password: only its scrambled form leaves the page.</li>
+        <li>Three update channels: Stable, Beta, Development.</li>
+      </ul>
+    </section>
+    <section class="tuto-more">
+      <h2>More tutorials</h2>
+      <p>Interested in other features? <a href="index.html">See our other tutorials</a>.</p>
+      <p class="small">Related features:</p>
+      <ul class="tuto-related">
+        <li><a href="../security.html">How it is kept safe</a><br><span class="small">What stays in your browser, what goes where.</span></li>
+        <li><a href="../parley.html">Chat with your AI from anywhere</a><br><span class="small">What you do first, once it is installed.</span></li>
+        <li><a href="../tutorials/binders.html">Your lists, with your AI</a><br><span class="small">Another tutorial: lists beside the chat.</span></li>
+      </ul>
+    </section>
+  </main>
+  <footer>
+    <div class="meta"><span>Free and open source, MIT.</span><a href="../index.html">Home</a><a href="../install.html">Install</a><a href="../faq.html">FAQ</a></div>
+  </footer>
+</div>
+</body>
+</html>

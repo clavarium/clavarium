@@ -77,7 +77,9 @@ export async function filmed(b, format, vids, { theme = process.env.THEME || 'li
        "Building its machine", before the card): whatever is cut at the start, only the card is seen. */
     if (opening) {
         const o = typeof opening === 'string' ? { text: opening } : opening;
-        await context.addInitScript({ content: `(() => { const put = () => { if (!document.getElementById('film-card')) (${drawCard})(${JSON.stringify({ ...o, first: true })}); }; if (document.documentElement) put(); addEventListener('DOMContentLoaded', put); })();` });
+        /* Only on the bench's own pages, in the top frame: a film that goes on to other pages (the site, a terminal,
+           18-12) draws its cards there itself, and never finds the opening card again over them. */
+        await context.addInitScript({ content: `(() => { if (window.top !== window || location.origin !== ${JSON.stringify(b.origin)}) return; const put = () => { if (!document.getElementById('film-card')) (${drawCard})(${JSON.stringify({ ...o, first: true })}); }; if (document.documentElement) put(); addEventListener('DOMContentLoaded', put); })();` });
     }
     await context.addInitScript(() => {
         addEventListener('DOMContentLoaded', () => {
