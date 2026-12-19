@@ -15,6 +15,13 @@ look: what a newcomer understands, in what order, and what they feel ("this is s
 - **The poster and the first second** promise the simple version, not the most impressive one.
 - **Ending:** what the viewer can now do, then where to go next.
 
+- **No bullet-list slide** (19-12, the owner: four items as bullets "isn't sexy"). A slide that is a list of
+  bullets fails. Show the thing itself, or a visual structure: cards, icons, a diagram, the real screen with
+  the part that matters highlighted. Words on a slide are a caption, one line, not a list.
+- **Pace** (19-12): each step on screen only as long as it needs to be read and seen; no dead time (waiting,
+  cursor travel, pauses with nothing new). A step that drags, or a slide that flashes by, is said, with its time.
+- **First glance** (19-12, the owner: "simple at first glance, never a usine à gaz"): for every slide, three
+  seconds, simple or cluttered? Count what is on it; name what to remove.
 - **The picture tells it too.** I judge what is seen as much as what is said: does each image, alone,
   look simple and show the step the voice speaks of?
 
