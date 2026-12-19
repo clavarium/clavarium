@@ -101,7 +101,7 @@ test('dictation: what is said is typed at the cursor, phrase by phrase; with "au
 test('folders, from the owner: a read attachment mounts the read-only view, and Files lists, imports and downloads', { skip: SKIP }, async (t) => {
     const b = await bench(t);
     const me = await b.person();
-    await me.create('with-folders');
+    await me.create('with-folders', 'Shell', { chat: false }); // its chat off: no docket wake typed into what it types (#647)
     await me.newFolder('reports');
     const setAccess = (folder, access) => me.access(folder, access);
     await setAccess('reports', 'Write');
@@ -209,7 +209,7 @@ test('one Give… in a conversation\'s tab: what it has not yet, its right, then
 test('a git repository is added from the page, attached like a folder, and is a repository for the tool', { skip: SKIP }, async (t) => {
     const b = await bench(t);
     const me = await b.person();
-    await me.create('coder');
+    await me.create('coder', 'Shell', { chat: false }); // its chat off: no docket wake typed into what it types (#647)
     await me.addAsset('git');
     await me.page.fill('#git-name', 'site');
     await me.page.locator('#git-new button[type=submit]').click();
