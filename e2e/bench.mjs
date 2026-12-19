@@ -56,7 +56,7 @@ export const tmuxOf = (name) => `${process.env.FAKE_TMUX_PREFIX ?? 'e2e-'}clv-${
 /* Starts everything; `t.after` takes it all down, tmux servers included. */
 /* `tools`: other tools than the two plain shells (the pictures of the site are
    taken on this bench, with the names a reader knows). */
-export async function bench(t, { stopDelayMs = 60_000, launchSeconds = '1', microphone, hears = () => 'said out loud', mailReader, tools, answerFetcher, alertSend, serverRoomMs, historyEveryMs, tetherTargets, tetherConnectors, sshProbe, operators, members } = {}) {
+export async function bench(t, { stopDelayMs = 60_000, launchSeconds = '1', microphone, hears = () => 'said out loud', mailReader, tools, answerFetcher, alertSend, serverRoomMs, historyEveryMs, tetherTargets, tetherConnectors, sshProbe, operators, members, beforeWarm } = {}) {
     const dir = mkdtempSync(join(tmpdir(), 'clv-e2e-'));
     /* A speech-to-text engine that hears the same sentence whatever it is sent (`hears(n)`: the n-th one's, if given). */
     /* `engineKeys`: the authorization each request carried (Settings' key reaches the engine, and only it). */
@@ -103,6 +103,8 @@ export async function bench(t, { stopDelayMs = 60_000, launchSeconds = '1', micr
     if (members) writeFileSync(join(dir, 'data', 'people.json'), JSON.stringify({ admins: operators.filter((o) => !members.includes(o)), members }));
     const server = await startHome({
         ...(operators ? { operators } : {}),
+        /* Held while the terminal opens before a line of the server is typed (e2e/wake-typing.e2e.mjs, #644). */
+        ...(beforeWarm ? { beforeWarm } : {}),
         port: 0, dataDir: join(dir, 'data'), tools: tools ? readTools(JSON.stringify(tools)) : TOOLS, stopDelayMs, mailReader, gitLocalRemotes: true, gitSsh,
         /* A test machine may have little free disk: no reserve beyond the cap. */
         gitReserveBytes: 0,

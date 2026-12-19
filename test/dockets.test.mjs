@@ -121,7 +121,7 @@ test('a wake-up of a conversation whose chat is on goes to its docket; with the 
     let on = true;
     const world = { now: new Date(2026, 0, 5, 6, 0, 0) };
     const wakeups = new Wakeups({ store: new Store(join(dir, 'w.json')), conversations: { list: () => [{ name: 'worker' }], awake: () => ['worker'] }, resources: { of: () => [] },
-        vms: { exec: async (name, argv) => { if (argv.includes('-l')) typed.push(argv.at(-1)); return { code: 0 }; } }, now: () => new Date(world.now), fired: (name, what) => fired.push(what.text),
+        vms: { exec: async (name, argv) => { if (argv.includes('-l')) typed.push(argv[argv.indexOf('--') + 1]); return { code: 0 }; } }, now: () => new Date(world.now), fired: (name, what) => fired.push(what.text),
         docket: { on: () => on, post: (name, e) => { posted.push([name, e]); return { id: 'e1' }; } } });
     const { items: [item] } = wakeups.add('worker', { kind: 'every', minutes: 5, message: 'Look at the inbox.' });
     world.now = new Date(world.now.getTime() + 5 * 60_000);
