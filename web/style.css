@@ -3603,6 +3603,9 @@ span.tile-spark { display: block; height: 22px; }
 .op-room{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding-bottom:6px;border-bottom:1px solid var(--line)}
 .op-room>span{flex:1 1 100%;font-size:.9em;color:var(--ink2)}
 .op-room select{flex:0 1 auto;min-width:0}
+/* AI proposals (#618): one line like the room above it, its box large enough to tap. */
+.op-proposals{display:flex;align-items:center;gap:10px;min-height:44px;padding-bottom:6px;margin-bottom:6px;border-bottom:1px solid var(--line);cursor:pointer}
+.op-proposals input{width:20px;height:20px;margin:0;accent-color:var(--brass);flex:none}
 .op-role{margin-right:6px}
 /* A MEMBER ON THE ADMINISTRATORS' PAGE (#431 step 1): the places that are the administrators' are not shown;
    the server refuses them anyway (access.mjs). Its conversations, their chat and terminal are its page. */
