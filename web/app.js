@@ -2855,6 +2855,8 @@
         /* Lists: a tab once it was given one; counted, what waits for the owner's tick. */
         const given = c?.lists ?? null;
         $('view-lists').hidden = !given?.lists;
+        /* Its terminal: a tab only for one who may use it (#653: a member given the chat alone saw it, and it led nowhere). */
+        $('view-terminal').hidden = noTerminal();
         $('lists-count').textContent = given?.waiting ? String(given.waiting) : '';
         $('view-lists').title = given?.waiting ? `${given.waiting} to approve` : LISTS_WORD.its;
         if (listsShown && !given?.lists) leaveLists();
@@ -2884,6 +2886,7 @@
         if (which === 'assets') { closePanelZone(); void openRoomAssets(pick); return; }
         if (which === 'settings') { closeRoomAssets(); openPanelZone(); return; }
         if (which === 'lists') { closeRoomAssets(); closePanelZone(); void openRoomLists(pick); return; }
+        if (which === 'terminal' && noTerminal()) which = 'chat';
         closeRoomAssets(); closePanelZone(); closeRoomLists();
         if ((which === 'chat') !== simple) toggleSimple(); else { paintViews(); if (!simple) focusTerminal(); }
     }
