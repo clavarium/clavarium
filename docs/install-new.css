@@ -77,3 +77,48 @@ h2 .n{display:inline-grid;place-items:center;width:30px;height:30px;border-radiu
 .form label.check input{width:20px;height:20px}
 .way [data-way="script"] > .btn{margin-bottom:10px}
 #cmdwait{font-weight:600;margin:0 0 10px}
+/* THE FIRST QUESTION (19-12): two big choices, nothing chosen until the visitor does. */
+.goals{border:0;padding:0;margin:0;display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(240px,1fr))}
+.goals legend{font-size:1.3rem;font-weight:700;margin-bottom:14px;padding:0}
+.goal{display:flex;gap:12px;align-items:flex-start;background:var(--card);border:2px solid var(--line);border-radius:14px;padding:16px 18px;cursor:pointer}
+.goal b{font-size:1.15rem}
+.goal small{color:var(--mute);font-size:.95rem}
+.goal span{display:grid;gap:2px}
+.goal input{margin-top:7px;accent-color:var(--f)}
+.goal:has(input:checked){border-color:var(--f);background:var(--f-bg)}
+.goal.try:has(input:checked){border-color:#c98a1a}
+.goal:has(input:focus-visible){outline:2px solid var(--f);outline-offset:2px}
+.choose{margin:10px 0 0;padding:0}
+.choose summary{color:var(--f);font-weight:600;cursor:pointer;display:inline-block}
+.choose[open]{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:0 12px 12px}
+/* The tree: SVG text, coloured by the theme; wide on a computer, tall on a tablet or a phone (small text otherwise). */
+.tree{display:block;width:100%;height:auto;margin:6px auto 0;font-family:var(--sans)}
+.tree.wide{max-width:1000px}
+.tree.tall{display:none;max-width:400px}
+@media (max-width:900px){.tree.wide{display:none}.tree.tall{display:block}}
+.tree text{text-anchor:middle;dominant-baseline:middle}
+.tree .q rect{fill:var(--ink)} .tree .q text{fill:var(--bg);font-weight:700;font-size:17px}
+.tree.tall .q text{font-size:15.5px}
+.tree .c rect{fill:var(--card);stroke:var(--mute);stroke-width:1.5} .tree .c text{fill:var(--ink);font-size:15px;font-weight:400}
+.tree.tall .c text{font-size:14px}
+.tree .off rect{fill:var(--bg);stroke-dasharray:4 3} .tree .off text{fill:var(--mute)}
+.tree .e rect{fill:var(--f-bg);stroke:var(--f);stroke-width:1.5;stroke-dasharray:5 4} .tree .e text{fill:var(--ink);font-size:15px;font-weight:700}
+.tree .t rect{stroke:#c98a1a}
+.tree .l{stroke:var(--mute);stroke-width:1.6;fill:none}
+.tree text.s{fill:var(--mute);font-size:12.5px;font-weight:400}
+.tree text.g{fill:var(--f);font-size:12.5px;font-weight:700}
+.tree .lab{fill:var(--mute);font-size:13px;font-style:italic}
+.intro{margin:0 0 4px;font-size:1.05rem}
+section[data-goal="try"] .cases{margin-top:16px}
+.cases legend{font-weight:650;font-size:1.1rem;margin-bottom:10px;padding:0}
+.joinme{display:flex;gap:8px;align-items:center;margin:12px 0 0;font-size:.92rem;color:var(--mute);min-height:44px;cursor:pointer}
+.joinme input{width:18px;height:18px;accent-color:var(--f)}
+.priv{color:var(--mute);font-size:.9rem}
+.reach{margin:0}
+/* "How to choose?" stays a discreet link until opened (main details are cards elsewhere). */
+main details.choose{border:0;background:none;padding:0;margin:8px 0 0;box-shadow:none}
+main details.choose>summary{display:inline-flex;align-items:center;min-height:44px;padding:0;list-style:none;font-weight:600;color:var(--f);text-decoration:underline;cursor:pointer}
+main details.choose>summary::-webkit-details-marker{display:none}
+main details.choose[open]{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:0 12px 12px}
+section[data-goal="try"] h2{margin-top:30px}
+section[data-goal="try"] .way{margin-top:10px}

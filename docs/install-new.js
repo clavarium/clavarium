@@ -33,7 +33,15 @@
 
   /* The cases that take a command, not an image. */
   function byCommand() { var k = pick('case'); return k === 'ubuntu' || k === 'cloud'; }
-  function mode() { var m = pick('mode'); return (m === 'join' && byCommand()) ? 'main' : m; }
+  /* THE FIRST QUESTION (19-12): try it (this computer only, a command) or install it for good; "add this machine"
+     is a checkbox, for a stick or a VM image only (the image's join mode). */
+  function mode() {
+    if (pick('goal') === 'try') return 'trial';
+    return ($('join').checked && !byCommand()) ? 'join' : 'main';
+  }
+  /* From outside: a relay, or this machine answers itself (the router sends 80 and 443 to it); a rented server
+     always answers itself. The image takes no relay as "direct" (firstboot.sh: clavarium online --port). */
+  function reach() { return pick('case') === 'cloud' ? 'direct' : pick('reach'); }
 
   /* THE ADMIN'S PASSWORD, CHOSEN (18-12): asked where nobody watches a terminal (a stick, a VM, a cloud server's
      post-install script); a command typed in a terminal shows a made one there. Only its bcrypt hash goes out,
@@ -78,8 +86,8 @@
       s.domain = host('domaine');
       s.operators = ($('ops').value.match(/[^\s<>,;]+@[^\s<>,;]+/g) || []).map(function (x) { return x.toLowerCase(); });
     }
-    if (m === 'main' && pick('case') !== 'cloud') s.relay = host('relais');
-    if (m === 'main' && stick) s.relay_user = val('compte');
+    if (m === 'main' && reach() === 'relay') s.relay = host('relais');
+    if (m === 'main' && stick && reach() === 'relay') s.relay_user = val('compte');
     if (m === 'join') s.relay = host('principal');
     if (stick) { s.timezone = $('fuseau').value; s.locale = LOCALE; s.keyboard = $('clavier').value; }
     s.channel = $('canal').value;
@@ -92,8 +100,8 @@
     var m = mode();
     if (s.name !== undefined && (!/^[\p{L}\p{N} ._-]*$/u.test(val('nom')) || !RX.name.test(s.name))) return ['Name: letters, digits, spaces, dots or dashes.', 'nom'];
     if (s.domain !== undefined) {
-      if (!s.domain) return [m === 'join' ? "Type this PC's address." : 'Type your domain, or choose Trial in More settings.', 'domaine'];
-      if (!RX.dom.test(s.domain)) return [m === 'join' ? 'Address: for example pc2.example.org' : 'Domain: for example home.example.org', 'domaine'];
+      if (!s.domain) return [m === 'join' ? "Type this PC's address." : 'Type your address, or go back up and choose Try it.', 'domaine'];
+      if (!RX.dom.test(s.domain)) return [m === 'join' ? 'Address: for example pc2.example.org' : 'Address: for example home.example.org', 'domaine'];
       if (!s.operators.length) return ['Type at least one email.', 'ops'];
       if (byCommand() && s.operators.length > 1) return ['One email here; add others later in Clavarium.', 'ops'];
       for (var i = 0; i < s.operators.length; i++) if (!RX.mail.test(s.operators[i])) return ['This email does not look right: ' + s.operators[i], 'ops'];
@@ -120,7 +128,7 @@
      to `clavarium online`, which reads its questions from the keyboard. */
   function online(s) {
     var a = ['--domain', q(s.domain), '--admin', q(s.operators[0])];
-    if (s.relay) a.push('--relay', q(s.relay)); else if (pick('case') === 'cloud') a.push('--direct');
+    if (s.relay) a.push('--relay', q(s.relay)); else a.push('--direct');
     return a;
   }
   function args(s) {
@@ -160,12 +168,13 @@
 
   var busy = false, touched = false;
   function refresh() {
-    if (pick('case') === 'ubuntu' && pick('mode') === 'join') document.querySelector('input[name=mode][value=main]').checked = true;
-    var m = mode(), k = pick('case'), w = k === 'cloud' ? pick('way') : 'ssh';
-    $$('[data-for],[data-case],[data-way]').forEach(function (el) {
-      el.hidden = (el.dataset.for && el.dataset.for.split(' ').indexOf(m) < 0) ||
+    var m = mode(), k = pick('case'), w = k === 'cloud' ? pick('way') : 'ssh', g = pick('goal'), r = reach();
+    $$('[data-for],[data-case],[data-way],[data-goal],[data-reach]').forEach(function (el) {
+      el.hidden = (el.dataset.goal && el.dataset.goal !== g) ||
+                  (g === 'install' && el.dataset.for && el.dataset.for.split(' ').indexOf(m) < 0) ||
                   (el.dataset.case && el.dataset.case.split(' ').indexOf(k) < 0) ||
-                  (el.dataset.way && el.dataset.way !== w);
+                  (el.dataset.way && el.dataset.way !== w) ||
+                  (el.dataset.reach && el.dataset.reach !== r);
     });
     $('domaine').placeholder = m === 'join' ? 'pc2.example.org' : 'home.example.org';
     $('pwrow').hidden = !wantsPassword();
@@ -275,6 +284,14 @@
   main.addEventListener('change', function () { if (!busy) $('done').hidden = true; refresh(); });
   $('f').addEventListener('focusout', function () { touched = true; refresh(); });
   $('dl').addEventListener('click', build);
+  /* "How to choose?", "how to check?", "how to get one?": open the panel they point to, then go there. */
+  $$('a[data-open]').forEach(function (a) {
+    a.addEventListener('click', function (ev) {
+      var d = document.querySelector(a.getAttribute('href'));
+      if (!d) return;
+      ev.preventDefault(); d.open = true; d.scrollIntoView({ block: 'start' });
+    });
+  });
   $('dlscript').addEventListener('click', async function () {
     var s = settings(); if (problem(s)) { touched = true; refresh(); return; }
     try { s = await withPassword(s); } catch (err) { $('err').hidden = false; $('err').textContent = 'Not done: ' + err.message + '.'; return; }
