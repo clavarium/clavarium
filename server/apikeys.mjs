@@ -154,7 +154,7 @@ import { isConversationName } from './names.mjs';
 import { masked, lookOf } from './rooms.mjs';
 import { PROFILE_MAX_S } from './profile.mjs';
 import { SOURCE_RULE, TIME_RULE } from 'clavarium-binder/server';
-import { addNudges } from 'clavarium-binder/host';
+import { addNudges, isMatrix, matrixMissing } from 'clavarium-binder/host';
 
 export const KEY_PREFIX = 'clv_';
 export const DEFAULT_DAYS = 90;
@@ -732,6 +732,19 @@ export const BINDER_RECORD_TOOL = tool('clavarium_binder_record', 'Read a record
 /* Its sources (16-12, Binder 0.1.71-next.3): attached at once, as Binder's own add --attach / attach: []. */
 const ATTACH_ARG = { type: 'array', maxItems: 20, description: 'What the card comes from, attached at once: "REF" or "REF | title" (a mail\'s ref as Tether gives it, mail:TARGET/MESSAGE-ID; event:ID; a file path; a link), or {kind, ref, title}.',
     items: { anyOf: [{ type: 'string', minLength: 1, maxLength: 600 }, { type: 'object', properties: { kind: { type: 'string' }, ref: { type: 'string' }, title: { type: 'string' } }, required: ['ref'] }] } };
+/* What a key is told after an add (#601, 19-12): Binder's nudges, but what a matrix card lacks said with the tools
+   a key has -- Binder's MCP wording names an owner on edit, a show and a people tool, none of them a key's: who
+   carries a card is a person's choice, never given to a key. Binder's other lines (no dates, no source) name the
+   edit and attach tools, which a key has; a test checks every tool, argument and field named is one of the key's. */
+export function keyNudges(d, who) {
+    const { list: l, record: r } = d;
+    const own = matrixMissing(l, r, 'mcp');
+    const rest = addNudges(d, who, 'mcp').filter((x) => x !== own);
+    if (!own) return rest;
+    const lack = r.course ? [] : ['urgence', 'importance'].filter((f) => r.fields?.[f] === undefined && !(f === 'urgence' && r.urgencyFrom && r.due));
+    return [...(isMatrix(l) && lack.length ? [`Not on the matrix yet: it needs ${lack.join(' and ')} (0 to 100): ${BINDER_EDIT_TOOL.name}, record ${r.id}, fields { ${lack.map((f) => `${f}: ..`).join(', ')} }.`] : []),
+        ...(!(r.owners ?? []).length ? ['Nobody carries it yet: a person of this binder gives it its owner; a key cannot.'] : []), ...rest];
+}
 /* A matrix card in time (16-12, Binder 0.1.71-next.4): passed through as Binder's own add and edit take them. */
 const TIME_ARGS = {
     start: { type: ['string', 'null'], description: 'The day work can begin (2027-05-12): before it, a matrix does not show it.' },
@@ -1051,7 +1064,7 @@ export async function handleExternal(request, response, { keys, status, chats = 
         const record = recordShown(d.record, d.list, true);
         /* Binder's own nudges, worded for a tool (not its command line): nothing attached; a matrix card with no due,
            start or course; a matrix field missing. */
-        const next = addNudges(d, keys.binderWho(id), 'mcp').join('\n');
+        const next = keyNudges(d, keys.binderWho(id)).join('\n');
         return { ok: true, record, ...(r.sources ? { attached: Number(r.sources) || 0 } : {}), ...(missed.length ? { notAttached: missed } : {}), ...(next ? { next } : {}) };
     };
     const recordEditing = (id, list, record, body) => {

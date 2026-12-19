@@ -386,3 +386,34 @@ test('clavarium_binder_attach: a source attached to a record, as the nudge says;
     assert.equal(viaRest.status, 201, JSON.stringify(viaRest.body));
     assert.deepEqual(attached().map((a) => a[0]), ['mail', 'link', 'file']);
 });
+
+/* WHAT A KEY IS TOLD NEXT, IT CAN DO (#601, 19-12): after an add on a matrix, the nudges named an owner field on edit
+   and a people and a show tool a key does not have. Every tool a nudge names is one this key lists, every argument it
+   names is in that tool's schema, every field one of the binder's: built from what the key has, so a tool changed
+   later cannot leave the advice wrong. Nobody carries it: said, but a key never sets an owner (not given). */
+test('clavarium_binder_add on a matrix: every tool, argument and field the nudges name is one this key has (#601)', async (t) => {
+    const { keys, owner, opts, mcp } = home(t);
+    const matrix = owner('create-list', { template: 'priorities', title: 'Priorities' });
+    const writer = keys.create({ label: 'Planner', binders: { [matrix.id]: 'write' } });
+    const listed = (await call(opts, { method: 'POST', path: '/api/ext/mcp', secret: writer.secret, body: { jsonrpc: '2.0', id: 1, method: 'tools/list' } })).body.result.tools;
+    const byName = new Map(listed.map((x) => [x.name, x]));
+    const fieldIds = new Set((await mcp(writer.secret, 'clavarium_binders', {})).body.result.structuredContent.binders.find((l) => l.id === matrix.id).fields.map((f) => f.id));
+    const added = (await mcp(writer.secret, 'clavarium_binder_add', { binder: matrix.id, title: 'Bare on the matrix' })).body.result.structuredContent;
+    assert.equal(added.ok, true, JSON.stringify(added));
+    const next = String(added.next ?? '');
+    assert.match(next, /^Not on the matrix yet: /m, 'what it lacks is still said');
+    assert.match(next, /^Nobody carries it/m, 'no owner is still said');
+    /* Each tool named: "the edit tool" or clavarium_binder_edit. */
+    const named = [...next.matchAll(/\bthe (\w+) tool\b/gi)].map((m) => `clavarium_binder_${m[1]}`).concat([...next.matchAll(/\bclavarium_\w+/g)].map((m) => m[0]));
+    assert.ok(named.length, next);
+    for (const n of named) assert.ok(byName.has(n), `the nudge names ${n}, which this key does not have:\n${next}`);
+    /* Each argument named after a tool, as "name:", is in its schema; each field one of the binder's. */
+    const props = new Set(named.filter((n) => byName.has(n)).flatMap((n) => Object.keys(byName.get(n).inputSchema?.properties ?? {})));
+    for (const m of next.matchAll(/\b(owners?|people|fields|id|record|kind|start|due|urgencyFrom|course):/g)) assert.ok(props.has(m[1]) || ['id', 'record'].includes(m[1]), `the nudge asks for "${m[1]}", no tool of this key takes it:\n${next}`);
+    for (const m of next.matchAll(/fields \{ ([^}]*) \}/g)) for (const f of m[1].split(',').map((x) => x.split(':')[0].trim()).filter(Boolean)) assert.ok(fieldIds.has(f), `field ${f}`);
+    assert.ok(!/\bowner\b/.test(next.replace(/^Nobody carries it.*$/m, '')), 'no owner asked of a key elsewhere');
+    /* And what it is told to send works: the fields by the edit tool place it. */
+    const r = await mcp(writer.secret, 'clavarium_binder_edit', { binder: matrix.id, record: added.record.id, fields: { urgence: 60, importance: 50 } });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.equal(r.body.result.isError, false);
+});
