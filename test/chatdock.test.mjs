@@ -140,6 +140,13 @@ test('a chip it cites (a list, a mail) is read by its name in the last words; it
     assert.equal(lastReply(root), 'Here: Lots, or Priorities.');
 });
 
+test('a path it links (a file it opens) is read as text in the last words (#662)', () => {
+    const root = el('div', {}, el('div', { cls: 'parley-said', attrs: { 'data-from': 'agent' } },
+        el('div', { cls: 'parley-md' }, el('p', { text: 'The page is ' }, el('button', { cls: 'parley-pathlink', text: '/work/page.html' }), el('span', { text: '.' }))),
+        el('button', { cls: 'parley-react-open', text: 'React' })));
+    assert.equal(lastReply(root), 'The page is /work/page.html.');
+});
+
 test('which files take the chat with them: its chat on, from its conversation, not a mail sheet nor a room\'s file', () => {
     assert.equal(wanted({ chatOn: true }), true);
     assert.equal(wanted({ chatOn: false }), false, 'its chat off: the window as before');

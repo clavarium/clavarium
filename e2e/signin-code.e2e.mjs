@@ -16,10 +16,12 @@ test('a tool at its code prompt: the field types the code once and it is kept no
     const me = await b.person();
     await me.create('signing');
     assert.equal((await me.api('/api/conversations/signing/talk', { on: true })).status, 200);
-    await me.type("printf 'PASTE-CODE%s\\n' -HERE; read -r got; echo \"got=[$got]\"");
-    await me.sees('PASTE-CODE-HERE');
+    /* Its sign-in waits before its prompt is shown, as a tool's does: from then on no line of the server (its docket's
+       wake-up, due just after its start) is typed into that prompt (#664: one was, written after, under load). */
     const chat = join(b.dir, 'data', 'work', 'signing', '.parley');
     writeFileSync(join(chat, 'signin-ask.json'), JSON.stringify({ id: '12345678-0000-4000-8000-000000000000', at: new Date().toISOString(), link: 'https://example.com/oauth', around: '', told: true, field: true }));
+    await me.type("printf 'PASTE-CODE%s\\n' -HERE; read -r got; echo \"got=[$got]\"");
+    await me.sees('PASTE-CODE-HERE');
     await me.page.setViewportSize({ width: 390, height: 780 });
     await me.page.goto(`${b.origin}/?c=signing`);
     const thread = me.page.locator('#simple-thread');
@@ -58,10 +60,12 @@ test('its sign-in waits: the code pasted in the plain chat box goes to the tool,
     const me = await b.person();
     await me.create('signing');
     assert.equal((await me.api('/api/conversations/signing/talk', { on: true })).status, 200);
-    await me.type("printf 'PASTE-CODE%s\\n' -HERE; read -r got; echo \"got=[$got]\"");
-    await me.sees('PASTE-CODE-HERE');
+    /* Its sign-in waits before its prompt is shown, as a tool's does: from then on no line of the server (its docket's
+       wake-up, due just after its start) is typed into that prompt (#664: one was, written after, under load). */
     const chat = join(b.dir, 'data', 'work', 'signing', '.parley');
     writeFileSync(join(chat, 'signin-ask.json'), JSON.stringify({ id: '12345678-0000-4000-8000-000000000001', at: new Date().toISOString(), link: 'https://example.com/oauth', around: '', told: true, field: true }));
+    await me.type("printf 'PASTE-CODE%s\\n' -HERE; read -r got; echo \"got=[$got]\"");
+    await me.sees('PASTE-CODE-HERE');
     await me.page.setViewportSize({ width: 390, height: 780 });
     await me.page.goto(`${b.origin}/?c=signing`);
     const thread = me.page.locator('#simple-thread');
@@ -78,4 +82,40 @@ test('its sign-in waits: the code pasted in the plain chat box goes to the tool,
     assert.equal(JSON.stringify(out.body).includes(PASTED), false, 'not in the thread');
     for (const f of everyFile(join(b.dir, 'data'))) assert.equal(readFileSync(f).includes(PASTED), false, f);
     assert.deepEqual(errors, [], 'no error in the page');
+});
+
+/* #664 (19-12, this file under load): its docket's line was found free to type (no prompt yet), then waited (a person
+   typing, its terminal opening); meanwhile its tool came to its code prompt, and the line went into that field. Here
+   that moment is held on purpose (`beforeWarm`): the line is let go once the prompt is on screen. It must not be typed
+   there: the code pasted after is what the prompt gets. */
+test('a docket line found free just before its tool came to its code prompt is not typed into that prompt', { skip: SKIP }, async (t) => {
+    let armed = false; let reached; let letGo;
+    const atWarm = new Promise((r) => { reached = r; });
+    const released = new Promise((r) => { letGo = r; });
+    const b = await bench(t, { tools: TOOLS, beforeWarm: async () => { if (!armed) return; armed = false; reached(); await released; } });
+    const me = await b.person();
+    await me.create('signing');
+    assert.equal((await me.api('/api/conversations/signing/talk', { on: true })).status, 200);
+    const chat = join(b.dir, 'data', 'work', 'signing', '.parley');
+    writeFileSync(join(chat, 'signin-ask.json'), JSON.stringify({ id: '12345678-0000-4000-8000-000000000002', at: new Date().toISOString(), link: 'https://example.com/oauth', around: '', told: true, field: true }));
+    const made = await me.api('/api/conversations/signing/wakeups', { kind: 'call', message: 'look at the queue' });
+    assert.equal(made.status, 201);
+    /* The next line of its docket is held as its terminal opens; a call makes one due now. */
+    armed = true;
+    const outside = await b.browser.newContext();
+    t.after(() => outside.close());
+    assert.equal((await outside.request.post(`${b.origin}${made.body.address}`, { data: 'order 664' })).status(), 202);
+    await Promise.race([atWarm, new Promise((r, no) => { setTimeout(() => no(new Error('its docket never came to type its line')), 30_000); })]);
+    /* Meanwhile its tool comes to its code prompt (by itself: typed in its terminal, not by a person on the page, whose
+       keys would hold the line a few seconds more). */
+    const keys = (...argv) => spawnSync('tmux', ['-L', tmuxOf('signing'), 'send-keys', '-t', '=main:', ...argv]);
+    keys('-l', '--', "printf 'PASTE-CODE%s\\n' -HERE; read -r got; echo \"got=[$got]\""); keys('Enter');
+    const pane = () => spawnSync('tmux', ['-L', tmuxOf('signing'), 'capture-pane', '-p', '-t', '=main:'], { encoding: 'utf8' }).stdout;
+    await me.until('its code prompt', async () => /^PASTE-CODE-HERE$/m.test(pane()));
+    letGo();
+    await me.until('the code is taken', async () => (await me.api('/api/conversations/signing/signin-code', { code: CODE })).status === 200, 30_000);
+    /* (Its command, on screen too, shows got=[$got].) */
+    await me.until('the prompt got an answer', async () => /got=\[(?!\$got\])/.test(pane()), 30_000);
+    assert.match(pane(), new RegExp(`got=\\[${CODE}\\]`), 'the prompt got the code, not the docket\'s line');
+    keys('clear', 'Enter');
 });

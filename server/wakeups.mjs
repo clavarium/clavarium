@@ -352,17 +352,22 @@ export class Wakeups {
     /* 19-12 (#644, "cd ../resouYou have something to handle...rces/site"): the line was free when looked at, then its
        terminal was opened (warm, seconds) and someone began a line meanwhile. So it is looked at again once the terminal
        is there, just before typing, and the line and its Enter go in one command of tmux: no key falls in between. */
-    async #type(name, text) {
+    /* `held(name)`: what holds this line (its tool at its sign-in code prompt), looked at again in its turn, just
+       before it is typed (#664: free when asked, the tool came to that prompt while the line waited): held, not typed. */
+    async #type(name, text, held = null) {
         const start = this.#now().getTime();
         const free = await this.#free(name, start);
         await this.#warm(name);
         if (free) await this.#free(name, start);
-        return this.#send(name, text);
+        return this.#send(name, text, held);
     }
-    async #send(name, text) {
+    async #send(name, text, held = null) {
         const keys = ['tmux', '-L', SOCKET, 'send-keys', '-t', PANE, '-l', '--', text, ';', 'send-keys', '-t', PANE, 'Enter'];
         /* In its terminal's turn (typeturn.mjs, #665): never between another line of this server and its Enter. */
-        return inTurn(name, async () => (await this.#vms.exec(name, keys, { timeoutMs: 30_000 })).code === 0);
+        return inTurn(name, async () => {
+            if (held && await Promise.resolve(held(name)).catch(() => false)) return false;
+            return (await this.#vms.exec(name, keys, { timeoutMs: 30_000 })).code === 0;
+        });
     }
 
     /* A line from this server itself (a repository that could not be read,
@@ -372,10 +377,10 @@ export class Wakeups {
     /* One line at a time into a terminal: two said at once were typed into each other, then sent
        as one (two repositories moving together, seen 20-10). */
     #queue = new Map();
-    async say(name, text) {
+    async say(name, text, { held = null } = {}) {
         if (!this.#conversations.awake().includes(name)) return false;
         const before = this.#queue.get(name) ?? Promise.resolve();
-        const mine = before.then(() => this.#type(name, cleanMessage(text)).catch(() => false));
+        const mine = before.then(() => this.#type(name, cleanMessage(text), held).catch(() => false));
         this.#queue.set(name, mine);
         void mine.finally(() => { if (this.#queue.get(name) === mine) this.#queue.delete(name); });
         return mine;

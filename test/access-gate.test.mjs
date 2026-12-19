@@ -44,7 +44,7 @@ function registry(t) {
     return { own, grants, people };
 }
 /* Every type, its letters, its levels by letters (the one named by the levels of each type). */
-const THINGS = { conversation: ['conversation:den', 'rwx'], folder: ['folder:photos', 'rw'], secret: ['secret:MODEL_KEY', 'x'], git: ['git:infra', 'rw'], mailbox: ['mailbox:inbox', 'r'], access: ['access:slack', 'x'], box: [`box:${BOX}`, 'rw'], machine: ['machine:pool', 'x'], room: [`room:${ROOM}`, 'rw'], list: ['list:tasks', 'rw'] };
+const THINGS = { conversation: ['conversation:den', 'rwx'], folder: ['folder:photos', 'rw'], secret: ['secret:MODEL_KEY', 'x'], git: ['git:infra', 'rw'], mailbox: ['mailbox:inbox', 'r'], access: ['access:slack', 'x'], box: [`box:${BOX}`, 'rwx'], machine: ['machine:pool', 'x'], room: [`room:${ROOM}`, 'rw'], list: ['list:tasks', 'rw'] };
 
 test('the decision, for every type and every letter: administrator first, then owner, access group at its level, named entries; others nothing', async (t) => {
     for (const [type, [asset, letters]] of Object.entries(THINGS)) {

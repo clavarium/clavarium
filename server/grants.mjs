@@ -65,7 +65,7 @@
  */
 import { Refusal } from './conversations.mjs';
 
-export const RIGHTS = Object.freeze({ conversation: 'rwxm', folder: 'rw', mailbox: 'r', git: 'rw', secret: 'x', server: 'rw', room: 'rwm', box: 'rw', access: 'x', machine: 'x', list: 'rw' });
+export const RIGHTS = Object.freeze({ conversation: 'rwxm', folder: 'rw', mailbox: 'r', git: 'rw', secret: 'x', server: 'rw', room: 'rwm', box: 'rwx', access: 'x', machine: 'x', list: 'rw' });
 /* What each of the server's own assets takes: its state and its jobs are read, rooms are made. */
 const SERVER_RIGHTS = Object.freeze({ 'server:status': 'r', 'server:jobs': 'r', 'server:rooms': 'w', 'server:diagnostics': 'r' });
 const SUBJECT = /^(conversation:[a-z]([a-z0-9-]{0,30}[a-z0-9])?|group:[a-z][a-z0-9-]{0,31}|apikey:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|person:[a-z0-9._+-]{1,64}@([a-z0-9-]{1,63}\.)+[a-z]{2,24})$/;
@@ -124,7 +124,9 @@ export class Grants {
         /* A voice box to a person or a group too (#431 step 2b: who may make it speak); a room to an API key only. */
         /* A room to a person or a group too (#431 step 4: its thread read, posted in); never to a conversation. */
         if (typeOf(asset) === 'room' && !/^(apikey|person|group):/.test(subject)) throw new Refusal(400, 'A room or a voice box is given to an API key only.');
-        if (typeOf(asset) === 'box' && !/^(apikey|person|group):/.test(subject)) throw new Refusal(400, 'A room or a voice box is given to an API key only.');
+        /* A voice box to its conversation too, its right to cast alone (19-12: x, its AI's, boxes.mjs castRights). */
+        if (typeOf(asset) === 'box' && subject.startsWith('conversation:') && clean !== 'x') throw new Refusal(400, 'A voice box is given to its conversation only to cast.');
+        if (typeOf(asset) === 'box' && !/^(apikey|person|group|conversation):/.test(subject)) throw new Refusal(400, 'A room or a voice box is given to an API key only.');
         /* A Tether access, a shared machine: to a member or a group only (who may give it, put a conversation on it). */
         if (['access', 'machine'].includes(typeOf(asset)) && !/^(person|group):/.test(subject)) throw new Refusal(400, 'An access or a shared machine is given here to a member or a group only.');
         /* A list: to a member or a group, and to a conversation or an API key (its lines kept by Binder too, #431). */

@@ -125,7 +125,7 @@ export function sentRe(verb, ref) {
 }
 
 export class Tethers {
-    #keeper; #resources; #conversations; #secrets; #dockets; #timers = []; #changes = 0; #seen = new Map(); #offered; #noticed; #ended = new Map(); #granted = new Map(); #acting = []; #resumed = false;
+    #keeper; #resources; #conversations; #secrets; #dockets; #timers = []; #changes = 0; #seen = new Map(); #noticed; #ended = new Map(); #granted = new Map(); #acting = []; #resumed = false;
     /* Set by the server (main.mjs): whether a conversation is asleep or stopped -- its autonomy ends then. */
     quiet = () => false;
     /* Set by the server once the thread is ready (main.mjs): (name, event) => talk.event(...).
@@ -150,7 +150,6 @@ export class Tethers {
     constructor({ dataDir, resources, conversations, secrets, connectors, browsers = null, dockets = null, now = () => Date.now(), make = keeper }) {
         if (browsers) { connectors = { ...(connectors ?? {}), browser: browsers.connector }; this.browsers = browsers; }
         this.#resources = resources; this.#conversations = conversations; this.#secrets = secrets; this.#dockets = dockets;
-        this.#offered = new JsonFile(`${dataDir}/tether-offered.json`, []);
         this.#noticed = new JsonFile(`${dataDir}/tether-notices-seen.json`, []);
         this.#keeper = make(`${dataDir}/tether`, { sides: () => this.#sides(), secrets: (name, opts) => this.#reveal(name, opts), notify: (n) => this.#notified(n), now, ...(connectors ? { connectors } : {}) });
         /* Every change a page shows -- a new approval waiting, one decided, the targets,
@@ -304,16 +303,8 @@ export class Tethers {
         return value;
     }
 
-    /* The USB device is offered to every conversation once, at "propose": each flash still asks the
-       owner. Offered once only (the target remembers it): taken back by the owner, it stays taken back. */
-    #offerDevice(agent) {
-        try {
-            const offered = this.#offered.get();
-            if (offered.includes(agent) || !this.#keeper.store.target(USB_DEVICE)) return;
-            if (!this.#keeper.store.target(USB_DEVICE).grants?.[agent]) this.#keeper.store.grant(USB_DEVICE, agent, 'propose');
-            this.#offered.set([...offered, agent]);
-        } catch { /* a Tether without devices */ }
-    }
+    /* The USB device is NOT offered to every conversation any more (19-12, the owner's word): a person gives it to
+       the one that flashes a voice box, as any asset (Assets); grants given before stay, until taken back. */
 
     /* Requests to the AI: the target made once at the server's start (main.mjs), then given to each conversation. */
     #requests = false;
@@ -355,7 +346,6 @@ export class Tethers {
             if (info === undefined) { try { mkdirSync(dir); } catch { continue; } }
             else if (!info.isDirectory() || info.isSymbolicLink()) continue;
             out.push({ dir, who: { id: `${AGENT}${name}`, kind: 'agent', name } });
-            this.#offerDevice(`${AGENT}${name}`);
             this.#offerRequests(`${AGENT}${name}`);
             this.#offerSettings(`${AGENT}${name}`);
         }
@@ -455,11 +445,12 @@ export class Tethers {
     }
 
     /* A COPY of a conversation (#221) is given what its original was given: each target at the same level, with
-       the same allow rules. Not a device or a voice box: those are offered with the original itself. */
+       the same allow rules. Not a voice box or what every conversation is offered: those come with it. The USB
+       device, given on purpose now (19-12), is carried like an access. */
     copyGrants(from, to) {
         const store = this.#keeper.store;
         for (const t of store.targets()) {
-            if (offeredWith(t)) continue;
+            if (offeredWith(t) && t.id !== USB_DEVICE) continue;
             const g = t.grants?.[`${AGENT}${from}`];
             if (!g?.level) continue;
             if (this.#refused(t.id, `${AGENT}${to}`, g.level)) continue;

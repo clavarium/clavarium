@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { bench, SKIP } from './bench.mjs';
 
@@ -65,6 +65,24 @@ test('a file opened from the chat: the same chat beside it (wide), or its bar un
     assert.equal(await thread.locator('.parley-main').isVisible(), true);
     await page.locator('#viewer-last').click();
     assert.equal(await thread.locator('.parley-main').isVisible(), false);
+
+    /* Its last words cite a file (#662, 19-12): its path read as text on the line, never "The page is ." */
+    appendFileSync(join(work, '.parley', 'from-agent.jsonl'), line('r3', 2, { kind: 'say', text: 'The page is /work/report.md.' }));
+    /* With CLAVARIUM_SHOTS: the line upright on a tablet and a phone, light and dark (before the check: a failing run shows it too). */
+    if (process.env.CLAVARIUM_SHOTS) {
+        await me.until('its third message', async () => (await thread.locator('.parley-said[data-from=agent]').count()) === 3);
+        await page.waitForTimeout(800);
+        for (const [width, height, screen] of [[820, 1180, 'tablet'], [390, 844, 'phone']]) {
+            for (const scheme of ['light', 'dark']) {
+                await page.setViewportSize({ width, height });
+                await page.evaluate((s) => document.querySelector(`#theme [data-theme="${s}"]`)?.click(), scheme);
+                await page.waitForTimeout(400);
+                await page.screenshot({ path: join(process.env.CLAVARIUM_SHOTS, `last-words-${process.env.CLAVARIUM_SHOTS_TAG ?? 'run'}-${screen}-${scheme}.png`) });
+            }
+        }
+        await page.setViewportSize({ width: 820, height: 1180 });
+    }
+    await me.until('the path on the last-words line', async () => (await page.locator('#viewer-last-text').innerText().catch(() => '')) === 'The page is /work/report.md.');
 
     /* Closed: back exactly where it was, the window modal again. */
     await page.locator('#preview-close').click();

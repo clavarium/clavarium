@@ -19,6 +19,19 @@
     /* A MEMBER ON THE ADMINISTRATORS' PAGE (#431): the same page; the server filters what it answers
        (access.mjs) and the administrators' parts are hidden, never a second set of screens. */
     const MEMBER_PAGE = document.documentElement.dataset.role === 'member';
+    /* WHAT A MEMBER MAY USE (19-12, first-glance audit item 4): « + » once a room is given it (data-makes), Access once
+       it owns something (data-owns); nothing else is shown (style.css). Asked again when its own conversations change. */
+    let memberMine = -1;
+    async function memberUses(mine) {
+        if (mine === memberMine) return;
+        memberMine = mine;
+        try {
+            const r = await fetch(`${API}/me`); if (!r.ok) return;
+            const me = await r.json();
+            document.documentElement.toggleAttribute('data-makes', me.makes === true);
+            document.documentElement.toggleAttribute('data-owns', me.owns === true || mine > 0);
+        } catch { memberMine = -1; }
+    }
     /* THE KIT (kit.js): the pieces every screen shares -- the state's point, the conversation's card... */
     const KIT = window.clavariumKit;
     /* ONE OF A FEW (the kit's Segmented, Parley's): a group of the page taken over once -- its buttons, its ids, its own
@@ -235,6 +248,7 @@
        machine"); to come, the same words, grey, after an empty circle. The
        line of the list says what the panel says. `{tool}` is the tool's name. */
     const STEP_WORDS = {
+        waiting: ['Server ready', 'Preparing… your conversation starts in a moment'],
         stopping: ['Machine stopped', 'Stopping the machine'],
         setting: ['Memory and disk set', 'Setting its memory and disk'],
         starting: ['Machine started', 'Starting the machine'],
@@ -2313,6 +2327,7 @@
             if (MEMBER_PAGE) document.documentElement.toggleAttribute('data-mine', conversations.find((x) => x.name === current)?.mine === true);
             /* Its settings for one it may write in too (#431 step 4); its machine, its owner's alone. */
             if (MEMBER_PAGE) document.documentElement.toggleAttribute('data-manage', conversations.find((x) => x.name === current)?.manage === true);
+            if (MEMBER_PAGE) void memberUses(conversations.filter((x) => x.mine === true).length);
             /* Its tabs follow: no empty « Resources » for one whose machine is its owner's. */
             /* Its machine, and who has access to it (the owner's word, step 4): its owner's alone. */
             if (MEMBER_PAGE) { const own = conversations.find((x) => x.name === current)?.mine === true; for (const id of ['chapter-machine', 'chapter-access']) { const m = document.getElementById(id); if (m && m.hidden !== !own) m.hidden = !own; } }
@@ -2353,7 +2368,10 @@
     const jobsSeen = () => { try { return localStorage.getItem(JOBS_SEEN) ?? ''; } catch { return ''; } };
     async function paintJobs() {
         try { const r = await fetch(`${API}/jobs`); if (!r.ok) return; jobsNow = await r.json(); } catch { return; }
-        const failed = jobsNow.done.filter((j) => j.result === 'failed' && String(j.endedAt) > jobsSeen()).length;
+        /* A failure counts while it is the last word on its conversation: built again since (or building), it is over. */
+        const later = (j) => jobsNow.running.some((r) => r.conversation && r.conversation === j.conversation)
+            || jobsNow.done.some((d) => d !== j && d.conversation && d.conversation === j.conversation && String(d.endedAt) > String(j.endedAt));
+        const failed = jobsNow.done.filter((j) => j.result === 'failed' && String(j.endedAt) > jobsSeen() && !later(j)).length;
         const n = jobsNow.running.length;
         /* Two places, one state: by the list's title, and in the bar of the conversation open (its list folded
            away, or a phone's, a screen of its own) -- shorter there, the bar is narrow. */
@@ -2775,7 +2793,18 @@
     const WAKE = 'clavarium-wake';
     /* Its END WORDS (wake-core.js): kept beside it; never set, the page's language says them; empty, none. */
     const WAKE_END = 'clavarium-wake-end';
+    /* ITS WORD (19-12, #540): chosen from a list (wake-core.js WAKE_WORDS), « Mésange » unless chosen; kept beside it. */
+    const WAKE_WORD = 'clavarium-wake-word';
     let wake = null;
+    const wakeWordId = () => { try { return localStorage.getItem(WAKE_WORD); } catch { return null; } };
+    const wakeWord = () => window.clavariumVoice?.wakeWords?.of(wakeWordId()) ?? { id: 'mesange', name: 'Mésange' };
+    function setWakeWord(id) {
+        const word = window.clavariumVoice?.wakeWords?.of(id);
+        try { if (!word || word.id === 'mesange') localStorage.removeItem(WAKE_WORD); else localStorage.setItem(WAKE_WORD, word.id); } catch { /* this page only */ }
+        paintWake();
+    }
+    /* The line under the switch, here and in the chat's menu (Parley's « wake-sub »): the word chosen. */
+    const wakeHint = () => uiSaid('set-wake-hint', 'Wake word: “{word}” · this device only', { word: wakeWord().name });
     const wakeEndSetting = () => { try { return localStorage.getItem(WAKE_END); } catch { return null; } };
     const wakeEndDefault = () => uiSaid('set-wake-end-default', 'send');
     const wakeEndWords = () => window.clavariumVoice?.wakeEnd?.endWordsOf(wakeEndSetting(), wakeEndDefault()) ?? [];
@@ -2792,7 +2821,7 @@
         if (!W) { b.click(); return true; }
         const words = wakeEndWords();
         const verdict = () => Promise.resolve(check?.()).then((v) => (v?.send === true ? true : uiSaid('set-wake-refused', 'Not sent: the wake word was not heard')));
-        const ends = { endWords: W.endPhrases(words), silenceMs: W.END_SILENCE_MS, startMs: W.START_MS, maxMs: W.LONGEST_MS, check: verdict };
+        const ends = { endWords: W.endPhrases(words, wakeWord().name), silenceMs: W.END_SILENCE_MS, startMs: W.START_MS, maxMs: W.LONGEST_MS, check: verdict };
         if (chat?.dictate) { void chat.dictate(ends); return true; }
         if (b === $('mic')) { void parleyUi().then(({ endOf }) => (endOf ? dictateTerminal({ ...ends, endOf }) : dictateTerminal(null))).catch(() => b.click()); return true; }
         b.click(); return true;
@@ -2833,7 +2862,13 @@
             if (document.activeElement !== field) field.value = wakeEndSetting() ?? wakeEndDefault();
             $('wake-end-said').textContent = ends.length ? uiSaid('set-wake-end-hint', 'Say “{words}” to send', { words: ends.join(', ') }) : '';
             $('wake-end-said').hidden = ends.length === 0;
+            const pick = $('wake-word'); const list = window.clavariumVoice?.wakeWords?.list ?? [];
+            if (pick.options.length !== list.length) pick.replaceChildren(...list.map((w) => new Option(w.name, w.id)));
+            pick.value = wakeWord().id;
+            $('wake-hint').textContent = wakeHint();
         }
+        try { if (chatWords) chatWords['wake-sub'] = wakeHint(); } catch { /* not read yet */ }
+        for (const sub of document.querySelectorAll('.parley-wake .parley-switch-sub:not(.parley-wake-end)')) sub.textContent = wakeHint();
         try { if (thread) { thread.wake = on; thread.wakeEnd = ends; } } catch { /* not drawn yet */ }
         try { if (salonThread) { salonThread.wake = on; salonThread.wakeEnd = ends; } } catch { /* not set up yet */ }
         if (!voiceOn || !window.clavariumVoice?.wakeWord) { wake?.set(false); return; }
@@ -2844,10 +2879,12 @@
                 flash(kind === 'mic' ? uiSaid('set-wake-no-mic', 'Microphone refused: wake word off') : uiSaid('set-wake-failed', 'Wake word unavailable here: turned off'), undefined, 6000);
             },
         });
+        wake.choose?.(wakeWord().id);
         void wake.set(on);
     }
     document.getElementById('wake-on')?.addEventListener('change', (event) => setWake(event.target.checked));
     document.getElementById('wake-end')?.addEventListener('change', (event) => setWakeEnd(event.target.value));
+    document.getElementById('wake-word')?.addEventListener('change', (event) => setWakeWord(event.target.value));
     /* The icons came after the files were drawn: drawn again with them. */
     window.addEventListener('clavarium-icons-ready', () => { if (document.querySelector('.icon:not([data-drawn])')) void paintFiles({ keep: true }).catch(() => {}); });
     void offerVoice();
@@ -3212,9 +3249,15 @@
         .some((x) => !x.closest('[hidden]') && x.textContent.trim());
     let marking;
     const markAttention = () => { clearTimeout(marking); marking = setTimeout(() => {
-        for (const chapter of document.querySelectorAll('details.chapter')) chapter.toggleAttribute('data-attention', asksForYou(chapter));
+        /* Its colour that of the worst inside: a fault red, else the warning's. */
+        for (const chapter of document.querySelectorAll('details.chapter')) {
+            if (!asksForYou(chapter)) { chapter.removeAttribute('data-attention'); continue; }
+            const bad = [...chapter.querySelectorAll('.callout.bad, .status-line[data-tone="bad"]')].some((x) => !x.closest('[hidden]') && x.textContent.trim());
+            chapter.setAttribute('data-attention', bad ? 'bad' : '');
+        }
         /* And on its category, in the side list of Settings. */
-        for (const b of document.querySelectorAll('.settings-tabs button[data-group]')) b.toggleAttribute('data-attention', Boolean(b.closest('.sheet')?.querySelector(`.settings-group[data-group="${b.dataset.group}"] details.chapter[data-attention]`)));
+        /* And the line at hand atop Advanced (19-12): an update out, a conversation not well, a box away. */
+        for (const b of document.querySelectorAll('.settings-tabs button[data-group]')) b.toggleAttribute('data-attention', Boolean(b.closest('.sheet')?.querySelector(`.settings-group[data-group="${b.dataset.group}"] :is(details.chapter[data-attention], #settings-hand .hand-chip:is([data-tone="warn"], [data-tone="bad"]))`)));
     }, 150); };
     new MutationObserver(markAttention).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['hidden', 'data-tone', 'class'] });
     /* Reached by a link (or a button that leads to it): opened, and said for a moment. */
@@ -3333,15 +3376,20 @@
         state.dataset.health = serious ? level : '';
         if (!serious) return;
         $('health-strip').dataset.level = level;
-        $('health-text').textContent = shown.map((p) => p.text).join(' ');
+        /* Its machine short (TWO LEVELS, 19-12): one short line in the reader's words, the AI having tried; one button for
+           each (more memory, a larger disk), nothing else -- its AI looked at what takes the room already. */
+        $('health-text').textContent = shown.map((p) => (p.say ? uiSaid(p.say.k, p.say.t) : p.text)).join(' ');
+        const short = shown.every((p) => p.say);
         /* What can be done, from here: more memory where memory is short, a restart, its terminal when the chat is in front.
            A disk short of room: what takes it, in the terminal, and (on a wide screen) a larger disk -- a restart frees nothing. */
         const disk = shown.some((p) => p.kind === 'disk'); const diskOnly = shown.every((p) => p.kind === 'disk');
         $('health-memory').hidden = !shown.some((p) => p.kind === 'memory');
-        $('health-room').hidden = !disk || noTerminal();
-        $('health-disk').hidden = !disk || narrow();
-        $('health-restart').hidden = diskOnly;
-        $('health-terminal').hidden = !simple || noTerminal() || disk;
+        $('health-room').hidden = !disk || noTerminal() || short;
+        $('health-disk').hidden = !disk || (narrow() && !short);
+        const grow = $('health-disk'); grow.dataset.plain ??= grow.textContent;
+        grow.textContent = short ? uiSaid('health-grow', 'Make it larger…') : grow.dataset.plain;
+        $('health-restart').hidden = diskOnly || short;
+        $('health-terminal').hidden = !simple || noTerminal() || disk || short;
         /* "Seen", for every screen: it no longer calls its owner until something else comes (a device: only here). */
         $('health-dismiss').onclick = () => { healthDismissed = key; $('health-strip').hidden = true; void markSeen(); };
     }
@@ -4268,6 +4316,8 @@
     let chatWords = null;
     async function readWords() {
         if (!chatWords) chatWords = await fetch(`${API}/talk/words?${new URLSearchParams({ lang: deviceLang() })}`).then((r) => (r.ok ? r.json() : {})).catch(() => ({}));
+        /* The chat's wake word line names the word chosen here (#540). */
+        if (typeof chatWords['wake-sub'] === 'string') chatWords['wake-sub'] = wakeHint();
         return chatWords;
     }
     /* The same on this server's own page and on a device's (which speaks for its own conversation). */
@@ -6782,18 +6832,18 @@
                     perms.replaceChildren();
                     if (Array.isArray(authorized)) {
                         const line = el('p', 'hint');
-                        line.append(el('b', '', 'Permissions: '));
+                        line.append(el('b', '', `${uiSaid('set-perms', 'Permissions:')} `));
                         line.append(document.createTextNode(KINDS3.map((k) => `${k} ${authorized.includes(k) ? '✓' : '✗'}`).join('   ')));
                         perms.append(line);
                         /* An account connected before Microsoft files (#521): its token does not carry them. */
-                        if (KINDS3.includes('files') && !authorized.includes('files')) perms.append(el('p', 'hint', 'Files: sign in again to add them.'));
-                    } else { perms.append(el('p', 'hint', 'Permissions not checked yet.')); }
-                    const btn = el('button', '', Array.isArray(authorized) ? 'Re-check' : 'Check permissions');
+                        if (KINDS3.includes('files') && !authorized.includes('files')) perms.append(el('p', 'hint', uiSaid('set-perms-files', 'Files: sign in again to add them.')));
+                    } else { perms.append(el('p', 'hint', uiSaid('set-perms-unchecked', 'Permissions not checked yet.'))); }
+                    const btn = el('button', '', Array.isArray(authorized) ? uiSaid('set-perms-recheck', 'Re-check') : uiSaid('set-perms-check', 'Check permissions'));
                     btn.type = 'button';
                     btn.addEventListener('click', async () => {
-                        btn.disabled = true; btn.textContent = 'Checking…';
+                        btn.disabled = true; btn.textContent = uiSaid('set-perms-checking', 'Checking…');
                         try { const got = await post(`${API}/accounts/verify`, { id: t.id }); draw(got.authorized); }
-                        catch (e) { perms.append(el('p', 'error', e.message)); btn.disabled = false; btn.textContent = 'Re-check'; }
+                        catch (e) { perms.append(el('p', 'error', e.message)); btn.disabled = false; btn.textContent = uiSaid('set-perms-recheck', 'Re-check'); }
                     });
                     perms.append(btn);
                 };
@@ -6851,6 +6901,9 @@
         }
         /* WHO HAS IT: a row per conversation, its right set in place ("None" first). */
         const own = chosen.own;
+        /* What a level is: in the page's language, in the fold of who can reach it when there is one (19-12). */
+        const levelsWhat = `${uiSaid('set-levels-what', 'A level is:')} ${[uiSaid('set-level-watch-is', 'watch (read only)'), uiSaid('set-level-propose-is', 'propose (asks before each action)'), uiSaid('set-level-frame-is', 'frame (acts within its rules, asks for the rest)'), uiSaid('set-level-free-is', 'free (acts, kept in the journal)')].join(', ')}.`;
+        let levelsFolded = false;
         const model = own ? null : KIT.accessModel({ key: KIT.rightsKey(chosen), holders: accessHolders(chosen), from: from ? `conversation:${from}` : '' });
         if (model) {
             parts.push(KIT.AccessList(model, { key: KIT.rightsKey(chosen), kind: chosen.kind, name: chosen.name, onChange: (row, level, stored) => setAccess(chosen, row, level, stored) }));
@@ -6862,8 +6915,8 @@
             /* A list (#431 step 4): the same block. */
             if (chosen.kind === 'list' && chosen.list?.id) parts.push(accessBlock('list', chosen.list.id));
             /* Step 2b: a Tether access (who may give it), a voice box (who may make it speak). */
-            if (t && t.kind === 'voicebox' && t.config?.box) parts.push(accessBlock('box', t.config.box));
-            else if (t && t.kind !== 'device' && t.connector !== 'annotepage') parts.push(accessBlock('access', t.id));
+            if (t && t.kind === 'voicebox' && t.config?.box) { parts.push(accessBlock('box', t.config.box, { more: levelsWhat })); levelsFolded = true; }
+            else if (t && t.kind !== 'device' && t.connector !== 'annotepage') { parts.push(accessBlock('access', t.id, { more: t.kind === 'mcp' ? '' : levelsWhat })); levelsFolded = true; }
         }
         /* A CALENDAR'S AGENDA (16-11): its events, under who has it -- read through Tether as the owner's own read
            (agenda.mjs), so the calendar need not stay open elsewhere. The owner's page only: a device reads no calendar. */
@@ -6934,7 +6987,7 @@
         }
         if (t) {
             /* An MCP server's rights say themselves (Off / Read / All with approval / All / Custom): no levels' words under them. */
-            if (t.kind !== 'mcp') parts.push(el('p', 'hint', 'A level is: watch (read only), propose (asks before each action), frame (acts within its rules, asks for the rest), free (acts, kept in the journal).'));
+            if (t.kind !== 'mcp' && !levelsFolded) parts.push(el('p', 'hint', levelsWhat));
             /* Calls waiting for a person (propose/frame). Accept or refuse each. */
             /* A machine's terminal inputs are proposed beside its console (consoleAsk), not here again. */
             const waiting = (Array.isArray(tether.approvals) ? tether.approvals : []).filter((q) => (q.target?.id ?? q.target) === t.id && !(t.kind === 'ssh' && String(q.verb ?? '').startsWith('terminal.')));
@@ -8224,6 +8277,7 @@
     async function openFeature(what, s = {}) {
         const chapter = String(s.chapter ?? '');
         if (what === 'new' || (chapter === 'new' && what === 'settings')) { await openNew(); return; }
+        if (what === 'restore') { await openSettings(); openChapter('s-backup')?.scrollIntoView({ block: 'start' }); await paintBackups(); openBackupSetup('s3', 'restore'); return; }
         if (what === 'boxes' || chapter === 'boxes') {
             await openAccessPage('boxes');
             /* "Add a voice box": the New asset box, on its kind, where the boxes are. */
@@ -8254,6 +8308,8 @@
         /* The export of Settings, Backup (links.js): the server keeps its day as the backup's. */
         backup: async () => { $('flows-export').click(); },
         open: (what, s) => openFeature(what, s),
+        /* Backups are made here (a server installed with install.sh, an administrator), none set up yet. */
+        restorable: async () => { const r = await fetch(`${API}/backup`).catch(() => null); return Boolean(r?.ok && (await r.json().catch(() => null))?.configured === false); },
         welcomed: () => { if (place === 'deck') void paintDeckFeatures(conversations.length); },
     });
     async function paintSettingsFeatures() {
@@ -8318,7 +8374,8 @@
                 { title: uiSaid('desk-add-rooms', 'Rooms'), items: roomsNow().map((r) => ({ id: `r:${r.id}`, name: r.name, sign: deskMini(`r:${r.id}`) })) },
                 { title: uiSaid('desk-add-assets', 'Assets'), items: [...deskAssets].map(([id, a]) => ({ id, name: a.name, what: uiSaid(`set-acc-kind-${a.kind}`, ASSET_WORD[a.kind] ?? a.kind), sign: deskMini(id) })) },
             ],
-            create: [{ label: uiSaid('desk-new-conv', 'New conversation'), run: () => { void openNew(); } }, { label: uiSaid('desk-new-room', 'New room'), run: () => { void openSalonNew(); } }],
+            /* A member: a new conversation once a room is given it, never a new room (19-12, the server refuses both otherwise). */
+            get create() { return [...(!MEMBER_PAGE || document.documentElement.hasAttribute('data-makes') ? [{ label: uiSaid('desk-new-conv', 'New conversation'), run: () => { void openNew(); } }] : []), ...(MEMBER_PAGE ? [] : [{ label: uiSaid('desk-new-room', 'New room'), run: () => { void openSalonNew(); } }])]; },
             word: (key, en, vars) => uiSaid(key, en, vars),
         });
         return desk;
@@ -9140,11 +9197,16 @@
         };
         for (const o of got.operators) {
             const row = el('div', 'list-item folder'); row.dataset.email = o.email; row.dataset.role = o.role ?? 'admin';
-            const name = el('div', 'set-what'); name.append(el('b', '', o.email));
-            const word = o.locked ? `Locked until ${new Date(o.locked).toLocaleTimeString([], { timeStyle: 'short' })}` : o.enabled ? (o.email === got.me ? 'You' : '') : 'Disabled';
+            const name = el('div', 'set-what');
+            /* ITS ADDRESS, READABLE (#643): whole on its line when it fits, else broken after its @ or before a dot, never
+               mid-word ("kid@ / e.com" beside its menus on a tablet); the whole address on hover. */
+            const address = el('b', 'op-email'); address.title = o.email;
+            o.email.split(/(?<=@)|(?=\.)/).forEach((part, i) => { if (i) address.append(el('wbr')); address.append(part); });
+            name.append(address);
+            const word = o.locked ? uiSaid('set-op-locked', 'Locked until {time}', { time: new Date(o.locked).toLocaleTimeString([], { timeStyle: 'short' }) }) : o.enabled ? (o.email === got.me ? uiSaid('set-op-you', 'You') : '') : uiSaid('set-op-disabled', 'Disabled');
             if (word) name.append(el('small', '', word));
-            const buttons = [['password', 'New password']];
-            if (o.email !== got.me) buttons.push(o.enabled ? ['disable', 'Disable'] : ['enable', 'Enable']);
+            const buttons = [['password', uiSaid('set-op-password', 'New password')]];
+            if (o.email !== got.me) buttons.push(o.enabled ? ['disable', uiSaid('set-op-disable', 'Disable')] : ['enable', uiSaid('set-op-enable', 'Enable')]);
             const acts = el('div', 'set-control');
             /* ITS ROLE (#419): an administrator does everything; a member sees only what it is given. Never one's own. */
             if (o.email !== got.me) {
@@ -9206,8 +9268,10 @@
     /* WHO HAS ACCESS, ONE BLOCK FOR EVERY TYPE (#431, server/ownership.mjs): its owner, its access group and level,
        the people or groups besides, read from /api/assets/<type>/<name>/access -- the levels are the type's own,
        by name, with their words; never a letter on the screen. Then who reaches it through a conversation. */
-    function accessBlock(type, name) {
+    function accessBlock(type, name, { more } = {}) {
         const box = el('div', 'access-who'); box.dataset.kind = type; box.dataset.name = name;
+        /* Who can reach it, and why: information, folded behind « Why? » (19-12); open, it stays open when painted again. */
+        let whyOpen = false;
         /* A member: only for an asset it owns (the server answers it then, #431 step 4). */
         const base = `${API}/assets/${type}/${encodeURIComponent(name)}`;
         /* Room kept for the arrow drawn over a choice's right end: its whole text shows (a long group name, a long level). */
@@ -9228,7 +9292,9 @@
         };
         const paint = async () => {
             const got = await fetch(`${base}/access`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
-            if (!got) { box.hidden = true; return; }
+            /* Not readable here: hidden -- what a level is still said, alone, when it was to be in the fold. */
+            if (!got) { if (more) { box.hidden = false; box.classList.add('access-who-bare'); box.replaceChildren(el('p', 'hint', more)); } else box.hidden = true; return; }
+            box.classList.remove('access-who-bare');
             const keep = fail.hidden ? null : fail;
             box.hidden = false; box.replaceChildren(el('b', '', uiSaid('set-who', 'People with access')));
             const levels = got.levels.map((l) => [l.id, uiSaid(l.word, l.label)]);
@@ -9282,8 +9348,11 @@
                 line.append(el('span', '', uiSaid('set-who-besides', 'Other people')), pickRow);
                 box.append(line);
             }
-            /* WHO CAN REACH IT, AND WHY: one row each, its reason on the right -- the same data as before, readable. */
-            const why = el('div', 'access-who-why');
+            /* WHO CAN REACH IT, AND WHY: one row each, its reason on the right -- the same data as before, readable. Folded
+               behind a discreet « Why? » (19-12, the owner: information, not a setting); the levels' line with it (more). */
+            const why = el('details', 'access-who-why'); why.open = whyOpen;
+            why.addEventListener('toggle', () => { whyOpen = why.open; });
+            why.append(el('summary', 'access-who-why-open', uiSaid('set-who-why-open', 'Why?')));
             why.append(el('small', 'hint', uiSaid('set-who-why', 'Who can reach it, and why')));
             const reason = (label, text) => { const r = el('div', 'access-who-reason'); r.append(el('span', '', label), el('small', 'hint', text)); why.append(r); };
             const lv = (id) => ` · ${nameOfLevel(id)}`;
@@ -9301,6 +9370,7 @@
                 for (const [n, h] of by) reason(n, uiSaid(h.chat && h.terminal ? 'set-who-r-both' : h.chat ? 'set-who-r-chat' : 'set-who-r-terminal', h.chat && h.terminal ? 'chat + terminal on {name}' : h.chat ? 'chat on {name}' : 'terminal on {name}', { name: label }));
             }
             reason(uiSaid('set-who-r-else', 'Everyone else'), uiSaid('set-who-r-none', 'no access'));
+            if (more) why.append(el('p', 'hint access-who-levels', more));
             box.append(why);
             box.append(keep ?? fail);
         };
@@ -9619,8 +9689,12 @@
     function settingsTabs(sheet) {
         const nav = sheet?.querySelector('.settings-tabs'); if (!nav) return;
         const buttons = [...nav.querySelectorAll('button[data-group]')];
-        const groupOf = (key) => sheet.querySelector(`.settings-group[data-group="${key}"]`);
+        /* Several sections may make one tab (19-12: Settings in four -- Advanced is the server's resources, its
+           updates, its diagnostics and the rest): a tab's chapters are those of all its sections. */
+        const chaptersOf = (key) => [...sheet.querySelectorAll(`.settings-group[data-group="${key}"] details.chapter`)];
         const kept = `clavarium-tab-${sheet.id}`;
+        /* A tab kept before the four (19-12): the one that holds its chapters now. */
+        const was = { resources: 'advanced', automatic: 'advanced', diagnostics: 'advanced', chat: 'general' };
         const show = (key, { keep = true } = {}) => {
             for (const b of buttons) { const on = b.dataset.group === key; b.setAttribute('aria-selected', String(on)); b.tabIndex = on ? 0 : -1; }
             for (const g of sheet.querySelectorAll('.settings-group[data-group]')) g.classList.toggle('tab-off', g.dataset.group !== key);
@@ -9634,7 +9708,7 @@
             if (sheet.dataset.searching === 'on') return;
             /* Written only when it changes: setting `hidden` again to the same value is a mutation too, and this runs
                from the observer below -- a loop that froze a member's page (29-11). */
-            for (const b of buttons) { const g = groupOf(b.dataset.group); const h = !g || ![...g.querySelectorAll('details.chapter')].some((d) => !d.hidden); if (b.hidden !== h) b.hidden = h; }
+            for (const b of buttons) { const h = !chaptersOf(b.dataset.group).some((d) => !d.hidden); if (b.hidden !== h) b.hidden = h; }
             if (buttons.find((b) => b.dataset.group === sheet.dataset.tab)?.hidden) show(buttons.find((b) => !b.hidden)?.dataset.group ?? buttons[0].dataset.group, { keep: false });
         };
         for (const b of buttons) b.addEventListener('click', () => { show(b.dataset.group); b.focus(); });
@@ -9645,7 +9719,7 @@
             event.preventDefault(); const b = shown[(to + shown.length) % shown.length]; show(b.dataset.group); b.focus();
         });
         let first = buttons[0].dataset.group;
-        try { const k = localStorage.getItem(kept); if (buttons.some((b) => b.dataset.group === k)) first = k; } catch { /* as above */ }
+        try { let k = localStorage.getItem(kept); if (sheet.id === 'settings') k = was[k] ?? k; if (buttons.some((b) => b.dataset.group === k)) first = k; } catch { /* as above */ }
         show(first, { keep: false });
         sheet.showTab = show; sheet.refreshTabs = refresh;
         new MutationObserver(() => refresh()).observe(sheet, { subtree: true, attributes: true, attributeFilter: ['hidden'] });
@@ -9790,7 +9864,7 @@
         KIT.loading($('settings-facts'), false);
     }
     let handBoxes = null;
-    $('hand-check').addEventListener('click', () => { const sheet = $('settings'); sheet.showTab?.('automatic'); openChapter('s-updates'); $('updates-check').click(); $('settings-updates-top').scrollIntoView({ block: 'start' }); });
+    $('hand-check').addEventListener('click', () => { openChapter('s-updates'); $('updates-check').click(); $('settings-updates-top').scrollIntoView({ block: 'start' }); });
     $('hand-activity').addEventListener('click', () => { openChapter('s-events')?.scrollIntoView({ block: 'start' }); });
     $('hand-restart').addEventListener('click', () => { openChapter('s-advanced'); $('server-restarts').scrollIntoView({ block: 'center' }); });
     /* THE STATE OF EACH FOLDED CHAPTER OF SETTINGS, read from what its own painting left (and three small looks:
@@ -9814,7 +9888,8 @@
         const members = accountRows.filter((r) => r.dataset.role === 'member').length;
         const admins = accountRows.length - members;
         chapterNow('s-operators', accountRows.length ? `${uiSaid(admins === 1 ? 'set-admin-1' : 'set-admins', admins === 1 ? '1 administrator' : '{n} administrators', { n: admins })}${members ? ` · ${uiSaid(members === 1 ? 'set-member-1' : 'set-members', members === 1 ? '1 member' : '{n} members', { n: members })}` : ''}` : '');
-        chapterNow('s-backup', uiSaid('set-backup-now', 'Export · import'));
+        /* Backups set up: the place elsewhere, its last pass, in one line (the worse of the two said when not OK). */
+        bkFolded();
         const shelf = $('shelf-state').textContent.split(' · ')[0];
         const keys = $('git-hosts').children.length;
         chapterNow('s-advanced', join(shelf, uiSaid(keys === 1 ? 'set-git-key' : 'set-git-keys', keys === 1 ? '1 git key' : '{n} git keys', { n: keys }), uiSaid('set-restart', 'restart')));
@@ -9872,7 +9947,7 @@
         if ($('settings-wifi-top').open) void paintWifi();
         if ($('settings-mesh-top').open) void paintScreen();
         if ($('settings-usage-top').open) void paintUsage();
-        await Promise.all([paintHosts(), paintShelf(), paintServer(), paintUpdates(), paintMachines()]);
+        await Promise.all([paintHosts(), paintShelf(), paintServer(), paintUpdates(), paintMachines(), paintBackups()]);
         await paintSettingsStates();
     }
 
@@ -10376,6 +10451,523 @@
         const u = lastUpdates;
         if (!failed && u && !u.checkError) { $('updates-news').textContent = u.available ? `${u.available} is out.` : `Nothing newer to install: you have ${u.version}.`; $('updates-news').hidden = false; $('updates-news').dataset.tone = u.available ? 'warn' : 'ok'; }
     });
+    /* ---------- Backups (#609, server/backups.mjs): on this server every hour, off-site every day; set up in three steps ---------- */
+    let lastBackups = null; let backupsTimer = null; let bkKind = 's3'; let bkKey = ''; let bkAfterKey = null; let bkMode = 'setup'; let bkChosen = null; let bkLost = 0;
+    const bkBytes = (n) => (typeof n !== 'number' || !Number.isFinite(n) ? '' : n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : n >= 1e6 ? `${Math.round(n / 1e6)} MB` : `${Math.max(1, Math.round(n / 1e3))} KB`);
+    /* A backup's moment, the same everywhere in this chapter: "Today 01:30", "Yesterday 01:30", "Tue 15 Dec 01:30". */
+    function bkWhen(t) {
+        const d = new Date(t); if (!Number.isFinite(d.getTime())) return '';
+        const lang = (() => { try { return chatWords?.lang ?? undefined; } catch { return undefined; } })();
+        const hm = d.toLocaleTimeString(lang, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+        const day = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+        const gap = Math.round((day(new Date()) - day(d)) / 86_400_000);
+        if (gap === 0) return uiSaid('set-bk-today', 'Today {t}', { t: hm });
+        if (gap === 1) return uiSaid('set-bk-yesterday', 'Yesterday {t}', { t: hm });
+        return `${d.toLocaleDateString(lang, { weekday: 'short', day: 'numeric', month: 'short' })} ${hm}`;
+    }
+    /* What went wrong, said where it was done: under the recovery key or the Test button while setting up, else at the end. */
+    const backupsError = (text) => {
+        const err = $('backups-error');
+        const anchor = $('backups-setup').hidden ? null
+            : !$('bk-step-where').hidden ? (bkMode === 'restore' ? $('bk-recovery-row') : $('bk-test-said'))
+            : !$('bk-step-pick').hidden ? $('bk-step-pick').querySelector('.bk-acts')
+            : !$('bk-step-confirm').hidden ? $('bk-step-confirm').querySelector('.bk-acts') : null;
+        if (anchor) anchor.after(err); else $('backups').append(err);
+        err.textContent = text ?? ''; err.hidden = !text;
+    };
+    /* One screen of the chapter at a time: its rows, or a step of setting up or restoring -- brought into sight under the page's bar. */
+    function bkShow(step) {
+        for (const [id, s] of [['bk-step-where', 'where'], ['bk-step-pick', 'pick'], ['bk-step-confirm', 'confirm'], ['bk-step-run', 'run'], ['bk-step-key', 'key']]) $(id).hidden = s !== step;
+        const rowsShown = step === 'rows';
+        if (step !== 'where') bkScanStop();
+        $('backups-setup').hidden = rowsShown;
+        $('backups-rows').hidden = !rowsShown || !lastBackups?.configured;
+        /* The chapter's own title kept in sight with the step. */
+        if (!rowsShown) { for (const id of ['backups-start', 'backups-restore-start', 'backups-now', 'backups-now-said']) $(id).hidden = true; $('backups-banner').hidden = true; ($('backups').closest('details.chapter') ?? $('backups')).scrollIntoView({ block: 'start' }); }
+    }
+    /* One tier in one line: under way, failed and why, or when and how much. */
+    /* A pass waiting for memory: what frees it, and that it tries again by itself (every 15 min, deploy/backups.mjs). */
+    const bkMemDo = () => uiSaid('set-bk-wait-mem-do', 'Put a conversation to sleep, or wait: next try in 15 min');
+    function bkTierWords(t) {
+        if (!t || (!t.lastAt && !t.running)) return uiSaid('set-bk-never', 'Not yet');
+        if (t.running) return t.running.waiting === 'memory' ? (t.running.needMiB ? uiSaid('set-bk-wait-mem-gb', 'Waiting for memory (needs {need} GB free, {free} free now) · try {n} of {of}', { need: (t.running.needMiB / 1024).toFixed(1), free: ((t.running.freeMiB ?? 0) / 1024).toFixed(1), n: t.running.tryNo ?? 1, of: t.running.tries ?? 4 }) : uiSaid('set-bk-wait-mem', 'Waiting for free memory')) : uiSaid('set-bk-running', 'Under way · {p} %', { p: t.running.percent ?? 0 });
+        if (t.ok === false) return uiSaid('set-bk-failed', 'Failed: {why}', { why: t.why ?? '' });
+        return [bkWhen(t.lastOkAt), bkBytes(t.bytes)].filter(Boolean).join(' · ');
+    }
+    /* The folded chapter says the same as its status line, in its colour: what is now (an alert, a restore under way
+       or not done, the first copy to come), "OK" and the last copy off-site only when all is well. */
+    function bkFolded() {
+        const about = document.querySelector('details.chapter[data-chapter="s-backup"] > summary .chapter-about');
+        const bk = lastBackups; const tone = $('backups-line').dataset.tone ?? '';
+        if (!bk?.configured && bk?.programs?.ok !== false && $('bk-step-run').hidden) { chapterNow('s-backup', uiSaid('set-backup-now', 'Export · import')); if (about) delete about.dataset.tone; return; }
+        chapterNow('s-backup', tone === 'ok' && $('bk-step-run').hidden ? [uiSaid('set-bk-all-ok', 'OK'), bkTierWords(bk.remote)].join(' · ') : $('backups-state').textContent);
+        if (about) { if (tone && tone !== 'ok') about.dataset.tone = tone; else delete about.dataset.tone; }
+    }
+    /* Back up now, asked from here (the moment it was asked): under way until both copies are newer, or one fails. */
+    let bkNowAsked = null; let bkNowEnd = ''; const bkKeepWhy = {};
+    function bkNowSaid() {
+        const b = lastBackups; const said = $('backups-now-said'); const button = $('backups-now');
+        const running = Boolean(b?.local?.running || b?.remote?.running);
+        if (bkNowAsked && b) {
+            const after = (tier) => b[tier]?.lastAt && b[tier].lastAt !== bkNowAsked[tier] && !b[tier].running;
+            if (after('local') && after('remote')) { bkNowEnd = b.local.ok === false || b.remote.ok === false ? 'failed' : b.remote.lastAt; bkNowAsked = null; }
+        }
+        button.disabled = Boolean(bkNowAsked) || running;
+        said.hidden = button.hidden || !(bkNowAsked || running || bkNowEnd);
+        delete said.dataset.tone;
+        if (bkNowAsked || running) said.textContent = uiSaid('set-bk-backing-up', 'Backing up...');
+        else if (bkNowEnd === 'failed') { said.textContent = `✗ ${uiSaid('set-bk-now-failed', 'Not backed up: see below')}`; said.dataset.tone = 'bad'; }
+        else if (bkNowEnd) { said.textContent = `✓ ${uiSaid('set-bk-now-done', 'Backed up {t}', { t: bkWhen(bkNowEnd).replace(/^.* /, '') })}`; said.dataset.tone = 'ok'; }
+    }
+    /* What to do about an alert, in one line: the banner says it under the title. */
+    const bkDo = (kind, body = '') => ({
+        fail: /disk|space|room/i.test(body) ? uiSaid('set-bk-do-space', 'Free space (Resources), then Back up now.') : uiSaid('set-bk-do-fail', 'Read the reason below, then Back up now.'),
+        space: uiSaid('set-bk-do-space-low', 'Free space (Resources) before backups stop.'),
+        late: uiSaid('set-bk-do-late', 'Check this server stays on, then Back up now.'),
+        gone: uiSaid('set-bk-do-gone', 'Check who can reach the storage, then Back up now.'),
+        prune: uiSaid('set-bk-do-prune', 'Nothing to do: the old backups are kept.'),
+        programs: uiSaid('set-bk-do-programs', 'Check this server reaches the internet, then try again.'),
+        check: uiSaid('set-bk-do-check', 'Check now; if it fails again, change storage.'),
+        trial: uiSaid('set-bk-do-check', 'Check now; if it fails again, change storage.'),
+    }[kind] ?? '');
+    /* A row of the chapter: its name and a line under it, its value, and what may be done. */
+    function bkRow(name, value, { hint = '', tone = '', control = null } = {}) {
+        const row = el('div', 'set-row');
+        const what = el('div', 'set-what'); what.append(el('span', '', name));
+        const v = el('small', '', value); if (tone) v.dataset.tone = tone; what.append(v);
+        if (hint) what.append(el('small', 'hint', hint));
+        row.append(what);
+        if (control) { const c = el('div', 'set-control'); c.append(...[control].flat()); row.append(c); }
+        return row;
+    }
+    /* A line inside a row: a name, why, and its one action -- the actions aligned in their own column. */
+    function bkLine(name, why, action) {
+        const line = el('div', 'bk-home');
+        const what = el('span', 'bk-line-what'); what.append(el('span', '', name)); if (why) what.append(el('small', 'hint', why));
+        line.append(what); if (action) line.append(action);
+        return line;
+    }
+    const bkButton = (text, onClick, cls = '') => { const b = el('button', cls, text); b.type = 'button'; b.addEventListener('click', onClick); return b; };
+    async function bkChange(body) {
+        backupsError();
+        try { lastBackups = await post(`${API}/backup/change`, body); } catch (error) { backupsError(error.message); }
+        await paintBackups();
+    }
+    async function paintBackups() {
+        clearTimeout(backupsTimer);
+        const r = await fetch(`${API}/backup`).catch(() => null);
+        /* Not on a server installed with install.sh, or not an administrator: nothing shown. */
+        if (!r?.ok) { $('backups').hidden = true; return; }
+        const b = await r.json().catch(() => null);
+        if (!b) return;
+        lastBackups = b; $('backups').hidden = false; bkLost = 0;
+        if (['asked', 'running'].includes(b.restore?.state) || !$('bk-step-run').hidden) { bkRunning(b.restore); return; }
+        const setting = !$('backups-setup').hidden;
+        $('backups-start').hidden = b.configured || setting;
+        $('backups-restore-start').hidden = b.configured || setting;
+        $('backups-now').hidden = !b.configured || setting;
+        /* The dot and the line never say other than the rows: an alert is red and said in a banner with what to do;
+           "OK" only once both copies have been made. */
+        /* The worst first: a fault before a warning (the disk getting full). */
+        /* restic or rclone missing (an update could not fetch them): nothing works without them, set up or not -- first. */
+        /* Said plainly; which program and the error under Details. */
+        const missing = b.programs?.ok === false ? { kind: 'programs', title: uiSaid('set-bk-programs', 'Backup programs not installed'),
+            body: /download/.test(b.programs.why ?? '') ? uiSaid('set-bk-programs-down', 'A program backups need could not be downloaded.') : uiSaid('set-bk-programs-bad', 'A program backups need could not be installed.'), why: b.programs.why ?? '' } : null;
+        const alerts = [...(missing ? [missing] : []), ...(b.configured ? (b.alerts ?? []) : [])];
+        const alert = alerts.find((a) => a.kind !== 'space') ?? alerts[0] ?? null;
+        const alertTone = alert ? (alert.kind === 'space' ? 'warn' : 'bad') : '';
+        $('backups-line').dataset.tone = !b.configured && !missing ? '' : alert ? alertTone : { ok: 'ok', running: 'warn', waiting: 'warn' }[b.summary] ?? 'warn';
+        $('backups-state').textContent = missing ? uiSaid('set-bk-not-ready', 'Not ready') : !b.configured ? uiSaid('set-bk-off', 'Not set up')
+            : alert ? alert.title
+            : b.summary === 'running' ? ([b.local, b.remote].some((t) => t?.running?.waiting === 'memory') ? uiSaid('set-bk-wait-mem', 'Waiting for free memory') : uiSaid('set-bk-under-way', 'Under way'))
+            : b.summary === 'waiting' ? uiSaid('set-bk-waiting', 'First backup to come')
+            : uiSaid('set-bk-all-ok', 'OK');
+        $('backups-banner').hidden = !alert || setting;
+        if (alert) {
+            $('backups-banner').classList.toggle('bad', alertTone === 'bad');
+            $('backups-banner-title').textContent = alert.title; $('backups-banner-body').textContent = (alert.body ?? '').replace(/^./, (c) => c.toUpperCase()); $('backups-banner-body').hidden = !alert.body;
+            $('backups-banner-do').textContent = bkDo(alert.kind, alert.body ?? '');
+        }
+        $('backups-banner-retry').hidden = alert?.kind !== 'programs';
+        $('backups-banner-why').hidden = !alert?.why; $('backups-banner-why-text').textContent = alert?.why ?? '';
+        bkFolded();
+        const rows = $('backups-rows'); rows.hidden = !b.configured || setting;
+        if (!b.configured) { rows.replaceChildren(); return; }
+        const every = el('select'); every.setAttribute('aria-label', uiSaid('set-bk-elsewhere', 'Off-site'));
+        for (const [v, t] of [['day', uiSaid('set-bk-daily', 'Every day')], ['6h', uiSaid('set-bk-6h', 'Every 6 hours')]]) { const o = el('option', '', t); o.value = v; every.append(o); }
+        every.value = b.every; every.addEventListener('change', () => { void bkChange({ every: every.value }); });
+        const secrets = el('button'); secrets.type = 'button'; secrets.setAttribute('aria-label', uiSaid('set-bk-secrets', 'Include secrets'));
+        KIT.Switch({ element: secrets, on: b.secrets, label: uiSaid('set-bk-secrets', 'Include secrets') });
+        secrets.addEventListener('change', () => { void bkChange({ secrets: secrets.checked }); });
+        const whole = el('button'); whole.type = 'button';
+        KIT.Switch({ element: whole, on: b.homesWhole, inline: true, label: uiSaid('set-bk-caches', 'Caches too') });
+        whole.addEventListener('change', () => { void bkChange({ homesWhole: whole.checked }); });
+        const list = [
+            bkRow(uiSaid('set-bk-here', 'On this server'), bkTierWords(b.local), { hint: b.local?.running?.waiting === 'memory' ? bkMemDo() : uiSaid('set-bk-here-hint', 'Every hour · not if the server is lost'), tone: b.local?.ok === false ? 'bad' : '' }),
+            bkRow(uiSaid('set-bk-elsewhere', 'Off-site'), bkTierWords(b.remote), { hint: b.remote?.running?.waiting === 'memory' ? bkMemDo() : '', tone: b.remote?.ok === false ? 'bad' : '', control: every }),
+            bkRow(uiSaid('set-bk-place', 'Storage'), b.where ?? '', { hint: b.kind === 'ftp' ? uiSaid('set-bk-ftp-plain', 'Less safe: password readable, folder erasable') : uiSaid('set-bk-encrypted', 'Encrypted here: the host sees nothing'), tone: b.kind === 'ftp' ? 'warn' : '', control: bkButton(uiSaid('set-bk-change', 'Change'), () => { openBackupSetup(b.kind === 'ftps' || b.kind === 'ftp' ? 'ftp' : (b.kind ?? 's3')); if (b.kind === 'ftp') { $('bk-ftp-tls').set?.(false); bkFtpSaid(); } }) }),
+            /* Protection (the design's row): could the copies off-site be erased by whoever takes this server? */
+            /* Its state as the provider said it (asked at set up and each check); what to do when not protected. */
+            b.protection === 'on' ? bkRow(uiSaid('set-bk-protect', 'Protection'), uiSaid('set-bk-protect-on', 'Protected: the provider keeps old versions'), { tone: 'ok' })
+                : b.protection === 'off' ? bkRow(uiSaid('set-bk-protect', 'Protection'), uiSaid('set-bk-protect-off', 'Not protected: erasable if this server is hacked'),
+                    { tone: 'warn', hint: b.kind === 's3' ? uiSaid('set-bk-protect-do', 'Turn on versions at the provider.') : uiSaid('set-bk-protect-s3', 'An S3 storage with versions would protect them.') })
+                : bkRow(uiSaid('set-bk-protect', 'Protection'), uiSaid('set-bk-protect-unknown', 'Unknown: check versions at the provider'), { tone: 'warn' }),
+            bkRow(uiSaid('set-bk-secrets', 'Include secrets'), b.secrets ? uiSaid('set-bk-in', 'Included') : uiSaid('set-bk-out', 'Not included'), { control: secrets }),
+        ];
+        /* Each conversation's settings (its tools' settings and sign-ins, mirrored into its kept work folder): their size, never cut. */
+        if (b.homes.length) {
+            const row = bkRow(uiSaid('set-bk-homes', 'Conversations\' settings'), uiSaid('set-bk-homes-hint', 'Each tool\'s settings and sign-ins'), { control: whole });
+            const box = el('div', 'bk-homes');
+            for (const h of b.homes) box.append(bkLine(h.title || h.name, h.bytes === null ? uiSaid('set-bk-not-yet', 'not yet') : bkBytes(h.bytes), null));
+            row.querySelector('.set-what').append(box); list.push(row);
+        }
+        /* Not in a backup: its work on its machine's own disk -- kept here in one click. */
+        if (b.notSaved.length) {
+            const row = bkRow(uiSaid('set-bk-not-saved', 'Not backed up'), (b.notSaved.length === 1 ? uiSaid('set-bk-not-saved-1', '1 conversation: work on its machine') : uiSaid('set-bk-not-saved-n', '{n} conversations: work on their machine', { n: b.notSaved.length })), { tone: 'warn' });
+            const box = el('div', 'bk-homes');
+            for (const c of b.notSaved) {
+                const keep = bkButton(uiSaid('set-bk-keep-here', 'Keep it here'), async () => {
+                    keep.disabled = true; backupsError();
+                    try { await post(`${API}/conversations/${encodeURIComponent(c.name)}/work`, { to: 'kept' }); delete bkKeepWhy[c.name]; keep.textContent = uiSaid('set-bk-moving', 'Moving...'); } catch (error) { bkKeepWhy[c.name] = error.message; keep.disabled = false; void paintBackups(); }
+                });
+                const line = bkLine(c.title || c.name, '', keep);
+                /* Not moved: why, on its line -- refused at once, or failed on the way. */
+                const why = bkKeepWhy[c.name] ?? c.moved ?? '';
+                /* A short line in plain words; the full text (its paths) folded under Details. */
+                if (why) {
+                    const plain = /symbolic links/i.test(why) ? uiSaid('set-bk-keep-links', 'Not moved: some links in this project point outside it. It stays on its machine.')
+                        : /\bMB\b/.test(why) ? uiSaid('set-bk-keep-room', 'Not moved: not enough room here. It stays on its machine.')
+                        : uiSaid('set-bk-keep-failed', 'Not moved: it stays on its machine. See Details.');
+                    const said = el('small', '', plain); said.dataset.tone = 'bad';
+                    const more = el('details', 'bk-why'); more.append(el('summary', '', uiSaid('set-bk-details', 'Details')), el('small', '', why));
+                    line.querySelector('.bk-line-what').append(said, more);
+                }
+                box.append(line);
+            }
+            row.querySelector('.set-what').append(box); list.push(row);
+        }
+        /* After a restore (3.16): the machines built again one by one, their homes put back. Each one left: why, and its one action. */
+        const rb = b.rebuild;
+        if (rb && rb.total) {
+            const running = !rb.endedAt;
+            const count = (s) => rb.items.filter((x) => x.state === s).length;
+            const [ready, toReconnect, failed] = [count('ready'), count('reconnect'), count('failed')];
+            /* One built again (its Build again): its name alone, no count that would not move. */
+            const value = running ? (rb.done >= rb.total ? uiSaid('set-bk-rb-one', 'Building: {name}', { name: rb.current ?? '' }) : uiSaid('set-bk-rb-running', 'Building {done} / {total}: {name}', { done: Math.min(rb.done + 1, rb.total), total: rb.total, name: rb.current ?? '' }))
+                : [ready ? uiSaid('set-bk-rb-ready', '{n} ready', { n: ready }) : '', toReconnect ? uiSaid('set-bk-rb-reconnect', '{n} to reconnect', { n: toReconnect }) : '', failed ? uiSaid('set-bk-rb-failed', '{n} not built', { n: failed }) : ''].filter(Boolean).join(' · ');
+            const row = bkRow(uiSaid('set-bk-rb', 'Machines'), value, { hint: running ? uiSaid('set-bk-rb-hint', 'One at a time, then each home put back') : '', tone: (toReconnect || failed) && !running ? 'warn' : '' });
+            /* Every machine counted is a line: the ready ones too, so the count and the lines agree. */
+            if (rb.items.some((i) => i.state !== 'waiting')) {
+                const box = el('div', 'bk-homes');
+                for (const x of rb.items.filter((i) => i.state === 'ready')) box.append(bkLine(x.title || x.name, uiSaid('set-bk-rb-ok', 'Ready'), null));
+                for (const x of rb.items.filter((i) => ['building', 'home'].includes(i.state))) box.append(bkLine(x.title || x.name, uiSaid('set-bk-rb-building', 'Building...'), null));
+                for (const x of rb.items.filter((i) => i.state === 'reconnect')) box.append(bkLine(x.title || x.name, uiSaid('set-bk-rb-sign-in', 'Open it and sign in to its tool again'), bkButton(uiSaid('set-bk-rb-open', 'Open'), () => { closeSettingsForChat(x.name); })));
+                for (const x of rb.items.filter((i) => i.state === 'failed')) {
+                    const again = bkButton(uiSaid('set-bk-rb-again', 'Build again'), async () => {
+                        again.disabled = true; again.textContent = uiSaid('set-bk-rb-building', 'Building...'); backupsError();
+                        try { await post(`${API}/backup/rebuild`, { name: x.name }); } catch (error) { backupsError(error.message); }
+                        await paintBackups();
+                    });
+                    again.disabled = running;
+                    /* The cause in plain words and the next step; the host's own words folded under Details. */
+                    const why = x.why ?? '';
+                    const plain = /memory/i.test(why) ? uiSaid('set-bk-rb-memory', 'Not enough memory: put a conversation to sleep, then build again')
+                        : /disk is full|no space/i.test(why) ? uiSaid('set-bk-rb-disk', 'Not built: this server\'s disk is full. Free space (Resources), then Build again.')
+                        : uiSaid('set-bk-rb-other', 'Not built: its machine did not start. Build again; if it fails, see Details.');
+                    const line = bkLine(x.title || x.name, plain, again);
+                    if (why && !/memory/i.test(why)) {
+                        const more = el('details', 'bk-why'); more.append(el('summary', '', uiSaid('set-bk-details', 'Details')), el('small', '', why));
+                        line.querySelector('.bk-line-what').append(more);
+                    }
+                    box.append(line);
+                }
+                row.querySelector('.set-what').append(box);
+            }
+            list.push(row);
+        }
+        /* Read back (3.11): checked each week, a test restore each month. */
+        const v = b.verify ?? {};
+        const vBad = v.checkOk === false || v.trialOk === false;
+        const vWords = [v.checking ? uiSaid('set-bk-checking', 'Checking...') : v.checkedAt ? (v.checkOk ? uiSaid('set-bk-checked', 'Checked {when}', { when: bkWhen(v.checkedAt) }) : uiSaid('set-bk-check-failed', 'Check failed: {why}', { why: v.checkWhy ?? '' })) : '',
+            v.trying ? uiSaid('set-bk-trying', 'Test restore...') : v.triedAt ? (v.trialOk ? uiSaid('set-bk-tried', 'Test restore {when}', { when: bkWhen(v.triedAt) }) : uiSaid('set-bk-trial-failed', 'Test restore failed: {why}', { why: v.trialWhy ?? '' })) : ''].filter(Boolean).join(' · ');
+        const checkNow = bkButton(uiSaid('set-bk-check-now', 'Check now'), async () => {
+            checkNow.disabled = true; backupsError();
+            try { await post(`${API}/backup/now`, { tier: 'check' }); } catch (error) { backupsError(error.message); }
+            backupsTimer = setTimeout(() => { void paintBackups(); }, 3000);
+        });
+        checkNow.disabled = Boolean(v.checking || v.trying);
+        list.push(bkRow(uiSaid('set-bk-verified', 'Last check'), vWords || uiSaid('set-bk-never', 'Not yet'), { hint: uiSaid('set-bk-verified-hint', 'Checked weekly, a test restore monthly'), tone: vBad ? 'bad' : '', control: checkNow }));
+        /* A new recovery key: asked once more in place; the old one then opens nothing. */
+        const rekey = bkButton(uiSaid('set-bk-new-key', 'New key...'), () => KIT.InlineConfirm(rekey, { question: uiSaid('set-bk-new-key-sure', 'The old key will open nothing.'), yes: uiSaid('set-bk-new-key-yes', 'Make a new key'), danger: false,
+            onYes: async () => { backupsError(); try { const out = await post(`${API}/backup/rekey`); showRecovery(out, null); } catch (error) { backupsError(error.message); await paintBackups(); } },
+            onCancel: () => { void paintBackups(); } }));
+        list.push(bkRow(uiSaid('set-bk-recovery', 'Recovery key'), b.recoveryAt ? uiSaid('set-bk-made', 'Made {when}', { when: bkWhen(b.recoveryAt) }) : '', { control: rekey }));
+        /* The whole server put back as a backup holds it; the last one undone is said. */
+        const undone = b.restore?.state === 'rolled-back' || b.restore?.state === 'failed';
+        list.push(bkRow(uiSaid('set-bk-restore-row', 'Restore'), undone ? uiSaid('set-bk-restore-undone', 'Last restore not done: nothing changed') : b.restore?.state === 'done' ? uiSaid('set-bk-restore-done', 'Restored {when}', { when: bkWhen(b.restore.endedAt) }) : uiSaid('set-bk-restore-hint', 'The whole server, as a backup holds it'),
+            { tone: undone ? 'bad' : '', control: bkButton(uiSaid('set-bk-restore-choose', 'Choose a backup...'), () => { void bkChooseHere(); }) }));
+        rows.replaceChildren(...list);
+        /* Under way, or the first copies still to come: looked at again while Settings is open. */
+        bkNowSaid();
+        if ((bkNowAsked || b.local?.running || b.remote?.running || !b.remote?.lastAt || v.checking || v.trying || (b.rebuild && !b.rebuild.endedAt)) && !$('settings').hidden) backupsTimer = setTimeout(() => { void paintBackups(); }, 3000);
+    }
+    /* A conversation to reconnect: Settings left for it (its tool's sign-in is in its terminal). */
+    const closeSettingsForChat = (name) => { if (!toConversation(name)) backupsError(uiSaid('set-bk-rb-gone', 'This conversation is not here any more.')); };
+    /* SET UP: where (S3 first, or SFTP with this server's own key), how often, secrets in or not. */
+    function bkKindSet(kind) {
+        bkKind = kind; segOf($('bk-kind')).set(kind);
+        $('bk-s3').hidden = kind !== 's3'; $('bk-sftp').hidden = kind !== 'sftp'; $('bk-webdav').hidden = kind !== 'webdav'; $('bk-ftp').hidden = kind !== 'ftp'; $('bk-login').hidden = kind !== 'webdav' && kind !== 'ftp';
+        $('bk-kind-hint').textContent = { s3: uiSaid('set-bk-s3-hint', 'A bucket at a provider. Recommended.'), sftp: uiSaid('set-bk-sftp-hint', 'A folder on a NAS or a server, over SSH.'), webdav: uiSaid('set-bk-dav-hint', 'A Nextcloud or another WebDAV folder.'), ftp: uiSaid('set-bk-ftp-hint', 'A folder on an FTP server.') }[kind];
+        bkFtpSaid(); bkTestSaid('');
+        if (kind === 'sftp' && !$('bk-pubkey').textContent) void fetch(`${API}/backup/ssh-key`).then((r) => (r.ok ? r.json() : null)).then((k) => { $('bk-pubkey').textContent = k?.publicKey ?? ''; }).catch(() => {});
+    }
+    /* Plain FTP: allowed, its risk said where it is chosen (the data stays encrypted, the password does not). TLS is on until turned off. */
+    const bkFtpSaid = () => { $('bk-ftp-plain').hidden = $('bk-ftp-tls').checked !== false; };
+    $('bk-ftp-tls').addEventListener('change', bkFtpSaid);
+    /* The recovery key typed, or its QR scanned with this device's camera -- where the browser reads QR codes
+       itself (BarcodeDetector: phones and tablets mostly); elsewhere the button is not shown. Nothing leaves the page. */
+    let bkScanning = null;
+    const bkCanScan = () => typeof window.BarcodeDetector === 'function' && Boolean(navigator.mediaDevices?.getUserMedia);
+    function bkScanStop() {
+        if (!bkScanning) { $('bk-scan-view').hidden = true; return; }
+        clearTimeout(bkScanning.timer); for (const t of bkScanning.stream?.getTracks?.() ?? []) t.stop();
+        $('bk-scan-video').srcObject = null; $('bk-scan-view').hidden = true; bkScanning = null;
+    }
+    $('bk-scan').addEventListener('click', async () => {
+        backupsError(); bkScanStop();
+        try {
+            const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
+            const detector = new window.BarcodeDetector({ formats: ['qr_code'] });
+            bkScanning = { stream, timer: null };
+            const video = $('bk-scan-video'); video.srcObject = stream; $('bk-scan-view').hidden = false; await video.play().catch(() => {});
+            const look = async () => {
+                if (!bkScanning) return;
+                const found = await detector.detect(video).catch(() => []);
+                const key = found.map((f) => f.rawValue).find((v) => String(v).replace(/[\s-]/g, '').length === 26);
+                if (key) { $('bk-recovery').value = key; bkScanStop(); bkTestSaid(`✓ ${uiSaid('set-bk-scanned', 'Key read from the sheet')}`, 'ok'); return; }
+                /* A QR code, not this one: said while the camera goes on looking. */
+                if (found.length) bkTestSaid(`✗ ${uiSaid('set-bk-scan-other', 'This QR code is not a recovery key.')}`, 'bad');
+                bkScanning.timer = setTimeout(look, 300);
+            };
+            void look();
+        } catch { bkScanStop(); backupsError(uiSaid('set-bk-no-camera', 'No camera allowed: type the key instead.')); }
+    });
+    $('bk-scan-stop').addEventListener('click', bkScanStop);
+    /* The answer of Test, next to it: a tick when the place is ready. */
+    const bkTestSaid = (text, tone = '') => { $('bk-test-said').textContent = text; $('bk-test-said').hidden = !text; if (tone) $('bk-test-said').dataset.tone = tone; else delete $('bk-test-said').dataset.tone; };
+    function openBackupSetup(kind = 's3', mode = 'setup') {
+        bkMode = mode; bkShow('where'); backupsError(); bkTestSaid('');
+        /* Restoring on a fresh install: the place and the recovery key; how often and the secrets come with the backup. */
+        $('bk-every-row').hidden = mode === 'restore'; $('bk-secrets-row').hidden = mode === 'restore'; $('bk-recovery-row').hidden = mode !== 'restore'; $('bk-recovery').value = '';
+        $('bk-next').textContent = mode === 'restore' ? uiSaid('set-bk-open', 'Open') : uiSaid('set-bk-next', 'Next');
+        if (lastBackups) { $('bk-every').value = lastBackups.every ?? 'day'; $('bk-secrets').set?.(lastBackups.configured ? lastBackups.secrets : true); }
+        $('bk-ftp-tls').set?.(true);
+        /* Changing a storage already set up: what becomes of the old one, said before anything is typed. */
+        const changing = mode === 'setup' && lastBackups?.configured;
+        $('bk-change-said').hidden = !changing;
+        if (changing) $('bk-change-said').textContent = uiSaid('set-bk-change-said', 'Old backups stay at {where}; a new storage gets a new sheet.', { where: lastBackups.where ?? '' });
+        bkScanStop(); $('bk-scan').hidden = !bkCanScan();
+        $('bk-pubkey').hidden = true; $('bk-pubkey-show').setAttribute('aria-expanded', 'false');
+        bkKindSet(kind);
+        ({ s3: $('bk-endpoint'), sftp: $('bk-host'), webdav: $('bk-dav-url'), ftp: $('bk-ftp-host') }[kind] ?? $('bk-endpoint')).focus({ preventScroll: true });
+    }
+    const closeBackupSetup = () => { bkScanStop(); bkShow('rows'); $('bk-secret').value = ''; $('bk-login-pass').value = ''; $('bk-recovery').value = ''; backupsError(); void paintBackups(); };
+    const bkPlace = () => (bkKind === 's3'
+        ? { kind: 's3', endpoint: $('bk-endpoint').value.trim(), bucket: $('bk-bucket').value.trim(), path: $('bk-s3-path').value.trim(), accessKey: $('bk-access').value.trim(), secretKey: $('bk-secret').value }
+        : bkKind === 'sftp' ? { kind: 'sftp', host: $('bk-host').value.trim(), port: $('bk-port').value.trim() || 22, user: $('bk-user').value.trim(), path: $('bk-sftp-path').value.trim() }
+        : bkKind === 'webdav' ? { kind: 'webdav', url: $('bk-dav-url').value.trim(), user: $('bk-login-user').value.trim(), password: $('bk-login-pass').value, path: $('bk-login-path').value.trim() }
+        : { kind: $('bk-ftp-tls').checked === false ? 'ftp' : 'ftps', host: $('bk-ftp-host').value.trim(), port: $('bk-ftp-port').value.trim() || 21, user: $('bk-login-user').value.trim(), password: $('bk-login-pass').value, path: $('bk-login-path').value.trim() });
+    for (const b of $('bk-kind').querySelectorAll('[data-k]')) b.addEventListener('click', () => bkKindSet(b.dataset.k));
+    $('backups-start').addEventListener('click', () => openBackupSetup('s3'));
+    $('backups-restore-start').addEventListener('click', () => openBackupSetup('s3', 'restore'));
+    $('bk-cancel').addEventListener('click', closeBackupSetup);
+    /* This server's SSH key: folded until asked for (it is long, and only for an SFTP place). */
+    $('bk-pubkey-show').addEventListener('click', () => { const open = $('bk-pubkey').hidden; $('bk-pubkey').hidden = !open; $('bk-pubkey-show').setAttribute('aria-expanded', String(open)); $('bk-pubkey-show').textContent = open ? uiSaid('set-bk-hide', 'Hide') : uiSaid('set-bk-show', 'Show'); });
+    $('bk-pubkey-copy').addEventListener('click', () => { void navigator.clipboard?.writeText($('bk-pubkey').textContent).then(() => { $('bk-pubkey-copy').textContent = uiSaid('set-bk-copied', 'Copied'); }).catch(() => {}); });
+    $('bk-test').addEventListener('click', async () => {
+        backupsError(); $('bk-test').disabled = true; bkTestSaid(uiSaid('set-bk-testing', 'Trying...'));
+        try {
+            const t = await post(`${API}/backup/test`, { place: bkPlace() });
+            /* One line under the buttons, whatever the answer: reached, or not and why. */
+            if (t.state === 'empty') bkTestSaid(`✓ ${uiSaid('set-bk-t-empty', 'Storage reached')}`, 'ok');
+            else if (t.state === 'backup') bkTestSaid(`✓ ${uiSaid('set-bk-t-backup', 'Storage reached: it holds a backup already')}`, 'warn');
+            else bkTestSaid(`✗ ${uiSaid('set-bk-t-unreachable', 'Not reached: {why}', { why: t.why ?? '' })}`, 'bad');
+        } catch (error) { bkTestSaid(`✗ ${error.message}`, 'bad'); }
+        $('bk-test').disabled = false;
+    });
+    $('bk-next').addEventListener('click', async () => {
+        backupsError(); $('bk-next').disabled = true;
+        if (bkMode === 'restore') {
+            /* The key's shape first, here: a key too short is not the storage's fault. */
+            const signs = $('bk-recovery').value.replace(/[\s-]/g, '');
+            if (signs.length !== 26 || !/^[0-9A-Za-z]+$/.test(signs)) {
+                backupsError(signs.length < 26 ? uiSaid('set-bk-key-short', 'Key incomplete: 26 characters expected, {n} typed.', { n: signs.length })
+                    : signs.length > 26 ? uiSaid('set-bk-key-long', 'Key too long: 26 characters expected, {n} typed.', { n: signs.length })
+                    : uiSaid('set-bk-key-signs', 'Letters and digits only, as on the sheet.'));
+                $('bk-next').disabled = false; return;
+            }
+            bkTestSaid(uiSaid('set-bk-opening', 'Opening the backups...'));
+            try {
+                const out = await post(`${API}/backup/connect`, { place: bkPlace(), recovery: $('bk-recovery').value });
+                $('bk-secret').value = ''; $('bk-login-pass').value = ''; $('bk-recovery').value = ''; bkTestSaid('');
+                bkPick((out.snapshots ?? []).map((x) => ({ ...x, tier: 'remote' })), out.where);
+            } catch (error) { bkTestSaid(''); backupsError(error.message); }
+            $('bk-next').disabled = false;
+            return;
+        }
+        bkTestSaid(uiSaid('set-bk-preparing', 'Preparing the place...'));
+        try {
+            const out = await post(`${API}/backup/setup`, { place: bkPlace(), every: $('bk-every').value, secrets: $('bk-secrets').checked });
+            $('bk-secret').value = ''; $('bk-login-pass').value = '';
+            /* The same place again (its access changed): no new key, the next pass goes on. */
+            if (!out.recovery) { closeBackupSetup(); return; }
+            showRecovery(out, async () => { await post(`${API}/backup/now`, { tier: 'remote' }).catch((error) => backupsError(error.message)); });
+        } catch (error) { bkTestSaid(''); backupsError(error.message); }
+        $('bk-next').disabled = false;
+    });
+    /* RESTORE, step 2: which backup -- newest first, on this server and off-site; its moment and size first. */
+    let bkWhere = '';
+    function bkPick(list, where = lastBackups?.where ?? '') {
+        bkChosen = null; bkWhere = where ?? '';
+        bkShow('pick'); backupsError();
+        $('bk-restore').disabled = true;
+        const box = $('bk-snaps');
+        if (!list.length) { box.replaceChildren(el('p', 'hint', uiSaid('set-bk-no-snaps', 'No backup there yet.'))); return; }
+        /* The same moment kept here and off-site is one backup: one line, put back from this server (quicker). */
+        const byMinute = new Map();
+        for (const x of list) {
+            const at = String(x.time).slice(0, 16); const was = byMinute.get(at);
+            if (!was) byMinute.set(at, { ...x, tiers: [x.tier] });
+            else { was.tiers.push(x.tier); if (x.tier === 'local') Object.assign(was, { ...x, tiers: was.tiers }); }
+        }
+        box.replaceChildren(...[...byMinute.values()].map((x) => {
+            const b = el('button', 'bk-snap'); b.type = 'button'; b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', 'false'); b.title = x.short ?? '';
+            const main = el('span', 'bk-snap-when'); main.append(el('span', '', bkWhen(x.time))); if (x.bytes) main.append(el('span', 'bk-nowrap', ` · ${bkBytes(x.bytes)}`));
+            const both = x.tiers.includes('local') && x.tiers.includes('remote');
+            b.append(main, el('small', '', both ? uiSaid('set-bk-both', 'On this server and off-site') : x.tier === 'local' ? uiSaid('set-bk-here', 'On this server') : uiSaid('set-bk-elsewhere', 'Off-site')));
+            b.addEventListener('click', () => { for (const o of box.children) o.setAttribute('aria-checked', String(o === b)); bkChosen = x; $('bk-restore').disabled = false; });
+            return b;
+        }));
+    }
+    async function bkChooseHere() {
+        backupsError();
+        const [here, there] = await Promise.all(['local', 'remote'].map((tier) => fetch(`${API}/backup/snapshots?tier=${tier}`).then((r) => (r.ok ? r.json() : [])).catch(() => [])));
+        bkPick([...here.map((x) => ({ ...x, tier: 'local' })), ...there.map((x) => ({ ...x, tier: 'remote' }))].sort((a, b) => String(b.time).localeCompare(String(a.time))));
+    }
+    $('bk-pick-cancel').addEventListener('click', closeBackupSetup);
+    /* RESTORE, step 3: asked once more, on a screen of its own -- what is replaced, and that nothing is lost. */
+    $('bk-restore').addEventListener('click', () => {
+        if (!bkChosen) return;
+        bkShow('confirm'); backupsError();
+        $('bk-confirm-what').textContent = uiSaid('set-bk-confirm-what', 'The backup of {when} replaces everything on this server.', { when: [bkWhen(bkChosen.time), bkWhere].filter(Boolean).join(' · ') });
+        /* The old server still running matters only when this one is a new install taking its place. */
+        $('bk-confirm-old').hidden = bkMode !== 'restore';
+        $('bk-confirm-cancel').focus({ preventScroll: true });
+    });
+    $('bk-confirm-cancel').addEventListener('click', () => { bkShow('pick'); });
+    $('bk-confirm-yes').addEventListener('click', async () => {
+        backupsError(); $('bk-confirm-yes').disabled = true;
+        try { await post(`${API}/backup/restore`, { tier: bkChosen.tier, id: bkChosen.id }); bkRunning({ state: 'asked' }); } catch (error) { backupsError(error.message); }
+        $('bk-confirm-yes').disabled = false;
+    });
+    /* RESTORE, step 4: followed step by step in the status. The server stops on the way: its silence is said, then the
+       page comes back by itself -- or on its domain, a server restored as one. Its end says done, or not and why. */
+    const BK_STEPS = [['Reading the backup', 'set-bk-st-read'], ['Checking it', 'set-bk-st-check'], ['Setting aside what is here', 'set-bk-st-aside'], ['Stopping the services', 'set-bk-st-stop'], ['Putting the files back', 'set-bk-st-put'], ['Starting the services', 'set-bk-st-start']];
+    function bkRunning(r) {
+        clearTimeout(backupsTimer);
+        bkShow('run');
+        const said = $('bk-run-said');
+        const end = r && ['done', 'failed', 'rolled-back'].includes(r.state);
+        /* The line at the top says the same as the screen under it. */
+        $('backups-line').dataset.tone = !end ? 'warn' : r.state === 'done' ? 'ok' : 'bad';
+        $('backups-state').textContent = !end ? uiSaid('set-bk-restoring', 'Restoring') : r.state === 'done' ? uiSaid('set-bk-run-title-done', 'Restored') : uiSaid('set-bk-run-title-not', 'Not restored');
+        bkFolded();
+        const at = end && r.state === 'done' ? BK_STEPS.length : r?.step ? BK_STEPS.findIndex(([s]) => s === r.step) : !r ? BK_STEPS.length - 1 : -1;
+        /* Done, under way, where it stopped (a restore not done), still to come. */
+        $('bk-run-steps').replaceChildren(...BK_STEPS.map(([s, key], i) => { const li = el('li', '', uiSaid(key, s)); li.dataset.state = i < at ? 'done' : i === at ? (end ? 'failed' : 'now') : 'todo'; return li; }));
+        $('bk-run-close').hidden = Boolean(end);
+        $('bk-run-end').hidden = !end;
+        if (end) {
+            $('bk-run-title').textContent = r.state === 'done' ? uiSaid('set-bk-run-title-done', 'Restored') : uiSaid('set-bk-run-title-not', 'Not restored');
+            said.dataset.tone = r.state === 'done' ? 'ok' : 'bad';
+            /* Said for a person, with the next step; the technical reason folded under Details. */
+            said.textContent = r.state === 'done' ? uiSaid('set-bk-run-done', 'Everything is back. The page opens again.')
+                : r.state === 'rolled-back' ? uiSaid('set-bk-run-back', 'Clavarium did not restart with this backup. Nothing changed. Try an older backup.')
+                : uiSaid('set-bk-run-failed', 'This backup could not be put back. Nothing changed. Try an older backup.');
+            $('bk-run-why').hidden = r.state === 'done' || !r.why; $('bk-run-why-text').textContent = r.why ?? '';
+            $('bk-run-older').hidden = r.state === 'done';
+            if (r.state === 'done') setTimeout(() => location.reload(), 4000);
+            return;
+        }
+        $('bk-run-title').textContent = uiSaid('set-bk-restoring', 'Restoring'); delete said.dataset.tone; $('bk-run-why').hidden = true; $('bk-run-older').hidden = true;
+        said.textContent = !r ? (bkLost > 20 ? uiSaid('set-bk-run-elsewhere', 'Restarting. On its domain? Open it there.') : uiSaid('set-bk-run-away', 'Server restarting...')) : '';
+        backupsTimer = setTimeout(async () => {
+            const got = await fetch(`${API}/backup/restore`).then((x) => (x.ok ? x.json() : null)).catch(() => null);
+            if (!got) bkLost++; else bkLost = 0;
+            bkRunning(got);
+        }, 3000);
+    }
+    $('bk-run-older').addEventListener('click', () => { void bkChooseHere(); });
+    $('bk-run-ok').addEventListener('click', () => { if ($('bk-run-title').textContent === uiSaid('set-bk-run-title-done', 'Restored')) { location.reload(); return; } bkShow('rows'); void paintBackups(); });
+    /* THE RECOVERY SHEET: the key shown this once, printed or saved by this browser alone; typed back before going on. */
+    function showRecovery(out, after) {
+        bkKey = out.recovery; bkAfterKey = after;
+        bkShow('key');
+        /* Cut only between groups: each group with its dash, never a line that starts with one. */
+        const groups = bkKey.split('-');
+        $('bk-key').replaceChildren(...groups.map((g, i) => el('span', 'bk-key-g', i < groups.length - 1 ? `${g}-` : g)));
+        $('bk-qr').innerHTML = out.qr ?? '';
+        /* Its full date, never "Today": sheets of an old key and a new one told apart on paper. */
+        const lang = (() => { try { return chatWords?.lang ?? undefined; } catch { return undefined; } })();
+        const made = new Date();
+        const full = `${made.toLocaleDateString(lang, { day: 'numeric', month: 'short', year: 'numeric' })}, ${made.toLocaleTimeString(lang, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })}`;
+        $('bk-sheet-where').textContent = [out.where ?? lastBackups?.where, uiSaid('set-bk-made', 'Made {when}', { when: full })].filter(Boolean).join(' · ');
+        $('bk-retype').value = ''; $('bk-retype-said').hidden = true; $('bk-done').disabled = true; $('bk-retype').focus({ preventScroll: true });
+    }
+    $('bk-retype').addEventListener('input', () => {
+        const typed = $('bk-retype').value.trim().toUpperCase();
+        const right = typed === bkKey.replace(/-/g, '').slice(-4);
+        $('bk-done').disabled = !right;
+        /* Four characters, not these: said at once, under the field. */
+        $('bk-retype-said').hidden = right || typed.length < 4;
+        $('bk-retype-said').textContent = uiSaid('set-bk-retype-wrong', 'Not these: look again at the end of the key.');
+    });
+    $('bk-done').addEventListener('click', async () => {
+        const after = bkAfterKey; bkKey = ''; bkAfterKey = null;
+        $('bk-key').textContent = ''; $('bk-qr').replaceChildren(); $('bk-retype').value = '';
+        bkShow('rows');
+        if (after) await after();
+        await paintBackups();
+        /* The first pass off-site starts once the homes are mirrored: looked at again until it shows. */
+        backupsTimer = setTimeout(() => { void paintBackups(); }, 3000);
+    });
+    /* Printed from a page of its own, written here: the key never goes back to the server for it. */
+    const printSheet = () => {
+        const w = window.open('', '_blank', 'width=700,height=800');
+        if (!w) { backupsError(uiSaid('set-bk-popup', 'Allow pop-up windows, then try again.')); return; }
+        const sheet = $('bk-sheet').cloneNode(true);
+        sheet.querySelector('.bk-sheet-acts')?.remove();
+        w.document.write('<!doctype html><meta charset="utf-8"><title>Clavarium</title><style>body{font:16px system-ui,sans-serif;margin:40px;color:#000}.bk-key{font:600 28px ui-monospace,monospace;letter-spacing:.06em;margin:24px 0}.bk-qr svg{width:180px;height:180px}small{display:block;margin-top:8px}.bk-key-g{display:inline-block;white-space:nowrap}ol{padding-left:1.4em;margin:16px 0 0}.bk-fill{display:flex;gap:6px;align-items:flex-end;margin-top:28px}.bk-fill-line{flex:1;border-bottom:1px solid #000;height:1.2em}</style><body></body>'); w.document.close();
+        w.document.body.append(w.document.importNode(sheet, true));
+        w.focus(); w.print();
+    };
+    $('bk-print').addEventListener('click', printSheet);
+    $('bk-save').addEventListener('click', printSheet);
+    /* BACK UP NOW: the button held while the copies are made (here, then off-site), its end said beside it. */
+    /* restic and rclone fetched again; the banner goes once they are there, or says the new reason. */
+    $('backups-banner-retry').addEventListener('click', async () => {
+        const button = $('backups-banner-retry');
+        button.disabled = true; button.textContent = uiSaid('set-bk-installing', 'Installing...'); backupsError();
+        try { await post(`${API}/backup/programs`, {}); } catch (error) { backupsError(error.message); }
+        button.disabled = false; button.textContent = uiSaid('set-bk-retry', 'Try again');
+        await paintBackups();
+    });
+    $('backups-now').addEventListener('click', async () => {
+        backupsError(); bkNowEnd = ''; bkNowAsked = { local: lastBackups?.local?.lastAt ?? null, remote: lastBackups?.remote?.lastAt ?? null }; bkNowSaid();
+        try { await post(`${API}/backup/now`, { tier: 'local' }); await post(`${API}/backup/now`, { tier: 'remote' }); } catch (error) { backupsError(error.message); bkNowAsked = null; }
+        await paintBackups();
+    });
+
     async function applyUpdate() {
         updatesError();
         const version = $('updates-apply').dataset.version;
@@ -11998,9 +12590,12 @@
                 runHook: $('gitview-runhook').checked, checkCommand: $('gitview-checkcommand').value, checkSeconds: Number($('gitview-checkseconds').value),
                 requireForSend: $('gitview-require').checked, refreshMinutes: Number($('gitview-refreshminutes').value), alert: $('gitview-alert').checked, tellMoves: $('gitview-tellmoves').checked,
             });
+            /* What was saved is shown before « Saved. » is said (#656): Send hidden at once when passing checks are now
+               required, not once the settings are read back (a slow server showed Send under « Saved. »). */
+            gitRequire = $('gitview-require').checked;
+            if (gitState === 'ahead') showSend($('gitview-checks-state').classList.contains('passed'), gitCommits);
             $('gitview-keep-said').textContent = 'Saved.';
             await paintKeep();
-            if (gitState === 'ahead') showSend($('gitview-checks-state').classList.contains('passed'), gitCommits);
         } catch (error) { $('gitview-error').textContent = error.message; $('gitview-error').hidden = false; }
     });
     $('gitview-remote').addEventListener('submit', async (event) => {
@@ -13395,7 +13990,17 @@
         chatSeen = new MutationObserver(() => { if (!chatLastAsked) chatLastAsked = requestAnimationFrame(paintChatLast); });
         chatSeen.observe($('simple-thread'), { childList: true, subtree: true, characterData: true });
     }
-    const LIST_VIEW_WORDS = { list: 'Table', columns: 'Board', cards: 'Tiles', matrix: 'Matrix' };
+    /* A list's views, as Binder names them (tree: a People list's Relations, Binder 0.1.72) -- one word set for the
+       chip's count and for opening it (19-12: list:ID/tree, its AI's own word after binder view ID tree, was read as
+       no list at all, « List not found », and its tap did nothing). "relations", the word the page shows, is the tree. */
+    const LIST_VIEW_WORDS = { list: 'Table', columns: 'Board', cards: 'Tiles', matrix: 'Matrix', tree: 'Relations' };
+    const LIST_REF = /^(?:list:)?([A-Za-z0-9][A-Za-z0-9_.-]{0,80})(?:\/(\d{1,9}|list|columns|cards|matrix|tree|relations))?$/i;
+    const listRef = (ref) => {
+        const m = LIST_REF.exec(String(ref ?? '').trim());
+        if (!m) return null;
+        const after = (m[2] ?? '').toLowerCase();
+        return /^\d+$/.test(after) ? { id: m[1], card: after, view: '' } : { id: m[1], card: '', view: after === 'relations' ? 'tree' : after };
+    };
     /* A LIST OFFERED IN THE CHAT, AS A CARD (18-12, the owner chose it among three): Parley's chip of a list
        (data-ref list:ID or list:ID/N) dressed as a file is -- its badge, its name, how many cards (or which card),
        an arrow -- on a line of its own. What the lists hold is read once in a while, not per message. */
@@ -13435,10 +14040,10 @@
     function countListChips(chips) {
         void listsKnownNow().then((by) => {
             for (const b of chips) {
-                const m = /^list:([^/]+)(?:\/(\d+|list|columns|cards|matrix))?$/.exec(b.dataset.ref ?? ''); const l = m ? by.get(m[1]) : null;
-                const inView = m?.[2] && !/^\d+$/.test(m[2]) ? m[2] : '';
+                const m = listRef(b.dataset.ref); const l = m ? by.get(m.id) : null;
+                const inView = m?.view ?? '';
                 const sub = b.querySelector('.list-sub'); if (!sub) continue;
-                sub.textContent = !l ? uiSaid('set-lc-gone', 'List not found') : m[2] && !inView ? uiSaid('set-lc-one', 'Card #{n} · {list}', { n: m[2], list: l.title })
+                sub.textContent = !l ? uiSaid('set-lc-gone', 'List not found') : m.card ? uiSaid('set-lc-one', 'Card #{n} · {list}', { n: m.card, list: l.title })
                     : l.count === 1 ? uiSaid('set-lc-card', '1 card') : l.count ? uiSaid('set-lc-cards', '{n} cards', { n: l.count }) : uiSaid('set-lc-none', 'No card');
                 if (l && inView) sub.textContent += ` · ${uiSaid(`set-lc-v-${inView}`, LIST_VIEW_WORDS[inView])}`;
                 b.setAttribute('aria-label', `${b.title} — ${sub.textContent}`);
@@ -13482,11 +14087,9 @@
         void look();
     }
     async function openListWindow(ref, label = '') {
-        const m = /^(?:list:)?([A-Za-z0-9][A-Za-z0-9_.-]{0,80})(?:\/(\d{1,9}|list|columns|cards|matrix))?$/.exec(String(ref ?? '').trim());
+        const m = listRef(ref);
         if (!m) return;
-        const [, id, after] = m;
-        const card = /^\d+$/.test(after ?? '') ? after : undefined;
-        const inView = card ? '' : after ?? '';
+        const { id, view: inView } = m; const card = m.card || undefined;
         closePreview();
         $('preview-name').textContent = label || id;
         for (const b of ['preview-download', 'preview-where', 'preview-edit']) $(b).hidden = true;
@@ -15638,7 +16241,14 @@
             vol.addEventListener('input', () => { volSaid.textContent = `${vol.value} %`; });
             vol.addEventListener('change', async () => { await post(`${API}/boxes/${b.id}/volume`, { level: Number(vol.value) }).catch((error) => { volSaid.textContent = error.message; }); });
             const volRow = el('label', 'box-volume'); volRow.append('Volume ', vol, volSaid);
-            const acts = el('div', 'action-row'); acts.append(whereRow, place, volRow, rename, remove);
+            /* Its AI may cast (19-12): show or play on a screen or a speaker of its Wi-Fi -- a right of its own, off until
+               given; for a conversation only, taken when it moves. */
+            const castRow = el('label', 'box-cast'); const cast = el('input'); cast.type = 'checkbox'; cast.checked = b.cast === true;
+            cast.setAttribute('aria-label', `${b.name}: its AI can cast`); castRow.title = 'Its AI may show or play on a screen or a speaker of its Wi-Fi';
+            castRow.hidden = !conv;
+            cast.addEventListener('change', async () => { try { cast.checked = (await post(`${API}/boxes/${b.id}/cast-right`, { on: cast.checked })).cast === true; } catch (error) { cast.checked = !cast.checked; castRow.title = error.message; } });
+            castRow.append(cast, ' Can cast');
+            const acts = el('div', 'action-row'); acts.append(whereRow, castRow, place, volRow, rename, remove);
             card.append(head, acts);
             card.append(boxWake(b), boxCollect(b));
             /* TESTED FROM HERE (01-11): its sound -- it says a test sentence -- and its microphone -- it listens
@@ -15758,6 +16368,9 @@
         const tether = await getJson('/tether', {});
         const jobs = Array.isArray(tether.jobs) ? tether.jobs : [];
         if (boxFlow?.step !== 'plug') return;
+        /* The USB device is given on purpose now (19-12): its conversation without it cannot flash -- said here. */
+        const usb = (Array.isArray(tether.targets) ? tether.targets : []).find((t) => t.id === 'usb-device');
+        $('box-usb').hidden = !usb || !boxFlow.where || boxFlow.where.startsWith('room:') || Boolean(usb.grants?.[`conversation:${boxFlow.where}`]?.level);
         $('box-jobs').replaceChildren(...jobs.map((j) => jobCard(j, () => { if (boxFlow?.step === 'plug') void paintBoxJobs(); })));
     }
     const boxGo = (step) => { if (!boxFlow) return; boxFlow.step = step; $('box-error').hidden = true; boxFlow.host.repaint(); };

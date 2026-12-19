@@ -54,11 +54,13 @@ const ROLES = { roles: { [KID]: 'member', [AUNT]: 'member' } };
 const give = (b, who, conversation, chat, terminal = false) => b.as(OWNER, `/api/operators/${encodeURIComponent(who)}/give`, { body: { conversation, chat, terminal, ...(terminal ? { confirm: true } : {}) } });
 
 
-test('its conversation\'s health and chat search: read where it was given, refused elsewhere', async (t) => {
+test('its conversation\'s chat search: read where it was given, refused elsewhere; its health only where it may change its settings', async (t) => {
     const b = await bench(t, ROLES);
     await give(b, KID, 'family', 'read');
     await settled(b);
-    for (const path of ['/health', '/talk/search?q=hello']) {
+    /* TWO LEVELS (19-12, the owner): one who only reads a conversation is never called for its machine. */
+    assert.equal((await b.as(KID, '/api/conversations/family/health')).status, 403, 'a reader: nothing of its health');
+    for (const path of ['/talk/search?q=hello']) {
         /* The same answer as an administrator's (its chat off here: the same 409), never a refusal. */
         const mine = await b.as(KID, `/api/conversations/family${path}`);
         assert.equal(mine.status, (await b.as(OWNER, `/api/conversations/family${path}`)).status, `${path}: ${await mine.clone().text()}`);
@@ -66,6 +68,9 @@ test('its conversation\'s health and chat search: read where it was given, refus
         assert.equal((await b.as(KID, `/api/conversations/work${path}`)).status, 403, `${path}: not given`);
         assert.equal((await b.as(AUNT, `/api/conversations/family${path}`)).status, 403, `${path}: another member`);
     }
+    await give(b, AUNT, 'family', 'write');
+    await settled(b);
+    assert.equal((await b.as(AUNT, '/api/conversations/family/health')).status, (await b.as(OWNER, '/api/conversations/family/health')).status, 'who may change its settings: as its owner');
 });
 
 test('a reminder and a file sent in its chat: written where it may write, refused where it only reads', async (t) => {

@@ -1,5 +1,40 @@
 [
   {
+    "version": "0.3.2-beta.23",
+    "fr": [
+      "Sauvegardes chiffrées : ici toutes les heures, ailleurs chaque jour (serveur SFTP, stockage S3) ; relues chaque semaine, une restauration d'essai chaque mois.",
+      "Réglages en quatre onglets : Général, Cet appareil, Partage et accès, Avancé. Rien n'a disparu.",
+      "Un membre de la famille ne voit que ce dont il se sert : pas de « + », d'épingle ni d'« Accès » tant qu'il n'en a pas l'usage.",
+      "Sur l'accueil, la prochaine étape tient sur une fine ligne, qu'on ferme d'une croix.",
+      "Mémoire ou disque presque plein : l'IA est prévenue d'abord et fait le ménage ; vous ne voyez un bandeau que si ça ne suffit pas.",
+      "L'arbre de famille se zoome à deux doigts, sans zoomer la page ; « Annuler » reste 10 secondes après avoir retiré un lien.",
+      "Le mot qui lance la dictée se choisit : Mésange, Okay Nabu, Alexa, Hey Jarvis ou Hey Mycroft.",
+      "Une IA peut caster une image, une vidéo ou un son sur un écran ou une enceinte, par son boîtier vocal, si vous lui en donnez le droit.",
+      "Le port USB de votre navigateur n'est plus donné d'office aux conversations : vous le donnez à celle qui en a besoin.",
+      "Une pastille de classeur ouverte sur l'arbre (« Relations ») se lit et s'ouvre bien.",
+      "« Qui peut y accéder, et pourquoi » se replie derrière un petit « Pourquoi ? », en français.",
+      "Plus de mots en anglais sur les pages en français : comptes, autorisations d'agenda.",
+      "Une nouvelle conversation créée pendant la préparation du modèle de machine attend la fin, au lieu de faire planter l'installation.",
+      "Pendant la connexion d'une IA, aucun rappel n'est plus tapé dans le champ où va son code."
+    ],
+    "en": [
+      "Encrypted backups: here every hour, elsewhere every day (SFTP server, S3 storage); read back every week, a test restore every month.",
+      "Settings in four tabs: General, This device, Sharing & access, Advanced. Nothing removed.",
+      "A family member sees only what they use: no « + », pin or « Access » until they need them.",
+      "On the home page, the next step is one thin line, closed with an X.",
+      "Memory or disk almost full: the AI is told first and cleans up; you see a banner only if that is not enough.",
+      "The family tree zooms with two fingers without zooming the page; « Undo » stays 10 seconds after removing a link.",
+      "The word that starts dictation is yours to choose: Mésange, Okay Nabu, Alexa, Hey Jarvis or Hey Mycroft.",
+      "An AI can cast a picture, a video or a sound to a screen or a speaker through its voice box, if you give it the right.",
+      "Your browser's USB port is no longer given to every conversation: you give it to the one that needs it.",
+      "A list chip opening on the tree (« Relations ») reads and opens properly.",
+      "« Who can access it, and why » folds behind a small « Why? ».",
+      "Fewer English words on French pages: accounts, calendar permissions.",
+      "A new conversation made while the machine template is being prepared waits for it, instead of crashing the install.",
+      "While an AI signs in, no reminder is typed into the field its code goes to."
+    ]
+  },
+  {
     "version": "0.3.2-beta.22",
     "fr": [
       "Dans un fichier ouvert, « Infos du fichier » : taille, type et dates ; ses empreintes SHA-256, SHA-1 et MD5 sur demande, à copier d'un tap.",

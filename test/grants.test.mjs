@@ -17,7 +17,7 @@ const KEY = 'apikey:0f8fad5b-d9cb-469f-a165-70867728950e';
 const TALK = conversationSubject('family');
 
 test('each type of asset takes only the rights that mean something for it', () => {
-    assert.deepEqual(RIGHTS, { conversation: 'rwxm', folder: 'rw', mailbox: 'r', git: 'rw', secret: 'x', server: 'rw', room: 'rwm', box: 'rw', access: 'x', machine: 'x', list: 'rw' });
+    assert.deepEqual(RIGHTS, { conversation: 'rwxm', folder: 'rw', mailbox: 'r', git: 'rw', secret: 'x', server: 'rw', room: 'rwm', box: 'rwx', access: 'x', machine: 'x', list: 'rw' });
     /* The state of the server, read by an API key (apikeys.mjs); rooms made by one, never read. */
     assert.equal(readRights('server:status', 'r'), 'r');
     assert.throws(() => readRights('server:status', 'w'), /rights: r\./);
@@ -67,6 +67,11 @@ test('a secret is never given to an API key; a conversation is not given to a co
     assert.throws(() => b.grants.give(KEY, 'secret:MODEL_KEY', 'x'), /never to an API key/);
     b.grants.give(TALK, 'secret:MODEL_KEY', 'x');
     assert.throws(() => b.grants.give(TALK, 'conversation:work', 'x'), /not to another conversation/);
+    /* A voice box to its conversation: its right to cast alone (19-12), never to read it or make it speak. */
+    const BOX = 'box:aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
+    assert.equal(b.grants.give(TALK, BOX, 'x'), 'x');
+    for (const r of ['r', 'w', 'rwx']) assert.throws(() => b.grants.give(TALK, BOX, r), /only to cast/, r);
+    assert.throws(() => b.grants.give(KEY, BOX, 'x'), /never uses its terminal/, 'never to an API key');
     for (const subject of ['owner', 'pairing:guess', 'conversation:Bad Name', 'user:root', '']) {
         assert.throws(() => b.grants.give(subject, 'folder:reports', 'r'), /Not somebody/, subject);
     }

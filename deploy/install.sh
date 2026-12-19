@@ -473,6 +473,17 @@ fi
 rm -rf -- "$work"
 fi
 
+# THE BACKUPS' PROGRAMS (#609): restic, and rclone for the places restic does not reach itself. Exact releases, exact
+# checksums, in every mode: a box installed to try can restore a backup from its first screen. Their pins live in ONE
+# place, deploy/backup-programs.mjs, which the updater runs too (a server updated into backups gets them there).
+# Not fatal: Settings, Backups says why and offers to try again.
+step "backups: programs"
+"$CODE/current/node/bin/node" "$CODE/current/app/deploy/backup-programs.mjs" ensure >/dev/null || echo "install: the backups' programs are not installed (Settings, Backups says why and tries again)" >&2
+# Timers already set up (an install run again, an update of the units): written again for this release.
+if [ -f /etc/clavarium/backup/settings.json ]; then
+    "$CODE/current/node/bin/node" "$CODE/current/app/deploy/backups.mjs" units >/dev/null && systemctl daemon-reload || echo "install: the backups' units could not be written again" >&2
+fi
+
 if [ "$LOCAL" = "yes" ]; then
     echo
     # The keys for going online, as text and as QR codes (a screen and a keyboard may be all there is).

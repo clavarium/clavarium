@@ -127,8 +127,10 @@ export function declareCoreTypes(ownership, { conversations, resources, secrets,
         attachedTo: (id) => Object.entries(tetherOf()?.target(id)?.grants ?? {}).filter(([who, g]) => who.startsWith('conversation:') && g?.level).map(([who]) => ({ conversation: who.slice(13), level: 'use' })),
     });
     const boxList = () => { try { return boxes()?.all() ?? []; } catch { return []; } };
+    /* A voice box: r its state, w make it speak, x let its conversation's AI cast through it (19-12: its owner's or an
+       administrator's to give -- a line for that conversation, boxes.mjs castRights; never a person's level). */
     ownership.declare('box', {
-        name: UUID, letters: 'rw', missing: 'No such voice box.', levels: [NONE, { id: 'speak', label: 'Can make it speak', word: 'set-who-can-speak', letters: 'rw' }], attach: { speak: 'w' },
+        name: UUID, letters: 'rwx', missing: 'No such voice box.', levels: [NONE, { id: 'speak', label: 'Can make it speak', word: 'set-who-can-speak', letters: 'rw' }], attach: { speak: 'w' },
         find: (id) => boxList().find((b) => b.id === id),
         all: () => boxList(),
         nameOf: (b) => b.id, stamp: (b) => b.createdAt,

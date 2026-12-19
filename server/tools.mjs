@@ -134,7 +134,9 @@ export function readTools(text) {
             const rel = (list) => Array.isArray(list) && list.every((d) => typeof d === 'string' && /^[A-Za-z0-9._/-]+$/.test(d) && !d.startsWith('/') && !d.split('/').includes('..') && d !== '.');
             if (!t.state || typeof t.state !== 'object' || !rel(t.state.keep) || t.state.keep.length === 0 || (t.state.skip !== undefined && !rel(t.state.skip))) throw new Error(`${t.id}: state needs "keep", paths relative to the home without "..", and may have "skip"`);
             if ((t.state.skip ?? []).some((d) => !t.state.keep.some((k) => d === k || d.startsWith(`${k}/`)))) throw new Error(`${t.id}: state "skip" names paths inside "keep"`);
-            state = Object.freeze({ keep: Object.freeze([...t.state.keep]), skip: Object.freeze([...(t.state.skip ?? [])]) });
+            /* `secrets`: its files that are secrets (a token): left out of a backup made without the secrets (deploy/backups.mjs). */
+            if (t.state.secrets !== undefined && (!rel(t.state.secrets) || t.state.secrets.some((d) => !t.state.keep.some((k) => d === k || d.startsWith(`${k}/`))))) throw new Error(`${t.id}: state "secrets" names paths inside "keep"`);
+            state = Object.freeze({ keep: Object.freeze([...t.state.keep]), skip: Object.freeze([...(t.state.skip ?? [])]), secrets: Object.freeze([...(t.state.secrets ?? [])]) });
         }
         /* Optional: ITS TIDY (18-12, retention.mjs): a script of config/launch beside its launcher, which alone knows
            where the tool keeps its own working log, and archives, deletes, restores and measures it as the person chose. */

@@ -87,10 +87,11 @@ test('a group touched: its people, its lines; the chain a phone shows, people fi
     assert.deepEqual(plain(M.chain(DATA, 'conversation:cuisine')), [[`person:${LEA}`, `person:${PAUL}`], ['conversation:cuisine'], ['folder:recettes', 'folder:photos']]);
 });
 
-test('one entry for everybody: no rule hides Access from a member, on any screen (its view is kept to what it may read)', () => {
+test('one entry for everybody: no rule hides Access from a member who owns something, on any screen (its view is kept to what it may read)', () => {
     const css = readFileSync(new URL('../web/style.css', import.meta.url), 'utf8');
-    const hiding = css.split('}').filter((rule) => /data-role="member"\][^{]*#nav-access/.test(rule) && /display:\s*none/.test(rule));
-    assert.deepEqual(hiding, []);
+    /* First-glance audit (19-12, item 4): hidden only while it owns nothing (data-owns, app.js memberUses). */
+    const hiding = css.split('}').flatMap((rule) => rule.split('{')[0].split(/,(?![^(]*\))/)).filter((sel) => /data-role="member"\][^,]*#nav-access/.test(sel));
+    assert.ok(hiding.length > 0 && hiding.every((sel) => sel.includes(':not([data-owns])')), hiding.join(' | '));
 });
 
 /* ---------- #508 ---------- */

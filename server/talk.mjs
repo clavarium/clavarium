@@ -100,6 +100,8 @@ const PANE = `=${SESSION}:`;
 export const TYPING_QUIET_MS = 4000;
 /* A line that waits is tried again this often (a machine that does not run is not touched: only its state is asked). */
 export const RETRY_MS = 10_000;
+/* A line held at the last moment (#type's `hold`): not typed, not failed. */
+const HELD = Symbol('held');
 /* THE LINE AND ITS ENTER ARE TYPED APART, this long apart. Arriving in one
    read, "text" and Enter look like a paste to a tool that guesses pastes from
    how fast the keys come (measured in tmux: send-keys of both in one command
@@ -515,11 +517,16 @@ export class Talk {
        bytes down it are copy-mode keys while the pane is scrolled back, and the line was lost, said
        typed. That terminal, into the same tmux pane, when the command fails. Each line said in the log,
        and each one lost, with why. */
-    async #type(name, line) {
+    /* `hold`: its sign-in code prompt looked at again in its turn, just before typing (#664: free when looked at, its
+       tool came to that prompt while its terminal was being opened) -- held, HELD and nothing typed. */
+    async #type(name, line, { hold = false } = {}) {
         const what = line === WAKE ? 'wake' : line === URGENT ? 'urgent' : line.length > 60 ? `${line.slice(0, 60)}...` : line;
         await this.#warm(name);
         /* In its terminal's turn (typeturn.mjs, #665): no other line of this server between this one and its Enter. */
-        return inTurn(name, () => this.#typeNow(name, line, what));
+        return inTurn(name, async () => {
+            if (hold && await Promise.resolve(this.#holdLine?.(name)).catch(() => false)) return HELD;
+            return this.#typeNow(name, line, what);
+        });
     }
 
     async #typeNow(name, line, what) {
@@ -739,13 +746,14 @@ export class Talk {
         /* What went away, said once, the machine running: the lines that asked for it ask no more (app.js). */
         const gone = record.state === 'Running' ? [...before].filter((k) => !keys.includes(k)) : [];
         if (gone.length) {
-            const said = [...new Set(gone.map((k) => (/^disk:/.test(k) ? 'Its disk has room again.' : k === 'memory-low' ? 'Its memory is no longer short.' : /^oom:/.test(k) ? '' : 'What was wrong with its machine is gone.')).filter(Boolean))];
+            const said = [...new Set(gone.map((k) => (/^disk:/.test(k) ? 'Its disk has room again.' : k === 'memory-low' ? 'Its memory is no longer short.' : /^oom/.test(k) ? '' : 'What was wrong with its machine is gone.')).filter(Boolean))];
             if (said.length) this.event(name, { kind: 'machine-ok', text: said.join(' '), topic: 'Machine', brief: 'Fixed' });
         }
-        /* Its work folder almost full or full (#618): the card to make it larger -- the next size Settings offers --
-           instead of words only (proposals.mjs); said in words when none can be offered. */
-        const offered = fresh.filter((p) => (p.key === 'work-low' || p.key === 'work-full') && this.proposals?.offerWork?.(name, record.disks?.['/work'], p.text) === true);
-        fresh = fresh.filter((p) => !offered.includes(p));
+        /* Its work folder almost full (#618/#642, the owner 19-12): its AI is told (healthdocket.mjs: clean up first,
+           propose as a last resort), its person in words. Almost COMPLETELY full and nothing of its AI waiting, the
+           server's own card to make it larger (proposals.mjs, once an episode) -- instead of the words, that look. */
+        const carded = record.disks?.['/work']?.own ? this.proposals?.workShort?.(name, record.disks['/work']) === true : false;
+        if (carded) fresh = fresh.filter((p) => p.key !== 'work-low' && p.key !== 'work-full');
         if (fresh.length === 0) return;
         this.event(name, {
             kind: 'machine-problem',
@@ -753,7 +761,7 @@ export class Talk {
             tone: fresh.some((p) => p.level === 'bad') ? 'bad' : 'warn',
             topic: 'Machine',
             /* Its name on the one line a problem is in the simple view (Parley, 03-11). */
-            brief: fresh.some((p) => p.kind === 'memory' || /^oom:|^memory/.test(p.key ?? '')) ? 'Out of memory' : fresh.every((p) => p.kind === 'disk') ? 'Disk almost full' : fresh.every((p) => p.kind === 'link') ? 'Shared folder' : 'Machine problem',
+            brief: fresh.some((p) => p.kind === 'memory' || /^oom|^memory/.test(p.key ?? '')) ? 'Out of memory' : fresh.every((p) => p.kind === 'disk') ? 'Disk almost full' : fresh.every((p) => p.kind === 'link') ? 'Shared folder' : 'Machine problem',
             /* What can be done: a disk short of room is looked at (what takes it) or made larger --
                a restart frees nothing; otherwise more memory where memory is short, a restart, its terminal. */
             /* A link in a folder (linkguard.mjs) is the folder's business: a restart changes nothing. */
@@ -767,7 +775,8 @@ export class Talk {
     /* Set by the server (15-11): its machine restarted and nothing written since -- posted to its docket, which
        tells it once it is free. (name, why) -> whether it was posted. */
     restarted = null;
-    /* Set by the server (#618, proposals.mjs): its settings proposed by its AI, and the card a short work folder offers. */
+    /* Set by the server (#618, proposals.mjs): its settings proposed by its AI, and the server's own card when its work
+       folder is almost completely full (a last resort). */
     proposals = null;
     renewed(name, text, started = true) {
         const r = this.#store.get(name);
@@ -866,7 +875,9 @@ export class Talk {
         /* At its sign-in code prompt: a line typed now would go into that field (signinhelp.mjs). It waits. */
         if (await Promise.resolve(this.#holdLine?.(name)).catch(() => false)) return waits('signing-in', RETRY_MS);
         if (renudge) this.#log(`talk: ${name}: still unread ${Math.round((this.#now() - Date.parse(r.typedAt ?? '')) / 1000)} s after its line: typed again (${(r.renudged ?? 0) + 1})`);
-        if (!(await this.#type(name, urgent ? URGENT : WAKE).catch((error) => { this.#log(`talk: ${name}: NOT typed: ${error?.message}`); return false; }))) return waits('failed', RETRY_MS);
+        const typed = await this.#type(name, urgent ? URGENT : WAKE, { hold: true }).catch((error) => { this.#log(`talk: ${name}: NOT typed: ${error?.message}`); return false; });
+        if (typed === HELD) return waits('signing-in', RETRY_MS);
+        if (!typed) return waits('failed', RETRY_MS);
         this.#store.put({ ...this.#store.get(name), pending: false, woke: true, why: null, again: false, renudge: false, typedAt: new Date(this.#now()).toISOString(), toldRead: this.#readCount(name), toldUnread: unread, renudged: renudge ? (r.renudged ?? 0) + 1 : 0 });
         return 'typed';
     }

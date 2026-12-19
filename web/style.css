@@ -1659,9 +1659,10 @@ select.pill { appearance: auto; }
 
 /* ---------- the list: search, folders, moved by hand ---------- */
 #list .top-acts { display: flex; align-items: center; gap: 6px; }
-#list-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+/* The name stays readable beside a badge (19-12): the badge gives way first. */
+#list-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex-shrink: 0; max-width: 60%; }
 /* What it is doing (14-11): a small badge by the title, its list folded under it. */
-.jobs-badge { display: inline-flex; align-items: center; gap: 6px; flex: none; margin-left: 8px; margin-right: auto; padding: 2px 10px; min-height: 0; border: 1px solid var(--brass); border-radius: 999px; background: transparent; color: var(--brass-ink); font-size: .75rem; font-weight: 600; white-space: nowrap; }
+.jobs-badge { display: inline-flex; align-items: center; gap: 6px; flex: 0 1 auto; min-width: 0; overflow: hidden; margin-left: 8px; margin-right: auto; padding: 2px 10px; min-height: 0; border: 1px solid var(--brass); border-radius: 999px; background: transparent; color: var(--brass-ink); font-size: .75rem; font-weight: 600; white-space: nowrap; }
 .jobs-badge::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--state-busy); }
 .jobs-badge[data-tone="bad"]::before { background: var(--state-problem); }
 .jobs-room { margin: 0; padding: 2px 4px; gap: 4px; border-color: transparent; }
@@ -3016,24 +3017,16 @@ header.topbar .kit-stack:focus-visible { outline: 2px solid var(--brass); outlin
 .ft-sent-note { color: var(--ink2); font-size: .75rem; margin-top: 6px; }
 /* Home: one banner over the cards. */
 #deck-features { padding: 14px 16px 0; }
-.ft-banner { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; padding: 12px 14px; border-radius: 16px; border: 1px solid color-mix(in srgb, var(--brass) 50%, var(--line)); background: linear-gradient(100deg, color-mix(in srgb, var(--brass) 12%, var(--panel)), var(--panel) 70%); animation: ft-rise .5s ease both; }
-.ft-mini { flex: none; display: flex; align-items: flex-end; gap: 4px; }
-.ft-mini svg.ft-mh { width: 118px; height: 64px; overflow: visible; }
-.ft-mini .ft-win { fill: var(--bar); stroke: var(--line); stroke-width: 1; transition: fill .6s; }
-.ft-mini .ft-win.on { fill: var(--brass); stroke: var(--brass); filter: drop-shadow(0 0 3px var(--ft-glow)); }
-.ft-mini .ft-win.nx { stroke: var(--brass); stroke-width: 1.6; animation: ft-winblink 1.8s ease-in-out infinite; }
-.ft-mini .ft-win.just { animation: ft-winlight 1s ease both; }
-.ft-mini .ft-mshell { fill: var(--panel); stroke: var(--ink2); stroke-width: 1.5; stroke-linejoin: round; }
-@keyframes ft-winblink { 50% { fill: color-mix(in srgb, var(--brass) 45%, var(--bar)); } }
-@keyframes ft-winlight { 0% { fill: var(--bar); } 50% { fill: #fff3cc; } 100% { fill: var(--brass); } }
+/* One thin line (19-12, first-glance audit item 5): the step, its gesture in the plain style, its X. */
+.ft-banner { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 4px 6px 4px 12px; border-radius: 10px; border: 1px solid var(--line); border-left: 3px solid var(--brass); background: var(--panel); }
+.ft-line { flex: 1 1 auto; min-width: 0; font-size: .875rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ft-line .ft-star { color: var(--brass-ink); }
+.ft-line .ft-eff { color: var(--ink2); }
+.ft button.ft-step { flex: none; padding: 6px 12px; min-height: 36px; }
+.ft-banner .ft-x { flex: none; }
 .ft-txt { flex: 1 1 16rem; min-width: 0; }
 .ft-txt > b { font-size: 1rem; display: block; }
 .ft-txt > span { color: var(--ink2); font-size: .8125rem; }
-.ft-count { font-size: .75rem; color: var(--ink2); }
-.ft-bact { display: flex; gap: 6px; align-items: center; }
-.ft-more { display: grid; gap: 6px; margin-top: 10px; }
-.ft-more-row { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 10px; background: var(--panel); border: 1px solid var(--line); flex-wrap: wrap; }
-.ft-more-row b { flex: 1 1 10rem; min-width: 0; }
 /* Settings: the chapter at the top. */
 #settings-ch-features .chapter-body { min-width: 0; }
 @media (max-width: 860px) {
@@ -3047,9 +3040,8 @@ header.topbar .kit-stack:focus-visible { outline: 2px solid var(--brass); outlin
   .ft-gi { width: 32px; height: 32px; }
   .ft-hello { gap: 10px; } .ft-hello .ft-mascot { width: 84px !important; height: 63px !important; }
   .ft-hello h2 { font-size: 1.6rem; } .ft-hello p { font-size: .875rem; }
-  .ft-bact { width: 100%; }
-  .ft-bact .ft-go { flex: 1; }
   .ft-legend { font-size: .6875rem; margin-bottom: 6px; }
+  .ft-line .ft-eff { display: none; }
   #deck-features { padding: 12px 12px 0; }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -3417,6 +3409,28 @@ a.button[aria-disabled] { opacity: .5; pointer-events: none; }
 /* A tile keeps the room of its small line even with none to draw, and of two lines of words on a phone. */
 span.tile-spark { display: block; height: 22px; }
 @media (max-width: 520px) { .hand-tiles .tile-sub { line-height: 1.3; min-height: 2.6em; } }
+/* SETTINGS AT HAND, ONE DISCREET LINE (19-12): atop Advanced, no longer above the tabs -- memory, disk and CPU as
+   words and figures, the version and the Wi-Fi, the three gestures as links; a tap on a figure opens Resources. */
+#settings-hand { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "tiles acts" "facts facts"; align-items: center; gap: 2px 14px; max-width: 860px; margin: 0 0 8px; padding: 4px 2px 8px; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: none; font-size: .8125rem; color: var(--ink2); }
+@media (max-width: 1100px) { #settings-hand { grid-template-columns: minmax(0, 1fr); grid-template-areas: "tiles" "facts" "acts"; } }
+#settings-hand .hand-tiles { grid-area: tiles; display: flex; flex-wrap: wrap; gap: 0 14px; }
+#settings-hand .hand-acts { grid-area: acts; }
+#settings-hand .hand-facts { grid-area: facts; min-height: 24px; align-items: center; }
+#settings-hand .tile-n { display: inline-block; min-width: 4.5ch; }
+#settings-hand .hand-tiles .tile, #settings-hand .hand-tiles .tile[data-loading] { flex-direction: row; padding: 0; min-height: 24px; border: 0; border-radius: 0; background: none; color: var(--ink2); }
+#settings-hand .hand-tiles .tile:hover .tile-k b { color: var(--ink); text-decoration: underline; }
+#settings-hand .tile-k { flex-direction: row; align-items: baseline; gap: 5px; }
+#settings-hand .tile-k b { font-size: inherit; font-weight: 400; }
+#settings-hand .tile-n { font-size: inherit; font-weight: 600; color: var(--ink); }
+#settings-hand .tile-n:empty { display: none; }
+#settings-hand :is(.tile-bar, .tile-spark, .tile-sub) { display: none; }
+#settings-hand .hand-facts { gap: 4px 6px; }
+#settings-hand .hand-acts { gap: 2px 12px; }
+#settings-hand .hand-acts > button { min-height: 24px; padding: 0; border: 0; background: none; color: var(--ink2); font-size: inherit; font-weight: 400; text-decoration: underline; text-underline-offset: 2px; flex: none; }
+#settings-hand .hand-acts > button:hover { color: var(--ink); }
+.sheet[data-searching="on"] #settings-hand { display: none; }
+/* Four tabs on a phone: two rows of two, every tab in sight (none scrolled out of the screen). */
+@media (max-width: 520px) { #settings-nav { flex-wrap: wrap; overflow: visible; } #settings-nav button { flex: 1 1 40%; padding: 8px 6px; } }
 .curve-plot > .kit-bone { height: 72px; margin-top: 4px; }
 .hand-chip.kit-bone { width: 9rem; height: 24px; border: 0; padding: 0; border-radius: 999px; }
 .hand-chip.kit-bone::before { content: none; }
@@ -3641,6 +3655,9 @@ html[data-role="member"] :is(#group-box, #order-row, #hide-box, #guide-box) { di
 html[data-role="member"]:not([data-mine]) :is(#chapter-machine, #chapter-access, #ai-box, #panel-actions, #m-confirm, #m-live, #m-danger, #network-row, #rights-box, #own-tools-row) { display: none !important; }
 html[data-role="member"] #panel details.chapter:not(#chapter-general):not(#chapter-machine):not(#chapter-health):not(#chapter-access) { display: none !important; }
 html[data-role="member"] #assets-view { display: none !important; }
+/* What a member cannot use, not shown (19-12, first-glance audit item 4; the server refuses it anyway): « + » without a
+   room given it, Access while it owns nothing, the pin that keeps the list open. Its language and theme stay. */
+html[data-role="member"]:not([data-makes]) :is(#new, #deck-empty-new), html[data-role="member"]:not([data-owns]) #nav-access, html[data-role="member"] #list-pin { display: none !important; }
 html[data-role="member"] #assets .as-group-add, html[data-role="member"] #assets-detail .kit-groupchip { display: none !important; }
 /* GROUPS OF PEOPLE (#431 step 3). */
 .groups-box{display:grid;gap:10px;margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}
@@ -3650,8 +3667,13 @@ html[data-role="member"] #assets .as-group-add, html[data-role="member"] #assets
 .group-people{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .group-chip{font-size:.85em;padding:2px 10px;border-radius:99px;border:1px solid var(--line);background:transparent;color:var(--ink)}
 .group-new{display:flex;gap:6px;flex-wrap:wrap}.group-new input{flex:1 1 12em;min-width:0}
-/* The accounts on a phone: the address on its own line, its buttons under it (29-11, seen with groups). */
-@media (max-width: 520px) { #operators-rows .list-item.folder { grid-template-columns: 1fr; } #operators-rows .list-item > .set-what { min-width: 0; overflow-wrap: anywhere; } #operators-rows .list-item > .set-control { flex-wrap: wrap; justify-content: flex-start; } }
+/* An account's row (#643): its address and its menus side by side when both fit, else its menus go under it -- on any
+   screen, never the address squeezed beside them. Too long for the line: broken at its @ or a dot (app.js), not mid-word. */
+#operators-rows .list-item.folder { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+#operators-rows .list-item.folder > .set-what { flex: 1 1 auto; max-width: 100%; }
+#operators-rows .list-item.folder > .set-what > b.op-email { overflow-wrap: break-word; }
+#operators-rows .list-item.folder > .set-control { flex: 0 1 auto; margin-left: auto; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; justify-content: flex-end; min-width: 0; }
+@media (max-width: 520px) { #operators-rows .list-item.folder > .set-control { margin-left: 0; justify-content: flex-start; } }
 /* WHO HAS ACCESS (#431): one block, on every conversation and folder. */
 .access-who{display:grid;gap:6px;margin-top:10px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;min-width:0}
 .access-who-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}.access-who-row>span{flex:1 1 8em;min-width:0;overflow-wrap:break-word}
@@ -3663,6 +3685,15 @@ html[data-role="member"] #assets .as-group-add, html[data-role="member"] #assets
 .access-who-add-go{flex:0 0 auto;min-height:40px}
 /* Who can reach it, and why (#505): one row each, its reason on the right. */
 .access-who-why{display:grid;gap:0;margin-top:4px;min-width:0}
+/* Folded behind a discreet « Why? » (19-12): secondary, greyed; the levels' line in the same fold. */
+.access-who-why-open{justify-self:start;cursor:pointer;color:var(--ink2);font-size:.8125rem;padding:4px 0;list-style:none}
+/* Never one of the panels' fold buttons (#assets details > summary): a link-like word, whatever page holds it. */
+:is(#assets, html) details.access-who-why > summary.access-who-why-open{border:0;background:none;padding:4px 0;font-weight:500;min-height:32px;text-decoration:underline;text-underline-offset:3px;text-decoration-color:var(--line)}
+:is(#assets, html) details.access-who-why > summary.access-who-why-open::before{content:none}
+.access-who-why-open::-webkit-details-marker{display:none}
+.access-who-why[open]>.access-who-why-open{margin-bottom:4px}
+.access-who-levels{margin:8px 0 0;font-size:.75rem}
+.access-who.access-who-bare{border:0;padding:0}
 .access-who-reason{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;column-gap:12px;row-gap:2px;padding:6px 0;border-top:1px solid var(--line);min-width:0}
 /* #508: a word never cut in two -- narrow, the label on its line, its value under it. */
 .access-who-reason>span{flex:0 1 auto;min-width:0;overflow-wrap:break-word}
@@ -3837,3 +3868,86 @@ summary > .news-mark { margin-left: 6px; vertical-align: middle; }
 #updates-whatsnew { display: grid; gap: 4px; margin: 8px 14px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; }
 #updates-whatsnew small { color: var(--ink2); }
 #updates-whatsnew ul { margin: 0 0 4px; padding-left: 1.2em; }
+/* BACKUPS (#609, Settings, Backup): the set-up's steps, the recovery sheet, each home's size. */
+.bk-setup { display: grid; gap: 10px; margin: 8px 0; }
+.bk-setup .kit-seg { justify-self: start; }
+.bk-pubkey { margin: 0; padding: 8px; border: 1px solid var(--line); border-radius: 6px; font: .75rem ui-monospace, monospace; white-space: pre-wrap; word-break: break-all; }
+.bk-pubkey:empty { display: none; }
+.bk-sheet { display: grid; gap: 6px; padding: 16px; border: 1px solid var(--brass); border-radius: 8px; }
+.bk-key { font: 600 1.4rem ui-monospace, monospace; letter-spacing: .06em; user-select: all; }
+.bk-qr svg { width: 160px; height: 160px; background: #fff; border-radius: 4px; }
+.bk-qr:empty { display: none; }
+.bk-homes { display: grid; gap: 4px; margin-top: 6px; }
+.bk-home { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+#backups-rows small[data-tone="bad"] { color: var(--danger); }
+#backups-rows small[data-tone="warn"] { color: var(--warn); }
+.bk-snaps { display: grid; gap: 4px; margin: 6px 0; }
+.bk-snap { display: grid; gap: 2px; text-align: left; width: 100%; justify-items: start; }
+.bk-snap[aria-checked="true"] { border-color: var(--brass); }
+.bk-snap small { color: var(--ink2); }
+/* Backups (#609), the review of 19-12: one screen at a time, under the page's bar; the actions never under the tab bar. */
+#backups { scroll-margin-top: 72px; scroll-margin-bottom: 96px; }
+details.chapter[data-chapter="s-backup"] { scroll-margin-top: 64px; }
+.bk-setup > div:not([hidden]) { display: grid; gap: 10px; }
+.bk-step-title { font-size: 1rem; }
+.bk-banner { display: grid; gap: 2px; margin: 4px 0 8px; padding: 10px 12px; }
+.bk-banner .bk-do { font-weight: 600; }
+.bk-banner .bk-retry { justify-self: start; margin-top: 6px; }
+.bk-acts { padding: 4px 0; }
+.bk-acts .bk-said { margin-right: auto; }
+:is(#backups, .bk-acts) [data-tone="ok"] { color: var(--ok); }
+:is(#backups) small[data-tone="bad"], #bk-run-said[data-tone="bad"] { color: var(--danger); }
+:is(#backups) small[data-tone="warn"], #bk-test-said[data-tone="warn"] { color: var(--warn); }
+#backups-error { margin: 0; }
+.bk-home { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px 12px; min-height: 36px; }
+.bk-line-what { display: grid; gap: 1px; min-width: 0; }
+.bk-home > button { min-width: 7.5em; justify-self: end; }
+.bk-lost { margin: 4px 0; }
+.bk-sheet-acts { justify-content: flex-start; margin-top: 8px; }
+.bk-sheet-acts button { flex: 1 1 0; min-height: 40px; }
+.bk-steps { margin: 0; padding-left: 1.4em; display: grid; gap: 4px; }
+.bk-steps li[data-state="done"] { color: var(--ink2); }
+.bk-steps li[data-state="done"]::marker { content: "✓  "; color: var(--ok); }
+.bk-steps li[data-state="now"] { font-weight: 600; }
+.bk-steps li[data-state="todo"] { color: var(--ink2); opacity: .75; }
+.bk-steps li[data-state="failed"] { color: var(--danger); font-weight: 600; }
+.bk-steps li[data-state="failed"]::marker { content: "✗  "; }
+#bk-done:disabled { opacity: .7; }
+#backups .hint, #backups small { color: var(--ink2); }
+/* Round two (19-12): the folded chapter in its state's colour, its dot red for a fault. */
+details.chapter[data-chapter="s-backup"] > summary .chapter-about[data-tone="bad"] { color: var(--danger); }
+details.chapter[data-chapter="s-backup"] > summary .chapter-about[data-tone="warn"] { color: var(--warn); }
+details.chapter[data-attention="bad"] > summary .chapter-title::after { background: var(--state-problem, var(--danger)); }
+/* The key cut between its groups only. */
+.bk-key-g { display: inline-block; white-space: nowrap; }
+/* A backup: its moment and size on one line, the size never split. */
+.bk-snap-when { font-weight: 600; }
+.bk-nowrap { white-space: nowrap; }
+/* Test's answer: one line under the buttons, the buttons never moved by it. */
+#bk-test-said { margin: 0; font-size: .8125rem; }
+#bk-test-said[data-tone="bad"] { color: var(--danger); }
+.bk-change-said { margin: 0; font-weight: 600; }
+/* Examples in the fields read as examples, not as values already there. */
+#backups-setup input::placeholder { color: var(--ink2); opacity: .7; font-style: italic; }
+#backups-banner:not(.bad) { color: var(--ink); }
+.bk-scan { display: grid; gap: 6px; justify-items: start; }
+.bk-scan video { width: min(100%, 320px); aspect-ratio: 1; object-fit: cover; border-radius: 8px; background: #000; }
+#bk-recovery-row .set-control { display: flex; gap: 6px; flex-wrap: wrap; }
+.bk-why summary { cursor: pointer; color: var(--ink2); font-size: .8125rem; }
+.bk-why small { display: block; margin-top: 4px; }
+/* Round three (19-12): Back up now's own line; the sheet's steps and its line to fill by hand. */
+.bk-now-said { align-self: center; margin-right: 8px; }
+.bk-sheet-steps { margin: 8px 0 0; padding-left: 1.4em; display: grid; gap: 2px; }
+.bk-fill { margin: 10px 0 0; display: flex; gap: 6px; align-items: flex-end; }
+.bk-fill-line { flex: 1 1 auto; min-width: 8em; border-bottom: 1px solid currentColor; height: 1.2em; }
+/* A phone: the four kinds side by side, the whole width, their words under them. */
+@media (max-width: 600px) {
+  .bk-setup #bk-kind { display: flex; justify-self: stretch; }
+  .bk-setup #bk-kind > button { flex: 1 1 0; }
+  .bk-acts { flex-wrap: wrap; }
+  .bk-acts > button { flex: 1 1 auto; }
+}
+/* A finger: targets of 44 px. */
+@media (pointer: coarse) {
+  #backups button, #backups input, #backups select { min-height: 44px; }
+}

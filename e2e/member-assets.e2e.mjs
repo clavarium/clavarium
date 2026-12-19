@@ -51,8 +51,8 @@ test('a member of a conversation sees its assets as the administrator does, and 
         /* What uses its assets, never refused (the administration -- who has access -- is: its block hides, as designed). */
         const USE = /^\/api\/(tether\/|files|resources|mailboxes|conversations|binder$)/;
         page.on('response', (r) => { const path = new URL(r.url()).pathname; if (USE.test(path) && r.status() === 403) refused.push(`${r.request().method()} ${path}`); });
-        /* The same rows as the administrator -- but the USB device of one's own browser, offered to every conversation
-           by the server and no asset of anyone's (not in the one check: left as it was). */
+        /* The same rows as the administrator -- but the USB device of one's own browser, when an administrator gave it
+           (no conversation has it by default since 19-12): no asset of anyone's (not in the one check: left as it was). */
         assert.deepEqual(await rowsOf(member), adminRows.filter((k) => k !== 'connexion:usb-device'), `${who}: what the administrator sees`);
         assert.equal(await page.locator('#cassets-attach').isVisible(), writes, `${who}: giving there only for one who writes in it`);
         const open = async (key) => { await page.locator(`#cassets-rows .as-row[data-asset="${key}"]`).click(); };

@@ -168,7 +168,7 @@
  *   POST /api/voice/speak?part=             {text}: an answer read aloud (aloud.mjs) -> a WAV of its part `part`, header
  *                                           x-parts: how many, x-part-text: its words (URI-encoded, 17-12: where a cut
  *                                           answer stopped); the voice boxes' voice (speech.mjs); SPEAK_PER_MINUTE a person
- *   POST /api/voice/wake?lang=              the body IS the WAV of the wake word's 1.6 s (web/wake-core.js) ->
+ *   POST /api/voice/wake?lang=&word=       the body IS the WAV of the wake word's 1.6 s (web/wake-core.js) ->
  *                                           {heard, ok, send}: the voice boxes' rule (wakecheck.mjs); send false: not sent
  *   GET  /api/dictation                     the engine chosen in Settings (never a key: a secret's name)
  *   POST /api/dictation                     {language, main: {provider, url, model, secret}, backup: {...} | {provider: 'none'}}: chosen, at once
@@ -462,10 +462,11 @@ export async function handleApi(request, response, conversations, headers, resou
             for await (const chunk of request) { size += chunk.length; if (size > WAKE_CLIP_MAX) throw new Refusal(413, 'The wake clip is too long.'); parts.push(chunk); }
             const audio = Buffer.concat(parts);
             /* Under a quarter of a second of sound: no word could be in it (a box's check is skipped there too). */
-            if (audio.length < 44 + 8_000) return send(200, pageVerdict('')), true;
+            const word = query.get('word') ?? undefined;   /* the one it woke on (#540): read in what is heard */
+            if (audio.length < 44 + 8_000) return send(200, pageVerdict('', word)), true;
             const hear = (wav, lang) => (voice ? hearBox(voice, wav, lang) : transcribe(undefined, wav));
             const { heard } = await heardAgain(hear, audio, query.get('lang') ?? undefined);
-            return send(200, pageVerdict(heard)), true;
+            return send(200, pageVerdict(heard, word)), true;
         }
         if (request.method === 'POST' && (pathname === '/api/voice' || (pathname === '/api/dictation/try' && voice))) {
             if (!originOk(request.headers) || request.headers['content-type'] !== 'audio/wav') {
@@ -850,7 +851,13 @@ export async function handleApi(request, response, conversations, headers, resou
             if (pathname === '/api/talk/words' && talk) return send(200, talk.words(query.get('lang') ?? 'en', team?.langOf?.(identity) ?? null)), true;
             /* Its own page's language (#515): what this account chose, and the server's. */
             /* Who looks (16-12): its own address, for its chat to name the others and never itself. */
-            if (pathname === '/api/me') return send(200, { email: identity || null }), true;
+            /* A member's page (19-12, first-glance audit item 4): what it may use, to show nothing else -- whether it
+               may make conversations (room given), and whether it owns something whose access it manages. */
+            if (pathname === '/api/me') {
+                const m = request.member;
+                const owns = () => { try { return (accessOwnership?.types() ?? []).some((type) => accessOwnership.ownedBy(m.email, type).length > 0); } catch { return false; } };
+                return send(200, { email: identity || null, ...(m ? { makes: (m.quota?.()?.mb ?? 0) > 0, owns: owns() } : {}) }), true;
+            }
             if (pathname === '/api/me/lang') return send(200, { lang: team?.langOf?.(identity) ?? null, server: talk?.settings().lang ?? 'device', accounts: Boolean(team) }), true;
             if (pathname === '/api/talk/settings' && talk) return send(200, talk.settings()), true;
             if (pathname === '/api/talk/thread' && talk) return send(200, talk.thread()), true;

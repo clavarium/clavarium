@@ -29,20 +29,23 @@ test('a path is an argument of the probe, never shell text', () => {
 
 test('what is said: the state, a machine that does not answer, memory, disk, folders', () => {
     assert.equal(judge({ state: 'Running', answering: true, oomKills: 0, memory: { totalMb: 2048, availableMb: 1200 }, disks: { '/': { availableMb: 4000, sizeMb: 8000 } } }).level, 'ok');
-    assert.deepEqual(judge({ state: 'Suspended' }), { level: 'info', problems: [{ level: 'info', kind: 'state', key: 'asleep', text: 'Its machine is asleep. It wakes when you open the conversation.' }] });
+    const asleep = judge({ state: 'Suspended' });
+    assert.deepEqual({ level: asleep.level, problems: asleep.problems }, { level: 'info', problems: [{ level: 'info', kind: 'state', key: 'asleep', text: 'Its machine is asleep. It wakes when you open the conversation.' }] });
     assert.equal(judge({ state: 'Unknown' }).level, 'info', 'a VM manager that does not answer says nothing of the machine (vmwatch.mjs says it of all)');
     assert.equal(judge({ state: undefined }).problems[0].text, 'Its machine no longer exists.');
     assert.equal(judge({ state: 'Running', answering: false }).problems[0].text, 'Its machine does not answer. Restarting it usually helps.');
-    const full = judge({ state: 'Running', answering: true, oomKills: 3, oomKinds: { machine: 3, limit: 0 }, memory: { totalMb: 1024, availableMb: 30 }, disks: { '/': { availableMb: 100, sizeMb: 8000 }, '/work': { availableMb: 50, sizeMb: 10000 } } });
+    /* Its person's level held two looks in a row (TWO LEVELS, 19-12: twolevels.test.mjs). */
+    const twice = (r) => judge(r, { ...r, ...judge(r) });
+    const full = twice({ state: 'Running', answering: true, oomKills: 3, oomKinds: { machine: 3, limit: 0 }, memory: { totalMb: 1024, availableMb: 30 }, disks: { '/': { availableMb: 100, sizeMb: 8000 }, '/work': { availableMb: 50, sizeMb: 10000 } } });
     assert.equal(full.level, 'warn');
     assert.deepEqual(full.problems.map((p) => p.text), [
-        'The whole machine ran out of memory 3 times since it started: a program in it was stopped. Its files are safe.',
-        'Its memory is almost full: 30 MB free of 1024 MB.',
-        'Its disk is almost full: 100 MB left of 8000 MB.',
+        'The whole machine ran out of memory 3 times in 24 hours: programs in it were stopped. Its files are safe.',
+        'Its memory is 97% full: 30 MB free of 1024 MB.',
+        'Its disk is 99% full: 100 MB left of 8000 MB.',
         'Its work folder (/work) is kept on this server, whose disk is almost full: 50 MB left of 10000 MB.',
     ]);
     /* What each is about, and a name that stays the same whatever its numbers (the whole machine short again: a new one). */
-    assert.deepEqual(full.problems.map((p) => [p.kind, p.key]), [['memory', 'oom-machine:3'], ['memory', 'memory-low'], ['disk', 'disk:/'], ['server-disk', 'disk:/work']]);
+    assert.deepEqual(full.problems.map((p) => [p.kind, p.key]), [['memory', 'oom-machine'], ['memory', 'memory-low'], ['disk', 'disk:/'], ['server-disk', 'disk:/work']]);
     /* The server's disk, seen through a kept work folder: not this machine's trouble -- every conversation would say it. */
     const shared = judge({ state: 'Running', answering: true, oomKills: 0, memory: { totalMb: 2048, availableMb: 1200 }, disks: { '/': { availableMb: 4000, sizeMb: 8000 }, '/work': { availableMb: 50, sizeMb: 10000 } } });
     assert.equal(shared.level, 'info');
@@ -52,7 +55,7 @@ test('what is said: the state, a machine that does not answer, memory, disk, fol
     assert.equal(limited.level, 'info');
     assert.deepEqual(limited.problems.map((p) => [p.level, p.key, p.text]), [['info', 'oom-limit', '42 programs were stopped at the memory limit given to them, since it started. The machine itself had room.']]);
     assert.equal(judge({ state: 'Running', answering: true, oomKills: 2, memory: { totalMb: 4096, availableMb: 2200 } }).level, 'info');
-    assert.equal(judge({ state: 'Running', answering: true, memory: { totalMb: 1024, availableMb: 12 } }).problems[0].key, 'memory-low');
+    assert.equal(twice({ state: 'Running', answering: true, memory: { totalMb: 1024, availableMb: 12 } }).problems[0].key, 'memory-low');
     const folders = judge({ state: 'Running', answering: true, remounted: ['/work'], failed: [{ path: '/resources/a', why: 'refused' }], missing: ['/resources/a'] });
     assert.equal(folders.level, 'bad');
     assert.deepEqual(folders.problems.map((p) => p.text), ['/work had come loose in the machine: it was mounted again.', '/resources/a is not reachable in the machine and could not be mounted again: refused.']);
@@ -253,20 +256,21 @@ test('"Seen": what it says now no longer calls its owner; another problem does, 
     const vms = { state: async () => 'Running', exec: async () => ({ code: 0, stdout: `${memory}\noom 3\n${disk}\n`, stderr: '' }) };
     const conversations = { get: () => ({ phase: 'ready', work: 'disk' }) };
     const h = new Health({ vms, conversations, seen: new Store(join(dir, 'seen.json')) });
-    await h.check('demo');
+    /* Its person's level: two looks in a row (TWO LEVELS, 19-12). */
+    await h.check('demo'); await h.check('demo', { asked: true });
     const keys = () => h.of('demo').problems.filter((p) => p.level !== 'info').map((p) => p.key);
     assert.deepEqual(keys(), ['disk:/'], 'programs stopped (the kind not told): only noted');
     assert.deepEqual(h.of('demo').seen, []);
     assert.deepEqual(h.markSeen('demo').seen, keys());
     memory = 'memory 2097152 10000';
-    await h.check('demo', { asked: true });
+    await h.check('demo', { asked: true }); await h.check('demo', { asked: true });
     assert.ok(keys().includes('memory-low'));
     assert.ok(!h.of('demo').seen.includes('memory-low'), 'another problem: not seen');
     disk = 'disk / 6000 8000';
     await h.check('demo', { asked: true });
     assert.ok(!h.of('demo').seen.includes('disk:/'), 'gone: forgotten');
     disk = 'disk / 300 8000';
-    await h.check('demo', { asked: true });
+    await h.check('demo', { asked: true }); await h.check('demo', { asked: true });
     assert.ok(keys().includes('disk:/') && !h.of('demo').seen.includes('disk:/'), 'back: it calls again');
 });
 

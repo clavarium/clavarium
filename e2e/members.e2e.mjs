@@ -45,6 +45,36 @@ test('an administrator gives a member one conversation; the member sees that one
     assert.equal(await admin.page.locator('#operators-rows .op-given-line select').inputValue(), 'rw');
     assert.equal(await admin.page.locator('#operators-role').inputValue(), 'member', 'a new account comes as a member');
     await until('the head counts the member', async () => /1 administrator · 1 member/.test(await admin.page.locator('#settings-ch-operators summary').innerText()));
+    /* ITS ADDRESS, READABLE beside its menus (#643, seen on a tablet: « kid@ / e.com »): on a computer, a tablet and a
+       phone, broken nowhere but after its @ or before a dot -- whole on one line when the row has room. */
+    const breaks = () => kidRow.locator('.set-what > b').evaluate((b) => {
+        const cuts = []; let last = null; let at = '';
+        const walk = document.createTreeWalker(b, NodeFilter.SHOW_TEXT);
+        for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+            for (let i = 0; i < n.data.length; i += 1) {
+                const r = document.createRange(); r.setStart(n, i); r.setEnd(n, i + 1);
+                const top = Math.round(r.getBoundingClientRect().top);
+                if (last !== null && top > last + 2) cuts.push(`${at.slice(-1)}|${n.data[i]}`);
+                last = top; at += n.data[i];
+            }
+        }
+        return cuts;
+    });
+    /* As seen: the list of conversations open beside Settings, the page narrower. */
+    await admin.page.evaluate(() => localStorage.setItem('clavarium-list', 'open'));
+    await admin.page.goto(`${base}/?open=settings&at=operators`);
+    await until('the accounts listed again', async () => (await kidRow.count()) === 1);
+    for (const [width, height] of [[820, 1180], [900, 1180], [1280, 800], [390, 844]]) {
+        await admin.page.setViewportSize({ width, height });
+        await admin.page.waitForTimeout(200);
+        const cuts = await breaks();
+        assert.ok(cuts.every((c) => c.startsWith('@|') || c.endsWith('|.')), `${width}px: the address broken mid-word (${cuts.join(', ')})`);
+        if (width >= 820) assert.deepEqual(cuts, [], `${width}px: the address whole on its line`);
+    }
+    await admin.page.setViewportSize({ width: 1280, height: 800 });
+    await admin.page.evaluate(() => localStorage.setItem('clavarium-list', 'folded'));
+    await admin.page.goto(`${base}/?open=settings&at=operators`);
+    await until('the accounts listed, as before', async () => (await kidRow.count()) === 1);
     if (SHOTS) await admin.page.locator('#settings-ch-operators').screenshot({ path: join(SHOTS, 'accounts-admin.png') });
     assert.deepEqual(admin.errors, []);
 
@@ -84,9 +114,12 @@ test('an administrator gives a member one conversation; the member sees that one
         await kid.page.goBack();
         await until('Back, its list', async () => { const w = await where(); return w.view === 'list' && w.c === ''; });
         await kid.page.evaluate(() => { if (document.getElementById('app')?.dataset.list === 'folded' && innerWidth > 700) document.getElementById('fold').click(); });
-        await until('its Access entry, on this screen', async () => kid.page.locator('#nav-access').isVisible());
+        /* Owning nothing, no Access entry (first-glance audit 19-12, item 4: what it cannot use is not shown); the places
+           there, Settings among them. Its Access page, reached anyway, stays kept to what it may read. */
+        await until('its places, on this screen', async () => kid.page.locator('#nav-settings').isVisible());
+        assert.equal(await kid.page.locator('#nav-access').isVisible(), false, 'no Access entry while it owns nothing');
         if (SHOTS) { await kid.page.waitForTimeout(600); } if (SHOTS) await kid.page.screenshot({ path: join(SHOTS, `access-entry-member-${viewport.width}-${scheme}.png`) });
-        await kid.page.locator('#nav-access').click();
+        await kid.page.evaluate(() => document.getElementById('nav-access').click());
         await until('its Access', async () => (await kid.page.locator('#access-board .ab-row[data-id="conversation:family"]').count()) === 1);
         assert.doesNotMatch(await kid.page.locator('#access-board').innerText(), /\bWork\b|No conversation yet/);
         assert.equal(await kid.page.locator('#access-board [data-add]:visible, #map-boxes:visible').count(), 0, 'nothing to make there');
@@ -198,6 +231,9 @@ test('the one "People with access" block: a folder\'s access group and someone b
     const block = page.locator('.access-who[data-kind="folder"]');
     await until('the block', async () => /Access group/.test(await block.innerText()));
     assert.match(await block.innerText(), /Administrators: always have access/);
+    /* Who can reach it, and why: folded behind « Why? » (19-12), opened on demand. */
+    assert.doesNotMatch(await block.innerText(), /Everyone else/, 'folded at first');
+    await block.locator('summary.access-who-why-open').click();
     assert.match(await block.innerText(), /Everyone else\s+no access/);
     await block.locator('select[aria-label="Access group of photos"]').selectOption('fam');
     await until('its group set', async () => (await state()).group === 'fam');
@@ -207,6 +243,8 @@ test('the one "People with access" block: a folder\'s access group and someone b
     /* Reached through the conversation it is attached to. */
     await page.request.post(`${base}/api/operators/${encodeURIComponent(KID)}/give`, { data: { conversation: 'family', chat: 'write', terminal: true }, headers: { origin: base } });
     await page.goto(`${base}/?open=assets&a=folder:photos`);
+    await until('its fold', async () => (await block.locator('summary.access-who-why-open').count()) === 1);
+    await block.locator('summary.access-who-why-open').click();
     await until('the way through Family', async () => /chat \+ terminal on (Family|family)/.test(await block.innerText()));
     const text = await block.innerText();
     assert.doesNotMatch(text, /\b(rw|rwx|rx)\b/, 'no letters on the screen');
@@ -216,6 +254,8 @@ test('the one "People with access" block: a folder\'s access group and someone b
     await until('photos in Access', async () => (await row.count()) === 1);
     await row.click();
     const there = page.locator('#ab-detail .access-who[data-kind="folder"]');
+    await until('its fold there', async () => (await there.locator('summary.access-who-why-open').count()) === 1);
+    await there.locator('summary.access-who-why-open').click();
     await until('the same block there', async () => /chat \+ terminal on (Family|family)/.test(await there.innerText()));
     assert.match(await page.locator('#access-board .ab-row[data-id="group:fam"] .ab-why').innerText(), /access group · Write/);
     assert.deepEqual(errors, []);

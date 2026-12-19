@@ -13,7 +13,7 @@ import { WORK, VM_USER, SHARING_STEP, stepLine, vmName, WAIT_FRESH_MS } from './
 import { resumeOrFresh } from './tools.mjs';
 import { TOOLS_PATH, LAUNCH } from './toolbox.mjs';
 import { KEEP_CHOICES, KEEP_DEFAULT, ARCHIVE_CHOICES, ARCHIVE_DEFAULT, HISTORY_EVERY_MS, keepOf, archiveOf, fits, historyEnv, readReport } from './retention.mjs';
-import { homeExcludes, wholeStream, readManifest, workEmpty, unpackHere, restoreWork, CARRY } from './carry.mjs';
+import { homeExcludes, mirrorExcludes, MIRROR, wholeStream, readManifest, workEmpty, unpackHere, restoreWork, CARRY } from './carry.mjs';
 import { availableParallelism } from 'node:os';
 import { spawn } from 'node:child_process';
 import { readFileSync, createReadStream, createWriteStream, mkdtempSync, rmSync, statSync, copyFileSync, mkdirSync, existsSync } from 'node:fs';
@@ -109,6 +109,8 @@ export class Refusal extends Error {
     constructor(status, message, { retry = false } = {}) { super(message); this.status = status; if (retry) this.retry = true; }
 }
 
+/* Said while a machine waits for the rebuild of the ready-made machine to end (#661). */
+const WAIT_STEP = 'Preparing… your conversation starts in a moment';
 /* A machine built: it starts, is prepared, gets its tool, its folders, and
    the tool starts -- a new disk holds no session to take up. */
 const buildProgress = (since) => ({ kind: 'build', steps: ['starting', 'preparing', 'installing', 'folders', 'tool'], at: 0, since, stepSince: since });
@@ -423,8 +425,29 @@ export class Conversations {
     setOwner(name, owner) { if (!this.#store.get(name)) throw new Refusal(404, 'No such conversation.'); this.#store.patch(name, { owner: owner || undefined }); }
     setAccessGroup(name, group) { if (!this.#store.get(name)) throw new Refusal(404, 'No such conversation.'); this.#store.patch(name, { accessGroup: group || undefined }); }
 
-    /* `again`: a machine built anew for a conversation that had one. */
-    async #build(name, tool, memoryMb, again = false) {
+    /* `again`: a machine built anew for a conversation that had one. In its turn with the ready-made machine
+       (#661): never while that one is being rebuilt. */
+    #build(name, tool, memoryMb, again = false) { return this.#inTurn(name, () => this.#make(name, tool, memoryMb, again)); }
+
+    /* ONE AT A TIME WITH THE VM MANAGER (#661, see shelf.mjs): a machine is made only when no rebuild of the
+       ready-made machine runs. Asked for during one, it waits -- the page says so -- and is made after, never
+       dropped. */
+    async #inTurn(name, make) {
+        if (typeof this.shelf.enter !== 'function') return make();
+        const waits = this.shelf.rebuilding?.() === true;
+        if (waits) {
+            const p = this.#store.get(name)?.progress;
+            this.#store.patch(name, { step: WAIT_STEP, ...(p ? { progress: { ...p, steps: ['waiting', ...p.steps.filter((id) => id !== 'waiting')], at: 0, stepSince: new Date().toISOString() } } : {}) });
+        }
+        const leave = await this.shelf.enter();
+        try {
+            if (!this.#store.get(name)) return undefined; /* archived meanwhile */
+            if (waits) { this.#store.patch(name, { step: 'Starting the machine' }); this.#reach(name, 'starting'); }
+            return await make();
+        } finally { leave(); }
+    }
+
+    async #make(name, tool, memoryMb, again = false) {
         if (this.#store.get(name)?.sharedMachine) return this.#buildShared(name, tool, memoryMb);
         const fail = (what, r) => { this.#store.patch(name, { phase: 'failed', step: undefined, progress: undefined, error: `${what}: ${firstLine(r.stderr) || firstLine(r.stdout) || `exit ${r.code}`}` }); };
         /* The size chosen at creation (stored by create, kept on a rebuild): launched with it, or, for a
@@ -1305,6 +1328,55 @@ export class Conversations {
         return { name: `${name}-${new Date().toISOString().slice(0, 10)}.clavarium.tar.gz`, stream: child.stdout, child };
     }
 
+    /* ITS HOME MIRRORED FOR THE BACKUPS (#609, 3.14): its whole home, minus what rebuilds itself (carry.mjs,
+       mirrorExcludes, and its tool's state.skip), copied BY ITS MACHINE into its kept work folder
+       (/work/.clavarium-carry/home/) -- never through the VM manager's output, which stalls past a few kilobytes. A
+       mirror, not an archive: the backup reads again only what changed. Links are copied as links; nothing of it is
+       ever run on this side. A machine asleep is not woken: its last mirror stands. -> { mirrored } or { skipped: why } */
+    async mirrorHome(name, { whole = false } = {}) {
+        const c = this.#store.get(name);
+        if (!c) throw new Refusal(404, 'No such conversation.');
+        if (c.work !== 'kept') return { skipped: 'disk' };
+        if (c.phase !== 'ready') return { skipped: 'busy' };
+        if ((await this.#vms.state(name).catch(() => undefined)) !== 'Running') return { skipped: 'asleep' };
+        const tool = this.#tools.find((t) => t.id === c.tool);
+        const skip = [...new Set([tool, ...Object.keys(c.toolsStarted ?? {}).map((id) => this.#tools.find((t) => t.id === id))].flatMap((t) => t?.state?.skip ?? []))];
+        /* rsync when the machine has it (a mirror kept up to date); else a copy made beside it, then put in its place. */
+        const script = 'set -f; d="' + WORK + '/' + CARRY + '/' + MIRROR + '"; mkdir -p "' + WORK + '/' + CARRY + '" || exit 2; ex=""; for a in $1; do ex="$ex --exclude=$a"; done; '
+            + 'if command -v rsync >/dev/null 2>&1; then rc=0; rsync -a --delete --delete-excluded $ex "$HOME/" "$d/" || rc=$?; [ "$rc" -eq 0 ] || [ "$rc" -eq 24 ]; exit $?; fi; '
+            + 'tx=""; for a in $2; do tx="$tx --exclude=$a"; done; t="$d.new"; rm -rf "$t"; mkdir -p "$t" && '
+            + '{ tar -cf - --warning=no-file-changed -C "$HOME" $tx . ; [ $? -le 1 ]; } | tar -xf - -C "$t" && rm -rf "$d" && mv "$t" "$d"';
+        const tarWords = whole ? ['./.clavarium-import.*'] : homeExcludes(skip);
+        const r = await this.#vms.exec(name, ['sh', '-c', script, 'mirror', mirrorExcludes(skip, { whole }).join(' '), tarWords.join(' ')], { timeoutMs: 60 * 60_000 });
+        if (r.code !== 0) return { failed: firstLine(r.stderr) || `exit ${r.code}` };
+        return { mirrored: true };
+    }
+
+    /* ITS MACHINE IS GONE (a backup put back on a new computer brings its folders, never its machine): its own
+       machine only -- a shared machine's conversations are rebuilt with it when it is opened. */
+    async machineMissing(name) {
+        const c = this.#store.get(name);
+        if (!c || c.sharedMachine || c.phase === 'building') return false;
+        return (await this.#vms.state(name, { fresh: true }).catch(() => undefined)) === undefined;
+    }
+    /* ITS HOME PUT BACK FROM ITS MIRROR (#609, 3.16), after its machine was built again: copied BY ITS MACHINE from
+       /work/.clavarium-carry/home/ over its new home (links as links), then its tool started again, so that it takes up
+       its settings and its sign-in. Nothing removed from the new home. -> { restored } or { skipped: why } or { failed } */
+    async restoreHome(name) {
+        const c = this.#store.get(name);
+        if (!c) throw new Refusal(404, 'No such conversation.');
+        if (c.work !== 'kept') return { skipped: 'disk' };
+        const dir = typeof this.workFolder === 'function' ? this.workFolder(name) : '';
+        if (!dir || !existsSync(join(dir, CARRY, MIRROR))) return { skipped: 'none' };
+        if ((await this.#vms.state(name).catch(() => undefined)) !== 'Running') return { skipped: 'asleep' };
+        const script = 'd="' + WORK + '/' + CARRY + '/' + MIRROR + '"; [ -d "$d" ] || exit 3; '
+            + 'if command -v rsync >/dev/null 2>&1; then rsync -a "$d/" "$HOME/"; else cp -a "$d/." "$HOME/"; fi';
+        const r = await this.#vms.exec(name, ['sh', '-c', script, 'restore-home'], { timeoutMs: 60 * 60_000 });
+        if (r.code !== 0) return { failed: firstLine(r.stderr) || `exit ${r.code}` };
+        await this.restartTool(name).catch(() => {});
+        return { restored: true };
+    }
+
     /* EVERYTHING OF IT, CARRIED (14-11, its owner's ask): its manifest with what it was given (accesses, by id), its
        whole home (without HOME_LEFT_OUT, carry.mjs) and its work folder, as one .tar.gz streamed to the person. Its
        home is written by its machine into its work folder (never through the VM manager's output), then sent from
@@ -1697,7 +1769,7 @@ export class Conversations {
             }
             /* Its disk and cores are the machine's: those the others there know of (28-11). */
             this.#store.patch(name, { sharedMachine: machine, machineMb: size, memoryMb: memory, ...this.#machineSizesOf(machine) });
-            await this.#buildShared(name, tool, memory);
+            await this.#inTurn(name, () => this.#buildShared(name, tool, memory));
             const now = this.#store.get(name);
             if (!now) return undefined; /* archived meanwhile */
             if (now.phase !== 'ready') {

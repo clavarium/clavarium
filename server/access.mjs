@@ -59,7 +59,7 @@ export const MEMBER_ROUTES = Object.freeze([
     ['POST', /^\/api\/voice\/wake$/, (h, b, ctx) => dictating(ctx)],
     /* An answer read aloud (POST /api/voice/speak, 16-12): as dictation, for the conversation or room it is read in. */
     ['POST', /^\/api\/voice\/speak$/, (h, b, ctx) => dictating(ctx)],
-    /* A conversation: its chat read (r), written in (w); its health read. */
+    /* A conversation: its chat read (r), written in (w). */
     ['GET', new RegExp(`^/api/conversations/${NAME}/talk$`), (h) => [{ asset: conv(h[1]), letter: 'r' }]],
     ['GET', new RegExp(`^/api/conversations/${NAME}/talk/search$`), (h) => [{ asset: conv(h[1]), letter: 'r' }]],
     ['POST', new RegExp(`^/api/conversations/${NAME}/talk$`), (h) => [{ asset: conv(h[1]), letter: 'w' }]],
@@ -67,7 +67,8 @@ export const MEMBER_ROUTES = Object.freeze([
     ['POST', new RegExp(`^/api/conversations/${NAME}/talk/file$`), (h) => [{ asset: conv(h[1]), letter: 'w' }]],
     /* Its chat's other actions -- a reaction, a pin, a split, the tool invited: w on it, as writing. */
     ['POST', new RegExp(`^/api/conversations/${NAME}/talk/(react|pin|split|invite)$`), (h) => [{ asset: conv(h[1]), letter: 'w' }]],
-    ['GET', new RegExp(`^/api/conversations/${NAME}/health$`), (h) => [{ asset: conv(h[1]), letter: 'r' }]],
+    /* Its health: who may change its settings (TWO LEVELS, 19-12): one who only reads it is never called for its machine. */
+    ['GET', new RegExp(`^/api/conversations/${NAME}/health$`), settings],
     /* A tool's sign-in code pasted (signincode.mjs): typed into its terminal, so x on it -- as the members' older page had it. */
     ['POST', new RegExp(`^/api/conversations/${NAME}/signin-code$`), (h) => [{ asset: conv(h[1]), letter: 'x' }]],
     /* Its terminal that does not come, though its machine runs (16-12): its channel closed and opened again, its tmux
@@ -186,6 +187,9 @@ export const MEMBER_ROUTES = Object.freeze([
     ['POST', /^\/api\/tether\/remove-target$/, (h, b, ctx) => [{ asset: ctx.tetherAsset(b?.target), letter: 'own' }], true],
     ['GET', /^\/api\/boxes$/, () => []],
     ['GET', new RegExp(`^/api/boxes/${UUID}/wake$`), (h) => [{ asset: `box:${h[1]}`, letter: 'own' }]],
+    /* Its conversation's AI may cast through it (19-12): a right handed on, so the giver's own x on the box -- its owner,
+       an administrator; never one who only makes it speak. */
+    ['POST', new RegExp(`^/api/boxes/${UUID}/cast-right$`), (h) => [{ asset: `box:${h[1]}`, letter: 'give', right: 'x' }]],
     ['POST', new RegExp(`^/api/boxes/${UUID}/(rename|place|zone|volume|revoke|reboot|alert|wifi-scan|wifi-join|wifi-known|wifi-forget|wake-mode|wake-erase|test-sound|test-mic|test-result)$`), (h) => [{ asset: `box:${h[1]}`, letter: 'own' }]],
     /* Moved to a conversation (w on it) or to a room (13-12: w there, as posting in it; was checked as a conversation
        named room:<id>, and always refused). */
@@ -199,6 +203,11 @@ export const MEMBER_ROUTES = Object.freeze([
     ['GET', /^\/api\/files$/, (h, b, ctx) => ctx.filesTargets('r')],
     ['GET', /^\/api\/files\/(download|page|thumb|text)$/, (h, b, ctx) => ctx.filesTargets('r')],
     ['POST', /^\/api\/files\/(import|make|move|remove|rename|save|taken)$/, (h, b, ctx) => ctx.filesTargets('w')],
+    /* BACKUPS (#609, backups.mjs): their target is this server itself -- its settings, a pass, a whole restore -- whose
+       w is an administrator's alone. Declared here so that no later line lets one through. */
+    ['GET', /^\/api\/backup$/, () => never('Backups are this server\'s: for administrators.')],
+    ['GET', /^\/api\/backup\/(ssh-key|snapshots|restore)$/, () => never('Backups are this server\'s: for administrators.')],
+    ['POST', /^\/api\/backup\/(test|setup|change|rekey|now|connect|restore|rebuild)$/, () => never('Backups are this server\'s: for administrators.')],
 ]);
 
 const RECORD_WRITES = ['edit', 'move', 'note', 'attach', 'detach', 'archive', 'approve', 'delete', 'edit-note'];

@@ -51,7 +51,7 @@ function bench(t, { work = 'kept', tools = true, before = [] } = {}) {
     const make = () => new Talk({ store: new Store(join(dir, 'talk.json')), words: new Store(join(dir, 'talk-words.json')), vms, toolbox, terminal, health,
         conversations: { list: () => [...before, 'helper'].map((name) => ({ name, work })), awake: () => (world.awake ? [...before, 'helper'] : []) },
         resources: { workFolder: (name) => join(dir, 'work', name), of: () => world.attached.map((name) => ({ name, access: 'read' })) },
-        warm: async (name) => { warmed.push(name); }, alert: (payload) => alerted.push(payload), listenEveryMs: 30, now: () => world.clock, keptDir: join(dir, 'data', 'talk-kept'), log: (line) => logged.push(line) });
+        warm: async (name) => { warmed.push(name); world.onWarm?.(name); }, holdLine: (name) => world.hold?.(name) === true, alert: (payload) => alerted.push(payload), listenEveryMs: 30, now: () => world.clock, keptDir: join(dir, 'data', 'talk-kept'), log: (line) => logged.push(line) });
     const talk = make();
     t.after(() => talk.stop());
     const bridge = join(dir, 'work', 'helper', '.parley');
@@ -278,6 +278,24 @@ test('the line waits: while somebody types in its terminal, while it sleeps, whi
     assert.equal(b.typed.length, 4);
 });
 
+/* #664 (19-12): free when looked at, its terminal then opened (seconds on a loaded machine) and its tool came to its
+   sign-in code prompt meanwhile: the line went into that field. Looked at again in its turn, just before it is typed. */
+test('the line is not typed into a sign-in code prompt its tool came to while its terminal was being opened', async (t) => {
+    const b = bench(t);
+    await b.talk.set('helper', true);
+    let atPrompt = false;
+    b.world.hold = () => atPrompt;
+    b.world.onWarm = () => { atPrompt = true; };
+    assert.equal((await b.talk.say('helper', 'hello')).told, 'signing-in');
+    assert.deepEqual(b.typed, [], 'nothing typed into its code prompt');
+    assert.equal(b.talk.of('helper').wake.why, 'signing-in');
+    /* Signed in: the prompt gone, the line is typed, once. */
+    b.world.onWarm = null; atPrompt = false;
+    b.world.clock += RETRY_MS + 1;
+    await until('typed once the prompt is gone', () => b.typed.length === 2);
+    assert.deepEqual(b.typed, [WAKE, 'Enter']);
+});
+
 test('the owner is alerted when the tool asks or says it waits, in the words of the chat screen; not for the rest', async (t) => {
     const b = bench(t);
     await b.talk.set('helper', true);
@@ -375,6 +393,28 @@ test('what is wrong with its machine is said in its chat, once, where it happene
     b.talk.machine('helper', memory);
     assert.equal(b.talk.of('helper').messages.filter((m) => m.from === 'system').length, 5, 'said once when gone; then short again: said again');
     assert.deepEqual(b.typed.filter((x) => x !== WAKE && x !== 'Enter'), [], 'nothing of it is typed to the tool');
+});
+
+test('its work folder almost full (#618/#642): said in words, no card of the server; almost COMPLETELY full: the server\'s own card instead of the words, asked each look (proposals.mjs keeps it once)', async (t) => {
+    const b = bench(t);
+    b.world.clock = Date.now();
+    await b.talk.set('helper', true);
+    await b.talk.say('helper', 'Start.');
+    const asked = [];
+    b.talk.proposals = { workShort: (name, disk) => { asked.push([name, disk.availableMb]); return 100 * (disk.sizeMb - disk.availableMb) / disk.sizeMb >= 98; } };
+    const look = (availableMb, key = 'work-low') => b.talk.machine('helper', { state: 'Running', level: 'warn', disks: { '/work': { sizeMb: 10000, availableMb, own: true } },
+        problems: [{ level: key === 'work-full' ? 'bad' : 'warn', kind: 'disk', key, text: `Its work folder is ${100 - availableMb / 100}% full.` }] });
+    look(800); look(700);
+    let lines = b.talk.of('helper').messages.filter((m) => m.from === 'system');
+    assert.deepEqual(lines.map((l) => [l.event, l.text]), [['machine-problem', 'Its work folder is 92% full.']], 'in words, once');
+    b.talk.machine('helper', { state: 'Running', level: 'ok', disks: { '/work': { sizeMb: 10000, availableMb: 5000, own: true } }, problems: [] });
+    look(10, 'work-full');
+    lines = b.talk.of('helper').messages.filter((m) => m.from === 'system');
+    assert.equal(lines.at(-1).event, 'machine-ok', 'the card of the server, not the words');
+    assert.deepEqual(asked, [['helper', 800], ['helper', 700], ['helper', 5000], ['helper', 10]]);
+    /* A folder that is not its own kept one: never asked. */
+    b.talk.machine('helper', { state: 'Running', level: 'ok', disks: { '/work': { sizeMb: 10000, availableMb: 10 } }, problems: [] });
+    assert.equal(asked.length, 4);
 });
 
 test('after a restart its chat says so, and once the tool had time to start it is told, once, to read the whole thread; a message that waits is not announced on top', async (t) => {

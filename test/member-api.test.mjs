@@ -108,8 +108,11 @@ test('who typed each message is kept, an administrator\'s as a member\'s; each p
         const by = Object.fromEntries(thread.messages.filter((m) => m.from === 'person').map((m) => [m.text.replace(/^\[[^\]]*\] /, ''), m.writer?.id]));
         assert.deepEqual(by, { 'from the kid': KID, 'from the owner': OWNER }, `as ${who} reads it`);
     }
-    assert.deepEqual(await (await b.as(KID, '/api/me')).json(), { email: KID });
+    /* A member's page told what it may use (first-glance audit item 4): no room given, nothing of its own. */
+    assert.deepEqual(await (await b.as(KID, '/api/me')).json(), { email: KID, makes: false, owns: false });
     assert.deepEqual(await (await b.as(OWNER, '/api/me')).json(), { email: OWNER });
+    await b.as(OWNER, `/api/operators/${encodeURIComponent(KID)}/quota`, { body: { mb: 2048, diskGb: 20, cpus: 2 } });
+    assert.deepEqual(await (await b.as(KID, '/api/me')).json(), { email: KID, makes: true, owns: false }, 'a room given: it may make conversations');
 });
 
 test('a conversation\'s routes by its right on it: read, write, none; what it writes is marked as a member\'s; the chat not turned off by it', async (t) => {
@@ -136,6 +139,7 @@ test('it makes its own conversation on the common route, under its room; refused
     assert.equal(made.status, 201, await made.clone().text());
     const list = await (await b.as(KID, '/api/conversations')).json();
     assert.equal(list.find((c) => c.name === 'mine')?.mine, true);
+    assert.equal((await (await b.as(KID, '/api/me')).json()).owns, true, 'its page told it owns something now');
     for (let i = 0; i < 100 && !(await (await b.as(OWNER, '/api/conversations')).json()).every((c) => c.phase === 'ready' || c.phase === 'failed'); i++) await new Promise((r) => setTimeout(r, 100));
 });
 

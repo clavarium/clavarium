@@ -18,9 +18,14 @@ test('This server: its disk and memory in Settings; a small gauge only when it i
        in tabs named as on every settings page. */
     await me.until('Settings are shown', async () => me.page.locator('#settings').isVisible());
     assert.deepEqual(await me.page.evaluate(() => [...document.querySelectorAll('#settings details.chapter')].filter((d) => d.open).map((d) => d.dataset.chapter)), ['s-features']);
-    assert.deepEqual(await me.page.locator('#settings-nav button[data-group]').evaluateAll((all) => all.map((b) => b.textContent.toLowerCase())), ['general', 'this device', 'resources', 'access', 'chat & voice', 'automatic', 'diagnostics', 'advanced']);
-    /* At hand, above the tabs: memory, disk and CPU. */
-    await me.until('the tiles', async () => (await me.page.locator('#settings-tiles .tile').count()) >= 2);
+    /* Four tabs (19-12): the essential first; the gauges, the version, the Wi-Fi and Restart… in Advanced. */
+    assert.deepEqual(await me.page.locator('#settings-nav button[data-group]').evaluateAll((all) => all.map((b) => b.textContent.toLowerCase())), ['general', 'this device', 'sharing & access', 'advanced']);
+    assert.equal(await me.page.locator('#settings-hand').isVisible(), false, 'no gauge on General');
+    /* At hand, one discreet line atop Advanced: memory, disk and CPU, and Restart… beside them. */
+    await me.page.locator('#settings-nav button[data-group="advanced"]').click();
+    await me.until('the tiles', async () => (await me.page.locator('#settings-tiles .tile').count()) >= 2 && me.page.locator('#settings-hand').isVisible());
+    assert.equal(await me.page.locator('#hand-restart').isVisible(), true);
+    assert.ok((await me.page.locator('#settings-hand').boundingBox()).height < 80, 'discreet: two thin lines at most');
     await me.chapter('s-resources');
     const disk = me.page.locator('#server-disks .server-block').first();
     await me.until('the disk is said', async () => (await disk.locator('.server-figures').innerText().catch(() => '')) === '60 GB free of 100 GB');

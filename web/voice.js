@@ -2,7 +2,7 @@
    transcribed and handed to whoever listens. The page types it into the
    terminal. See voice-core.js for how a phrase is found. */
 import { RATE, BLOCK, hearing, levelOf, levelBars, toWav, inOrder } from './voice-core.js';
-import { WakeListener, detector, endWordsOf, endPhrases, END_SILENCE_MS, START_MS, LONGEST_MS, dingSamples } from './wake-core.js';
+import { WakeListener, detector, endWordsOf, endPhrases, END_SILENCE_MS, START_MS, LONGEST_MS, dingSamples, WAKE_WORDS, wakeWordOf } from './wake-core.js';
 
 /* Every page asks /api (a member's as an administrator's: the server decides). */
 const api = () => '/api';
@@ -83,9 +83,11 @@ async function listenNow(on, { to } = {}) {
    (wake-core.js), loaded the first time it is turned on -- never before. Paused while a dictation runs and while
    the page is out of sight (a phone's locked screen: it stops there). */
 let wake = null;
-async function loadWake() {
+/* The word chosen (wake-core.js WAKE_WORDS): its model only, fetched when it is turned on or chosen; one detector. */
+let mww = null;
+async function loadWake(word = wakeWordOf()) {
     const { default: createMww } = await import('./wake/mww.js');
-    const [module, model] = await Promise.all([createMww(), fetch(new URL('./wake/wake.tflite', import.meta.url)).then((r) => {
+    const [module, model] = await Promise.all([mww ??= createMww().catch((error) => { mww = null; throw error; }), fetch(new URL(`./wake/${word.model}`, import.meta.url)).then((r) => {
         if (!r.ok) throw new Error('The wake word model could not be read.');
         return r.arrayBuffer();
     })]);
@@ -134,21 +136,23 @@ async function openWakeMic(onSamples) {
 }
 /* THE WORD HEARD AGAIN (16-12): its clip (Int16Array, 16 kHz) to the server, judged by the voice boxes' rule.
    -> { heard, ok, send }. Anything else than an answer -- the network, the engine -- is not a yes: nothing is sent. */
-async function checkWake(clip) {
+async function checkWake(clip, word) {
     try {
         const block = Float32Array.from(clip, (v) => v / 32768);
-        const r = await fetch(withLanguage(`${api()}/voice/wake`), { method: 'POST', headers: { 'content-type': 'audio/wav' }, body: toWav([block]) });
+        /* The word it woke on (#540): the server reads that one in what it hears. */
+        const r = await fetch(withLanguage(`${api()}/voice/wake?word=${encodeURIComponent(word.id)}`), { method: 'POST', headers: { 'content-type': 'audio/wav' }, body: toWav([block]) });
         const j = await r.json().catch(() => ({}));
         return r.ok && typeof j.send === 'boolean' ? j : { heard: '', ok: false, send: false, error: j.error || 'unanswered' };
     } catch (error) { return { heard: '', ok: false, send: false, error: error.message }; }
 }
 /* `onWake(check)`: start a dictation as its button does (true when one started); `check()`: the promise of the word
-   heard again (checkWake), asked at once. `onFail(kind)`: 'mic' or 'load'. */
+   heard again (checkWake), asked at once. `onFail(kind)`: 'mic' or 'load'. `set(on)`, and `choose(id)`: the word
+   listened for (WAKE_WORDS), this device's setting. */
 function wakeWord({ onWake, onFail }) {
     if (!wake) {
         wake = new WakeListener({ load: loadWake, open: openWakeMic, onWake: (clip) => {
-            let verdict = null;
-            const check = () => (verdict ??= checkWake(clip));
+            let verdict = null; const word = wake.word;
+            const check = () => (verdict ??= checkWake(clip, word));
             const started = wake.onWakeNow?.(check) === true;
             if (started) { ding(); void check(); }   /* asked at once: the answer is there long before the sentence ends */
             return started;
@@ -158,7 +162,7 @@ function wakeWord({ onWake, onFail }) {
         wake.set({ visible: document.visibilityState === 'visible', dictating: opened > 0 });
     }
     wake.onWakeNow = onWake; wake.onFailNow = onFail;
-    return { set: (on) => wake.set({ on }), get listening() { return wake.listening; } };
+    return { set: (on) => wake.set({ on }), choose: (id) => wake.set({ word: id }), get word() { return wake.word; }, get listening() { return wake.listening; } };
 }
 
 /* READ ALOUD (16-12): an answer in the voice the boxes speak with -- the server makes it fit for the ear and cuts it
@@ -212,5 +216,7 @@ window.clavariumVoice = {
     wakeWord,
     /* What ends a dictation the wake word started (wake-core.js): the setting read, the phrases, the quiet. */
     wakeEnd: { endWordsOf, endPhrases, END_SILENCE_MS, START_MS, LONGEST_MS },
+    /* The words that may start it (#540), and the setting read as one of them. */
+    wakeWords: { list: WAKE_WORDS, of: wakeWordOf },
 };
 window.dispatchEvent(new Event('clavarium-voice-ready'));

@@ -56,7 +56,9 @@ export class HealthReact {
     async judged(name, record) {
         const r = this.#store.get(name);
         if (!r?.on || !record) return;
-        const short = (record.problems ?? []).filter((p) => KINDS.includes(p.kind) && (p.level === 'warn' || p.level === 'bad'));
+        /* TWO LEVELS (19-12): at its AI's level (health.mjs `early`), not its person's -- the same keys, said once. */
+        const short = [...(record.early ?? []), ...(record.problems ?? [])].filter((p) => KINDS.includes(p.kind) && (p.level === 'warn' || p.level === 'bad'))
+            .filter((p, i, all) => all.findIndex((x) => (x.key ?? x.text) === (p.key ?? p.text)) === i);
         /* A machine not looked at inside: what was wrong is not known to be gone. */
         if (short.length === 0 && record.state !== 'Running') return;
         const keys = short.map((p) => p.key ?? p.text);

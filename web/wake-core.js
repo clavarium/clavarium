@@ -6,6 +6,24 @@
    on the transcript (Parley's endOf: the comparison, in any language), or this long a quiet. The end words are a
    setting of the device (Settings > This device > Voice); with none, its page's language says them. */
 export const WAKE_NAME = 'Mésange';
+/* THE WORD IS CHOSEN FROM A LIST (19-12, #540, the owner): « Mésange » (the box's own model) by default, or a word
+   much better known -- the microWakeWord models of ESPHome (github.com/esphome/micro-wake-word-models, models/v2,
+   Apache-2.0: web/wake/LICENSE-models), trained on far more voices. Same detector, same rule; each its own cutoff
+   (its manifest's, never under Mésange's 0.94 -- raised so for a TV, 16-12). A setting of this device; the voice box
+   keeps its own. Measured on synthetic voices (19-12): the English ones say them best; with a French accent, Okay Nabu
+   and Alexa are heard, Hey Jarvis and Hey Mycroft hardly. */
+export const WAKE_WORDS = Object.freeze([
+    { id: 'mesange', name: 'Mésange', model: 'wake.tflite', cutoff: 0.94 },
+    { id: 'okay_nabu', name: 'Okay Nabu', model: 'okay_nabu.tflite', cutoff: 0.97 },
+    { id: 'alexa', name: 'Alexa', model: 'alexa.tflite', cutoff: 0.94 },   /* its manifest says 0.9: raised to Mésange's 0.94 (a Mésange heard as « Alexa » at 0.925, 19-12) */
+    { id: 'hey_jarvis', name: 'Hey Jarvis', model: 'hey_jarvis.tflite', cutoff: 0.97 },
+    { id: 'hey_mycroft', name: 'Hey Mycroft', model: 'hey_mycroft.tflite', cutoff: 0.95 },
+].map(Object.freeze));
+export const WAKE_DEFAULT = 'mesange';
+/* The setting -> its word: never set, or a word no longer offered, is the default. */
+export const wakeWordOf = (id) => WAKE_WORDS.find((w) => w.id === id) ?? WAKE_WORDS.find((w) => w.id === WAKE_DEFAULT);
+/* Its cutoff on the model's scale (0-255), as the box's rule takes it. */
+export const cutoffOf = (word) => Math.trunc(wakeWordOf(word?.id ?? word).cutoff * 255);
 export const END_SILENCE_MS = 4000;
 export const END_WORDS = { fr: 'envoie', en: 'send' };
 /* The setting -> the end words: null (never set) is the default given, '' none, else a list by commas. */
@@ -60,14 +78,14 @@ export const AGAIN_MUTE = WINDOW * 3;            /* not twice for one word */
 
 /* The box's infer(): fed each model output (0-255), true when the word is heard. */
 export class Decision {
-    constructor({ mute = START_MUTE } = {}) { this.recent = new Array(WINDOW).fill(0); this.last = 0; this.ignore = -mute; }
+    constructor({ mute = START_MUTE, cutoff = CUTOFF } = {}) { this.recent = new Array(WINDOW).fill(0); this.last = 0; this.ignore = -mute; this.cutoff = cutoff; }
     reset(mute = RESET_MUTE) { this.recent.fill(0); this.last = 0; this.ignore = -mute; }
     hear(output) {
         this.last = (this.last + 1) % WINDOW;
         this.recent[this.last] = Number.isFinite(output) ? Math.min(255, Math.max(0, output)) : 0;
         if (this.ignore < 0) { this.ignore++; return false; }
         const sum = this.recent.reduce((a, b) => a + b, 0);
-        if (sum <= CUTOFF * WINDOW) return false;
+        if (sum <= this.cutoff * WINDOW) return false;
         this.recent.fill(0);
         this.ignore = -AGAIN_MUTE;
         return true;
@@ -113,11 +131,13 @@ export function detector(module, model) {
 /* THE PAGE'S LISTENER, its parts given: `load()` -> a detector (wasm and model fetched only then), `open(onSamples)`
    -> a function that closes the microphone, `onWake(clip)` -> true when a dictation was started (`clip`: the last
    1.6 s, Int16Array, the word in it), `onFail(kind, error)`
-   ('mic' or 'load'): the option is to be turned off. `set({ on, visible, dictating })` as they change. */
+   ('mic' or 'load'): the option is to be turned off. `set({ on, visible, dictating, word })` as they change; `load(word)`
+   gets the word chosen (WAKE_WORDS): another word chosen, its model is loaded in place of the one before. */
 export class WakeListener {
     constructor({ load, open, onWake = () => false, onFail = () => {} }) {
         this.load = load; this.open = open; this.onWake = onWake; this.onFail = onFail;
         this.on = false; this.visible = false; this.dictating = false; this.woken = false; this.speaking = false;
+        this.word = wakeWordOf(WAKE_DEFAULT);
         this.engine = null; this.close = null; this.decision = new Decision();
         this.running = null; this.again = false; this.clip = new Clip();
     }
@@ -125,6 +145,10 @@ export class WakeListener {
     get listening() { return this.close !== null; }
     set(change = {}) {
         for (const k of ['on', 'visible', 'dictating', 'speaking']) if (k in change) this[k] = Boolean(change[k]);
+        if ('word' in change) {
+            const word = wakeWordOf(change.word?.id ?? change.word);
+            if (word.id !== this.word.id) { this.word = word; this.stop(); this.engine = null; }
+        }
         if (this.dictating) this.woken = false;
         return this.apply();
     }
@@ -139,14 +163,15 @@ export class WakeListener {
     async step() {
         if (this.state !== 'listen') { this.stop(); return; }
         if (this.close) return;
-        try { this.engine ??= await this.load(); }
+        const word = this.word;
+        try { if (!this.engine) { const engine = await this.load(word); if (word === this.word) this.engine = engine; } }
         catch (error) { this.on = false; this.onFail('load', error); return; }
-        if (this.state !== 'listen') return;
+        if (this.state !== 'listen' || !this.engine) return;
         let close;
         try { close = await this.open((samples) => this.hear(samples)); }
         catch (error) { this.on = false; this.onFail('mic', error); return; }
-        if (this.state !== 'listen') { try { close(); } catch { /* closed */ } return; }
-        this.engine.reset(); this.decision = new Decision(); this.clip.clear();
+        if (this.state !== 'listen' || !this.engine) { try { close(); } catch { /* closed */ } return; }
+        this.engine.reset(); this.decision = new Decision({ cutoff: cutoffOf(this.word) }); this.clip.clear();
         this.close = close;
     }
     stop() { const c = this.close; this.close = null; if (c) { try { c(); } catch { /* closed already */ } } }

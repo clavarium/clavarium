@@ -353,6 +353,26 @@ test('a line begun while its terminal was being opened: held again, then typed w
     assert.deepEqual(order, [['warm'], ['held'], ['held'], ['exec', 'You have something to handle: run "docket".', 'Enter']]);
 });
 
+/* #664 (19-12, signin-code e2e under load): free of any sign-in when asked, the line waited for a person's typing to
+   end; meanwhile the tool came to its « paste the code » prompt, and the line went into that field. What holds a line
+   (`held`) is looked at again just before it is typed: held then, it is not typed, and the one who asked tries again. */
+test('a line that waited for a person to stop typing is not typed if its tool came to its sign-in code prompt meanwhile', async (t) => {
+    const dir = mkdtempSync(join(tmpdir(), 'clv-wake-'));
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    const typed = []; let busy = true; let atPrompt = false;
+    const vms = { exec: async (name, argv) => { typed.push(...keysOf(argv)); return { code: 0 }; } };
+    const wakeups = new Wakeups({ store: new Store(join(dir, 'w.json')), vms, conversations: { list: () => [{ name: 'worker' }], awake: () => ['worker'] }, resources: { of: () => [] },
+        /* The person's command ends at the tool's code prompt. */
+        typing: () => busy, pause: async () => { busy = false; atPrompt = true; } });
+    const held = async (name) => name === 'worker' && atPrompt;
+    assert.equal(await held('worker'), false, 'not held when asked');
+    assert.equal(await wakeups.say('worker', 'You have something to handle: run "docket".', { held }), false, 'not typed: tried again later');
+    assert.deepEqual(typed, []);
+    atPrompt = false;
+    assert.equal(await wakeups.say('worker', 'You have something to handle: run "docket".', { held }), true, 'typed once the prompt is gone');
+    assert.deepEqual(typed, ['You have something to handle: run "docket".', 'Enter']);
+});
+
 test('a line still being typed after the hold: typed anyway, never dropped, and said in the log', async (t) => {
     const dir = mkdtempSync(join(tmpdir(), 'clv-wake-'));
     t.after(() => rmSync(dir, { recursive: true, force: true }));

@@ -69,3 +69,35 @@ test('a conversation built from the ready-made machine goes through its three st
     await me.sees('\nfrom-the-copy');
     assert.deepEqual(me.errors, []);
 });
+
+/* ONE AT A TIME WITH THE VM MANAGER (#661): a conversation asked for while the ready-made machine is being rebuilt
+   waits for its end -- the page says so in plain words -- then is copied from it. Never both at once: on a fresh
+   install that crashed the VM manager and lost the conversation. */
+test('a conversation asked for during a rebuild waits, says so, then is copied from the new machine', { skip: SKIP }, async (t) => {
+    const b = await bench(t, { tools: TOOLS, launchSeconds: String(LONG_LAUNCH) });
+    process.env.FAKE_VM_LOG = join(b.dir, 'vm-log');
+    process.env.FAKE_SHELF_STEP_SECONDS = '0.6';
+    t.after(() => { delete process.env.FAKE_VM_LOG; delete process.env.FAKE_SHELF_STEP_SECONDS; delete process.env.FAKE_SHELF_ROOM; });
+    process.env.FAKE_SHELF_ROOM = 'free 40000';
+    const me = await b.person();
+    assert.equal((await me.api('/api/shelf/rebuild', {})).status, 202);
+    let said = false;
+    let watching = true;
+    const watch = (async () => {
+        while (watching && !said) {
+            said = /Preparing… your conversation starts in a moment/.test(await me.page.locator('body').innerText().catch(() => ''));
+            await wait(100);
+        }
+    })();
+    try { await me.create('waits'); } finally { watching = false; await watch; }
+    assert.ok(said, 'the page said why it waits');
+    const log = readFileSync(process.env.FAKE_VM_LOG, 'utf8').split('\n');
+    const lastShelf = log.findLastIndex((l) => l.startsWith('shelf '));
+    const firstOwn = log.findIndex((l) => / clv-waits\b/.test(l));
+    assert.ok(firstOwn > lastShelf, `nothing of the conversation before the rebuild ended:\n${log.join('\n')}`);
+    assert.match(log.join('\n'), /^clone clvshelf-\d{8}-\d{6} clv-waits 768$/m);
+    assert.doesNotMatch(log.join('\n'), /^launch clv-waits/m);
+    await me.type('echo copied-after-the-wait');
+    await me.sees('\ncopied-after-the-wait');
+    assert.deepEqual(me.errors, []);
+});

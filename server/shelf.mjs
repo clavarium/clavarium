@@ -23,7 +23,15 @@
  *   - a rebuild is refused when the host has less than MIN_FREE_MB free, and
  *     the page says so;
  *   - copies are independent machines: removing or rebuilding the shelf
- *     never touches a conversation.
+ *     never touches a conversation;
+ *   - ONE AT A TIME WITH THE VM MANAGER (#661): a rebuild and the making of
+ *     a conversation's machine never run together. On a fresh install the
+ *     first rebuild came five minutes after the start, while the first
+ *     conversation was being made: the VM manager crashed (core dump, then
+ *     "dnsmasq: address in use" again and again) and the conversation was
+ *     lost. So a rebuild first waits for the machines being made, and a
+ *     machine asked for during a rebuild waits for its end (then is copied
+ *     from it) -- asked for, it is never dropped: see `enter`.
  */
 import { createHash } from 'node:crypto';
 import { Refusal } from './conversations.mjs';
@@ -47,6 +55,7 @@ export const FIRST_CHECK_MS = 5 * 60_000;
 const LAUNCH_MS = 16 * 60_000;
 const STEP_MS = 20 * 60_000;
 const SHORT_MS = 5 * 60_000;
+const WAITING = 'Waiting for the conversations being made';
 const NAME = /^clvshelf-\d{8}-\d{6}$/;
 const KEY = 'shelf';
 const APT = ['sudo', '-n', 'env', 'DEBIAN_FRONTEND=noninteractive', 'apt-get'];
@@ -122,6 +131,10 @@ export function enoughRoom(freeMb, freedMb = 0, minFreeMb = MIN_FREE_MB) {
 
 export class Shelf {
     #store; #run; #tools; #now; #maxAgeMs; #refreshMs; #minFreeMb; #retryMs; #busy = false; #recovering = Promise.resolve();
+    /* The turns (#661): how many conversations' machines are being made, what
+       a rebuild waiting for them is woken by, and -- while a rebuild is
+       decided or runs -- the promise of its end. */
+    #making = 0; #drained = null; #closed = null;
     /* The rebuild running now, if any (for tests). */
     job;
 
@@ -133,6 +146,26 @@ export class Shelf {
 
     #get() { return this.#store.get(KEY) ?? { name: KEY }; }
     #set(changes) { this.#store.put({ ...this.#get(), ...changes }); }
+
+    /* THE TURN OF A CONVERSATION'S MACHINE (#661): resolves once no rebuild
+       runs (waiting for its end when one does), and counts it as being made
+       until the function it returns is called -- a rebuild waits for that.
+       A rebuild decided while machines are being made goes first after them:
+       those asked for meanwhile wait for it, so it is never put off forever. */
+    async enter() {
+        while (this.#closed) await this.#closed;
+        this.#making += 1;
+        let left = false;
+        return () => {
+            if (left) return;
+            left = true;
+            this.#making -= 1;
+            if (this.#making === 0) { const wake = this.#drained; this.#drained = null; wake?.(); }
+        };
+    }
+
+    /* Whether a machine asked for now would wait for a rebuild (the page says so). */
+    rebuilding() { return this.#closed !== null; }
 
     /* For a conversation's build: what to copy, or undefined. */
     pick(tool) { return readyMadeFor(this.#get().current, tool, this.#now(), this.#maxAgeMs); }
@@ -199,9 +232,19 @@ export class Shelf {
             }
         } catch (error) { this.#busy = false; throw error; }
         const name = shelfName(new Date(this.#now()));
-        this.#set({ building: { name, since: new Date(this.#now()).toISOString(), step: 'Starting the machine' }, refused: undefined, error: undefined });
-        this.job = this.#build(name).catch(() => this.#failed(name, 'The rebuild stopped on an unexpected error.')).finally(() => { this.#busy = false; });
+        this.#set({ building: { name, since: new Date(this.#now()).toISOString(), step: this.#making ? WAITING : 'Starting the machine' }, refused: undefined, error: undefined });
+        /* Closed at once, before any wait: a machine asked for from now on waits for its end. */
+        let open;
+        this.#closed = new Promise((resolve) => { open = resolve; });
+        this.job = this.#afterMaking().then(() => this.#build(name)).catch(() => this.#failed(name, 'The rebuild stopped on an unexpected error.'))
+            .finally(() => { this.#busy = false; this.#closed = null; open(); });
         return this.about();
+    }
+
+    /* The machines being made when the rebuild was decided: their end is waited for. */
+    async #afterMaking() {
+        while (this.#making > 0) await new Promise((resolve) => { this.#drained = resolve; });
+        this.#set({ building: { ...this.#get().building, step: 'Starting the machine' } });
     }
 
     async #failed(name, text) {
