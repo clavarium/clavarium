@@ -3215,7 +3215,8 @@
     const markAttention = () => { clearTimeout(marking); marking = setTimeout(() => {
         for (const chapter of document.querySelectorAll('details.chapter')) chapter.toggleAttribute('data-attention', asksForYou(chapter));
         /* And on its category, in the side list of Settings. */
-        for (const b of document.querySelectorAll('.settings-tabs button[data-group]')) b.toggleAttribute('data-attention', Boolean(b.closest('.sheet')?.querySelector(`.settings-group[data-group="${b.dataset.group}"] details.chapter[data-attention]`)));
+        /* And the line at hand atop Advanced (19-12): an update out, a conversation not well, a box away. */
+        for (const b of document.querySelectorAll('.settings-tabs button[data-group]')) b.toggleAttribute('data-attention', Boolean(b.closest('.sheet')?.querySelector(`.settings-group[data-group="${b.dataset.group}"] :is(details.chapter[data-attention], #settings-hand .hand-chip:is([data-tone="warn"], [data-tone="bad"]))`)));
     }, 150); };
     new MutationObserver(markAttention).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['hidden', 'data-tone', 'class'] });
     /* Reached by a link (or a button that leads to it): opened, and said for a moment. */
@@ -9620,8 +9621,12 @@
     function settingsTabs(sheet) {
         const nav = sheet?.querySelector('.settings-tabs'); if (!nav) return;
         const buttons = [...nav.querySelectorAll('button[data-group]')];
-        const groupOf = (key) => sheet.querySelector(`.settings-group[data-group="${key}"]`);
+        /* Several sections may make one tab (19-12: Settings in four -- Advanced is the server's resources, its
+           updates, its diagnostics and the rest): a tab's chapters are those of all its sections. */
+        const chaptersOf = (key) => [...sheet.querySelectorAll(`.settings-group[data-group="${key}"] details.chapter`)];
         const kept = `clavarium-tab-${sheet.id}`;
+        /* A tab kept before the four (19-12): the one that holds its chapters now. */
+        const was = { resources: 'advanced', automatic: 'advanced', diagnostics: 'advanced', chat: 'general' };
         const show = (key, { keep = true } = {}) => {
             for (const b of buttons) { const on = b.dataset.group === key; b.setAttribute('aria-selected', String(on)); b.tabIndex = on ? 0 : -1; }
             for (const g of sheet.querySelectorAll('.settings-group[data-group]')) g.classList.toggle('tab-off', g.dataset.group !== key);
@@ -9635,7 +9640,7 @@
             if (sheet.dataset.searching === 'on') return;
             /* Written only when it changes: setting `hidden` again to the same value is a mutation too, and this runs
                from the observer below -- a loop that froze a member's page (29-11). */
-            for (const b of buttons) { const g = groupOf(b.dataset.group); const h = !g || ![...g.querySelectorAll('details.chapter')].some((d) => !d.hidden); if (b.hidden !== h) b.hidden = h; }
+            for (const b of buttons) { const h = !chaptersOf(b.dataset.group).some((d) => !d.hidden); if (b.hidden !== h) b.hidden = h; }
             if (buttons.find((b) => b.dataset.group === sheet.dataset.tab)?.hidden) show(buttons.find((b) => !b.hidden)?.dataset.group ?? buttons[0].dataset.group, { keep: false });
         };
         for (const b of buttons) b.addEventListener('click', () => { show(b.dataset.group); b.focus(); });
@@ -9646,7 +9651,7 @@
             event.preventDefault(); const b = shown[(to + shown.length) % shown.length]; show(b.dataset.group); b.focus();
         });
         let first = buttons[0].dataset.group;
-        try { const k = localStorage.getItem(kept); if (buttons.some((b) => b.dataset.group === k)) first = k; } catch { /* as above */ }
+        try { let k = localStorage.getItem(kept); if (sheet.id === 'settings') k = was[k] ?? k; if (buttons.some((b) => b.dataset.group === k)) first = k; } catch { /* as above */ }
         show(first, { keep: false });
         sheet.showTab = show; sheet.refreshTabs = refresh;
         new MutationObserver(() => refresh()).observe(sheet, { subtree: true, attributes: true, attributeFilter: ['hidden'] });
@@ -9791,7 +9796,7 @@
         KIT.loading($('settings-facts'), false);
     }
     let handBoxes = null;
-    $('hand-check').addEventListener('click', () => { const sheet = $('settings'); sheet.showTab?.('automatic'); openChapter('s-updates'); $('updates-check').click(); $('settings-updates-top').scrollIntoView({ block: 'start' }); });
+    $('hand-check').addEventListener('click', () => { openChapter('s-updates'); $('updates-check').click(); $('settings-updates-top').scrollIntoView({ block: 'start' }); });
     $('hand-activity').addEventListener('click', () => { openChapter('s-events')?.scrollIntoView({ block: 'start' }); });
     $('hand-restart').addEventListener('click', () => { openChapter('s-advanced'); $('server-restarts').scrollIntoView({ block: 'center' }); });
     /* THE STATE OF EACH FOLDED CHAPTER OF SETTINGS, read from what its own painting left (and three small looks:

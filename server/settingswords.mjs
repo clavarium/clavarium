@@ -2,7 +2,7 @@
    web/app.js, uiSaid). Served with the chat screen's words (/api/talk/words, talk.mjs), as Features' are, so the
    owner's own words may replace any of them. French says « vous ». One short line each. */
 export const SETTINGS_WORDS_FR = {
-    'set-tab-general': 'Général', 'set-tab-device': 'Cet appareil', 'set-tab-resources': 'Ressources', 'set-tab-access': 'Accès',
+    'set-tab-general': 'Général', 'set-tab-device': 'Cet appareil', 'set-tab-sharing': 'Partage et accès', 'set-tab-resources': 'Ressources', 'set-tab-access': 'Accès',
     'set-tab-chat': 'Chat et voix', 'set-tab-automatic': 'Automatique', 'set-tab-diagnostics': 'Diagnostics', 'set-tab-advanced': 'Avancé',
     'set-ch-general': 'Général', 'set-ch-machine': 'Machine', 'set-ch-access': 'Accès', 'set-ch-chat': 'Chat',
     'set-ch-wakeups': 'Réveils', 'set-ch-answerer': 'Répondeur', 'set-ch-health': 'Santé', 'set-ch-advanced': 'Avancé',

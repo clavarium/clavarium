@@ -19,7 +19,7 @@ test('what\'s new: nothing marked at a first visit; a version not seen marked on
     const { page } = me;
     await me.until('its points', async () => (await page.locator('.news-mark').count()) === 2, 15_000);
     await page.locator('#nav-settings').click();
-    await page.locator('#settings [role=tab][data-group="automatic"]:visible').first().click();
+    await page.locator('#settings [role=tab][data-group="advanced"]:visible').first().click();
     await page.locator('#settings-updates-top > summary').click();
     await me.until('its lines', async () => /What's new/.test(await page.locator('#updates-whatsnew').innerText().catch(() => '')));
     await me.until('seen', async () => (await page.locator('.news-mark').count()) === 0);

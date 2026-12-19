@@ -1068,23 +1068,12 @@
       <div id="settings" class="sheet" hidden>
         <div class="panel-top"><b data-said="set-nav-settings">Settings</b><button type="button" id="settings-close" class="as-link place-back">&lsaquo; Conversations</button></div>
         <!-- THE CATEGORIES: a list beside them on a wide screen, headings one under the other on a phone. -->
-        <!-- AT HAND (settings redesign, step 1): what is looked at most -- memory, disk, CPU -- with its state
-             and the gestures done most, above the tabs; never folded (app.js, paintSettingsHand). -->
-        <section class="at-hand" id="settings-hand" aria-label="At hand" hidden>
-          <div class="hand-tiles" id="settings-tiles"></div>
-          <div class="hand-facts" id="settings-facts"></div>
-          <div class="hand-acts"><button type="button" id="hand-check" data-said="set-check-updates">Check for updates</button><button type="button" id="hand-activity" data-said="set-activity">Activity</button><button type="button" id="hand-restart" data-said="set-restart-dots">Restart&hellip;</button></div>
-        </section>
-        <!-- THE TABS: the same names, in the same order, on every settings page; one group shown at a time,
+        <!-- THE TABS (19-12, four: General, This device, Sharing & access, Advanced): the same names, in the same order, on every settings page; one group shown at a time,
              the search looks in all of them (app.js, settingsTabs). -->
         <nav id="settings-nav" class="settings-tabs" role="tablist" aria-label="Categories of Settings" data-said-aria="set-cats-aria">
           <button type="button" role="tab" data-group="general" data-said="set-tab-general">General</button>
           <button type="button" role="tab" data-group="device" data-said="set-tab-device">This device</button>
-          <button type="button" role="tab" data-group="resources" data-said="set-tab-resources">Resources</button>
-          <button type="button" role="tab" data-group="access" data-said="set-tab-access">Access</button>
-          <button type="button" role="tab" data-group="chat" data-said="set-tab-chat">Chat &amp; voice</button>
-          <button type="button" role="tab" data-group="automatic" data-said="set-tab-automatic">Automatic</button>
-          <button type="button" role="tab" data-group="diagnostics" data-said="set-tab-diagnostics">Diagnostics</button>
+          <button type="button" role="tab" data-group="access" data-said="set-tab-sharing">Sharing &amp; access</button>
           <button type="button" role="tab" data-group="advanced" data-said="set-tab-advanced">Advanced</button>
         </nav>
         <div id="settings-groups" class="settings-groups">
@@ -1104,15 +1093,6 @@
         <div class="set-row set-switch"><div class="set-what"><label for="companion-clicks" data-said="set-companion-clicks">It clicks Authorize itself</label><small data-said="set-companion-clicks-hint">You have nothing to do</small></div><div class="set-control"><button type="button" id="companion-clicks" data-switch></button></div></div>
         <p class="companion-yours" data-said="set-companion-yours">Your choice, your responsibility</p>
         <p class="error" id="companion-general-error" role="alert" hidden></p>
-          </div>
-        </details>
-        <details class="chapter" id="settings-ch-about" data-chapter="s-about">
-          <summary><span class="chapter-title" data-said="set-ch-s-about">About</span><span class="chapter-about">Version, administrators, address.</span></summary>
-          <div class="chapter-body">
-        <!-- Facts only, one line each: a chapter with nothing to act on is not a chapter. -->
-        <p id="settings-about" class="hint"></p>
-        <p id="settings-people" class="hint"></p>
-        <p id="settings-address" class="hint"></p>
           </div>
         </details>
         </section>
@@ -1143,7 +1123,23 @@
           </div>
         </details>
         </section>
-        <section class="settings-group" id="settings-group-resources" data-group="resources" role="tabpanel" aria-label="Resources">
+        <section class="settings-group" id="settings-group-resources" data-group="advanced" role="tabpanel" aria-label="Advanced">
+        <!-- AT HAND (settings redesign, step 1; 19-12: one discreet line atop Advanced, no longer above the tabs):
+             memory, disk, CPU, the version, the Wi-Fi, and the gestures done most; never folded (app.js, paintSettingsHand). -->
+        <section class="at-hand" id="settings-hand" aria-label="At hand" hidden>
+          <div class="hand-tiles" id="settings-tiles"></div>
+          <div class="hand-facts" id="settings-facts"></div>
+          <div class="hand-acts"><button type="button" id="hand-check" data-said="set-check-updates">Check for updates</button><button type="button" id="hand-activity" data-said="set-activity">Activity</button><button type="button" id="hand-restart" data-said="set-restart-dots">Restart&hellip;</button></div>
+        </section>
+        <details class="chapter" id="settings-ch-about" data-chapter="s-about">
+          <summary><span class="chapter-title" data-said="set-ch-s-about">About</span><span class="chapter-about">Version, administrators, address.</span></summary>
+          <div class="chapter-body">
+        <!-- Facts only, one line each: a chapter with nothing to act on is not a chapter. -->
+        <p id="settings-about" class="hint"></p>
+        <p id="settings-people" class="hint"></p>
+        <p id="settings-address" class="hint"></p>
+          </div>
+        </details>
         <!-- THIS SERVER: its disk and memory, what takes them, and the reserve
              no machine may eat into (server/capacity.mjs). Nothing here wakes a machine. -->
         <details class="chapter" id="settings-server-top" data-chapter="s-resources">
@@ -1212,42 +1208,6 @@
             <p id="machines-error" class="error" role="alert" hidden></p>
           </div>
         </details>
-        </section>
-        <section class="settings-group" id="settings-group-access" data-group="access" role="tabpanel" aria-label="Access">
-        <!-- WHO MAY SIGN IN (server/operators.mjs): hidden on this machine alone. -->
-        <details class="chapter" id="settings-ch-operators" data-chapter="s-operators" hidden>
-          <summary><span class="chapter-title" data-said="set-ch-s-operators">Accounts</span><span class="chapter-about" data-said="set-ch-s-operators-about">Who signs in, and what they see.</span></summary>
-          <div class="chapter-body">
-        <div id="operators-rows"></div>
-        <!-- GROUPS OF PEOPLE (#431 step 3): what is given to a group is each of its people's. -->
-        <div id="groups-box" class="groups-box" hidden></div>
-        <form id="operators-new" class="set-row" autocomplete="off"><div class="set-what"><label for="operators-email" data-said="set-add-account">Add an account</label><small>Email address</small><small class="tip" hidden>Locked 15 min after 5 failures. The last administrator is never locked or removed.</small></div><div class="set-control"><input id="operators-email" type="email" placeholder="someone@example.com" spellcheck="false" autocapitalize="off" required><select id="operators-role" aria-label="Role of the new account"><option value="member" data-said="set-role-member">Member</option><option value="admin" data-said="set-role-admin">Administrator</option></select><button type="submit">Add</button></div></form>
-        <div id="operators-password" class="as-form" hidden><p><b id="operators-password-for"></b>: its password, shown <b>this once</b>. Give it to them yourself.</p><div class="row"><input id="operators-password-value" readonly spellcheck="false"><button type="button" id="operators-password-copy">Copy</button><button type="button" id="operators-password-done">Done</button></div></div>
-        <p class="error" id="operators-error" role="alert" hidden></p>
-          </div>
-        </details>
-        <!-- API KEYS (server/apikeys.mjs): what a program or an AI elsewhere may read, by a key; its secret
-             shown once. Administrators only (app.js, paintApiKeys). -->
-        <details class="chapter" id="settings-ch-apikeys" data-chapter="s-apikeys" hidden>
-          <summary><span class="chapter-title" data-said="set-ch-s-apikeys">API keys</span><span class="chapter-about" id="apikeys-about">For a program or an AI.</span></summary>
-          <div class="chapter-body">
-        <div id="apikeys-once" class="callout apikeys-once" role="status" hidden><p><b data-said="set-apikeys-once">Copy it now: it won't be shown again.</b></p><div class="row"><input id="apikeys-secret" readonly spellcheck="false" aria-label="API key"><button type="button" id="apikeys-copy" class="primary" data-said="set-apikeys-copy">Copy</button><button type="button" id="apikeys-done" data-said="set-apikeys-done">Done</button></div><p class="hint" data-said="set-apikeys-config-hint">Or paste this into your AI tool (MCP):</p><pre id="apikeys-config" class="apikeys-config"></pre><div class="row"><button type="button" id="apikeys-config-copy" data-said="set-apikeys-config-copy">Copy the configuration</button></div><p class="hint apikeys-curl"><code id="apikeys-curl"></code></p></div>
-        <div id="apikeys-rows"></div>
-        <p class="hint" id="apikeys-empty" data-said="set-apikeys-none" hidden>No key yet.</p>
-        <form id="apikeys-form" class="set-rows" autocomplete="off" hidden>
-          <div class="set-row"><div class="set-what"><label for="apikeys-label" data-said="set-apikeys-name">Name</label><small data-said="set-apikeys-name-hint">What it is for</small></div><div class="set-control"><input id="apikeys-label" maxlength="40" spellcheck="false" required></div></div>
-          <div class="set-row"><div class="set-what"><span data-said="set-apikeys-scopes">Server</span><small data-said="set-apikeys-scopes-hint">What the key sees of it</small></div><div class="set-control" id="apikeys-scopes"></div></div>
-          <div class="set-row"><div class="set-what"><span data-said="set-apikeys-convs">Conversations</span><small data-said="set-apikeys-convs-hint">One by one: read, talk or act</small></div><div class="set-control" id="apikeys-convs"></div></div>
-          <div class="set-row"><div class="set-what"><span data-said="set-apikeys-rooms">Rooms</span><small data-said="set-apikeys-rooms-hint">One by one: read, talk or manage</small></div><div class="set-control" id="apikeys-rooms"></div></div>
-          <div class="set-row"><div class="set-what"><span data-said="set-apikeys-boxes">Voice boxes</span><small data-said="set-apikeys-boxes-hint">One by one: state, or speak aloud</small></div><div class="set-control" id="apikeys-boxes"></div></div>
-          <div class="set-row" id="apikeys-binders-row" hidden><div class="set-what"><span data-said="set-apikeys-binders">Binders</span><small data-said="set-apikeys-binders-hint">One by one: read or write</small></div><div class="set-control" id="apikeys-binders"></div></div>
-          <div class="set-row"><div class="set-what"><label for="apikeys-days" data-said="set-apikeys-expires">Expires</label></div><div class="set-control"><select id="apikeys-days"><option value="30" data-said="set-apikeys-30">In 30 days</option><option value="90" data-said="set-apikeys-90" selected>In 90 days</option><option value="365" data-said="set-apikeys-365">In a year</option><option value="never" data-said="set-apikeys-never">Never</option></select></div></div>
-          <div class="action-row"><span class="error" id="apikeys-error" role="alert" hidden></span><button type="button" id="apikeys-cancel" data-said="set-apikeys-cancel">Cancel</button><button type="submit" class="primary" data-said="set-apikeys-create">Create</button></div>
-        </form>
-        <div class="action-row" id="apikeys-new-row"><span class="hint" id="apikeys-where"></span><button type="button" id="apikeys-new" class="primary" data-said="set-apikeys-new">New key</button></div>
-        <p class="hint" data-said="set-apikeys-never-by-key">Never by key: secrets, keys, accounts, rights</p>
-          </div>
-        </details>
         <!-- NETWORK: this server's Wi-Fi (server/wifi.mjs; done as root by the host program,
              through NetworkManager). A switch goes back by itself when the new network does not work. -->
         <details class="chapter" id="settings-wifi-top" data-chapter="s-network">
@@ -1284,6 +1244,42 @@
           </div>
           </div>
         </details>
+        </section>
+        <section class="settings-group" id="settings-group-access" data-group="access" role="tabpanel" aria-label="Sharing &amp; access">
+        <!-- WHO MAY SIGN IN (server/operators.mjs): hidden on this machine alone. -->
+        <details class="chapter" id="settings-ch-operators" data-chapter="s-operators" hidden>
+          <summary><span class="chapter-title" data-said="set-ch-s-operators">Accounts</span><span class="chapter-about" data-said="set-ch-s-operators-about">Who signs in, and what they see.</span></summary>
+          <div class="chapter-body">
+        <div id="operators-rows"></div>
+        <!-- GROUPS OF PEOPLE (#431 step 3): what is given to a group is each of its people's. -->
+        <div id="groups-box" class="groups-box" hidden></div>
+        <form id="operators-new" class="set-row" autocomplete="off"><div class="set-what"><label for="operators-email" data-said="set-add-account">Add an account</label><small>Email address</small><small class="tip" hidden>Locked 15 min after 5 failures. The last administrator is never locked or removed.</small></div><div class="set-control"><input id="operators-email" type="email" placeholder="someone@example.com" spellcheck="false" autocapitalize="off" required><select id="operators-role" aria-label="Role of the new account"><option value="member" data-said="set-role-member">Member</option><option value="admin" data-said="set-role-admin">Administrator</option></select><button type="submit">Add</button></div></form>
+        <div id="operators-password" class="as-form" hidden><p><b id="operators-password-for"></b>: its password, shown <b>this once</b>. Give it to them yourself.</p><div class="row"><input id="operators-password-value" readonly spellcheck="false"><button type="button" id="operators-password-copy">Copy</button><button type="button" id="operators-password-done">Done</button></div></div>
+        <p class="error" id="operators-error" role="alert" hidden></p>
+          </div>
+        </details>
+        <!-- API KEYS (server/apikeys.mjs): what a program or an AI elsewhere may read, by a key; its secret
+             shown once. Administrators only (app.js, paintApiKeys). -->
+        <details class="chapter" id="settings-ch-apikeys" data-chapter="s-apikeys" hidden>
+          <summary><span class="chapter-title" data-said="set-ch-s-apikeys">API keys</span><span class="chapter-about" id="apikeys-about">For a program or an AI.</span></summary>
+          <div class="chapter-body">
+        <div id="apikeys-once" class="callout apikeys-once" role="status" hidden><p><b data-said="set-apikeys-once">Copy it now: it won't be shown again.</b></p><div class="row"><input id="apikeys-secret" readonly spellcheck="false" aria-label="API key"><button type="button" id="apikeys-copy" class="primary" data-said="set-apikeys-copy">Copy</button><button type="button" id="apikeys-done" data-said="set-apikeys-done">Done</button></div><p class="hint" data-said="set-apikeys-config-hint">Or paste this into your AI tool (MCP):</p><pre id="apikeys-config" class="apikeys-config"></pre><div class="row"><button type="button" id="apikeys-config-copy" data-said="set-apikeys-config-copy">Copy the configuration</button></div><p class="hint apikeys-curl"><code id="apikeys-curl"></code></p></div>
+        <div id="apikeys-rows"></div>
+        <p class="hint" id="apikeys-empty" data-said="set-apikeys-none" hidden>No key yet.</p>
+        <form id="apikeys-form" class="set-rows" autocomplete="off" hidden>
+          <div class="set-row"><div class="set-what"><label for="apikeys-label" data-said="set-apikeys-name">Name</label><small data-said="set-apikeys-name-hint">What it is for</small></div><div class="set-control"><input id="apikeys-label" maxlength="40" spellcheck="false" required></div></div>
+          <div class="set-row"><div class="set-what"><span data-said="set-apikeys-scopes">Server</span><small data-said="set-apikeys-scopes-hint">What the key sees of it</small></div><div class="set-control" id="apikeys-scopes"></div></div>
+          <div class="set-row"><div class="set-what"><span data-said="set-apikeys-convs">Conversations</span><small data-said="set-apikeys-convs-hint">One by one: read, talk or act</small></div><div class="set-control" id="apikeys-convs"></div></div>
+          <div class="set-row"><div class="set-what"><span data-said="set-apikeys-rooms">Rooms</span><small data-said="set-apikeys-rooms-hint">One by one: read, talk or manage</small></div><div class="set-control" id="apikeys-rooms"></div></div>
+          <div class="set-row"><div class="set-what"><span data-said="set-apikeys-boxes">Voice boxes</span><small data-said="set-apikeys-boxes-hint">One by one: state, or speak aloud</small></div><div class="set-control" id="apikeys-boxes"></div></div>
+          <div class="set-row" id="apikeys-binders-row" hidden><div class="set-what"><span data-said="set-apikeys-binders">Binders</span><small data-said="set-apikeys-binders-hint">One by one: read or write</small></div><div class="set-control" id="apikeys-binders"></div></div>
+          <div class="set-row"><div class="set-what"><label for="apikeys-days" data-said="set-apikeys-expires">Expires</label></div><div class="set-control"><select id="apikeys-days"><option value="30" data-said="set-apikeys-30">In 30 days</option><option value="90" data-said="set-apikeys-90" selected>In 90 days</option><option value="365" data-said="set-apikeys-365">In a year</option><option value="never" data-said="set-apikeys-never">Never</option></select></div></div>
+          <div class="action-row"><span class="error" id="apikeys-error" role="alert" hidden></span><button type="button" id="apikeys-cancel" data-said="set-apikeys-cancel">Cancel</button><button type="submit" class="primary" data-said="set-apikeys-create">Create</button></div>
+        </form>
+        <div class="action-row" id="apikeys-new-row"><span class="hint" id="apikeys-where"></span><button type="button" id="apikeys-new" class="primary" data-said="set-apikeys-new">New key</button></div>
+        <p class="hint" data-said="set-apikeys-never-by-key">Never by key: secrets, keys, accounts, rights</p>
+          </div>
+        </details>
         <!-- REMOTE SCREEN: a self-hosted MeshCentral (server/meshcentral.mjs), OFF by default. Installed,
              run isolated under a hardened unit, and reached only through the front (Caddy) by the host program. -->
         <details class="chapter" id="settings-mesh-top" data-chapter="s-remote-screen">
@@ -1298,8 +1294,22 @@
           </div>
           </div>
         </details>
+        <!-- BINDERS (clavarium-binder's own settings, asked of it): what agents may do with binders. -->
+        <details class="chapter" id="settings-ch-binders" data-chapter="s-binders">
+          <summary><span class="chapter-title" data-said="set-ch-s-binders">Binders</span><span class="chapter-about">What agents may do with them.</span></summary>
+          <div class="chapter-body">
+        <div class="set-rows">
+          <div class="set-row set-switch"><div class="set-what"><b>Bug reports by the AIs</b><small id="binders-reports-note">Each AI notes the bugs it meets in « Reports »</small></div><div class="set-control"><button type="button" id="binders-reports" data-switch aria-label="Bug reports by the AIs"></button></div></div>
+          <div class="set-row"><div class="set-what"><label for="binders-agent-lists">Binders an agent may make</label><small>0: none</small><small class="tip" hidden>Archived ones not counted</small></div><div class="set-control"><input id="binders-agent-lists" type="number" min="0" max="50" step="1" inputmode="numeric"></div></div>
+          <div class="set-row set-switch"><div class="set-what"><b>Agents add or rename columns</b><small class="tip" hidden>Never remove one, never move the gate</small></div><div class="set-control"><button type="button" id="binders-agent-columns" data-switch aria-label="Agents add or rename columns"></button></div></div>
+          <div class="set-row set-switch"><div class="set-what"><b>Agents add fields or change the type</b><small class="tip" hidden>Never remove a field</small></div><div class="set-control"><button type="button" id="binders-agent-fields" data-switch aria-label="Agents add fields or change the type"></button></div></div>
+        </div>
+        <p class="hint" id="binders-saved" role="status"></p>
+        <p class="error" id="binders-error" role="alert" hidden></p>
+          </div>
+        </details>
         </section>
-        <section class="settings-group" id="settings-group-chat" data-group="chat" role="tabpanel" aria-label="Chat &amp; voice">
+        <section class="settings-group" id="settings-group-chat" data-group="general" role="tabpanel" aria-label="General">
         <details class="chapter" id="settings-ch-words" data-chapter="s-words">
           <summary><span class="chapter-title" data-said="set-ch-s-words">Chat screen</span><span class="chapter-about">Language, wording, history.</span></summary>
           <div class="chapter-body">
@@ -1369,7 +1379,7 @@
           </div>
         </details>
         </section>
-        <section class="settings-group" id="settings-group-automatic" data-group="automatic" role="tabpanel" aria-label="Automatic">
+        <section class="settings-group" id="settings-group-automatic" data-group="advanced" role="tabpanel" aria-label="Advanced">
         <details class="chapter" id="settings-updates-top" data-chapter="s-updates">
           <summary><span class="chapter-title" data-said="set-ch-s-updates">Updates</span><span class="chapter-about">Version and updates.</span></summary>
           <div class="chapter-body">
@@ -1398,22 +1408,8 @@
         </div>
           </div>
         </details>
-        <!-- BINDERS (clavarium-binder's own settings, asked of it): what agents may do with binders. -->
-        <details class="chapter" id="settings-ch-binders" data-chapter="s-binders">
-          <summary><span class="chapter-title" data-said="set-ch-s-binders">Binders</span><span class="chapter-about">What agents may do with them.</span></summary>
-          <div class="chapter-body">
-        <div class="set-rows">
-          <div class="set-row set-switch"><div class="set-what"><b>Bug reports by the AIs</b><small id="binders-reports-note">Each AI notes the bugs it meets in « Reports »</small></div><div class="set-control"><button type="button" id="binders-reports" data-switch aria-label="Bug reports by the AIs"></button></div></div>
-          <div class="set-row"><div class="set-what"><label for="binders-agent-lists">Binders an agent may make</label><small>0: none</small><small class="tip" hidden>Archived ones not counted</small></div><div class="set-control"><input id="binders-agent-lists" type="number" min="0" max="50" step="1" inputmode="numeric"></div></div>
-          <div class="set-row set-switch"><div class="set-what"><b>Agents add or rename columns</b><small class="tip" hidden>Never remove one, never move the gate</small></div><div class="set-control"><button type="button" id="binders-agent-columns" data-switch aria-label="Agents add or rename columns"></button></div></div>
-          <div class="set-row set-switch"><div class="set-what"><b>Agents add fields or change the type</b><small class="tip" hidden>Never remove a field</small></div><div class="set-control"><button type="button" id="binders-agent-fields" data-switch aria-label="Agents add fields or change the type"></button></div></div>
-        </div>
-        <p class="hint" id="binders-saved" role="status"></p>
-        <p class="error" id="binders-error" role="alert" hidden></p>
-          </div>
-        </details>
         </section>
-        <section class="settings-group" id="settings-group-diagnostics" data-group="diagnostics" role="tabpanel" aria-label="Diagnostics">
+        <section class="settings-group" id="settings-group-diagnostics" data-group="advanced" role="tabpanel" aria-label="Advanced">
         <!-- WHAT HAPPENED: the owner's actions and what the server did by itself, dated (server/events.mjs). -->
         <details class="chapter" id="settings-events-top" data-chapter="s-events">
           <summary><span class="chapter-title" data-said="set-ch-s-events">Activity</span><span class="chapter-about">What happened, dated.</span></summary>

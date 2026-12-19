@@ -3417,6 +3417,28 @@ a.button[aria-disabled] { opacity: .5; pointer-events: none; }
 /* A tile keeps the room of its small line even with none to draw, and of two lines of words on a phone. */
 span.tile-spark { display: block; height: 22px; }
 @media (max-width: 520px) { .hand-tiles .tile-sub { line-height: 1.3; min-height: 2.6em; } }
+/* SETTINGS AT HAND, ONE DISCREET LINE (19-12): atop Advanced, no longer above the tabs -- memory, disk and CPU as
+   words and figures, the version and the Wi-Fi, the three gestures as links; a tap on a figure opens Resources. */
+#settings-hand { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "tiles acts" "facts facts"; align-items: center; gap: 2px 14px; max-width: 860px; margin: 0 0 8px; padding: 4px 2px 8px; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: none; font-size: .8125rem; color: var(--ink2); }
+@media (max-width: 1100px) { #settings-hand { grid-template-columns: minmax(0, 1fr); grid-template-areas: "tiles" "facts" "acts"; } }
+#settings-hand .hand-tiles { grid-area: tiles; display: flex; flex-wrap: wrap; gap: 0 14px; }
+#settings-hand .hand-acts { grid-area: acts; }
+#settings-hand .hand-facts { grid-area: facts; min-height: 24px; align-items: center; }
+#settings-hand .tile-n { display: inline-block; min-width: 4.5ch; }
+#settings-hand .hand-tiles .tile, #settings-hand .hand-tiles .tile[data-loading] { flex-direction: row; padding: 0; min-height: 24px; border: 0; border-radius: 0; background: none; color: var(--ink2); }
+#settings-hand .hand-tiles .tile:hover .tile-k b { color: var(--ink); text-decoration: underline; }
+#settings-hand .tile-k { flex-direction: row; align-items: baseline; gap: 5px; }
+#settings-hand .tile-k b { font-size: inherit; font-weight: 400; }
+#settings-hand .tile-n { font-size: inherit; font-weight: 600; color: var(--ink); }
+#settings-hand .tile-n:empty { display: none; }
+#settings-hand :is(.tile-bar, .tile-spark, .tile-sub) { display: none; }
+#settings-hand .hand-facts { gap: 4px 6px; }
+#settings-hand .hand-acts { gap: 2px 12px; }
+#settings-hand .hand-acts > button { min-height: 24px; padding: 0; border: 0; background: none; color: var(--ink2); font-size: inherit; font-weight: 400; text-decoration: underline; text-underline-offset: 2px; flex: none; }
+#settings-hand .hand-acts > button:hover { color: var(--ink); }
+.sheet[data-searching="on"] #settings-hand { display: none; }
+/* Four tabs on a phone: two rows of two, every tab in sight (none scrolled out of the screen). */
+@media (max-width: 520px) { #settings-nav { flex-wrap: wrap; overflow: visible; } #settings-nav button { flex: 1 1 40%; padding: 8px 6px; } }
 .curve-plot > .kit-bone { height: 72px; margin-top: 4px; }
 .hand-chip.kit-bone { width: 9rem; height: 24px; border: 0; padding: 0; border-radius: 999px; }
 .hand-chip.kit-bone::before { content: none; }
