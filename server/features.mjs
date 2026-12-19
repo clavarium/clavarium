@@ -323,7 +323,7 @@ export const FEATURE_WORDS_FR = {
     'features-not-for-me': 'Pas pour moi', 'features-hidden': 'Masquée.', 'features-testing': 'Essai…', 'features-ready': 'Prête', 'features-not-yet': 'Pas encore',
     'features-after': 'Après : {x}', 'features-details': 'Détail dans Réglages', 'features-configure-in': 'À régler ici', 'features-configure-out': 'À régler ailleurs',
     'features-paste-key': 'Colle la clé', 'features-keep': 'Garder', 'features-cancel': 'Annuler', 'features-key-saved': 'Clé gardée',
-    'features-model': 'Modèle', 'features-and-more': 'et {n} autres', 'features-banner-hidden': 'Suggestions masquées jusqu\'à du nouveau.',
+    'features-model': 'Modèle', 'features-and-more': 'et {n} autres', 'features-close-step': 'Fermer', 'features-banner-hidden': 'Suggestions masquées jusqu\'à du nouveau.',
     'features-your-goals': 'Tes buts', 'features-show-hidden': 'Revoir les suggestions masquées ({n})', 'features-unlocked': 'Débloquée !',
     'features-house': 'Plan de tes fonctions en maison', 'features-all-done': 'Plus rien à régler. Profite.',
     'features-repair-t': '{x} : {w}', 'features-failed': 'Pas fait : {e}', 'features-done': '{x} : fait',

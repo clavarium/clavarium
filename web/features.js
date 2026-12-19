@@ -47,7 +47,7 @@
     const SHORT = { boxes: 'Boxes', answerer: 'Away', mail: 'Mail', screen: 'Screen' };
 
     window.clavariumFeatures = (env) => {
-        const S = { data: null, step: 1, sel: null, keyOpen: null, moreOpen: false, bannerOpen: false, seeSent: false, busy: null, fx: null, places: new Map(), entered: new Set(), model: {} };
+        const S = { data: null, step: 1, sel: null, keyOpen: null, moreOpen: false, seeSent: false, busy: null, fx: null, places: new Map(), entered: new Set(), model: {} };
         const w = (key, en, vars) => env.word(key, en, vars);
         const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
         const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html !== undefined) e.innerHTML = html; return e; };
@@ -425,35 +425,22 @@
                 m.append(acts);
             }
         }
-        function miniHouse() {
-            const cols = 6; let s = '<svg class="ft-mh" viewBox="0 0 118 64" aria-hidden="true"><path class="ft-mshell" d="M4 22 L59 2 L114 22 V62 H4 Z"/>';
-            const nx = nextCap(); const ids = ROOMS.filter((id) => byId(id));
-            ids.forEach((id, i) => { const c = byId(id); const x = 12 + (i % cols) * 16; const y = 28 + Math.floor(i / cols) * 16;
-                const cls = works(c) ? 'on' : nx?.id === id ? 'nx' : ''; s += `<rect class="ft-win ${cls}${S.fx?.lit === id ? ' just' : ''}" x="${x}" y="${y}" width="11" height="11" rx="2"/>`; });
-            return `${s}</svg>`;
-        }
+        /* HOME (19-12, first-glance audit item 5): one thin line, closed with its X -- on this device, until a new
+           step comes up (the steps seen when closed are kept here); the house and its rooms stay in Settings. */
+        const CLOSED = 'clavarium-next-step-closed';
+        const liveSteps = () => caps().filter((c) => c.suggestion).map((c) => c.suggestion.id);
+        const closedHere = () => { try { const seen = JSON.parse(localStorage.getItem(CLOSED) ?? 'null'); return Array.isArray(seen) && liveSteps().every((id) => seen.includes(id)); } catch { return false; } };
         function banner(m) {
-            const nx = nextCap(); const quick = steps().filter((c) => !c.blockedBy.length && (c.suggestion.effort === '2 clicks'));
-            const anyProblem = problems().length > 0;
+            const nx = nextCap();
             if (!S.data?.home?.show) return;
-            if (!nx && !anyProblem) return;
+            if (!nx && !problems().length) return;
             m.append(problemCallouts());
-            if (!nx) return;
+            if (!nx || closedHere()) return;
             const b = el('section', 'ft-banner'); b.setAttribute('aria-label', w('features-your-next', 'Your next step'));
-            const mini = el('div', 'ft-mini'); mini.append(sheep('', 52, 'var(--panel)')); mini.insertAdjacentHTML('beforeend', miniHouse());
-            const tx = el('div', 'ft-txt'); tx.append(el('b', '', `<span class="ft-star">✦</span> ${esc(labelOf(nx.suggestion))} · ${esc(effortOf(nx.suggestion.effort))}`));
-            const sub = el('span', '', esc(benefitOf(nx))); tx.append(sub);
-            const more = quick.filter((c) => c.id !== nx.id);
-            if (more.length) { sub.append(' · '); const l = btn(esc(w('features-and-more', 'and {n} more', { n: Math.min(3, more.length) })), 'as-link', () => { S.bannerOpen = !S.bannerOpen; render(); }); l.setAttribute('aria-expanded', String(S.bannerOpen)); sub.append(l); }
-            tx.append(el('div', 'ft-count', esc(litOf())));
-            const ba = el('div', 'ft-bact'); const go = btn(esc(S.busy === nx.id ? w('features-testing', 'Testing…') : buttonOf(nx.suggestion)), 'ft-go', (e) => { void act(nx, nx.suggestion, e.currentTarget); }); go.disabled = Boolean(S.busy);
-            ba.append(go, btn(ic('x'), 'icon-btn ft-x', () => { void send('dismiss', { id: 'home' }).then(() => toast(w('features-banner-hidden', 'Suggestions hidden until something new comes up.'))).catch(() => {}); }, w('features-not-for-me', 'Not for me')));
-            b.append(mini, tx, ba); m.append(b);
-            if (S.bannerOpen) {
-                const box = el('div', 'ft-more');
-                for (const c of more.slice(0, 3)) { const r = el('div', 'ft-more-row', `${ic(LOOK[c.id]?.[0] ?? 'sparkle')}<b>${esc(labelOf(c.suggestion))}</b><span class="chip">${esc(effortOf(c.suggestion.effort))}</span>`); const g = btn(esc(S.busy === c.id ? w('features-testing', 'Testing…') : buttonOf(c.suggestion)), '', (e) => { void act(c, c.suggestion, e.currentTarget); }); g.disabled = Boolean(S.busy); r.append(g); box.append(r); }
-                m.append(box);
-            }
+            b.append(el('span', 'ft-line', `<span class="ft-star" aria-hidden="true">✦</span> <b>${esc(labelOf(nx.suggestion))}</b><span class="ft-eff"> · ${esc(effortOf(nx.suggestion.effort))}</span>`));
+            const go = btn(esc(S.busy === nx.id ? w('features-testing', 'Testing…') : buttonOf(nx.suggestion)), 'ft-step', (e) => { void act(nx, nx.suggestion, e.currentTarget); }); go.disabled = Boolean(S.busy);
+            const x = btn(ic('x'), 'icon-btn ft-x', () => { try { localStorage.setItem(CLOSED, JSON.stringify(liveSteps())); } catch { /* not kept: shown again next time */ } render(); toast(w('features-banner-hidden', 'Suggestions hidden until something new comes up.')); }, w('features-close-step', 'Close'));
+            b.append(go, x); m.append(b);
         }
         function settings(m, enter) {
             m.append(problemCallouts(), goalChips());

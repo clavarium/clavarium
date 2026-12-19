@@ -3016,24 +3016,16 @@ header.topbar .kit-stack:focus-visible { outline: 2px solid var(--brass); outlin
 .ft-sent-note { color: var(--ink2); font-size: .75rem; margin-top: 6px; }
 /* Home: one banner over the cards. */
 #deck-features { padding: 14px 16px 0; }
-.ft-banner { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; padding: 12px 14px; border-radius: 16px; border: 1px solid color-mix(in srgb, var(--brass) 50%, var(--line)); background: linear-gradient(100deg, color-mix(in srgb, var(--brass) 12%, var(--panel)), var(--panel) 70%); animation: ft-rise .5s ease both; }
-.ft-mini { flex: none; display: flex; align-items: flex-end; gap: 4px; }
-.ft-mini svg.ft-mh { width: 118px; height: 64px; overflow: visible; }
-.ft-mini .ft-win { fill: var(--bar); stroke: var(--line); stroke-width: 1; transition: fill .6s; }
-.ft-mini .ft-win.on { fill: var(--brass); stroke: var(--brass); filter: drop-shadow(0 0 3px var(--ft-glow)); }
-.ft-mini .ft-win.nx { stroke: var(--brass); stroke-width: 1.6; animation: ft-winblink 1.8s ease-in-out infinite; }
-.ft-mini .ft-win.just { animation: ft-winlight 1s ease both; }
-.ft-mini .ft-mshell { fill: var(--panel); stroke: var(--ink2); stroke-width: 1.5; stroke-linejoin: round; }
-@keyframes ft-winblink { 50% { fill: color-mix(in srgb, var(--brass) 45%, var(--bar)); } }
-@keyframes ft-winlight { 0% { fill: var(--bar); } 50% { fill: #fff3cc; } 100% { fill: var(--brass); } }
+/* One thin line (19-12, first-glance audit item 5): the step, its gesture in the plain style, its X. */
+.ft-banner { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 4px 6px 4px 12px; border-radius: 10px; border: 1px solid var(--line); border-left: 3px solid var(--brass); background: var(--panel); }
+.ft-line { flex: 1 1 auto; min-width: 0; font-size: .875rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ft-line .ft-star { color: var(--brass-ink); }
+.ft-line .ft-eff { color: var(--ink2); }
+.ft button.ft-step { flex: none; padding: 6px 12px; min-height: 36px; }
+.ft-banner .ft-x { flex: none; }
 .ft-txt { flex: 1 1 16rem; min-width: 0; }
 .ft-txt > b { font-size: 1rem; display: block; }
 .ft-txt > span { color: var(--ink2); font-size: .8125rem; }
-.ft-count { font-size: .75rem; color: var(--ink2); }
-.ft-bact { display: flex; gap: 6px; align-items: center; }
-.ft-more { display: grid; gap: 6px; margin-top: 10px; }
-.ft-more-row { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 10px; background: var(--panel); border: 1px solid var(--line); flex-wrap: wrap; }
-.ft-more-row b { flex: 1 1 10rem; min-width: 0; }
 /* Settings: the chapter at the top. */
 #settings-ch-features .chapter-body { min-width: 0; }
 @media (max-width: 860px) {
@@ -3047,9 +3039,8 @@ header.topbar .kit-stack:focus-visible { outline: 2px solid var(--brass); outlin
   .ft-gi { width: 32px; height: 32px; }
   .ft-hello { gap: 10px; } .ft-hello .ft-mascot { width: 84px !important; height: 63px !important; }
   .ft-hello h2 { font-size: 1.6rem; } .ft-hello p { font-size: .875rem; }
-  .ft-bact { width: 100%; }
-  .ft-bact .ft-go { flex: 1; }
   .ft-legend { font-size: .6875rem; margin-bottom: 6px; }
+  .ft-line .ft-eff { display: none; }
   #deck-features { padding: 12px 12px 0; }
 }
 @media (prefers-reduced-motion: reduce) {
