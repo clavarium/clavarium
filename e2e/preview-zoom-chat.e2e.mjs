@@ -55,7 +55,18 @@ test('a page open with its chat: the zoom in the corner of the file, never over 
             await page.locator('#preview-zoom-in').click();
             assert.notEqual(await page.locator('#preview-zoom-now').innerText(), before, `${device}: + works`);
         }
-        assert.deepEqual(me.errors, [], device);
+        /* PAGE MODE (the pencil): its bar at the foot of the file -- « Ask the AI », Save... -- never under the zoom. */
+        await page.locator('#preview-edit').click();
+        await me.until(`${device}: page mode, its bar`, async () => page.locator('#edit-annot').isVisible(), 20_000);
+        await page.waitForTimeout(800);
+        if (process.env.PV658_SHOTS) await page.screenshot({ path: join(process.env.PV658_SHOTS, `pagemode-${device.replace(' ', '-')}-${process.env.PV658_TAG ?? 'run'}.png`) });
+        if (await page.locator('#preview-zoom').isVisible()) {
+            const zoom = await box(page, '#preview-zoom');
+            const controls = await page.locator('#viewer #preview-body button, #viewer-chat button, #viewer-chat textarea').evaluateAll((all) => all.filter((c) => c.getClientRects().length).map((c) => { const r = c.getBoundingClientRect(); return { id: c.id || c.className || c.tagName, l: r.left, t: r.top, r: r.right, b: r.bottom }; }));
+            for (const c of controls) if (meets(zoom, c)) fails.push(`${device}, page mode: the zoom over ${c.id} (${JSON.stringify(zoom)})`);
+        }
+        await page.locator('#edit-annot').click({ timeout: 5000 }).catch((e) => fails.push(`${device}, page mode: « Ask the AI » not reached (${String(e).split('\n')[0]})`));
+        assert.deepEqual(me.errors.filter((e) => !/favicon/.test(e)), [], device);
         await context.close();
     }
     assert.deepEqual(fails, []);

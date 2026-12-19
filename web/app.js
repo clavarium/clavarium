@@ -1302,7 +1302,10 @@
         if (was.settle) zoomSettle = setTimeout(() => { if (zoomed === was) void was.settle(was.z); }, 300);
     }
     /* ITS CORNER (#658, 19-12): floating (a touch screen, a narrow one), − 100% + sits in the bottom right corner of the
-       file itself -- never over the chat docked under it or beside it (its bar, its send button). */
+       file itself -- never over the chat docked under it or beside it (its bar, its send button), nor over a control of
+       the window: a bar at the foot of the file (Page mode's « Ask the AI », Save...) pushes it up above it. */
+    const ZOOM_GAP = 10;
+    const ZOOM_CONTROLS = 'button, a[href], input, select, textarea, summary, [role=button], [role=tab], [contenteditable=""], [contenteditable=true]';
     function placeZoom() {
         const z = $('preview-zoom');
         z.style.right = ''; z.style.bottom = '';
@@ -1310,11 +1313,28 @@
         const host = z.offsetParent.getBoundingClientRect(); const hs = getComputedStyle(z.offsetParent);
         const body = $('preview-body').getBoundingClientRect();
         if (!body.width || !body.height) return;
-        z.style.right = `${Math.max(0, Math.round(host.right - (parseFloat(hs.borderRightWidth) || 0) - body.right + 10))}px`;
-        z.style.bottom = `${Math.max(0, Math.round(host.bottom - (parseFloat(hs.borderBottomWidth) || 0) - body.bottom + 10))}px`;
+        const own = z.getBoundingClientRect();
+        const right = body.right - ZOOM_GAP; let bottom = body.bottom - ZOOM_GAP;
+        /* The controls in sight in the window, but its own and the top bar's. */
+        const top = $('viewer-card').querySelector(':scope > .row');
+        const controls = [...$('viewer').querySelectorAll(ZOOM_CONTROLS)].filter((c) => !z.contains(c) && !top?.contains(c) && c.getClientRects().length)
+            .map((c) => c.getBoundingClientRect()).filter((r) => r.width && r.height);
+        for (let i = 0; i < 12; i++) {
+            const box = { l: right - own.width, r: right, t: bottom - own.height, b: bottom };
+            const under = controls.filter((r) => r.left < box.r && box.l < r.right && r.top < box.b && box.t < r.bottom);
+            if (!under.length) break;
+            bottom = Math.min(...under.map((r) => r.top)) - ZOOM_GAP / 2;
+        }
+        bottom = Math.max(bottom, body.top + own.height);
+        z.style.right = `${Math.max(0, Math.round(host.right - (parseFloat(hs.borderRightWidth) || 0) - right))}px`;
+        z.style.bottom = `${Math.max(0, Math.round(host.bottom - (parseFloat(hs.borderBottomWidth) || 0) - bottom))}px`;
     }
-    if (typeof ResizeObserver === 'function') { const ro = new ResizeObserver(() => placeZoom()); ro.observe($('preview-body')); ro.observe($('viewer-chat')); ro.observe($('viewer')); }
-    addEventListener('resize', () => placeZoom());
+    let zoomPlaceAsked = 0;
+    const placeZoomSoon = () => { if (!zoomPlaceAsked && !$('preview-zoom').hidden) zoomPlaceAsked = requestAnimationFrame(() => { zoomPlaceAsked = 0; placeZoom(); }); };
+    if (typeof ResizeObserver === 'function') { const ro = new ResizeObserver(placeZoomSoon); ro.observe($('preview-body')); ro.observe($('viewer-chat')); ro.observe($('viewer')); }
+    /* A bar drawn or changed under it (Page mode's, its buttons shown or hidden): placed again. */
+    new MutationObserver(placeZoomSoon).observe($('preview-body'), { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden', 'class', 'style'] });
+    addEventListener('resize', placeZoomSoon);
     function startZoom({ apply, settle = null, frame = null }) {
         zoomed = { z: clampZoom(textScale), apply, settle, frame, applied: false };
         $('preview-zoom').hidden = false;
