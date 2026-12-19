@@ -453,6 +453,9 @@ export class Backup {
         /* restic retries what fails for many minutes (a wrong S3 secret too: test-c, 19-12, 90 s then nothing said):
            the first retry ends the try, its cause said. */
         const r = await this.#restic('remote', ['cat', 'config', '--no-lock'], { place, password: randomKey(), stopIf: (e) => /retrying after/i.test(e) });
+        /* Stopped at a retry, restic still says "unable to open config file": the retry's own cause is the answer, never "empty". */
+        const retried = r.stderr.split('\n').filter((l) => /retrying after/i.test(l));
+        if (retried.length) return { state: 'unreachable', where: placeLabel(place.place), why: whyOf(1, retried.join('\n')) };
         if (r.code === 12 || /wrong password|no key found/i.test(r.stderr)) return { state: 'backup', where: placeLabel(place.place) };
         if (r.code === 10 || /does not exist|unable to open config file|Is there a repository/i.test(r.stderr)) return { state: 'empty', where: placeLabel(place.place) };
         return { state: 'unreachable', where: placeLabel(place.place), why: whyOf(r.code, r.stderr) };
