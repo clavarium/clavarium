@@ -13401,7 +13401,17 @@
         chatSeen = new MutationObserver(() => { if (!chatLastAsked) chatLastAsked = requestAnimationFrame(paintChatLast); });
         chatSeen.observe($('simple-thread'), { childList: true, subtree: true, characterData: true });
     }
-    const LIST_VIEW_WORDS = { list: 'Table', columns: 'Board', cards: 'Tiles', matrix: 'Matrix' };
+    /* A list's views, as Binder names them (tree: a People list's Relations, Binder 0.1.72) -- one word set for the
+       chip's count and for opening it (19-12: list:ID/tree, its AI's own word after binder view ID tree, was read as
+       no list at all, « List not found », and its tap did nothing). "relations", the word the page shows, is the tree. */
+    const LIST_VIEW_WORDS = { list: 'Table', columns: 'Board', cards: 'Tiles', matrix: 'Matrix', tree: 'Relations' };
+    const LIST_REF = /^(?:list:)?([A-Za-z0-9][A-Za-z0-9_.-]{0,80})(?:\/(\d{1,9}|list|columns|cards|matrix|tree|relations))?$/i;
+    const listRef = (ref) => {
+        const m = LIST_REF.exec(String(ref ?? '').trim());
+        if (!m) return null;
+        const after = (m[2] ?? '').toLowerCase();
+        return /^\d+$/.test(after) ? { id: m[1], card: after, view: '' } : { id: m[1], card: '', view: after === 'relations' ? 'tree' : after };
+    };
     /* A LIST OFFERED IN THE CHAT, AS A CARD (18-12, the owner chose it among three): Parley's chip of a list
        (data-ref list:ID or list:ID/N) dressed as a file is -- its badge, its name, how many cards (or which card),
        an arrow -- on a line of its own. What the lists hold is read once in a while, not per message. */
@@ -13441,10 +13451,10 @@
     function countListChips(chips) {
         void listsKnownNow().then((by) => {
             for (const b of chips) {
-                const m = /^list:([^/]+)(?:\/(\d+|list|columns|cards|matrix))?$/.exec(b.dataset.ref ?? ''); const l = m ? by.get(m[1]) : null;
-                const inView = m?.[2] && !/^\d+$/.test(m[2]) ? m[2] : '';
+                const m = listRef(b.dataset.ref); const l = m ? by.get(m.id) : null;
+                const inView = m?.view ?? '';
                 const sub = b.querySelector('.list-sub'); if (!sub) continue;
-                sub.textContent = !l ? uiSaid('set-lc-gone', 'List not found') : m[2] && !inView ? uiSaid('set-lc-one', 'Card #{n} · {list}', { n: m[2], list: l.title })
+                sub.textContent = !l ? uiSaid('set-lc-gone', 'List not found') : m.card ? uiSaid('set-lc-one', 'Card #{n} · {list}', { n: m.card, list: l.title })
                     : l.count === 1 ? uiSaid('set-lc-card', '1 card') : l.count ? uiSaid('set-lc-cards', '{n} cards', { n: l.count }) : uiSaid('set-lc-none', 'No card');
                 if (l && inView) sub.textContent += ` · ${uiSaid(`set-lc-v-${inView}`, LIST_VIEW_WORDS[inView])}`;
                 b.setAttribute('aria-label', `${b.title} — ${sub.textContent}`);
@@ -13488,11 +13498,9 @@
         void look();
     }
     async function openListWindow(ref, label = '') {
-        const m = /^(?:list:)?([A-Za-z0-9][A-Za-z0-9_.-]{0,80})(?:\/(\d{1,9}|list|columns|cards|matrix))?$/.exec(String(ref ?? '').trim());
+        const m = listRef(ref);
         if (!m) return;
-        const [, id, after] = m;
-        const card = /^\d+$/.test(after ?? '') ? after : undefined;
-        const inView = card ? '' : after ?? '';
+        const { id, view: inView } = m; const card = m.card || undefined;
         closePreview();
         $('preview-name').textContent = label || id;
         for (const b of ['preview-download', 'preview-where', 'preview-edit']) $(b).hidden = true;
