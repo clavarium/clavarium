@@ -2365,6 +2365,11 @@ body .binder-holder .binder { --binder-bg: var(--bg); --binder-text: var(--ink);
 /* One list opened in Assets: no row of tabs for it alone. */
 .as-binder .binder-top { display: none; }
 .as-binder { margin-top: 8px; }
+/* « See the cards (7) »: the cards of a binder in Assets, on demand (first-glance audit 19-12). */
+.as-cards-part .as-cards-btn { align-self: flex-start; }
+/* A binder in Assets, « Settings | Cards (7) » (19-12): tabs that look like tabs -- the whole width, a finger's height. */
+.kit-aspanel .as-tabs { width: 100%; margin: 4px 0; }
+.kit-aspanel .as-tabs > button { flex: 1 1 0; min-height: 44px; font-size: .9375rem; font-weight: 600; }
 /* A box to tick stays a box on a touch screen (buttons are 44px high there), a little larger. */
 .binder-holder .binder-tick { min-height: 0; flex: none; }
 @media (pointer: coarse) { .binder-holder .binder-tick { width: 1.75rem; height: 1.75rem; } }

@@ -6249,7 +6249,7 @@
     }
 
     /* ---- the server's ---- */
-    let assetOpen = ''; let assetsAdding = ''; let assetsQuery = ''; let remoteShown = ''; let remoteEditing = false; let listOpen = ''; let listsSig = '';
+    let assetOpen = ''; let assetsAdding = ''; let assetsQuery = ''; let remoteShown = ''; let remoteEditing = false; let listOpen = ''; let listCards = ''; let listsSig = '';
     /* How the Assets list is arranged: by the owner's groups or by type. A per-viewer convenience, kept in the
        browser once chosen; never chosen (''), groups as soon as one exists, else types (kit assetListModel). */
     let assetsBy = '';
@@ -6701,7 +6701,13 @@
     async function assetPanel(detail, chosen, { from = '', back, tether = {}, groups = [], gits = [], stale = () => false } = {}) {
         const inMenu = !from;
         const r = chosen.resource;
-        const parts = []; const foot = [];
+        let parts = []; let foot = [];
+        /* A BINDER IN ASSETS, TWO TABS (first-glance audit 19-12, the owner's choice): « Settings » first -- who has it,
+           the conversations that use it, Delete --, its cards on « Cards (7) ». Assets is for managing it; its cards
+           are used from the conversation. */
+        const tabbed = inMenu && chosen.kind === 'list' && Boolean(chosen.list?.id);
+        const onCards = tabbed && listCards === chosen.key;
+        if (tabbed) listOpen = onCards ? chosen.key : '';
         const t = chosen.target;
         const copyBox = (chosen.kind === 'mailbox' || chosen.kind === 'folder') && !t;
         /* WHAT IT IS. */
@@ -6855,10 +6861,9 @@
         if (chosen.kind === 'list') {
             if (inMenu) {
                 /* The list itself, Binder's screen, here: that list alone. */
-                const open = el('button', '', listOpen === chosen.key ? 'Close' : 'Open'); open.type = 'button'; open.dataset.act = 'open-list';
                 const holder = el('div', 'binder-holder as-binder');
-                open.addEventListener('click', () => { listOpen = listOpen === chosen.key ? '' : chosen.key; void paintAssets(); });
-                parts.push({ title: 'Cards', extra: [open], body: [holder] });
+                const cardsPart = { body: [holder], cls: 'as-cards-part' };
+                parts.push(cardsPart);
                 const id = chosen.list.id;
                 if (listOpen === chosen.key) {
                     /* Drawn again (the lists changed): on the card it showed, if it showed one; after a reload, the card of the address. */
@@ -6870,9 +6875,9 @@
                 }
             } else {
                 /* In a conversation, its cards are in its Lists tab. */
-                const open = el('button', '', 'Open'); open.type = 'button'; open.dataset.act = 'open-list';
+                const open = el('button', 'as-cards-btn', uiSaid('set-as-cards-see', 'See the cards ({n})', { n: chosen.list.count ?? 0 })); open.type = 'button'; open.dataset.act = 'open-list';
                 open.addEventListener('click', () => { goTab('lists'); });
-                parts.push({ title: 'Cards', extra: [open], body: [el('p', 'hint', `${chosen.list.count} card${chosen.list.count === 1 ? '' : 's'}`)] });
+                parts.push({ body: [open], cls: 'as-cards-part' });
             }
         }
         let gitHolder = null;
@@ -6963,6 +6968,14 @@
             const there = el('button', 'as-link', uiSaid('set-acc-in-assets', 'Open in Assets')); there.type = 'button'; there.dataset.act = 'in-assets';
             there.addEventListener('click', () => { void openAssetsPlace(chosen.key); });
             foot.push(there);
+        }
+        if (tabbed) {
+            const tabs = KIT.Segmented({ options: [{ value: 'settings', label: uiSaid('set-as-tab-settings', 'Settings') },
+                { value: 'cards', label: uiSaid('set-as-tab-cards', 'Cards ({n})', { n: chosen.list.count ?? 0 }) }],
+            value: onCards ? 'cards' : 'settings', label: chosen.name, cls: 'as-tabs',
+            onChange: (v) => { listCards = v === 'cards' ? chosen.key : ''; void paintAssets(); } });
+            const cardsPart = parts.find((x) => x && x.cls === 'as-cards-part');
+            if (onCards) { parts = [tabs, cardsPart]; foot = []; } else parts = [tabs, ...parts.filter((x) => x !== cardsPart)];
         }
         /* Its right said once: by its own row's picker when it has one (« Lire » pressed), else by the head's badge. */
         const card = { ...cardOf(chosen), holders: undefined, right: inMenu || model?.here ? undefined : chosen.right, chips: [inMenu && groups && !own ? { node: groupChip(chosen, groups) } : null, ...chipsOf(chosen)] };
@@ -8983,7 +8996,7 @@
         /* Assets, a place of its own now (it was a tab of Access); Lists, a kind of asset now. */
         /* A card of a binder of Assets (?open=assets&a=list:batches&card=3): that binder opened, on it. */
         const a = q.get('a') ?? ''; const card = q.get('card') ?? '';
-        if (open === 'assets' && a.startsWith('list:') && /^\d{1,9}$/.test(card)) { listOpen = a; assetsAt = { list: a.slice(5), card }; }
+        if (open === 'assets' && a.startsWith('list:') && /^\d{1,9}$/.test(card)) { listOpen = a; listCards = a; assetsAt = { list: a.slice(5), card }; }
         if (open === 'assets' || open === 'lists' || (open === 'access' && q.get('tab') === 'assets')) { await openAssetsPlace(q.get('a') ?? undefined, { push: false }); return; }
         const former = FORMER[open === 'access' ? (q.get('tab') ?? 'map') : open];
         if (former) { await openAccessPage(former[0], { mode: former[1], of: q.get('for') ?? '', push: false }); return; }
@@ -12437,7 +12450,8 @@
             const key = `list:${made.data.id}`;
             const attaching = inGive($('list-box'));
             await assetMade($('list-box'), { key, name: made.data.title ?? $('listnew-template').selectedOptions[0]?.textContent ?? '', give: (to, level) => grantList(made.data.id, to, level) });
-            if (!attaching) { listOpen = key; remember(); }
+            /* Made: opened on its Settings, as every binder in Assets. */
+            if (!attaching) remember();
         } else newAssetError($('list-box'), made.text);
         await paintAssets();
     });

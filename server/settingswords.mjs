@@ -236,7 +236,7 @@ export const SETTINGS_WORDS_FR = {
     'set-as-card': '1 carte', 'set-as-cards': '{n} cartes', 'set-as-linked': 'lié : {list}',
     'set-as-to-send': 'À envoyer', 'set-as-to-send-sub': 'tous les dépôts, relus et envoyés ensemble', 'set-as-waiting': '{n} vous attendent',
     'set-as-none-given': 'Rien ne lui est encore donné.', 'set-as-no-match': 'Rien à ce nom.',
-    'set-as-files': 'Fichiers', 'set-as-browse': 'Parcourir',
+    'set-as-files': 'Fichiers', 'set-as-browse': 'Parcourir', 'set-as-cards-see': 'Voir les fiches ({n})', 'set-as-tab-settings': 'Réglages', 'set-as-tab-cards': 'Fiches ({n})',
     'set-cx-mail': 'boîte mail', 'set-cx-calendar': 'agenda', 'set-cx-contacts': 'carnet d\'adresses', 'set-cx-files': 'dossier en ligne',
     /* External MCP servers (mcpx.mjs): the form, their tools, the rights in their own words. */
     'set-na-k-mcp': 'Serveur MCP', 'set-cx-mcp': 'serveur MCP',
