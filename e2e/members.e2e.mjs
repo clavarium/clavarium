@@ -114,9 +114,12 @@ test('an administrator gives a member one conversation; the member sees that one
         await kid.page.goBack();
         await until('Back, its list', async () => { const w = await where(); return w.view === 'list' && w.c === ''; });
         await kid.page.evaluate(() => { if (document.getElementById('app')?.dataset.list === 'folded' && innerWidth > 700) document.getElementById('fold').click(); });
-        await until('its Access entry, on this screen', async () => kid.page.locator('#nav-access').isVisible());
+        /* Owning nothing, no Access entry (first-glance audit 19-12, item 4: what it cannot use is not shown); the places
+           there, Settings among them. Its Access page, reached anyway, stays kept to what it may read. */
+        await until('its places, on this screen', async () => kid.page.locator('#nav-settings').isVisible());
+        assert.equal(await kid.page.locator('#nav-access').isVisible(), false, 'no Access entry while it owns nothing');
         if (SHOTS) { await kid.page.waitForTimeout(600); } if (SHOTS) await kid.page.screenshot({ path: join(SHOTS, `access-entry-member-${viewport.width}-${scheme}.png`) });
-        await kid.page.locator('#nav-access').click();
+        await kid.page.evaluate(() => document.getElementById('nav-access').click());
         await until('its Access', async () => (await kid.page.locator('#access-board .ab-row[data-id="conversation:family"]').count()) === 1);
         assert.doesNotMatch(await kid.page.locator('#access-board').innerText(), /\bWork\b|No conversation yet/);
         assert.equal(await kid.page.locator('#access-board [data-add]:visible, #map-boxes:visible').count(), 0, 'nothing to make there');

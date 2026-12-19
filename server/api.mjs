@@ -851,7 +851,13 @@ export async function handleApi(request, response, conversations, headers, resou
             if (pathname === '/api/talk/words' && talk) return send(200, talk.words(query.get('lang') ?? 'en', team?.langOf?.(identity) ?? null)), true;
             /* Its own page's language (#515): what this account chose, and the server's. */
             /* Who looks (16-12): its own address, for its chat to name the others and never itself. */
-            if (pathname === '/api/me') return send(200, { email: identity || null }), true;
+            /* A member's page (19-12, first-glance audit item 4): what it may use, to show nothing else -- whether it
+               may make conversations (room given), and whether it owns something whose access it manages. */
+            if (pathname === '/api/me') {
+                const m = request.member;
+                const owns = () => { try { return (accessOwnership?.types() ?? []).some((type) => accessOwnership.ownedBy(m.email, type).length > 0); } catch { return false; } };
+                return send(200, { email: identity || null, ...(m ? { makes: (m.quota?.()?.mb ?? 0) > 0, owns: owns() } : {}) }), true;
+            }
             if (pathname === '/api/me/lang') return send(200, { lang: team?.langOf?.(identity) ?? null, server: talk?.settings().lang ?? 'device', accounts: Boolean(team) }), true;
             if (pathname === '/api/talk/settings' && talk) return send(200, talk.settings()), true;
             if (pathname === '/api/talk/thread' && talk) return send(200, talk.thread()), true;

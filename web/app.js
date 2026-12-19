@@ -19,6 +19,19 @@
     /* A MEMBER ON THE ADMINISTRATORS' PAGE (#431): the same page; the server filters what it answers
        (access.mjs) and the administrators' parts are hidden, never a second set of screens. */
     const MEMBER_PAGE = document.documentElement.dataset.role === 'member';
+    /* WHAT A MEMBER MAY USE (19-12, first-glance audit item 4): « + » once a room is given it (data-makes), Access once
+       it owns something (data-owns); nothing else is shown (style.css). Asked again when its own conversations change. */
+    let memberMine = -1;
+    async function memberUses(mine) {
+        if (mine === memberMine) return;
+        memberMine = mine;
+        try {
+            const r = await fetch(`${API}/me`); if (!r.ok) return;
+            const me = await r.json();
+            document.documentElement.toggleAttribute('data-makes', me.makes === true);
+            document.documentElement.toggleAttribute('data-owns', me.owns === true || mine > 0);
+        } catch { memberMine = -1; }
+    }
     /* THE KIT (kit.js): the pieces every screen shares -- the state's point, the conversation's card... */
     const KIT = window.clavariumKit;
     /* ONE OF A FEW (the kit's Segmented, Parley's): a group of the page taken over once -- its buttons, its ids, its own
@@ -2314,6 +2327,7 @@
             if (MEMBER_PAGE) document.documentElement.toggleAttribute('data-mine', conversations.find((x) => x.name === current)?.mine === true);
             /* Its settings for one it may write in too (#431 step 4); its machine, its owner's alone. */
             if (MEMBER_PAGE) document.documentElement.toggleAttribute('data-manage', conversations.find((x) => x.name === current)?.manage === true);
+            if (MEMBER_PAGE) void memberUses(conversations.filter((x) => x.mine === true).length);
             /* Its tabs follow: no empty « Resources » for one whose machine is its owner's. */
             /* Its machine, and who has access to it (the owner's word, step 4): its owner's alone. */
             if (MEMBER_PAGE) { const own = conversations.find((x) => x.name === current)?.mine === true; for (const id of ['chapter-machine', 'chapter-access']) { const m = document.getElementById(id); if (m && m.hidden !== !own) m.hidden = !own; } }
@@ -8344,7 +8358,8 @@
                 { title: uiSaid('desk-add-rooms', 'Rooms'), items: roomsNow().map((r) => ({ id: `r:${r.id}`, name: r.name, sign: deskMini(`r:${r.id}`) })) },
                 { title: uiSaid('desk-add-assets', 'Assets'), items: [...deskAssets].map(([id, a]) => ({ id, name: a.name, what: uiSaid(`set-acc-kind-${a.kind}`, ASSET_WORD[a.kind] ?? a.kind), sign: deskMini(id) })) },
             ],
-            create: [{ label: uiSaid('desk-new-conv', 'New conversation'), run: () => { void openNew(); } }, { label: uiSaid('desk-new-room', 'New room'), run: () => { void openSalonNew(); } }],
+            /* A member: a new conversation once a room is given it, never a new room (19-12, the server refuses both otherwise). */
+            get create() { return [...(!MEMBER_PAGE || document.documentElement.hasAttribute('data-makes') ? [{ label: uiSaid('desk-new-conv', 'New conversation'), run: () => { void openNew(); } }] : []), ...(MEMBER_PAGE ? [] : [{ label: uiSaid('desk-new-room', 'New room'), run: () => { void openSalonNew(); } }])]; },
             word: (key, en, vars) => uiSaid(key, en, vars),
         });
         return desk;

@@ -3663,6 +3663,9 @@ html[data-role="member"] :is(#group-box, #order-row, #hide-box, #guide-box) { di
 html[data-role="member"]:not([data-mine]) :is(#chapter-machine, #chapter-access, #ai-box, #panel-actions, #m-confirm, #m-live, #m-danger, #network-row, #rights-box, #own-tools-row) { display: none !important; }
 html[data-role="member"] #panel details.chapter:not(#chapter-general):not(#chapter-machine):not(#chapter-health):not(#chapter-access) { display: none !important; }
 html[data-role="member"] #assets-view { display: none !important; }
+/* What a member cannot use, not shown (19-12, first-glance audit item 4; the server refuses it anyway): « + » without a
+   room given it, Access while it owns nothing, the pin that keeps the list open. Its language and theme stay. */
+html[data-role="member"]:not([data-makes]) :is(#new, #deck-empty-new), html[data-role="member"]:not([data-owns]) #nav-access, html[data-role="member"] #list-pin { display: none !important; }
 html[data-role="member"] #assets .as-group-add, html[data-role="member"] #assets-detail .kit-groupchip { display: none !important; }
 /* GROUPS OF PEOPLE (#431 step 3). */
 .groups-box{display:grid;gap:10px;margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}
