@@ -127,6 +127,10 @@ export class Conversations {
        sleep, a resize, a force stop. A second one is refused while it runs; Force stop ends it and
        takes its place. */
     #acts = new Map();
+    /* Put back as its record says once already (putBack), until it is opened again: never a loop. */
+    #putBack = new Set();
+    /* Woken by this server outside its record (main.mjs: a sleeper's memory reclaimed): never put back meanwhile. */
+    outside = () => false;
     /* When an action on each machine last began or ended (#512: the watchdog never takes it for its own). */
     #actedAt = new Map();
     /* Set by the server: an action's outcome, in words -- written in the journal (events.mjs), and
@@ -624,6 +628,7 @@ export class Conversations {
         if (c.asleep) this.#store.patch(name, { asleep: false });
         if (c.stopped) this.#store.patch(name, { stopped: undefined });
         if (c.asleep || c.stopped) { try { this.woken(name, by, c.asleep ? 'asleep' : 'stopped'); } catch { /* said, nothing more */ } }
+        this.#putBack.delete(name);
         this.#watching.set(name, (this.#watching.get(name) ?? 0) + 1);
         /* Another screen is applying the size kept for its wake: this one opens once it is over. */
         await this.#resizing.get(name)?.catch(() => {});
@@ -2352,6 +2357,39 @@ export class Conversations {
     /* (One woken the time a copy reads it -- #borrowed -- is not asleep then: its memory is never "reclaimed" under it.) */
     asleep() { return this.#store.all().filter((c) => c.phase === 'ready' && c.asleep === true && !this.#borrowed.has(c.name)).map((c) => c.name); }
 
+    /* PUT BACK AS ITS RECORD SAYS (18-12, "a machine starts by itself"). The VM manager starts again, at its own
+       start, every machine that ran when it stopped -- Multipass: "clv-x needs starting. Starting now..." after a
+       reboot of the host, or its daemon restarted. A conversation recorded asleep or stopped (by its owner, or by this
+       server short of room) whose machine is found running so is put back: asleep, to sleep; stopped, stopped. Once,
+       until it is opened again (never a loop), through the one lock of its machine. Never one recorded awake, never
+       one this server is acting on (an action, an opening, a copy reading it, a size applied, its memory reclaimed:
+       `outside`), never a shared machine (its others decide). Resolves with 'sleep', 'stop', or null. */
+    async putBack(name) {
+        const due = () => {
+            const c = this.#store.get(name);
+            if (!c || c.phase !== 'ready' || c.sharedMachine || (c.asleep !== true && c.stopped !== true)) return null;
+            if (this.#putBack.has(name) || this.#acts.has(name) || this.#borrowed.has(name) || this.#watching.has(name) || this.#resizing.has(name) || this.outside(name)) return null;
+            return c;
+        };
+        if (!due()) return null;
+        if ((await this.#vms.state(name).catch(() => undefined)) !== 'Running') return null;
+        /* Seen running in a shared answer: asked again, alone, before anything is done. */
+        if ((await this.#vms.state(name, { fresh: true }).catch(() => undefined)) !== 'Running') return null;
+        const c = due();
+        if (!c) return null;
+        this.#putBack.add(name);
+        const kind = c.asleep === true ? 'sleep' : 'stop';
+        const report = await this.#perform(name, this.#take(name, kind));
+        try { this.putBackSaid?.(name, kind, report); } catch { /* said, nothing more */ }
+        return report.ok ? kind : null;
+    }
+    /* Every conversation looked at, one at a time (main.mjs: at the start of the server, then now and then). */
+    async putBackAll() {
+        const done = [];
+        for (const c of this.#store.all()) { const kind = await this.putBack(c.name).catch(() => null); if (kind) done.push({ name: c.name, kind }); }
+        return done;
+    }
+
     /* Whether the machine of a conversation runs right now. */
     async running(name) { return (await this.#vms.state(name)) === 'Running'; }
 
@@ -2555,6 +2593,7 @@ export class Conversations {
                            first. From sleep, it is as it was. */
                         if (before !== 'Suspended') { this.#fresh.add(name); this.#mountAgain.add(name); }
                         this.#store.patch(name, { asleep: false, stopped: undefined });
+                        this.#putBack.delete(name);
                     }
                 }
             } else if (kind === 'sleep') {
