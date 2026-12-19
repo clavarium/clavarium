@@ -13,7 +13,8 @@
       "Amis et voisins ont leur groupe à part, sous l'arbre.",
       "Sur votre propre fiche, « C'est moi » : l'arbre s'ouvre sur vous, marqué « Moi ». Visible par vous seul.",
       "Un classeur dans Ressources s'ouvre sur ses réglages — qui y a accès, quelles conversations s'en servent — ; ses fiches sont dans l'onglet « Fiches ».",
-      "Un terminal réveillé après un double-tap juste avant la mise en veille reprend la frappe aussitôt."
+      "Un terminal réveillé après un double-tap juste avant la mise en veille reprend la frappe aussitôt.",
+      "Le même terminal sur deux écrans : celui où vous tapez garde sa taille, rien ne sort de sa vue."
     ],
     "en": [
       "In an open file, “File info”: size, type and dates; its SHA-256, SHA-1 and MD5 checksums on request, copied in a tap.",
@@ -27,7 +28,8 @@
       "Friends and neighbours get their own group, below the tree.",
       "On your own card, “This is me”: the tree opens on you, marked “Me”. Only you see it.",
       "A binder in Assets opens on its settings — who has access, which conversations use it; its cards are on its “Cards” tab.",
-      "A terminal woken after a double-tap just before sleep takes your typing again at once."
+      "A terminal woken after a double-tap just before sleep takes your typing again at once.",
+      "One terminal on two screens: the one you type on keeps its size, nothing slips out of sight."
     ]
   },
   {

@@ -198,6 +198,29 @@ test('the size is the one of the screen that typed last, with a full redraw; a s
     phone.close(); tablet.close();
 });
 
+test('a screen saying again the size it has takes nothing from the one that typed; a size that changes does (19-12)', async (t) => {
+    const b = await bench(t);
+    const { phone, tablet, term } = await two(b);
+    t.after(() => { phone.close(); tablet.close(); });
+    tablet.send(Buffer.from('x'));
+    await b.until(() => term.sizes.length === 4);
+    /* The phone's page tells its size again (told ready, then a moment later): the tablet keeps the terminal. */
+    phone.send(JSON.stringify({ type: 'resize', cols: 40, rows: 20 }));
+    phone.send(Buffer.from('\x1b[?6c'));
+    tablet.send(Buffer.from('\x1b[?1;2c'));
+    await b.until(() => term.written.includes('\x1b[?1;2c'));
+    await new Promise((r) => setTimeout(r, 50));
+    assert.deepEqual(term.sizes.slice(4), [], 'no resize to the phone\'s size');
+    assert.ok(!term.written.includes('\x1b[?6c'), 'the tablet is still the active one: the phone\'s answer is not taken');
+    /* Its window really changed (turned on its side): that one takes it. */
+    phone.send(JSON.stringify({ type: 'resize', cols: 60, rows: 15 }));
+    await b.until(() => term.sizes.length === 5);
+    assert.deepEqual(term.sizes[4], [60, 15]);
+    /* The active screen saying its own size again: obeyed, as ever. */
+    phone.send(JSON.stringify({ type: 'resize', cols: 60, rows: 15 }));
+    await b.until(() => term.sizes.length === 6);
+});
+
 test('one screen leaving takes only itself away; onLeft is said when the last one leaves', async (t) => {
     const left = [];
     const rejoined = [];
