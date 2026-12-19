@@ -1,6 +1,6 @@
 # The family member
 
-Not technical, French only; two conversations, the voice box, often on a paired device (/c/). Based on the
+Not technical, French only; two conversations, the voice box, often on a phone, with a member's account. Based on the
 owner's relatives (an elderly parent uses it every day while his son runs it).
 
 - Sets nothing: "Simple/Advanced" scares them; "Sleep" means nothing to them.
