@@ -1,6 +1,7 @@
-/* A MESSAGE FOLDS ONLY ONCE THE READER HAS SCROLLED PAST IT (02-12): it folded 15 s after a newer one
-   came, while the owner was still reading it. Now: whole while on screen, however long; folded once the
-   reader's own scroll takes it off the screen, and what they read does not move. */
+/* A MESSAGE STAYS WHOLE WHILE IT IS READ (02-12, then Parley 0.17.121 on 16-12): it folded 15 s after a newer one
+   came, while the owner was still reading it; then once the reader's own scroll took it off the screen. Now:
+   what is new (the agent's latest turn) stays whole, on screen or scrolled past -- a long message folds only
+   when the person comes back to the chat, never under their eyes -- and what they read does not move. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { appendFileSync, writeFileSync } from 'node:fs';
@@ -12,7 +13,7 @@ const id = (x) => `${x}-0000-4000-8000-000000000000`.slice(0, 36);
 const line = (x, s, rest) => `${JSON.stringify({ id: id(x), at: at(s), ...rest })}\n`;
 const para = (n, w) => Array.from({ length: n }, (_, i) => `${w} ${i + 1}: a line long enough to take some room on a tablet, so that the message is tall.`).join('\n\n');
 
-test('a message stays whole while on screen, and folds once the reader scrolls past it, the reading kept in place', { skip: SKIP }, async (t) => {
+test('a message stays whole while it is read, on screen or scrolled past, the reading kept in place', { skip: SKIP }, async (t) => {
     const b = await bench(t); const me = await b.person();
     await me.create('fold'); await me.api('/api/conversations/fold/talk', { on: true });
     const file = join(b.dir, 'data', 'work', 'fold', '.parley', 'from-agent.jsonl');
@@ -36,7 +37,7 @@ test('a message stays whole while on screen, and folds once the reader scrolls p
     const third = page.locator(`#simple-thread .parley-said[data-id="${id('f3')}"]`);
     await third.waitFor({ timeout: 30_000 }); await page.waitForTimeout(800);
     assert.equal(await whole(), true, 'moved off by the thread, not by the reader: whole');
-    /* The reader goes up to it, then scrolls down past it with the wheel: folded, and the third does not jump. */
+    /* The reader goes up to it, then scrolls down past it with the wheel: still whole, and the third does not jump. */
     await first.scrollIntoViewIfNeeded(); await page.waitForTimeout(400);
     const box = await thread.boundingBox();
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
@@ -46,14 +47,14 @@ test('a message stays whole while on screen, and folds once the reader scrolls p
     await page.mouse.wheel(0, firstBox.y + firstBox.height - box.y + 40); await page.waitForTimeout(800);
     const moved = await thread.evaluate((e, was) => e.scrollTop - was, scrollWas);
     const after = (await third.boundingBox()).y;
-    assert.equal(await whole(), false, 'scrolled past by the reader: folded');
-    /* Where the third is: only where the reader's scroll took it -- the fold above it did not move it. */
+    assert.equal(await whole(), true, 'scrolled past by the reader: still whole, never folded under their eyes');
+    /* Where the third is: only where the reader's scroll took it -- nothing above it moved it. */
     const wheelBy = firstBox.y + firstBox.height - box.y + 40;
     assert.ok(Math.abs(before - wheelBy - after) < 30, `the third moved by the reader's scroll only (${before} - ${wheelBy} -> ${after}; scrollTop ${moved})`);
     const y1 = (await third.boundingBox()).y; await page.waitForTimeout(600); const y2 = (await third.boundingBox()).y;
     assert.ok(Math.abs(y1 - y2) < 2, `what is read stays where it is (${y1} then ${y2})`);
     const top = await page.evaluate(() => { const t = document.querySelector('#simple-thread .parley-thread'); const r = t.getBoundingClientRect(); const el = document.elementFromPoint(r.left + r.width / 2, r.top + 20); return el?.closest('.parley-said')?.dataset.id ?? ''; });
-    assert.notEqual(top, id('f1'), 'the folded one is not pulled back on screen');
+    assert.notEqual(top, id('f1'), 'the one scrolled past is not pulled back on screen');
     /* Writing in the chat on a touch screen: the sizes seen are told once, and taken (02-12, the tablet's keyboard). */
     const told = page.waitForResponse((r) => r.url().endsWith('/api/seen-size'), { timeout: 10_000 });
     await page.locator('#simple-thread textarea:visible').last().tap();

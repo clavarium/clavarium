@@ -16,6 +16,7 @@ of the work, never in the code.
 | History | [legacy/](legacy/) | the first version's panel, P1 to P10 | (kept for what it caught) |
 
 Rules for all:
+- No screenshots, no verdict (18-12, the owner): a persona that judges what is seen is given the screenshots (every screen, light and dark) or the film, always; without them it refuses and asks for them (its "What I need" line). A review sent without them is a mistake of the one who sent it.
 - A persona is a reader, not an authority: when one says "too long", it is cut; when one says "I do not get
   it", it is rewritten. Its owner decides between them.
 - One line per persona, in French in our notes; the product itself is in English by default.

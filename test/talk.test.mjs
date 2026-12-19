@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Store } from '../server/store.mjs';
-import { Talk, SYSTEM_MAX, EVENT_LEVELS, TYPING_QUIET_MS, RETRY_MS, REREAD_AFTER_MS, SETTLED_MS, READY_MAX_MS, typeCommand, TYPED_AT, RENUDGE_MS, enterCommand, ENTER_AFTER_MS, TYPED_KNOWN_MS, HEALTH_KNOWN_MS } from '../server/talk.mjs';
+import { Talk, plainLine, SYSTEM_MAX, EVENT_LEVELS, TYPING_QUIET_MS, RETRY_MS, REREAD_AFTER_MS, SETTLED_MS, READY_MAX_MS, typeCommand, TYPED_AT, RENUDGE_MS, enterCommand, ENTER_AFTER_MS, TYPED_KNOWN_MS, HEALTH_KNOWN_MS } from '../server/talk.mjs';
 import { Readable } from 'node:stream';
 import { WAKE, REREAD, URGENT } from 'clavarium-parley/host';
 import { packageFile } from '../server/parley.mjs';
@@ -598,7 +598,7 @@ test('the thread\'s own lines: a level per kind of event, the owner\'s choice ov
     const sent = b.talk.event('helper', { kind: 'sent', text: 'Sent to preprod: 2 commits, checks passed.', topic: 'Sent', brief: 'preprod', actions: ['review:app', 'bad action!', 'x'.repeat(30)] });
     assert.deepEqual({ ...sent, id: 'id', at: 'at' }, { id: 'id', at: 'at', event: 'sent', text: 'Sent to preprod: 2 commits, checks passed.', level: 'news', topic: 'Sent', brief: 'preprod', actions: ['review:app'] });
     const levels = Object.fromEntries(Object.keys(EVENT_LEVELS).map((kind) => [kind, b.talk.event('helper', { kind, text: kind }).level]));
-    assert.deepEqual(levels, { sent: 'news', checking: 'trace', 'room-hops': 'news', refused: 'needs-you', 'sent-by-hand': 'news', origin: 'trace', wakeup: 'trace', 'machine-problem': 'needs-you', 'machine-ok': 'news', restarted: 'news', 'tools-updated': 'news', 'docket-done': 'trace', 'docket-failed': 'needs-you', 'docket-unhandled': 'needs-you', 'docket-reminder': 'trace', 'signin-help': 'news', 'tether-demande': 'needs-you', 'tether-done': 'trace', 'tether-notice': 'news' });
+    assert.deepEqual(levels, { sent: 'news', checking: 'trace', 'room-hops': 'news', refused: 'needs-you', 'sent-by-hand': 'news', origin: 'trace', wakeup: 'trace', 'machine-problem': 'needs-you', 'machine-ok': 'news', restarted: 'news', 'tools-updated': 'news', 'docket-done': 'trace', 'docket-failed': 'needs-you', 'docket-unhandled': 'needs-you', 'docket-reminder': 'trace', 'signin-help': 'news', 'tether-demande': 'needs-you', 'tether-done': 'trace', 'tether-notice': 'news', 'proposal-refused': 'news' });
     assert.throws(() => b.talk.event('helper', { kind: 'gossip', text: 'x' }), /No such kind/);
     assert.equal(b.talk.event('helper', { kind: 'sent', text: '  ' }), null, 'nothing to say: no line');
     /* Bounds: topic, brief, text; a tone only of the two. */
@@ -840,4 +840,10 @@ test('after a restart with nothing written since, its docket is told once the to
     await new Promise((r) => setTimeout(r, 200));
     assert.equal(posted.length, 1, 'once');
     assert.deepEqual(b.typed, [], 'nothing typed: its docket tells it when it is free');
+});
+
+test('the last message in the list of conversations reads plain: a link as its words, no marks', () => {
+    assert.equal(plainLine('Here they are:\n\n[Priorities](list:abc123)'), 'Here they are: Priorities');
+    assert.equal(plainLine('**Done**: see `notes.md` and [the card](list:l1/4).'), 'Done: see notes.md and the card.');
+    assert.equal(plainLine('x'.repeat(120)).length, 90);
 });

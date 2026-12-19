@@ -14,7 +14,7 @@
 <link rel="stylesheet" href="/vendor/diff2html.css">
 <div id="app" data-place="conversations">
   <aside id="list" hidden>
-    <div class="top"><b id="list-title" title="Conversations">Clavarium</b><!-- WHAT IT IS DOING (jobs.mjs, 14-11): shown only while something runs, or failed unseen. --><button type="button" id="jobs-open" class="jobs-badge" hidden aria-expanded="false" aria-controls="jobs"></button><span class="top-acts"><button type="button" id="list-pin" class="icon-btn" aria-pressed="false" aria-label="Keep the list open" title="Keep the list open: it no longer folds when a conversation is opened"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg></button><button type="button" id="install-top" class="icon-btn" hidden aria-label="Install as an app" title="Install as an app: its own icon, full screen, no browser bar"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg></button><button type="button" id="search-open" class="icon-btn" aria-label="Search conversations" title="Search (/ or Ctrl+K)" aria-expanded="false" aria-controls="search"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></button><button type="button" id="new" class="icon-btn new-btn" aria-label="New conversation" title="New conversation"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14"/><path d="M5 12h14"/></svg></button></span></div>
+    <div class="top"><b id="list-title" title="Conversations">Clavarium</b><!-- WHAT IT IS DOING (jobs.mjs, 14-11): shown only while something runs, or failed unseen. --><button type="button" id="jobs-open" class="jobs-badge" hidden aria-expanded="false" aria-controls="jobs"></button><span class="top-acts"><button type="button" id="list-pin" class="icon-btn" aria-pressed="false" aria-label="Keep the list open" title="Keep the list open: it no longer folds when a conversation is opened"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg></button><button type="button" id="install-top" class="icon-btn" hidden aria-label="Install as an app" title="Install as an app: its own icon, full screen, no browser bar"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg></button><button type="button" id="search-open" class="icon-btn" aria-label="Search conversations" data-said-aria="set-search-conv" title="Search (/ or Ctrl+K)" data-said-title="set-search-tip" aria-expanded="false" aria-controls="search"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></button><button type="button" id="new" class="icon-btn new-btn" aria-label="New conversation" title="New conversation"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14"/><path d="M5 12h14"/></svg></button></span></div>
     <!-- SEARCH, discreet: opened by the magnifier, "/" or Ctrl+K; filters as it is typed. -->
     <div id="search" role="search" hidden><input id="search-field" type="search" placeholder="Search" aria-label="Search conversations: name, folder, identifier, tool" autocomplete="off" spellcheck="false" maxlength="60" aria-controls="items"></div>
     <!-- Needs you and Recent: copies of rows of the list below, by when they were last used (app.js, paint). -->
@@ -33,7 +33,7 @@
        (Access), and its settings. Bottom left on a wide screen; a bar along
        the bottom on a phone. -->
   <!-- THE LIST'S WIDTH: dragged on its edge (or arrows), kept on this device; a double click gives it back. -->
-  <div id="list-resize" role="separator" aria-orientation="vertical" aria-label="Width of the list" title="Drag to widen or narrow the list; double click for its usual width" tabindex="0" hidden></div>
+  <div id="list-resize" role="separator" aria-orientation="vertical" aria-label="Width of the list" data-said-aria="set-resize-aria" title="Drag to widen or narrow the list; double click for its usual width" data-said-title="set-resize-tip" tabindex="0" hidden></div>
   <nav id="nav" aria-label="Places" hidden>
     <button type="button" id="nav-conversations" data-place="conversations" aria-current="page"><svg class="nav-ic" viewBox="0 0 24 24" aria-hidden="true" data-icon="message-square"><path d="M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414 .586l-2.202 2.202A.71 .71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z"/></svg><span>Conversations</span></button>
     <button type="button" id="nav-home" data-place="deck"><svg class="nav-ic" viewBox="0 0 24 24" aria-hidden="true" data-icon="house"><path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg><span data-said="set-nav-home">Home</span></button>
@@ -44,17 +44,17 @@
   <section id="room">
     <header>
       <button type="button" id="back" aria-label="Conversations" title="Conversations" hidden>&lsaquo;</button>
-      <button type="button" id="fold" aria-label="Hide the list of conversations" aria-pressed="false" title="Hide or show the list of conversations">&laquo;</button>
+      <button type="button" id="fold" aria-label="Hide the list of conversations" data-said-aria="set-fold-aria" aria-pressed="false" title="Hide or show the list of conversations" data-said-title="kit-fold">&laquo;</button>
       <span id="state" data-state="connecting" role="status">connecting</span>
       <b id="name"></b>
       <button type="button" id="jobs-room" class="jobs-badge jobs-room" hidden aria-expanded="false" aria-controls="jobs"></button>
       <!-- THE BAR: its chat, its terminal, what it was given, its binders (once it has one), its settings (G). -->
-      <div id="views" class="parley-seg parley-seg-quiet kit-seg bar-views" role="group" aria-label="What to see">
+      <div id="views" class="parley-seg parley-seg-quiet kit-seg bar-views" role="group" aria-label="What to see" data-said-aria="set-what-see">
         <button type="button" id="view-chat" data-view="chat" aria-pressed="false" title="Its chat"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414 .586l-2.202 2.202A.71 .71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z"/></svg><span>Chat</span></button>
         <button type="button" id="view-terminal" data-view="terminal" aria-pressed="false" title="Its terminal"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 11 2-2-2-2"/><path d="M11 13h4"/><rect width="18" height="18" x="3" y="3" rx="2" ry="2"/></svg><span>Terminal</span></button>
-        <button type="button" id="view-assets" data-view="assets" aria-pressed="false" title="What it was given"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z"/><path d="M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12"/><path d="M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17"/></svg><span data-said="set-tab-assets">Assets</span><b id="assets-count" class="count"></b></button>
+        <button type="button" id="view-assets" data-view="assets" aria-pressed="false" title="What it was given" data-said-title="set-assets-tip"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z"/><path d="M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12"/><path d="M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17"/></svg><span data-said="set-tab-assets">Assets</span><b id="assets-count" class="count"></b></button>
         <button type="button" id="view-lists" data-view="lists" aria-pressed="false" title="Its binders" hidden><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="m3 17 2 2 4-4"/><path d="m3 7 2 2 4-4"/><path d="M13 6h8"/><path d="M13 12h8"/><path d="M13 18h8"/></svg><span id="view-lists-word">Binders</span><b id="lists-count" class="count" title="Waiting for your approval"></b></button>
-        <button type="button" id="folders" data-view="settings" aria-pressed="false" aria-label="Settings" title="Settings of this conversation" hidden><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915"/><circle cx="12" cy="12" r="3"/></svg><span class="sr" data-said="set-nav-settings">Settings</span></button>
+        <button type="button" id="folders" data-view="settings" aria-pressed="false" aria-label="Settings" data-said-aria="set-tab-settings-aria" title="Settings of this conversation" data-said-title="set-conv-settings-tip" hidden><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915"/><circle cx="12" cy="12" r="3"/></svg><span class="sr" data-said="set-nav-settings">Settings</span></button>
       </div>
     </header>
     <div id="health-strip" role="status" hidden>
@@ -123,7 +123,7 @@
         <section class="at-hand" id="panel-hand" aria-label="At hand">
           <div class="hand-tiles" id="panel-tiles" hidden></div>
           <div class="hand-switches">
-            <div class="set-row set-switch"><div class="set-what"><b data-said="set-chat">Chat</b><small id="talk-about" class="tip" hidden>A chat screen instead of its terminal. What the tool posts there is read by this server</small></div><div class="set-control"><button type="button" id="talk-on" data-switch aria-label="Talk through the app"></button><button type="button" id="talk-invite" hidden>Ask the tool to use it</button></div></div>
+            <div class="set-row set-switch"><div class="set-what"><b data-said="set-chat">Chat</b><small id="talk-about" class="tip" hidden>A chat screen instead of its terminal. What the tool posts there is read by this server</small></div><div class="set-control"><button type="button" id="talk-on" data-switch aria-label="Talk through the app"></button><button type="button" id="talk-invite" hidden data-said="set-x-ask-tool">Ask the tool to use it</button></div></div>
             <p class="hint" id="talk-declare" hidden></p>
             <!-- FULL RIGHTS IN ITS OWN MACHINE: the default, said plainly where it is changed. -->
             <div id="rights-box" hidden>
@@ -175,10 +175,10 @@
               <p class="hint" id="ai-said" role="status" hidden></p>
             </div>
             <div id="title-box" hidden>
-            <form id="title-form" class="set-row" autocomplete="off"><div class="set-what"><label for="title-name">Name</label></div><div class="set-control"><input id="title-name" maxlength="60" spellcheck="false"><button type="submit">Save</button></div></form>
+            <form id="title-form" class="set-row" autocomplete="off"><div class="set-what"><label for="title-name" data-said="set-name">Name</label></div><div class="set-control"><input id="title-name" maxlength="60" spellcheck="false"><button type="submit" data-said="set-auto-save">Save</button></div></form>
             </div>
             <div id="group-box" hidden>
-            <form id="group-form" class="set-row" autocomplete="off"><div class="set-what"><label for="group-name">Group</label><small>A folder of the list. Empty: none</small></div><div class="set-control"><input id="group-name" maxlength="40" list="group-names" placeholder="None" spellcheck="false"><button type="submit">Save</button></div></form>
+            <form id="group-form" class="set-row" autocomplete="off"><div class="set-what"><label for="group-name">Group</label><small>A folder of the list. Empty: none</small></div><div class="set-control"><input id="group-name" maxlength="40" list="group-names" placeholder="None" spellcheck="false"><button type="submit" data-said="set-auto-save">Save</button></div></form>
             <form id="group-rename-form" class="set-row" autocomplete="off" hidden><div class="set-what"><label for="group-rename">Rename its group</label></div><div class="set-control"><input id="group-rename" maxlength="40" spellcheck="false"><button type="submit">Rename for all</button></div></form>
             <div class="set-row" id="order-row"><div class="set-what"><span>Its place</span><small id="order-hint" class="tip" hidden>Also: drag it in the list, or Alt and an arrow</small></div><div class="set-control"><button type="button" id="move-up">Move up</button><button type="button" id="move-down">Move down</button><button type="button" id="group-up" hidden>Group up</button><button type="button" id="group-down" hidden>Group down</button></div></div>
             </div>
@@ -205,31 +205,43 @@
         </section>
         <section class="settings-group" id="panel-group-resources" data-group="resources" role="tabpanel" aria-label="Resources">
         <details class="chapter" id="chapter-machine" data-chapter="machine">
-          <summary><span class="chapter-title" data-said="set-ch-machine">Machine</span><span class="chapter-about">Health, size, restart.</span></summary>
+          <summary><span class="chapter-title" data-said="set-ch-machine">Machine</span><span class="chapter-about">Health, size, history, restart.</span></summary>
           <div class="chapter-body">
             <!-- WHERE IT RUNS (#221, 14-11): its own machine, or a shared one and who else lives there -- its stop or
                  restart stops them too; Copy... and Move... open the wizard (#cm, below). -->
             <div class="set-row" id="where-row" hidden><div class="set-what"><b data-said="set-where">Where it runs</b><small id="where-now"></small></div><div class="set-control"><button type="button" id="where-copy" data-said="set-where-copy">Copy…</button><button type="button" id="where-move" data-said="set-where-move">Move…</button></div></div>
             <!-- ITS CURVES: memory, CPU and disk over time (server/history.mjs). -->
             <div class="curves" id="machine-curves" data-of="" hidden>
-              <div class="curves-head"><b>Over time</b><div class="parley-seg kit-seg curves-span" role="group" aria-label="Over"><button type="button" data-span="1h" aria-pressed="true">1 h</button><button type="button" data-span="24h" aria-pressed="false">24 h</button><button type="button" data-span="7d" aria-pressed="false">7 days</button></div></div>
+              <div class="curves-head"><b data-said="set-x-over-time">Over time</b><div class="parley-seg kit-seg curves-span" role="group" aria-label="Over" data-said-aria="set-x-over-aria"><button type="button" data-span="1h" aria-pressed="true">1 h</button><button type="button" data-span="24h" aria-pressed="false">24 h</button><button type="button" data-span="7d" aria-pressed="false" data-said="set-7-days">7 days</button></div></div>
               <div class="curves-row"></div>
             </div>
             <p id="machine-restarted" class="hint" role="status" hidden></p>
             <div id="resume-box" hidden>
             <div class="set-row"><div class="set-what"><b>When its tool starts</b><small id="resume-hint">After a wake or restart</small></div><div class="set-control"><div class="parley-seg kit-seg" id="resume-on" role="group" aria-label="When its tool starts"><button type="button" data-on="true">Resume its last session</button><button type="button" data-on="false">Start fresh</button></div></div></div>
+            <!-- A FRESH START (server/freshstart.mjs): suggested to its AI once a week, or done now by its owner. -->
+            <div class="set-row set-switch" id="fresh-weekly-row" hidden><div class="set-what"><b data-said="set-fresh-weekly">Weekly fresh start</b><small id="fresh-weekly-hint" data-said="set-fresh-weekly-what">Suggested to its AI, never forced</small></div><div class="set-control"><button type="button" id="fresh-weekly" data-switch aria-label="Weekly fresh start" aria-describedby="fresh-weekly-hint"></button></div></div>
+            <div class="set-row" id="fresh-now-row" hidden><div class="set-what"><b data-said="set-fresh-new">New session</b><small id="fresh-now-hint" data-said="set-fresh-new-what">Chat and files stay</small></div><div class="set-control"><button type="button" id="fresh-now" aria-describedby="fresh-now-hint" data-said="set-fresh-now">Start fresh now</button></div></div>
+            <div id="fresh-confirm" class="m-confirm" hidden></div>
+            <p id="fresh-said" class="hint" role="status" hidden></p>
             </div>
             <!-- A STOP THAT HANGS: forced by itself (the default), or asked first (conversations.mjs, stopEscalate). -->
             <div class="set-row"><div class="set-what"><b data-said="set-mesc">If a stop hangs</b></div><div class="set-control"><div class="parley-seg kit-seg" id="m-escalate" role="group" aria-label="If a stop hangs"><button type="button" data-on="true" data-said="set-mesc-auto">Force it</button><button type="button" data-on="false" data-said="set-mesc-ask">Ask me</button></div></div></div>
             <!-- ITS WATCHDOG (server/watchdog.mjs): mute or full that long, forced off then started, once. -->
             <div class="set-row" id="m-dog-row"><div class="set-what"><b data-said="set-mdog">Watchdog</b><small data-said="set-mdog-what">Restarts it if stuck</small></div><div class="set-control"><div class="parley-seg kit-seg" id="m-dog" role="group" aria-label="Watchdog"><button type="button" data-min="0" data-said="set-mdog-off">Off</button><button type="button" data-min="15">15 min</button><button type="button" data-min="30">30 min</button><button type="button" data-min="60">1 h</button><button type="button" data-min="custom" data-said="set-mdog-custom">Custom</button></div><label class="m-dog-min" id="m-dog-custom" hidden><input type="number" id="m-dog-min" min="10" max="1440" step="5" inputmode="numeric" aria-label="Minutes"> min</label></div></div>
+            <!-- ITS AI TOOL'S OWN WORKING LOG, not the chat (server/retention.mjs; each tool's tidy, config/launch): archived
+                 (compressed, restorable), then deleted; what it uses, and what its tools said. -->
+            <div id="history-box" hidden>
+            <div class="set-row"><div class="set-what"><b data-said="set-hist">AI tool's history</b><small data-said="set-hist-what">Its own working log, not the chat</small><small id="history-used" role="status"></small><span id="history-notes"></span></div><div class="set-control"><button type="button" id="history-restore" data-said="set-hist-restore" hidden>Restore archived</button></div></div>
+            <div class="set-row" id="history-archive-row"><div class="set-what"><label for="history-archive" data-said="set-hist-archive">Archive history after</label><small id="history-archive-hint" data-said="set-hist-archive-what">Compressed, can be restored</small></div><div class="set-control"><select id="history-archive" aria-describedby="history-archive-hint"></select></div></div>
+            <div class="set-row" id="history-keep-row"><div class="set-what"><label for="history-keep" data-said="set-hist-keep">Delete history after</label><small id="history-keep-hint" data-said="set-hist-keep-what">Removed for good</small></div><div class="set-control"><select id="history-keep" aria-describedby="history-keep-hint"></select></div></div>
+            </div>
             <div class="panel-top"><b id="machine-size-title">Memory, cores and disk</b></div>
             <form id="machine-size" autocomplete="off">
-              <label for="machine-memory">Memory</label>
+              <label for="machine-memory" data-said="set-memory">Memory</label>
               <select id="machine-memory"></select>
-              <label for="machine-cpus">Cores</label>
+              <label for="machine-cpus" data-said="set-x-cores">Cores</label>
               <select id="machine-cpus"></select>
-              <label for="machine-disk">Disk</label>
+              <label for="machine-disk" data-said="set-disk">Disk</label>
               <select id="machine-disk"></select>
               <p class="hint" id="machine-size-wait" role="status" hidden></p>
               <p class="hint" id="machine-size-hint">Restarts it · a disk only grows</p>
@@ -278,7 +290,7 @@
             <input id="react-message" maxlength="500" spellcheck="false" aria-label="What its agent is told ({problem}: what was found)">
             <input id="react-command" maxlength="500" spellcheck="false" placeholder="a command, run in its machine: rm -rf ~/.cache/*" aria-label="The command run in its machine" hidden>
             <p class="hint" id="react-hint">You are told either way.</p>
-            <div class="row"><button type="submit">Save</button><span class="hint" id="react-said" role="status"></span></div>
+            <div class="row"><button type="submit" data-said="set-auto-save">Save</button><span class="hint" id="react-said" role="status"></span></div>
             </form>
           </div>
         </details>
@@ -292,7 +304,7 @@
             <!-- WHO HAS ACCESS among people (#431): owner, group and level, people besides (app.js, accessBlock). -->
             <div id="access-who-conv"></div>
             <!-- ITS SIGN-IN COMPANION (15-11, #362): the conversation that signs its tool in, if not the general one. -->
-            <div class="set-row" id="companion-here-row"><div class="set-what"><label for="companion-here">Sign-in companion</label><small id="companion-here-hint">Signs its tool in with its browser</small><small data-said="set-companion-yours">Your choice, your responsibility</small></div><div class="set-control"><select id="companion-here"></select></div></div>
+            <div class="set-row" id="companion-here-row"><div class="set-what"><label for="companion-here" data-said="set-companion">Sign-in companion</label><small id="companion-here-hint">Signs its tool in with its browser</small><small data-said="set-companion-yours">Your choice, your responsibility</small></div><div class="set-control"><select id="companion-here"></select></div></div>
             <div id="signin-setup" hidden>
             <div class="panel-top"><b>Sign-in mailbox</b></div>
             <p class="hint">Its sign-in links, beside the terminal</p><p class="hint tip" hidden>A mailbox for this tool's account, read only; its password never enters the machine.</p>
@@ -302,7 +314,7 @@
               <div class="row"><input id="signin-host" placeholder="imap.example.com" aria-label="Mail server" spellcheck="false" autocapitalize="none">
                 <input id="signin-user" placeholder="user" aria-label="Mailbox user" spellcheck="false" autocapitalize="none">
                 <input id="signin-password" type="password" placeholder="password" aria-label="Mailbox password" autocomplete="new-password">
-                <button type="submit" class="primary">Save</button><button type="button" id="signin-remove">Remove</button></div>
+                <button type="submit" class="primary" data-said="set-auto-save">Save</button><button type="button" id="signin-remove">Remove</button></div>
             </form>
             </div>
           </div>
@@ -313,7 +325,7 @@
           <summary><span class="chapter-title" data-said="set-ch-chat">Chat</span><span class="chapter-about">Its name, its binder.</span></summary>
           <div class="chapter-body">
             <div id="talk-box">
-            <form id="chat-name-form" class="set-row" autocomplete="off"><div class="set-what"><label for="chat-name">Its name in the chat</label><small id="chat-name-hint">Empty: "Assistant"</small></div><div class="set-control"><input id="chat-name" maxlength="40" placeholder="Assistant" spellcheck="false"><button type="submit">Save</button></div></form>
+            <form id="chat-name-form" class="set-row" autocomplete="off"><div class="set-what"><label for="chat-name">Its name in the chat</label><small id="chat-name-hint">Empty: "Assistant"</small></div><div class="set-control"><input id="chat-name" maxlength="40" placeholder="Assistant" spellcheck="false"><button type="submit" data-said="set-auto-save">Save</button></div></form>
             <!-- WHEN ITS THREAD IS ARCHIVED (Parley's split): older messages go into volumes, none deleted, still read and searched. -->
             <div class="set-row" id="chat-split-row" hidden><div class="set-what"><label for="chat-split" data-said="set-chat-split">Archive its thread</label></div><div class="set-control"><select id="chat-split"></select></div></div>
             <div class="set-row" id="tasks-binder-row" hidden><div class="set-what"><label for="tasks-binder">Binder beside the chat</label><small class="tip" hidden>Automatic: its first binder of batches</small></div><div class="set-control"><select id="tasks-binder"></select></div></div>
@@ -400,7 +412,7 @@
               <label for="answerer-limit">Answers in a row before you are asked (0: no limit)</label>
               <input id="answerer-limit" type="number" min="0" max="100000" step="1" inputmode="numeric">
               <div class="row">
-                <button type="button" id="answerer-on" data-switch aria-label="Answers in your place"></button><button type="button" id="answerer-save" hidden>Save</button>
+                <button type="button" id="answerer-on" data-switch aria-label="Answers in your place"></button><button type="button" id="answerer-save" hidden data-said="set-auto-save">Save</button>
                 <button type="button" id="answerer-resume" hidden>I am here: carry on</button>
               </div>
               <p id="answerer-state" role="status"></p>
@@ -435,7 +447,7 @@
           <div class="chapter-body">
             <p class="hint">Archive: files kept aside · Reset: a new empty machine · Delete: nothing kept</p>
             <div class="row" id="conversation-actions"><button type="button" id="archive" hidden>Archive...</button><button type="button" id="reset-machine" class="danger" hidden>Reset...</button><button type="button" id="erase-conversation" class="danger" hidden>Delete for good...</button></div>
-            <form id="sure-form" class="row sure" autocomplete="off" hidden><label for="sure-name" id="sure-what"></label><input id="sure-name" spellcheck="false" autocomplete="off"><button type="submit" id="sure-go" class="danger" disabled></button><button type="button" id="sure-cancel">Cancel</button></form>
+            <form id="sure-form" class="row sure" autocomplete="off" hidden><label for="sure-name" id="sure-what"></label><input id="sure-name" spellcheck="false" autocomplete="off"><button type="submit" id="sure-go" class="danger" disabled></button><button type="button" id="sure-cancel" data-said="set-mconf-no">Cancel</button></form>
           </div>
         </details>
         </section>
@@ -472,7 +484,7 @@
         </div>
         <div class="row" id="files-actions" hidden>
           <button type="button" id="files-import" class="primary"><span class="long">Upload files</span><span class="short">Upload</span></button>
-          <button type="button" id="files-import-folder" hidden><span class="long">Upload a folder</span><span class="short">Folder</span></button>
+          <button type="button" id="files-import-folder" hidden><span class="long">Upload a folder</span><span class="short" data-said="set-acc-kind-folder">Folder</span></button>
           <button type="button" id="files-new-file"><span class="long">New file</span><span class="short">+ File</span></button>
           <button type="button" id="files-new-folder"><span class="long">New folder</span><span class="short">+ Folder</span></button>
           <span id="files-drop-hint" class="hint" hidden>or drop files and folders here</span>
@@ -493,10 +505,10 @@
           <label class="check" id="files-ask-all-line"><input type="checkbox" id="files-ask-all"> <span id="files-ask-all-text">Do the same for the others</span></label>
         </div>
         <form id="files-name" class="files-card" autocomplete="off" hidden>
-          <label for="files-name-input" id="files-name-label">Name</label>
+          <label for="files-name-input" id="files-name-label" data-said="set-name">Name</label>
           <input id="files-name-input" maxlength="120" spellcheck="false" autocapitalize="none" required>
           <p id="files-name-error" class="error" role="alert" hidden></p>
-          <div class="row"><button type="submit" class="primary" id="files-name-go">Create</button><button type="button" id="files-name-cancel">Cancel</button></div>
+          <div class="row"><button type="submit" class="primary" id="files-name-go" data-said="set-x-create">Create</button><button type="button" id="files-name-cancel" data-said="set-mconf-no">Cancel</button></div>
         </form>
         <div id="files-rows" data-view="list"></div>
         <p id="files-empty" class="hint" hidden data-said="set-files-empty">This folder is empty.</p>
@@ -555,7 +567,7 @@
             <div class="set-row set-switch"><div class="set-what"><label for="gitview-tellmoves">Branch moves</label><small>Told to the agent · origin/* is fetched anyway</small></div><div class="set-control"><button type="button" id="gitview-tellmoves" data-switch></button></div></div>
             <p class="hint">Refresh and automatic sending: only while a running machine has it attached. "Refresh now": any time.</p>
             <p class="hint" id="gitview-auto-where">Automatic sending: set for each conversation, in its Access (Write).</p>
-            <div class="action-row"><span class="hint" id="gitview-keep-said" role="status"></span><button type="submit" class="primary">Save</button></div>
+            <div class="action-row"><span class="hint" id="gitview-keep-said" role="status"></span><button type="submit" class="primary" data-said="set-auto-save">Save</button></div>
           </form>
           <b>What was sent by itself, and what went wrong</b>
           <p id="gitview-log-empty" class="hint">Nothing yet.</p>
@@ -566,8 +578,10 @@
       <!-- A file, shown over whatever is on the screen; closing it leaves you where you were. -->
       <div id="viewer" role="dialog" aria-modal="true" aria-labelledby="preview-name" hidden>
         <div id="viewer-card">
-          <div class="row"><b id="preview-name"></b><span class="sp"></span><button type="button" id="preview-where" class="ico" hidden title="Show in Assets" aria-label="Show in Assets"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2 2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5M2 12l10 5 10-5"/></svg></button><button type="button" id="preview-attach" class="ico" hidden title="Attach to a card" aria-label="Attach to a card"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg></button><button type="button" id="preview-edit" class="ico" hidden title="Edit" aria-label="Edit"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z"/></svg></button><button type="button" id="preview-copy" class="ico" hidden title="Copy" aria-label="Copy"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg></button><button type="button" id="preview-full" class="ico" title="Full screen" aria-label="Full screen" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3M21 8V5a2 2 0 0 0-2-2h-3M3 16v3a2 2 0 0 0 2 2h3M16 21h3a2 2 0 0 0 2-2v-3"/></svg></button><span class="text-size" id="preview-zoom" role="group" aria-label="Zoom" hidden><button type="button" id="preview-zoom-out" aria-label="Zoom out" title="Zoom out">&minus;</button><output id="preview-zoom-now" aria-live="polite" aria-label="Zoom level">100%</output><button type="button" id="preview-zoom-in" aria-label="Zoom in" title="Zoom in">+</button></span><a id="preview-download" class="button ico primary" title="Download" aria-label="Download"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M7 11l5 5 5-5"/><path d="M5 21h14"/></svg></a><button type="button" id="preview-close" aria-label="Close" title="Close">&times;</button></div>
+          <div class="row"><b id="preview-name"></b><span class="sp"></span><button type="button" id="preview-where" class="ico" hidden title="Show in Assets" aria-label="Show in Assets"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2 2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5M2 12l10 5 10-5"/></svg></button><button type="button" id="preview-attach" class="ico" hidden title="Attach to a card" aria-label="Attach to a card"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg></button><button type="button" id="preview-edit" class="ico" hidden title="Edit" aria-label="Edit"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z"/></svg></button><button type="button" id="preview-info" class="ico" hidden title="File info" aria-label="File info" aria-expanded="false" aria-controls="preview-info-box"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><path d="M12 7.5v.01"/></svg></button><button type="button" id="preview-copy" class="ico" hidden title="Copy" aria-label="Copy"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg></button><button type="button" id="preview-full" class="ico" title="Full screen" aria-label="Full screen" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3M21 8V5a2 2 0 0 0-2-2h-3M3 16v3a2 2 0 0 0 2 2h3M16 21h3a2 2 0 0 0 2-2v-3"/></svg></button><span class="text-size" id="preview-zoom" role="group" aria-label="Zoom" hidden><button type="button" id="preview-zoom-out" aria-label="Zoom out" title="Zoom out">&minus;</button><output id="preview-zoom-now" aria-live="polite" aria-label="Zoom level">100%</output><button type="button" id="preview-zoom-in" aria-label="Zoom in" title="Zoom in">+</button></span><a id="preview-download" class="button ico primary" title="Download" aria-label="Download"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M7 11l5 5 5-5"/><path d="M5 21h14"/></svg></a><button type="button" id="preview-close" aria-label="Close" title="Close">&times;</button></div>
           <p id="preview-note" class="hint" hidden></p>
+          <!-- The file's particulars, at a tap: size, dates, and its sums when asked (18-12). -->
+          <section id="preview-info-box" aria-label="File info" hidden></section>
           <div id="preview-body"></div>
           <!-- Its conversation's chat, beside the file: the chat itself, moved here while the file is open (chatdock.js). -->
           <div id="viewer-chat" hidden>
@@ -584,7 +598,7 @@
         <div id="notice-mlive" class="m-live" hidden></div>
         <p id="notice-text"></p>
         <ul id="notice-health" class="health-lines" hidden></ul>
-        <div class="row"><button id="notice-action" type="button" class="primary"></button><button id="notice-restart" type="button" hidden>Restart the machine...</button><button id="notice-cancel" type="button" hidden>Cancel</button></div>
+        <div class="row"><button id="notice-action" type="button" class="primary"></button><button id="notice-restart" type="button" hidden>Restart the machine...</button><button id="notice-cancel" type="button" hidden data-said="set-mconf-no">Cancel</button></div>
       </div>
     </main>
     <p id="voice-line" role="status" hidden></p>
@@ -595,7 +609,7 @@
         <input id="shortcut-label" maxlength="40" placeholder="Label on the button" required aria-label="Label on the button">
         <input id="shortcut-text" maxlength="2000" placeholder="Text typed into the terminal" required aria-label="Text typed into the terminal">
         <label class="check"><input type="checkbox" id="shortcut-enter" checked> press Enter after it</label>
-        <div class="row"><button type="submit" class="primary">Save</button><button type="button" id="shortcut-cancel">Cancel</button>
+        <div class="row"><button type="submit" class="primary" data-said="set-auto-save">Save</button><button type="button" id="shortcut-cancel" data-said="set-mconf-no">Cancel</button>
           <span id="shortcut-error" class="error" role="alert" hidden></span></div>
       </form>
     </div>
@@ -614,7 +628,7 @@
       <button type="button" id="kbd" aria-pressed="false" data-short="Kbd" hidden title="Show or hide the on-screen keyboard">Keyboard</button>
       <button type="button" id="mic" aria-pressed="false" data-short="Mic" hidden>Dictate</button>
       <button type="button" id="auto" class="extra" aria-pressed="false" hidden title="Press Enter when I stop talking">auto</button>
-      <button type="button" id="keys-more" aria-expanded="false" title="More keys, and the ready-made answers">More</button>
+      <button type="button" id="keys-more" aria-expanded="false" title="More keys, and the ready-made answers" data-said="set-x-more">More</button>
     </footer>
   </section>
   <!-- The places of the whole (settings, access, assets, the deck, rooms, a new conversation): not a conversation's,
@@ -803,7 +817,7 @@
         <div class="panel-top"><b data-said="set-as-assets">Assets</b></div>
         <p id="assets-error" class="error" role="alert" hidden></p>
         <div class="as" id="assets-as">
-          <div class="as-list"><div class="as-tools"><input type="search" id="assets-search" placeholder="Search assets" aria-label="Search assets" spellcheck="false" autocomplete="off"><button type="button" id="assets-new" class="as-new primary"><span aria-hidden="true">+ </span><span data-said="set-as-new">New</span></button></div><div class="assets-view-bar" id="assets-view"></div><div id="assets-rows"></div></div>
+          <div class="as-list"><div class="as-tools"><input type="search" id="assets-search" placeholder="Search assets" aria-label="Search assets" data-said-aria="set-search-assets" spellcheck="false" autocomplete="off"><button type="button" id="assets-new" class="as-new primary"><span aria-hidden="true">+ </span><span data-said="set-as-new">New</span></button></div><div class="assets-view-bar" id="assets-view"></div><div id="assets-rows"></div></div>
           <div class="as-detail" id="assets-detail"></div>
         </div>
         <div id="assets-forms" hidden>
@@ -811,13 +825,13 @@
         <form id="folder-new" autocomplete="off">
           <label for="folder-name">New folder</label>
           <div class="row"><input id="folder-name" maxlength="32" pattern="[a-z]([a-z0-9-]{0,30}[a-z0-9])?" title="Lower-case letters, digits and hyphens; starts with a letter, does not end with a hyphen" placeholder="reports" spellcheck="false" autocapitalize="none" required>
-            <button type="submit" class="primary">Create</button></div>
+            <button type="submit" class="primary" data-said="set-x-create">Create</button></div>
         </form>
           </div>
           <div id="git-box" class="as-form" data-kind="git"><h3>New repository</h3>
           <div class="hint">Empty, or cloned from a remote. <details class="more"><summary>Private remotes</summary><span>Public, or private over SSH or HTTPS. It is attached and shared like a folder, to read or to write. What opens a private remote is kept on this server, sealed, and used here only (to clone, to look, to send): the tool's machine never receives it.</span></details></div>
           <form id="git-new" autocomplete="off">
-            <label for="git-name">Name</label>
+            <label for="git-name" data-said="set-name">Name</label>
             <input id="git-name" maxlength="32" pattern="[a-z]([a-z0-9-]{0,30}[a-z0-9])?" placeholder="website" spellcheck="false" autocapitalize="off" required>
             <label for="git-from">Clone from (optional)</label>
             <input id="git-from" inputmode="url" maxlength="500" placeholder="git@example.com:team/project.git or https://example.com/team/project.git" spellcheck="false" autocapitalize="off">
@@ -851,7 +865,7 @@
               <label for="git-pass">Password (kept sealed here)</label>
               <input id="git-pass" type="password" autocomplete="new-password">
             </div>
-            <div class="row"><button type="submit" class="primary">Create</button></div>
+            <div class="row"><button type="submit" class="primary" data-said="set-x-create">Create</button></div>
             <p id="git-said" class="hint" role="status" hidden></p>
             <p id="git-error" class="error" role="alert" hidden></p>
           </form>
@@ -875,7 +889,7 @@
             <input id="mailbox-smtp" class="mailbox-live" placeholder="smtp.example.com — empty: no sending" spellcheck="false" autocapitalize="off">
             <label for="mailbox-password">Password</label>
             <div class="row"><input id="mailbox-password" type="password" autocomplete="new-password">
-              <button type="submit" class="primary">Create</button></div>
+              <button type="submit" class="primary" data-said="set-x-create">Create</button></div>
             <p id="mailbox-error" class="error" role="alert" hidden></p>
           </form>
           </div>
@@ -914,19 +928,19 @@
               <label for="connexion-webdav-root" id="connexion-webdav-root-label">Folder (empty: all files)</label>
               <input id="connexion-webdav-root" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="/Shared/Clients">
               <p class="hint">Filled from the email address when known; your host's help pages give them otherwise. The password stays on the server and never enters a machine.</p>
-              <div class="row"><button type="button" id="connexion-classic-connect" class="primary">Create</button></div>
+              <div class="row"><button type="button" id="connexion-classic-connect" class="primary" data-said="set-x-create">Create</button></div>
             </div>
             <div id="connexion-nextcloud" hidden>
               <label for="connexion-nc-root" id="connexion-nc-root-label">Folder (empty: all files)</label>
               <input id="connexion-nc-root" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="/Shared/Clients">
               <div class="row"><button type="button" id="connexion-nc-signin" class="primary">Sign in to Nextcloud</button></div>
-              <p class="status-line" id="connexion-nc-wait" data-tone="warn" role="status" hidden><span>Waiting for your sign-in…</span> <a id="connexion-nc-link" href="#" target="_blank" rel="noopener">Open it again</a> <button type="button" id="connexion-nc-cancel">Cancel</button></p>
+              <p class="status-line" id="connexion-nc-wait" data-tone="warn" role="status" hidden><span>Waiting for your sign-in…</span> <a id="connexion-nc-link" href="#" target="_blank" rel="noopener">Open it again</a> <button type="button" id="connexion-nc-cancel" data-said="set-mconf-no">Cancel</button></p>
               <details id="connexion-nc-manual"><summary>Use an app password</summary><div class="nc-manual">
                 <label for="connexion-nc-user">User name</label>
                 <input id="connexion-nc-user" spellcheck="false" autocapitalize="off" autocomplete="off">
                 <label for="connexion-nc-password">App password</label>
                 <input id="connexion-nc-password" type="password" autocomplete="new-password">
-                <div class="row"><button type="button" id="connexion-nc-connect" class="primary">Create</button></div>
+                <div class="row"><button type="button" id="connexion-nc-connect" class="primary" data-said="set-x-create">Create</button></div>
               </div></details>
             </div>
             <details id="connexion-own" hidden><summary id="connexion-own-summary">Advanced: your own app</summary><div class="own-app">
@@ -940,7 +954,7 @@
             <div class="row" id="connexion-open-row"><button type="button" id="connexion-open" class="primary">Open the sign-in page</button></div>
             <div id="connexion-paste" hidden>
               <label for="connexion-code">After you allow, the page will not load — copy its full address and paste it here</label>
-              <div class="row"><input id="connexion-code" spellcheck="false" autocapitalize="off" placeholder="Paste the whole address from the bar"><button type="button" id="connexion-connect" class="primary">Create</button></div>
+              <div class="row"><input id="connexion-code" spellcheck="false" autocapitalize="off" placeholder="Paste the whole address from the bar"><button type="button" id="connexion-connect" class="primary" data-said="set-x-create">Create</button></div>
             </div>
             <div id="connexion-drives" hidden>
               <p class="hint" id="connexion-drives-said" role="status"></p>
@@ -1024,7 +1038,7 @@
           <label for="listnew-template">Template</label>
           <select id="listnew-template" required></select>
           <label for="listnew-title">Title</label>
-          <div class="row"><input id="listnew-title" maxlength="200" placeholder="Optional"><button type="submit" class="primary">Create</button></div>
+          <div class="row"><input id="listnew-title" maxlength="200" placeholder="Optional"><button type="submit" class="primary" data-said="set-x-create">Create</button></div>
         </form>
           </div>
           <div id="secret-box" class="as-form" data-kind="secret"><h3>New secret</h3><p class="hint">A value goes in and is never shown again.</p>
@@ -1032,7 +1046,7 @@
           <label for="secret-name">New secret, or a new value for an existing one</label>
           <div class="row"><input id="secret-name" maxlength="40" pattern="[A-Z][A-Z0-9_]*" title="Capitals, digits and underscores, starting with a letter. Example: MODEL_KEY" placeholder="MODEL_KEY" spellcheck="false" autocapitalize="characters" required>
             <input id="secret-value" type="password" placeholder="value (never shown again)" autocomplete="new-password" required>
-            <button type="submit" class="primary">Create</button></div>
+            <button type="submit" class="primary" data-said="set-x-create">Create</button></div>
           <div class="row secret-expiry"><label for="secret-expires">Expires</label><input id="secret-expires" type="date"><small class="hint">Optional</small></div>
           <!-- A key or a certificate is several lines: pasted into the line above, they come here by themselves. -->
           <textarea id="secret-lines" class="secret-lines" rows="7" spellcheck="false" autocomplete="off" autocapitalize="off" placeholder="-----BEGIN ...-----&#10;...&#10;-----END ...-----" aria-label="Value, several lines (never shown again)" hidden></textarea>
@@ -1046,7 +1060,7 @@
             <div class="set-row"><div class="set-what"><label for="gitview-sshkey">SSH key</label><small>Made here, for an ssh address</small></div><div class="set-control"><select id="gitview-sshkey"></select></div></div>
             <div class="set-row"><div class="set-what"><label for="gitview-user">Token user</label><small>For https, optional</small></div><div class="set-control"><input id="gitview-user" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="x-access-token"></div></div>
             <div class="set-row"><div class="set-what"><label for="gitview-key">Push key or token</label><small>Kept sealed · empty keeps the current one</small></div><div class="set-control"><input id="gitview-key" type="password" autocomplete="new-password"></div></div>
-            <div class="action-row"><span id="gitview-key-state" class="hint" role="status"></span><button type="submit" class="primary">Save</button></div>
+            <div class="action-row"><span id="gitview-key-state" class="hint" role="status"></span><button type="submit" class="primary" data-said="set-auto-save">Save</button></div>
           </form>
         </details>
         </div>
@@ -1063,7 +1077,7 @@
         </section>
         <!-- THE TABS: the same names, in the same order, on every settings page; one group shown at a time,
              the search looks in all of them (app.js, settingsTabs). -->
-        <nav id="settings-nav" class="settings-tabs" role="tablist" aria-label="Categories of Settings">
+        <nav id="settings-nav" class="settings-tabs" role="tablist" aria-label="Categories of Settings" data-said-aria="set-cats-aria">
           <button type="button" role="tab" data-group="general" data-said="set-tab-general">General</button>
           <button type="button" role="tab" data-group="device" data-said="set-tab-device">This device</button>
           <button type="button" role="tab" data-group="resources" data-said="set-tab-resources">Resources</button>
@@ -1083,11 +1097,11 @@
         <details class="chapter" id="settings-ch-general" data-chapter="s-general">
           <summary><span class="chapter-title" data-said="set-ch-s-general">General</span><span class="chapter-about">Server name.</span></summary>
           <div class="chapter-body">
-        <form id="instance-form" class="set-row" autocomplete="off"><div class="set-what"><label for="instance-name">Name</label><small id="instance-hint">In tabs, alerts, the app icon</small><small class="tip" hidden>Empty: taken from the address</small></div><div class="set-control"><input id="instance-name" maxlength="30" spellcheck="false"><button type="submit">Save</button></div></form>
+        <form id="instance-form" class="set-row" autocomplete="off"><div class="set-what"><label for="instance-name" data-said="set-name">Name</label><small id="instance-hint" data-said="set-instance-hint">In tabs, alerts, the app icon</small><small class="tip" hidden data-said="set-instance-tip">Empty: taken from the address</small></div><div class="set-control"><input id="instance-name" maxlength="30" spellcheck="false"><button type="submit" data-said="set-auto-save">Save</button></div></form>
         <p class="error" id="instance-error" role="alert" hidden></p>
         <!-- SIGN-IN COMPANION (15-11, #362): the conversation whose browser signs the others' tools in. -->
-        <div class="set-row"><div class="set-what"><label for="companion-general">Sign-in companion</label><small id="companion-general-hint">Signs the tools in with its browser</small></div><div class="set-control"><select id="companion-general"></select></div></div>
-        <div class="set-row set-switch"><div class="set-what"><label for="companion-clicks">It clicks Authorize itself</label><small>You have nothing to do</small></div><div class="set-control"><button type="button" id="companion-clicks" data-switch></button></div></div>
+        <div class="set-row"><div class="set-what"><label for="companion-general" data-said="set-companion">Sign-in companion</label><small id="companion-general-hint">Signs the tools in with its browser</small></div><div class="set-control"><select id="companion-general"></select></div></div>
+        <div class="set-row set-switch"><div class="set-what"><label for="companion-clicks" data-said="set-companion-clicks">It clicks Authorize itself</label><small data-said="set-companion-clicks-hint">You have nothing to do</small></div><div class="set-control"><button type="button" id="companion-clicks" data-switch></button></div></div>
         <p class="companion-yours" data-said="set-companion-yours">Your choice, your responsibility</p>
         <p class="error" id="companion-general-error" role="alert" hidden></p>
           </div>
@@ -1110,7 +1124,7 @@
         <div class="set-row"><div class="set-what"><span>Text size</span><small class="tip" hidden>Also: pinch, or Ctrl + / Ctrl &minus;</small></div><div class="set-control"><span class="text-size" id="settings-text" role="group" aria-label="Text size"><button type="button" data-text="smaller" aria-label="Smaller text">A&minus;</button><button type="button" data-text="normal" aria-label="Normal text size" class="text-now">100%</button><button type="button" data-text="larger" aria-label="Larger text">A+</button></span></div></div>
         <div class="set-row" id="me-lang-row" hidden><div class="set-what"><span data-said="set-lang-mine">Language of my page</span><small data-said="set-lang-mine-hint">For this account, on every device</small></div><div class="set-control" id="me-lang-slot"></div></div>
         <div class="set-row" id="install-row" hidden><div class="set-what"><span>App</span><small>Installed on this device's home screen</small></div><div class="set-control"><button type="button" id="install" class="primary" hidden>Install the app</button></div></div>
-        <form id="install-name-form" class="set-row" autocomplete="off" hidden><div class="set-what"><label for="install-name">Name on this device</label></div><div class="set-control"><input id="install-name" maxlength="30" spellcheck="false"><button type="submit" class="primary">Install</button><button type="button" id="install-name-cancel">Cancel</button></div></form>
+        <form id="install-name-form" class="set-row" autocomplete="off" hidden><div class="set-what"><label for="install-name">Name on this device</label></div><div class="set-control"><input id="install-name" maxlength="30" spellcheck="false"><button type="submit" class="primary">Install</button><button type="button" id="install-name-cancel" data-said="set-mconf-no">Cancel</button></div></form>
           </div>
         </details>
         <details class="chapter" id="settings-ch-alerts" data-chapter="s-alerts">
@@ -1138,43 +1152,43 @@
         <div id="settings-server" tabindex="-1">
           <p id="server-unknown" class="hint" hidden>Disk and memory cannot be read just now.</p>
           <div class="curves" id="server-curves" data-of="server" hidden>
-            <div class="curves-head"><b>Over time</b><div class="parley-seg kit-seg curves-span" role="group" aria-label="Over"><button type="button" data-span="1h" aria-pressed="true">1 h</button><button type="button" data-span="24h" aria-pressed="false">24 h</button><button type="button" data-span="7d" aria-pressed="false">7 days</button></div></div>
+            <div class="curves-head"><b data-said="set-x-over-time">Over time</b><div class="parley-seg kit-seg curves-span" role="group" aria-label="Over" data-said-aria="set-x-over-aria"><button type="button" data-span="1h" aria-pressed="true">1 h</button><button type="button" data-span="24h" aria-pressed="false">24 h</button><button type="button" data-span="7d" aria-pressed="false" data-said="set-7-days">7 days</button></div></div>
             <div class="curves-row"></div>
           </div>
           <div id="server-disks"></div>
           <!-- ALL THE MACHINES TO ANOTHER DISK (server/machinesmove.mjs). -->
           <details id="move-machines-box">
-            <summary>Disks, and moving the machines to another one</summary>
-            <p class="hint">All machines are copied to the chosen disk. <b>This server stops meanwhile</b>; the old copy is kept.</p>
+            <summary data-said="set-x-disks-move">Disks, and moving the machines to another one</summary>
+            <p class="hint"><span data-said="set-x-copied-all">All machines are copied to the chosen disk.</span> <b data-said="set-x-server-stops">This server stops meanwhile</b><span data-said="set-x-old-kept">; the old copy is kept.</span></p>
             <div id="move-machines-rows"></div>
             <p class="hint" id="move-machines-said" role="status"></p>
           </details>
           <div class="server-block" id="server-memory" hidden>
-            <div class="server-head"><b>Memory</b><span id="server-memory-state" class="server-state"></span><span id="server-memory-figures" class="server-figures"></span></div>
+            <div class="server-head"><b data-said="set-memory">Memory</b><span id="server-memory-state" class="server-state"></span><span id="server-memory-figures" class="server-figures"></span></div>
             <div class="server-meter" id="server-memory-meter" role="meter" aria-label="Memory taken" aria-valuemin="0" aria-valuemax="100"><span class="fill"></span><span class="zone"></span><span class="mark"></span></div>
             <p id="server-memory-note" class="server-note"></p>
             <div class="share-row"><div id="server-memory-share"></div><dl id="server-memory-parts" class="server-parts"></dl></div>
           </div>
           <div class="server-block">
-            <div class="server-head"><b>Reserve</b><span class="server-figures">always kept free</span></div>
+            <div class="server-head"><b data-said="set-x-reserve">Reserve</b><span class="server-figures" data-said="set-x-always-free">always kept free</span></div>
             <div class="reserve-row">
-              <span class="reserve-what">Disk</span>
+              <span class="reserve-what" data-said="set-disk">Disk</span>
               <label><input type="number" id="reserve-disk" min="0" max="1024" step="0.5" inputmode="decimal" aria-label="Disk reserve, in GB"> GB</label>
               <span aria-hidden="true">or</span>
               <label><input type="number" id="reserve-disk-percent" min="0" max="100" step="1" inputmode="numeric" aria-label="Disk reserve, in percent of the disk"> %</label>
             </div>
             <div class="reserve-row">
-              <span class="reserve-what">Memory</span>
+              <span class="reserve-what" data-said="set-memory">Memory</span>
               <label><input type="number" id="reserve-memory" min="0" max="256" step="0.25" inputmode="decimal" aria-label="Memory reserve, in GB"> GB</label>
               <span aria-hidden="true">or</span>
               <label><input type="number" id="reserve-memory-percent" min="0" max="100" step="1" inputmode="numeric" aria-label="Memory reserve, in percent of the memory"> %</label>
             </div>
             <div class="reserve-row">
-              <button type="button" id="reserve-save" class="primary">Save</button>
+              <button type="button" id="reserve-save" class="primary" data-said="set-auto-save">Save</button>
               <span class="hint" id="reserve-saved" role="status"></span>
             </div>
             <p class="server-note" id="reserve-now"></p>
-            <p class="hint"><span>The larger of the two</span><span class="tip" hidden>No machine is created, started or enlarged into it. Below it you are alerted, and the largest running machine is forced off (Machines). Waking is always allowed, to clean up.</span></p>
+            <p class="hint"><span data-said="set-x-larger">The larger of the two</span><span class="tip" hidden>No machine is created, started or enlarged into it. Below it you are alerted, and the largest running machine is forced off (Machines). Waking is always allowed, to clean up.</span></p>
             <p class="server-note promised" id="promised-disk" hidden></p>
             <p class="server-note promised" id="promised-memory" hidden></p>
             <p id="reserve-error" class="error" role="alert" hidden></p>
@@ -1246,7 +1260,7 @@
             <!-- ITS NETWORK SET UP OUTSIDE CLAVARIUM (netplan and systemd-networkd, as the Ubuntu installer leaves it): handed over to NetworkManager, back as it was if it does not work. -->
             <div id="wifi-hand" hidden>
               <p id="wifi-hand-about">Let Clavarium manage it: Wi-Fi chosen here, a cable taken by itself. Your Wi-Fi stays as it is.</p>
-              <div class="row"><button type="button" class="primary" id="wifi-hand-go">Manage the network</button><button type="button" id="wifi-hand-cancel" hidden>Cancel</button></div>
+              <div class="row"><button type="button" class="primary" id="wifi-hand-go">Manage the network</button><button type="button" id="wifi-hand-cancel" hidden data-said="set-mconf-no">Cancel</button></div>
             </div>
             <p id="wifi-hand-said" role="status" hidden></p>
             <div id="wifi-controls" hidden>
@@ -1259,7 +1273,7 @@
                   <input id="wifi-password" type="password" autocomplete="off" spellcheck="false" autocapitalize="off" minlength="8" maxlength="63">
                 </div>
                 <p class="hint" id="wifi-join-back"></p>
-                <div class="row"><button type="submit" class="primary" id="wifi-join-go">Join</button><button type="button" id="wifi-join-cancel">Cancel</button></div>
+                <div class="row"><button type="submit" class="primary" id="wifi-join-go">Join</button><button type="button" id="wifi-join-cancel" data-said="set-mconf-no">Cancel</button></div>
                 <p id="wifi-join-error" class="error" role="alert" hidden></p>
               </form>
               <details id="wifi-saved-box" hidden>
@@ -1297,7 +1311,7 @@
           <summary>Your own words</summary>
           <p class="hint">Any word of the chat, replaced for every device: <code>{"send": "Go"}</code>.</p>
           <textarea id="words-own" rows="6" spellcheck="false" aria-label="Your own words, as JSON"></textarea>
-          <div class="row"><button type="button" id="words-save" class="primary">Save</button><button type="button" id="words-show">Show all the words</button><span class="hint" id="words-saved" role="status"></span></div>
+          <div class="row"><button type="button" id="words-save" class="primary" data-said="set-auto-save">Save</button><button type="button" id="words-show">Show all the words</button><span class="hint" id="words-saved" role="status"></span></div>
           <pre id="words-all" class="hint" hidden></pre>
           <p id="words-error" class="error" role="alert" hidden></p>
         </details>
@@ -1332,7 +1346,7 @@
           </div>
           <div class="set-rows set-card">
             <div class="set-row"><div class="set-what"><label for="dictation-language">Language</label></div><div class="set-control"><select id="dictation-language"><option value="">Each device's</option><option value="auto">Automatic</option><option value="en">English (en)</option><option value="fr">French (fr)</option><option value="de">German (de)</option><option value="es">Spanish (es)</option><option value="it">Italian (it)</option><option value="nl">Dutch (nl)</option><option value="pt">Portuguese (pt)</option><option value="other">Another code...</option></select><input id="dictation-language-code" maxlength="8" spellcheck="false" placeholder="code, such as pl" aria-label="Language code" hidden></div></div>
-            <div class="action-row"><span class="hint" id="dictation-saved" role="status"></span><button type="button" id="dictation-off">Turn off</button><button type="submit" class="primary" id="dictation-save">Save</button></div>
+            <div class="action-row"><span class="hint" id="dictation-saved" role="status"></span><button type="button" id="dictation-off">Turn off</button><button type="submit" class="primary" id="dictation-save" data-said="set-auto-save">Save</button></div>
           </div>
           <p class="error" id="dictation-error" role="alert" hidden></p>
         </form>
@@ -1367,7 +1381,7 @@
           <div id="updates-relay" class="hint" hidden></div>
           <!-- Whether sudo keeps the host program's calls out of the system log (deploy/updater.mjs ensureQuietSudo). -->
           <p id="updates-sudo" class="hint" hidden></p>
-          <div class="action-row" id="updates-offer" hidden><span class="hint" id="updates-retry-note" hidden></span><button type="button" id="updates-retry-no" hidden>Cancel</button><button type="button" id="updates-retry-yes" class="primary" hidden>Try again</button><button type="button" id="updates-apply" class="primary"></button></div>
+          <div class="action-row" id="updates-offer" hidden><span class="hint" id="updates-retry-note" hidden></span><button type="button" id="updates-retry-no" hidden data-said="set-mconf-no">Cancel</button><button type="button" id="updates-retry-yes" class="primary" hidden>Try again</button><button type="button" id="updates-apply" class="primary"></button></div>
           <div id="updates-settings" class="set-rows">
             <div class="set-row"><div class="set-what"><label for="updates-mode">Mode</label><small>When updates are installed</small></div><div class="set-control"><select id="updates-mode"><option value="auto">Automatic, in a window</option><option value="asap">As soon as out</option><option value="ask">Ask me</option><option value="off">Off</option></select></div></div>
             <div class="set-row" id="updates-window-row"><div class="set-what"><label for="updates-from" id="updates-window-label">Window</label><small>Hours when it may restart</small></div><div class="set-control"><span id="updates-window" class="updates-window"><input type="time" id="updates-from" aria-label="From"><span aria-hidden="true">to</span><input type="time" id="updates-to" aria-label="To"></span></div></div>
@@ -1483,8 +1497,8 @@
             <div class="u-toolbar">
               <h4 id="usage-chart-title">Memory over time</h4>
               <span class="u-sp"></span>
-              <div class="parley-seg kit-seg" id="usage-measure" role="group" aria-label="Measure"><button type="button" data-m="memory" aria-pressed="true">Memory</button><button type="button" data-m="cpu" aria-pressed="false">CPU</button><button type="button" data-m="disk" aria-pressed="false">Disk</button></div>
-              <div class="parley-seg kit-seg" id="usage-span" role="group" aria-label="Over"><button type="button" data-span="1h" aria-pressed="false">1 h</button><button type="button" data-span="24h" aria-pressed="true">24 h</button><button type="button" data-span="7d" aria-pressed="false">7 days</button></div>
+              <div class="parley-seg kit-seg" id="usage-measure" role="group" aria-label="Measure"><button type="button" data-m="memory" aria-pressed="true" data-said="set-memory">Memory</button><button type="button" data-m="cpu" aria-pressed="false">CPU</button><button type="button" data-m="disk" aria-pressed="false" data-said="set-disk">Disk</button></div>
+              <div class="parley-seg kit-seg" id="usage-span" role="group" aria-label="Over" data-said-aria="set-x-over-aria"><button type="button" data-span="1h" aria-pressed="false">1 h</button><button type="button" data-span="24h" aria-pressed="true">24 h</button><button type="button" data-span="7d" aria-pressed="false" data-said="set-7-days">7 days</button></div>
             </div>
             <div class="u-plot" id="usage-plot"><svg id="usage-svg" role="img"></svg><div class="u-tip" id="usage-tip" hidden></div></div>
             <div class="u-foot">
@@ -1506,29 +1520,29 @@
         <details class="chapter" id="settings-ch-backup" data-chapter="s-backup">
           <summary><span class="chapter-title" data-said="set-ch-s-backup">Backup</span><span class="chapter-about">Export, import, full backup.</span></summary>
           <div class="chapter-body">
-        <div class="set-row"><div class="set-what"><span>Export or import a setup</span><small id="export-note">Conversations, assets, links. Secrets: names only</small></div><div class="set-control"><button type="button" id="flows-with-files" data-switch data-inline title="The files of the folders too, in a .tar.gz: to move a flow to another Clavarium with what it holds">With the folders' files</button></div></div>
-        <div class="action-row"><span id="flows-said" class="hint" role="status"></span><span class="row access-files"><button type="button" id="flows-import" title="A setup from a file: shown whole before anything is made">Import...</button><button type="button" id="flows-export" title="Everything here, to a file: conversations, assets, devices, links; never a secret's value">Export</button><input type="file" id="flows-file" accept=".json,application/json,.gz,.tgz,application/gzip" hidden></span></div>
-        <div class="set-row"><div class="set-what"><span>Full backup</span><small>By a command, on the server</small><small class="tip" hidden><code>sudo deploy/backup.sh --to /a/folder</code> (the archive, and the vault's key apart)</small></div></div>
+        <div class="set-row"><div class="set-what"><span data-said="set-x-export-import">Export or import a setup</span><small id="export-note" data-said="set-x-export-what">Conversations, assets, links. Secrets: names only</small></div><div class="set-control"><button type="button" id="flows-with-files" data-switch data-inline title="The files of the folders too, in a .tar.gz: to move a flow to another Clavarium with what it holds" data-said="set-x-with-files">With the folders' files</button></div></div>
+        <div class="action-row"><span id="flows-said" class="hint" role="status"></span><span class="row access-files"><button type="button" id="flows-import" title="A setup from a file: shown whole before anything is made" data-said="set-x-import-go">Import...</button><button type="button" id="flows-export" title="Everything here, to a file: conversations, assets, devices, links; never a secret's value" data-said="set-x-export">Export</button><input type="file" id="flows-file" accept=".json,application/json,.gz,.tgz,application/gzip" hidden></span></div>
+        <div class="set-row"><div class="set-what"><span data-said="set-x-full-backup">Full backup</span><small data-said="set-x-by-command">By a command, on the server</small><small class="tip" hidden><code>sudo deploy/backup.sh --to /a/folder</code> (the archive, and the vault's key apart)</small></div></div>
           </div>
         </details>
         <details class="chapter" id="settings-ch-advanced" data-chapter="s-advanced">
           <summary><span class="chapter-title" data-said="set-ch-s-advanced">Advanced</span><span class="chapter-about">Ready-made machine, git server keys.</span></summary>
           <div class="chapter-body" id="settings-advanced">
           <div id="shelf">
-            <div class="set-row"><div class="set-what"><b>Ready-made machine</b><small>New conversations start from it</small><small class="tip" hidden>Rebuilt monthly</small></div><div class="set-control"><button type="button" id="shelf-rebuild">Rebuild it now</button></div></div>
+            <div class="set-row"><div class="set-what"><b data-said="set-x-ready-made">Ready-made machine</b><small data-said="set-x-new-from-it">New conversations start from it</small><small class="tip" hidden>Rebuilt monthly</small></div><div class="set-control"><button type="button" id="shelf-rebuild" data-said="set-x-rebuild">Rebuild it now</button></div></div>
             <p id="shelf-state" class="hint" role="status"></p>
             <p id="shelf-error" class="error" role="alert" hidden></p>
           </div>
           <div>
-            <div class="set-what"><b>Git server keys</b><small>Recorded at first contact; a changed key is refused</small></div>
+            <div class="set-what"><b data-said="set-x-git-keys">Git server keys</b><small data-said="set-x-key-recorded">Recorded at first contact; a changed key is refused</small></div>
             <small class="tip" hidden>Forget one only if its host says its key changed: the next contact trusts the key it shows.</small>
-            <p id="git-hosts-empty" class="hint">None yet.</p>
+            <p id="git-hosts-empty" class="hint" data-said="set-x-none-yet">None yet.</p>
             <div id="git-hosts"></div>
             <p id="git-hosts-error" class="error" role="alert" hidden></p>
           </div>
           <div id="server-restarts">
-          <div class="set-row"><div class="set-what"><span>Restart Clavarium</span><small id="server-restart-said" role="status">A few seconds · machines keep running</small></div><div class="set-control"><button type="button" class="danger" id="server-restart">Restart Clavarium...</button></div></div>
-          <div class="set-row"><div class="set-what"><span>Restart the server</span><small id="server-reboot-said" role="status">A few minutes · every machine restarts</small></div><div class="set-control"><button type="button" class="danger" id="server-reboot">Restart the server...</button></div></div>
+          <div class="set-row"><div class="set-what"><span data-said="set-x-restart-clav">Restart Clavarium</span><small id="server-restart-said" role="status" data-said="set-x-few-sec">A few seconds · machines keep running</small></div><div class="set-control"><button type="button" class="danger" id="server-restart" data-said="set-x-restart-clav-go">Restart Clavarium...</button></div></div>
+          <div class="set-row"><div class="set-what"><span data-said="set-x-restart-server">Restart the server</span><small id="server-reboot-said" role="status" data-said="set-x-few-min">A few minutes · every machine restarts</small></div><div class="set-control"><button type="button" class="danger" id="server-reboot" data-said="set-x-restart-server-go">Restart the server...</button></div></div>
           </div>
           </div>
         </details>
@@ -1537,14 +1551,14 @@
       </div>
       <!-- A NEW CONVERSATION: a page of its own, as Settings, opened by "+ New" (app.js, openNew). -->
       <form id="newconv" class="sheet" hidden novalidate autocomplete="off" aria-labelledby="newconv-title">
-        <div class="panel-top"><b id="newconv-title">New conversation</b><button type="button" id="newconv-close" class="as-link place-back">&lsaquo; Conversations</button></div>
+        <div class="panel-top"><b id="newconv-title" data-said="desk-new-conv">New conversation</b><button type="button" id="newconv-close" class="as-link place-back">&lsaquo; Conversations</button></div>
         <div class="nc-body">
           <div class="nc-card">
-            <div class="set-row"><div class="set-what"><label for="newconv-name">Name</label><small>Shown in the list. Can be changed</small><span id="newconv-name-error" class="err" role="alert" hidden></span></div><div class="set-control"><input id="newconv-name" name="name" required maxlength="60" placeholder="Website redesign" spellcheck="false"></div></div>
-            <div class="set-row"><div class="set-what"><label for="newconv-group">Folder</label><small>Optional. Groups it in the list</small><span id="newconv-group-error" class="err" role="alert" hidden></span></div><div class="set-control"><input id="newconv-group" maxlength="40" list="group-names" placeholder="None" spellcheck="false" autocomplete="off"><datalist id="group-names"></datalist></div></div>
+            <div class="set-row"><div class="set-what"><label for="newconv-name" data-said="set-name">Name</label><small data-said="set-x-name-hint">Shown in the list. Can be changed</small><span id="newconv-name-error" class="err" role="alert" hidden></span></div><div class="set-control"><input id="newconv-name" name="name" required maxlength="60" placeholder="Website redesign" spellcheck="false"></div></div>
+            <div class="set-row"><div class="set-what"><label for="newconv-group" data-said="set-acc-kind-folder">Folder</label><small data-said="set-x-group-hint">Optional. Groups it in the list</small><span id="newconv-group-error" class="err" role="alert" hidden></span></div><div class="set-control"><input id="newconv-group" maxlength="40" list="group-names" placeholder="None" spellcheck="false" autocomplete="off"><datalist id="group-names"></datalist></div></div>
           </div>
           <div class="nc-card">
-            <span class="sub-head">Tool</span>
+            <span class="sub-head" data-said="set-x-tool">Tool</span>
             <div id="newconv-tools" class="pick" role="radiogroup" aria-label="Tool"></div>
           </div>
           <div class="nc-card" id="newconv-oc" hidden>
@@ -1559,34 +1573,34 @@
           </div>
           <!-- WHERE IT LIVES (#221): a machine of its own, or a shared one (lighter, for assistants). -->
           <div class="nc-card" id="newconv-where-card">
-            <span class="sub-head">Where it lives</span>
+            <span class="sub-head" data-said="set-x-where-lives">Where it lives</span>
             <div id="newconv-where" class="pick two" role="radiogroup" aria-label="Where it lives">
-              <button type="button" role="radio" data-where="own" aria-checked="true"><b>Its own machine</b><small>All to itself</small></button>
-              <button type="button" role="radio" data-where="shared" aria-checked="false"><b>A shared machine</b><small>Trial · lighter, for assistants</small></button>
+              <button type="button" role="radio" data-where="own" aria-checked="true"><b data-said="set-x-own-machine">Its own machine</b><small data-said="set-x-all-itself">All to itself</small></button>
+              <button type="button" role="radio" data-where="shared" aria-checked="false"><b data-said="set-x-shared-machine">A shared machine</b><small data-said="set-x-trial">Trial · lighter, for assistants</small></button>
             </div>
             <div class="set-row" id="newconv-machine-row" hidden><div class="set-what"><label for="newconv-machine">Machine</label><small>An existing one, or a new name</small><span id="newconv-machine-error" class="err" role="alert" hidden></span></div><div class="set-control"><input id="newconv-machine" maxlength="32" list="machine-names" placeholder="assistants" spellcheck="false" autocapitalize="off" autocomplete="off"><datalist id="machine-names"></datalist></div></div>
             <div class="set-row" id="newconv-machine-mb-row" hidden><div class="set-what"><label for="newconv-machine-mb">Its memory</label><small>Shared by the conversations in it</small></div><div class="set-control"><select id="newconv-machine-mb"><option value="2048">2 GB</option><option value="4096" selected>4 GB</option><option value="6144">6 GB</option><option value="8192">8 GB</option><option value="12288">12 GB</option><option value="16384">16 GB</option></select></div></div>
           </div>
           <div class="nc-card" id="newconv-files-card">
-            <span class="sub-head">Its files</span>
+            <span class="sub-head" data-said="set-x-its-files">Its files</span>
             <div id="newconv-work" class="pick two" role="radiogroup" aria-label="Its files">
-              <button type="button" role="radio" data-work="kept" aria-checked="true"><b>Kept here</b><small>Seen in Files. Outlives the machine</small></button>
-              <button type="button" role="radio" data-work="disk" aria-checked="false"><b>On the machine's disk</b><small>Faster for code. Gone with the machine</small></button>
+              <button type="button" role="radio" data-work="kept" aria-checked="true"><b data-said="set-x-kept-here">Kept here</b><small data-said="set-x-files-hint">Seen in Files. Outlives the machine</small></button>
+              <button type="button" role="radio" data-work="disk" aria-checked="false"><b data-said="set-x-on-disk">On the machine's disk</b><small data-said="set-x-faster-code">Faster for code. Gone with the machine</small></button>
             </div>
-            <details class="more"><summary>Which one?</summary>A code project that installs packages: its disk. Can be changed later.</details>
+            <details class="more"><summary data-said="set-x-which">Which one?</summary>A code project that installs packages: its disk. Can be changed later.</details>
           </div>
           <details class="chapter" id="newconv-more">
-            <summary><span class="chapter-title">More</span><span class="chapter-about">Identifier, memory, cores, disk, chat.</span></summary>
+            <summary><span class="chapter-title" data-said="set-x-more">More</span><span class="chapter-about" data-said="set-x-more-what">Identifier, memory, cores, disk, chat.</span></summary>
             <div class="chapter-body">
-              <div class="set-row"><div class="set-what"><label for="newconv-id">Identifier</label><small>Its machine and address. Never changes</small><span id="newconv-id-error" class="err" role="alert" hidden></span></div><div class="set-control"><input id="newconv-id" maxlength="32" pattern="[a-z]([a-z0-9\-]{0,30}[a-z0-9])?" placeholder="website-redesign" spellcheck="false" autocapitalize="none"></div></div>
-              <div class="set-row"><div class="set-what"><label for="newconv-memory">Memory</label><small id="newconv-memory-least"></small><span id="newconv-memory-error" class="err" role="alert" hidden></span></div><div class="set-control"><select id="newconv-memory"></select></div></div>
-              <div class="set-row"><div class="set-what"><label for="newconv-cpus">Cores</label><small>Shared with the server's machines</small></div><div class="set-control"><select id="newconv-cpus"></select></div></div>
-              <div class="set-row"><div class="set-what"><label for="newconv-disk">Disk</label><small>For code kept on the machine; a disk only grows</small></div><div class="set-control"><select id="newconv-disk"></select></div></div>
-              <div class="set-row set-switch"><div class="set-what"><label for="newconv-chat">Chat</label><small>Talk with its tool in a chat. Off: its terminal only</small></div><div class="set-control"><button type="button" id="newconv-chat" data-switch aria-checked="true"></button></div></div>
+              <div class="set-row"><div class="set-what"><label for="newconv-id" data-said="set-x-identifier">Identifier</label><small data-said="set-x-ident-hint">Its machine and address. Never changes</small><span id="newconv-id-error" class="err" role="alert" hidden></span></div><div class="set-control"><input id="newconv-id" maxlength="32" pattern="[a-z]([a-z0-9\-]{0,30}[a-z0-9])?" placeholder="website-redesign" spellcheck="false" autocapitalize="none"></div></div>
+              <div class="set-row"><div class="set-what"><label for="newconv-memory" data-said="set-memory">Memory</label><small id="newconv-memory-least"></small><span id="newconv-memory-error" class="err" role="alert" hidden></span></div><div class="set-control"><select id="newconv-memory"></select></div></div>
+              <div class="set-row"><div class="set-what"><label for="newconv-cpus" data-said="set-x-cores">Cores</label><small data-said="set-x-shared-hint">Shared with the server's machines</small></div><div class="set-control"><select id="newconv-cpus"></select></div></div>
+              <div class="set-row"><div class="set-what"><label for="newconv-disk" data-said="set-disk">Disk</label><small data-said="set-x-code-kept">For code kept on the machine; a disk only grows</small></div><div class="set-control"><select id="newconv-disk"></select></div></div>
+              <div class="set-row set-switch"><div class="set-what"><label for="newconv-chat">Chat</label><small data-said="set-x-chat-hint">Talk with its tool in a chat. Off: its terminal only</small></div><div class="set-control"><button type="button" id="newconv-chat" data-switch aria-checked="true"></button></div></div>
             </div>
           </details>
         </div>
-        <div class="action-row"><span id="newconv-status" class="hint" role="status">Ready in a few minutes</span><button type="button" id="newconv-cancel">Cancel</button><button type="submit" id="newconv-create" class="primary">Create</button></div>
+        <div class="action-row"><span id="newconv-status" class="hint" role="status" data-said="set-x-ready-min">Ready in a few minutes</span><button type="button" id="newconv-cancel" data-said="set-mconf-no">Cancel</button><button type="submit" id="newconv-create" class="primary" data-said="set-x-create">Create</button></div>
       </form>
   </section>
 </div>
@@ -1633,12 +1647,14 @@
 </dialog>
 <!-- A COPY'S END (14-11): one line under the top bar, « Open it » or « See why ». -->
 <div id="cm-toast" class="cm-toast" role="status" hidden><span id="cm-toast-text"></span><button type="button" id="cm-toast-go" class="primary"></button><button type="button" id="cm-toast-close" class="quiet" aria-label="Close">×</button></div>
+<script src="/machinesize.js"></script>
 <script src="/features.js"></script>
 <script src="/vendor/parley-kit.js"></script>
 <script src="/kit.js"></script>
 <script src="/desk.js"></script>
 <script src="/seen.js"></script>
 <script src="/chatdock.js"></script>
+<script src="/code-lang.js"></script>
 <script src="/mail-view.js"></script>
 <script src="/app.js"></script>
 <script type="module" src="/voice.js"></script>

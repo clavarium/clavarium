@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>On a rented server · Clavarium tutorial</title>
+<meta name="description" content="How to use one Clavarium feature: installing it on a rented server. A server rented from a host works too. The install page writes a setup script; the server runs it at its first start.">
+<meta name="robots" content="noindex">
+<link rel="stylesheet" href="../style.css?v=20261218d">
+<script src="../site.js?v=20261129" defer></script>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <a class="logo" href="../index.html">&gt;_ clavarium</a>
+    <button class="menu" data-open-map>☰ Menu</button>
+    <a class="gh" href="https://github.com/clavarium/clavarium">GitHub</a>
+  </header>
+  <!-- Made by tools/video/make.mjs from tools/video/scenarios/install-cloud.mjs: never edited by hand. -->
+  <main class="tuto">
+    <div class="exp-banner">Experimental page, being fine-tuned.</div>
+    <div class="page-hero">
+      <span class="kind f">Tutorial</span>
+      <h1>On a rented server</h1>
+      <p class="tuto-one">How to use one Clavarium feature: installing it on a rented server.</p>
+      <p class="lead">A server rented from a host works too. The install page writes a setup script; the server runs it at its first start.</p>
+    </div>
+    <section>
+      <video class="demo tuto-film" width="1920" height="1080" muted playsinline controls preload="none" poster="../shots/install-cloud-desk-poster.png" aria-label="On a rented server"><source src="../shots/install-cloud-desk.mp4" type="video/mp4"><track kind="captions" src="../shots/install-cloud-desk.vtt" srclang="en" label="English" default></video>
+      <p class="tuto-slides"><a href="install-cloud-slides.html">Open the slides</a> · <a href="install-cloud-slides.html" download="clavarium-tutorial-install-cloud-slides.html">Download the slides (one file, works offline)</a></p>
+    </section>
+    <section>
+      <h2>What you need</h2>
+      <ul>
+        <li>A rented server with Ubuntu Server 24.04 or 26.04 that can run virtual machines (a dedicated server, or nested virtualization), 8 GB of RAM, ports 80 and 443 open.</li>
+        <li>A domain name of yours.</li>
+      </ul>
+    </section>
+    <section>
+      <h2>Step by step</h2>
+      <ol class="tuto-steps">
+        <li>A rented server works too: the install page writes the setup script for it.</li>
+        <li>Choose &quot;An online server&quot;, then type your domain and your email.
+          <code class="say">home.example.org   you@example.org</code></li>
+        <li>Choose &quot;A post-install script&quot;, then download it.
+          <span class="see">You see: clavarium-setup.sh, with your settings inside.</span></li>
+        <li>At your host, create the server and give the script as its user data (also called post-install script or cloud-init). It installs itself at the first start.
+          <span class="see">You see: its log: /var/log/clavarium-setup.log. Here it took about 7 minutes.</span></li>
+        <li>Point your domain to the server's address (an A record at your DNS provider). HTTPS follows by itself once it points there.</li>
+      </ol>
+    </section>
+    <section>
+      <h2>What it can do</h2>
+      <ul>
+        <li>Already connected to the server over SSH? The page gives one command instead of a script.</li>
+        <li>Just trying? Choose &quot;Just try it&quot;: no domain, the page then says how to open it.</li>
+      </ul>
+    </section>
+    <section class="tuto-more">
+      <h2>More tutorials</h2>
+      <p>Interested in other features? <a href="index.html">See our other tutorials</a>.</p>
+      <p class="small">Related features:</p>
+      <ul class="tuto-related">
+        <li><a href="../tutorials/install-try.html">Just try it, on your Ubuntu</a><br><span class="small">The simplest install: one command, no domain.</span></li>
+        <li><a href="../tutorials/install-page.html">Install: choose your setup</a><br><span class="small">The install page, every setup.</span></li>
+        <li><a href="../security.html">How it is kept safe</a><br><span class="small">What runs where, and what stays yours.</span></li>
+      </ul>
+    </section>
+  </main>
+  <footer>
+    <div class="meta"><span>Free and open source, MIT.</span><a href="../index.html">Home</a><a href="../install.html">Install</a><a href="../faq.html">FAQ</a></div>
+  </footer>
+</div>
+</body>
+</html>

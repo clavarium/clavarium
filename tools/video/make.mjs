@@ -7,7 +7,8 @@
  * Needs: Pocket TTS serving (see voice.mjs), ffmpeg (FFMPEG or on PATH), tmux (the bench).
  * Out, per scenario and format: <out>/<name>-<format>.mp4 (subtitles as a track, English, on by default;
  * --burn: drawn into the picture, for X), <name>.srt, <name>-<format>-poster.png. Default out: docs/shots. */
-import { readdirSync, mkdirSync, mkdtempSync, rmSync, writeFileSync, readdirSync as ls } from 'node:fs';
+import { readdirSync, mkdirSync, mkdtempSync, rmSync, writeFileSync, readFileSync, readdirSync as ls } from 'node:fs';
+import { writeTutorial, writeIndex, vttOf, openingOf } from './tutorial.mjs';
 import { tmpdir } from 'node:os';
 import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -71,7 +72,7 @@ async function make(sc, { bench, bridge }) {
                 const setup = await b.person();
                 const ctx = { b, bridge, ...(await sc.seed(b, setup, { bridge })) };
                 await setup.page.close();
-                const f = await filmed(b, format, vids, { opening: sc.opening });
+                const f = await filmed(b, format, vids, { opening: sc.tutorial ? openingOf(sc) : sc.opening });
                 const cued = cueing(f, said, sc.gaps);
                 /* A second screen in the corner (a phone that scans a code, a device that is shared): filmed beside
                    the first from when it is opened, laid over it at assembly. */
@@ -123,6 +124,24 @@ async function make(sc, { bench, bridge }) {
             const problems = keyFrames(out, starts, said, total, join(OUT, `${sc.name}-${format}-keys.png`));
             if (problems.length) throw new Error(`${sc.name}-${format}: ${problems.join('; ')} (see ${sc.name}-${format}-keys.png)`);
             console.log(`${sc.name}-${format}: ${out} (${total.toFixed(1)} s), key frames: ${sc.name}-${format}-keys.png`);
+            /* A tutorial: its slides and its page, from the same film, one picture per step (the end of its line). */
+            if (sc.tutorial && format === sc.formats[0]) {
+                /* Its captions for the page (a <track> reads WebVTT), and a poster from a still moment: the frame
+                   before the closing line, not one where something is loading (18-12 review: a spinner on it). */
+                writeFileSync(join(OUT, `${sc.name}-${format}.vtt`), vttOf(srt));
+                /* `posterLine`: the end of that line instead (18-12, the owner: the poster promises the simple use). */
+                const posterAt = sc.posterLine !== undefined ? Math.min(total - 0.5, starts[sc.posterLine] + said[sc.posterLine].seconds + 0.3) : Math.max(0, starts.at(-1) - 0.4);
+                ffmpeg(['-ss', posterAt.toFixed(2), '-i', out, '-frames:v', '1', join(OUT, `${sc.name}-${format}-poster.png`)]);
+                const shots = sc.lines.slice(0, -1).map((_, i) => {
+                    /* The screen's answer to the step: just before the next line (v8 review: the end of the line came
+                       before the answer, "Received, thinking..." on the slide). */
+                    const at = Math.min(total - 0.5, Math.max(starts[i] + said[i].seconds + 0.3, starts[i + 1] - 0.25));
+                    const jpg = join(work, `step${i}.jpg`);
+                    ffmpeg(['-ss', at.toFixed(2), '-i', out, '-frames:v', '1', '-vf', 'scale=1280:-2', '-q:v', '4', jpg]);
+                    return readFileSync(jpg);
+                });
+                console.log(`${sc.name}: tutorial ${await writeTutorial(sc, shots, `${sc.name}-${format}.mp4`)}`);
+            }
         }
     } finally { rmSync(work, { recursive: true, force: true }); }
 }
@@ -135,4 +154,6 @@ for (const name of asked.length ? asked : all) {
     const sc = (await import(pathToFileURL(join(HERE, 'scenarios', `${name}.mjs`)).href)).default;
     await make(sc, tools);
 }
+/* The index of tutorials, from their stamps: made again each time, so it never misses one. */
+console.log(`tutorials index: ${writeIndex()}`);
 process.exit(0);

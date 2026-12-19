@@ -1,0 +1,23 @@
+1
+00:00:03,910 --> 00:00:08,228
+A rented server works too. The page writes its setup script.
+
+2
+00:00:08,677 --> 00:00:12,955
+Choose "An online server". Type your domain and email.
+
+3
+00:00:13,505 --> 00:00:16,945
+Choose the post-install script, and download it.
+
+4
+00:00:22,221 --> 00:00:27,173
+Give it when you create the server. It installs itself in about 7 minutes.
+
+5
+00:00:29,608 --> 00:00:34,301
+Then point your domain to the server. HTTPS follows by itself.
+
+6
+00:00:34,852 --> 00:00:39,091
+Interested in other features? Scan the code for more tutorials.

@@ -199,3 +199,20 @@ test('approving: a member who writes in the list approves (through a conversatio
     await b.share(direct, AUNT, 'write');
     assert.equal((await b.binder(AUNT, 'show', { list: direct })).data.list.canApprove, true);
 });
+
+test('"this is me" on a People list: a member who reads it says which card is them, theirs alone; one who may not read it cannot', async (t) => {
+    const b = await bench(t);
+    const fam = (await b.binder(OWNER, 'create-list', { template: 'people', title: 'Family' })).data.id;
+    const ash = idOf(await b.binder(OWNER, 'add', { list: fam, title: 'Ash' }));
+    const bea = idOf(await b.binder(OWNER, 'add', { list: fam, title: 'Bea' }));
+    await b.share(fam, KID, 'read');
+    assert.notEqual((await b.binder(KID, 'me', { list: fam, card: ash })).ok, false, 'reading is enough');
+    assert.equal((await b.binder(KID, 'show', { list: fam })).data.list.me, ash);
+    assert.equal((await b.binder(OWNER, 'show', { list: fam })).data.list.me, undefined, 'never who another reader is');
+    assert.notEqual((await b.binder(OWNER, 'me', { list: fam, card: bea })).ok, false);
+    assert.equal((await b.binder(OWNER, 'show', { list: fam })).data.list.me, bea);
+    assert.equal((await b.binder(KID, 'show', { list: fam })).data.list.me, ash, 'each their own');
+    assert.equal((await b.binder(AUNT, 'me', { list: fam, card: ash })).ok, false, 'not shared with her');
+    assert.notEqual((await b.binder(KID, 'me', { list: fam })).ok, false, 'taken back');
+    assert.equal((await b.binder(KID, 'show', { list: fam })).data.list.me, undefined);
+});

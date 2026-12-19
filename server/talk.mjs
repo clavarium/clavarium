@@ -70,6 +70,7 @@ import { importFile } from './files.mjs';
 import { KEYS } from 'clavarium-parley/ui';
 import { Refusal, SESSION } from './conversations.mjs';
 import { SOCKET } from './tmux.mjs';
+import { inTurn } from './typeturn.mjs';
 import { isConversationName } from './names.mjs';
 
 export const FOLDER = '.parley';
@@ -196,8 +197,16 @@ export const EVENT_LEVELS = Object.freeze({
     /* Something that happened later to what its agent did (a mail that came back, an invitation declined):
        news, raised to needs-you when it failed or was refused (tethers.mjs). */
     'tether-notice': 'news',
+    /* A setting its AI proposed, refused (#618, proposals.mjs): Undo offered a few minutes. */
+    'proposal-refused': 'news',
 });
 const TONES = ['warn', 'bad'];
+/* The last message as one plain line, for the list of conversations (18-12: "[Priorities](list:…)" showed raw): a
+   link reads as its words, the marks of bold and code go; 90 characters. */
+export const plainLine = (text) => String(text)
+    .replace(/!?\[([^\]\n]*)\]\([^)\s]*\)/g, '$1')
+    .replace(/\*\*|__|`/g, '')
+    .replace(/\s+/g, ' ').trim().slice(0, 90);
 /* Bounds of a line: its text, its group (topic), what the grouped line says of it (brief), its buttons. */
 const EVENT_TEXT_MAX = 500;
 const TOPIC_MAX = 40;
@@ -466,7 +475,7 @@ export class Talk {
             const asks = open.some((q) => !person.some((p) => p.at >= q.at && !(p.answers && p.answers !== q.id)));
             const needs = asks || (now.status?.state === 'waiting' && String(now.status.at ?? '') > personAt);
             /* What it says it does (status, doing) is not given: it lifted idle conversations in Recent (18-12). */
-            return { waiting: now.waiting, state: now.status?.state ?? null, needs, ...(last ? { lastAt: last.at, lastFrom: last.from === 'person' ? 'person' : 'agent', lastText: String(last.short || last.text || '').replace(/\s+/g, ' ').trim().slice(0, 90) } : {}) };
+            return { waiting: now.waiting, state: now.status?.state ?? null, needs, ...(last ? { lastAt: last.at, lastFrom: last.from === 'person' ? 'person' : 'agent', lastText: plainLine(last.short || last.text || '') } : {}) };
         } catch { return { waiting: 0, state: null }; }
     }
 
@@ -509,6 +518,11 @@ export class Talk {
     async #type(name, line) {
         const what = line === WAKE ? 'wake' : line === URGENT ? 'urgent' : line.length > 60 ? `${line.slice(0, 60)}...` : line;
         await this.#warm(name);
+        /* In its terminal's turn (typeturn.mjs, #665): no other line of this server between this one and its Enter. */
+        return inTurn(name, () => this.#typeNow(name, line, what));
+    }
+
+    async #typeNow(name, line, what) {
         const ran = await this.#vms.exec(name, typeCommand(line), { timeoutMs: 30_000 }).catch((error) => ({ code: -1, stderr: error?.message }));
         if (ran.code === 0) { this.#ranAt.set(name, this.#now()); this.#log(`talk: ${name}: typed (${what})`); return true; }
         const why = `exit ${ran.code}${ran.stderr ? `: ${String(ran.stderr).trim().slice(0, 200)}` : ''}`;
@@ -720,7 +734,7 @@ export class Talk {
         if (serious.length === 0 && record.state !== 'Running') return;
         const keys = serious.map((p) => p.key ?? p.text);
         const before = new Set(r.machineKeys ?? []);
-        const fresh = serious.filter((p) => !before.has(p.key ?? p.text));
+        let fresh = serious.filter((p) => !before.has(p.key ?? p.text));
         if (keys.join('|') !== (r.machineKeys ?? []).join('|')) this.#store.put({ ...r, machineKeys: keys });
         /* What went away, said once, the machine running: the lines that asked for it ask no more (app.js). */
         const gone = record.state === 'Running' ? [...before].filter((k) => !keys.includes(k)) : [];
@@ -728,6 +742,10 @@ export class Talk {
             const said = [...new Set(gone.map((k) => (/^disk:/.test(k) ? 'Its disk has room again.' : k === 'memory-low' ? 'Its memory is no longer short.' : /^oom:/.test(k) ? '' : 'What was wrong with its machine is gone.')).filter(Boolean))];
             if (said.length) this.event(name, { kind: 'machine-ok', text: said.join(' '), topic: 'Machine', brief: 'Fixed' });
         }
+        /* Its work folder almost full or full (#618): the card to make it larger -- the next size Settings offers --
+           instead of words only (proposals.mjs); said in words when none can be offered. */
+        const offered = fresh.filter((p) => (p.key === 'work-low' || p.key === 'work-full') && this.proposals?.offerWork?.(name, record.disks?.['/work'], p.text) === true);
+        fresh = fresh.filter((p) => !offered.includes(p));
         if (fresh.length === 0) return;
         this.event(name, {
             kind: 'machine-problem',
@@ -749,6 +767,8 @@ export class Talk {
     /* Set by the server (15-11): its machine restarted and nothing written since -- posted to its docket, which
        tells it once it is free. (name, why) -> whether it was posted. */
     restarted = null;
+    /* Set by the server (#618, proposals.mjs): its settings proposed by its AI, and the card a short work folder offers. */
+    proposals = null;
     renewed(name, text, started = true) {
         const r = this.#store.get(name);
         if (r?.on !== true) return;

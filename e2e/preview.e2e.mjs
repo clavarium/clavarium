@@ -113,7 +113,7 @@ test('a file is shown in the page: text as text, a picture as a picture, a PDF d
 test('a path the tool printed is clicked in the terminal and opens in Files, shown', { skip: SKIP }, async (t) => {
     const b = await bench(t);
     const me = await b.person();
-    await me.create('pointer');
+    await me.create('pointer', 'Shell', { chat: false }); // its chat off: no docket wake typed into what it types (#647)
     await me.api('/api/resources', { name: 'reports' });
     await me.api('/api/conversations/pointer/resources', { resource: 'reports', access: 'write' });
     writeFileSync(join(b.dir, 'kept-work', 'pointer', 'work', 'summary.pdf'), smallPdf());

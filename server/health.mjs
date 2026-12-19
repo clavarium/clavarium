@@ -52,6 +52,9 @@ export const PROBE = [
     /* Which kind, from the kernel's own words: the whole machine short ("Out of memory"), or a program
        at the limit it was given ("Memory cgroup out of memory"). Read with sudo when it may; else not said. */
     '( sudo -n dmesg 2>/dev/null || dmesg 2>/dev/null ) | awk \'/Memory cgroup out of memory: Killed process/{l++; next} /Out of memory: Killed process/{g++} END{if (NR) print "oomkinds", g+0, l+0}\'',
+    /* The kernel's pressure (PSI), when it says it: the share of the last minute some work waited for memory or CPU,
+       in hundredths of a percent (#618: what a proposal for more is measured against). */
+    'for k in memory cpu; do [ -r /proc/pressure/$k ] && awk -v k=$k \'$1=="some"{split($3,a,"="); printf "psi %s %d\\n", k, a[2]*100}\' /proc/pressure/$k; done',
     'df -Pm / | awk \'NR==2{print "disk /", $4, $2}\'',
     'for p in "$@"; do',
     '  if awk -v p="$p" \'$2==p{f=1} END{exit !f}\' /proc/mounts; then',
@@ -70,7 +73,7 @@ export const PROBE = [
        session from the tool's folder: left in a dead one, every tool it serves fails, the tool restarted or not. */
     `for p in $(pgrep -f '${TOOLS_HOST_PATTERN}' 2>/dev/null); do [ -d "/proc/$p/cwd/." ] || { echo "stale $p"; break; }; done`,
     `tmux -L ${SOCKET} capture-pane -p -t '=${SESSION}:' 2>/dev/null | grep -c -i -E '${LOOSE_WORDS}' | awk '{print "screen", $1+0}'`,
-    `if [ -f ${RESTART_OUTSIDE} ]; then echo "restart asked"; fi`,
+    `if [ -f ${RESTART_OUTSIDE} ] && [ ! -L ${RESTART_OUTSIDE} ]; then if head -c 16 ${RESTART_OUTSIDE} | grep -qE "^[[:space:]]*fresh"; then echo "restart asked fresh"; else echo "restart asked"; fi; fi`,
     /* THE NAMES IN ITS /run/secrets, for the secrets' guard (main.mjs, secrets.mjs reconcile): read
        here, in the look made anyway, not by a command of their own. How many, then the first of them. */
     `echo "secrets $(ls -1 ${SECRETS_DIR} 2>/dev/null | wc -l)"`,
@@ -125,12 +128,14 @@ export function readProbe(text, paths = []) {
         const [a, b, c] = parts.slice(1).map(whole);
         if (parts[0] === 'memory' && parts.length === 3 && a !== undefined && b !== undefined) facts.memory = { totalMb: Math.round(a / 1024), availableMb: Math.round(b / 1024) };
         if (parts[0] === 'oom' && parts.length === 2 && a !== undefined) facts.oomKills = a;
+        if (parts[0] === 'psi' && parts.length === 3 && (parts[1] === 'memory' || parts[1] === 'cpu') && b !== undefined && b <= 10000) (facts.psi ??= {})[parts[1]] = Math.round(b / 100);
         if (parts[0] === 'oomkinds' && parts.length === 3 && a !== undefined && b !== undefined) facts.oomKinds = { machine: a, limit: b };
         if (parts[0] === 'disk' && parts.length === 4 && disks.has(parts[1]) && b !== undefined && c !== undefined) facts.disks[parts[1]] = { availableMb: b, sizeMb: c };
         if (parts[0] === 'mount' && parts.length === 3 && expected.has(parts[2]) && MOUNT_STATES.has(parts[1])) facts.mounts[parts[2]] = parts[1];
         if (parts[0] === 'stale' && parts.length === 2 && a !== undefined) facts.stale = true;
         if (parts[0] === 'screen' && parts.length === 2 && a !== undefined) facts.screenLoose = a;
         if (line.trim() === 'restart asked') facts.restartAsked = true;
+        if (line.trim() === 'restart asked fresh') { facts.restartAsked = true; facts.restartFresh = true; }
         /* A name that is not a plain one (the agent may put anything there) is kept as '?': it
            matches nothing that is given, so the guard writes the folder again, as it would have. */
         if (parts[0] === 'secrets' && parts.length === 2 && a !== undefined) facts.secrets = { count: a, names: [] };
@@ -323,10 +328,10 @@ export class Health {
         }
         const links = await this.#lookLinks(name, asked);
         return this.#keep(name, {
-            at, state, answering: true, memory: facts.memory, oomKills: facts.oomKills ?? 0, ...(facts.oomKinds ? { oomKinds: facts.oomKinds } : {}), disks: facts.disks,
+            at, state, answering: true, memory: facts.memory, oomKills: facts.oomKills ?? 0, ...(facts.psi ? { psi: facts.psi } : {}), ...(facts.oomKinds ? { oomKinds: facts.oomKinds } : {}), disks: facts.disks,
             paths, missing: loose(), ...(remounted.length ? { remounted } : {}), ...(failed.length ? { failed } : {}), ...(links ? { links } : {}),
             ...(failed.some((f) => f.path === '/work' && STUCK_MOUNT.test(f.why ?? '')) ? { stuckWork: true } : {}),
-            ...(facts.stale ? { stale: true } : {}), ...(facts.screenLoose ? { screenLoose: facts.screenLoose } : {}), ...(facts.restartAsked ? { restartAsked: true } : {}),
+            ...(facts.stale ? { stale: true } : {}), ...(facts.screenLoose ? { screenLoose: facts.screenLoose } : {}), ...(facts.restartAsked ? { restartAsked: true } : {}), ...(facts.restartFresh ? { restartFresh: true } : {}),
             /* What was put back stays said until a later look finds nothing to put back. */
         });
     }
@@ -395,6 +400,8 @@ export class Health {
         if (seen && record.state === 'Running' && record.answering === true) { const still = seen.keys.filter((k) => kept.problems.some((p) => p.key === k)); if (still.length !== seen.keys.length) this.#seen.put(still.length ? { ...seen, keys: still } : { name, keys: [] }); }
         this.#records.set(name, kept);
         try { this.judged(name, kept); } catch { /* told, nothing more */ }
+        /* Its measures kept day by day (#618, proposals.mjs): what a proposal for more is weighed against. */
+        try { this.measured?.(name, kept); } catch { /* the next look */ }
         return kept;
     }
 

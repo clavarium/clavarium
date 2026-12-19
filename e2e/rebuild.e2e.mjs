@@ -9,7 +9,9 @@ const HOST = fileURLToPath(new URL('./fake-clavarium-host.mjs', import.meta.url)
 test('a conversation whose machine is gone can have it built again, and finds its folders in the new one', { skip: SKIP }, async (t) => {
     const b = await bench(t);
     const me = await b.person();
-    await me.create('survivor');
+    /* Its chat off (19-12, #647): its docket would type its wake line in the shell as it starts, into the commands this
+       test types (1 run in 30: the line mixed, kept.txt written elsewhere). The rebuild is what is looked at here. */
+    await me.create('survivor', 'Shell', { chat: false });
     await me.api('/api/resources', { name: 'notes' });
     await me.api('/api/conversations/survivor/resources', { resource: 'notes', access: 'write' });
     await me.type('echo kept-in-a-folder > ../resources/notes/kept.txt; echo made-where-the-tool-works > made-here.txt; echo done');

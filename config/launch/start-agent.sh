@@ -8,7 +8,24 @@
 #                  A. once without our tools (tools_off, the launcher's own);
 #                  B. then, still in error, with the settings of the last start that went well.
 #   A file put aside is kept beside it (.broken-DATE), never erased. What was done is told to the agent, in its docket.
+#
+# THE MODE OF THIS START (18-12): the server says only resume or fresh (CLAVARIUM_START); how its tool takes up its last
+# session is its launcher's knowledge: it sets resume_words (claude: --continue), put right after the command's name.
+# A resume that ends in error within RESUME_GRACE seconds (no session of its own here) gives way to a new one.
 SOON="${CLAVARIUM_START_SOON:-20}"
+RESUME_GRACE="${CLAVARIUM_RESUME_GRACE:-20}"
+_mode="${CLAVARIUM_START:-fresh}"; unset CLAVARIUM_START
+resume_words=''
+# Its tool's command, with its resume words after its name (one argument each, split on spaces).
+_resume() {
+    _cmd="$1"; shift
+    # shellcheck disable=SC2086
+    _from=$(date +%s); "$_cmd" $resume_words "$@"; _code=$?
+    if [ "$_code" -ne 0 ] && [ "$_code" -lt 128 ] && [ $(( $(date +%s) - _from )) -lt "$RESUME_GRACE" ]; then
+        echo; echo 'No session to take up here: a new one starts.'; return 1
+    fi
+    return 0
+}
 _file=''; _kind=''
 _tell() {
     echo "launch: $1" >&2
@@ -62,6 +79,7 @@ _run() {
 start_agent() {
     # An interrupt is the agent's: this shell outlives it, and the agent is given it as ever (not ignored).
     trap : INT QUIT
+    if [ "$_mode" = resume ] && [ -n "$resume_words" ]; then _resume "$@" && exit "$_code"; fi
     _run "$@" && exit "$_code"
     _first=$_code
     tools_off 2>/dev/null

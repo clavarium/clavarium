@@ -101,7 +101,7 @@ test('dictation: what is said is typed at the cursor, phrase by phrase; with "au
 test('folders, from the owner: a read attachment mounts the read-only view, and Files lists, imports and downloads', { skip: SKIP }, async (t) => {
     const b = await bench(t);
     const me = await b.person();
-    await me.create('with-folders');
+    await me.create('with-folders', 'Shell', { chat: false }); // its chat off: no docket wake typed into what it types (#647)
     await me.newFolder('reports');
     const setAccess = (folder, access) => me.access(folder, access);
     await setAccess('reports', 'Write');
@@ -209,7 +209,7 @@ test('one Give… in a conversation\'s tab: what it has not yet, its right, then
 test('a git repository is added from the page, attached like a folder, and is a repository for the tool', { skip: SKIP }, async (t) => {
     const b = await bench(t);
     const me = await b.person();
-    await me.create('coder');
+    await me.create('coder', 'Shell', { chat: false }); // its chat off: no docket wake typed into what it types (#647)
     await me.addAsset('git');
     await me.page.fill('#git-name', 'site');
     await me.page.locator('#git-new button[type=submit]').click();
@@ -241,7 +241,10 @@ test('what a tool committed is shown to the owner, then sent -- by the server, w
     const { execFileSync } = await import('node:child_process');
     const b = await bench(t);
     const me = await b.person();
-    await me.create('pusher');
+    /* Its terminal only: with its chat on, the folder attached below changes its guide and the server types the
+       wake of its docket (« You have something to handle ») into the terminal -- in the middle of the line typed
+       here, at times (1 run in 10, 19-12). */
+    await me.create('pusher', 'Shell', { chat: false });
     /* A remote, as a hosting service would be (the bench allows a directory for it). */
     const remote = `${b.dir}/remote.git`;
     execFileSync('git', ['init', '--quiet', '--bare', '--initial-branch=main', remote]);
@@ -281,8 +284,9 @@ test('what a tool committed is shown to the owner, then sent -- by the server, w
     await me.leaveAssets();
     /* The page closed: its Assets tab is there again, as it was left; the terminal is one tab away. */
     await me.page.locator('#view-terminal').click();
-    /* a marked count, given time: a whole /work looked through can be slow on a loaded host (1 run in 2) */
-    await me.type('echo "count=$(grep -r "a-token-the-tool-never-sees" ../resources/site /work 2>/dev/null | wc -l)"');
+    /* a marked count, given time: a whole /work looked through can be slow on a loaded host (1 run in 2). The
+       machine's own /work: in the fake machine, under its root (FAKE_VM_ROOT) -- never this computer's /work. */
+    await me.type('echo "count=$(grep -r "a-token-the-tool-never-sees" ../resources/site "${FAKE_VM_ROOT:-}/work" 2>/dev/null | wc -l)"');
     await me.sees('count=0', 60_000);
     assert.deepEqual(me.errors, []);
 });

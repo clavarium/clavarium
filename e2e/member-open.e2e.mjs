@@ -15,6 +15,8 @@ test('a member opens its conversation: its chat at once, never « chat off » me
     const dad = await b.person({ as: DAD, phone: true });
     const page = dad.page;
     await dad.until('its page, a member\'s', async () => (await page.evaluate(() => document.documentElement.dataset.role)) === 'member');
+    /* Its one conversation opens at start (0.3.2-next.107): Back to the list, to open it from there with a tap. */
+    await dad.fromTheOne();
     const row = page.locator('#list, #deck').getByText(/main-dad/i).locator('visible=true').first();
     await dad.until('main-dad in its list', async () => (await row.count()) > 0);
     /* What the screen says, every 100 ms from the tap: « chat off » never; its chat within a moment. */

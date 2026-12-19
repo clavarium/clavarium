@@ -67,6 +67,8 @@ test('This server: its disk and memory in Settings; a small gauge only when it i
     await me.until('Updates opened by the link', async () => me.page.locator('#settings-updates-top').evaluate((d) => d.open));
     /* On a phone, the gauge sits at the bottom of the list, within the screen. */
     const phone = await b.person({ phone: true });
+    /* Its one conversation opens at start (0.3.2-next.107): Back, the list. */
+    await phone.fromTheOne();
     const small = phone.page.locator('#server-gauge');
     await phone.until('the gauge is on the phone', async () => small.isVisible());
     const box = await small.boundingBox();

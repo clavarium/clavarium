@@ -77,6 +77,44 @@ test('its sibling gone meanwhile: put back last of the same parent; nothing to m
     assert.equal(dock(simple, chat), null, 'never into itself');
 });
 
+/* A browser moves a node and forgets how far everything in it was scrolled; shown or folded away (upright), it scrolls
+   or does not. The stand-in does the same. */
+class Scroller extends Node {
+    constructor(name, o, { height = 2000, client = 400, top = 0 } = {}) { super(name, o); this.scrollHeight = height; this.client = client; this.at = top; }
+    get clientHeight() { for (let x = this.parentNode; x; x = x.parentNode) if (x.folded) return 0; return this.client; }
+    get scrollTop() { return this.at; }
+    set scrollTop(v) { this.at = this.clientHeight > 0 ? Math.max(0, Math.min(v, this.scrollHeight - this.clientHeight)) : 0; }
+}
+function forget(n) { if (n instanceof Scroller) n.at = 0; for (const c of n.children) forget(c); }
+const moving = (n) => { const ap = n.appendChild.bind(n); const ib = n.insertBefore.bind(n); n.appendChild = (x) => { forget(x); return ap(x); }; n.insertBefore = (x, r) => { forget(x); return ib(x, r); }; return n; };
+
+test('#652: put back, the chat where it was read -- not at its top; at its newest when it was there, what came meanwhile included', () => {
+    const { chat, simple, slot } = page();
+    moving(simple); moving(slot);
+    const thread = new Scroller('div', { cls: 'parley-thread' }, { top: 900 });
+    chat.appendChild(thread);
+    /* Folded away in the window (upright): it cannot scroll there; back, where it was. */
+    slot.folded = true;
+    let undock = dock(chat, slot);
+    assert.equal(thread.scrollTop, 0, 'folded away');
+    undock();
+    assert.equal(thread.scrollTop, 900);
+    /* Shown in the window (wide): given there too; scrolled there by the reader, back where it was left. */
+    slot.folded = false;
+    undock = dock(chat, slot);
+    assert.equal(thread.scrollTop, 900, 'in the window, where it was read');
+    thread.scrollTop = 300;
+    undock();
+    assert.equal(thread.scrollTop, 300);
+    /* At its newest, and news came while the file was open: at the newest still. */
+    thread.scrollTop = 1600;
+    slot.folded = true;
+    undock = dock(chat, slot);
+    thread.scrollHeight = 2600;
+    undock();
+    assert.equal(thread.scrollTop, 2200);
+});
+
 test('the last words of its AI, on one line: its name, time and buttons left out', () => {
     const root = el('div', {},
         el('div', { cls: 'parley-said', attrs: { 'data-from': 'agent' } }, el('p', { cls: 'parley-text', text: 'First.' })),

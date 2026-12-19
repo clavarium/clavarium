@@ -38,6 +38,7 @@ import { lstatSync, readdirSync } from 'node:fs';
 import { randomUUID, randomBytes, createHash } from 'node:crypto';
 import { Refusal, SESSION } from './conversations.mjs';
 import { SOCKET } from './tmux.mjs';
+import { inTurn } from './typeturn.mjs';
 import { isConversationName } from './names.mjs';
 
 export const TICK_MS = 5000;
@@ -102,14 +103,25 @@ export function cron(line) {
 const PANE = `=${SESSION}:`;
 const HOLD_STEP_MS = 1000;
 const HOLD_MAX_MS = 5 * 60_000;
+/* No key for this long: the terminal's line is taken as free (a person pausing mid-word does not lose it). */
+const QUIET_MS = 3000;
+/* What a screen sends by itself: mouse reports (SGR and X10), focus in and out, the terminal's own answers. */
+// eslint-disable-next-line no-control-regex
+const NOT_KEYS = /\x1b\[<\d+;\d+;\d+[Mm]|\x1b\[M[\s\S]{3}|\x1b\[[IO]|\x1b\[\??[>=]?[\d;]*c|\x1b\[\d+;\d+R|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1bP[^\x1b]*\x1b\\/g;
 
 /* WHO IS TYPING IN A TERMINAL, from what screens send (bridge.mjs onTyped).
    Busy: a key in the last seconds, or a line begun and not yet sent
    (Enter, Ctrl-C, Ctrl-U end it) -- held so for a few minutes at most. */
 export class TypingWatch {
     #at = new Map(); #now;
-    constructor({ now = () => Date.now(), quietMs = 2000, openMs = HOLD_MAX_MS } = {}) { this.#now = now; this.quietMs = quietMs; this.openMs = openMs; }
-    typed(name, data) { this.#at.set(name, { at: this.#now(), open: !/[\r\n\x03\x15]$/.test(String(data ?? '')) }); }
+    constructor({ now = () => Date.now(), quietMs = QUIET_MS, openMs = HOLD_MAX_MS } = {}) { this.#now = now; this.quietMs = quietMs; this.openMs = openMs; }
+    /* A click or a scroll in the terminal is not typing (19-12, #644: its mouse report, "ESC[<0;56;20M", was taken for a
+       line begun, and held the server's lines for five minutes). Nor a focus report or an answer of the terminal. */
+    typed(name, data) {
+        const keys = String(data ?? '').replace(NOT_KEYS, '');
+        if (keys === '') return;
+        this.#at.set(name, { at: this.#now(), open: !/[\r\n\x03\x15]$/.test(keys) });
+    }
     busy(name) {
         const t = this.#at.get(name); if (!t) return false;
         const since = this.#now() - t.at;
@@ -153,23 +165,22 @@ const FIRED_SHOWN = 120;
 const sameDay = (a, b) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
 
 export class Wakeups {
-    #store; #vms; #conversations; #resources; #warm; #now; #fired; #docket; #typing; #pause; #held = new Map(); #busy = false; #looked = new Map(); #arrivalEveryMs;
+    #store; #vms; #conversations; #resources; #warm; #now; #fired; #docket; #typing; #pause; #log; #held = new Map(); #busy = false; #looked = new Map(); #arrivalEveryMs;
 
     /* `warm(name)`: opens the terminal of a machine that runs, if it is not open.
        `fired(name, { text, item })`: a wake-up was typed (its chat says so: Talk.event). */
     /* `docket`: { on(name), post(name, {kind, text, data}) } (dockets.mjs), or none: typed always. */
     /* `typing(name)`: someone is typing in its terminal from a screen (see TypingWatch): a line is held until it is free. */
-    constructor({ store, vms, conversations, resources, warm = async () => {}, now = () => new Date(), fired = () => {}, docket = null, typing = () => false, pause = (ms) => new Promise((ok) => setTimeout(ok, ms)), arrivalEveryMs = ARRIVAL_EVERY_MS }) {
+    constructor({ store, vms, conversations, resources, warm = async () => {}, now = () => new Date(), fired = () => {}, docket = null, typing = () => false, pause = (ms) => new Promise((ok) => setTimeout(ok, ms)), arrivalEveryMs = ARRIVAL_EVERY_MS, log = (line) => console.log(line) }) {
         this.#arrivalEveryMs = arrivalEveryMs;
         this.#store = store; this.#vms = vms; this.#conversations = conversations; this.#resources = resources; this.#warm = warm; this.#now = now; this.#fired = fired; this.#docket = docket;
-        this.#typing = typing; this.#pause = pause;
+        this.#typing = typing; this.#pause = pause; this.#log = log;
     }
     /* Where its chat is on, posted to its docket (told at its next tick); else typed. Resolves with what to say of it, and whether it went. */
     async #deliver(name, item, text) {
         if (this.#docket?.on(name)) {
             try { this.#docket.post(name, { kind: item.kind, text, data: { wakeup: item.id } }); return { ok: true, what: `Posted to its docket: ${text}` }; } catch { /* its folder: typed instead */ }
         }
-        await this.#free(name);
         const typed = await this.#type(name, text).catch(() => false);
         return { ok: typed, what: typed ? `Typed: ${text}` : 'Could not be typed: is its tool running?' };
     }
@@ -328,16 +339,30 @@ export class Wakeups {
         return withFiles(item.message, arrived);
     }
 
-    /* Typed into a command being typed, both were broken (seen 24-10): wait for the line to be free, a while at most. */
-    async #free(name) {
-        for (const start = this.#now().getTime(); this.#typing(name) && this.#now().getTime() - start < HOLD_MAX_MS;) await this.#pause(HOLD_STEP_MS);
+    /* Typed into a command being typed, both were broken (seen 24-10): wait for the line to be free, a while at most.
+       Past HOLD_MAX_MS it is typed anyway (never dropped), and said in the log. Resolves with whether it was free. */
+    async #free(name, start = this.#now().getTime()) {
+        while (this.#typing(name)) {
+            if (this.#now().getTime() - start >= HOLD_MAX_MS) { this.#log(`${name}: someone has been typing for ${Math.round(HOLD_MAX_MS / 60_000)} min: a line of the server typed anyway`); return false; }
+            await this.#pause(HOLD_STEP_MS);
+        }
+        return true;
     }
 
+    /* 19-12 (#644, "cd ../resouYou have something to handle...rces/site"): the line was free when looked at, then its
+       terminal was opened (warm, seconds) and someone began a line meanwhile. So it is looked at again once the terminal
+       is there, just before typing, and the line and its Enter go in one command of tmux: no key falls in between. */
     async #type(name, text) {
+        const start = this.#now().getTime();
+        const free = await this.#free(name, start);
         await this.#warm(name);
-        const tmux = ['tmux', '-L', SOCKET, 'send-keys', '-t', PANE];
-        if ((await this.#vms.exec(name, [...tmux, '-l', '--', text], { timeoutMs: 30_000 })).code !== 0) return false;
-        return (await this.#vms.exec(name, [...tmux, 'Enter'], { timeoutMs: 30_000 })).code === 0;
+        if (free) await this.#free(name, start);
+        return this.#send(name, text);
+    }
+    async #send(name, text) {
+        const keys = ['tmux', '-L', SOCKET, 'send-keys', '-t', PANE, '-l', '--', text, ';', 'send-keys', '-t', PANE, 'Enter'];
+        /* In its terminal's turn (typeturn.mjs, #665): never between another line of this server and its Enter. */
+        return inTurn(name, async () => (await this.#vms.exec(name, keys, { timeoutMs: 30_000 })).code === 0);
     }
 
     /* A line from this server itself (a repository that could not be read,
@@ -350,7 +375,7 @@ export class Wakeups {
     async say(name, text) {
         if (!this.#conversations.awake().includes(name)) return false;
         const before = this.#queue.get(name) ?? Promise.resolve();
-        const mine = before.then(() => this.#free(name)).then(() => this.#type(name, cleanMessage(text)).catch(() => false));
+        const mine = before.then(() => this.#type(name, cleanMessage(text)).catch(() => false));
         this.#queue.set(name, mine);
         void mine.finally(() => { if (this.#queue.get(name) === mine) this.#queue.delete(name); });
         return mine;

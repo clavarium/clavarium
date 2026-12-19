@@ -5,6 +5,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Store } from '../server/store.mjs';
 import { Wakeups, TypingWatch, look, withFiles, cleanMessage, plainName, cron } from '../server/wakeups.mjs';
+/* What one tmux command types: each send-keys of it (separated by ';'), its literal text or its key. */
+const keysOf = (argv) => argv.join('\u0000').split('\u0000;\u0000').map((part) => part.split('\u0000')).filter((p) => p.includes('send-keys'))
+    .map((p) => { const rest = p.slice(p.indexOf('send-keys') + 3); return rest[0] === '-l' ? rest.slice(2).join(' ') : rest.join(' '); });
 
 function bench(t) {
     const dir = mkdtempSync(join(tmpdir(), 'clv-wake-'));
@@ -12,7 +15,7 @@ function bench(t) {
     for (const name of ['handoff', 'site', 'mail']) mkdirSync(join(dir, name));
     const typed = [];
     const world = { now: new Date(2026, 0, 5, 6, 0, 0), awake: ['worker'], attached: ['handoff', 'site', 'mail'], runs: true };
-    const vms = { exec: async (name, argv) => { if (!world.runs) return { code: 1 }; const rest = argv.slice(argv.indexOf('send-keys') + 3); typed.push(rest[0] === '-l' ? rest.slice(2).join(' ') : rest.join(' ')); return { code: 0 }; } };
+    const vms = { exec: async (name, argv) => { if (!world.runs) return { code: 1 }; typed.push(...keysOf(argv)); return { code: 0 }; } };
     const conversations = { list: () => [{ name: 'worker' }], awake: () => world.awake };
     const resources = { of: () => world.attached.map((name) => ({ name, access: 'write' })), folder: (name) => join(dir, name), get: (name) => ({ name, type: name === 'site' ? 'git' : name === 'mail' ? 'mailbox' : 'folder' }) };
     const warmed = [];
@@ -269,7 +272,7 @@ test('a line from the server waits while someone types in the terminal, then is 
     const dir = mkdtempSync(join(tmpdir(), 'clv-wake-'));
     t.after(() => rmSync(dir, { recursive: true, force: true }));
     const typed = []; let busy = true; let paused = 0;
-    const vms = { exec: async (name, argv) => { const rest = argv.slice(argv.indexOf('send-keys') + 3); typed.push(rest[0] === '-l' ? rest.slice(2).join(' ') : rest.join(' ')); return { code: 0 }; } };
+    const vms = { exec: async (name, argv) => { typed.push(...keysOf(argv)); return { code: 0 }; } };
     const wakeups = new Wakeups({ store: new Store(join(dir, 'w.json')), vms, conversations: { list: () => [{ name: 'worker' }], awake: () => ['worker'] }, resources: { of: () => [] },
         typing: () => busy, pause: async () => { paused += 1; if (paused === 3) busy = false; } });
     assert.equal(await wakeups.say('worker', 'Clavarium, repository site: moved.'), true);
@@ -281,7 +284,7 @@ test('held a few minutes at most: a line left half typed does not keep the serve
     const dir = mkdtempSync(join(tmpdir(), 'clv-wake-'));
     t.after(() => rmSync(dir, { recursive: true, force: true }));
     const typed = []; let now = 0;
-    const vms = { exec: async (name, argv) => { typed.push(argv.at(-1)); return { code: 0 }; } };
+    const vms = { exec: async (name, argv) => { typed.push(...keysOf(argv)); return { code: 0 }; } };
     const wakeups = new Wakeups({ store: new Store(join(dir, 'w.json')), vms, conversations: { list: () => [{ name: 'worker' }], awake: () => ['worker'] }, resources: { of: () => [] },
         now: () => new Date(now), typing: () => true, pause: async (ms) => { now += ms; } });
     assert.equal(await wakeups.say('worker', 'hello'), true);
@@ -332,4 +335,51 @@ test('a whole export carries what its wake-ups are, never a call from outside; i
 test('a folder is looked through at most every ARRIVAL_EVERY_MS per arrival (18-11), not at every tick', async () => {
     const { ARRIVAL_EVERY_MS, TICK_MS } = await import('../server/wakeups.mjs');
     assert.ok(ARRIVAL_EVERY_MS >= 6 * TICK_MS);
+});
+
+/* #644 (19-12, "cd ../resouYou have something to handle...rces/site"): free when first looked at, its terminal was
+   opened meanwhile and a person began a line. Looked at again just before typing; the line and its Enter in one
+   command of tmux, so that no key of the person falls between them. */
+test('a line begun while its terminal was being opened: held again, then typed whole, its Enter in the same command', async (t) => {
+    const dir = mkdtempSync(join(tmpdir(), 'clv-wake-'));
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    const order = []; let busy = false; let paused = 0;
+    const vms = { exec: async (name, argv) => { order.push(['exec', ...keysOf(argv)]); return { code: 0 }; } };
+    const wakeups = new Wakeups({ store: new Store(join(dir, 'w.json')), vms, conversations: { list: () => [{ name: 'worker' }], awake: () => ['worker'] }, resources: { of: () => [] },
+        /* The terminal opens, and a person starts typing as it does. */
+        warm: async () => { order.push(['warm']); busy = true; },
+        typing: () => busy, pause: async () => { paused += 1; order.push(['held']); if (paused === 2) busy = false; } });
+    assert.equal(await wakeups.say('worker', 'You have something to handle: run "docket".'), true);
+    assert.deepEqual(order, [['warm'], ['held'], ['held'], ['exec', 'You have something to handle: run "docket".', 'Enter']]);
+});
+
+test('a line still being typed after the hold: typed anyway, never dropped, and said in the log', async (t) => {
+    const dir = mkdtempSync(join(tmpdir(), 'clv-wake-'));
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    const typed = []; const logged = []; let now = 0;
+    const vms = { exec: async (name, argv) => { typed.push(...keysOf(argv)); return { code: 0 }; } };
+    const wakeups = new Wakeups({ store: new Store(join(dir, 'w.json')), vms, conversations: { list: () => [{ name: 'worker' }], awake: () => ['worker'] }, resources: { of: () => [] },
+        now: () => new Date(now), typing: () => true, pause: async (ms) => { now += ms; }, log: (line) => logged.push(line) });
+    assert.equal(await wakeups.say('worker', 'hello'), true);
+    assert.ok(now >= 5 * 60_000 && now < 6 * 60_000, 'one hold in all, not one before and one after its terminal opens');
+    assert.deepEqual(typed, ['hello', 'Enter']);
+    assert.deepEqual(logged, ['worker: someone has been typing for 5 min: a line of the server typed anyway']);
+});
+
+test('a pause of a few seconds mid-word is still typing; quiet three seconds, the line is free', () => {
+    let now = 0;
+    const watch = new TypingWatch({ now: () => now });
+    watch.typed('worker', 'ls\r');
+    now = 2500; assert.equal(watch.busy('worker'), true, 'a key 2.5 s ago');
+    now = 3100; assert.equal(watch.busy('worker'), false);
+});
+
+test('a click or a scroll in the terminal is not typing: its mouse report holds nothing; keys around it still count', () => {
+    let now = 0;
+    const watch = new TypingWatch({ now: () => now });
+    watch.typed('worker', '\u001b[<0;56;20M'); watch.typed('worker', '\u001b[<0;56;20m');
+    watch.typed('worker', '\u001b[<64;10;5M'); watch.typed('worker', '\u001b[I');
+    assert.equal(watch.busy('worker'), false, 'a click, a wheel, a focus: nobody types');
+    watch.typed('worker', 'git\u001b[<0;1;1M');
+    now = 10_000; assert.equal(watch.busy('worker'), true, 'keys typed with a click among them: a line begun');
 });

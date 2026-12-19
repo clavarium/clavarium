@@ -23,8 +23,10 @@ import { fileURLToPath } from 'node:url';
 import pty from 'node-pty';
 import { attachBridge } from './bridge.mjs';
 import { attachCommand } from './tmux.mjs';
-import { handleApi, readBody } from './api.mjs';
+import { handleApi, readBody, giveResource } from './api.mjs';
+import { Proposals, SETTINGS } from './proposals.mjs';
 import { Conversations, DRAWN_MS, Refusal } from './conversations.mjs';
+import { HISTORY_LOOK_MS } from './retention.mjs';
 import { Store, JsonFile } from './store.mjs';
 import { Instance } from './instance.mjs';
 import { loadTools, screenRules } from './tools.mjs';
@@ -32,7 +34,7 @@ import { SigninHelp, typeInto } from './signinhelp.mjs';
 import { Vms, runner, HostTally } from './vm.mjs';
 import { Resources, WORK_TAB } from './resources.mjs';
 import { download } from './files.mjs';
-import { makeGate, makeOriginCheck, readOperators } from './gate.mjs';
+import { makeGate, makeHostCheck, makeOriginCheck, readOperators } from './gate.mjs';
 import { People, roomUsed } from './people.mjs';
 import { memberRoute, gate as accessGate } from './access.mjs';
 import { Shortcuts } from './shortcuts.mjs';
@@ -69,6 +71,7 @@ import { GitKeeper } from './gitkeeper.mjs';
 import { GitRunner } from './gitrunner.mjs';
 import { Shelf } from './shelf.mjs';
 import { Health, RESTART_OUTSIDE, TOOLS_HOST_PATTERN } from './health.mjs';
+import { WeeklyFresh, freshText, FRESH_SAID, EVERY_MS as WEEKLY_FRESH_EVERY_MS } from './freshstart.mjs';
 import { Revive } from './revive.mjs';
 import { LinkGuard, removedLine, toolLine } from './linkguard.mjs';
 import { Setup } from './setup.mjs';
@@ -139,6 +142,9 @@ export const FILES = {
     '/seen.js': ['web/seen.js', 'text/javascript; charset=utf-8'],
     /* The chat beside a file shown (the same chat, moved): app.js preview. */
     '/chatdock.js': ['web/chatdock.js', 'text/javascript; charset=utf-8'],
+    /* A file shown as text: its language, by its name or its #! line (app.js preview colours it). */
+    '/code-lang.js': ['web/code-lang.js', 'text/javascript; charset=utf-8'],
+    '/machinesize.js': ['web/machinesize.js', 'text/javascript; charset=utf-8'],
     /* What changed, version by version (Settings, Updates: the dot on the version; app.js lookNews). */
     '/whats-new.json': ['web/whats-new.json', 'application/json; charset=utf-8'],
     /* The desk, the home page (desktop.mjs keeps its places). */
@@ -180,8 +186,8 @@ export const FILES = {
     '/vendor/mammoth.js': [packageFile('mammoth', 'mammoth.browser.min.js'), 'text/javascript; charset=utf-8'],
     /* Drawings in the chat (```mermaid), at the version package.json fixes: asked for only when one is shown. */
     '/vendor/mermaid.js': [packageFile('mermaid', 'dist/mermaid.min.js'), 'text/javascript; charset=utf-8'],
-    /* Code coloured in the chat: Prism and the languages it is given, one file; asked for only when code is shown. */
-    '/vendor/prism.js': [['web/prism-manual.js', ...['core', 'clike', 'markup', 'css', 'javascript', 'typescript', 'json', 'python', 'bash', 'markup-templating', 'php', 'sql', 'yaml', 'diff', 'markdown', 'ini', 'apacheconf']
+    /* Code coloured in the chat and in a file shown as text: Prism and the languages it is given, one file; asked for only when code is shown. */
+    '/vendor/prism.js': [['web/prism-manual.js', ...['core', 'clike', 'markup', 'css', 'javascript', 'typescript', 'json', 'python', 'bash', 'markup-templating', 'php', 'sql', 'yaml', 'diff', 'markdown', 'ini', 'apacheconf', 'toml', 'c', 'cpp', 'go', 'rust', 'java', 'ruby']
         .map((l) => packageFile('prismjs', `components/prism-${l}.min.js`))], 'text/javascript; charset=utf-8'],
 };
 /* Formulas in the chat are drawn by Parley with its own copy of KaTeX, loaded on the first formula
@@ -245,6 +251,10 @@ function memberContext({ email, ownership, people, resources, rooms, binders, te
         recordList: (id) => record(id)?.list?.id ?? null,
         /* A call waiting for a person (Tether), by its id: who asks, and what it uses. */
         approval: (id) => { try { return tethers?.waiting?.(String(id ?? '')) ?? null; } catch { return null; } },
+        /* What its registry asks of whoever says yes to a setting its AI proposed (proposals.mjs, #618). */
+        proposalGate: (name, card) => talk?.proposals?.gate(name, card, { assetOf: resourceAsset }) ?? null,
+        /* Undoing a no: the rights of saying yes to it. */
+        proposalUndoGate: (name, token) => talk?.proposals?.undoGate(name, String(token ?? '')) ?? null,
         /* The conversation an address names (?c=). */
         conversationAsked: () => String(query.get('c') ?? ''),
         /* The room an address names (?room=): dictation said in it (#515). */
@@ -261,7 +271,7 @@ function memberContext({ email, ownership, people, resources, rooms, binders, te
     };
 }
 
-function serve(port, conversations, resources, { gate = () => 'local', memberGate = () => undefined, personOf = null, originOk, shortcuts, voice, sharing, secrets, network, signin, mailboxes, gitReview, platform, answerer, wakeups, alerts, talk, gitAccess, gitKeeper, shelf, health, setup, guide, repair, capacity, updates, instance = new Instance(), certificate, team, reacting, machinesMove, serverLogs, history, events, bundles, wifi, binders, meshcentral, tethers, accounts, groups, boxes, catalogue, rooms, machineList, features, apikeys, relayJoin, desks, annotations, ownership = null, speaker = null } = {}) {
+function serve(port, conversations, resources, { gate = () => 'local', memberGate = () => undefined, personOf = null, originOk, hostOk = () => true, shortcuts, voice, sharing, secrets, network, signin, mailboxes, gitReview, platform, answerer, wakeups, alerts, talk, gitAccess, gitKeeper, shelf, health, setup, guide, repair, capacity, updates, instance = new Instance(), certificate, team, reacting, machinesMove, serverLogs, history, events, bundles, wifi, binders, meshcentral, tethers, accounts, groups, boxes, catalogue, rooms, machineList, features, apikeys, relayJoin, desks, annotations, ownership = null, speaker = null } = {}) {
     /* Its manifest carries the name of this Clavarium, or the one a device chose (instance.mjs). */
     const sendManifest = (response, url) => response.writeHead(200, { ...HEADERS, 'content-type': 'application/manifest+json' }).end(instance.manifest(new URL(url ?? '/', 'http://local').searchParams.get('name') ?? undefined));
     const sendFile = async (response, file) => {
@@ -282,6 +292,9 @@ function serve(port, conversations, resources, { gate = () => 'local', memberGat
         return { bytes: Buffer.concat(parts), type: CAST_KINDS[String(file.name).split('.').pop().toLowerCase()] ?? '' };
     };
     const server = createServer(async (request, response) => {
+        /* Local mode: a request addressed to another name than this machine's is refused, page and API alike (#650,
+           gate.mjs makeHostCheck). */
+        if (!hostOk(request.headers)) { response.writeHead(403, HEADERS).end(); return; }
         const { pathname } = new URL(request.url ?? '/', 'http://local');
         /* An update about to stop this server (updates.mjs, notice): said on every answer, so that
            every page hears it at its next question, whatever it asks. */
@@ -434,6 +447,12 @@ function serve(port, conversations, resources, { gate = () => 'local', memberGat
         }
         await sendFile(response, file);
     });
+    /* The same for every WebSocket (terminal, console, box, browser): refused before any of their listeners hears it. */
+    const emit = server.emit;
+    server.emit = function (event, request, socket, ...rest) {
+        if (event === 'upgrade' && !hostOk(request.headers)) { socket.end('HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n'); return true; }
+        return emit.call(this, event, request, socket, ...rest);
+    };
     /* Its port taken (an old server that did not die on its stop): said plainly, and the start fails. */
     const listening = new Promise((ready, fail) => {
         server.once('error', (error) => { if (error.code === 'EADDRINUSE') console.error(`start: port ${port} is in use by another process (an old server that did not stop?): see ss -ltnp 'sport = :${port}'`); fail(error); });
@@ -470,7 +489,7 @@ const QUIET_STEP_MS = 5_000;
 /* The product: conversations are VMs. `host` is how the host program is
    reached on this installation, as an argument vector: it is the ONLY thing
    this server runs with more rights than its own. */
-export async function startHome({ speak = null, castAgainMs, port, host, dataDir, mntDir = dataDir, gitReserveBytes, env = process.env, conversations, resources, operators = [], publicOrigin, vaultKey, tools = loadTools(), stopDelayMs, mailReader, gitLocalRemotes = false, gitSsh, answerFetcher, answerEveryMs, wakeEveryMs, alertSend, talkEveryMs, gitEveryMs, shelfEveryMs, shelfFirstMs, healthEveryMs, healthSettleMs, setupPollMs, rereadAfterMs, serverRoomMs, updateState, updateConf, appName, startWaitMs = 20_000, vmWatchEveryMs, historyEveryMs = HISTORY_STEP_MS, tetherConnectors, sshProbe, quietStartMs = 0, workMb }) {
+export async function startHome({ speak = null, castAgainMs, port, host, dataDir, mntDir = dataDir, gitReserveBytes, env = process.env, conversations, resources, operators = [], publicOrigin, vaultKey, tools = loadTools(), stopDelayMs, mailReader, gitLocalRemotes = false, gitSsh, answerFetcher, answerEveryMs, wakeEveryMs, alertSend, talkEveryMs, gitEveryMs, shelfEveryMs, shelfFirstMs, healthEveryMs, healthSettleMs, setupPollMs, rereadAfterMs, serverRoomMs, updateState, updateConf, appName, startWaitMs = 20_000, vmWatchEveryMs, historyEveryMs = HISTORY_STEP_MS, tetherConnectors, sshProbe, quietStartMs = 0, workMb, putBackEveryMs = 60_000, beforeWarm = null }) {
     /* The data, in the format this code reads, before anything reads it (dataformat.mjs). */
     const migrated = migrateData(dataDir);
     if (migrated.ran.length) console.log(`data: format ${migrated.from} -> ${migrated.to}`);
@@ -496,6 +515,7 @@ export async function startHome({ speak = null, castAgainMs, port, host, dataDir
     const gate = makeGate(team ? () => team.allowed().filter((e) => people.roleOf(e) === 'admin') : []);
     const memberGate = team ? makeGate(() => team.allowed().filter((e) => people.roleOf(e) === 'member')) : () => undefined;
     const originOk = makeOriginCheck(publicOrigin);
+    const hostOk = makeHostCheck(publicOrigin);
     const instance = new Instance({ file: new JsonFile(`${dataDir}/instance.json`, {}), origin: publicOrigin, given: appName });
     let repairTerminal = async () => { throw new Error('not ready'); };
     /* Every command to the host counted (vm.mjs HostTally): said in the log every 5 minutes, and in Settings
@@ -754,7 +774,7 @@ export async function startHome({ speak = null, castAgainMs, port, host, dataDir
     /* WHO WOKE IT (16-11): this server opens a terminal for others (a wake-up, a key); said once it wakes one. */
     const wakeWhy = { why: new Map(), set(name, by) { this.why.set(name, by); }, take(name) { const by = this.why.get(name); this.why.delete(name); return by ?? 'the server'; } };
     all.woken = (name, by, was) => events.add({ kind: 'machine', text: `Machine of ${name}: woken by ${by} (it was ${was})`, conversation: name });
-    const wakeups = new Wakeups({ store: new Store(`${dataDir}/wakeups.json`), vms, conversations: all, resources: folders, warm: (name) => { if (!all.awake().includes(name)) wakeWhy.set(name, 'its wake-up'); return bridge?.warm(name); }, docket: dockets, typing: (name) => typingWatch.busy(name),
+    const wakeups = new Wakeups({ store: new Store(`${dataDir}/wakeups.json`), vms, conversations: all, resources: folders, warm: async (name) => { if (!all.awake().includes(name)) wakeWhy.set(name, 'its wake-up'); /* (Tests only: what happens while its terminal opens, #644.) */ if (beforeWarm) await beforeWarm(name); return bridge?.warm(name); }, docket: dockets, typing: (name) => typingWatch.busy(name),
         fired: (name, { text }) => talk.event(name, { kind: 'wakeup', text, topic: 'Wake-up' }) });
     const wakeTimer = wakeups.start(wakeEveryMs);
     const docketTimer = dockets.start(wakeEveryMs);
@@ -776,10 +796,18 @@ export async function startHome({ speak = null, castAgainMs, port, host, dataDir
     /* Voice boxes are Tether targets too (boxes.mjs): their connector reaches them through `boxes`, made below. */
     /* A person's own browser, paired through the Tether extension, which connects out to this server (browsers.mjs). */
     let tethers = null;
+    /* ITS SETTINGS, PROPOSED BY ITS AI (#618, proposals.mjs): a Tether target of every conversation, whose connector is
+       Clavarium's -- what it may propose, checked, and applied once a person said yes, by the functions Settings uses. */
+    const proposals = new Proposals({ conversations: all, resources: folders, timed: new JsonFile(`${dataDir}/proposals-timed.json`, []), past: new JsonFile(`${dataDir}/proposals-past.json`, { asked: [], refused: [], cards: [] }), kept: new JsonFile(`${dataDir}/proposals-measures.json`, {}),
+        attach: (name, resource, access) => giveResource({ conversations: all, resources: folders, gitKeeper, guide, health }, name, resource, access),
+        /* Only the names its owner may see: a proposal never reveals another person's folder. */
+        mayList: (name, r) => { const owner = ownership?.ownerAtUse?.(`conversation:${name}`); return !owner || Boolean(ownership.may(owner, folders.assetOf(r), 'r')); } });
     const browsers = new Browsers({ dataDir, store: () => tethers?.store(), log: (line) => console.log(line) });
-    tethers = new Tethers({ dataDir, resources: folders, conversations: () => all.list().map((c) => c.name), secrets, dockets, browsers, connectors: { voicebox: { run: (...a) => voiceboxConnector(boxes).run(...a) }, [REQUESTS]: annotateConnector(annotations), ...(tetherConnectors ?? {}) } });
+    tethers = new Tethers({ dataDir, resources: folders, conversations: () => all.list().map((c) => c.name), secrets, dockets, browsers, connectors: { voicebox: { run: (...a) => voiceboxConnector(boxes).run(...a) }, [REQUESTS]: annotateConnector(annotations), [SETTINGS]: proposals.connector(), ...(tetherConnectors ?? {}) } });
     /* Requests to the AI (#453): each conversation's AI reads, answers and marks done its own, through Tether. */
     tethers.offerRequests();
+    tethers.offerSettings();
+    const stopProposals = proposals.start();
     /* The SSH keys made here open machines too (sshmachine.mjs): Tether asks the private half by name; "used by" names them. */
     tethers.sshKeys = gitAccess;
     gitAccess.machinesUsing(machinesUsing(tethers));
@@ -896,6 +924,15 @@ export async function startHome({ speak = null, castAgainMs, port, host, dataDir
     };
     /* A Tether call waiting for the owner is said in its conversation's thread, with Accept / Refuse. */
     tethers.announce = (name, event) => { try { return talk.event(name, event); } catch { return null; } };
+    talk.proposals = proposals;
+    proposals.ask = (name, args) => tethers.proposeAs(name, args);
+    proposals.pending = (name) => tethers.proposalsWaiting(name);
+    proposals.tell = (name, line) => wakeups.say(name, line);
+    proposals.say = (name, event) => talk.event(name, event);
+    proposals.exec = (name, argv, opts) => vms.exec(name, argv, opts);
+    /* An administrator may turn AI proposals off for a member (people.mjs): its conversations then propose nothing. */
+    proposals.enabled = (name) => { const owner = ownership?.ownerAtUse?.(`conversation:${name}`); return !owner || people?.roleOf?.(owner) !== 'member' || people.proposalsOn(owner); };
+    proposals.gateCtx = { assetOf: (n) => { const kind = folders.get?.(String(n ?? ''))?.type; return ownership?.assetOf(kind === 'git' || kind === 'mailbox' ? kind : 'folder', String(n ?? '')) ?? ''; } };
     tethers.quiet = (name) => { const c = all.get(name); return Boolean(c?.asleep || c?.stopped); };
     /* DELEGATED SIGN-IN (15-11, #362): a tool that must sign in is signed in by another conversation's browser
        (its companion), the code it reads typed back into that tool: see signinhelp.mjs. */
@@ -917,17 +954,33 @@ export async function startHome({ speak = null, castAgainMs, port, host, dataDir
             if (!toolbox.stale(name)) continue;
             try { if (talk.event(name, { kind: 'tools-updated', text: 'Tools updated: restart it to use them all. Its work picks up where it was.', topic: 'Tools', actions: ['restart'] })) toolbox.told(name); } catch { /* its chat is off */ }
             /* Its tool told too, by its docket (15-11, its owner's ask): it takes them up when it suits it, never mid-work. */
-            try { if (dockets.on(name)) dockets.post(name, { kind: 'tools-updated', text: `Clavarium was updated to ${JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version}: your tools (parley, docket, the MCP servers given to you) are new. When nothing runs, touch /work/.parley/restart-asked to take them up; your work picks up where it was.` }); } catch { /* its docket may be off */ }
+            try { if (dockets.on(name)) dockets.post(name, { kind: 'tools-updated', text: `Clavarium was updated to ${JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version}: your tools (parley, docket, the MCP servers given to you) are new. When nothing runs, run docket restart to take them up; your work picks up where it was.` }); } catch { /* its docket may be off */ }
         }
     });
     /* A TOOL THAT ASKS TO BE RESTARTED (02-11: to take up its tools, after an update): its tool restarted by this server
        once its turn has ended (its pulse no longer busy), said in its chat; once per ten minutes at most. */
     const restartedAt = new Map();
+    /* Its tool restarted as asked (resume or fresh: conversations.mjs restartTool), said in its chat; a fresh one tells its new
+       session first what the last one left (freshstart.mjs). Also its owner's « Start fresh now » (api.mjs). */
+    const freshRestart = async (name, asked = { mode: 'resume' }) => {
+        const fresh = asked.mode === 'fresh';
+        const done = await all.restartTool(name, { fresh });
+        if (!done) return false;
+        try { talk.event(name, { kind: 'restarted', text: fresh ? FRESH_SAID : 'Its tool was restarted as it asked: its work picks up where it was.', topic: 'Restarted' }); } catch { /* its chat is off */ }
+        if (fresh) try { if (dockets.on(name)) dockets.post(name, { kind: 'fresh-start', text: freshText(asked) }); } catch { /* its docket may be off */ }
+        return true;
+    };
+    all.freshStart = (name) => freshRestart(name, { mode: 'fresh' });
     /* ITS TOOL STILL IN A FOLDER THAT CAME LOOSE, or asking from outside /work (16-11, revive.mjs): restarted
        by the server, its tool only; told through its docket first (read as it starts), its chat after. */
     const revive = new Revive({
         /* Its tools' host stopped first (it starts again at the tool's first tool, from the folder put back). */
-        restart: async (name) => { await vms.exec(name, ['sh', '-c', `for p in $(pgrep -f '${TOOLS_HOST_PATTERN}'); do kill "$p"; done; true`], { timeoutMs: 10_000 }).catch(() => {}); return all.restartTool(name); },
+        restart: async (name, { fresh = false } = {}) => {
+            await vms.exec(name, ['sh', '-c', `for p in $(pgrep -f '${TOOLS_HOST_PATTERN}'); do kill "$p"; done; true`], { timeoutMs: 10_000 }).catch(() => {});
+            const done = await all.restartTool(name, { fresh });
+            if (done && fresh) try { if (dockets.on(name)) dockets.post(name, { kind: 'fresh-start', text: freshText() }); } catch { /* its docket may be off */ }
+            return done;
+        },
         restartMachine: async (name) => { const r = await all.machineAction(name, 'restart', { wait: true }); return r?.ok !== false; },
         busy: (name) => talk.pulse(name)?.busy === true,
         taken: (name) => vms.exec(name, ['rm', '-f', RESTART_OUTSIDE], { timeoutMs: 10_000 }),
@@ -938,7 +991,7 @@ export async function startHome({ speak = null, castAgainMs, port, host, dataDir
                 return;
             }
             const text = step === 'done'
-                ? (why === 'stuck' ? 'Its work folder could not be mounted again: its machine was restarted, the folder is back. Its work picks up where it was.' : loose ? 'Its work folder had come loose: its tool was restarted to see it again. Its work picks up where it was.' : 'Its tool was restarted as it asked: its work picks up where it was.')
+                ? (why === 'stuck' ? 'Its work folder could not be mounted again: its machine was restarted, the folder is back. Its work picks up where it was.' : loose ? 'Its work folder had come loose: its tool was restarted to see it again. Its work picks up where it was.' : why === 'fresh' ? FRESH_SAID : 'Its tool was restarted as it asked: its work picks up where it was.')
                 : 'Its tool could not be restarted: open its terminal and type exit, it starts again.';
             try { talk.event(name, { kind: step === 'done' ? 'restarted' : 'machine-problem', text, topic: step === 'done' ? 'Restarted' : 'Machine', ...(step === 'done' ? {} : { tone: 'warn' }) }); } catch { /* its chat is off */ }
             if (step === 'failed') events.add({ kind: 'machine', text: `${name}: ${text}`, conversation: name });
@@ -947,15 +1000,20 @@ export async function startHome({ speak = null, castAgainMs, port, host, dataDir
     const restartTimer = setInterval(() => {
         void revive.tick().catch(() => {});
         for (const name of all.awake()) {
-            if (!talk.restartAsked(name)) continue;
+            /* Asked through its docket (`docket restart [--fresh]`, 18-12), or by the older file beside its chat (a plain restart). */
+            const asked = dockets.restartRequest(name) ?? (talk.restartAsked(name) ? { mode: 'resume' } : null);
+            if (!asked) continue;
             if (talk.pulse(name)?.busy) continue;
+            dockets.restartTaken(name);
             talk.restartTaken(name);
-            if (Date.now() - (restartedAt.get(name) ?? 0) < 10 * 60_000) continue;
+            if (Date.now() - (restartedAt.get(name) ?? 0) < 10 * 60_000) {
+                /* A fresh start is never dropped unsaid: its AI saved its memory for it. */
+                if (asked.mode === 'fresh') try { if (dockets.on(name)) dockets.post(name, { kind: 'restart-refused', text: 'Your fresh start was not done: your tool was restarted less than 10 minutes ago. Ask again in a few minutes (docket restart --fresh).' }); } catch { /* its docket may be off */ }
+                continue;
+            }
             restartedAt.set(name, Date.now());
             /* Its tool only, never its machine (04-11: a machine restarted so did not start again). */
-            void all.restartTool(name).then((done) => {
-                if (done) try { talk.event(name, { kind: 'restarted', text: 'Its tool was restarted as it asked: its work picks up where it was.', topic: 'Restarted' }); } catch { /* its chat is off */ }
-            }).catch(() => {});
+            void freshRestart(name, asked).catch(() => {});
         }
     }, 15_000); restartTimer.unref?.();
     /* The health of each machine, and folders that came loose put back: see health.mjs. */
@@ -970,6 +1028,9 @@ export async function startHome({ speak = null, castAgainMs, port, host, dataDir
         if (all.list().find((c) => c.name === name)?.ai === true) void wakeups.say(name, line).catch(() => {});
     };
     const health = new Health({ vms, conversations: all, resources: folders, links: linkGuard, beat, seen: new Store(`${dataDir}/health-seen.json`), ...(healthSettleMs === undefined ? {} : { settleMs: healthSettleMs }) });
+    /* Its measures, beside the AI's reason on a card it proposes and for its limits (#618). */
+    proposals.health = health;
+    health.measured = (name, record) => proposals.sample(name, record);
     const stopHealth = health.start(healthEveryMs, { quietMs: quietStartMs });
     /* What is wrong with its machine is said in its chat too, where it happened. */
     /* And what its owner chose that it does on top (healthreact.mjs): its agent told, or a command run. */
@@ -1020,12 +1081,26 @@ export async function startHome({ speak = null, castAgainMs, port, host, dataDir
     /* The VM manager, watched: said to the pages when it does not answer, restarted once when stuck (vmwatch.mjs). */
     const vmWatch = new VmWatch({ paused: () => { try { return Date.now() - statSync(`${dataDir}/multipass-updating`).mtimeMs < 45 * 60_000; } catch { return false; } }, run: asHost, store: new Store(`${dataDir}/vm-manager.json`), alert: (payload) => { events.add({ kind: 'server', text: `${payload.title}: ${payload.body ?? ''}`.trim() }); void alerts.tell(payload)?.catch?.(() => {}); } });
     const stopVmWatch = vmWatch.start(vmWatchEveryMs);
+    /* A MACHINE THE VM MANAGER STARTED BY ITSELF (18-12): Multipass starts again, at its own start, every machine that ran
+       when it stopped (a reboot of the host, its daemon restarted). One whose conversation is recorded asleep or stopped
+       is put back so, once, said in What happened (conversations.mjs, putBack); one recorded awake is left as it is.
+       Looked at once the host program has answered, then every minute (its daemon may restart while this server runs). */
+    all.putBackSaid = (name, kind, report) => {
+        const done = kind === 'sleep' ? 'put back to sleep' : 'stopped again';
+        const failed = kind === 'sleep' ? 'it could not be put back to sleep' : 'it could not be stopped again';
+        events.add({ kind: 'machine', text: `${name} had been restarted by the VM manager after a reboot: ${report?.ok ? done : `${failed} (${report?.why ?? report?.said ?? 'no answer'})`}`, conversation: name });
+    };
+    const putBackTick = () => { if (vmWatch.ok && all.putBackAll) void all.putBackAll().catch((error) => console.error(`put back: ${error.message}`)); };
+    void hostReady.then(putBackTick, () => {});
+    const putBackTimer = setInterval(putBackTick, putBackEveryMs); putBackTimer.unref?.();
     const platform = { get machines() { return vmWatch.ok; }, answerer: answerer.about(), get operators() { return team ? team.allowed() : [...operators]; }, address: publicOrigin ?? null, version: JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version, get dictation() { return voice.current() ? (voice.model ?? 'set') : null; } };
     /* Who gets what, and a whole setup in one file: see setup.mjs. */
     /* Settings, Updates: what the updater (deploy/updater.mjs, as root) wrote, and how to ask it. */
     const updates = new Updates({ host: asHost, version: platform.version, store: new Store(`${dataDir}/updates.json`), alerts, ...(updateState ? { stateFile: updateState } : {}), ...(updateConf ? { confFile: updateConf } : {}) });
     const stopUpdates = updates.watch();
     const setup = new Setup({ store: new Store(`${dataDir}/flows.json`), version: platform.version, conversations: all, resources: folders, secrets, shortcuts, wakeups, answerer, talk, gitKeeper, gitAccess, mailboxes, signin, network, guide, tethers, groups, ...(setupPollMs ? { pollMs: setupPollMs } : {}) });
+    const reclaiming = new Set();
+    all.outside = (name) => reclaiming.has(name);
     /* This server's disk and memory, and the reserve no machine may eat into: see capacity.mjs. */
     const capacity = new Capacity({ run: asHost, store: new Store(`${dataDir}/server.json`), conversations: all, shelf, ...(serverRoomMs === undefined ? {} : { roomMs: serverRoomMs }),
         /* Under the reserve: the machine that takes the most put to sleep, the owner told, and its chat. */
@@ -1033,7 +1108,8 @@ export async function startHome({ speak = null, castAgainMs, port, host, dataDir
         /* Memory short, forced off (capacity.mjs, pressureWay: the default), or frozen and so not put to sleep: through the one lock of its machine. */
         force: async (name) => { events.add({ kind: 'machine', text: `Machine of ${name} forced off: this server was short of memory`, conversation: name }); return (await all.machineAction(name, 'force', { wait: true }))?.ok === true; }, alert: (payload) => { events.add({ kind: 'server', text: `${payload.title}: ${payload.body ?? ''}`.trim() }); void alerts.tell(payload); },
         /* A machine asleep but still holding its RAM (a suspend that did not free it): its memory reclaimed, only that machine touched. */
-        reclaim: (name) => { events.add({ kind: 'machine', text: `Machine of ${name}: memory reclaimed (it was asleep but still held RAM)`, conversation: name }); return vms.reclaim(name).then((r) => (r.stdout || '').trim()); },
+        /* Woken and put back to sleep by the host program: never taken meanwhile for a machine started by itself (putBack). */
+        reclaim: (name) => { events.add({ kind: 'machine', text: `Machine of ${name}: memory reclaimed (it was asleep but still held RAM)`, conversation: name }); reclaiming.add(name); return vms.reclaim(name).then((r) => (r.stdout || '').trim()).finally(() => reclaiming.delete(name)); },
         say: (name, text) => { try { talk.event(name, { kind: 'machine-problem', text, tone: 'warn', topic: 'Machine' }); } catch { /* its chat may be off */ } } });
     all.room = (ask) => capacity.check(ask);
     /* A COPY (conversations.copy): its work folder from its original's, host side -- what is its alone left out
@@ -1103,6 +1179,9 @@ export async function startHome({ speak = null, castAgainMs, port, host, dataDir
     const secretsTimer = setInterval(() => { void secretsGuard().catch(() => {}); }, 60_000); secretsTimer.unref?.();
     /* The machines' disks give back what was erased, every hour (conversations.trimAll, vm.mjs trim). */
     const trimTimer = setInterval(() => { void all.trimAll().catch(() => {}); }, 60 * 60_000); trimTimer.unref?.();
+    /* Its AIs' past sessions archived and deleted as each conversation chose, once a day each (retention.mjs):
+       looked at every hour, so that a server often restarted still makes its daily pass. */
+    const historyPass = setInterval(() => { void all.pruneHistoryAll((line, bad) => { console.log(`history: ${line}`); if (bad) void alerts.tell({ title: 'An AI\'s working log', body: line }); }).catch(() => {}); }, HISTORY_LOOK_MS); historyPass.unref?.();
     /* The certificate the front serves, said in Settings (certificate.mjs). */
     const certificate = new Certificate({ origin: publicOrigin, alerts });
     /* All the machines to another disk, from Settings (machinesmove.mjs). */
@@ -1259,8 +1338,8 @@ export async function startHome({ speak = null, castAgainMs, port, host, dataDir
         answerer: answererConfig(env)?.models.length ?? 0, updates: updates.about(), team: team ? team.list().length : null,
         screen: await quick(screenNow(), 1500, null), catalogue: await quick(catalogue.providers().catch(() => []), 1500, []),
     }) });
-    const { server, listening } = serve(port, all, folders, { gate, memberGate, personOf, originOk, shortcuts, voice, sharing, secrets, network, signin, mailboxes, gitReview, platform, answerer, wakeups, alerts, talk, gitAccess, gitKeeper, shelf, health, setup, guide, capacity, updates, instance, certificate, team, reacting, machinesMove, serverLogs, history, events, wifi, binders, meshcentral, tethers, accounts, groups, boxes, catalogue, rooms, machineList, features, annotations, ownership, speaker: speak ?? ((text) => speech.speak(text)), desks: new Desks({ file: new JsonFile(`${dataDir}/desktops.json`, {}) }), apikeys, relayJoin: host.length ? new RelayJoin({ host: asHost }) : null, bundles: new Bundles({ dir: `${dataDir}/imports`, folder: (name) => folders.folder(name) }), repair: (name) => repairTerminal(name) });
-    server.on('close', () => { closing = true; stopBinders(); stopTethers(); clearInterval(historyTimer); clearInterval(secretsTimer); clearInterval(trimTimer); history.save(); stopVmWatch(); stopShelf(); stopHealth(); stopNetworkWatch(); stopUpdates(); stopWatch(); clearInterval(mailTimer); clearInterval(restartTimer); clearInterval(expiryTimer); clearInterval(answerTimer); clearInterval(wakeTimer); clearInterval(docketTimer); clearInterval(stopSigninHelp); dockets.stop(); clearInterval(gitTimer); talk.stop(); });
+    const { server, listening } = serve(port, all, folders, { gate, memberGate, personOf, originOk, hostOk, shortcuts, voice, sharing, secrets, network, signin, mailboxes, gitReview, platform, answerer, wakeups, alerts, talk, gitAccess, gitKeeper, shelf, health, setup, guide, capacity, updates, instance, certificate, team, reacting, machinesMove, serverLogs, history, events, wifi, binders, meshcentral, tethers, accounts, groups, boxes, catalogue, rooms, machineList, features, annotations, ownership, speaker: speak ?? ((text) => speech.speak(text)), desks: new Desks({ file: new JsonFile(`${dataDir}/desktops.json`, {}) }), apikeys, relayJoin: host.length ? new RelayJoin({ host: asHost }) : null, bundles: new Bundles({ dir: `${dataDir}/imports`, folder: (name) => folders.folder(name) }), repair: (name) => repairTerminal(name) });
+    server.on('close', () => { closing = true; stopBinders(); stopTethers(); stopProposals(); clearInterval(historyTimer); clearInterval(secretsTimer); clearInterval(trimTimer); clearInterval(historyPass); history.save(); stopVmWatch(); clearInterval(putBackTimer); stopShelf(); stopHealth(); stopNetworkWatch(); stopUpdates(); stopWatch(); clearInterval(mailTimer); clearInterval(restartTimer); clearInterval(expiryTimer); clearInterval(answerTimer); clearInterval(wakeTimer); clearInterval(docketTimer); clearInterval(stopSigninHelp); dockets.stop(); clearInterval(gitTimer); talk.stop(); });
     let closing = false;
     boxes.attach(server, WebSocketServer);
     browsers.attach(server, WebSocketServer); server.on('close', () => browsers.shutdown());
@@ -1268,6 +1347,9 @@ export async function startHome({ speak = null, castAgainMs, port, host, dataDir
     /* (A member too: its address, for the one decision -- an access it may use.) */
     const consoles = attachConsole(server, { tethers, gate: (headers) => { const who = gate(headers); if (who !== undefined) return who; const m = memberGate(headers); return m !== undefined && personOf ? personOf(m).email : undefined; }, decide: (who, asset, letter) => ownership.decide(who, asset, letter), originOk });
     /* The wake word's weekly threshold tuning (Sunday from 03:00, each box's own time): looked at every 10 minutes. */
+    /* ONCE A WEEK, A FRESH START SUGGESTED to each AI (freshstart.mjs): through its docket, at its quiet minute, never forced. */
+    const weeklyFresh = new WeeklyFresh({ list: () => all.list(), awake: () => all.awake(), docketOn: (name) => dockets.on(name), post: (name, event) => dockets.post(name, event), store: new JsonFile(`${dataDir}/weekly-fresh.json`, {}) });
+    const weeklyFreshTimer = setInterval(() => { try { weeklyFresh.tick(); } catch (error) { console.error(`weekly fresh start: ${error.message}`); } }, WEEKLY_FRESH_EVERY_MS); weeklyFreshTimer.unref?.(); server.on('close', () => clearInterval(weeklyFreshTimer));
     const wakeWeekly = setInterval(() => { try { boxes.wakeWeekly(); } catch (error) { console.error(`wake tuning: ${error.message}`); } }, 10 * 60_000); wakeWeekly.unref?.(); server.on('close', () => clearInterval(wakeWeekly));
     /* A collect session's clock: the stations asked, its end, the speaker told to stop (boxcollect.mjs). */
     const collectTick = setInterval(() => { boxes.collectTick().catch((error) => console.error(`box collect: ${error.message}`)); }, 30_000); collectTick.unref?.(); server.on('close', () => clearInterval(collectTick));

@@ -100,7 +100,8 @@ export class People {
         for (const [k, v] of Object.entries(data.quotas && typeof data.quotas === 'object' ? data.quotas : {})) { const q = cleanQuota(v); if (q) quotas[low(k)] = q; }
         const groups = {};
         for (const [g, people] of Object.entries(data.groups && typeof data.groups === 'object' ? data.groups : {})) if (GROUP.test(g) && Array.isArray(people)) groups[g] = [...new Set(people.map(low))];
-        return { admins: [...new Set(data.admins.map(low))], members: [...new Set(data.members.map(low))], quotas, groups };
+        const noProposals = Array.isArray(data.noProposals) ? [...new Set(data.noProposals.filter((x) => typeof x === 'string').map(low))] : [];
+        return { admins: [...new Set(data.admins.map(low))], members: [...new Set(data.members.map(low))], quotas, groups, ...(noProposals.length ? { noProposals } : {}) };
     }
     #load() {
         if (!existsSync(this.#path) && !existsSync(`${this.#path}.bak`)) { this.#lists = null; return; }
@@ -168,6 +169,19 @@ export class People {
     }
     /* A MEMBER'S OWN CONVERSATIONS (29-11): what all of them may take together -- memory (MB), disk (GB), cores --
        set by an administrator. A memory of 0: it makes none; a disk or cores of 0: not counted. */
+    /* AI PROPOSALS (#618): on unless an administrator turned them off for this member -- its conversations' AIs then
+       propose nothing (proposals.mjs). */
+    proposalsOn(email) { return !(this.#lists?.noProposals ?? []).includes(low(email)); }
+    setProposals(email, on) {
+        const e = low(email);
+        if (this.#damaged) throw new Refusal(409, 'The file of the roles cannot be read: repair it first.');
+        if (this.roleOf(e) !== 'member') throw new Refusal(409, 'AI proposals are turned off for a member only: an administrator decides them anyway.');
+        if (typeof on !== 'boolean') throw new Refusal(400, 'Say on: true or false.');
+        this.#seed(); const off = new Set(this.#lists.noProposals ?? []); if (on) off.delete(e); else off.add(e);
+        if (off.size) this.#lists.noProposals = [...off].sort(); else delete this.#lists.noProposals;
+        this.#save();
+        return this.proposalsOn(e);
+    }
     quotaOf(email) { const q = this.#lists?.quotas?.[low(email)]; return q ? { ...q } : { mb: 0, diskGb: 0, cpus: 0 }; }
     setQuota(email, given) {
         const e = low(email);
@@ -237,5 +251,5 @@ export class People {
     }
     /* The role a new account gets when none is said: a member (24-11, its owner's choice); an administrator is ticked. */
     defaultRole() { return 'member'; }
-    list() { return this.#all().map((a) => ({ ...a, role: this.roleOf(a.email), ...(this.roleOf(a.email) === 'member' ? { quota: this.quotaOf(a.email) } : {}) })); }
+    list() { return this.#all().map((a) => ({ ...a, role: this.roleOf(a.email), ...(this.roleOf(a.email) === 'member' ? { quota: this.quotaOf(a.email), proposals: this.proposalsOn(a.email) } : {}) })); }
 }

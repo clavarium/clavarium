@@ -81,6 +81,8 @@ export const MEMBER_ROUTES = Object.freeze([
     ['POST', new RegExp(`^/api/conversations/${NAME}/sleep$`), (h) => [{ asset: conv(h[1]), letter: 'own' }]],
     ['POST', new RegExp(`^/api/conversations/${NAME}/resume$`), (h) => [{ asset: conv(h[1]), letter: 'own' }]],
     ['POST', new RegExp(`^/api/conversations/${NAME}/restart$`), (h) => [{ asset: conv(h[1]), letter: 'own' }]],
+    /* Its fresh start (18-12): its owner's, as its restart; its AI asks its own through its docket, never through this. */
+    ['POST', new RegExp(`^/api/conversations/${NAME}/fresh-start$`), (h) => [{ asset: conv(h[1]), letter: 'own' }]],
     ['POST', new RegExp(`^/api/conversations/${NAME}/erase$`), (h) => [{ asset: conv(h[1]), letter: 'own' }]],
     /* Its machine: its owner starts, stops or cuts it off, or sizes it within its room; the rest is an administrator's. */
     ['POST', new RegExp(`^/api/conversations/${NAME}/machine$`), (h, b) => [{ asset: conv(h[1]), letter: 'own' },
@@ -88,6 +90,11 @@ export const MEMBER_ROUTES = Object.freeze([
     /* Its kept work folder's size (#509): its owner's, as its machine's size (within its room: api.mjs). */
     ['GET', new RegExp(`^/api/conversations/${NAME}/work-size$`), (h) => [{ asset: conv(h[1]), letter: 'own' }]],
     ['POST', new RegExp(`^/api/conversations/${NAME}/work-size$`), (h) => [{ asset: conv(h[1]), letter: 'own' }]],
+    /* Its history (retention.mjs): seen by who reads it; archived, deleted or restored by its owner -- it removes data. */
+    ['GET', new RegExp(`^/api/conversations/${NAME}/history$`), (h) => [{ asset: conv(h[1]), letter: 'r' }]],
+    ['POST', new RegExp(`^/api/conversations/${NAME}/history$`), (h) => [{ asset: conv(h[1]), letter: 'own' }]],
+    /* Undo a no to a setting its AI proposed (#618): the rights of saying yes to it, as its registry names them. */
+    ['POST', new RegExp(`^/api/conversations/${NAME}/proposals/undo$`), (h, b, ctx) => ctx.proposalUndoGate?.(h[1], b?.token) ?? never('Proposals are not available here.'), true],
     /* Its folders and keys: listed (filtered), made (its own), removed or replaced (its owner). */
     /* Its own address (16-12): nothing of anybody else. */
     ['GET', /^\/api\/me$/, () => []],
@@ -146,6 +153,14 @@ export const MEMBER_ROUTES = Object.freeze([
     ['POST', /^\/api\/tether\/decide$/, (h, b, ctx) => {
         const q = ctx.approval?.(String(b?.id ?? ''));
         if (!q) return never('This request is no longer waiting.');
+        /* A SETTING ITS AI PROPOSES (#618, proposals.mjs): the rights its registry names for that item -- a machine's
+           size, its owner's; an access, w on the conversation and that asset's own right for that level (as Settings
+           asks them). Its own conversation's only: the target is the one Clavarium gives, the agent a conversation. */
+        if (q.verb === 'propose') {
+            const agent = String(q.agent?.id ?? '');
+            if (q.target?.id !== 'settings' || !agent.startsWith('conversation:')) return never('This proposal is not one of a conversation\'s settings.');
+            return ctx.proposalGate?.(agent.slice('conversation:'.length), q.card) ?? never('Proposals are not available here.');
+        }
         const asset = q.target?.id ? ctx.tetherAsset(q.target.id) : '';
         const agent = String(q.agent?.id ?? '');
         return [{ asset: '', letter: 'any', of: [...(agent.startsWith('conversation:') ? [{ asset: agent, letter: 'own' }] : []), ...(asset ? [{ asset, letter: 'own' }] : [])], why: 'Only the owner of this conversation, or of what it uses, decides this.' }];
@@ -194,6 +209,8 @@ export function binderTargets(op, a, ctx) {
     if (op === 'lists') return [];
     if (op === 'show') return [{ asset: `list:${ctx.listId(a.list) ?? ''}`, letter: 'r' }];
     if (op === 'get') return [{ asset: `list:${ctx.recordList(a.id) ?? ''}`, letter: 'r' }];
+    /* "This is me" on a People list: the reader's own say, theirs alone -- reading the list is enough (19-12, #648). */
+    if (op === 'me') return [{ asset: `list:${ctx.listId(a.list) ?? ''}`, letter: 'r' }];
     if (op === 'add') return [{ asset: `list:${ctx.listId(a.list) ?? ''}`, letter: 'w' }, ...ownersTargets(a.owners)];
     if (RECORD_WRITES.includes(op)) return [{ asset: `list:${ctx.recordList(a.id) ?? ''}`, letter: 'w' }, ...ctx.recordOwners(a.id).map((o) => ({ asset: o, letter: 'w' })), ...ownersTargets(a.owners)];
     return never('This is for administrators.');

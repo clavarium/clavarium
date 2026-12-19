@@ -4,13 +4,11 @@
     "instructions": ".claude/CLAUDE.md",
     "label": "Claude Code",
     "launch": "claude-code.sh",
+    "tidy": "claude-code-tidy.sh",
     "command": [
       "claude"
     ],
-    "resume": [
-      "claude",
-      "--continue"
-    ],
+    "resume": true,
     "memoryMb": 2048,
     "state": {
       "keep": [
@@ -86,6 +84,7 @@
     "id": "opencode",
     "instructions": ".config/opencode/AGENTS.md",
     "launch": "opencode.sh",
+    "tidy": "opencode-tidy.sh",
     "logs": [
       ".local/share/opencode/log"
     ],
@@ -93,10 +92,7 @@
     "command": [
       "opencode"
     ],
-    "resume": [
-      "opencode",
-      "--continue"
-    ],
+    "resume": true,
     "memoryMb": 2048,
     "state": {
       "keep": [
@@ -202,11 +198,7 @@
     "command": [
       "codex"
     ],
-    "resume": [
-      "codex",
-      "resume",
-      "--last"
-    ],
+    "resume": true,
     "memoryMb": 2048,
     "state": {
       "keep": [
@@ -236,6 +228,7 @@
       "npm-writable"
     ],
     "launch": "codex.sh",
+    "tidy": "codex-tidy.sh",
     "signin": {
       "senders": [
         "openai.com"
@@ -256,13 +249,11 @@
     "instructions": ".vibe/AGENTS.md",
     "label": "Mistral Vibe",
     "launch": "vibe.sh",
+    "tidy": "vibe-tidy.sh",
     "command": [
       "vibe"
     ],
-    "resume": [
-      "vibe",
-      "--continue"
-    ],
+    "resume": true,
     "memoryMb": 2048,
     "state": {
       "keep": [
@@ -329,15 +320,12 @@
     "id": "gemini",
     "instructions": ".gemini/GEMINI.md",
     "launch": "gemini.sh",
+    "tidy": "gemini-tidy.sh",
     "label": "Gemini CLI",
     "command": [
       "gemini"
     ],
-    "resume": [
-      "gemini",
-      "--resume",
-      "latest"
-    ],
+    "resume": true,
     "memoryMb": 2048,
     "state": {
       "keep": [

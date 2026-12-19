@@ -29,7 +29,7 @@ test('a private repository is added with a new key: its public half is shown and
     /* Everything the server answered, to look for the private key in it afterwards. */
     const answers = [];
     me.page.on('response', async (r) => { if (r.url().includes('/api/')) answers.push(await r.text().catch(() => '')); });
-    await me.create('coder');
+    await me.create('coder', 'Shell', { chat: false }); // its chat off: no docket wake typed into what it types (#647)
     await me.addAsset('git');
     await me.page.fill('#git-name', 'site');
     await me.page.fill('#git-from', 'git@example.com:team/site.git');

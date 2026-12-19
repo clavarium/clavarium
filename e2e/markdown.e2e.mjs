@@ -72,10 +72,17 @@ test('the chat renders what the tool writes: Markdown built element by element, 
     await me.page.goto(`${b.origin}/?c=notes`);
     const thread = me.page.locator('#simple-thread');
     await me.until('its message, short first', async () => (await thread.locator('.parley-short').first().innerText().catch(() => '')) === 'Disk full: one decision for you');
-    assert.match(await thread.locator('.parley-callout[data-kind=important]').first().innerText(), /Decide: grow the disk/, 'its IMPORTANT box in sight, folded');
-    await thread.locator('.parley-unfold').first().click();
     const first = thread.locator('.parley-said[data-from=agent]').first();
-    await me.until('unfolded: a table, badges, a highlight', async () => (await first.locator('table:not(.parley-chart table)').count()) === 1 && (await first.locator('.parley-badge').count()) === 2 && (await first.locator('mark').count()) === 1);
+    const unfold = first.locator('.parley-unfold');
+    const whole = async () => (await first.locator('table:not(.parley-chart table)').count()) === 1 && (await first.locator('.parley-badge').count()) === 2 && (await first.locator('mark').count()) === 1;
+    /* Of the tool's latest turn: whole (Parley 0.17.121, what is new stays open), with a way to fold it. */
+    await me.until('whole, new: a table, badges, a highlight', async () => await whole() && (await unfold.getAttribute('aria-expanded').catch(() => '')) === 'true');
+    /* Folded by the person: its short line and its IMPORTANT box stay in sight. */
+    await unfold.click();
+    await me.until('folded: no table left', async () => (await unfold.getAttribute('aria-expanded').catch(() => '')) === 'false' && (await first.locator('table:not(.parley-chart table)').count()) === 0);
+    assert.match(await first.locator('.parley-callout[data-kind=important]').innerText(), /Decide: grow the disk/, 'its IMPORTANT box in sight, folded');
+    await unfold.click();
+    await me.until('unfolded: a table, badges, a highlight', whole);
     /* Its code, coloured from Prism's token tree; a Copy button. */
     await me.until('the code is coloured', async () => (await first.locator('.parley-code .parley-tok-keyword').count()) > 0);
     assert.equal(await first.locator('.parley-code pre').innerText(), 'const free = 1.4; // GB');

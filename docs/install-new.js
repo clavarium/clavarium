@@ -33,7 +33,50 @@
 
   /* The cases that take a command, not an image. */
   function byCommand() { var k = pick('case'); return k === 'ubuntu' || k === 'cloud'; }
-  function mode() { var m = pick('mode'); return (m === 'join' && byCommand()) ? 'main' : m; }
+  /* THE FIRST QUESTION (19-12): try it (this computer only, a command) or install it for good; "add this machine"
+     is a checkbox, for a stick or a VM image only (the image's join mode). */
+  function mode() {
+    if (pick('goal') === 'try') return 'trial';
+    return ($('join').checked && !byCommand()) ? 'join' : 'main';
+  }
+  /* From outside: a relay, or this machine answers itself (the router sends 80 and 443 to it); a rented server
+     always answers itself. The image takes no relay as "direct" (firstboot.sh: clavarium online --port). */
+  function reach() { return pick('case') === 'cloud' ? 'direct' : pick('reach'); }
+
+  /* THE ADMIN'S PASSWORD, CHOSEN (18-12): asked where nobody watches a terminal (a stick, a VM, a cloud server's
+     post-install script); a command typed in a terminal shows a made one there. Only its bcrypt hash goes out,
+     made in this browser at download (withPassword): the password never leaves the page. */
+  function wantsPassword() {
+    var k = pick('case');
+    return mode() !== 'trial' && (k === 'pc' || k === 'vm' || (k === 'cloud' && pick('way') === 'script'));
+  }
+  function password() { return wantsPassword() ? $('mdp').value : ''; }
+  /* ITS STRENGTH (18-12, the owner: "based on entropy"): zxcvbn (Dropbox, MIT) estimates how many guesses would
+     find it -- words, names, dates, keyboard rows and l33t spellings counted for what they are -- and here, its
+     own words too (the address, the e-mail). Score 4, ten billion guesses or more, is asked: the hash in the
+     script could be tried offline. In the page, nothing sent. Not loaded yet (a moment): no score, no refusal
+     by it; the download waits for it (withPassword). */
+  var STRONG = 4;
+  var SAYS = ['very weak', 'weak', 'fair', 'good', 'strong'];
+  function strength(pw, s) {
+    if (!pw || typeof window.zxcvbn !== 'function') return null;
+    var own = [s && s.domain, 'clavarium'].concat((s && s.operators) || []).filter(Boolean);
+    var r = window.zxcvbn(pw.slice(0, 100), own);
+    var why = (r.feedback && (r.feedback.warning || (r.feedback.suggestions || [])[0])) || '';
+    return { score: r.score, why: why.replace(/\.$/, '').toLowerCase() };
+  }
+  async function withPassword(s) {
+    var pw = password();
+    if (!pw) return s;
+    var b = window.dcodeIO && window.dcodeIO.bcrypt;
+    if (!b) throw new Error('the password could not be scrambled here (reload the page)');
+    var f = strength(pw, s);
+    if (!f || f.score < STRONG) throw new Error('the strength of the password could not be checked here (reload the page)');
+    var hash = await new Promise(function (ok, no) { b.hash(pw, 12, function (e, h) { if (e) no(e); else ok(h); }); });
+    if (!/^\$2[aby]\$12\$[./A-Za-z0-9]{53}$/.test(hash)) throw new Error('the password could not be scrambled here');
+    s.password_hash = hash;
+    return s;
+  }
 
   function settings() {
     var m = mode(), stick = !byCommand();
@@ -43,8 +86,8 @@
       s.domain = host('domaine');
       s.operators = ($('ops').value.match(/[^\s<>,;]+@[^\s<>,;]+/g) || []).map(function (x) { return x.toLowerCase(); });
     }
-    if (m === 'main' && pick('case') !== 'cloud') s.relay = host('relais');
-    if (m === 'main' && stick) s.relay_user = val('compte');
+    if (m === 'main' && reach() === 'relay') s.relay = host('relais');
+    if (m === 'main' && stick && reach() === 'relay') s.relay_user = val('compte');
     if (m === 'join') s.relay = host('principal');
     if (stick) { s.timezone = $('fuseau').value; s.locale = LOCALE; s.keyboard = $('clavier').value; }
     s.channel = $('canal').value;
@@ -57,8 +100,8 @@
     var m = mode();
     if (s.name !== undefined && (!/^[\p{L}\p{N} ._-]*$/u.test(val('nom')) || !RX.name.test(s.name))) return ['Name: letters, digits, spaces, dots or dashes.', 'nom'];
     if (s.domain !== undefined) {
-      if (!s.domain) return [m === 'join' ? "Type this PC's address." : 'Type your domain, or choose Trial in More settings.', 'domaine'];
-      if (!RX.dom.test(s.domain)) return [m === 'join' ? 'Address: for example pc2.example.org' : 'Domain: for example home.example.org', 'domaine'];
+      if (!s.domain) return [m === 'join' ? "Type this PC's address." : 'Type your address, or go back up and choose Try it.', 'domaine'];
+      if (!RX.dom.test(s.domain)) return [m === 'join' ? 'Address: for example pc2.example.org' : 'Address: for example home.example.org', 'domaine'];
       if (!s.operators.length) return ['Type at least one email.', 'ops'];
       if (byCommand() && s.operators.length > 1) return ['One email here; add others later in Clavarium.', 'ops'];
       for (var i = 0; i < s.operators.length; i++) if (!RX.mail.test(s.operators[i])) return ['This email does not look right: ' + s.operators[i], 'ops'];
@@ -68,6 +111,10 @@
       if (!s.relay) return [m === 'join' ? 'Type the address of your main Clavarium.' : 'Type your relay: its name or IPv4 address.', f];
       if (!RX.host.test(s.relay)) return [m === 'join' ? 'Main Clavarium: for example main.example.org' : 'Relay: a name like relay.example.net, or an IPv4 address.', f];
     }
+    var pw = password();
+    var f = strength(pw, s);
+    if (f && f.score < STRONG) return ['Choose a stronger admin password, or leave it empty.', 'mdp'];
+    if (pw && new TextEncoder().encode(pw).length > 72) return ['Admin password: 72 characters at most.', 'mdp'];
     if (s.relay_user !== undefined && !RX.user.test(s.relay_user)) return ['Relay SSH account: a user name like root or ubuntu.', 'compte'];
     if (s.timezone !== undefined && !RX.tz.test(s.timezone)) return ['Time zone: for example Europe/Paris.', 'fuseau'];
     if (s.ssh_key && !RX.key.test(s.ssh_key)) return ['SSH key: one line, like ssh-ed25519 AAAA… you@laptop', 'cle'];
@@ -75,18 +122,30 @@
   }
 
   function q(x) { return /^[A-Za-z0-9._@\/:+-]+$/.test(x) ? x : "'" + x.replace(/'/g, "'\\''") + "'"; }
-  /* install.sh's own options: --local to try; else --domain and --operator, and --relay when a
-     relay passes visitors in (without one, this machine answers on ports 80 and 443 itself). */
+  /* WHAT clavarium.org/install.sh TAKES (docs/install.sh, the script people run; checked 18-12 against it, not
+     against deploy/install.sh): --local to try; --channel; and to go online in the same command --domain, --admin,
+     with --relay (a relay passes visitors in) or --direct (this server answers on 80 and 443 itself). Those last go
+     to `clavarium online`, which reads its questions from the keyboard. */
+  function online(s) {
+    var a = ['--domain', q(s.domain), '--admin', q(s.operators[0])];
+    if (s.relay) a.push('--relay', q(s.relay)); else a.push('--direct');
+    return a;
+  }
   function args(s) {
-    var a = s.domain ? ['--domain', q(s.domain), '--operator', q(s.operators[0])] : ['--local'];
-    if (s.relay) a.push('--relay', q(s.relay));
+    var a = s.domain ? online(s) : ['--local'];
     if (s.channel !== 'latest') a.push('--channel', s.channel);
     return a.join(' ');
   }
   function command(s) { return 'curl -fsSL https://clavarium.org/install.sh | sudo bash -s -- ' + args(s); }
-  /* The post-install script: run once as root at the server's first start (cloud-init user data). */
+  /* The post-install script: run once as root at the server's first start (cloud-init user data). No keyboard
+     there: it installs (this machine only), then goes online by `clavarium online --port` itself, the chosen
+     password's hash with it. Online fails (the domain does not point here yet): it says so in its log, and the
+     same line run by hand later finishes it. */
   function script(s) {
-    return ['#!/bin/bash',
+    /* Fetched to a file, then run with no keyboard (18-12, a real run on a test VM): `curl … | bash -s -- < /dev/null`
+       gave bash /dev/null in place of the pipe, so nothing was installed (curl: failure writing output). */
+    var install = 'bash /root/clavarium-install.sh' + (s.channel !== 'latest' ? ' --channel ' + s.channel : '');
+    var lines = ['#!/bin/bash',
       '# Clavarium setup, made by clavarium.org/install-new.html. Runs once, as root,',
       '# at the server\'s first start. What it did: /var/log/clavarium-setup.log',
       'set -euo pipefail',
@@ -94,27 +153,45 @@
       'echo "clavarium-setup: start $(date -u +%FT%TZ)"',
       '# The network first: up to 10 minutes.',
       'for i in $(seq 1 60); do curl -fsSI https://clavarium.org/ >/dev/null && break; sleep 10; done',
-      'curl -fsSL https://clavarium.org/install.sh | bash -s -- ' + args(s),
-      'echo "clavarium-setup: done $(date -u +%FT%TZ)"', ''].join('\n');
+      'curl -fsSL --retry 5 -o /root/clavarium-install.sh https://clavarium.org/install.sh',
+      install + ' < /dev/null'];
+    if (s.domain) {
+      var on = ['/usr/local/bin/clavarium', 'online', '--port', '--domain', q(s.domain), '--admin', q(s.operators[0]), '--yes'];
+      if (s.password_hash) on.push('--password-hash', q(s.password_hash));
+      lines.push('# Online: HTTPS on ports 80 and 443 of this server, its administrator.', on.join(' ') + ' < /dev/null');
+    }
+    lines.push('echo "clavarium-setup: done $(date -u +%FT%TZ)"', '');
+    return lines.join('\n');
   }
 
   function slug(s) { return (s.name || 'clavarium').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'clavarium'; }
 
   var busy = false, touched = false;
   function refresh() {
-    if (pick('case') === 'ubuntu' && pick('mode') === 'join') document.querySelector('input[name=mode][value=main]').checked = true;
-    var m = mode(), k = pick('case'), w = k === 'cloud' ? pick('way') : 'ssh';
-    $$('[data-for],[data-case],[data-way]').forEach(function (el) {
-      el.hidden = (el.dataset.for && el.dataset.for.split(' ').indexOf(m) < 0) ||
+    var m = mode(), k = pick('case'), w = k === 'cloud' ? pick('way') : 'ssh', g = pick('goal'), r = reach();
+    $$('[data-for],[data-case],[data-way],[data-goal],[data-reach]').forEach(function (el) {
+      el.hidden = (el.dataset.goal && el.dataset.goal !== g) ||
+                  (g === 'install' && el.dataset.for && el.dataset.for.split(' ').indexOf(m) < 0) ||
                   (el.dataset.case && el.dataset.case.split(' ').indexOf(k) < 0) ||
-                  (el.dataset.way && el.dataset.way !== w);
+                  (el.dataset.way && el.dataset.way !== w) ||
+                  (el.dataset.reach && el.dataset.reach !== r);
     });
     $('domaine').placeholder = m === 'join' ? 'pc2.example.org' : 'home.example.org';
+    $('pwrow').hidden = !wantsPassword();
+    $('mdp').type = $('mdpvoir').checked ? 'text' : 'password';
     var s = settings(), p = problem(s), e = p ? p[0] : '';
+    var pf = strength(password(), s);
+    $('mdpforce').hidden = !pf;
+    if (pf) { $('mdpbar').value = Math.max(pf.score, 0.4); $('mdpdit').textContent = SAYS[pf.score]; }
+    $('mdpwhy').hidden = !(pf && pf.score < STRONG);
+    $('mdpwhy').textContent = pf && pf.score < STRONG ? (pf.why ? pf.why.charAt(0).toUpperCase() + pf.why.slice(1) + '. ' : '') + 'A few unusual words make it strong.' : '';
     $$('#f [aria-invalid]').forEach(function (el) { el.removeAttribute('aria-invalid'); el.removeAttribute('aria-describedby'); });
     if (p && touched) { $(p[1]).setAttribute('aria-invalid', 'true'); $(p[1]).setAttribute('aria-describedby', 'err'); }
-    $('err').hidden = !(e && touched); $('err').textContent = touched ? e : '';
-    $('json').textContent = JSON.stringify(s, null, 2);
+    /* The password's own reason is under its field (18-12 review): not said twice. */
+    var near = p && p[1] === 'mdp';
+    $('mdp').setAttribute('aria-describedby', 'mdpdit mdpwhy');
+    $('err').hidden = !(e && touched) || near; $('err').textContent = touched && !near ? e : '';
+    $('json').textContent = JSON.stringify(password() ? Object.assign({}, s, { password_hash: '(scrambled when you download)' }) : s, null, 2);
     $('dl').setAttribute('aria-disabled', String(!!e || busy));
     $('cmd').textContent = e ? '' : command(s);
     if (e) $('cmd').parentNode.hidden = true; $('cmd').parentNode.querySelector('button').disabled = !!e;
@@ -142,6 +219,7 @@
     if (busy) return;
     var s = settings();
     if (problem(s)) { touched = true; refresh(); return; }
+    try { s = await withPassword(s); } catch (err) { $('err').hidden = false; $('err').textContent = 'Not done: ' + err.message + '.'; return; }
     var text = JSON.stringify(s, null, 2) + '\n', bytes = new TextEncoder().encode(text);
     if (bytes.length > SLOT) { $('err').hidden = false; $('err').textContent = 'Settings too long.'; return; }
     busy = true; refresh(); $('done').hidden = true; $('prog').hidden = false;
@@ -206,8 +284,17 @@
   main.addEventListener('change', function () { if (!busy) $('done').hidden = true; refresh(); });
   $('f').addEventListener('focusout', function () { touched = true; refresh(); });
   $('dl').addEventListener('click', build);
-  $('dlscript').addEventListener('click', function () {
+  /* "How to choose?", "how to check?", "how to get one?": open the panel they point to, then go there. */
+  $$('a[data-open]').forEach(function (a) {
+    a.addEventListener('click', function (ev) {
+      var d = document.querySelector(a.getAttribute('href'));
+      if (!d) return;
+      ev.preventDefault(); d.open = true; d.scrollIntoView({ block: 'start' });
+    });
+  });
+  $('dlscript').addEventListener('click', async function () {
     var s = settings(); if (problem(s)) { touched = true; refresh(); return; }
+    try { s = await withPassword(s); } catch (err) { $('err').hidden = false; $('err').textContent = 'Not done: ' + err.message + '.'; return; }
     var url = URL.createObjectURL(new Blob([script(s)], { type: 'text/x-shellscript' }));
     var a = document.createElement('a'); a.href = url; a.download = 'clavarium-setup.sh'; document.body.appendChild(a); a.click(); a.remove();
     setTimeout(function () { URL.revokeObjectURL(url); }, 60000);

@@ -143,12 +143,15 @@ test('Binders, walked back: a card is one step over its binder (Back, its "‹",
 
         /* In Assets: the binder opened, a card; Back: its binder, still there; "‹": the same; Back: Assets. */
         await p.goto(`${b.origin}/`);
+        /* Its one conversation opens at start (0.3.2-next.107): the list, one Back away. */
+        await who.fromTheOne();
         await who.until(`${at}: the conversations`, async () => p.locator('#nav-assets').isVisible(), 30_000);
         await tap(p.locator('#nav-assets'));
         const row = p.locator('#assets-rows .as-row[data-asset="list:batches"]');
         await who.until(`${at}: Assets`, async () => (await row.count()) === 1);
         await tap(row);
-        await tap(p.locator('#assets-detail [data-act="open-list"]'));
+        /* Its cards: on its « Cards » tab (19-12; « Settings » first). */
+        await tap(p.locator('#assets-detail .as-tabs [data-value="cards"]'));
         const here = p.locator('#assets-detail .as-binder');
         await who.until(`${at}: the binder in Assets`, async () => (await here.locator('.binder-row').count()) === 24);
         await tap(here.locator('.binder-row').filter({ has: p.locator('b', { hasText: /(^|\s)Batch 2$/ }) }));

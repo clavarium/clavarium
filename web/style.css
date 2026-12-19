@@ -275,12 +275,40 @@ footer button.careful { border-style: dashed; color: var(--ink2); }
 #viewer-card > .row:first-child > button { flex: none; }
 #viewer a.button { display: inline-flex; align-items: center; min-height: 40px; padding: 0 14px; border-radius: 8px; background: transparent; border: 1px solid var(--brass); color: var(--brass-ink); font-weight: 600; text-decoration: none; }
 #viewer button { min-height: 40px; }
+/* Not the points of a list's matrix (a list opened beside the chat): their size is their charge, a round point (18-12: oval). */
+#viewer .binder-dot { min-height: 0; }
 #viewer p { margin: 0; }
 #preview-body { overflow: auto; flex: 1; min-height: 0; }
+/* A file's particulars (18-12): a small sheet under the bar, its sums wrapping by the sign, never wider than the card. */
+#preview-info-box { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin: 0 0 8px; display: grid; gap: 8px; max-height: 45vh; overflow: auto; }
+#preview-info-box dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 14px; margin: 0; align-items: baseline; }
+#preview-info-box dt { color: var(--ink2); }
+#preview-info-box dd { margin: 0; min-width: 0; display: flex; align-items: baseline; gap: 6px; }
+#preview-info-box dd code { overflow-wrap: anywhere; font-size: .85em; }
+#preview-info-box dd .ico { flex: none; }
+#preview-info-box dd .ico.done { color: var(--ok); }
+#preview-info-box .info-sums > button { justify-self: start; }
+#preview-info[aria-expanded="true"] { border-color: var(--ink2); color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink2); }
+@media (max-width: 520px) { #preview-info-box dl { grid-template-columns: minmax(0, 1fr); gap: 0 0; } #preview-info-box dd { margin-bottom: 6px; } #preview-info-box .info-sums dd { margin-bottom: 12px; align-items: center; } }
 #preview-body .preview-media { display: block; width: 100%; max-width: 720px; margin: 16px auto; }
 #preview-body .preview-video { max-height: 100%; background: #000; border-radius: 6px; }
 #preview-body img, #preview-body canvas { display: block; max-width: 100%; height: auto; margin: 0 auto 10px; background: #fff; border-radius: 4px; }
 #preview-body pre { white-space: pre-wrap; overflow-wrap: anywhere; font: .8125rem/1.45 ui-monospace, Menlo, Consolas, monospace; color: var(--ink); margin: 0; }
+/* A file shown as text, coloured by its language (18-12, app.js colourFile): the chat's code palette (parley-ui.css
+   --parley-tok-*, the same values, test/code-lang.test.mjs checks), each readable on this window in its theme (AA). */
+#preview-body pre.source {
+  --parley-tok-comment: #8b949e; --parley-tok-keyword: #ff7ac6; --parley-tok-string: #a5e3a1; --parley-tok-number: #ffb86b; --parley-tok-function: #d2a8ff; --parley-tok-tag: #79b8ff; --parley-tok-attr: #ffb86b; --parley-tok-deleted: #ff8a80; --parley-tok-inserted: #a5e3a1;
+}
+/* Code keeps its lines (a wrapped line would break its indentation): it scrolls sideways instead; a shebang reads as the comment it is. */
+#preview-body pre.source[data-lang] { white-space: pre; overflow-wrap: normal; overflow-x: auto; max-width: 100%; padding-bottom: 6px; scrollbar-width: thin; scrollbar-color: var(--line) transparent;
+  /* A line going on past the edge is shown by a shade at the right edge, gone once scrolled to its end (or when all fits). */
+  background: linear-gradient(to left, var(--panel), var(--panel)) right center / 20px 100% no-repeat local,
+    linear-gradient(to left, color-mix(in srgb, var(--ink) 22%, transparent), transparent) right center / 14px 100% no-repeat scroll; }
+#preview-body pre.source[data-lang]:focus-visible { outline: 2px solid var(--brass); outline-offset: 2px; }
+#preview-body pre.source .parley-tok-shebang { color: var(--parley-tok-comment); font-style: italic; }
+:root[data-theme="light"] #preview-body pre.source {
+  --parley-tok-comment: #6a737d; --parley-tok-keyword: #a1267d; --parley-tok-string: #116329; --parley-tok-number: #8a4b00; --parley-tok-function: #5a32a3; --parley-tok-tag: #0b5cad; --parley-tok-attr: #8a4b00; --parley-tok-deleted: #b3261e; --parley-tok-inserted: #116329;
+}
 
 
 /* A word said for a moment (text copied). */
@@ -1755,6 +1783,7 @@ select.pill { appearance: auto; }
 .curve-tip { position: absolute; top: 0; right: 0; padding: 1px 6px; border-radius: 4px; background: var(--panel); border: 1px solid var(--line); font-size: .75rem; color: var(--ink); font-variant-numeric: tabular-nums; pointer-events: none; }
 .curve-foot { display: flex; justify-content: space-between; font-size: .6875rem; color: var(--ink2); margin-top: 2px; }
 .curve-legend { display: block; margin-top: 2px; font-size: .6875rem; }
+.curve-legend-est { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* Settings, Usage: who takes the memory, the CPU and the disk. One fixed colour per conversation
    (a validated categorical order, a step per theme): the colour follows the conversation, never its rank.
@@ -2010,6 +2039,9 @@ button.inline.more-recent { text-decoration: none; }
 .set-row > .set-what { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .set-row > .set-what > :is(b, label, span:first-child) { font-size: .875rem; font-weight: 600; color: var(--ink); }
 .set-row > .set-what > small { font-size: .75rem; color: var(--ink2); }
+/* Its AI tool's history: what its tools said, a line each (app.js, drawHistory). */
+#history-notes { display: contents; }
+#history-notes > small { display: block; font-size: .75rem; color: var(--ink2); }
 .set-row > .set-control { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; min-width: 0; }
 .set-row > .set-control > :is(input, select) { width: 16rem; }
 @media (max-width: 560px) { .set-row { grid-template-columns: minmax(0, 1fr); } .set-row > .set-control { justify-content: flex-start; } .set-row > .set-control > :is(input, select) { width: 100%; } }
@@ -2333,6 +2365,11 @@ body .binder-holder .binder { --binder-bg: var(--bg); --binder-text: var(--ink);
 /* One list opened in Assets: no row of tabs for it alone. */
 .as-binder .binder-top { display: none; }
 .as-binder { margin-top: 8px; }
+/* « See the cards (7) »: the cards of a binder in Assets, on demand (first-glance audit 19-12). */
+.as-cards-part .as-cards-btn { align-self: flex-start; }
+/* A binder in Assets, « Settings | Cards (7) » (19-12): tabs that look like tabs -- the whole width, a finger's height. */
+.kit-aspanel .as-tabs { width: 100%; margin: 4px 0; }
+.kit-aspanel .as-tabs > button { flex: 1 1 0; min-height: 44px; font-size: .9375rem; font-weight: 600; }
 /* A box to tick stays a box on a touch screen (buttons are 44px high there), a little larger. */
 .binder-holder .binder-tick { min-height: 0; flex: none; }
 @media (pointer: coarse) { .binder-holder .binder-tick { width: 1.75rem; height: 1.75rem; } }
@@ -2586,6 +2623,12 @@ body.as-dragging #assets-rows .as-row { touch-action: none; }
   #viewer-card > .row:first-child > #preview-name { flex: 1 0 100%; order: 9; white-space: normal; overflow-wrap: anywhere; }
 }
 @keyframes fv-rise { from { transform: translateY(40%); opacity: 0; } to { transform: none; opacity: 1; } }
+/* Editing on a tablet (18-12): the switch, the zoom and the head's buttons (File info since 0.3.2-next.132) leave
+   the name too little room beside them -- it goes on its own line, whole, as on a phone. */
+@media (min-width: 761px) and (max-width: 1024px) {
+  #viewer-card > .row:first-child:has(> .edit-mode) { flex-wrap: wrap; }
+  #viewer-card > .row:first-child:has(> .edit-mode) > #preview-name { flex: 1 0 100%; order: 9; white-space: normal; overflow-wrap: anywhere; }
+}
 @media (prefers-reduced-motion: reduce) { #preview-body .fv-stage > .fv-annot { animation: none; } }
 
 /* A MAIL FILE (.eml), as a mail program shows it (app.js showMail): its head, its words, its attachments. */
@@ -3572,6 +3615,9 @@ span.tile-spark { display: block; height: 22px; }
 .op-room{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding-bottom:6px;border-bottom:1px solid var(--line)}
 .op-room>span{flex:1 1 100%;font-size:.9em;color:var(--ink2)}
 .op-room select{flex:0 1 auto;min-width:0}
+/* AI proposals (#618): one line like the room above it, its box large enough to tap. */
+.op-proposals{display:flex;align-items:center;gap:10px;min-height:44px;padding-bottom:6px;margin-bottom:6px;border-bottom:1px solid var(--line);cursor:pointer}
+.op-proposals input{width:20px;height:20px;margin:0;accent-color:var(--brass);flex:none}
 .op-role{margin-right:6px}
 /* A MEMBER ON THE ADMINISTRATORS' PAGE (#431 step 1): the places that are the administrators' are not shown;
    the server refuses them anyway (access.mjs). Its conversations, their chat and terminal are its page. */

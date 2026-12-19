@@ -321,6 +321,9 @@ test('what the probe says of its tool is read only as it should be: a whole numb
     assert.equal(readProbe('screen -1\n').screenLoose, undefined);
     assert.equal(readProbe('restart asked\n').restartAsked, true);
     assert.equal(readProbe('restart asked now\n').restartAsked, undefined);
+    /* A fresh start asked from outside /work (18-12): the word in the file. */
+    assert.deepEqual([readProbe('restart asked fresh\n').restartAsked, readProbe('restart asked fresh\n').restartFresh], [true, true]);
+    assert.equal(readProbe('restart asked\n').restartFresh, undefined);
 });
 
 test('a tool still in a folder that came loose is bad and said; a terminal that says so is noted, unless a folder is missing', async (t) => {

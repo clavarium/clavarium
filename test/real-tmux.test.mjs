@@ -77,3 +77,31 @@ test('a pane left in copy mode (a screen scrolled back) still gets the line the 
     for (let i = 0; i < 100 && got.split('\n').length < 3; i++) { await new Promise((r) => setTimeout(r, 20)); got = readFileSync(join(dir, 'got'), 'utf8'); }
     assert.equal(got, 'You have a new message.\nYou have a new message.\n');
 });
+
+test('a screen that comes alone to a pane left in copy mode has the mode left; one beside another screen leaves it (19-12, #646)', { skip: !hasTmux && 'tmux is not installed' }, async (t) => {
+    const pty = (await import('node-pty')).default ?? await import('node-pty');
+    const { attachCommand } = await import('../server/tmux.mjs');
+    const socket = `clvleave-${process.pid}`;
+    const terms = [];
+    t.after(() => { for (const x of terms) { try { x.kill(); } catch { /* gone */ } } spawnSync('tmux', ['-L', socket, 'kill-server']); });
+    const tmux = (...a) => spawnSync('tmux', ['-L', socket, ...a], { encoding: 'utf8' });
+    const inMode = () => tmux('display-message', '-p', '-t', '=demo:', '#{pane_in_mode}').stdout.trim();
+    const attached = () => tmux('display-message', '-p', '-t', '=demo:', '#{session_attached}').stdout.trim();
+    const until = async (cond, what) => { for (let i = 0; i < 150 && !cond(); i++) await new Promise((r) => setTimeout(r, 20)); assert.ok(cond(), what); };
+    /* A screen as the bridge opens one: the attach line, in a terminal of its own. */
+    const screen = () => { const argv = attachCommand('demo', ['cat']).map((a) => (a === SOCKET ? socket : a)); const x = pty.spawn(argv[0], argv.slice(1), { cols: 80, rows: 24, env: { ...process.env, TMUX: '' } }); terms.push(x); return x; };
+    assert.equal(tmux('new-session', '-d', '-s', 'demo', '-x', '80', '-y', '24', 'cat').status, 0);
+    /* Left in copy mode by a screen gone (a double click, then the machine put to sleep). */
+    assert.equal(tmux('copy-mode', '-t', '=demo:').status, 0);
+    assert.equal(inMode(), '1');
+    const first = screen();
+    await until(() => attached() === '1', 'the screen is there');
+    await until(() => inMode() === '0', 'alone there: the mode is left');
+    /* A person scrolling back on that screen; a second one comes: the mode stays theirs. */
+    assert.equal(tmux('copy-mode', '-t', '=demo:').status, 0);
+    screen();
+    await until(() => attached() === '2', 'the second screen is there');
+    await new Promise((r) => setTimeout(r, 300));
+    assert.equal(inMode(), '1', 'beside another screen: the mode is left as it is');
+    assert.ok(first);
+});

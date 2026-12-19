@@ -299,7 +299,7 @@ test('the page makes every asset with the one box, and gives its git key with th
     /* One verb for the forms' main button. */
     for (const form of ['folder-new', 'git-new', 'mailbox-new', 'list-new', 'secret-new']) {
         const part = html.slice(html.indexOf(`id="${form}"`), html.indexOf('</form>', html.indexOf(`id="${form}"`)));
-        assert.match(part, /<button type="submit" class="primary">Create<\/button>/, form);
+        assert.match(part, /<button type="submit" class="primary"[^>]*>Create<\/button>/, form);
     }
 });
 

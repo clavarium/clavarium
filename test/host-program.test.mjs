@@ -723,7 +723,13 @@ esac
     if (frozen) process.kill(mine.pid, 'SIGSTOP');
     mkdirSync(join(dir, 'instances', 'clv-other'), { recursive: true });
     const other = await qemu('clv-other', false);
-    t.after(() => { for (const p of [mine, other, ...parents]) try { process.kill(p.pid, 'SIGKILL'); } catch { /* gone */ } rmSync(dir, { recursive: true, force: true }); });
+    /* Every program still working in its folder stopped first: the program under test ended half-way ("Force now")
+       leaves its stand-in VM manager writing there (its calls), and the folder removed meanwhile is not empty (19-12). */
+    t.after(() => {
+        for (const p of [mine, other, ...parents]) try { process.kill(p.pid, 'SIGKILL'); } catch { /* gone */ }
+        spawnSync('pkill', ['-KILL', '-f', dir.replace(/[^\w/-]/g, '.')], { stdio: 'ignore' });
+        rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    });
     /* Still there and not ended (a zombie is ended). */
     const state = (p) => { try { return /^State:\s*([A-Za-z])/m.exec(readFileSync(`/proc/${p.pid}/status`, 'utf8'))[1]; } catch { return ''; } };
     const alive = (p) => !['', 'Z'].includes(state(p));

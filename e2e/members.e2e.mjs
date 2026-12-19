@@ -59,10 +59,9 @@ test('an administrator gives a member one conversation; the member sees that one
         await kid.page.goto(`${base}/`);
         /* Since #431: the administrators' page, filtered -- its list, then its conversation. */
         await until('its page, told it is a member\'s', async () => (await kid.page.evaluate(() => document.documentElement.dataset.role)) === 'member');
-        /* Its own desk on a wide screen, its list on a phone: Family on one of them. */
-        const family = kid.page.locator('#list, #deck').getByText(/family/i).locator('visible=true').first();
-        await until('Family on its desk or in its list', async () => (await family.count()) > 0);
-        await family.click();
+        /* Its one conversation opens at start (16-12, 0.3.2-next.107), on every screen: Family, at once. */
+        const where = () => kid.page.evaluate(() => ({ view: document.getElementById('app')?.dataset.view, c: new URLSearchParams(location.search).get('c') ?? '' }));
+        await until('Family opened at start', async () => { const w = await where(); return w.view === 'room' && w.c === 'family'; });
         await until('Family shown', async () => /family|Family/.test(await kid.page.locator('#name').innerText()));
         assert.equal(await kid.page.locator('#nav-settings').isVisible(), false, 'no settings of the administrators');
         const text = await kid.page.locator('body').innerText();
@@ -80,6 +79,10 @@ test('an administrator gives a member one conversation; the member sees that one
         await kid.page.goto(`${base}/`);
         /* The list folded by the conversation opened (as for anybody, kept on this device): opened again, its places under it. */
         await until('its page again', async () => (await kid.page.evaluate(() => document.documentElement.dataset.role)) === 'member');
+        /* In Family again at start; its list, with the places, one Back away. */
+        await until('Family opened at start again', async () => { const w = await where(); return w.view === 'room' && w.c === 'family'; });
+        await kid.page.goBack();
+        await until('Back, its list', async () => { const w = await where(); return w.view === 'list' && w.c === ''; });
         await kid.page.evaluate(() => { if (document.getElementById('app')?.dataset.list === 'folded' && innerWidth > 700) document.getElementById('fold').click(); });
         await until('its Access entry, on this screen', async () => kid.page.locator('#nav-access').isVisible());
         if (SHOTS) { await kid.page.waitForTimeout(600); } if (SHOTS) await kid.page.screenshot({ path: join(SHOTS, `access-entry-member-${viewport.width}-${scheme}.png`) });

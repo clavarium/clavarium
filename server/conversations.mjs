@@ -12,6 +12,7 @@ import { attachCommand, SOCKET } from './tmux.mjs';
 import { WORK, VM_USER, SHARING_STEP, stepLine, vmName, WAIT_FRESH_MS } from './vm.mjs';
 import { resumeOrFresh } from './tools.mjs';
 import { TOOLS_PATH, LAUNCH } from './toolbox.mjs';
+import { KEEP_CHOICES, KEEP_DEFAULT, ARCHIVE_CHOICES, ARCHIVE_DEFAULT, HISTORY_EVERY_MS, keepOf, archiveOf, fits, historyEnv, readReport } from './retention.mjs';
 import { homeExcludes, wholeStream, readManifest, workEmpty, unpackHere, restoreWork, CARRY } from './carry.mjs';
 import { availableParallelism } from 'node:os';
 import { spawn } from 'node:child_process';
@@ -126,6 +127,10 @@ export class Conversations {
        sleep, a resize, a force stop. A second one is refused while it runs; Force stop ends it and
        takes its place. */
     #acts = new Map();
+    /* Put back as its record says once already (putBack), until it is opened again: never a loop. */
+    #putBack = new Set();
+    /* Woken by this server outside its record (main.mjs: a sleeper's memory reclaimed): never put back meanwhile. */
+    outside = () => false;
     /* When an action on each machine last began or ended (#512: the watchdog never takes it for its own). */
     #actedAt = new Map();
     /* Set by the server: an action's outcome, in words -- written in the journal (events.mjs), and
@@ -260,7 +265,7 @@ export class Conversations {
        be known here: it is said 'resume'. Mirrors #command. */
     #resumeStep(c, tool) {
         if (!tool?.resume) return [];
-        if (c.resume === false) return ['fresh'];
+        if (c.resume === false || c.freshNext === true) return ['fresh'];
         if (c.toolStarted === true) return ['resume'];
         return [c.toolStarted === false ? 'first' : 'fresh'];
     }
@@ -623,6 +628,7 @@ export class Conversations {
         if (c.asleep) this.#store.patch(name, { asleep: false });
         if (c.stopped) this.#store.patch(name, { stopped: undefined });
         if (c.asleep || c.stopped) { try { this.woken(name, by, c.asleep ? 'asleep' : 'stopped'); } catch { /* said, nothing more */ } }
+        this.#putBack.delete(name);
         this.#watching.set(name, (this.#watching.get(name) ?? 0) + 1);
         /* Another screen is applying the size kept for its wake: this one opens once it is over. */
         await this.#resizing.get(name)?.catch(() => {});
@@ -789,19 +795,24 @@ export class Conversations {
        session is made: a screen that comes back attaches to the tool as it is. */
     #command(name, tool) {
         const c = this.#store.get(name);
-        const resume = tool.resume && c.resume !== false && c.toolStarted === true;
-        if (c.toolStarted !== true) this.#store.patch(name, { toolStarted: true });
+        /* A FRESH START ITS AI ASKED FOR (18-12, `docket restart --fresh`): this start only; the owner's choice stays. */
+        const resume = tool.resume && c.resume !== false && c.toolStarted === true && c.freshNext !== true;
+        if (c.toolStarted !== true || c.freshNext !== undefined) this.#store.patch(name, { toolStarted: true, freshNext: undefined });
         /* Every right in its own machine, unless the owner chose to be asked
            first: added at EVERY start, a resume included (a tool does not
            keep it from its last session). */
         const rights = tool.rights ? (c.askFirst === true ? tool.rights.ask : tool.rights.full) : [];
-        const run = resume ? resumeOrFresh([...tool.resume, ...rights], [...tool.command, ...rights]) : [...tool.command, ...rights];
-        /* Through its launcher: told the rights chosen, it sets what the tool needs, then runs it. */
+        const plain = [...tool.command, ...rights];
+        /* Through its launcher: told the rights chosen and the mode of this start (CLAVARIUM_START), it sets what the
+           tool needs, then runs it -- resuming its last session its own way (start-agent.sh), or a new one. */
+        const run = tool.launch || !resume ? plain : resumeOrFresh([...tool.resume, ...rights], plain);
         /* Its own tools that do what Clavarium's do (its questions, its reminders, its cloud pages and connectors)
            turned off, and its rules read again after its memory is summarized: the default (06-12). The owner may
            give them back (otherTools); the launcher is told by its environment (config/launch/own-tools.mjs). */
         const launcher = ['sh', `${TOOLS_PATH}/${LAUNCH}/${tool.launch}`, c.askFirst === true ? 'ask' : 'full', ...run];
-        return tool.launch ? (c.otherTools === true ? ['env', 'CLAVARIUM_OTHER_TOOLS=1', ...launcher] : launcher) : run;
+        /* Its own working log, as the person chose (retention.mjs): its launcher runs its tidy with it. */
+        const told = [`CLAVARIUM_START=${resume ? 'resume' : 'fresh'}`, ...(c.otherTools === true ? ['CLAVARIUM_OTHER_TOOLS=1'] : []), ...(tool.tidy ? historyEnv(c) : [])];
+        return tool.launch ? ['env', ...told, ...launcher] : run;
     }
 
     /* Whether its AI uses Clavarium's tools only (true, the default: its own questions, reminders, cloud pages
@@ -846,6 +857,95 @@ export class Conversations {
         if (typeof given !== 'string' || given.length > 100 || !/^(|-|[a-z0-9][a-z0-9._-]*)$/.test(given)) throw new Refusal(400, 'Give a binder\'s id, "-" for none, or nothing for the automatic choice.');
         this.#store.patch(name, { tasksBinder: given || undefined });
         return this.#store.get(name);
+    }
+
+    /* ITS AI TOOL'S OWN WORKING LOG (18-12, retention.mjs): after how long it is archived and deleted -- the person's
+       choice, kept here; the doing is each tool's own tidy, in its machine. Changed by its owner (access.mjs). */
+    setHistory(name, { archive, keep } = {}) {
+        const c = this.#store.get(name);
+        if (!c) throw new Refusal(404, 'No such conversation.');
+        if (archive !== undefined && !ARCHIVE_CHOICES.includes(archive)) throw new Refusal(400, `Archive history after: one of ${ARCHIVE_CHOICES.join(', ')}.`);
+        if (keep !== undefined && !KEEP_CHOICES.includes(keep)) throw new Refusal(400, `Delete history after: one of ${KEEP_CHOICES.join(', ')}.`);
+        if (archive === undefined && keep === undefined) throw new Refusal(400, 'Say {archive}, {keep} or {restore: true}.');
+        const a = archive ?? archiveOf(c); const k = keep ?? keepOf(c);
+        if (!fits(a, k)) throw new Refusal(400, 'History cannot be deleted before it is archived: choose a later deletion, or an earlier archive.');
+        this.#store.patch(name, { historyArchive: a === ARCHIVE_DEFAULT ? undefined : a, historyKeep: k === KEEP_DEFAULT ? undefined : k });
+        return this.#historyWords(name);
+    }
+    /* Its AIs -- the one it runs and those it ran before: each with its tidy, or not managed yet (a plain shell has no
+       AI log: not said). */
+    #historyTools(c) {
+        const ids = [...new Set([c.tool, ...Object.keys(c.toolsStarted ?? {})])];
+        return ids.map((id) => this.#tools.find((t) => t.id === id)).filter((t) => t && (t.tidy || t.instructions));
+    }
+    #historyWords(name) {
+        const c = this.#store.get(name);
+        const tools = this.#historyTools(c);
+        const seen = c.historySeen ?? {};
+        return { archive: archiveOf(c), keep: keepOf(c), archives: [...ARCHIVE_CHOICES], keeps: [...KEEP_CHOICES], possible: tools.some((t) => t.tidy),
+            unmanaged: tools.filter((t) => !t.tidy).map((t) => t.label), bytes: seen.bytes ?? null, archivedBytes: seen.archivedBytes ?? null, at: seen.at ?? null, notes: seen.notes ?? [] };
+    }
+    /* Each of its tools' tidy, in its machine, in turn -> the reports, with the tool's label; null when not running. */
+    async #historyRun(name, mode) {
+        const c = this.#store.get(name);
+        const tidies = this.#historyTools(c).filter((t) => t.tidy);
+        if (tidies.length === 0) return [];
+        if ((await this.#vms.state(name).catch(() => undefined)) !== 'Running') return null;
+        const out = [];
+        for (const t of tidies) {
+            const r = await this.#vms.exec(name, ['env', ...historyEnv(c), 'sh', `${TOOLS_PATH}/${LAUNCH}/${t.tidy}`, mode], { timeoutMs: 30 * 60_000 }).catch((error) => ({ code: -1, stdout: '', stderr: error.message }));
+            const report = readReport(r.stdout) ?? { bytes: 0, archivedBytes: 0, sessions: 0, archived: 0, removed: 0, restored: 0, busy: false, error: `${t.label}: its tidy did not answer (${firstLine(r.stderr) || `exit ${r.code}`})` };
+            out.push({ tool: t.label, ...report });
+        }
+        return out;
+    }
+    #historyKeepSeen(name, reports, at) {
+        const notes = reports.flatMap((r) => [r.note, r.error].filter(Boolean));
+        this.#store.patch(name, { historySeen: { bytes: reports.reduce((n, r) => n + r.bytes, 0), archivedBytes: reports.reduce((n, r) => n + r.archivedBytes, 0), at: new Date(at).toISOString(), notes } });
+    }
+    /* Read when its settings open: measured in its machine when it runs (never woken for it), else the last one kept. */
+    async historyOf(name) {
+        const c = this.#store.get(name);
+        if (!c) throw new Refusal(404, 'No such conversation.');
+        if (c.phase === 'ready' && !this.#acts.has(name)) {
+            const reports = await this.#historyRun(name, 'measure').catch(() => null);
+            if (reports?.length) this.#historyKeepSeen(name, reports, Date.now());
+        }
+        return this.#historyWords(name);
+    }
+    /* ITS PASS (once a day, main.mjs): each tidy archives, then deletes, then measures. Never woken, never while
+       another action runs on it. -> { archived, removed, errors } or { skipped } */
+    async pruneHistory(name, now = Date.now()) {
+        const c = this.#store.get(name);
+        if (!c) throw new Refusal(404, 'No such conversation.');
+        if (c.phase !== 'ready' || this.#acts.has(name)) return { skipped: 'busy' };
+        const reports = await this.#historyRun(name, 'tidy');
+        if (!reports) return { skipped: 'asleep' };
+        if (reports.length) this.#historyKeepSeen(name, reports, now);
+        this.#store.patch(name, { historyPassAt: new Date(now).toISOString() });
+        return { archived: reports.reduce((n, r) => n + r.archived, 0), removed: reports.reduce((n, r) => n + r.removed, 0), errors: reports.filter((r) => r.error).map((r) => r.error) };
+    }
+    /* RESTORED (the person's Restore, or its AI through the same API): every archived session plain again. */
+    async restoreHistory(name) {
+        const c = this.#store.get(name);
+        if (!c) throw new Refusal(404, 'No such conversation.');
+        if (c.phase !== 'ready') throw new Refusal(409, 'Not now: its machine is busy.');
+        const reports = await this.#historyRun(name, 'restore');
+        if (!reports) throw new Refusal(409, 'Its machine is not running: open the conversation first.', { retry: false });
+        if (reports.length) this.#historyKeepSeen(name, reports, Date.now());
+        return { ...this.#historyWords(name), restored: reports.reduce((n, r) => n + r.restored, 0) };
+    }
+    /* Every conversation whose machine runs, one after the other, once a day each; said (and a broken one alerted). */
+    async pruneHistoryAll(say = () => {}, now = Date.now()) {
+        for (const name of this.awake()) {
+            const last = Date.parse(this.#store.get(name)?.historyPassAt ?? '');
+            if (Number.isFinite(last) && now - last < HISTORY_EVERY_MS - 60 * 60_000) continue;
+            try {
+                const r = await this.pruneHistory(name, now);
+                if (r.removed || r.archived) say(`${name}: its AI's log, ${r.archived} session(s) archived, ${r.removed} deleted`);
+                for (const e of r.errors ?? []) say(`${name}: ${e}`, true);
+            } catch (error) { say(`${name}: its AI's log: ${error.message}`); }
+        }
     }
 
     /* THE NAME A PERSON READS, changed at any time; its identifier stays.
@@ -961,6 +1061,26 @@ export class Conversations {
         return this.#store.get(name);
     }
 
+    /* ONCE A WEEK, A FRESH START SUGGESTED to its AI (freshstart.mjs): on (the default, not written) or off. */
+    setWeeklyFresh(name, on) {
+        const c = this.#store.get(name);
+        if (!c) throw new Refusal(404, 'No such conversation.');
+        if (typeof on !== 'boolean') throw new Refusal(400, 'Say true (suggested once a week) or false (never).');
+        this.#store.patch(name, { weeklyFresh: on ? undefined : false });
+        return this.#store.get(name);
+    }
+    /* Set by the server (main.mjs): its tool restarted into a new session, said in its chat and its docket. -> done. */
+    freshStart = async () => false;
+    /* ITS OWNER'S « Start fresh now » (Settings): refused where it cannot be done, never half. */
+    async startFresh(name) {
+        const c = this.#busyCheck(name);
+        const tool = this.#tools.find((t) => t.id === c.tool);
+        if (!tool?.resume || !tool.instructions) throw new Refusal(409, `${tool?.label ?? c.tool} always starts a new session.`);
+        if ((await this.#vms.state(name).catch(() => undefined)) !== 'Running') throw new Refusal(409, 'Its machine is not running: open the conversation first.', { retry: false });
+        if (!(await this.freshStart(name))) throw new Refusal(502, 'Its tool could not be restarted.');
+        return { done: true };
+    }
+
     /* The state of its machine once `done(state)` holds, or as it is when the time is up. */
     async #until(name, done, ms) {
         const end = Date.now() + ms;
@@ -1007,9 +1127,11 @@ export class Conversations {
        it. Its tmux is ended and the tool started again in its terminal (`ready`), taking up its last
        session, as after any start. A machine that does not run is left as it is: its next opening starts
        the tool anyway. Resolves with whether the tool was restarted. */
-    async restartTool(name) {
+    /* `fresh`: a new session this time (its AI asked, `docket restart --fresh`, or its owner from Settings), its last not taken up. */
+    async restartTool(name, { fresh = false } = {}) {
         this.#busyCheck(name);
         if ((await this.#vms.state(name).catch(() => undefined)) !== 'Running') return false;
+        if (fresh) this.#store.patch(name, { freshNext: true });
         this.drop(name);
         await this.#vms.exec(name, ['tmux', '-L', SOCKET, 'kill-server'], { timeoutMs: 10_000 }).catch(() => {});
         this.ready(name);
@@ -2260,6 +2382,39 @@ export class Conversations {
     /* (One woken the time a copy reads it -- #borrowed -- is not asleep then: its memory is never "reclaimed" under it.) */
     asleep() { return this.#store.all().filter((c) => c.phase === 'ready' && c.asleep === true && !this.#borrowed.has(c.name)).map((c) => c.name); }
 
+    /* PUT BACK AS ITS RECORD SAYS (18-12, "a machine starts by itself"). The VM manager starts again, at its own
+       start, every machine that ran when it stopped -- Multipass: "clv-x needs starting. Starting now..." after a
+       reboot of the host, or its daemon restarted. A conversation recorded asleep or stopped (by its owner, or by this
+       server short of room) whose machine is found running so is put back: asleep, to sleep; stopped, stopped. Once,
+       until it is opened again (never a loop), through the one lock of its machine. Never one recorded awake, never
+       one this server is acting on (an action, an opening, a copy reading it, a size applied, its memory reclaimed:
+       `outside`), never a shared machine (its others decide). Resolves with 'sleep', 'stop', or null. */
+    async putBack(name) {
+        const due = () => {
+            const c = this.#store.get(name);
+            if (!c || c.phase !== 'ready' || c.sharedMachine || (c.asleep !== true && c.stopped !== true)) return null;
+            if (this.#putBack.has(name) || this.#acts.has(name) || this.#borrowed.has(name) || this.#watching.has(name) || this.#resizing.has(name) || this.outside(name)) return null;
+            return c;
+        };
+        if (!due()) return null;
+        if ((await this.#vms.state(name).catch(() => undefined)) !== 'Running') return null;
+        /* Seen running in a shared answer: asked again, alone, before anything is done. */
+        if ((await this.#vms.state(name, { fresh: true }).catch(() => undefined)) !== 'Running') return null;
+        const c = due();
+        if (!c) return null;
+        this.#putBack.add(name);
+        const kind = c.asleep === true ? 'sleep' : 'stop';
+        const report = await this.#perform(name, this.#take(name, kind));
+        try { this.putBackSaid?.(name, kind, report); } catch { /* said, nothing more */ }
+        return report.ok ? kind : null;
+    }
+    /* Every conversation looked at, one at a time (main.mjs: at the start of the server, then now and then). */
+    async putBackAll() {
+        const done = [];
+        for (const c of this.#store.all()) { const kind = await this.putBack(c.name).catch(() => null); if (kind) done.push({ name: c.name, kind }); }
+        return done;
+    }
+
     /* Whether the machine of a conversation runs right now. */
     async running(name) { return (await this.#vms.state(name)) === 'Running'; }
 
@@ -2463,6 +2618,7 @@ export class Conversations {
                            first. From sleep, it is as it was. */
                         if (before !== 'Suspended') { this.#fresh.add(name); this.#mountAgain.add(name); }
                         this.#store.patch(name, { asleep: false, stopped: undefined });
+                        this.#putBack.delete(name);
                     }
                 }
             } else if (kind === 'sleep') {

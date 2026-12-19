@@ -1,0 +1,39 @@
+1
+00:00:03,905 --> 00:00:08,091
+It can live on a mini PC, your Ubuntu, a VM, or a server.
+
+2
+00:00:08,540 --> 00:00:14,054
+The simplest: a small mini PC, just to try. Nothing to fill in.
+
+3
+00:00:14,603 --> 00:00:18,286
+Download your image, and put it on a USB stick.
+
+4
+00:00:18,835 --> 00:00:21,723
+To reach it from anywhere, choose your own address.
+
+5
+00:00:22,273 --> 00:00:26,066
+Type your address and email. They stay in your browser.
+
+6
+00:00:27,797 --> 00:00:32,483
+Add a relay: a small rented server. Nothing opens at home.
+
+7
+00:00:33,032 --> 00:00:36,901
+A rented server instead? The page writes one command.
+
+8
+00:00:37,451 --> 00:00:40,889
+Updates come from Stable, unless you choose otherwise.
+
+9
+00:00:41,440 --> 00:00:43,899
+Step three on the page says how to start it.
+
+10
+00:00:44,449 --> 00:00:48,716
+Interested in other features? Scan the code for more tutorials.

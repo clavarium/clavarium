@@ -5,11 +5,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Install Clavarium (experimental) · Clavarium</title>
 <meta name="robots" content="noindex">
-<meta name="description" content="Experimental install page: a USB stick or a command, your settings inside.">
-<link rel="stylesheet" href="style.css?v=20261129">
-<link rel="stylesheet" href="install-new.css?v=20261218b">
+<meta name="description" content="Experimental install page: try it on your computer, or install it for good with your settings inside.">
+<link rel="stylesheet" href="style.css?v=20261218c">
+<link rel="stylesheet" href="install-new.css?v=20261219a">
 <script src="site.js?v=20261129" defer></script>
-<script src="install-new.js?v=20261218b" defer></script>
+<script src="vendor/bcryptjs-2.4.3/bcrypt.min.js" defer></script>
+<script src="vendor/zxcvbn-4.4.2/zxcvbn.js" defer></script>
+<script src="install-new.js?v=20261219a" defer></script>
 </head>
 <body>
 <div class="wrap">
@@ -24,43 +26,175 @@
   <main>
     <div class="page-hero">
       <h1>Install Clavarium</h1>
-      <p class="lead">Three steps, 5 minutes of your time. Then it installs itself.</p>
+      <p class="sub"><a href="tutorials/install-page.html">Watch the tutorial</a> (experimental)</p>
     </div>
 
+    <!-- THE FIRST QUESTION (19-12, the owner): try it, or install it for good; everything else follows from it.
+         The tree under "How to choose?" is drawn in SVG text (wide, or tall on a phone), not a picture. -->
     <section class="tight">
-      <h2 aria-hidden="true">Where?</h2>
+      <fieldset class="goals">
+        <legend>Try it, or install it for good?</legend>
+        <label class="goal try"><input type="radio" name="goal" value="try"><span><b>Try it</b><small>On my computer, nothing to set</small></span></label>
+        <label class="goal"><input type="radio" name="goal" value="install"><span><b>Install for good</b><small>A machine that stays on, for you and yours</small></span></label>
+      </fieldset>
+      <details class="choose" id="choose"><summary>How to choose?</summary>
+<svg class="tree wide" viewBox="0 0 1100 950" role="img" aria-labelledby="treew-t"><title id="treew-t">How to choose: try it on your computer (Linux today; Windows soon, Mac later), or install it for good on a mini PC, a virtual machine, your Ubuntu or a rented server.</title>
+<g class="q"><rect x="400" y="20" width="300" height="46" rx="10"/><text x="550" y="43">Try or install?</text></g>
+<path class="l" d="M550 66 V96 H250 V120 M550 96 H800 V120"/>
+<g class="c t"><rect x="170" y="120" width="160" height="40" rx="8"/><text x="250" y="140">Try it</text></g>
+<g class="c"><rect x="690" y="120" width="220" height="40" rx="8"/><text x="800" y="140">Install for good</text></g>
+<path class="l" d="M250 160 V190"/>
+<g class="q"><rect x="140" y="190" width="220" height="44" rx="10"/><text x="250" y="212">Which computer?</text></g>
+<path class="l" d="M250 234 V256 H110 V276 M250 256 V276 M250 256 H390 V276"/>
+<g class="c off"><rect x="50" y="276" width="120" height="48" rx="8"/><text x="110" y="292">Windows</text><text class="s" x="110" y="311">soon</text></g>
+<g class="c off"><rect x="190" y="276" width="120" height="48" rx="8"/><text x="250" y="292">Mac</text><text class="s" x="250" y="311">later</text></g>
+<g class="c"><rect x="330" y="276" width="120" height="48" rx="8"/><text x="390" y="292">Linux</text><text class="g" x="390" y="311">today</text></g>
+<path class="l" d="M390 324 V360"/>
+<g class="e"><rect x="270" y="360" width="240" height="54" rx="8"/><text x="390" y="378">Paste a command</text><text class="s" x="390" y="399">this computer only</text></g>
+<text class="lab" x="390" y="440">Like it? → Install for good</text>
+<path class="l" d="M800 160 V190"/>
+<g class="q"><rect x="690" y="190" width="220" height="44" rx="10"/><text x="800" y="212">Which machine?</text></g>
+<path class="l" d="M800 234 V256 H580 V276 M800 256 H720 V276 M800 256 H860 V276 M800 256 H1000 V276"/>
+<g class="c"><rect x="520" y="276" width="120" height="48" rx="8"/><text x="580" y="292">Mini PC</text><text class="g" x="580" y="311">simplest</text></g>
+<g class="c"><rect x="650" y="276" width="140" height="48" rx="8"/><text x="720" y="300">Virtual machine</text></g>
+<g class="c"><rect x="800" y="276" width="120" height="48" rx="8"/><text x="860" y="300">My Ubuntu</text></g>
+<g class="c"><rect x="940" y="276" width="120" height="48" rx="8"/><text x="1000" y="300">Rented server</text></g>
+<path class="l" d="M580 324 V344 H720 V324 M650 344 V364"/>
+<g class="q"><rect x="510" y="364" width="280" height="44" rx="10"/><text x="650" y="386">Have a Clavarium already?</text></g>
+<path class="l" d="M650 408 V428 H560 V448 M650 428 H740 V448"/>
+<g class="c"><rect x="520" y="448" width="80" height="40" rx="8"/><text x="560" y="468">Yes</text></g>
+<g class="c"><rect x="700" y="448" width="80" height="40" rx="8"/><text x="740" y="468">No</text></g>
+<path class="l" d="M560 488 V520"/>
+<g class="e"><rect x="455" y="520" width="210" height="44" rx="8"/><text x="560" y="542">Add this machine</text></g>
+<path class="l" d="M860 324 V344 H1000 V324 M930 344 V580 H860"/>
+<path class="l" d="M740 488 V580 H860 V600"/>
+<g class="q"><rect x="700" y="600" width="320" height="44" rx="10"/><text x="860" y="622">Your address? Who comes in?</text></g>
+<path class="l" d="M860 644 V664 H760 V700 M860 664 H1030 V896 H970"/>
+<text class="lab" x="752" y="682" style="text-anchor:end">at home</text>
+<text class="lab" x="1038" y="760" style="text-anchor:start">rented</text>
+<text class="lab" x="1038" y="778" style="text-anchor:start">server</text>
+<g class="q"><rect x="620" y="700" width="280" height="44" rx="10"/><text x="760" y="722">Reached from outside by?</text></g>
+<path class="l" d="M760 744 V764 H700 V784 M760 764 H840 V784"/>
+<g class="c"><rect x="630" y="784" width="140" height="40" rx="8"/><text x="700" y="804">A relay</text></g>
+<g class="c"><rect x="790" y="784" width="100" height="40" rx="8"/><text x="840" y="804">My router</text></g>
+<path class="l" d="M700 824 V846 H840 V824 M780 846 V870"/>
+<g class="e"><rect x="720" y="870" width="250" height="54" rx="8"/><text x="845" y="888">Download or copy, start</text><text class="s" x="845" y="909">settings never sent to us</text></g>
+</svg>
+<svg class="tree tall" viewBox="0 0 400 1010" role="img" aria-labelledby="treet-t"><title id="treet-t">How to choose: try it on your computer (Linux today; Windows soon, Mac later), or install it for good on a mini PC, a virtual machine, your Ubuntu or a rented server.</title>
+<g class="q"><rect x="90" y="10" width="220" height="42" rx="10"/><text x="200" y="31">Try or install?</text></g>
+<path class="l" d="M200 52 V66 H95 V80 M200 66 H292 V80"/>
+<g class="c t"><rect x="20" y="80" width="150" height="38" rx="8"/><text x="95" y="99">Try it</text></g>
+<g class="c"><rect x="210" y="80" width="165" height="38" rx="8"/><text x="292" y="99">Install for good</text></g>
+<path class="l" d="M95 118 V145"/>
+<g class="q"><rect x="10" y="145" width="175" height="40" rx="10"/><text x="97" y="165">Which computer?</text></g>
+<path class="l" d="M95 185 V198 H65 V210 M95 198 H175 V210 M95 198 H285 V210"/>
+<g class="c off"><rect x="15" y="210" width="100" height="44" rx="8"/><text x="65" y="224">Windows</text><text class="s" x="65" y="242">soon</text></g>
+<g class="c off"><rect x="125" y="210" width="100" height="44" rx="8"/><text x="175" y="224">Mac</text><text class="s" x="175" y="242">later</text></g>
+<g class="c"><rect x="235" y="210" width="100" height="44" rx="8"/><text x="285" y="224">Linux</text><text class="g" x="285" y="242">today</text></g>
+<path class="l" d="M285 254 V275"/>
+<g class="e"><rect x="150" y="275" width="210" height="48" rx="8"/><text x="255" y="291">Paste a command</text><text class="s" x="255" y="310">this computer only</text></g>
+<text class="lab" x="255" y="340">Like it? → Install for good</text>
+<path class="l" d="M375 99 H390 V365 H200 V385"/>
+<g class="q"><rect x="100" y="385" width="200" height="40" rx="10"/><text x="200" y="405">Which machine?</text></g>
+<path class="l" d="M200 425 V438 H54 V450 M200 438 H150 V450 M200 438 H246 V450 M200 438 H342 V450"/>
+<g class="c"><rect x="8" y="450" width="92" height="50" rx="8"/><text x="54" y="466">Mini PC</text><text class="g" x="54" y="485">simplest</text></g>
+<g class="c"><rect x="104" y="450" width="92" height="50" rx="8"/><text x="150" y="466">Virtual</text><text x="150" y="485">machine</text></g>
+<g class="c"><rect x="200" y="450" width="92" height="50" rx="8"/><text x="246" y="466">My</text><text x="246" y="485">Ubuntu</text></g>
+<g class="c"><rect x="296" y="450" width="92" height="50" rx="8"/><text x="342" y="466">Rented</text><text x="342" y="485">server</text></g>
+<path class="l" d="M54 500 V515 H150 V500 M102 515 V530"/>
+<g class="q"><rect x="6" y="530" width="196" height="40" rx="10"/><text x="104" y="550">Have a Clavarium?</text></g>
+<path class="l" d="M102 570 V585 H55 V600 M102 585 H155 V600"/>
+<g class="c"><rect x="20" y="600" width="70" height="36" rx="8"/><text x="55" y="618">Yes</text></g>
+<g class="c"><rect x="120" y="600" width="70" height="36" rx="8"/><text x="155" y="618">No</text></g>
+<path class="l" d="M55 636 V660"/>
+<g class="e"><rect x="6" y="660" width="184" height="40" rx="8"/><text x="98" y="680">Add this machine</text></g>
+<path class="l" d="M246 500 V515 H342 V500 M294 515 V705 H230"/>
+<path class="l" d="M155 636 V648 H230 V720"/>
+<g class="q"><rect x="70" y="720" width="320" height="40" rx="10"/><text x="230" y="740">Your address? Who comes in?</text></g>
+<path class="l" d="M230 760 V778 H170 V800 M230 778 H390 V970 H340"/>
+<text class="lab" x="164" y="789" style="text-anchor:end">at home</text>
+<text class="lab" x="384" y="850" style="text-anchor:end">rented server</text>
+<g class="q"><rect x="40" y="800" width="260" height="40" rx="10"/><text x="170" y="820">Reached from outside by?</text></g>
+<path class="l" d="M170 840 V855 H105 V870 M170 855 H235 V870"/>
+<g class="c"><rect x="45" y="870" width="120" height="36" rx="8"/><text x="105" y="888">A relay</text></g>
+<g class="c"><rect x="185" y="870" width="100" height="36" rx="8"/><text x="235" y="888">My router</text></g>
+<path class="l" d="M105 906 V925 H235 V906 M170 925 V945"/>
+<g class="e"><rect x="40" y="945" width="300" height="50" rx="8"/><text x="190" y="961">Download or copy, start</text><text class="s" x="190" y="981">settings never sent to us</text></g>
+</svg>
+      </details>
+    </section>
+
+    <!-- TRY IT: on the visitor's own computer. Windows and Mac are not shipped: shown greyed, with the Roadmap. -->
+    <section data-goal="try">
+      <p class="intro">To discover Clavarium, or use it now and then. It works while your computer is on.</p>
+      <p class="needs">Needs: 8 GB of memory (<a href="#mem" data-open>how to check?</a>), your AI subscription or key.</p>
       <fieldset class="cases">
-        <legend class="vh">Where?</legend>
-        <label class="case"><input type="radio" name="case" value="pc" checked><span><b>A dedicated PC</b><small>Mini PC · USB stick</small></span></label>
-        <label class="case"><input type="radio" name="case" value="ubuntu"><span><b>An existing Ubuntu</b><small>One command</small></span></label>
+        <legend>Which computer?</legend>
+        <div class="case off"><span><b>Windows</b><small>Soon · <a href="roadmap.html">Roadmap</a></small></span></div>
+        <div class="case off"><span><b>Mac</b><small>Later · <a href="roadmap.html">Roadmap</a></small></span></div>
+        <label class="case"><input type="radio" name="os" value="linux" checked><span><b>Linux</b><small>Ubuntu 24.04 or 26.04 · today</small></span></label>
+      </fieldset>
+      <h2><span class="n">1</span> Paste this command</h2>
+      <div class="way">
+        <div class="cmd"><code id="trycmd">curl -fsSL https://clavarium.org/install.sh | sudo bash -s -- --local</code><button type="button">Copy</button></div>
+        <p class="note">On that computer. <a class="rs" href="https://clavarium.org/install.sh">Read the script</a></p>
+      </div>
+      <h2><span class="n">2</span> Open it</h2>
+      <div class="way">
+        <p class="end">About 7 minutes. Then open http://127.0.0.1:7717 on that computer. This computer only, no account.</p>
+        <p><b>Like it?</b> The install shows the command that opens it from anywhere, with no starting over.</p>
+      </div>
+    </section>
+
+    <!-- INSTALL FOR GOOD -->
+    <section class="tight" data-goal="install">
+      <h2 aria-hidden="true">Which machine?</h2>
+      <fieldset class="cases">
+        <legend class="vh">Which machine?</legend>
+        <label class="case"><input type="radio" name="case" value="pc" checked><span><b>A mini PC</b><small>The simplest · a USB stick</small></span></label>
         <label class="case"><input type="radio" name="case" value="vm"><span><b>A virtual machine</b><small>Same image</small></span></label>
-        <label class="case"><input type="radio" name="case" value="cloud"><span><b>An online server</b><small>Rented, with its own address</small></span></label>
+        <label class="case"><input type="radio" name="case" value="ubuntu"><span><b>My Ubuntu</b><small>One command</small></span></label>
+        <label class="case"><input type="radio" name="case" value="cloud"><span><b>A rented server</b><small>With its own address</small></span></label>
       </fieldset>
       <p class="needs" data-case="pc vm">Needs: an Intel or AMD PC, 8 GB RAM, internet, your AI subscription or key.</p>
       <p class="needs" data-case="ubuntu">Needs: Ubuntu Server 24.04 or 26.04 that runs virtual machines, 8 GB RAM, your AI subscription or key.</p>
-      <p class="needs" data-case="cloud">Needs: Ubuntu Server 24.04 or 26.04 that runs virtual machines (a dedicated server, or nested virtualization), 8 GB RAM, ports 80 and 443 open, your AI subscription or key.</p>
-      <fieldset class="modes">
-        <legend>How?</legend>
-        <label class="mode"><input type="radio" name="mode" value="main" checked> <span><b>With my domain</b><small>From anywhere</small></span></label>
-        <label class="mode" data-case="pc vm"><input type="radio" name="mode" value="join"> <span><b>Add to my Clavarium</b><small>Joins your main one</small></span></label>
-        <label class="mode"><input type="radio" name="mode" value="trial"> <span><b>Just try it</b><small>This machine only, no sign-in</small></span></label>
-      </fieldset>
+      <p class="needs" data-case="cloud">Needs: Ubuntu Server 24.04 or 26.04 that runs virtual machines, 8 GB RAM, ports 80 and 443 open, your AI subscription or key.</p>
+      <!-- "Add this machine" exists only for a stick or a VM image (the image's join mode). -->
+      <label class="joinme" data-case="pc vm"><input type="checkbox" id="join"> I already have a Clavarium: add this machine to it</label>
     </section>
 
-    <section>
+    <section data-goal="install">
       <h2><span class="n">1</span> Your settings</h2>
-      <p class="sub">This form stays in your browser. <a href="security.html">Security</a></p>
       <form class="form" id="f" autocomplete="off" novalidate>
         <div class="row" data-for="main join">
-          <label><span data-for="main">Your domain</span><span data-for="join">This PC's address</span>
+          <label><span data-for="main">Your address</span><span data-for="join">This PC's address</span> <small data-for="main">The name you will open it at. A name of yours (<a href="#addr" data-open>how to get one?</a>)</small><small data-for="join">Where you will open it.</small>
             <input id="domaine" placeholder="home.example.org" inputmode="url" autocapitalize="off" spellcheck="false">
           </label>
-          <label>Who can sign in <small data-case="pc vm">emails; the first is the admin</small><small data-case="ubuntu cloud">your email, the admin</small>
+          <label>Who comes in <small data-case="pc vm">Their emails. The first one manages everything.</small><small data-case="ubuntu cloud">Your email. You manage everything.</small>
             <textarea id="ops" rows="1" placeholder="you@example.org" autocapitalize="off" spellcheck="false"></textarea>
           </label>
         </div>
-        <div class="row" data-for="main" data-case="pc vm ubuntu">
-          <label>Your relay <small>A small rented server that passes visitors in. Nothing opens at home.</small>
+        <!-- THE ADMIN'S PASSWORD, chosen here (18-12): only its bcrypt hash goes into the file (install-new.js, withPassword). -->
+        <div class="row" id="pwrow" data-for="main join" data-case="pc vm cloud">
+          <div class="pwcol">
+            <label>Admin password <small>Optional. A few unusual words. Only its scrambled form leaves this page.</small>
+              <input id="mdp" type="password" autocomplete="new-password" autocapitalize="off" spellcheck="false" aria-describedby="mdpdit mdpwhy">
+              <span class="force" id="mdpforce" hidden><meter id="mdpbar" min="0" max="4" low="2" high="3.5" optimum="4" value="0"></meter> <small id="mdpdit"></small></span>
+              <small class="why" id="mdpwhy" aria-live="polite" hidden></small>
+            </label>
+            <label class="check"><input type="checkbox" id="mdpvoir"> Show password</label>
+          </div>
+        </div>
+        <!-- FROM OUTSIDE (19-12, checked in the image's firstboot.sh and install.sh): a machine at home with a domain
+             is reached through a relay, or directly (its router sends ports 80 and 443 to it). There is no
+             "home only" with a domain: that is the trial. -->
+        <fieldset class="modes reach" data-for="main" data-case="pc vm ubuntu">
+          <legend>Reached from outside by</legend>
+          <label class="mode"><input type="radio" name="reach" value="relay" checked> <span><b>A relay</b><small>A small rented server lets your visitors in. Nothing opens at home.</small></span></label>
+          <label class="mode"><input type="radio" name="reach" value="direct"> <span><b>My router</b><small>It sends ports 80 and 443 to this machine.</small></span></label>
+        </fieldset>
+        <div class="row" data-for="main" data-case="pc vm ubuntu" data-reach="relay">
+          <label>Your relay <small>Its name or IPv4 address.</small>
             <input id="relais" placeholder="relay.example.net" autocapitalize="off" spellcheck="false">
           </label>
         </div>
@@ -78,7 +212,7 @@
             <label data-case="pc vm">Keyboard <select id="clavier"><option value="fr">French (fr)</option><option value="us" selected>English US (us)</option><option value="gb">English UK (gb)</option><option value="de">German (de)</option><option value="be">Belgian (be)</option><option value="ch">Swiss (ch)</option><option value="es">Spanish (es)</option><option value="it">Italian (it)</option></select></label>
             <label>Updates <select id="canal"><option value="latest" selected>Stable</option><option value="beta">Beta</option><option value="next">Development</option></select></label>
           </div>
-          <div class="row" data-for="main" data-case="pc vm"><label>Relay SSH account <small>with sudo</small><input id="compte" value="ubuntu" autocapitalize="off" spellcheck="false"></label></div>
+          <div class="row" data-for="main" data-case="pc vm" data-reach="relay"><label>Relay SSH account <small>with sudo</small><input id="compte" value="ubuntu" autocapitalize="off" spellcheck="false"></label></div>
           <label data-case="pc vm">SSH public key <small>optional</small>
             <input id="cle" placeholder="ssh-ed25519 AAAA… you@laptop" autocapitalize="off" spellcheck="false">
           </label>
@@ -92,17 +226,18 @@
       </form>
     </section>
 
-    <section>
+    <section data-goal="install">
       <h2><span class="n">2</span> <span data-case="pc vm">Download</span><span data-case="ubuntu">Your command</span><span data-case="cloud">Your command or script</span></h2>
       <div class="way" data-case="pc vm">
-        <div class="warn" data-case="pc"><b>⚠ It erases the PC's disk.</b> Use an empty machine. It asks first.</div>
+        <div class="warn" data-case="pc"><b>⚠ It erases the mini PC's disk.</b> It asks first.</div>
         <button class="btn p big" id="dl" type="button" aria-disabled="true" aria-describedby="err">Download your install image</button>
+        <p class="priv">Your settings are written here, in your browser. They are never sent to us.</p>
         <div class="prog" id="prog" hidden><div class="bar"><i id="bar"></i></div><p class="note" id="stage" role="status"></p></div>
         <div class="done" id="done" role="status" hidden>
           <p><b>✓ <span id="fname"></span></b>, your settings inside.</p>
           <p class="note">Image checked: <code id="sum"></code> · <a href="https://github.com/clavarium/install-image">Source</a></p>
         </div>
-        <p data-case="pc">Write it to a USB stick with <a href="https://etcher.balena.io/">balenaEtcher</a>.</p>
+        <p data-case="pc">Write it to any USB stick with <a href="https://etcher.balena.io/">balenaEtcher</a>: the stick will be erased.</p>
       </div>
       <fieldset class="modes" data-case="cloud">
         <legend class="vh">How do you run it?</legend>
@@ -113,51 +248,52 @@
         <div class="cmd" data-way="ssh"><code id="cmd"></code><button type="button">Copy</button></div>
         <div data-way="script"><button class="btn p big" id="dlscript" type="button" aria-disabled="true" aria-describedby="err">Download clavarium-setup.sh</button>
           <p class="note">Give it as the server's post-install script (also called user data or cloud-init). It runs once, at the first start.</p></div>
-        <p class="note mute" id="cmdwait" hidden>Fill in step 1 to get your command.</p>
-        <p class="note"><b>It takes over</b> Multipass, the firewall and the web front. Best on a machine kept for it. <a class="rs" href="https://clavarium.org/install.sh">Read the script</a></p>
+        <p class="note mute" id="cmdwait" hidden>Fill in step 1 to get your <span data-way="ssh">command</span><span data-way="script">script</span>.</p>
+        <p class="priv">Your settings are written here, in your browser. They are never sent to us.</p>
+        <p class="note">It takes over Multipass, the firewall and the web front. Best on a machine kept for it. <a class="rs" href="https://clavarium.org/install.sh">Read the script</a></p>
       </div>
     </section>
 
-    <section>
+    <section data-goal="install">
       <h2><span class="n">3</span> Start</h2>
       <div class="way" data-case="pc">
         <ul class="ticks">
-          <li><b>Plug the PC into your router</b> by cable.</li>
+          <li><b>Plug the mini PC into your router</b> by cable.</li>
           <li><b>Start it from the stick:</b> F7, F10, F12 or Esc.</li>
           <li><b>Type yes</b> when it names your disk.</li>
         </ul>
-        <p class="end">About 20 minutes. <span data-for="join">Type the invite code, then open</span><span data-for="main">Open</span><span data-for="join main"> the address on screen, with the password it shows.</span><span data-for="trial">It shows its address, for that machine only. No password.</span></p>
+        <p class="end">About 20 minutes. <span data-for="join">Type the invite code, then open</span><span data-for="main">Open</span> the address on screen, with the password it shows.</p>
       </div>
       <div class="way" data-case="vm">
         <ul class="ticks">
           <li><b>Create a VM:</b> 8 GB RAM, 4 CPUs, 40 GB, UEFI, nested virtualization on.</li>
           <li><b>Start it from the image</b> (as a USB disk) and type yes.</li>
         </ul>
-        <p class="end">About 20 minutes. <span data-for="join">Type the invite code, then open</span><span data-for="main">Open</span><span data-for="join main"> the address on screen, with the password it shows.</span><span data-for="trial">It shows its address, for that machine only. No password.</span></p>
+        <p class="end">About 20 minutes. <span data-for="join">Type the invite code, then open</span><span data-for="main">Open</span> the address on screen, with the password it shows.</p>
       </div>
       <div class="way" data-case="cloud">
         <ul class="ticks">
-          <li data-for="main"><b>Point your domain</b> to the server's address (DNS, an A record).</li>
+          <li><b>Point your address</b> to the server (DNS, an A record).</li>
           <li data-way="ssh"><b>Paste the command</b> on the server.</li>
           <li data-way="script"><b>Create the server</b> with the script: it installs itself.</li>
         </ul>
-        <p class="end">About 5 minutes. <span data-for="main">Open your address. The certificate comes as soon as the domain points to the server.</span><span data-for="trial">No password. From your computer:</span></p>
-        <div class="cmd" data-for="trial"><code>ssh -L 7717:127.0.0.1:7717 you@the-server</code><button type="button">Copy</button></div>
-        <p data-for="trial">Then open http://127.0.0.1:7717</p>
+        <p class="end">About 7 minutes. Open your address. The certificate comes as soon as it points to the server.</p>
         <p class="note" data-way="script">What it did: /var/log/clavarium-setup.log on the server.</p>
       </div>
       <div class="way" data-case="ubuntu">
         <ul class="ticks">
           <li><b>Paste the command</b> on the machine.</li>
-          <li data-for="main"><b>It shows a key:</b> add it to the relay's SSH account, then point your domain to the relay.</li>
+          <li data-reach="relay"><b>It shows a key:</b> add it to the relay's SSH account, then point your address to the relay.</li>
+          <li data-reach="direct"><b>Point your address</b> to your home's public IP; your router sends ports 80 and 443 to this machine.</li>
         </ul>
-        <p class="end">About 5 minutes. <span data-for="main">Open your address.</span><span data-for="trial">No password. From your computer:</span></p>
-        <div class="cmd" data-for="trial"><code>ssh -L 7717:127.0.0.1:7717 you@that-machine</code><button type="button">Copy</button></div>
-        <p data-for="trial">Then open http://127.0.0.1:7717</p>
+        <p class="end">About 7 minutes. Open your address.</p>
+      </div>
+      <div class="way" data-case="pc vm">
+        <p class="note" data-reach="direct" data-for="main">Point your address to your home's public IP; your router sends ports 80 and 443 to this machine.</p>
       </div>
     </section>
 
-    <section>
+    <section data-goal="install">
       <h2>Limits</h2>
       <ul class="limits">
         <li data-case="pc vm">One internal disk only, for now.</li>
@@ -170,11 +306,15 @@
 
     <section>
       <h2>Questions</h2>
-      <details data-case="pc vm"><summary>Where do my settings go?</summary><p>Nowhere. The page writes them into your image, in your browser.</p></details>
-      <details data-case="ubuntu cloud"><summary>Where do my settings go?</summary><p>Nowhere. The page writes them into the command, in your browser.</p></details>
-      <details data-case="pc vm"><summary>No network cable?</summary><p>Plug in a phone and share its connection over USB.</p></details>
-      <details data-case="pc vm"><summary>I said no, or it stopped.</summary><p>Nothing was changed. Restart from the stick.</p></details>
-      <details data-case="pc vm"><summary>Does the image get old?</summary><p>No. It always installs the latest Clavarium, which then updates itself at night.</p></details>
+      <details id="q-choose"><summary>How to choose?</summary><p>Try it on your own computer first. Install it for good on a machine that stays on. <a href="#choose" data-open>See the tree</a></p></details>
+      <details id="mem" data-goal="try"><summary>How much memory do I have?</summary><p>Windows: Settings, System, About. Mac: Apple menu, About This Mac. Linux: type free -h.</p></details>
+      <details data-goal="try"><summary>A server with no screen?</summary><p>From your computer: ssh -L 7717:127.0.0.1:7717 you@the-server, then open http://127.0.0.1:7717</p></details>
+      <details id="addr" data-goal="install" data-for="main"><summary>How do I get an address?</summary><p>Buy a domain name from a registrar, often a few euros a year. Then point it to your relay, your home or your server.</p></details>
+      <details data-goal="install" data-case="pc vm"><summary>Where do my settings go?</summary><p>Nowhere. The page writes them into your image, in your browser.</p></details>
+      <details data-goal="install" data-case="ubuntu cloud"><summary>Where do my settings go?</summary><p>Nowhere. The page writes them into the command, in your browser.</p></details>
+      <details data-goal="install" data-case="pc vm"><summary>No network cable?</summary><p>Plug in a phone and share its connection over USB.</p></details>
+      <details data-goal="install" data-case="pc vm"><summary>I said no, or it stopped.</summary><p>Nothing was changed. Restart from the stick.</p></details>
+      <details data-goal="install" data-case="pc vm"><summary>Does the image get old?</summary><p>No. It always installs the latest Clavarium, which then updates itself at night.</p></details>
     </section>
   </main>
 

@@ -25,6 +25,7 @@ import { keeper } from 'clavarium-tether/host';
 import { mailRef, oneLine } from 'clavarium-tether/verbs';
 import { JsonFile } from './store.mjs';
 import { demandeView } from './demandes.mjs';
+import { SETTINGS } from './proposals.mjs';
 
 export const FOLDER = '.tether';
 /* The keeper takes what the agents asked, this often. */
@@ -35,7 +36,10 @@ export const USB_DEVICE = 'usb-device';
    "free" -- each reaches only its own conversation's requests (the conversation is who asks, never the call). Not an
    access worth listing or copying: offered with every conversation, as a voice box is. */
 export const REQUESTS = 'annotepage';
-export const offeredWith = (t) => t.kind === 'device' || t.kind === 'voicebox' || t.connector === REQUESTS;
+/* ITS SETTINGS (#618, proposals.mjs): one target, given to every conversation at "watch" -- it acts on nothing; its AI
+   only PROPOSES a change there (Tether's propose, always asked of a person), applied once a person said yes. */
+export { SETTINGS };
+export const offeredWith = (t) => t.kind === 'device' || t.kind === 'voicebox' || t.connector === REQUESTS || t.connector === SETTINGS;
 /* Accepted calls whose result is awaited, at most (an act that never ends is forgotten after these). */
 const ACTING_MAX = 200;
 /* Notices already said (their ids), at most: each said once, across restarts. */
@@ -325,6 +329,17 @@ export class Tethers {
         /* its tools listed at each start (test-c 06-12: never listed, an AI saw none): the keeper lists only on a change */
         return Promise.resolve(this.#keeper.refresh?.(REQUESTS)).catch((error) => console.error(`requests to the AI not listed: ${error.message}`));
     }
+    /* Its settings (#618): the target made once (offerSettings, main.mjs), given to each conversation at "watch" -- and
+       put back there at each look: nobody raises it (a proposal is asked whatever the level; nothing else goes there). */
+    #settings = false;
+    offerSettings() {
+        try { this.#keeper.store.putTarget({ id: SETTINGS, title: 'Your settings (propose a change)', kind: 'device', connector: SETTINGS, config: {} }); this.#settings = true; }
+        catch (error) { console.error(`its settings not offered: ${error.message}`); }
+    }
+    #offerSettings(agent) {
+        if (!this.#settings) return;
+        try { const g = this.#keeper.store.target(SETTINGS)?.grants?.[agent]; if (g?.level !== 'watch' || g.rules?.length) this.#keeper.store.grant(SETTINGS, agent, 'watch'); } catch { /* offered again at the next look */ }
+    }
     #offerRequests(agent) {
         if (!this.#requests) return;
         try { if (!this.#keeper.store.target(REQUESTS)?.grants?.[agent]) this.#keeper.store.grant(REQUESTS, agent, 'free'); } catch { /* offered again at the next look */ }
@@ -342,6 +357,7 @@ export class Tethers {
             out.push({ dir, who: { id: `${AGENT}${name}`, kind: 'agent', name } });
             this.#offerDevice(`${AGENT}${name}`);
             this.#offerRequests(`${AGENT}${name}`);
+            this.#offerSettings(`${AGENT}${name}`);
         }
         return out;
     }
@@ -384,11 +400,14 @@ export class Tethers {
         const t = oneLine(target, 100); const a = oneLine(agent, 100);
         if (t !== String(target ?? '') || a !== String(agent ?? '')) return 'Not a target or an agent as this server names them.';
         if (!a.startsWith(AGENT)) return 'An access is given here to a conversation.';
+        if (t === SETTINGS) return 'Its settings are not an access: its AI only proposes there, and a person says yes or no each time.';
         return '';
     }
     act(op, args, identity = '') {
         const who = { id: `person:${identity || 'owner'}`, kind: 'person', name: identity || 'Owner' };
         if (op === 'level') { const why = this.#refused(args?.target, args?.agent, args?.level); if (why) return { ok: false, text: why }; }
+        /* Its settings take no rule and no level (#618): a proposal is always one person's yes. */
+        if (['allow', 'unallow', 'level', 'remove-target'].includes(op) && String(args?.target ?? '') === SETTINGS) return { ok: false, text: 'Its settings are not an access: its AI only proposes there, and a person says yes or no each time.' };
         /* the time picked on an autonomy's card, for the line that closes it */
         if (op === 'decide' && Number.isInteger(args?.args?.minutes)) { this.#granted.set(String(args.id ?? ''), args.args.minutes); if (this.#granted.size > 50) this.#granted.delete(this.#granted.keys().next().value); }
         return this.#keeper.act(String(op ?? ''), args && typeof args === 'object' ? args : {}, who);
@@ -413,7 +432,13 @@ export class Tethers {
     /* A call waiting for a person, by its id (#510: who may decide it is asked of the one gate): { agent, target, verb } or null. */
     /* An autonomy running, by its id (#515): { id, agent, lines } or null. */
     lease(id) { const l = (this.#keeper.leases?.() ?? []).find((x) => x.id === id); return l ? { id: l.id, agent: l.agent, lines: l.lines } : null; }
-        waiting(id) { const q = (this.#keeper.approvals?.() ?? []).find((x) => x.id === id); return q ? { id: q.id, agent: q.agent, target: q.target, verb: q.verb } : null; }
+        waiting(id) { const q = (this.#keeper.approvals?.() ?? []).find((x) => x.id === id); return q ? { id: q.id, agent: q.agent, target: q.target, verb: q.verb, ...(q.verb === 'propose' ? { card: q.card, why: q.why } : {}) } : null; }
+
+    /* A setting proposed in a conversation's name (#618, proposals.mjs: its work folder almost full): Tether's propose, as
+       its AI would make it -- the same card, the same decision. Resolves once decided (or refused at once). */
+    /* Its proposals waiting for a person (#618): their cards, for one waiting a setting at most. */
+    proposalsWaiting(name) { return (this.#keeper.approvals?.() ?? []).filter((q) => q.verb === 'propose' && q.agent?.id === `${AGENT}${name}`).map((q) => q.card); }
+    proposeAs(name, args) { return this.#keeper.act('propose', args, { id: `${AGENT}${name}`, kind: 'agent', name }); }
 
     /* The store behind it, for the Assets page to create/give/remove targets. */
     store() { return this.#keeper.store; }

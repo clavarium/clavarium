@@ -121,7 +121,7 @@ test('a wake-up of a conversation whose chat is on goes to its docket; with the 
     let on = true;
     const world = { now: new Date(2026, 0, 5, 6, 0, 0) };
     const wakeups = new Wakeups({ store: new Store(join(dir, 'w.json')), conversations: { list: () => [{ name: 'worker' }], awake: () => ['worker'] }, resources: { of: () => [] },
-        vms: { exec: async (name, argv) => { if (argv.includes('-l')) typed.push(argv.at(-1)); return { code: 0 }; } }, now: () => new Date(world.now), fired: (name, what) => fired.push(what.text),
+        vms: { exec: async (name, argv) => { if (argv.includes('-l')) typed.push(argv[argv.indexOf('--') + 1]); return { code: 0 }; } }, now: () => new Date(world.now), fired: (name, what) => fired.push(what.text),
         docket: { on: () => on, post: (name, e) => { posted.push([name, e]); return { id: 'e1' }; } } });
     const { items: [item] } = wakeups.add('worker', { kind: 'every', minutes: 5, message: 'Look at the inbox.' });
     world.now = new Date(world.now.getTime() + 5 * 60_000);
@@ -190,4 +190,44 @@ test('29-11: its lines are given in the reader\'s words (a word and its values),
     await settle();
     const done = b.lines.find((l) => l[1] === 'docket-done')[3];
     assert.deepEqual(done, { k: 'line-docket-done-said', v: { text: 'Morning review', said: 'three PRs' }, t: 'Handled: Morning review -- three PRs' });
+});
+
+test('18-12: stopped while a tick waits on its tool, the tick writes nothing more (the server closing: its folder may be gone)', async (t) => {
+    const dir = mkdtempSync(join(tmpdir(), 'clv-docket-stop-'));
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    const work = join(dir, 'work', 'worker'); mkdirSync(work, { recursive: true });
+    let typed; const pending = new Promise((r) => { typed = r; });
+    const writes = [];
+    const store = new Store(join(dir, 'dockets.json'));
+    const put = store.put.bind(store); store.put = (x) => { writes.push(x.name); put(x); };
+    const dockets = new Dockets({ store, resources: { workFolder: () => work }, say: () => pending, awake: () => ['worker'], chatOn: () => true, idle: () => true });
+    t.after(() => dockets.stop());
+    dockets.post('worker', { kind: 'arrival', text: 'New in handoff: a.md' });
+    const ticking = dockets.tick();
+    await settle();
+    dockets.stop();
+    typed(true);
+    await ticking;
+    assert.deepEqual(writes, [], 'nothing written once stopped');
+    await dockets.tick();
+    assert.deepEqual(writes, [], 'a tick after the stop does nothing');
+});
+
+/* 18-12: `docket restart [--fresh]` asks the server to restart its tool; it reads the request once, never makes the folder for it. */
+test('docket restart: the request read as the tool wrote it -- fresh, with its handoff and note -- then taken; none where the chat is off', async (t) => {
+    const b = bench(t);
+    assert.equal(b.dockets.restartRequest('worker'), null, 'nothing asked: and its folder is not made for it');
+    b.dockets.post('worker', { kind: 'arrival', text: 'x' });
+    assert.equal(b.dockets.restartRequest('worker'), null);
+    assert.equal(b.tool('restart').code, 0);
+    assert.equal(b.dockets.restartRequest('worker').mode, 'resume');
+    b.dockets.restartTaken('worker');
+    assert.equal(b.dockets.restartRequest('worker'), null, 'taken: asked once');
+    const { writeFileSync } = await import('node:fs');
+    writeFileSync(join(b.work, 'handoff.md'), 'where things stand');
+    const r = b.tool('restart', '--fresh', '--handoff', 'handoff.md', '--note', 'card #12 half done');
+    assert.equal(r.code, 0, r.err);
+    assert.deepEqual(b.dockets.restartRequest('worker'), { mode: 'fresh', at: b.dockets.restartRequest('worker').at, note: 'card #12 half done', handoff: join(b.work, 'handoff.md') });
+    b.world.chat = false;
+    assert.equal(b.dockets.restartRequest('worker'), null, 'its chat off: its docket is not read');
 });

@@ -23,7 +23,7 @@ test('the owner chooses the branch, sees the checks from the machine, refreshes 
     const start = git(seed, 'rev-parse', 'HEAD');
 
     const me = await b.person();
-    await me.create('coder');
+    await me.create('coder', 'Shell', { chat: false }); // its chat off: no docket wake typed into what it types (#647)
     await me.api('/api/resources', { name: 'site', type: 'git' });
     await me.api('/api/git/site/remote', { url: remote });
     await me.api('/api/conversations/coder/resources', { resource: 'site', access: 'write' });

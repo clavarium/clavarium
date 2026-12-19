@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Just try it, on your Ubuntu · Clavarium tutorial</title>
+<meta name="description" content="How to use one Clavarium feature: trying it, nothing to set up. The quickest way to try Clavarium: one command on an Ubuntu machine. No domain, no account: it answers only you.">
+<meta name="robots" content="noindex">
+<link rel="stylesheet" href="../style.css?v=20261218d">
+<script src="../site.js?v=20261129" defer></script>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <a class="logo" href="../index.html">&gt;_ clavarium</a>
+    <button class="menu" data-open-map>☰ Menu</button>
+    <a class="gh" href="https://github.com/clavarium/clavarium">GitHub</a>
+  </header>
+  <!-- Made by tools/video/make.mjs from tools/video/scenarios/install-try.mjs: never edited by hand. -->
+  <main class="tuto">
+    <div class="exp-banner">Experimental page, being fine-tuned.</div>
+    <div class="page-hero">
+      <span class="kind f">Tutorial</span>
+      <h1>Just try it, on your Ubuntu</h1>
+      <p class="tuto-one">How to use one Clavarium feature: trying it, nothing to set up.</p>
+      <p class="lead">The quickest way to try Clavarium: one command on an Ubuntu machine. No domain, no account: it answers only you.</p>
+    </div>
+    <section>
+      <video class="demo tuto-film" width="1920" height="1080" muted playsinline controls preload="none" poster="../shots/install-try-desk-poster.png" aria-label="Just try it, on your Ubuntu"><source src="../shots/install-try-desk.mp4" type="video/mp4"><track kind="captions" src="../shots/install-try-desk.vtt" srclang="en" label="English" default></video>
+      <p class="tuto-slides"><a href="install-try-slides.html">Open the slides</a> · <a href="install-try-slides.html" download="clavarium-tutorial-install-try-slides.html">Download the slides (one file, works offline)</a></p>
+    </section>
+    <section>
+      <h2>What you need</h2>
+      <ul>
+        <li>An Ubuntu Server 24.04 or 26.04 machine that can run virtual machines, 8 GB of RAM.</li>
+        <li>Your own computer, to open it from.</li>
+      </ul>
+    </section>
+    <section>
+      <h2>Step by step</h2>
+      <ol class="tuto-steps">
+        <li>Try it on an Ubuntu machine you have: one command, nothing to set up.</li>
+        <li>On the install page, choose &quot;An existing Ubuntu&quot;, then &quot;Just try it&quot;.</li>
+        <li>Copy the command, then paste it in a terminal on that machine.
+          <code class="say">curl -fsSL https://clavarium.org/install.sh | sudo bash -s -- --local</code></li>
+        <li>It installs by itself.
+          <span class="see">You see: the steps go by; here it took about 7 minutes. It ends with the address.</span></li>
+        <li>On your own computer, open a tunnel to that machine.
+          <code class="say">ssh -L 7717:127.0.0.1:7717 you@that-machine</code></li>
+        <li>Open the address in your browser.
+          <code class="say">http://127.0.0.1:7717</code>
+          <span class="see">You see: Clavarium, ready. No password: only you can reach it.</span></li>
+      </ol>
+    </section>
+    <section>
+      <h2>What it can do</h2>
+      <ul>
+        <li>Later, the same machine can go online: one command, shown at the end of the install.</li>
+        <li>It updates itself at night, from the Stable channel.</li>
+      </ul>
+    </section>
+    <section class="tuto-more">
+      <h2>More tutorials</h2>
+      <p>Interested in other features? <a href="index.html">See our other tutorials</a>.</p>
+      <p class="small">Related features:</p>
+      <ul class="tuto-related">
+        <li><a href="../tutorials/install-page.html">Install: choose your setup</a><br><span class="small">The install page, every setup.</span></li>
+        <li><a href="../parley.html">Chat with your AI from anywhere</a><br><span class="small">What you do first, once it is open.</span></li>
+        <li><a href="../security.html">How it is kept safe</a><br><span class="small">What runs where, and what stays yours.</span></li>
+      </ul>
+    </section>
+  </main>
+  <footer>
+    <div class="meta"><span>Free and open source, MIT.</span><a href="../index.html">Home</a><a href="../install.html">Install</a><a href="../faq.html">FAQ</a></div>
+  </footer>
+</div>
+</body>
+</html>

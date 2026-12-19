@@ -12,7 +12,7 @@ const SHOTS = process.env.CLAVARIUM_SHOTS;
 test('a secret handed to the tool is a variable of the tool after it restarts, and gone once switched off', { skip: SKIP }, async (t) => {
     const b = await bench(t);
     const me = await b.person();
-    await me.create('with-key');
+    await me.create('with-key', 'Shell', { chat: false }); // its chat off: no docket wake typed into what it types (#647)
     /* Made in Assets; a value goes in and is nowhere afterwards. */
     await me.addAsset('secret');
     await me.page.fill('#secret-name', 'MODEL_KEY');
@@ -51,7 +51,7 @@ test('a secret handed to the tool is a variable of the tool after it restarts, a
 test('a secret of several lines (a key) pasted into the line comes whole into its own box, masked, and arrives in the machine exactly as it was', { skip: SKIP }, async (t) => {
     const b = await bench(t);
     const me = await b.person();
-    await me.create('with-pem');
+    await me.create('with-pem', 'Shell', { chat: false }); // its chat off: no docket wake typed into what it types (#647)
     await me.addAsset('secret');
     await me.page.fill('#secret-name', 'DEPLOY_KEY');
     const key = '-----BEGIN TEST KEY-----\nAAAA line one\nBBBB line two\n-----END TEST KEY-----\n';
@@ -137,7 +137,7 @@ test('reloading the page sends nothing into the machine: its terminal is already
 test('an expiry: said a few days ahead, with a dot on Assets; past it the secret is kept, shown Expired, and no longer given; its value replaced without being seen', { skip: SKIP }, async (t) => {
     const b = await bench(t);
     const me = await b.person();
-    await me.create('expiring');
+    await me.create('expiring', 'Shell', { chat: false }); // its chat off: no docket wake typed into what it types (#647)
     /* Made with an expiry three days ahead. */
     await me.addAsset('secret');
     await me.page.fill('#secret-name', 'SOON_KEY');

@@ -56,7 +56,7 @@ export const tmuxOf = (name) => `${process.env.FAKE_TMUX_PREFIX ?? 'e2e-'}clv-${
 /* Starts everything; `t.after` takes it all down, tmux servers included. */
 /* `tools`: other tools than the two plain shells (the pictures of the site are
    taken on this bench, with the names a reader knows). */
-export async function bench(t, { stopDelayMs = 60_000, launchSeconds = '1', microphone, hears = () => 'said out loud', mailReader, tools, answerFetcher, alertSend, serverRoomMs, historyEveryMs, tetherTargets, tetherConnectors, sshProbe, operators, members } = {}) {
+export async function bench(t, { stopDelayMs = 60_000, launchSeconds = '1', microphone, hears = () => 'said out loud', mailReader, tools, answerFetcher, alertSend, serverRoomMs, historyEveryMs, tetherTargets, tetherConnectors, sshProbe, operators, members, beforeWarm } = {}) {
     const dir = mkdtempSync(join(tmpdir(), 'clv-e2e-'));
     /* A speech-to-text engine that hears the same sentence whatever it is sent (`hears(n)`: the n-th one's, if given). */
     /* `engineKeys`: the authorization each request carried (Settings' key reaches the engine, and only it). */
@@ -103,6 +103,8 @@ export async function bench(t, { stopDelayMs = 60_000, launchSeconds = '1', micr
     if (members) writeFileSync(join(dir, 'data', 'people.json'), JSON.stringify({ admins: operators.filter((o) => !members.includes(o)), members }));
     const server = await startHome({
         ...(operators ? { operators } : {}),
+        /* Held while the terminal opens before a line of the server is typed (e2e/wake-typing.e2e.mjs, #644). */
+        ...(beforeWarm ? { beforeWarm } : {}),
         port: 0, dataDir: join(dir, 'data'), tools: tools ? readTools(JSON.stringify(tools)) : TOOLS, stopDelayMs, mailReader, gitLocalRemotes: true, gitSsh,
         /* A test machine may have little free disk: no reserve beyond the cap. */
         gitReserveBytes: 0,
@@ -162,7 +164,8 @@ export async function bench(t, { stopDelayMs = 60_000, launchSeconds = '1', micr
             const end = Date.now() + ms;
             for (;;) { if (await check()) return; if (Date.now() > end) throw new Error(`never happened: ${what}`); await wait(100); }
         };
-        const state = () => page.locator('#state').innerText();
+        /* Its state's word, in English whatever the screen's language (data-word). */
+        const state = () => page.locator('#state').evaluate((e) => e.dataset.word ?? e.textContent);
         const sees = (text, ms) => until(`the terminal shows ${JSON.stringify(text)}`, async () => (await screen()).includes(text), ms);
         /* Waits until a command has PRINTED `line` as its last line and the
            prompt is back under it. `sees` is not enough before measuring where
@@ -214,6 +217,13 @@ export async function bench(t, { stopDelayMs = 60_000, launchSeconds = '1', micr
                 return true;
             });
             if (folding) await until('the list is open again', async () => page.evaluate(() => { const app = document.getElementById('app'); return app.dataset.list === 'open' && !app.classList.contains('sliding'); }));
+        }
+        /* ONE CONVERSATION OPENS AT START (16-12, 0.3.2-next.107): a person who can reach exactly one lands in it, on
+           the bare address; its list is one Back away. A test that starts from the list goes Back to it, as they do. */
+        async function fromTheOne() {
+            await until('in its one conversation, opened at start', async () => page.evaluate(() => document.getElementById('app')?.dataset.view === 'room' && new URLSearchParams(location.search).has('c')), 20_000);
+            await page.goBack();
+            await until('Back, the list', async () => page.evaluate(() => document.getElementById('app')?.dataset.view === 'list' && !new URLSearchParams(location.search).has('c')));
         }
         /* A place of the menu at the bottom left ('settings', 'assets', 'access'), the list opened first if it was folded. */
         async function nav(which) { await unfold(); await page.locator(`#nav-${which}`).click(); }
@@ -333,7 +343,7 @@ export async function bench(t, { stopDelayMs = 60_000, launchSeconds = '1', micr
         async function menu() { if (await page.locator('#menu').isVisible() && (await page.locator('header').getAttribute('data-menu')) !== 'open') await page.locator('#menu').click(); }
         /* On a phone: the keys behind "More". */
         async function more() { if ((await page.locator('#keys').getAttribute('data-more')) !== 'true') await page.locator('#keys-more').click(); }
-        return { page, context, errors, screen, until, state, sees, printed, type, api, create, unfold, nav, fullSize, openAccess, addAsset, openAsset, leaveAssets, newFolder, files, access, review, chapter, menu, more };
+        return { page, context, errors, screen, until, state, sees, printed, type, api, create, unfold, fromTheOne, nav, fullSize, openAccess, addAsset, openAsset, leaveAssets, newFolder, files, access, review, chapter, menu, more };
     }
     return { origin, dir, person, browser, sshRoot, engineKeys, engineLanguages, engineUrl: `http://127.0.0.1:${engine.address().port}/v1/audio/transcriptions` };
 }

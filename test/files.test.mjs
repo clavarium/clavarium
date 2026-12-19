@@ -380,3 +380,25 @@ test('files: a page shown gets the zoom relay at its end, its size counted, its 
     assert.match(csp, /default-src 'none'/);
     assert.match(csp, /script-src 'unsafe-inline'/, 'the relay is inline, as the page\'s own scripts');
 });
+
+test("a file's particulars: size and dates at once, its three sums only when asked, never through a link", async (t) => {
+    const { root } = folder(t);
+    const { fileInfo } = await import('../server/files.mjs');
+    const plain = await fileInfo(root, 'q3.txt');
+    assert.equal(plain.name, 'q3.txt');
+    assert.equal(plain.size, 10);
+    assert.ok(!Number.isNaN(Date.parse(plain.modified)));
+    assert.ok(plain.created === null || !Number.isNaN(Date.parse(plain.created)));
+    assert.equal(plain.sums, undefined);
+    const summed = await fileInfo(root, 'q3.txt', { sums: true });
+    assert.equal(summed.sums.md5.length, 32);
+    assert.equal(summed.sums.sha1.length, 40);
+    const { createHash } = await import('node:crypto');
+    assert.equal(summed.sums.sha256, createHash('sha256').update('q3 is fine').digest('hex'));
+    await assert.rejects(() => fileInfo(root, 'link-to-secret'), /Not a file|leaves/);
+    await assert.rejects(() => fileInfo(root, 'out'), /Not a file/);
+    await assert.rejects(() => fileInfo(root, '../secret.txt'), /leaves/);
+    const routed = await changeRoute('GET', '/files/info', new URLSearchParams({ p: 'q3.txt', sums: '1' }), {}, () => root);
+    assert.equal(routed[0], 200);
+    assert.equal(routed[1].sums.md5, createHash('md5').update('q3 is fine').digest('hex'));
+});

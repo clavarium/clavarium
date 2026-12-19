@@ -11,7 +11,7 @@ function make({ busy = false, ok = true } = {}) {
     const said = []; const restarted = []; const taken = [];
     const box = { busy };
     const revive = new Revive({
-        restart: async (name) => { restarted.push(name); return ok; },
+        restart: async (name, how) => { restarted.push(how?.fresh ? `${name} fresh` : name); return ok; },
         busy: () => box.busy,
         tell: (name, why, step) => said.push(`${name} ${why} ${step}`),
         taken: async (name) => { taken.push(name); },
@@ -115,4 +115,21 @@ test('its tool just restarted does not hold back the restart of its machine when
     revive.judged('demo', { ...well, stuckWork: true });
     await revive.tick();
     assert.equal(machines.length, 1, 'and its machine not again within AGAIN_MS');
+});
+
+test('a fresh start asked from outside /work (18-12): its tool restarted into a new session, once its turn has ended, said as such', async () => {
+    const m = make({ busy: true });
+    m.revive.judged('demo', { ...well, restartAsked: true, restartFresh: true });
+    assert.equal(m.revive.wanted('demo'), 'fresh');
+    m.advance(WAIT_MS * 2);
+    assert.deepEqual(await m.revive.tick(), [], 'never in the middle of its work');
+    m.box.busy = false;
+    assert.deepEqual(await m.revive.tick(), ['demo']);
+    assert.deepEqual(m.restarted, ['demo fresh']);
+    assert.deepEqual(m.said, ['demo fresh before', 'demo fresh done']);
+    /* A plain request after a fresh one, before it is acted on: still fresh. */
+    m.advance(AGAIN_MS);
+    m.revive.judged('demo', { ...well, restartAsked: true, restartFresh: true });
+    m.revive.judged('demo', { ...well, restartAsked: true });
+    assert.equal(m.revive.wanted('demo'), 'fresh');
 });

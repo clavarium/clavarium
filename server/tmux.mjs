@@ -45,6 +45,12 @@ export function attachCommand(name, command, cwd) {
     if (cwd) argv.push('-c', cwd);
     argv.push(...command);
     for (const setting of SETTINGS) argv.push(';', ...setting);
+    /* A PANE LEFT IN A MODE (19-12, #646): a double click on the terminal puts its pane in copy mode and leaves
+       it 0.3 s later from that screen; a screen gone before (the machine put to sleep, a reload) leaves the pane in
+       the mode, and every key of the next screen is a copy-mode key: nothing reaches the tool. The screen that
+       comes then, ALONE there, has the mode left; one beside another leaves it as it is (a person may be
+       scrolling back on the other device). No shell: -F reads a format. */
+    argv.push(';', 'if-shell', '-F', '-t', `=${name}:`, '#{&&:#{pane_in_mode},#{==:#{session_attached},1}}', `send-keys -t =${name}: -X cancel`);
     return argv;
 }
 

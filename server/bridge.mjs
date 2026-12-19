@@ -379,6 +379,11 @@ export function attachBridge(server, { spawn, onLeft = () => {}, onEnded = () =>
             let message;
             try { message = JSON.parse(data.toString()); } catch { return; }
             if (message?.type === 'resize' && within(message.cols, COLS) && within(message.rows, ROWS)) {
+                /* The same size said again (a page says it when told ready, and again a moment later) is no
+                   gesture: another screen keeps the terminal. Taken, it drew the size of the one that did not
+                   type -- a phone's 51 rows on a desk's 38, what the desk typed scrolled out of its sight (19-12). */
+                const again = size.cols === message.cols && size.rows === message.rows;
+                if (again && now.active !== viewer && now.sinks.has(now.active)) return;
                 size.cols = message.cols; size.rows = message.rows;
                 now.active = viewer; now.cols = message.cols; now.rows = message.rows;
                 resize(now, message.cols, message.rows);

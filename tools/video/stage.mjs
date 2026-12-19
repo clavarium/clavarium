@@ -31,6 +31,42 @@ export async function loadBench() {
 export const tool = (id, label) => ({ id, label, instructions: `.${id}/NOTES.md`, state: { keep: [`.${id}`] }, command: ['env', 'PS1=agent@work:/work$ ', 'bash', '--norc', '--noprofile'], resume: ['env', 'PS1=agent@work:/work$ ', 'bash', '--norc', '--noprofile'], memoryMb: 2048, install: [['true']] });
 
 /* The browser of the person filmed, at one format: pointer, taps, cards, cues. */
+/* A card over the page: the opening or the closing line, the site's colours. One drawing for the card there from
+   the first frame (an init script) and for the cards played later (card()). `kicker`: a small word over the line
+   (« Tutorial »); `sub`: a line under it; `lines`: short lines under that, `linesSay` over them; `qr`: an SVG drawn
+   in the bottom right corner, `qrSays` under it (18-12: a tutorial says it is one, and ends pointing at the others). */
+function drawCard({ text, sub = '', id = 'film-card', kicker = '', lines = [], linesSay = '', qr = '', qrSays = '', first = false }) {
+    /* A card already shown (the opening one, there from the first frame) is replaced at once, never through
+       the page: only a card that comes over the page fades in. */
+    const was = document.getElementById(id); const shown = first || (was && was.style.opacity !== '0'); was?.remove();
+    const d = document.createElement('div'); d.id = id;
+    d.style.cssText = `position:fixed;inset:0;display:grid;place-items:center;background:#f7f6f2;color:#1d1d1b;text-align:center;padding:8vw;z-index:2147483646;opacity:${shown ? 1 : 0};transition:opacity .45s${first ? ';pointer-events:none' : ''}`;
+    const inner = document.createElement('div');
+    const logo = document.createElement('div'); logo.textContent = '>_ clavarium'; logo.style.cssText = 'font:700 clamp(14px,2.2vw,22px) ui-monospace,monospace;margin-bottom:3vh;color:#1d1d1b';
+    inner.append(logo);
+    if (kicker) { const k = document.createElement('div'); k.textContent = kicker; k.style.cssText = 'display:inline-block;font:800 clamp(13px,1.6vw,18px)/1 system-ui,sans-serif;letter-spacing:.14em;text-transform:uppercase;color:#f7f6f2;background:#2f6f5e;border-radius:999px;padding:.55em 1.1em;margin-bottom:2.4vh'; inner.append(k); }
+    const big = document.createElement('div'); big.textContent = text; big.style.cssText = 'font:800 clamp(30px,5.4vw,64px)/1.12 system-ui,sans-serif;text-wrap:balance';
+    inner.append(big);
+    if (sub) { const s = document.createElement('div'); s.textContent = sub; s.style.cssText = 'font:600 clamp(15px,2vw,22px) system-ui,sans-serif;color:#2f6f5e;margin-top:3vh;text-wrap:balance'; inner.append(s); }
+    if (lines.length) {
+        const ul = document.createElement('ul'); ul.style.cssText = 'list-style:none;margin:3.2vh 0 0;padding:0;display:grid;gap:1.2vh;font:600 clamp(15px,1.9vw,21px) system-ui,sans-serif;color:#3d3d38';
+        if (linesSay) { const h = document.createElement('li'); h.textContent = linesSay; h.style.cssText = 'font-weight:500;font-size:.85em;color:#5d5b55'; ul.append(h); }
+        for (const l of lines) { const li = document.createElement('li'); li.textContent = `→ ${l}`; ul.append(li); }
+        inner.append(ul);
+    }
+    d.append(inner);
+    if (qr) {
+        const q = document.createElement('div'); q.style.cssText = 'position:absolute;right:4vw;bottom:5vh;display:grid;justify-items:center;gap:1vh;font:600 clamp(12px,1.3vw,15px) system-ui,sans-serif;color:#3d3d38';
+        const pic = document.createElement('div'); pic.innerHTML = qr; pic.style.cssText = 'width:clamp(110px,13vw,180px);background:#fff;padding:8px;border-radius:10px;line-height:0';
+        const svg = pic.querySelector('svg'); if (svg) { svg.style.width = '100%'; svg.style.height = 'auto'; }
+        q.append(pic); if (qrSays) { const c = document.createElement('div'); c.textContent = qrSays; q.append(c); }
+        d.append(q);
+    }
+    document.documentElement.append(d);
+    requestAnimationFrame(() => { d.style.opacity = '1'; });
+    const p = document.getElementById('film-pointer'); if (p) p.style.opacity = '0';
+}
+
 export async function filmed(b, format, vids, { theme = process.env.THEME || 'light', opening = '', at = '/' } = {}) {
     const F = FORMATS[format];
     mkdirSync(vids, { recursive: true });
@@ -39,18 +75,12 @@ export async function filmed(b, format, vids, { theme = process.env.THEME || 'li
     await context.addInitScript((t) => { try { localStorage.setItem('clavarium-theme', t); } catch { /* none */ } }, theme);
     /* The opening card is on the page from its very first frame (26-11: a first image of the app still loading,
        "Building its machine", before the card): whatever is cut at the start, only the card is seen. */
-    if (opening) await context.addInitScript((text) => {
-        const put = () => {
-            if (document.getElementById('film-card')) return;
-            const d = document.createElement('div'); d.id = 'film-card';
-            d.style.cssText = 'position:fixed;inset:0;display:grid;place-items:center;background:#f7f6f2;color:#1d1d1b;text-align:center;padding:8vw;z-index:2147483646;opacity:1;transition:opacity .45s;pointer-events:none';
-            const inner = document.createElement('div');
-            const logo = document.createElement('div'); logo.textContent = '>_ clavarium'; logo.style.cssText = 'font:700 clamp(14px,2.2vw,22px) ui-monospace,monospace;margin-bottom:3vh;color:#1d1d1b';
-            const big = document.createElement('div'); big.textContent = text; big.style.cssText = 'font:800 clamp(30px,5.4vw,64px)/1.12 system-ui,sans-serif;text-wrap:balance';
-            inner.append(logo, big); d.append(inner); document.documentElement.append(d);
-        };
-        if (document.documentElement) put(); addEventListener('DOMContentLoaded', put);
-    }, opening);
+    if (opening) {
+        const o = typeof opening === 'string' ? { text: opening } : opening;
+        /* Only on the bench's own pages, in the top frame: a film that goes on to other pages (the site, a terminal,
+           18-12) draws its cards there itself, and never finds the opening card again over them. */
+        await context.addInitScript({ content: `(() => { if (window.top !== window || location.origin !== ${JSON.stringify(b.origin)}) return; const put = () => { if (!document.getElementById('film-card')) (${drawCard})(${JSON.stringify({ ...o, first: true })}); }; if (document.documentElement) put(); addEventListener('DOMContentLoaded', put); })();` });
+    }
     await context.addInitScript(() => {
         addEventListener('DOMContentLoaded', () => {
             const c = document.createElement('div'); c.id = 'film-pointer';
@@ -98,21 +128,7 @@ export async function filmed(b, format, vids, { theme = process.env.THEME || 'li
         }, ms, { timeout: 3000 }).then(() => true, () => (n > 1 ? mark(n - 1) : false));
         if (!(await mark(3))) await sleep(ms);
     };
-    /* A card over the page: the opening or the closing line, the site's colours. */
-    /* The closing card: its time is kept (the insets end there). */
-    const card = (text, { sub = '', id = 'film-card' } = {}) => (f.cardAt = (Date.now() - f.t0) / 1000, page.evaluate(({ text, sub, id }) => {
-        document.getElementById(id)?.remove();
-        const d = document.createElement('div'); d.id = id;
-        d.style.cssText = 'position:fixed;inset:0;display:grid;place-items:center;background:#f7f6f2;color:#1d1d1b;text-align:center;padding:8vw;z-index:2147483646;opacity:0;transition:opacity .45s';
-        const inner = document.createElement('div');
-        const logo = document.createElement('div'); logo.textContent = '>_ clavarium'; logo.style.cssText = 'font:700 clamp(14px,2.2vw,22px) ui-monospace,monospace;margin-bottom:3vh;color:#1d1d1b';
-        const big = document.createElement('div'); big.textContent = text; big.style.cssText = 'font:800 clamp(30px,5.4vw,64px)/1.12 system-ui,sans-serif;text-wrap:balance';
-        inner.append(logo, big);
-        if (sub) { const s = document.createElement('div'); s.textContent = sub; s.style.cssText = 'font:600 clamp(15px,2vw,22px) system-ui,sans-serif;color:#2f6f5e;margin-top:3vh'; inner.append(s); }
-        d.append(inner); document.documentElement.append(d);
-        requestAnimationFrame(() => { d.style.opacity = '1'; });
-        const p = document.getElementById('film-pointer'); if (p) p.style.opacity = '0';
-    }, { text, sub, id }));
+    const card = (text, o = {}) => (f.cardAt = (Date.now() - f.t0) / 1000, page.evaluate(`(${drawCard})(${JSON.stringify({ text, ...o })})`));
     /* The honest line, small, in a corner, for the whole film (the site's films say the same). */
     const badge = (text = 'Demo: invented data, scripted agents') => page.evaluate((text) => {
         document.getElementById('film-badge')?.remove();

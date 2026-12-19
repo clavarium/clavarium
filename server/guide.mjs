@@ -33,6 +33,7 @@
  */
 import { createHash } from 'node:crypto';
 import { Refusal } from './conversations.mjs';
+import { guideLines } from './proposals.mjs';
 import { isConversationName } from './names.mjs';
 import { originFolder } from './resources.mjs';
 import { TOOLS_PATH, NOTES } from './toolbox.mjs';
@@ -138,7 +139,9 @@ export function ownText({ name, tool, shared, workKept, resources = [], chat, on
     /* The thread is kept whole: after a restart, its end is read, and further back on demand. */
     if (chat && reread) out.push(`- After a restart: ${plain(reread, 60)}, the end of the chat; it says how to read further back.`);
     /* 02-11: the one command a tool may ask of the server. */
-    if (chat) out.push('- To be restarted (new tools to take up, or anything stuck): finish what runs, then `touch /work/.parley/restart-asked`; the server restarts you once your turn ends, and your work picks up where it was. /work itself fails ("not connected"): `cd / && touch /var/tmp/clavarium-restart-asked` instead.');
+    if (chat) out.push('- To be restarted (new tools to take up, or anything stuck): finish what runs, then `docket restart`; the server restarts you once your turn ends, and your work picks up where it was. /work itself fails ("not connected"): `cd / && touch /var/tmp/clavarium-restart-asked` instead.');
+    /* 18-12: a fresh start, a new session (freshstart.mjs): its own memory carries what matters; suggested once a week. */
+    if (chat) out.push('- A fresh start (a new session, the old one not taken up; its log is then cleaned): save in your memory what you need, write a handoff (what you were doing, open threads, files to read first), then `docket restart --fresh --handoff FILE` (or --note "text"); your next session gets it first in its docket. Suggested once a week: your choice, never while work runs.');
     /* Its docket (dockets.mjs): what wakes it waits there until it says done or failed. */
     if (chat) out.push('- What wakes you (a file arrived, the clock, a call) waits in your docket: when told "run docket", run it, do each, then docket done ID or docket failed ID "why". To be reminded later: docket remind --at "2026-10-23 09:00" (or --in 2h, --cron "0 9 * * 1") "what for". docket --help says all.');
     /* Its lists (binders.mjs): kept on the server, asked for through .binder; a person approves. */
@@ -158,6 +161,8 @@ export function ownText({ name, tool, shared, workKept, resources = [], chat, on
     if (chat) out.push('- Several actions to approve in a row (sorting mail, a series of edits)? Offer once a while of autonomy instead of one ask each: tether lease (why, minutes, about how many actions, the lines); the person ticks, shortens or refuses. A few separate actions? Send them at the same time (parallel calls, or commands with & then wait), not one after the other: the person approves them all in one tap.');
     /* Requests to the AI on its pages (06-12, #453): Annotepage, its own conversation's only (tethers.mjs REQUESTS). */
     out.push(`- The person's requests on your pages (Page mode, « Ask the AI »): tether mcp annotepage (requests_open, request_read, request_reply, request_done); the same among your tools. Mark one done only once the page has the fix and its version (the meta tag named version) was raised to it.`);
+    /* Its settings (#618): never changed by itself, only proposed -- the list made from the registry (proposals.mjs). */
+    out.push(...guideLines());
     out.push(online === false ? '- Internet: off.' : '- Internet: on.');
     if (secrets.length) out.push(`- Secrets given, by name only: ${list(secrets.map((s) => plain(s, 40)))}. Each value is the file /run/secrets/NAME, always the current one (updated within a minute when the person changes it); the variable $NAME holds the value your tool started with -- read the file when you use a key, so a key the person replaced works at once.`);
     /* A secret pasted in the chat is lifted out (talk.mjs, secret-scan.mjs): the message shows a marker, the value waits in /run/secrets. */
