@@ -209,6 +209,8 @@ export function binderTargets(op, a, ctx) {
     if (op === 'lists') return [];
     if (op === 'show') return [{ asset: `list:${ctx.listId(a.list) ?? ''}`, letter: 'r' }];
     if (op === 'get') return [{ asset: `list:${ctx.recordList(a.id) ?? ''}`, letter: 'r' }];
+    /* "This is me" on a People list: the reader's own say, theirs alone -- reading the list is enough (19-12, #648). */
+    if (op === 'me') return [{ asset: `list:${ctx.listId(a.list) ?? ''}`, letter: 'r' }];
     if (op === 'add') return [{ asset: `list:${ctx.listId(a.list) ?? ''}`, letter: 'w' }, ...ownersTargets(a.owners)];
     if (RECORD_WRITES.includes(op)) return [{ asset: `list:${ctx.recordList(a.id) ?? ''}`, letter: 'w' }, ...ctx.recordOwners(a.id).map((o) => ({ asset: o, letter: 'w' })), ...ownersTargets(a.owners)];
     return never('This is for administrators.');
