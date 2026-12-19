@@ -235,6 +235,7 @@
        machine"); to come, the same words, grey, after an empty circle. The
        line of the list says what the panel says. `{tool}` is the tool's name. */
     const STEP_WORDS = {
+        waiting: ['Server ready', 'Preparing… your conversation starts in a moment'],
         stopping: ['Machine stopped', 'Stopping the machine'],
         setting: ['Memory and disk set', 'Setting its memory and disk'],
         starting: ['Machine started', 'Starting the machine'],

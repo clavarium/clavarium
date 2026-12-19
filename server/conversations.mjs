@@ -109,6 +109,8 @@ export class Refusal extends Error {
     constructor(status, message, { retry = false } = {}) { super(message); this.status = status; if (retry) this.retry = true; }
 }
 
+/* Said while a machine waits for the rebuild of the ready-made machine to end (#661). */
+const WAIT_STEP = 'Preparing… your conversation starts in a moment';
 /* A machine built: it starts, is prepared, gets its tool, its folders, and
    the tool starts -- a new disk holds no session to take up. */
 const buildProgress = (since) => ({ kind: 'build', steps: ['starting', 'preparing', 'installing', 'folders', 'tool'], at: 0, since, stepSince: since });
@@ -423,8 +425,29 @@ export class Conversations {
     setOwner(name, owner) { if (!this.#store.get(name)) throw new Refusal(404, 'No such conversation.'); this.#store.patch(name, { owner: owner || undefined }); }
     setAccessGroup(name, group) { if (!this.#store.get(name)) throw new Refusal(404, 'No such conversation.'); this.#store.patch(name, { accessGroup: group || undefined }); }
 
-    /* `again`: a machine built anew for a conversation that had one. */
-    async #build(name, tool, memoryMb, again = false) {
+    /* `again`: a machine built anew for a conversation that had one. In its turn with the ready-made machine
+       (#661): never while that one is being rebuilt. */
+    #build(name, tool, memoryMb, again = false) { return this.#inTurn(name, () => this.#make(name, tool, memoryMb, again)); }
+
+    /* ONE AT A TIME WITH THE VM MANAGER (#661, see shelf.mjs): a machine is made only when no rebuild of the
+       ready-made machine runs. Asked for during one, it waits -- the page says so -- and is made after, never
+       dropped. */
+    async #inTurn(name, make) {
+        if (typeof this.shelf.enter !== 'function') return make();
+        const waits = this.shelf.rebuilding?.() === true;
+        if (waits) {
+            const p = this.#store.get(name)?.progress;
+            this.#store.patch(name, { step: WAIT_STEP, ...(p ? { progress: { ...p, steps: ['waiting', ...p.steps.filter((id) => id !== 'waiting')], at: 0, stepSince: new Date().toISOString() } } : {}) });
+        }
+        const leave = await this.shelf.enter();
+        try {
+            if (!this.#store.get(name)) return undefined; /* archived meanwhile */
+            if (waits) { this.#store.patch(name, { step: 'Starting the machine' }); this.#reach(name, 'starting'); }
+            return await make();
+        } finally { leave(); }
+    }
+
+    async #make(name, tool, memoryMb, again = false) {
         if (this.#store.get(name)?.sharedMachine) return this.#buildShared(name, tool, memoryMb);
         const fail = (what, r) => { this.#store.patch(name, { phase: 'failed', step: undefined, progress: undefined, error: `${what}: ${firstLine(r.stderr) || firstLine(r.stdout) || `exit ${r.code}`}` }); };
         /* The size chosen at creation (stored by create, kept on a rebuild): launched with it, or, for a
@@ -1697,7 +1720,7 @@ export class Conversations {
             }
             /* Its disk and cores are the machine's: those the others there know of (28-11). */
             this.#store.patch(name, { sharedMachine: machine, machineMb: size, memoryMb: memory, ...this.#machineSizesOf(machine) });
-            await this.#buildShared(name, tool, memory);
+            await this.#inTurn(name, () => this.#buildShared(name, tool, memory));
             const now = this.#store.get(name);
             if (!now) return undefined; /* archived meanwhile */
             if (now.phase !== 'ready') {

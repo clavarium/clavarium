@@ -272,7 +272,7 @@ if (area === 'shelf') {
         process.exit(0);
     }
     if (!existsSync(join(shelfHome(name), 'state'))) { console.error(`instance "${name}" does not exist`); process.exit(2); }
-    if (verb === 'exec') { appendFileSync(join(shelfHome(name), 'prepared'), `${argv.slice(2).join(' ')}\n`); process.exit(0); }
+    if (verb === 'exec') { spawnSync('sleep', [process.env.FAKE_SHELF_STEP_SECONDS ?? '0']); appendFileSync(join(shelfHome(name), 'prepared'), `${argv.slice(2).join(' ')}\n`); process.exit(0); }
     if (verb === 'seal') { writeFileSync(join(shelfHome(name), 'state'), 'Stopped'); process.exit(0); }
     if (verb === 'info') { console.log(JSON.stringify({ info: { [name]: { state: readFileSync(join(shelfHome(name), 'state'), 'utf8') } } })); process.exit(0); }
     if (verb === 'size') { console.log('size 4200'); process.exit(0); }
