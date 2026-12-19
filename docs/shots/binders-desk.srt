@@ -1,31 +1,31 @@
 1
-00:00:03,904 --> 00:00:08,175
-A binder is a list of cards: tasks, clients, ideas.
+00:00:03,905 --> 00:00:09,088
+A binder is a list. Ask your AI for one, in plain words.
 
 2
-00:00:08,725 --> 00:00:12,181
-Ask your assistant for one, in plain words.
+00:00:11,769 --> 00:00:15,305
+It makes a simple list. Tap the link to open it.
 
 3
-00:00:13,130 --> 00:00:16,532
-It makes the list, and answers with a link.
+00:00:15,755 --> 00:00:18,779
+One tap changes the view: a board.
 
 4
-00:00:17,082 --> 00:00:20,042
-Tap it. The list opens beside the chat.
+00:00:19,230 --> 00:00:22,364
+Or tiles. The same cards, another view.
 
 5
-00:00:20,591 --> 00:00:24,070
-Top right: urgent and important. Do those first.
+00:00:22,814 --> 00:00:26,673
+Binders come in kinds. Ask your AI which ones.
 
 6
-00:00:24,620 --> 00:00:28,479
-Ask for a change. The list follows by itself.
+00:00:29,563 --> 00:00:32,281
+Going further? Make it a priorities binder.
 
 7
-00:00:36,704 --> 00:00:39,277
-Find all your lists again under Binders.
+00:00:38,371 --> 00:00:42,381
+Its matrix: urgent and important, top right.
 
 8
-00:00:39,829 --> 00:00:44,104
+00:00:42,933 --> 00:00:46,896
 Interested in other features? Scan the code for more tutorials.

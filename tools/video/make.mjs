@@ -129,9 +129,13 @@ async function make(sc, { bench, bridge }) {
                 /* Its captions for the page (a <track> reads WebVTT), and a poster from a still moment: the frame
                    before the closing line, not one where something is loading (18-12 review: a spinner on it). */
                 writeFileSync(join(OUT, `${sc.name}-${format}.vtt`), vttOf(srt));
-                ffmpeg(['-ss', Math.max(0, starts.at(-1) - 0.4).toFixed(2), '-i', out, '-frames:v', '1', join(OUT, `${sc.name}-${format}-poster.png`)]);
+                /* `posterLine`: the end of that line instead (18-12, the owner: the poster promises the simple use). */
+                const posterAt = sc.posterLine !== undefined ? Math.min(total - 0.5, starts[sc.posterLine] + said[sc.posterLine].seconds + 0.3) : Math.max(0, starts.at(-1) - 0.4);
+                ffmpeg(['-ss', posterAt.toFixed(2), '-i', out, '-frames:v', '1', join(OUT, `${sc.name}-${format}-poster.png`)]);
                 const shots = sc.lines.slice(0, -1).map((_, i) => {
-                    const at = Math.min(total - 0.5, starts[i] + said[i].seconds + 0.3);
+                    /* The screen's answer to the step: just before the next line (v8 review: the end of the line came
+                       before the answer, "Received, thinking..." on the slide). */
+                    const at = Math.min(total - 0.5, Math.max(starts[i] + said[i].seconds + 0.3, starts[i + 1] - 0.25));
                     const jpg = join(work, `step${i}.jpg`);
                     ffmpeg(['-ss', at.toFixed(2), '-i', out, '-frames:v', '1', '-vf', 'scale=1280:-2', '-q:v', '4', jpg]);
                     return readFileSync(jpg);

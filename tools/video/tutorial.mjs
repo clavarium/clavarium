@@ -8,7 +8,7 @@
  *                                       what the index of tutorials shows of it;
  *   docs/tutorials/index.html           all the tutorials, from their stamps (writeIndex).
  * A stamp that no longer matches (stale.mjs) says the tutorial must be made again. The pictures are the film's own
- * frames, at the end of each line. v2 (18-12, the personas' review): a real how-to, captions, no install line.
+ * frames, each step's answer (just before the next line). v2 (18-12, the personas' review): a real how-to, captions, no install line.
  * v3 (18-12, the owner): a tutorial must not look like the welcome film. From its first frame it says it is a
  * tutorial of ONE feature; it ends on « Interested in other features? See our other tutorials », a few related
  * pages named, and a QR code (bottom right) to the index of tutorials. The film, the slides and the page alike.
@@ -52,6 +52,11 @@ const stepsOf = (sc) => sc.tutorial.steps ?? sc.lines.slice(0, -1).map((l) => ({
 const stepHtml = (s) => `${esc(s.do)}${s.type ? `\n          <code class="say">${esc(s.type)}</code>` : ''}${s.see ? `\n          <span class="see">You see: ${esc(s.see)}</span>` : ''}`;
 const list = (items, cls = '') => `<ul${cls ? ` class="${cls}"` : ''}>\n${items.map((i) => `        <li>${i}</li>`).join('\n')}\n      </ul>`;
 const relatedHtml = (related, up) => list(related.map((r) => `<a href="${esc(up + r.href)}">${esc(r.title)}</a>${r.line ? `<br><span class="small">${esc(r.line)}</span>` : ''}`), 'tuto-related');
+
+/* Every tutorial's slides, two ways (18-12, the owner): open them here, or download the one file (pictures inside,
+   works offline) to show someone. */
+export const slidesFile = (name) => `clavarium-tutorial-${name}-slides.html`;
+const slideLinks = (name) => `<a href="${esc(name)}-slides.html">Open the slides</a> · <a href="${esc(name)}-slides.html" download="${esc(slidesFile(name))}">Download the slides (one file, works offline)</a>`;
 
 /* The frame every page of the site has: style.css, the header, the footer. */
 const frame = ({ title, description, body }) => `<!doctype html>
@@ -102,7 +107,7 @@ function page(sc, film) {
     </div>
     <section>
       <video class="demo tuto-film" width="1920" height="1080" muted playsinline controls preload="none" poster="../shots/${esc(sc.name)}-desk-poster.png" aria-label="${esc(sc.title)}"><source src="../shots/${esc(film)}" type="video/mp4"><track kind="captions" src="../shots/${esc(film.replace(/\.mp4$/, '.vtt'))}" srclang="en" label="English" default></video>
-      <p class="small"><a href="${esc(sc.name)}-slides.html">The same as slides</a>: one file, works offline, to show someone.</p>
+      <p class="tuto-slides">${slideLinks(sc.name)}</p>
     </section>
 ${sections}
   </main>` });
@@ -119,7 +124,7 @@ export function writeIndex() {
           <h2><a href="${esc(x.name)}.html">${esc(x.title)}</a></h2>
           <p class="tuto-one">${esc(x.feature)}</p>
           <p>${esc(x.lead)}</p>
-          <p class="small"><a href="${esc(x.name)}.html">Watch and read</a> · <a href="${esc(x.name)}-slides.html">Slides</a></p>
+          <p class="small"><a href="${esc(x.name)}.html">Watch and read</a> · ${slideLinks(x.name)}</p>
         </div>
       </li>`).join('\n');
     const html = frame({ title: 'Tutorials · Clavarium', description: 'Clavarium, one feature at a time: a short film, the steps, and slides to show someone.', body: `  <!-- Made by tools/video/make.mjs from docs/tutorials/*.json: never edited by hand. -->
