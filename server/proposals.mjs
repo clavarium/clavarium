@@ -64,12 +64,18 @@ export const itemOf = (id) => REGISTRY.find((x) => x.id === id) ?? null;
    expiryWarnMinutes  the AI is told this long before a timed access ends
    undoMinutes        a refused card offers Undo this long
    topFolders         the folders filling a disk, shown on its card
+   workLastPercent    THE SERVER'S OWN CARD (#618/#642, the owner 19-12): its work folder almost COMPLETELY full -- this much
+   workLastFreeMb     used, or less free room than this, whichever comes first -- and no proposal of its AI waiting: the
+                      server posts the grow-the-folder card itself (its AI may no longer be able to act or ask). Below
+                      that, only its AI is told (healthdocket.mjs): it cleans up, and proposes only as a last resort.
+   workLastAgainHours that card once an episode: again after this long, or once the folder went back under the threshold
    cooldownDays       after a no, how long the same setting waits, per setting -- unless the server measures new
                       pressure, as EVIDENCE below says for that setting (an access: none, the delay only)
    (A setting added later declares its own cooldown and evidence here.) */
 export const LIMITS = Object.freeze({ diskFullPercent: 85, memoryHighPercent: 90, pressurePercent: 10, peakRisePoints: 5,
     cooldownDays: Object.freeze({ memory: 7, cpus: 7, disk: 3, work: 3, access: 1 }),
-    refusedMachineWeek: 3, pendingPerSetting: 1, accessWaiting: 2, accessWeek: 10, accessDefault: '1h', expiryWarnMinutes: 5, undoMinutes: 10, topFolders: 3 });
+    refusedMachineWeek: 3, pendingPerSetting: 1, accessWaiting: 2, accessWeek: 10, accessDefault: '1h', expiryWarnMinutes: 5, undoMinutes: 10, topFolders: 3,
+    workLastPercent: 98, workLastFreeMb: 100, workLastAgainHours: 12 });
 /* NEW PRESSURE since a no, per setting: `was` the measure when it was refused, `is` now, `need` the room asked (MB). */
 export const EVIDENCE = Object.freeze({
     memory: (was, is) => (is?.oomTotal ?? 0) > (was?.oomTotal ?? 0) || (is?.peak ?? 0) >= (was?.peak ?? 0) + LIMITS.peakRisePoints || (is?.psi ?? 0) >= (was?.psi ?? 0) + LIMITS.peakRisePoints,
@@ -88,6 +94,7 @@ export function guideLines() {
         `- You cannot change your own settings. You may PROPOSE a change, and the person says yes or no on a card in the chat: tether propose ${SETTINGS} ITEM field=value ... --why "one line" (MCP: propose, target ${SETTINGS}); \`tether\` lists the bounds.`,
         `- Propose only for a REAL, measured need (a program killed for lack of memory, a disk or work folder over ${LIMITS.diskFullPercent} % or with less free room than the job needs, a job that failed for lack of room), never "just in case". Clean up FIRST, several real attempts (${CLEANUP}); then say in tried= what you did and in --why the measure ("freed 3 GB of caches; build still fails at 97 %").`,
         `- After a no, the same setting waits: ${Object.entries(LIMITS.cooldownDays).map(([k, d]) => `${COOLDOWN_SAID[k] ?? k} ${d} day${d === 1 ? '' : 's'}`).join(', ')} -- unless the server measures new pressure (an access: the delay only). At most ${LIMITS.refusedMachineWeek} machine proposals refused a week.`,
+        `- Your work folder almost completely full (${LIMITS.workLastPercent} % or less than ${LIMITS.workLastFreeMb} MB free) and nothing of yours waiting: the server proposes a bigger one itself, as a last resort.`,
         '- What you may propose:',
         ...REGISTRY.map((x) => `  - ${x.id}: ${x.description} -- ${x.usage}`),
     ];
@@ -185,6 +192,7 @@ export function proposalView(q, { conv = '' } = {}) {
     const measured = c.item === 'machine' ? (c.about?.short ? measuredLines(c.about.measured) : []) : null;
     const top = (c.about?.top ?? []).slice(0, LIMITS.topFolders).filter((x) => Array.isArray(x) && x.length === 2);
     const need = Number(c.values?.need) || 0;
+    const server = c.about?.by === 'server';
     return {
         kind: c.item === 'access' ? 'files' : 'other', title, sub, risk,
         detail: [q?.verb, q?.detail].filter(Boolean).join(' — '),
@@ -195,13 +203,16 @@ export function proposalView(q, { conv = '' } = {}) {
             ...(need ? [[said('req-fact-need', 'Needs'), `${need} GB`]] : []),
             ...(top.length ? [[said('req-fact-top', 'Filling it'), top.map(([path, mb]) => `${path} ${gbOf(mb)} GB`).join(' · ')]] : []),
             /* Then the AI's own words, named as such. */
-            ...(q?.why ? [[said('req-fact-ai-says', 'The AI says'), String(q.why)]] : []),
+            ...(q?.why ? [[server ? said('req-fact-server-says', 'The server says') : said('req-fact-ai-says', 'The AI says'), String(q.why)]] : []),
             ...(c.values?.tried ? [[said('req-fact-tried', 'Already tried'), String(c.values.tried)]] : []),
         ],
         yes: { id: `allow:${id}`, label: said('req-yes-apply', 'Apply') }, no: { id: `deny:${id}`, label: said('req-no-refuse', 'Refuse') },
         /* « Change... »: the place of Settings that does it by hand, these values already picked there (app.js). */
         ...(item && name ? { more: { id: `settings:${item.place}.${name}${c.item === 'machine' ? `.${Object.entries(c.values ?? {}).filter(([k, x]) => ['memory', 'cpus', 'disk', 'work'].includes(k) && Number.isFinite(Number(x))).map(([k, x]) => `${k}=${Number(x)}`).join(',')}` : ''}`, label: said('req-change-dots', 'Change…') } } : {}),
         ...(conv.trim() ? { conv: conv.trim() } : {}),
+        /* Who proposes (#642): the server's own card (a work folder almost completely full) says it is the server's --
+           Parley's band « The server proposes » instead of « The AI asks for your permission ». */
+        ...(server ? { from: 'server' } : {}),
     };
 }
 
@@ -250,7 +261,7 @@ export class Proposals {
         const m = this.#measures(name); const h = this.#history(); const at = new Date(this.#now()).toISOString();
         const token = randomUUID().replace(/-/g, '').slice(0, 24);
         for (const key of keysOf(card?.item, card?.values)) { const k = key.split('.')[0] === 'access' ? 'access' : key.split('.')[1]; h.refused.push({ conversation: name, key, at, token, mark: m[k] ?? null }); }
-        h.cards.push({ conversation: name, token, at, item: card?.item, oomTotal: m.memory?.oomTotal ?? 0, args: { item: card?.item, values: card?.values ?? {}, ...(card?.for ? { for: card.for } : {}), why: String(q?.why ?? 'proposed again') } });
+        h.cards.push({ conversation: name, token, at, item: card?.item, ...(card?.about?.by === 'server' ? { by: 'server' } : {}), oomTotal: m.memory?.oomTotal ?? 0, args: { item: card?.item, values: card?.values ?? {}, ...(card?.for ? { for: card.for } : {}), why: String(q?.why ?? 'proposed again') } });
         this.#past.set(h);
         try { this.say?.(name, { kind: 'proposal-refused', text: `Refused: ${card?.label ?? card?.item}. Undo within ${LIMITS.undoMinutes} minutes.`, actions: [`unrefuse:${token}`] }); } catch { /* its chat is off */ }
         return token;
@@ -265,7 +276,8 @@ export class Proposals {
         const h = this.#history();
         this.#past.set({ ...h, refused: h.refused.filter((x) => x.token !== token), cards: h.cards.filter((x) => x.token !== token) });
         if (typeof this.ask !== 'function') throw new Refusal(503, 'Proposals are not available here.');
-        this.#serverAsks.add(name);
+        /* Its own card again if it was the server's (« The server proposes »), else its AI's (the checks skipped: the person asks). */
+        this.#serverAsks.set(name, c.by === 'server' ? 'server' : 'undo');
         void Promise.resolve(this.ask(name, { target: SETTINGS, ...c.args })).catch(() => {});
         return { ok: true };
     }
@@ -295,7 +307,7 @@ export class Proposals {
             }
         }
         if (p.item === 'machine' && !server) {
-            const week = h.cards.filter((x) => x.conversation === name && x.item === 'machine' && now - Date.parse(x.at) < 7 * DAY);
+            const week = h.cards.filter((x) => x.conversation === name && x.item === 'machine' && x.by !== 'server' && now - Date.parse(x.at) < 7 * DAY);
             if (week.length >= LIMITS.refusedMachineWeek && !((m.memory?.oomTotal ?? 0) > (week.at(-1).oomTotal ?? 0))) return `${LIMITS.refusedMachineWeek} machine proposals were refused this week: not again before ${dayOf(Date.parse(week[0].at) + 7 * DAY)}, unless a program is stopped for lack of memory.`;
         }
         return null;
@@ -344,7 +356,8 @@ export class Proposals {
     async review(name, p) {
         const c = this.#here(name);
         if (c.phase !== 'ready') return { problem: 'Its machine is not ready: propose it again once it is.' };
-        const server = this.#serverAsks.delete(name);
+        const by = this.#serverAsks.get(name); this.#serverAsks.delete(name);
+        const server = by !== undefined;
         if (!this.enabled(name)) return { problem: 'An administrator turned off AI proposals for the owner of this conversation: you cannot propose; tell the person in the chat what is short instead.' };
         const v = p.values ?? {};
         if (p.item === 'machine' && !server && !String(v.tried ?? '').trim()) return { problem: `Clean up first, then say what you did: tried="..." (${CLEANUP}).` };
@@ -365,7 +378,7 @@ export class Proposals {
             const keys = SIZE_KEYS.filter((k) => v[k] !== undefined);
             const measured = Object.fromEntries(keys.filter((k) => m[k]).map((k) => [k, m[k]]));
             const top = v.disk !== undefined ? await this.#top(name, '/') : v.work !== undefined ? await this.#top(name, '/work') : [];
-            out.about = { ...(out.about ?? {}), measured, short: keys.some((k) => m[k]?.short || (['disk', 'work'].includes(k) && Number(v.need) > 0 && m[k]?.freeMb < Number(v.need) * 1024)), ...(top.length ? { top } : {}) };
+            out.about = { ...(out.about ?? {}), ...(by === 'server' ? { by: 'server' } : {}), measured, short: keys.some((k) => m[k]?.short || (['disk', 'work'].includes(k) && Number(v.need) > 0 && m[k]?.freeMb < Number(v.need) * 1024)), ...(top.length ? { top } : {}) };
         }
         return out;
     }
@@ -448,19 +461,37 @@ export class Proposals {
         if (Object.keys(machine).length) { const r = machineRoom(member, c, machine, gb(c)); if (r) throw new Refusal(r.status, r.error); }
     }
 
-    /* THE SERVER ITSELF OFFERS IT (#618): its work folder almost full or full, as health.mjs says it -- the next size
-       Settings offers, proposed in its conversation's name (`ask`: Tether's propose, the same card). Whether it was
-       offered: when not (no larger size, proposals off), the server says it in words. */
-    #offered = new Map();
-    #serverAsks = new Set();
-    offerWork(name, disk, why = '') {
-        if (typeof this.ask !== 'function' || !disk?.sizeMb || !this.enabled(name)) return false;
-        if (this.#offered.has(name)) return true;
+    /* THE SERVER'S OWN CARD, A LAST RESORT (#618/#642, the owner 19-12): its work folder almost full is told to its
+       AI only (healthdocket.mjs: clean up first, propose as a last resort). Almost COMPLETELY full (LIMITS.workLast*)
+       and no proposal of its AI waiting, the server proposes the next size Settings offers itself -- in its
+       conversation's name (`ask`: Tether's propose, the same card), marked as the server's (« The server proposes »).
+       Each look of its health (talk.mjs) while its folder is short: once an episode. Whether the card was posted. */
+    #lastCard = new Map();
+    #serverAsks = new Map();
+    static workLast(disk) {
+        if (!(disk?.sizeMb > 0)) return false;
+        const free = Math.max(0, disk.availableMb ?? 0);
+        return Math.round(100 * (disk.sizeMb - free) / disk.sizeMb) >= LIMITS.workLastPercent || free < LIMITS.workLastFreeMb;
+    }
+    workShort(name, disk) {
+        if (!Proposals.workLast(disk)) {
+            /* Back under the threshold (by a margin, not a flicker): the next time is a new episode. */
+            const free = disk?.availableMb ?? 0; const pct = disk?.sizeMb > 0 ? 100 * (disk.sizeMb - free) / disk.sizeMb : 0;
+            if (pct < LIMITS.workLastPercent - LIMITS.peakRisePoints && free >= 2 * LIMITS.workLastFreeMb) this.#lastCard.delete(name);
+            return false;
+        }
+        if (typeof this.ask !== 'function' || !this.enabled(name)) return false;
+        const last = this.#lastCard.get(name);
+        if (last !== undefined && this.#now() - last < LIMITS.workLastAgainHours * 3_600_000) return false;
+        /* Its AI's own proposal waiting for the person: that one is the card. */
+        if ((this.pending(name) ?? []).some((c) => c?.item === 'machine')) return false;
         const next = SIZES.nextWork({ sizeMb: disk.sizeMb, usedMb: Math.max(0, disk.sizeMb - (disk.availableMb ?? 0)), minMb: WORK_MIN_MB, maxMb: WORK_MAX_MB, running: true });
         if (!next) return false;
-        this.#offered.set(name, true); this.#serverAsks.add(name);
-        const said = String(why || 'Its work folder is almost full.').slice(0, 300);
-        void Promise.resolve(this.ask(name, { target: SETTINGS, item: 'machine', values: { work: `${next}M` }, why: said })).catch(() => {}).finally(() => this.#offered.delete(name));
+        this.#lastCard.set(name, this.#now()); this.#serverAsks.set(name, 'server');
+        const pct = Math.round(100 * (disk.sizeMb - Math.max(0, disk.availableMb ?? 0)) / disk.sizeMb);
+        const said = `Its work folder is ${pct} % full: ${Math.max(0, disk.availableMb ?? 0)} MB left of ${disk.sizeMb} MB.`;
+        void Promise.resolve(this.ask(name, { target: SETTINGS, item: 'machine', values: { work: `${next}M` }, why: said })).catch(() => {})
+            .finally(() => { if (this.#serverAsks.get(name) === 'server') this.#serverAsks.delete(name); });
         return true;
     }
 

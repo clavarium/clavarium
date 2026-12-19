@@ -23,6 +23,8 @@
  *   judged(name, record)   told each judgment by health.mjs
  *   forget(name)
  */
+import { CLEANUP } from './proposals.mjs';
+
 export const DISK_LEVELS = [85, 95];
 /* Its kept work folder, read on this server (#509): almost full, then full -- a write in it then fails in the machine
    with « Input/output error », which its agent cannot tell from a broken folder. (Full, its docket, in that folder,
@@ -36,6 +38,10 @@ export const OOM_QUIET_MS = 60 * 60_000;
 export const KIND = 'machine-health';
 
 const ACK = 'then say what you did (docket done ID "what")';
+/* ITS WORK FOLDER SHORT (#618/#642, the owner 19-12): the server no longer proposes a bigger one at once -- its AI is told,
+   with the measure: clean up first, propose with Tether only as a last resort (the server's own card comes only when
+   the folder is almost completely full, proposals.mjs LIMITS.workLast*). */
+const WORK_WAY = (percent, d) => `Clean up first: ${CLEANUP.split(';')[0].replace(/^disk or work folder: /, '')}. Only if that is not enough, as a last resort, propose a bigger work folder: tether propose settings machine work=SIZE need=GB tried="what you freed" --why "the measure (${percent} % used, ${d.availableMb} MB free)"`;
 
 /* The highest level reached by `percent`, 0 when none. */
 const reached = (percent, levels) => levels.reduce((n, l, i) => (percent >= l ? i + 1 : n), 0);
@@ -45,8 +51,8 @@ const kept = (before, percent, levels) => { let n = before; while (n > 0 && perc
 export function diskText(path, percent, d) {
     if (d?.own) {
         return percent >= WORK_LEVELS[1]
-            ? `Work folder full (${path}, ${d.sizeMb} MB): writes there fail with "Input/output error" -- it is NOT a broken mount. Remove files, or ask your owner to make it larger (its settings, Machine, Work folder), ${ACK}.`
-            : `Work folder at ${percent}% (${path}, ${d.availableMb} MB left of ${d.sizeMb} MB): when full, writes there fail with "Input/output error". Free space -- caches, build outputs -- or ask your owner to make it larger (its settings, Machine, Work folder), ${ACK}.`;
+            ? `Work folder full (${path}, ${percent} % used, ${d.availableMb} MB free of ${d.sizeMb} MB): writes there fail with "Input/output error" -- it is NOT a broken mount. ${WORK_WAY(percent, d)}; ${ACK}.`
+            : `Work folder at ${percent}% (${path}, ${d.availableMb} MB left of ${d.sizeMb} MB): when full, writes there fail with "Input/output error". ${WORK_WAY(percent, d)}; ${ACK}.`;
     }
     return path === '/'
         ? `Disk of your machine at ${percent}% (/): free space -- caches, temporary files, build outputs -- ${ACK}.`

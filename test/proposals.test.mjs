@@ -277,21 +277,54 @@ test('the conversation\'s own credentials reach no route that applies a proposal
     }
 });
 
-test('its work folder almost full: the server offers the next size on the same card', async (t) => {
+test(`its work folder almost full: no card from the server (its AI is told); almost COMPLETELY full (${LIMITS.workLastPercent} % or < ${LIMITS.workLastFreeMb} MB): the server's own card, once, marked as the server's`, async (t) => {
     const h = await home(t);
-    h.proposals.ask = (name, args) => h.tethers.proposeAs(name, args);
-    assert.equal(h.proposals.offerWork('den', { sizeMb: 2048, availableMb: 100 }, 'Its work folder is 95% full.'), true);
+    /* 92 %, 96 %: the server proposes nothing (healthdocket.mjs tells its AI). */
+    assert.equal(h.proposals.workShort('den', { sizeMb: 2048, availableMb: 164 }), false);
+    assert.equal(h.proposals.workShort('den', { sizeMb: 10000, availableMb: 400 }), false);
+    await tick();
+    assert.deepEqual(h.waiting(), []);
+    /* Its AI's own proposal waiting: that one is the card, the server adds none. */
+    const p = h.ask('machine', { work: '5G', need: '1G' });
+    await tick();
+    assert.equal(h.waiting().length, 1);
+    assert.equal(h.proposals.workShort('den', { sizeMb: 2048, availableMb: 30 }), false);
+    await no(h); await p;
+    /* 99 %: the next size Settings offers, the server's card. */
+    assert.equal(h.proposals.workShort('den', { sizeMb: 2048, availableMb: 20 }), true);
     await tick();
     const [q] = h.waiting();
     assert.equal(q.card.item, 'machine');
     assert.deepEqual(q.card.values, { work: 5120 });
-    assert.equal(h.proposals.offerWork('den', { sizeMb: 2048, availableMb: 100 }), true, 'once');
+    assert.equal(q.card.about.by, 'server');
+    const v = proposalView(q, { conv: 'den' });
+    assert.equal(v.from, 'server');
+    assert.deepEqual(v.facts.find(([l]) => l.k === 'req-fact-server-says'), [{ k: 'req-fact-server-says', t: 'The server says' }, 'Its work folder is 99 % full: 20 MB left of 2048 MB.']);
+    assert.ok(!v.facts.some(([l]) => l.k === 'req-fact-ai-says'));
+    /* Once an episode: not again while it stays full. */
+    assert.equal(h.proposals.workShort('den', { sizeMb: 2048, availableMb: 10 }), false, 'once');
     assert.equal(h.waiting().length, 1);
     await h.call(KID, 'POST', '/api/tether/decide', { id: q.id, decision: 'yes' });
     await tick();
     assert.deepEqual(h.done, [['work', 'den', 5120]]);
+    /* Back well under the threshold, then full again: a new episode. */
+    assert.equal(h.proposals.workShort('den', { sizeMb: 2048, availableMb: 1500 }), false);
+    assert.equal(h.proposals.workShort('den', { sizeMb: 3000, availableMb: 90 }), true, `97 % but under ${LIMITS.workLastFreeMb} MB free: the room threshold`);
+    await tick();
+    assert.equal(h.waiting().length, 1);
+    /* An AI proposal (not the server's) has no « from ». */
+    assert.equal(proposalView({ id: 'x', card: { item: 'machine', values: { memory: 2048 }, fields: [] }, why: 'short' }).from, undefined);
 });
 
+test('the server, its work folder short: its AI told by its docket, once, with the measure -- clean up first, propose as a last resort; its card only almost completely full', async () => {
+    const { HealthDocket } = await import('../server/healthdocket.mjs');
+    const posted = []; const kept = new Map();
+    const hd = new HealthDocket({ store: { get: (n) => kept.get(n), put: (r) => kept.set(r.name, r) }, dockets: { on: () => true, post: (name, e) => { posted.push(e); return e; } } });
+    const look = (availableMb) => hd.judged('den', { state: 'Running', answering: true, disks: { '/work': { sizeMb: 10000, availableMb, own: true } } });
+    look(800); look(780); look(800);
+    assert.equal(posted.length, 1, 'once');
+    assert.equal(posted[0].text, 'Work folder at 92% (/work, 800 MB left of 10000 MB): when full, writes there fail with "Input/output error". Clean up first: caches, build outputs, old logs, /tmp, package caches. Only if that is not enough, as a last resort, propose a bigger work folder: tether propose settings machine work=SIZE need=GB tried="what you freed" --why "the measure (92 % used, 800 MB free)"; then say what you did (docket done ID "what").');
+});
 
 const DAY = 86_400_000;
 const no = async (h, who = OWNER) => { const [q] = h.waiting(); assert.ok(q, 'waiting'); assert.equal((await h.call(who, 'POST', '/api/tether/decide', { id: q.id, decision: 'no' })).status, 200); return q; };
@@ -461,8 +494,8 @@ test(`at most ${LIMITS.refusedMachineWeek} machine proposals REFUSED a week; one
     h.proposals.sample('den', { memory: { totalMb: 1000, availableMb: 500 }, oomKills: 1 });
     p = h.ask('machine', { disk: '16G', need: '1G' }); await tick(); assert.equal(h.waiting().length, 1, 'a kill since: one more'); await no(h); await p;
     assert.equal((await h.ask('machine', { disk: '32G', need: '1G' })).ok, false, 'and only one');
-    /* The server's own offer is not counted, nor stopped. */
-    assert.equal(h.proposals.offerWork('den', { sizeMb: 2048, availableMb: 100 }), true);
+    /* The server's own card (its work folder almost completely full) is not counted, nor stopped. */
+    assert.equal(h.proposals.workShort('den', { sizeMb: 2048, availableMb: 20 }), true);
     await tick();
     assert.equal(h.waiting().length, 1);
     await no(h);
@@ -527,7 +560,7 @@ test('an administrator turns AI proposals off for a member: its conversations pr
     h.proposals.enabled = () => false;
     const r = await h.ask('machine', { memory: '2G' });
     assert.equal(r.ok, false); assert.match(r.text, /An administrator turned off AI proposals/);
-    assert.equal(h.proposals.offerWork('den', { sizeMb: 2048, availableMb: 100 }), false);
+    assert.equal(h.proposals.workShort('den', { sizeMb: 2048, availableMb: 20 }), false);
     /* The switch, kept in the roles file: on by default, a member's only. */
     const dir = mkdtempSync(join(tmpdir(), 'clv-proposals-people-'));
     t.after(() => rmSync(dir, { recursive: true, force: true }));

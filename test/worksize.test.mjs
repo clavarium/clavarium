@@ -198,9 +198,9 @@ test('its agent is told at 90 % and when full, once each, naming the size and In
     look(2000); look(900); look(900);
     assert.equal(posted.length, 1);
     assert.match(posted[0].text, /^Work folder at 91% \(\/work, 900 MB left of 10000 MB\): when full, writes there fail with "Input\/output error"/);
-    assert.match(posted[0].text, /make it larger \(its settings, Machine, Work folder\)/);
+    assert.match(posted[0].text, /Clean up first: caches, build outputs, old logs, \/tmp, package caches\. Only if that is not enough, as a last resort, propose a bigger work folder: tether propose settings/);
     look(10);
     assert.equal(posted.length, 2);
-    assert.match(posted[1].text, /^Work folder full \(\/work, 10000 MB\): writes there fail with "Input\/output error" -- it is NOT a broken mount/);
+    assert.match(posted[1].text, /^Work folder full \(\/work, 100 % used, 10 MB free of 10000 MB\): writes there fail with "Input\/output error" -- it is NOT a broken mount/);
     assert.deepEqual(WORK_LEVELS, [90, 99]);
 });

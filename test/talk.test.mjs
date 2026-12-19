@@ -377,6 +377,28 @@ test('what is wrong with its machine is said in its chat, once, where it happene
     assert.deepEqual(b.typed.filter((x) => x !== WAKE && x !== 'Enter'), [], 'nothing of it is typed to the tool');
 });
 
+test('its work folder almost full (#618/#642): said in words, no card of the server; almost COMPLETELY full: the server\'s own card instead of the words, asked each look (proposals.mjs keeps it once)', async (t) => {
+    const b = bench(t);
+    b.world.clock = Date.now();
+    await b.talk.set('helper', true);
+    await b.talk.say('helper', 'Start.');
+    const asked = [];
+    b.talk.proposals = { workShort: (name, disk) => { asked.push([name, disk.availableMb]); return 100 * (disk.sizeMb - disk.availableMb) / disk.sizeMb >= 98; } };
+    const look = (availableMb, key = 'work-low') => b.talk.machine('helper', { state: 'Running', level: 'warn', disks: { '/work': { sizeMb: 10000, availableMb, own: true } },
+        problems: [{ level: key === 'work-full' ? 'bad' : 'warn', kind: 'disk', key, text: `Its work folder is ${100 - availableMb / 100}% full.` }] });
+    look(800); look(700);
+    let lines = b.talk.of('helper').messages.filter((m) => m.from === 'system');
+    assert.deepEqual(lines.map((l) => [l.event, l.text]), [['machine-problem', 'Its work folder is 92% full.']], 'in words, once');
+    b.talk.machine('helper', { state: 'Running', level: 'ok', disks: { '/work': { sizeMb: 10000, availableMb: 5000, own: true } }, problems: [] });
+    look(10, 'work-full');
+    lines = b.talk.of('helper').messages.filter((m) => m.from === 'system');
+    assert.equal(lines.at(-1).event, 'machine-ok', 'the card of the server, not the words');
+    assert.deepEqual(asked, [['helper', 800], ['helper', 700], ['helper', 5000], ['helper', 10]]);
+    /* A folder that is not its own kept one: never asked. */
+    b.talk.machine('helper', { state: 'Running', level: 'ok', disks: { '/work': { sizeMb: 10000, availableMb: 10 } }, problems: [] });
+    assert.equal(asked.length, 4);
+});
+
 test('after a restart its chat says so, and once the tool had time to start it is told, once, to read the whole thread; a message that waits is not announced on top', async (t) => {
     const b = bench(t);
     b.world.clock = Date.now();

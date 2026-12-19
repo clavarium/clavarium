@@ -742,10 +742,11 @@ export class Talk {
             const said = [...new Set(gone.map((k) => (/^disk:/.test(k) ? 'Its disk has room again.' : k === 'memory-low' ? 'Its memory is no longer short.' : /^oom:/.test(k) ? '' : 'What was wrong with its machine is gone.')).filter(Boolean))];
             if (said.length) this.event(name, { kind: 'machine-ok', text: said.join(' '), topic: 'Machine', brief: 'Fixed' });
         }
-        /* Its work folder almost full or full (#618): the card to make it larger -- the next size Settings offers --
-           instead of words only (proposals.mjs); said in words when none can be offered. */
-        const offered = fresh.filter((p) => (p.key === 'work-low' || p.key === 'work-full') && this.proposals?.offerWork?.(name, record.disks?.['/work'], p.text) === true);
-        fresh = fresh.filter((p) => !offered.includes(p));
+        /* Its work folder almost full (#618/#642, the owner 19-12): its AI is told (healthdocket.mjs: clean up first,
+           propose as a last resort), its person in words. Almost COMPLETELY full and nothing of its AI waiting, the
+           server's own card to make it larger (proposals.mjs, once an episode) -- instead of the words, that look. */
+        const carded = record.disks?.['/work']?.own ? this.proposals?.workShort?.(name, record.disks['/work']) === true : false;
+        if (carded) fresh = fresh.filter((p) => p.key !== 'work-low' && p.key !== 'work-full');
         if (fresh.length === 0) return;
         this.event(name, {
             kind: 'machine-problem',
@@ -767,7 +768,8 @@ export class Talk {
     /* Set by the server (15-11): its machine restarted and nothing written since -- posted to its docket, which
        tells it once it is free. (name, why) -> whether it was posted. */
     restarted = null;
-    /* Set by the server (#618, proposals.mjs): its settings proposed by its AI, and the card a short work folder offers. */
+    /* Set by the server (#618, proposals.mjs): its settings proposed by its AI, and the server's own card when its work
+       folder is almost completely full (a last resort). */
     proposals = null;
     renewed(name, text, started = true) {
         const r = this.#store.get(name);

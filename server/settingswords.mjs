@@ -312,7 +312,7 @@ export const SETTINGS_WORDS_FR = {
     'req-level-none': 'aucun', 'req-level-read': 'lecture', 'req-level-write': 'écriture',
     'req-for-1h': 'pour 1 heure', 'req-for-1d': 'pour 1 jour', 'req-for-7d': 'pour 7 jours', 'req-for-always': 'jusqu\'à retrait',
     'req-risk-restarts': 'Redémarre sa machine', 'req-risk-at-wake': 'Appliqué à son réveil',
-    'req-fact-measured': 'Mesuré', 'req-measured-none': 'Le serveur ne voit aucun manque', 'req-fact-tried': 'Déjà essayé', 'req-fact-ai-says': 'L\'IA dit',
+    'req-fact-measured': 'Mesuré', 'req-measured-none': 'Le serveur ne voit aucun manque', 'req-fact-tried': 'Déjà essayé', 'req-fact-ai-says': 'L\'IA dit', 'req-fact-server-says': 'Le serveur dit',
     'req-fact-need': 'Il faut', 'req-fact-top': 'Ce qui le remplit',
     'req-measured-peak': 'Pic mémoire {peak} % ce jour, {high}× ≥{limit} %', 'req-measured-oom': '{n} arrêt(s) faute de mémoire cette semaine',
     'req-measured-memory-psi': 'Pression mémoire {psi} %', 'req-measured-cpu-psi': 'Pression processeur {psi} %',
