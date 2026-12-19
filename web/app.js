@@ -1300,10 +1300,25 @@
         const was = zoomed;
         if (was.settle) zoomSettle = setTimeout(() => { if (zoomed === was) void was.settle(was.z); }, 300);
     }
+    /* ITS CORNER (#658, 19-12): floating (a touch screen, a narrow one), − 100% + sits in the bottom right corner of the
+       file itself -- never over the chat docked under it or beside it (its bar, its send button). */
+    function placeZoom() {
+        const z = $('preview-zoom');
+        z.style.right = ''; z.style.bottom = '';
+        if (z.hidden || getComputedStyle(z).position !== 'absolute' || !z.offsetParent) return;
+        const host = z.offsetParent.getBoundingClientRect(); const hs = getComputedStyle(z.offsetParent);
+        const body = $('preview-body').getBoundingClientRect();
+        if (!body.width || !body.height) return;
+        z.style.right = `${Math.max(0, Math.round(host.right - (parseFloat(hs.borderRightWidth) || 0) - body.right + 10))}px`;
+        z.style.bottom = `${Math.max(0, Math.round(host.bottom - (parseFloat(hs.borderBottomWidth) || 0) - body.bottom + 10))}px`;
+    }
+    if (typeof ResizeObserver === 'function') { const ro = new ResizeObserver(() => placeZoom()); ro.observe($('preview-body')); ro.observe($('viewer-chat')); ro.observe($('viewer')); }
+    addEventListener('resize', () => placeZoom());
     function startZoom({ apply, settle = null, frame = null }) {
         zoomed = { z: clampZoom(textScale), apply, settle, frame, applied: false };
         $('preview-zoom').hidden = false;
         setZoom(zoomed.z);
+        placeZoom();
     }
     function stopZoom() { zoomed = null; clearTimeout(zoomSettle); $('preview-zoom').hidden = true; $('preview-body').classList.remove('pz-wide'); }
     const stepZoom = (way) => {
