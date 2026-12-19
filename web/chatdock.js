@@ -68,8 +68,8 @@
         };
     }
     /* What is not its words, in a message: who, when, its buttons, its pin, why a box listened. A chip it cites (a mail,
-       a list) is: its name is read. */
-    const META = '.parley-who, .parley-who-person, .parley-time, .parley-react-open, .parley-pinned-person, .parley-by-why, .parley-label, .parley-inreply, .parley-closed, .parley-reactions, button:not(.parley-refchip)';
+       a list) is: its name is read; so is a path it links (a file it opens, #662: "The page is ." without it). */
+    const META = '.parley-who, .parley-who-person, .parley-time, .parley-react-open, .parley-pinned-person, .parley-by-why, .parley-label, .parley-inreply, .parley-closed, .parley-reactions, button:not(.parley-refchip):not(.parley-pathlink)';
     /* Its text, a space between blocks (two paragraphs are not one word), none inside a line. */
     const BLOCK = /^(P|DIV|LI|UL|OL|H[1-6]|PRE|BLOCKQUOTE|TABLE|TR|TD|TH|FIGURE|FIGCAPTION|SECTION|DETAILS|SUMMARY|BR|HR)$/;
     function words(node) {

@@ -6874,6 +6874,9 @@
         }
         /* WHO HAS IT: a row per conversation, its right set in place ("None" first). */
         const own = chosen.own;
+        /* What a level is: in the page's language, in the fold of who can reach it when there is one (19-12). */
+        const levelsWhat = `${uiSaid('set-levels-what', 'A level is:')} ${[uiSaid('set-level-watch-is', 'watch (read only)'), uiSaid('set-level-propose-is', 'propose (asks before each action)'), uiSaid('set-level-frame-is', 'frame (acts within its rules, asks for the rest)'), uiSaid('set-level-free-is', 'free (acts, kept in the journal)')].join(', ')}.`;
+        let levelsFolded = false;
         const model = own ? null : KIT.accessModel({ key: KIT.rightsKey(chosen), holders: accessHolders(chosen), from: from ? `conversation:${from}` : '' });
         if (model) {
             parts.push(KIT.AccessList(model, { key: KIT.rightsKey(chosen), kind: chosen.kind, name: chosen.name, onChange: (row, level, stored) => setAccess(chosen, row, level, stored) }));
@@ -6885,8 +6888,8 @@
             /* A list (#431 step 4): the same block. */
             if (chosen.kind === 'list' && chosen.list?.id) parts.push(accessBlock('list', chosen.list.id));
             /* Step 2b: a Tether access (who may give it), a voice box (who may make it speak). */
-            if (t && t.kind === 'voicebox' && t.config?.box) parts.push(accessBlock('box', t.config.box));
-            else if (t && t.kind !== 'device' && t.connector !== 'annotepage') parts.push(accessBlock('access', t.id));
+            if (t && t.kind === 'voicebox' && t.config?.box) { parts.push(accessBlock('box', t.config.box, { more: levelsWhat })); levelsFolded = true; }
+            else if (t && t.kind !== 'device' && t.connector !== 'annotepage') { parts.push(accessBlock('access', t.id, { more: t.kind === 'mcp' ? '' : levelsWhat })); levelsFolded = true; }
         }
         /* A CALENDAR'S AGENDA (16-11): its events, under who has it -- read through Tether as the owner's own read
            (agenda.mjs), so the calendar need not stay open elsewhere. The owner's page only: a device reads no calendar. */
@@ -6957,7 +6960,7 @@
         }
         if (t) {
             /* An MCP server's rights say themselves (Off / Read / All with approval / All / Custom): no levels' words under them. */
-            if (t.kind !== 'mcp') parts.push(el('p', 'hint', 'A level is: watch (read only), propose (asks before each action), frame (acts within its rules, asks for the rest), free (acts, kept in the journal).'));
+            if (t.kind !== 'mcp' && !levelsFolded) parts.push(el('p', 'hint', levelsWhat));
             /* Calls waiting for a person (propose/frame). Accept or refuse each. */
             /* A machine's terminal inputs are proposed beside its console (consoleAsk), not here again. */
             const waiting = (Array.isArray(tether.approvals) ? tether.approvals : []).filter((q) => (q.target?.id ?? q.target) === t.id && !(t.kind === 'ssh' && String(q.verb ?? '').startsWith('terminal.')));
@@ -9163,7 +9166,12 @@
         };
         for (const o of got.operators) {
             const row = el('div', 'list-item folder'); row.dataset.email = o.email; row.dataset.role = o.role ?? 'admin';
-            const name = el('div', 'set-what'); name.append(el('b', '', o.email));
+            const name = el('div', 'set-what');
+            /* ITS ADDRESS, READABLE (#643): whole on its line when it fits, else broken after its @ or before a dot, never
+               mid-word ("kid@ / e.com" beside its menus on a tablet); the whole address on hover. */
+            const address = el('b', 'op-email'); address.title = o.email;
+            o.email.split(/(?<=@)|(?=\.)/).forEach((part, i) => { if (i) address.append(el('wbr')); address.append(part); });
+            name.append(address);
             const word = o.locked ? `Locked until ${new Date(o.locked).toLocaleTimeString([], { timeStyle: 'short' })}` : o.enabled ? (o.email === got.me ? 'You' : '') : 'Disabled';
             if (word) name.append(el('small', '', word));
             const buttons = [['password', 'New password']];
@@ -9229,8 +9237,10 @@
     /* WHO HAS ACCESS, ONE BLOCK FOR EVERY TYPE (#431, server/ownership.mjs): its owner, its access group and level,
        the people or groups besides, read from /api/assets/<type>/<name>/access -- the levels are the type's own,
        by name, with their words; never a letter on the screen. Then who reaches it through a conversation. */
-    function accessBlock(type, name) {
+    function accessBlock(type, name, { more } = {}) {
         const box = el('div', 'access-who'); box.dataset.kind = type; box.dataset.name = name;
+        /* Who can reach it, and why: information, folded behind « Why? » (19-12); open, it stays open when painted again. */
+        let whyOpen = false;
         /* A member: only for an asset it owns (the server answers it then, #431 step 4). */
         const base = `${API}/assets/${type}/${encodeURIComponent(name)}`;
         /* Room kept for the arrow drawn over a choice's right end: its whole text shows (a long group name, a long level). */
@@ -9251,7 +9261,9 @@
         };
         const paint = async () => {
             const got = await fetch(`${base}/access`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
-            if (!got) { box.hidden = true; return; }
+            /* Not readable here: hidden -- what a level is still said, alone, when it was to be in the fold. */
+            if (!got) { if (more) { box.hidden = false; box.classList.add('access-who-bare'); box.replaceChildren(el('p', 'hint', more)); } else box.hidden = true; return; }
+            box.classList.remove('access-who-bare');
             const keep = fail.hidden ? null : fail;
             box.hidden = false; box.replaceChildren(el('b', '', uiSaid('set-who', 'People with access')));
             const levels = got.levels.map((l) => [l.id, uiSaid(l.word, l.label)]);
@@ -9305,8 +9317,11 @@
                 line.append(el('span', '', uiSaid('set-who-besides', 'Other people')), pickRow);
                 box.append(line);
             }
-            /* WHO CAN REACH IT, AND WHY: one row each, its reason on the right -- the same data as before, readable. */
-            const why = el('div', 'access-who-why');
+            /* WHO CAN REACH IT, AND WHY: one row each, its reason on the right -- the same data as before, readable. Folded
+               behind a discreet « Why? » (19-12, the owner: information, not a setting); the levels' line with it (more). */
+            const why = el('details', 'access-who-why'); why.open = whyOpen;
+            why.addEventListener('toggle', () => { whyOpen = why.open; });
+            why.append(el('summary', 'access-who-why-open', uiSaid('set-who-why-open', 'Why?')));
             why.append(el('small', 'hint', uiSaid('set-who-why', 'Who can reach it, and why')));
             const reason = (label, text) => { const r = el('div', 'access-who-reason'); r.append(el('span', '', label), el('small', 'hint', text)); why.append(r); };
             const lv = (id) => ` · ${nameOfLevel(id)}`;
@@ -9324,6 +9339,7 @@
                 for (const [n, h] of by) reason(n, uiSaid(h.chat && h.terminal ? 'set-who-r-both' : h.chat ? 'set-who-r-chat' : 'set-who-r-terminal', h.chat && h.terminal ? 'chat + terminal on {name}' : h.chat ? 'chat on {name}' : 'terminal on {name}', { name: label }));
             }
             reason(uiSaid('set-who-r-else', 'Everyone else'), uiSaid('set-who-r-none', 'no access'));
+            if (more) why.append(el('p', 'hint access-who-levels', more));
             box.append(why);
             box.append(keep ?? fail);
         };

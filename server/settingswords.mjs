@@ -108,6 +108,9 @@ export const SETTINGS_WORDS_FR = {
     'set-ab-k-conv': 'conversation', 'set-ab-k-folder': 'dossier', 'set-ab-k-git': 'dépôt', 'set-ab-k-mailbox': 'boîte mail', 'set-ab-k-secret': 'clé', 'set-ab-k-access': 'accès',
     'set-ab-k-box': 'boîtier vocal', 'set-ab-k-machine': 'machine partagée', 'set-ab-k-list': 'liste', 'set-ab-k-person': 'personne', 'set-ab-k-group': 'groupe',
     /* Who can reach it, and why (#505): one row each, its reason on the right. */
+    'set-who-why-open': 'Pourquoi ?', 'set-levels-what': 'Un niveau :', 'set-level-watch-is': 'Surveiller (lecture seule)',
+    'set-level-propose-is': 'Proposer (demande avant chaque action)', 'set-level-frame-is': 'Encadrer (agit selon ses règles, sinon demande)',
+    'set-level-free-is': 'Libre (agit, noté au journal)',
     'set-who-why': 'Qui peut y accéder, et pourquoi', 'set-who-r-admins': 'administrateurs', 'set-who-r-owner': 'propriétaire',
     'set-who-r-group': 'groupe d\'accès', 'set-who-r-named': 'nommé', 'set-who-r-both': 'chat + terminal sur {name}',
     'set-who-r-chat': 'chat sur {name}', 'set-who-r-terminal': 'terminal sur {name}', 'set-who-r-else': 'Tous les autres', 'set-who-r-none': 'aucun accès',

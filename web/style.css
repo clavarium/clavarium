@@ -3672,8 +3672,13 @@ html[data-role="member"] #assets .as-group-add, html[data-role="member"] #assets
 .group-people{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .group-chip{font-size:.85em;padding:2px 10px;border-radius:99px;border:1px solid var(--line);background:transparent;color:var(--ink)}
 .group-new{display:flex;gap:6px;flex-wrap:wrap}.group-new input{flex:1 1 12em;min-width:0}
-/* The accounts on a phone: the address on its own line, its buttons under it (29-11, seen with groups). */
-@media (max-width: 520px) { #operators-rows .list-item.folder { grid-template-columns: 1fr; } #operators-rows .list-item > .set-what { min-width: 0; overflow-wrap: anywhere; } #operators-rows .list-item > .set-control { flex-wrap: wrap; justify-content: flex-start; } }
+/* An account's row (#643): its address and its menus side by side when both fit, else its menus go under it -- on any
+   screen, never the address squeezed beside them. Too long for the line: broken at its @ or a dot (app.js), not mid-word. */
+#operators-rows .list-item.folder { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+#operators-rows .list-item.folder > .set-what { flex: 1 1 auto; max-width: 100%; }
+#operators-rows .list-item.folder > .set-what > b.op-email { overflow-wrap: break-word; }
+#operators-rows .list-item.folder > .set-control { flex: 0 1 auto; margin-left: auto; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; justify-content: flex-end; min-width: 0; }
+@media (max-width: 520px) { #operators-rows .list-item.folder > .set-control { margin-left: 0; justify-content: flex-start; } }
 /* WHO HAS ACCESS (#431): one block, on every conversation and folder. */
 .access-who{display:grid;gap:6px;margin-top:10px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;min-width:0}
 .access-who-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}.access-who-row>span{flex:1 1 8em;min-width:0;overflow-wrap:break-word}
@@ -3685,6 +3690,15 @@ html[data-role="member"] #assets .as-group-add, html[data-role="member"] #assets
 .access-who-add-go{flex:0 0 auto;min-height:40px}
 /* Who can reach it, and why (#505): one row each, its reason on the right. */
 .access-who-why{display:grid;gap:0;margin-top:4px;min-width:0}
+/* Folded behind a discreet « Why? » (19-12): secondary, greyed; the levels' line in the same fold. */
+.access-who-why-open{justify-self:start;cursor:pointer;color:var(--ink2);font-size:.8125rem;padding:4px 0;list-style:none}
+/* Never one of the panels' fold buttons (#assets details > summary): a link-like word, whatever page holds it. */
+:is(#assets, html) details.access-who-why > summary.access-who-why-open{border:0;background:none;padding:4px 0;font-weight:500;min-height:32px;text-decoration:underline;text-underline-offset:3px;text-decoration-color:var(--line)}
+:is(#assets, html) details.access-who-why > summary.access-who-why-open::before{content:none}
+.access-who-why-open::-webkit-details-marker{display:none}
+.access-who-why[open]>.access-who-why-open{margin-bottom:4px}
+.access-who-levels{margin:8px 0 0;font-size:.75rem}
+.access-who.access-who-bare{border:0;padding:0}
 .access-who-reason{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;column-gap:12px;row-gap:2px;padding:6px 0;border-top:1px solid var(--line);min-width:0}
 /* #508: a word never cut in two -- narrow, the label on its line, its value under it. */
 .access-who-reason>span{flex:0 1 auto;min-width:0;overflow-wrap:break-word}
