@@ -202,6 +202,11 @@ export const MEMBER_ROUTES = Object.freeze([
     ['GET', /^\/api\/files$/, (h, b, ctx) => ctx.filesTargets('r')],
     ['GET', /^\/api\/files\/(download|page|thumb|text)$/, (h, b, ctx) => ctx.filesTargets('r')],
     ['POST', /^\/api\/files\/(import|make|move|remove|rename|save|taken)$/, (h, b, ctx) => ctx.filesTargets('w')],
+    /* BACKUPS (#609, backups.mjs): their target is this server itself -- its settings, a pass, a whole restore -- whose
+       w is an administrator's alone. Declared here so that no later line lets one through. */
+    ['GET', /^\/api\/backup$/, () => never('Backups are this server\'s: for administrators.')],
+    ['GET', /^\/api\/backup\/(ssh-key|snapshots|restore)$/, () => never('Backups are this server\'s: for administrators.')],
+    ['POST', /^\/api\/backup\/(test|setup|change|rekey|now|connect|restore|rebuild)$/, () => never('Backups are this server\'s: for administrators.')],
 ]);
 
 const RECORD_WRITES = ['edit', 'move', 'note', 'attach', 'detach', 'archive', 'approve', 'delete', 'edit-note'];

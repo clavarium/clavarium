@@ -1659,9 +1659,10 @@ select.pill { appearance: auto; }
 
 /* ---------- the list: search, folders, moved by hand ---------- */
 #list .top-acts { display: flex; align-items: center; gap: 6px; }
-#list-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+/* The name stays readable beside a badge (19-12): the badge gives way first. */
+#list-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex-shrink: 0; max-width: 60%; }
 /* What it is doing (14-11): a small badge by the title, its list folded under it. */
-.jobs-badge { display: inline-flex; align-items: center; gap: 6px; flex: none; margin-left: 8px; margin-right: auto; padding: 2px 10px; min-height: 0; border: 1px solid var(--brass); border-radius: 999px; background: transparent; color: var(--brass-ink); font-size: .75rem; font-weight: 600; white-space: nowrap; }
+.jobs-badge { display: inline-flex; align-items: center; gap: 6px; flex: 0 1 auto; min-width: 0; overflow: hidden; margin-left: 8px; margin-right: auto; padding: 2px 10px; min-height: 0; border: 1px solid var(--brass); border-radius: 999px; background: transparent; color: var(--brass-ink); font-size: .75rem; font-weight: 600; white-space: nowrap; }
 .jobs-badge::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--state-busy); }
 .jobs-badge[data-tone="bad"]::before { background: var(--state-problem); }
 .jobs-room { margin: 0; padding: 2px 4px; gap: 4px; border-color: transparent; }
@@ -3867,3 +3868,86 @@ summary > .news-mark { margin-left: 6px; vertical-align: middle; }
 #updates-whatsnew { display: grid; gap: 4px; margin: 8px 14px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; }
 #updates-whatsnew small { color: var(--ink2); }
 #updates-whatsnew ul { margin: 0 0 4px; padding-left: 1.2em; }
+/* BACKUPS (#609, Settings, Backup): the set-up's steps, the recovery sheet, each home's size. */
+.bk-setup { display: grid; gap: 10px; margin: 8px 0; }
+.bk-setup .kit-seg { justify-self: start; }
+.bk-pubkey { margin: 0; padding: 8px; border: 1px solid var(--line); border-radius: 6px; font: .75rem ui-monospace, monospace; white-space: pre-wrap; word-break: break-all; }
+.bk-pubkey:empty { display: none; }
+.bk-sheet { display: grid; gap: 6px; padding: 16px; border: 1px solid var(--brass); border-radius: 8px; }
+.bk-key { font: 600 1.4rem ui-monospace, monospace; letter-spacing: .06em; user-select: all; }
+.bk-qr svg { width: 160px; height: 160px; background: #fff; border-radius: 4px; }
+.bk-qr:empty { display: none; }
+.bk-homes { display: grid; gap: 4px; margin-top: 6px; }
+.bk-home { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+#backups-rows small[data-tone="bad"] { color: var(--danger); }
+#backups-rows small[data-tone="warn"] { color: var(--warn); }
+.bk-snaps { display: grid; gap: 4px; margin: 6px 0; }
+.bk-snap { display: grid; gap: 2px; text-align: left; width: 100%; justify-items: start; }
+.bk-snap[aria-checked="true"] { border-color: var(--brass); }
+.bk-snap small { color: var(--ink2); }
+/* Backups (#609), the review of 19-12: one screen at a time, under the page's bar; the actions never under the tab bar. */
+#backups { scroll-margin-top: 72px; scroll-margin-bottom: 96px; }
+details.chapter[data-chapter="s-backup"] { scroll-margin-top: 64px; }
+.bk-setup > div:not([hidden]) { display: grid; gap: 10px; }
+.bk-step-title { font-size: 1rem; }
+.bk-banner { display: grid; gap: 2px; margin: 4px 0 8px; padding: 10px 12px; }
+.bk-banner .bk-do { font-weight: 600; }
+.bk-banner .bk-retry { justify-self: start; margin-top: 6px; }
+.bk-acts { padding: 4px 0; }
+.bk-acts .bk-said { margin-right: auto; }
+:is(#backups, .bk-acts) [data-tone="ok"] { color: var(--ok); }
+:is(#backups) small[data-tone="bad"], #bk-run-said[data-tone="bad"] { color: var(--danger); }
+:is(#backups) small[data-tone="warn"], #bk-test-said[data-tone="warn"] { color: var(--warn); }
+#backups-error { margin: 0; }
+.bk-home { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px 12px; min-height: 36px; }
+.bk-line-what { display: grid; gap: 1px; min-width: 0; }
+.bk-home > button { min-width: 7.5em; justify-self: end; }
+.bk-lost { margin: 4px 0; }
+.bk-sheet-acts { justify-content: flex-start; margin-top: 8px; }
+.bk-sheet-acts button { flex: 1 1 0; min-height: 40px; }
+.bk-steps { margin: 0; padding-left: 1.4em; display: grid; gap: 4px; }
+.bk-steps li[data-state="done"] { color: var(--ink2); }
+.bk-steps li[data-state="done"]::marker { content: "✓  "; color: var(--ok); }
+.bk-steps li[data-state="now"] { font-weight: 600; }
+.bk-steps li[data-state="todo"] { color: var(--ink2); opacity: .75; }
+.bk-steps li[data-state="failed"] { color: var(--danger); font-weight: 600; }
+.bk-steps li[data-state="failed"]::marker { content: "✗  "; }
+#bk-done:disabled { opacity: .7; }
+#backups .hint, #backups small { color: var(--ink2); }
+/* Round two (19-12): the folded chapter in its state's colour, its dot red for a fault. */
+details.chapter[data-chapter="s-backup"] > summary .chapter-about[data-tone="bad"] { color: var(--danger); }
+details.chapter[data-chapter="s-backup"] > summary .chapter-about[data-tone="warn"] { color: var(--warn); }
+details.chapter[data-attention="bad"] > summary .chapter-title::after { background: var(--state-problem, var(--danger)); }
+/* The key cut between its groups only. */
+.bk-key-g { display: inline-block; white-space: nowrap; }
+/* A backup: its moment and size on one line, the size never split. */
+.bk-snap-when { font-weight: 600; }
+.bk-nowrap { white-space: nowrap; }
+/* Test's answer: one line under the buttons, the buttons never moved by it. */
+#bk-test-said { margin: 0; font-size: .8125rem; }
+#bk-test-said[data-tone="bad"] { color: var(--danger); }
+.bk-change-said { margin: 0; font-weight: 600; }
+/* Examples in the fields read as examples, not as values already there. */
+#backups-setup input::placeholder { color: var(--ink2); opacity: .7; font-style: italic; }
+#backups-banner:not(.bad) { color: var(--ink); }
+.bk-scan { display: grid; gap: 6px; justify-items: start; }
+.bk-scan video { width: min(100%, 320px); aspect-ratio: 1; object-fit: cover; border-radius: 8px; background: #000; }
+#bk-recovery-row .set-control { display: flex; gap: 6px; flex-wrap: wrap; }
+.bk-why summary { cursor: pointer; color: var(--ink2); font-size: .8125rem; }
+.bk-why small { display: block; margin-top: 4px; }
+/* Round three (19-12): Back up now's own line; the sheet's steps and its line to fill by hand. */
+.bk-now-said { align-self: center; margin-right: 8px; }
+.bk-sheet-steps { margin: 8px 0 0; padding-left: 1.4em; display: grid; gap: 2px; }
+.bk-fill { margin: 10px 0 0; display: flex; gap: 6px; align-items: flex-end; }
+.bk-fill-line { flex: 1 1 auto; min-width: 8em; border-bottom: 1px solid currentColor; height: 1.2em; }
+/* A phone: the four kinds side by side, the whole width, their words under them. */
+@media (max-width: 600px) {
+  .bk-setup #bk-kind { display: flex; justify-self: stretch; }
+  .bk-setup #bk-kind > button { flex: 1 1 0; }
+  .bk-acts { flex-wrap: wrap; }
+  .bk-acts > button { flex: 1 1 auto; }
+}
+/* A finger: targets of 44 px. */
+@media (pointer: coarse) {
+  #backups button, #backups input, #backups select { min-height: 44px; }
+}

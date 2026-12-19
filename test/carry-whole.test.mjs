@@ -11,7 +11,7 @@ import { Conversations } from '../server/conversations.mjs';
 import { Store } from '../server/store.mjs';
 import { Vms } from '../server/vm.mjs';
 import { readTools } from '../server/tools.mjs';
-import { accessesOf, relinkAccesses } from '../server/carry.mjs';
+import { accessesOf, relinkAccesses, mirrorExcludes } from '../server/carry.mjs';
 
 const TOOLS = readTools(JSON.stringify([
     { id: 'kept', label: 'Kept', command: ['kept'], memoryMb: 1024, install: [], state: { keep: ['.kept'], skip: ['.kept/cache'] } },
@@ -36,7 +36,7 @@ exit 0
         if (verb === 'launch' || verb === 'start') { vms.set(vm, 'Running'); return { code: 0, stdout: '', stderr: '' }; }
         if (verb === 'states') return { code: 0, stdout: JSON.stringify({ list: [...vms].map(([name, state]) => ({ name, state })) }), stderr: '' };
         if (verb === 'info') return vms.has(vm) ? { code: 0, stdout: JSON.stringify({ info: { [vm]: { state: vms.get(vm) } } }), stderr: '' } : { code: 2, stdout: '', stderr: 'does not exist' };
-        if (verb === 'exec' && argv.includes('sh') && argv.includes('import')) {
+        if (verb === 'exec' && argv.includes('sh') && (argv.includes('import') || argv.includes('mirror') || argv.includes('restore-home'))) {
             const r = spawnSync(fake, argv, { encoding: 'utf8' });
             return { code: r.status, stdout: r.stdout, stderr: r.stderr };
         }
@@ -46,7 +46,7 @@ exit 0
     const machines = new Vms(run, [fake], { freshMs: 0 });
     const all = new Conversations({ store, vms: machines, tools: TOOLS, uid: 1000, gid: 1000 });
     all.workFolder = () => work;
-    return { dir, home, work, store, all };
+    return { dir, home, work, store, all, vms };
 }
 
 const put = (path, text) => { mkdirSync(join(path, '..'), { recursive: true }); writeFileSync(path, text); };
@@ -184,4 +184,56 @@ test('a whole export carries its reminders and wake-ups; its import takes them o
     await b.all.importState('mail', file, { replaceWork: true, reminders: true });
     assert.equal(asked.length, 1);
     assert.equal(asked[0].name, 'mail'); assert.match(asked[0].plans, /standup/); assert.equal(asked[0].wakeups.perHour, 3);
+});
+
+test('its home mirrored for the backups (#609): the whole home into its kept work folder, caches and its tool\'s skip left out, links kept as links, what went is gone from the mirror', async (t) => {
+    const b = bench(t);
+    b.all.create({ name: 'mail', title: 'Mail', tool: 'kept' }); await b.all.built;
+    b.store.patch('mail', { work: 'kept' });
+    put(join(b.home, '.kept/session'), 'memory'); put(join(b.home, '.kept/cache/big'), 'x');
+    put(join(b.home, '.ssh/id_ed25519'), 'key'); put(join(b.home, '.gitconfig'), '[user]');
+    put(join(b.home, '.cache/pip/x'), 'x'); put(join(b.home, 'p/node_modules/d/i.js'), 'x'); put(join(b.home, '.rustup/x'), 'x'); put(join(b.home, 'p/.venv/bin/python'), 'x');
+    spawnSync('ln', ['-s', '/etc/passwd', join(b.home, 'outside')]);
+    put(join(b.home, 'old.txt'), 'old');
+    assert.deepEqual(await b.all.mirrorHome('mail'), { mirrored: true });
+    const m = join(b.work, '.clavarium-carry', 'home');
+    for (const kept of ['.kept/session', '.ssh/id_ed25519', '.gitconfig', 'old.txt']) assert.ok(existsSync(join(m, kept)), `${kept} mirrored`);
+    for (const left of ['.kept/cache', '.cache', 'p/node_modules', '.rustup', 'p/.venv']) assert.ok(!existsSync(join(m, left)), `${left} left out`);
+    assert.equal(spawnSync('readlink', [join(m, 'outside')], { encoding: 'utf8' }).stdout.trim(), '/etc/passwd', 'a link stays a link');
+    rmSync(join(b.home, 'old.txt'));
+    await b.all.mirrorHome('mail');
+    assert.ok(!existsSync(join(m, 'old.txt')), 'a mirror, not a pile');
+    await b.all.mirrorHome('mail', { whole: true });
+    assert.ok(existsSync(join(m, '.cache/pip/x')), 'everything, caches too, when asked');
+    b.store.patch('mail', { work: 'disk' });
+    assert.deepEqual(await b.all.mirrorHome('mail'), { skipped: 'disk' });
+});
+
+test('the mirror\'s list: tar\'s words as rsync takes them, generic caches only, a tool\'s own from its entry', () => {
+    const words = mirrorExcludes(['.kept/cache']);
+    for (const w of ['/.cache', '/.npm', 'node_modules', '/.local/share/Trash', '/.cargo/registry', '.venv', '/.vscode-server', '/.kept/cache', '/.clavarium-import.*']) assert.ok(words.includes(w), w);
+    assert.ok(!words.some((w) => w.startsWith('./')));
+    assert.deepEqual(mirrorExcludes(['.kept/cache'], { whole: true }), ['/.clavarium-import.*']);
+});
+
+test('a machine built again after a restore (#609, 3.16): its home put back from its mirror, nothing of the new home removed; a machine gone is seen', async (t) => {
+    const b = bench(t);
+    b.all.create({ name: 'mail', title: 'Mail', tool: 'kept' }); await b.all.built;
+    b.store.patch('mail', { work: 'kept' });
+    put(join(b.home, '.kept/session'), 'memory'); put(join(b.home, '.gitconfig'), '[user]');
+    spawnSync('ln', ['-s', '.kept/session', join(b.home, 'last')]);
+    await b.all.mirrorHome('mail');
+    /* The new machine: a fresh home. */
+    rmSync(b.home, { recursive: true, force: true }); mkdirSync(b.home);
+    put(join(b.home, '.profile'), 'new');
+    assert.deepEqual(await b.all.restoreHome('mail'), { restored: true });
+    assert.equal(readFileSync(join(b.home, '.kept/session'), 'utf8'), 'memory');
+    assert.equal(readFileSync(join(b.home, '.profile'), 'utf8'), 'new', 'the new home kept');
+    assert.equal(spawnSync('readlink', [join(b.home, 'last')], { encoding: 'utf8' }).stdout.trim(), '.kept/session');
+    b.store.patch('mail', { work: 'disk' });
+    assert.deepEqual(await b.all.restoreHome('mail'), { skipped: 'disk' });
+    b.store.patch('mail', { work: 'kept' });
+    assert.equal(await b.all.machineMissing('mail'), false);
+    b.vms.clear();
+    assert.equal(await b.all.machineMissing('mail'), true);
 });

@@ -1518,6 +1518,90 @@
         <details class="chapter" id="settings-ch-backup" data-chapter="s-backup">
           <summary><span class="chapter-title" data-said="set-ch-s-backup">Backup</span><span class="chapter-about">Export, import, full backup.</span></summary>
           <div class="chapter-body">
+        <!-- ENCRYPTED BACKUPS (#609, server/backups.mjs): here every hour, elsewhere every day; set up in three steps. -->
+        <div id="backups" tabindex="-1" hidden>
+          <div class="set-row"><div class="status-line" id="backups-line"><b data-said="set-bk-title">Backups</b><span id="backups-state" class="hint" role="status"></span></div><div class="set-control"><small id="backups-now-said" class="bk-now-said" role="status" hidden></small><button type="button" id="backups-now" hidden data-said="set-bk-now">Back up now</button><button type="button" id="backups-restore-start" hidden data-said="set-bk-restore-start">Restore from a backup...</button><button type="button" id="backups-start" class="primary" hidden data-said="set-bk-start">Set up...</button></div></div>
+          <div id="backups-banner" class="callout bad bk-banner" role="alert" hidden><b id="backups-banner-title"></b><span id="backups-banner-body"></span><span id="backups-banner-do" class="bk-do"></span><details id="backups-banner-why" class="bk-why" hidden><summary data-said="set-bk-details">Details</summary><small id="backups-banner-why-text"></small></details><button type="button" id="backups-banner-retry" class="bk-retry" hidden data-said="set-bk-retry">Try again</button></div>
+          <div id="backups-rows" class="set-rows" hidden></div>
+          <div id="backups-setup" class="bk-setup" hidden>
+            <div id="bk-step-where">
+              <p class="bk-change-said" id="bk-change-said" hidden></p>
+              <div class="parley-seg kit-seg" id="bk-kind" role="radiogroup" aria-label="Kind"><button type="button" role="radio" aria-checked="true" data-k="s3">S3</button><button type="button" role="radio" aria-checked="false" data-k="sftp">SFTP</button><button type="button" role="radio" aria-checked="false" data-k="webdav">WebDAV</button><button type="button" role="radio" aria-checked="false" data-k="ftp">FTP</button></div>
+              <small class="hint" id="bk-kind-hint" data-said="set-bk-s3-hint">A bucket at a provider. Recommended.</small>
+              <div id="bk-s3" class="set-rows">
+                <div class="set-row"><div class="set-what"><label for="bk-endpoint" data-said="set-bk-endpoint">Address</label></div><div class="set-control"><input id="bk-endpoint" placeholder="s3.fr-par.scw.cloud" spellcheck="false" autocomplete="off"></div></div>
+                <div class="set-row"><div class="set-what"><label for="bk-bucket" data-said="set-bk-bucket">Bucket</label></div><div class="set-control"><input id="bk-bucket" placeholder="my-backups" spellcheck="false" autocomplete="off"></div></div>
+                <div class="set-row"><div class="set-what"><label for="bk-s3-path" data-said="set-bk-folder">Folder</label><small data-said="set-bk-optional">Optional</small></div><div class="set-control"><input id="bk-s3-path" placeholder="clavarium" spellcheck="false" autocomplete="off"></div></div>
+                <div class="set-row"><div class="set-what"><label for="bk-access" data-said="set-bk-access">Access key</label></div><div class="set-control"><input id="bk-access" spellcheck="false" autocomplete="off"></div></div>
+                <div class="set-row"><div class="set-what"><label for="bk-secret" data-said="set-bk-secret">Secret key</label></div><div class="set-control"><input id="bk-secret" type="password" autocomplete="off"></div></div>
+              </div>
+              <div id="bk-sftp" class="set-rows" hidden>
+                <div class="set-row"><div class="set-what"><label for="bk-host" data-said="set-bk-host">Server</label></div><div class="set-control"><input id="bk-host" placeholder="nas.example.org" spellcheck="false" autocomplete="off"></div></div>
+                <div class="set-row"><div class="set-what"><label for="bk-port" data-said="set-bk-port">Port</label></div><div class="set-control"><input id="bk-port" inputmode="numeric" placeholder="22" autocomplete="off"></div></div>
+                <div class="set-row"><div class="set-what"><label for="bk-user" data-said="set-bk-user">User</label></div><div class="set-control"><input id="bk-user" spellcheck="false" autocomplete="off"></div></div>
+                <div class="set-row"><div class="set-what"><label for="bk-sftp-path" data-said="set-bk-folder">Folder</label></div><div class="set-control"><input id="bk-sftp-path" placeholder="clavarium" spellcheck="false" autocomplete="off"></div></div>
+                <div class="set-row"><div class="set-what"><span data-said="set-bk-pubkey">This server's key</span><small data-said="set-bk-pubkey-hint">Add it to the user's authorized_keys there</small></div><div class="set-control"><button type="button" id="bk-pubkey-show" aria-expanded="false" data-said="set-bk-show">Show</button><button type="button" id="bk-pubkey-copy" data-said="set-bk-copy">Copy</button></div></div>
+                <pre id="bk-pubkey" class="bk-pubkey" hidden></pre>
+              </div>
+              <div id="bk-webdav" class="set-rows" hidden>
+                <div class="set-row"><div class="set-what"><label for="bk-dav-url" data-said="set-bk-dav-url">Address</label></div><div class="set-control"><input id="bk-dav-url" placeholder="https://cloud.example.org/remote.php/dav/files/me" spellcheck="false" autocomplete="off"></div></div>
+              </div>
+              <div id="bk-ftp" class="set-rows" hidden>
+                <div class="set-row"><div class="set-what"><label for="bk-ftp-host" data-said="set-bk-host">Server</label></div><div class="set-control"><input id="bk-ftp-host" placeholder="files.example.org" spellcheck="false" autocomplete="off"></div></div>
+                <div class="set-row"><div class="set-what"><label for="bk-ftp-port" data-said="set-bk-port">Port</label></div><div class="set-control"><input id="bk-ftp-port" inputmode="numeric" placeholder="21" autocomplete="off"></div></div>
+                <div class="set-row"><div class="set-what"><label for="bk-ftp-tls" data-said="set-bk-ftp-tls">Encrypted (TLS)</label><small id="bk-ftp-plain" data-tone="warn" data-said="set-bk-ftp-plain" hidden>Less safe: password readable, folder erasable</small></div><div class="set-control"><button type="button" id="bk-ftp-tls" data-switch aria-checked="true" aria-label="Encrypted (TLS)"></button></div></div>
+              </div>
+              <div id="bk-login" class="set-rows" hidden>
+                <div class="set-row"><div class="set-what"><label for="bk-login-user" data-said="set-bk-user">User</label></div><div class="set-control"><input id="bk-login-user" spellcheck="false" autocomplete="off"></div></div>
+                <div class="set-row"><div class="set-what"><label for="bk-login-pass" data-said="set-bk-password">Password</label></div><div class="set-control"><input id="bk-login-pass" type="password" autocomplete="off"></div></div>
+                <div class="set-row"><div class="set-what"><label for="bk-login-path" data-said="set-bk-folder">Folder</label></div><div class="set-control"><input id="bk-login-path" placeholder="clavarium" spellcheck="false" autocomplete="off"></div></div>
+              </div>
+              <div class="set-row" id="bk-every-row"><div class="set-what"><label for="bk-every" data-said="set-bk-every">Off-site</label><small data-said="set-bk-here-hourly">On this server: every hour</small></div><div class="set-control"><select id="bk-every"><option value="day" data-said="set-bk-daily">Every day</option><option value="6h" data-said="set-bk-6h">Every 6 hours</option></select></div></div>
+              <div class="set-row" id="bk-secrets-row"><div class="set-what"><label for="bk-secrets" data-said="set-bk-secrets">Include secrets</label><small data-said="set-bk-secrets-hint">Nothing to reconnect after a restore</small></div><div class="set-control"><button type="button" id="bk-secrets" data-switch aria-checked="true" aria-label="Include secrets"></button></div></div>
+              <div class="set-row" id="bk-recovery-row" hidden><div class="set-what"><label for="bk-recovery" data-said="set-bk-recovery">Recovery key</label><small data-said="set-bk-recovery-hint">From the recovery sheet</small></div><div class="set-control"><input id="bk-recovery" autocomplete="off" spellcheck="false" placeholder="XXXX-XXXX-..."><button type="button" id="bk-scan" hidden data-said="set-bk-scan">Scan QR</button></div></div>
+              <div id="bk-scan-view" class="bk-scan" hidden><video id="bk-scan-video" playsinline muted></video><small class="hint" data-said="set-bk-scan-hint">Hold the sheet's QR code in front of the camera.</small><button type="button" id="bk-scan-stop" data-said="set-bk-scan-stop">Stop the camera</button></div>
+              <div class="action-row bk-acts"><button type="button" id="bk-cancel" data-said="set-bk-cancel">Cancel</button><button type="button" id="bk-test" data-said="set-bk-test">Test</button><button type="button" id="bk-next" class="primary" data-said="set-bk-next">Next</button></div>
+              <p class="bk-said" id="bk-test-said" role="status" hidden></p>
+            </div>
+            <div id="bk-step-pick" hidden>
+              <b class="bk-step-title" data-said="set-bk-pick">Which backup?</b>
+              <div id="bk-snaps" class="bk-snaps" role="radiogroup" aria-label="Backups"></div>
+              <div class="action-row bk-acts"><button type="button" id="bk-pick-cancel" data-said="set-bk-cancel">Cancel</button><button type="button" id="bk-restore" class="primary" disabled data-said="set-bk-pick-next">Next</button></div>
+            </div>
+            <div id="bk-step-confirm" hidden>
+              <b class="bk-step-title" data-said="set-bk-confirm-title">Restore all of this server?</b>
+              <p id="bk-confirm-what"></p>
+              <p data-said="set-bk-confirm-aside">What is here now is set aside: nothing is lost.</p>
+              <p data-said="set-bk-confirm-offline">Clavarium goes offline for a few minutes: everyone is disconnected.</p>
+              <p id="bk-confirm-old" data-said="set-bk-pick-warn" hidden>Turn the old server off first, if it still runs.</p>
+              <div class="action-row bk-acts"><button type="button" id="bk-confirm-cancel" data-said="set-bk-cancel">Cancel</button><button type="button" id="bk-confirm-yes" class="danger" data-said="set-bk-restore-all">Restore all</button></div>
+            </div>
+            <div id="bk-step-run" hidden>
+              <b class="bk-step-title" id="bk-run-title" data-said="set-bk-restoring">Restoring</b>
+              <ol id="bk-run-steps" class="bk-steps"></ol>
+              <p id="bk-run-said" role="status"></p>
+              <details id="bk-run-why" class="bk-why" hidden><summary data-said="set-bk-details">Details</summary><small id="bk-run-why-text"></small></details>
+              <p class="hint" id="bk-run-close" data-said="set-bk-run-close">You can close this page: the restore goes on.</p>
+              <div class="action-row bk-acts" id="bk-run-end" hidden><button type="button" id="bk-run-older" hidden data-said="set-bk-run-older">Choose an older backup...</button><button type="button" id="bk-run-ok" class="primary" data-said="set-bk-close">Close</button></div>
+            </div>
+            <div id="bk-step-key" hidden>
+              <div class="bk-sheet" id="bk-sheet">
+                <b data-said="set-bk-sheet-title">Recovery sheet</b>
+                <p class="bk-lost"><b data-said="set-bk-sheet-warn">Lost key = backups lost forever.</b> <span data-said="set-bk-sheet-keep">Keep this sheet somewhere safe, away from the server.</span></p>
+                <div class="bk-key" id="bk-key"></div>
+                <div class="bk-qr" id="bk-qr"></div>
+                <small id="bk-sheet-where"></small>
+                <!-- The sheet alone is enough to restore: the three steps, and the storage's access written by hand. -->
+                <ol class="bk-sheet-steps"><li data-said="set-bk-sheet-step1">Install Clavarium on a server.</li><li data-said="set-bk-sheet-step2">On its first screen, choose « Restore from a backup ».</li><li data-said="set-bk-sheet-step3">Give the storage's access and this key.</li></ol>
+                <p class="bk-fill"><span data-said="set-bk-sheet-access">Storage access:</span> <span class="bk-fill-line"></span></p>
+                <div class="action-row bk-sheet-acts"><button type="button" id="bk-print" data-said="set-bk-print">Print</button><button type="button" id="bk-save" data-said="set-bk-save">Save as PDF</button></div>
+              </div>
+              <div class="set-row"><div class="set-what"><label for="bk-retype" data-said="set-bk-retype">Type the last 4 characters</label><small id="bk-retype-said" data-tone="bad" hidden></small></div><div class="set-control"><input id="bk-retype" maxlength="4" autocomplete="off" spellcheck="false"></div></div>
+              <div class="action-row bk-acts"><button type="button" id="bk-done" class="primary" disabled data-said="set-bk-continue">Continue</button></div>
+            </div>
+          </div>
+          <p id="backups-error" class="error" role="alert" hidden></p>
+        </div>
         <div class="set-row"><div class="set-what"><span data-said="set-x-export-import">Export or import a setup</span><small id="export-note" data-said="set-x-export-what">Conversations, assets, links. Secrets: names only</small></div><div class="set-control"><button type="button" id="flows-with-files" data-switch data-inline title="The files of the folders too, in a .tar.gz: to move a flow to another Clavarium with what it holds" data-said="set-x-with-files">With the folders' files</button></div></div>
         <div class="action-row"><span id="flows-said" class="hint" role="status"></span><span class="row access-files"><button type="button" id="flows-import" title="A setup from a file: shown whole before anything is made" data-said="set-x-import-go">Import...</button><button type="button" id="flows-export" title="Everything here, to a file: conversations, assets, devices, links; never a secret's value" data-said="set-x-export">Export</button><input type="file" id="flows-file" accept=".json,application/json,.gz,.tgz,application/gzip" hidden></span></div>
         <div class="set-row"><div class="set-what"><span data-said="set-x-full-backup">Full backup</span><small data-said="set-x-by-command">By a command, on the server</small><small class="tip" hidden><code>sudo deploy/backup.sh --to /a/folder</code> (the archive, and the vault's key apart)</small></div></div>

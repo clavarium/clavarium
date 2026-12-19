@@ -18,6 +18,9 @@
       "skip": [
         ".claude/shell-snapshots",
         ".claude/statsig"
+      ],
+      "secrets": [
+        ".claude/.credentials.json"
       ]
     },
     "rights": {
@@ -101,6 +104,9 @@
       ],
       "skip": [
         ".local/share/opencode/log"
+      ],
+      "secrets": [
+        ".local/share/opencode/auth.json"
       ]
     },
     "rights": {
@@ -206,6 +212,9 @@
       ],
       "skip": [
         ".codex/log"
+      ],
+      "secrets": [
+        ".codex/auth.json"
       ]
     },
     "rights": {
@@ -258,6 +267,9 @@
     "state": {
       "keep": [
         ".vibe"
+      ],
+      "secrets": [
+        ".vibe/.env"
       ]
     },
     "rights": {
@@ -330,6 +342,9 @@
     "state": {
       "keep": [
         ".gemini"
+      ],
+      "secrets": [
+        ".gemini/oauth_creds.json"
       ]
     },
     "rights": {

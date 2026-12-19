@@ -217,6 +217,69 @@ if (area === 'meshcentral') {
     }
     console.error(`REFUSED: unknown verb: meshcentral ${verb}`); process.exit(78);
 }
+/* BACKUPS (#609): deploy/backups.mjs played on the file the server reads, FAKE_VM_DIR/backup/status.json: set up, a
+   pass asked (done at once), a new key. What was given on standard input is kept in backup/given.json for the test
+   to look at; the recovery key, as the real one, is not. */
+if (area === 'backup') {
+    const at = join(DIR, 'backup');
+    mkdirSync(at, { recursive: true });
+    const read = () => { try { return JSON.parse(readFileSync(join(at, 'status.json'), 'utf8')); } catch { return {}; } };
+    const save = (s) => writeFileSync(join(at, 'status.json'), JSON.stringify(s));
+    const input = ['set', 'test', 'change', 'connect'].includes(verb) ? JSON.parse(readFileSync(0, 'utf8') || '{}') : {};
+    const key = () => Array.from({ length: 26 }, () => '0123456789ABCDEFGHJKMNPQRSTVWXYZ'[Math.floor(Math.random() * 32)]).join('').match(/.{1,4}/g).join('-');
+    const now = new Date().toISOString();
+    /* Where, in words, as deploy/backups.mjs's placeLabel says it (no secret). */
+    const whereOf = (x = {}) => (x.kind === 's3' || !x.kind ? `${String(x.endpoint ?? '').replace(/^https?:\/\//, '')}/${x.bucket}` : x.kind === 'webdav' ? `${String(x.url ?? '').replace(/^https?:\/\//, '')}/${x.path}` : `${x.kind}://${x.user}@${x.host}/${x.path}`);
+    if (verb === 'status') { console.log(JSON.stringify(read())); process.exit(0); }
+    /* restic and rclone fetched: the marker "programs-fail" makes the download fail once more, as with no network. */
+    if (verb === 'programs') {
+        const failing = existsSync(join(DIR, 'programs-fail'));
+        const programs = failing ? { ok: false, at: now, restic: 'failed', rclone: 'present', why: 'restic could not be downloaded (ENOTFOUND)' } : { ok: true, at: now, restic: 'installed', rclone: 'present', why: null };
+        save({ ...read(), programs });
+        console.log(JSON.stringify(programs)); process.exit(failing ? 1 : 0);
+    }
+    if (verb === 'ssh-key') { console.log(JSON.stringify({ publicKey: 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExampleKeyForTheTestsOnly clavarium-backup' })); process.exit(0); }
+    if (verb === 'test') {
+        const p = input.place ?? input;
+        /* An access key "wrong": refused by the place, as a real one says it. */
+        if (p.accessKey === 'wrong') { console.log(JSON.stringify({ state: 'unreachable', why: 'the access key was refused' })); process.exit(0); }
+        console.log(JSON.stringify({ state: p.bucket === 'taken' ? 'backup' : 'empty', where: whereOf(p) })); process.exit(0);
+    }
+    if (verb === 'set') {
+        if (input.place?.bucket === 'taken') { console.error('backups: REFUSED: this place already holds a backup'); process.exit(78); }
+        writeFileSync(join(at, 'given.json'), JSON.stringify(input));
+        const where = whereOf(input.place);
+        save({ ...read(), configured: true, where, kind: input.place?.kind, every: input.every, secrets: input.secrets, host: 'clv-0123456789ab', recoveryAt: now, setAt: now, protection: { state: input.place?.kind === 's3' ? 'unknown' : 'off' } });
+        console.log(JSON.stringify({ recovery: key(), where, host: 'clv-0123456789ab' })); process.exit(0);
+    }
+    if (verb === 'change') { save({ ...read(), ...input }); console.log(JSON.stringify(input)); process.exit(0); }
+    if (verb === 'rekey') { save({ ...read(), recoveryAt: now }); console.log(JSON.stringify({ recovery: key() })); process.exit(0); }
+    if (verb === 'now' && (argv[0] === 'check' || argv[0] === 'trial')) {
+        const s = read();
+        /* A check that fails (its test says so with this file): the backups do not read back. */
+        const broken = existsSync(join(DIR, 'check-fails'));
+        save({ ...s, verify: { ...(s.verify ?? {}), ...(argv[0] === 'check' ? { checkedAt: now, checkOk: !broken, checkWhy: broken ? 'a part of the backups could not be read back' : null, part: 1 } : { triedAt: now, trialOk: true, files: 6 }) } });
+        process.exit(0);
+    }
+    if (verb === 'now') {
+        const s = read();
+        save({ ...s, [argv[0]]: { ...(s[argv[0]] ?? {}), lastAt: now, lastOkAt: now, ok: true, bytes: 4_200_000_000, running: null } });
+        process.exit(0);
+    }
+    /* Two backups at the place; the one asked back is noted (the restore itself is a VM test). */
+    const night = (daysAgo) => { const d = new Date(); d.setDate(d.getDate() - daysAgo); d.setHours(1, 30, 0, 0); return d.toISOString(); };
+    const listed = [{ id: 'a1b2c3d4e5f6a7b8', short: 'a1b2c3d4', time: night(1), host: 'clv-0123456789ab', version: '0.3.2', secrets: true, bytes: 4200000000 }, { id: '0f1e2d3c4b5a6978', short: '0f1e2d3c', time: night(2), host: 'clv-0123456789ab', version: '0.3.2', secrets: true, bytes: 4100000000 }];
+    if (verb === 'snapshots') { console.log(JSON.stringify(read().configured ? listed : [])); process.exit(0); }
+    if (verb === 'connect') {
+        if (String(input.recovery ?? '').replace(/[^0-9A-Za-z]/g, '').length !== 26) { console.error('backups: REFUSED: the recovery key does not open this place'); process.exit(78); }
+        writeFileSync(join(at, 'given.json'), JSON.stringify(input));
+        const where = whereOf(input.place);
+        save({ ...read(), configured: true, where, kind: input.place?.kind, every: 'day', secrets: true, host: 'clv-fedcba987654' });
+        console.log(JSON.stringify({ where, host: 'clv-fedcba987654', snapshots: listed })); process.exit(0);
+    }
+    if (verb === 'restore') { writeFileSync(join(at, 'restored.json'), JSON.stringify(argv)); save({ ...read(), restore: { state: 'running', step: 'Reading the backup', tier: argv[0], snapshot: argv[1].slice(0, 8) } }); process.exit(0); }
+    console.error(`REFUSED: unknown verb: backup ${verb}`); process.exit(78);
+}
 /* UPDATES: the updater played on two files (the ones the server reads, as the
    real updater writes them): FAKE_VM_DIR/update/state.json and update.conf.
    What the registry has out: update/registry; a version that will not come up: update/broken. */
@@ -323,6 +386,8 @@ if (area === 'vm') {
     if (verb === 'launch') {
         const vm = argv[0];
         if (stateOf(vm)) fail(`launch failed: instance "${vm}" already exists`);
+        /* A host that cannot build one now (its test says so with this file): refused after the moment it takes. */
+        if (existsSync(join(DIR, 'launch-fails'))) { spawnSync('sleep', [process.env.FAKE_VM_LAUNCH_SECONDS ?? '1']); fail('launch failed: the disk is full'); }
         mkdirSync(join(root(vm), 'resources'), { recursive: true });
         setState(vm, 'Running');
         setSize(vm, { memory: Number(argv[1]), disk: 8 });
@@ -475,7 +540,9 @@ if (area === 'vm') {
             process.exit(0);
         }
         /* A conversation carried elsewhere (#351): the server's own script, run in the machine's home here. */
-        if (program === 'sh' && rest[0] === '-c' && (rest[2] === 'export' || rest[2] === 'import')) {
+        /* Its home mirrored for the backups (#609) too: run in the stand-in's home into its own work folder -- else
+           this computer's home would be copied into this computer's /work. */
+        if (program === 'sh' && rest[0] === '-c' && ['export', 'import', 'mirror'].includes(rest[2])) {
             const homeDir = inVm(vm, '/home/ubuntu'); mkdirSync(homeDir, { recursive: true });
             /* Its archive through its work folder (a copy, 14-11): the machine's /work is its work folder as the server
                sees it -- never this computer's /work. */

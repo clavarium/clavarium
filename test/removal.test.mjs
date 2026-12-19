@@ -175,8 +175,8 @@ test('the page: no Share sheet, no QR code to pair a device, no Devices rows; Ac
     }
     assert.doesNotMatch(html, /data-add="device"|data-col="devices"|data-tab="devices"/);
     assert.doesNotMatch(app, /\/api\/shares|\/api\/devices|\/c\/api\/pair|\/m\/api|sharing-qr|QRCode|qrcode/);
-    /* The one QR code left is a voice box's (its own pairing, by its code). */
-    assert.deepEqual([...html.matchAll(/id="([^"]*qr[^"]*)"/gi)].map((m) => m[1]), [...html.matchAll(/id="(box-qr[^"]*)"/g)].map((m) => m[1]));
+    /* The QR codes left: a voice box's (its own pairing, by its code) and the backups' recovery sheet (its key, on paper). */
+    assert.deepEqual([...html.matchAll(/id="([^"]*qr[^"]*)"/gi)].map((m) => m[1]), [...html.matchAll(/id="((?:box|bk)-qr[^"]*)"/g)].map((m) => m[1]));
     /* Access › Voice boxes: its pane, its list, its way in from the map. */
     assert.match(html, /id="voice-boxes"[^>]*>[^]*?id="boxes-page"[^]*?id="boxes"/);
     assert.match(html, /id="map-boxes"/);
@@ -191,6 +191,9 @@ const KEPT = {
     'set-na-step-pair': 'a voice box is paired (« L\'appairer »), by its own code',
     'set-tab-device': '« Cet appareil »: the browser in hand (its own settings), not a paired device',
     'set-cx-device': 'a Tether USB device (a kind of access), not a paired device',
+    'set-bk-scan': 'the recovery sheet\'s QR read by the camera (backups, #609), not a device paired',
+    'set-bk-scan-hint': 'the same: the recovery sheet\'s QR',
+    'set-bk-scan-other': 'the same: a QR shown that is not the sheet\'s',
 };
 const KEPT_RX = /^set-(lang|wake)-/;  // the language and wake-word hints speak of « this device » (the browser)
 

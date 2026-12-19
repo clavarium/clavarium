@@ -416,6 +416,10 @@
                 const acts = el('div', 'ft-acts');
                 acts.append(btn(esc(w('features-continue', 'Continue')), 'ft-go', () => { S.step = 2; render(); }), btn(esc(w('features-skip', 'Skip')), 'as-link', () => { void welcomeDone(); }));
                 pk.append(acts); const imp = el('div', 'ft-acts'); imp.append(importChoice()); pk.append(imp);
+                /* A server lost, this one installed again: its backup put back from here (shown where backups are made). */
+                const back = btn(`<span class="ft-ib">${ic('refresh')}</span><span><b>${esc(w('features-restore-t', 'Restore from a backup'))}</b><span class="ft-h">${esc(w('features-restore-h', 'This server as it was, from its recovery key'))}</span></span>`, 'ft-import', () => { void env.open('restore'); });
+                back.id = 'ft-restore'; back.hidden = true; imp.append(back);
+                void env.restorable?.().then((ok) => { back.hidden = !ok; }).catch(() => {});
                 shareLine(pk);
                 hs.append(legend()); const holder = el('div'); hs.append(holder); houseIn(holder, { enter, want: true, preview: true, key: 'w1' });
             } else {

@@ -1139,6 +1139,13 @@ async function main(argv) {
             try { const [{ installWatch }, { realSys }] = await Promise.all([import('./doctor.mjs'), import('./online.mjs')]); if (await installWatch(realSys())) console.error('updater: the certificate timer set up'); } catch (error) { console.error(`updater: the certificate timer could not be set up: ${error.message}`); }
             try { if (await u.ensureDropIn()) console.error('updater: the drop-in of the server\'s unit written'); } catch (error) { console.error(`updater: the drop-in could not be written: ${error.message}`); }
             try { if (await ensureFfmpeg()) console.error('updater: ffmpeg installed, for the sounds the voice boxes play'); } catch (error) { console.error(`updater: ffmpeg could not be installed: ${error.message}`); }
+            /* The backups' programs (restic, rclone): install.sh puts them on a fresh install only -- a server that came
+               to backups through an update gets them here. Its outcome kept for Settings, Backups (why, and "Try again"). */
+            try {
+                const { ensureBackupPrograms, recordPrograms } = await import('./backup-programs.mjs');
+                const got = await ensureBackupPrograms({ log: (line) => console.error(`updater: backups' programs: ${line}`) });
+                recordPrograms(got);
+            } catch (error) { console.error(`updater: the backups' programs could not be looked at: ${error.message}`); }
             /* What became of it is kept beside the state, for Settings (server/updates.mjs: sudoQuiet). */
             {
                 let outcome = { on: false, why: 'not looked at' };

@@ -313,6 +313,7 @@ export const FEATURE_WORDS_FR = {
     'features-want-q': 'Que veux-tu faire ?', 'features-want-hint': 'Un ou plusieurs. Modifiable plus tard.',
     'features-continue': 'Continuer', 'features-skip': 'Passer', 'features-back': 'Retour',
     'features-import-t': 'Déjà une configuration ? Importer un fichier', 'features-import-h': 'Reprendre les réglages d\'une autre installation',
+    'features-restore-t': 'Restaurer une sauvegarde', 'features-restore-h': 'Ce serveur tel qu\'il était, par sa clé de secours',
     'features-share-t': 'Aider à améliorer Clavarium en partageant des informations d\'usage anonymes',
     'features-annotepage-t': 'Envoyer les statistiques anonymes d\'Annotepage (des totaux, une fois par jour)',
     'features-share-see': 'Voir ce qui part', 'features-share-note': 'Des compteurs seulement, jamais de nom. Rien n\'est envoyé pour l\'instant : seul ton choix est gardé.',

@@ -212,9 +212,9 @@ test('screen-watch: a long link broken over full lines is put back in one; type 
 
 test('where a tool keeps its state (#351): paths in its home, without "..", its cache inside them; every assistant says it', () => {
     const one = (state) => readTools(JSON.stringify([{ id: 'x', label: 'X', command: ['x'], memoryMb: 768, install: [], state }]));
-    assert.deepEqual(one({ keep: ['.x', '.x.json'], skip: ['.x/cache'] })[0].state, { keep: ['.x', '.x.json'], skip: ['.x/cache'] });
-    assert.deepEqual(one({ keep: ['.x'] })[0].state, { keep: ['.x'], skip: [] });
-    for (const bad of [{}, { keep: [] }, { keep: ['/etc'] }, { keep: ['../x'] }, { keep: ['.'] }, { keep: ['.x'], skip: ['.y/cache'] }, { keep: ['a b'] }]) assert.throws(() => one(bad), /state/, JSON.stringify(bad));
+    assert.deepEqual(one({ keep: ['.x', '.x.json'], skip: ['.x/cache'], secrets: ['.x/token'] })[0].state, { keep: ['.x', '.x.json'], skip: ['.x/cache'], secrets: ['.x/token'] });
+    assert.deepEqual(one({ keep: ['.x'] })[0].state, { keep: ['.x'], skip: [], secrets: [] });
+    for (const bad of [{}, { keep: [] }, { keep: ['/etc'] }, { keep: ['../x'] }, { keep: ['.'] }, { keep: ['.x'], skip: ['.y/cache'] }, { keep: ['a b'] }, { keep: ['.x'], secrets: ['.ssh/id_ed25519'] }]) assert.throws(() => one(bad), /state/, JSON.stringify(bad));
     const tools = loadTools();
     for (const id of ['claude-code', 'opencode', 'codex', 'vibe', 'gemini']) assert.ok(tools.find((t) => t.id === id)?.state?.keep.length, `${id} says where its state is`);
 });

@@ -13,7 +13,7 @@ import { WORK, VM_USER, SHARING_STEP, stepLine, vmName, WAIT_FRESH_MS } from './
 import { resumeOrFresh } from './tools.mjs';
 import { TOOLS_PATH, LAUNCH } from './toolbox.mjs';
 import { KEEP_CHOICES, KEEP_DEFAULT, ARCHIVE_CHOICES, ARCHIVE_DEFAULT, HISTORY_EVERY_MS, keepOf, archiveOf, fits, historyEnv, readReport } from './retention.mjs';
-import { homeExcludes, wholeStream, readManifest, workEmpty, unpackHere, restoreWork, CARRY } from './carry.mjs';
+import { homeExcludes, mirrorExcludes, MIRROR, wholeStream, readManifest, workEmpty, unpackHere, restoreWork, CARRY } from './carry.mjs';
 import { availableParallelism } from 'node:os';
 import { spawn } from 'node:child_process';
 import { readFileSync, createReadStream, createWriteStream, mkdtempSync, rmSync, statSync, copyFileSync, mkdirSync, existsSync } from 'node:fs';
@@ -1326,6 +1326,55 @@ export class Conversations {
         child.said = '';
         child.stderr.on('data', (d) => { child.said = (child.said + d).slice(-2000); });
         return { name: `${name}-${new Date().toISOString().slice(0, 10)}.clavarium.tar.gz`, stream: child.stdout, child };
+    }
+
+    /* ITS HOME MIRRORED FOR THE BACKUPS (#609, 3.14): its whole home, minus what rebuilds itself (carry.mjs,
+       mirrorExcludes, and its tool's state.skip), copied BY ITS MACHINE into its kept work folder
+       (/work/.clavarium-carry/home/) -- never through the VM manager's output, which stalls past a few kilobytes. A
+       mirror, not an archive: the backup reads again only what changed. Links are copied as links; nothing of it is
+       ever run on this side. A machine asleep is not woken: its last mirror stands. -> { mirrored } or { skipped: why } */
+    async mirrorHome(name, { whole = false } = {}) {
+        const c = this.#store.get(name);
+        if (!c) throw new Refusal(404, 'No such conversation.');
+        if (c.work !== 'kept') return { skipped: 'disk' };
+        if (c.phase !== 'ready') return { skipped: 'busy' };
+        if ((await this.#vms.state(name).catch(() => undefined)) !== 'Running') return { skipped: 'asleep' };
+        const tool = this.#tools.find((t) => t.id === c.tool);
+        const skip = [...new Set([tool, ...Object.keys(c.toolsStarted ?? {}).map((id) => this.#tools.find((t) => t.id === id))].flatMap((t) => t?.state?.skip ?? []))];
+        /* rsync when the machine has it (a mirror kept up to date); else a copy made beside it, then put in its place. */
+        const script = 'set -f; d="' + WORK + '/' + CARRY + '/' + MIRROR + '"; mkdir -p "' + WORK + '/' + CARRY + '" || exit 2; ex=""; for a in $1; do ex="$ex --exclude=$a"; done; '
+            + 'if command -v rsync >/dev/null 2>&1; then rc=0; rsync -a --delete --delete-excluded $ex "$HOME/" "$d/" || rc=$?; [ "$rc" -eq 0 ] || [ "$rc" -eq 24 ]; exit $?; fi; '
+            + 'tx=""; for a in $2; do tx="$tx --exclude=$a"; done; t="$d.new"; rm -rf "$t"; mkdir -p "$t" && '
+            + '{ tar -cf - --warning=no-file-changed -C "$HOME" $tx . ; [ $? -le 1 ]; } | tar -xf - -C "$t" && rm -rf "$d" && mv "$t" "$d"';
+        const tarWords = whole ? ['./.clavarium-import.*'] : homeExcludes(skip);
+        const r = await this.#vms.exec(name, ['sh', '-c', script, 'mirror', mirrorExcludes(skip, { whole }).join(' '), tarWords.join(' ')], { timeoutMs: 60 * 60_000 });
+        if (r.code !== 0) return { failed: firstLine(r.stderr) || `exit ${r.code}` };
+        return { mirrored: true };
+    }
+
+    /* ITS MACHINE IS GONE (a backup put back on a new computer brings its folders, never its machine): its own
+       machine only -- a shared machine's conversations are rebuilt with it when it is opened. */
+    async machineMissing(name) {
+        const c = this.#store.get(name);
+        if (!c || c.sharedMachine || c.phase === 'building') return false;
+        return (await this.#vms.state(name, { fresh: true }).catch(() => undefined)) === undefined;
+    }
+    /* ITS HOME PUT BACK FROM ITS MIRROR (#609, 3.16), after its machine was built again: copied BY ITS MACHINE from
+       /work/.clavarium-carry/home/ over its new home (links as links), then its tool started again, so that it takes up
+       its settings and its sign-in. Nothing removed from the new home. -> { restored } or { skipped: why } or { failed } */
+    async restoreHome(name) {
+        const c = this.#store.get(name);
+        if (!c) throw new Refusal(404, 'No such conversation.');
+        if (c.work !== 'kept') return { skipped: 'disk' };
+        const dir = typeof this.workFolder === 'function' ? this.workFolder(name) : '';
+        if (!dir || !existsSync(join(dir, CARRY, MIRROR))) return { skipped: 'none' };
+        if ((await this.#vms.state(name).catch(() => undefined)) !== 'Running') return { skipped: 'asleep' };
+        const script = 'd="' + WORK + '/' + CARRY + '/' + MIRROR + '"; [ -d "$d" ] || exit 3; '
+            + 'if command -v rsync >/dev/null 2>&1; then rsync -a "$d/" "$HOME/"; else cp -a "$d/." "$HOME/"; fi';
+        const r = await this.#vms.exec(name, ['sh', '-c', script, 'restore-home'], { timeoutMs: 60 * 60_000 });
+        if (r.code !== 0) return { failed: firstLine(r.stderr) || `exit ${r.code}` };
+        await this.restartTool(name).catch(() => {});
+        return { restored: true };
     }
 
     /* EVERYTHING OF IT, CARRIED (14-11, its owner's ask): its manifest with what it was given (accesses, by id), its
