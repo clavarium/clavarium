@@ -361,6 +361,8 @@ export const SETTINGS_WORDS_FR = {
     'set-secret-next-on': '{name} : remis à son outil au prochain démarrage', 'set-secret-next-off': '{name} : plus remis dès son prochain démarrage',
     'set-files-list': 'Liste', 'set-files-icons': 'Icônes', 'set-files-empty': 'Ce dossier est vide.',
     'set-files-read-only': 'Lecture seule : rien ne peut y être changé.',
+    /* #680: a file larger than the room left where it goes (files.mjs, 507). */
+    'set-files-no-room': 'Pas assez de place : {free} Mo libres.',
     'set-ai': 'IA', 'set-ai-back': 'Revenir à {name}', 'set-ai-ask': 'Passer à {name} ? Elle relira ce fil.', 'set-ai-go': 'Changer', 'set-ai-no': 'Annuler',
     'set-this-conv': 'Cette conversation · {name}', 'set-ask-first': 'Demander avant d\'agir', 'set-own-tools': 'Outils de Clavarium seulement', 'set-own-tools-tip': 'Outils propres à l\'IA coupés, au démarrage',
     'set-online': 'En ligne', 'set-offline-btn': 'Hors ligne', 'set-offline-shared': 'Demande sa propre machine', 'set-sleep': 'Endormir',

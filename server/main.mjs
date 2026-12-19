@@ -57,6 +57,8 @@ import { Toolbox } from './toolbox.mjs';
 import { Guide, commonText } from './guide.mjs';
 /* How long after the start every machine awake gets its guide again (main.mjs, 18-12). */
 const GUIDE_AFTER_START_MS = 90_000;
+/* The longest one request may take, its body included (#680): a 2 GB file sent at 1 Mbit/s. */
+export const REQUEST_MS = 6 * 3600_000;
 import { SignInMailboxes } from './signin.mjs';
 import { Mailboxes, recentMessages } from './mailbox.mjs';
 import { Grants } from './grants.mjs';
@@ -455,6 +457,10 @@ function serve(port, conversations, resources, { gate = () => 'local', memberGat
         }
         await sendFile(response, file);
     });
+    /* A LARGE FILE SENT SLOWLY (#680: 120 MB over the relay): Node ends any request after 5 minutes whole (requestTimeout),
+       its body included -- a file sent at 2 Mbit/s was cut. Now 6 hours (2 GB at 1 Mbit/s); its headers still come within
+       a minute (headersTimeout), and a file whose bytes stop coming is given up sooner (files.mjs, IMPORT_IDLE_MS). */
+    server.requestTimeout = REQUEST_MS;
     /* The same for every WebSocket (terminal, console, box, browser): refused before any of their listeners hears it. */
     const emit = server.emit;
     server.emit = function (event, request, socket, ...rest) {

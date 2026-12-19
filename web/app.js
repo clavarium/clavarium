@@ -1852,6 +1852,11 @@
         let words = null; try { words = chatWords; } catch { /* not read yet */ }
         return (typeof words?.[key] === 'string' ? words[key] : fallback).replace(/\{(\w+)\}/g, (all, k) => (k in vars ? String(vars[k]) : all));
     }
+    /* What the server refused, in the screen's language where it gives the facts (#680: too little room, the room left). */
+    function refusalSaid(j, fallback) {
+        if (Number.isFinite(j?.free)) return uiSaid('set-files-no-room', 'Not enough room: {free} MB free.', { free: Math.floor(j.free / 1048576) });
+        return j?.error || fallback;
+    }
     /* The kit says its few words in the screen's language too (Holders' "nobody", the rights, the list's). */
     KIT.setWords((key, fallback) => uiSaid(key, fallback));
     /* Who of a room speaks now (#282, an AI given a message and not done): « Cuisine parle… ». */
@@ -4676,7 +4681,7 @@
     async function attachToChat(name, file) {
         const r = await fetch(`${API}/conversations/${encodeURIComponent(name)}/talk/file?${new URLSearchParams({ name: file.name, })}`, { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: file });
         const j = await r.json().catch(() => ({}));
-        if (!r.ok) throw new Error(j.error || 'The file could not be sent.');
+        if (!r.ok) throw new Error(refusalSaid(j, 'The file could not be sent.'));
         return j;
     }
     /* Opening a conversation that talks through the app shows its chat first;
@@ -8018,7 +8023,7 @@
             },
             /* A file attached in a room (06-11): as in a conversation's chat; kept in the room, a copy to each AI the message goes to. */
             /* (A member: words only in a room, never a file.) */
-            attach: MEMBER_PAGE ? undefined : { upload: async (file) => { const x = await fetch(`${API}/rooms/${id}/talk/file?${new URLSearchParams({ name: file.name })}`, { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: file }); const j = await x.json().catch(() => ({})); if (!x.ok) throw new Error(j.error || 'The file could not be sent.'); return j; } },
+            attach: MEMBER_PAGE ? undefined : { upload: async (file) => { const x = await fetch(`${API}/rooms/${id}/talk/file?${new URLSearchParams({ name: file.name })}`, { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: file }); const j = await x.json().catch(() => ({})); if (!x.ok) throw new Error(refusalSaid(j, 'The file could not be sent.')); return j; } },
             /* A file an AI of the room showed or cited (ai:<member>:work:a.png): read from its own conversation, in the same viewer as in its chat. */
             open: (file) => { const o = String(file.open ?? ''); if (o.startsWith('ai:')) { const at = o.split(':').slice(3).join(':'); void preview('', '', at.split('/').pop() || 'file', 0, `${API}/rooms/${id}/shown?${new URLSearchParams({ o })}`, { origin: '' }); return; } if (!o.startsWith('room:')) return; const inner = file.open.slice('room:'.length); void preview('room', inner, file.name || inner.split('/').pop(), file.size ?? 0, `${API}/rooms/${id}/file?${new URLSearchParams({ p: inner })}`, { within: r.name }); },
             /* Its pictures, as its chat shows them: those its AIs showed, read from their own conversations (type proved by the bytes). */
@@ -13345,8 +13350,8 @@
     };
     const innerOf = (name) => (filesAt ? `${filesAt}/${name}` : name);
     const extOf = (name) => (name.includes('.') ? name.split('.').pop().toLowerCase() : '');
-    /* The limits the server holds (files.mjs), said here before a long upload is begun. */
-    const IMPORT_MAX = 50 * 1024 * 1024;
+    /* The limits the server holds (files.mjs), said here before a long upload is begun. One file: as the listing says (fileMax). */
+    let IMPORT_MAX = 2 * 1024 * 1024 * 1024;
     const DROP_FILES = 2000;
     const DROP_BYTES = 2 * 1024 * 1024 * 1024;
     const DROP_DEPTH = 16;
@@ -13453,6 +13458,7 @@
         hideNameForm();
         filesAt = listing.path;
         filesEntries = listing.entries;
+        if (Number.isFinite(listing.fileMax) && listing.fileMax > 0) IMPORT_MAX = listing.fileMax;
         rows.dataset.view = filesView;
         /* The trail: the folder, then each level, each one a way back -- and a place to drop what is moved. */
         const parts = filesAt ? filesAt.split('/') : [];
@@ -13715,7 +13721,7 @@
             x.upload.onprogress = (event) => progress(event.loaded);
             x.onload = () => {
                 let j = {}; try { j = JSON.parse(x.responseText); } catch { /* not JSON */ }
-                if (x.status >= 200 && x.status < 300) resolve(j); else reject(new Error(j.error || 'The upload failed.'));
+                if (x.status >= 200 && x.status < 300) resolve(j); else reject(new Error(refusalSaid(j, 'The upload failed.')));
             };
             x.onerror = () => reject(new Error('The connection was lost.'));
             x.onabort = () => reject(Object.assign(new Error('Stopped.'), { stopped: true }));
@@ -13731,7 +13737,8 @@
         if (hidden) notes.push(`${hidden} hidden file${hidden > 1 ? 's' : ''} or folder${hidden > 1 ? 's' : ''} (a name starting with a dot) left out`);
         if (deep) notes.push(`${deep} folder${deep > 1 ? 's' : ''} deeper than ${DROP_DEPTH} levels left out`);
         const large = items.filter((i) => i.file.size > IMPORT_MAX);
-        if (large.length) notes.push(`${large.length === 1 ? `"${large[0].file.name}" is` : `${large.length} files are`} over ${IMPORT_MAX / 1048576} MB, left out`);
+        const maxSaid = IMPORT_MAX >= 1073741824 ? `${IMPORT_MAX / 1073741824} GB` : `${IMPORT_MAX / 1048576} MB`;
+        if (large.length) notes.push(`${large.length === 1 ? `"${large[0].file.name}" is` : `${large.length} files are`} over ${maxSaid}, left out`);
         items = items.filter((i) => i.file.size <= IMPORT_MAX);
         if (items.length > DROP_FILES) { filesFailed(`At most ${DROP_FILES} files at a time: this was ${items.length}. Upload fewer at once.`); return; }
         const total = items.reduce((n, i) => n + i.file.size, 0);

@@ -12,7 +12,7 @@
  *   - a download is always an attachment of an opaque type: the browser
  *     saves it, it never opens it as a page of this site.
  */
-import { lstat, readdir, realpath, open, rename, unlink, mkdir, rm } from 'node:fs/promises';
+import { lstat, readdir, realpath, open, rename, unlink, mkdir, rm, statfs } from 'node:fs/promises';
 import { createReadStream, constants, readFileSync, existsSync } from 'node:fs';
 import { Readable } from 'node:stream';
 import { randomBytes, createHash } from 'node:crypto';
@@ -22,7 +22,17 @@ import { blocksOf, applyBlocks, viewOf, applyBox, versionOf as textVersion } fro
 import { annotateScript } from './annotations.mjs';
 import { savedByPerson, pageVersion } from './pageversion.mjs';
 
-export const IMPORT_MAX = 50 * 1024 * 1024;
+/* One file sent from the page (Files, a chat, a room): as much as a whole drop (BATCH_MAX). It was 50 MB:
+   a 120 MB video could not be sent (#680). Streamed to the disk, never held in memory. The page reads it
+   from a listing (list: fileMax), never a copy of its own. */
+export const IMPORT_MAX = 2 * 1024 * 1024 * 1024;
+const sizeSaid = (n) => (n >= 1024 ** 3 && n % 1024 ** 3 === 0 ? `${n / 1024 ** 3} GB` : `${Math.floor(n / 1024 / 1024)} MB`);
+/* The room left where a file is written: what an ordinary account may still write there. */
+const roomAt = async (path) => { const s = await statfs(path); return Number(s.bavail) * Number(s.bsize); };
+/* Too little room for it: refused at once (507), the room left said -- the page says it in its own words (`free`). */
+function noRoom(free) { return Object.assign(new Refusal(507, `Not enough room for this file: ${Math.floor(free / 1024 / 1024)} MB free.`), { free }); }
+/* A file whose bytes stop coming (a connection gone quiet): given up after this long without any. */
+export const IMPORT_IDLE_MS = 120_000;
 export const LIST_MAX = 500;
 const NAME_MAX = 120;
 
@@ -57,7 +67,7 @@ export async function list(root, relative) {
     }
     /* Folders first, each group by name. */
     entries.sort((a, b) => Number(b.folder) - Number(a.folder));
-    return { path: clean, entries };
+    return { path: clean, entries, fileMax: IMPORT_MAX };
 }
 
 /* A readable stream of one regular file, with its name and size. */
@@ -176,30 +186,44 @@ export async function mailFile(root, relative) {
    `dir`: subfolders under `relative` to make first (a folder dropped whole).
    `batch`: an id the page gives one drop, bounded as a whole (see BATCH_MAX). */
 /* `ok()`: looked at once the file has come, before it is put in place (it throws when the sender lost its right). */
-export async function importFile(root, relative, name, request, { exists = 'keep', dir = '', batch, ok = () => {} } = {}) {
+/* `room(path)`: the bytes free there (statfs; a test gives its own). */
+export async function importFile(root, relative, name, request, { exists = 'keep', dir = '', batch, ok = () => {}, room = roomAt } = {}) {
     if (!isFileName(name)) throw new Refusal(400, 'A file name has no slash, does not start with a dot, and is at most 120 characters.');
     if (!['keep', 'replace', 'skip'].includes(exists)) throw new Refusal(400, 'A name already taken is kept beside, replaced or skipped.');
     const declared = Number(request.headers['content-length']);
-    if (Number.isFinite(declared) && declared > IMPORT_MAX) throw new Refusal(413, `A file is at most ${IMPORT_MAX / 1024 / 1024} MB.`);
+    if (Number.isFinite(declared) && declared > IMPORT_MAX) throw new Refusal(413, `A file is at most ${sizeSaid(IMPORT_MAX)}.`);
     const spent = counted(batch, Number.isFinite(declared) ? declared : 0);
     const { base, path: folderPath } = await made(root, relative, dir);
     const taken = await lstat(join(folderPath, name)).catch(() => undefined);
     if (taken && exists === 'skip') { request.resume(); return { name, size: 0, skipped: true }; }
     if (taken && exists === 'replace' && !taken.isFile()) throw new Refusal(409, `"${name}" is a folder here: it is not replaced by a file.`);
+    if (Number.isFinite(declared) && declared > 0) {
+        const free = await room(folderPath).catch(() => Infinity);
+        if (declared > free) throw noRoom(free);
+    }
     const partial = join(folderPath, `.${name}.${randomBytes(4).toString('hex')}.importing`);
     const file = await open(partial, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o644);
     let size = 0;
+    /* A slow upload (a large file over the relay) takes as long as it needs; one gone quiet is given up. */
+    let idle;
+    const wake = () => { clearTimeout(idle); idle = setTimeout(() => request.destroy?.(new Refusal(408, 'The file stopped coming: try again.')), IMPORT_IDLE_MS); idle.unref?.(); };
     try {
+        wake();
         for await (const chunk of request) {
+            wake();
             size += chunk.length;
-            if (size > IMPORT_MAX) throw new Refusal(413, `A file is at most ${IMPORT_MAX / 1024 / 1024} MB.`);
+            if (size > IMPORT_MAX) throw new Refusal(413, `A file is at most ${sizeSaid(IMPORT_MAX)}.`);
             spent.add(chunk.length);
             await file.write(chunk);
         }
     } catch (error) {
+        clearTimeout(idle);
         await file.close(); await unlink(partial).catch(() => {});
+        /* The disk filled while it came (no size declared, or something else wrote meanwhile). */
+        if (error?.code === 'ENOSPC') throw noRoom(await room(folderPath).catch(() => 0));
         throw error;
     }
+    clearTimeout(idle);
     await file.close();
     try {
         await still(base, folderPath);

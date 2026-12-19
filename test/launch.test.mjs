@@ -12,6 +12,8 @@ import { loadTools, readTools } from '../server/tools.mjs';
 /* Run on a machine of a conversation, a launcher told its REAL docket what these tests make fail (30-11). */
 process.env.DOCKET_DIR = join(tmpdir(), 'clv-no-docket');
 process.env.CLAVARIUM_START_SOON = '2';
+/* The machine running these tests may have its own history delays (a Clavarium machine has): not these tests'. */
+delete process.env.CLAVARIUM_HISTORY_DELETE_DAYS; delete process.env.CLAVARIUM_HISTORY_ARCHIVE_DAYS;
 const LAUNCH = fileURLToPath(new URL('../config/launch', import.meta.url));
 function home(t) {
     const dir = mkdtempSync(join(tmpdir(), 'clv-launch-'));
