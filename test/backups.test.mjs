@@ -261,7 +261,8 @@ test('a new recovery key: the new one added by this box, the old one taken away;
     /* A wrong S3 secret: restic would retry for minutes; its first retry ends the try, the cause said (test-c, 19-12). */
     const retried = 'Stat(<config/>) returned error, retrying after 1.2s: Stat: The request signature we calculated does not match the signature you provided. Check your key and signing method.';
     let stopIf = null;
-    const wrong = new Backup({ paths: h.paths, run: fake({ 'cat config': (a, o) => { stopIf = o.stopIf; return { code: 1, stderr: retried }; } }).run });
+    /* Stopped there, restic ends with "unable to open config file: context canceled" (test-c, 19-12): not an empty place. */
+    const wrong = new Backup({ paths: h.paths, run: fake({ 'cat config': (a, o) => { stopIf = o.stopIf; return { code: 1, stderr: `${retried}\nsignal terminated received, cleaning up\nFatal: unable to open config file: context canceled\nIs there a repository at the following location?` }; } }).run });
     assert.deepEqual(await wrong.test({ kind: 's3', endpoint: 's3.example.org', bucket: 'box', accessKey: 'a', secretKey: 'wrong' }), { state: 'unreachable', where: 's3.example.org/box', why: 'the access was refused: check the key and its secret' });
     assert.equal(stopIf?.(retried), true, 'the first retry ends it');
     assert.equal(stopIf?.('Fatal: unable to open config file'), false);

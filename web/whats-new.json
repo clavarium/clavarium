@@ -1,5 +1,14 @@
 [
   {
+    "version": "0.3.2-beta.24",
+    "fr": [
+      "Sauvegardes : une clé de stockage S3 erronée est signalée comme telle, au lieu de passer pour un emplacement vide."
+    ],
+    "en": [
+      "Backups: a wrong S3 storage key is reported as such, instead of passing for an empty place."
+    ]
+  },
+  {
     "version": "0.3.2-beta.23",
     "fr": [
       "Sauvegardes chiffrées : ici toutes les heures, ailleurs chaque jour (serveur SFTP, stockage S3) ; relues chaque semaine, une restauration d'essai chaque mois.",
