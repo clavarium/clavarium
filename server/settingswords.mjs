@@ -145,7 +145,7 @@ export const SETTINGS_WORDS_FR = {
     /* Step 4: a voice box, one more kind of the same box. */
     'set-na-k-box': 'Boîtier vocal', 'set-na-plus-box': '+ Boîtier vocal', 'set-na-next': 'Suivant',
     'set-na-step-where': 'Où', 'set-na-step-plug': 'Le brancher', 'set-na-step-pair': 'L\'appairer', 'set-na-step-answers': 'Il répond',
-    'set-na-speaks': 'Parlera dans {name}', 'set-na-room': 'salon', 'set-na-box-plug': 'Branchez-le sur le secteur.',
+    'set-na-speaks': 'Parlera dans {name}', 'set-na-room': 'salon', 'set-na-box-plug': 'Branchez-le sur le secteur.', 'set-na-box-usb': 'Port USB à donner à sa conversation (Ressources)',
     'set-na-box-flash': 'Non flashé : sa conversation le flashe (Tether).', 'set-na-box-waiting': 'En attente de sa réponse…',
     'set-na-box-made': '{name} répond dans {where}',
     /* A mail file (.eml) in the viewer (app.js showMail). */

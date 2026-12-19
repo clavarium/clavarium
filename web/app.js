@@ -15800,6 +15800,9 @@
         const tether = await getJson('/tether', {});
         const jobs = Array.isArray(tether.jobs) ? tether.jobs : [];
         if (boxFlow?.step !== 'plug') return;
+        /* The USB device is given on purpose now (19-12): its conversation without it cannot flash -- said here. */
+        const usb = (Array.isArray(tether.targets) ? tether.targets : []).find((t) => t.id === 'usb-device');
+        $('box-usb').hidden = !usb || !boxFlow.where || boxFlow.where.startsWith('room:') || Boolean(usb.grants?.[`conversation:${boxFlow.where}`]?.level);
         $('box-jobs').replaceChildren(...jobs.map((j) => jobCard(j, () => { if (boxFlow?.step === 'plug') void paintBoxJobs(); })));
     }
     const boxGo = (step) => { if (!boxFlow) return; boxFlow.step = step; $('box-error').hidden = true; boxFlow.host.repaint(); };
