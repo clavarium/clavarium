@@ -1,6 +1,6 @@
 {
   "name": "clavarium",
-  "version": "0.4.0-next.2",
+  "version": "0.4.0-next.3",
   "license": "MIT",
   "type": "module",
   "description": "A conversation is a VM with a terminal in it. Everything else is a folder.",
@@ -48,7 +48,7 @@
     "annotepage-client": "2.39.0",
     "annotepage-mcp": "2.10.0",
     "annotepage-server": "0.1.1",
-    "clavarium-binder": "0.1.74-next.1",
+    "clavarium-binder": "0.1.74",
     "clavarium-docket": "0.1.5-next.1",
     "clavarium-folio": "0.1.7",
     "clavarium-parley": "0.17.127",
