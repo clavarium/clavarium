@@ -32,6 +32,7 @@ diagnose() {
     $MP list 2>&1 | head
     inside sh -c 'tmux -L clavarium ls; tmux -L clavarium capture-pane -p -t '"$N"' 2>/dev/null | tail -40; pgrep -af opencode | cut -c1-160; ls -la /work; tail -5 /work/fake-model.log' 2>&1 | tail -70
     sudo journalctl -u clavarium -n 60 --no-pager 2>&1 | cut -c1-240
+    sudo journalctl -u snap.multipass.multipassd -n 400 --no-pager 2>&1 | grep -i -E "mount|sshfs" | tail -15 | cut -c1-240
 }
 # OpenCode's own process, never a command that only names it (screen-watch --tool opencode, this pgrep's sudo).
 running() { inside pgrep -f '(^|/)opencode(\.exe)?( |$)' > /dev/null; }
@@ -52,7 +53,13 @@ done
 timed conversation-ready $(( $(date +%s) - s ))
 
 # 2. The fake model in its machine, OpenCode pointed at it, the tool started again.
-uid=$(timeout 60 $MP exec "$VM" -- sudo stat -c %u /work 2>/dev/null | tr -dc 0-9)
+# Its work folder is mounted from the server: waited for (2 min at most), then what it is, said.
+for _ in $(seq 1 24); do
+    uid=$(timeout 60 $MP exec "$VM" -- sudo stat -c %u /work 2>/dev/null | tr -dc 0-9)
+    [ -n "$uid" ] && [ "$uid" != 65534 ] && break
+    sleep 5
+done
+timeout 60 $MP exec "$VM" -- sudo sh -c 'ls -ldn /work; grep " /work " /proc/mounts' 2>&1 | sed 's/^/  work folder: /'
 [ -n "$uid" ] && WU="#$uid"
 say "the fake model and opencode.json put in its machine, as uid ${uid:-?}"
 command="$(timeout 120 $MP exec "$VM" -- sh -c 'command -v node || ls /usr/local/bin/node /opt/*/bin/node 2>/dev/null | head -1')"
