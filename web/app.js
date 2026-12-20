@@ -16853,7 +16853,10 @@
     function paintBoxCable() {
         const flow = boxFlow; const root = $('box-cable');
         const parts = [];
-        if (flow.said) { const s = el('p', flow.saidBad ? 'error' : 'hint', flow.said); s.setAttribute('role', flow.saidBad ? 'alert' : 'status'); parts.push(s); }
+        /* What it says goes under the password when a network is open (the refusal, the wait), else on top. */
+        const saidLine = () => { const s = el('p', flow.saidBad ? 'error' : 'hint', flow.said); s.setAttribute('role', flow.saidBad ? 'alert' : 'status'); return s; };
+        const under = Boolean(flow.cable && flow.chosen && flow.heard?.some((x) => x.ssid === flow.chosen));
+        if (flow.said && !under) parts.push(saidLine());
         $('box-cable-none-row').hidden = Boolean(flow.cable) || flow.busy;
         if (!flow.cable) {
             parts.unshift(el('p', 'hint', uiSaid('bx-wifi-first', 'The box first looks for the Wi-Fi around it.')));
@@ -16875,13 +16878,16 @@
             const row = el('button', 'bw-row bw-pick'); row.type = 'button';
             row.append(rssiBars(n.rssi), el('span', 'bw-name', n.ssid));
             if (!n.secure) row.append(el('span', 'bw-state', uiSaid('bw-open', 'open')));
-            row.addEventListener('click', () => { flow.chosen = n.ssid; paintBoxCable(); });
+            row.addEventListener('click', () => { if (flow.chosen !== n.ssid) flow.password = ''; flow.chosen = n.ssid; paintBoxCable(); });
             list.append(row);
             if (flow.chosen === n.ssid) {
                 const f = el('form', 'bw-join'); f.autocomplete = 'off';
-                const pw = bwPassword();
+                /* The password stays typed through a refusal and every repaint (it lives here, in the page, until the box is paired). */
+                const pw = bwPassword(flow.password ?? '');
+                pw.input.addEventListener('input', () => { flow.password = pw.input.value; });
                 const go = el('button', 'primary', uiSaid('bw-connect', 'Connect')); go.type = 'submit'; go.disabled = flow.busy;
                 if (n.secure) f.append(bwField(uiSaid('bw-pass', 'Password'), pw.wrap));
+                if (flow.said) f.append(saidLine());
                 f.append(go);
                 f.addEventListener('submit', (event) => {
                     event.preventDefault();
@@ -16892,14 +16898,14 @@
                         const r = await pairCode({ conversation: flow.where || $('box-conversation').value, name: '' });
                         await flow.cable.link.app(location.origin, '', r.code);
                         await flow.cable.link.join(n.ssid, password);
-                        flow.joined = n.ssid;
+                        flow.joined = n.ssid; flow.password = '';
                         flow.said = uiSaid('bx-joining-clavarium', 'Connected. Waiting for it to show up…'); flow.saidBad = false;
                         await closeBoxCable();
                         if (Array.isArray(before)) { flow.known = new Set(before.map((x) => x.id)); flow.until = Date.now() + Number(r.minutes || 10) * 60_000; waitBoxPaired(); }
                     });
                 });
                 list.append(f);
-                if (n.secure) queueMicrotask(() => focusField(pw.input));
+                if (n.secure && !flow.busy) queueMicrotask(() => focusField(pw.input));
             }
         }
         parts.push(list, el('p', 'hint bw-24', uiSaid('bw-24ghz', 'The box only sees 2.4 GHz Wi-Fi')));

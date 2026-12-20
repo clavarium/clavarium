@@ -4030,6 +4030,15 @@ button.bw-x { width: 44px; padding: 0; font-size: 1.2rem; }
 .box-flash:empty { display: none; }
 .box-cable { display: flex; flex-direction: column; gap: 10px; align-items: stretch; }
 .box-cable > #box-cable-go { align-self: center; }
+/* A network chosen is one compact card: its name, the password across the card, the refusal under it, one big Connect (20-12). */
+.box-cable .bw-join { display: flex; flex-direction: column; align-items: stretch; flex-wrap: nowrap; gap: 10px; padding: 2px 12px 12px; border-top: 0; }
+.box-cable .bw-join > .bw-field { display: flex; flex-direction: column; flex-wrap: nowrap; align-items: stretch; flex: none; gap: 6px; }
+.box-cable .bw-join > .bw-field > span:first-child { align-self: flex-start; }
+.box-cable .bw-join > .bw-field .bw-pw { width: 100%; }
+.box-cable .bw-join > p { margin: 0; font-size: .9375rem; }
+.box-cable .bw-join > button[type=submit] { width: 100%; min-height: 52px; font-size: 1.0625rem; font-weight: 600; }
+.box-cable .bw-heard + .bw-24 { margin: 0; }
+.box-cable .action-row { justify-content: flex-start; }
 .box-okline { margin: 0 0 6px; color: var(--ok); font-weight: 600; }
 .box-okline:empty { display: none; }
 .box-rooms { margin: 8px 0; }
