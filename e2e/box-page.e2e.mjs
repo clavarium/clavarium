@@ -20,7 +20,7 @@ async function online(origin, key) {
     ws.on('message', (data, binary) => {
         if (binary) return;
         const m = JSON.parse(String(data));
-        if (m.t === 'cast.find') ws.send(JSON.stringify({ t: 'cast.found', id: m.id, devices: [{ id: 'tv', name: 'TV du salon', model: 'Chromecast', ip: '10.0.0.5', port: 8009 }, { id: 'nest', name: 'Enceinte cuisine', model: 'Nest Mini', ip: '10.0.0.6', port: 8009 }] }));
+        if (m.t === 'cast.find') ws.send(JSON.stringify({ t: 'cast.found', id: m.id, devices: [{ id: 'tv', name: 'TV du salon', model: 'Chromecast', ip: 'tv.local', port: 8009 }, { id: 'nest', name: 'Enceinte cuisine', model: 'Nest Mini', ip: 'tv2.local', port: 8009 }] }));
         else if (m.t === 'wifi.list') ws.send(JSON.stringify({ t: 'ack', id: m.id, ok: true, networks: known.map((k) => k.ssid), current: 'Maison-Papa', known }));
         else if (m.id) ws.send(JSON.stringify({ t: 'ack', id: m.id, ok: true }));
     });

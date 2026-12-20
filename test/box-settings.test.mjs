@@ -300,7 +300,7 @@ test('the language and « follows the spoken language »: kept per box; off, the
 
 /* ---------- ACCESS: casting, device by device ---------- */
 test('the AI casts only to the devices its owner said yes to; a new device arrives on « no »', async () => {
-    const found = [{ id: 'tv', name: 'TV du salon', model: 'Chromecast', ip: '10.0.0.5', port: 8009 }, { id: 'kitchen', name: 'Enceinte cuisine', model: 'Nest Mini', ip: '10.0.0.6', port: 8009 }];
+    const found = [{ id: 'tv', name: 'TV du salon', model: 'Chromecast', ip: 'tv.local', port: 8009 }, { id: 'kitchen', name: 'Enceinte cuisine', model: 'Nest Mini', ip: 'tv2.local', port: 8009 }];
     const { boxes } = make();
     const a = online(boxes, 'A', 'kitchen-help', '0.1.53');
     const finding = boxes.castFind(a.id);
@@ -316,7 +316,7 @@ test('the AI casts only to the devices its owner said yes to; a new device arriv
     /* A device found later: no. */
     const again = boxes.castFind(a.id);
     const g = a.s.sent.at(-1);
-    a.s.box({ t: 'cast.found', id: g.id, devices: [...found, { id: 'bed', name: 'TV de la chambre', model: 'Google TV', ip: '10.0.0.7', port: 8009 }] });
+    a.s.box({ t: 'cast.found', id: g.id, devices: [...found, { id: 'bed', name: 'TV de la chambre', model: 'Google TV', ip: 'bed.local', port: 8009 }] });
     await again;
     assert.deepEqual(boxes.castDevices(a.id).map((d) => [d.id, d.on]), [['tv', true], ['kitchen', false], ['bed', false]]);
     assert.throws(() => boxes.setCastDevice(a.id, 'nobody', true), { status: 404 });
