@@ -94,3 +94,18 @@ test('the memory floor is 8 GB for a person; a test machine may lower it (MIN_RA
         assert.equal(r.status, 0, r.stdout + r.stderr);
     } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('Clavarium.command (the Mac double-click) keeps the paths it is given as they were meant: relative to where it was run', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'try-command-'));
+    try {
+        writeFileSync(join(dir, 'meminfo'), 'MemTotal: 16000000 kB\nMemAvailable: 12000000 kB\n');
+        writeFileSync(join(dir, 'kvm'), ''); spawnSync('chmod', ['0666', join(dir, 'kvm')]);
+        writeFileSync(join(dir, 'nested'), 'Y\n');
+        const command = process.env.TRY_COMMAND ?? new URL('../tools/trial-box/Clavarium.command', import.meta.url).pathname;
+        const r = spawnSync('bash', [command, '--check', '--state', 'my-state'], { cwd: dir, encoding: 'utf8', env: {
+            PATH: process.env.PATH, HOME: dir, TRY_OS: 'Linux', TRY_ARCH: 'x86_64', TRY_MEMINFO: join(dir, 'meminfo'), TRY_KVM: join(dir, 'kvm'),
+            TRY_NESTED: join(dir, 'nested'), TRY_FREE_MB: '50000', QEMU: '/bin/true' } });
+        assert.equal(r.status, 0, r.stdout + r.stderr);
+        assert.ok(spawnSync('test', ['-d', join(dir, 'my-state')]).status === 0, 'the state folder is where it was run');
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+});

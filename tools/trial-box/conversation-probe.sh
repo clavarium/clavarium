@@ -22,7 +22,10 @@ d=json.load(sys.stdin); d=d.get('conversations',d) if isinstance(d,dict) else d
 c=next((c for c in d if c.get('name')=='$N'),{})
 print(c.get('$1','') if not isinstance(c.get('$1'),dict) else json.dumps(c.get('$1')))"; }
 conv() { curl -s --max-time 20 "${H[@]}" "$U/api/conversations" | field "$1"; }
-inside() { timeout 300 $MP exec "$VM" -- sudo -u ubuntu "$@"; }
+# As the owner of its work folder: the conversation's own account in its machine (ubuntu, or the uid the
+# server maps it to: 999 in a box under WSL, 19-12).
+WU=ubuntu
+inside() { timeout 300 $MP exec "$VM" -- sudo -u "$WU" "$@"; }
 diagnose() {
     say "--- diagnosis"
     curl -s "${H[@]}" "$U/api/conversations" | head -c 2000; echo
@@ -49,7 +52,9 @@ done
 timed conversation-ready $(( $(date +%s) - s ))
 
 # 2. The fake model in its machine, OpenCode pointed at it, the tool started again.
-say "the fake model and opencode.json put in its machine"
+uid=$(timeout 60 $MP exec "$VM" -- sudo stat -c %u /work 2>/dev/null | tr -dc 0-9)
+[ -n "$uid" ] && WU="#$uid"
+say "the fake model and opencode.json put in its machine, as uid ${uid:-?}"
 command="$(timeout 120 $MP exec "$VM" -- sh -c 'command -v node || ls /usr/local/bin/node /opt/*/bin/node 2>/dev/null | head -1')"
 [ -n "$command" ] || fail "no node in the conversation's machine"
 inside tee /work/fake-model.mjs < "$HERE/fake-model.mjs" > /dev/null || fail "the fake model could not be put in /work"
