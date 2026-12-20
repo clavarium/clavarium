@@ -10,7 +10,7 @@ import { spawnSync } from 'node:child_process';
 
 const LAUNCHER = new URL('../tools/trial-box/clavarium-try.sh', import.meta.url).pathname;
 
-function check({ os = 'Linux', memMb = 16000, availMb = 12000, kvm = 'rw', nested = 'Y', arch = 'x86_64', hv = '', qemu = true, freeMb = 50000 } = {}) {
+function check({ os = 'Linux', memMb = 16000, availMb = 12000, kvm = 'rw', nested = 'Y', arch = 'x86_64', hv = '', qemu = true, freeMb = 50000, state = 'state' } = {}) {
     const dir = mkdtempSync(join(tmpdir(), 'try-check-'));
     try {
         writeFileSync(join(dir, 'meminfo'), `MemTotal: ${memMb * 1024} kB\nMemAvailable: ${availMb * 1024} kB\n`);
@@ -25,7 +25,7 @@ function check({ os = 'Linux', memMb = 16000, availMb = 12000, kvm = 'rw', neste
             TRY_HV: hv, TRY_FREE_MB: String(freeMb), QEMU: qemu ? qemuPath : join(dir, 'no-qemu'),
             ...(os === 'Darwin' ? { TRY_MEM_BYTES: String(memMb * 1024 * 1024), TRY_AVAIL_MB: String(availMb) } : {}),
         };
-        const r = spawnSync('bash', [LAUNCHER, '--check', '--state', join(dir, 'state')], { env, encoding: 'utf8' });
+        const r = spawnSync('bash', [LAUNCHER, '--check', '--state', state.startsWith('/') ? state : join(dir, state)], { env, encoding: 'utf8' });
         return { code: r.status, out: r.stdout + r.stderr };
     } finally { rmSync(dir, { recursive: true, force: true }); }
 }
@@ -72,4 +72,11 @@ test('an Intel Mac with its hypervisor: accelerated (hvf), conversations still n
     assert.equal(r.code, 0, r.out);
     assert.match(r.out, /hvf/);
     assert.doesNotMatch(r.out, /emulat/i);
+});
+
+test('a folder for the box that cannot be made is said as such, never as a full disk (19-12, a CI run said "0 GB free")', () => {
+    const r = check({ state: '/proc/no-box-here/state' });
+    assert.equal(r.code, 2, r.out);
+    assert.match(r.out, /cannot be written/);
+    assert.doesNotMatch(r.out, /Disk:/);
 });

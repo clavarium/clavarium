@@ -45,6 +45,9 @@ jobs:
       - name: Clavarium installed on the runner (local mode, this commit)
         run: |
           s=$(date +%s)
+          # The runner gives its own account rights on /home by an access list; Clavarium wants /home root's alone.
+          getfacl -p /home | grep -v '^#' | tr '\n' ' '; echo
+          sudo setfacl -b /home
           rc=0; sudo deploy/install.sh --local --updates off > install.log 2>&1 || rc=$?
           tail -30 install.log
           t=$(( $(date +%s) - s )); echo "install $t" >> times.log
@@ -73,7 +76,7 @@ jobs:
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
           sudo apt-get update -qq && sudo apt-get install -y -qq qemu-system-x86 qemu-utils genisoimage > /dev/null
           wait; echo "prepare $(( $(date +%s) - s ))" >> times.log
-          sudo mkdir -p /mnt/box /mnt/work && sudo chown "$USER" /mnt/box /mnt/work
+          sudo mkdir -p /mnt/box /mnt/work /mnt/try && sudo chown "$USER" /mnt/box /mnt/work /mnt/try
           df -h / /mnt
       - name: The box built (Ubuntu 24.04 + Clavarium of this commit, local mode)
         run: |
@@ -122,22 +125,26 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: What the runner offers (Windows, virtualisation, WSL)
         run: |
+          $ErrorActionPreference = 'Continue'
           $os = Get-CimInstance Win32_OperatingSystem
           $cpu = Get-CimInstance Win32_Processor | Select-Object -First 1
-          $feat = Get-WindowsOptionalFeature -Online -FeatureName VirtualMachinePlatform, Microsoft-Windows-Subsystem-Linux, Microsoft-Hyper-V-All -ErrorAction SilentlyContinue | ForEach-Object { "$($_.FeatureName)=$($_.State)" }
+          $feat = 'VirtualMachinePlatform', 'Microsoft-Windows-Subsystem-Linux', 'Microsoft-Hyper-V-All' | ForEach-Object { $f = Get-WindowsOptionalFeature -Online -FeatureName $_ -ErrorAction SilentlyContinue; "$_=$(if ($f) { $f.State } else { 'unknown' })" }
           $wsl = ((& wsl.exe --version 2>&1) -replace "`0", '') -join ' | '
           $status = ((& wsl.exe --status 2>&1) -replace "`0", '') -join ' | '
           $line = "$($os.Caption) build $($os.BuildNumber); VT firmware=$($cpu.VirtualizationFirmwareEnabled) SLAT=$($cpu.SecondLevelAddressTranslationExtensions); $($feat -join ', '); wsl --version: $wsl; wsl --status: $status"
           Write-Host $line
           Write-Host "::notice title=windows probe::$line"
+          exit 0
       - name: WSL brought up to date (the box needs 2.4.4 or later)
         run: |
+          $ErrorActionPreference = 'Continue'
           $s = Get-Date
           & wsl.exe --update 2>&1 | ForEach-Object { $_ -replace "`0", '' }
           $v = ((& wsl.exe --version 2>&1) -replace "`0", '') -join ' | '
           $t = [int]((Get-Date) - $s).TotalSeconds
           Write-Host "::notice title=windows wsl::wsl --update $t s; now: $v"
           "wsl-update $t" | Add-Content times.log
+          exit 0
       - name: The box
         if: needs.linux-box.result == 'success'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2

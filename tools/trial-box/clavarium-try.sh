@@ -70,9 +70,11 @@ else
 fi
 [ "$ram" -ge 7500 ] || missing+=("Memory: this computer has $((ram / 1024)) GB; Clavarium needs 8 GB.")
 [ "$avail" -ge $((MEM_MB + 500)) ] || missing+=("Free memory: $((avail / 1024)) GB free now; close some programs to free $(( (MEM_MB + 500) / 1024 + 1 )) GB.")
-mkdir -p "$STATE"
-free=${TRY_FREE_MB:-$(df -Pm "$STATE" | awk 'NR==2{print $4}')}
-[ -e "$STATE/disk.qcow2" ] || [ "$free" -ge "$NEED_DISK_MB" ] || missing+=("Disk: $((free / 1024)) GB free; Clavarium needs $((NEED_DISK_MB / 1024)) GB.")
+if ! mkdir -p "$STATE" 2>/dev/null || [ ! -w "$STATE" ]; then missing+=("The box's folder cannot be written: $STATE")
+else
+    free=${TRY_FREE_MB:-$(df -Pm "$STATE" | awk 'NR==2{print $4}')}
+    [ -e "$STATE/disk.qcow2" ] || [ "${free:-0}" -ge "$NEED_DISK_MB" ] || missing+=("Disk: $((${free:-0} / 1024)) GB free; Clavarium needs $((NEED_DISK_MB / 1024)) GB.")
+fi
 [ -n "$QEMU" ] && [ -x "$QEMU" ] || missing+=("QEMU, the program that runs the box, is missing from this download.")
 if [ ${#missing[@]} -gt 0 ]; then
     say "Clavarium cannot start on this computer yet:"; for m in "${missing[@]}"; do say "  - $m"; done; exit 2
