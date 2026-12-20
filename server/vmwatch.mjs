@@ -45,11 +45,11 @@ export function statesOf(csv) {
 }
 
 export class VmWatch {
-    #run; #store; #now; #hour; #log; #alert; #stuckMs; #reviveEveryMs; #downSince = null; #reviving = null; #running = new Set(); #wait; #paused;
+    #run; #store; #now; #hour; #log; #alert; #stuckMs; #reviveEveryMs; #downSince = null; #reviving = null; #running = new Set(); #wait; #paused; #back;
     ok = true;
     /* `hour()`: this server's local hour, 0-23 (injected for tests). */
-    constructor({ run, store, now = () => Date.now(), hour = () => new Date().getHours(), log = (line) => console.error(line), alert = () => {}, stuckMs = STUCK_MS, reviveEveryMs = REVIVE_EVERY_MS, wait = (ms) => new Promise((r) => { setTimeout(r, ms).unref?.(); }), paused = () => false }) {
-        this.#wait = wait; this.#paused = paused;
+    constructor({ run, store, now = () => Date.now(), hour = () => new Date().getHours(), log = (line) => console.error(line), alert = () => {}, stuckMs = STUCK_MS, reviveEveryMs = REVIVE_EVERY_MS, wait = (ms) => new Promise((r) => { setTimeout(r, ms).unref?.(); }), paused = () => false, back = () => {} }) {
+        this.#wait = wait; this.#paused = paused; this.#back = back;
         this.#run = run; this.#store = store; this.#now = now; this.#hour = hour; this.#log = log; this.#alert = alert; this.#stuckMs = stuckMs; this.#reviveEveryMs = reviveEveryMs;
     }
 
@@ -81,6 +81,9 @@ export class VmWatch {
         if (r.code === 0) {
             const was = !this.ok;
             if (was) this.#log('vm manager: it answers again');
+            /* #685: its daemon restarted may have booted the machines again behind this server's back: the
+               conversations are told (each next opening done as after a start). */
+            if (was) { try { this.#back(); } catch { /* said by the conversations */ } }
             this.ok = true; this.#downSince = null;
             this.#store.remove?.('asked');
             const states = statesOf(r.stdout);
@@ -108,7 +111,9 @@ export class VmWatch {
         /* Tries within the last REVIVE_EVERY_MS, mute all along or mute again: soon at first, then rarely -- never a loop. */
         const tries = before?.at && this.#now() - Date.parse(before.at) < this.#reviveEveryMs ? (before.tries ?? 1) : 0;
         const every = tries < SOON_TRIES ? SOON_EVERY_MS : this.#reviveEveryMs;
-        if (tries > 0 && before?.at && this.#now() - Date.parse(before.at) < every) return 'down; restarted already';
+        /* #685: a try with no result was cut short (this server restarted meanwhile, an update): never waited after. */
+        const cutShort = before && before.result === null;
+        if (tries > 0 && !cutShort && before?.at && this.#now() - Date.parse(before.at) < every) return 'down; restarted already';
         /* Mute again soon after a restart, or still mute: the stronger restart. */
         const hard = tries >= 1;
         this.#log(`vm manager: ${why}: its daemon is restarted${hard ? ', by force' : ''} (try ${tries + 1})`);

@@ -1095,7 +1095,9 @@ export async function startHome({ speak = null, castAgainMs, port, host, dataDir
        may say otherwise: set by hand, or by an earlier version). Not waited for. */
     void all.reconcileAll?.().catch(() => {});
     /* The VM manager, watched: said to the pages when it does not answer, restarted once when stuck (vmwatch.mjs). */
-    const vmWatch = new VmWatch({ paused: () => { try { return Date.now() - statSync(`${dataDir}/multipass-updating`).mtimeMs < 45 * 60_000; } catch { return false; } }, run: asHost, store: new Store(`${dataDir}/vm-manager.json`), alert: (payload) => { events.add({ kind: 'server', text: `${payload.title}: ${payload.body ?? ''}`.trim() }); void alerts.tell(payload)?.catch?.(() => {}); } });
+    const vmWatch = new VmWatch({ paused: () => { try { return Date.now() - statSync(`${dataDir}/multipass-updating`).mtimeMs < 45 * 60_000; } catch { return false; } }, run: asHost, store: new Store(`${dataDir}/vm-manager.json`), alert: (payload) => { events.add({ kind: 'server', text: `${payload.title}: ${payload.body ?? ''}`.trim() }); void alerts.tell(payload)?.catch?.(() => {}); },
+        /* #685: back after a cut, each conversation's next opening done as after a start. */
+        back: () => all.managerBack() });
     const stopVmWatch = vmWatch.start(vmWatchEveryMs);
     /* A MACHINE THE VM MANAGER STARTED BY ITSELF (18-12): Multipass starts again, at its own start, every machine that ran
        when it stopped (a reboot of the host, its daemon restarted). One whose conversation is recorded asleep or stopped
