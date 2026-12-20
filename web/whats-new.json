@@ -1,5 +1,20 @@
 [
   {
+    "version": "0.4.0-beta.1",
+    "fr": [
+      "Boîtier vocal : sa page réunit tout, en trois onglets — Réglages, Wi-Fi (ses réseaux, en ajouter un), Accès.",
+      "Classeurs : sur téléphone, le titre ouvre la liste de tous vos classeurs, avec recherche ; sur ordinateur, « Tous » au bout des onglets.",
+      "Fichiers jusqu'à 2 Go par envoi ; s'il manque de la place, c'est dit.",
+      "Un boîtier reçoit bien sa réponse juste après le réveil d'une conversation."
+    ],
+    "en": [
+      "Voice box: its page gathers everything in three tabs — Settings, Wi-Fi (its networks, add one), Access.",
+      "Binders: on a phone, the title opens the list of all your binders, with search; on a computer, « All » at the end of the tabs.",
+      "Files up to 2 GB per upload; when room is short, it says so.",
+      "A box gets its answer right after a conversation wakes up."
+    ]
+  },
+  {
     "version": "0.3.2-beta.24",
     "fr": [
       "Sauvegardes : une clé de stockage S3 erronée est signalée comme telle, au lieu de passer pour un emplacement vide."

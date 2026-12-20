@@ -1852,6 +1852,11 @@
         let words = null; try { words = chatWords; } catch { /* not read yet */ }
         return (typeof words?.[key] === 'string' ? words[key] : fallback).replace(/\{(\w+)\}/g, (all, k) => (k in vars ? String(vars[k]) : all));
     }
+    /* What the server refused, in the screen's language where it gives the facts (#680: too little room, the room left). */
+    function refusalSaid(j, fallback) {
+        if (Number.isFinite(j?.free)) return uiSaid('set-files-no-room', 'Not enough room: {free} MB free.', { free: Math.floor(j.free / 1048576) });
+        return j?.error || fallback;
+    }
     /* The kit says its few words in the screen's language too (Holders' "nobody", the rights, the list's). */
     KIT.setWords((key, fallback) => uiSaid(key, fallback));
     /* Who of a room speaks now (#282, an AI given a message and not done): « Cuisine parle… ». */
@@ -4676,7 +4681,7 @@
     async function attachToChat(name, file) {
         const r = await fetch(`${API}/conversations/${encodeURIComponent(name)}/talk/file?${new URLSearchParams({ name: file.name, })}`, { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: file });
         const j = await r.json().catch(() => ({}));
-        if (!r.ok) throw new Error(j.error || 'The file could not be sent.');
+        if (!r.ok) throw new Error(refusalSaid(j, 'The file could not be sent.'));
         return j;
     }
     /* Opening a conversation that talks through the app shows its chat first;
@@ -5207,7 +5212,8 @@
        branches. On a phone, the list, then one asset with "All assets". */
     /* BINDER'S LISTS, AS THIS PAGE NAMES THEM: the one place for the word (Assets, a conversation's tab). */
     /* The USB device of the owner's browser, said in the screen's language (its title is the server's English). */
-    const targetTitle = (tgt) => (tgt?.id === 'usb-device' ? uiSaid('set-usb-device', tgt.title) : tgt?.title);
+    /* A voice box: its own name (and place), never the server's English « Voice box … » (#683). */
+    const targetTitle = (tgt) => (tgt?.id === 'usb-device' ? uiSaid('set-usb-device', tgt.title) : tgt?.kind === 'voicebox' ? String(tgt.title ?? '').replace(/^Voice box /, '') : tgt?.title);
     const LISTS_WORD = { get many() { return uiSaid('set-lists-many', 'Binders'); }, get one() { return uiSaid('set-acc-kind-list', 'Binder'); },
         get a() { return uiSaid('set-lists-a', 'a binder'); }, get its() { return uiSaid('set-lists-its', 'Its binders'); } };
     const sayListsWord = () => { $('view-lists-word').textContent = LISTS_WORD.many; $('listnew-head').textContent = uiSaid('set-lists-new', 'New binder'); };
@@ -6326,7 +6332,7 @@
     }
 
     /* ---- the server's ---- */
-    let assetOpen = ''; let assetsAdding = ''; let assetsQuery = ''; let remoteShown = ''; let remoteEditing = false; let listOpen = ''; let listCards = ''; let listsSig = '';
+    let assetOpen = ''; let assetsAdding = ''; let assetsQuery = ''; let remoteShown = ''; let remoteEditing = false; let listOpen = ''; let listCards = ''; const boxTabs = new Map(); let listsSig = '';
     /* How the Assets list is arranged: by the owner's groups or by type. A per-viewer convenience, kept in the
        browser once chosen; never chosen (''), groups as soon as one exists, else types (kit assetListModel). */
     let assetsBy = '';
@@ -6346,7 +6352,7 @@
         await refresh();
     }
     /* The plain word for a Tether target's kind, in a Connexion's sub-line. */
-    const CONNEXION_SUB = { mail: 'mailbox', calendar: 'calendar', contacts: 'address book', files: 'online folder', ssh: 'machine', computer: 'computer', browser: 'browser', screen: 'screen', device: 'device', mcp: 'MCP server' };
+    const CONNEXION_SUB = { mail: 'mailbox', calendar: 'calendar', contacts: 'address book', files: 'online folder', ssh: 'machine', computer: 'computer', browser: 'browser', screen: 'screen', device: 'device', mcp: 'MCP server', voicebox: 'voice box' };
     const connexionSub = (kind) => (kind in CONNEXION_SUB ? uiSaid(`set-cx-${kind}`, CONNEXION_SUB[kind]) : kind);
     const connexionOwnSub = (kind) => (tetherCat(kind) === 'acces' ? connexionSub(kind) : '');
     /* Files limited to one folder (#521): the folder said after what it is, in sight even when the title is cut. */
@@ -6471,18 +6477,21 @@
         ['box', uiSaid('set-na-k-box', 'Voice box')], ['mcp', uiSaid('set-na-k-mcp', 'MCP server')], ['machine', uiSaid('set-na-k-machine', 'Machine (SSH)')], ['browser', uiSaid('set-na-k-browser', 'Browser')]]
         .map(([kind, label]) => ({ kind, label, icon: kindIcon(kind) }));
     /* A voice box's steps after its kind (the flow: "A NEW VOICE BOX", with the boxes), and the one under way. */
-    const BOX_STEPS = ['where', 'plug', 'pair'];
+    /* #673: where it speaks, programmed by cable, its Wi-Fi by the same cable (or, without one, through its own Wi-Fi:
+       'pair', in the place of 'wifi'), then named. */
+    const BOX_STEPS = ['where', 'plug', 'wifi', 'name'];
+    const boxStepAt = (step) => BOX_STEPS.indexOf(step === 'pair' ? 'wifi' : step);
     let boxFlow = null;
     /* `boxHost` { where, repaint, close }: the frame a voice box is added in -- where it speaks (preselected),
        how that frame draws itself again, and closes. */
     function newAssetBox(opts) {
         const host = opts.boxHost ?? { where: '', repaint: () => {}, close: () => {} };
         const box = opts.kind === 'box' && !opts.made;
-        const boxMade = box && boxFlow?.made ? boxFlow.made : null;
+        const boxMade = box && boxFlow?.made && boxFlow.named ? boxFlow.made : null;
         const speaks = box && host.where ? { line: speaksLine(host.where) } : null;
         return KIT.NewAsset({
             kinds: newKinds(), ...opts,
-            ...(box ? { context: boxMade ? null : speaks, at: boxFlow ? 1 + BOX_STEPS.indexOf(boxFlow.step) : 1,
+            ...(box ? { context: boxMade ? null : speaks, at: boxFlow ? 1 + boxStepAt(boxFlow.step) : 1,
                 made: boxMade ? { said: uiSaid('set-na-box-made', '{name} answers in {where}', { name: boxMade.name, where: whereName(boxMade.where) }) } : null,
                 onAnother: () => { startBoxFlow(host); host.repaint(); }, onDone: () => { stopBoxWait(); boxFlow = null; host.close(); } } : {}),
             onKind: (k) => {
@@ -6490,7 +6499,7 @@
                 opts.onKind?.(k);
             },
             words: { title: opts.title ?? uiSaid('set-na-new', 'New asset'), there: uiSaid('set-na-there', 'Already there'), orNew: uiSaid('set-na-or-new', 'or a new one'),
-                steps: box ? [uiSaid('set-na-step-kind', 'Kind'), uiSaid('set-na-step-where', 'Where'), uiSaid('set-na-step-plug', 'Plug it'), uiSaid('set-na-step-pair', 'Pair it'), uiSaid('set-na-step-answers', 'It answers')]
+                steps: box ? [uiSaid('set-na-step-kind', 'Kind'), uiSaid('set-na-step-where', 'Where'), uiSaid('set-na-step-program', 'Program'), uiSaid('set-na-step-wifi', 'Wi-Fi'), uiSaid('set-na-step-name', 'Name')]
                     : [uiSaid('set-na-step-kind', 'Kind'), uiSaid('set-na-step-set', 'Set up'), uiSaid('set-na-step-made', 'Created')],
                 back: uiSaid('set-na-back', 'Back'), another: uiSaid('set-na-another', 'Create another'), done: uiSaid('set-na-done', 'Done') },
             form: (kind) => {
@@ -6784,6 +6793,12 @@
            are used from the conversation. */
         const tabbed = inMenu && chosen.kind === 'list' && Boolean(chosen.list?.id);
         const onCards = tabbed && listCards === chosen.key;
+        /* A VOICE BOX IN ASSETS, TWO TABS (#673): « Settings » (who uses it, what it may do), « Wi-Fi » -- for who may
+           change the box (its owner, an administrator: the same gate as its routes), the page filtered, never another menu. */
+        const boxId = inMenu && chosen.target?.kind === 'voicebox' ? chosen.target.config?.box : '';
+        const boxSeen = boxId ? (await getJson('/boxes', [])).find((x) => x.id === boxId && x.mine !== false) ?? null : null;
+        const boxTab = boxSeen ? boxTabs.get(chosen.key) ?? 'settings' : '';
+        if (boxSeen) await loadRooms();
         if (tabbed) listOpen = onCards ? chosen.key : '';
         const t = chosen.target;
         const copyBox = (chosen.kind === 'mailbox' || chosen.kind === 'folder') && !t;
@@ -6820,7 +6835,7 @@
         }
         /* A live link: what it is, and that it is associated with the same account's others. */
         if (t) {
-            parts.push(el('p', 'hint', ['live', connexionSub(t.kind), t.config?.user].filter(Boolean).join(' · ')));
+            if (t.kind !== 'voicebox') parts.push(el('p', 'hint', ['live', connexionSub(t.kind), t.config?.user].filter(Boolean).join(' · ')));
             /* The account's real permissions, read from the token (server-side) --
                shown here so they can be checked at any time, not only at connection.
                "Re-check" reads them live, to catch a permission removed since. */
@@ -7048,6 +7063,17 @@
             const there = el('button', 'as-link', uiSaid('set-acc-in-assets', 'Open in Assets')); there.type = 'button'; there.dataset.act = 'in-assets';
             there.addEventListener('click', () => { void openAssetsPlace(chosen.key); });
             foot.push(there);
+        }
+        if (boxSeen) {
+            /* Its three tabs (#673/#683): Settings, Wi-Fi, Access -- removed from Settings › Advanced (the box's key), never
+               by the access's Delete (that would only drop its link). */
+            const tabs = KIT.Segmented({ options: [{ value: 'settings', label: uiSaid('set-as-tab-settings', 'Settings') }, { value: 'wifi', label: uiSaid('bw-tab', 'Wi-Fi') }, { value: 'access', label: uiSaid('bs-tab-access', 'Access') }],
+                value: boxTab, label: chosen.name, cls: 'as-tabs box-tabs',
+                onChange: (v) => { boxTabs.set(chosen.key, v); void paintAssets(); } });
+            foot = [];
+            if (boxTab === 'wifi') parts = [tabs, boxWifiPart(boxSeen)];
+            else if (boxTab === 'access') parts = [tabs, ...parts, boxMayDo(boxSeen)];
+            else parts = [tabs, boxSettingsPart(boxSeen, { repaint: paintAssets })];
         }
         if (tabbed) {
             const tabs = KIT.Segmented({ options: [{ value: 'settings', label: uiSaid('set-as-tab-settings', 'Settings') },
@@ -8018,7 +8044,7 @@
             },
             /* A file attached in a room (06-11): as in a conversation's chat; kept in the room, a copy to each AI the message goes to. */
             /* (A member: words only in a room, never a file.) */
-            attach: MEMBER_PAGE ? undefined : { upload: async (file) => { const x = await fetch(`${API}/rooms/${id}/talk/file?${new URLSearchParams({ name: file.name })}`, { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: file }); const j = await x.json().catch(() => ({})); if (!x.ok) throw new Error(j.error || 'The file could not be sent.'); return j; } },
+            attach: MEMBER_PAGE ? undefined : { upload: async (file) => { const x = await fetch(`${API}/rooms/${id}/talk/file?${new URLSearchParams({ name: file.name })}`, { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: file }); const j = await x.json().catch(() => ({})); if (!x.ok) throw new Error(refusalSaid(j, 'The file could not be sent.')); return j; } },
             /* A file an AI of the room showed or cited (ai:<member>:work:a.png): read from its own conversation, in the same viewer as in its chat. */
             open: (file) => { const o = String(file.open ?? ''); if (o.startsWith('ai:')) { const at = o.split(':').slice(3).join(':'); void preview('', '', at.split('/').pop() || 'file', 0, `${API}/rooms/${id}/shown?${new URLSearchParams({ o })}`, { origin: '' }); return; } if (!o.startsWith('room:')) return; const inner = file.open.slice('room:'.length); void preview('room', inner, file.name || inner.split('/').pop(), file.size ?? 0, `${API}/rooms/${id}/file?${new URLSearchParams({ p: inner })}`, { within: r.name }); },
             /* Its pictures, as its chat shows them: those its AIs showed, read from their own conversations (type proved by the bytes). */
@@ -13345,8 +13371,8 @@
     };
     const innerOf = (name) => (filesAt ? `${filesAt}/${name}` : name);
     const extOf = (name) => (name.includes('.') ? name.split('.').pop().toLowerCase() : '');
-    /* The limits the server holds (files.mjs), said here before a long upload is begun. */
-    const IMPORT_MAX = 50 * 1024 * 1024;
+    /* The limits the server holds (files.mjs), said here before a long upload is begun. One file: as the listing says (fileMax). */
+    let IMPORT_MAX = 2 * 1024 * 1024 * 1024;
     const DROP_FILES = 2000;
     const DROP_BYTES = 2 * 1024 * 1024 * 1024;
     const DROP_DEPTH = 16;
@@ -13453,6 +13479,7 @@
         hideNameForm();
         filesAt = listing.path;
         filesEntries = listing.entries;
+        if (Number.isFinite(listing.fileMax) && listing.fileMax > 0) IMPORT_MAX = listing.fileMax;
         rows.dataset.view = filesView;
         /* The trail: the folder, then each level, each one a way back -- and a place to drop what is moved. */
         const parts = filesAt ? filesAt.split('/') : [];
@@ -13715,7 +13742,7 @@
             x.upload.onprogress = (event) => progress(event.loaded);
             x.onload = () => {
                 let j = {}; try { j = JSON.parse(x.responseText); } catch { /* not JSON */ }
-                if (x.status >= 200 && x.status < 300) resolve(j); else reject(new Error(j.error || 'The upload failed.'));
+                if (x.status >= 200 && x.status < 300) resolve(j); else reject(new Error(refusalSaid(j, 'The upload failed.')));
             };
             x.onerror = () => reject(new Error('The connection was lost.'));
             x.onabort = () => reject(Object.assign(new Error('Stopped.'), { stopped: true }));
@@ -13731,7 +13758,8 @@
         if (hidden) notes.push(`${hidden} hidden file${hidden > 1 ? 's' : ''} or folder${hidden > 1 ? 's' : ''} (a name starting with a dot) left out`);
         if (deep) notes.push(`${deep} folder${deep > 1 ? 's' : ''} deeper than ${DROP_DEPTH} levels left out`);
         const large = items.filter((i) => i.file.size > IMPORT_MAX);
-        if (large.length) notes.push(`${large.length === 1 ? `"${large[0].file.name}" is` : `${large.length} files are`} over ${IMPORT_MAX / 1048576} MB, left out`);
+        const maxSaid = IMPORT_MAX >= 1073741824 ? `${IMPORT_MAX / 1073741824} GB` : `${IMPORT_MAX / 1048576} MB`;
+        if (large.length) notes.push(`${large.length === 1 ? `"${large[0].file.name}" is` : `${large.length} files are`} over ${maxSaid}, left out`);
         items = items.filter((i) => i.file.size <= IMPORT_MAX);
         if (items.length > DROP_FILES) { filesFailed(`At most ${DROP_FILES} files at a time: this was ${items.length}. Upload fewer at once.`); return; }
         const total = items.reduce((n, i) => n + i.file.size, 0);
@@ -16107,13 +16135,14 @@
     $('signin-remove').addEventListener('click', async () => { await post(`${API}/conversations/${encodeURIComponent(current)}/signin`, { host: '' }).catch(() => {}); await paintSignIn(); void watchSignIn(); });
 
     /* THE WAKE WORD THAT LEARNS (wakelearn.mjs): normal, or each wake clip kept with its label to train a better one. */
-    function boxWake(b) {
+    function boxWake(b, { choice: withChoice = true } = {}) {
         const part = el('div', 'box-wake');
         const choice = KIT.Segmented({ key: 'mode', label: uiSaid('box-wake', 'Wake word') });
         const modes = [['normal', uiSaid('box-wake-normal', 'Normal')], ['learn', uiSaid('box-wake-learn', 'Learns from home')]].map(([mode, word]) => { const x = el('button', '', word); x.type = 'button'; x.dataset.mode = mode; choice.append(x); return x; });
         const lines = el('div', 'box-wake-lines');
         const row = el('div', 'action-row box-wake-row'); row.append(el('span', '', uiSaid('box-wake', 'Wake word')), choice);
-        part.append(row, lines);
+        /* Its mode is a switch on the box's page (#683): there, only its kept sounds. */
+        part.append(...(withChoice ? [row] : []), lines);
         const day = (iso) => new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
         const paint = (w) => {
             choice.set(w.mode);
@@ -16199,131 +16228,388 @@
         void getJson(`/boxes/${b.id}/collect`, null).then((c) => { if (c) paint(c); });
         return part;
     }
+    /* ACCESS › VOICE BOXES (#673/#683): one line each -- its name, place and state -- opening its page in Assets, where
+       all of it is set (one page, never a second menu). */
     async function paintBoxes() {
         const list = await getJson('/boxes', []); await loadRooms();
         const rows = $('box-list'); rows.replaceChildren();
-        const places = el('datalist'); places.id = 'box-places';
-        for (const p of [...new Set(list.map((b) => b.place).filter(Boolean))]) { const o = el('option'); o.value = p; places.append(o); }
-        rows.append(places);
-        if (!list.length) rows.append(el('p', 'hint', 'No voice box yet.'));
+        if (!list.length) rows.append(el('p', 'hint', uiSaid('bs-none', 'No voice box yet.')));
+        const wrap = el('div', 'set-rows card box-links');
         for (const b of list) {
-            const card = el('div', 'device card box-card'); card.dataset.box = b.id;
-            const head = el('div', 'device-head');
             const conv = conversations.find((c) => c.name === b.conversation);
-            head.append(el('b', '', b.place ? `${b.name} \u00b7 ${b.place}` : b.name), el('small', b.online ? '' : 'warn', `${b.online ? 'online' : 'offline'} · ${conv ? shownName(conv) : String(b.conversation ?? '').startsWith('room:') ? `room ${rooms.find((r) => `room:${r.id}` === b.conversation)?.name ?? '?'}` : (b.conversation ?? uiSaid('set-box-unplaced', 'not placed'))}${b.firmware ? ` · firmware ${b.firmware}` : ''}${b.muted ? ' · muted' : ''}`));
-            const rename = el('button', '', 'Rename'); rename.type = 'button';
-            rename.addEventListener('click', () => {
-                const field = el('input'); field.value = b.name; field.maxLength = 40; field.setAttribute('aria-label', 'Name of this voice box');
-                const save = el('button', 'primary', 'Save'); save.type = 'button';
-                const done = async () => { if (field.value.trim()) await post(`${API}/boxes/${b.id}/rename`, { name: field.value.trim() }).catch(() => {}); await paintBoxes(); };
-                save.addEventListener('click', () => { void done(); });
-                field.addEventListener('keydown', (event) => { if (event.key === 'Enter') void done(); event.stopPropagation(); });
-                rename.replaceWith(save); head.firstChild.replaceWith(field); focusField(field);
-            });
-            const remove = el('button', '', 'Remove'); remove.type = 'button';
-            remove.addEventListener('click', () => takeBack(remove, `${b.name}: its key stops working now, and it goes back to its setup`, 'Remove', () => post(`${API}/boxes/${b.id}/revoke`)));
-            /* Its conversation: where what it hears is said, and whose answers it speaks. Changed here at any time. */
-            const where = el('select'); where.setAttribute('aria-label', `Conversation of ${b.name}`);
-            for (const c of conversations) { const o = el('option', '', shownName(c)); o.value = c.name; where.append(o); }
-            /* Or a room (#281): it speaks there, and says what is sent to it there. */
-            if (rooms.length) { const g = document.createElement('optgroup'); g.label = 'Rooms'; for (const r of rooms) { const o = el('option', '', r.name); o.value = `room:${r.id}`; g.append(o); } where.append(g); }
-            where.value = b.conversation;
-            where.addEventListener('change', async () => { await post(`${API}/boxes/${b.id}/move`, { conversation: where.value }).catch(() => {}); await paintBoxes(); });
-            const whereRow = el('label', 'box-where'); whereRow.append('Speaks in ', where);
-            /* Where it is (a home): typed once, then offered for the next ones. */
-            const place = el('input'); place.value = b.place ?? ''; place.maxLength = 40; place.placeholder = 'Place (a home)'; place.setAttribute('list', 'box-places'); place.setAttribute('aria-label', `Place of ${b.name}`);
-            place.addEventListener('change', async () => { await post(`${API}/boxes/${b.id}/place`, { place: place.value.trim() }).catch(() => {}); await paintBoxes(); });
-            /* A box paired before it knew its time zone takes this page's: its lights follow the hours here. */
-            if (!b.zone || !b.lang) void post(`${API}/boxes/${b.id}/zone`, { zone: b.zone || Intl.DateTimeFormat().resolvedOptions().timeZone, lang: navigator.language }).catch(() => {});
-            /* Louder, softer: kept here, given to the box now or when it comes back. */
-            const vol = el('input'); vol.type = 'range'; vol.min = '0'; vol.max = '100'; vol.step = '5'; vol.value = String(b.volume ?? 80); vol.setAttribute('aria-label', `Volume of ${b.name}`);
-            const volSaid = el('small', 'hint', `${vol.value} %`);
-            vol.addEventListener('input', () => { volSaid.textContent = `${vol.value} %`; });
-            vol.addEventListener('change', async () => { await post(`${API}/boxes/${b.id}/volume`, { level: Number(vol.value) }).catch((error) => { volSaid.textContent = error.message; }); });
-            const volRow = el('label', 'box-volume'); volRow.append('Volume ', vol, volSaid);
-            /* Its AI may cast (19-12): show or play on a screen or a speaker of its Wi-Fi -- a right of its own, off until
-               given; for a conversation only, taken when it moves. */
-            const castRow = el('label', 'box-cast'); const cast = el('input'); cast.type = 'checkbox'; cast.checked = b.cast === true;
-            cast.setAttribute('aria-label', `${b.name}: its AI can cast`); castRow.title = 'Its AI may show or play on a screen or a speaker of its Wi-Fi';
-            castRow.hidden = !conv;
-            cast.addEventListener('change', async () => { try { cast.checked = (await post(`${API}/boxes/${b.id}/cast-right`, { on: cast.checked })).cast === true; } catch (error) { cast.checked = !cast.checked; castRow.title = error.message; } });
-            castRow.append(cast, ' Can cast');
-            const acts = el('div', 'action-row'); acts.append(whereRow, castRow, place, volRow, rename, remove);
-            card.append(head, acts);
-            card.append(boxWake(b), boxCollect(b));
-            /* TESTED FROM HERE (01-11): its sound -- it says a test sentence -- and its microphone -- it listens
-               once, and what it heard shows here, not in the conversation. */
-            if (b.online) {
-                const test = el('div', 'action-row box-test');
-                const sound = el('button', '', 'Test the sound'); sound.type = 'button';
-                const mic = el('button', '', 'Test the microphone'); mic.type = 'button';
-                const heard = el('small', 'hint box-test-heard', '');
-                sound.addEventListener('click', async () => {
-                    sound.disabled = true; heard.textContent = 'It says a test sentence…';
-                    try { await post(`${API}/boxes/${b.id}/test-sound`, {}); heard.textContent = 'Sent: you should hear « Test du son ».'; }
-                    catch (error) { heard.textContent = `Not played: ${error.message}`; }
-                    sound.disabled = false;
-                });
-                mic.addEventListener('click', async () => {
-                    mic.disabled = true; heard.textContent = 'It asks you to speak, then listens…';
-                    try { await post(`${API}/boxes/${b.id}/test-mic`, {}); }
-                    catch (error) { heard.textContent = `Not started: ${error.message}`; mic.disabled = false; return; }
-                    for (let i = 0; i < 50; i++) {
-                        await new Promise((r) => setTimeout(r, 1000));
-                        const r = await post(`${API}/boxes/${b.id}/test-result`, {}).catch(() => null);
-                        if (!r || r.state === 'listening') continue;
-                        heard.textContent = r.state === 'heard' ? `Heard: « ${r.text} »` : r.state === 'failed' ? `The dictation failed: ${r.text}` : 'Nothing heard.';
-                        break;
-                    }
-                    mic.disabled = false;
-                });
-                test.append(sound, mic, heard);
-                card.append(test);
-            }
-            /* ITS WI-FI NETWORKS (01-11): the box knows several and goes to the strongest it hears; one is added
-               here before it moves, from the networks it hears itself -- no phone, no button. */
-            if (b.online) {
-                const wifi = el('div', 'box-wifi');
-                const known = el('div', 'box-wifi-known');
-                const add = el('button', '', 'Add a Wi-Fi'); add.type = 'button';
-                const paintKnown = async () => {
-                    known.replaceChildren(el('small', 'hint', 'Its Wi-Fi networks…'));
-                    const r = await post(`${API}/boxes/${b.id}/wifi-known`, {}).catch(() => null);
-                    known.replaceChildren();
-                    if (!r) { known.append(el('small', 'hint', 'Its networks cannot be read just now.')); return; }
-                    for (const ssid of r.networks) {
-                        const chip = el('span', 'box-wifi-net', ssid === r.current ? `${ssid} (now)` : ssid);
-                        if (ssid !== r.current) {
-                            const x = el('button', 'quiet', '×'); x.type = 'button'; x.setAttribute('aria-label', `Forget ${ssid}`);
-                            x.addEventListener('click', async () => { await post(`${API}/boxes/${b.id}/wifi-forget`, { ssid }).catch(() => {}); await paintKnown(); });
-                            chip.append(x);
-                        }
-                        known.append(chip);
-                    }
-                };
-                add.addEventListener('click', async () => {
-                    add.disabled = true; add.textContent = 'Listening for networks…';
-                    const r = await post(`${API}/boxes/${b.id}/wifi-scan`, {}).catch(() => ({ networks: [] }));
-                    add.disabled = false; add.textContent = 'Add a Wi-Fi';
-                    const pick = el('select'); pick.setAttribute('aria-label', 'Network');
-                    for (const n of r.networks ?? []) { const o = el('option', '', `${n.ssid}${n.secure ? '' : ' (open)'}`); o.value = n.ssid; pick.append(o); }
-                    const pass = el('input'); pass.type = 'password'; pass.placeholder = 'Password'; pass.autocomplete = 'off'; pass.setAttribute('aria-label', 'Password of the network');
-                    const join = el('button', 'primary', 'Add'); join.type = 'button';
-                    const said = el('small', 'hint', '');
-                    join.addEventListener('click', async () => {
-                        join.disabled = true; said.textContent = 'The box tries it (up to 20 s); it comes back on its network after.';
-                        try { await post(`${API}/boxes/${b.id}/wifi-join`, { ssid: pick.value, password: pass.value }); said.textContent = `Added: ${pick.value}.`; form.remove(); await paintKnown(); }
-                        catch (error) { said.textContent = `Not joined: ${error.message}`; join.disabled = false; }
-                    });
-                    const form = el('div', 'action-row box-wifi-add'); form.append(pick, pass, join, said);
-                    wifi.append(form); focusField(pass);
-                });
-                wifi.append(el('small', 'hint', 'Wi-Fi it knows (it goes to the strongest): '), known, add);
-                card.append(wifi);
-                void paintKnown();
-            }
-            rows.append(card);
+            const whereSaid = conv ? shownName(conv) : String(b.conversation ?? '').startsWith('room:') ? `${uiSaid('set-na-room', 'room')} ${rooms.find((r) => `room:${r.id}` === b.conversation)?.name ?? '?'}` : (b.conversation ?? uiSaid('set-box-unplaced', 'not placed'));
+            const go = el('button', 'list-item box-link'); go.type = 'button'; go.dataset.box = b.id;
+            const what = el('span', 'set-what'); what.append(el('b', '', b.place ? `${b.name} \u00b7 ${b.place}` : b.name));
+            const line = el('small', 'status-line'); line.dataset.tone = b.online ? 'ok' : 'bad';
+            line.append(el('span', '', `${b.online ? uiSaid('bw-online-plain', 'Online') : uiSaid('bw-offline', 'Offline')} \u00b7 ${whereSaid}`));
+            what.append(line);
+            go.append(what, el('span', 'box-link-go', '\u203a'));
+            go.addEventListener('click', () => { void openAssetsPlace(`connexion:voicebox-${b.id.slice(0, 8)}`); });
+            wrap.append(go);
         }
+        if (list.length) rows.append(wrap);
+    }
+    /* A VOICE BOX'S WI-FI (#673, 19-12, the owner's design: /work mockup v7): the networks it knows (8 at most), each
+       with its state; Scanner (the networks it hears, tried at once), « Add a Wi-Fi not here » (kept for later, 0.1.54),
+       forget (asked in place; never the one in use), « Fix the password » on a refused one. Offline, the list read last,
+       read only, and « Plug in by USB »: the same actions over the cable (boxcable.js), from a computer or an Android --
+       never an iPhone or iPad (no Web Serial, no WebUSB in Safari). One calm line on what a hand on the box can read. */
+    const boxWifiKept = new Map();
+    const bw = {
+        state: (w) => ({ now: uiSaid('bw-now', 'in use'), works: uiSaid('bw-works', 'works'), untried: uiSaid('bw-untried', 'not tried yet'), refused: uiSaid('bw-refused', 'password refused') })[w],
+        /* What the box says over the cable of its Wi-Fi (0xC4). */
+        why: (wifi, known) => {
+            if (wifi === 'no network') return uiSaid('bw-why-none', 'It hears none of its Wi-Fi');
+            if (wifi === 'refused') { const r = known.find((k) => k.state === 'refused'); return r ? uiSaid('bw-why-refused', '{name} refuses the password', { name: r.ssid }) : uiSaid('bw-why-refused-any', 'A Wi-Fi refuses its password'); }
+            if (wifi === 'online') return uiSaid('bw-why-online', 'It is online');
+            if (wifi === 'wifi') return uiSaid('bw-why-wifi', 'Wi-Fi joined, Clavarium not reached');
+            return uiSaid('bw-why-trying', 'It is trying its Wi-Fi');
+        },
+        /* The box's or the server's refusal, in the page's words. */
+        error: (error) => {
+            const m = String(error?.why ?? error?.message ?? error);
+            if (m === 'pairing') return uiSaid('bw-err-pairing', 'Code refused: try again');
+            if (m === 'connect') return uiSaid('bw-err-connect', 'Not joined: check the password');
+            if (/in use/.test(m)) return uiSaid('bw-err-in-use', 'The Wi-Fi in use: not changed this way');
+            if (/invalid|password|ssid/i.test(m)) return uiSaid('bw-err-invalid', 'Name: 1 to 32 characters. Password: 8 to 63');
+            if (/not connected/.test(m)) return uiSaid('bw-err-offline', 'The box is offline');
+            if (/did not answer/.test(m)) return uiSaid('bw-err-silent', 'The box did not answer');
+            if (/update/i.test(m)) return uiSaid('bw-update', 'Wi-Fi not here: update the box');
+            return m;
+        },
+    };
+    const rssiBars = (rssi) => {
+        const n = rssi >= -55 ? 4 : rssi >= -67 ? 3 : rssi >= -78 ? 2 : 1;
+        const s = el('span', 'bw-sig'); s.dataset.n = String(n); s.setAttribute('aria-label', uiSaid('bw-signal', 'Signal {n} of 4', { n }));
+        for (let i = 0; i < 4; i++) s.append(el('i'));
+        return s;
+    };
+    /* No cable here (Safari on an iPhone or iPad, Firefox): said plainly, in two short pieces. */
+    const noCableLine = () => `${uiSaid('bw-no-cable', 'No cable on an iPhone or iPad:')} ${uiSaid('bw-no-cable-how', 'use a computer or a recent Android')}`;
+    /* Two signs the icon set lacks (Lucide's eye and usb), drawn in its style. */
+    function bwIcon(paths, circles = []) {
+        const NS = 'http://www.w3.org/2000/svg';
+        const svg = document.createElementNS(NS, 'svg'); svg.setAttribute('viewBox', '0 0 24 24'); svg.setAttribute('aria-hidden', 'true'); svg.classList.add('bw-ic');
+        for (const d of paths) { const p = document.createElementNS(NS, 'path'); p.setAttribute('d', d); svg.append(p); }
+        for (const [cx, cy, r] of circles) { const c = document.createElementNS(NS, 'circle'); c.setAttribute('cx', cx); c.setAttribute('cy', cy); c.setAttribute('r', r); svg.append(c); }
+        return svg;
+    }
+    /* A password field with its eye. */
+    function bwPassword(value = '') {
+        const wrap = el('span', 'bw-pw');
+        const input = el('input'); input.type = 'password'; input.autocomplete = 'off'; input.value = value; input.setAttribute('aria-label', uiSaid('bw-pass', 'Password'));
+        const eye = el('button', 'bw-eye'); eye.type = 'button'; eye.setAttribute('aria-label', uiSaid('bw-show', 'Show the password')); eye.setAttribute('aria-pressed', 'false');
+        eye.append(bwIcon(['M2.06 12.35a1 1 0 0 1 0-.7 10.75 10.75 0 0 1 19.88 0 1 1 0 0 1 0 .7 10.75 10.75 0 0 1-19.88 0'], [[12, 12, 3]]));
+        eye.addEventListener('click', () => { const shown = input.type === 'password'; input.type = shown ? 'text' : 'password'; eye.setAttribute('aria-pressed', String(shown)); });
+        wrap.append(input, eye);
+        return { wrap, input };
+    }
+    const bwField = (label, control) => { const f = el('label', 'bw-field'); f.append(el('span', '', label), control); return f; };
+    function boxWifiPart(b) {
+        const root = el('div', 'box-wifi-tab'); root.dataset.box = b.id;
+        /* What it shows: kept across the page's repaints (a list read, a form half typed, the cable). */
+        const st = boxWifiKept.get(b.id) ?? { data: null, form: null, scan: null, join: null, said: '', saidTone: '', busy: false, cable: null };
+        boxWifiKept.set(b.id, st);
+        const viaCable = () => Boolean(st.cable?.link);
+        const live = () => b.online || viaCable();
+        /* The same verbs, to the server (online) or over the cable. */
+        const ops = {
+            list: async () => (viaCable() ? { ...(await st.cable.link.list()), offline: false } : post(`${API}/boxes/${b.id}/wifi-known`, {})),
+            add: (ssid, password) => (viaCable() ? st.cable.link.add(ssid, password) : post(`${API}/boxes/${b.id}/wifi-add`, { ssid, password })),
+            forget: (ssid) => (viaCable() ? st.cable.link.forget(ssid) : post(`${API}/boxes/${b.id}/wifi-forget`, { ssid })),
+            scan: async () => (viaCable() ? st.cable.link.scan() : (await post(`${API}/boxes/${b.id}/wifi-scan`, {})).networks ?? []),
+            join: (ssid, password) => (viaCable() ? st.cable.link.join(ssid, password) : post(`${API}/boxes/${b.id}/wifi-join`, { ssid, password })),
+        };
+        const say = (text, tone = '') => { st.said = text; st.saidTone = tone; };
+        const read = async () => { st.readAt = Date.now(); try { st.data = await ops.list(); } catch (error) { say(bw.error(error), 'bad'); } paint(); };
+        const act = async (run) => { if (st.busy) return; st.busy = true; paint(); try { await run(); } catch (error) { say(bw.error(error), 'bad'); } st.busy = false; paint(); };
+        function paint() {
+            const d = st.data ?? { known: [], current: '', at: null, offline: !b.online };
+            const known = Array.isArray(d.known) ? d.known : [];
+            const parts = [];
+            /* Where it stands: online on its Wi-Fi, by cable, or offline. */
+            const line = el('p', 'status-line bw-status');
+            line.dataset.tone = viaCable() ? 'warn' : b.online ? 'ok' : 'bad';
+            line.append(el('span', '', viaCable() ? uiSaid('bw-plugged', '{name}, plugged in', { name: b.name }) : b.online ? (d.current ? uiSaid('bw-online', 'Online · {name}', { name: d.current }) : uiSaid('bw-online-plain', 'Online')) : uiSaid('bw-offline', 'Offline')));
+            parts.push(line);
+            if (viaCable() && st.cable.who) {
+                const rep = el('div', 'callout bw-report'); rep.setAttribute('role', 'status');
+                rep.append(el('small', 'hint', uiSaid('bw-says', 'The box says')), el('b', '', bw.why(st.cable.who.wifi, known)));
+                parts.push(rep);
+            }
+            /* Offline: what to do, then the cable. */
+            if (!live()) {
+                const off = el('div', 'callout bw-offline');
+                off.append(el('b', '', uiSaid('bw-off-title', 'Offline')), el('span', '', `${uiSaid('bw-off-there-a', 'On site:')} ${uiSaid('bw-off-there-b', 'choose the « Gambeli » Wi-Fi on a phone')}`), el('small', 'hint', uiSaid('bw-off-light', 'Orange light: it has no Wi-Fi.')));
+                const way = cableWayHere();
+                const usb = el('button', 'primary bw-usb', uiSaid('bw-usb', 'Plug in by USB')); usb.type = 'button'; usb.dataset.act = 'usb';
+                usb.prepend(bwIcon(['M4.7 19.3 19 5', 'm21 3-3 1 2 2Z', 'M9.26 7.68 5 12l2 5', 'm10 14 5 2 3.5-3.5', 'm18 12 1-1 1 1-1 1Z'], [[10, 7, 1], [4, 20, 1]]));
+                usb.disabled = !way || st.busy;
+                usb.addEventListener('click', () => void plugCable());
+                off.append(usb);
+                if (!way) { const lim = el('p', 'bw-limit', noCableLine()); lim.setAttribute('role', 'note'); off.append(lim); }
+                parts.push(off);
+            }
+            if (st.said) { const s = el('p', st.saidTone === 'bad' ? 'error bw-said' : 'bw-okline bw-said', st.said); s.setAttribute('role', st.saidTone === 'bad' ? 'alert' : 'status'); parts.push(s); }
+            /* « Add a Wi-Fi not here »: name, password, the one it would replace said first. */
+            if (live() && st.form) {
+                const card = el('form', 'card bw-add'); card.autocomplete = 'off';
+                card.append(el('h4', '', st.form.fix ? uiSaid('bw-fix', 'Fix the password') : uiSaid('bw-add', 'Add a Wi-Fi not here')));
+                const name = el('input'); name.value = st.form.ssid ?? ''; name.maxLength = 32; name.autocomplete = 'off'; name.spellcheck = false; name.readOnly = Boolean(st.form.fix);
+                const pw = bwPassword();
+                const fields = el('div', 'bw-fields'); fields.append(bwField(uiSaid('bw-name', 'Wi-Fi name'), name), bwField(uiSaid('bw-pass', 'Password'), pw.wrap));
+                card.append(fields);
+                const goes = el('p', 'callout bw-goes'); goes.setAttribute('role', 'alert');
+                const showGoes = () => { const g = wifiReplacedOf(known, d.current, name.value.trim()); goes.hidden = !g; goes.textContent = g ? uiSaid('bw-replaced', '{name} will be replaced (8 Wi-Fi at most)', { name: g }) : ''; };
+                name.addEventListener('input', showGoes); showGoes();
+                const acts = el('div', 'action-row');
+                const cancel = el('button', '', uiSaid('bw-cancel', 'Cancel')); cancel.type = 'button';
+                cancel.addEventListener('click', () => { st.form = null; paint(); });
+                const add = el('button', 'primary', uiSaid('bw-do-add', 'Add')); add.type = 'submit'; add.disabled = st.busy;
+                acts.append(cancel, add);
+                card.append(goes, acts);
+                card.addEventListener('submit', (event) => {
+                    event.preventDefault();
+                    const ssid = name.value.trim(); const password = pw.input.value;
+                    void act(async () => {
+                        const r = await ops.add(ssid, password);
+                        st.form = null; say(r?.replaced ? uiSaid('bw-added-replaced', '{name} added, {old} replaced', { name: ssid, old: r.replaced }) : uiSaid('bw-added', '{name} added', { name: ssid }));
+                        st.data = r?.known ? r : await ops.list();
+                    });
+                });
+                parts.push(card);
+                queueMicrotask(() => focusField(st.form?.fix ? pw.input : name));
+            }
+            /* Its networks. */
+            const head = el('div', 'bw-head');
+            head.append(el('h4', '', uiSaid('bw-list', 'Its Wi-Fi · {n} of 8', { n: known.length })));
+            if (live()) {
+                const hacts = el('div', 'bw-head-acts');
+                if (b.wifiAdd) { const add = el('button', '', uiSaid('bw-add', 'Add a Wi-Fi not here')); add.type = 'button'; add.dataset.act = 'add'; add.disabled = st.busy; add.addEventListener('click', () => { st.form = { ssid: '' }; st.said = ''; paint(); }); hacts.append(add); }
+                const scan = el('button', '', uiSaid('bw-scan', 'Scan')); scan.type = 'button'; scan.dataset.act = 'scan'; scan.disabled = st.busy;
+                scan.addEventListener('click', () => void act(async () => { st.said = ''; st.scan = 'looking'; paint(); st.scan = (await ops.scan()).sort((x, y) => y.rssi - x.rssi); }));
+                hacts.append(scan);
+                head.append(hacts);
+            }
+            parts.push(head);
+            if (live() && !b.wifiAdd) parts.push(el('p', 'hint bw-update', uiSaid('bw-update', 'Wi-Fi not here: update the box')));
+            /* Scanned: the networks it hears, one chosen, its password, tried at once. */
+            if (st.scan === 'looking') parts.push(el('p', 'hint', uiSaid('bw-scanning', 'It listens…')));
+            else if (Array.isArray(st.scan)) {
+                const heard = el('div', 'bw-list bw-heard');
+                if (!st.scan.length) heard.append(el('p', 'hint', uiSaid('bw-none-heard', 'No Wi-Fi heard')));
+                for (const n of st.scan) {
+                    const row = el('button', 'bw-row bw-pick'); row.type = 'button';
+                    row.append(rssiBars(n.rssi), el('span', 'bw-name', n.ssid));
+                    if (!n.secure) row.append(el('span', 'bw-state', uiSaid('bw-open', 'open')));
+                    row.addEventListener('click', () => { st.join = { ssid: n.ssid, secure: n.secure }; paint(); });
+                    heard.append(row);
+                    if (st.join?.ssid === n.ssid) {
+                        const f = el('form', 'bw-join'); f.autocomplete = 'off';
+                        const pw = bwPassword();
+                        const go = el('button', 'primary', uiSaid('bw-connect', 'Connect')); go.type = 'submit'; go.disabled = st.busy;
+                        if (n.secure) f.append(bwField(uiSaid('bw-pass', 'Password'), pw.wrap));
+                        f.append(go);
+                        f.addEventListener('submit', (event) => {
+                            event.preventDefault();
+                            const password = pw.input.value;
+                            void act(async () => {
+                                say(uiSaid('bw-joining', 'It tries it (up to a minute)…')); paint();
+                                await ops.join(n.ssid, password);
+                                st.join = null; st.scan = null; say(uiSaid('bw-joined', 'Connected to {name}', { name: n.ssid }));
+                                st.data = await ops.list().catch(() => st.data);
+                            });
+                        });
+                        heard.append(f);
+                        if (n.secure) queueMicrotask(() => focusField(pw.input));
+                    }
+                }
+                parts.push(heard);
+            }
+            const list = el('div', 'bw-list bw-known');
+            if (!known.length) list.append(el('p', 'hint', d.at || live() ? uiSaid('bw-none-known', 'None so far') : uiSaid('bw-never', 'Not read yet: shown once it is online')));
+            for (const k of known) {
+                const word = wifiWordOf(k, live() ? d.current : '');
+                const row = el('div', `bw-row bw-net${word === 'refused' ? ' bw-refused' : ''}`); row.dataset.ssid = k.ssid;
+                const tag = el('span', `bw-state bw-${word}`, bw.state(word));
+                row.append(el('span', 'bw-name', k.ssid), tag);
+                if (live() && word === 'refused' && b.wifiAdd) {
+                    const fix = el('button', 'bw-fix', uiSaid('bw-fix', 'Fix the password')); fix.type = 'button'; fix.disabled = st.busy;
+                    fix.addEventListener('click', () => { st.form = { ssid: k.ssid, fix: true }; st.said = ''; paint(); });
+                    row.append(fix);
+                }
+                if (live() && word !== 'now') {
+                    const x = el('button', 'bw-x', '×'); x.type = 'button'; x.disabled = st.busy; x.setAttribute('aria-label', uiSaid('bw-forget-label', 'Forget {name}', { name: k.ssid }));
+                    x.addEventListener('click', () => KIT.InlineConfirm(x, { question: uiSaid('bw-forget-q', 'Forget « {name} »?', { name: k.ssid }), yes: uiSaid('bw-forget', 'Forget'), cls: 'callout bw-confirm',
+                        onYes: () => act(async () => { await ops.forget(k.ssid); say(uiSaid('bw-forgotten', '{name} forgotten', { name: k.ssid })); st.data = await ops.list(); }),
+                        onCancel: () => paint() }));
+                    row.append(x);
+                }
+                list.append(row);
+            }
+            parts.push(list);
+            if (!live() && d.at) parts.push(el('small', 'hint bw-at', uiSaid('bw-read-at', 'Read on {when}', { when: new Date(d.at).toLocaleString(document.documentElement.lang || undefined, { dateStyle: 'short', timeStyle: 'short' }) })));
+            if (viaCable()) {
+                const done = el('button', '', uiSaid('bw-unplug', 'Done, you can unplug it')); done.type = 'button'; done.dataset.act = 'unplug';
+                done.addEventListener('click', () => void unplug());
+                const acts = el('div', 'action-row'); acts.append(done); parts.push(acts);
+            }
+            parts.push(el('p', 'hint bw-mention', `${uiSaid('bw-mention-a', 'Like an Internet box:')} ${uiSaid('bw-mention-b', 'whoever holds it can read its passwords.')}`));
+            root.replaceChildren(...parts);
+        }
+        /* The cable: the person chooses the port (a click), the box says who it is -- this box, or it is said -- then its list. */
+        async function plugCable() {
+            await act(async () => {
+                st.said = '';
+                const cable = await cableModule();
+                const port = await cable.openCable(navigator, async () => (await import('/vendor/tether/vendor/web-serial-polyfill-1.0.15.js')).serial);
+                if (!port) throw new Error(noCableLine());
+                const link = cable.cableLink(port, await import('/vendor/tether/improv.js'));
+                try {
+                    const who = await link.who();
+                    if (who.id !== b.id) throw new Error(who.id ? uiSaid('bw-other-box', 'This is another box ({name})', { name: who.room || who.id.slice(0, 8) }) : uiSaid('bw-unpaired', 'This box is not added yet'));
+                    st.cable = { link, port, who };
+                    st.data = { ...(await link.list()), offline: false };
+                } catch (error) { await link.close(); await port.close().catch(() => {}); st.cable = null; throw error; }
+            });
+        }
+        async function unplug() {
+            const c = st.cable; st.cable = null; st.form = null; st.scan = null; st.join = null; st.said = '';
+            if (c) { await c.link.close(); await c.port.close().catch(() => {}); }
+            await read();
+        }
+        paint();
+        /* Read again when online, at most every 20 s: the page is drawn again often, the box asked seldom. */
+        if (!viaCable() && (!st.data || (b.online && (st.data.offline || Date.now() - (st.readAt ?? 0) > 20_000)))) void read();
+        return root;
+    }
+    /* boxcable.js: loaded when a box's Wi-Fi is drawn (the list's words) or a cable is used. */
+    let boxCable = null;
+    const cableModule = async () => (boxCable ??= await import('/boxcable.js'));
+    void cableModule().catch(() => {});
+    const cableWayHere = () => boxCable?.cableWay(navigator) ?? (navigator.serial ? 'serial' : navigator.usb ? 'usb' : '');
+    const wifiReplacedOf = (known, current, ssid) => boxCable?.wifiReplaced(known, current, ssid) ?? '';
+    const wifiWordOf = (k, current) => boxCable?.wifiStateWord(k, current) ?? (current && k.ssid === current ? 'now' : k.state);
+    /* A VOICE BOX'S PAGE, « Settings » (#673/#683, 20-12, the owner's choice: one page per box, Settings | Wi-Fi |
+       Access, mockup boitier-reglages-r2): only what exists today -- its name, its place, the conversation (or room)
+       it answers in, its volume (tried on the box), hearing it better at home (its wake word learns); then « Advanced »,
+       one tap: the tests, its kept sounds, a learning session, restart, remove. Nothing taken away, one place for all. */
+    const boxAdvOpen = new Set();
+    /* A row: its name and one short line on the left, its control on the right (the one look of settings). */
+    function boxRow(name, control, hint = '') {
+        const row = el('div', 'set-row box-set-row');
+        const what = el('div', 'set-what'); what.append(el('span', '', name)); if (hint) what.append(el('small', '', hint));
+        const ctl = el('div', 'set-control'); ctl.append(...[control].flat().filter(Boolean));
+        row.append(what, ctl);
+        return row;
+    }
+    const boxSection = (title, rows, extra = null) => {
+        const s = el('section', 'box-sect');
+        const h = el('div', 'box-sect-head'); h.append(el('h4', '', title)); if (extra) h.append(extra);
+        const body = el('div', 'set-rows card'); body.append(...rows.filter(Boolean));
+        s.append(h, body);
+        return s;
+    };
+    function boxSettingsPart(b, { repaint }) {
+        const root = el('div', 'box-settings');
+        const said = el('p', 'hint box-set-said'); said.setAttribute('role', 'status');
+        const failed = (error) => { said.textContent = error.message; said.className = 'error box-set-said'; };
+        const saved = (fresh = false) => { said.textContent = ''; if (fresh) void repaint(); };
+        /* A box paired before it knew its time zone takes this page's: its lights follow the hours here. */
+        if (!b.zone || !b.lang) void post(`${API}/boxes/${b.id}/zone`, { zone: b.zone || Intl.DateTimeFormat().resolvedOptions().timeZone, lang: navigator.language }).catch(() => {});
+        const name = el('input'); name.value = b.name; name.maxLength = 40; name.id = `box-name-${b.id.slice(0, 8)}`; name.setAttribute('aria-label', uiSaid('bs-name', 'Name'));
+        name.addEventListener('change', async () => { if (!name.value.trim()) { name.value = b.name; return; } try { await post(`${API}/boxes/${b.id}/rename`, { name: name.value.trim() }); saved(true); } catch (error) { failed(error); } });
+        const place = el('input'); place.value = b.place ?? ''; place.maxLength = 40; place.placeholder = uiSaid('bs-place-eg', 'Home'); place.setAttribute('aria-label', uiSaid('bs-place', 'Place'));
+        place.addEventListener('change', async () => { try { await post(`${API}/boxes/${b.id}/place`, { place: place.value.trim() }); saved(true); } catch (error) { failed(error); } });
+        /* Where it answers: a conversation, or a room (#281). */
+        const where = el('select'); where.setAttribute('aria-label', uiSaid('bs-where', 'Answers in'));
+        for (const c of conversations) { const o = el('option', '', shownName(c)); o.value = c.name; where.append(o); }
+        if (rooms.length) { const g = document.createElement('optgroup'); g.label = uiSaid('bs-rooms', 'Rooms'); for (const r of rooms) { const o = el('option', '', r.name); o.value = `room:${r.id}`; g.append(o); } where.append(g); }
+        if (!b.conversation) { const o = el('option', '', uiSaid('set-box-unplaced', 'not placed')); o.value = ''; where.prepend(o); }
+        where.value = b.conversation ?? '';
+        where.addEventListener('change', async () => { try { await post(`${API}/boxes/${b.id}/move`, { conversation: where.value }); saved(true); } catch (error) { failed(error); where.value = b.conversation ?? ''; } });
+        /* Louder, softer: kept here, given to the box now or when it comes back; « Try » says a sentence on the box. */
+        const vol = el('input'); vol.type = 'range'; vol.min = '0'; vol.max = '100'; vol.step = '5'; vol.value = String(b.volume ?? 80); vol.setAttribute('aria-label', uiSaid('bs-volume', 'Volume'));
+        const volSaid = el('span', 'box-vol-n', `${vol.value} %`);
+        vol.addEventListener('input', () => { volSaid.textContent = `${vol.value} %`; });
+        vol.addEventListener('change', async () => { try { await post(`${API}/boxes/${b.id}/volume`, { level: Number(vol.value) }); saved(); } catch (error) { failed(error); } });
+        const tryIt = el('button', 'box-try', uiSaid('bs-try', 'Try')); tryIt.type = 'button'; tryIt.dataset.act = 'try'; tryIt.disabled = !b.online;
+        tryIt.setAttribute('aria-label', uiSaid('bs-try-label', 'Try the volume on the box'));
+        tryIt.addEventListener('click', async () => { tryIt.disabled = true; try { await post(`${API}/boxes/${b.id}/test-sound`, {}); said.className = 'hint box-set-said'; said.textContent = uiSaid('bs-tried', 'Sent: it says « Test du son ».'); } catch (error) { failed(error); } tryIt.disabled = false; });
+        const volBox = el('span', 'box-vol'); volBox.append(vol, volSaid);
+        /* Hearing it better at home: its wake word learns from this home (wakelearn.mjs) -- 1.6 s of each call kept. */
+        const learn = KIT.Switch({ on: b.wake === 'learn', label: uiSaid('bs-learn', 'Hear it better at home'),
+            onChange: async (on) => { try { await post(`${API}/boxes/${b.id}/wake-mode`, { mode: on ? 'learn' : 'normal' }); saved(); void repaint(); } catch (error) { learn.set(!on); failed(error); } } });
+        learn.dataset.act = 'learn';
+        void getJson(`/boxes/${b.id}/wake`, null).then((w) => { if (w?.mode) learn.set(w.mode === 'learn'); });
+        root.append(
+            boxSection(uiSaid('bs-the-box', 'The box'), [
+                boxRow(uiSaid('bs-name', 'Name'), name),
+                boxRow(uiSaid('bs-place', 'Place'), place),
+                boxRow(uiSaid('bs-where', 'Answers in'), where, uiSaid('bs-where-is', 'The conversation that hears it'))]),
+            boxSection(uiSaid('bs-voice', 'Its voice'), [boxRow(uiSaid('bs-volume', 'Volume'), [volBox, tryIt])], el('small', 'hint', uiSaid('bs-tries', 'Tries sound on the box'))),
+            boxSection(uiSaid('bs-call', 'Calling it'), [boxRow(uiSaid('bs-learn', 'Hear it better at home'), learn, uiSaid('bs-learn-is', 'Keeps 1.6 s of each call, here'))]),
+            said, boxAdvanced(b, { repaint }));
+        return root;
+    }
+    /* « Advanced », one tap: what an expert uses -- nothing removed, nothing in the way. */
+    function boxAdvanced(b, { repaint }) {
+        const adv = document.createElement('details'); adv.className = 'chapter box-adv'; adv.open = boxAdvOpen.has(b.id);
+        adv.addEventListener('toggle', () => { if (adv.open) boxAdvOpen.add(b.id); else boxAdvOpen.delete(b.id); });
+        const sum = el('summary'); sum.append(el('span', '', uiSaid('bs-adv', 'Advanced')), el('small', 'hint', uiSaid('bs-adv-is', 'tests, restart, remove')));
+        adv.append(sum);
+        const rows = [];
+        /* Its sound and its microphone, tried: the microphone listens once, what it heard shows here, not in the chat. */
+        const heard = el('small', 'hint box-test-heard', '');
+        const sound = el('button', '', uiSaid('bs-test-sound', 'Test the sound')); sound.type = 'button'; sound.disabled = !b.online;
+        sound.addEventListener('click', async () => {
+            sound.disabled = true; heard.textContent = uiSaid('bs-sound-going', 'It says a test sentence…');
+            try { await post(`${API}/boxes/${b.id}/test-sound`, {}); heard.textContent = uiSaid('bs-tried', 'Sent: it says « Test du son ».'); }
+            catch (error) { heard.textContent = error.message; }
+            sound.disabled = false;
+        });
+        const mic = el('button', '', uiSaid('bs-test-mic', 'Test the microphone')); mic.type = 'button'; mic.disabled = !b.online;
+        mic.addEventListener('click', async () => {
+            mic.disabled = true; heard.textContent = uiSaid('bs-mic-going', 'It asks you to speak, then listens…');
+            try { await post(`${API}/boxes/${b.id}/test-mic`, {}); }
+            catch (error) { heard.textContent = error.message; mic.disabled = false; return; }
+            for (let i = 0; i < 50; i++) {
+                await new Promise((r) => setTimeout(r, 1000));
+                const r = await post(`${API}/boxes/${b.id}/test-result`, {}).catch(() => null);
+                if (!r || r.state === 'listening') continue;
+                heard.textContent = r.state === 'heard' ? uiSaid('bs-mic-heard', 'Heard: « {text} »', { text: r.text }) : r.state === 'failed' ? uiSaid('bs-mic-failed', 'The dictation failed: {why}', { why: r.text }) : uiSaid('bs-mic-nothing', 'Nothing heard.');
+                break;
+            }
+            mic.disabled = false;
+        });
+        rows.push(boxRow(uiSaid('bs-tests', 'Tests'), [sound, mic], b.online ? '' : uiSaid('bw-err-offline', 'The box is offline')));
+        if (b.online || heard.textContent) rows.push(heard);
+        /* Its kept sounds of the wake word (counts, improve, erase): drawn once it learns or kept some. */
+        rows.push(boxWake(b, { choice: false }));
+        /* A learning session (an administrator's: the radio in the room, its false wakes kept). */
+        if (b.mine === undefined) rows.push(boxCollect(b));
+        const reboot = el('button', '', uiSaid('bs-restart', 'Restart')); reboot.type = 'button'; reboot.disabled = !b.online;
+        reboot.addEventListener('click', async () => { reboot.disabled = true; try { await post(`${API}/boxes/${b.id}/reboot`, {}); heard.textContent = uiSaid('bs-restarting', 'It restarts.'); } catch (error) { heard.textContent = error.message; } reboot.disabled = false; });
+        rows.push(boxRow(uiSaid('bs-restart', 'Restart'), reboot, uiSaid('bs-restart-is', 'Off for about a minute')));
+        const remove = el('button', 'danger', uiSaid('bs-remove', 'Remove…')); remove.type = 'button'; remove.dataset.act = 'remove';
+        remove.addEventListener('click', () => KIT.InlineConfirm(remove, { question: uiSaid('bs-remove-q', '{name}: its key stops, it goes back to its setup', { name: b.name }), yes: uiSaid('bs-remove-yes', 'Remove'), cls: 'callout bad',
+            onYes: async () => { try { await post(`${API}/boxes/${b.id}/revoke`, {}); } catch (error) { heard.textContent = error.message; } assetOpen = ''; void repaint(); void refresh(); },
+            onCancel: () => {} }));
+        rows.push(boxRow(uiSaid('bs-remove-row', 'Remove'), remove, uiSaid('bs-remove-is', 'It stops answering; set it up again to return')));
+        const body = el('div', 'set-rows card'); body.append(...rows);
+        adv.append(body);
+        return adv;
+    }
+    /* « Access »: who uses it (the one list of every asset), then what its conversation's AI may do with it. */
+    function boxMayDo(b) {
+        const conv = b.conversation && !String(b.conversation).startsWith('room:') ? conversations.find((c) => c.name === b.conversation) : null;
+        if (!conv) return null;
+        const said = el('small', 'hint');
+        const cast = KIT.Switch({ on: b.cast === true, label: uiSaid('bs-cast', 'Show and play elsewhere'),
+            onChange: async (on) => { try { cast.set((await post(`${API}/boxes/${b.id}/cast-right`, { on })).cast === true); said.textContent = ''; } catch (error) { cast.set(!on); said.textContent = error.message; } } });
+        cast.dataset.act = 'cast';
+        return boxSection(uiSaid('bs-may', 'What the AI of « {name} » may do', { name: shownName(conv) }),
+            [boxRow(uiSaid('bs-cast', 'Show and play elsewhere'), cast, uiSaid('bs-cast-is', 'A TV or a speaker of its Wi-Fi')), said]);
     }
     /* A NEW VOICE BOX: a kind of New asset (05-11, step 4), the same flow wherever it is asked for -- Assets, a
        conversation's Attach, "+ Voice box" here and in a room, Features. Where it speaks (preselected from where it
@@ -16340,16 +16626,17 @@
     function stopBoxWait() { if (boxFlow?.timer) { clearTimeout(boxFlow.timer); boxFlow.timer = null; } }
     function startBoxFlow(host) {
         stopBoxWait();
-        boxFlow = { host, where: host.where ?? '', step: 'where', made: null, known: null, timer: null, until: 0 };
-        $('box-room').value = ''; $('box-ready').hidden = true; $('box-error').hidden = true; $('box-waiting').textContent = '';
+        void closeBoxCable();
+        boxFlow = { host, where: host.where ?? '', step: 'where', made: null, named: false, known: null, timer: null, until: 0, cable: null, heard: null, chosen: null, said: '', busy: false, joined: '' };
+        $('box-room').value = ''; $('box-ready').hidden = true; $('box-flash').replaceChildren(); $('box-error').hidden = true; $('box-waiting').textContent = '';
         if (!rooms.length) void loadRooms().then(() => { if (boxFlow?.host === host && boxFlow.step === 'where') fillBoxWhere(); });
     }
     /* Which conversation it speaks in, or a room (#281): chosen on purpose, never a silent default. */
     function fillBoxWhere() {
         const pick = $('box-conversation'); pick.replaceChildren();
-        const none = el('option', '', 'Choose a conversation...'); none.value = ''; pick.append(none);
+        const none = el('option', '', uiSaid('bx-choose-conv', 'Choose a conversation…')); none.value = ''; pick.append(none);
         for (const c of conversations) { const o = el('option', '', shownName(c)); o.value = c.name; pick.append(o); }
-        if (rooms.length) { const g = document.createElement('optgroup'); g.label = 'Rooms'; for (const r of rooms) { const o = el('option', '', r.name); o.value = `room:${r.id}`; g.append(o); } pick.append(g); }
+        if (rooms.length) { const g = document.createElement('optgroup'); g.label = uiSaid('bs-rooms', 'Rooms'); for (const r of rooms) { const o = el('option', '', r.name); o.value = `room:${r.id}`; g.append(o); } pick.append(g); }
         pick.value = [...pick.options].some((o) => o.value === boxFlow?.where) ? boxFlow.where : '';
     }
     /* The form at its step, for the box that shows it (newAssetBox). */
@@ -16358,9 +16645,11 @@
         const form = $('box-add'); form.hidden = false;
         for (const part of form.querySelectorAll('.box-step')) part.hidden = part.dataset.step !== boxFlow.step;
         if (boxFlow.step === 'where') fillBoxWhere();
-        if (boxFlow.step === 'plug') void paintBoxJobs();
-        $('box-back').hidden = boxFlow.step === 'where';
-        $('box-next').hidden = boxFlow.step === 'pair';
+        if (boxFlow.step === 'plug') { void paintBoxJobs(); paintBoxPlug(); }
+        if (boxFlow.step === 'wifi') paintBoxCable();
+        if (boxFlow.step === 'name') paintBoxName();
+        $('box-back').hidden = boxFlow.step === 'where' || boxFlow.step === 'name';
+        $('box-next').hidden = !['where', 'plug'].includes(boxFlow.step);
         return form;
     }
     /* A flash its conversation asked for (Tether, device-flash): its card, as in the thread -- started here. */
@@ -16376,10 +16665,130 @@
     const boxGo = (step) => { if (!boxFlow) return; boxFlow.step = step; $('box-error').hidden = true; boxFlow.host.repaint(); };
     $('box-next').addEventListener('click', () => {
         if (!boxFlow) return;
-        if (boxFlow.step === 'where' && !$('box-conversation').value) { $('box-error').textContent = 'Choose the conversation it speaks in first.'; $('box-error').hidden = false; $('box-conversation').focus(); return; }
+        if (boxFlow.step === 'where' && !$('box-conversation').value) { $('box-error').textContent = uiSaid('bx-conv-first', 'Choose the conversation first.'); $('box-error').hidden = false; $('box-conversation').focus(); return; }
         boxGo(BOX_STEPS[BOX_STEPS.indexOf(boxFlow.step) + 1] ?? boxFlow.step);
     });
-    $('box-back').addEventListener('click', () => { if (boxFlow) { stopBoxWait(); boxGo(BOX_STEPS[Math.max(0, BOX_STEPS.indexOf(boxFlow.step) - 1)]); } });
+    $('box-back').addEventListener('click', () => { if (boxFlow) { stopBoxWait(); void closeBoxCable(); boxGo(BOX_STEPS[Math.max(0, boxStepAt(boxFlow.step) - 1)]); } });
+    /* PLUGGED (#673): « Program the box » writes the image this server keeps (Tether's own flash, by this browser); none
+       kept, said, and its AI may still flash it (its jobs, under it). Already programmed: on to its Wi-Fi. No cable
+       here (an iPhone, an iPad): said plainly, and the way through its own Wi-Fi offered. */
+    function paintBoxPlug() {
+        const way = cableWayHere();
+        $('box-no-cable').hidden = Boolean(way);
+        $('box-program').disabled = !way || boxFlow.busy;
+        $('box-to-wifi').disabled = !way;
+        void getJson('/boxes/firmware-about', { present: false }).then((f) => {
+            if (boxFlow?.step !== 'plug') return;
+            $('box-program').hidden = !f.present; $('box-program-none').hidden = Boolean(f.present);
+        });
+    }
+    $('box-program').addEventListener('click', async () => {
+        if (!boxFlow || boxFlow.busy) return;
+        const flow = boxFlow; flow.busy = true; $('box-program').disabled = true;
+        const fr = (k, en) => uiSaid(k, en);
+        try {
+            const { run } = await import('/vendor/tether/device-flash.js');
+            const r = await run({ name: uiSaid('set-na-k-box', 'Voice box'), wifi: false, firmware: `${API}/boxes/firmware` }, { root: $('box-flash'),
+                words: { 'choose-port': fr('bx-choose-port', 'Choose the box in the list.'), download: fr('bx-download', 'Getting its program…'), connect: fr('bx-connecting', 'Connecting to the box…'),
+                    flash: fr('bx-programming', 'Programming… {pct} %'), restart: fr('bx-restart', 'It restarts…'), done: fr('bx-programmed-ok', 'Programmed.') } });
+            flow.busy = false;
+            if (r.ok && boxFlow === flow) boxGo('wifi'); else $('box-program').disabled = false;
+        } catch (error) { flow.busy = false; $('box-flash').replaceChildren(el('p', 'error', error.message)); $('box-program').disabled = false; }
+    });
+    $('box-to-wifi').addEventListener('click', () => boxGo('wifi'));
+    $('box-to-pair').addEventListener('click', () => boxGo('pair'));
+    /* ITS WI-FI BY THE CABLE (#673): the port chosen (a click), the networks it hears, one chosen with its password; a
+       pairing code made here, given with this page's address (0xC0), then the Wi-Fi (1): it joins, pairs, and answers. */
+    async function closeBoxCable() {
+        const c = boxFlow?.cable; if (!c) return;
+        boxFlow.cable = null;
+        await c.link.close().catch(() => {}); await c.port.close().catch(() => {});
+    }
+    function paintBoxCable() {
+        const flow = boxFlow; const root = $('box-cable');
+        const parts = [];
+        if (flow.said) { const s = el('p', flow.saidBad ? 'error' : 'hint', flow.said); s.setAttribute('role', flow.saidBad ? 'alert' : 'status'); parts.push(s); }
+        if (!flow.cable) {
+            parts.unshift(el('p', 'box-say', uiSaid('bx-plug', 'Plug the box in here, by USB cable.')));
+            const go = el('button', 'primary box-big', uiSaid('bx-connect-box', 'Connect to the box')); go.type = 'button'; go.id = 'box-cable-go'; go.disabled = flow.busy || !cableWayHere();
+            go.addEventListener('click', () => void boxCableStep(async () => {
+                const cable = await cableModule();
+                const port = await cable.openCable(navigator, async () => (await import('/vendor/tether/vendor/web-serial-polyfill-1.0.15.js')).serial);
+                if (!port) throw new Error(noCableLine());
+                flow.cable = { port, link: cable.cableLink(port, await import('/vendor/tether/improv.js')) };
+                flow.heard = (await flow.cable.link.scan()).sort((x, y) => y.rssi - x.rssi);
+            }));
+            parts.push(go);
+            root.replaceChildren(...parts);
+            return;
+        }
+        parts.push(el('p', 'box-say', uiSaid('bx-choose-wifi', 'Choose its Wi-Fi')));
+        const list = el('div', 'bw-list bw-heard');
+        if (!flow.heard?.length) list.append(el('p', 'hint', uiSaid('bw-none-heard', 'No Wi-Fi heard')));
+        for (const n of flow.heard ?? []) {
+            const row = el('button', 'bw-row bw-pick'); row.type = 'button';
+            row.append(rssiBars(n.rssi), el('span', 'bw-name', n.ssid));
+            if (!n.secure) row.append(el('span', 'bw-state', uiSaid('bw-open', 'open')));
+            row.addEventListener('click', () => { flow.chosen = n.ssid; paintBoxCable(); });
+            list.append(row);
+            if (flow.chosen === n.ssid) {
+                const f = el('form', 'bw-join'); f.autocomplete = 'off';
+                const pw = bwPassword();
+                const go = el('button', 'primary', uiSaid('bw-connect', 'Connect')); go.type = 'submit'; go.disabled = flow.busy;
+                if (n.secure) f.append(bwField(uiSaid('bw-pass', 'Password'), pw.wrap));
+                f.append(go);
+                f.addEventListener('submit', (event) => {
+                    event.preventDefault();
+                    const password = pw.input.value;
+                    void boxCableStep(async () => {
+                        flow.said = uiSaid('bw-joining', 'It tries it (up to a minute)…'); flow.saidBad = false; paintBoxCable();
+                        const before = await getJson('/boxes', null);
+                        const r = await pairCode({ conversation: flow.where || $('box-conversation').value, name: '' });
+                        await flow.cable.link.app(location.origin, '', r.code);
+                        await flow.cable.link.join(n.ssid, password);
+                        flow.joined = n.ssid;
+                        flow.said = uiSaid('bx-joining-clavarium', 'It joins Clavarium…'); flow.saidBad = false;
+                        await closeBoxCable();
+                        if (Array.isArray(before)) { flow.known = new Set(before.map((x) => x.id)); flow.until = Date.now() + Number(r.minutes || 10) * 60_000; waitBoxPaired(); }
+                    });
+                });
+                list.append(f);
+                if (n.secure) queueMicrotask(() => focusField(pw.input));
+            }
+        }
+        parts.push(list);
+        const again = el('button', '', uiSaid('bx-rescan', 'Scan again')); again.type = 'button'; again.disabled = flow.busy;
+        again.addEventListener('click', () => void boxCableStep(async () => { flow.heard = (await flow.cable.link.scan()).sort((x, y) => y.rssi - x.rssi); }));
+        const acts = el('div', 'action-row'); acts.append(again); parts.push(acts);
+        root.replaceChildren(...parts);
+    }
+    async function boxCableStep(run) {
+        const flow = boxFlow; if (!flow || flow.busy) return;
+        flow.busy = true; flow.said = ''; paintBoxCable();
+        try { await run(); } catch (error) { flow.said = bw.error(error); flow.saidBad = true; }
+        flow.busy = false;
+        if (boxFlow === flow && flow.step === 'wifi') paintBoxCable();
+    }
+    /* NAMED (#673): it answers; its name typed or one of the usual rooms, then Save -- and it is made. */
+    function paintBoxName() {
+        const flow = boxFlow;
+        $('box-named-on').textContent = flow.joined ? uiSaid('bx-ready-on', 'Box ready, on {name}', { name: flow.joined }) : uiSaid('bx-ready', 'Box ready');
+        if (!$('box-room').value && flow.made?.name && flow.made.name !== 'Voice box') $('box-room').value = flow.made.name;
+        const chips = [uiSaid('bx-room-living', 'Living room'), uiSaid('bx-room-kitchen', 'Kitchen'), uiSaid('bx-room-bedroom', 'Bedroom'), uiSaid('bx-room-office', 'Office')];
+        $('box-room').placeholder = chips[0];
+        $('box-rooms').replaceChildren(KIT.Segmented({ options: chips.map((c) => ({ value: c, label: c })), value: $('box-room').value, label: uiSaid('bx-its-name', 'Its name'), cls: 'box-rooms-pick',
+            onChange: (c) => { $('box-room').value = c; } }));
+        queueMicrotask(() => { if (!$('box-room').value) focusField($('box-room')); });
+    }
+    $('box-save').addEventListener('click', async () => {
+        const flow = boxFlow; if (!flow?.made) return;
+        const name = $('box-room').value.trim();
+        $('box-error').hidden = true;
+        try { if (name && name !== flow.made.name) { await post(`${API}/boxes/${flow.made.id}/rename`, { name }); flow.made.name = name; } }
+        catch (error) { $('box-error').textContent = error.message; $('box-error').hidden = false; return; }
+        flow.named = true; flow.host.repaint();
+        if (!$('boxes').closest('[hidden]')) void paintBoxes();
+    });
     $('box-conversation').addEventListener('change', () => {
         if (!boxFlow) return;
         boxFlow.where = $('box-conversation').value;
@@ -16402,6 +16811,8 @@
             if (boxFlow !== flow) return;
             if (fresh) {
                 flow.made = { id: fresh.id, name: fresh.name, where: fresh.conversation };
+                /* It answers: named last (#673). */
+                flow.step = 'name';
                 flow.host.repaint();
                 if (!$('boxes').closest('[hidden]')) void paintBoxes();
                 return;
@@ -16412,16 +16823,16 @@
     }
     $('box-key-copy').addEventListener('click', async () => {
         const key = $('box-key').textContent;
-        try { await navigator.clipboard.writeText(key); $('box-key-copy').textContent = 'Copied'; }
+        try { await navigator.clipboard.writeText(key); $('box-key-copy').textContent = uiSaid('bx-copied', 'Copied'); }
         catch { const range = document.createRange(); range.selectNodeContents($('box-key')); getSelection().removeAllRanges(); getSelection().addRange(range); }
-        setTimeout(() => { $('box-key-copy').textContent = 'Copy the key'; }, 2000);
+        setTimeout(() => { $('box-key-copy').textContent = uiSaid('bx-copy-key', 'Copy the key'); }, 2000);
     });
     $('box-code').addEventListener('click', async () => {
-        if (!$('box-conversation').value) { boxGo('where'); $('box-error').textContent = 'Choose the conversation it speaks in first.'; $('box-error').hidden = false; return; }
+        if (!$('box-conversation').value) { boxGo('where'); $('box-error').textContent = uiSaid('bx-conv-first', 'Choose the conversation first.'); $('box-error').hidden = false; return; }
         try {
             const before = await getJson('/boxes', null);
-            const r = await pairCode({ conversation: $('box-conversation').value, name: $('box-room').value.trim(), origin: location.origin });
-            $('box-code-shown').textContent = r.code; $('box-code-minutes').textContent = `valid ${r.minutes} minutes, once`;
+            const r = await pairCode({ conversation: $('box-conversation').value, name: '', origin: location.origin });
+            $('box-code-shown').textContent = r.code; $('box-code-minutes').textContent = uiSaid('bx-valid', 'valid {n} minutes, once', { n: r.minutes });
             $('box-key').textContent = r.key ?? '';
             $('box-link').href = r.link ?? '#';
             $('box-qr').innerHTML = r.qr ?? '';
@@ -16447,12 +16858,6 @@
         focusFirst($('box-newasset'));
     }
     $('box-new').addEventListener('click', () => { if (!$('box-newasset').hidden) { stopBoxWait(); boxFlow = null; closeBoxNew(); } else openBoxNew(); });
-    /* A box taken back: asked in place (the kit's InlineConfirm), then the list again. */
-    function takeBack(button, question, yes, run) {
-        KIT.InlineConfirm(button, { question, yes, cls: 'callout bad',
-            onYes: async () => { await run().catch(() => {}); await paintBoxes(); void refresh(); },
-            onCancel: () => { void paintBoxes(); } });
-    }
 
     /* ---------- resting and archiving ---------- */
     async function sleepMachine() {

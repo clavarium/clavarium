@@ -4,8 +4,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { VmWatch } from '../server/vmwatch.mjs';
 
-function bench({ answers = true, hour = 3, mode } = {}) {
-    const calls = []; const items = new Map(); const told = [];
+function bench({ answers = true, hour = 3, mode, items = new Map() } = {}) {
+    const calls = []; const told = []; const backs = [];
     let clock = Date.parse('2026-10-19T12:00:00Z');
     const host = { answers, revive: 0, hour };
     const store = { get: (n) => (items.has(n) ? { ...items.get(n) } : undefined), put: (x) => { items.set(x.name, { ...x }); }, remove: (n) => { items.delete(n); } };
@@ -18,9 +18,9 @@ function bench({ answers = true, hour = 3, mode } = {}) {
         if (argv[1] === 'revive') { host.revive += 1; if (argv[2] === 'hard') host.hard = (host.hard ?? 0) + 1; if (!host.stayMute) host.answers = true; return { code: 0 }; }
         return { code: 64 };
     };
-    const w = new VmWatch({ wait: async () => {}, run, store, now: () => clock, hour: () => host.hour, log: () => {}, alert: (p) => told.push(p) });
+    const w = new VmWatch({ wait: async () => {}, run, store, now: () => clock, hour: () => host.hour, log: () => {}, alert: (p) => told.push(p), back: () => backs.push(clock) });
     if (mode) w.setMode(mode);
-    return { w, calls, host, told, later: (min) => { clock += min * 60_000; } };
+    return { w, calls, host, told, backs, items, later: (min) => { clock += min * 60_000; } };
 }
 
 test('the VM manager answers: nothing done, nothing said', async () => {
@@ -154,4 +154,27 @@ test('while Multipass is updated on purpose: not asked, not restarted, nothing b
     paused = false;
     assert.equal(await w.look(), 'down', 'its time starts when the update is over');
     assert.ok(!calls.includes('vm revive'));
+});
+
+/* #685 (test-c next.180): its daemon restarted boots the machines again behind the server's back; the conversations
+   are told, once, when it answers again -- each next opening is then done as after a start. */
+test('back after a cut: the conversations are told once; an answer with no cut before tells nothing', async () => {
+    const b = bench();
+    await b.w.look(); await b.w.look();
+    assert.equal(b.backs.length, 0);
+    b.host.answers = false; await b.w.look();
+    b.host.answers = true; await b.w.look(); await b.w.look();
+    assert.equal(b.backs.length, 1);
+});
+
+/* #685: a restart begun by a run of this server that was itself stopped meanwhile (an update) never ended: its record
+   has no result. It is not a try to wait 10 minutes after: the next run tries again as soon as it is stuck, by force. */
+test('a restart cut short by a restart of this server is not waited after: tried again once stuck, by force', async () => {
+    const items = new Map([['revive', { name: 'revive', at: '2026-10-19T11:55:00.000Z', why: 'mute', result: null, by: 'server', tries: 1 }]]);
+    const b = bench({ answers: false, hour: 3, items });
+    assert.equal(await b.w.look(), 'down');
+    b.later(2);
+    assert.equal(await b.w.look(), 'revived');
+    assert.equal(b.host.hard, 1, 'by force: the one before did not bring it back');
+    assert.equal(b.items.get('revive').tries, 2);
 });

@@ -1148,7 +1148,8 @@ test('one confirmation in the page: no question drawn by hand; each asked by the
     assert.match(index, /<div id="machines-confirm" class="callout" hidden><\/div>/);
     assert.match(app, /KIT\.InlineConfirm\(null, \{ element: \$\('m-confirm'\)[^]*?ids: \{ question: 'm-confirm-text', yes: 'm-confirm-yes', cancel: 'm-confirm-no' \}/);
     assert.match(app, /KIT\.InlineConfirm\(null, \{ element: \$\('machines-confirm'\)[^]*?ids: \{ question: 'machines-confirm-text', yes: 'machines-confirm-yes', cancel: 'machines-confirm-no' \}/);
-    assert.match(app, /function takeBack\(button, question, yes, run\) \{\n\s+KIT\.InlineConfirm\(button,/);
+    /* A voice box removed (its page, Advanced, #683): asked in place by the kit. */
+    assert.match(app, /KIT\.InlineConfirm\(remove, \{ question: uiSaid\('bs-remove-q'/);
     assert.match(app, /function confirmDelete\(\) \{[^]*?KIT\.InlineConfirm\(null, \{ element: box/);
     assert.doesNotMatch(app, /keep: uiSaid\(/, 'the way out is Cancel, everywhere');
     /* A file met twice: the way out first, the choice the page proposes last, on both pages. */

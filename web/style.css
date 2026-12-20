@@ -16,7 +16,7 @@
 }
 /* THE SWITCH is Parley's kit (parley-ui.css, .parley-switch): one look everywhere, given this page's colours
    (green when yes, the charter). */
-:root { --parley-switch-on: var(--ok); --parley-switch-line: var(--line); --parley-switch-bg: var(--bg); --parley-switch-knob: var(--ink2); --parley-switch-dim: var(--ink2); --parley-switch-focus: var(--brass); }
+:root { --parley-switch-on: var(--ok); --parley-switch-line: var(--ink2); --parley-switch-bg: var(--bg); --parley-switch-knob: var(--ink2); --parley-switch-dim: var(--ink2); --parley-switch-focus: var(--brass); }
 /* THE STATE PALETTE is Parley's (parley-ui.css, --state-*; the same values as this page's tokens, test/kit.test.mjs checks).
    This page is dark until told light, whatever the system says: before app.js sets data-theme, its dark ones. */
 :root:not([data-theme="light"]) { --state-ok: var(--ok); --state-waits: var(--wait); --state-working: var(--brass-ink); --state-busy: var(--ink2); --state-attention: var(--warn); --state-problem: var(--danger); --state-off: var(--ink2); }
@@ -2513,11 +2513,6 @@ body.as-dragging #assets-rows .as-row { touch-action: none; }
 /* A link that looks like the main button (the charter): brass outline, no fill. */
 .button-link { display: inline-block; padding: 8px 12px; border-radius: 8px; background: transparent; border: 1px solid var(--brass); color: var(--brass-ink); font-weight: 600; text-decoration: none; }
 
-/* A voice box's Wi-Fi networks: names as small chips, the one it uses marked. */
-.box-wifi { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; }
-.box-wifi-known { display: flex; flex-wrap: wrap; gap: 6px; }
-.box-wifi-net { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border: 1px solid var(--line); border-radius: 999px; font-size: 0.85em; }
-.box-wifi-add { width: 100%; }
 .box-wake { margin-top: 8px; }
 .box-wake-row { align-items: center; }
 .box-wake-lines { display: flex; flex-direction: column; gap: 2px; margin-top: 4px; }
@@ -3950,4 +3945,108 @@ details.chapter[data-attention="bad"] > summary .chapter-title::after { backgrou
 /* A finger: targets of 44 px. */
 @media (pointer: coarse) {
   #backups button, #backups input, #backups select { min-height: 44px; }
+}
+
+/* A VOICE BOX: ITS WI-FI TAB AND ITS NEW-BOX STEPS (#673, 19-12, mockup v7): the list's rows, their state words, the
+   cable's report; one big main action per step, labels visible, 44 px targets for a finger. */
+.box-wifi-tab { display: flex; flex-direction: column; gap: 12px; }
+.box-wifi-tab .bw-status { margin: 0; font-size: .875rem; color: var(--ink2); }
+.bw-offline { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 12px 14px; font-size: .9375rem; }
+.bw-offline > b { color: var(--warn); font-size: 1rem; }
+.bw-report { display: flex; flex-direction: column; gap: 2px; padding: 10px 14px; font-size: .9375rem; }
+.bw-limit, .box-limit { margin: 0; font-size: .875rem; color: var(--ink); }
+.box-limit { padding: 8px 12px; }
+button.bw-usb, .box-big { min-height: 48px; padding: 0 1.4rem; font-size: 1rem; font-weight: 600; display: inline-flex; align-items: center; gap: 8px; }
+.bw-ic { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto; }
+.bw-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
+.bw-head > h4 { margin: 0; font-size: .75rem; letter-spacing: .08em; text-transform: uppercase; color: var(--ink2); }
+.bw-head-acts { display: flex; gap: 8px; flex-wrap: wrap; }
+.bw-head-acts > button, .bw-row button, .bw-add button, .bw-join button { min-height: 44px; }
+.bw-list { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--bar); }
+.bw-row { display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 6px 12px; border: 0; border-radius: 0; background: transparent; color: var(--ink); text-align: left; width: 100%; }
+.bw-row + .bw-row, .bw-list > form + .bw-row, .bw-list > .bw-confirm + .bw-row, .bw-row + .bw-confirm { border-top: 1px solid var(--line); }
+.bw-row > .bw-name { flex: 1 1 auto; min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
+.bw-state { flex: 0 0 auto; font-size: .8125rem; padding: 2px 10px; border-radius: 999px; border: 1px dashed var(--ink2); color: var(--ink2); }
+.bw-state.bw-now { background: var(--brass); border: 0; color: var(--on-brass); font-weight: 600; }
+.bw-state.bw-works { border-style: solid; color: var(--ok); border-color: color-mix(in srgb, var(--ok) 50%, transparent); }
+.bw-state.bw-refused { border: 1px solid var(--danger); color: var(--danger); }
+button.bw-fix { border-color: var(--brass); color: var(--brass-ink); }
+button.bw-x { width: 44px; padding: 0; font-size: 1.2rem; }
+.bw-pick { cursor: pointer; }
+.bw-pick:hover { background: color-mix(in srgb, var(--brass) 8%, transparent); }
+.bw-sig { display: inline-flex; align-items: flex-end; gap: 2px; height: 16px; flex: 0 0 auto; }
+.bw-sig > i { width: 4px; background: var(--line); border-radius: 1px; }
+.bw-sig > i:nth-child(1) { height: 25%; } .bw-sig > i:nth-child(2) { height: 50%; } .bw-sig > i:nth-child(3) { height: 75%; } .bw-sig > i:nth-child(4) { height: 100%; }
+.bw-sig[data-n="1"] > i:nth-child(-n+1), .bw-sig[data-n="2"] > i:nth-child(-n+2), .bw-sig[data-n="3"] > i:nth-child(-n+3), .bw-sig[data-n="4"] > i { background: var(--ink); }
+.bw-join { display: flex; align-items: flex-end; gap: 8px; flex-wrap: wrap; padding: 10px 12px; border-top: 1px solid var(--line); }
+.bw-join > .bw-field { flex: 1 1 14rem; }
+.bw-add { display: flex; flex-direction: column; gap: 10px; padding: 14px; }
+.bw-add > h4 { margin: 0; font-size: 1rem; }
+.bw-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: 10px; }
+.bw-field, .box-field { display: flex; flex-direction: column; gap: 4px; font-size: .8125rem; font-weight: 600; color: var(--ink2); }
+.bw-field input, .box-field input { min-height: 44px; font-size: 1rem; width: 100%; box-sizing: border-box; }
+.bw-pw { position: relative; display: flex; }
+.bw-pw > input { padding-right: 48px; }
+.bw-pw > .bw-eye { position: absolute; right: 2px; top: 50%; transform: translateY(-50%); width: 44px; height: 40px; padding: 0; border: 0; background: transparent; color: var(--ink2); display: grid; place-items: center; }
+.bw-pw > .bw-eye[aria-pressed="true"] { color: var(--brass-ink); }
+.bw-goes { margin: 0; padding: 8px 12px; font-size: .875rem; font-weight: 600; }
+.bw-goes[hidden] { display: none; }
+.bw-confirm { margin: 0; border-radius: 0; }
+.bw-okline { margin: 0; color: var(--ok); font-weight: 600; }
+.bw-said.error { margin: 0; }
+.bw-update, .bw-at { margin: 0; }
+.bw-mention { margin: 8px 0 0; font-size: .8125rem; color: var(--ink2); }
+.box-hero { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 10px; padding: 8px 0; }
+.box-say { margin: 0; font-size: 1rem; font-weight: 600; color: var(--ink); }
+.box-flash:empty { display: none; }
+.box-cable { display: flex; flex-direction: column; gap: 10px; align-items: stretch; }
+.box-cable > #box-cable-go { align-self: center; }
+.box-okline { margin: 0 0 6px; color: var(--ok); font-weight: 600; }
+.box-okline:empty { display: none; }
+.box-rooms { margin: 8px 0; }
+@media (max-width: 600px) { .bw-row { flex-wrap: wrap; } .bw-row > .bw-name { flex-basis: 50%; } .bw-head-acts { width: 100%; } .bw-head-acts > button { flex: 1 1 auto; } }
+/* A voice box's page, Settings (#683): its sections, each a card of set-rows; « Advanced » folded, one tap. */
+.box-settings { display: flex; flex-direction: column; gap: 14px; }
+.box-sect { display: flex; flex-direction: column; gap: 6px; }
+.box-sect-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.box-sect-head > h4, .box-adv > summary > span { margin: 0; font-size: .75rem; letter-spacing: .08em; text-transform: uppercase; color: var(--ink2); }
+.box-sect > .set-rows, .box-adv > .set-rows { display: flex; flex-direction: column; gap: 12px; padding: 12px 14px; }
+.box-set-row .set-control input:not([type=range]), .box-set-row .set-control select { min-height: 44px; font-size: 1rem; }
+.box-set-row .set-control button { min-height: 44px; }
+.box-vol { display: inline-flex; align-items: center; gap: 8px; }
+.box-vol input[type=range] { width: 11rem; }
+.box-vol-n { min-width: 3.2em; text-align: right; font-variant-numeric: tabular-nums; }
+.box-set-said:empty { display: none; }
+.box-set-said { margin: 0; }
+.box-adv > summary { display: flex; align-items: center; gap: 8px; min-height: 44px; cursor: pointer; }
+.box-adv > summary > small { font-size: .8125rem; }
+.box-adv[open] > summary { margin-bottom: 6px; }
+.box-links { padding: 0; }
+.box-link { width: 100%; border: 0; border-radius: 0; background: transparent; color: var(--ink); text-align: left; min-height: 56px; }
+.box-link .status-line { font-size: .8125rem; color: var(--ink2); }
+.box-link-go { font-size: 1.4rem; color: var(--ink2); }
+@media (max-width: 600px) {
+  .box-set-row { grid-template-columns: minmax(0, 1fr); }
+  .box-set-row > .set-control { justify-content: flex-start; }
+  .box-set-row .set-control > :is(input, select) { width: 100%; }
+  .box-vol { flex: 1 1 auto; } .box-vol input[type=range] { width: auto; flex: 1 1 auto; }
+}
+#assets details.box-adv > summary::before { content: none; }
+#assets details.box-adv > summary::-webkit-details-marker { display: none; }
+#assets details.box-adv > summary { list-style: none; }
+#assets .box-adv .set-rows > :empty, #assets .box-adv .box-wake:not(.box-collect):not(:has(.box-wake-row)):has(> .box-wake-lines:empty) { display: none; }
+#assets .box-adv .box-collect .box-wake-row { justify-content: flex-start; flex-wrap: wrap; gap: 8px; }
+#assets .box-adv .box-collect .box-wake-row > span:first-child { flex: 1 0 100%; font-weight: 600; }
+#assets .box-sect .set-rows > :empty { display: none; }
+#assets .box-settings, #assets .box-sect { container-type: inline-size; }
+@container (max-width: 560px) {
+  .box-set-row { grid-template-columns: minmax(0, 1fr); }
+  .box-set-row > .set-control { justify-content: flex-start; flex-wrap: wrap; }
+  .box-set-row .set-control > :is(input, select) { width: 100%; }
+  .box-vol { flex: 1 1 auto; } .box-vol input[type=range] { width: auto; flex: 1 1 auto; }
+}
+/* The level picker on a phone (20-12): its five levels always seen -- the row's whole width, on two lines when needed. */
+@media (max-width: 600px) {
+  .kit-access-row > .kit-rights-pick { flex: 1 1 100%; display: flex; flex-wrap: wrap; max-width: 100%; min-width: 0; }
+  .kit-access-row > .kit-rights-pick > button { flex: 1 1 auto; }
 }

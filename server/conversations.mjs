@@ -124,7 +124,7 @@ const sizeSaid = (c, asked = {}) => {
 const firstLine = (text) => String(text ?? '').trim().split('\n').filter(Boolean).pop()?.slice(0, 200) ?? '';
 
 export class Conversations {
-    #layout; #store; #vms; #tools; #stopDelayMs; #timers = new Map(); #watching = new Map(); #fresh = new Set(); #mountAgain = new Set(); #holding = new Set(); #borrowed = new Set(); #uid; #gid;
+    #layout; #store; #vms; #tools; #stopDelayMs; #timers = new Map(); #watching = new Map(); #fresh = new Set(); #mountAgain = new Set(); #cut = new Set(); #holding = new Set(); #borrowed = new Set(); #uid; #gid;
     /* THE ONE ACTION RUNNING ON EACH MACHINE (machineAction), by name: a start, a stop, a restart, a
        sleep, a resize, a force stop. A second one is refused while it runs; Force stop ends it and
        takes its place. */
@@ -638,6 +638,11 @@ export class Conversations {
         return this.#store.get(name);
     }
 
+    /* THE VM MANAGER ANSWERS AGAIN AFTER A CUT (vmwatch.mjs, #685): its daemon restarted may have booted every
+       machine again behind this server's back -- their folders not mounted, nothing prepared. Each one's next
+       opening is then done as after a start. */
+    managerBack() { for (const c of this.list()) this.#cut.add(c.name); }
+
     /* What a terminal must run to reach this conversation. Wakes the VM first. */
     async open(name, say = () => {}, by = 'the server') {
         const c = this.#store.get(name);
@@ -674,7 +679,11 @@ export class Conversations {
         /* STARTED ALREADY BY SOMEBODY ELSE -- the VM manager, after the host
            restarted: it is waited for, not started a second time (which the
            VM manager refuses, and the page used to stay on an error). */
+        /* #685: started by somebody else, or run through a cut of the VM manager (which may boot its machines again
+           itself): opened as one just started -- asked whether it answers, its folders looked at, prepared as woken. */
+        let elsewhere = this.#cut.delete(name);
         if (state === 'Starting' || state === 'Restarting') {
+            elsewhere = true;
             waking('starting');
             tell('Its machine is starting...');
             state = await this.#until(name, (s) => s !== 'Starting' && s !== 'Restarting', this.#startingMs);
@@ -694,7 +703,7 @@ export class Conversations {
         const stopped = state !== 'Running';
         /* Asleep, its memory was kept: the tool may still be there, as it was. */
         const asleep = state === 'Suspended';
-        let woke = this.#fresh.delete(name) || stopped || resized;
+        let woke = this.#fresh.delete(name) || stopped || resized || elsewhere;
         if (stopped) {
             try { await this.room({ kind: 'start', name, memoryMb: c.memoryMb }); } catch (error) { this.left(name); throw error; }
             waking(asleep ? 'waking' : 'starting');
@@ -719,7 +728,7 @@ export class Conversations {
            after a wake, looked at (and put back if they came loose). Waited
            for, within a bound: the tool starts in them. */
         const again = this.#mountAgain.delete(name);
-        if (again || stopped) {
+        if (again || woke) {
             this.#reach(name, 'folders'); tell();
             const mounting = Promise.resolve().then(() => this.mounted(name, again)).catch(() => {});
             this.#mounting.set(name, mounting);

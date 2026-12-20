@@ -54,7 +54,7 @@ test('each action of its box\'s card: the administrator\'s answer on a box alike
     /* An offline box: what is kept answers 200, what needs the box answers its 409 -- the same for both. */
     const ACTIONS = [['rename', { name: 'Hall' }], ['place', { place: 'Home' }], ['zone', { zone: 'Europe/Paris', lang: 'fr' }], ['volume', { level: 40 }],
         ['test-result', {}], ['wake-mode', { mode: 'learn' }], ['wake-erase', {}], ['test-sound', {}], ['test-mic', {}], ['wifi-scan', {}],
-        ['wifi-known', {}], ['wifi-forget', { ssid: 'old' }], ['wifi-join', { ssid: 'new', password: 'secret-word' }], ['alert', { text: 'hello' }], ['reboot', {}]];
+        ['wifi-known', {}], ['wifi-add', { ssid: 'later', password: 'secret-word' }], ['wifi-forget', { ssid: 'old' }], ['wifi-join', { ssid: 'new', password: 'secret-word' }], ['alert', { text: 'hello' }], ['reboot', {}]];
     for (const [what, body] of ACTIONS) {
         const kid = await answer(await b.as(KID, `/api/boxes/${MINE}/${what}`, { body }));
         const admin = await answer(await b.as(OWNER, `/api/boxes/${OTHER}/${what}`, { body }));

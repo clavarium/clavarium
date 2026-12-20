@@ -66,8 +66,21 @@ test('an import is refused for a bad name, a path outside, or a declared size ov
     assert.equal(isFileName('Report final (v2).pdf'), true);
     await assert.rejects(importFile(root, '', '../evil.txt', body('x')), /file name/);
     await assert.rejects(importFile(root, 'link-to-parent', 'evil.txt', body('x')), /through a link/);
-    await assert.rejects(importFile(root, '', 'big.bin', body('x', { 'content-length': String(51 * 1024 * 1024) })), /at most 50 MB/);
+    await assert.rejects(importFile(root, '', 'big.bin', body('x', { 'content-length': String(2 * 1024 ** 3 + 1) })), /at most 2 GB/);
     assert.deepEqual(readdirSync(root).filter((n) => n.includes('importing') || n === 'evil.txt'), []);
+});
+
+/* #680: a 120 MB file (a video) could not be sent, in a chat, a room or Files: one file was 50 MB at most. */
+test('a 120 MB file is taken, and one larger than the room left is refused at once, its free room said', async (t) => {
+    const { root } = folder(t);
+    const MB = 1024 * 1024;
+    /* Its size declared (as a browser does); the bytes themselves are a few: nothing of 120 MB written here. */
+    assert.deepEqual(await importFile(root, '', 'film.mp4', body('MP4', { 'content-length': String(120 * MB) })), { name: 'film.mp4', size: 3 });
+    const full = await importFile(root, '', 'film2.mp4', body('MP4', { 'content-length': String(120 * MB) }), { room: async () => 30 * MB }).then(() => null, (e) => e);
+    assert.equal(full?.status, 507);
+    assert.match(full.message, /Not enough room for this file: 30 MB free/);
+    assert.equal(full.free, 30 * MB);
+    assert.deepEqual(readdirSync(root).filter((n) => n.includes('importing') || n === 'film2.mp4'), []);
 });
 
 test('a page written by a tool is answered with rules of its own: nobody, no network, only inside this site', async (t) => {

@@ -57,6 +57,8 @@ import { Toolbox } from './toolbox.mjs';
 import { Guide, commonText } from './guide.mjs';
 /* How long after the start every machine awake gets its guide again (main.mjs, 18-12). */
 const GUIDE_AFTER_START_MS = 90_000;
+/* The longest one request may take, its body included (#680): a 2 GB file sent at 1 Mbit/s. */
+export const REQUEST_MS = 6 * 3600_000;
 import { SignInMailboxes } from './signin.mjs';
 import { Mailboxes, recentMessages } from './mailbox.mjs';
 import { Grants } from './grants.mjs';
@@ -145,6 +147,8 @@ export const FILES = {
     '/accessboard.js': ['web/accessboard.js', 'text/javascript; charset=utf-8'],
     '/features.js': ['web/features.js', 'text/javascript; charset=utf-8'],
     '/kit.js': ['web/kit.js', 'text/javascript; charset=utf-8'],
+    /* A voice box over its USB cable, and its Wi-Fi list's words (#673). */
+    '/boxcable.js': ['web/boxcable.js', 'text/javascript; charset=utf-8'],
     '/seen.js': ['web/seen.js', 'text/javascript; charset=utf-8'],
     /* The chat beside a file shown (the same chat, moved): app.js preview. */
     '/chatdock.js': ['web/chatdock.js', 'text/javascript; charset=utf-8'],
@@ -455,6 +459,10 @@ function serve(port, conversations, resources, { gate = () => 'local', memberGat
         }
         await sendFile(response, file);
     });
+    /* A LARGE FILE SENT SLOWLY (#680: 120 MB over the relay): Node ends any request after 5 minutes whole (requestTimeout),
+       its body included -- a file sent at 2 Mbit/s was cut. Now 6 hours (2 GB at 1 Mbit/s); its headers still come within
+       a minute (headersTimeout), and a file whose bytes stop coming is given up sooner (files.mjs, IMPORT_IDLE_MS). */
+    server.requestTimeout = REQUEST_MS;
     /* The same for every WebSocket (terminal, console, box, browser): refused before any of their listeners hears it. */
     const emit = server.emit;
     server.emit = function (event, request, socket, ...rest) {
@@ -1087,7 +1095,9 @@ export async function startHome({ speak = null, castAgainMs, port, host, dataDir
        may say otherwise: set by hand, or by an earlier version). Not waited for. */
     void all.reconcileAll?.().catch(() => {});
     /* The VM manager, watched: said to the pages when it does not answer, restarted once when stuck (vmwatch.mjs). */
-    const vmWatch = new VmWatch({ paused: () => { try { return Date.now() - statSync(`${dataDir}/multipass-updating`).mtimeMs < 45 * 60_000; } catch { return false; } }, run: asHost, store: new Store(`${dataDir}/vm-manager.json`), alert: (payload) => { events.add({ kind: 'server', text: `${payload.title}: ${payload.body ?? ''}`.trim() }); void alerts.tell(payload)?.catch?.(() => {}); } });
+    const vmWatch = new VmWatch({ paused: () => { try { return Date.now() - statSync(`${dataDir}/multipass-updating`).mtimeMs < 45 * 60_000; } catch { return false; } }, run: asHost, store: new Store(`${dataDir}/vm-manager.json`), alert: (payload) => { events.add({ kind: 'server', text: `${payload.title}: ${payload.body ?? ''}`.trim() }); void alerts.tell(payload)?.catch?.(() => {}); },
+        /* #685: back after a cut, each conversation's next opening done as after a start. */
+        back: () => all.managerBack() });
     const stopVmWatch = vmWatch.start(vmWatchEveryMs);
     /* A MACHINE THE VM MANAGER STARTED BY ITSELF (18-12): Multipass starts again, at its own start, every machine that ran
        when it stopped (a reboot of the host, its daemon restarted). One whose conversation is recorded asleep or stopped
@@ -1225,6 +1235,8 @@ export async function startHome({ speak = null, castAgainMs, port, host, dataDir
         /* The voice by default: Kyutai's Pocket TTS, run here (pocket.mjs); CLAVARIUM_POCKET=0 to leave it out. */
         pocket: process.env.CLAVARIUM_POCKET === '0' ? null : new Pocket({ dir: `${dataDir}/voices`, log: speechLog }) });
     boxes = new Boxes({ file: new JsonFile(`${dataDir}/boxes.json`, []),
+        /* A new box programmed by cable from the page (#673): the merged image put here, if any. */
+        flashImage: () => readFileSync(`${dataDir}/box-firmware/gambeli-full.bin`),
         /* A box withdrawn: what an API key was given of it goes with it. */
         removed: (id) => ownership.removed(`box:${id}`),
         /* A box speaks in a conversation, or in a room ('room:<id>', #281). */
