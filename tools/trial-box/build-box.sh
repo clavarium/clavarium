@@ -114,6 +114,10 @@ umount "$W/root"; qemu-nbd -d /dev/nbd0 > /dev/null
 S=$W/wsl; mkdir -p "$S/etc/systemd/system" "$S/usr/lib/wsl"
 cp "$HERE/wsl/wsl.conf" "$HERE/wsl/wsl-distribution.conf" "$S/etc/"
 cp "$HERE/wsl/clavarium-oobe.sh" "$S/usr/lib/wsl/"
+# WSL mounts / private: shared again before snapd, else a work disk never reaches the VM manager (/work owned by nobody).
+mkdir -p "$S/etc/systemd/system/sysinit.target.wants"
+cp "$HERE/wsl/clavarium-shared-mounts.service" "$S/etc/systemd/system/"
+ln -sf /etc/systemd/system/clavarium-shared-mounts.service "$S/etc/systemd/system/sysinit.target.wants/"
 # Units Microsoft says to keep off in WSL (it sets the network and /tmp itself); the box's page proxy is not needed.
 for u in systemd-resolved.service systemd-networkd.service systemd-networkd-wait-online.service NetworkManager.service tmp.mount clavarium-page.socket; do ln -sf /dev/null "$S/etc/systemd/system/$u"; done
 : > "$S/etc/fstab"

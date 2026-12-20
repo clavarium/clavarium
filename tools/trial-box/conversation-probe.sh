@@ -32,6 +32,10 @@ diagnose() {
     $MP list 2>&1 | head
     inside sh -c 'tmux -L clavarium ls; tmux -L clavarium capture-pane -p -t '"$N"' 2>/dev/null | tail -40; pgrep -af opencode | cut -c1-160; ls -la /work; tail -5 /work/fake-model.log' 2>&1 | tail -70
     sudo journalctl -u clavarium -n 60 --no-pager 2>&1 | cut -c1-240
+    # Where this machine mounts its work disks, and what the VM manager (its own mount namespace) sees there.
+    findmnt -no TARGET,PROPAGATION / 2>&1 | sed 's/^/root mount: /'
+    at=$(findmnt -rno TARGET | grep "/work/$N\$" | head -1); echo "work disk here: ${at:-not mounted}"
+    p=$(pgrep -o multipassd); [ -n "$p" ] && [ -n "$at" ] && sudo nsenter -t "$p" -m sh -c "ls -ldn '$at'; findmnt -no SOURCE '$at' || echo 'not mounted there'" 2>&1 | sed 's/^/as the VM manager sees it: /'
     sudo journalctl -u snap.multipass.multipassd -n 400 --no-pager 2>&1 | grep -i -E "mount|sshfs" | tail -15 | cut -c1-240
 }
 # OpenCode's own process, never a command that only names it (screen-watch --tool opencode, this pgrep's sudo).

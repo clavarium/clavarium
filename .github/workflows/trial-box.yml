@@ -190,8 +190,9 @@ jobs:
           if ('${{ needs.linux-box.result }}' -ne 'success') { Write-Host '::error::no box to try: linux-box did not build it'; exit 1 }
 
   macos:
+    # Postponed (20-12): measured (page in 53-61 s, emulated, no conversations); run by hand only.
     needs: linux-box
-    if: always()
+    if: always() && github.event_name == 'workflow_dispatch'
     runs-on: macos-15
     timeout-minutes: 75
     steps:
