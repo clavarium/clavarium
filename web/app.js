@@ -16270,11 +16270,12 @@
         error: (error) => {
             const m = String(error?.why ?? error?.message ?? error);
             if (m === 'pairing') return uiSaid('bw-err-pairing', 'Code refused: try again');
-            if (m === 'connect') return uiSaid('bw-err-connect', 'Not joined: check the password');
+            if (m === 'connect') return uiSaid('bw-err-connect', 'Password refused: check it and try again');
+            if (m === 'silent-join') return uiSaid('bw-err-silent-join', 'Nothing heard: try again or recheck the password');
             if (/in use/.test(m)) return uiSaid('bw-err-in-use', 'The Wi-Fi in use: not changed this way');
             if (/invalid|password|ssid/i.test(m)) return uiSaid('bw-err-invalid', 'Name: 1 to 32 characters. Password: 8 to 63');
             if (/not connected/.test(m)) return uiSaid('bw-err-offline', 'The box is offline');
-            if (/did not answer/.test(m)) return uiSaid('bw-err-silent', 'The box did not answer');
+            if (/did not answer/.test(m)) return uiSaid('bw-err-silent', 'The box is not answering: plugged in, in range?');
             if (/update/i.test(m)) return uiSaid('bw-update', 'Wi-Fi not here: update the box');
             return m;
         },
@@ -16425,7 +16426,7 @@
                         if (n.secure) queueMicrotask(() => focusField(pw.input));
                     }
                 }
-                parts.push(heard);
+                parts.push(heard, el('p', 'hint bw-24', uiSaid('bw-24ghz', 'The box only sees 2.4 GHz Wi-Fi')));
             }
             const list = el('div', 'bw-list bw-known');
             if (!known.length) list.append(el('p', 'hint', d.at || live() ? uiSaid('bw-none-known', 'None so far') : uiSaid('bw-never', 'Not read yet: shown once it is online')));
@@ -16901,7 +16902,7 @@
                 if (n.secure) queueMicrotask(() => focusField(pw.input));
             }
         }
-        parts.push(list);
+        parts.push(list, el('p', 'hint bw-24', uiSaid('bw-24ghz', 'The box only sees 2.4 GHz Wi-Fi')));
         const again = el('button', '', uiSaid('bx-rescan', 'Look again')); again.type = 'button'; again.disabled = flow.busy;
         again.addEventListener('click', () => void boxCableStep(async () => { flow.heard = (await flow.cable.link.scan()).sort((x, y) => y.rssi - x.rssi); }));
         const acts = el('div', 'action-row'); acts.append(again); parts.push(acts);
