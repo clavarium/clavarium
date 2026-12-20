@@ -1,0 +1,82 @@
+/* A VOICE BOX OVER ITS CABLE (#673): the page's side of Improv with the box's own commands, against a box played
+   here byte for byte (gambeli PROTOCOL.md « Over the USB cable »), its log lines between the packets. */
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { pathToFileURL } from 'node:url';
+import { packageFile } from '../server/parley.mjs';
+import { cableLink, cableWay, CABLE, CableRefusal } from '../web/boxcable.js';
+
+/* Tether's own Improv, as the page loads it (/vendor/tether/improv.js). */
+const improv = await import(pathToFileURL(packageFile('clavarium-tether', 'ui/improv.js')).href);
+const { packet, reader, result, TYPE, STATE } = improv;
+const enc = new TextEncoder();
+const resultOf = (cmd, strings) => { const body = []; for (const s of strings) { const b = enc.encode(s); body.push(b.length, ...b); } return packet(TYPE.RESULT, Uint8Array.from([cmd, body.length, ...body])); };
+
+/* The box: what it knows, and what it answers to each command. */
+function fakeBox() {
+    const known = [['Livebox', 'works', ''], ['Maison-Papa', 'refused', ''], ['Gite', 'untried', '']];
+    const got = [];
+    let push;
+    const readable = new ReadableStream({ start(c) { push = (bytes) => c.enqueue(bytes); } });
+    const read = reader();
+    const say = (bytes) => { push(enc.encode('I (123) wifi: a log line\n')); push(bytes); };
+    const writable = new WritableStream({ write(bytes) {
+        for (const p of read.push(bytes)) {
+            const { cmd, strings } = result(p.data);   // an RPC reads as a result: its command, its strings
+            got.push({ cmd, strings });
+            if (cmd === CABLE.WHO) say(resultOf(cmd, ['box-1', '0.1.54', 'Salon', 'no network']));
+            if (cmd === CABLE.LIST) { for (const k of known) say(resultOf(cmd, k)); say(resultOf(cmd, [])); }
+            if (cmd === CABLE.ADD) { if ((strings[1] ?? '').length && strings[1].length < 8) say(packet(TYPE.ERROR, Uint8Array.from([1]))); else { known.unshift([strings[0], 'untried', '']); say(resultOf(cmd, ['added', 'Gite'])); } }
+            if (cmd === CABLE.FORGET) say(strings[0] === 'Nowhere' ? packet(TYPE.ERROR, Uint8Array.from([0x82])) : resultOf(cmd, ['forgotten']));
+            if (cmd === CABLE.SCAN) { say(resultOf(cmd, ['Livebox', '-50', 'YES'])); say(resultOf(cmd, ['Cafe', '-80', 'NO'])); say(resultOf(cmd, [])); }
+            if (cmd === CABLE.APP) say(resultOf(cmd, []));
+            if (cmd === CABLE.JOIN) { say(packet(TYPE.STATE, Uint8Array.from([STATE.PROVISIONING]))); say(packet(TYPE.STATE, Uint8Array.from([STATE.PROVISIONED]))); }
+        }
+    } });
+    return { port: { readable, writable }, got };
+}
+
+test('over the cable: who it is, its networks with their state, never a password back', async () => {
+    const box = fakeBox();
+    const link = cableLink(box.port, improv);
+    assert.deepEqual(await link.who(), { id: 'box-1', firmware: '0.1.54', room: 'Salon', wifi: 'no network' });
+    assert.deepEqual(await link.list(), { known: [{ ssid: 'Livebox', state: 'works' }, { ssid: 'Maison-Papa', state: 'refused' }, { ssid: 'Gite', state: 'untried' }], current: '' });
+    await link.close();
+});
+
+test('over the cable: added for later (the one it replaced said), a bad password refused, forgotten, an unknown one refused', async () => {
+    const box = fakeBox();
+    const link = cableLink(box.port, improv);
+    assert.deepEqual(await link.add('Maison-Papa', 'motdepasse12'), { replaced: 'Gite' });
+    await assert.rejects(link.add('X', 'short'), (e) => e instanceof CableRefusal && e.why === 'invalid');
+    assert.deepEqual(await link.forget('Gite'), { ok: true });
+    await assert.rejects(link.forget('Nowhere'), (e) => e.why === 'unknown network');
+    assert.deepEqual(box.got.find((g) => g.cmd === CABLE.ADD).strings, ['Maison-Papa', 'motdepasse12']);
+    await link.close();
+});
+
+test('over the cable: the networks it hears; paired and joined (0xC0 then 1), in that order', async () => {
+    const box = fakeBox();
+    const link = cableLink(box.port, improv);
+    assert.deepEqual(await link.scan(), [{ ssid: 'Livebox', rssi: -50, secure: true }, { ssid: 'Cafe', rssi: -80, secure: false }]);
+    await link.app('https://clav.example.org', 'Salon', 'K7Q2-M9PX');
+    assert.deepEqual(await link.join('Livebox', 'motdepasse12'), { ok: true });
+    assert.deepEqual(box.got.map((g) => g.cmd), [CABLE.SCAN, CABLE.APP, CABLE.JOIN]);
+    assert.deepEqual(box.got[1].strings, ['https://clav.example.org', 'Salon', 'K7Q2-M9PX']);
+    await link.close();
+});
+
+test('a box that does not answer: said, not waited for ever', async () => {
+    const port = { readable: new ReadableStream({ start() {} }), writable: new WritableStream({ write() {} }) };
+    const link = cableLink(port, improv, { ms: 50 });
+    await assert.rejects(link.who(), /did not answer/);
+    await link.close();
+});
+
+test('which browsers reach a cable: Chrome and Edge (serial), Android (WebUSB); not Safari on an iPhone or iPad', () => {
+    assert.equal(cableWay({ serial: {} }), 'serial');
+    assert.equal(cableWay({ usb: {}, serial: {}, userAgent: 'Mozilla/5.0 (Linux; Android 14)' }), 'usb');
+    assert.equal(cableWay({ userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)' }), '');
+    assert.equal(cableWay({ userAgent: 'Mozilla/5.0 (iPad; CPU OS 18_0 like Mac OS X)' }), '');
+    assert.equal(cableWay(undefined), '');
+});

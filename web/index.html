@@ -714,31 +714,45 @@
       <!-- VOICE BOXES (boxes.mjs): a speaker in a room, bound to one conversation. Access › Voice boxes. -->
       <div id="voice-boxes" class="pane" hidden>
         <div id="boxes-page">
-          <div class="panel-top"><b data-said="set-ab-boxes">Voice boxes</b><button type="button" id="boxes-close" class="as-link">&lsaquo; Access</button></div>
+          <div class="panel-top"><b data-said="set-ab-boxes">Voice boxes</b><button type="button" id="boxes-close" class="as-link">&lsaquo; <span data-said="bs-tab-access">Access</span></button></div>
           <section id="boxes" aria-label="Voice boxes">
-            <div class="row"><span class="sp"></span><button type="button" id="box-new" class="primary">+ Voice box</button></div>
+            <div class="row"><span class="sp"></span><button type="button" id="box-new" class="primary" data-said="bs-new">+ Voice box</button></div>
             <!-- "+ Voice box": the New asset box (kit.js NewAsset), its kind a voice box. -->
             <div id="box-newasset" class="card" hidden></div>
             <!-- THE VOICE BOX'S FORM, a kind of New asset (05-11, step 4): where it speaks, plug it, pair it. Moved
                  into the box that asks for it (Assets, a conversation's Attach, here, a room); waits in #assets-forms. -->
             <div id="box-add" class="as-form box-flow" hidden>
               <div class="box-step" data-step="where">
-                <label>Speaks in <select id="box-conversation"></select></label>
-                <label>Room <input id="box-room" maxlength="40" placeholder="Living room"></label>
+                <label><span data-said="bs-where">Answers in</span> <select id="box-conversation"></select></label>
               </div>
+              <!-- #673 (19-12): plugged by cable, programmed from this page, its Wi-Fi given by the same cable, then named. -->
               <div class="box-step" data-step="plug" hidden>
-                <p class="hint" data-said="set-na-box-plug">Plug it into power.</p>
-                <p class="hint" data-said="set-na-box-flash">Not flashed yet: its conversation flashes it (Tether).</p>
+                <div class="box-hero">
+                  <p class="box-say" data-said="bx-plug">Plug the box in here, by USB cable.</p>
+                  <p id="box-no-cable" class="callout box-limit" role="note" hidden><span data-said="bw-no-cable">No cable on an iPhone or iPad:</span> <span data-said="bw-no-cable-how">use a computer or a recent Android</span></p>
+                  <button type="button" id="box-program" class="primary box-big" data-said="bx-program">Program the box</button>
+                  <p id="box-program-none" class="hint" data-said="bx-no-image" hidden>No program here: its AI programs it</p>
+                  <div id="box-flash" class="box-flash"></div>
+                  <p class="hint"><span data-said="bx-programmed">Already programmed?</span> <button type="button" id="box-to-wifi" class="as-link" data-said="bx-to-wifi">Go to Wi-Fi</button></p>
+                  <p class="hint"><button type="button" id="box-to-pair" class="as-link" data-said="bx-without-cable">Without a cable: through its own Wi-Fi</button></p>
+                </div>
                 <p id="box-usb" class="hint" data-said="set-na-box-usb" hidden>Give its conversation the USB device (Assets).</p>
                 <div id="box-jobs"></div>
               </div>
+              <div class="box-step" data-step="wifi" hidden><div id="box-cable" class="box-cable"></div></div>
+              <div class="box-step" data-step="name" hidden>
+                <p id="box-named-on" class="box-okline" role="status"></p>
+                <label class="box-field"><span data-said="bx-its-name">Its name</span><input id="box-room" maxlength="40" placeholder="Living room"></label>
+                <div id="box-rooms" class="box-rooms"></div>
+                <div class="action-row"><button type="button" id="box-save" class="primary box-big" data-said="bx-save">Save</button></div>
+              </div>
               <div class="box-step" data-step="pair" hidden>
-                <div class="row"><button type="button" id="box-code" class="primary">Get a code</button></div>
+                <div class="row"><button type="button" id="box-code" class="primary" data-said="bx-get-code">Get a code</button></div>
                 <div id="box-ready" hidden>
-                  <p class="hint">Phone on the box's Wi-Fi « Gambeli-… »: open this link, or scan the code. Its page opens filled in; choose your Wi-Fi. <span id="box-code-minutes"></span></p>
-                  <div class="row box-setup"><div id="box-qr" class="box-qr"></div><a id="box-link" class="primary button-link" href="#">Open the box's page</a></div>
-                  <div class="row"><code id="box-key" class="box-key"></code><button type="button" id="box-key-copy">Copy the key</button></div>
-                  <p class="hint">Pairing code alone: <b id="box-code-shown"></b></p>
+                  <p class="hint"><span data-said="bx-phone-on">Phone on the box's Wi-Fi « Gambeli »:</span> <span data-said="bx-open-or-scan">open this link, or scan the code.</span> <span id="box-code-minutes"></span></p>
+                  <div class="row box-setup"><div id="box-qr" class="box-qr"></div><a id="box-link" class="primary button-link" href="#" data-said="bx-open-page">Open the box's page</a></div>
+                  <div class="row"><code id="box-key" class="box-key"></code><button type="button" id="box-key-copy" data-said="bx-copy-key">Copy the key</button></div>
+                  <p class="hint"><span data-said="bx-code-alone">The code alone:</span> <b id="box-code-shown"></b></p>
                   <p id="box-waiting" class="hint" role="status"></p>
                 </div>
               </div>

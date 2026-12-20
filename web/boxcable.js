@@ -1,0 +1,126 @@
+/* A VOICE BOX OVER ITS USB CABLE (#673, 19-12): its Wi-Fi networks seen and changed from this page when the box is
+ * plugged into this computer or Android device -- the box offline, or a new one just programmed. Improv Wi-Fi over
+ * serial (Tether's improv.js, handed in: `improv`), with the box's own commands (gambeli PROTOCOL.md « Over the USB
+ * cable »): 0xC0 where to pair, 0xC1 add for later, 0xC2 its networks, 0xC3 forget, 0xC4 who it is; 4 the networks
+ * it hears, 1 join one. No password ever comes back over it.
+ *
+ * And what the page says of a list: the network a ninth one replaces (as the box chooses it), a row's state word.
+ * Pure but for the port; app.js draws.
+ */
+export const KNOWN_MAX = 8;
+const C = Object.freeze({ JOIN: 1, SCAN: 4, APP: 0xc0, ADD: 0xc1, LIST: 0xc2, FORGET: 0xc3, WHO: 0xc4 });
+export const CABLE = C;
+
+/* The one a ninth network drops (PROTOCOL.md « Adding »): none when known already or room is left; else the oldest
+   `works` or `refused` one not in use; only when all the others are `untried`, the oldest `untried`. The list runs
+   from the newest to the oldest. */
+export function wifiReplaced(known, current, ssid) {
+    const list = Array.isArray(known) ? known : [];
+    if (list.some((k) => k.ssid === ssid) || list.length < KNOWN_MAX) return '';
+    const others = list.filter((k) => k.ssid !== current);
+    const done = others.filter((k) => k.state !== 'untried');
+    const pick = (done.length ? done : others).at(-1);
+    return pick?.ssid ?? '';
+}
+/* A row's word: `now` (the one it uses), `works`, `untried`, `refused`. */
+export function wifiStateWord(k, current) {
+    if (current && k.ssid === current) return 'now';
+    return k.state === 'untried' || k.state === 'refused' ? k.state : 'works';
+}
+
+/* Can this browser reach a USB device? 'serial' (Chrome, Edge on a computer), 'usb' (Chrome on Android: WebUSB and
+   a serial polyfill), or '' -- Safari (iPhone, iPad, Mac) and Firefox have neither. */
+export function cableWay(nav = globalThis.navigator) {
+    const android = nav?.userAgentData?.platform === 'Android' || /Android/i.test(nav?.userAgent ?? '');
+    if (android && nav?.usb) return 'usb';
+    if (nav?.serial) return 'serial';
+    if (nav?.usb) return 'usb';
+    return '';
+}
+
+/* Why the box refused, from Improv's error byte. */
+const WHY = { 1: 'invalid', 3: 'connect', 0x80: 'pairing', 0x81: 'in use', 0x82: 'unknown network' };
+export class CableRefusal extends Error {
+    constructor(code) { super(`the box refused (${WHY[code] ?? code})`); this.why = WHY[code] ?? 'other'; }
+}
+
+/* The box on an open port: each call one exchange, in turn. `ms`: how long it may take to answer. */
+export function cableLink(port, improv, { ms = 8000, joinMs = 60000 } = {}) {
+    const { command, reader, result, TYPE, STATE, ERROR } = improv;
+    const read = reader();
+    const waiting = new Set();
+    let closed = false;
+    const reading = port.readable.getReader();
+    void (async () => {
+        try {
+            while (!closed) {
+                const { value, done } = await reading.read();
+                if (done) break;
+                for (const p of read.push(value)) for (const w of [...waiting]) w(p);
+            }
+        } catch { /* closed */ }
+    })();
+    const writer = port.writable.getWriter();
+    let turn = Promise.resolve();
+    /* One exchange: `on(p)` returns undefined to wait on, a value to end with; an Improv error ends it refused. */
+    const exchange = (bytes, on, long = ms) => {
+        const run = () => new Promise((resolve, reject) => {
+            const timer = setTimeout(() => { waiting.delete(see); reject(new Error('the box did not answer')); }, long);
+            function see(p) {
+                if (p.bad) return;
+                if (p.type === TYPE.ERROR && p.data[0] !== ERROR.NONE) { clearTimeout(timer); waiting.delete(see); reject(new CableRefusal(p.data[0])); return; }
+                const v = on(p);
+                if (v !== undefined) { clearTimeout(timer); waiting.delete(see); resolve(v); }
+            }
+            waiting.add(see);
+            writer.write(bytes).catch((error) => { clearTimeout(timer); waiting.delete(see); reject(error); });
+        });
+        const now = turn.then(run, run);
+        turn = now.catch(() => {});
+        return now;
+    };
+    const one = (cmd, strings = []) => exchange(command(cmd, strings), (p) => (p.type === TYPE.RESULT && result(p.data).cmd === cmd ? result(p.data).strings : undefined));
+    /* A list: a result each, then an empty one. */
+    const many = (cmd, strings = [], long = ms) => { const rows = []; return exchange(command(cmd, strings), (p) => {
+        if (p.type !== TYPE.RESULT) return undefined;
+        const r = result(p.data);
+        if (r.cmd !== cmd) return undefined;
+        if (!r.strings.length) return rows;
+        rows.push(r.strings);
+        return undefined;
+    }, long); };
+    return {
+        /* Who it is: its id (given at pairing; '' before), firmware, room, and how its Wi-Fi is. */
+        async who() { const [id = '', firmware = '', room = '', wifi = ''] = await one(C.WHO); return { id, firmware, room, wifi }; },
+        async list() {
+            const rows = await many(C.LIST);
+            const known = rows.map(([ssid = '', state = '']) => ({ ssid, state: ['works', 'untried', 'refused'].includes(state) ? state : 'works' })).filter((k) => k.ssid);
+            return { known, current: rows.find((r) => r[2] === 'now')?.[0] ?? '' };
+        },
+        async add(ssid, password) { const [, replaced = ''] = await one(C.ADD, [ssid, password ?? '']); return { replaced }; },
+        async forget(ssid) { await one(C.FORGET, [ssid]); return { ok: true }; },
+        async scan() { return (await many(C.SCAN, [], 20000)).map(([ssid = '', rssi = '', secure = '']) => ({ ssid, rssi: Number(rssi), secure: secure === 'YES' })).filter((n) => n.ssid); },
+        /* Where it pairs: kept until the next join, which then pairs too. */
+        async app(url, room, code) { await one(C.APP, [url, room ?? '', code]); return { ok: true }; },
+        async join(ssid, password) {
+            await exchange(command(C.JOIN, [ssid, password ?? '']), (p) => (p.type === TYPE.STATE && p.data[0] === STATE.PROVISIONED ? true : undefined), joinMs);
+            return { ok: true };
+        },
+        async close() {
+            closed = true;
+            try { await reading.cancel(); } catch { /* */ }
+            try { reading.releaseLock(); } catch { /* */ }
+            try { writer.releaseLock(); } catch { /* */ }
+        },
+    };
+}
+
+/* The port, chosen by the person (a click only), opened. `polyfill()` loads the WebUSB serial for Android. */
+export async function openCable(nav = globalThis.navigator, polyfill = null) {
+    const way = cableWay(nav);
+    if (!way) return null;
+    const serial = way === 'usb' && polyfill ? await polyfill() : nav.serial;
+    const port = await serial.requestPort();
+    await port.open({ baudRate: 115200 });
+    return port;
+}

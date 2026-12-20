@@ -147,6 +147,8 @@ export const FILES = {
     '/accessboard.js': ['web/accessboard.js', 'text/javascript; charset=utf-8'],
     '/features.js': ['web/features.js', 'text/javascript; charset=utf-8'],
     '/kit.js': ['web/kit.js', 'text/javascript; charset=utf-8'],
+    /* A voice box over its USB cable, and its Wi-Fi list's words (#673). */
+    '/boxcable.js': ['web/boxcable.js', 'text/javascript; charset=utf-8'],
     '/seen.js': ['web/seen.js', 'text/javascript; charset=utf-8'],
     /* The chat beside a file shown (the same chat, moved): app.js preview. */
     '/chatdock.js': ['web/chatdock.js', 'text/javascript; charset=utf-8'],
@@ -1231,6 +1233,8 @@ export async function startHome({ speak = null, castAgainMs, port, host, dataDir
         /* The voice by default: Kyutai's Pocket TTS, run here (pocket.mjs); CLAVARIUM_POCKET=0 to leave it out. */
         pocket: process.env.CLAVARIUM_POCKET === '0' ? null : new Pocket({ dir: `${dataDir}/voices`, log: speechLog }) });
     boxes = new Boxes({ file: new JsonFile(`${dataDir}/boxes.json`, []),
+        /* A new box programmed by cable from the page (#673): the merged image put here, if any. */
+        flashImage: () => readFileSync(`${dataDir}/box-firmware/gambeli-full.bin`),
         /* A box withdrawn: what an API key was given of it goes with it. */
         removed: (id) => ownership.removed(`box:${id}`),
         /* A box speaks in a conversation, or in a room ('room:<id>', #281). */

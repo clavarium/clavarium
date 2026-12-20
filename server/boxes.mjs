@@ -27,6 +27,30 @@ import { STOP_PHRASE } from './boxcollect.mjs';
 import { WAKE_FAINT, dropsWake as dropsWakeWith, heardAgain } from './wakecheck.mjs';
 
 export const CODE_MINUTES = 10;
+/* ITS WI-FI NETWORKS (#673, firmware 0.1.54): it keeps WIFI_KNOWN_MAX, each `works`, `untried` or `refused`; a network
+   added for later (wifi.add) only from WIFI_ADD_FROM -- an older box answers « unknown ». Its next builds count as it. */
+export const WIFI_KNOWN_MAX = 8;
+export const WIFI_ADD_FROM = '0.1.54';
+const versionParts = (v) => (/^(\d+)\.(\d+)\.(\d+)/.exec(String(v ?? '')) ?? []).slice(1).map(Number);
+export function canAddWifi(firmware) {
+    const have = versionParts(firmware); const want = versionParts(WIFI_ADD_FROM);
+    if (have.length !== 3) return false;
+    for (let i = 0; i < 3; i++) if (have[i] !== want[i]) return have[i] > want[i];
+    return true;
+}
+/* What the box would refuse in a network added (PROTOCOL.md « Adding »): '' when fine, else 'ssid' or 'password'. */
+export function wifiProblem(ssid, password) {
+    const n = Buffer.byteLength(String(ssid ?? ''));
+    if (n < 1 || n > 32) return 'ssid';
+    const p = String(password ?? '');
+    if (p === '' || (p.length >= 8 && p.length <= 63) || /^[0-9a-fA-F]{64}$/.test(p)) return '';
+    return 'password';
+}
+const WIFI_STATES = new Set(['works', 'untried', 'refused']);
+/* Its list as the box said it: `known` (0.1.54), else its names, each one that worked. Never a password. */
+const knownOf = (r) => (Array.isArray(r?.known)
+    ? r.known.map((k) => ({ ssid: String(k?.ssid ?? '').slice(0, 32), state: WIFI_STATES.has(k?.state) ? k.state : 'works' }))
+    : (Array.isArray(r?.networks) ? r.networks : []).map((n) => ({ ssid: String(n).slice(0, 32), state: 'works' }))).filter((k) => k.ssid).slice(0, WIFI_KNOWN_MAX);
 export const PAIR_PATH = '/c/api/box/pair';
 export const LINK_PATH = '/c/api/box/ws';
 /* A firmware a box downloads to update itself: a one-use address, kept a few minutes. */
@@ -313,11 +337,12 @@ export function piecesOf(pcm, { least = 8, most = 14 } = {}) {
 
 export class Boxes {
     #file; #codes = new Map(); #links = new Map(); #tries = []; #now;
-    #exists; #hear; #say; #note; #speak; #log; #removed; #changed; #images = new Map(); #casts = new Map(); #castSeen = new Map(); #castAgainMs; #origin; #spawn; #fetch; #streams = new Map(); #recordDir; #parts; #keep; #react; #learn; #collect; #stopSay = new Map();
+    #exists; #hear; #say; #note; #speak; #log; #removed; #changed; #images = new Map(); #casts = new Map(); #castSeen = new Map(); #castAgainMs; #origin; #spawn; #fetch; #streams = new Map(); #recordDir; #parts; #keep; #react; #learn; #collect; #stopSay = new Map(); #flashImage;
 
     /* file: a JsonFile holding [{ id, name, conversation, keyHash, firmware, createdAt, seenAt }].
        exists(conversation), hear(wav) -> text, say(conversation, text, room), speak(text) -> PCM 16 kHz. */
-    constructor({ file, removed = () => {}, exists = () => true, hear, say, note = null, speak, changed = () => {}, origin = () => null, now = () => Date.now(), log = () => {}, castAgainMs = CAST_AGAIN_MS, spawn = spawnProcess, fetcher = fetch, recordDir = null, parts = null, keep = null, react = async () => null, learn = null, collect = null }) {
+    constructor({ file, removed = () => {}, exists = () => true, hear, say, note = null, speak, changed = () => {}, origin = () => null, now = () => Date.now(), log = () => {}, castAgainMs = CAST_AGAIN_MS, spawn = spawnProcess, fetcher = fetch, recordDir = null, parts = null, keep = null, react = async () => null, learn = null, collect = null, flashImage = () => null }) {
+        this.#flashImage = flashImage;
         this.#removed = removed; this.#react = react; this.#learn = learn; this.#collect = collect;
         this.#spawn = spawn; this.#fetch = fetcher; this.#recordDir = recordDir; this.#parts = parts; this.#keep = keep;
         this.#castAgainMs = castAgainMs; this.#file = file; this.#changed = changed; this.#origin = origin; this.#exists = exists; this.#hear = hear; this.#say = say; this.#note = note; this.#speak = speak; this.#now = now; this.#log = log;
@@ -332,7 +357,7 @@ export class Boxes {
     /* What the operator sees: never the key, nor its hash. */
     all() {
         return this.#all().map(({ keyHash, ...b }) => { const l = this.#links.get(b.id);
-            return { ...b, online: Boolean(l), muted: l?.muted ?? null, volume: b.volume ?? l?.volume ?? VOLUME_DEFAULT, heardAt: l?.heardAt ? new Date(l.heardAt).toISOString() : null }; });
+            return { ...b, online: Boolean(l), wifiAdd: canAddWifi(b.firmware), muted: l?.muted ?? null, volume: b.volume ?? l?.volume ?? VOLUME_DEFAULT, heardAt: l?.heardAt ? new Date(l.heardAt).toISOString() : null }; });
     }
 
     code(conversation, name, zone = '') {
@@ -720,6 +745,47 @@ export class Boxes {
         list[i] = { ...list[i], ...changes };
         this.#save(list);
     }
+
+    /* ITS WI-FI NETWORKS (#673): read from the box when it is online, and kept (names and states, never a password),
+       so that its page shows them while it is offline -- with when they were read. */
+    async wifiKnown(id) {
+        const b = this.#all().find((x) => x.id === id);
+        if (!b) throw new Refusal(404, 'No such voice box.');
+        if (!this.#links.has(id)) return { known: b.wifi?.known ?? [], current: '', at: b.wifi?.at ?? null, offline: true, networks: (b.wifi?.known ?? []).map((k) => k.ssid) };
+        const r = await this.command(id, { t: 'wifi.list' });
+        const known = knownOf(r);
+        const at = new Date(this.#now()).toISOString();
+        /* Written when it changed, or its date is over an hour old: a page read often does not rewrite the file. */
+        const same = JSON.stringify(b.wifi?.known ?? null) === JSON.stringify(known);
+        if (!same || !b.wifi?.at || this.#now() - Date.parse(b.wifi.at) > 3_600_000) this.#change(id, { wifi: { known, at } });
+        return { known, current: String(r?.current ?? ''), at, offline: false, networks: known.map((k) => k.ssid) };
+    }
+    /* A network kept for later (wifi.add), not tried now: checked first as the box checks it; a box too old for it is
+       told nothing (409, `update`). Answers the one it dropped to make room, and its list read again. */
+    async wifiAdd(id, ssid, password) {
+        const b = this.#all().find((x) => x.id === id);
+        if (!b) throw new Refusal(404, 'No such voice box.');
+        const name = String(ssid ?? ''); const pass = String(password ?? '');
+        const bad = wifiProblem(name, pass);
+        if (bad) throw new Refusal(400, bad === 'ssid' ? 'A Wi-Fi name has 1 to 32 characters.' : 'A Wi-Fi password has 8 to 63 characters (none for an open network).');
+        if (!this.#links.has(id)) throw new Refusal(409, 'This voice box is not connected.');
+        if (!canAddWifi(b.firmware)) throw Object.assign(new Refusal(409, `Update the voice box first (${WIFI_ADD_FROM}): it cannot keep a Wi-Fi for later.`), { update: true });
+        const a = await this.command(id, { t: 'wifi.add', ssid: name, password: pass });
+        if (a?.ok === false) throw new Refusal(502, `The voice box said: ${a.detail ?? 'no'}.`);
+        const read = await this.wifiKnown(id).catch(() => null);
+        return { ok: true, replaced: a?.replaced ? String(a.replaced) : '', ...(read ?? {}) };
+    }
+    /* Forgotten by the box: gone from the list kept here too. */
+    async wifiForget(id, ssid) {
+        const name = String(ssid ?? '').slice(0, 32);
+        const a = await this.command(id, { t: 'wifi.forget', ssid: name });
+        if (a?.ok !== false) { const b = this.#all().find((x) => x.id === id); if (b?.wifi) this.#change(id, { wifi: { ...b.wifi, known: b.wifi.known.filter((k) => k.ssid !== name) } }); }
+        return a;
+    }
+
+    /* THE IMAGE A NEW BOX IS PROGRAMMED WITH, by cable from the page (#673, « Programmer le boîtier »): a merged image
+       (written at 0x0) this server keeps, or null. */
+    flashImage() { try { const b = this.#flashImage(); return b?.length ? b : null; } catch { return null; } }
 
     /* A command to a box (led, volume, wifi.scan, wifi.join, alert, reboot): resolves with its answer. */
     command(id, message, timeoutMs = 30_000) {
@@ -1168,6 +1234,8 @@ export class Boxes {
 
 /* The operator's side, behind the sign-on:
  *   GET  /api/boxes                       the boxes, online or not
+ *   GET  /api/boxes/firmware-about        -> {present, size}: the image kept for a cable flash (« Programmer le boîtier »)
+ *   GET  /api/boxes/firmware              the image itself (written at 0x0 by the page), or 404
  *   POST /api/boxes/code                  {conversation, name?, origin?} -> {code, minutes, key?, link?, qr?}
  *   POST /api/boxes/<id>/rename           {name}
  *   POST /api/boxes/<id>/move             {conversation}: one conversation at a time
@@ -1181,7 +1249,10 @@ export class Boxes {
  *   POST /api/boxes/<id>/wifi-scan        -> {networks}
  *   POST /api/boxes/<id>/wifi-join        {ssid, password}: the password goes to the box, and is kept nowhere here;
  *                                          the box ADDS it to the networks it knows (8 at most) and goes to the strongest
- *   POST /api/boxes/<id>/wifi-known       -> {networks, current}: the names it knows (never a password)
+ *   POST /api/boxes/<id>/wifi-known       -> {known: [{ssid, state: works|untried|refused}], current, at, offline, networks}:
+ *                                          what it knows (never a password); offline, the list read last (at: when; null: never)
+ *   POST /api/boxes/<id>/wifi-add         {ssid, password}: kept for later, not tried (0.1.54; older: 409 with update: true)
+ *                                          -> {ok, replaced, known, current, at, offline}
  *   POST /api/boxes/<id>/wifi-forget      {ssid}: not the one it uses now
  *   POST /api/boxes/<id>/alert            {text?}
  *   POST /api/boxes/<id>/reboot
@@ -1209,6 +1280,13 @@ export async function handleBoxes(request, response, boxes, originOk, headers = 
     const { pathname } = new URL(request.url ?? '/', 'http://local');
     const send = (status, body) => { response.writeHead(status, { ...headers, 'content-type': 'application/json; charset=utf-8' }).end(JSON.stringify(body)); return true; };
     try {
+        if (request.method === 'GET' && pathname === '/api/boxes/firmware-about') { const b = boxes.flashImage(); return send(200, { present: Boolean(b), size: b?.length ?? 0 }); }
+        if (request.method === 'GET' && pathname === '/api/boxes/firmware') {
+            const b = boxes.flashImage();
+            if (!b) return send(404, { error: 'No program for a voice box on this server.' });
+            response.writeHead(200, { ...headers, 'content-type': 'application/octet-stream', 'content-length': b.length, 'cache-control': 'no-store' }).end(b);
+            return true;
+        }
         if (request.method === 'GET' && pathname === '/api/boxes') return send(200, castRight ? boxes.all().map((b) => ({ ...b, cast: castRight.has(b.id) })) : boxes.all());
         const asked = request.method === 'GET' && /^\/api\/boxes\/([0-9a-f-]{36})\/wake$/.exec(pathname);
         if (asked) return send(200, boxes.wakeStats(asked[1]));
@@ -1263,8 +1341,9 @@ export async function handleBoxes(request, response, boxes, originOk, headers = 
         case 'revoke': boxes.revoke(id); return send(200, { ok: true });
         case 'volume': return answered(await boxes.setVolume(id, body.level));
         case 'wifi-scan': { const r = await boxes.command(id, { t: 'wifi.scan' }); return send(200, { networks: Array.isArray(r.networks) ? r.networks : [] }); }
-        case 'wifi-known': { const r = await boxes.command(id, { t: 'wifi.list' }); return send(200, { networks: Array.isArray(r.networks) ? r.networks.map(String) : [], current: String(r.current ?? '') }); }
-        case 'wifi-forget': return answered(await boxes.command(id, { t: 'wifi.forget', ssid: String(body.ssid ?? '').slice(0, 32) }));
+        case 'wifi-known': return send(200, await boxes.wifiKnown(id));
+        case 'wifi-add': return send(200, await boxes.wifiAdd(id, body.ssid, body.password));
+        case 'wifi-forget': return answered(await boxes.wifiForget(id, body.ssid));
         case 'wifi-join': return answered(await boxes.command(id, { t: 'wifi.join', ssid: String(body.ssid ?? ''), password: String(body.password ?? '') }, 90_000));
         case 'alert': return answered(await boxes.command(id, { t: 'alert', text: String(body.text ?? '').slice(0, 300) }, 10 * 60_000));
         case 'test-sound': return send(200, await boxes.testSound(id));
@@ -1278,7 +1357,7 @@ export async function handleBoxes(request, response, boxes, originOk, headers = 
         default: return false;
         }
     } catch (error) {
-        return send(error.status ?? (error instanceof SyntaxError ? 400 : 500), { error: error instanceof SyntaxError ? 'Not JSON.' : error.message });
+        return send(error.status ?? (error instanceof SyntaxError ? 400 : 500), { error: error instanceof SyntaxError ? 'Not JSON.' : error.message, ...(error?.update ? { update: true } : {}) });
     }
 }
 
@@ -1295,7 +1374,7 @@ export function voiceboxConnector(boxes, { mayCast = () => false } = {}) {
                /api/boxes/<id>/cast-right; off until then) and asked of the one decision at each call -- never implied by
                making it speak. */
             if (verb === 'voicebox.cast-find' || verb === 'voicebox.cast') {
-                if (!mayCast(id)) throw new Refusal(403, 'This voice box may not cast for this conversation: its owner turns « Can cast » on in Settings, Voice boxes.');
+                if (!mayCast(id)) throw new Refusal(403, 'This voice box may not cast for this conversation: its owner turns « Show and play elsewhere » on in the page of the box, Access.');
                 if (verb === 'voicebox.cast-find') {
                     const { devices } = await boxes.castFind(id);
                     if (!devices.length) return { text: 'Nothing to cast to was found on its Wi-Fi.' };
