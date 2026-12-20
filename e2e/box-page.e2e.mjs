@@ -34,9 +34,21 @@ async function openPage(who, id) {
     await row.click();
     await who.until('its settings', async () => (await page.locator('#assets-detail .box-settings').count()) === 1);
 }
+/* WCAG contrast of two CSS colours, each as the page computes it (any syntax: the canvas reads it back as pixels). */
+const contrast = (page, a, b) => page.evaluate(([x, y]) => {
+    const c = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+    const rgb = (v) => { c.clearRect(0, 0, 1, 1); c.fillStyle = '#000'; c.fillStyle = v; c.fillRect(0, 0, 1, 1); return [...c.getImageData(0, 0, 1, 1).data].slice(0, 3); };
+    const lum = (v) => { const [r, g, bl] = rgb(v).map((n) => { const s = n / 255; return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * bl; };
+    const [l1, l2] = [lum(x), lum(y)].sort((m, n) => n - m);
+    return (l1 + 0.05) / (l2 + 0.05);
+}, [a, b]);
+/* What a thing stands on: the first opaque background of it or of its parents. */
+const ground = (loc) => loc.evaluate((e) => { for (let n = e; n; n = n.parentElement) { const bg = getComputedStyle(n).backgroundColor; if (bg && !/rgba\(.*,\s*0\)$|transparent/.test(bg)) return bg; } return getComputedStyle(document.body).backgroundColor; });
+const style = (loc, prop) => loc.evaluate((e, p) => getComputedStyle(e)[p], prop);
 const shoot = async (page, name) => {
     if (!SHOTS) return;
     mkdirSync(SHOTS, { recursive: true });
+    const was = page.viewportSize();
     for (const [screen, size] of SIZES) {
         await page.setViewportSize(size);
         /* Its whole page: the window made as tall as what scrolls inside it. */
@@ -48,7 +60,9 @@ const shoot = async (page, name) => {
             await page.screenshot({ path: join(SHOTS, `${name}-${screen}-${scheme}${TAG}.png`), fullPage: true });
         }
     }
-    await page.setViewportSize({ width: 1200, height: 760 });
+    /* Back as it was: the screen and the dark the checks after it expect. */
+    await page.setViewportSize(was);
+    await page.emulateMedia({ colorScheme: 'dark' });
 };
 
 test('its page: three tabs; name, place, where it answers, volume and hearing it better changed there, as the server keeps them; removed from Advanced', { skip: SKIP }, async (t) => {
@@ -92,7 +106,10 @@ test('in French on a phone: its page says no English; Access says what its AI ma
     const b = await bench(t);
     const me = await b.person({ phone: true, locale: 'fr-FR' });
     const page = me.page;
-    if (SHOTS) { await page.context().addInitScript(() => { try { localStorage.setItem('clavarium-theme', 'system'); } catch { /* */ } }); await page.reload(); }
+    /* The page follows the system: dark here, for the contrasts checked below (and both, for the pictures). */
+    await page.context().addInitScript(() => { try { localStorage.setItem('clavarium-theme', 'system'); } catch { /* */ } });
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await page.reload();
     await me.create('papa');
     const { code } = (await me.api('/api/boxes/code', { conversation: 'papa', name: 'Salon de papa' })).body;
     const box = (await me.api('/c/api/box/pair', { code, firmware: '0.1.54' })).body;
@@ -123,9 +140,25 @@ test('in French on a phone: its page says no English; Access says what its AI ma
     assert.match(await panel.innerText(), /Ce que l.IA de « papa » peut faire/i);
     assert.match(await panel.innerText(), /Montrer et jouer ailleurs/);
     assert.doesNotMatch(await panel.innerText(), /\bvoicebox\b|\blive\b/);
+    /* On a phone, every level of the picker inside its row (« Libre » was cut, 20-12); in the dark, the switch's edge seen. */
+    for (const row of await panel.locator('.kit-access-row').all()) {
+        const edge = await row.boundingBox();
+        for (const btn of await row.locator('.kit-rights-pick > button').all()) {
+            const r = await btn.boundingBox();
+            assert.ok(r.x >= edge.x - 1 && r.x + r.width <= edge.x + edge.width + 1 && r.x + r.width <= 390, `${await btn.innerText()} inside its row`);
+        }
+    }
+    const track = panel.locator('[data-act="cast"] .parley-switch-track');
+    assert.ok(await contrast(page, await style(track, 'borderTopColor'), await ground(panel.locator('[data-act="cast"]'))) >= 3, 'the switch off, its edge 3:1 in the dark');
     if (SHOTS) await shoot(page, 'boitier-acces-fr');
     await panel.locator('.box-tabs button', { hasText: 'Wi-Fi' }).click();
     await me.until('its Wi-Fi', async () => (await panel.locator('.bw-net').count()) === 2);
+    /* « pas encore essayé », in the dark: its words 4.5:1, its edge 3:1. */
+    const untried = panel.locator('.bw-state.bw-untried').first();
+    await page.emulateMedia({ colorScheme: 'dark' });
+    const under = await ground(untried);
+    assert.ok(await contrast(page, await style(untried, 'color'), under) >= 4.5, 'its words');
+    assert.ok(await contrast(page, await style(untried, 'borderTopColor'), under) >= 3, 'its edge');
     if (SHOTS) await shoot(page, 'boitier-wifi-fr');
     /* Accès › Boîtiers vocaux: one line, opening this page. */
     await page.locator('#nav-access').tap();
