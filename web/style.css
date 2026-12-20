@@ -4030,6 +4030,15 @@ button.bw-x { width: 44px; padding: 0; font-size: 1.2rem; }
 .box-flash:empty { display: none; }
 .box-cable { display: flex; flex-direction: column; gap: 10px; align-items: stretch; }
 .box-cable > #box-cable-go { align-self: center; }
+/* A network chosen is one compact card: its name, the password across the card, the refusal under it, one big Connect (20-12). */
+.box-cable .bw-join { display: flex; flex-direction: column; align-items: stretch; flex-wrap: nowrap; gap: 10px; padding: 2px 12px 12px; border-top: 0; }
+.box-cable .bw-join > .bw-field { display: flex; flex-direction: column; flex-wrap: nowrap; align-items: stretch; flex: none; gap: 6px; }
+.box-cable .bw-join > .bw-field > span:first-child { align-self: flex-start; }
+.box-cable .bw-join > .bw-field .bw-pw { width: 100%; }
+.box-cable .bw-join > p { margin: 0; font-size: .9375rem; }
+.box-cable .bw-join > button[type=submit] { width: 100%; min-height: 52px; font-size: 1.0625rem; font-weight: 600; }
+.box-cable .bw-heard + .bw-24 { margin: 0; }
+.box-cable .action-row { justify-content: flex-start; }
 .box-okline { margin: 0 0 6px; color: var(--ok); font-weight: 600; }
 .box-okline:empty { display: none; }
 .box-rooms { margin: 8px 0; }
@@ -4045,6 +4054,17 @@ button.bw-x { width: 44px; padding: 0; font-size: 1.2rem; }
 .box-vol { display: inline-flex; align-items: center; gap: 8px; }
 .box-vol input[type=range] { width: 11rem; }
 .box-vol-n { min-width: 3.2em; text-align: right; font-variant-numeric: tabular-nums; }
+.box-pick { display: inline-flex; align-items: center; gap: 8px; flex: 1 1 auto; min-width: 0; }
+.box-pick > select { flex: 1 1 auto; min-width: 0; }
+.box-night-hours { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.box-night-hours > span { color: var(--ink2); }
+.box-night-row[hidden] { display: none; }
+.box-pace > button { min-height: 44px; min-width: 44px; }
+.box-version { font-variant-numeric: tabular-nums; }
+.box-may { display: flex; flex-direction: column; gap: 14px; }
+.box-devices { display: flex; flex-direction: column; gap: 8px; padding-left: 12px; border-left: 3px solid var(--line, #c9ced6); }
+.box-devices[hidden], .box-device-list[hidden] { display: none; }
+.box-device-list { display: flex; flex-direction: column; gap: 12px; padding: 12px 14px; }
 .box-set-said:empty { display: none; }
 .box-set-said { margin: 0; }
 .box-adv > summary { display: flex; align-items: center; gap: 8px; min-height: 44px; cursor: pointer; }
@@ -4074,8 +4094,14 @@ button.bw-x { width: 44px; padding: 0; font-size: 1.2rem; }
   .box-set-row .set-control > :is(input, select) { width: 100%; }
   .box-vol { flex: 1 1 auto; } .box-vol input[type=range] { width: auto; flex: 1 1 auto; }
 }
+/* A yes/no row keeps its switch on the right of its words, even on a phone (20-12). */
+#assets .box-set-row:has(> .set-control > .parley-switch) { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+#assets .box-set-row:has(> .set-control > .parley-switch) > .set-control { justify-content: flex-end; }
 /* The level picker on a phone (20-12): its five levels always seen -- the row's whole width, on two lines when needed. */
 @media (max-width: 600px) {
   .kit-access-row > .kit-rights-pick { flex: 1 1 100%; display: flex; flex-wrap: wrap; max-width: 100%; min-width: 0; }
   .kit-access-row > .kit-rights-pick > button { flex: 1 1 auto; }
 }
+
+/* The clock of a time field, seen in the dark (20-12). */
+.box-night-hours input[type=time] { color-scheme: light dark; }

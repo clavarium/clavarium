@@ -103,7 +103,9 @@ export function cableLink(port, improv, { ms = 8000, joinMs = 60000 } = {}) {
         /* Where it pairs: kept until the next join, which then pairs too. */
         async app(url, room, code) { await one(C.APP, [url, room ?? '', code]); return { ok: true }; },
         async join(ssid, password) {
-            await exchange(command(C.JOIN, [ssid, password ?? '']), (p) => (p.type === TYPE.STATE && p.data[0] === STATE.PROVISIONED ? true : undefined), joinMs);
+            try { await exchange(command(C.JOIN, [ssid, password ?? '']), (p) => (p.type === TYPE.STATE && p.data[0] === STATE.PROVISIONED ? true : undefined), joinMs); }
+            /* Nothing for the whole minute: the box did not say why (a password, a network out of range). */
+            catch (error) { if (!(error instanceof CableRefusal)) error.why = 'silent-join'; throw error; }
             return { ok: true };
         },
         async close() {

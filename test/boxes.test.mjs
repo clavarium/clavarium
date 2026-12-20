@@ -226,6 +226,7 @@ test('the volume is kept and given to the box; each box is a Tether target of it
     const t = store.target(targetOf(boxes.all()[0]));
     assert.equal(t.kind, 'voicebox');
     assert.deepEqual(t.grants, { 'conversation:kitchen-help': { level: 'free' } });
+    boxes.setVolumeBy(a.id, 'any');   /* (the default: only when asked at the box -- test/box-settings.test.mjs) */
     const run = voiceboxConnector(boxes).run('voicebox.volume', t, { level: 70 });
     const v = s.sent.at(-1); s.box({ t: 'ack', id: v.id, ok: true });
     assert.match((await run).text, /Volume set to 70/);

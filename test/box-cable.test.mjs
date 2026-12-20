@@ -80,3 +80,11 @@ test('which browsers reach a cable: Chrome and Edge (serial), Android (WebUSB); 
     assert.equal(cableWay({ userAgent: 'Mozilla/5.0 (iPad; CPU OS 18_0 like Mac OS X)' }), '');
     assert.equal(cableWay(undefined), '');
 });
+
+test('a join nothing answers for its whole minute is told apart from a box that refused (a password) and from one silent at once', async () => {
+    const port = { readable: new ReadableStream({ start() {} }), writable: new WritableStream({ write() {} }) };
+    const link = cableLink(port, improv, { ms: 50, joinMs: 50 });
+    await assert.rejects(link.join('Livebox', 'motdepasse12'), (e) => e.why === 'silent-join' && /did not answer/.test(e.message));
+    await assert.rejects(link.who(), (e) => e.why === undefined && /did not answer/.test(e.message));
+    await link.close();
+});

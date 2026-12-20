@@ -56,3 +56,15 @@ test('the voice box wizard: everyday words, French and English, one idea a line 
     for (const key of ['bx-no-image', 'bx-installed', 'bx-to-wifi', 'bx-programming', 'bx-download']) assert.doesNotMatch(fr[key] ?? '', /programm|\bIA\b|propre Wi-Fi|Sans câble :/, key);
     assert.doesNotMatch(app, /uiSaid\('bx-program',/);
 });
+
+test('the Wi-Fi step says each case in its own line (21-12): password, silence, silence at the join, 2.4 GHz', () => {
+    const fr = SETTINGS_WORDS_FR;
+    assert.equal(fr['bw-err-connect'], 'Mot de passe refusé : vérifiez-le et réessayez');
+    assert.equal(fr['bw-err-silent'], 'Le boîtier ne répond plus : branché, à portée ?');
+    assert.equal(fr['bw-err-silent-join'], 'Rien reçu : réessayez ou revoyez le mot de passe');
+    assert.equal(fr['bw-24ghz'], 'Le boîtier ne voit que les Wi-Fi 2,4 GHz');
+    const app = web('app.js');
+    for (const key of ['bw-err-connect', 'bw-err-silent', 'bw-err-silent-join', 'bw-24ghz', 'bw-err-pairing']) assert.ok(app.includes(`'${key}'`), key);
+    assert.match(app, /uiSaid\('bw-err-connect', 'Password refused: check it and try again'\)/);
+    assert.match(app, /uiSaid\('bw-24ghz', 'The box only sees 2.4 GHz Wi-Fi'\)/);
+});

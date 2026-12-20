@@ -1,5 +1,16 @@
 [
   {
+    "version": "0.4.0-beta.3",
+    "fr": [
+      "Boîtier vocal : ses réglages un par un (voix, volume de nuit, langue, mot de réveil), et ce que l'IA peut faire du volume.",
+      "Ajouter un boîtier : l'étape Wi-Fi dit clairement ce qui se passe (mot de passe refusé, boîtier muet) et se lit d'un coup d'œil."
+    ],
+    "en": [
+      "Voice box: its settings one by one (voice, night volume, language, wake word), and what the AI may do with the volume.",
+      "Add a voice box: the Wi-Fi step says plainly what happens (wrong password, silent box) and reads at a glance."
+    ]
+  },
+  {
     "version": "0.4.0-beta.2",
     "fr": [
       "Ajouter un boîtier : l'assistant répond tout de suite à « Suivant » et parle plus simplement ; un seul gros bouton pour installer le logiciel du boîtier."

@@ -54,7 +54,10 @@ test('each action of its box\'s card: the administrator\'s answer on a box alike
     /* An offline box: what is kept answers 200, what needs the box answers its 409 -- the same for both. */
     const ACTIONS = [['rename', { name: 'Hall' }], ['place', { place: 'Home' }], ['zone', { zone: 'Europe/Paris', lang: 'fr' }], ['volume', { level: 40 }],
         ['test-result', {}], ['wake-mode', { mode: 'learn' }], ['wake-erase', {}], ['test-sound', {}], ['test-mic', {}], ['wifi-scan', {}],
-        ['wifi-known', {}], ['wifi-add', { ssid: 'later', password: 'secret-word' }], ['wifi-forget', { ssid: 'old' }], ['wifi-join', { ssid: 'new', password: 'secret-word' }], ['alert', { text: 'hello' }], ['reboot', {}]];
+        ['wifi-known', {}], ['wifi-add', { ssid: 'later', password: 'secret-word' }], ['wifi-forget', { ssid: 'old' }], ['wifi-join', { ssid: 'new', password: 'secret-word' }], ['alert', { text: 'hello' }], ['reboot', {}],
+        /* The box's settings (#683): its voice, night volume, who sets the volume, language, wake word, devices it may cast to. */
+        ['voice', { voice: 'calm-m', pace: 'slow' }], ['night', { on: true, from: '22:00', to: '07:00', level: 30 }], ['volume-by', { mode: 'any' }],
+        ['language', { lang: 'en', follow: false }], ['test-voice', {}], ['word', { word: 'alexa' }], ['cast-device', { device: 'tv', on: true }]];
     for (const [what, body] of ACTIONS) {
         const kid = await answer(await b.as(KID, `/api/boxes/${MINE}/${what}`, { body }));
         const admin = await answer(await b.as(OWNER, `/api/boxes/${OTHER}/${what}`, { body }));
@@ -66,6 +69,7 @@ test('each action of its box\'s card: the administrator\'s answer on a box alike
     }
     /* What it changed is kept, as the administrator reads it. */
     const kept = (await answer(await b.as(OWNER, '/api/boxes'))).body.find((x) => x.id === MINE);
+    assert.deepEqual([kept.voice, kept.pace, kept.volumeBy, kept.follow, kept.night?.level], ['calm-m', 'slow', 'any', false, 30], 'its settings are kept as the administrator reads them');
     assert.equal(kept.name, 'Hall'); assert.equal(kept.place, 'Home'); assert.equal(kept.zone, 'Europe/Paris'); assert.equal(kept.volume, 40);
     /* Withdrawn by its owner: gone for everyone; refused before on another's. */
     assert.equal((await b.as(KID, `/api/boxes/${OTHER}/revoke`, { body: {} })).status, 403);

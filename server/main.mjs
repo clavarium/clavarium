@@ -1248,7 +1248,7 @@ export async function startHome({ speak = null, castAgainMs, port, host, dataDir
         /* A collect session: a box's false wakes kept on purpose, nothing answered (boxcollect.mjs; started by the owner). */
         collect: new BoxCollect({ dir: `${dataDir}/box-collect`, log: (line) => events.add({ kind: 'server', text: line }) }),
         recordDir: `${dataDir}/recordings`, parts: (wav) => voice.transcribeParts(wav), keep: (name, file, text) => talk.keepText(name, file, text),
-        hear: (wav, lang) => hearBox(voice, wav, lang),   /* any language heard; one neither the box's (its page's) nor English heard again in the box's (voice.mjs) */
+        hear: (wav, lang, how) => (how?.only ? voice.transcribe(wav, lang, { oneVoice: true }) : hearBox(voice, wav, lang)),   /* any language heard; one neither the box's (its page's) nor English heard again in the box's (voice.mjs) */
         /* Said as the person's own message, the room named (one speaker for now). */
         /* `more.cut` (17-12): its answer was cut short by its word or its button, after this sentence. */
         say: (name, text, by, more) => (/^room:/.test(name) ? rooms.say(name.slice(5), text, { box: by?.id }) : talk.say(name, text, undefined, undefined, 'voice', { by, ...(more?.cut ? { cut: more.cut } : {}) })),
@@ -1257,7 +1257,7 @@ export async function startHome({ speak = null, castAgainMs, port, host, dataDir
         /* Each conversation's thread knows its boxes: their names, and the ids its agent answers. */
         origin: () => publicOrigin ?? null, castAgainMs,
         changed: () => { try { rooms?.boxesBound(boxes.all()); } catch (error) { console.error(`voice boxes in rooms: ${error.message}`); } for (const c of all.list()) talk.speakers(c.name, boxes.speakersOf(c.name)); try { syncTargets(tethers.store(), boxes.all()); } catch (error) { console.error(`voice boxes in Tether: ${error.message}`); } try { castRights(ownership, boxes).prune(); } catch (error) { console.error(`voice boxes, cast: ${error.message}`); } },
-        speak: (text) => speech.speak(text),
+        speak: (text, how) => speech.speak(text, how),
         log: (line) => events.add({ kind: 'server', text: line }) });
     /* Rooms (#268): a thread shared by several AIs, the person and boxes (rooms.mjs). */
     rooms = new Rooms({ file: new JsonFile(`${dataDir}/rooms.json`, []), dir: `${dataDir}/rooms`,
@@ -1375,6 +1375,8 @@ export async function startHome({ speak = null, castAgainMs, port, host, dataDir
     const weeklyFreshTimer = setInterval(() => { try { weeklyFresh.tick(); } catch (error) { console.error(`weekly fresh start: ${error.message}`); } }, WEEKLY_FRESH_EVERY_MS); weeklyFreshTimer.unref?.(); server.on('close', () => clearInterval(weeklyFreshTimer));
     const wakeWeekly = setInterval(() => { try { boxes.wakeWeekly(); } catch (error) { console.error(`wake tuning: ${error.message}`); } }, 10 * 60_000); wakeWeekly.unref?.(); server.on('close', () => clearInterval(wakeWeekly));
     /* A collect session's clock: the stations asked, its end, the speaker told to stop (boxcollect.mjs). */
+    /* Each minute: a box whose hour changed (dusk, dawn) is given the volume of the new one (boxes.mjs, the night volume). */
+    const volumeTick = setInterval(() => { boxes.volumeTick().catch((error) => console.error(`box volume: ${error.message}`)); }, 60_000); volumeTick.unref?.(); server.on('close', () => clearInterval(volumeTick));
     const collectTick = setInterval(() => { boxes.collectTick().catch((error) => console.error(`box collect: ${error.message}`)); }, 30_000); collectTick.unref?.(); server.on('close', () => clearInterval(collectTick));
     for (const c of all.list()) talk.speakers(c.name, boxes.speakersOf(c.name));
     try { syncTargets(tethers.store(), boxes.all()); } catch (error) { console.error(`voice boxes in Tether: ${error.message}`); }

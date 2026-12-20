@@ -104,7 +104,10 @@ test('the routes: find, show from a work folder file (read by castFile) or a pic
         await handleBoxes(request, { writeHead(s) { status = s; return this; }, end(b) { out = JSON.parse(b); } }, boxes, () => true, {}, null, castFile);
         return { status, out };
     };
-    assert.deepEqual(await call(`/api/boxes/${box.id}/cast/find`, {}), { status: 200, out: { devices: [TV_FOUND] } });
+    /* (Its answer also says each device with the choice made for it, for the page's Access tab: #683.) */
+    const found = await call(`/api/boxes/${box.id}/cast/find`, {});
+    assert.deepEqual([found.status, found.out.devices], [200, [TV_FOUND]]);
+    assert.deepEqual(found.out.list.map((d) => [d.id, d.on]), [[TV_FOUND.id, true]]);
     const asked = [];
     const castFile = async (c, p) => { asked.push([c, p]); return { bytes: PNG, type: 'image/png' }; };
     const shown = await call(`/api/boxes/${box.id}/cast/show`, { device: 'tv-1', conversation: 'test-room', path: 'out/plan.png' }, castFile);
