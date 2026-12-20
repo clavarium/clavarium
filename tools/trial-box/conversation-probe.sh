@@ -31,7 +31,15 @@ diagnose() {
     curl -s "${H[@]}" "$U/api/conversations" | head -c 2000; echo
     $MP list 2>&1 | head
     inside sh -c 'tmux -L clavarium ls; tmux -L clavarium capture-pane -p -t '"$N"' 2>/dev/null | tail -40; pgrep -af opencode | cut -c1-160; ls -la /work; tail -5 /work/fake-model.log' 2>&1 | tail -70
-    sudo journalctl -u clavarium -n 60 --no-pager 2>&1 | cut -c1-240
+    sudo journalctl -u clavarium --since "-20 min" --no-pager 2>&1 | grep -v '^ ' | tail -120 | cut -c1-240
+    # #685 follow-up (20-12, its machine Running but no longer reached by ssh): can the host reach it, is its qemu
+    # alive and busy, did the host kernel or the VM manager say anything, what network rules stand.
+    ip=$($MP list --format csv 2>/dev/null | awk -F, -v v="$VM" '$1 == v {print $3}')
+    [ -n "$ip" ] && { ping -c 2 -W 2 "$ip" > /dev/null 2>&1 && echo "ping $ip: answers" || echo "ping $ip: no answer"; }
+    ps -o pid,stat,etime,pcpu,rss,args -C qemu-system-x86_64 2>&1 | cut -c1-200
+    free -m; sudo dmesg 2>&1 | tail -25 | cut -c1-200
+    sudo journalctl -u snap.multipass.multipassd --since "-20 min" --no-pager 2>&1 | grep -v -i "sshfs" | tail -40 | cut -c1-240
+    sudo nft list table bridge clavarium 2>&1 | head -60
     # Where this machine mounts its work disks, and what the VM manager (its own mount namespace) sees there.
     findmnt -no TARGET,PROPAGATION / 2>&1 | sed 's/^/root mount: /'
     at=$(findmnt -rno TARGET | grep "/work/$N\$" | head -1); echo "work disk here: ${at:-not mounted}"
@@ -81,7 +89,11 @@ curl -s "${H[@]}" -X POST "$U/api/conversations/$N/fresh-start" -d '{"now":true}
 for _ in $(seq 1 60); do running && break; sleep 2; done
 running || fail "OpenCode is not running after its start"
 timed tool-start $(( $(date +%s) - s ))
-sleep 60
+# Its machine looked at every 10 s while it runs (#685 follow-up): when it stops answering, said at once.
+for i in 1 2 3 4 5 6; do
+    sleep 10
+    timeout 20 $MP exec "$VM" -- true 2>/dev/null || say "after $((i * 10)) s: its machine does not answer"
+done
 running || fail "OpenCode stopped within 60 s"
 say "OpenCode still runs after 60 s"
 
