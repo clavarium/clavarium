@@ -183,8 +183,8 @@
 
     /* The steps of a gesture: done ones ticked, the one at hand `aria-current="step"`, and "2 / 3".
        `at`: the step at hand (0 is the first); `steps.length`: all done. */
-    function StepFlow({ steps = [], at = 0, label = '' } = {}) {
-        const box = node('div', 'kit-steps');
+    function StepFlow({ steps = [], at = 0, label = '', count = true } = {}) {
+        const box = node('div', count ? 'kit-steps' : 'kit-steps kit-steps-nocount');
         const list = node('ol', 'kit-steps-list');
         if (label) list.setAttribute('aria-label', label);
         steps.forEach((s, i) => {
@@ -194,7 +194,8 @@
             li.append(n, node('span', 'kit-step-w', s));
             list.append(li);
         });
-        box.append(list, node('small', 'kit-steps-count', `${Math.min(at + 1, steps.length)} / ${steps.length}`));
+        box.append(list);
+        if (count) box.append(node('small', 'kit-steps-count', `${Math.min(at + 1, steps.length)} / ${steps.length}`));
         return box;
     }
 
@@ -252,7 +253,7 @@
         const head = node('div', 'kit-na-head');
         const title = w.title ?? say('kit-new-asset', 'New asset');
         if (!kind && !made && title) head.append(node('h3', '', title));
-        head.append(StepFlow({ steps, at: made ? steps.length : kind ? (Number.isInteger(at) ? at : 1) : 0 }));
+        head.append(StepFlow({ steps, at: made ? steps.length : kind ? (Number.isInteger(at) ? at : 1) : 0, count: !w.noCount }));
         root.append(head);
         if (made) {
             const end = node('div', 'kit-na-made');

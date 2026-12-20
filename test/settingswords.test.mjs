@@ -36,3 +36,23 @@ test('the top bar\'s way back is said in French: one word, its English the page\
     assert.equal(SETTINGS_WORDS_FR['set-back'], 'Retour');
     assert.equal(SETTINGS_WORDS_FR['set-back-convs'], 'Conversations');
 });
+
+test('the voice box wizard: everyday words, French and English, one idea a line (20-12)', () => {
+    const app = web('app.js');
+    const html = web('index.html');
+    const fr = SETTINGS_WORDS_FR;
+    assert.equal(fr['bx-install'], 'Installer le logiciel du boîtier');
+    assert.equal(fr['set-na-step-program'], 'Installer');
+    assert.equal(fr['bx-plug-title'], 'Branchez le boîtier à cet appareil.');
+    assert.equal(fr['bx-where-q'], 'Dans quelle conversation parlera-t-il ?');
+    assert.equal(fr['bx-room-q'], 'Dans quelle pièce est-il ?');
+    assert.equal(fr['bx-save'], 'Terminer');
+    assert.equal(fr['bx-no-cable-go'], 'Continuer sans câble');
+    for (const key of ['bx-pair-3', 'bx-install', 'bx-plug-title', 'bx-where-q', 'bx-room-q', 'bx-no-cable-go', 'bx-pair-title', 'bx-pair-done', 'bx-wifi-title', 'bx-usb-no', 'bx-usb-give']) {
+        assert.ok(key in fr, `${key} has its French`);
+        assert.ok(app.includes(`'${key}'`) || html.includes(`data-said="${key}"`), `${key} is asked for by the page`);
+    }
+    /* The words that made it hard are gone: « programmer », « son IA », « clé »/« code » up front. */
+    for (const key of ['bx-no-image', 'bx-installed', 'bx-to-wifi', 'bx-programming', 'bx-download']) assert.doesNotMatch(fr[key] ?? '', /programm|\bIA\b|propre Wi-Fi|Sans câble :/, key);
+    assert.doesNotMatch(app, /uiSaid\('bx-program',/);
+});

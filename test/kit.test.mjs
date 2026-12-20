@@ -286,7 +286,7 @@ test('a voice box is a kind of the one box (a device no more, 15-12); every way 
     assert.match(app, /function pairCode\(/);
     for (const id of ['map-new-device', 'share-new-device']) assert.doesNotMatch(html, new RegExp(`id="${id}"`), id);
     /* Its form, steps one at a time, keeps the names the page knew. */
-    for (const id of ['box-new', 'box-newasset', 'box-add', 'box-conversation', 'box-room', 'box-code', 'box-ready', 'box-qr', 'box-link', 'box-key', 'box-code-shown', 'salon-new-box-add']) assert.match(html, new RegExp(`id="${id}"`), id);
+    for (const id of ['box-new', 'box-newasset', 'box-add', 'box-conversation', 'box-room', 'box-pair-done', 'box-ready', 'box-qr', 'box-link', 'box-key', 'box-code-shown', 'salon-new-box-add']) assert.match(html, new RegExp(`id="${id}"`), id);
 });
 
 test('the page makes every asset with the one box, and gives its git key with the SecretPicker', () => {

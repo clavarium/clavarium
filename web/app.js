@@ -6499,11 +6499,12 @@
                 opts.onKind?.(k);
             },
             words: { title: opts.title ?? uiSaid('set-na-new', 'New asset'), there: uiSaid('set-na-there', 'Already there'), orNew: uiSaid('set-na-or-new', 'or a new one'),
-                steps: box ? [uiSaid('set-na-step-kind', 'Kind'), uiSaid('set-na-step-where', 'Where'), uiSaid('set-na-step-program', 'Program'), uiSaid('set-na-step-wifi', 'Wi-Fi'), uiSaid('set-na-step-name', 'Name')]
+                noCount: box,
+                steps: box ? [uiSaid('set-na-step-kind', 'Kind'), uiSaid('set-na-step-where', 'Where'), uiSaid('set-na-step-program', 'Install'), uiSaid('set-na-step-wifi', 'Wi-Fi'), uiSaid('set-na-step-name', 'Name')]
                     : [uiSaid('set-na-step-kind', 'Kind'), uiSaid('set-na-step-set', 'Set up'), uiSaid('set-na-step-made', 'Created')],
                 back: uiSaid('set-na-back', 'Back'), another: uiSaid('set-na-another', 'Create another'), done: uiSaid('set-na-done', 'Done') },
             form: (kind) => {
-                if (kind === 'box') return paintBoxFlow();
+                if (kind === 'box') { const f = paintBoxFlow(); if (boxFlow) boxFlow.build = () => newAssetBox(opts); return f; }
                 const form = $(`${addForm(kind)}-box`); form.hidden = false;
                 if (kind === 'git') { fillKeyChoice(); showVia(); }
                 if (kind === 'machine') { fillKeyChoice(); void getJson('/git-keys', []).then((keys) => paintKeys(keys)); }
@@ -16627,8 +16628,10 @@
     function startBoxFlow(host) {
         stopBoxWait();
         void closeBoxCable();
-        boxFlow = { host, where: host.where ?? '', step: 'where', made: null, named: false, known: null, timer: null, until: 0, cable: null, heard: null, chosen: null, said: '', busy: false, joined: '' };
+        boxFlow = { host, where: host.where ?? '', step: 'where', made: null, named: false, known: null, timer: null, until: 0, cable: null, heard: null, chosen: null, said: '', busy: false, joined: '', pairNow: false, pairToken: 0, fw: null, tether: null, build: null };
         $('box-room').value = ''; $('box-ready').hidden = true; $('box-flash').replaceChildren(); $('box-error').hidden = true; $('box-waiting').textContent = '';
+        $('box-pair-state').textContent = ''; $('box-pair-state').className = 'hint'; $('box-other').open = false;
+        void preloadBox(boxFlow);
         if (!rooms.length) void loadRooms().then(() => { if (boxFlow?.host === host && boxFlow.step === 'where') fillBoxWhere(); });
     }
     /* Which conversation it speaks in, or a room (#281): chosen on purpose, never a silent default. */
@@ -16639,64 +16642,102 @@
         if (rooms.length) { const g = document.createElement('optgroup'); g.label = uiSaid('bs-rooms', 'Rooms'); for (const r of rooms) { const o = el('option', '', r.name); o.value = `room:${r.id}`; g.append(o); } pick.append(g); }
         pick.value = [...pick.options].some((o) => o.value === boxFlow?.where) ? boxFlow.where : '';
     }
+    /* What step 3 needs (the software kept here, the jobs and rights of its conversation) is read as the form opens, so
+       that the screen after « Where » is drawn at once, with its room kept (no text that arrives late and jumps). */
+    async function preloadBox(flow) {
+        const [fw, tether] = await Promise.all([getJson('/boxes/firmware-about', { present: false }), getJson('/tether', {})]);
+        flow.fw = fw; flow.tether = tether;
+        if (boxFlow === flow && flow.step === 'plug') { paintBoxPlug(); showBoxJobs(tether); }
+    }
     /* The form at its step, for the box that shows it (newAssetBox). */
     function paintBoxFlow() {
         if (!boxFlow) startBoxFlow({ where: '', repaint: () => {}, close: () => {} });
         const form = $('box-add'); form.hidden = false;
         for (const part of form.querySelectorAll('.box-step')) part.hidden = part.dataset.step !== boxFlow.step;
+        $('box-pair-a').hidden = boxFlow.pairNow; $('box-pair-b').hidden = !boxFlow.pairNow;
         if (boxFlow.step === 'where') fillBoxWhere();
-        if (boxFlow.step === 'plug') { void paintBoxJobs(); paintBoxPlug(); }
+        if (boxFlow.step === 'plug') { paintBoxPlug(); void paintBoxJobs(); }
         if (boxFlow.step === 'wifi') paintBoxCable();
         if (boxFlow.step === 'name') paintBoxName();
         $('box-back').hidden = boxFlow.step === 'where' || boxFlow.step === 'name';
-        $('box-next').hidden = !['where', 'plug'].includes(boxFlow.step);
+        $('box-next').hidden = boxFlow.step !== 'where';
+        for (const b of [$('box-next'), $('box-back'), $('box-save')]) { b.disabled = false; if (b.dataset.was) { b.textContent = b.dataset.was; delete b.dataset.was; } }
         return form;
     }
     /* A flash its conversation asked for (Tether, device-flash): its card, as in the thread -- started here. */
-    async function paintBoxJobs() {
-        const tether = await getJson('/tether', {});
-        const jobs = Array.isArray(tether.jobs) ? tether.jobs : [];
+    function showBoxJobs(tether) {
         if (boxFlow?.step !== 'plug') return;
+        const jobs = Array.isArray(tether.jobs) ? tether.jobs : [];
         /* The USB device is given on purpose now (19-12): its conversation without it cannot flash -- said here. */
         const usb = (Array.isArray(tether.targets) ? tether.targets : []).find((t) => t.id === 'usb-device');
         $('box-usb').hidden = !usb || !boxFlow.where || boxFlow.where.startsWith('room:') || Boolean(usb.grants?.[`conversation:${boxFlow.where}`]?.level);
         $('box-jobs').replaceChildren(...jobs.map((j) => jobCard(j, () => { if (boxFlow?.step === 'plug') void paintBoxJobs(); })));
     }
-    const boxGo = (step) => { if (!boxFlow) return; boxFlow.step = step; $('box-error').hidden = true; boxFlow.host.repaint(); };
+    /* What was read at the opening is shown first; read again after, for what changed since (a right just given). */
+    async function paintBoxJobs() {
+        const flow = boxFlow;
+        if (flow.tether) showBoxJobs(flow.tether);
+        const tether = await getJson('/tether', {});
+        flow.tether = tether;
+        if (boxFlow === flow) showBoxJobs(tether);
+    }
+    /* A click answers at once: the button greys, the step changes before any reading of the server (only the form and
+       its step bar are drawn again, never the whole page), and its title takes the focus (read aloud). */
+    function boxBusy(button) { if (!button || button.disabled) return; button.dataset.was = button.textContent; button.disabled = true; button.textContent = '…'; }
+    function boxRebuild() {
+        const flow = boxFlow; const root = $('box-add').closest('.kit-newasset');
+        if (!flow?.build || !root) { flow?.host.repaint(); return; }
+        root.replaceWith(flow.build());
+    }
+    function boxArrive() {
+        const flow = boxFlow; if (!flow) return;
+        const shown = [...$('box-add').querySelectorAll('.box-step:not([hidden]) .box-title')].find((h) => h.offsetParent !== null);
+        const at = BOX_STEPS.indexOf(flow.step === 'pair' ? 'wifi' : flow.step) + 2;
+        $('box-step-said').textContent = uiSaid('bx-step-n', 'Step {n} of {total}', { n: at, total: BOX_STEPS.length + 1 });
+        if (shown) shown.focus();
+    }
+    const boxGo = (step) => { if (!boxFlow) return; boxFlow.step = step; boxFlow.pairNow = false; $('box-error').hidden = true; boxRebuild(); boxArrive(); };
     $('box-next').addEventListener('click', () => {
         if (!boxFlow) return;
-        if (boxFlow.step === 'where' && !$('box-conversation').value) { $('box-error').textContent = uiSaid('bx-conv-first', 'Choose the conversation first.'); $('box-error').hidden = false; $('box-conversation').focus(); return; }
+        if (boxFlow.step === 'where' && !$('box-conversation').value) { $('box-error').textContent = uiSaid('bx-conv-first', 'Choose a conversation to go on.'); $('box-error').hidden = false; $('box-conversation').focus(); return; }
+        boxBusy($('box-next'));
         boxGo(BOX_STEPS[BOX_STEPS.indexOf(boxFlow.step) + 1] ?? boxFlow.step);
     });
-    $('box-back').addEventListener('click', () => { if (boxFlow) { stopBoxWait(); void closeBoxCable(); boxGo(BOX_STEPS[Math.max(0, boxStepAt(boxFlow.step) - 1)]); } });
-    /* PLUGGED (#673): « Program the box » writes the image this server keeps (Tether's own flash, by this browser); none
-       kept, said, and its AI may still flash it (its jobs, under it). Already programmed: on to its Wi-Fi. No cable
-       here (an iPhone, an iPad): said plainly, and the way through its own Wi-Fi offered. */
+    $('box-back').addEventListener('click', () => {
+        if (!boxFlow) return;
+        boxBusy($('box-back')); stopBoxWait(); void closeBoxCable();
+        if (boxFlow.step === 'pair' && boxFlow.pairNow) { boxFlow.pairNow = false; boxFlow.pairToken++; boxRebuild(); boxArrive(); return; }
+        boxGo(BOX_STEPS[Math.max(0, boxStepAt(boxFlow.step) - 1)]);
+    });
+    /* PLUGGED (#673): ONE big button, « Install the box's software », writes the software this server keeps (Tether's own
+       flash, by this browser). None kept: said, and its AI may still flash it (its jobs, under it). Already installed:
+       a small link on to its Wi-Fi. No cable here (an iPhone, an iPad): said plainly, and the way without a cable is
+       the one big button. */
     function paintBoxPlug() {
-        const way = cableWayHere();
-        $('box-no-cable').hidden = Boolean(way);
-        $('box-program').disabled = !way || boxFlow.busy;
-        $('box-to-wifi').disabled = !way;
-        void getJson('/boxes/firmware-about', { present: false }).then((f) => {
-            if (boxFlow?.step !== 'plug') return;
-            $('box-program').hidden = !f.present; $('box-program-none').hidden = Boolean(f.present);
-        });
+        const flow = boxFlow; const way = cableWayHere(); const f = flow.fw;
+        $('box-no-cable').hidden = Boolean(way); $('box-no-cable-go').hidden = Boolean(way);
+        $('box-program').hidden = !(way && f?.present); $('box-program').disabled = flow.busy;
+        $('box-program-none').hidden = !(way && f && !f.present);
+        $('box-once').hidden = $('box-program').hidden; $('box-once-a').hidden = flow.busy;
+        $('box-installed').hidden = !way;
+        document.querySelector('#box-add .box-install').classList.toggle('waiting', way && !f);
     }
     $('box-program').addEventListener('click', async () => {
         if (!boxFlow || boxFlow.busy) return;
-        const flow = boxFlow; flow.busy = true; $('box-program').disabled = true;
+        const flow = boxFlow; flow.busy = true; paintBoxPlug();
         const fr = (k, en) => uiSaid(k, en);
         try {
             const { run } = await import('/vendor/tether/device-flash.js');
             const r = await run({ name: uiSaid('set-na-k-box', 'Voice box'), wifi: false, firmware: `${API}/boxes/firmware` }, { root: $('box-flash'),
-                words: { 'choose-port': fr('bx-choose-port', 'Choose the box in the list.'), download: fr('bx-download', 'Getting its program…'), connect: fr('bx-connecting', 'Connecting to the box…'),
-                    flash: fr('bx-programming', 'Programming… {pct} %'), restart: fr('bx-restart', 'It restarts…'), done: fr('bx-programmed-ok', 'Programmed.') } });
+                words: { 'choose-port': fr('bx-choose-port', 'Choose the box in the list.'), download: fr('bx-download', 'Getting the software…'), connect: fr('bx-connecting', 'Connecting to the box…'),
+                    flash: fr('bx-programming', 'Installing… {pct} %'), restart: fr('bx-restart', 'The box restarts…'), done: fr('bx-programmed-ok', 'Installed.') } });
             flow.busy = false;
-            if (r.ok && boxFlow === flow) boxGo('wifi'); else $('box-program').disabled = false;
-        } catch (error) { flow.busy = false; $('box-flash').replaceChildren(el('p', 'error', error.message)); $('box-program').disabled = false; }
+            if (r.ok && boxFlow === flow) boxGo('wifi'); else paintBoxPlug();
+        } catch (error) { flow.busy = false; $('box-flash').replaceChildren(el('p', 'error', error.message)); if (boxFlow === flow) paintBoxPlug(); }
     });
     $('box-to-wifi').addEventListener('click', () => boxGo('wifi'));
-    $('box-to-pair').addEventListener('click', () => boxGo('pair'));
+    $('box-no-cable-go').addEventListener('click', () => boxGo('pair'));
+    $('box-cable-none').addEventListener('click', () => { void closeBoxCable(); boxGo('pair'); });
     /* ITS WI-FI BY THE CABLE (#673): the port chosen (a click), the networks it hears, one chosen with its password; a
        pairing code made here, given with this page's address (0xC0), then the Wi-Fi (1): it joins, pairs, and answers. */
     async function closeBoxCable() {
@@ -16708,9 +16749,10 @@
         const flow = boxFlow; const root = $('box-cable');
         const parts = [];
         if (flow.said) { const s = el('p', flow.saidBad ? 'error' : 'hint', flow.said); s.setAttribute('role', flow.saidBad ? 'alert' : 'status'); parts.push(s); }
+        $('box-cable-none-row').hidden = Boolean(flow.cable) || flow.busy;
         if (!flow.cable) {
-            parts.unshift(el('p', 'box-say', uiSaid('bx-plug', 'Plug the box in here, by USB cable.')));
-            const go = el('button', 'primary box-big', uiSaid('bx-connect-box', 'Connect to the box')); go.type = 'button'; go.id = 'box-cable-go'; go.disabled = flow.busy || !cableWayHere();
+            parts.unshift(el('p', 'hint', uiSaid('bx-wifi-first', 'The box first looks for the Wi-Fi around it.')));
+            const go = el('button', 'primary box-big', uiSaid('bx-connect-box', 'Look for Wi-Fi around the box')); go.type = 'button'; go.id = 'box-cable-go'; go.disabled = flow.busy || !cableWayHere();
             go.addEventListener('click', () => void boxCableStep(async () => {
                 const cable = await cableModule();
                 const port = await cable.openCable(navigator, async () => (await import('/vendor/tether/vendor/web-serial-polyfill-1.0.15.js')).serial);
@@ -16722,7 +16764,6 @@
             root.replaceChildren(...parts);
             return;
         }
-        parts.push(el('p', 'box-say', uiSaid('bx-choose-wifi', 'Choose its Wi-Fi')));
         const list = el('div', 'bw-list bw-heard');
         if (!flow.heard?.length) list.append(el('p', 'hint', uiSaid('bw-none-heard', 'No Wi-Fi heard')));
         for (const n of flow.heard ?? []) {
@@ -16741,13 +16782,13 @@
                     event.preventDefault();
                     const password = pw.input.value;
                     void boxCableStep(async () => {
-                        flow.said = uiSaid('bw-joining', 'It tries it (up to a minute)…'); flow.saidBad = false; paintBoxCable();
+                        flow.said = uiSaid('bx-joining', 'The box is connecting (up to a minute)…'); flow.saidBad = false; paintBoxCable();
                         const before = await getJson('/boxes', null);
                         const r = await pairCode({ conversation: flow.where || $('box-conversation').value, name: '' });
                         await flow.cable.link.app(location.origin, '', r.code);
                         await flow.cable.link.join(n.ssid, password);
                         flow.joined = n.ssid;
-                        flow.said = uiSaid('bx-joining-clavarium', 'It joins Clavarium…'); flow.saidBad = false;
+                        flow.said = uiSaid('bx-joining-clavarium', 'Connected. Waiting for it to show up…'); flow.saidBad = false;
                         await closeBoxCable();
                         if (Array.isArray(before)) { flow.known = new Set(before.map((x) => x.id)); flow.until = Date.now() + Number(r.minutes || 10) * 60_000; waitBoxPaired(); }
                     });
@@ -16757,7 +16798,7 @@
             }
         }
         parts.push(list);
-        const again = el('button', '', uiSaid('bx-rescan', 'Scan again')); again.type = 'button'; again.disabled = flow.busy;
+        const again = el('button', '', uiSaid('bx-rescan', 'Look again')); again.type = 'button'; again.disabled = flow.busy;
         again.addEventListener('click', () => void boxCableStep(async () => { flow.heard = (await flow.cable.link.scan()).sort((x, y) => y.rssi - x.rssi); }));
         const acts = el('div', 'action-row'); acts.append(again); parts.push(acts);
         root.replaceChildren(...parts);
@@ -16772,11 +16813,11 @@
     /* NAMED (#673): it answers; its name typed or one of the usual rooms, then Save -- and it is made. */
     function paintBoxName() {
         const flow = boxFlow;
-        $('box-named-on').textContent = flow.joined ? uiSaid('bx-ready-on', 'Box ready, on {name}', { name: flow.joined }) : uiSaid('bx-ready', 'Box ready');
+        $('box-named-on').textContent = flow.joined ? uiSaid('bx-ready-on', 'It is ready, on {name}.', { name: flow.joined }) : uiSaid('bx-ready', 'It is ready.');
         if (!$('box-room').value && flow.made?.name && flow.made.name !== 'Voice box') $('box-room').value = flow.made.name;
         const chips = [uiSaid('bx-room-living', 'Living room'), uiSaid('bx-room-kitchen', 'Kitchen'), uiSaid('bx-room-bedroom', 'Bedroom'), uiSaid('bx-room-office', 'Office')];
         $('box-room').placeholder = chips[0];
-        $('box-rooms').replaceChildren(KIT.Segmented({ options: chips.map((c) => ({ value: c, label: c })), value: $('box-room').value, label: uiSaid('bx-its-name', 'Its name'), cls: 'box-rooms-pick',
+        $('box-rooms').replaceChildren(KIT.Segmented({ options: chips.map((c) => ({ value: c, label: c })), value: $('box-room').value, label: uiSaid('bx-room-q', 'Which room is it in?'), cls: 'box-rooms-pick',
             onChange: (c) => { $('box-room').value = c; } }));
         queueMicrotask(() => { if (!$('box-room').value) focusField($('box-room')); });
     }
@@ -16784,13 +16825,15 @@
         const flow = boxFlow; if (!flow?.made) return;
         const name = $('box-room').value.trim();
         $('box-error').hidden = true;
+        boxBusy($('box-save'));
         try { if (name && name !== flow.made.name) { await post(`${API}/boxes/${flow.made.id}/rename`, { name }); flow.made.name = name; } }
-        catch (error) { $('box-error').textContent = error.message; $('box-error').hidden = false; return; }
-        flow.named = true; flow.host.repaint();
+        catch (error) { $('box-error').textContent = error.message; $('box-error').hidden = false; $('box-save').disabled = false; if ($('box-save').dataset.was) { $('box-save').textContent = $('box-save').dataset.was; delete $('box-save').dataset.was; } return; }
+        flow.named = true; boxRebuild(); flow.host.repaint();
         if (!$('boxes').closest('[hidden]')) void paintBoxes();
     });
     $('box-conversation').addEventListener('change', () => {
         if (!boxFlow) return;
+        $('box-error').hidden = true;
         boxFlow.where = $('box-conversation').value;
         const line = $('box-add').closest('.kit-newasset')?.querySelector('.kit-na-context > span');
         if (line && boxFlow.where) line.textContent = speaksLine(boxFlow.where);
@@ -16812,8 +16855,8 @@
             if (fresh) {
                 flow.made = { id: fresh.id, name: fresh.name, where: fresh.conversation };
                 /* It answers: named last (#673). */
-                flow.step = 'name';
-                flow.host.repaint();
+                flow.step = 'name'; flow.pairNow = false;
+                boxRebuild(); boxArrive(); flow.host.repaint();
                 if (!$('boxes').closest('[hidden]')) void paintBoxes();
                 return;
             }
@@ -16827,22 +16870,31 @@
         catch { const range = document.createRange(); range.selectNodeContents($('box-key')); getSelection().removeAllRanges(); getSelection().addRange(range); }
         setTimeout(() => { $('box-key-copy').textContent = uiSaid('bx-copy-key', 'Copy the key'); }, 2000);
     });
-    $('box-code').addEventListener('click', async () => {
-        if (!$('box-conversation').value) { boxGo('where'); $('box-error').textContent = uiSaid('bx-conv-first', 'Choose the conversation first.'); $('box-error').hidden = false; return; }
+    /* WITHOUT A CABLE, two short screens: its own Wi-Fi first (« Done »), then its page. The screen changes at once; the
+       code is asked for after, and its page, QR, key and code appear when it comes. */
+    $('box-pair-done').addEventListener('click', async () => {
+        const flow = boxFlow; if (!flow) return;
+        if (!$('box-conversation').value && !flow.where) { boxGo('where'); $('box-error').textContent = uiSaid('bx-conv-first', 'Choose a conversation to go on.'); $('box-error').hidden = false; return; }
+        const token = ++flow.pairToken;
+        flow.pairNow = true; $('box-ready').hidden = true; $('box-waiting').textContent = '';
+        $('box-pair-state').className = 'hint'; $('box-pair-state').textContent = uiSaid('bx-pair-prep', 'Getting it ready…');
+        boxRebuild(); boxArrive();
         try {
             const before = await getJson('/boxes', null);
-            const r = await pairCode({ conversation: $('box-conversation').value, name: '', origin: location.origin });
-            $('box-code-shown').textContent = r.code; $('box-code-minutes').textContent = uiSaid('bx-valid', 'valid {n} minutes, once', { n: r.minutes });
+            const r = await pairCode({ conversation: flow.where || $('box-conversation').value, name: '', origin: location.origin });
+            if (boxFlow !== flow || flow.pairToken !== token) return;
+            $('box-pair-state').textContent = '';
+            $('box-code-shown').textContent = r.code; $('box-code-minutes').textContent = uiSaid('bx-valid', 'Works for {n} minutes, once.', { n: r.minutes });
             $('box-key').textContent = r.key ?? '';
             $('box-link').href = r.link ?? '#';
             $('box-qr').innerHTML = r.qr ?? '';
             $('box-ready').hidden = false;
-            if (boxFlow && Array.isArray(before)) {
-                boxFlow.known = new Set(before.map((b) => b.id)); boxFlow.until = Date.now() + Number(r.minutes || 10) * 60_000;
-                $('box-waiting').textContent = uiSaid('set-na-box-waiting', 'Waiting for it to answer…');
+            if (Array.isArray(before)) {
+                flow.known = new Set(before.map((b) => b.id)); flow.until = Date.now() + Number(r.minutes || 10) * 60_000;
+                $('box-waiting').textContent = uiSaid('bx-pair-waiting', 'Waiting for it to show up…');
                 waitBoxPaired();
             }
-        } catch (error) { $('box-code-minutes').textContent = error.message; $('box-ready').hidden = false; }
+        } catch (error) { if (boxFlow === flow && flow.pairToken === token) { $('box-pair-state').className = 'error'; $('box-pair-state').textContent = error.message; } }
     });
     /* "+ Voice box" of Access › Boxes: the New asset box, right here, on its kind; on the conversation Access is for. */
     function paintBoxNew() {

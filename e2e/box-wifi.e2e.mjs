@@ -178,19 +178,18 @@ test('a new voice box: where, plugged (no program kept here: said), without a ca
     await page.locator('#box-conversation').selectOption('home');
     await page.locator('#box-next').click();
     await me.until('plugged', async () => page.locator('.box-step[data-step="plug"]').isVisible());
-    assert.equal(await page.locator('.box-step[data-step="plug"] .box-say').innerText(), 'Plug the box in here, by USB cable.');
+    assert.equal(await page.locator('.box-step[data-step="plug"] .box-title').innerText(), 'Plug the box into this device.');
     await me.until('no program here: said', async () => page.locator('#box-program-none').isVisible());
     assert.equal(await page.locator('#box-program').isVisible(), false);
     if (SHOTS) for (const [screen, size] of SIZES) { await page.setViewportSize(size); await shoot(page, `boitier-ajout-brancher-${screen}`); }
     await page.setViewportSize({ width: 1200, height: 760 });
     await page.locator('#box-to-wifi').click();
     await me.until('its Wi-Fi by cable', async () => page.locator('#box-cable-go').isVisible());
-    await page.locator('#box-back').click();
-    await page.locator('#box-to-pair').click();
-    await me.until('through its own Wi-Fi', async () => page.locator('#box-code').isVisible());
-    await page.locator('#box-code').click();
-    await me.until('a code', async () => (await page.locator('#box-code-shown').innerText()).length > 0);
-    const made = await me.api('/c/api/box/pair', { code: await page.locator('#box-code-shown').innerText(), firmware: '0.1.54' });
+    await page.locator('#box-cable-none').click();
+    await me.until('through its own Wi-Fi', async () => page.locator('#box-pair-done').isVisible());
+    await page.locator('#box-pair-done').click();
+    await me.until('a code', async () => ((await page.locator('#box-code-shown').textContent()) ?? '').length > 0);
+    const made = await me.api('/c/api/box/pair', { code: await page.locator('#box-code-shown').textContent(), firmware: '0.1.54' });
     assert.equal(made.status, 200);
     await me.until('it answers: named last', async () => page.locator('.box-step[data-step="name"]').isVisible(), 30_000);
     await page.locator('#box-rooms button', { hasText: 'Kitchen' }).click();

@@ -1,5 +1,14 @@
 [
   {
+    "version": "0.4.0-beta.2",
+    "fr": [
+      "Ajouter un boîtier : l'assistant répond tout de suite à « Suivant » et parle plus simplement ; un seul gros bouton pour installer le logiciel du boîtier."
+    ],
+    "en": [
+      "Add a voice box: the assistant answers at once when you press Next and speaks more plainly; one big button to install the box's software."
+    ]
+  },
+  {
     "version": "0.4.0-beta.1",
     "fr": [
       "Boîtier vocal : sa page réunit tout, en trois onglets — Réglages, Wi-Fi (ses réseaux, en ajouter un), Accès.",

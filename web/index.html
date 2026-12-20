@@ -722,38 +722,64 @@
             <!-- THE VOICE BOX'S FORM, a kind of New asset (05-11, step 4): where it speaks, plug it, pair it. Moved
                  into the box that asks for it (Assets, a conversation's Attach, here, a room); waits in #assets-forms. -->
             <div id="box-add" class="as-form box-flow" hidden>
+              <p id="box-step-said" class="sr-only" role="status"></p>
               <div class="box-step" data-step="where">
-                <label><span data-said="bs-where">Answers in</span> <select id="box-conversation"></select></label>
+                <h4 id="box-where-title" class="box-title" tabindex="-1" data-said="bx-where-q">In which conversation will it talk?</h4>
+                <p class="hint box-help" data-said="bx-where-help">That is where it answers when you talk to it.</p>
+                <select id="box-conversation" aria-labelledby="box-where-title"></select>
               </div>
-              <!-- #673 (19-12): plugged by cable, programmed from this page, its Wi-Fi given by the same cable, then named. -->
+              <!-- #673 (19-12), simplified 20-12: plugged by cable, the software installed from this page (ONE big button), its Wi-Fi given by the same cable, then named. -->
               <div class="box-step" data-step="plug" hidden>
                 <div class="box-hero">
-                  <p class="box-say" data-said="bx-plug">Plug the box in here, by USB cable.</p>
-                  <p id="box-no-cable" class="callout box-limit" role="note" hidden><span data-said="bw-no-cable">No cable on an iPhone or iPad:</span> <span data-said="bw-no-cable-how">use a computer or a recent Android</span></p>
-                  <button type="button" id="box-program" class="primary box-big" data-said="bx-program">Program the box</button>
-                  <p id="box-program-none" class="hint" data-said="bx-no-image" hidden>No program here: its AI programs it</p>
-                  <div id="box-flash" class="box-flash"></div>
-                  <p class="hint"><span data-said="bx-programmed">Already programmed?</span> <button type="button" id="box-to-wifi" class="as-link" data-said="bx-to-wifi">Go to Wi-Fi</button></p>
-                  <p class="hint"><button type="button" id="box-to-pair" class="as-link" data-said="bx-without-cable">Without a cable: through its own Wi-Fi</button></p>
+                  <h4 class="box-title" tabindex="-1" data-said="bx-plug-title">Plug the box into this device.</h4>
+                  <p class="box-sub" data-said="bx-plug-sub">With a USB cable.</p>
+                  <div class="box-install">
+                    <p id="box-no-cable" class="callout box-limit" role="note" hidden data-said="bx-no-cable">No cable from this device.</p>
+                    <button type="button" id="box-no-cable-go" class="primary box-big" data-said="bx-no-cable-go" hidden>Continue without a cable</button>
+                    <button type="button" id="box-program" class="primary box-big" data-said="bx-install" hidden>Install the box's software</button>
+                    <p id="box-program-none" class="hint" hidden><span data-said="bx-no-image">This server does not have the box's software.</span> <span data-said="bx-no-image-ask">Ask the person who runs Clavarium.</span></p>
+                    <p id="box-once" class="hint box-once" hidden><span id="box-once-a" data-said="bx-install-once">Needed once. It takes about a minute.</span> <span data-said="bx-dont-unplug">Leave the cable plugged in.</span></p>
+                    <div id="box-flash" class="box-flash"></div>
+                  </div>
+                  <p id="box-installed" class="box-installed"><span data-said="bx-installed">Already installed?</span> <button type="button" id="box-to-wifi" class="as-link" data-said="bx-to-wifi">Go on</button></p>
                 </div>
-                <p id="box-usb" class="hint" data-said="set-na-box-usb" hidden>Give its conversation the USB device (Assets).</p>
+                <p id="box-usb" class="hint" hidden><span data-said="bx-usb-no">This conversation cannot use the USB port yet.</span> <span data-said="bx-usb-give">Give it access in Assets.</span></p>
                 <div id="box-jobs"></div>
               </div>
-              <div class="box-step" data-step="wifi" hidden><div id="box-cable" class="box-cable"></div></div>
+              <div class="box-step" data-step="wifi" hidden>
+                <h4 class="box-title" tabindex="-1" data-said="bx-wifi-title">Choose your home Wi-Fi.</h4>
+                <div id="box-cable" class="box-cable"></div>
+                <p id="box-cable-none-row" class="box-installed"><button type="button" id="box-cable-none" class="as-link"><span data-said="bx-nocable-q">No cable?</span> <span data-said="bx-no-cable-go">Continue without a cable</span></button></p>
+              </div>
               <div class="box-step" data-step="name" hidden>
                 <p id="box-named-on" class="box-okline" role="status"></p>
-                <label class="box-field"><span data-said="bx-its-name">Its name</span><input id="box-room" maxlength="40" placeholder="Living room"></label>
+                <h4 id="box-name-title" class="box-title" tabindex="-1" data-said="bx-room-q">Which room is it in?</h4>
+                <input id="box-room" maxlength="40" placeholder="Living room" aria-labelledby="box-name-title">
                 <div id="box-rooms" class="box-rooms"></div>
-                <div class="action-row"><button type="button" id="box-save" class="primary box-big" data-said="bx-save">Save</button></div>
+                <div class="action-row"><button type="button" id="box-save" class="primary box-big" data-said="bx-save">Finish</button></div>
               </div>
               <div class="box-step" data-step="pair" hidden>
-                <div class="row"><button type="button" id="box-code" class="primary" data-said="bx-get-code">Get a code</button></div>
-                <div id="box-ready" hidden>
-                  <p class="hint"><span data-said="bx-phone-on">Phone on the box's Wi-Fi « Gambeli »:</span> <span data-said="bx-open-or-scan">open this link, or scan the code.</span> <span id="box-code-minutes"></span></p>
-                  <div class="row box-setup"><div id="box-qr" class="box-qr"></div><a id="box-link" class="primary button-link" href="#" data-said="bx-open-page">Open the box's page</a></div>
-                  <div class="row"><code id="box-key" class="box-key"></code><button type="button" id="box-key-copy" data-said="bx-copy-key">Copy the key</button></div>
-                  <p class="hint"><span data-said="bx-code-alone">The code alone:</span> <b id="box-code-shown"></b></p>
-                  <p id="box-waiting" class="hint" role="status"></p>
+                <div id="box-pair-a">
+                  <h4 class="box-title" tabindex="-1" data-said="bx-pair-title">Without a cable, it takes a bit longer.</h4>
+                  <ol class="box-todo"><li data-said="bx-pair-1">Plug the box into power.</li><li data-said="bx-pair-2">On this phone, open the Wi‑Fi settings.</li><li data-said="bx-pair-3">Choose the Wi-Fi called « Gambeli ».</li></ol>
+                  <div class="action-row"><button type="button" id="box-pair-done" class="primary box-big" data-said="bx-pair-done">Done</button></div>
+                </div>
+                <div id="box-pair-b" hidden>
+                  <h4 class="box-title" tabindex="-1" data-said="bx-pair-b-title">Open the box's page.</h4>
+                  <p class="box-sub" data-said="bx-pair-then">Then tell it your home Wi-Fi.</p>
+                  <p id="box-pair-state" class="hint" role="status"></p>
+                  <div id="box-ready" class="box-setup" hidden>
+                    <a id="box-link" class="primary button-link box-big" href="#" data-said="bx-open-page">Open the page</a>
+                    <div id="box-qr" class="box-qr"></div>
+                    <p id="box-code-minutes" class="hint"></p>
+                    <details id="box-other" class="box-other">
+                      <summary data-said="bx-other-way">Another way</summary>
+                      <p class="hint"><span data-said="bx-code-alone">The code alone:</span> <b id="box-code-shown"></b></p>
+                      <p class="hint"><span data-said="bx-key-private">This key gives access to the box.</span> <span data-said="bx-key-share">Do not share it.</span></p>
+                      <div class="row"><code id="box-key" class="box-key"></code><button type="button" id="box-key-copy" data-said="bx-copy-key">Copy the key</button></div>
+                    </details>
+                    <p id="box-waiting" class="hint" role="status"></p>
+                  </div>
                 </div>
               </div>
               <p id="box-error" class="error" role="alert" hidden></p>
