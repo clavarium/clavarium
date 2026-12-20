@@ -190,7 +190,7 @@ export const MEMBER_ROUTES = Object.freeze([
     /* Its conversation's AI may cast through it (19-12): a right handed on, so the giver's own x on the box -- its owner,
        an administrator; never one who only makes it speak. */
     ['POST', new RegExp(`^/api/boxes/${UUID}/cast-right$`), (h) => [{ asset: `box:${h[1]}`, letter: 'give', right: 'x' }]],
-    ['POST', new RegExp(`^/api/boxes/${UUID}/(rename|place|zone|volume|revoke|reboot|alert|wifi-scan|wifi-join|wifi-known|wifi-add|wifi-forget|wake-mode|wake-erase|test-sound|test-mic|test-result)$`), (h) => [{ asset: `box:${h[1]}`, letter: 'own' }]],
+    ['POST', new RegExp(`^/api/boxes/${UUID}/(rename|place|zone|volume|revoke|reboot|alert|wifi-scan|wifi-join|wifi-known|wifi-add|wifi-forget|wake-mode|wake-erase|test-sound|test-mic|test-result|voice|test-voice|night|volume-by|language|word|cast-device)$`), (h) => [{ asset: `box:${h[1]}`, letter: 'own' }]],
     /* Moved to a conversation (w on it) or to a room (13-12: w there, as posting in it; was checked as a conversation
        named room:<id>, and always refused). */
     ['POST', new RegExp(`^/api/boxes/${UUID}/move$`), (h, b) => { const to = String(b?.conversation ?? ''); return [{ asset: `box:${h[1]}`, letter: 'own' },

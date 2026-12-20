@@ -16511,11 +16511,20 @@
         s.append(h, body);
         return s;
     };
+    /* The voices offered (speech.mjs VOICE_CHOICES) and the words of the list (wake-core.js), the page's own copy. */
+    const BOX_VOICES = [['calm-f', 'Calm · woman', 'bs-v-calm-f'], ['clear-f', 'Clear · woman', 'bs-v-clear-f'], ['calm-m', 'Calm · man', 'bs-v-calm-m']];
+    const BOX_LANGS = [['fr', 'Français'], ['en', 'English']];
+    const BOX_WORDS = [['mesange', 'Mésange'], ['okay_nabu', 'Okay Nabu'], ['alexa', 'Alexa'], ['hey_jarvis', 'Hey Jarvis'], ['hey_mycroft', 'Hey Mycroft']];
+    const boxFirmwareFrom = (have, from) => { const a = (/^(\d+)\.(\d+)\.(\d+)/.exec(String(have ?? '')) ?? []).slice(1).map(Number); const c = from.split('.').map(Number); if (a.length !== 3) return false; for (let i = 0; i < 3; i++) if (a[i] !== c[i]) return a[i] > c[i]; return true; };
+    const boxSelect = (label, options, value) => { const x = el('select'); x.setAttribute('aria-label', label); for (const [v, text] of options) { const o = el('option', '', text); o.value = v; x.append(o); } x.value = value; return x; };
     function boxSettingsPart(b, { repaint }) {
         const root = el('div', 'box-settings');
         const said = el('p', 'hint box-set-said'); said.setAttribute('role', 'status');
         const failed = (error) => { said.textContent = error.message; said.className = 'error box-set-said'; };
         const saved = (fresh = false) => { said.textContent = ''; if (fresh) void repaint(); };
+        /* Each new setting answers at once: the page shows it, then tells the server; refused, it goes back and says why
+           (no reading of the whole server on a click). */
+        const keep = async (path, body, undo = () => {}) => { try { await post(`${API}/boxes/${b.id}/${path}`, body); said.textContent = ''; return true; } catch (error) { undo(); failed(error); return false; } };
         /* A box paired before it knew its time zone takes this page's: its lights follow the hours here. */
         if (!b.zone || !b.lang) void post(`${API}/boxes/${b.id}/zone`, { zone: b.zone || Intl.DateTimeFormat().resolvedOptions().timeZone, lang: navigator.language }).catch(() => {});
         const name = el('input'); name.value = b.name; name.maxLength = 40; name.id = `box-name-${b.id.slice(0, 8)}`; name.setAttribute('aria-label', uiSaid('bs-name', 'Name'));
@@ -16529,27 +16538,91 @@
         if (!b.conversation) { const o = el('option', '', uiSaid('set-box-unplaced', 'not placed')); o.value = ''; where.prepend(o); }
         where.value = b.conversation ?? '';
         where.addEventListener('change', async () => { try { await post(`${API}/boxes/${b.id}/move`, { conversation: where.value }); saved(true); } catch (error) { failed(error); where.value = b.conversation ?? ''; } });
+        /* Its language, and whether it follows the language spoken (off: always its own). */
+        const base = String(b.lang ?? 'fr').slice(0, 2).toLowerCase();
+        const langs = BOX_LANGS.some(([v]) => v === base) ? BOX_LANGS : [...BOX_LANGS, [base, base.toUpperCase()]];
+        const lang = boxSelect(uiSaid('bs-lang', 'Language'), langs, base);
+        const follow = KIT.Switch({ on: b.follow !== false, label: uiSaid('bs-follow', 'Follows the language spoken'),
+            onChange: async (on) => { const was = b.follow; b.follow = on; if (!await keep('language', { follow: on }, () => { b.follow = was; follow.set(was !== false); })) return; } });
+        follow.dataset.act = 'follow';
+        lang.addEventListener('change', async () => { const was = b.lang; b.lang = lang.value; await keep('language', { lang: lang.value }, () => { b.lang = was; lang.value = String(was ?? 'fr').slice(0, 2); }); });
+        /* Its voice and its pace: kept for THIS box (the person in the room hears it); « Try » says a sentence on it. */
+        const voice = boxSelect(uiSaid('bs-voice-pick', 'Voice'), BOX_VOICES.map(([v, text, key]) => [v, uiSaid(key, text)]), b.voice ?? 'calm-f');
+        const pace = KIT.Segmented({ options: [{ value: 'normal', label: uiSaid('bs-pace-normal', 'Normal') }, { value: 'slow', label: uiSaid('bs-pace-slow', 'Slower') }],
+            value: b.pace ?? 'normal', label: uiSaid('bs-pace', 'Pace'), radio: true, cls: 'box-pace',
+            onChange: async (v) => { const was = b.pace; b.pace = v; await keep('voice', { pace: v }, () => { b.pace = was; pace.set(was ?? 'normal'); }); } });
+        voice.addEventListener('change', async () => { const was = b.voice; b.voice = voice.value; await keep('voice', { voice: voice.value }, () => { b.voice = was; voice.value = was ?? 'calm-f'; }); });
+        const tryVoice = el('button', 'box-try', uiSaid('bs-try', 'Try')); tryVoice.type = 'button'; tryVoice.dataset.act = 'try-voice'; tryVoice.disabled = !b.online;
+        tryVoice.setAttribute('aria-label', uiSaid('bs-try-voice-label', 'Try the voice on the box'));
+        tryVoice.addEventListener('click', async () => { tryVoice.disabled = true; await keep('test-voice', { voice: voice.value, pace: b.pace ?? 'normal' }); tryVoice.disabled = !b.online; });
+        const voiceCtl = el('span', 'box-pick'); voiceCtl.append(voice, tryVoice);
         /* Louder, softer: kept here, given to the box now or when it comes back; « Try » says a sentence on the box. */
         const vol = el('input'); vol.type = 'range'; vol.min = '0'; vol.max = '100'; vol.step = '5'; vol.value = String(b.volume ?? 80); vol.setAttribute('aria-label', uiSaid('bs-volume', 'Volume'));
-        const volSaid = el('span', 'box-vol-n', `${vol.value} %`);
-        vol.addEventListener('input', () => { volSaid.textContent = `${vol.value} %`; });
-        vol.addEventListener('change', async () => { try { await post(`${API}/boxes/${b.id}/volume`, { level: Number(vol.value) }); saved(); } catch (error) { failed(error); } });
+        const volSaid = el('span', 'box-vol-n', `${vol.value} %`); vol.setAttribute('aria-valuetext', `${vol.value} %`);
+        vol.addEventListener('input', () => { volSaid.textContent = `${vol.value} %`; vol.setAttribute('aria-valuetext', `${vol.value} %`); });
+        vol.addEventListener('change', async () => { b.volume = Number(vol.value); await keep('volume', { level: Number(vol.value), period: 'day' }); });
         const tryIt = el('button', 'box-try', uiSaid('bs-try', 'Try')); tryIt.type = 'button'; tryIt.dataset.act = 'try'; tryIt.disabled = !b.online;
         tryIt.setAttribute('aria-label', uiSaid('bs-try-label', 'Try the volume on the box'));
-        tryIt.addEventListener('click', async () => { tryIt.disabled = true; try { await post(`${API}/boxes/${b.id}/test-sound`, {}); said.className = 'hint box-set-said'; said.textContent = uiSaid('bs-tried', 'Sent: it says « Test du son ».'); } catch (error) { failed(error); } tryIt.disabled = false; });
+        tryIt.addEventListener('click', async () => { tryIt.disabled = true; if (await keep('test-sound', {})) { said.className = 'hint box-set-said'; said.textContent = uiSaid('bs-tried', 'Sent: it says « Test du son ».'); } tryIt.disabled = !b.online; });
         const volBox = el('span', 'box-vol'); volBox.append(vol, volSaid);
+        /* A softer volume by night, in the hours of the box. */
+        const night = () => b.night ?? { on: false, from: '22:00', to: '07:00', level: 30 };
+        const nightOn = KIT.Switch({ on: night().on === true, label: uiSaid('bs-night', 'Quieter at night'),
+            onChange: async (on) => { const was = b.night; b.night = { ...night(), on }; paintNight(); await keep('night', { on, from: night().from, to: night().to, level: night().level }, () => { b.night = was; nightOn.set(night().on === true); paintNight(); }); } });
+        nightOn.dataset.act = 'night';
+        const from = el('input'); from.type = 'time'; from.value = night().from; from.setAttribute('aria-label', uiSaid('bs-night-from', 'From'));
+        const to = el('input'); to.type = 'time'; to.value = night().to; to.setAttribute('aria-label', uiSaid('bs-night-to', 'Until'));
+        const nvol = el('input'); nvol.type = 'range'; nvol.min = '0'; nvol.max = '100'; nvol.step = '5'; nvol.value = String(night().level); nvol.setAttribute('aria-label', uiSaid('bs-night-volume', 'Night volume'));
+        const nvolSaid = el('span', 'box-vol-n', `${nvol.value} %`); nvol.setAttribute('aria-valuetext', `${nvol.value} %`);
+        nvol.addEventListener('input', () => { nvolSaid.textContent = `${nvol.value} %`; nvol.setAttribute('aria-valuetext', `${nvol.value} %`); });
+        const nightSave = async () => { const was = b.night; b.night = { ...night(), from: from.value, to: to.value, level: Number(nvol.value) }; await keep('night', b.night, () => { b.night = was; from.value = night().from; to.value = night().to; nvol.value = String(night().level); nvolSaid.textContent = `${nvol.value} %`; }); };
+        for (const x of [from, to, nvol]) x.addEventListener('change', () => { if (x.type === 'time' && !x.value) { x.value = x === from ? night().from : night().to; return; } void nightSave(); });
+        const nightHours = el('span', 'box-night-hours'); nightHours.append(el('span', '', uiSaid('bs-night-from', 'From')), from, el('span', '', uiSaid('bs-night-to', 'Until')), to);
+        const nvolBox = el('span', 'box-vol'); nvolBox.append(nvol, nvolSaid);
+        const nightRow = boxRow(uiSaid('bs-night-hours', 'Night hours'), nightHours); nightRow.classList.add('box-night-row');
+        const nightVol = boxRow(uiSaid('bs-night-volume', 'Night volume'), nvolBox); nightVol.classList.add('box-night-row');
+        const paintNight = () => { const on = night().on === true; nightRow.hidden = !on; nightVol.hidden = !on; };
+        paintNight();
+        /* Its wake word: another model on this box alone (its program 0.1.49 or later); it says the word once. */
+        const list = (window.clavariumVoice?.wakeWords?.list ?? []).map((w) => [w.id, w.name]); const words = list.length ? list : BOX_WORDS;
+        const word = boxSelect(uiSaid('bs-word', 'Wake word'), words, b.word ?? 'mesange');
+        const wordOk = boxFirmwareFrom(b.firmware, b.wordFrom ?? '0.1.49') && b.online;
+        word.disabled = !wordOk;
+        word.addEventListener('change', async () => {
+            const was = b.word ?? 'mesange'; word.disabled = true; said.className = 'hint box-set-said'; said.textContent = uiSaid('bs-word-going', 'It changes its word, then restarts…');
+            if (await keep('word', { word: word.value }, () => { word.value = was; })) { b.word = word.value; said.textContent = uiSaid('bs-word-done', 'Done: it says its new word.'); }
+            word.disabled = !wordOk;
+        });
+        const wordHint = !boxFirmwareFrom(b.firmware, b.wordFrom ?? '0.1.49') ? uiSaid('bs-word-old', 'Update the box to change it') : !b.online ? uiSaid('bs-word-offline', 'When it is online') : uiSaid('bs-word-is', 'It says the new word once');
         /* Hearing it better at home: its wake word learns from this home (wakelearn.mjs) -- 1.6 s of each call kept. */
         const learn = KIT.Switch({ on: b.wake === 'learn', label: uiSaid('bs-learn', 'Hear it better at home'),
             onChange: async (on) => { try { await post(`${API}/boxes/${b.id}/wake-mode`, { mode: on ? 'learn' : 'normal' }); saved(); void repaint(); } catch (error) { learn.set(!on); failed(error); } } });
         learn.dataset.act = 'learn';
         void getJson(`/boxes/${b.id}/wake`, null).then((w) => { if (w?.mode) learn.set(w.mode === 'learn'); });
+        /* Its time zone (its lights and its night follow its hours) and its program. */
+        const here = Intl.DateTimeFormat().resolvedOptions().timeZone;
+        const zones = (typeof Intl.supportedValuesOf === 'function' ? Intl.supportedValuesOf('timeZone') : [here]); const have = b.zone || here;
+        const zone = boxSelect(uiSaid('bs-zone', 'Time zone'), [...new Set([have, ...zones])].map((z) => [z, z]), have);
+        zone.addEventListener('change', async () => { const was = b.zone; b.zone = zone.value; await keep('zone', { zone: zone.value }, () => { b.zone = was; zone.value = was || here; }); });
+        const nightSection = [boxRow(uiSaid('bs-night', 'Quieter at night'), nightOn, uiSaid('bs-night-is', 'In the hours of the box')), nightRow, nightVol];
         root.append(
             boxSection(uiSaid('bs-the-box', 'The box'), [
                 boxRow(uiSaid('bs-name', 'Name'), name),
                 boxRow(uiSaid('bs-place', 'Place'), place),
                 boxRow(uiSaid('bs-where', 'Answers in'), where, uiSaid('bs-where-is', 'The conversation that hears it'))]),
-            boxSection(uiSaid('bs-voice', 'Its voice'), [boxRow(uiSaid('bs-volume', 'Volume'), [volBox, tryIt])], el('small', 'hint', uiSaid('bs-tries', 'Tries sound on the box'))),
-            boxSection(uiSaid('bs-call', 'Calling it'), [boxRow(uiSaid('bs-learn', 'Hear it better at home'), learn, uiSaid('bs-learn-is', 'Keeps 1.6 s of each call, here'))]),
+            boxSection(uiSaid('bs-voice', 'Its voice'), [
+                boxRow(uiSaid('bs-lang', 'Language'), lang),
+                boxRow(uiSaid('bs-follow', 'Follows the language spoken'), follow, uiSaid('bs-follow-is', 'No: always its own language')),
+                boxRow(uiSaid('bs-voice-pick', 'Voice'), voiceCtl),
+                boxRow(uiSaid('bs-pace', 'Pace'), pace),
+                boxRow(uiSaid('bs-volume', 'Volume'), [volBox, tryIt]),
+                ...nightSection], el('small', 'hint', uiSaid('bs-tries', 'Tries sound on the box'))),
+            boxSection(uiSaid('bs-call', 'Calling it'), [
+                boxRow(uiSaid('bs-word', 'Wake word'), word, wordHint),
+                boxRow(uiSaid('bs-learn', 'Hear it better at home'), learn, uiSaid('bs-learn-is', 'Keeps 1.6 s of each call, here'))]),
+            boxSection(uiSaid('bs-time', 'Time and version'), [
+                boxRow(uiSaid('bs-zone', 'Time zone'), zone, uiSaid('bs-zone-is', 'Its lights and its night follow these hours')),
+                boxRow(uiSaid('bs-version', 'Version'), el('span', 'box-version', b.firmware || '?'), uiSaid('bs-version-is', 'Installed'))]),
             said, boxAdvanced(b, { repaint }));
         return root;
     }
@@ -16606,11 +16679,42 @@
         const conv = b.conversation && !String(b.conversation).startsWith('room:') ? conversations.find((c) => c.name === b.conversation) : null;
         if (!conv) return null;
         const said = el('small', 'hint');
+        /* What the AI may do with the volume: only when asked at the box (the default), also from the conversation, never. */
+        const by = boxSelect(uiSaid('bs-vol-right', 'The AI may change the volume'), [['box', uiSaid('bs-vol-box', 'When asked at the box')], ['any', uiSaid('bs-vol-any', 'Also from the chat')], ['never', uiSaid('bs-vol-never', 'Never')]], b.volumeBy ?? 'box');
+        by.dataset.act = 'volume-by';
+        by.addEventListener('change', async () => { const was = b.volumeBy; b.volumeBy = by.value; try { await post(`${API}/boxes/${b.id}/volume-by`, { mode: by.value }); said.textContent = ''; } catch (error) { b.volumeBy = was; by.value = was ?? 'box'; said.textContent = error.message; } });
+        /* Where it may show: each TV or speaker found on its Wi-Fi, yes or no; a new one arrives on « no ». */
+        const devices = el('div', 'box-devices'); devices.hidden = b.cast !== true;
+        const search = el('button', '', uiSaid('bs-cast-search', 'Search')); search.type = 'button'; search.dataset.act = 'cast-search'; search.disabled = !b.online;
+        const deviceSaid = el('small', 'hint');
+        const list = el('div', 'set-rows card box-device-list');
+        const paintDevices = (items) => {
+            b.castDevices = items;
+            list.replaceChildren(...items.map((d) => {
+                const on = KIT.Switch({ on: d.on === true, label: d.name || d.id,
+                    onChange: async (v) => { d.on = v; try { await post(`${API}/boxes/${b.id}/cast-device`, { device: d.id, on: v }); deviceSaid.textContent = ''; } catch (error) { d.on = !v; on.set(!v); deviceSaid.textContent = error.message; } } });
+                on.dataset.device = d.id;
+                return boxRow(d.name || d.id, on, [d.model, d.kind === 'screen' ? uiSaid('bs-dev-screen', 'screen') : d.kind === 'speaker' ? uiSaid('bs-dev-speaker', 'speaker') : ''].filter(Boolean).join(' · '));
+            }));
+            list.hidden = items.length === 0;
+            deviceSaid.textContent = items.length ? uiSaid('bs-cast-new', 'A new one starts on « No ».') : uiSaid('bs-cast-none', 'None yet: search.');
+        };
+        search.addEventListener('click', async () => {
+            search.disabled = true; deviceSaid.textContent = uiSaid('bs-cast-searching', 'Searching its Wi-Fi…');
+            try { paintDevices((await post(`${API}/boxes/${b.id}/cast/find`, {})).list ?? []); } catch (error) { deviceSaid.textContent = error.message; }
+            search.disabled = !b.online;
+        });
+        const head = el('div', 'box-sect-head'); head.append(el('h4', '', uiSaid('bs-cast-where', 'Where it may show')), search);
+        devices.append(head, list, deviceSaid);
+        paintDevices(b.castDevices ?? []);
         const cast = KIT.Switch({ on: b.cast === true, label: uiSaid('bs-cast', 'Show and play elsewhere'),
-            onChange: async (on) => { try { cast.set((await post(`${API}/boxes/${b.id}/cast-right`, { on })).cast === true); said.textContent = ''; } catch (error) { cast.set(!on); said.textContent = error.message; } } });
+            onChange: async (on) => { try { const r = await post(`${API}/boxes/${b.id}/cast-right`, { on }); b.cast = r.cast === true; cast.set(b.cast); devices.hidden = !b.cast; said.textContent = ''; } catch (error) { cast.set(!on); said.textContent = error.message; } } });
         cast.dataset.act = 'cast';
-        return boxSection(uiSaid('bs-may', 'What the AI of « {name} » may do', { name: shownName(conv) }),
-            [boxRow(uiSaid('bs-cast', 'Show and play elsewhere'), cast, uiSaid('bs-cast-is', 'A TV or a speaker of its Wi-Fi')), said]);
+        const part = el('div', 'box-may');
+        part.append(boxSection(uiSaid('bs-may', 'What the AI of « {name} » may do', { name: shownName(conv) }),
+            [boxRow(uiSaid('bs-vol-right', 'The AI may change the volume'), by, uiSaid('bs-vol-right-is', 'It never does it on its own')),
+                boxRow(uiSaid('bs-cast', 'Show and play elsewhere'), cast, uiSaid('bs-cast-is', 'A TV or a speaker of its Wi-Fi')), said]), devices);
+        return part;
     }
     /* A NEW VOICE BOX: a kind of New asset (05-11, step 4), the same flow wherever it is asked for -- Assets, a
        conversation's Attach, "+ Voice box" here and in a room, Features. Where it speaks (preselected from where it

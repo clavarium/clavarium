@@ -40,9 +40,28 @@ export function toPcm16k(samples, from) {
    The text then leaves this server for theirs; without the key, or when it fails (quota, network),
    the voice of this server answers instead. The voice: chosen by ear on the real box (31-10). */
 export const ELEVEN_SECRET = 'ELEVENLABS_API_KEY';
-export const ELEVEN_VOICE = 'onwK4e9ZLuTAKqWW03F9';   /* "Daniel" */
 export const ELEVEN_MODEL = 'eleven_multilingual_v2';
+export const ELEVEN_VOICE = 'onwK4e9ZLuTAKqWW03F9';   /* "Daniel" */
 export const SPEED = 1.1;   /* a little quicker than the voices' own pace: found slow on the real box (31-10) */
+
+/* THE VOICE OF ONE BOX (#683, 20-12): chosen per box, kept with it; made here from what this server has, no new
+   program on the box. Each voice is a plan for the engines, in their order (Pocket, ElevenLabs, Piper):
+   `pocket`: the default voice of Pocket (a woman, French) may say it; `eleven`: ElevenLabs' voice, if any; `sid`: the
+   speaker of the Piper voice (UPMC: 0 a woman, 1 a man). The pace: slower, for an ear that needs it (never a
+   different pitch). */
+export const VOICE_CHOICES = Object.freeze([
+    { id: 'calm-f', pocket: true, eleven: ELEVEN_VOICE, sid: 0 },
+    { id: 'clear-f', pocket: false, eleven: null, sid: 0 },
+    { id: 'calm-m', pocket: false, eleven: ELEVEN_VOICE, sid: 1 },
+].map(Object.freeze));
+export const PACES = Object.freeze(['normal', 'slow']);
+export const VOICE_DEFAULT = 'calm-f';
+const PACE_BY = Object.freeze({ normal: { tempo: 0.96, eleven: 1.1, piper: 1.1 }, slow: { tempo: 0.84, eleven: 0.9, piper: 0.92 } });
+export function voiceSpec(voice = VOICE_DEFAULT, pace = 'normal') {
+    const v = VOICE_CHOICES.find((x) => x.id === voice) ?? VOICE_CHOICES[0];
+    const p = PACE_BY[pace] ?? PACE_BY.normal;
+    return { voice: v.id, pocket: v.pocket, elevenVoice: v.eleven, sid: v.sid, tempo: p.tempo, eleven: p.eleven, piper: p.piper };
+}
 
 /* WHY ELEVENLABS SAID NO, from its answer's body ({detail: {status|code, message}}): credits used up and a key
    refused are not fixed the same way (04-11: a 401 every sentence, the quota spent). */
@@ -68,15 +87,15 @@ export class Speech {
         this.#dir = dir; this.#lang = VOICES[lang] ? lang : 'fr'; this.#fetch = fetcher; this.#log = log; this.#secret = secret; this.#pocket = pocket;
     }
 
-    async #eleven(text) {
+    async #eleven(text, voice = ELEVEN_VOICE, speed = SPEED) {
         const key = this.#secret(ELEVEN_SECRET);
-        if (!key) return null;
+        if (!key || !voice) return null;
         /* Refused for this very key not long ago: not asked, not said again. A new key is tried at once. */
         if (this.#elevenOff?.key === key && Date.now() < this.#elevenOff.until) return null;
         try {
-            const r = await this.#fetch(`https://api.elevenlabs.io/v1/text-to-speech/${ELEVEN_VOICE}?output_format=pcm_16000`, {
+            const r = await this.#fetch(`https://api.elevenlabs.io/v1/text-to-speech/${voice}?output_format=pcm_16000`, {
                 method: 'POST', headers: { 'xi-api-key': key, 'content-type': 'application/json' },
-                body: JSON.stringify({ text, model_id: ELEVEN_MODEL, voice_settings: { stability: 0.5, similarity_boost: 0.75, speed: SPEED } }), signal: AbortSignal.timeout(20_000),
+                body: JSON.stringify({ text, model_id: ELEVEN_MODEL, voice_settings: { stability: 0.5, similarity_boost: 0.75, speed } }), signal: AbortSignal.timeout(20_000),
             });
             if (!r.ok) {
                 const why = elevenRefusal(r.status, await r.json().catch(() => undefined));
@@ -130,25 +149,26 @@ export class Speech {
         return this.#loading;
     }
 
-    /* Text -> PCM 16 kHz. */
-    async speak(text) {
+    /* Text -> PCM 16 kHz, in the voice and pace of a box (`how`: { voice, pace }; none: the default). */
+    async speak(text, how = {}) {
+        const spec = voiceSpec(how?.voice, how?.pace);
         /* Numbers, times and amounts in words, in French (05-11: digits were unintelligible aloud). */
         if (this.#lang === 'fr') text = spokenFr(text);
         /* Pocket first; failed, it rests five minutes and the next voice answers meanwhile. */
         /* One voice from the start of an answer to its end (03-11: "tu as bougé de voix au milieu"): a sentence it
            misses is asked of it once more, a moment later, before another voice says it. */
-        if (this.#pocket && Date.now() - this.#pocketDown > 5 * 60_000) {
+        if (spec.pocket && this.#pocket && Date.now() - this.#pocketDown > 5 * 60_000) {
             for (let attempt = 0; attempt < 2; attempt++) {
-                try { const pcm = await this.#pocket.speak(text); if (pcm.length) return pcm; } catch (error) {
+                try { const pcm = await this.#pocket.speak(text, { tempo: spec.tempo }); if (pcm.length) return pcm; } catch (error) {
                     if (attempt === 1 && !/getting ready/.test(error.message)) { this.#pocketDown = Date.now(); this.#log(`speech: Pocket TTS failed (${error.message}), another voice meanwhile`); }
                 }
                 if (attempt === 0) await new Promise((r) => setTimeout(r, AGAIN_MS));
             }
         }
-        const online = await this.#eleven(text);
+        const online = await this.#eleven(text, spec.elevenVoice, spec.eleven);
         if (online && online.length) return online;
         const engine = await this.#load();
-        const audio = engine.generate({ text, sid: 0, speed: SPEED });
+        const audio = engine.generate({ text, sid: this.#lang === 'fr' ? spec.sid : 0, speed: spec.piper });
         return toPcm16k(audio.samples, audio.sampleRate);
     }
 }

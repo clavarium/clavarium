@@ -12,6 +12,14 @@ export const SETTINGS_WORDS_FR = {
     'bs-mic-failed': 'La dictée a échoué : {why}', 'bs-mic-nothing': 'Rien entendu.', 'bs-restart': 'Redémarrer', 'bs-restarting': 'Il redémarre.',
     'bs-remove': 'Retirer…', 'bs-remove-row': 'Retirer', 'bs-remove-yes': 'Retirer', 'bs-remove-q': '{name} : sa clé cesse, il revient à zéro', 'bs-remove-is': 'Il ne répond plus ; à réinstaller pour revenir', 'bs-restart-is': 'Coupé environ une minute',
     'bs-cast': 'Montrer et jouer ailleurs', 'bs-cast-is': 'Une TV ou une enceinte de son Wi-Fi', 'bs-may': 'Ce que l\'IA de « {name} » peut faire',
+    /* Its settings (#683, 20-12): voice, pace, volume, night, word, language, devices. */
+    'bs-lang': 'Langue', 'bs-follow': 'Suit la langue parlée', 'bs-follow-is': 'Non : toujours dans sa langue', 'bs-voice-pick': 'Voix', 'bs-v-calm-f': 'Posée · femme', 'bs-v-clear-f': 'Claire · femme', 'bs-v-calm-m': 'Posée · homme',
+    'bs-try-voice-label': 'Essayer la voix sur le boîtier', 'bs-pace': 'Rythme', 'bs-pace-normal': 'Normal', 'bs-pace-slow': 'Plus lent',
+    'bs-night': 'Moins fort la nuit', 'bs-night-is': 'Aux heures du boîtier', 'bs-night-hours': 'Heures de nuit', 'bs-night-from': 'De', 'bs-night-to': 'à', 'bs-night-volume': 'Volume de nuit',
+    'bs-word': 'Mot de réveil', 'bs-word-going': 'Il change de mot, puis redémarre…', 'bs-word-done': 'C\'est fait : il dit son nouveau mot.', 'bs-word-old': 'Mettez le boîtier à jour pour le changer', 'bs-word-offline': 'Quand il est en ligne', 'bs-word-is': 'Il dira une fois le nouveau mot',
+    'bs-time': 'Heure et version', 'bs-zone': 'Fuseau horaire', 'bs-zone-is': 'Ses lumières et sa nuit suivent ces heures', 'bs-version': 'Version', 'bs-version-is': 'Installée',
+    'bs-vol-right': 'L\'IA peut changer le volume', 'bs-vol-right-is': 'Jamais toute seule', 'bs-vol-box': 'Si on le lui demande au boîtier', 'bs-vol-any': 'Aussi depuis la conversation', 'bs-vol-never': 'Jamais',
+    'bs-cast-where': 'Où il peut montrer', 'bs-cast-search': 'Chercher', 'bs-cast-searching': 'Je cherche sur son Wi-Fi…', 'bs-cast-new': 'Le nouveau venu est sur « Non ».', 'bs-cast-none': 'Aucun pour l\'instant : cherchez.', 'bs-dev-screen': 'écran', 'bs-dev-speaker': 'enceinte',
     'set-cx-voicebox': 'boîtier vocal', 'bx-choose-conv': 'Choisissez une conversation…', 'bx-conv-first': 'Choisissez une conversation pour continuer.',
     /* The wizard « Add a voice box » (20-12): everyday words, one idea a line. */
     'bx-where-q': 'Dans quelle conversation parlera-t-il ?', 'bx-where-help': 'C\'est là qu\'il répond quand on lui parle.', 'bx-step-n': 'Étape {n} sur {total}',

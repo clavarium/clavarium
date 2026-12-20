@@ -4045,6 +4045,17 @@ button.bw-x { width: 44px; padding: 0; font-size: 1.2rem; }
 .box-vol { display: inline-flex; align-items: center; gap: 8px; }
 .box-vol input[type=range] { width: 11rem; }
 .box-vol-n { min-width: 3.2em; text-align: right; font-variant-numeric: tabular-nums; }
+.box-pick { display: inline-flex; align-items: center; gap: 8px; flex: 1 1 auto; min-width: 0; }
+.box-pick > select { flex: 1 1 auto; min-width: 0; }
+.box-night-hours { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.box-night-hours > span { color: var(--ink2); }
+.box-night-row[hidden] { display: none; }
+.box-pace > button { min-height: 44px; min-width: 44px; }
+.box-version { font-variant-numeric: tabular-nums; }
+.box-may { display: flex; flex-direction: column; gap: 14px; }
+.box-devices { display: flex; flex-direction: column; gap: 8px; padding-left: 12px; border-left: 3px solid var(--line, #c9ced6); }
+.box-devices[hidden], .box-device-list[hidden] { display: none; }
+.box-device-list { display: flex; flex-direction: column; gap: 12px; padding: 12px 14px; }
 .box-set-said:empty { display: none; }
 .box-set-said { margin: 0; }
 .box-adv > summary { display: flex; align-items: center; gap: 8px; min-height: 44px; cursor: pointer; }
@@ -4074,8 +4085,14 @@ button.bw-x { width: 44px; padding: 0; font-size: 1.2rem; }
   .box-set-row .set-control > :is(input, select) { width: 100%; }
   .box-vol { flex: 1 1 auto; } .box-vol input[type=range] { width: auto; flex: 1 1 auto; }
 }
+/* A yes/no row keeps its switch on the right of its words, even on a phone (20-12). */
+#assets .box-set-row:has(> .set-control > .parley-switch) { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+#assets .box-set-row:has(> .set-control > .parley-switch) > .set-control { justify-content: flex-end; }
 /* The level picker on a phone (20-12): its five levels always seen -- the row's whole width, on two lines when needed. */
 @media (max-width: 600px) {
   .kit-access-row > .kit-rights-pick { flex: 1 1 100%; display: flex; flex-wrap: wrap; max-width: 100%; min-width: 0; }
   .kit-access-row > .kit-rights-pick > button { flex: 1 1 auto; }
 }
+
+/* The clock of a time field, seen in the dark (20-12). */
+.box-night-hours input[type=time] { color-scheme: light dark; }

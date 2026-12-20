@@ -102,7 +102,7 @@ export class Pocket {
         throw new Error('Pocket TTS is getting ready');
     }
 
-    async #clause(text) {
+    async #clause(text, tempo) {
         const port = this.#warm();
         const form = new FormData(); form.append('text', text);
         const r = await this.#fetch(`http://127.0.0.1:${port}/tts`, { method: 'POST', body: form, signal: AbortSignal.timeout(30_000) });
@@ -110,13 +110,13 @@ export class Pocket {
         const wav = Buffer.from(await r.arrayBuffer());
         const rate = wav.readUInt32LE(24);
         const pcm = wav.subarray(44, 44 + ((wav.length - 44) & ~1));
-        return trimmed(await this.#slowed(pcm, rate));
+        return trimmed(await this.#slowed(pcm, rate, tempo));
     }
 
     /* Slower by a tenth, at the same pitch, to 16 kHz (ffmpeg, which the voice boxes use already). */
-    #slowed(pcm, rate) {
+    #slowed(pcm, rate, tempo = TEMPO) {
         return new Promise((resolve, reject) => {
-            const c = this.#spawn(this.#ffmpeg, ['-nostdin', '-loglevel', 'error', '-f', 's16le', '-ar', String(rate), '-ac', '1', '-i', '-', '-af', `atempo=${TEMPO}`, '-ar', '16000', '-f', 's16le', '-'], { stdio: ['pipe', 'pipe', 'ignore'] });
+            const c = this.#spawn(this.#ffmpeg, ['-nostdin', '-loglevel', 'error', '-f', 's16le', '-ar', String(rate), '-ac', '1', '-i', '-', '-af', `atempo=${tempo}`, '-ar', '16000', '-f', 's16le', '-'], { stdio: ['pipe', 'pipe', 'ignore'] });
             const out = [];
             c.stdout.on('data', (d) => out.push(d));
             c.on('error', reject);
@@ -126,9 +126,9 @@ export class Pocket {
     }
 
     /* Text -> PCM 16 kHz, clause by clause, with its silences. */
-    async speak(text) {
+    async speak(text, { tempo = TEMPO } = {}) {
         const parts = [];
-        for (const c of clausesOf(text)) { parts.push(await this.#clause(c.text), Buffer.alloc(Math.round(c.gap * 16_000) * 2)); }
+        for (const c of clausesOf(text)) { parts.push(await this.#clause(c.text, tempo), Buffer.alloc(Math.round(c.gap * 16_000) * 2)); }
         return Buffer.concat(parts);
     }
 

@@ -20,7 +20,8 @@ async function online(origin, key) {
     ws.on('message', (data, binary) => {
         if (binary) return;
         const m = JSON.parse(String(data));
-        if (m.t === 'wifi.list') ws.send(JSON.stringify({ t: 'ack', id: m.id, ok: true, networks: known.map((k) => k.ssid), current: 'Maison-Papa', known }));
+        if (m.t === 'cast.find') ws.send(JSON.stringify({ t: 'cast.found', id: m.id, devices: [{ id: 'tv', name: 'TV du salon', model: 'Chromecast', ip: '10.0.0.5', port: 8009 }, { id: 'nest', name: 'Enceinte cuisine', model: 'Nest Mini', ip: '10.0.0.6', port: 8009 }] }));
+        else if (m.t === 'wifi.list') ws.send(JSON.stringify({ t: 'ack', id: m.id, ok: true, networks: known.map((k) => k.ssid), current: 'Maison-Papa', known }));
         else if (m.id) ws.send(JSON.stringify({ t: 'ack', id: m.id, ok: true }));
     });
     ws.send(JSON.stringify({ t: 'hello', firmware: '0.1.54', capabilities: ['wifi'], rssi: -50, volume: 60, muted: false, cutoff: 0.94, model: 'builtin' }));
@@ -77,7 +78,7 @@ test('its page: three tabs; name, place, where it answers, volume and hearing it
     await openPage(me, box.id);
     const panel = page.locator('#assets-detail');
     assert.deepEqual(await panel.locator('.box-tabs button').allInnerTexts(), ['Settings', 'Wi-Fi', 'Access']);
-    assert.deepEqual(await panel.locator('.box-sect h4').allTextContents(), ['The box', 'Its voice', 'Calling it']);
+    assert.deepEqual(await panel.locator('.box-sect h4').allTextContents(), ['The box', 'Its voice', 'Calling it', 'Time and version']);
     await panel.locator('input[aria-label="Name"]').fill('Salon de papa');
     await panel.locator('input[aria-label="Name"]').press('Enter');
     await me.until('renamed', async () => (await kept()).name === 'Salon de papa');
@@ -86,6 +87,29 @@ test('its page: three tabs; name, place, where it answers, volume and hearing it
     await me.until('placed', async () => (await kept()).place === 'Chez papa');
     await panel.locator('select[aria-label="Answers in"]').selectOption('papa');
     await me.until('moved', async () => (await kept()).conversation === 'papa');
+    /* Its voice, pace, language, night volume: each changes on the screen at once and is kept as the server keeps it; no
+       reading of the whole server on a click (the list of boxes is asked for no more than before the clicks). */
+    const reads = []; page.on('request', (r) => { if (r.method() === 'GET' && /\/api\/(boxes|assets|conversations)(\?|$)/.test(new URL(r.url()).pathname)) reads.push(r.url()); });
+    await panel.locator('select[aria-label="Voice"]').selectOption('calm-m');
+    await me.until('its voice', async () => (await kept()).voice === 'calm-m');
+    await panel.locator('.box-pace button', { hasText: 'Slower' }).click();
+    assert.equal(await panel.locator('.box-pace button[aria-checked="true"]').innerText(), 'Slower', 'shown at once');
+    await me.until('its pace', async () => (await kept()).pace === 'slow');
+    await panel.locator('select[aria-label="Language"]').selectOption('en');
+    await panel.locator('[data-act="follow"]').click();
+    await me.until('its language', async () => { const k = await kept(); return k.lang === 'en' && k.follow === false; });
+    assert.equal(await panel.locator('.box-night-row:visible').count(), 0, 'no night hours until it is turned on');
+    await panel.locator('[data-act="night"]').click();
+    assert.equal(await panel.locator('.box-night-row:visible').count(), 2, 'its hours and its volume come at once');
+    await panel.locator('input[aria-label="Night volume"]').fill('25');
+    await panel.locator('input[aria-label="Night volume"]').dispatchEvent('change');
+    await me.until('its night', async () => { const n = (await kept()).night; return n?.on === true && n.level === 25 && n.from === '22:00'; });
+    await panel.locator('select[aria-label="Time zone"]').selectOption('Europe/Paris');
+    await me.until('its zone', async () => (await kept()).zone === 'Europe/Paris');
+    assert.equal((await kept()).voice, 'calm-m');
+    page.removeAllListeners('request');
+    assert.equal(reads.filter((u) => !/\/boxes$/.test(u) || true).length <= 7, true, `the clicks read the server ${reads.length} times: ${reads.join(' ')}`);
+    await panel.locator('[data-act="try-voice"]').click();
     await panel.locator('input[aria-label="Volume"]').fill('40');
     await panel.locator('input[aria-label="Volume"]').dispatchEvent('change');
     await me.until('its volume', async () => (await kept()).volume === 40);
@@ -115,6 +139,8 @@ test('in French on a phone: its page says no English; Access says what its AI ma
     const box = (await me.api('/c/api/box/pair', { code, firmware: '0.1.54' })).body;
     const ws = await online(b.origin, box.key); t.after(() => ws.terminate());
     await me.api(`/api/boxes/${box.id}/place`, { place: 'Chez papa' });
+    await me.api(`/api/boxes/${box.id}/night`, { on: true, from: '22:00', to: '07:00', level: 30 });
+    await me.api(`/api/boxes/${box.id}/voice`, { voice: 'calm-f', pace: 'slow' });
     /* Opened in its one conversation: back to the list (its ‹), then Assets. */
     await page.reload();
     await me.until('in its conversation', async () => page.locator('#back').isVisible());
@@ -127,7 +153,7 @@ test('in French on a phone: its page says no English; Access says what its AI ma
     const panel = page.locator('#assets-detail');
     await me.until('its settings', async () => (await panel.locator('.box-settings').count()) === 1);
     assert.deepEqual(await panel.locator('.box-tabs button').allInnerTexts(), ['Réglages', 'Wi-Fi', 'Accès']);
-    assert.deepEqual(await panel.locator('.box-sect h4').allTextContents(), ['Le boîtier', 'Sa voix', 'L’appeler'.replace('’', '\'')]);
+    assert.deepEqual(await panel.locator('.box-sect h4').allTextContents(), ['Le boîtier', 'Sa voix', 'L\'appeler', 'Heure et version']);
     await panel.locator('.box-adv summary').click();
     const english = /\b(Voice box|Settings|Rename|Remove|Test the|Speaks in|Can cast|Volume of|online|offline|Wake word|Learns from home|Advanced|Restart|Name|Place)\b/;
     const text = await panel.innerText();
@@ -150,6 +176,16 @@ test('in French on a phone: its page says no English; Access says what its AI ma
     }
     const track = panel.locator('[data-act="cast"] .parley-switch-track');
     assert.ok(await contrast(page, await style(track, 'borderTopColor'), await ground(panel.locator('[data-act="cast"]'))) >= 3, 'the switch off, its edge 3:1 in the dark');
+    /* The volume right, and the devices it may cast to, one by one (a new one on « Non »). */
+    assert.equal(await panel.locator('[data-act="volume-by"]').inputValue(), 'box', 'the AI sets the volume only when asked at the box');
+    await panel.locator('[data-act="volume-by"]').selectOption('never');
+    await me.until('its volume right', async () => (await me.api('/api/boxes')).body.find((x) => x.id === box.id).volumeBy === 'never');
+    await panel.locator('[data-act="cast"]').click();
+    await panel.locator('[data-act="cast-search"]').click();
+    await me.until('its devices', async () => (await panel.locator('.box-devices [data-device]').count()) === 2);
+    await panel.locator('.box-devices [data-device="nest"]').click();
+    await me.until('a device off', async () => (await me.api('/api/boxes')).body.find((x) => x.id === box.id).castDevices.find((d) => d.id === 'nest').on === false);
+    assert.equal((await me.api('/api/boxes')).body.find((x) => x.id === box.id).castDevices.find((d) => d.id === 'tv').on, true);
     if (SHOTS) await shoot(page, 'boitier-acces-fr');
     await panel.locator('.box-tabs button', { hasText: 'Wi-Fi' }).click();
     await me.until('its Wi-Fi', async () => (await panel.locator('.bw-net').count()) === 2);

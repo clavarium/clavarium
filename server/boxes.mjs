@@ -20,11 +20,14 @@
 import { CHAT_IN, CHAT_OUT, queued, cutAfter, PCM_BYTES_MS } from './converse.mjs';
 import { spawn as spawnProcess } from 'node:child_process';
 import { createWriteStream, mkdirSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { crc32 } from 'node:zlib';
 import { randomBytes, randomUUID, createHash, timingSafeEqual } from 'node:crypto';
 import { Refusal } from './conversations.mjs';
 import { WIRE, cutoffOf, scoreOf } from './wakelearn.mjs';
 import { STOP_PHRASE } from './boxcollect.mjs';
 import { WAKE_FAINT, dropsWake as dropsWakeWith, heardAgain } from './wakecheck.mjs';
+import { VOICE_CHOICES, PACES, VOICE_DEFAULT } from './speech.mjs';
+import { WAKE_WORDS, wakeWordOf } from '../web/wake-core.js';
 
 export const CODE_MINUTES = 10;
 /* ITS WI-FI NETWORKS (#673, firmware 0.1.54): it keeps WIFI_KNOWN_MAX, each `works`, `untried` or `refused`; a network
@@ -111,8 +114,30 @@ export const dropsWake = (ok, voice, reason = '', heard = 'x') => dropsWakeWith(
 export const SENTENCE_MAX = 300 * 32_000 + 32_000;      /* 5 min of 16 kHz 16-bit mono, and some slack */
 export const TRIES_PER_MINUTE = 10;
 export const NAME_MAX = 40;
+const voiceOf = (v) => (VOICE_CHOICES.some((x) => x.id === v) ? v : VOICE_DEFAULT);
 /* The volume a box is given when it connects, until someone sets another (its own default was soft). */
 export const VOLUME_DEFAULT = 80;
+/* THE BOX'S SETTINGS (#683): what the AI may do with the volume -- `box`: only when someone asked at the box, a few minutes
+   ago (the default); `any`: also from the conversation; `never`. A softer volume for the night, in the box's own hours. */
+export const VOLUME_BY = Object.freeze(['box', 'any', 'never']);
+export const ASKED_WITHIN_MS = 5 * 60_000;
+export const NIGHT_DEFAULT = Object.freeze({ from: '22:00', to: '07:00', level: 30 });
+const HHMM = /^([01]\d|2[0-3]):([0-5]\d)$/;
+const minutesOf = (hhmm) => { const m = HHMM.exec(String(hhmm ?? '')); return m ? Number(m[1]) * 60 + Number(m[2]) : null; };
+/* Whether `now` falls in the night window, at the box's place (a window may cross midnight). */
+export function isNight(night, zone, now) {
+    if (!night?.on) return false;
+    const from = minutesOf(night.from); const to = minutesOf(night.to);
+    if (from === null || to === null || from === to) return false;
+    const local = new Date(now + offsetOf(zone, now) * 60_000);
+    const at = local.getUTCHours() * 60 + local.getUTCMinutes();
+    return from < to ? at >= from && at < to : at >= from || at < to;
+}
+/* The wake word on its own: from firmware 0.1.49 the box loads another model (wake.model) -- the sizes it takes. */
+export const WORD_FROM = '0.1.49';
+export const MODEL_MAX = 512 * 1024;
+const atLeast = (have, from) => { const a = versionParts(have); const b = versionParts(from); if (a.length !== 3) return false; for (let i = 0; i < 3; i++) if (a[i] !== b[i]) return a[i] > b[i]; return true; };
+const wakeModelFile = (file) => readFileSync(new URL(`../web/wake/${file}`, import.meta.url));
 /* Where a box in setup answers, on its own Wi-Fi: ESP-IDF's access point address, the same on
    every box (written from its parts: it is no machine of anybody's). */
 export const SETUP_ADDRESS = `http://${[192, 168, 4, 1].join('.')}/`;
@@ -337,16 +362,21 @@ export function piecesOf(pcm, { least = 8, most = 14 } = {}) {
 
 export class Boxes {
     #file; #codes = new Map(); #links = new Map(); #tries = []; #now;
-    #exists; #hear; #say; #note; #speak; #log; #removed; #changed; #images = new Map(); #casts = new Map(); #castSeen = new Map(); #castAgainMs; #origin; #spawn; #fetch; #streams = new Map(); #recordDir; #parts; #keep; #react; #learn; #collect; #stopSay = new Map(); #flashImage;
+    #exists; #hear; #say; #note; #speak; #log; #removed; #changed; #images = new Map(); #casts = new Map(); #castSeen = new Map(); #castAgainMs; #origin; #spawn; #fetch; #streams = new Map(); #recordDir; #parts; #keep; #react; #learn; #collect; #stopSay = new Map(); #flashImage; #wakeModel;
 
     /* file: a JsonFile holding [{ id, name, conversation, keyHash, firmware, createdAt, seenAt }].
        exists(conversation), hear(wav) -> text, say(conversation, text, room), speak(text) -> PCM 16 kHz. */
-    constructor({ file, removed = () => {}, exists = () => true, hear, say, note = null, speak, changed = () => {}, origin = () => null, now = () => Date.now(), log = () => {}, castAgainMs = CAST_AGAIN_MS, spawn = spawnProcess, fetcher = fetch, recordDir = null, parts = null, keep = null, react = async () => null, learn = null, collect = null, flashImage = () => null }) {
-        this.#flashImage = flashImage;
+    constructor({ file, removed = () => {}, exists = () => true, hear, say, note = null, speak, changed = () => {}, origin = () => null, now = () => Date.now(), log = () => {}, castAgainMs = CAST_AGAIN_MS, spawn = spawnProcess, fetcher = fetch, recordDir = null, parts = null, keep = null, react = async () => null, learn = null, collect = null, flashImage = () => null, wakeModel = wakeModelFile }) {
+        this.#flashImage = flashImage; this.#wakeModel = wakeModel;
         this.#removed = removed; this.#react = react; this.#learn = learn; this.#collect = collect;
         this.#spawn = spawn; this.#fetch = fetcher; this.#recordDir = recordDir; this.#parts = parts; this.#keep = keep;
         this.#castAgainMs = castAgainMs; this.#file = file; this.#changed = changed; this.#origin = origin; this.#exists = exists; this.#hear = hear; this.#say = say; this.#note = note; this.#speak = speak; this.#now = now; this.#log = log;
     }
+
+    /* The voice and pace a box speaks with: its own, kept with it (never the conversation's). */
+    #how(boxOrId) { const b = typeof boxOrId === 'string' ? this.#all().find((x) => x.id === boxOrId) : boxOrId; return { voice: voiceOf(b?.voice), pace: PACES.includes(b?.pace) ? b.pace : 'normal' }; }
+    /* What its volume is at this hour: the night one inside its window, else its own. */
+    #volumeNow(b) { return isNight(b.night, b.zone, this.#now()) ? b.night.level : (b.volume ?? VOLUME_DEFAULT); }
 
     #all() { const v = this.#file.get(); return Array.isArray(v) ? v : []; }
     #save(list) { this.#file.set(list); try { this.#changed(); } catch { /* the caller's */ } }
@@ -357,7 +387,10 @@ export class Boxes {
     /* What the operator sees: never the key, nor its hash. */
     all() {
         return this.#all().map(({ keyHash, ...b }) => { const l = this.#links.get(b.id);
-            return { ...b, online: Boolean(l), wifiAdd: canAddWifi(b.firmware), muted: l?.muted ?? null, volume: b.volume ?? l?.volume ?? VOLUME_DEFAULT, heardAt: l?.heardAt ? new Date(l.heardAt).toISOString() : null }; });
+            const volume = b.volume ?? (isNight(b.night, b.zone, this.#now()) ? undefined : l?.volume) ?? VOLUME_DEFAULT;
+            return { ...b, online: Boolean(l), wifiAdd: canAddWifi(b.firmware), muted: l?.muted ?? null, volume,
+                voice: voiceOf(b.voice), pace: PACES.includes(b.pace) ? b.pace : 'normal', night: b.night ?? null, volumeNow: this.#volumeNow(b), volumeBy: VOLUME_BY.includes(b.volumeBy) ? b.volumeBy : 'box',
+                follow: b.follow !== false, word: wakeWordOf(b.word).id, wordFrom: WORD_FROM, castDevices: this.#castList(b), heardAt: l?.heardAt ? new Date(l.heardAt).toISOString() : null }; });
     }
 
     code(conversation, name, zone = '') {
@@ -405,16 +438,154 @@ export class Boxes {
         this.#change(id, { name: label });
     }
 
-    /* Louder or softer: kept, and given to the box now if it is connected. */
-    async setVolume(id, level) {
+    /* Louder or softer: kept, and given to the box now if it is connected. `period`: 'day' changes the day volume
+       only (the page's day slider); none: the volume of the hour -- at night, the night one (« louder » is heard now). */
+    async setVolume(id, level, { period = null } = {}) {
         const n = Math.round(Number(level));
         if (!Number.isFinite(n) || n < 0 || n > 100) throw new Refusal(400, 'A volume from 0 to 100.');
-        this.#change(id, { volume: n });
+        const b = this.#box(id);
+        const night = period !== 'day' && isNight(b.night, b.zone, this.#now());
+        this.#change(id, night ? { night: { ...b.night, level: n } } : { volume: n });
+        return this.#giveVolume(id);
+    }
+    /* The box holds the volume of the hour: told only when it is not so already. */
+    async #giveVolume(id) {
         const link = this.#links.get(id);
         if (!link) return { ok: true, offline: true };
-        const a = await this.command(id, { t: 'volume', level: n });
-        if (a?.ok !== false) link.volume = n;
+        const want = this.#volumeNow(this.#box(id));
+        if (link.volume === want) return { ok: true };
+        const a = await this.command(id, { t: 'volume', level: want });
+        if (a?.ok !== false) link.volume = want;
         return a;
+    }
+    /* A SOFTER VOLUME BY NIGHT, in the hours of the box's place. Kept with its hours when turned off. */
+    setNight(id, { on, from, to, level } = {}) {
+        const b = this.#box(id);
+        const was = b.night ?? { on: false, ...NIGHT_DEFAULT };
+        const next = { on: on === undefined ? was.on : on === true, from: from ?? was.from, to: to ?? was.to, level: level ?? was.level };
+        if (minutesOf(next.from) === null || minutesOf(next.to) === null) throw new Refusal(400, 'Hours such as 22:00.');
+        if (next.from === next.to) throw new Refusal(400, 'The night starts and ends at different hours.');
+        const n = Math.round(Number(next.level));
+        if (!Number.isFinite(n) || n < 0 || n > 100) throw new Refusal(400, 'A volume from 0 to 100.');
+        next.level = n;
+        this.#change(id, { night: next });
+        void this.#giveVolume(id).catch(() => {});
+        return { ok: true };
+    }
+    /* Called every minute: a box whose hour changed (dusk, dawn) is given the volume of the new one. */
+    async volumeTick() {
+        for (const l of [...this.#links.values()]) {
+            const id = l.box().id;
+            if (l.volume === this.#volumeNow(l.box())) continue;
+            try { await this.#giveVolume(id); } catch (error) { this.#log(`voice box ${l.box().name}: its volume of the hour not given (${error.message})`); }
+        }
+    }
+    /* WHO MAY SET IT: the AI -- only when someone asked at the box a few minutes ago, unless its owner chose otherwise. */
+    setVolumeBy(id, mode) {
+        if (!VOLUME_BY.includes(mode)) throw new Refusal(400, 'When may the AI set the volume: box, any or never.');
+        this.#change(id, { volumeBy: mode });
+        return { ok: true };
+    }
+    async volumeForAi(id, level) {
+        const b = this.#box(id);
+        const mode = VOLUME_BY.includes(b.volumeBy) ? b.volumeBy : 'box';
+        const link = this.#links.get(id);
+        if (mode === 'never') throw new Refusal(403, 'This voice box: its owner does not let the AI set the volume (the page of the box, Access).');
+        if (mode === 'box' && !(link?.heardAt && this.#now() - link.heardAt < ASKED_WITHIN_MS)) throw new Refusal(403, 'The volume is set only when someone asks for it at the box: nobody did just now.');
+        return this.setVolume(id, level);
+    }
+
+    /* ITS VOICE AND ITS PACE, per box: the box says one short sentence in the new voice. */
+    #voiceChoice({ voice, pace }) {
+        if (voice !== undefined && !VOICE_CHOICES.some((v) => v.id === voice)) throw new Refusal(400, 'A voice of the list.');
+        if (pace !== undefined && !PACES.includes(pace)) throw new Refusal(400, 'A pace: normal or slow.');
+    }
+    setVoice(id, { voice, pace } = {}) {
+        this.#voiceChoice({ voice, pace });
+        const b = this.#box(id);
+        this.#change(id, { ...(voice !== undefined ? { voice } : {}), ...(pace !== undefined ? { pace } : {}) });
+        const link = this.#links.get(id);
+        if (link && !link.recording) void (async () => { try { link.play(await this.#speak(/^fr/.test(b.lang ?? 'fr') || !b.lang ? 'Voilà ma voix.' : 'This is my voice.', this.#how(id))); } catch { /* the light says it */ } })();
+        return { ok: true };
+    }
+    /* « Try »: a sentence in the voice and pace asked for (the page's choice not kept yet), on the box. */
+    async tryVoice(id, { voice, pace } = {}) {
+        this.#voiceChoice({ voice, pace });
+        const b = this.#box(id);
+        const link = this.#links.get(id);
+        if (!link) throw new Refusal(409, 'This voice box is not connected.');
+        const how = { ...this.#how(b), ...(voice !== undefined ? { voice } : {}), ...(pace !== undefined ? { pace } : {}) };
+        link.play(await this.#speak(/^fr/.test(b.lang ?? 'fr') || !b.lang ? 'Bonjour, voici ma voix.' : 'Hello, this is my voice.', how));
+        return { ok: true };
+    }
+
+    /* ITS LANGUAGE, and whether it follows the language spoken (off: a sentence is heard in its language only). */
+    setLanguage(id, { lang, follow } = {}) {
+        if (lang !== undefined && !/^[a-z]{2,3}(-[A-Za-z]{2,4})?$/.test(String(lang))) throw new Refusal(400, 'A language such as fr or en.');
+        this.#change(id, { ...(lang !== undefined ? { lang: String(lang) } : {}), ...(follow !== undefined ? { follow: follow !== false } : {}) });
+        return { ok: true };
+    }
+    #hearHow(b) { return b.follow === false ? { only: true } : undefined; }
+
+    /* ITS WAKE WORD (firmware 0.1.49, wake.model): the model of the word is offered at a one-use address and the box takes
+       it, then restarts; at its next hello its cutoff is set and it says the word once. Mésange is the one built in. */
+    async setWord(id, word) {
+        const w = WAKE_WORDS.find((x) => x.id === word);
+        if (!w) throw new Refusal(400, 'A word of the list.');
+        const b = this.#box(id);
+        if (!this.#links.has(id)) throw new Refusal(409, 'This voice box is not connected: its word is changed when it is online.');
+        if (!atLeast(b.firmware, WORD_FROM)) throw new Refusal(409, `This voice box needs its program ${WORD_FROM} or later to take another word: update it first.`);
+        let message;
+        let token = null;
+        if (w.id === 'mesange') message = { t: 'wake.model', builtin: true };
+        else {
+            const bytes = this.#wakeModel(w.model);
+            if (!bytes?.length || bytes.length > MODEL_MAX) throw new Refusal(500, 'The model of this word is not available here.');
+            const origin = this.#origin();
+            if (!origin) throw new Refusal(409, 'This server does not know its public address: the box could not fetch the model.');
+            token = randomBytes(24).toString('base64url');
+            this.#images.set(token, { bytes, until: this.#now() + FIRMWARE_MINUTES * 60_000 });
+            message = { t: 'wake.model', url: `${origin}${FIRMWARE_PATH}${token}.bin`, size: bytes.length, crc32: crc32(bytes), version: `${w.id}-1`.slice(0, 31) };
+        }
+        let a;
+        try { a = await this.command(id, message, 90_000); } finally { if (token) this.#images.delete(token); }
+        if (a?.ok === false) throw new Refusal(502, `The voice box said: ${a.detail ?? 'no'}.`);
+        this.#change(id, { word: w.id, wordPending: { cutoff: w.cutoff, say: true } });
+        this.#log(`voice box ${b.name}: its wake word is now ${w.name}`);
+        return { ok: true, word: w.id };
+    }
+    /* After its restart: its cutoff is the word's, and it says the word once. */
+    #wordArrived(link, cut) {
+        const b = link.box();
+        const pending = b.wordPending;
+        if (!pending) return;
+        const w = wakeWordOf(b.word);
+        if (link.tunable && cut !== pending.cutoff) this.command(b.id, { t: WIRE.cutoff, value: pending.cutoff }).then((a) => { if (a?.ok !== false) this.#change(b.id, { cutoff: pending.cutoff }); }, () => { /* sent again at its next hello */ });
+        else if (cut === pending.cutoff || !link.tunable) this.#change(b.id, { wordPending: null });
+        if (pending.say && !link.recording) {
+            this.#change(b.id, { wordPending: { ...pending, say: false } });
+            void (async () => { try { link.play(await this.#speak(/^fr/.test(b.lang ?? 'fr') || !b.lang ? `Je réponds maintenant à ${w.name}.` : `I now answer to ${w.name}.`, this.#how(link.box()))); } catch { /* the light says it */ } })();
+        }
+    }
+
+    /* THE DEVICES ITS AI MAY CAST TO, one by one (Access). Before the owner chose, every device found is allowed (nothing was
+       taken away); once a device is found with a choice made, the ones found later come in as « no ». */
+    #castList(b) {
+        const on = Array.isArray(b.castOn) ? b.castOn : null;
+        return (b.castKnown ?? []).map((d) => ({ ...d, on: on === null ? true : on.includes(d.id) }));
+    }
+    castDevices(id) { return this.#castList(this.#box(id)); }
+    castAllowed(id, device) {
+        const b = this.#box(id);
+        return Array.isArray(b.castOn) ? b.castOn.includes(String(device)) : true;
+    }
+    setCastDevice(id, device, on) {
+        const b = this.#box(id);
+        const known = b.castKnown ?? [];
+        if (!known.some((d) => d.id === String(device))) throw new Refusal(404, 'No such device: search first.');
+        const now = Array.isArray(b.castOn) ? b.castOn : known.map((d) => d.id);
+        this.#change(id, { castOn: on === true ? [...new Set([...now, String(device)])] : now.filter((x) => x !== String(device)) });
+        return { devices: this.castDevices(id) };
     }
 
     /* TESTED FROM ITS CARD (01-11): the sound -- it says a test sentence -- and the microphone -- it listens
@@ -422,14 +593,14 @@ export class Boxes {
     async testSound(id) {
         const link = this.#links.get(id);
         if (!link) throw new Refusal(409, 'This voice box is not connected.');
-        link.play(await this.#speak(TEST_SOUND));
+        link.play(await this.#speak(TEST_SOUND, this.#how(id)));
         return { ok: true };
     }
     async testMic(id) {
         const link = this.#links.get(id);
         if (!link) throw new Refusal(409, 'This voice box is not connected.');
         link.testing = { until: this.#now() + TEST_MIC_MS, state: 'listening', text: '' };
-        link.play(await this.#speak(TEST_MIC), 'listen');
+        link.play(await this.#speak(TEST_MIC, this.#how(id)), 'listen');
         return { ok: true };
     }
     testResult(id) {
@@ -480,6 +651,12 @@ export class Boxes {
         if (a?.t === 'cast.failed') throw new Refusal(502, `The box could not search: ${String(a.why ?? 'no reason given')}.`);
         const devices = (Array.isArray(a?.devices) ? a.devices : []).map((d) => ({ id: String(d?.id ?? ''), name: String(d?.name ?? ''), model: String(d?.model ?? ''), ip: String(d?.ip ?? ''), port: Number(d?.port) || 8009, protocol: CAST_PROTOCOL, kind: castKind(d?.model, d?.name) })).filter((d) => d.id);
         this.#castSeen.set(id, devices);
+        /* Kept with the box, for its Access page: the ones found now, then those found before and not now. */
+        const b = this.#box(id);
+        const keep = (d) => ({ id: d.id, name: d.name, model: d.model, kind: d.kind });
+        const known = [...devices.map(keep), ...(b.castKnown ?? []).filter((k) => !devices.some((d) => d.id === k.id))].slice(0, 20);
+        /* First time a search is made: what is found now is allowed, as it was; later arrivals are not. */
+        this.#change(id, { castKnown: known, ...(Array.isArray(b.castOn) ? {} : { castOn: known.map((d) => d.id) }) });
         return { devices };
     }
     /* An item shown or played on one of them: its bytes offered at a one-item address (see CAST_PATH), the box told to
@@ -543,7 +720,7 @@ export class Boxes {
         if (!link) throw new Refusal(409, 'This voice box is not connected.');
         const words = forSpeech(text, { callOthers: true });
         if (!words) throw new Refusal(400, 'Nothing to say.');
-        link.play(await this.#speak(words), listen ? 'listen' : null);
+        link.play(await this.#speak(words, this.#how(id)), listen ? 'listen' : null);
         if (listen) link.relay = this.#now();
         this.#log(`voice box ${link.box().name}: spoke to a device in the room`);
         return { ok: true };
@@ -558,7 +735,7 @@ export class Boxes {
         if (link.recording) throw new Refusal(409, 'This voice box is recording: not now.');
         const words = forSpeech(text);
         if (!words) throw new Refusal(400, 'Nothing to say.');
-        const pcm = await this.#speak(words);
+        const pcm = await this.#speak(words, this.#how(id));
         link.play(pcm);
         this.#log(`voice box ${link.box().name}: said aloud for the API key "${String(by?.name ?? '?').slice(0, 40)}"`);
         return { ok: true, seconds: Math.round(pcm.length / 32_000) };
@@ -811,7 +988,7 @@ export class Boxes {
         const said = link.heardAt;
         const still = () => link.heardAt === said && !((link.answeredAt ?? 0) >= said);
         const long = String(text).length > 160;   /* a long question: told sooner that it takes a moment */
-        const say = async (words) => { if (!still() || link.recording || this.#streams.has(link.box().id)) return; try { link.play(await this.#speak(words)); } catch { /* the light says it */ } };
+        const say = async (words) => { if (!still() || link.recording || this.#streams.has(link.box().id)) return; try { link.play(await this.#speak(words, this.#how(link.box()))); } catch { /* the light says it */ } };
         /* Made at once, used if the answer is still not there: a reaction to THIS sentence, in its language. */
         let made = null;
         this.#react(text).then((t) => { made = t; }).catch(() => {});
@@ -862,11 +1039,11 @@ export class Boxes {
             const parts = sentencesOf(opening ? `On discute. ${words}` : words);
             /* What it says, part by part, timed: where it was when its word or its button cuts it (17-12). */
             if (!l.saying?.length || this.#now() > l.saying.at(-1).end) l.saying = [];
-            let next = this.#speak(parts[0]);
+            let next = this.#speak(parts[0], this.#how(l.box()));
             for (const [i, part] of parts.entries()) {
                 let pcm;
                 try { pcm = await next; } catch (error) { this.#log(`voice box: no voice for the answer (${error.message})`); l.send({ t: 'cue', name: 'error' }); break; }
-                if (i + 1 < parts.length) { next = this.#speak(parts[i + 1]); next.catch(() => {}); }
+                if (i + 1 < parts.length) { next = this.#speak(parts[i + 1], this.#how(l.box())); next.catch(() => {}); }
                 /* Listened after only when what it says calls for an answer (03-11: "en fonction de la réponse"): the
                    agent says so by asking (parley ask), not the box by guessing. */
                 l.play(pcm, i + 1 === parts.length && (question || chatting) ? 'listen' : null);
@@ -925,7 +1102,7 @@ export class Boxes {
             if (m.t === 'hello' && typeof m.problem === 'string' && m.problem) this.#log(`voice box ${box.name}: back online after ${Number(m.tries) || '?'} tries; it had: ${m.problem.slice(0, 160)}`);
             if (m.t === 'hello') {
                 /* Its volume, as set here: given at each connection (a box keeps its own, softer, otherwise). */
-                const wanted = link.box().volume ?? VOLUME_DEFAULT;
+                const wanted = this.#volumeNow(link.box());
                 if (m.volume !== wanted) { send({ t: 'volume', id: randomUUID(), level: wanted }); m.volume = wanted; }
             }
             if (m.t === 'hello') send({ t: 'clock', offset: offsetOf(link.box().zone, this.#now()) });
@@ -942,6 +1119,7 @@ export class Boxes {
                 if (cut !== null) void this.#cutoffSet(box.id, cut);
                 else if (was.cutoff != null) this.#change(box.id, { cutoff: null });   /* an older firmware: 0.94, built in */
                 if (t?.state === 'sent' && t.to !== cut) this.#sendCutoff(box.id, t.to);
+                this.#wordArrived(link, cut);
             }
             if (m.t === 'hello') { link.muted = m.muted === true; link.volume = Number.isFinite(m.volume) ? m.volume : null; this.#change(box.id, { firmware: String(m.firmware ?? '').slice(0, 20) }); seen(); return; }
             if (m.t === 'record.start' && this.#recordDir) {
@@ -1007,7 +1185,7 @@ export class Boxes {
                 if (link.chat && m.reason === 'timeout') {
                     if (link.chatDoubt) { link.chat = false; link.chatDoubt = false; link.recent = []; link.send({ t: 'chat', on: false }); this.#log(`voice box ${box.name}: conversation ended, the room talks`); link.send({ t: 'cue', name: 'done' }); return; }
                     link.chatDoubt = true;
-                    void (async () => { try { link.play(await this.#speak('Tu me parles ?'), 'listen'); } catch { link.send({ t: 'cue', name: 'done' }); } })();
+                    void (async () => { try { link.play(await this.#speak('Tu me parles ?', this.#how(link.box())), 'listen'); } catch { link.send({ t: 'cue', name: 'done' }); } })();
                     return;
                 }
                 link.chatDoubt = false;
@@ -1034,7 +1212,7 @@ export class Boxes {
         const box = link.box();
         const minutes = Math.round(r.bytes / 32_000 / 60);
         this.#log(`voice box ${box.name}: recording ended, ${minutes} min, transcribing`);
-        try { if (link.socket.readyState === 1) link.play(await this.#speak(`Enregistrement terminé, ${minutes} minute${minutes > 1 ? 's' : ''}. Je transcris, je te dis quand c'est prêt.`)); } catch { /* the light says it */ }
+        try { if (link.socket.readyState === 1) link.play(await this.#speak(`Enregistrement terminé, ${minutes} minute${minutes > 1 ? 's' : ''}. Je transcris, je te dis quand c'est prêt.`, this.#how(box))); } catch { /* the light says it */ }
         let pcm;
         try { pcm = readFileSync(r.file); } catch (error) { this.#log(`voice box ${box.name}: the recording cannot be read (${error.message})`); return; }
         const lines = []; let offset = 0; let failed = 0;
@@ -1060,7 +1238,7 @@ export class Boxes {
     /* The 1.6 s before the sentence, heard again: is the wake word in it? Its words, and whether it reads as the word. */
     async #checkWake(link, pcm, { score = null, near = false } = {}) {
         if (pcm.length < 8_000) return null;
-        const { heard, ok } = await heardAgain(this.#hear, wavOf(pcm), link.box().lang);
+        const { heard, ok } = await heardAgain(this.#hear, wavOf(pcm), link.box().lang, link.box().word);
         /* Counted, and kept when the box learns (the clip only: never the sentence), with the box's score. */
         const box = link.box();
         /* Not during a collect session: a radio asked for on purpose would count as the room's false wakes (tuning). */
@@ -1084,7 +1262,7 @@ export class Boxes {
         let text;
         /* A sentence that goes nowhere is said so, in words, rather than with a beep nobody can read (31-10). */
         const lost = async (words) => {
-            try { link.play(await this.#speak(words)); } catch { link.send({ t: 'cue', name: 'error' }); }   /* not listened after: a loop of « pardon » on room noise (01-11) */
+            try { link.play(await this.#speak(words, this.#how(link.box()))); } catch { link.send({ t: 'cue', name: 'error' }); }   /* not listened after: a loop of « pardon » on room noise (01-11) */
         };
         try {
             const said = [];
@@ -1092,7 +1270,7 @@ export class Boxes {
                anything is said to the person -- who should not have to repeat (31-10). */
             const hear = async (wav) => {
                 for (let attempt = 0; ; attempt++) {
-                    try { return await this.#hear(wav, box0.lang); } catch (error) {
+                    try { return await this.#hear(wav, box0.lang, this.#hearHow(box0)); } catch (error) {
                         if (attempt >= 2 || error?.status === 413 || error?.status === 400) throw error;
                         this.#log(`voice box ${box0.name}: dictation failed (${error.message}), tried again`);
                         await new Promise((r) => setTimeout(r, 800 * (attempt + 1)));
@@ -1144,7 +1322,7 @@ export class Boxes {
            mentions recording does not (01-11). */
         if (RECORD_BY_VOICE && RECORD_ASKED.test(text) && text.split(/\s+/).length <= 10 && this.#recordDir && this.#parts) {
             this.#log(`voice box ${box.name}: a recording asked`);
-            try { link.play(await this.#speak("J'enregistre. Pour arrêter, appuie sur le bouton ou dis le mot d'éveil.")); } catch { /* no voice: the light says it */ }
+            try { link.play(await this.#speak("J'enregistre. Pour arrêter, appuie sur le bouton ou dis le mot d'éveil.", this.#how(link.box()))); } catch { /* no voice: the light says it */ }
             link.send({ t: 'record', on: true });
             return;
         }
@@ -1176,7 +1354,7 @@ export class Boxes {
             link.wakeCheck = null;
             if (pcm.length < 16_000) return;
             try {
-                const text = String(await this.#hear(wavOf(pcm.subarray(0, 20 * 32_000)), box.lang) ?? '').trim();
+                const text = String(await this.#hear(wavOf(pcm.subarray(0, 20 * 32_000)), box.lang, this.#hearHow(box)) ?? '').trim();
                 this.#log(`voice box ${box.name}: collect, the speaker answered « ${text.slice(0, 60)} »`);
                 this.#collect.answered(box.id, text);
             } catch (error) { this.#log(`voice box ${box.name}: collect, the speaker's answer not dictated (${error.message})`); }
@@ -1245,7 +1423,14 @@ export class Boxes {
  *   POST /api/boxes/<id>/test-mic         it listens once; what it heard stays here, not in the conversation
  *   POST /api/boxes/<id>/test-result      -> {state: listening|heard|nothing|failed|none, text}
  *   POST /api/boxes/<id>/revoke
- *   POST /api/boxes/<id>/volume           {level 0-100}
+ *   POST /api/boxes/<id>/volume           {level 0-100, period?: 'day'}: kept and given now (the volume of the hour; 'day': the day volume only)
+ *   POST /api/boxes/<id>/voice            {voice?, pace?} (#683): its voice (calm-f, clear-f, calm-m) and pace (normal, slow), per box; it says a short sentence
+ *   POST /api/boxes/<id>/test-voice       {voice?, pace?}: a sentence in that voice on the box, nothing kept
+ *   POST /api/boxes/<id>/night            {on?, from?, to?, level?}: a softer volume between two hours (HH:MM) of its place
+ *   POST /api/boxes/<id>/volume-by        {mode: box|any|never}: when its AI may set the volume (box: only when asked at the box)
+ *   POST /api/boxes/<id>/language         {lang?, follow?}: its language; follow false: a sentence is heard in it only
+ *   POST /api/boxes/<id>/word             {word}: its wake word (wake.model, program 0.1.49 or later); it restarts and says it
+ *   POST /api/boxes/<id>/cast-device      {device, on}: a TV or speaker its AI may cast to (a new one arrives on off)
  *   POST /api/boxes/<id>/wifi-scan        -> {networks}
  *   POST /api/boxes/<id>/wifi-join        {ssid, password}: the password goes to the box, and is kept nowhere here;
  *                                          the box ADDS it to the networks it knows (8 at most) and goes to the strongest
@@ -1318,7 +1503,7 @@ export async function handleBoxes(request, response, boxes, originOk, headers = 
            it: castFile) or a picture given. */
         const cast = /^\/api\/boxes\/([0-9a-f-]{36})\/cast\/(find|show)$/.exec(pathname);
         if (cast) {
-            if (cast[2] === 'find') return send(200, await boxes.castFind(cast[1]));
+            if (cast[2] === 'find') { const found = await boxes.castFind(cast[1]); return send(200, { ...found, list: boxes.castDevices(cast[1]) }); }
             let item;
             if (typeof body.image === 'string') item = { bytes: Buffer.from(body.image, 'base64'), type: String(body.type ?? '') };
             else if (castFile && typeof body.path === 'string') item = await castFile(String(body.conversation ?? ''), body.path);
@@ -1339,7 +1524,14 @@ export async function handleBoxes(request, response, boxes, originOk, headers = 
         case 'place': boxes.place(id, body.place); return send(200, { ok: true });
         case 'zone': boxes.zone(id, body.zone, body.lang); return send(200, { ok: true });
         case 'revoke': boxes.revoke(id); return send(200, { ok: true });
-        case 'volume': return answered(await boxes.setVolume(id, body.level));
+        case 'volume': return answered(await boxes.setVolume(id, body.level, { period: body.period === 'day' ? 'day' : null }));
+        case 'voice': return send(200, boxes.setVoice(id, body));
+        case 'test-voice': return send(200, await boxes.tryVoice(id, body));
+        case 'night': return send(200, boxes.setNight(id, body));
+        case 'volume-by': return send(200, boxes.setVolumeBy(id, body.mode));
+        case 'language': return send(200, boxes.setLanguage(id, body));
+        case 'word': return send(200, await boxes.setWord(id, String(body.word ?? '')));
+        case 'cast-device': return send(200, boxes.setCastDevice(id, body.device, body.on === true));
         case 'wifi-scan': { const r = await boxes.command(id, { t: 'wifi.scan' }); return send(200, { networks: Array.isArray(r.networks) ? r.networks : [] }); }
         case 'wifi-known': return send(200, await boxes.wifiKnown(id));
         case 'wifi-add': return send(200, await boxes.wifiAdd(id, body.ssid, body.password));
@@ -1376,14 +1568,15 @@ export function voiceboxConnector(boxes, { mayCast = () => false } = {}) {
             if (verb === 'voicebox.cast-find' || verb === 'voicebox.cast') {
                 if (!mayCast(id)) throw new Refusal(403, 'This voice box may not cast for this conversation: its owner turns « Show and play elsewhere » on in the page of the box, Access.');
                 if (verb === 'voicebox.cast-find') {
-                    const { devices } = await boxes.castFind(id);
+                    const devices = (await boxes.castFind(id)).devices.filter((d) => boxes.castAllowed(id, d.id));
                     if (!devices.length) return { text: 'Nothing to cast to was found on its Wi-Fi.' };
                     return { text: `${devices.length} found:\n${devices.map((d) => `- ${d.name || d.id} (id ${d.id}): ${d.kind}${d.model ? `, ${d.model}` : ''}, ${d.protocol}`).join('\n')}` };
                 }
+                if (!boxes.castAllowed(id, a.device)) throw new Refusal(403, 'This voice box may not cast to that device: its owner turns it on in the page of the box, Access.');
                 const r = await boxes.castShow(id, { device: a.device, ...(a.url ? { url: String(a.url) } : { bytes: Buffer.from(String(a.image ?? ''), 'base64') }), type: a.type });
                 return { text: `Cast (${r.type}): the device shows or plays it now, until something else is cast.` };
             }
-            if (verb === 'voicebox.volume') { const r = await boxes.setVolume(id, a.level); return { text: r?.offline ? `Volume ${a.level} kept: the box is offline, it gets it when it comes back.` : `Volume set to ${a.level}.` }; }
+            if (verb === 'voicebox.volume') { const r = await boxes.volumeForAi(id, a.level); return { text: r?.offline ? `Volume ${a.level} kept: the box is offline, it gets it when it comes back.` : `Volume set to ${a.level}.` }; }
             if (verb === 'voicebox.listen') { await boxes.listen(id, String(a.url), String(a.name ?? '')); return { text: `Playing ${a.name || a.url}: it goes on until it ends, voicebox-stop, or the person presses the button or says the wake word.` }; }
             if (verb === 'voicebox.speak') { await boxes.speakTo(id, String(a.text ?? '')); return { text: 'Said aloud; the box listens now: what it hears in the next 20 s comes back in the conversation, marked as the device\'s answer.' }; }
             if (verb === 'voicebox.stop') return { text: boxes.stop(id) ? 'Stopped.' : 'Nothing was playing.' };
