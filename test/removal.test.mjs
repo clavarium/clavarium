@@ -189,6 +189,8 @@ test('the page: no Share sheet, no QR code to pair a device, no Devices rows; Ac
 /* Words a person reads: none of the device's sharing left. Kept on purpose, each said why (planned, 15-12). */
 const KEPT = {
     'set-na-step-pair': 'a voice box is paired (« L\'appairer »), by its own code',
+    'bx-plug-title': 'the wizard\'s step 3 (20-12, the report\'s own words): the box is plugged into the device in hand, not a paired device',
+    'bx-no-cable': 'the same step: no cable from the device in hand',
     'set-tab-device': '« Cet appareil »: the browser in hand (its own settings), not a paired device',
     'set-cx-device': 'a Tether USB device (a kind of access), not a paired device',
     'set-bk-scan': 'the recovery sheet\'s QR read by the camera (backups, #609), not a device paired',

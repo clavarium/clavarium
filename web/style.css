@@ -2508,7 +2508,9 @@ body.as-dragging #assets-rows .as-row { touch-action: none; }
 .box-flow .box-step label { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .box-flow .box-step select, .box-flow .box-step input { max-width: 100%; }
 .box-flow .box-key { overflow-wrap: anywhere; min-width: 0; }
-.box-flow-acts { justify-content: flex-end; gap: 8px; }
+.box-flow-acts { justify-content: flex-start; gap: 8px; }
+.box-flow-acts #box-next { margin-left: auto; }
+.sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 #box-newasset, #salon-box-newasset { margin: 8px 0; }
 /* A link that looks like the main button (the charter): brass outline, no fill. */
 .button-link { display: inline-block; padding: 8px 12px; border-radius: 8px; background: transparent; border: 1px solid var(--brass); color: var(--brass-ink); font-weight: 600; text-decoration: none; }
@@ -3998,6 +4000,33 @@ button.bw-x { width: 44px; padding: 0; font-size: 1.2rem; }
 .bw-mention { margin: 8px 0 0; font-size: .8125rem; color: var(--ink2); }
 .box-hero { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 10px; padding: 8px 0; }
 .box-say { margin: 0; font-size: 1rem; font-weight: 600; color: var(--ink); }
+/* The wizard « Add a voice box » (20-12): a title that takes the focus, one big button, small links a finger can hit. */
+.box-title { margin: 0; font-size: 1.125rem; font-weight: 600; color: var(--ink); }
+.box-title:focus { outline: none; }
+.box-title:focus-visible { outline: 2px solid var(--brass); outline-offset: 3px; border-radius: 4px; }
+.box-sub, .box-help { margin: 0; color: var(--ink2); font-size: .9375rem; }
+.box-install { display: flex; flex-direction: column; align-items: center; gap: 8px; width: 100%; }
+.box-install > p { margin: 0; }
+.box-once { text-align: center; }
+.box-installed { margin: 0; display: flex; justify-content: center; align-items: center; flex-wrap: wrap; gap: 4px 8px; font-size: .9375rem; color: var(--ink2); }
+.box-flow .as-link, .box-flow .box-other > summary { min-height: 44px; display: inline-flex; align-items: center; padding: 0 6px; }
+.box-flow .box-other > summary { gap: .4em; font-weight: 600; color: var(--brass-ink); cursor: pointer; }
+.box-todo { margin: 0; padding-left: 1.4rem; display: flex; flex-direction: column; gap: 8px; font-size: 1rem; }
+.box-flow .box-setup { display: flex; flex-direction: column; align-items: stretch; gap: 10px; }
+.box-flow .box-setup > .box-big { justify-content: center; text-decoration: none; }
+@media (max-width: 600px) { .box-flow .box-qr { display: none; } }
+.box-title { text-wrap: balance; }
+.box-install.waiting { min-height: 7rem; }
+.box-flow .as-link { gap: .35em; font-size: .9375rem; }
+.box-flow button, .box-flow .box-rooms button { min-height: 44px; }
+.box-flow .hint { font-size: .875rem; }
+#box-pair-a, #box-pair-b { display: flex; flex-direction: column; gap: 10px; }
+#box-pair-a .action-row, #box-pair-b .action-row { justify-content: center; }
+#box-pair-b .box-sub { margin-top: -6px; }
+/* A narrow screen: the steps' bar holds on one line, only the step in hand named (the others keep their number or tick, and their name for a screen reader). */
+@media (max-width: 480px) {
+    .kit-steps-nocount .kit-steps-list > li:not([aria-current]) .kit-step-w { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+}
 .box-flash:empty { display: none; }
 .box-cable { display: flex; flex-direction: column; gap: 10px; align-items: stretch; }
 .box-cable > #box-cable-go { align-self: center; }
