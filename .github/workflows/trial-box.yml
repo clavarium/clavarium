@@ -28,7 +28,7 @@ concurrency:
 jobs:
   linux-runner:
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: KVM for everybody, room on the disk, Docker out of the way, and what the runner offers
@@ -117,7 +117,7 @@ jobs:
     needs: linux-box
     if: always()
     runs-on: windows-latest
-    timeout-minutes: 60
+    timeout-minutes: 80
     defaults:
       run:
         shell: pwsh
@@ -171,6 +171,16 @@ jobs:
           $title = [regex]::Match($r.Content, '<title>[^<]*').Value
           Write-Host "::notice title=windows page::$($r.StatusCode) $title"
           if ($r.StatusCode -ne 200) { exit 1 }
+      - name: 'A conversation in the box under WSL 2: OpenCode and the fake model (nested virtualisation)'
+        if: needs.linux-box.result == 'success'
+        run: |
+          foreach ($f in 'conversation-probe.sh', 'fake-model.mjs') {
+            Get-Content -Raw "tools/trial-box/$f" | wsl.exe -d Clavarium -u root -- sh -c "mkdir -p /root/probe && tr -d '\r' > /root/probe/$f"
+          }
+          & wsl.exe -d Clavarium -u root -- env GITHUB_ACTIONS=true TIMES=/root/probe/times.log bash /root/probe/conversation-probe.sh trial
+          $rc = $LASTEXITCODE
+          ((& wsl.exe -d Clavarium -u root -- cat /root/probe/times.log) -replace "`0", '') | ForEach-Object { "wsl-$_" } | Add-Content times.log
+          exit $rc
       - name: Times
         if: always()
         run: |
@@ -204,9 +214,9 @@ jobs:
         if: needs.linux-box.result == 'success'
         run: |
           cp tools/trial-box/clavarium-try.sh tools/trial-box/Clavarium.command box/
-          MEM_MB=2560 bash box/clavarium-try.sh --check --state "$RUNNER_TEMP/try"
+          MIN_RAM_MB=6000 MEM_MB=2560 bash box/clavarium-try.sh --check --state "$RUNNER_TEMP/try"
           s=$(date +%s)
-          rc=0; MEM_MB=2560 CPUS=3 WAIT_S=3000 bash box/Clavarium.command --no-browser --state "$RUNNER_TEMP/try" box/clavarium-box.qcow2 || rc=$?
+          rc=0; MIN_RAM_MB=6000 MEM_MB=2560 CPUS=3 WAIT_S=3000 bash box/Clavarium.command --no-browser --state "$RUNNER_TEMP/try" box/clavarium-box.qcow2 || rc=$?
           t=$(( $(date +%s) - s )); echo "launcher-first $t" >> times.log
           echo "::notice title=macos launcher::rc=$rc in $t s"
           grep -v '^\s*$' "$RUNNER_TEMP/try/console.log" | tail -15 || true

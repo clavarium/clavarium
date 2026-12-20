@@ -80,3 +80,17 @@ test('a folder for the box that cannot be made is said as such, never as a full 
     assert.match(r.out, /cannot be written/);
     assert.doesNotMatch(r.out, /Disk:/);
 });
+
+test('the memory floor is 8 GB for a person; a test machine may lower it (MIN_RAM_MB: the Mac runner has 7 GB)', () => {
+    assert.match(check({ memMb: 7000 }).out, /needs 8 GB/);
+    const dir = mkdtempSync(join(tmpdir(), 'try-floor-'));
+    try {
+        writeFileSync(join(dir, 'meminfo'), 'MemTotal: 7168000 kB\nMemAvailable: 6000000 kB\n');
+        writeFileSync(join(dir, 'kvm'), ''); spawnSync('chmod', ['0666', join(dir, 'kvm')]);
+        writeFileSync(join(dir, 'nested'), 'Y\n');
+        const r = spawnSync('bash', [LAUNCHER, '--check', '--state', join(dir, 'state')], { encoding: 'utf8', env: {
+            PATH: process.env.PATH, HOME: dir, TRY_OS: 'Linux', TRY_ARCH: 'x86_64', TRY_MEMINFO: join(dir, 'meminfo'), TRY_KVM: join(dir, 'kvm'),
+            TRY_NESTED: join(dir, 'nested'), TRY_FREE_MB: '50000', QEMU: '/bin/true', MIN_RAM_MB: '6000' } });
+        assert.equal(r.status, 0, r.stdout + r.stderr);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+});

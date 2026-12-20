@@ -30,6 +30,7 @@ OS=${TRY_OS:-$(uname -s)}; ARCH=${TRY_ARCH:-$(uname -m)}
 case "$OS" in Darwin) DEF_STATE="$HOME/Library/Application Support/Clavarium" ;; *) DEF_STATE="${XDG_DATA_HOME:-$HOME/.local/share}/clavarium-try" ;; esac
 STATE=${STATE:-$DEF_STATE}
 [ -n "$BOX" ] || BOX="$HERE/clavarium-box.qcow2"
+# MIN_RAM_MB: the memory floor (8 GB for a person; a test machine may lower it).
 PORT=${PORT:-17717}; MEM_MB=${MEM_MB:-4096}; CPUS=${CPUS:-2}; NEED_DISK_MB=${NEED_DISK_MB:-20000}
 QEMU=${QEMU:-}
 [ -n "$QEMU" ] || QEMU=$(command -v qemu-system-x86_64 || true)
@@ -68,7 +69,7 @@ else
     fi
     [ "$ARCH" = x86_64 ] || missing+=("This computer is $ARCH: the box is for Intel/AMD (x86_64) processors.")
 fi
-[ "$ram" -ge 7500 ] || missing+=("Memory: this computer has $((ram / 1024)) GB; Clavarium needs 8 GB.")
+[ "$ram" -ge "${MIN_RAM_MB:-7500}" ] || missing+=("Memory: this computer has $((ram / 1024)) GB; Clavarium needs 8 GB.")
 [ "$avail" -ge $((MEM_MB + 500)) ] || missing+=("Free memory: $((avail / 1024)) GB free now; close some programs to free $(( (MEM_MB + 500) / 1024 + 1 )) GB.")
 if ! mkdir -p "$STATE" 2>/dev/null || [ ! -w "$STATE" ]; then missing+=("The box's folder cannot be written: $STATE")
 else

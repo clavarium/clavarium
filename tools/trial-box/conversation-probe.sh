@@ -21,8 +21,8 @@ field() { python3 -c "import json,sys
 d=json.load(sys.stdin); d=d.get('conversations',d) if isinstance(d,dict) else d
 c=next((c for c in d if c.get('name')=='$N'),{})
 print(c.get('$1','') if not isinstance(c.get('$1'),dict) else json.dumps(c.get('$1')))"; }
-conv() { curl -s "${H[@]}" "$U/api/conversations" | field "$1"; }
-inside() { $MP exec "$VM" -- sudo -u ubuntu "$@"; }
+conv() { curl -s --max-time 20 "${H[@]}" "$U/api/conversations" | field "$1"; }
+inside() { timeout 300 $MP exec "$VM" -- sudo -u ubuntu "$@"; }
 diagnose() {
     say "--- diagnosis"
     curl -s "${H[@]}" "$U/api/conversations" | head -c 2000; echo
@@ -37,9 +37,11 @@ timed() { echo "$1 $2" >> "$TIMES"; say "$1: $2 s"; note notice "$1: $2 s"; }
 # 1. The conversation.
 s=$(date +%s)
 curl -s "${H[@]}" -X POST "$U/api/conversations" -d "{\"name\":\"$N\",\"tool\":\"opencode\",\"memoryMb\":2048}" | head -c 400; echo
-phase=""
-for _ in $(seq 1 ${READY_TRIES:-480}); do
-    phase=$(conv phase)
+phase=""; was=""
+while [ $(( $(date +%s) - s )) -lt ${READY_MAX_S:-2100} ]; do
+    phase=$(conv phase); step=$(conv step)
+    # Each change said as it comes: a run cut short by its time limit still shows how far it got.
+    [ "$phase/$step" = "$was" ] || { say "after $(( $(date +%s) - s )) s: $phase -- $step"; was="$phase/$step"; }
     case "$phase" in ready|failed|error) break ;; esac
     sleep 5
 done
@@ -47,13 +49,15 @@ done
 timed conversation-ready $(( $(date +%s) - s ))
 
 # 2. The fake model in its machine, OpenCode pointed at it, the tool started again.
-command="$($MP exec "$VM" -- sh -c 'command -v node || ls /usr/local/bin/node /opt/*/bin/node 2>/dev/null | head -1')"
+say "the fake model and opencode.json put in its machine"
+command="$(timeout 120 $MP exec "$VM" -- sh -c 'command -v node || ls /usr/local/bin/node /opt/*/bin/node 2>/dev/null | head -1')"
 [ -n "$command" ] || fail "no node in the conversation's machine"
 inside tee /work/fake-model.mjs < "$HERE/fake-model.mjs" > /dev/null || fail "the fake model could not be put in /work"
 inside tee /work/opencode.json > /dev/null <<'EOF' || fail "opencode.json could not be written"
 {"$schema":"https://opencode.ai/config.json","model":"fake/fake-1","provider":{"fake":{"npm":"@ai-sdk/openai-compatible","name":"Trial box fake model","options":{"baseURL":"http://127.0.0.1:4010/v1","apiKey":"none"},"models":{"fake-1":{"name":"Fake 1"}}}}}
 EOF
-inside setsid -f "$command" /work/fake-model.mjs --port 4010 --log /work/fake-model.log > /dev/null 2>&1
+# Its output closed INSIDE the machine: one left open there keeps the exec, and this probe, waiting for ever (19-12).
+inside sh -c "setsid -f '$command' /work/fake-model.mjs --port 4010 --log /work/fake-model.log < /dev/null > /dev/null 2>&1"
 sleep 2
 inside curl -s http://127.0.0.1:4010/v1/models | grep -q fake-1 || fail "the fake model does not answer in the machine"
 s=$(date +%s)
