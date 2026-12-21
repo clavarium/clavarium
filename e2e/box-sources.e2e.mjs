@@ -80,7 +80,7 @@ test('the sources: Gambeli by default; a source added after its warning, read no
     assert.equal(await list.locator('[data-act="sources-remove"]').count(), 1);
     const field = list.locator('[data-act="sources-url"]');
     assert.equal(await field.isVisible(), false, 'the field is folded away at first');
-    await list.locator('summary').click();
+    await list.locator('.bsrc-add > summary').click();
     assert.equal(await list.locator('.callout').innerText(), 'This program will run on your boxes', 'the warning in plain sight, with the field');
     const near = async () => { const f = await field.boundingBox(); const g = await list.locator('[data-act="sources-add"]').boundingBox(); return Math.abs(f.y - g.y) < 40 && g.x - (f.x + f.width) < 24; };
     assert.ok(await near(), 'the button is next to its field');
@@ -133,8 +133,75 @@ test('pictures: the list with Gambeli, another source, one not reached', { skip:
         { id: 'a1b2c3d4e5', name: 'Garden program', url: 'https://example.org/garden/box-program.git', builtin: false, state: 'ok', version: '0.3.0-beta.2', problem: '' },
         { id: 'f6e5d4c3b2', name: 'kitchen-box', url: 'https://example.net/kitchen/kitchen-box.git', builtin: false, state: 'failed', version: '', problem: 'not reached' }];
     const { page, me } = await open(t, { stub });
-    await page.locator('#box-sources summary').click();
+    await page.locator('#box-sources .bsrc-add > summary').click();
     await shoot(page, 'boitier-sources-liste');
     await me.until('it fits again (the layout settles after the picture sizes)', async () => fits(page));
+    assert.deepEqual(me.errors, []);
+});
+
+/* WHAT A SOURCE FOLLOWS (#714): « Options » folded under the address, one field « Follow : »; what is followed shown on the source's own line,
+   changed in place; a wrong value said calmly; a version that is not there is a line, not an alert; every change noted in What happened. */
+test('follow: given when adding (a branch), shown on the line, changed in place, a missing version said calmly', { skip: SKIP }, async (t) => {
+    const { me, page, root } = await open(t);
+    const list = page.locator('#box-sources');
+    assert.match(await list.locator('.bsrc-row').first().innerText(), /Follow: main/, 'Gambeli follows the main branch by default, said on its line');
+    await list.locator('.bsrc-add > summary').click();
+    const follow = list.locator('[data-act="sources-follow-new"]');
+    assert.equal(await follow.isVisible(), false, 'the option is folded away at first');
+    await list.locator('.bsrc-opts > summary').click();
+    assert.equal(await follow.isVisible(), true);
+    /* A source with a branch other than the main one. */
+    const url = sourceRepo(root, 'garden', '0.2.0');
+    const dir = url.replace('file://', '');
+    git(dir, 'checkout', '-q', '-b', 'next');
+    const bytes = programImage('0.3.0'); writeFileSync(join(dir, 'releases', '0.3.0.bin'), bytes);
+    writeFileSync(join(dir, 'box-program.json'), JSON.stringify({ name: 'Garden program', kind: 'voicebox', models: ['waveshare-esp32s3'], releases: [{ version: '0.3.0', channel: 'stable', file: 'releases/0.3.0.bin', sha256: sha(bytes), size: bytes.length }] }));
+    git(dir, 'add', '-A'); git(dir, 'commit', '-q', '-m', 'next'); git(dir, 'checkout', '-q', 'main');
+    /* A wrong value: a calm line, nothing added. */
+    await list.locator('[data-act="sources-url"]').fill(url); await follow.fill('--upload-pack=x');
+    await list.locator('[data-act="sources-add"]').click();
+    await me.until('its line', async () => (await list.locator('.bsrc-err').isVisible()));
+    assert.match(await list.locator('.bsrc-err').innerText(), /branch, a version/i);
+    assert.equal(await list.locator('.bsrc-row').count(), 1);
+    await follow.fill('next'); await list.locator('[data-act="sources-add"]').click();
+    await me.until('two sources', async () => (await list.locator('.bsrc-row').count()) === 2);
+    const mine = list.locator('.bsrc-row').nth(1);
+    await list.locator('[data-act="sources-check"]').click();
+    await me.until('the branch\'s version', async () => /Version 0\.3\.0 · Ready/.test(await mine.innerText()));
+    assert.match(await mine.innerText(), /Follow: next/);
+    assert.ok(await fits(page));
+    await shoot(page, 'boitier-sources-suivre');
+    /* Changed in place: the warning with it; a version that does not exist is a line. */
+    await mine.locator('[data-act="sources-follows"]').click();
+    assert.equal(await mine.locator('.callout').innerText(), 'This program will run on your boxes');
+    await mine.locator('[data-act="sources-follow-edit"]').fill('9.9.9');
+    await mine.locator('[data-act="sources-follow-save"]').click();
+    await me.until('the line says it', async () => /Version 9\.9\.9 not found/.test(await list.locator('.bsrc-row').nth(1).innerText()));
+    assert.equal(await list.locator('.error, [role="alert"]:visible').count(), 0, 'nothing red');
+    assert.match(await list.locator('.bsrc-row').nth(1).innerText(), /Follow: 9\.9\.9/);
+    await shoot(page, 'boitier-sources-absente');
+    await list.locator('.bsrc-row').nth(1).locator('[data-act="sources-follows"]').click();
+    await list.locator('.bsrc-row').nth(1).locator('[data-act="sources-follow-edit"]').fill('');
+    await list.locator('.bsrc-row').nth(1).locator('[data-act="sources-follow-save"]').click();
+    await me.until('back to main', async () => /Version 0\.2\.0 · Ready/.test(await list.locator('.bsrc-row').nth(1).innerText()));
+    assert.match(await list.locator('.bsrc-row').nth(1).innerText(), /Follow: main/);
+    const texts = JSON.stringify((await me.api('/api/events?limit=50')).body);
+    assert.match(texts, /follows next/); assert.match(texts, /Box program source followed/);
+    assert.deepEqual(me.errors, []);
+});
+
+/* The pictures only: the options open, a source followed, one followed to a version that is not there, the change in place. */
+test('pictures: follow, the option open, a branch followed, a version not found, the change in place', { skip: SKIP || !SHOTS }, async (t) => {
+    const stub = [
+        { id: 'gambeli', name: 'Gambeli', url: 'https://github.com/clavarium/clavarium-gambeli.git', builtin: true, follow: '', state: 'ok', version: '0.1.55', problem: '', missing: '' },
+        { id: 'a1b2c3d4e5', name: 'Garden program', url: 'https://example.org/garden/box-program.git', builtin: false, follow: 'next', state: 'ok', version: '0.3.0', problem: '', missing: '' },
+        { id: 'f6e5d4c3b2', name: 'kitchen-box', url: 'https://example.net/kitchen/kitchen-box.git', builtin: false, follow: '0.1.54-beta.1', state: 'none', version: '', problem: 'no version', missing: 'version' }];
+    const { page, me } = await open(t, { stub });
+    const list = page.locator('#box-sources');
+    await list.locator('.bsrc-add > summary').click();
+    await list.locator('.bsrc-opts > summary').click();
+    await list.locator('[data-act="sources-follows"]').nth(1).click();
+    await shoot(page, 'boitier-sources-options');
+    await me.until('it fits again', async () => fits(page));
     assert.deepEqual(me.errors, []);
 });

@@ -4123,6 +4123,49 @@ button.bw-x { width: 44px; padding: 0; font-size: 1.2rem; }
 .box-sources .bsrc-field { display: flex; gap: 8px; align-items: center; }
 .box-sources .bsrc-field > input { flex: 1 1 auto; min-width: 0; }
 .box-sources .bsrc-err { margin: 6px 0 0; }
+.box-sources .bsrc-opts { margin-top: 4px; }
+.box-sources .bsrc-opts > summary { cursor: pointer; font-size: .8125rem; color: var(--muted, inherit); padding: 6px 0; }
+.box-sources .bsrc-follow { display: flex; gap: 8px; align-items: center; }
+.box-sources .bsrc-follow > input { flex: 1 1 auto; min-width: 0; }
+.box-sources .bsrc-follows { display: block; width: auto; min-height: 0; padding: 2px 0; border: 0; background: none; box-shadow: none; font-size: .8125rem; font-weight: 400; text-align: left; overflow-wrap: anywhere; opacity: .85; }
+.box-sources .bsrc-follows:hover, .box-sources .bsrc-follows:focus-visible { opacity: 1; text-decoration: underline; }
+.box-sources .bsrc-edit .bsrc-field > input { flex: 1 1 6rem; }
+.box-sources .bsrc-row > .bsrc-edit { grid-column: 1 / -1; }
+.box-sources .bsrc-edit > .callout { margin: 4px 0 8px; padding: 8px 12px; }
+.box-sources .bsrc-edit .bsrc-field > button { width: auto; min-height: 0; padding: 6px 12px; }
 @media (max-width: 560px) { .box-sources .set-row.bsrc-row { grid-template-columns: minmax(0, 1fr) auto; } }
 .box-sources .bsrc-row > button { width: auto; min-height: 0; padding: 6px 12px; }
 .box-sources .bsrc-row > .bsrc-confirm { grid-column: 1 / -1; margin: 0; }
+
+/* ---------- TIMERS AND STOPWATCH (#715, web/timers.js): tiles of a conversation's Assets, mockup B ----------
+   The time left is big in a ring of progress; the tile that ends first is outlined in brass; the one that rings has a soft
+   orange ground. Targets are 44 px at least; colours are the page's tokens, both themes (contrast checked: e2e/timers.e2e.mjs). */
+:root { --on-warn: #1b1405; --warn-ink: var(--warn); }
+:root[data-theme="light"] { --on-warn: #ffffff; --warn-ink: #8a4710; }   /* the orange as a TEXT on its soft ground: 4.5:1 and more */
+.tm-panel { padding: 2px 0 16px; }
+.tm-live { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.tm-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 9.5rem), 1fr)); gap: 12px; }
+.tm-tile { min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 14px 8px 12px; text-align: center; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; }
+.tm-tile[data-soon="true"] { border-color: var(--brass); box-shadow: 0 0 0 1px var(--brass); }
+.tm-tile[data-soon="true"] .tm-time { color: var(--brass-ink); }
+.tm-tile[data-state="ringing"] { background: color-mix(in srgb, var(--warn) 16%, var(--panel)); border-color: var(--warn); box-shadow: 0 0 0 1px var(--warn); }
+.tm-face { position: relative; width: 7.5rem; aspect-ratio: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+.tm-ring { position: absolute; inset: 0; width: 100%; height: 100%; }
+.tm-track { stroke: color-mix(in srgb, var(--ink2) 30%, transparent); stroke-width: 7; }
+.tm-arc { stroke: var(--ink2); stroke-width: 7; }
+.tm-tile[data-type="stopwatch"] .tm-arc { stroke: var(--wait); }
+.tm-tile[data-soon="true"] .tm-arc { stroke: var(--brass); }
+.tm-tile[data-state="ringing"] .tm-arc { stroke: var(--warn); }
+.tm-tile[data-state="ringing"] .tm-track { stroke: color-mix(in srgb, var(--warn) 35%, transparent); }
+.tm-time { position: relative; font: 700 1.6rem/1 var(--sans); font-variant-numeric: tabular-nums; letter-spacing: -.02em; color: var(--ink); }
+.tm-time.tm-long { font-size: 1.15rem; }
+.tm-bell { position: relative; width: 1.5rem; height: 1.5rem; fill: none; stroke: var(--warn); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.tm-ready { position: relative; font: 700 1.2rem/1.2 var(--sans); color: var(--warn-ink); }
+.tm-name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 1rem; }
+.tm-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+.tm-btn { min-width: 44px; min-height: 44px; padding: 0 12px; border-radius: 10px; font-weight: 700; }
+.tm-stop { background: transparent; color: var(--ink2); }
+.tm-tile[data-state="ringing"] .tm-stop { background: var(--warn); border-color: var(--warn); color: var(--on-warn); }
+.tm-note { color: var(--ink2); }
+.tm-none { margin: 0; padding: 28px 8px; text-align: center; color: var(--ink2); }
+@media (max-width: 480px) { .tm-grid { gap: 8px; } .tm-face { width: 6.5rem; } }

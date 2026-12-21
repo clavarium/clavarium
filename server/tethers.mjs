@@ -39,7 +39,10 @@ export const REQUESTS = 'annotepage';
 /* ITS SETTINGS (#618, proposals.mjs): one target, given to every conversation at "watch" -- it acts on nothing; its AI
    only PROPOSES a change there (Tether's propose, always asked of a person), applied once a person said yes. */
 export { SETTINGS };
-export const offeredWith = (t) => t.kind === 'device' || t.kind === 'voicebox' || t.connector === REQUESTS || t.connector === SETTINGS;
+/* ITS TIMERS (#715, timers.mjs): one target, its tools those of the timers book, given to every conversation at "free" --
+   each reaches only its own conversation's timers; not an access worth listing, like the requests above. */
+export const TIMERS_TARGET = 'timers';
+export const offeredWith = (t) => t.kind === 'device' || t.kind === 'voicebox' || t.connector === REQUESTS || t.connector === SETTINGS || t.connector === TIMERS_TARGET;
 /* Accepted calls whose result is awaited, at most (an act that never ends is forgotten after these). */
 const ACTING_MAX = 200;
 /* Notices already said (their ids), at most: each said once, across restarts. */
@@ -331,6 +334,22 @@ export class Tethers {
         if (!this.#settings) return;
         try { const g = this.#keeper.store.target(SETTINGS)?.grants?.[agent]; if (g?.level !== 'watch' || g.rules?.length) this.#keeper.store.grant(SETTINGS, agent, 'watch'); } catch { /* offered again at the next look */ }
     }
+    /* Its timers: made once at the server's start, its tools listed, then given to each conversation. */
+    #timersOffered = false;
+    offerTimers() {
+        try {
+            const store = this.#keeper.store;
+            store.putTarget({ id: TIMERS_TARGET, title: 'Timers and stopwatch', kind: 'mcp', connector: TIMERS_TARGET, config: {} });
+            if (store.target(TIMERS_TARGET).newTools !== 'all') store.setNewTools(TIMERS_TARGET, 'all', (mode) => mode === 'all');
+            this.#timersOffered = true;
+        }
+        catch (error) { console.error(`timers not offered: ${error.message}`); return Promise.resolve(); }
+        return Promise.resolve(this.#keeper.refresh?.(TIMERS_TARGET)).catch((error) => console.error(`timers not listed: ${error.message}`));
+    }
+    #offerTimers(agent) {
+        if (!this.#timersOffered) return;
+        try { if (!this.#keeper.store.target(TIMERS_TARGET)?.grants?.[agent]) this.#keeper.store.grant(TIMERS_TARGET, agent, 'free'); } catch { /* offered again at the next look */ }
+    }
     #offerRequests(agent) {
         if (!this.#requests) return;
         try { if (!this.#keeper.store.target(REQUESTS)?.grants?.[agent]) this.#keeper.store.grant(REQUESTS, agent, 'free'); } catch { /* offered again at the next look */ }
@@ -348,6 +367,7 @@ export class Tethers {
             out.push({ dir, who: { id: `${AGENT}${name}`, kind: 'agent', name } });
             this.#offerRequests(`${AGENT}${name}`);
             this.#offerSettings(`${AGENT}${name}`);
+            this.#offerTimers(`${AGENT}${name}`);
         }
         return out;
     }

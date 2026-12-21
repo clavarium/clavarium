@@ -26,7 +26,7 @@ const SLUG = /^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 /* A Tether target that is an access of its own: not a device nor a voice box (offered with a conversation), nor the
    requests to the AI (annotepage). */
-const isAccess = (t) => Boolean(t) && t.kind !== 'device' && t.kind !== 'voicebox' && t.connector !== 'annotepage';
+const isAccess = (t) => Boolean(t) && t.kind !== 'device' && t.kind !== 'voicebox' && t.connector !== 'annotepage' && t.connector !== 'timers';
 
 export function declareCoreTypes(ownership, { conversations, resources, secrets, people, grants = null, tethers = () => null, boxes = () => null, rooms = () => null, binders = () => null }) {
     const isMember = (email) => Boolean(email) && people?.roleOf?.(email) === 'member';

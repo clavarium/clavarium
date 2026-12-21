@@ -1,5 +1,16 @@
 [
   {
+    "version": "0.4.0-beta.5",
+    "fr": [
+      "Minuteurs et chronomètre : demande-les à voix haute, ils sonnent sur le boîtier et s'affichent en tuiles. Ils marchent aussi sans boîtier.",
+      "Programmes de boîtier : choisis la branche ou la version qu'un dépôt suit."
+    ],
+    "en": [
+      "Timers and stopwatch: ask for them out loud, they ring on the box and show as tiles. They work without a box too.",
+      "Box programs: choose the branch or version a repository follows."
+    ]
+  },
+  {
     "version": "0.4.0-beta.4",
     "fr": [
       "Boîtier vocal : sa page montre la version de son programme (à l'essai ou valide), et il se met à jour tout seul (Automatique) ou à ton choix (Mode dev).",

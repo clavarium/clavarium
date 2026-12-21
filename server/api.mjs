@@ -48,6 +48,11 @@
  *                                                archived into volumes (nothing deleted) -> {split}; read back as `split` in GET .../talk
  *   POST /api/conversations/<name>/tool          {tool}: changes its AI, in the same conversation (202: goes on; `toolSwitch`, then `toolSwitchFailed`)
  *   POST /api/conversations/<name>/chat-name     {name}: the name the chat gives its tool ('' : the neutral word of the dictionary)
+ *   GET  /api/conversations/<name>/timers        {now, poll, max, timers: [{id, name, type, state, endsAt, remainingMs | elapsedMs, laps}]}: its timers and stopwatch
+ *                                                (timers.mjs, #715); its page counts down from endsAt, read again every `poll` ms
+ *   POST /api/conversations/<name>/timers/<id>/extend {seconds}: more time (a ringing one starts again) -> the same answer
+ *   POST /api/conversations/<name>/timers/<id>/stop   silences a ringing one, ends a running one -> the same answer
+ *   POST /api/conversations/<name>/timers/<id>/lap    a lap of a stopwatch -> the same answer
  *   GET  /api/conversations/<name>/history       {archive, keep, archives, keeps, possible, bytes, archivedBytes, at, mayChange}: after how long its
  *                                                AI's past sessions are archived and deleted, and what they use (retention.mjs)
  *   POST /api/conversations/<name>/history       {archive?, keep?} | {restore: true}: changed (its owner's), or every archived session put back
@@ -293,7 +298,7 @@ export async function giveResource({ conversations, resources, gitKeeper, guide,
     if (access !== 'none') void health?.check?.(conversation, { asked: true })?.catch?.(() => {});
 }
 
-export async function handleApi(request, response, conversations, headers, resources, originOk = sameOrigin, shortcuts, voice, sharing, secrets, network, signin, mailboxes, gitReview, platform, answerer, wakeups, alerts, talk, gitAccess, gitKeeper, shelf, health, setup, repair, guide, capacity, updates, instance, certificate, team, reacting, machinesMove, serverLogs, history, events, bundles, wifi, binders, meshcentral, tethers, accounts, groups, catalogue, rooms, machineList, annotations, theOwnership = null, speaker = null) {
+export async function handleApi(request, response, conversations, headers, resources, originOk = sameOrigin, shortcuts, voice, sharing, secrets, network, signin, mailboxes, gitReview, platform, answerer, wakeups, alerts, talk, gitAccess, gitKeeper, shelf, health, setup, repair, guide, capacity, updates, instance, certificate, team, reacting, machinesMove, serverLogs, history, events, bundles, wifi, binders, meshcentral, tethers, accounts, groups, catalogue, rooms, machineList, annotations, theOwnership = null, speaker = null, timers = null) {
     const { pathname } = new URL(request.url ?? '/', 'http://local');
     if (!pathname.startsWith('/api/')) return false;
     let send = (status, body) => {
@@ -442,6 +447,13 @@ export async function handleApi(request, response, conversations, headers, resou
         /* ITS KEPT WORK FOLDER'S SIZE (#509): read; changed below (POST). Its owner's, as its machine's size (access.mjs). */
         const workSizeOf = /^\/api\/conversations\/([^/]+)\/work-size$/.exec(pathname);
         if (workSizeOf && request.method === 'GET') return send(200, await conversations.workSize(decodeURIComponent(workSizeOf[1]))), true;
+        /* ITS TIMERS (timers.mjs, #715): read by who reads it; more time, or stopped, by who writes in it (access.mjs). */
+        const timersAt = /^\/api\/conversations\/([^/]+)\/timers(?:\/(\d{1,9})\/(extend|stop|lap))?$/.exec(pathname);
+        if (timersAt && timers && request.method === 'GET' && !timersAt[2]) {
+            const name = decodeURIComponent(timersAt[1]);
+            if (!conversations.list().some((c) => c.name === name)) return send(404, { error: 'No such conversation.' }), true;
+            return send(200, timers.view(name)), true;
+        }
         /* ITS HISTORY (retention.mjs): read by who reads it; changed or restored below (POST), its owner's (access.mjs). */
         const historyAt = /^\/api\/conversations\/([^/]+)\/history$/.exec(pathname);
         if (historyAt && request.method === 'GET') {
@@ -720,7 +732,7 @@ export async function handleApi(request, response, conversations, headers, resou
             if (pathname === '/api/tether' && tethers && request.member) {
                 const m = request.member;
                 const data = (await tethers.act('state', {}, ''))?.data ?? {};
-                const assetOf = (t) => (t.kind === 'voicebox' ? (t.config?.box ? `box:${t.config.box}` : '') : t.kind === 'device' || t.connector === 'annotepage' ? '' : ownership?.assetOf('access', t.id) ?? '');
+                const assetOf = (t) => (t.kind === 'voicebox' ? (t.config?.box ? `box:${t.config.box}` : '') : t.kind === 'device' || t.connector === 'annotepage' || t.connector === 'timers' ? '' : ownership?.assetOf('access', t.id) ?? '');
                 /* (16-12, the owner's rule) An access given to a conversation it reads: shown, to be read there (its mail,
                    its calendars, its contacts -- access.mjs) -- as who has it says, not where it lives. */
                 const readThere = (t) => Object.entries(t.grants ?? {}).some(([who, g]) => who.startsWith('conversation:') && g?.level && g.level !== 'none' && m.mayRead(who));
@@ -750,7 +762,7 @@ export async function handleApi(request, response, conversations, headers, resou
                 const browsersNow = tethers.browsers ? { browsers: tethers.browsers.all(), browsersWaiting: tethers.browsers.waiting() } : {};
                 /* Each MCP server's kept sign-in client, as the page shows it: its id, a secret kept or not -- never the secret. */
                 /* requests to the AI (06-12): given with every conversation, never shown as an access of its own */
-                if (Array.isArray(data.targets)) data.targets = data.targets.filter((x) => x.connector !== 'annotepage' && x.connector !== 'settings');
+                if (Array.isArray(data.targets)) data.targets = data.targets.filter((x) => x.connector !== 'annotepage' && x.connector !== 'settings' && x.connector !== 'timers');
                 const targets = Array.isArray(data.targets) && tethers.oauth?.shown ? data.targets.map((x) => { if (x.kind !== 'mcp') return x; const client = tethers.oauth.shown(x.id); return client ? { ...x, client } : x; }) : data.targets;
                 return send(200, { given: tethers.given(), changes: tethers.changes(), ...data, ...(targets ? { targets } : {}), ...(approvals ? { approvals } : {}), ...browsersNow }), true;
             }
@@ -1155,7 +1167,7 @@ export async function handleApi(request, response, conversations, headers, resou
         const mcpGone = pathname === '/api/tether/remove-target' && tethers ? tethers.store().target(String(body?.target ?? '')) : null;
         const tetherOp = /^\/api\/tether\/(level|allow|unallow|decide|remove-target|stop|resume|job-done|job-file|lease-stop)$/.exec(pathname);
         /* An access removed (#431 step 2b): what was given of it, and its owner, go with it. */
-        const accessGone = () => { if (mcpGone && !['device', 'voicebox'].includes(mcpGone.kind) && mcpGone.connector !== 'annotepage') ownership?.removed(`access:${mcpGone.id}`); };
+        const accessGone = () => { if (mcpGone && !['device', 'voicebox'].includes(mcpGone.kind) && mcpGone.connector !== 'annotepage' && mcpGone.connector !== 'timers') ownership?.removed(`access:${mcpGone.id}`); };
         if (tetherOp && tethers && mcpGone?.kind === 'mcp') { const r = await tethers.act('remove-target', body, ''); if (!r.ok) throw new Refusal(400, r.text); forgetKey(secrets, mcpGone); accessGone(); return send(200, r.data ?? { ok: true }), true; }
         /* A browser taken away: its tokens and its socket go too. */
         if (tetherOp && tethers && mcpGone?.kind === 'browser') { const r = await tethers.act('remove-target', body, ''); if (!r.ok) throw new Refusal(400, r.text); tethers.browsers?.forget(mcpGone.id); accessGone(); return send(200, r.data ?? { ok: true }), true; }
@@ -1568,6 +1580,14 @@ export async function handleApi(request, response, conversations, headers, resou
         if (owning) return send(200, conversations.setOwnTools(decodeURIComponent(owning[1]), body.on)), true;
         const changingAi = /^\/api\/conversations\/([^/]+)\/tool$/.exec(pathname);
         if (changingAi) return send(202, await conversations.switchTool(decodeURIComponent(changingAi[1]), body.tool)), true;
+        if (timersAt && timers && timersAt[2]) {
+            const name = decodeURIComponent(timersAt[1]);
+            if (!conversations.list().some((c) => c.name === name)) return send(404, { error: 'No such conversation.' }), true;
+            if (timersAt[3] === 'extend') timers.extend(name, timersAt[2], Math.min(3600, Math.max(1, Math.round(Number(body?.seconds) || 60))));
+            else if (timersAt[3] === 'lap') timers.lap(name, timersAt[2]);
+            else timers.stop(name, timersAt[2]);
+            return send(200, timers.view(name)), true;
+        }
         const naming = /^\/api\/conversations\/([^/]+)\/chat-name$/.exec(pathname);
         if (naming) return send(200, conversations.setChatName(decodeURIComponent(naming[1]), body.name)), true;
         if (historyAt) {
@@ -1655,7 +1675,7 @@ export async function handleApi(request, response, conversations, headers, resou
             if (action[2] === 'archive') health?.forget(decodeURIComponent(action[1]));
             /* Its accesses to accounts and its lists: kept by an archive (it may come back), gone with a delete (its
                owner's choice, 29-11). A member's new conversation never takes a name that still has some (membercreate.mjs). */
-            if (erased) { tethers?.forgetConversation?.(decodeURIComponent(action[1])); binders?.forgetConversation?.(decodeURIComponent(action[1])); annotations?.forget(decodeURIComponent(action[1])); }
+            if (erased) { tethers?.forgetConversation?.(decodeURIComponent(action[1])); binders?.forgetConversation?.(decodeURIComponent(action[1])); annotations?.forget(decodeURIComponent(action[1])); timers?.forget(decodeURIComponent(action[1])); }
         };
         const erased = action[2] === 'erase';
         /* Its name held while it goes (memberCreate): nothing of it -- its thread, its wake-ups -- passes to a new one. */

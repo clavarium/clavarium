@@ -5,9 +5,25 @@ programs. Gambeli's (`https://github.com/clavarium/clavarium-gambeli.git`) is th
 remove sources in Access, Voice boxes, "Box programs": an explicit gesture, with the warning "This program will run on
 your boxes", noted in What happened.
 
+### What a source follows
+
+One short value per source, « Follow: » in the page (under « Options » when adding; on the source's line afterwards, Gambeli's too):
+
+| Value | Meaning |
+|---|---|
+| empty (« main ») | the main branch of the repository, as before |
+| `stable` or `beta` | the channel for this source (the instance's by default) |
+| a version, e.g. `0.1.54-beta.1` | only that version, whatever the channel; nothing if the file does not list it |
+| anything else | the name of a branch, where `box-program.json` is read |
+
+A reference is letters, digits and `.` `-` `_` `/` only (80 characters at most): no `..`, no `//`, no leading dash or dot. It is
+given to git only after `--`, as `refs/heads/<branch>`, never as an option. Changing it is an explicit gesture with the same
+warning as adding a source, noted in What happened. A branch or a version that is not there is a calm line in the page and offers
+nothing. Sources recorded before this existed follow the main branch. A version is looked for in the file of the main branch.
+
 ## The file `box-program.json`
 
-At the root of each repository (default branch):
+At the root of each repository (the branch it follows: the main one by default):
 
 ```json
 {
