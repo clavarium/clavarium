@@ -6148,7 +6148,7 @@
         const allTargets = Array.isArray(tether?.targets) ? tether.targets : [];
         for (const tgt of allTargets) {
             /* requests to the AI (06-12): given with every conversation, not an access of its own */
-            if (tgt.connector === 'annotepage' || tgt.connector === 'settings') continue;
+            if (tgt.connector === 'annotepage' || tgt.connector === 'settings' || tgt.connector === 'timers') continue;
             const level = tgt.grants?.[`conversation:${name}`]?.level;
             if (!level || level === 'none') continue;
             const acct = tetherAccount(tgt.id);
@@ -6176,6 +6176,53 @@
         const secrets = secretsKnown.length ? secretsKnown : (c.secrets ?? []).map((n) => ({ name: n, conversations: [c.name] }));
         return givenItems(c.name, { all, secrets, tether: givenKnown.tether, lists: givenKnown.lists }).length;
     }
+    /* ---------- TIMERS AND STOPWATCH (#715, timers.mjs, web/timers.js): tiles in the conversation's Assets ----------
+       The server keeps them and rings them; this page only shows them. The count runs here from the end time (nothing is
+       asked each second); the server is read again every `poll` ms (the one it says), and when a count reaches zero. */
+    const TIMERS_KEY = 'timers:all';
+    let timersWidget = null; let timersSig = ''; let timersTimer = 0;
+    const timersActive = (d) => (Array.isArray(d?.timers) ? d.timers.filter((t) => t.state === 'running' || t.state === 'ringing').length : 0);
+    const timersSigOf = (d) => `${current}|${timersActive(d)}`;
+    async function readTimers() {
+        if (!current) return null;
+        const d = await getJson(`/conversations/${encodeURIComponent(current)}/timers`, null);
+        if (d) timersSig = timersSigOf(d);
+        return d;
+    }
+    /* While the tab is open: read again, and draw again only when a tile came or went (the rest moves in place). */
+    function watchTimers() {
+        if (timersTimer || !assetsShown) return;
+        const tick = async () => {
+            timersTimer = 0;
+            if (!assetsShown) return;
+            const was = timersSig;
+            const d = await getJson(`/conversations/${encodeURIComponent(current)}/timers`, null);
+            if (!assetsShown) return;
+            if (d && timersSigOf(d) !== was) { timersSig = timersSigOf(d); void paintRoomAssets(); }
+            else if (d && timersWidget) timersWidget.update(d);
+            timersTimer = setTimeout(tick, Math.max(300, Number(d?.poll) || 15000));
+        };
+        timersTimer = setTimeout(tick, 1500);
+    }
+    function timersPanel(detail, chosen, data, back) {
+        timersWidget?.stop();
+        const body = el('div', 'tm-panel');
+        const head = KIT.AssetPanel({ key: chosen.key, kind: 'timers', name: chosen.name, sub: chosen.sub }, { back: { onBack: () => { if (!nav.close('asset')) back(); } }, parts: [body] });
+        detail.append(head);
+        const c = current;
+        const say = (k, en, v) => uiSaid(k, en, v);
+        timersWidget = window.clavariumTimers.mount(body, { say, skew: Number.isFinite(data?.now) ? data.now - Date.now() : 0,
+            act: async (id, what) => {
+                const path = `${API}/conversations/${encodeURIComponent(c)}/timers/${encodeURIComponent(id)}/${what}`;
+                const before = timersSig;
+                const next = await post(path, what === 'extend' ? { seconds: 60 } : {});
+                timersSig = timersSigOf(next);
+                if (timersSig !== before) void paintRoomAssets();
+                return next;
+            },
+            reread: async () => { const d = await getJson(`/conversations/${encodeURIComponent(c)}/timers`, null); if (d && timersWidget) { timersWidget.update(d); if (timersSigOf(d) !== timersSig) { timersSig = timersSigOf(d); void paintRoomAssets(); } } } });
+        timersWidget.update(data ?? { timers: [], now: Date.now() });
+    }
     /* Painted again while a paint reads (a right changed, then the list refreshed): only the last one draws. */
     let roomPainting = 0;
     async function paintRoomAssets() {
@@ -6184,9 +6231,10 @@
         watchTether();
         const c = conversations.find((x) => x.name === current);
         roomSig = JSON.stringify([current, c?.resources, c?.secrets, c?.work]);
-        const [all, secrets, boxes, tether, lists] = await Promise.all([getJson('/resources', []), getJson('/secrets', []), getJson('/mailboxes', []), getJson('/tether', {}), binderCall('lists', {})]);
+        const [all, secrets, boxes, tether, lists, timers] = await Promise.all([getJson('/resources', []), getJson('/secrets', []), getJson('/mailboxes', []), getJson('/tether', {}), binderCall('lists', {}), readTimers()]);
         keepGiven(tether, lists); paintAssetsCount();
         if (stale()) return;
+        watchTimers();
         /* The calls this conversation's agent asked the owner to allow: validated here,
            in the parloir, without leaving for the Assets page. */
         const mineDemandes = (Array.isArray(tether.approvals) ? tether.approvals : []).filter((q) => (q.agent?.id ?? '') === `conversation:${current}`);
@@ -6199,8 +6247,11 @@
         const outbox = gits.length ? { key: 'send:all', kind: 'send', name: uiSaid('set-as-to-send', 'To send'), sub: uiSaid('set-as-to-send-sub', 'every repository, reviewed and sent at once') } : null;
         const waitingCount = mineDemandes.length + mineJobs.length;
         const demandes = waitingCount ? { key: 'demandes:mine', kind: 'demandes', name: 'Demandes', sub: uiSaid('set-as-waiting', '{n} waiting for you', { n: waitingCount }) } : null;
+        /* TIMERS (#715): an entry while there is one running, or while its panel is open. */
+        const timerCount = timersActive(timers);
+        const timersEntry = timerCount || roomPick === TIMERS_KEY ? { key: TIMERS_KEY, kind: 'timers', name: uiSaid('set-tm-title', 'Timers'), sub: timerCount ? uiSaid('set-tm-count', '{n} running', { n: timerCount }) : '', count: timerCount } : null;
         const giving = roomPick === GIVE;
-        const chosen = giving ? null : (outbox && roomPick === outbox.key ? outbox : null) ?? (demandes && roomPick === demandes.key ? demandes : null) ?? items.find((i) => i.key === roomPick) ?? null;
+        const chosen = giving ? null : (timersEntry && roomPick === TIMERS_KEY ? timersEntry : null) ?? (outbox && roomPick === outbox.key ? outbox : null) ?? (demandes && roomPick === demandes.key ? demandes : null) ?? items.find((i) => i.key === roomPick) ?? null;
         const as = $('cassets-as');
         as.dataset.open = chosen || giving ? 'detail' : 'list';
         $('cassets-attach').setAttribute('aria-pressed', String(giving));
@@ -6209,6 +6260,7 @@
         if (cassetsFor !== current) { cassetsFor = current; cassetsQuery = ''; $('cassets-search').value = ''; }
         const model = KIT.assetListModel({ items: items.map(cardOf), scope: `conversation:${current}`, query: cassetsQuery, kinds: assetKinds() });
         const pinned = cassetsQuery ? [] : [
+            timersEntry && pinnedCard(timersEntry, { chosen: chosen?.key, onOpen: pickRoomAsset, extra: 'timers-entry' }),
             demandes && pinnedCard({ ...demandes, count: waitingCount }, { chosen: chosen?.key, onOpen: pickRoomAsset, extra: 'demande-entry' }),
             outbox && pinnedCard(outbox, { chosen: chosen?.key, onOpen: pickRoomAsset }),
         ];
@@ -6234,6 +6286,7 @@
         detail.dataset.asset = chosen.key; detail.dataset.sig = sig;
         const back = () => { roomPick = ''; void paintRoomAssets(); };
         if (keepFiles) { void paintFiles(); return; }
+        if (chosen.kind === 'timers') { timersPanel(detail, chosen, timers, back); return; }
         if (chosen.kind === 'demandes' || chosen.kind === 'send') {
             /* What waits (To send, Demandes): the same head, its own content. */
             const body = el('div', 'as-waits');
@@ -6932,7 +6985,7 @@
             if (chosen.kind === 'list' && chosen.list?.id) parts.push(accessBlock('list', chosen.list.id));
             /* Step 2b: a Tether access (who may give it), a voice box (who may make it speak). */
             if (t && t.kind === 'voicebox' && t.config?.box) { parts.push(accessBlock('box', t.config.box, { more: levelsWhat })); levelsFolded = true; }
-            else if (t && t.kind !== 'device' && t.connector !== 'annotepage') { parts.push(accessBlock('access', t.id, { more: t.kind === 'mcp' ? '' : levelsWhat })); levelsFolded = true; }
+            else if (t && t.kind !== 'device' && t.connector !== 'annotepage' && t.connector !== 'timers') { parts.push(accessBlock('access', t.id, { more: t.kind === 'mcp' ? '' : levelsWhat })); levelsFolded = true; }
         }
         /* A CALENDAR'S AGENDA (16-11): its events, under who has it -- read through Tether as the owner's own read
            (agenda.mjs), so the calendar need not stay open elsewhere. The owner's page only: a device reads no calendar. */

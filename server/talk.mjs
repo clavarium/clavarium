@@ -201,6 +201,8 @@ export const EVENT_LEVELS = Object.freeze({
     'tether-notice': 'news',
     /* A setting its AI proposed, refused (#618, proposals.mjs): Undo offered a few minutes. */
     'proposal-refused': 'news',
+    /* A timer that rang, or whose box could not ring (timers.mjs, #715): one calm line, never a message to its agent. */
+    timer: 'news',
 });
 const TONES = ['warn', 'bad'];
 /* The last message as one plain line, for the list of conversations (18-12: "[Priorities](list:…)" showed raw): a
@@ -326,6 +328,8 @@ export class Talk {
         this.#words.put({ name: 'thread', levels: Object.fromEntries(Object.entries(merged).filter(([kind, level]) => EVENT_LEVELS[kind] !== level)) });
         return this.thread();
     }
+    /* The language of the last screen that asked for words (its person's, for what the server says by itself). */
+    get language() { return this.#lastLang; }
     /* The words for a screen whose own language is `device`. */
     /* `chosen`: the account's own choice (#515: 'fr', 'en', 'device'), before the server's. */
     words(device, chosen = null) {

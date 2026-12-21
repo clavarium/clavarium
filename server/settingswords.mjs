@@ -739,5 +739,8 @@ export const SETTINGS_WORDS_FR = {
     'set-x-copied-all': 'Toutes les machines sont copiées sur ce disque.',
     'set-x-old-kept': ' ; l’ancienne copie est gardée.',
     'set-x-over-aria': 'Sur',
+    /* Timers and stopwatch (#715): tiles in Assets; one short word each. */
+    'set-tm-title': 'Minuteurs', 'set-tm-count': '{n} en cours', 'set-tm-more': '+1 min', 'set-tm-stop': 'Stop', 'set-tm-top': 'Top', 'set-tm-ready': 'Prêt',
+    'set-tm-rings': '{name} : prêt', 'set-tm-lap-n': 'Top {n} · {t}', 'set-tm-say': 'Dites : « un minuteur de 10 minutes ».',
 };
 export const settingsWords = (lang) => (String(lang ?? '').toLowerCase().split('-')[0] === 'fr' ? { ...SETTINGS_WORDS_FR } : {});

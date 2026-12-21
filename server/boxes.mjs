@@ -788,7 +788,7 @@ export class Boxes {
         if (!words) throw new Refusal(400, 'Nothing to say.');
         const pcm = await this.#speak(words, this.#how(id));
         link.play(pcm);
-        this.#log(`voice box ${link.box().name}: said aloud for the API key "${String(by?.name ?? '?').slice(0, 40)}"`);
+        this.#log(by?.timer ? `voice box ${link.box().name}: said aloud by a timer` : `voice box ${link.box().name}: said aloud for the API key "${String(by?.name ?? '?').slice(0, 40)}"`);
         return { ok: true, seconds: Math.round(pcm.length / 32_000) };
     }
 
