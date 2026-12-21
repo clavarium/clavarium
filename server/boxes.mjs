@@ -30,6 +30,7 @@ import { VOICE_CHOICES, PACES, VOICE_DEFAULT } from './speech.mjs';
 import { WAKE_WORDS, wakeWordOf } from '../web/wake-core.js';
 import { BoxJournals } from './boxjournal.mjs';
 import { compareVersions } from './boxprogram.mjs';
+import { DEFAULT_MODEL } from './boxsources.mjs';
 
 export const CODE_MINUTES = 10;
 /* ITS WI-FI NETWORKS (#673, firmware 0.1.54): it keeps WIFI_KNOWN_MAX, each `works`, `untried` or `refused`; a network
@@ -371,12 +372,12 @@ export function piecesOf(pcm, { least = 8, most = 14 } = {}) {
 
 export class Boxes {
     #file; #codes = new Map(); #links = new Map(); #journals = new BoxJournals(); #tries = []; #now;
-    #exists; #hear; #say; #note; #speak; #log; #removed; #changed; #images = new Map(); #casts = new Map(); #castSeen = new Map(); #castAgainMs; #origin; #spawn; #fetch; #streams = new Map(); #recordDir; #parts; #keep; #react; #learn; #collect; #stopSay = new Map(); #flashImage; #wakeModel; #program; #offers = new Map();
+    #exists; #hear; #say; #note; #speak; #log; #removed; #changed; #images = new Map(); #casts = new Map(); #castSeen = new Map(); #castAgainMs; #origin; #spawn; #fetch; #streams = new Map(); #recordDir; #parts; #keep; #react; #learn; #collect; #stopSay = new Map(); #flashImage; #wakeModel; #program; #offers = new Map(); #sources;
 
     /* file: a JsonFile holding [{ id, name, conversation, keyHash, firmware, createdAt, seenAt }].
        exists(conversation), hear(wav) -> text, say(conversation, text, room), speak(text) -> PCM 16 kHz. */
-    constructor({ file, removed = () => {}, exists = () => true, hear, say, note = null, speak, changed = () => {}, origin = () => null, now = () => Date.now(), log = () => {}, castAgainMs = CAST_AGAIN_MS, spawn = spawnProcess, fetcher = fetch, recordDir = null, parts = null, keep = null, react = async () => null, learn = null, collect = null, flashImage = () => null, wakeModel = wakeModelFile, program = () => null }) {
-        this.#program = program; this.#flashImage = flashImage; this.#wakeModel = wakeModel;
+    constructor({ file, removed = () => {}, exists = () => true, hear, say, note = null, speak, changed = () => {}, origin = () => null, now = () => Date.now(), log = () => {}, castAgainMs = CAST_AGAIN_MS, spawn = spawnProcess, fetcher = fetch, recordDir = null, parts = null, keep = null, react = async () => null, learn = null, collect = null, flashImage = () => null, wakeModel = wakeModelFile, program = () => null, sources = null }) {
+        this.#program = program; this.#sources = sources; this.#flashImage = flashImage; this.#wakeModel = wakeModel;
         this.#removed = removed; this.#react = react; this.#learn = learn; this.#collect = collect;
         this.#spawn = spawn; this.#fetch = fetcher; this.#recordDir = recordDir; this.#parts = parts; this.#keep = keep;
         this.#castAgainMs = castAgainMs; this.#file = file; this.#changed = changed; this.#origin = origin; this.#exists = exists; this.#hear = hear; this.#say = say; this.#note = note; this.#speak = speak; this.#now = now; this.#log = log;
@@ -657,6 +658,9 @@ export class Boxes {
         } finally { this.#images.delete(token); }
     }
 
+    /* Where its program comes from (#711, boxsources.mjs): the list of sources, or none. */
+    get sources() { return this.#sources; }
+
     /* HOW ITS PROGRAM IS UPDATED (#708): 'auto' or 'dev', the owner's. Back to automatic: offered at once if it is due. */
     setUpdateMode(id, mode) {
         if (!UPDATE_MODES.includes(mode)) throw new Refusal(400, 'The update mode is auto or dev.');
@@ -670,7 +674,7 @@ export class Boxes {
        conversation (it listens, a conversation is on, it spoke or heard a moment ago, something plays); never a program it is
        trying out; never the one it went back from; one offer in ten minutes; three that fail, and it stops (until a restart). */
     offerAuto(only = null) {
-        const program = this.#program?.();
+        const program = this.#program?.(DEFAULT_MODEL);
         if (!program) return;
         for (const [id, link] of this.#links) {
             if (only && id !== only) continue;
@@ -1524,6 +1528,10 @@ export class Boxes {
  *   POST /api/boxes/<id>/wake-erase      every clip of the box deleted -> the same
  *   POST /api/boxes/<id>/wake-improve    -> 202 {queued, at, tuning}: the threshold tuned now; nothing better, the
  *                                          trainer asked (queued)
+ *   GET  /api/boxes/sources               -> {sources: [{id, name, url, builtin, state, version, problem}]}: where programs come from (#711)
+ *   POST /api/boxes/sources               {url, confirm: true} -> {sources}: one added (https git address; confirm = its warning read)
+ *   POST /api/boxes/sources/remove        {id, confirm?} -> {sources} (the default one only with confirm: true)
+ *   POST /api/boxes/sources/check         -> {sources}: all read again now
  *   GET  /api/boxes/<id>/collect         -> the COLLECT session (boxcollect.mjs): {on, from, until, tag, kept, ...}
  *   POST /api/boxes/<id>/collect         {until, from?, tag?, after?, radio?, every?, volume?, stations?} -> the same;
  *                                          {on: false}: stopped now
@@ -1547,6 +1555,7 @@ export async function handleBoxes(request, response, boxes, originOk, headers = 
             response.writeHead(200, { ...headers, 'content-type': 'application/octet-stream', 'content-length': b.length, 'cache-control': 'no-store' }).end(b);
             return true;
         }
+        if (request.method === 'GET' && pathname === '/api/boxes/sources') return send(200, { sources: boxes.sources?.list() ?? [] });
         if (request.method === 'GET' && pathname === '/api/boxes') return send(200, castRight ? boxes.all().map((b) => ({ ...b, cast: castRight.has(b.id) })) : boxes.all());
         const asked = request.method === 'GET' && /^\/api\/boxes\/([0-9a-f-]{36})\/wake$/.exec(pathname);
         if (asked) return send(200, boxes.wakeStats(asked[1]));
@@ -1565,6 +1574,14 @@ export async function handleBoxes(request, response, boxes, originOk, headers = 
         /* (A picture sent to be shown on a TV: up to CAST_MAX, as base64.) */
         const most = /\/cast\/show$/.test(pathname) ? Math.ceil(CAST_MAX * 4 / 3) + 8192 : 8192;
         if (body === undefined) { let text = ''; for await (const piece of request) { text += piece; if (text.length > most) return send(413, { error: 'Too long.' }); } body = text ? JSON.parse(text) : {}; }
+        /* WHERE THE PROGRAMS COME FROM (#711): the owner's list of git sources (administrators only: not in the members' table). */
+        if (pathname === '/api/boxes/sources' || pathname === '/api/boxes/sources/remove' || pathname === '/api/boxes/sources/check') {
+            const sources = boxes.sources;
+            if (!sources) return send(404, { error: 'No sources of programs on this server.' });
+            if (pathname === '/api/boxes/sources/check') return send(200, { sources: await sources.refresh() });
+            if (pathname === '/api/boxes/sources/remove') return send(200, { sources: sources.remove(String(body.id ?? ''), { confirm: body.confirm === true }) });
+            return send(201, { sources: await sources.add(String(body.url ?? ''), { confirm: body.confirm === true }) });
+        }
         if (pathname === '/api/boxes/code') {
             const made = boxes.code(String(body.conversation ?? ''), body.name, body.zone);
             /* With this page's address: the key, and a link (its QR code) that opens the box's page filled in. */

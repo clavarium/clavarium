@@ -56,7 +56,7 @@ export const tmuxOf = (name) => `${process.env.FAKE_TMUX_PREFIX ?? 'e2e-'}clv-${
 /* Starts everything; `t.after` takes it all down, tmux servers included. */
 /* `tools`: other tools than the two plain shells (the pictures of the site are
    taken on this bench, with the names a reader knows). */
-export async function bench(t, { stopDelayMs = 60_000, launchSeconds = '1', microphone, hears = () => 'said out loud', mailReader, tools, answerFetcher, alertSend, serverRoomMs, historyEveryMs, tetherTargets, tetherConnectors, sshProbe, operators, members, beforeWarm, welcome = false, dataFiles = {}, boxOrigin, healthNow } = {}) {
+export async function bench(t, { stopDelayMs = 60_000, launchSeconds = '1', microphone, hears = () => 'said out loud', mailReader, tools, answerFetcher, alertSend, serverRoomMs, historyEveryMs, tetherTargets, tetherConnectors, sshProbe, operators, members, beforeWarm, welcome = false, dataFiles = {}, boxOrigin, healthNow, homeEnv = {} } = {}) {
     const dir = mkdtempSync(join(tmpdir(), 'clv-e2e-'));
     /* A speech-to-text engine that hears the same sentence whatever it is sent (`hears(n)`: the n-th one's, if given). */
     /* `engineKeys`: the authorization each request carried (Settings' key reaches the engine, and only it). */
@@ -131,7 +131,9 @@ export async function bench(t, { stopDelayMs = 60_000, launchSeconds = '1', micr
         ...(tetherConnectors ? { tetherConnectors } : {}),
         /* `sshProbe`: a machine's host key, read from a stand-in (sshmachine.mjs). */
         ...(sshProbe ? { sshProbe } : {}),
-        env: { ...process.env, ...(answerFetcher ? { CLAVARIUM_ANSWERER_URL: 'http://127.0.0.1:9/v1/chat/completions', CLAVARIUM_ANSWERER_MODELS: 'reader-one,reader-two,reader-three' } : {}), CLAVARIUM_TRANSCRIPTION_URL: `http://127.0.0.1:${engine.address().port}/v1/audio/transcriptions` },
+        env: { ...process.env, ...(answerFetcher ? { CLAVARIUM_ANSWERER_URL: 'http://127.0.0.1:9/v1/chat/completions', CLAVARIUM_ANSWERER_MODELS: 'reader-one,reader-two,reader-three' } : {}), CLAVARIUM_TRANSCRIPTION_URL: `http://127.0.0.1:${engine.address().port}/v1/audio/transcriptions`,
+            /* The programs' sources (#711): no network, none read by itself; local git folders accepted; the default one is nowhere unless a test says. */
+            CLAVARIUM_BOX_SOURCES_REFRESH: '0', CLAVARIUM_BOX_SOURCES_LOCAL: '1', CLAVARIUM_BOX_SOURCE_URL: 'file:///nowhere/clavarium-gambeli.git', ...homeEnv },
         host: [process.execPath, join(HERE, 'fake-clavarium-host.mjs')],
         /* What the updater would write: an installation only once a test writes update.conf (updates.e2e.mjs). */
         updateState: join(dir, 'update', 'state.json'), updateConf: join(dir, 'update', 'update.conf'),

@@ -16250,6 +16250,61 @@
             wrap.append(go);
         }
         if (list.length) rows.append(wrap);
+        void paintBoxSources();
+    }
+    /* WHERE THE PROGRAMS COME FROM (#711, 21-12): under the voice boxes, one short list -- each source, the newest version found
+       and its state in a word -- a field to add one (its warning beside it), « Check now ». An administrator's: a member's
+       page does not get the list, so nothing shows. A source that fails is a calm word, never an alert. */
+    const sourceWord = { ok: ['bp-ok', 'Ready'], none: ['bp-none', 'Nothing to offer'], refused: ['bp-refused', 'Refused'], failed: ['bp-failed', 'Not reached'], waiting: ['bp-waiting', 'To read'], checking: ['bp-checking', 'Checking…'] };
+    async function paintBoxSources() {
+        const host = $('box-sources');
+        const got = await getJson('/boxes/sources', null);
+        host.hidden = !got;
+        if (!got) return;
+        let rows = host.querySelector('.bsrc-rows');
+        if (!rows) {
+            const head = el('div', 'box-sect-head'); head.append(el('h4', '', uiSaid('bp-title', 'Box programs')));
+            const check = el('button', '', uiSaid('bp-check', 'Check now')); check.type = 'button'; check.dataset.act = 'sources-check';
+            check.addEventListener('click', async () => {
+                check.disabled = true; check.textContent = uiSaid('bp-checking', 'Checking…');
+                try { await post(`${API}/boxes/sources/check`, {}); } catch { /* a calm word per source, below */ }
+                check.disabled = false; check.textContent = uiSaid('bp-check', 'Check now'); void paintBoxSources();
+            });
+            head.append(check);
+            rows = el('div', 'set-rows card bsrc-rows');
+            const add = el('details', 'bsrc-add'); add.append(el('summary', '', uiSaid('bp-add-label', 'Add a source')));
+            add.append(el('p', 'callout bad', uiSaid('bp-warn', 'This program will run on your boxes')));
+            const line = el('div', 'row bsrc-field'); const field = el('input'); field.type = 'url'; field.dataset.act = 'sources-url'; field.placeholder = uiSaid('bp-add-eg', 'https://github.com/…'); field.autocomplete = 'off'; field.setAttribute('aria-label', uiSaid('bp-add-label', 'Add a source'));
+            const go = el('button', 'primary', uiSaid('bp-add', 'Add')); go.type = 'button'; go.dataset.act = 'sources-add'; line.append(field, go);
+            const err = el('p', 'hint bsrc-err'); err.hidden = true; err.setAttribute('role', 'status');
+            go.addEventListener('click', async () => {
+                err.hidden = true; go.disabled = true;
+                try { await post(`${API}/boxes/sources`, { url: field.value.trim(), confirm: true }); field.value = ''; add.open = false; void paintBoxSources(); }
+                catch (error) { err.textContent = /https/.test(error.message) ? uiSaid('bp-err-address', 'An https address of a git repository') : error.message; err.hidden = false; }
+                go.disabled = false;
+            });
+            field.addEventListener('keydown', (event) => { if (event.key === 'Enter') { event.preventDefault(); go.click(); } });
+            add.append(line, err);
+            host.replaceChildren(head, rows, add);
+        }
+        rows.replaceChildren();
+        for (const s of got.sources ?? []) {
+            const row = el('div', 'set-row bsrc-row'); row.dataset.source = s.id;
+            const what = el('span', 'set-what'); what.append(el('b', '', s.name));
+            if (s.url) what.append(el('small', 'bsrc-url', s.url.replace(/^https:\/\//, '').replace(/\.git$/, '')));
+            const [key, plain] = s.local ? ['bp-local', 'This server\'s folder'] : (sourceWord[s.state] ?? sourceWord.waiting);
+            const state = el('small', 'status-line', `${s.version ? uiSaid('bp-latest', 'Version {v}', { v: s.version }) : uiSaid('bp-latest-none', 'No version')} \u00b7 ${uiSaid(key, plain)}`);
+            state.dataset.tone = s.state === 'ok' ? 'ok' : 'off'; if (s.problem) state.title = s.problem;
+            what.append(state); row.append(what);
+            if (!s.local) {
+                const out = el('button', 'quiet', uiSaid('bp-remove', 'Remove')); out.type = 'button'; out.dataset.act = 'sources-remove';
+                out.addEventListener('click', () => KIT.InlineConfirm(out, { question: s.builtin ? uiSaid('bp-remove-q-default', 'Remove Gambeli, the base source?') : uiSaid('bp-remove-q', 'Remove this source?'),
+                    yes: uiSaid('bp-remove-yes', 'Remove'), cancel: uiSaid('bp-cancel', 'Cancel'), cls: 'bsrc-confirm',
+                    onYes: async () => { try { await post(`${API}/boxes/sources/remove`, { id: s.id, confirm: true }); } catch { /* shown again below */ } void paintBoxSources(); } }));
+                row.append(out);
+            }
+            rows.append(row);
+        }
     }
     /* A VOICE BOX'S WI-FI (#673, 19-12, the owner's design: /work mockup v7): the networks it knows (8 at most), each
        with its state; Scanner (the networks it hears, tried at once), « Add a Wi-Fi not here » (kept for later, 0.1.54),
