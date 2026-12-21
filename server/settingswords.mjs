@@ -17,6 +17,14 @@ export const SETTINGS_WORDS_FR = {
     'bs-try-voice-label': 'Essayer la voix sur le boîtier', 'bs-pace': 'Rythme', 'bs-pace-normal': 'Normal', 'bs-pace-slow': 'Plus lent',
     'bs-night': 'Moins fort la nuit', 'bs-night-is': 'Aux heures du boîtier', 'bs-night-hours': 'Heures de nuit', 'bs-night-from': 'De', 'bs-night-to': 'à', 'bs-night-volume': 'Volume de nuit',
     'bs-word': 'Mot de réveil', 'bs-word-going': 'Il change de mot, puis redémarre…', 'bs-word-done': 'C\'est fait : il dit son nouveau mot.', 'bs-word-old': 'Mettez le boîtier à jour pour le changer', 'bs-word-offline': 'Quand il est en ligne', 'bs-word-is': 'Il dira une fois le nouveau mot',
+    'bu-mode': 'Mise à jour du programme', 'bu-mode-is': 'Quand Clavarium en a un plus récent', 'bu-mode-dev-is': 'Aucune toute seule', 'bu-auto': 'Automatique', 'bu-dev': 'Mode dev',
+    'bu-dev-warn': 'Mode dev : une IA peut installer son programme', 'bu-trial': 'À l\'essai', 'bu-valid': 'Valide', 'bu-back': 'Retour à l\'ancien programme',
+    /* Where the programs come from (#711, 21-12): the sources, one line each. */
+    'bp-title': 'Programmes de boîtier', 'bp-title-is': 'D\'où viennent les mises à jour', 'bp-check': 'Vérifier maintenant', 'bp-checking': 'Je vérifie…',
+    'bp-add': 'Ajouter', 'bp-add-label': 'Ajouter une source', 'bp-add-eg': 'https://github.com/…', 'bp-warn': 'Ce programme tournera sur vos boîtiers',
+    'bp-remove': 'Retirer', 'bp-remove-q': 'Retirer cette source ?', 'bp-remove-q-default': 'Retirer Gambeli, la source de base ?', 'bp-remove-yes': 'Retirer', 'bp-cancel': 'Annuler',
+    'bp-ok': 'Prêt', 'bp-none': 'Rien à proposer', 'bp-refused': 'Refusé', 'bp-failed': 'Injoignable', 'bp-waiting': 'À lire', 'bp-latest': 'Version {v}', 'bp-latest-none': 'Aucune version',
+    'bp-local': 'Dossier de ce serveur', 'bp-err-address': 'Une adresse https d\'un dépôt git',
     'bs-time': 'Heure et version', 'bs-zone': 'Fuseau horaire', 'bs-zone-is': 'Ses lumières et sa nuit suivent ces heures', 'bs-version': 'Version', 'bs-version-is': 'Installée',
     'bs-vol-right': 'L\'IA peut changer le volume', 'bs-vol-right-is': 'Jamais toute seule', 'bs-vol-box': 'Si on le lui demande au boîtier', 'bs-vol-any': 'Aussi depuis la conversation', 'bs-vol-never': 'Jamais',
     'bs-cast-where': 'Où il peut montrer', 'bs-cast-search': 'Chercher', 'bs-cast-searching': 'Je cherche sur son Wi-Fi…', 'bs-cast-new': 'Le nouveau venu est sur « Non ».', 'bs-cast-none': 'Aucun pour l\'instant : cherchez.', 'bs-dev-screen': 'écran', 'bs-dev-speaker': 'enceinte',
@@ -28,6 +36,8 @@ export const SETTINGS_WORDS_FR = {
     'bx-pair-prep': 'Un instant…', 'bx-pair-waiting': 'J\'attends qu\'il se présente…', 'bx-other-way': 'Autre moyen', 'bx-key-private': 'Cette clé donne accès au boîtier.', 'bx-key-share': 'Ne la partagez pas.',
     'bx-open-page': 'Ouvrir la page', 'bx-copy-key': 'Copier la clé', 'bx-copied': 'Copié', 'bx-code-alone': 'Le code seul :', 'bx-valid': 'Valable {n} minutes, une seule fois.',
     /* A voice box's Wi-Fi tab and its new-box steps (#673, 19-12): one short line each. */
+    'bj-tab': 'Journal', 'bj-refresh': 'Actualiser', 'bj-copy': 'Copier', 'bj-copied': 'Copié', 'bj-copy-no': 'Copie impossible',
+    'bj-empty': 'Rien reçu : boîtier à jour et connecté ?', 'bj-note': 'Noms de Wi-Fi inclus, jamais de mot de passe',
     'bw-tab': 'Wi-Fi', 'bw-now': 'en cours', 'bw-works': 'fonctionne', 'bw-untried': 'pas encore essayé', 'bw-refused': 'mot de passe refusé',
     'bw-why-none': 'Il n\'entend aucun de ses Wi-Fi', 'bw-why-refused': '{name} refuse le mot de passe', 'bw-why-refused-any': 'Un Wi-Fi refuse son mot de passe',
     'bw-why-online': 'Il est en ligne', 'bw-why-wifi': 'Wi-Fi rejoint, Clavarium injoignable', 'bw-why-trying': 'Il essaie ses Wi-Fi',
@@ -98,10 +108,13 @@ export const SETTINGS_WORDS_FR = {
     /* Its kept work folder's size (#509). */
     'set-work-size': 'Dossier de travail', 'set-work-size-hint': 'Agrandi aussitôt · réduit une fois arrêtée', 'set-work-size-apply': 'Appliquer',
     'set-work-used': '{used} utilisés sur {size}', 'set-work-unknown': 'Occupation inconnue pour le moment', 'set-work-now': '(actuel)', 'set-work-stop-first': '(arrêtez-la d\'abord)',
-    /* Its machine short, said to its person (health.mjs ALERTS, TWO LEVELS 19-12): one line, the AI having tried. */
-    'health-memory-high': 'Mémoire presque pleine, malgré l\'IA.', 'health-disk-high': 'Disque presque plein, malgré l\'IA.',
-    'health-work-high': 'Dossier de travail presque plein, malgré l\'IA.', 'health-work-full': 'Dossier de travail plein : l\'écriture échoue.',
-    'health-oom-often': 'Des programmes s\'arrêtent faute de mémoire.', 'health-grow': 'Agrandir…',
+    /* Its machine short, said to its person (health.mjs ALERTS, #710: only when it lasts or is nearly full; calm, one line). */
+    'health-memory-high': 'Mémoire à {pct} %.', 'health-disk-high': 'Disque à {pct} %.',
+    'health-work-high': 'Dossier de travail à {pct} %.', 'health-work-full': 'Dossier de travail plein : l\'écriture échoue.',
+    'health-oom-often': 'Des programmes s\'arrêtent faute de mémoire.', 'health-grow': 'Agrandir…', 'health-title': 'Machine',
+    'health-done-disk': 'Fait : disque libéré ({from} % → {to} %).', 'health-done-work': 'Fait : dossier libéré ({from} % → {to} %).',
+    'health-done-memory': 'Fait : mémoire libérée ({from} % → {to} %).',
+    'health-gone-disk': 'Le disque a de nouveau de la place.', 'health-gone-memory': 'La mémoire est de nouveau suffisante.', 'health-gone': 'La machine va de nouveau bien.',
     'set-work-too-small': '(trop petit)', 'set-work-done': 'Il a maintenant {size}.', 'set-work-same': 'Choisissez une autre taille.', 'set-work-full': 'presque plein', 'set-work-is-full': 'plein',
     'set-free-of': '{free} libres sur {total}', 'set-left-of': '{free} restants sur {total}', 'set-highest': 'au plus {n} % en 1 h', 'set-mem-est': 'estimé (mémoire prise sur le serveur)',
     'set-core': '1 cœur', 'set-cores': '{n} cœurs',

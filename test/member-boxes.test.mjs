@@ -54,7 +54,7 @@ test('each action of its box\'s card: the administrator\'s answer on a box alike
     /* An offline box: what is kept answers 200, what needs the box answers its 409 -- the same for both. */
     const ACTIONS = [['rename', { name: 'Hall' }], ['place', { place: 'Home' }], ['zone', { zone: 'Europe/Paris', lang: 'fr' }], ['volume', { level: 40 }],
         ['test-result', {}], ['wake-mode', { mode: 'learn' }], ['wake-erase', {}], ['test-sound', {}], ['test-mic', {}], ['wifi-scan', {}],
-        ['wifi-known', {}], ['wifi-add', { ssid: 'later', password: 'secret-word' }], ['wifi-forget', { ssid: 'old' }], ['wifi-join', { ssid: 'new', password: 'secret-word' }], ['alert', { text: 'hello' }], ['reboot', {}],
+        ['wifi-known', {}], ['journal', { refresh: true }], ['wifi-add', { ssid: 'later', password: 'secret-word' }], ['wifi-forget', { ssid: 'old' }], ['wifi-join', { ssid: 'new', password: 'secret-word' }], ['alert', { text: 'hello' }], ['reboot', {}],
         /* The box's settings (#683): its voice, night volume, who sets the volume, language, wake word, devices it may cast to. */
         ['voice', { voice: 'calm-m', pace: 'slow' }], ['night', { on: true, from: '22:00', to: '07:00', level: 30 }], ['volume-by', { mode: 'any' }],
         ['language', { lang: 'en', follow: false }], ['test-voice', {}], ['word', { word: 'alexa' }], ['cast-device', { device: 'tv', on: true }]];

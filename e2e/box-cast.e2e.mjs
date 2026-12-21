@@ -20,7 +20,7 @@ test('a box\'s « Show and play elsewhere »: off at first, turned on and off on
     await page.locator('#map-boxes').click();
     await me.until('its line', async () => (await page.locator(`#box-list .box-link[data-box="${box.id}"]`).count()) === 1);
     await page.locator(`#box-list .box-link[data-box="${box.id}"]`).click();
-    await me.until('its page, three tabs', async () => (await page.locator('#assets-detail .box-tabs button').count()) === 3);
+    await me.until('its page, four tabs', async () => (await page.locator('#assets-detail .box-tabs button').count()) === 4);
     await page.locator('#assets-detail .box-tabs button', { hasText: 'Access' }).click();
     const sw = page.locator('#assets-detail [data-act="cast"]');
     await me.until('its switch', async () => (await sw.count()) === 1);

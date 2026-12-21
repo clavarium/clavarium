@@ -104,6 +104,8 @@ import { Watchdog } from './watchdog.mjs';
 import { MachineList } from './machinelist.mjs';
 import { WakeLearn } from './wakelearn.mjs';
 import { BoxCollect } from './boxcollect.mjs';
+import { programReader } from './boxprogram.mjs';
+import { BoxSources, GAMBELI_URL } from './boxsources.mjs';
 import { Boxes, handleBoxes, voiceboxConnector, castRights, syncTargets, PAIR_PATH as BOX_PAIR_PATH, FIRMWARE_PATH as BOX_FIRMWARE_PATH, CAST_PATH, CAST_MAX } from './boxes.mjs';
 import { Pocket } from './pocket.mjs';
 import { Speech } from './speech.mjs';
@@ -505,7 +507,7 @@ const QUIET_STEP_MS = 5_000;
 /* The product: conversations are VMs. `host` is how the host program is
    reached on this installation, as an argument vector: it is the ONLY thing
    this server runs with more rights than its own. */
-export async function startHome({ speak = null, castAgainMs, port, host, dataDir, mntDir = dataDir, gitReserveBytes, env = process.env, conversations, resources, operators = [], publicOrigin, vaultKey, tools = loadTools(), stopDelayMs, mailReader, gitLocalRemotes = false, gitSsh, answerFetcher, answerEveryMs, wakeEveryMs, alertSend, talkEveryMs, gitEveryMs, shelfEveryMs, shelfFirstMs, healthEveryMs, healthSettleMs, setupPollMs, rereadAfterMs, serverRoomMs, updateState, updateConf, backupStatus, appName, startWaitMs = 20_000, vmWatchEveryMs, historyEveryMs = HISTORY_STEP_MS, tetherConnectors, sshProbe, quietStartMs = 0, workMb, putBackEveryMs = 60_000, beforeWarm = null }) {
+export async function startHome({ speak = null, castAgainMs, port, host, dataDir, mntDir = dataDir, gitReserveBytes, env = process.env, conversations, resources, operators = [], publicOrigin, boxOrigin, vaultKey, tools = loadTools(), stopDelayMs, mailReader, gitLocalRemotes = false, gitSsh, answerFetcher, answerEveryMs, wakeEveryMs, alertSend, talkEveryMs, gitEveryMs, shelfEveryMs, shelfFirstMs, healthEveryMs, healthSettleMs, healthNow, setupPollMs, rereadAfterMs, serverRoomMs, updateState, updateConf, backupStatus, appName, startWaitMs = 20_000, vmWatchEveryMs, historyEveryMs = HISTORY_STEP_MS, tetherConnectors, sshProbe, quietStartMs = 0, workMb, putBackEveryMs = 60_000, beforeWarm = null }) {
     /* The data, in the format this code reads, before anything reads it (dataformat.mjs). */
     const migrated = migrateData(dataDir);
     if (migrated.ran.length) console.log(`data: format ${migrated.from} -> ${migrated.to}`);
@@ -1043,7 +1045,7 @@ export async function startHome({ speak = null, castAgainMs, port, host, dataDir
         try { if (dockets.on(name)) { dockets.post(name, { kind: 'shared-folder', text: line, data: { folder: link.folder, path: link.path } }); return; } } catch { /* typed instead */ }
         if (all.list().find((c) => c.name === name)?.ai === true) void wakeups.say(name, line).catch(() => {});
     };
-    const health = new Health({ vms, conversations: all, resources: folders, links: linkGuard, beat, seen: new Store(`${dataDir}/health-seen.json`), ...(healthSettleMs === undefined ? {} : { settleMs: healthSettleMs }) });
+    const health = new Health({ vms, conversations: all, resources: folders, links: linkGuard, beat, seen: new Store(`${dataDir}/health-seen.json`), ...(healthSettleMs === undefined ? {} : { settleMs: healthSettleMs }), ...(healthNow ? { now: healthNow } : {}) });
     /* Its measures, beside the AI's reason on a card it proposes and for its limits (#618). */
     proposals.health = health;
     health.measured = (name, record) => proposals.sample(name, record);
@@ -1234,9 +1236,19 @@ export async function startHome({ speak = null, castAgainMs, port, host, dataDir
     const speech = new Speech({ dir: `${dataDir}/voices`, log: speechLog, secret: (name) => { try { return secrets.reveal(name) ?? undefined; } catch { return undefined; } },
         /* The voice by default: Kyutai's Pocket TTS, run here (pocket.mjs); CLAVARIUM_POCKET=0 to leave it out. */
         pocket: process.env.CLAVARIUM_POCKET === '0' ? null : new Pocket({ dir: `${dataDir}/voices`, log: speechLog }) });
-    boxes = new Boxes({ file: new JsonFile(`${dataDir}/boxes.json`, []),
+    /* WHERE A BOX'S PROGRAM COMES FROM (#711): the git sources the owner keeps (Gambeli's by default), read at the start, every
+       six hours and on a button; the folder of this server (CLAVARIUM_BOX_PROGRAM_DIR, else box-firmware) stays a local source.
+       CLAVARIUM_BOX_SOURCE_URL: another default address; CLAVARIUM_BOX_SOURCES_REFRESH=0: no reading by itself; CLAVARIUM_BOX_SOURCES_LOCAL=1: file:// accepted (tests). */
+    const boxSources = new BoxSources({ file: new JsonFile(`${dataDir}/box-sources.json`, {}), dir: `${dataDir}/box-sources`,
+        channel: () => { const u = updates.about(); return ['beta', 'next'].includes(u?.channel) ? 'beta' : 'stable'; },
+        local: programReader(env.CLAVARIUM_BOX_PROGRAM_DIR || `${dataDir}/box-firmware`), localOk: env.CLAVARIUM_BOX_SOURCES_LOCAL === '1',
+        url: env.CLAVARIUM_BOX_SOURCE_URL || GAMBELI_URL, said: (text) => events.add({ kind: 'server', text }), changed: () => boxes?.offerAuto?.() });
+    boxes = new Boxes({ file: new JsonFile(`${dataDir}/boxes.json`, []), sources: boxSources,
         /* A new box programmed by cable from the page (#673): the merged image put here, if any. */
         flashImage: () => readFileSync(`${dataDir}/box-firmware/gambeli-full.bin`),
+        /* The program offered to a box in automatic mode (#708): gambeli.bin in this folder (a server setting: the environment
+           variable, else the data folder's box-firmware). None there: nothing is offered. */
+        program: (model) => boxSources.best(model),
         /* A box withdrawn: what an API key was given of it goes with it. */
         removed: (id) => ownership.removed(`box:${id}`),
         /* A box speaks in a conversation, or in a room ('room:<id>', #281). */
@@ -1255,10 +1267,13 @@ export async function startHome({ speak = null, castAgainMs, port, host, dataDir
         /* A discreet line in the thread, never a message to the agent: a wake ignored (05-11). A room: the log only. */
         note: (name, event) => (/^room:/.test(name) ? null : talk.event(name, event)),
         /* Each conversation's thread knows its boxes: their names, and the ids its agent answers. */
-        origin: () => publicOrigin ?? null, castAgainMs,
+        origin: () => boxOrigin ?? publicOrigin ?? null, castAgainMs,
         changed: () => { try { rooms?.boxesBound(boxes.all()); } catch (error) { console.error(`voice boxes in rooms: ${error.message}`); } for (const c of all.list()) talk.speakers(c.name, boxes.speakersOf(c.name)); try { syncTargets(tethers.store(), boxes.all()); } catch (error) { console.error(`voice boxes in Tether: ${error.message}`); } try { castRights(ownership, boxes).prune(); } catch (error) { console.error(`voice boxes, cast: ${error.message}`); } },
         speak: (text, how) => speech.speak(text, how),
         log: (line) => events.add({ kind: 'server', text: line }) });
+    /* Boxes in automatic mode, offered the program this server has: as they connect, and every two minutes (a new file, a box left alone). */
+    const stopSources = env.CLAVARIUM_BOX_SOURCES_REFRESH === '0' ? () => {} : boxSources.start();
+    const boxOffers = setInterval(() => { try { boxes.offerAuto(); } catch { /* the next time */ } }, 2 * 60_000); boxOffers.unref?.();
     /* Rooms (#268): a thread shared by several AIs, the person and boxes (rooms.mjs). */
     rooms = new Rooms({ file: new JsonFile(`${dataDir}/rooms.json`, []), dir: `${dataDir}/rooms`,
         removed: (id) => ownership.removed(`room:${id}`),
@@ -1362,7 +1377,7 @@ export async function startHome({ speak = null, castAgainMs, port, host, dataDir
         screen: await quick(screenNow(), 1500, null), catalogue: await quick(catalogue.providers().catch(() => []), 1500, []),
     }) });
     const { server, listening } = serve(port, all, folders, { gate, memberGate, personOf, originOk, hostOk, shortcuts, voice, sharing, secrets, network, signin, mailboxes, gitReview, platform, answerer, wakeups, alerts, talk, gitAccess, gitKeeper, shelf, health, setup, guide, capacity, updates, instance, certificate, team, reacting, machinesMove, serverLogs, history, events, wifi, binders, meshcentral, tethers, accounts, groups, boxes, catalogue, rooms, machineList, features, annotations, ownership, backups, speaker: speak ?? ((text) => speech.speak(text)), desks: new Desks({ file: new JsonFile(`${dataDir}/desktops.json`, {}) }), apikeys, relayJoin: host.length ? new RelayJoin({ host: asHost }) : null, bundles: new Bundles({ dir: `${dataDir}/imports`, folder: (name) => folders.folder(name) }), repair: (name) => repairTerminal(name) });
-    server.on('close', () => { closing = true; stopBinders(); stopTethers(); stopProposals(); clearInterval(historyTimer); clearInterval(secretsTimer); clearInterval(trimTimer); clearInterval(historyPass); history.save(); stopVmWatch(); clearInterval(putBackTimer); stopShelf(); stopHealth(); stopNetworkWatch(); stopUpdates(); stopBackups(); stopWatch(); clearInterval(mailTimer); clearInterval(restartTimer); clearInterval(expiryTimer); clearInterval(answerTimer); clearInterval(wakeTimer); clearInterval(docketTimer); clearInterval(stopSigninHelp); dockets.stop(); clearInterval(gitTimer); talk.stop(); });
+    server.on('close', () => { closing = true; stopBinders(); stopTethers(); stopProposals(); clearInterval(historyTimer); clearInterval(secretsTimer); clearInterval(trimTimer); clearInterval(historyPass); history.save(); stopVmWatch(); clearInterval(putBackTimer); stopShelf(); stopHealth(); stopNetworkWatch(); stopUpdates(); stopSources(); stopBackups(); stopWatch(); clearInterval(mailTimer); clearInterval(restartTimer); clearInterval(expiryTimer); clearInterval(answerTimer); clearInterval(wakeTimer); clearInterval(docketTimer); clearInterval(stopSigninHelp); dockets.stop(); clearInterval(gitTimer); talk.stop(); });
     let closing = false;
     boxes.attach(server, WebSocketServer);
     browsers.attach(server, WebSocketServer); server.on('close', () => browsers.shutdown());

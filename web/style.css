@@ -2371,6 +2371,7 @@ body .binder-holder .binder { --binder-bg: var(--bg); --binder-text: var(--ink);
 /* A binder in Assets, « Settings | Cards (7) » (19-12): tabs that look like tabs -- the whole width, a finger's height. */
 .kit-aspanel .as-tabs { width: 100%; margin: 4px 0; }
 .kit-aspanel .as-tabs > button { flex: 1 1 0; min-height: 44px; font-size: .9375rem; font-weight: 600; }
+.kit-aspanel .box-tabs > button { flex: 1 1 auto; min-width: 0; white-space: nowrap; padding-inline: .3rem; font-size: .875rem; }   /* four tabs: none cut in two (« Wi-Fi ») in a narrow panel */
 /* A box to tick stays a box on a touch screen (buttons are 44px high there), a little larger. */
 .binder-holder .binder-tick { min-height: 0; flex: none; }
 @media (pointer: coarse) { .binder-holder .binder-tick { width: 1.75rem; height: 1.75rem; } }
@@ -4061,6 +4062,13 @@ button.bw-x { width: 44px; padding: 0; font-size: 1.2rem; }
 .box-night-row[hidden] { display: none; }
 .box-pace > button { min-height: 44px; min-width: 44px; }
 .box-version { font-variant-numeric: tabular-nums; }
+/* A voice box's log tab (#707): two buttons, then the lines in a fixed font that wraps -- never wider than the screen. */
+.box-journal-tab { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.bj-bar { display: flex; gap: 8px; flex-wrap: wrap; }
+.bj-bar > button { min-height: 44px; }
+.bj-lines { margin: 0; padding: 10px 12px; max-height: 60vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: .75rem/1.45 ui-monospace, Menlo, Consolas, monospace; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; }
+.bj-empty { margin: 0; padding: 12px 14px; border: 1px dashed var(--line); border-radius: 8px; }
+.bj-note { color: var(--ink2); }
 .box-may { display: flex; flex-direction: column; gap: 14px; }
 .box-devices { display: flex; flex-direction: column; gap: 8px; padding-left: 12px; border-left: 3px solid var(--line, #c9ced6); }
 .box-devices[hidden], .box-device-list[hidden] { display: none; }
@@ -4105,3 +4113,16 @@ button.bw-x { width: 44px; padding: 0; font-size: 1.2rem; }
 
 /* The clock of a time field, seen in the dark (20-12). */
 .box-night-hours input[type=time] { color-scheme: light dark; }
+/* Where a box's programs come from (#711): a short list, the add field next to its button, the warning in sight. */
+.box-sources { margin-top: 20px; }
+.box-sources .bsrc-row .bsrc-url { overflow-wrap: anywhere; }
+.box-sources .bsrc-row > .callout.confirm { grid-column: 1 / -1; }
+.box-sources .bsrc-add { margin-top: 8px; }
+.box-sources .bsrc-add > summary { cursor: pointer; font-size: .875rem; padding: 8px 0; }
+.box-sources .bsrc-add > .callout { margin: 4px 0 8px; padding: 8px 12px; }
+.box-sources .bsrc-field { display: flex; gap: 8px; align-items: center; }
+.box-sources .bsrc-field > input { flex: 1 1 auto; min-width: 0; }
+.box-sources .bsrc-err { margin: 6px 0 0; }
+@media (max-width: 560px) { .box-sources .set-row.bsrc-row { grid-template-columns: minmax(0, 1fr) auto; } }
+.box-sources .bsrc-row > button { width: auto; min-height: 0; padding: 6px 12px; }
+.box-sources .bsrc-row > .bsrc-confirm { grid-column: 1 / -1; margin: 0; }

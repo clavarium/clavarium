@@ -747,21 +747,36 @@ export class Talk {
         const gone = record.state === 'Running' ? [...before].filter((k) => !keys.includes(k)) : [];
         if (gone.length) {
             const said = [...new Set(gone.map((k) => (/^disk:/.test(k) ? 'Its disk has room again.' : k === 'memory-low' ? 'Its memory is no longer short.' : /^oom/.test(k) ? '' : 'What was wrong with its machine is gone.')).filter(Boolean))];
-            if (said.length) this.event(name, { kind: 'machine-ok', text: said.join(' '), topic: 'Machine', brief: 'Fixed' });
+            /* In the reader's words when it is one thing (health-gone-*: settingswords.mjs). */
+            const key = { 'Its disk has room again.': 'health-gone-disk', 'Its memory is no longer short.': 'health-gone-memory', 'What was wrong with its machine is gone.': 'health-gone' }[said[0]];
+            if (said.length) this.event(name, { kind: 'machine-ok', text: said.length === 1 ? { k: key, t: said[0] } : said.join(' '), topic: 'Machine', brief: 'Fixed' });
         }
         /* Its work folder almost full (#618/#642, the owner 19-12): its AI is told (healthdocket.mjs: clean up first,
            propose as a last resort), its person in words. Almost COMPLETELY full and nothing of its AI waiting, the
            server's own card to make it larger (proposals.mjs, once an episode) -- instead of the words, that look. */
         const carded = record.disks?.['/work']?.own ? this.proposals?.workShort?.(name, record.disks['/work']) === true : false;
         if (carded) fresh = fresh.filter((p) => p.key !== 'work-low' && p.key !== 'work-full');
+        /* ONE CALM LINE when its AI settled it (#710): the level it was told at fell back, its person never having been called
+           for it (else « room again » said it above). With both numbers only (health.mjs `settled`); the reader's words. */
+        const told = new Set(this.#store.get(name)?.toldKinds ?? []);
+        const calm = [];
+        for (const d of record.state === 'Running' ? (record.settled ?? []) : []) { if (told.delete(d.kind)) continue; calm.push(d); }
+        const toldNow = new Set([...told, ...fresh.filter((p) => p.say).map((p) => (p.kind === 'memory' ? 'memory' : /^work/.test(p.key ?? '') ? 'work' : 'disk'))]);
+        if (toldNow.size !== (this.#store.get(name)?.toldKinds ?? []).length || [...toldNow].some((k) => !(this.#store.get(name)?.toldKinds ?? []).includes(k))) this.#store.put({ ...this.#store.get(name), toldKinds: [...toldNow] });
+        if (calm.length && gone.length === 0) {
+            const d = calm[0]; const word = { disk: 'disk', work: 'work folder', memory: 'memory' }[d.kind];
+            this.event(name, { kind: 'machine-ok', topic: 'Machine', text: { k: `health-done-${d.kind}`, v: { from: d.from, to: d.to }, t: `Done: ${word} freed (${d.from}% → ${d.to}%).` } });
+        }
         if (fresh.length === 0) return;
+        /* A level its person is called at, or that lasted: calm, in its words (`say`), the title just « Machine »; the severe keep theirs. */
+        const calmOnly = fresh.every((p) => p.say && p.level !== 'bad');
         this.event(name, {
             kind: 'machine-problem',
-            text: fresh.map((p) => p.text).join(' '),
+            text: fresh.length === 1 && fresh[0].say ? fresh[0].say : fresh.map((p) => p.text).join(' '),
             tone: fresh.some((p) => p.level === 'bad') ? 'bad' : 'warn',
             topic: 'Machine',
             /* Its name on the one line a problem is in the simple view (Parley, 03-11). */
-            brief: fresh.some((p) => p.kind === 'memory' || /^oom|^memory/.test(p.key ?? '')) ? 'Out of memory' : fresh.every((p) => p.kind === 'disk') ? 'Disk almost full' : fresh.every((p) => p.kind === 'link') ? 'Shared folder' : 'Machine problem',
+            brief: calmOnly ? { k: 'health-title', t: 'Machine' } : fresh.some((p) => p.kind === 'memory' || /^oom|^memory/.test(p.key ?? '')) ? 'Out of memory' : fresh.every((p) => p.kind === 'disk') ? 'Disk almost full' : fresh.every((p) => p.kind === 'link') ? 'Shared folder' : 'Machine problem',
             /* What can be done: a disk short of room is looked at (what takes it) or made larger --
                a restart frees nothing; otherwise more memory where memory is short, a restart, its terminal. */
             /* A link in a folder (linkguard.mjs) is the folder's business: a restart changes nothing. */

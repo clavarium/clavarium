@@ -77,7 +77,7 @@ test('its page: three tabs; name, place, where it answers, volume and hearing it
     const kept = async () => (await me.api('/api/boxes')).body.find((x) => x.id === box.id);
     await openPage(me, box.id);
     const panel = page.locator('#assets-detail');
-    assert.deepEqual(await panel.locator('.box-tabs button').allInnerTexts(), ['Settings', 'Wi-Fi', 'Access']);
+    assert.deepEqual(await panel.locator('.box-tabs button').allInnerTexts(), ['Settings', 'Wi-Fi', 'Log', 'Access']);
     assert.deepEqual(await panel.locator('.box-sect h4').allTextContents(), ['The box', 'Its voice', 'Calling it', 'Time and version']);
     await panel.locator('input[aria-label="Name"]').fill('Salon de papa');
     await panel.locator('input[aria-label="Name"]').press('Enter');
@@ -152,7 +152,7 @@ test('in French on a phone: its page says no English; Access says what its AI ma
     await row.click();
     const panel = page.locator('#assets-detail');
     await me.until('its settings', async () => (await panel.locator('.box-settings').count()) === 1);
-    assert.deepEqual(await panel.locator('.box-tabs button').allInnerTexts(), ['Réglages', 'Wi-Fi', 'Accès']);
+    assert.deepEqual(await panel.locator('.box-tabs button').allInnerTexts(), ['Réglages', 'Wi-Fi', 'Journal', 'Accès']);
     assert.deepEqual(await panel.locator('.box-sect h4').allTextContents(), ['Le boîtier', 'Sa voix', 'L\'appeler', 'Heure et version']);
     await panel.locator('.box-adv summary').click();
     const english = /\b(Voice box|Settings|Rename|Remove|Test the|Speaks in|Can cast|Volume of|online|offline|Wake word|Learns from home|Advanced|Restart|Name|Place)\b/;

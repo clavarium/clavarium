@@ -3383,7 +3383,7 @@
         $('health-strip').dataset.level = level;
         /* Its machine short (TWO LEVELS, 19-12): one short line in the reader's words, the AI having tried; one button for
            each (more memory, a larger disk), nothing else -- its AI looked at what takes the room already. */
-        $('health-text').textContent = shown.map((p) => (p.say ? uiSaid(p.say.k, p.say.t) : p.text)).join(' ');
+        $('health-text').textContent = shown.map((p) => (p.say ? uiSaid(p.say.k, p.say.t, p.say.v) : p.text)).join(' ');
         const short = shown.every((p) => p.say);
         /* What can be done, from here: more memory where memory is short, a restart, its terminal when the chat is in front.
            A disk short of room: what takes it, in the terminal, and (on a wide screen) a larger disk -- a restart frees nothing. */
@@ -7068,11 +7068,12 @@
         if (boxSeen) {
             /* Its three tabs (#673/#683): Settings, Wi-Fi, Access -- removed from Settings › Advanced (the box's key), never
                by the access's Delete (that would only drop its link). */
-            const tabs = KIT.Segmented({ options: [{ value: 'settings', label: uiSaid('set-as-tab-settings', 'Settings') }, { value: 'wifi', label: uiSaid('bw-tab', 'Wi-Fi') }, { value: 'access', label: uiSaid('bs-tab-access', 'Access') }],
+            const tabs = KIT.Segmented({ options: [{ value: 'settings', label: uiSaid('set-as-tab-settings', 'Settings') }, { value: 'wifi', label: uiSaid('bw-tab', 'Wi-Fi') }, { value: 'journal', label: uiSaid('bj-tab', 'Log') }, { value: 'access', label: uiSaid('bs-tab-access', 'Access') }],
                 value: boxTab, label: chosen.name, cls: 'as-tabs box-tabs',
-                onChange: (v) => { boxTabs.set(chosen.key, v); void paintAssets(); } });
+                onChange: (v) => { boxTabs.set(chosen.key, v); if (v === 'journal') boxJournalKept.delete(boxSeen.id); void paintAssets(); } });
             foot = [];
             if (boxTab === 'wifi') parts = [tabs, boxWifiPart(boxSeen)];
+            else if (boxTab === 'journal') parts = [tabs, boxJournalPart(boxSeen)];
             else if (boxTab === 'access') parts = [tabs, ...parts, boxMayDo(boxSeen)];
             else parts = [tabs, boxSettingsPart(boxSeen, { repaint: paintAssets })];
         }
@@ -16249,6 +16250,61 @@
             wrap.append(go);
         }
         if (list.length) rows.append(wrap);
+        void paintBoxSources();
+    }
+    /* WHERE THE PROGRAMS COME FROM (#711, 21-12): under the voice boxes, one short list -- each source, the newest version found
+       and its state in a word -- a field to add one (its warning beside it), « Check now ». An administrator's: a member's
+       page does not get the list, so nothing shows. A source that fails is a calm word, never an alert. */
+    const sourceWord = { ok: ['bp-ok', 'Ready'], none: ['bp-none', 'Nothing to offer'], refused: ['bp-refused', 'Refused'], failed: ['bp-failed', 'Not reached'], waiting: ['bp-waiting', 'To read'], checking: ['bp-checking', 'Checking…'] };
+    async function paintBoxSources() {
+        const host = $('box-sources');
+        const got = await getJson('/boxes/sources', null);
+        host.hidden = !got;
+        if (!got) return;
+        let rows = host.querySelector('.bsrc-rows');
+        if (!rows) {
+            const head = el('div', 'box-sect-head'); head.append(el('h4', '', uiSaid('bp-title', 'Box programs')));
+            const check = el('button', '', uiSaid('bp-check', 'Check now')); check.type = 'button'; check.dataset.act = 'sources-check';
+            check.addEventListener('click', async () => {
+                check.disabled = true; check.textContent = uiSaid('bp-checking', 'Checking…');
+                try { await post(`${API}/boxes/sources/check`, {}); } catch { /* a calm word per source, below */ }
+                check.disabled = false; check.textContent = uiSaid('bp-check', 'Check now'); void paintBoxSources();
+            });
+            head.append(check);
+            rows = el('div', 'set-rows card bsrc-rows');
+            const add = el('details', 'bsrc-add'); add.append(el('summary', '', uiSaid('bp-add-label', 'Add a source')));
+            add.append(el('p', 'callout bad', uiSaid('bp-warn', 'This program will run on your boxes')));
+            const line = el('div', 'row bsrc-field'); const field = el('input'); field.type = 'url'; field.dataset.act = 'sources-url'; field.placeholder = uiSaid('bp-add-eg', 'https://github.com/…'); field.autocomplete = 'off'; field.setAttribute('aria-label', uiSaid('bp-add-label', 'Add a source'));
+            const go = el('button', 'primary', uiSaid('bp-add', 'Add')); go.type = 'button'; go.dataset.act = 'sources-add'; line.append(field, go);
+            const err = el('p', 'hint bsrc-err'); err.hidden = true; err.setAttribute('role', 'status');
+            go.addEventListener('click', async () => {
+                err.hidden = true; go.disabled = true;
+                try { await post(`${API}/boxes/sources`, { url: field.value.trim(), confirm: true }); field.value = ''; add.open = false; void paintBoxSources(); }
+                catch (error) { err.textContent = /https/.test(error.message) ? uiSaid('bp-err-address', 'An https address of a git repository') : error.message; err.hidden = false; }
+                go.disabled = false;
+            });
+            field.addEventListener('keydown', (event) => { if (event.key === 'Enter') { event.preventDefault(); go.click(); } });
+            add.append(line, err);
+            host.replaceChildren(head, rows, add);
+        }
+        rows.replaceChildren();
+        for (const s of got.sources ?? []) {
+            const row = el('div', 'set-row bsrc-row'); row.dataset.source = s.id;
+            const what = el('span', 'set-what'); what.append(el('b', '', s.name));
+            if (s.url) what.append(el('small', 'bsrc-url', s.url.replace(/^https:\/\//, '').replace(/\.git$/, '')));
+            const [key, plain] = s.local ? ['bp-local', 'This server\'s folder'] : (sourceWord[s.state] ?? sourceWord.waiting);
+            const state = el('small', 'status-line', `${s.version ? uiSaid('bp-latest', 'Version {v}', { v: s.version }) : uiSaid('bp-latest-none', 'No version')} \u00b7 ${uiSaid(key, plain)}`);
+            state.dataset.tone = s.state === 'ok' ? 'ok' : 'off'; if (s.problem) state.title = s.problem;
+            what.append(state); row.append(what);
+            if (!s.local) {
+                const out = el('button', 'quiet', uiSaid('bp-remove', 'Remove')); out.type = 'button'; out.dataset.act = 'sources-remove';
+                out.addEventListener('click', () => KIT.InlineConfirm(out, { question: s.builtin ? uiSaid('bp-remove-q-default', 'Remove Gambeli, the base source?') : uiSaid('bp-remove-q', 'Remove this source?'),
+                    yes: uiSaid('bp-remove-yes', 'Remove'), cancel: uiSaid('bp-cancel', 'Cancel'), cls: 'bsrc-confirm',
+                    onYes: async () => { try { await post(`${API}/boxes/sources/remove`, { id: s.id, confirm: true }); } catch { /* shown again below */ } void paintBoxSources(); } }));
+                row.append(out);
+            }
+            rows.append(row);
+        }
     }
     /* A VOICE BOX'S WI-FI (#673, 19-12, the owner's design: /work mockup v7): the networks it knows (8 at most), each
        with its state; Scanner (the networks it hears, tried at once), « Add a Wi-Fi not here » (kept for later, 0.1.54),
@@ -16307,6 +16363,37 @@
         return { wrap, input };
     }
     const bwField = (label, control) => { const f = el('label', 'bw-field'); f.append(el('span', '', label), control); return f; };
+    /* « Log » (#707): what the box says about itself, read from it when the tab opens and at « Refresh »; kept in the
+       server's memory only. Owner's tab, like Settings. */
+    const boxJournalKept = new Map();
+    function boxJournalPart(b) {
+        const root = el('div', 'box-journal-tab'); root.dataset.box = b.id;
+        const st = boxJournalKept.get(b.id) ?? { data: null, busy: false, said: '', copied: false };
+        boxJournalKept.set(b.id, st);
+        const paint = () => {
+            const lines = st.data?.lines ?? [];
+            const bar = el('div', 'bj-bar');
+            const refresh = el('button', 'bj-refresh', uiSaid('bj-refresh', 'Refresh')); refresh.type = 'button'; refresh.dataset.act = 'journal-refresh'; refresh.disabled = st.busy;
+            const copy = el('button', 'bj-copy', st.copied ? uiSaid('bj-copied', 'Copied') : uiSaid('bj-copy', 'Copy')); copy.type = 'button'; copy.dataset.act = 'journal-copy'; copy.disabled = !lines.length;
+            bar.append(refresh, copy);
+            refresh.addEventListener('click', () => { void load(); });
+            copy.addEventListener('click', async () => { try { await navigator.clipboard.writeText(lines.join('\n')); st.copied = true; paint(); setTimeout(() => { st.copied = false; if (root.isConnected) paint(); }, 2000); } catch { st.said = uiSaid('bj-copy-no', 'Could not copy'); paint(); } });
+            const body = lines.length ? el('pre', 'bj-lines', lines.join('\n')) : el('p', 'hint bj-empty', st.busy ? '' : st.said || uiSaid('bj-empty', 'Nothing received: is the box up to date and online?'));
+            if (!lines.length && st.busy) body.append(KIT.Bone({ w: '100%', h: '1.1em' }));
+            const kids = [bar, body];
+            if (lines.length) kids.push(el('small', 'hint bj-note', st.said || uiSaid('bj-note', 'Wi-Fi names included, never a password')));
+            root.replaceChildren(...kids);
+        };
+        const load = async () => {
+            if (st.busy) return;
+            st.busy = true; st.said = ''; paint();
+            try { st.data = await post(`${API}/boxes/${b.id}/journal`, { refresh: true }); } catch (error) { st.said = error.message; }
+            st.busy = false; paint();
+        };
+        paint();
+        if (!st.data && !st.busy) void load();
+        return root;
+    }
     function boxWifiPart(b) {
         const root = el('div', 'box-wifi-tab'); root.dataset.box = b.id;
         /* What it shows: kept across the page's repaints (a list read, a form half typed, the cable). */
@@ -16505,6 +16592,12 @@
         row.append(what, ctl);
         return row;
     }
+    /* A program that went back to the old one by itself (the box's word, once): which, and why. */
+    const boxRollback = (b) => {
+        if (!b.rollback) return null;
+        const row = boxRow(uiSaid('bu-back', 'Back to the old program'), el('span', 'box-version', b.rollback.version || '?'), b.rollback.why || '');
+        row.classList.add('box-rollback'); return row;
+    };
     const boxSection = (title, rows, extra = null) => {
         const s = el('section', 'box-sect');
         const h = el('div', 'box-sect-head'); h.append(el('h4', '', title)); if (extra) h.append(extra);
@@ -16606,6 +16699,15 @@
         const zone = boxSelect(uiSaid('bs-zone', 'Time zone'), [...new Set([have, ...zones])].map((z) => [z, z]), have);
         zone.addEventListener('change', async () => { const was = b.zone; b.zone = zone.value; await keep('zone', { zone: zone.value }, () => { b.zone = was; zone.value = was || here; }); });
         const nightSection = [boxRow(uiSaid('bs-night', 'Quieter at night'), nightOn, uiSaid('bs-night-is', 'In the hours of the box')), nightRow, nightVol];
+        /* How its program is updated (#708): automatic (Clavarium offers it, never in a conversation) or dev mode (its AI installs one). */
+        const devWarn = el('p', 'callout bad box-dev-warn', uiSaid('bu-dev-warn', 'Dev mode: an AI may install its program')); devWarn.hidden = b.updateMode !== 'dev'; devWarn.setAttribute('role', 'note');
+        const updateMode = boxSelect(uiSaid('bu-mode', 'Program update'), [['auto', uiSaid('bu-auto', 'Automatic')], ['dev', uiSaid('bu-dev', 'Dev mode')]], b.updateMode === 'dev' ? 'dev' : 'auto');
+        updateMode.dataset.act = 'update-mode';
+        updateMode.addEventListener('change', async () => { const was = b.updateMode; b.updateMode = updateMode.value; devWarn.hidden = b.updateMode !== 'dev'; if (!await keep('update-mode', { mode: updateMode.value }, () => { b.updateMode = was; updateMode.value = was === 'dev' ? 'dev' : 'auto'; devWarn.hidden = was !== 'dev'; })) return; });
+        const modeRow = boxRow(uiSaid('bu-mode', 'Program update'), updateMode, '');
+        const modeHint = () => { const h = modeRow.querySelector('.set-what small') ?? modeRow.querySelector('.set-what').appendChild(el('small', '')); h.textContent = b.updateMode === 'dev' ? uiSaid('bu-mode-dev-is', 'None by itself') : uiSaid('bu-mode-is', 'When Clavarium has a newer one'); };
+        modeHint();
+        updateMode.addEventListener('change', modeHint);
         root.append(
             boxSection(uiSaid('bs-the-box', 'The box'), [
                 boxRow(uiSaid('bs-name', 'Name'), name),
@@ -16623,7 +16725,11 @@
                 boxRow(uiSaid('bs-learn', 'Hear it better at home'), learn, uiSaid('bs-learn-is', 'Keeps 1.6 s of each call, here'))]),
             boxSection(uiSaid('bs-time', 'Time and version'), [
                 boxRow(uiSaid('bs-zone', 'Time zone'), zone, uiSaid('bs-zone-is', 'Its lights and its night follow these hours')),
-                boxRow(uiSaid('bs-version', 'Version'), el('span', 'box-version', b.firmware || '?'), uiSaid('bs-version-is', 'Installed'))]),
+                boxRow(uiSaid('bs-version', 'Version'), el('span', 'box-version', b.firmware || '?'),
+                    b.firmwareState === 'trial' ? uiSaid('bu-trial', 'On trial') : b.firmwareState === 'valid' ? uiSaid('bu-valid', 'Valid') : uiSaid('bs-version-is', 'Installed')),
+                boxRollback(b),
+                modeRow,
+                devWarn]),
             said, boxAdvanced(b, { repaint }));
         return root;
     }

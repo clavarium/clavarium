@@ -10,7 +10,8 @@
  *   a tool with no agent (a shell)         a command of the owner's is run in
  *                                          its machine, as its user, bounded
  *
- * What was said or run is in the conversation's chat (talk.mjs, an event).
+ * What was said or run is in the conversation's chat (talk.mjs, an event), as a TRACE line (#710, 21-12: its AI settles it
+ * in silence; no red block « Machine problem » for the person): a command that failed stays a call for the person.
  *
  *   settings(name)        { on, message, command } (message: the default when unset)
  *   set(name, body)       { on?, message?, command? }
@@ -70,12 +71,12 @@ export class HealthReact {
         if (this.#isAgent(name)) {
             const line = (r.message || DEFAULT_MESSAGE).replaceAll('{problem}', problem);
             const typed = await this.#say(name, line).catch(() => false);
-            this.#event(name, { kind: 'machine-problem', topic: 'Machine', tone: 'warn', text: typed ? `Said to its agent: ${line}` : `Not said to its agent (its tool is not running): ${line}` });
+            this.#event(name, { kind: 'machine-problem', level: 'trace', topic: 'Machine', tone: 'warn', text: typed ? `Said to its agent: ${line}` : `Not said to its agent (its tool is not running): ${line}` });
             return;
         }
         if (!r.command) return;
         const ran = await this.#exec(name, ['timeout', '-k', '10', String(COMMAND_SECONDS), 'sh', '-c', r.command], { timeoutMs: (COMMAND_SECONDS + 30) * 1000 }).catch((error) => ({ code: -1, stdout: '', stderr: String(error?.message ?? error) }));
         const out = `${ran.stdout ?? ''}${ran.stderr ?? ''}`.trim().split('\n').slice(-3).join(' ').slice(0, 300);
-        this.#event(name, { kind: 'machine-problem', topic: 'Machine', tone: ran.code === 0 ? 'warn' : 'bad', text: `Ran: ${r.command} (exit ${ran.code})${out ? `: ${out}` : ''}` });
+        this.#event(name, { kind: 'machine-problem', ...(ran.code === 0 ? { level: 'trace' } : {}), topic: 'Machine', tone: ran.code === 0 ? 'warn' : 'bad', text: `Ran: ${r.command} (exit ${ran.code})${out ? `: ${out}` : ''}` });
     }
 }

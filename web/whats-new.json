@@ -1,5 +1,18 @@
 [
   {
+    "version": "0.4.0-beta.4",
+    "fr": [
+      "Boîtier vocal : sa page montre la version de son programme (à l'essai ou valide), et il se met à jour tout seul (Automatique) ou à ton choix (Mode dev).",
+      "Les programmes de boîtier viennent de dépôts git : tu peux en ajouter ou en retirer, dans Accès, Boîtiers vocaux.",
+      "Moins d'alertes inutiles quand une machine est un peu juste : elle te le dit calmement."
+    ],
+    "en": [
+      "Voice box: its page shows its program version (on trial or valid), and it updates by itself (Automatic) or at your choice (Dev mode).",
+      "Box programs come from git repositories: add or remove them in Access, Voice boxes.",
+      "Fewer needless alerts when a machine is a little short: it says so calmly."
+    ]
+  },
+  {
     "version": "0.4.0-beta.3",
     "fr": [
       "Boîtier vocal : ses réglages un par un (voix, volume de nuit, langue, mot de réveil), et ce que l'IA peut faire du volume.",
