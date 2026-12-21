@@ -28,6 +28,8 @@ export const SETTINGS_WORDS_FR = {
     'bx-pair-prep': 'Un instant…', 'bx-pair-waiting': 'J\'attends qu\'il se présente…', 'bx-other-way': 'Autre moyen', 'bx-key-private': 'Cette clé donne accès au boîtier.', 'bx-key-share': 'Ne la partagez pas.',
     'bx-open-page': 'Ouvrir la page', 'bx-copy-key': 'Copier la clé', 'bx-copied': 'Copié', 'bx-code-alone': 'Le code seul :', 'bx-valid': 'Valable {n} minutes, une seule fois.',
     /* A voice box's Wi-Fi tab and its new-box steps (#673, 19-12): one short line each. */
+    'bj-tab': 'Journal', 'bj-refresh': 'Actualiser', 'bj-copy': 'Copier', 'bj-copied': 'Copié', 'bj-copy-no': 'Copie impossible',
+    'bj-empty': 'Rien reçu : boîtier à jour et connecté ?', 'bj-note': 'Noms de Wi-Fi inclus, jamais de mot de passe',
     'bw-tab': 'Wi-Fi', 'bw-now': 'en cours', 'bw-works': 'fonctionne', 'bw-untried': 'pas encore essayé', 'bw-refused': 'mot de passe refusé',
     'bw-why-none': 'Il n\'entend aucun de ses Wi-Fi', 'bw-why-refused': '{name} refuse le mot de passe', 'bw-why-refused-any': 'Un Wi-Fi refuse son mot de passe',
     'bw-why-online': 'Il est en ligne', 'bw-why-wifi': 'Wi-Fi rejoint, Clavarium injoignable', 'bw-why-trying': 'Il essaie ses Wi-Fi',

@@ -7068,11 +7068,12 @@
         if (boxSeen) {
             /* Its three tabs (#673/#683): Settings, Wi-Fi, Access -- removed from Settings › Advanced (the box's key), never
                by the access's Delete (that would only drop its link). */
-            const tabs = KIT.Segmented({ options: [{ value: 'settings', label: uiSaid('set-as-tab-settings', 'Settings') }, { value: 'wifi', label: uiSaid('bw-tab', 'Wi-Fi') }, { value: 'access', label: uiSaid('bs-tab-access', 'Access') }],
+            const tabs = KIT.Segmented({ options: [{ value: 'settings', label: uiSaid('set-as-tab-settings', 'Settings') }, { value: 'wifi', label: uiSaid('bw-tab', 'Wi-Fi') }, { value: 'journal', label: uiSaid('bj-tab', 'Log') }, { value: 'access', label: uiSaid('bs-tab-access', 'Access') }],
                 value: boxTab, label: chosen.name, cls: 'as-tabs box-tabs',
-                onChange: (v) => { boxTabs.set(chosen.key, v); void paintAssets(); } });
+                onChange: (v) => { boxTabs.set(chosen.key, v); if (v === 'journal') boxJournalKept.delete(boxSeen.id); void paintAssets(); } });
             foot = [];
             if (boxTab === 'wifi') parts = [tabs, boxWifiPart(boxSeen)];
+            else if (boxTab === 'journal') parts = [tabs, boxJournalPart(boxSeen)];
             else if (boxTab === 'access') parts = [tabs, ...parts, boxMayDo(boxSeen)];
             else parts = [tabs, boxSettingsPart(boxSeen, { repaint: paintAssets })];
         }
@@ -16307,6 +16308,37 @@
         return { wrap, input };
     }
     const bwField = (label, control) => { const f = el('label', 'bw-field'); f.append(el('span', '', label), control); return f; };
+    /* « Log » (#707): what the box says about itself, read from it when the tab opens and at « Refresh »; kept in the
+       server's memory only. Owner's tab, like Settings. */
+    const boxJournalKept = new Map();
+    function boxJournalPart(b) {
+        const root = el('div', 'box-journal-tab'); root.dataset.box = b.id;
+        const st = boxJournalKept.get(b.id) ?? { data: null, busy: false, said: '', copied: false };
+        boxJournalKept.set(b.id, st);
+        const paint = () => {
+            const lines = st.data?.lines ?? [];
+            const bar = el('div', 'bj-bar');
+            const refresh = el('button', 'bj-refresh', uiSaid('bj-refresh', 'Refresh')); refresh.type = 'button'; refresh.dataset.act = 'journal-refresh'; refresh.disabled = st.busy;
+            const copy = el('button', 'bj-copy', st.copied ? uiSaid('bj-copied', 'Copied') : uiSaid('bj-copy', 'Copy')); copy.type = 'button'; copy.dataset.act = 'journal-copy'; copy.disabled = !lines.length;
+            bar.append(refresh, copy);
+            refresh.addEventListener('click', () => { void load(); });
+            copy.addEventListener('click', async () => { try { await navigator.clipboard.writeText(lines.join('\n')); st.copied = true; paint(); setTimeout(() => { st.copied = false; if (root.isConnected) paint(); }, 2000); } catch { st.said = uiSaid('bj-copy-no', 'Could not copy'); paint(); } });
+            const body = lines.length ? el('pre', 'bj-lines', lines.join('\n')) : el('p', 'hint bj-empty', st.busy ? '' : st.said || uiSaid('bj-empty', 'Nothing received: is the box up to date and online?'));
+            if (!lines.length && st.busy) body.append(KIT.Bone({ w: '100%', h: '1.1em' }));
+            const kids = [bar, body];
+            if (lines.length) kids.push(el('small', 'hint bj-note', st.said || uiSaid('bj-note', 'Wi-Fi names included, never a password')));
+            root.replaceChildren(...kids);
+        };
+        const load = async () => {
+            if (st.busy) return;
+            st.busy = true; st.said = ''; paint();
+            try { st.data = await post(`${API}/boxes/${b.id}/journal`, { refresh: true }); } catch (error) { st.said = error.message; }
+            st.busy = false; paint();
+        };
+        paint();
+        if (!st.data && !st.busy) void load();
+        return root;
+    }
     function boxWifiPart(b) {
         const root = el('div', 'box-wifi-tab'); root.dataset.box = b.id;
         /* What it shows: kept across the page's repaints (a list read, a form half typed, the cable). */

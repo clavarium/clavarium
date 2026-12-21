@@ -2371,6 +2371,7 @@ body .binder-holder .binder { --binder-bg: var(--bg); --binder-text: var(--ink);
 /* A binder in Assets, « Settings | Cards (7) » (19-12): tabs that look like tabs -- the whole width, a finger's height. */
 .kit-aspanel .as-tabs { width: 100%; margin: 4px 0; }
 .kit-aspanel .as-tabs > button { flex: 1 1 0; min-height: 44px; font-size: .9375rem; font-weight: 600; }
+.kit-aspanel .box-tabs > button { flex: 1 1 auto; min-width: 0; white-space: nowrap; padding-inline: .3rem; font-size: .875rem; }   /* four tabs: none cut in two (« Wi-Fi ») in a narrow panel */
 /* A box to tick stays a box on a touch screen (buttons are 44px high there), a little larger. */
 .binder-holder .binder-tick { min-height: 0; flex: none; }
 @media (pointer: coarse) { .binder-holder .binder-tick { width: 1.75rem; height: 1.75rem; } }
@@ -4061,6 +4062,13 @@ button.bw-x { width: 44px; padding: 0; font-size: 1.2rem; }
 .box-night-row[hidden] { display: none; }
 .box-pace > button { min-height: 44px; min-width: 44px; }
 .box-version { font-variant-numeric: tabular-nums; }
+/* A voice box's log tab (#707): two buttons, then the lines in a fixed font that wraps -- never wider than the screen. */
+.box-journal-tab { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.bj-bar { display: flex; gap: 8px; flex-wrap: wrap; }
+.bj-bar > button { min-height: 44px; }
+.bj-lines { margin: 0; padding: 10px 12px; max-height: 60vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: .75rem/1.45 ui-monospace, Menlo, Consolas, monospace; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; }
+.bj-empty { margin: 0; padding: 12px 14px; border: 1px dashed var(--line); border-radius: 8px; }
+.bj-note { color: var(--ink2); }
 .box-may { display: flex; flex-direction: column; gap: 14px; }
 .box-devices { display: flex; flex-direction: column; gap: 8px; padding-left: 12px; border-left: 3px solid var(--line, #c9ced6); }
 .box-devices[hidden], .box-device-list[hidden] { display: none; }

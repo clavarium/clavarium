@@ -28,6 +28,7 @@ import { STOP_PHRASE } from './boxcollect.mjs';
 import { WAKE_FAINT, dropsWake as dropsWakeWith, heardAgain } from './wakecheck.mjs';
 import { VOICE_CHOICES, PACES, VOICE_DEFAULT } from './speech.mjs';
 import { WAKE_WORDS, wakeWordOf } from '../web/wake-core.js';
+import { BoxJournals } from './boxjournal.mjs';
 
 export const CODE_MINUTES = 10;
 /* ITS WI-FI NETWORKS (#673, firmware 0.1.54): it keeps WIFI_KNOWN_MAX, each `works`, `untried` or `refused`; a network
@@ -361,7 +362,7 @@ export function piecesOf(pcm, { least = 8, most = 14 } = {}) {
 }
 
 export class Boxes {
-    #file; #codes = new Map(); #links = new Map(); #tries = []; #now;
+    #file; #codes = new Map(); #links = new Map(); #journals = new BoxJournals(); #tries = []; #now;
     #exists; #hear; #say; #note; #speak; #log; #removed; #changed; #images = new Map(); #casts = new Map(); #castSeen = new Map(); #castAgainMs; #origin; #spawn; #fetch; #streams = new Map(); #recordDir; #parts; #keep; #react; #learn; #collect; #stopSay = new Map(); #flashImage; #wakeModel;
 
     /* file: a JsonFile holding [{ id, name, conversation, keyHash, firmware, createdAt, seenAt }].
@@ -824,6 +825,7 @@ export class Boxes {
         this.#save(list.filter((b) => b.id !== id));
         this.#links.get(id)?.socket.close(4001, 'withdrawn');
         try { this.#learn?.forget(id); } catch { /* nothing kept */ }
+        this.#journals.forget(id);
         try { this.#removed(id); } catch { /* the caller's */ }
     }
 
@@ -964,6 +966,17 @@ export class Boxes {
        (written at 0x0) this server keeps, or null. */
     flashImage() { try { const b = this.#flashImage(); return b?.length ? b : null; } catch { return null; } }
 
+    /* ITS LOG (#707): the lines the box sent, kept in memory only. `refresh`: asked of the box first (it answers with `log`
+       messages, then an ack); a box too old, or silent, leaves what was received before. */
+    async journal(id, { refresh = false } = {}) {
+        if (!this.#all().some((b) => b.id === id)) throw new Refusal(404, 'No such voice box.');
+        let asked = false;
+        if (refresh && this.#links.has(id)) {
+            try { const a = await this.command(id, { t: 'log' }, 10_000); asked = a?.ok !== false; } catch { asked = false; }
+        }
+        return { ...this.#journals.read(id), online: this.#links.has(id), asked };
+    }
+
     /* A command to a box (led, volume, wifi.scan, wifi.join, alert, reboot): resolves with its answer. */
     command(id, message, timeoutMs = 30_000) {
         const link = this.#links.get(id);
@@ -1099,6 +1112,7 @@ export class Boxes {
             try { m = JSON.parse(String(data)); } catch { return; }
             if (!m || typeof m !== 'object') return;
             if (m.t === 'ping') { send({ t: 'pong' }); return; }
+            if (m.t === 'log') { this.#journals.add(box.id, m.lines); return; }   /* its log (#707): in memory, never on disk */
             if (m.t === 'hello' && typeof m.problem === 'string' && m.problem) this.#log(`voice box ${box.name}: back online after ${Number(m.tries) || '?'} tries; it had: ${m.problem.slice(0, 160)}`);
             if (m.t === 'hello') {
                 /* Its volume, as set here: given at each connection (a box keeps its own, softer, otherwise). */
@@ -1439,6 +1453,7 @@ export class Boxes {
  *   POST /api/boxes/<id>/wifi-add         {ssid, password}: kept for later, not tried (0.1.54; older: 409 with update: true)
  *                                          -> {ok, replaced, known, current, at, offline}
  *   POST /api/boxes/<id>/wifi-forget      {ssid}: not the one it uses now
+ *   POST /api/boxes/<id>/journal          {refresh?} -> {lines, at, online, asked}: the box's log, kept in memory only (#707); refresh asks the box first
  *   POST /api/boxes/<id>/alert            {text?}
  *   POST /api/boxes/<id>/reboot
  *   GET  /api/boxes/<id>/wake            -> {mode, kept, real, false, near, missed, oldest, falsePerDay, missedPerDay,
@@ -1542,6 +1557,7 @@ export async function handleBoxes(request, response, boxes, originOk, headers = 
         case 'test-mic': return send(200, await boxes.testMic(id));
         case 'test-result': return send(200, boxes.testResult(id));
         case 'reboot': return answered(await boxes.command(id, { t: 'reboot' }));
+        case 'journal': return send(200, await boxes.journal(id, { refresh: body.refresh === true }));
         case 'wake-mode': return send(200, boxes.wakeMode(id, String(body.mode ?? '')));
         case 'wake-erase': return send(200, boxes.wakeErase(id));
         case 'wake-improve': return send(202, boxes.wakeImprove(id));
@@ -1575,6 +1591,12 @@ export function voiceboxConnector(boxes, { mayCast = () => false } = {}) {
                 if (!boxes.castAllowed(id, a.device)) throw new Refusal(403, 'This voice box may not cast to that device: its owner turns it on in the page of the box, Access.');
                 const r = await boxes.castShow(id, { device: a.device, ...(a.url ? { url: String(a.url) } : { bytes: Buffer.from(String(a.image ?? ''), 'base64') }), type: a.type });
                 return { text: `Cast (${r.type}): the device shows or plays it now, until something else is cast.` };
+            }
+            if (verb === 'voicebox.log') {
+                const j = await boxes.journal(id, { refresh: true });
+                if (!j.lines.length) return { text: 'Nothing received: the box must be up to date and connected.' };
+                const n = Math.min(Math.max(Number(a.lines) || 100, 1), 400);
+                return { text: `The last ${Math.min(n, j.lines.length)} lines of the box's log (names of Wi-Fi networks are in it; never a password):\n${j.lines.slice(-n).join('\n')}` };
             }
             if (verb === 'voicebox.volume') { const r = await boxes.volumeForAi(id, a.level); return { text: r?.offline ? `Volume ${a.level} kept: the box is offline, it gets it when it comes back.` : `Volume set to ${a.level}.` }; }
             if (verb === 'voicebox.listen') { await boxes.listen(id, String(a.url), String(a.name ?? '')); return { text: `Playing ${a.name || a.url}: it goes on until it ends, voicebox-stop, or the person presses the button or says the wake word.` }; }
