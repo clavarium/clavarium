@@ -4123,6 +4123,16 @@ button.bw-x { width: 44px; padding: 0; font-size: 1.2rem; }
 .box-sources .bsrc-field { display: flex; gap: 8px; align-items: center; }
 .box-sources .bsrc-field > input { flex: 1 1 auto; min-width: 0; }
 .box-sources .bsrc-err { margin: 6px 0 0; }
+.box-sources .bsrc-opts { margin-top: 4px; }
+.box-sources .bsrc-opts > summary { cursor: pointer; font-size: .8125rem; color: var(--muted, inherit); padding: 6px 0; }
+.box-sources .bsrc-follow { display: flex; gap: 8px; align-items: center; }
+.box-sources .bsrc-follow > input { flex: 1 1 auto; min-width: 0; }
+.box-sources .bsrc-follows { display: block; width: auto; min-height: 0; padding: 2px 0; border: 0; background: none; box-shadow: none; font-size: .8125rem; font-weight: 400; text-align: left; overflow-wrap: anywhere; opacity: .85; }
+.box-sources .bsrc-follows:hover, .box-sources .bsrc-follows:focus-visible { opacity: 1; text-decoration: underline; }
+.box-sources .bsrc-edit .bsrc-field > input { flex: 1 1 6rem; }
+.box-sources .bsrc-row > .bsrc-edit { grid-column: 1 / -1; }
+.box-sources .bsrc-edit > .callout { margin: 4px 0 8px; padding: 8px 12px; }
+.box-sources .bsrc-edit .bsrc-field > button { width: auto; min-height: 0; padding: 6px 12px; }
 @media (max-width: 560px) { .box-sources .set-row.bsrc-row { grid-template-columns: minmax(0, 1fr) auto; } }
 .box-sources .bsrc-row > button { width: auto; min-height: 0; padding: 6px 12px; }
 .box-sources .bsrc-row > .bsrc-confirm { grid-column: 1 / -1; margin: 0; }

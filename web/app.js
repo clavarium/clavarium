@@ -16309,6 +16309,13 @@
        and its state in a word -- a field to add one (its warning beside it), « Check now ». An administrator's: a member's
        page does not get the list, so nothing shows. A source that fails is a calm word, never an alert. */
     const sourceWord = { ok: ['bp-ok', 'Ready'], none: ['bp-none', 'Nothing to offer'], refused: ['bp-refused', 'Refused'], failed: ['bp-failed', 'Not reached'], waiting: ['bp-waiting', 'To read'], checking: ['bp-checking', 'Checking…'] };
+    /* WHAT A SOURCE FOLLOWS (#714): one short value -- « main » (the default), a branch, a version, stable or beta. */
+    const followWord = (f) => (!f ? uiSaid('bp-follow-main', 'main') : f === 'beta' ? uiSaid('bp-follow-beta', 'beta') : f);
+    const followValue = (text) => {
+        const t = String(text ?? '').trim(), low = t.toLowerCase();
+        return low === uiSaid('bp-follow-main', 'main').toLowerCase() ? '' : low === uiSaid('bp-follow-beta', 'beta').toLowerCase() ? 'beta' : t;
+    };
+    const followError = (error) => (/branch|version|stable/i.test(error.message) ? uiSaid('bp-err-follow', 'A branch, a version, stable or beta') : /https/.test(error.message) ? uiSaid('bp-err-address', 'An https address of a git repository') : error.message);
     async function paintBoxSources() {
         const host = $('box-sources');
         const got = await getJson('/boxes/sources', null);
@@ -16330,14 +16337,19 @@
             const line = el('div', 'row bsrc-field'); const field = el('input'); field.type = 'url'; field.dataset.act = 'sources-url'; field.placeholder = uiSaid('bp-add-eg', 'https://github.com/…'); field.autocomplete = 'off'; field.setAttribute('aria-label', uiSaid('bp-add-label', 'Add a source'));
             const go = el('button', 'primary', uiSaid('bp-add', 'Add')); go.type = 'button'; go.dataset.act = 'sources-add'; line.append(field, go);
             const err = el('p', 'hint bsrc-err'); err.hidden = true; err.setAttribute('role', 'status');
+            /* « Options »: folded under the address; one field, « Follow: main ». */
+            const opts = el('details', 'bsrc-opts'); opts.append(el('summary', '', uiSaid('bp-options', 'Options')));
+            const fline = el('label', 'row bsrc-follow'); fline.append(el('span', '', uiSaid('bp-follow-is', 'Follow:')));
+            const follow = el('input'); follow.type = 'text'; follow.dataset.act = 'sources-follow-new'; follow.placeholder = uiSaid('bp-follow-main', 'main'); follow.autocomplete = 'off'; follow.spellcheck = false; follow.title = uiSaid('bp-follow-eg', 'branch, version, stable or beta');
+            fline.append(follow); opts.append(fline);
             go.addEventListener('click', async () => {
                 err.hidden = true; go.disabled = true;
-                try { await post(`${API}/boxes/sources`, { url: field.value.trim(), confirm: true }); field.value = ''; add.open = false; void paintBoxSources(); }
-                catch (error) { err.textContent = /https/.test(error.message) ? uiSaid('bp-err-address', 'An https address of a git repository') : error.message; err.hidden = false; }
+                try { await post(`${API}/boxes/sources`, { url: field.value.trim(), follow: followValue(follow.value), confirm: true }); field.value = ''; follow.value = ''; opts.open = false; add.open = false; void paintBoxSources(); }
+                catch (error) { err.textContent = followError(error); err.hidden = false; if (/branch|version|stable/i.test(error.message)) opts.open = true; }
                 go.disabled = false;
             });
             field.addEventListener('keydown', (event) => { if (event.key === 'Enter') { event.preventDefault(); go.click(); } });
-            add.append(line, err);
+            add.append(line, opts, err);
             host.replaceChildren(head, rows, add);
         }
         rows.replaceChildren();
@@ -16346,9 +16358,34 @@
             const what = el('span', 'set-what'); what.append(el('b', '', s.name));
             if (s.url) what.append(el('small', 'bsrc-url', s.url.replace(/^https:\/\//, '').replace(/\.git$/, '')));
             const [key, plain] = s.local ? ['bp-local', 'This server\'s folder'] : (sourceWord[s.state] ?? sourceWord.waiting);
-            const state = el('small', 'status-line', `${s.version ? uiSaid('bp-latest', 'Version {v}', { v: s.version }) : uiSaid('bp-latest-none', 'No version')} \u00b7 ${uiSaid(key, plain)}`);
+            const lacks = s.missing === 'branch' ? uiSaid('bp-missing-branch', 'Branch {v} not found', { v: s.follow }) : s.missing === 'version' ? uiSaid('bp-missing-version', 'Version {v} not found', { v: s.follow }) : '';
+            const state = el('small', 'status-line', lacks || `${s.version ? uiSaid('bp-latest', 'Version {v}', { v: s.version }) : uiSaid('bp-latest-none', 'No version')} \u00b7 ${uiSaid(key, plain)}`);
             state.dataset.tone = s.state === 'ok' ? 'ok' : 'off'; if (s.problem) state.title = s.problem;
-            what.append(state); row.append(what);
+            what.append(state);
+            /* What it follows, on its line; a tap opens the change in place (same warning, same explicit gesture). */
+            let edit = null;
+            if (!s.local) {
+                const mark = el('button', 'quiet bsrc-follows', `${uiSaid('bp-follow-line', 'Follow: {v}', { v: followWord(s.follow) })} \u203a`); mark.type = 'button'; mark.dataset.act = 'sources-follows';
+                what.append(mark);
+                mark.addEventListener('click', () => {
+                    if (edit) { edit.remove(); edit = null; return; }
+                    edit = el('div', 'bsrc-edit'); edit.append(el('p', 'callout bad', uiSaid('bp-warn', 'This program will run on your boxes')));
+                    const line = el('div', 'row bsrc-field'); const input = el('input'); input.type = 'text'; input.value = s.follow; input.placeholder = uiSaid('bp-follow-main', 'main'); input.dataset.act = 'sources-follow-edit'; input.autocomplete = 'off'; input.spellcheck = false;
+                    input.setAttribute('aria-label', uiSaid('bp-follow', 'Follow')); input.title = uiSaid('bp-follow-eg', 'branch, version, stable or beta');
+                    const save = el('button', 'primary', uiSaid('bp-save', 'Save')); save.type = 'button'; save.dataset.act = 'sources-follow-save';
+                    const cancel = el('button', 'quiet', uiSaid('bp-cancel', 'Cancel')); cancel.type = 'button'; cancel.addEventListener('click', () => { edit.remove(); edit = null; });
+                    const oops = el('p', 'hint bsrc-err'); oops.hidden = true; oops.setAttribute('role', 'status');
+                    save.addEventListener('click', async () => {
+                        oops.hidden = true; save.disabled = true;
+                        try { await post(`${API}/boxes/sources/follow`, { id: s.id, follow: followValue(input.value), confirm: true }); void paintBoxSources(); return; }
+                        catch (error) { oops.textContent = followError(error); oops.hidden = false; }
+                        save.disabled = false;
+                    });
+                    input.addEventListener('keydown', (event) => { if (event.key === 'Enter') { event.preventDefault(); save.click(); } });
+                    line.append(input, save, cancel); edit.append(line, oops); row.append(edit); input.focus();
+                });
+            }
+            row.prepend(what);
             if (!s.local) {
                 const out = el('button', 'quiet', uiSaid('bp-remove', 'Remove')); out.type = 'button'; out.dataset.act = 'sources-remove';
                 out.addEventListener('click', () => KIT.InlineConfirm(out, { question: s.builtin ? uiSaid('bp-remove-q-default', 'Remove Gambeli, the base source?') : uiSaid('bp-remove-q', 'Remove this source?'),

@@ -8,7 +8,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { Readable } from 'node:stream';
-import { BoxSources, GAMBELI_ID, GAMBELI_URL, DEFAULT_MODEL, readDescriptor, sourceAddress } from '../server/boxsources.mjs';
+import { BoxSources, GAMBELI_ID, GAMBELI_URL, DEFAULT_MODEL, readDescriptor, sourceAddress, sourceFollow, runGit } from '../server/boxsources.mjs';
 import { programReader } from '../server/boxprogram.mjs';
 import { Boxes, handleBoxes } from '../server/boxes.mjs';
 import { SETTINGS_WORDS_FR } from '../server/settingswords.mjs';
@@ -214,5 +214,131 @@ test('the sources are an administrator\'s: no route of them is in the members\' 
     const { MEMBER_ROUTES } = await import('../server/access.mjs');
     for (const [method, path] of [['GET', '/api/boxes/sources'], ['POST', '/api/boxes/sources'], ['POST', '/api/boxes/sources/remove'], ['POST', '/api/boxes/sources/check']]) {
         assert.equal(MEMBER_ROUTES.some(([m, re]) => m === method && re.test(path)), false, `${method} ${path}`);
+    }
+});
+
+/* ---- #714: what a source FOLLOWS: its branch, one exact version, or a channel ('' = the main branch, as before) ---- */
+const folderOf = (url) => url.replace(/^file:\/\//, '');
+/* A repository with a descriptor on its main branch and another one on branch `next`. */
+function twoBranches(root, name) {
+    const a = image('0.2.0'); const b = image('0.3.0', 8); const c = image('0.3.1-beta.1', 9);
+    const url = repo(root, name, { 'box-program.json': descriptor([release('0.2.0', a)]), 'releases/0.2.0.bin': a });
+    const dir = folderOf(url);
+    git(dir, 'checkout', '-q', '-b', 'next');
+    writeFileSync(join(dir, 'box-program.json'), descriptor([release('0.2.0', a), release('0.3.0', b), release('0.3.1-beta.1', c, { channel: 'beta' })]));
+    writeFileSync(join(dir, 'releases/0.3.0.bin'), b); writeFileSync(join(dir, 'releases/0.3.1-beta.1.bin'), c);
+    git(dir, 'add', '-A'); git(dir, 'commit', '-q', '-m', 'next'); git(dir, 'checkout', '-q', 'main');
+    return url;
+}
+async function followed(s, url, follow) { await s.add(url, { confirm: true, follow }); await s.refresh(); return s.list().find((r) => r.url === url); }
+
+test('follow: the main branch by default, another branch when asked; a branch that is not there is a calm line', async (t) => {
+    const { root, make } = fixture(t);
+    const url = twoBranches(root, 'branches');
+    let row = await followed(make(), url, ''); assert.equal(row.version, '0.2.0'); assert.equal(row.follow, '');
+    const s = make({ dir: join(root, 'd2') }); row = await followed(s, url, 'next');
+    assert.equal(row.version, '0.3.0'); assert.equal(row.follow, 'next'); assert.equal(s.best().version, '0.3.0');
+    const none = make({ dir: join(root, 'd3') }); row = await followed(none, url, 'nope');
+    assert.equal(row.state, 'none'); assert.equal(row.missing, 'branch'); assert.equal(none.best(), null); assert.equal(row.version, '');
+});
+
+test('follow: one exact version offers only that one; a beta one even on stable; an absent one offers nothing', async (t) => {
+    const { root, make } = fixture(t);
+    const url = twoBranches(root, 'pin');
+    let s = make({ dir: join(root, 'p1') }); let row = await followed(s, url, 'next');
+    assert.equal(s.best().version, '0.3.0');
+    s = make({ dir: join(root, 'p2') }); row = await followed(s, url, '0.2.0'); assert.equal(row.state, 'ok');
+    assert.equal(s.best().version, '0.2.0', 'not the newest of the main branch either');
+    const both = make({ dir: join(root, 'p4') }); const branch = twoBranches(root, 'pin2');
+    row = await followed(both, branch, '9.9.9'); assert.equal(row.missing, 'version'); assert.equal(both.best(), null); assert.match(row.problem, /9\.9\.9/);
+});
+
+test('follow: a version on another branch is not found from the main branch (the branch decides where it is read)', async (t) => {
+    const { root, make } = fixture(t);
+    const url = twoBranches(root, 'where');
+    const s = make(); const row = await followed(s, url, '0.3.0');
+    assert.equal(row.missing, 'version', 'only on branch next, and a source follows one thing at a time');
+});
+
+test('follow: « stable » or « beta » is the channel of this source, whatever the instance\'s', async (t) => {
+    const { root, make } = fixture(t);
+    const a = image('0.2.0'); const b = image('0.3.0-beta.1', 9);
+    const url = repo(root, 'chan2', { 'box-program.json': descriptor([release('0.2.0', a), release('0.3.0-beta.1', b, { channel: 'beta' })]), 'releases/0.2.0.bin': a, 'releases/0.3.0-beta.1.bin': b });
+    let s = make({ channel: () => 'stable', dir: join(root, 'c1') }); await followed(s, url, 'beta'); assert.equal(s.best().version, '0.3.0-beta.1', 'beta on a stable instance, asked');
+    s = make({ channel: () => 'beta', dir: join(root, 'c2') }); await followed(s, url, 'stable'); assert.equal(s.best().version, '0.2.0', 'stable on a beta instance, asked');
+    s = make({ channel: () => 'beta', dir: join(root, 'c3') }); await followed(s, url, ''); assert.equal(s.best().version, '0.3.0-beta.1', 'nothing asked: the instance\'s');
+    s = make({ channel: () => 'stable', dir: join(root, 'c4') }); await followed(s, url, '0.3.0-beta.1'); assert.equal(s.best().version, '0.3.0-beta.1', 'a version asked by name: even a beta on stable');
+});
+
+test('follow: a reference is letters, digits . - _ / only; never « .. », never a leading dash, never given to git as an option', async (t) => {
+    const { root, make } = fixture(t);
+    const url = twoBranches(root, 'inject'); const calls = [];
+    const s = make({ git: (args, o) => { calls.push(args); return runGit(args, o); } });
+    for (const bad of ['-oProxyCommand=x', '--upload-pack=touch /tmp/x', '-x', 'a..b', '/x', 'x/', 'a//b', 'a b', 'x;y', '$(id)', 'a:b', 'a\nb', 'a'.repeat(81), 'x.lock', '.hidden', 'a@{1}', 'a~1', 'a^', 'a?', 'a*', 'a[b', 'a\\b']) {
+        assert.equal(sourceFollow(bad), null, JSON.stringify(bad));
+        await assert.rejects(s.add(url, { confirm: true, follow: bad }), /branch|version|stable/i, JSON.stringify(bad));
+    }
+    assert.equal(s.list().length, 1, 'nothing added'); assert.deepEqual(calls, []);
+    for (const good of ['', 'next', 'release/0.3', 'feature_x-1.2', '0.1.54-beta.1', 'stable', 'beta']) assert.notEqual(sourceFollow(good), null, good);
+    assert.equal(sourceFollow('  Beta '), 'beta'); assert.equal(sourceFollow(undefined), '');
+    await followed(s, url, 'next');
+    for (const args of calls) { const i = args.indexOf('--'); assert.ok(!args.slice(0, i < 0 ? args.length : i).some((a) => /next/.test(a)), 'never before « -- »'); }
+    const fetch = calls.find((a) => a.includes('fetch') && a.includes(url)); assert.ok(fetch.indexOf('refs/heads/next') > fetch.indexOf('--'), 'branch refspec after --');
+});
+
+test('follow: sources recorded before (no reference) follow the main branch, as they did', async (t) => {
+    const { root, make } = fixture(t);
+    const url = twoBranches(root, 'old'); const file = new MemoryFile({ added: [{ id: 'abcdef0123', url, at: '2026-12-01T00:00:00.000Z' }], removedDefault: true });
+    const s = make({ file }); await s.refresh();
+    const row = s.list()[0]; assert.equal(row.follow, ''); assert.equal(row.version, '0.2.0');
+    assert.equal(s.best().version, '0.2.0');
+});
+
+test('follow: changing it is a gesture (confirmed, noted in What happened), for Gambeli too; the list keeps it', async (t) => {
+    const { root, make } = fixture(t); const said = [];
+    const url = twoBranches(root, 'change'); const file = new MemoryFile({});
+    const s = make({ url, file, said: (x) => said.push(x) });
+    await s.refresh(); assert.equal(s.best().version, '0.2.0');
+    assert.throws(() => s.follow(GAMBELI_ID, 'next'), /Confirm/); assert.equal(s.list()[0].follow, '');
+    assert.throws(() => s.follow(GAMBELI_ID, 'a..b', { confirm: true }), /branch/i);
+    assert.throws(() => s.follow('nope', 'next', { confirm: true }), /No such/);
+    await s.follow(GAMBELI_ID, 'next', { confirm: true, by: 'me' }); await s.refresh();
+    assert.equal(s.list()[0].follow, 'next'); assert.equal(s.best().version, '0.3.0');
+    assert.equal(make({ url, file }).list()[0].follow, 'next', 'kept');
+    await s.follow(GAMBELI_ID, '', { confirm: true }); await s.refresh(); assert.equal(s.best().version, '0.2.0');
+    assert.ok(said.some((x) => /followed/.test(x) && /next/.test(x)), said.join('|'));
+    const mine = twoBranches(root, 'mine'); await s.add(mine, { confirm: true });
+    const id = s.list().find((r) => r.url === mine).id; await s.follow(id, '0.2.0', { confirm: true });
+    assert.equal(s.list().find((r) => r.id === id).follow, '0.2.0');
+    assert.equal(make({ url, file }).list().find((r) => r.id === id).follow, '0.2.0');
+});
+
+test('follow, the page\'s API: given on adding, changed on its own route; a bad one is a 400', async (t) => {
+    const { root, make } = fixture(t);
+    const url = twoBranches(root, 'apif');
+    const sources = make({ url: 'file:///nowhere/gambeli.git' });
+    const boxes = new Boxes({ file: new MemoryFile([]), exists: () => true, hear: async () => '', say: async () => {}, speak: async () => Buffer.alloc(16), sources });
+    const call = async (method, path, body) => {
+        const request = Object.assign(Readable.from(body ? [JSON.stringify(body)] : []), { method, url: path, headers: {} });
+        let status; let out = '';
+        await handleBoxes(request, { writeHead(s) { status = s; return this; }, end(x) { out = x; } }, boxes, () => true);
+        return { status, body: JSON.parse(out) };
+    };
+    assert.equal((await call('POST', '/api/boxes/sources', { url, confirm: true, follow: '--x' })).status, 400);
+    const added = await call('POST', '/api/boxes/sources', { url, confirm: true, follow: 'next' });
+    assert.equal(added.status, 201); assert.equal(added.body.sources[1].follow, 'next');
+    assert.equal((await call('POST', '/api/boxes/sources/check', {})).body.sources[1].version, '0.3.0');
+    const id = added.body.sources[1].id;
+    assert.equal((await call('POST', '/api/boxes/sources/follow', { id, follow: '' })).status, 400, 'not without the confirmation');
+    assert.equal((await call('POST', '/api/boxes/sources/follow', { id, follow: 'a..b', confirm: true })).status, 400);
+    assert.equal((await call('POST', '/api/boxes/sources/follow', { id: 'nope', follow: '', confirm: true })).status, 404);
+    assert.equal((await call('POST', '/api/boxes/sources/follow', { id, follow: '', confirm: true })).body.sources[1].follow, '');
+    const { MEMBER_ROUTES } = await import('../server/access.mjs');
+    assert.equal(MEMBER_ROUTES.some(([m, re]) => m === 'POST' && re.test('/api/boxes/sources/follow')), false);
+});
+
+test('the words of what a source follows: French, one short line each', () => {
+    for (const k of ['bp-options', 'bp-follow', 'bp-follow-is', 'bp-follow-line', 'bp-follow-main', 'bp-follow-beta', 'bp-follow-eg', 'bp-save', 'bp-err-follow', 'bp-missing-branch', 'bp-missing-version']) {
+        assert.ok(k in SETTINGS_WORDS_FR && SETTINGS_WORDS_FR[k].length <= 48, k);
     }
 });

@@ -1529,7 +1529,8 @@ export class Boxes {
  *   POST /api/boxes/<id>/wake-improve    -> 202 {queued, at, tuning}: the threshold tuned now; nothing better, the
  *                                          trainer asked (queued)
  *   GET  /api/boxes/sources               -> {sources: [{id, name, url, builtin, state, version, problem}]}: where programs come from (#711)
- *   POST /api/boxes/sources               {url, confirm: true} -> {sources}: one added (https git address; confirm = its warning read)
+ *   POST /api/boxes/sources               {url, follow?, confirm: true} -> {sources}: one added (https git address; confirm = its warning read; follow = '', stable, beta, a version or a branch: #714)
+ *   POST /api/boxes/sources/follow        {id, follow, confirm: true} -> {sources}: what a source follows, changed
  *   POST /api/boxes/sources/remove        {id, confirm?} -> {sources} (the default one only with confirm: true)
  *   POST /api/boxes/sources/check         -> {sources}: all read again now
  *   GET  /api/boxes/<id>/collect         -> the COLLECT session (boxcollect.mjs): {on, from, until, tag, kept, ...}
@@ -1575,12 +1576,13 @@ export async function handleBoxes(request, response, boxes, originOk, headers = 
         const most = /\/cast\/show$/.test(pathname) ? Math.ceil(CAST_MAX * 4 / 3) + 8192 : 8192;
         if (body === undefined) { let text = ''; for await (const piece of request) { text += piece; if (text.length > most) return send(413, { error: 'Too long.' }); } body = text ? JSON.parse(text) : {}; }
         /* WHERE THE PROGRAMS COME FROM (#711): the owner's list of git sources (administrators only: not in the members' table). */
-        if (pathname === '/api/boxes/sources' || pathname === '/api/boxes/sources/remove' || pathname === '/api/boxes/sources/check') {
+        if (pathname === '/api/boxes/sources' || pathname === '/api/boxes/sources/remove' || pathname === '/api/boxes/sources/check' || pathname === '/api/boxes/sources/follow') {
             const sources = boxes.sources;
             if (!sources) return send(404, { error: 'No sources of programs on this server.' });
             if (pathname === '/api/boxes/sources/check') return send(200, { sources: await sources.refresh() });
+            if (pathname === '/api/boxes/sources/follow') { sources.follow(String(body.id ?? ''), body.follow, { confirm: body.confirm === true }); return send(200, { sources: await sources.refresh() }); }
             if (pathname === '/api/boxes/sources/remove') return send(200, { sources: sources.remove(String(body.id ?? ''), { confirm: body.confirm === true }) });
-            return send(201, { sources: await sources.add(String(body.url ?? ''), { confirm: body.confirm === true }) });
+            return send(201, { sources: await sources.add(String(body.url ?? ''), { confirm: body.confirm === true, follow: body.follow }) });
         }
         if (pathname === '/api/boxes/code') {
             const made = boxes.code(String(body.conversation ?? ''), body.name, body.zone);

@@ -25,6 +25,8 @@ export const SETTINGS_WORDS_FR = {
     'bp-remove': 'Retirer', 'bp-remove-q': 'Retirer cette source ?', 'bp-remove-q-default': 'Retirer Gambeli, la source de base ?', 'bp-remove-yes': 'Retirer', 'bp-cancel': 'Annuler',
     'bp-ok': 'Prêt', 'bp-none': 'Rien à proposer', 'bp-refused': 'Refusé', 'bp-failed': 'Injoignable', 'bp-waiting': 'À lire', 'bp-latest': 'Version {v}', 'bp-latest-none': 'Aucune version',
     'bp-local': 'Dossier de ce serveur', 'bp-err-address': 'Une adresse https d\'un dépôt git',
+    'bp-options': 'Options', 'bp-follow': 'Suivre', 'bp-follow-is': 'Suivre :', 'bp-follow-line': 'Suivre : {v}', 'bp-follow-main': 'principale', 'bp-follow-beta': 'bêta', 'bp-follow-eg': 'branche, version, stable ou bêta', 'bp-save': 'Enregistrer',
+    'bp-err-follow': 'Une branche, une version, stable ou bêta', 'bp-missing-branch': 'Branche {v} introuvable', 'bp-missing-version': 'Version {v} introuvable',
     'bs-time': 'Heure et version', 'bs-zone': 'Fuseau horaire', 'bs-zone-is': 'Ses lumières et sa nuit suivent ces heures', 'bs-version': 'Version', 'bs-version-is': 'Installée',
     'bs-vol-right': 'L\'IA peut changer le volume', 'bs-vol-right-is': 'Jamais toute seule', 'bs-vol-box': 'Si on le lui demande au boîtier', 'bs-vol-any': 'Aussi depuis la conversation', 'bs-vol-never': 'Jamais',
     'bs-cast-where': 'Où il peut montrer', 'bs-cast-search': 'Chercher', 'bs-cast-searching': 'Je cherche sur son Wi-Fi…', 'bs-cast-new': 'Le nouveau venu est sur « Non ».', 'bs-cast-none': 'Aucun pour l\'instant : cherchez.', 'bs-dev-screen': 'écran', 'bs-dev-speaker': 'enceinte',

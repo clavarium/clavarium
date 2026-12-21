@@ -6,7 +6,11 @@
    The repository is read, not run: a bare, shallow fetch (no checkout, no hook, no code of it executed), the files read
    with `git cat-file`; the descriptor is small, the image has the size it says; sha256 AND size are checked, the image must
    begin with 0xE9 (an app image: a merged flash image is refused) and say the version the descriptor says.
-   The channel follows the instance's: stable offers stable; beta (and next) accept beta too. A source that fails is a calm
+   The channel follows the instance's: stable offers stable; beta (and next) accept beta too.
+   WHAT A SOURCE FOLLOWS (#714): one short value, '' = the main branch of the repository (as before); « stable » or « beta » =
+   the channel for this source; a version (0.1.54-beta.1) = only that one, whatever the channel; anything else = the name of
+   a branch, where box-program.json is read. The value is checked by a strict pattern (sourceFollow) and given to git only
+   after « -- », as a ref under refs/heads/, never as an option. A source that fails is a calm
    line in the page, never an alert and never in the way of another. */
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -26,6 +30,7 @@ const MAX_RELEASES = 200;
 const TRIES = 3;                    /* releases tried, newest first, until one is whole */
 const EVERY_MS = 6 * 3600_000;
 const VERSION = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?$/;
+const BRANCH = /^[0-9A-Za-z][0-9A-Za-z._/-]*$/;
 const REPO_PATH = /^[0-9A-Za-z_][0-9A-Za-z_./-]*$/;
 
 /* A repository address a server may be given: https, a host name (no IP, no localhost), no credentials; file:// only where
@@ -40,6 +45,18 @@ export function sourceAddress(text, { local = false } = {}) {
     if (isIP(h.replace(/^\[|\]$/g, '')) || h === 'localhost' || !h.includes('.')) return '';
     return s;
 }
+
+/* What a source follows, as the page and the list say it: '' (main branch), 'stable', 'beta', a version, or a branch name; null if it
+   is none of those (letters, digits . - _ / only; no « .. », no « // », no leading dash or dot, no trailing slash, no « .lock »). */
+export function sourceFollow(text) {
+    const s = String(text ?? '').trim();
+    if (!s) return '';
+    if (s.length > 80 || !BRANCH.test(s) || s.includes('..') || s.includes('//') || s.endsWith('/') || s.endsWith('.') || s.endsWith('.lock') || s.split('/').some((p) => p.startsWith('.') || p.endsWith('.lock'))) return null;
+    const low = s.toLowerCase();
+    return low === 'stable' || low === 'beta' ? low : s;
+}
+const followKind = (f) => (!f ? 'main' : f === 'stable' || f === 'beta' ? 'channel' : VERSION.test(f) ? 'version' : 'branch');
+const BAD_FOLLOW = 'A branch, a version, stable or beta, please.';
 
 /* The descriptor as it was read: { name, models, releases } with only the releases that are well made, or { error }. */
 export function readDescriptor(text) {
@@ -63,7 +80,7 @@ export function readDescriptor(text) {
 
 /* git, read only, nothing of the repository executed: no prompt, no hook, no system or user configuration, https (and file
    where local tests allow it). */
-function runGit(args, { allow, timeoutMs, buffer = 1 << 20 }) {
+export function runGit(args, { allow, timeoutMs, buffer = 1 << 20 }) {
     return new Promise((resolve, reject) => {
         execFile('git', args, { timeout: timeoutMs, maxBuffer: buffer, encoding: 'buffer', env: { PATH: process.env.PATH ?? '/usr/bin:/bin', GIT_TERMINAL_PROMPT: '0', GIT_ALLOW_PROTOCOL: allow, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null', HOME: '/nonexistent', LC_ALL: 'C' } },
             (error, stdout) => (error ? reject(error) : resolve(stdout)));
@@ -80,21 +97,21 @@ export class BoxSources {
     }
 
     /* The list: the default (unless the owner took it away), those the owner added, the folder of this server if it has a program. */
-    #store() { const v = this.#file.get(); return { added: Array.isArray(v?.added) ? v.added : [], removedDefault: v?.removedDefault === true }; }
+    #store() { const v = this.#file.get(); return { added: Array.isArray(v?.added) ? v.added : [], removedDefault: v?.removedDefault === true, defaultFollow: sourceFollow(v?.defaultFollow) ?? '' }; }
     #all() {
         const s = this.#store(); const out = [];
-        if (!s.removedDefault) out.push({ id: GAMBELI_ID, url: this.#url, builtin: true });
-        for (const a of s.added) out.push({ id: a.id, url: a.url, builtin: false });
+        if (!s.removedDefault) out.push({ id: GAMBELI_ID, url: this.#url, builtin: true, follow: s.defaultFollow });
+        for (const a of s.added) out.push({ id: a.id, url: a.url, builtin: false, follow: sourceFollow(a.follow) ?? '' });
         return out;
     }
     list() {
         const rows = this.#all().map((s) => {
             const st = this.#state.get(s.id) ?? { state: 'waiting' };
             const name = st.name ?? (s.builtin ? 'Gambeli' : String(s.url).replace(/\/+$/, '').replace(/\.git$/, '').split('/').pop());
-            return { id: s.id, name, url: s.url, builtin: s.builtin, state: st.state, version: st.program?.version ?? '', problem: st.problem ?? '', checkedAt: st.checkedAt ?? null };
+            return { id: s.id, name, url: s.url, builtin: s.builtin, follow: s.follow, state: st.state, version: st.program?.version ?? '', problem: st.problem ?? '', missing: st.missing ?? '', checkedAt: st.checkedAt ?? null };
         });
         const folder = this.#local?.();
-        if (folder) rows.push({ id: 'local', name: 'Local folder', url: '', builtin: false, local: true, state: 'ok', version: folder.version, problem: '', checkedAt: null });
+        if (folder) rows.push({ id: 'local', name: 'Local folder', url: '', builtin: false, follow: '', local: true, state: 'ok', version: folder.version, problem: '', checkedAt: null });
         return rows;
     }
     sourceCount() { return this.#all().length; }
@@ -112,24 +129,42 @@ export class BoxSources {
     }
 
     /* THE OWNER'S GESTURE: add (confirmed in the page, after its warning) or remove; both noted in What happened. */
-    async add(url, { confirm = false, by = '' } = {}) {
+    async add(url, { confirm = false, by = '', follow = '' } = {}) {
         if (confirm !== true) throw new Refusal(400, 'Confirm first: this program will run on your voice boxes.');
         const address = sourceAddress(url, { local: this.#localOk });
         if (!address) throw new Refusal(400, 'An https address of a git repository, please.');
+        const ref = sourceFollow(follow);
+        if (ref === null) throw new Refusal(400, BAD_FOLLOW);
         const s = this.#store();
         const key = address.replace(/\/+$/, '').toLowerCase();
         const same = (u) => String(u).replace(/\/+$/, '').toLowerCase() === key;
         if (same(this.#url)) {
             if (!s.removedDefault) throw new Refusal(409, 'Already in the list.');
-            this.#file.set({ ...s, removedDefault: false });
-            this.#said(`Box program source added: ${address}${by ? ` (by ${by})` : ''}`);
+            this.#file.set({ ...s, removedDefault: false, defaultFollow: ref });
+            this.#state.delete(GAMBELI_ID);
+            this.#said(`Box program source added: ${address}${ref ? ` (follows ${ref})` : ''}${by ? ` (by ${by})` : ''}`);
             void this.refresh();
             return this.list();
         }
         if (s.added.some((a) => same(a.url))) throw new Refusal(409, 'Already in the list.');
         if (this.sourceCount() >= MAX_SOURCES) throw new Refusal(409, `${MAX_SOURCES} sources at most.`);
-        this.#file.set({ ...s, added: [...s.added, { id: sha(Buffer.from(key)).slice(0, 10), url: address, at: new Date(this.#now()).toISOString() }] });
-        this.#said(`Box program source added: ${address}${by ? ` (by ${by})` : ''}`);
+        this.#file.set({ ...s, added: [...s.added, { id: sha(Buffer.from(key)).slice(0, 10), url: address, ...(ref ? { follow: ref } : {}), at: new Date(this.#now()).toISOString() }] });
+        this.#said(`Box program source added: ${address}${ref ? ` (follows ${ref})` : ''}${by ? ` (by ${by})` : ''}`);
+        void this.refresh();
+        return this.list();
+    }
+    /* What a source follows, changed: the same gesture as adding one (confirmed, noted), read again at once. */
+    follow(id, follow, { confirm = false, by = '' } = {}) {
+        const ref = sourceFollow(follow);
+        if (ref === null) throw new Refusal(400, BAD_FOLLOW);
+        const s = this.#store();
+        const at = id === GAMBELI_ID && !s.removedDefault ? { url: this.#url } : s.added.find((a) => a.id === id);
+        if (!at) throw new Refusal(404, 'No such source.');
+        if (confirm !== true) throw new Refusal(400, 'Confirm first: this program will run on your voice boxes.');
+        if (id === GAMBELI_ID) this.#file.set({ ...s, defaultFollow: ref });
+        else this.#file.set({ ...s, added: s.added.map((a) => { if (a.id !== id) return a; const { follow: _old, ...rest } = a; return ref ? { ...rest, follow: ref } : rest; }) });
+        this.#state.delete(id);
+        this.#said(`Box program source followed: ${at.url} -> ${ref || 'main branch'}${by ? ` (by ${by})` : ''}`);
         void this.refresh();
         return this.list();
     }
@@ -180,11 +215,14 @@ export class BoxSources {
         const checkedAt = new Date(this.#now()).toISOString();
         const keep = (state, problem) => ({ name: before?.name, program: before?.program, state, problem, checkedAt });
         const at = `${this.#dir}/${sha(Buffer.from(source.url)).slice(0, 16)}`;
+        const follow = source.follow ?? ''; const kind = followKind(follow);
+        const place = kind === 'branch' ? `refs/heads/${follow}` : 'HEAD';
         try {
             mkdirSync(at, { recursive: true });
             if (!existsSync(`${at}/HEAD`)) await this.#git(['init', '--bare', '-q', at], { allow: this.#allow, timeoutMs: this.#timeout });
-            await this.#git([`--git-dir=${at}`, '-c', 'core.hooksPath=/dev/null', 'fetch', '-q', '--depth', '1', '--no-tags', '--no-recurse-submodules', '--', source.url, 'HEAD'], { allow: this.#allow, timeoutMs: this.#timeout });
-        } catch (error) { return keep('failed', `not reached: ${String(error.message).split('\n')[0].slice(0, 120)}`); }
+            await this.#git([`--git-dir=${at}`, '-c', 'core.hooksPath=/dev/null', 'fetch', '-q', '--depth', '1', '--no-tags', '--no-recurse-submodules', '--', source.url, place], { allow: this.#allow, timeoutMs: this.#timeout });
+        } catch (error) {
+            if (kind === 'branch' && /couldn't find remote ref/.test(String(error.stderr ?? error.message))) return { state: 'none', problem: `no branch ${follow}`, missing: 'branch', checkedAt }; return keep('failed', `not reached: ${String(error.message).split('\n')[0].slice(0, 120)}`); }
         const read = async (path, max) => {
             const size = Number((await this.#git([`--git-dir=${at}`, 'cat-file', '-s', `FETCH_HEAD:${path}`], { allow: this.#allow, timeoutMs: this.#timeout })).toString().trim());
             if (!(size >= 0) || size > max) throw new Error('too large');
@@ -193,9 +231,10 @@ export class BoxSources {
         let d;
         try { d = readDescriptor((await read(DESCRIPTOR, MAX_DESCRIPTOR)).toString('utf8')); } catch { d = { error: `no ${DESCRIPTOR}` }; }
         if (d.error) return { name: before?.name, state: 'refused', problem: d.error, checkedAt };
-        const wanted = this.#channel() === 'stable' ? ['stable'] : ['stable', 'beta'];
-        const candidates = d.releases.filter((r) => wanted.includes(r.channel)).sort((a, b) => compareVersions(b.version, a.version)).slice(0, TRIES);
-        if (!candidates.length) return { name: d.name, state: 'none', problem: '', checkedAt };
+        const channel = kind === 'channel' ? follow : this.#channel();
+        const wanted = channel === 'stable' ? ['stable'] : ['stable', 'beta'];
+        const candidates = d.releases.filter((r) => (kind === 'version' ? r.version === follow : wanted.includes(r.channel))).sort((a, b) => compareVersions(b.version, a.version)).slice(0, TRIES);
+        if (!candidates.length) return kind === 'version' ? { name: d.name, state: 'none', problem: `no version ${follow}`, missing: 'version', checkedAt } : { name: d.name, state: 'none', problem: '', checkedAt };
         let problem = '';
         for (const r of candidates) {
             try {
