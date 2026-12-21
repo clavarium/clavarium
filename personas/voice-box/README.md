@@ -23,3 +23,7 @@ recordings (voice level, pauses, echo, background) and `wake_campaign.py` replay
 | P15 | power or network lost | recovery |
 
 The simulation adds two rooms: a vacuum cleaner, and rain with the window open.
+
+The kitchen cases (timers and stopwatch, 21-12): [cuisine-presse](cuisine-presse.md),
+[cuisine-repas-de-huit](cuisine-repas-de-huit.md), [cuisine-patissier](cuisine-patissier.md),
+[cuisine-ne-regarde-pas](cuisine-ne-regarde-pas.md).
