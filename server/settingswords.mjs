@@ -17,6 +17,8 @@ export const SETTINGS_WORDS_FR = {
     'bs-try-voice-label': 'Essayer la voix sur le boîtier', 'bs-pace': 'Rythme', 'bs-pace-normal': 'Normal', 'bs-pace-slow': 'Plus lent',
     'bs-night': 'Moins fort la nuit', 'bs-night-is': 'Aux heures du boîtier', 'bs-night-hours': 'Heures de nuit', 'bs-night-from': 'De', 'bs-night-to': 'à', 'bs-night-volume': 'Volume de nuit',
     'bs-word': 'Mot de réveil', 'bs-word-going': 'Il change de mot, puis redémarre…', 'bs-word-done': 'C\'est fait : il dit son nouveau mot.', 'bs-word-old': 'Mettez le boîtier à jour pour le changer', 'bs-word-offline': 'Quand il est en ligne', 'bs-word-is': 'Il dira une fois le nouveau mot',
+    'bu-mode': 'Mise à jour du programme', 'bu-mode-is': 'Quand Clavarium en a un plus récent', 'bu-mode-dev-is': 'Aucune toute seule', 'bu-auto': 'Automatique', 'bu-dev': 'Mode dev',
+    'bu-dev-warn': 'Mode dev : une IA peut installer son programme', 'bu-trial': 'À l\'essai', 'bu-valid': 'Valide', 'bu-back': 'Retour à l\'ancien programme',
     'bs-time': 'Heure et version', 'bs-zone': 'Fuseau horaire', 'bs-zone-is': 'Ses lumières et sa nuit suivent ces heures', 'bs-version': 'Version', 'bs-version-is': 'Installée',
     'bs-vol-right': 'L\'IA peut changer le volume', 'bs-vol-right-is': 'Jamais toute seule', 'bs-vol-box': 'Si on le lui demande au boîtier', 'bs-vol-any': 'Aussi depuis la conversation', 'bs-vol-never': 'Jamais',
     'bs-cast-where': 'Où il peut montrer', 'bs-cast-search': 'Chercher', 'bs-cast-searching': 'Je cherche sur son Wi-Fi…', 'bs-cast-new': 'Le nouveau venu est sur « Non ».', 'bs-cast-none': 'Aucun pour l\'instant : cherchez.', 'bs-dev-screen': 'écran', 'bs-dev-speaker': 'enceinte',

@@ -104,6 +104,7 @@ import { Watchdog } from './watchdog.mjs';
 import { MachineList } from './machinelist.mjs';
 import { WakeLearn } from './wakelearn.mjs';
 import { BoxCollect } from './boxcollect.mjs';
+import { programReader } from './boxprogram.mjs';
 import { Boxes, handleBoxes, voiceboxConnector, castRights, syncTargets, PAIR_PATH as BOX_PAIR_PATH, FIRMWARE_PATH as BOX_FIRMWARE_PATH, CAST_PATH, CAST_MAX } from './boxes.mjs';
 import { Pocket } from './pocket.mjs';
 import { Speech } from './speech.mjs';
@@ -505,7 +506,7 @@ const QUIET_STEP_MS = 5_000;
 /* The product: conversations are VMs. `host` is how the host program is
    reached on this installation, as an argument vector: it is the ONLY thing
    this server runs with more rights than its own. */
-export async function startHome({ speak = null, castAgainMs, port, host, dataDir, mntDir = dataDir, gitReserveBytes, env = process.env, conversations, resources, operators = [], publicOrigin, vaultKey, tools = loadTools(), stopDelayMs, mailReader, gitLocalRemotes = false, gitSsh, answerFetcher, answerEveryMs, wakeEveryMs, alertSend, talkEveryMs, gitEveryMs, shelfEveryMs, shelfFirstMs, healthEveryMs, healthSettleMs, setupPollMs, rereadAfterMs, serverRoomMs, updateState, updateConf, backupStatus, appName, startWaitMs = 20_000, vmWatchEveryMs, historyEveryMs = HISTORY_STEP_MS, tetherConnectors, sshProbe, quietStartMs = 0, workMb, putBackEveryMs = 60_000, beforeWarm = null }) {
+export async function startHome({ speak = null, castAgainMs, port, host, dataDir, mntDir = dataDir, gitReserveBytes, env = process.env, conversations, resources, operators = [], publicOrigin, boxOrigin, vaultKey, tools = loadTools(), stopDelayMs, mailReader, gitLocalRemotes = false, gitSsh, answerFetcher, answerEveryMs, wakeEveryMs, alertSend, talkEveryMs, gitEveryMs, shelfEveryMs, shelfFirstMs, healthEveryMs, healthSettleMs, setupPollMs, rereadAfterMs, serverRoomMs, updateState, updateConf, backupStatus, appName, startWaitMs = 20_000, vmWatchEveryMs, historyEveryMs = HISTORY_STEP_MS, tetherConnectors, sshProbe, quietStartMs = 0, workMb, putBackEveryMs = 60_000, beforeWarm = null }) {
     /* The data, in the format this code reads, before anything reads it (dataformat.mjs). */
     const migrated = migrateData(dataDir);
     if (migrated.ran.length) console.log(`data: format ${migrated.from} -> ${migrated.to}`);
@@ -1237,6 +1238,9 @@ export async function startHome({ speak = null, castAgainMs, port, host, dataDir
     boxes = new Boxes({ file: new JsonFile(`${dataDir}/boxes.json`, []),
         /* A new box programmed by cable from the page (#673): the merged image put here, if any. */
         flashImage: () => readFileSync(`${dataDir}/box-firmware/gambeli-full.bin`),
+        /* The program offered to a box in automatic mode (#708): gambeli.bin in this folder (a server setting: the environment
+           variable, else the data folder's box-firmware). None there: nothing is offered. */
+        program: programReader(process.env.CLAVARIUM_BOX_PROGRAM_DIR || `${dataDir}/box-firmware`),
         /* A box withdrawn: what an API key was given of it goes with it. */
         removed: (id) => ownership.removed(`box:${id}`),
         /* A box speaks in a conversation, or in a room ('room:<id>', #281). */
@@ -1255,10 +1259,12 @@ export async function startHome({ speak = null, castAgainMs, port, host, dataDir
         /* A discreet line in the thread, never a message to the agent: a wake ignored (05-11). A room: the log only. */
         note: (name, event) => (/^room:/.test(name) ? null : talk.event(name, event)),
         /* Each conversation's thread knows its boxes: their names, and the ids its agent answers. */
-        origin: () => publicOrigin ?? null, castAgainMs,
+        origin: () => boxOrigin ?? publicOrigin ?? null, castAgainMs,
         changed: () => { try { rooms?.boxesBound(boxes.all()); } catch (error) { console.error(`voice boxes in rooms: ${error.message}`); } for (const c of all.list()) talk.speakers(c.name, boxes.speakersOf(c.name)); try { syncTargets(tethers.store(), boxes.all()); } catch (error) { console.error(`voice boxes in Tether: ${error.message}`); } try { castRights(ownership, boxes).prune(); } catch (error) { console.error(`voice boxes, cast: ${error.message}`); } },
         speak: (text, how) => speech.speak(text, how),
         log: (line) => events.add({ kind: 'server', text: line }) });
+    /* Boxes in automatic mode, offered the program this server has: as they connect, and every two minutes (a new file, a box left alone). */
+    const boxOffers = setInterval(() => { try { boxes.offerAuto(); } catch { /* the next time */ } }, 2 * 60_000); boxOffers.unref?.();
     /* Rooms (#268): a thread shared by several AIs, the person and boxes (rooms.mjs). */
     rooms = new Rooms({ file: new JsonFile(`${dataDir}/rooms.json`, []), dir: `${dataDir}/rooms`,
         removed: (id) => ownership.removed(`room:${id}`),

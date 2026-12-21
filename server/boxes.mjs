@@ -29,6 +29,7 @@ import { WAKE_FAINT, dropsWake as dropsWakeWith, heardAgain } from './wakecheck.
 import { VOICE_CHOICES, PACES, VOICE_DEFAULT } from './speech.mjs';
 import { WAKE_WORDS, wakeWordOf } from '../web/wake-core.js';
 import { BoxJournals } from './boxjournal.mjs';
+import { compareVersions } from './boxprogram.mjs';
 
 export const CODE_MINUTES = 10;
 /* ITS WI-FI NETWORKS (#673, firmware 0.1.54): it keeps WIFI_KNOWN_MAX, each `works`, `untried` or `refused`; a network
@@ -106,6 +107,13 @@ export function castTypeOf({ type = '', bytes = null, url = '' } = {}) {
     return CAST_USUAL[t] ?? '';
 }
 export const FIRMWARE_MINUTES = 10;
+/* ITS PROGRAM'S UPDATE (#708): two modes per box -- 'auto' (default: Clavarium offers the program it has, as soon as it can, never
+   in a conversation) and 'dev' (exceptional, less safe: no automatic offer; its AI installs a version it chooses). */
+export const UPDATE_MODES = ['auto', 'dev'];
+export const AUTO_GAP_MS = 10 * 60_000;      /* at most one offer per box in that time */
+export const AUTO_QUIET_MS = 10_000;         /* nothing heard or said by the box for that long */
+export const AUTO_TRIES = 3;                 /* offers of one version that went unanswered or refused: then it stops */
+const modeOf = (b) => (b?.updateMode === 'dev' ? 'dev' : 'auto');
 /* THE WAKE WORD HEARD AGAIN: the rule is shared with the page (wakecheck.mjs); the box's clip is at most 3 s. */
 export const CLIP_MAX_BYTES = 16_000 * 2 * 3;
 export { WAKE_HEARD, wakeHeard, wakeBySoundOnly, WAKE_FAINT } from './wakecheck.mjs';
@@ -363,12 +371,12 @@ export function piecesOf(pcm, { least = 8, most = 14 } = {}) {
 
 export class Boxes {
     #file; #codes = new Map(); #links = new Map(); #journals = new BoxJournals(); #tries = []; #now;
-    #exists; #hear; #say; #note; #speak; #log; #removed; #changed; #images = new Map(); #casts = new Map(); #castSeen = new Map(); #castAgainMs; #origin; #spawn; #fetch; #streams = new Map(); #recordDir; #parts; #keep; #react; #learn; #collect; #stopSay = new Map(); #flashImage; #wakeModel;
+    #exists; #hear; #say; #note; #speak; #log; #removed; #changed; #images = new Map(); #casts = new Map(); #castSeen = new Map(); #castAgainMs; #origin; #spawn; #fetch; #streams = new Map(); #recordDir; #parts; #keep; #react; #learn; #collect; #stopSay = new Map(); #flashImage; #wakeModel; #program; #offers = new Map();
 
     /* file: a JsonFile holding [{ id, name, conversation, keyHash, firmware, createdAt, seenAt }].
        exists(conversation), hear(wav) -> text, say(conversation, text, room), speak(text) -> PCM 16 kHz. */
-    constructor({ file, removed = () => {}, exists = () => true, hear, say, note = null, speak, changed = () => {}, origin = () => null, now = () => Date.now(), log = () => {}, castAgainMs = CAST_AGAIN_MS, spawn = spawnProcess, fetcher = fetch, recordDir = null, parts = null, keep = null, react = async () => null, learn = null, collect = null, flashImage = () => null, wakeModel = wakeModelFile }) {
-        this.#flashImage = flashImage; this.#wakeModel = wakeModel;
+    constructor({ file, removed = () => {}, exists = () => true, hear, say, note = null, speak, changed = () => {}, origin = () => null, now = () => Date.now(), log = () => {}, castAgainMs = CAST_AGAIN_MS, spawn = spawnProcess, fetcher = fetch, recordDir = null, parts = null, keep = null, react = async () => null, learn = null, collect = null, flashImage = () => null, wakeModel = wakeModelFile, program = () => null }) {
+        this.#program = program; this.#flashImage = flashImage; this.#wakeModel = wakeModel;
         this.#removed = removed; this.#react = react; this.#learn = learn; this.#collect = collect;
         this.#spawn = spawn; this.#fetch = fetcher; this.#recordDir = recordDir; this.#parts = parts; this.#keep = keep;
         this.#castAgainMs = castAgainMs; this.#file = file; this.#changed = changed; this.#origin = origin; this.#exists = exists; this.#hear = hear; this.#say = say; this.#note = note; this.#speak = speak; this.#now = now; this.#log = log;
@@ -391,7 +399,7 @@ export class Boxes {
             const volume = b.volume ?? (isNight(b.night, b.zone, this.#now()) ? undefined : l?.volume) ?? VOLUME_DEFAULT;
             return { ...b, online: Boolean(l), wifiAdd: canAddWifi(b.firmware), muted: l?.muted ?? null, volume,
                 voice: voiceOf(b.voice), pace: PACES.includes(b.pace) ? b.pace : 'normal', night: b.night ?? null, volumeNow: this.#volumeNow(b), volumeBy: VOLUME_BY.includes(b.volumeBy) ? b.volumeBy : 'box',
-                follow: b.follow !== false, word: wakeWordOf(b.word).id, wordFrom: WORD_FROM, castDevices: this.#castList(b), heardAt: l?.heardAt ? new Date(l.heardAt).toISOString() : null }; });
+                follow: b.follow !== false, word: wakeWordOf(b.word).id, wordFrom: WORD_FROM, updateMode: modeOf(b), firmwareState: b.firmwareState ?? null, rollback: b.rollback ?? null, castDevices: this.#castList(b), heardAt: l?.heardAt ? new Date(l.heardAt).toISOString() : null }; });
     }
 
     code(conversation, name, zone = '') {
@@ -627,9 +635,12 @@ export class Boxes {
     }
 
     /* UPDATED OVER ITS WI-FI: the image is offered at a one-use address on this server (under /c/,
-       no sign-on: the token is the right), the box told to fetch it with its sha256; it answers
-       once installed, then restarts. */
-    async update(id, image, version = '') {
+       no sign-on: the token is the right), the box told to fetch it with its sha256 and size; it answers
+       once installed, then restarts on the new program, on trial. By its AI (the verb): only in dev mode.
+       By Clavarium itself (`auto`, offerAuto): only in automatic mode. */
+    async update(id, image, version = '', { auto = false } = {}) {
+        const box = this.#box(id);
+        if (!auto && modeOf(box) !== 'dev') throw new Refusal(403, 'This voice box is not in Dev mode: its owner turns it on in the page of the box, Settings, « Program update ». It is updated by Clavarium itself, automatically, otherwise.');
         if (!this.#links.has(id)) throw new Refusal(409, 'This voice box is not connected: it is updated when it is online.');
         const bytes = Buffer.isBuffer(image) ? image : Buffer.from(String(image ?? ''), 'base64');
         if (bytes.length < 1024 || bytes[0] !== 0xe9) throw new Refusal(400, 'Not an ESP32 program image (it starts with 0xE9; a merged image is for a cable flash only).');
@@ -639,11 +650,46 @@ export class Boxes {
         this.#images.set(token, { bytes, until: this.#now() + FIRMWARE_MINUTES * 60_000 });
         const sha256 = createHash('sha256').update(bytes).digest('hex');
         try {
-            const a = await this.command(id, { t: 'ota', url: `${origin}${FIRMWARE_PATH}${token}.bin`, sha256 }, 5 * 60_000);
+            const a = await this.command(id, { t: 'ota', url: `${origin}${FIRMWARE_PATH}${token}.bin`, sha256, size: bytes.length }, 5 * 60_000);
             if (a?.ok === false) throw new Refusal(502, `The box did not install it: ${a.detail ?? 'no reason given'}.`);
-            this.#log(`voice box ${this.#all().find((b) => b.id === id)?.name ?? id}: updated${version ? ` to ${version}` : ''}, restarting`);
+            this.#log(`voice box ${box.name}: updated${version ? ` to ${version}` : ''}${auto ? ' (automatic)' : ''}, restarting`);
             return { ok: true };
         } finally { this.#images.delete(token); }
+    }
+
+    /* HOW ITS PROGRAM IS UPDATED (#708): 'auto' or 'dev', the owner's. Back to automatic: offered at once if it is due. */
+    setUpdateMode(id, mode) {
+        if (!UPDATE_MODES.includes(mode)) throw new Refusal(400, 'The update mode is auto or dev.');
+        this.#change(id, { updateMode: mode });
+        if (mode === 'auto') this.offerAuto(id);
+        return { ok: true, mode };
+    }
+
+    /* AUTOMATIC (#708): the program this server has, offered to each connected box in automatic mode that has an older one --
+       called when a box says hello, when the mode goes back to automatic, and every few minutes. Never while the box is in a
+       conversation (it listens, a conversation is on, it spoke or heard a moment ago, something plays); never a program it is
+       trying out; never the one it went back from; one offer in ten minutes; three that fail, and it stops (until a restart). */
+    offerAuto(only = null) {
+        const program = this.#program?.();
+        if (!program) return;
+        for (const [id, link] of this.#links) {
+            if (only && id !== only) continue;
+            const b = link.box();
+            if (modeOf(b) !== 'auto' || b.firmwareState === 'trial' || !b.firmware) continue;
+            if (compareVersions(program.version, b.firmware) <= 0) continue;
+            if (b.rollback?.version && compareVersions(program.version, b.rollback.version) === 0) continue;
+            if (!this.#quiet(link)) continue;
+            const o = this.#offers.get(id) ?? { at: 0, version: '', tries: 0 };
+            if (o.version === program.version && o.tries >= AUTO_TRIES) continue;
+            if (this.#now() - o.at < AUTO_GAP_MS) continue;
+            this.#offers.set(id, { at: this.#now(), version: program.version, tries: o.version === program.version ? o.tries + 1 : 1 });
+            this.update(id, program.bytes, program.version, { auto: true }).catch((error) => { this.#log(`voice box ${b.name}: automatic update to ${program.version} not done: ${error.message}`); });
+        }
+    }
+    #quiet(link) {
+        if (link.listening || link.chat || link.recording || link.clip || link.near || this.#streams.has(link.box().id)) return false;
+        if (link.saying?.length && this.#now() <= link.saying.at(-1).end) return false;
+        return this.#now() - Math.max(link.heardAt ?? 0, link.answeredAt ?? 0, link.listenedAt ?? 0) > AUTO_QUIET_MS;
     }
     /* What the box can cast to on its Wi-Fi: each device with its protocol and kind (castKind), kept as last seen so
        that a cast knows what it casts to. */
@@ -1135,7 +1181,20 @@ export class Boxes {
                 if (t?.state === 'sent' && t.to !== cut) this.#sendCutoff(box.id, t.to);
                 this.#wordArrived(link, cut);
             }
-            if (m.t === 'hello') { link.muted = m.muted === true; link.volume = Number.isFinite(m.volume) ? m.volume : null; this.#change(box.id, { firmware: String(m.firmware ?? '').slice(0, 20) }); seen(); return; }
+            if (m.t === 'hello') {
+                link.muted = m.muted === true; link.volume = Number.isFinite(m.volume) ? m.volume : null;
+                /* Its program (0.1.54-next.6): on trial or valid; why the last trial went back (once) -- kept while it stays on that older program. */
+                const firmware = String(m.firmware ?? '').slice(0, 20);
+                const state = ['trial', 'valid'].includes(m.firmware_state) ? m.firmware_state : null;
+                const said = typeof m.rollback === 'string' && m.rollback ? m.rollback.slice(0, 200) : '';
+                const was = link.box();
+                const rollback = said ? { version: said.split(':')[0].trim().slice(0, 20), why: said.includes(':') ? said.slice(said.indexOf(':') + 1).trim() : '', on: firmware }
+                    : (was.rollback && was.rollback.on === firmware ? was.rollback : null);
+                if (said) this.#log(`voice box ${box.name}: back to its old program (${said})`);
+                this.#change(box.id, { firmware, firmwareState: state, rollback });
+                seen(); this.offerAuto(box.id); return;
+            }
+            if (m.t === 'firmware' && m.state === 'valid') { this.#change(box.id, { firmware: String(m.version ?? link.box().firmware ?? '').slice(0, 20), firmwareState: 'valid' }); return; }
             if (m.t === 'record.start' && this.#recordDir) {
                 mkdirSync(this.#recordDir, { recursive: true });
                 const file = `${this.#recordDir}/${box.id}-${this.#now()}.pcm`;
@@ -1161,12 +1220,12 @@ export class Boxes {
                 this.#log(`voice box ${box.name}: a sentence while recording here, the recording closed`);
                 r.out.end(() => { void this.#recorded(link, r); });
             }
-            if (m.t === 'listen.start') { link.listening = true; link.startScore = scoreOf(m.score); link.clipPcm = null; link.clipScore = null; }
+            if (m.t === 'listen.start') { link.listening = true; link.listenedAt = this.#now(); link.startScore = scoreOf(m.score); link.clipPcm = null; link.clipScore = null; }
             /* ITS ANSWER CUT SHORT by its word or its button (17-12): the sentence it was saying goes with what is said next. */
             if (m.t === 'listen.start') { link.cutAfter = m.cut === 'its own speech' && ['wake', 'button'].includes(String(m.reason)) ? { after: cutAfter(link.saying, this.#now()) } : null; link.saying = []; }
             if (m.t === 'listen.start') { link.why = whyOf(m); link.wakeCheck = null; link.voice = NaN; link.endReason = ''; link.startReason = String(m.reason ?? ''); link.clipSeen = false; }   /* its clip, if any, comes after listen.start: an older check never carries over */
             if (m.t === 'listen.start') { if (this.stop(box.id)) this.#log(`voice box ${box.name}: stopped playing, someone speaks`); sentence = []; size = 0; return; }
-            if (m.t === 'listen.end') link.listening = false;
+            if (m.t === 'listen.end') { link.listening = false; link.listenedAt = this.#now(); }
             /* A COLLECT SESSION (boxcollect.mjs): nothing goes to the conversation, nothing is answered; kept. */
             if (m.t === 'listen.end' && sentence && this.#collect?.on(box.id)) {
                 const pcm = Buffer.concat(sentence); sentence = null;
@@ -1442,6 +1501,7 @@ export class Boxes {
  *   POST /api/boxes/<id>/test-voice       {voice?, pace?}: a sentence in that voice on the box, nothing kept
  *   POST /api/boxes/<id>/night            {on?, from?, to?, level?}: a softer volume between two hours (HH:MM) of its place
  *   POST /api/boxes/<id>/volume-by        {mode: box|any|never}: when its AI may set the volume (box: only when asked at the box)
+ *   POST /api/boxes/<id>/update-mode      {mode: auto|dev}: how its program is updated (#708); dev: no automatic offer, its AI may install one
  *   POST /api/boxes/<id>/language         {lang?, follow?}: its language; follow false: a sentence is heard in it only
  *   POST /api/boxes/<id>/word             {word}: its wake word (wake.model, program 0.1.49 or later); it restarts and says it
  *   POST /api/boxes/<id>/cast-device      {device, on}: a TV or speaker its AI may cast to (a new one arrives on off)
@@ -1545,6 +1605,7 @@ export async function handleBoxes(request, response, boxes, originOk, headers = 
         case 'night': return send(200, boxes.setNight(id, body));
         case 'volume-by': return send(200, boxes.setVolumeBy(id, body.mode));
         case 'language': return send(200, boxes.setLanguage(id, body));
+        case 'update-mode': return send(200, boxes.setUpdateMode(id, String(body.mode ?? '')));
         case 'word': return send(200, await boxes.setWord(id, String(body.word ?? '')));
         case 'cast-device': return send(200, boxes.setCastDevice(id, body.device, body.on === true));
         case 'wifi-scan': { const r = await boxes.command(id, { t: 'wifi.scan' }); return send(200, { networks: Array.isArray(r.networks) ? r.networks : [] }); }

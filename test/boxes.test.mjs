@@ -253,6 +253,7 @@ test('updated over its Wi-Fi: a one-use address for the image, its sha256, the b
     const { FIRMWARE_PATH } = await import('../server/boxes.mjs');
     const { boxes } = make({ origin: () => 'https://clavarium.example.org' });
     const a = boxes.pair({ code: boxes.code('kitchen-help', 'Kitchen').code });
+    boxes.setUpdateMode(a.id, 'dev');
     await assert.rejects(boxes.update(a.id, Buffer.alloc(2048, 0xe9)), { status: 409 }, 'offline: not now');
     const s = new FakeSocket();
     boxes.accept(s, boxes.byKey(a.key));

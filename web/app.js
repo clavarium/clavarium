@@ -16537,6 +16537,12 @@
         row.append(what, ctl);
         return row;
     }
+    /* A program that went back to the old one by itself (the box's word, once): which, and why. */
+    const boxRollback = (b) => {
+        if (!b.rollback) return null;
+        const row = boxRow(uiSaid('bu-back', 'Back to the old program'), el('span', 'box-version', b.rollback.version || '?'), b.rollback.why || '');
+        row.classList.add('box-rollback'); return row;
+    };
     const boxSection = (title, rows, extra = null) => {
         const s = el('section', 'box-sect');
         const h = el('div', 'box-sect-head'); h.append(el('h4', '', title)); if (extra) h.append(extra);
@@ -16638,6 +16644,15 @@
         const zone = boxSelect(uiSaid('bs-zone', 'Time zone'), [...new Set([have, ...zones])].map((z) => [z, z]), have);
         zone.addEventListener('change', async () => { const was = b.zone; b.zone = zone.value; await keep('zone', { zone: zone.value }, () => { b.zone = was; zone.value = was || here; }); });
         const nightSection = [boxRow(uiSaid('bs-night', 'Quieter at night'), nightOn, uiSaid('bs-night-is', 'In the hours of the box')), nightRow, nightVol];
+        /* How its program is updated (#708): automatic (Clavarium offers it, never in a conversation) or dev mode (its AI installs one). */
+        const devWarn = el('p', 'callout bad box-dev-warn', uiSaid('bu-dev-warn', 'Dev mode: an AI may install its program')); devWarn.hidden = b.updateMode !== 'dev'; devWarn.setAttribute('role', 'note');
+        const updateMode = boxSelect(uiSaid('bu-mode', 'Program update'), [['auto', uiSaid('bu-auto', 'Automatic')], ['dev', uiSaid('bu-dev', 'Dev mode')]], b.updateMode === 'dev' ? 'dev' : 'auto');
+        updateMode.dataset.act = 'update-mode';
+        updateMode.addEventListener('change', async () => { const was = b.updateMode; b.updateMode = updateMode.value; devWarn.hidden = b.updateMode !== 'dev'; if (!await keep('update-mode', { mode: updateMode.value }, () => { b.updateMode = was; updateMode.value = was === 'dev' ? 'dev' : 'auto'; devWarn.hidden = was !== 'dev'; })) return; });
+        const modeRow = boxRow(uiSaid('bu-mode', 'Program update'), updateMode, '');
+        const modeHint = () => { const h = modeRow.querySelector('.set-what small') ?? modeRow.querySelector('.set-what').appendChild(el('small', '')); h.textContent = b.updateMode === 'dev' ? uiSaid('bu-mode-dev-is', 'None by itself') : uiSaid('bu-mode-is', 'When Clavarium has a newer one'); };
+        modeHint();
+        updateMode.addEventListener('change', modeHint);
         root.append(
             boxSection(uiSaid('bs-the-box', 'The box'), [
                 boxRow(uiSaid('bs-name', 'Name'), name),
@@ -16655,7 +16670,11 @@
                 boxRow(uiSaid('bs-learn', 'Hear it better at home'), learn, uiSaid('bs-learn-is', 'Keeps 1.6 s of each call, here'))]),
             boxSection(uiSaid('bs-time', 'Time and version'), [
                 boxRow(uiSaid('bs-zone', 'Time zone'), zone, uiSaid('bs-zone-is', 'Its lights and its night follow these hours')),
-                boxRow(uiSaid('bs-version', 'Version'), el('span', 'box-version', b.firmware || '?'), uiSaid('bs-version-is', 'Installed'))]),
+                boxRow(uiSaid('bs-version', 'Version'), el('span', 'box-version', b.firmware || '?'),
+                    b.firmwareState === 'trial' ? uiSaid('bu-trial', 'On trial') : b.firmwareState === 'valid' ? uiSaid('bu-valid', 'Valid') : uiSaid('bs-version-is', 'Installed')),
+                boxRollback(b),
+                modeRow,
+                devWarn]),
             said, boxAdvanced(b, { repaint }));
         return root;
     }
