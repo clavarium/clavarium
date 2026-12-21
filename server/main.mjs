@@ -90,6 +90,7 @@ import { MeshCentral } from './meshcentral.mjs';
 import { Binders } from './binders.mjs';
 import { Tethers, REQUESTS, TIMERS_TARGET, offeredWith } from './tethers.mjs';
 import { Timers, timersConnector, RING_MAX_MS } from './timers.mjs';
+import { Planning } from './planning.mjs';
 import { McpOAuth } from './mcpoauth.mjs';
 import { Browsers } from './browsers.mjs';
 import { Accounts } from './accounts.mjs';
@@ -164,6 +165,8 @@ export const FILES = {
     '/desk.js': ['web/desk.js', 'text/javascript; charset=utf-8'],
     /* The timers panel of a conversation's Assets: tiles that count down (timers.mjs keeps them). */
     '/timers.js': ['web/timers.js', 'text/javascript; charset=utf-8'],
+    /* Its meal planning, above the tiles: « Dîner 20:00 » and its steps (planning.mjs). */
+    '/planning.js': ['web/planning.js', 'text/javascript; charset=utf-8'],
     /* A mail file (.eml) read as a mail program shows it (the file viewer, app.js showMail). */
     '/mail-view.js': ['web/mail-view.js', 'text/javascript; charset=utf-8'],
     '/gitgraph.js': ['web/gitgraph.js', 'text/javascript; charset=utf-8'],
@@ -1324,6 +1327,11 @@ export async function startHome({ speak = null, castAgainMs, port, host, dataDir
         lang: (name) => boxes.all().find((b) => b.conversation === name && b.lang)?.lang ?? talk.language,
         say: (name, text) => { try { talk.event(name, { kind: 'timer', text, topic: 'Timer' }); } catch { /* its chat is off */ } },
         ring: ringBoxes });
+    /* The meal planning (#715, phase 2): its steps start timers of this book by themselves; « Maintenant : les pâtes » in the
+       thread and said once on the conversation's boxes (a box that is busy loses the sentence, never the timer). */
+    new Planning(timers, {
+        say: (name, text) => { try { talk.event(name, { kind: 'timer', text, topic: 'Timer' }); } catch { /* its chat is off */ } },
+        announce: async (name, call) => { await Promise.all(boxes.all().filter((b) => b.conversation === name).map((b) => boxes.announce(b.id, call.text, { timer: true }).catch(() => {}))); } });
     const stopTimers = timers.begin(timersEveryMs);
     rooms.refresh();
     /* A Tether call held for an AI at work for a room: said in that room too, closed there once decided (tethers.mjs). */

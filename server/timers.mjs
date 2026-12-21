@@ -15,6 +15,7 @@
  */
 import { JsonFile } from './store.mjs';
 import { Refusal } from './conversations.mjs';
+import { PLAN_TOOLS } from './plantools.mjs';
 
 export const TIMERS = 'timers';
 export const MAX_PER_CONVERSATION = 20;
@@ -78,7 +79,7 @@ export function normalName(raw, fallback = '') {
     return n ? n[0].toLocaleUpperCase() + n.slice(1) : '';
 }
 /* To compare two names: no accent, no case, no leading article. */
-const fold = (s) => String(s ?? '').normalize('NFD').replace(/\p{M}+/gu, '').toLowerCase().replace(/[’']/g, ' ').replace(/^(?:l |le |la |les |un |une |du |des |the |a |an )/, '').replace(/\s+/g, ' ').trim();
+export const fold = (s) => String(s ?? '').normalize('NFD').replace(/\p{M}+/gu, '').toLowerCase().replace(/[’']/g, ' ').replace(/^(?:l |le |la |les |un |une |du |des |the |a |an )/, '').replace(/\s+/g, ' ').trim();
 
 /* ---- what is said, in the person's language ---- */
 const cap = (s) => s[0].toLocaleUpperCase() + s.slice(1);
@@ -141,7 +142,7 @@ const ACTIVE = new Set(['running', 'ringing']);
 const isActive = (t) => ACTIVE.has(t.state);
 
 export class Timers {
-    #file; #now; #ring; #say; #lang; #max; #secondsMax; #poll; #changed; #data; #inflight = new Set(); #started = null;
+    #file; #now; #ring; #say; #lang; #max; #secondsMax; #poll; #changed; #data; #inflight = new Set(); #started = null; #planner = null;
 
     /* `file`: where the book is kept (a JsonFile path, or none for memory). `ring(conversation, { id, name, text, line,
        lang, pressed })`: rings the conversation's voice boxes; resolves { none: true } when it has none, { ok: true }
@@ -158,6 +159,20 @@ export class Timers {
     #save() { try { this.#file.set(this.#data); } catch (error) { console.error(`timers not kept: ${error.message}`); } try { this.#changed(); } catch { /* the caller's */ } }
     #l(conversation) { return langOf(this.#lang(conversation)); }
     max() { return this.#max; }
+    now() { return this.#now(); }
+
+    /* ---- the planning of a meal (planning.mjs, phase 2): kept in the book of its conversation, one file, one restart ---- */
+    use(planner) { this.#planner = planner; }
+    get planner() { return this.#planner; }
+    planOf(conversation) { return this.#data[conversation]?.plan ?? null; }
+    setPlan(conversation, plan) { const book = this.#book(conversation); if (plan) book.plan = plan; else delete book.plan; this.#save(); }
+    plansAll() { return Object.entries(this.#data).filter(([, book]) => book.plan).map(([name, book]) => [name, book.plan]); }
+    /* What the planning changed in its own object, kept. */
+    keep() { this.#save(); }
+    /* A timer of this book, whatever its state (until it is forgotten), as the page sees it. */
+    timerOf(conversation, id) { const t = (this.#data[conversation]?.items ?? []).find((x) => x.id === String(id)); return t ? this.#view(t) : undefined; }
+    /* An active timer made for a step of the planning (its label), from this time on: taken up again after a restart that lost the link. */
+    byStep(conversation, label, since = 0) { const t = (this.#data[conversation]?.items ?? []).find((x) => x.step === label && isActive(x) && x.startedAt >= since); return t ? this.#view(t) : undefined; }
     language(conversation) { return this.#l(conversation); }
 
     /* ---- reading ---- */
@@ -174,7 +189,8 @@ export class Timers {
     }
     /* What a page draws: the active ones, the soonest to end first (the ringing before them), the server's hour. */
     view(conversation) {
-        return { now: this.#now(), poll: this.#poll, max: this.#max, timers: this.list(conversation) };
+        const plan = this.#planner?.view(conversation);
+        return { now: this.#now(), poll: this.#poll, max: this.#max, timers: this.list(conversation), ...(plan ? { plan } : {}) };
     }
     list(conversation, { all = false } = {}) {
         const items = (this.#data[conversation]?.items ?? []).filter((t) => all || isActive(t));
@@ -304,6 +320,8 @@ export class Timers {
             if (kept.length !== book.items.length) { book.items = kept; changed = true; }
         }
         if (changed) this.#save();
+        /* the planning's: what is due starts (its timers are made here, in this book) */
+        try { this.#planner?.tick(); } catch (error) { console.error(`planning: ${error.message}`); }
     }
     #attempt(conversation, t, l) {
         const key = `${conversation}/${t.id}`;
@@ -379,7 +397,7 @@ export function timersConnector(timers) {
     return {
         name: TIMERS,
         verbs: ['mcp.call'],
-        async discover() { return TIMER_TOOLS; },
+        async discover() { return [...TIMER_TOOLS, ...PLAN_TOOLS]; },
         async run(verb, target, a, ctx) {
             if (verb !== 'mcp.call') throw new Error(`${verb} is not for the timers`);
             const agent = String(ctx?.agent ?? '');
@@ -412,6 +430,7 @@ export function toolText(timers, conversation, tool, args = {}) {
     case 'stopwatch_start': { const t = timers.startStopwatch(conversation, { name: args.name }); return w.watchStarted(t.name, t.id); }
     case 'stopwatch_lap': { const r = timers.lap(conversation, refOf(args)); return w.lap(r.number, spoken(r.atMs / 1000, l), spoken(r.lapMs / 1000, l)); }
     case 'stopwatch_stop': { const t = timers.stop(conversation, refOf(args)).timer; if (t.type !== 'stopwatch') throw new Refusal(409, 'That is a timer: timer_stop.'); return watchStopped(w, t, l); }
+    case 'plan_start': case 'plan_show': case 'plan_delay': case 'plan_done': case 'plan_cancel': return timers.planner.text(conversation, tool, args);
     default: throw new Error(`no such tool: ${tool}`);
     }
 }

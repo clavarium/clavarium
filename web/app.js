@@ -6182,7 +6182,7 @@
     const TIMERS_KEY = 'timers:all';
     let timersWidget = null; let timersSig = ''; let timersTimer = 0;
     const timersActive = (d) => (Array.isArray(d?.timers) ? d.timers.filter((t) => t.state === 'running' || t.state === 'ringing').length : 0);
-    const timersSigOf = (d) => `${current}|${timersActive(d)}`;
+    const timersSigOf = (d) => `${current}|${timersActive(d)}|${d?.plan ? `${d.plan.id}${d.plan.state}${d.plan.steps.filter((x) => x.state === 'done').length}` : ''}`;
     async function readTimers() {
         if (!current) return null;
         const d = await getJson(`/conversations/${encodeURIComponent(current)}/timers`, null);
@@ -6207,20 +6207,30 @@
     function timersPanel(detail, chosen, data, back) {
         timersWidget?.stop();
         const body = el('div', 'tm-panel');
+        const planHost = el('div', 'pl-host'); const tilesHost = el('div', 'tm-host');
+        body.append(planHost, tilesHost);
         const head = KIT.AssetPanel({ key: chosen.key, kind: 'timers', name: chosen.name, sub: chosen.sub }, { back: { onBack: () => { if (!nav.close('asset')) back(); } }, parts: [body] });
         detail.append(head);
         const c = current;
         const say = (k, en, v) => uiSaid(k, en, v);
-        timersWidget = window.clavariumTimers.mount(body, { say, skew: Number.isFinite(data?.now) ? data.now - Date.now() : 0,
-            act: async (id, what) => {
-                const path = `${API}/conversations/${encodeURIComponent(c)}/timers/${encodeURIComponent(id)}/${what}`;
-                const before = timersSig;
-                const next = await post(path, what === 'extend' ? { seconds: 60 } : {});
-                timersSig = timersSigOf(next);
-                if (timersSig !== before) void paintRoomAssets();
-                return next;
+        const base = `${API}/conversations/${encodeURIComponent(c)}`;
+        const settle = (next) => { const before = timersSig; timersSig = timersSigOf(next); if (timersSig !== before) void paintRoomAssets(); };
+        const reread = async () => { const d = await getJson(`/conversations/${encodeURIComponent(c)}/timers`, null); if (d && timersWidget) { timersWidget.update(d); settle(d); } };
+        const skew = Number.isFinite(data?.now) ? data.now - Date.now() : 0;
+        const tiles = window.clavariumTimers.mount(tilesHost, { say, skew, reread,
+            act: async (id, what) => { const next = await post(`${base}/timers/${encodeURIComponent(id)}/${what}`, what === 'extend' ? { seconds: 60 } : {}); timersWidget?.update(next); settle(next); } });
+        const plan = window.clavariumPlanning.mount(planHost, { say, skew, reread,
+            act: async (what, extra) => { const next = await post(`${base}/plan/${what}`, extra); timersWidget?.update(next); settle(next); } });
+        /* The steps are the timers they started: drawn as steps, not as tiles. */
+        timersWidget = {
+            update: (d) => {
+                const own = new Set((d?.plan?.state === 'running' ? d.plan.steps : []).filter((x) => x.state === 'running' && x.timerId).map((x) => x.timerId));
+                body.dataset.plan = d?.plan ? 'true' : 'false';
+                plan.update(d?.plan ?? null);
+                tiles.update(own.size ? { ...d, timers: (d.timers ?? []).filter((t) => !own.has(t.id)) } : d);
             },
-            reread: async () => { const d = await getJson(`/conversations/${encodeURIComponent(c)}/timers`, null); if (d && timersWidget) { timersWidget.update(d); if (timersSigOf(d) !== timersSig) { timersSig = timersSigOf(d); void paintRoomAssets(); } } } });
+            stop: () => { plan.stop(); tiles.stop(); },
+        };
         timersWidget.update(data ?? { timers: [], now: Date.now() });
     }
     /* Painted again while a paint reads (a right changed, then the list refreshed): only the last one draws. */
@@ -6249,7 +6259,10 @@
         const demandes = waitingCount ? { key: 'demandes:mine', kind: 'demandes', name: 'Demandes', sub: uiSaid('set-as-waiting', '{n} waiting for you', { n: waitingCount }) } : null;
         /* TIMERS (#715): an entry while there is one running, or while its panel is open. */
         const timerCount = timersActive(timers);
-        const timersEntry = timerCount || roomPick === TIMERS_KEY ? { key: TIMERS_KEY, kind: 'timers', name: uiSaid('set-tm-title', 'Timers'), sub: timerCount ? uiSaid('set-tm-count', '{n} running', { n: timerCount }) : '', count: timerCount } : null;
+        const planned = timers?.plan ?? null;
+        const planLeft = planned ? planned.steps.filter((x) => x.state !== 'done').length : 0;
+        const planHour = (ms) => { const d = new Date(ms); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+        const timersEntry = timerCount || planned || roomPick === TIMERS_KEY ? { key: TIMERS_KEY, kind: 'timers', name: uiSaid('set-tm-title', 'Timers'), sub: planned ? uiSaid('set-pl-title', '{name} {t}', { name: planned.name, t: planHour(planned.target) }) : timerCount ? uiSaid('set-tm-count', '{n} running', { n: timerCount }) : '', count: Math.max(timerCount, planLeft) } : null;
         const giving = roomPick === GIVE;
         const chosen = giving ? null : (timersEntry && roomPick === TIMERS_KEY ? timersEntry : null) ?? (outbox && roomPick === outbox.key ? outbox : null) ?? (demandes && roomPick === demandes.key ? demandes : null) ?? items.find((i) => i.key === roomPick) ?? null;
         const as = $('cassets-as');

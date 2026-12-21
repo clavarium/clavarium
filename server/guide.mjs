@@ -163,6 +163,7 @@ export function ownText({ name, tool, shared, workKept, resources = [], chat, on
     out.push(`- The person's requests on your pages (Page mode, « Ask the AI »): tether mcp annotepage (requests_open, request_read, request_reply, request_done); the same among your tools. Mark one done only once the page has the fix and its version (the meta tag named version) was raised to it.`);
     /* Timers and stopwatch (#715, timers.mjs): "set a 12 minute timer for the pasta" -> its target, its own conversation's only. */
     out.push('- Timers and stopwatch ("a 12 minute timer for the pasta", "how long is left?"): tether mcp timers (timer_start with seconds, timer_list, timer_extend, timer_stop, timer_cancel, stopwatch_start, stopwatch_lap, stopwatch_stop); the same among your tools. They ring by themselves on the voice box and say so in the chat: never a docket reminder for a timer. Say the answers as given, in words.');
+    out.push('- A meal to time ("we eat at eight", steps with their length): tether mcp timers plan_start (target_time or minutes_from_now, steps [{name, seconds}], mode backward = all end together, series = one after the other), plan_show, plan_delay (seconds, step), plan_done, plan_cancel. It starts each step\'s timer by itself at the right hour.');
     /* Its settings (#618): never changed by itself, only proposed -- the list made from the registry (proposals.mjs). */
     out.push(...guideLines());
     out.push(online === false ? '- Internet: off.' : '- Internet: on.');

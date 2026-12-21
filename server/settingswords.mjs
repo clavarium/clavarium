@@ -744,5 +744,7 @@ export const SETTINGS_WORDS_FR = {
     /* Timers and stopwatch (#715): tiles in Assets; one short word each. */
     'set-tm-title': 'Minuteurs', 'set-tm-count': '{n} en cours', 'set-tm-more': '+1 min', 'set-tm-stop': 'Stop', 'set-tm-top': 'Top', 'set-tm-ready': 'Prêt',
     'set-tm-rings': '{name} : prêt', 'set-tm-lap-n': 'Top {n} · {t}', 'set-tm-say': 'Dites : « un minuteur de 10 minutes ».',
+    /* The meal planning (#715, phase 2), on the same panel: two buttons, a title. */
+    'set-pl-title': '{name} {t}', 'set-pl-delay': '+5 min', 'set-pl-done': 'Fait', 'set-pl-cancel': 'Annuler', 'set-pl-now': 'Maintenant : {name}',
 };
 export const settingsWords = (lang) => (String(lang ?? '').toLowerCase().split('-')[0] === 'fr' ? { ...SETTINGS_WORDS_FR } : {});
