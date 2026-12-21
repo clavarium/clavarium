@@ -230,8 +230,16 @@ export async function bench(t, { stopDelayMs = 60_000, launchSeconds = '1', micr
            the bare address; its list is one Back away. A test that starts from the list goes Back to it, as they do. */
         async function fromTheOne() {
             await until('in its one conversation, opened at start', async () => page.evaluate(() => document.getElementById('app')?.dataset.view === 'room' && new URLSearchParams(location.search).has('c')), 20_000);
-            await page.goBack();
-            await until('Back, the list', async () => page.evaluate(() => document.getElementById('app')?.dataset.view === 'list' && !new URLSearchParams(location.search).has('c')));
+            /* Back is pressed again only while it is still in the conversation: on a loaded machine a first Back is sometimes lost
+               to the page still settling after its start (seen 21-12, box-wifi, once in four). */
+            const inList = async () => page.evaluate(() => document.getElementById('app')?.dataset.view === 'list' && !new URLSearchParams(location.search).has('c'));
+            for (let attempt = 0; attempt < 3; attempt++) {
+                if (await inList()) return;
+                await page.goBack();
+                const stop = Date.now() + 6000;
+                while (Date.now() < stop && !(await inList())) await new Promise((r) => setTimeout(r, 200));
+            }
+            await until('Back, the list', inList);
         }
         /* A place of the menu at the bottom left ('settings', 'assets', 'access'), the list opened first if it was folded. */
         async function nav(which) { await unfold(); await page.locator(`#nav-${which}`).click(); }

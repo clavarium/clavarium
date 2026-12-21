@@ -146,9 +146,8 @@ test('in French, on a phone: its words, and an iPhone is told plainly that no ca
     const { code } = (await me.api('/api/boxes/code', { conversation: 'home', name: 'Salon de papa' })).body;
     const box = (await me.api('/c/api/box/pair', { code, firmware: '0.1.54' })).body;
     const link = await playBox(t, b.origin, box.key, { known: [{ ssid: 'Livebox-7A21', state: 'works' }, { ssid: 'Partage-Tel', state: 'works' }, { ssid: 'Maison-Papa', state: 'refused' }] });
-    await new Promise((r) => setTimeout(r, 300));
-    /* The list read once online, then the box gone: an iPhone has neither serial nor USB. */
-    await me.api(`/api/boxes/${box.id}/wifi-known`, {});
+    /* The list read once online (waited for, not a fixed pause: a loaded machine is slow), then the box gone: an iPhone has neither serial nor USB. */
+    await me.until('the list read', async () => ((await me.api(`/api/boxes/${box.id}/wifi-known`, {})).body.known || []).length > 0);
     link.ws.close();
     await page.addInitScript(() => { try { delete Navigator.prototype.serial; delete Navigator.prototype.usb; } catch { /* */ } });
     if (SHOTS) await page.addInitScript(() => { try { localStorage.setItem('clavarium-theme', 'system'); } catch { /* */ } });
