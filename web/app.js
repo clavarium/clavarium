@@ -3383,7 +3383,7 @@
         $('health-strip').dataset.level = level;
         /* Its machine short (TWO LEVELS, 19-12): one short line in the reader's words, the AI having tried; one button for
            each (more memory, a larger disk), nothing else -- its AI looked at what takes the room already. */
-        $('health-text').textContent = shown.map((p) => (p.say ? uiSaid(p.say.k, p.say.t) : p.text)).join(' ');
+        $('health-text').textContent = shown.map((p) => (p.say ? uiSaid(p.say.k, p.say.t, p.say.v) : p.text)).join(' ');
         const short = shown.every((p) => p.say);
         /* What can be done, from here: more memory where memory is short, a restart, its terminal when the chat is in front.
            A disk short of room: what takes it, in the terminal, and (on a wide screen) a larger disk -- a restart frees nothing. */

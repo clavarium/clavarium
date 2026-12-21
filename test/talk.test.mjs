@@ -417,6 +417,39 @@ test('its work folder almost full (#618/#642): said in words, no card of the ser
     assert.equal(asked.length, 4);
 });
 
+/* QUIET (#710, 21-12, the owner): a level its person is called at is said calmly, in the reader's words (the title just
+   « Machine »); the AI settling it is ONE calm line with both numbers, when its person was never called for it. */
+test('a machine short, lasting or nearly full: one calm line in the reader\'s words; settled by its AI: one line with both numbers, once (#710)', async (t) => {
+    const b = bench(t);
+    b.world.clock = Date.now();
+    await b.talk.set('helper', true);
+    await b.talk.say('helper', 'Start.');
+    const sys = () => b.talk.of('helper').messages.filter((m) => m.from === 'system');
+    const say = { k: 'health-disk-high', v: { pct: 91 }, t: 'Disk at 91%.' };
+    const shown = { state: 'Running', level: 'warn', problems: [{ level: 'warn', kind: 'disk', key: 'disk:/', text: 'Its disk is 91% full: 700 MB left of 8000 MB.', say }] };
+    b.talk.machine('helper', shown); b.talk.machine('helper', shown);
+    assert.deepEqual(sys().map((l) => [l.event, l.text, l.brief, l.level]), [['machine-problem', say, { k: 'health-title', t: 'Machine' }, 'needs-you']]);
+    /* Its person was called: the way back says « room again » (one line), and the settling after it adds none. */
+    b.talk.machine('helper', { state: 'Running', level: 'ok', problems: [], settled: [] });
+    assert.deepEqual(sys().at(-1).text, { k: 'health-gone-disk', t: 'Its disk has room again.' });
+    const before = sys().length;
+    b.talk.machine('helper', { state: 'Running', level: 'ok', problems: [], settled: [{ kind: 'disk', from: 91, to: 73 }] });
+    assert.equal(sys().length, before, 'not twice');
+    /* Never called: its AI settled it in silence, one calm line. */
+    const calm = { state: 'Running', level: 'ok', problems: [], settled: [{ kind: 'disk', from: 81, to: 73 }] };
+    b.talk.machine('helper', calm);
+    const done = sys().at(-1);
+    assert.deepEqual([done.event, done.level, done.text], ['machine-ok', 'news', { k: 'health-done-disk', v: { from: 81, to: 73 }, t: 'Done: disk freed (81% → 73%).' }]);
+    b.talk.machine('helper', { state: 'Running', level: 'ok', problems: [], settled: [] });
+    assert.equal(sys().length, before + 1, 'once');
+    /* A machine asleep says nothing new. */
+    b.talk.machine('helper', { state: 'Suspended', level: 'info', problems: [], settled: [{ kind: 'memory', from: 90, to: 70 }] });
+    assert.equal(sys().length, before + 1);
+    /* A severe one keeps its own title, at once. */
+    b.talk.machine('helper', { state: 'Running', level: 'bad', problems: [{ level: 'bad', kind: 'disk', key: 'work-full', text: 'Its work folder is full.', say: { k: 'health-work-full', t: 'Work folder full.' } }] });
+    assert.deepEqual([sys().at(-1).level, sys().at(-1).tone, sys().at(-1).brief], ['needs-you', 'bad', 'Disk almost full']);
+});
+
 test('after a restart its chat says so, and once the tool had time to start it is told, once, to read the whole thread; a message that waits is not announced on top', async (t) => {
     const b = bench(t);
     b.world.clock = Date.now();

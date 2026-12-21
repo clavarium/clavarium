@@ -203,7 +203,7 @@ test('memory saturated and a full disk are said; memory and disk are changed fro
     /* Over its screen: "More memory..." opens its memory, the next size up picked, nothing applied yet. */
     await me.page.goBack();
     /* One short line each, the AI having tried; programs stopped twice: its AI only (3 in 24 h for its person). */
-    assert.equal(await me.page.locator('#health-text').innerText(), 'Memory almost full, despite the AI. Disk almost full, despite the AI.');
+    assert.equal(await me.page.locator('#health-text').innerText(), 'Memory at 97%. Disk at 99%.');
     /* One button each: more memory, a larger disk. */
     assert.deepEqual(await me.page.locator('#health-strip .health-actions button:visible').allInnerTexts(), ['More memory...', 'Make it larger\u2026', '\u2713 Seen']);
     await me.page.locator('#health-disk').click();
@@ -216,12 +216,14 @@ test('memory saturated and a full disk are said; memory and disk are changed fro
     /* Its chat says it too, where it happened, with the same ways out; and the terminal is shown only when asked. */
     await me.page.goBack();
     await me.page.locator('#view-chat').click();
+    /* Calm (#710): the one block says « Machine »; its lines, and their ways out, are under « details ». */
+    await me.until('the block of the machine', async () => /Machine/.test(await me.page.locator('#simple-thread .parley-issue').first().innerText().catch(() => '')));
     const line = me.page.locator('#simple-thread .parley-system', { hasText: 'Its memory is 97% full' });
-    await me.until('a line of the machine in its chat', async () => /Its memory is 97% full/.test(await line.first().innerText().catch(() => '')));
+    await me.until('a line of the machine in its chat', async () => /Its memory is 97% full/.test(await line.first().textContent().catch(() => '')));
     assert.deepEqual(await line.first().locator('button').allInnerTexts(), ['More memory...', 'Restart...', 'See the terminal', '\u2713 Seen']);
     assert.equal(await me.page.locator('#health-room').isVisible(), false, 'the strip: one button each, its terminal in the line');
     /* One line per problem (Parley 0.17.53): its lines, and their ways out, one tap away under « details ». */
-    await me.page.locator('#simple-thread .parley-issue', { hasText: 'Its memory is 97% full' }).first().locator('.parley-issue-more').click();
+    await me.page.locator('#simple-thread .parley-issue', { hasText: 'Machine' }).first().locator('.parley-issue-more').click();
     await line.first().locator('button', { hasText: 'See the terminal' }).click();
     assert.equal(await me.page.locator('#simple').isVisible(), false);
     if (!(await me.page.locator('#panel').isVisible())) await me.page.locator('#folders').click();

@@ -68,3 +68,12 @@ test('the Wi-Fi step says each case in its own line (21-12): password, silence, 
     assert.match(app, /uiSaid\('bw-err-connect', 'Password refused: check it and try again'\)/);
     assert.match(app, /uiSaid\('bw-24ghz', 'The box only sees 2.4 GHz Wi-Fi'\)/);
 });
+
+test('the machine short, said calmly in French (#710): the numbers filled, one short line, a calm title', () => {
+    const fr = SETTINGS_WORDS_FR;
+    assert.equal(fr['health-title'], 'Machine');
+    assert.equal(fr['health-disk-high'], 'Disque à {pct} %.');
+    assert.equal(fr['health-done-disk'], 'Fait : disque libéré ({from} % → {to} %).');
+    for (const k of ['health-memory-high', 'health-work-high', 'health-done-work', 'health-done-memory', 'health-gone-disk', 'health-gone-memory', 'health-gone']) assert.ok(fr[k], k);
+    for (const [k, v] of Object.entries(fr)) if (k.startsWith('health-')) assert.ok(v.length <= 48, `${k}: ${v.length}`);
+});
