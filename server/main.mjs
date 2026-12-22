@@ -156,6 +156,7 @@ export const FILES = {
     '/seen.js': ['web/seen.js', 'text/javascript; charset=utf-8'],
     /* The chat beside a file shown (the same chat, moved): app.js preview. */
     '/chatdock.js': ['web/chatdock.js', 'text/javascript; charset=utf-8'],
+    '/askline.js': ['web/askline.js', 'text/javascript; charset=utf-8'],
     /* A file shown as text: its language, by its name or its #! line (app.js preview colours it). */
     '/code-lang.js': ['web/code-lang.js', 'text/javascript; charset=utf-8'],
     '/machinesize.js': ['web/machinesize.js', 'text/javascript; charset=utf-8'],

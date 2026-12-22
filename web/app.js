@@ -1859,6 +1859,7 @@
     }
     /* The kit says its few words in the screen's language too (Holders' "nobody", the rights, the list's). */
     KIT.setWords((key, fallback) => uiSaid(key, fallback));
+    window.clavariumAskLine?.setWords((key, fallback) => uiSaid(key, fallback));
     /* Who of a room speaks now (#282, an AI given a message and not done): « Cuisine parle… ». */
     const speaking = (who) => (who.length > 1 ? uiSaid('room-speaking-many', '{names} are speaking\u2026', { names: who.join(', ') }) : uiSaid('room-speaking', '{name} is speaking\u2026', { name: who[0] }));
     const thinkingOf = (r) => (Array.isArray(r?.thinking) ? r.thinking.filter((x) => typeof x === 'string' && x) : []);

@@ -302,6 +302,7 @@ export const SETTINGS_WORDS_FR = {
     'set-list-asleep': 'en veille', 'set-list-stopped': 'arrêtée', 'set-reaching': 'Je la retrouve :',
     'set-lent-page': 'Lue pour sa copie « {t} » · rien à faire', 'set-carry-down': 'Elle doit tourner pour exporter ou importer', 'set-list-starting': 'démarre', 'set-list-restarting': 'redémarre',
     'set-list-moving': 'déplace son travail', 'set-list-failed': 'en échec', 'set-list-you': 'Vous : {text}',
+    'ask-line-go': 'Voir la carte dans le fil',
     'set-list-fewer': 'En montrer moins', 'set-list-more': 'En montrer {n} de plus',
     'set-list-hide-hidden': 'Masquer les {n} cachées', 'set-list-n-hidden': '{n} cachées',
     'set-list-tip': 'Rangez-les en groupes : Réglages, Groupe.',
