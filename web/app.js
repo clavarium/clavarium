@@ -1859,6 +1859,7 @@
     }
     /* The kit says its few words in the screen's language too (Holders' "nobody", the rights, the list's). */
     KIT.setWords((key, fallback) => uiSaid(key, fallback));
+    window.clavariumAskLine?.setWords((key, fallback) => uiSaid(key, fallback));
     /* Who of a room speaks now (#282, an AI given a message and not done): « Cuisine parle… ». */
     const speaking = (who) => (who.length > 1 ? uiSaid('room-speaking-many', '{names} are speaking\u2026', { names: who.join(', ') }) : uiSaid('room-speaking', '{name} is speaking\u2026', { name: who[0] }));
     const thinkingOf = (r) => (Array.isArray(r?.thinking) ? r.thinking.filter((x) => typeof x === 'string' && x) : []);
@@ -4597,7 +4598,7 @@
     /* "commits:<repository>.<to>.<from>.<n>": those commits, in the review ("See the 3 commits"). A commit a
        line names (7 to 40 hexadecimal characters, a digit among them) is a link to its review, on a line about
        a repository; the agent's own messages are never read for this. */
-    const ACTIONS = { memory: 'More memory...', disk: 'Give it more disk...', room: 'See what takes room', restart: 'Restart...', terminal: 'See the terminal', review: 'Open the review', signinlink: 'Show me the link', signincode: 'Paste the code', seen: '\u2713 Seen', allow: 'Accept', deny: 'Refuse', flash: 'Plug it in and start', unrefuse: 'Undo' };
+    const ACTIONS = { memory: () => uiSaid('set-act-memory', 'More memory...'), disk: () => uiSaid('set-act-disk', 'Give it more disk...'), room: () => uiSaid('set-act-room', 'See what takes room'), restart: () => uiSaid('set-act-restart', 'Restart...'), terminal: () => uiSaid('set-act-terminal', 'See the terminal'), review: () => uiSaid('set-act-review', 'Open the review'), signinlink: () => uiSaid('set-act-signinlink', 'Show me the link'), signincode: () => uiSaid('set-signin-code-act', 'Paste the code'), seen: () => uiSaid('set-act-seen', '\u2713 Seen'), allow: () => uiSaid('set-act-allow', 'Accept'), deny: () => uiSaid('set-act-deny', 'Refuse'), flash: () => uiSaid('set-act-flash', 'Plug it in and start'), unrefuse: () => uiSaid('set-undo', 'Undo') };
     /* A no to a setting its AI proposed is undone this long after (server/proposals.mjs, LIMITS.undoMinutes). */
     const UNDO_MS = 10 * 60_000;
     const COMMITS = /^commits:([a-z0-9][a-z0-9-]*)\.([0-9a-f]{7,40})\.([0-9a-f]{7,40})\.(\d{1,4})$/;
@@ -4623,7 +4624,7 @@
         if (!Array.isArray(data?.messages)) return data;
         const kindOf = (id) => String(id).split(':')[0];
         const may = (id) => /^unrefuse:[a-z0-9]{8,64}$/.test(String(id)) || (id === 'terminal' || id === 'room' || id === 'signincode' ? !noTerminal() : id === 'disk' ? !narrow() : (id === 'memory' || id === 'restart' || id === 'seen' || id === 'seen-done' || id === 'signinlink' || DEMANDE.test(id) || /^review:[a-z0-9][a-z0-9._-]*$/.test(id) || COMMITS.test(id)));
-        const label = (id) => { const n = Number(COMMITS.exec(id)?.[4] ?? 0); return n ? (n === 1 ? 'See the commit' : `See the ${n} commits`) : id === 'signincode' ? uiSaid('set-signin-code-act', ACTIONS.signincode) : kindOf(id) === 'unrefuse' ? uiSaid('set-undo', ACTIONS.unrefuse) : ACTIONS[kindOf(id)]; };
+        const label = (id) => { const n = Number(COMMITS.exec(id)?.[4] ?? 0); return n ? (n === 1 ? uiSaid('set-act-commit', 'See the commit') : uiSaid('set-act-commits', 'See the {n} commits', { n })) : ACTIONS[kindOf(id)]?.(); };
         const linksOf = (m) => {
             const repo = (m.actions ?? []).map((id) => /^review:([a-z0-9][a-z0-9-]*)$/.exec(id)?.[1]).find(Boolean);
             if (!repo) return [];
@@ -4631,7 +4632,7 @@
         };
         /* ONE "Seen" for its machine: marked on the strip or here, every line it covers says so, and offers it no more. */
         const seenAt = conversations.find((x) => x.name === current)?.health?.seenAt ?? '';
-        const seenWords = seenAt ? `\u2713 Seen ${new Date(seenAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : '';
+        const seenWords = seenAt ? uiSaid('set-act-seen-at', '\u2713 Seen {time}', { time: new Date(seenAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) }) : '';
         /* Restart, offered by a line, is offered no more once its machine was restarted after it. */
         const restartedAt = data.messages.filter((m) => m.from === 'system' && m.event === 'restarted').map((m) => String(m.at ?? '')).sort().pop() ?? '';
         /* A problem of its machine that went away since (machine-ok): nothing left to see or to do on its line. */
@@ -4661,7 +4662,17 @@
         const MEMBER_MARK = /^\[([^\]\n]{1,120}), a member\] ?/;
         /* (16-12) Who typed it known (writer): Parley names it for the others only; the mark, older words alone. */
         const unmark = (m) => { if (m.from !== 'person' || m.by) return m; const hit = MEMBER_MARK.exec(String(m.text ?? '')); return hit ? { ...m, text: String(m.text).slice(hit[0].length), ...(m.writer ? {} : { by: { name: hit[1], kind: 'person' } }) } : m; };
-        data = { ...data, messages: data.messages.map(unmark) };
+        /* AN ALERT GONE STALE (#717): its machine runs and no longer lacks what the line said (disk, memory): the line is a calm
+           trace, not an alert -- no orange, none of the buttons that asked for room (the line that follows, from the server, says both numbers). */
+        const nowH = conversations.find((x) => x.name === current)?.health;
+        const wellNow = nowH?.state === 'Running' && nowH.answering !== false;
+        const shortNow = (kind) => (nowH?.problems ?? []).some((p) => (p.level === 'warn' || p.level === 'bad') && p.kind === kind);
+        const staleOf = (m) => {
+            if (m.from !== 'system' || m.event !== 'machine-problem' || m.level !== 'needs-you' || !wellNow || (fixedAt && String(m.at ?? '') < fixedAt)) return m;
+            /* A disk's alert only (« See what takes room »): a tool stopped for lack of memory is not over because memory is free again. */
+            return (m.actions ?? []).includes('room') && !shortNow('disk') ? { ...m, level: 'news', tone: undefined, actions: [], stale: true } : m;
+        };
+        data = { ...data, messages: data.messages.map(unmark).map(staleOf) };
         return { ...data, messages: data.messages.map((m) => (m.from === 'system' ? { ...m, ...(m.event === 'signin-help' && SIGNIN_SAID[m.text] ? { text: uiSaid(SIGNIN_SAID[m.text], m.text) } : {}), actions: actionsOf(m), links: linksOf(m), ...(m.request && typeof m.request === 'object' ? { request: requestOf(m) } : {}) } : m)) };
     }
     /* ITS MACHINE, on the side of the detailed chat: as this page last knew it. */
@@ -6182,7 +6193,7 @@
     const TIMERS_KEY = 'timers:all';
     let timersWidget = null; let timersSig = ''; let timersTimer = 0;
     const timersActive = (d) => (Array.isArray(d?.timers) ? d.timers.filter((t) => t.state === 'running' || t.state === 'ringing').length : 0);
-    const timersSigOf = (d) => `${current}|${timersActive(d)}`;
+    const timersSigOf = (d) => `${current}|${timersActive(d)}|${d?.plan ? `${d.plan.id}${d.plan.state}${d.plan.steps.filter((x) => x.state === 'done').length}` : ''}`;
     async function readTimers() {
         if (!current) return null;
         const d = await getJson(`/conversations/${encodeURIComponent(current)}/timers`, null);
@@ -6207,20 +6218,30 @@
     function timersPanel(detail, chosen, data, back) {
         timersWidget?.stop();
         const body = el('div', 'tm-panel');
+        const planHost = el('div', 'pl-host'); const tilesHost = el('div', 'tm-host');
+        body.append(planHost, tilesHost);
         const head = KIT.AssetPanel({ key: chosen.key, kind: 'timers', name: chosen.name, sub: chosen.sub }, { back: { onBack: () => { if (!nav.close('asset')) back(); } }, parts: [body] });
         detail.append(head);
         const c = current;
         const say = (k, en, v) => uiSaid(k, en, v);
-        timersWidget = window.clavariumTimers.mount(body, { say, skew: Number.isFinite(data?.now) ? data.now - Date.now() : 0,
-            act: async (id, what) => {
-                const path = `${API}/conversations/${encodeURIComponent(c)}/timers/${encodeURIComponent(id)}/${what}`;
-                const before = timersSig;
-                const next = await post(path, what === 'extend' ? { seconds: 60 } : {});
-                timersSig = timersSigOf(next);
-                if (timersSig !== before) void paintRoomAssets();
-                return next;
+        const base = `${API}/conversations/${encodeURIComponent(c)}`;
+        const settle = (next) => { const before = timersSig; timersSig = timersSigOf(next); if (timersSig !== before) void paintRoomAssets(); };
+        const reread = async () => { const d = await getJson(`/conversations/${encodeURIComponent(c)}/timers`, null); if (d && timersWidget) { timersWidget.update(d); settle(d); } };
+        const skew = Number.isFinite(data?.now) ? data.now - Date.now() : 0;
+        const tiles = window.clavariumTimers.mount(tilesHost, { say, skew, reread,
+            act: async (id, what) => { const next = await post(`${base}/timers/${encodeURIComponent(id)}/${what}`, what === 'extend' ? { seconds: 60 } : {}); timersWidget?.update(next); settle(next); } });
+        const plan = window.clavariumPlanning.mount(planHost, { say, skew, reread,
+            act: async (what, extra) => { const next = await post(`${base}/plan/${what}`, extra); timersWidget?.update(next); settle(next); } });
+        /* The steps are the timers they started: drawn as steps, not as tiles. */
+        timersWidget = {
+            update: (d) => {
+                const own = new Set((d?.plan?.state === 'running' ? d.plan.steps : []).filter((x) => x.state === 'running' && x.timerId).map((x) => x.timerId));
+                body.dataset.plan = d?.plan ? 'true' : 'false';
+                plan.update(d?.plan ?? null);
+                tiles.update(own.size ? { ...d, timers: (d.timers ?? []).filter((t) => !own.has(t.id)) } : d);
             },
-            reread: async () => { const d = await getJson(`/conversations/${encodeURIComponent(c)}/timers`, null); if (d && timersWidget) { timersWidget.update(d); if (timersSigOf(d) !== timersSig) { timersSig = timersSigOf(d); void paintRoomAssets(); } } } });
+            stop: () => { plan.stop(); tiles.stop(); },
+        };
         timersWidget.update(data ?? { timers: [], now: Date.now() });
     }
     /* Painted again while a paint reads (a right changed, then the list refreshed): only the last one draws. */
@@ -6249,7 +6270,10 @@
         const demandes = waitingCount ? { key: 'demandes:mine', kind: 'demandes', name: 'Demandes', sub: uiSaid('set-as-waiting', '{n} waiting for you', { n: waitingCount }) } : null;
         /* TIMERS (#715): an entry while there is one running, or while its panel is open. */
         const timerCount = timersActive(timers);
-        const timersEntry = timerCount || roomPick === TIMERS_KEY ? { key: TIMERS_KEY, kind: 'timers', name: uiSaid('set-tm-title', 'Timers'), sub: timerCount ? uiSaid('set-tm-count', '{n} running', { n: timerCount }) : '', count: timerCount } : null;
+        const planned = timers?.plan ?? null;
+        const planLeft = planned ? planned.steps.filter((x) => x.state !== 'done').length : 0;
+        const planHour = (ms) => { const d = new Date(ms); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+        const timersEntry = timerCount || planned || roomPick === TIMERS_KEY ? { key: TIMERS_KEY, kind: 'timers', name: uiSaid('set-tm-title', 'Timers'), sub: planned ? uiSaid('set-pl-title', '{name} {t}', { name: planned.name, t: planHour(planned.target) }) : timerCount ? uiSaid('set-tm-count', '{n} running', { n: timerCount }) : '', count: Math.max(timerCount, planLeft) } : null;
         const giving = roomPick === GIVE;
         const chosen = giving ? null : (timersEntry && roomPick === TIMERS_KEY ? timersEntry : null) ?? (outbox && roomPick === outbox.key ? outbox : null) ?? (demandes && roomPick === demandes.key ? demandes : null) ?? items.find((i) => i.key === roomPick) ?? null;
         const as = $('cassets-as');
@@ -12222,7 +12246,7 @@
         g.append(title);
         if (r.disk) g.append(row('Disk', r.disk));
         if (r.memory) g.append(row('Memory', r.memory));
-        const more = document.createElement('span'); more.className = 'gauge-more'; more.textContent = 'See what takes room \u203a';
+        const more = document.createElement('span'); more.className = 'gauge-more'; more.textContent = uiSaid('set-act-more', 'See what takes room \u203a');
         g.append(more);
         g.setAttribute('aria-label', `This server is short of room: ${[r.disk?.high ? `disk, ${GB(r.disk.aboveMb)} left before the reserve` : '', r.memory?.high ? `memory, ${GB(r.memory.aboveMb)} left before the reserve` : ''].filter(Boolean).join('; ')}. Open Settings, This server.`);
         g.hidden = false;

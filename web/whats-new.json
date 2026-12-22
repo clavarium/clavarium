@@ -1,5 +1,18 @@
 [
   {
+    "version": "0.4.0-beta.6",
+    "fr": [
+      "Planning de repas : dis « on dîne à 20 h », les minuteurs démarrent tout seuls.",
+      "Une question à répondre reste visible, avec ses boutons.",
+      "Les alertes de la machine sont en français, boutons compris."
+    ],
+    "en": [
+      "Meal planning: say “we eat at 8 pm” and the timers start by themselves.",
+      "A question waiting for you stays in view, with its buttons.",
+      "Machine alerts are in French on a French screen, buttons included."
+    ]
+  },
+  {
     "version": "0.4.0-beta.5",
     "fr": [
       "Minuteurs et chronomètre : demande-les à voix haute, ils sonnent sur le boîtier et s'affichent en tuiles. Ils marchent aussi sans boîtier.",

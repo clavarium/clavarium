@@ -235,7 +235,7 @@ test('moved into a shared machine: its place not made there -> back in its own m
     assert.equal(c.phase, 'ready'); assert.equal(c.sharedMachine, undefined); assert.equal(c.machineMb, undefined); assert.equal(c.memoryMb, 1536);
     assert.equal(b.vms.has('clv-mail'), true, 'its own machine kept');
     assert.doesNotMatch(b.calls.join('\n'), /^vm delete clv-mail$/m);
-    assert.match(told.at(-1), /Not moved to the shared machine assist: .*It stays in its own machine/);
+    assert.match(told.at(-1).t, /^Not moved to assist: /);
     await b.all.moveToShared('mail', { machine: 'assist' }).then(() => b.all.built);   /* may be asked again */
 });
 
@@ -302,7 +302,7 @@ test('moved out of a shared machine: its own machine built, its place there remo
     assert.doesNotMatch(out, /^vm delete clv-assist$/m, 'the shared machine kept: another lives in it');
     const c = b.store.get('mail');
     assert.equal(c.phase, 'ready'); assert.equal(c.sharedMachine, undefined); assert.equal(c.machineMb, undefined); assert.equal(c.machineUser, undefined); assert.equal(c.movingOutOf, undefined); assert.equal(c.memoryMb, 1536);
-    assert.match(told.at(-1), /Moved out of the shared machine assist into a machine of its own/);
+    assert.equal(told.at(-1).k, 'line-move-out');
     await assert.rejects(b.all.moveToOwn('mail'), /machine of its own already/);
     /* The last one out: the shared machine goes with it. */
     b.calls.length = 0;
@@ -322,7 +322,7 @@ test('moved out of a shared machine: its own machine not made -> back in the sha
     const out = b.calls.join('\n');
     assert.doesNotMatch(out, /userdel --remove c-mail|^vm unshare clv-assist mail$/m, 'its place there kept');
     assert.match(out.slice(out.lastIndexOf('vm sumount')), /^vm smount clv-assist mail work mail/m, 'its work shown there again');
-    assert.match(told.at(-1), /Not moved out of the shared machine assist: .*It stays there/);
+    assert.match(told.at(-1).t, /^Not moved out of assist: /);
 });
 
 test('moved out of a shared machine: a restart of the server meanwhile puts it back there', async (t) => {

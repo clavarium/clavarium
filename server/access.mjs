@@ -97,6 +97,8 @@ export const MEMBER_ROUTES = Object.freeze([
     /* Its timers (#715): seen by who reads it; more time or stopped by who writes in it. */
     ['GET', new RegExp(`^/api/conversations/${NAME}/timers$`), (h) => [{ asset: conv(h[1]), letter: 'r' }]],
     ['POST', new RegExp(`^/api/conversations/${NAME}/timers/([^/]{1,64})/(extend|stop|lap)$`), (h) => [{ asset: conv(h[1]), letter: 'w' }]],
+    /* Its meal planning (#715, phase 2): the same rights. */
+    ['POST', new RegExp(`^/api/conversations/${NAME}/plan/(delay|done|cancel)$`), (h) => [{ asset: conv(h[1]), letter: 'w' }]],
     /* Undo a no to a setting its AI proposed (#618): the rights of saying yes to it, as its registry names them. */
     ['POST', new RegExp(`^/api/conversations/${NAME}/proposals/undo$`), (h, b, ctx) => ctx.proposalUndoGate?.(h[1], b?.token) ?? never('Proposals are not available here.'), true],
     /* Its folders and keys: listed (filtered), made (its own), removed or replaced (its owner). */

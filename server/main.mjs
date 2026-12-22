@@ -73,6 +73,7 @@ import { GitKeeper } from './gitkeeper.mjs';
 import { GitRunner } from './gitrunner.mjs';
 import { Shelf } from './shelf.mjs';
 import { Health, RESTART_OUTSIDE, TOOLS_HOST_PATTERN } from './health.mjs';
+import { say as lineSay, plain } from './linewords.mjs';
 import { WeeklyFresh, freshText, FRESH_SAID, EVERY_MS as WEEKLY_FRESH_EVERY_MS } from './freshstart.mjs';
 import { Revive } from './revive.mjs';
 import { LinkGuard, removedLine, toolLine } from './linkguard.mjs';
@@ -90,6 +91,7 @@ import { MeshCentral } from './meshcentral.mjs';
 import { Binders } from './binders.mjs';
 import { Tethers, REQUESTS, TIMERS_TARGET, offeredWith } from './tethers.mjs';
 import { Timers, timersConnector, RING_MAX_MS } from './timers.mjs';
+import { Planning } from './planning.mjs';
 import { McpOAuth } from './mcpoauth.mjs';
 import { Browsers } from './browsers.mjs';
 import { Accounts } from './accounts.mjs';
@@ -155,6 +157,7 @@ export const FILES = {
     '/seen.js': ['web/seen.js', 'text/javascript; charset=utf-8'],
     /* The chat beside a file shown (the same chat, moved): app.js preview. */
     '/chatdock.js': ['web/chatdock.js', 'text/javascript; charset=utf-8'],
+    '/askline.js': ['web/askline.js', 'text/javascript; charset=utf-8'],
     /* A file shown as text: its language, by its name or its #! line (app.js preview colours it). */
     '/code-lang.js': ['web/code-lang.js', 'text/javascript; charset=utf-8'],
     '/machinesize.js': ['web/machinesize.js', 'text/javascript; charset=utf-8'],
@@ -164,6 +167,8 @@ export const FILES = {
     '/desk.js': ['web/desk.js', 'text/javascript; charset=utf-8'],
     /* The timers panel of a conversation's Assets: tiles that count down (timers.mjs keeps them). */
     '/timers.js': ['web/timers.js', 'text/javascript; charset=utf-8'],
+    /* Its meal planning, above the tiles: « Dîner 20:00 » and its steps (planning.mjs). */
+    '/planning.js': ['web/planning.js', 'text/javascript; charset=utf-8'],
     /* A mail file (.eml) read as a mail program shows it (the file viewer, app.js showMail). */
     '/mail-view.js': ['web/mail-view.js', 'text/javascript; charset=utf-8'],
     '/gitgraph.js': ['web/gitgraph.js', 'text/javascript; charset=utf-8'],
@@ -931,18 +936,18 @@ export async function startHome({ speak = null, castAgainMs, port, host, dataDir
     /* ITS AI CHANGED (#404), or not: said in its chat and the journal. The new AI is told through its docket, once
        free; without one, the line that makes it reread the thread goes with the person's next message. */
     all.toolChanged = (name, said, line, ok) => {
-        events.add({ kind: 'conversation', text: `${name}: ${said}`, conversation: name });
-        try { talk.event(name, ok ? { kind: 'restarted', text: said, topic: 'Restarted' } : { kind: 'machine-problem', text: said, tone: 'bad', topic: 'Machine' }); } catch { /* its chat is off */ }
+        events.add({ kind: 'conversation', text: `${name}: ${plain(said)}`, conversation: name });
+        try { talk.event(name, ok ? { kind: 'restarted', text: said, topic: lineSay('line-topic-restarted') } : { kind: 'machine-problem', text: said, tone: 'bad', topic: 'Machine' }); } catch { /* its chat is off */ }
         if (!ok) return;
         try { if (dockets.on(name)) { dockets.post(name, { kind: 'ai-changed', text: line }); return; } } catch { /* the other way */ }
         talk.renewed(name, '', true);
     };
     /* What an owner did to a machine (start, stop, sleep, force, restart): in the journal, and a line in its chat. */
-    all.machineSaid = (name, text, ok, chat) => {
+    all.machineSaid = (name, text, ok, chat, line) => {
         /* What runs changed (a start, a stop, a sleep): the rules follow at once, not at the next watch. */
         void network.apply().catch(() => {});
-        events.add({ kind: 'machine', text: `Machine of ${name}: ${text}`, conversation: name });
-        if (chat) try { talk.event(name, ok ? { kind: 'machine-ok', text, topic: 'Machine' } : { kind: 'machine-problem', text, tone: 'warn', topic: 'Machine', brief: 'Machine action failed' }); } catch { /* its chat is off */ }
+        events.add({ kind: 'machine', text: `Machine of ${name}: ${plain(text)}`, conversation: name });
+        if (chat) try { talk.event(name, ok ? { kind: 'machine-ok', text: line ?? text, topic: 'Machine' } : { kind: 'machine-problem', text: line ?? text, tone: 'warn', topic: 'Machine', brief: lineSay('line-brief-action') }); } catch { /* its chat is off */ }
     };
     /* A Tether call waiting for the owner is said in its conversation's thread, with Accept / Refuse. */
     tethers.announce = (name, event) => { try { return talk.event(name, event); } catch { return null; } };
@@ -974,7 +979,7 @@ export async function startHome({ speak = null, castAgainMs, port, host, dataDir
         for (const name of all.awake()) {
             await toolbox.installIn(name).catch(() => {});
             if (!toolbox.stale(name)) continue;
-            try { if (talk.event(name, { kind: 'tools-updated', text: 'Tools updated: restart it to use them all. Its work picks up where it was.', topic: 'Tools', actions: ['restart'] })) toolbox.told(name); } catch { /* its chat is off */ }
+            try { if (talk.event(name, { kind: 'tools-updated', text: lineSay('line-tools-updated'), topic: lineSay('line-topic-tools'), actions: ['restart'] })) toolbox.told(name); } catch { /* its chat is off */ }
             /* Its tool told too, by its docket (15-11, its owner's ask): it takes them up when it suits it, never mid-work. */
             try { if (dockets.on(name)) dockets.post(name, { kind: 'tools-updated', text: `Clavarium was updated to ${JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version}: your tools (parley, docket, the MCP servers given to you) are new. When nothing runs, run docket restart to take them up; your work picks up where it was.` }); } catch { /* its docket may be off */ }
         }
@@ -988,7 +993,7 @@ export async function startHome({ speak = null, castAgainMs, port, host, dataDir
         const fresh = asked.mode === 'fresh';
         const done = await all.restartTool(name, { fresh });
         if (!done) return false;
-        try { talk.event(name, { kind: 'restarted', text: fresh ? FRESH_SAID : 'Its tool was restarted as it asked: its work picks up where it was.', topic: 'Restarted' }); } catch { /* its chat is off */ }
+        try { talk.event(name, { kind: 'restarted', text: fresh ? FRESH_SAID : lineSay('line-restarted'), topic: lineSay('line-topic-restarted') }); } catch { /* its chat is off */ }
         if (fresh) try { if (dockets.on(name)) dockets.post(name, { kind: 'fresh-start', text: freshText(asked) }); } catch { /* its docket may be off */ }
         return true;
     };
@@ -1013,10 +1018,10 @@ export async function startHome({ speak = null, castAgainMs, port, host, dataDir
                 return;
             }
             const text = step === 'done'
-                ? (why === 'stuck' ? 'Its work folder could not be mounted again: its machine was restarted, the folder is back. Its work picks up where it was.' : loose ? 'Its work folder had come loose: its tool was restarted to see it again. Its work picks up where it was.' : why === 'fresh' ? FRESH_SAID : 'Its tool was restarted as it asked: its work picks up where it was.')
-                : 'Its tool could not be restarted: open its terminal and type exit, it starts again.';
-            try { talk.event(name, { kind: step === 'done' ? 'restarted' : 'machine-problem', text, topic: step === 'done' ? 'Restarted' : 'Machine', ...(step === 'done' ? {} : { tone: 'warn' }) }); } catch { /* its chat is off */ }
-            if (step === 'failed') events.add({ kind: 'machine', text: `${name}: ${text}`, conversation: name });
+                ? (why === 'stuck' ? lineSay('line-restarted-stuck') : loose ? lineSay('line-restarted-loose') : why === 'fresh' ? FRESH_SAID : lineSay('line-restarted'))
+                : lineSay('line-restart-failed');
+            try { talk.event(name, { kind: step === 'done' ? 'restarted' : 'machine-problem', text, topic: step === 'done' ? lineSay('line-topic-restarted') : 'Machine', ...(step === 'done' ? {} : { tone: 'warn' }) }); } catch { /* its chat is off */ }
+            if (step === 'failed') events.add({ kind: 'machine', text: `${name}: ${plain(text)}`, conversation: name });
         },
     });
     const restartTimer = setInterval(() => {
@@ -1042,7 +1047,7 @@ export async function startHome({ speak = null, castAgainMs, port, host, dataDir
     /* Links its folders hold that the share cannot serve: removed where safe, said once (linkguard.mjs). */
     const linkGuard = typeof folders.attachedTo === 'function' ? new LinkGuard({ resources: folders }) : null;
     if (linkGuard) linkGuard.removed = (name, link) => {
-        try { talk.event(name, { kind: 'machine-ok', text: removedLine(link), topic: 'Machine', brief: 'Shared folder' }); } catch { /* its chat is off */ }
+        try { talk.event(name, { kind: 'machine-ok', text: removedLine(link), topic: 'Machine', brief: lineSay('line-brief-folder') }); } catch { /* its chat is off */ }
         if (link.path.split('/').pop() !== 'node_modules') return;
         /* Its tool told it may install them again: through its docket where its chat is on, else typed to its agent. */
         const line = toolLine(link);
@@ -1085,7 +1090,7 @@ export async function startHome({ speak = null, castAgainMs, port, host, dataDir
         try { revive.judged(name, record); } catch { /* its tool: nothing more */ }
         talk.machine(name, record); void reacting.judged(name, record).catch(() => {});
         /* A folder that came loose and was put back: said once, in its chat (the look that put it back). */
-        for (const path of record?.remounted ?? []) { try { talk.event(name, { kind: 'machine-ok', text: `Le dossier ${path} s'était détaché de la machine : il a été remonté.`, topic: 'Machine', brief: 'Shared folder' }); } catch { /* its chat is off */ } }
+        for (const path of record?.remounted ?? []) { try { talk.event(name, { kind: 'machine-ok', text: lineSay('line-remounted', { path }), topic: 'Machine', brief: lineSay('line-brief-folder') }); } catch { /* its chat is off */ } }
         try { healthDocket.judged(name, record); } catch { /* its docket: nothing more */ }
         const now = (record?.problems ?? []).filter((x) => x.level === 'bad' || (x.level === 'warn' && ['memory', 'disk'].includes(x.kind)));
         const before = problemsSaid.get(name) ?? new Set();
@@ -1170,9 +1175,10 @@ export async function startHome({ speak = null, castAgainMs, port, host, dataDir
         if (!report?.oom?.length) return;
         const size = report.memoryMb ? ` (${Math.round(report.memoryMb / 1024 * 10) / 10} GB)` : '';
         const text = `Its tool was stopped: the machine ran out of memory${size}. Give it more in Settings → Machine → Memory, or start it fresh.`;
+        const said = lineSay('line-oom', { size });
         events.add({ kind: 'machine', text: `Machine of ${name}: its tool was stopped for lack of memory${size}`, conversation: name });
         void alerts.tell({ title: `${name}: its tool ran out of memory`, body: text, url: `/?c=${encodeURIComponent(name)}&open=settings` });
-        try { talk.event(name, { kind: 'machine-problem', text, tone: 'warn', topic: 'Machine', brief: 'Out of memory', actions: ['memory', 'restart', 'terminal'] }); } catch { /* its chat may be off */ }
+        try { talk.event(name, { kind: 'machine-problem', text: said, tone: 'warn', topic: 'Machine', brief: lineSay('line-brief-oom'), actions: ['memory', 'restart', 'terminal'] }); } catch { /* its chat may be off */ }
     };
     const stopWatch = capacity.start();
     /* Settings, Machines: each machine, the VM manager, this server's choices (machinelist.mjs). */
@@ -1324,6 +1330,11 @@ export async function startHome({ speak = null, castAgainMs, port, host, dataDir
         lang: (name) => boxes.all().find((b) => b.conversation === name && b.lang)?.lang ?? talk.language,
         say: (name, text) => { try { talk.event(name, { kind: 'timer', text, topic: 'Timer' }); } catch { /* its chat is off */ } },
         ring: ringBoxes });
+    /* The meal planning (#715, phase 2): its steps start timers of this book by themselves; « Maintenant : les pâtes » in the
+       thread and said once on the conversation's boxes (a box that is busy loses the sentence, never the timer). */
+    new Planning(timers, {
+        say: (name, text) => { try { talk.event(name, { kind: 'timer', text, topic: 'Timer' }); } catch { /* its chat is off */ } },
+        announce: async (name, call) => { await Promise.all(boxes.all().filter((b) => b.conversation === name).map((b) => boxes.announce(b.id, call.text, { timer: true }).catch(() => {}))); } });
     const stopTimers = timers.begin(timersEveryMs);
     rooms.refresh();
     /* A Tether call held for an AI at work for a room: said in that room too, closed there once decided (tethers.mjs). */

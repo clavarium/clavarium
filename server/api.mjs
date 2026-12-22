@@ -53,6 +53,8 @@
  *   POST /api/conversations/<name>/timers/<id>/extend {seconds}: more time (a ringing one starts again) -> the same answer
  *   POST /api/conversations/<name>/timers/<id>/stop   silences a ringing one, ends a running one -> the same answer
  *   POST /api/conversations/<name>/timers/<id>/lap    a lap of a stopwatch -> the same answer
+ *   POST /api/conversations/<name>/plan/delay {seconds, step?}  the meal planning (planning.mjs): later (all, or one step); /plan/done {step}; /plan/cancel
+ *                                                -> the timers' answer, with `plan` (its steps and their hours) while there is one
  *   GET  /api/conversations/<name>/history       {archive, keep, archives, keeps, possible, bytes, archivedBytes, at, mayChange}: after how long its
  *                                                AI's past sessions are archived and deleted, and what they use (retention.mjs)
  *   POST /api/conversations/<name>/history       {archive?, keep?} | {restore: true}: changed (its owner's), or every archived session put back
@@ -449,6 +451,7 @@ export async function handleApi(request, response, conversations, headers, resou
         if (workSizeOf && request.method === 'GET') return send(200, await conversations.workSize(decodeURIComponent(workSizeOf[1]))), true;
         /* ITS TIMERS (timers.mjs, #715): read by who reads it; more time, or stopped, by who writes in it (access.mjs). */
         const timersAt = /^\/api\/conversations\/([^/]+)\/timers(?:\/(\d{1,9})\/(extend|stop|lap))?$/.exec(pathname);
+        const planAt = /^\/api\/conversations\/([^/]+)\/plan\/(delay|done|cancel)$/.exec(pathname);
         if (timersAt && timers && request.method === 'GET' && !timersAt[2]) {
             const name = decodeURIComponent(timersAt[1]);
             if (!conversations.list().some((c) => c.name === name)) return send(404, { error: 'No such conversation.' }), true;
@@ -1586,6 +1589,14 @@ export async function handleApi(request, response, conversations, headers, resou
             if (timersAt[3] === 'extend') timers.extend(name, timersAt[2], Math.min(3600, Math.max(1, Math.round(Number(body?.seconds) || 60))));
             else if (timersAt[3] === 'lap') timers.lap(name, timersAt[2]);
             else timers.stop(name, timersAt[2]);
+            return send(200, timers.view(name)), true;
+        }
+        if (planAt && timers?.planner) {
+            const name = decodeURIComponent(planAt[1]);
+            if (!conversations.list().some((c) => c.name === name)) return send(404, { error: 'No such conversation.' }), true;
+            if (planAt[2] === 'delay') timers.planner.delay(name, { seconds: Math.min(3600, Math.max(-3600, Math.round(Number(body?.seconds) || 300))), step: body?.step });
+            else if (planAt[2] === 'done') timers.planner.done(name, body?.step);
+            else timers.planner.cancel(name);
             return send(200, timers.view(name)), true;
         }
         const naming = /^\/api\/conversations\/([^/]+)\/chat-name$/.exec(pathname);

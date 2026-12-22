@@ -353,7 +353,7 @@ test('at its wake, the size kept is applied: woken, stopped cleanly, set, starte
     assert.equal(c.phase, 'ready');
     assert.deepEqual([c.memoryMb, c.cpus, c.diskGb], [3072, 2, 20]);
     assert.equal(c.restarted, 'Changed as it woke: it now has 3072 MB of memory, 2 cores, 20 GB of disk.');
-    assert.deepEqual(b.told, [{ name: 'demo', text: 'Its machine was restarted as it woke, with 3072 MB of memory, 2 cores, 20 GB of disk: the tool started again.', running: true }]);
+    assert.deepEqual(b.told, [{ name: 'demo', text: { k: 'line-wake-changed', v: { size: '3072 MB of memory, 2 cores, 20 GB of disk' }, t: 'Machine restarted as it woke: 3072 MB of memory, 2 cores, 20 GB of disk.' }, running: true }]);
     assert.equal(b.states.get('clv-demo'), 'Running');
     /* Its next opening is a plain one. */
     const before = b.calls.length;
@@ -375,7 +375,7 @@ test('at its wake, a size this server can no longer spare is not applied: it wak
     assert.equal(c.restarted, 'Not changed as it woke: Not started: this server cannot spare 8 GB. It kept 2048 MB of memory, 1 core, 8 GB of disk.');
     assert.equal(b.told.length, 1);
     assert.equal(b.told[0].running, false, 'its tool did not start again: it is there as it was');
-    assert.match(b.told[0].text, /^Its machine was not changed as it woke: Not started/);
+    assert.match(b.told[0].text.t, /^Machine not changed as it woke: Not started/);
 });
 
 test('at its wake, a size the VM manager refuses is said, and the machine is started with what it has', async (t) => {

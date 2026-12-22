@@ -16,6 +16,7 @@ import { KEEP_CHOICES, KEEP_DEFAULT, ARCHIVE_CHOICES, ARCHIVE_DEFAULT, HISTORY_E
 import { homeExcludes, mirrorExcludes, MIRROR, wholeStream, readManifest, workEmpty, unpackHere, restoreWork, CARRY } from './carry.mjs';
 import { availableParallelism } from 'node:os';
 import { spawn } from 'node:child_process';
+import { say as lineSay } from './linewords.mjs';
 import { readFileSync, createReadStream, createWriteStream, mkdtempSync, rmSync, statSync, copyFileSync, mkdirSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
@@ -104,6 +105,14 @@ export const WATCHDOG_DELAY_MIN = 15;
 export const WATCHDOG_MIN = 10;
 export const WATCHDOG_MAX = 24 * 60;
 const KIND_WORDS = Object.freeze({ start: ['Started', 'Not started'], stop: ['Stopped', 'Not stopped'], restart: ['Restarted', 'Not restarted'], sleep: ['Asleep', 'Not asleep'], force: ['Stopped by force', 'Not stopped by force'], resize: ['Resized', 'Not resized'] });
+/* What a report says in its chat, in the reader's words (#717): the verb as the settings say it (set-mk-*), the seconds, the way on. */
+const MK = Object.freeze({ start: 'set-mk-start', stop: 'set-mk-stop', restart: 'set-mk-restart', sleep: 'set-mk-sleep', force: 'set-mk-force', resize: 'set-mk-resize' });
+function actionLine({ kind, ok, seconds, freed, advice }) {
+    const [yes, no] = KIND_WORDS[kind] ?? ['Done', 'Not done'];
+    const what = MK[kind] ? { k: ok ? MK[kind] : `${MK[kind]}-no`, t: ok ? yes : no } : ok ? yes : no;
+    if (ok) return freed ? lineSay('line-action-freed', { what, s: seconds, gb: freed.toFixed(1) }) : lineSay('line-action-ok', { what, s: seconds });
+    return lineSay('line-action-no', { what, s: seconds, more: lineSay(`line-advice-${['force', 'manager', 'again', 'look'].includes(advice) ? advice : 'look'}`) });
+}
 
 export class Refusal extends Error {
     constructor(status, message, { retry = false } = {}) { super(message); this.status = status; if (retry) this.retry = true; }
@@ -538,7 +547,7 @@ export class Conversations {
         this.#fresh.add(name);
         this.#mountAgain.add(name);
         this.ready(name);
-        if (again) this.renewed(name, 'Its machine was built again: what was on its own disk is gone, its work folder and this chat are kept. The tool started again.', true);
+        if (again) this.renewed(name, lineSay('line-rebuilt'), true);
         return undefined;
     }
 
@@ -782,7 +791,7 @@ export class Conversations {
         try { await this.#roomAtWake(name, had, want, state, true); } catch (error) {
             const why = error instanceof Refusal ? error.message : 'the room of this server could not be looked at.';
             this.#store.patch(name, { restarted: `Not changed as it woke: ${why} It kept ${sizeSaid(had)}.` });
-            try { this.renewed(name, `Its machine was not changed as it woke: ${why} It kept ${sizeSaid(had)}.`, false); } catch { /* told, nothing more */ }
+            try { this.renewed(name, lineSay('line-wake-kept', { why }), false); } catch { /* told, nothing more */ }
             return state;
         }
         this.#begin(name, 'wake', [...(state === 'Suspended' ? ['waking'] : []), ...(state === 'Stopped' ? [] : ['stopping']), 'setting', 'starting', 'answering', 'folders', 'tool', ...this.#resumeStep(c, tool)]);
@@ -804,7 +813,7 @@ export class Conversations {
         const said = sizeSaid(this.#store.get(name), had);
         const running = now === 'Running';
         this.#store.patch(name, { restarted: failure ? `Not changed as it woke: ${failure} It has ${said}.` : `Changed as it woke: it now has ${said}.` });
-        try { this.renewed(name, failure ? `Its machine was not changed as it woke: ${failure} It has ${said}.` : `Its machine was restarted as it woke, with ${said}: the tool started again.`, running); } catch { /* told, nothing more */ }
+        try { this.renewed(name, failure ? lineSay('line-wake-kept', { why: failure }) : lineSay('line-wake-changed', { size: said }), running); } catch { /* told, nothing more */ }
         if (!running) throw new Refusal(502, `The machine did not wake: ${failure}`);
         return now;
     }
@@ -1212,7 +1221,7 @@ export class Conversations {
             if (!this.#store.get(name)) return false;
             const said = `Its AI stays ${from.label}: ${String(why).replace(/\.?$/, '.')}`;
             this.#store.patch(name, { toolSwitch: undefined, toolSwitchFailed: said });
-            try { this.toolChanged(name, said, '', false); } catch { /* told, nothing more */ }
+            try { this.toolChanged(name, lineSay('line-ai-stays', { tool: from.label, why: String(why).replace(/\.?$/, '.') }), '', false); } catch { /* told, nothing more */ }
             return false;
         };
         try {
@@ -1237,7 +1246,7 @@ export class Conversations {
             if (await this.#staysUp(name)) {
                 const said = `Its AI is now ${target.label} (was ${from.label}).`;
                 const line = `You now run this conversation, in place of ${from.label}: read its thread first (parley read --last 100), then carry on.`;
-                try { this.toolChanged(name, said, line, true); } catch { /* told, nothing more */ }
+                try { this.toolChanged(name, lineSay('line-ai-now', { tool: target.label }), line, true); } catch { /* told, nothing more */ }
                 return true;
             }
             if (!this.#store.get(name)) return false;
@@ -1762,7 +1771,7 @@ export class Conversations {
             /* Back to its own machine, as it was (stopped: the next opening wakes it). */
             this.#store.patch(name, { toolsStarted: c.toolsStarted, sharedMachine: undefined, machineMb: undefined, machineDiskGb: undefined, machineCpus: undefined, machineUser: undefined, memoryMb: c.memoryMb, phase: 'ready', step: undefined, progress: undefined, buildingSince: undefined, error: undefined, movingTo: undefined, movingFromMb: undefined, moveFailed: `Not moved: ${why}` });
             this.#fresh.add(name); this.#mountAgain.add(name);
-            try { this.renewed(name, `Not moved to the shared machine ${machine}: ${why} It stays in its own machine, as it was.`, false); } catch { /* told, nothing more */ }
+            try { this.renewed(name, lineSay('line-move-to-no', { machine, why }), false); } catch { /* told, nothing more */ }
         };
         try {
             this.drop(name);
@@ -1794,7 +1803,7 @@ export class Conversations {
                     this.#store.patch(name, { phase: 'ready', step: undefined });
                     this.ready(name);
                     this.#store.patch(name, { movingTo: undefined, movingFromMb: undefined });
-                    this.renewed(name, `Moved to the shared machine ${machine}, but ${tool.label}'s state did not come along (${error.message}): it starts afresh. Its old machine is kept, stopped.`, true);
+                    this.renewed(name, lineSay('line-move-to-afresh', { machine, tool: tool.label }), true);
                     return undefined;
                 }
                 this.#store.patch(name, { phase: 'ready', step: undefined, toolsStarted: c.toolsStarted });
@@ -1803,7 +1812,7 @@ export class Conversations {
             /* There for good: its own machine can go. */
             this.#store.patch(name, { movingTo: undefined, movingFromMb: undefined });
             await this.#vms.removeVm(old).catch(() => {});
-            this.renewed(name, `Moved to the shared machine ${machine}: its work folder${tool.state ? `, ${tool.label}'s state` : ''} and this chat came along. Its own machine is deleted.`, true);
+            this.renewed(name, lineSay('line-move-to', { machine }), true);
             return undefined;
         } finally { rmSync(dir, { recursive: true, force: true }); }
     }
@@ -1849,7 +1858,7 @@ export class Conversations {
             this.#store.patch(name, { ...was, phase: 'ready', step: undefined, progress: undefined, buildingSince: undefined, error: undefined, movingOutOf: undefined, moveFailed: `Not moved: ${why}` });
             if (left) await this.#vms.workMount(name, this.#uid, this.#gid).catch(() => {});
             this.#fresh.add(name); this.#mountAgain.add(name);
-            try { this.renewed(name, `Not moved out of the shared machine ${shared}: ${why} It stays there, as it was.`, false); } catch { /* told, nothing more */ }
+            try { this.renewed(name, lineSay('line-move-out-no', { machine: shared, why }), false); } catch { /* told, nothing more */ }
             return undefined;
         };
         try {
@@ -1892,9 +1901,7 @@ export class Conversations {
                     await there(['vm', 'exec', vmName(shared), '--', 'sudo', '-n', 'rm', '-f', `/etc/clavarium/limits/${name}`], { timeoutMs: 30_000 }).catch(() => {});
                 }
             } else { await this.#vms.removeVm(vmName(shared)).catch(() => {}); this.#machineGone(shared); }
-            this.renewed(name, lost
-                ? `Moved out of the shared machine ${shared} into a machine of its own, but ${tool.label}'s state did not come along (${lost}): it starts afresh.`
-                : `Moved out of the shared machine ${shared} into a machine of its own: its work folder${tool.state ? `, ${tool.label}'s state` : ''} and this chat came along.`, true);
+            this.renewed(name, lost ? lineSay('line-move-out-afresh', { tool: tool.label }) : lineSay('line-move-out'), true);
             return undefined;
         } catch (error) {
             return back(`${String(error?.message ?? error).replace(/\.?$/, '.')}`);
@@ -1964,10 +1971,10 @@ export class Conversations {
         this.#plan(name, act, [...this.#downSteps(name), 'start']);
         this.restarted = this.#cycle(name, c, want ? this.#setter(name, c, want) : async () => undefined, true, act).then(async (failure) => {
             this.#report(name, act, { ok: !failure, why: failure, chat: false });
-            if (!want) return this.#settle(name, failure ? `Not restarted: ${failure}` : 'Restarted.', failure ? `Its machine was not restarted: ${failure}` : 'Its machine was restarted: the tool started again.', Boolean(failure));
+            if (!want) return this.#settle(name, failure ? `Not restarted: ${failure}` : 'Restarted.', failure ? lineSay('line-settled-no', { why: failure }) : lineSay('line-settled-ok'), Boolean(failure));
             await this.reconcile(name);
             const said = sizeSaid(this.#store.get(name), had);
-            return this.#settle(name, failure ? `Not changed: ${failure} It has ${said}.` : `Restarted: it now has ${said}.`, failure ? `Its machine was not changed: ${failure} It has ${said}.` : `Its machine was restarted with ${said}: the tool started again.`, Boolean(failure));
+            return this.#settle(name, failure ? `Not changed: ${failure} It has ${said}.` : `Restarted: it now has ${said}.`, failure ? lineSay('line-settled-size-no', { why: failure }) : lineSay('line-settled-size', { size: said }), Boolean(failure));
         }).finally(() => this.#give(name, act));
         return this.#store.get(name);
     }
@@ -2006,7 +2013,7 @@ export class Conversations {
             else this.#store.patch(name, { machine: undefined });
             await this.reconcile(name);
             const said = sizeSaid(this.#store.get(name), { memoryMb: memory, cpus, diskGb: disk });
-            await this.#settle(name, failure ? `Not changed: ${failure} It has ${said}.` : `It now has ${said}.`, failure ? `Its machine was not changed: ${failure} It has ${said}.` : `Its machine was restarted with ${said}: the tool started again.`, Boolean(failure));
+            await this.#settle(name, failure ? `Not changed: ${failure} It has ${said}.` : `It now has ${said}.`, failure ? lineSay('line-settled-size-no', { why: failure }) : lineSay('line-settled-size', { size: said }), Boolean(failure));
         }).finally(() => this.#give(name, act));
         return this.#store.get(name);
     }
@@ -2752,7 +2759,7 @@ export class Conversations {
         const said = `${ok ? yes : no} in ${seconds} s${listed ? ` (${listed})` : ''}${ok && freed ? `, ${freed.toFixed(1)} GB freed` : ''}.${!ok && why ? ` ${why}` : ''}${!ok && !why && more ? ` ${more}.` : ''}${advised}`;
         const report = { kind: act.kind, ok: Boolean(ok), at: new Date().toISOString(), s: seconds, steps, ...(freed !== undefined ? { freedGb: freed } : {}), ...(advice ? { advice } : {}), ...(preempted ? { preempted: true } : {}), said };
         if (this.#store.get(name)) this.#store.patch(name, { machine: undefined, machineReport: report });
-        try { this.machineSaid(name, said, Boolean(ok), chat); } catch { /* told, nothing more */ }
+        try { this.machineSaid(name, said, Boolean(ok), chat, actionLine({ kind: act.kind, ok, seconds, freed, advice })); } catch { /* told, nothing more */ }
         return { ...report, ...(why ? { why } : more ? { why: more } : {}) };
     }
 

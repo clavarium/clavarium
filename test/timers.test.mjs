@@ -284,7 +284,7 @@ test('its AI\'s tools: described to be found, each with an example; the connecto
     assert.equal(TIMER_TOOLS.find((x) => x.name === 'timer_list').annotations.readOnlyHint, true);
     const b = bench();
     const connector = timersConnector(() => b.timers);
-    assert.equal((await connector.discover()).length, 8);
+    assert.equal((await connector.discover()).length, 13, "its eight and the planning's five (planning.test.mjs)");
     const call = (agent, tool, args) => connector.run('mcp.call', {}, { tool, arguments: args }, { agent });
     const r = await call('conversation:cuisine', 'timer_start', { name: 'Pâtes', seconds: 720 });
     assert.equal(r.content[0].text, 'Minuteur « Pâtes » lancé : douze minutes (id 1).');

@@ -18,6 +18,7 @@
  *   judged(name, record)  told each judgment by health.mjs
  */
 import { Refusal } from './conversations.mjs';
+import { say } from './linewords.mjs';
 
 export const KINDS = ['disk', 'memory'];
 export const DEFAULT_MESSAGE = 'Clavarium: {problem} Free some room without losing anything: caches, temporary files, old builds. Then say in one line what you removed.';
@@ -71,12 +72,12 @@ export class HealthReact {
         if (this.#isAgent(name)) {
             const line = (r.message || DEFAULT_MESSAGE).replaceAll('{problem}', problem);
             const typed = await this.#say(name, line).catch(() => false);
-            this.#event(name, { kind: 'machine-problem', level: 'trace', topic: 'Machine', tone: 'warn', text: typed ? `Said to its agent: ${line}` : `Not said to its agent (its tool is not running): ${line}` });
+            this.#event(name, { kind: 'machine-problem', level: 'trace', topic: 'Machine', tone: 'warn', text: typed ? say('line-react-said', { line }) : say('line-react-not', { line }) });
             return;
         }
         if (!r.command) return;
         const ran = await this.#exec(name, ['timeout', '-k', '10', String(COMMAND_SECONDS), 'sh', '-c', r.command], { timeoutMs: (COMMAND_SECONDS + 30) * 1000 }).catch((error) => ({ code: -1, stdout: '', stderr: String(error?.message ?? error) }));
         const out = `${ran.stdout ?? ''}${ran.stderr ?? ''}`.trim().split('\n').slice(-3).join(' ').slice(0, 300);
-        this.#event(name, { kind: 'machine-problem', ...(ran.code === 0 ? { level: 'trace' } : {}), topic: 'Machine', tone: ran.code === 0 ? 'warn' : 'bad', text: `Ran: ${r.command} (exit ${ran.code})${out ? `: ${out}` : ''}` });
+        this.#event(name, { kind: 'machine-problem', ...(ran.code === 0 ? { level: 'trace' } : {}), topic: 'Machine', tone: ran.code === 0 ? 'warn' : 'bad', text: out ? say('line-react-ran-out', { command: r.command, code: ran.code, out }) : say('line-react-ran', { command: r.command, code: ran.code }) });
     }
 }

@@ -61,7 +61,7 @@ test('A -> B starts B fresh, installed by its recipe, and tells the new AI', asy
     assert.equal(c.tool, 'beta'); assert.equal(c.previousTool, 'alpha'); assert.equal(c.toolStarted, false); assert.deepEqual(c.toolsStarted, { alpha: true });
     assert.ok(b.calls.includes('sudo -n setup beta')); assert.ok(b.calls.includes('write-settings beta'));
     assert.ok(b.calls.some((x) => x.includes('kill-server')));
-    assert.match(b.told[0].said, /now BETA \(was ALPHA\)/); assert.match(b.told[0].line, /parley read --last 100/);
+    assert.match(b.told[0].said.t, /now BETA/); assert.match(b.told[0].line, /parley read --last 100/);
     const start = await startOf(b);
     assert.match(start, / beta --all/); assert.doesNotMatch(start, /--continue/, 'a first start resumes nothing');
 });

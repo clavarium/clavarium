@@ -4169,3 +4169,44 @@ button.bw-x { width: 44px; padding: 0; font-size: 1.2rem; }
 .tm-note { color: var(--ink2); }
 .tm-none { margin: 0; padding: 28px 8px; text-align: center; color: var(--ink2); }
 @media (max-width: 480px) { .tm-grid { gap: 8px; } .tm-face { width: 6.5rem; } }
+/* The meal planning above the tiles (#715, phase 2): a title, then one line per step in the order they start. */
+.pl-host:not(:empty) { margin-bottom: 16px; }
+.pl-live { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.pl[hidden] { display: none; }
+.pl-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
+.pl-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin: 0; font-size: 1rem; font-weight: 700; }
+.pl-time { font: 700 2rem/1 var(--sans); font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
+.pl-late .pl-time { color: var(--warn-ink); }
+.pl-was { color: var(--ink2); font-weight: 600; font-variant-numeric: tabular-nums; }
+.pl-ready { color: var(--ok); font-weight: 700; }
+.pl-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.pl-step { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 10px 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.pl-when { flex: 0 0 3.4rem; display: flex; flex-direction: column; }
+.pl-at { font-weight: 700; font-variant-numeric: tabular-nums; color: var(--ink2); white-space: nowrap; }
+.pl-shift { margin-top: 1px; font-size: .75rem; font-weight: 700; color: var(--warn-ink); }
+.pl-step[data-state="late"] .pl-at, .pl-step[data-state="late"] .pl-left { color: var(--warn-ink); }
+.pl-label { flex: 1 1 5.5rem; min-width: 5.5rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 1.0625rem; }
+.pl-side { display: flex; align-items: center; gap: 10px; margin-left: auto; }
+.pl-left { font-weight: 700; font-variant-numeric: tabular-nums; color: var(--ink2); white-space: nowrap; }
+.pl-left.pl-big { font-size: 1.7rem; line-height: 1; color: var(--brass-ink); letter-spacing: -.02em; }
+.pl-step[data-state="running"] { border-color: var(--brass); box-shadow: 0 0 0 1px var(--brass); padding-bottom: 14px; background: color-mix(in srgb, var(--brass) 9%, var(--panel)); }
+.pl-step[data-state="running"] .pl-at { color: var(--ink); }
+.pl-step[data-state="done"] { background: transparent; }
+.pl-step[data-state="done"] .pl-label, .pl-step[data-state="done"] .pl-at { color: var(--ink2); font-weight: 600; }
+.pl-check { width: 1.4rem; height: 1.4rem; fill: none; stroke: var(--ok); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.pl-bar { position: absolute; left: 0; bottom: 0; height: 4px; background: var(--brass); }
+.pl-btn { min-width: 44px; min-height: 44px; padding: 0 12px; border-radius: 10px; font-weight: 700; }
+.pl-delay { color: var(--warn-ink); border-color: var(--warn); background: transparent; }
+.pl-cancel { background: transparent; color: var(--ink2); border-color: transparent; font-weight: 600; }
+.pl-foot { display: flex; justify-content: flex-end; margin-top: 4px; }
+.tm-panel[data-plan="true"] .tm-none { display: none; }
+.tm-panel[data-plan="true"] .tm-grid:not([hidden]) { margin-top: 4px; }
+@media (max-width: 480px) { .pl-time { font-size: 1.7rem; } .pl-step { column-gap: 8px; padding: 10px; } .pl-when { flex-basis: 3.1rem; } .pl-left.pl-big { font-size: 1.5rem; } }
+@media (prefers-reduced-motion: no-preference) { .pl-bar { transition: width 1s linear; } }
+
+/* THE QUESTION BESIDE ITS ANSWERS (#718, askline.js): one line above the choices in the bar, a tap goes to the card. */
+.parley .ask-line { display: flex; align-items: center; gap: .45em; width: 100%; max-width: var(--parley-column); margin: 0 auto .3em; box-sizing: border-box; min-height: 2.2em; padding: 0 .2em; border: 0; background: none; box-shadow: none; color: var(--parley-dim, inherit); font: inherit; font-size: .9em; text-align: left; cursor: pointer; }
+.parley .ask-line[hidden] { display: none; }
+.parley .ask-line .ask-line-up { flex: none; color: var(--parley-action); font-weight: 700; }
+.parley .ask-line .ask-line-text { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.parley .ask-line:hover .ask-line-text, .parley .ask-line:focus-visible .ask-line-text { color: var(--parley-text); text-decoration: underline; text-underline-offset: 2px; }

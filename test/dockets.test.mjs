@@ -83,7 +83,7 @@ test('the tool sets itself a reminder: its chat says so, its owner sees it and m
     assert.match(b.tool('remind', '--in', '2h', 'call the client back').out, /^Set \[\w{8}\]: 2026-10-22 14:00 \(Europe\/Paris\)\.\n$/);
     b.tool('remind', '--cron', '0 9 * * 1', 'Monday review');
     await settle();
-    assert.deepEqual(b.lines.map((l) => l[2]), ['Reminder set by the tool: call the client back (2026-10-22 12:00 UTC)', 'Reminder set by the tool: Monday review ("0 9 * * 1", next 2026-10-26 08:00 UTC)']);
+    assert.deepEqual(b.lines.map((l) => l[2]), ['Reminder: call the client back (2026-10-22 12:00 UTC)', 'Reminder: Monday review ("0 9 * * 1", next 2026-10-26 08:00 UTC)']);
     const seen = b.dockets.of('worker');
     assert.deepEqual(seen.plans.map((p) => [p.text, p.next, p.cron]), [['call the client back', '2026-10-22T12:00:00.000Z', null], ['Monday review', '2026-10-26T08:00:00.000Z', '0 9 * * 1']]);
     assert.equal(b.dockets.cancel('worker', seen.plans[1].id), true, 'its owner takes one back');
@@ -177,7 +177,7 @@ test('a frozen tool: one « not handled » line, the next ones counted; once han
     assert.deepEqual(unhandled(), [`Not handled, told ${TOLD_MAX} times: First`], 'the others only counted');
     b.tool('done', first.id.slice(0, 8));
     await b.dockets.tick();
-    assert.deepEqual(unhandled().slice(1), ['And 2 more not handled meanwhile.']);
+    assert.deepEqual(unhandled().slice(1), ['2 more not handled meanwhile.']);
     await b.dockets.tick();
     assert.equal(unhandled().length, 2, 'said once');
 });
