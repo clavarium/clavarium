@@ -258,7 +258,7 @@ test('reminders, folded into a conversation\'s level: Read sees them, Talk sets 
     assert.deepEqual(events.map((e) => [e.text, e.who]), [['hugo: reminder set "Water the plants"', 'API key "Talker"'], ['hugo: reminder set "Weekly review"', 'API key "Talker"'],
         ['hugo: reminder taken back "Water the plants"', 'API key "Steering"']]);
     await pause(80);
-    assert.ok(lines.some(([name, text]) => name === 'hugo' && /^Reminder set by API key "Talker": Water the plants/.test(text)), 'its chat says who set it');
+    assert.ok(lines.some(([name, text]) => name === 'hugo' && /^Reminder from key « Talker »: Water the plants/.test(text?.t ?? text)), 'its chat says who set it');
     assert.ok(keys.journal(talker.key.id).some((u) => u.method === 'POST' && u.route === '/v1/conversations/hugo/reminders' && u.status === 201));
 
     /* MCP: the same levels. */

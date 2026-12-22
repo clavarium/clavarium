@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, symlinkSync, existsSync, lstatSync, readdirSync, rmSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { say } from '../server/linewords.mjs';
 import { scanFolder, removeLink, removable, LinkGuard, removedLine, toolLine, CAPS } from '../server/linkguard.mjs';
 import { Health, judge } from '../server/health.mjs';
 
@@ -55,12 +56,8 @@ test('a node_modules link is removed, its target untouched; a normal folder unto
     assert.deepEqual(first.found, []);
     /* A link to nowhere outside the folder: removed too, and said. */
     assert.equal(existsSync(join(root, 'notes')), false);
-    assert.deepEqual(said.sort(), [
-        ['hvergelmir', 'Un lien node_modules cassé dans collect-factory (app/node_modules) a été retiré ; ses dépendances sont à réinstaller.'],
-        ['hvergelmir', 'Un lien cassé dans collect-factory (notes) a été retiré : il ne menait nulle part.'],
-        ['other', 'Un lien node_modules cassé dans collect-factory (app/node_modules) a été retiré ; ses dépendances sont à réinstaller.'],
-        ['other', 'Un lien cassé dans collect-factory (notes) a été retiré : il ne menait nulle part.'],
-    ].sort(), 'each conversation the folder is attached to, once');
+    const node = say('line-link-node', { folder: 'collect-factory' }); const plainLink = say('line-link-removed', { folder: 'collect-factory', path: 'notes' });
+    assert.deepEqual(said.map((x) => JSON.stringify(x)).sort(), [['hvergelmir', node], ['hvergelmir', plainLink], ['other', node], ['other', plainLink]].map((x) => JSON.stringify(x)).sort(), 'each conversation the folder is attached to, once');
     /* The same link back (its worktree again): removed again, said no more the same day. */
     symlinkSync(deps, join(root, 'app', 'node_modules'));
     const again = await guard.check('hvergelmir', { force: true });

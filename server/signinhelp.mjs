@@ -32,6 +32,7 @@
  * the thread, the inbox, a log, an event). A chat message is never typed as a code: the secret scan treats it as any
  * other message.
  */
+import { say as lineSay } from './linewords.mjs';
 import { lstatSync, readFileSync, writeFileSync, renameSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { CODE } from '../config/launch/screen-watch.mjs';
@@ -211,7 +212,7 @@ export class SigninHelp {
             const typed = await Promise.resolve(this.#type(name, code)).catch(() => false);
             if (!typed) throw new Refusal(502, 'The code could not be typed into the tool.');
             /* Sent: said at once. What its tool makes of it comes some 15 s later (seen on a real machine): watched. */
-            this.#line(name, { kind: KIND, text: CODE_SENT, topic: 'Sign-in', brief: 'Code sent' });
+            this.#line(name, { kind: KIND, text: CODE_SENT, topic: lineSay('line-topic-signin'), brief: lineSay('line-brief-code-sent') });
             this.#settling.add(name);
             this.settled = this.#settle(name, ask, exec).catch(() => {}).finally(() => this.#settling.delete(name));
             return { ok: true };
@@ -223,7 +224,7 @@ export class SigninHelp {
     async #settle(name, ask, exec) {
         const refused = this.#tool(name)?.signin?.refused;
         const end = Date.now() + this.codeSettleMs;
-        const again = () => this.#line(name, { kind: KIND, text: CODE_REFUSED, level: 'needs-you', topic: 'Sign-in', brief: 'Code refused', actions: ['signincode'] });
+        const again = () => this.#line(name, { kind: KIND, text: CODE_REFUSED, level: 'needs-you', topic: lineSay('line-topic-signin'), brief: lineSay('line-brief-code-refused'), actions: ['signincode'] });
         for (;;) {
             const seen = await exec(['tmux', '-L', SOCKET, 'capture-pane', '-p', '-t', `=${SESSION}:`], { timeoutMs: 10_000 }).catch(() => ({ code: 1, stdout: '' }));
             if (refused && seen.code === 0 && String(seen.stdout).includes(refused)) {
@@ -248,7 +249,7 @@ export class SigninHelp {
         const at = await this.atCodePrompt(name, (argv, options) => this.#exec(name, argv, options)).catch(() => false);
         if (!at || this.#readAsk(name)?.id !== ask.id) return;
         this.#offered.set(name, ask.id);
-        this.#line(name, { kind: KIND, text: CODE_LINE, level: 'needs-you', topic: 'Sign-in', brief: 'Paste the code', actions: ['signincode'] });
+        this.#line(name, { kind: KIND, text: CODE_LINE, level: 'needs-you', topic: lineSay('line-topic-signin'), brief: lineSay('line-brief-code-paste'), actions: ['signincode'] });
     }
     /* ITS TOOL IS AT ITS « PASTE THE CODE » PROMPT (22-11, seen on a real machine): a line typed now goes into that field
        and the sign-in fails. Asked of its screen, only while a sign-in is open and its tool has such a prompt. */
@@ -278,7 +279,7 @@ export class SigninHelp {
         if (this.#busy) return;
         this.#busy = true;
         try {
-            for (const [name, o] of [...this.#open]) if (this.#now() - o.at > WAIT_MS) this.#toPerson(name, `« ${o.companion} » did not answer in ${Math.round(WAIT_MS / 60_000)} minutes: the sign-in link is shown to you.`);
+            for (const [name, o] of [...this.#open]) if (this.#now() - o.at > WAIT_MS) this.#toPerson(name, lineSay('line-signin-slow', { name: o.companion }));
             const offers = [];
             for (const name of this.#awake()) {
                 if (!this.#chatOn(name)) continue;
@@ -320,7 +321,7 @@ export class SigninHelp {
         } catch { this.#route(name, { id: ask.id, route: 'person' }); return; }
         this.#open.set(name, { id: ask.id, companion, event: event.id, at: this.#now(), file: join(docket, file), code });
         this.#route(name, { id: ask.id, route: 'companion', companion });
-        this.#line(name, { kind: KIND, text: `Signing in through « ${companion} »…`, topic: 'Sign-in', brief: companion, actions: ['signinlink'] });
+        this.#line(name, { kind: KIND, text: lineSay('line-signin-via', { name: companion }), topic: lineSay('line-topic-signin'), brief: companion, actions: ['signinlink'] });
     }
 
     #end(name, route) {
@@ -331,7 +332,7 @@ export class SigninHelp {
         this.#route(name, { id: o.id, route });
         return o;
     }
-    #toPerson(name, why) { if (this.#end(name, 'person')) this.#line(name, { kind: KIND, text: why, tone: 'warn', topic: 'Sign-in' }); }
+    #toPerson(name, why) { if (this.#end(name, 'person')) this.#line(name, { kind: KIND, text: why, tone: 'warn', topic: lineSay('line-topic-signin') }); }
 
     /* THE COMPANION ANSWERED (Dockets, on an ack of a KIND event). `e`: { event, ack }. The note is never kept or said. */
     async acked(companion, e) {
@@ -339,21 +340,21 @@ export class SigninHelp {
         const name = [...this.#open].find(([, o]) => o.event === e.event.id && o.companion === companion)?.[0];
         if (!name) return;
         const o = this.#open.get(name);
-        if (e.ack?.kind !== 'done') { this.#toPerson(name, `« ${companion} » could not sign it in (${cut(e.ack?.note, 120)}): the sign-in link is shown to you.`); return; }
-        if (!o.code) { this.#end(name, 'done'); this.#line(name, { kind: KIND, text: `Signed in through « ${companion} ».`, topic: 'Sign-in', brief: 'Signed in' }); return; }
+        if (e.ack?.kind !== 'done') { this.#toPerson(name, lineSay('line-signin-failed', { name: companion })); return; }
+        if (!o.code) { this.#end(name, 'done'); this.#line(name, { kind: KIND, text: lineSay('line-signin-done', { name: companion }), topic: lineSay('line-topic-signin'), brief: lineSay('line-brief-signed-in') }); return; }
         const note = String(e.ack.note ?? '').trim();
-        if (!CODE.test(note)) { this.#toPerson(name, `« ${companion} » gave back no code: the sign-in link is shown to you.`); return; }
+        if (!CODE.test(note)) { this.#toPerson(name, lineSay('line-signin-nocode', { name: companion })); return; }
         /* Once: taken out of what waits before it is typed. */
         this.#end(name, 'done');
         const typed = await Promise.resolve(this.#type(name, note)).catch(() => false);
-        if (typed) this.#line(name, { kind: KIND, text: `Signed in through « ${companion} ».`, topic: 'Sign-in', brief: 'Signed in' });
-        else { this.#route(name, { id: o.id, route: 'person' }); this.#line(name, { kind: KIND, text: 'The code could not be typed into the tool: the sign-in link is shown to you.', tone: 'warn', topic: 'Sign-in' }); }
+        if (typed) this.#line(name, { kind: KIND, text: lineSay('line-signin-done', { name: companion }), topic: lineSay('line-topic-signin'), brief: lineSay('line-brief-signed-in') });
+        else { this.#route(name, { id: o.id, route: 'person' }); this.#line(name, { kind: KIND, text: lineSay('line-signin-notyped'), tone: 'warn', topic: lineSay('line-topic-signin') }); }
     }
 
     /* THE PERSON ASKED for the link (the button of the line): shown to them, the companion's answer no longer awaited. */
     showLink(name) {
         if (!this.#open.has(name)) throw new Refusal(409, 'No sign-in is waiting for another conversation here.');
-        this.#toPerson(name, 'The sign-in link is shown to you.');
+        this.#toPerson(name, lineSay('line-signin-link'));
         return { ok: true };
     }
     /* Is a sign-in of `name` waiting for a companion? (the page's line, its button) */

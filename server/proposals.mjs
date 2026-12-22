@@ -17,6 +17,7 @@
  *                     it was before -- unless a person changed it by hand meanwhile.
  *
  * The AI gains nothing by itself: no route its machine reaches applies a proposal (test/proposals.test.mjs). */
+import { say as lineSay } from './linewords.mjs';
 import { readFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import vm from 'node:vm';
@@ -263,7 +264,7 @@ export class Proposals {
         for (const key of keysOf(card?.item, card?.values)) { const k = key.split('.')[0] === 'access' ? 'access' : key.split('.')[1]; h.refused.push({ conversation: name, key, at, token, mark: m[k] ?? null }); }
         h.cards.push({ conversation: name, token, at, item: card?.item, ...(card?.about?.by === 'server' ? { by: 'server' } : {}), oomTotal: m.memory?.oomTotal ?? 0, args: { item: card?.item, values: card?.values ?? {}, ...(card?.for ? { for: card.for } : {}), why: String(q?.why ?? 'proposed again') } });
         this.#past.set(h);
-        try { this.say?.(name, { kind: 'proposal-refused', text: `Refused: ${card?.label ?? card?.item}. Undo within ${LIMITS.undoMinutes} minutes.`, actions: [`unrefuse:${token}`] }); } catch { /* its chat is off */ }
+        try { this.say?.(name, { kind: 'proposal-refused', text: lineSay('line-refused', { what: String(card?.label ?? card?.item ?? ''), minutes: LIMITS.undoMinutes }), actions: [`unrefuse:${token}`] }); } catch { /* its chat is off */ }
         return token;
     }
     #refusedCard(name, token) { return this.#history().cards.find((x) => x.conversation === name && x.token === token && this.#now() - Date.parse(x.at) < LIMITS.undoMinutes * 60_000) ?? null; }

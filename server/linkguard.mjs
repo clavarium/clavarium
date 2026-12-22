@@ -24,6 +24,7 @@
  * node_modules folders are not walked. A folder looked at recently is not
  * looked at again unless asked (`force`).
  */
+import { say } from './linewords.mjs';
 import { opendir, lstat, readlink, realpath, unlink } from 'node:fs/promises';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 
@@ -174,12 +175,9 @@ export class LinkGuard {
     forget(name) { this.#last.delete(name); }
 }
 
-/* What it says, in French, in the conversation's chat (one line). */
+/* What it says in the conversation's chat (one line), in the reader's words (#717). */
 export function removedLine({ folder, path }) {
-    const where = path.includes('/') ? ` (${path})` : '';
-    return path.split('/').pop() === 'node_modules'
-        ? `Un lien node_modules cassé dans ${folder}${where} a été retiré ; ses dépendances sont à réinstaller.`
-        : `Un lien cassé dans ${folder} (${path}) a été retiré : il ne menait nulle part.`;
+    return path.split('/').pop() === 'node_modules' ? say('line-link-node', { folder }) : say('line-link-removed', { folder, path });
 }
 /* What its tool is told, when the link was a node_modules (in English, as its other lines). */
 export function toolLine({ folder, path }) {

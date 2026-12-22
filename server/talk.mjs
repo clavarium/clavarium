@@ -66,6 +66,7 @@ import { mkdirSync, lstatSync, rmSync, readFileSync, writeFileSync, readdirSync 
 import { install, Parley, WAKE, URGENT, reread, texts, fill, LANGUAGES, SHOWN_MAX, FILES_MAX } from 'clavarium-parley/host';
 import { featureWords } from './features.mjs';
 import { settingsWords } from './settingswords.mjs';
+import { say as lineSay, plain } from './linewords.mjs';
 import { importFile } from './files.mjs';
 import { KEYS } from 'clavarium-parley/ui';
 import { Refusal, SESSION } from './conversations.mjs';
@@ -749,11 +750,18 @@ export class Talk {
         if (keys.join('|') !== (r.machineKeys ?? []).join('|')) this.#store.put({ ...r, machineKeys: keys });
         /* What went away, said once, the machine running: the lines that asked for it ask no more (app.js). */
         const gone = record.state === 'Running' ? [...before].filter((k) => !keys.includes(k)) : [];
+        /* #717: with both numbers when they are known (health.mjs `settled`: the peak, now) -- « Disque 85 % → 74 %, réglé »;
+           else in words. The line that follows closes the alert (Parley folds it, the buttons go: app.js). */
+        const KIND_OF = (k) => (/^disk:/.test(k) ? 'disk' : k === 'memory-low' ? 'memory' : /^work-/.test(k) ? 'work' : '');
         if (gone.length) {
+            const numbered = gone.map(KIND_OF).filter(Boolean).map((kind) => (record.settled ?? []).find((d) => d.kind === kind)).filter(Boolean);
             const said = [...new Set(gone.map((k) => (/^disk:/.test(k) ? 'Its disk has room again.' : k === 'memory-low' ? 'Its memory is no longer short.' : /^oom/.test(k) ? '' : 'What was wrong with its machine is gone.')).filter(Boolean))];
             /* In the reader's words when it is one thing (health-gone-*: settingswords.mjs). */
             const key = { 'Its disk has room again.': 'health-gone-disk', 'Its memory is no longer short.': 'health-gone-memory', 'What was wrong with its machine is gone.': 'health-gone' }[said[0]];
-            if (said.length) this.event(name, { kind: 'machine-ok', text: said.length === 1 ? { k: key, t: said[0] } : said.join(' '), topic: 'Machine', brief: 'Fixed' });
+            const FIXED = { disk: ['health-fixed-disk', 'Disk'], work: ['health-fixed-work', 'Work folder'], memory: ['health-fixed-memory', 'Memory'] };
+            const d = said.length === 1 && numbered.length === 1 ? numbered[0] : null;
+            const text = d ? { k: FIXED[d.kind][0], v: { from: d.from, to: d.to }, t: `${FIXED[d.kind][1]} ${d.from} % → ${d.to} %: settled.` } : said.length === 1 ? { k: key, t: said[0] } : said.join(' ');
+            if (said.length) this.event(name, { kind: 'machine-ok', text, topic: 'Machine', brief: lineSay('line-brief-fixed') });
         }
         /* Its work folder almost full (#618/#642, the owner 19-12): its AI is told (healthdocket.mjs: clean up first,
            propose as a last resort), its person in words. Almost COMPLETELY full and nothing of its AI waiting, the
@@ -780,7 +788,7 @@ export class Talk {
             tone: fresh.some((p) => p.level === 'bad') ? 'bad' : 'warn',
             topic: 'Machine',
             /* Its name on the one line a problem is in the simple view (Parley, 03-11). */
-            brief: calmOnly ? { k: 'health-title', t: 'Machine' } : fresh.some((p) => p.kind === 'memory' || /^oom|^memory/.test(p.key ?? '')) ? 'Out of memory' : fresh.every((p) => p.kind === 'disk') ? 'Disk almost full' : fresh.every((p) => p.kind === 'link') ? 'Shared folder' : 'Machine problem',
+            brief: calmOnly ? { k: 'health-title', t: 'Machine' } : fresh.some((p) => p.kind === 'memory' || /^oom|^memory/.test(p.key ?? '')) ? lineSay('line-brief-oom') : fresh.every((p) => p.kind === 'disk') ? lineSay('line-brief-disk') : fresh.every((p) => p.kind === 'link') ? lineSay('line-brief-folder') : lineSay('line-brief-machine'),
             /* What can be done: a disk short of room is looked at (what takes it) or made larger --
                a restart frees nothing; otherwise more memory where memory is short, a restart, its terminal. */
             /* A link in a folder (linkguard.mjs) is the folder's business: a restart changes nothing. */
@@ -800,9 +808,9 @@ export class Talk {
     renewed(name, text, started = true) {
         const r = this.#store.get(name);
         if (r?.on !== true) return;
-        if (text) this.event(name, started ? { kind: 'restarted', text, topic: 'Restarted' } : { kind: 'machine-problem', text, tone: 'bad', topic: 'Machine', actions: ['restart', 'terminal'] });
+        if (text) this.event(name, started ? { kind: 'restarted', text, topic: lineSay('line-topic-restarted') } : { kind: 'machine-problem', text, tone: 'bad', topic: 'Machine', actions: ['restart', 'terminal'] });
         if (started) {
-            this.#store.put({ ...this.#store.get(name), reread: true, renewedText: text || undefined });
+            this.#store.put({ ...this.#store.get(name), reread: true, renewedText: plain(text) || undefined });
             this.#nextTry.set(`reread:${name}`, this.#now() + this.#rereadAfter);
         }
     }

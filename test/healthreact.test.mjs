@@ -25,7 +25,7 @@ test('off by default: nothing said, nothing run; on, its agent is told once per 
     b.r.set('site', { on: true, message: 'Low on room: {problem} Clean your caches.' });
     await b.r.judged('site', short);
     assert.deepEqual(b.said, ['Low on room: Its disk is almost full: 900 MB left of 8000 MB. Clean your caches.']);
-    assert.match(b.events[0], /^Said to its agent: Low on room/);
+    assert.match(b.events[0].t, /^Said to its agent: Low on room/);
     await b.r.judged('site', short);
     assert.equal(b.said.length, 1, 'once: not in a loop');
     await b.r.judged('site', well);
@@ -48,6 +48,6 @@ test('a tool with no agent: the owner\'s command is run in its machine, bounded,
     await b.r.judged('box', well); await b.r.judged('box', short);
     assert.deepEqual(b.ran[0].slice(0, 5), ['timeout', '-k', '10', '120', 'sh']);
     assert.equal(b.ran[0].at(-1), 'rm -rf ~/.cache/*');
-    assert.match(b.events.at(-1), /^Ran: rm -rf ~\/\.cache\/\* \(exit 0\): freed 2 GB$/);
+    assert.match(b.events.at(-1).t, /^Ran: rm -rf ~\/\.cache\/\* \(exit 0\): freed 2 GB$/);
     assert.equal(b.said.length, 0);
 });

@@ -60,12 +60,12 @@
     <div id="health-strip" role="status" hidden>
       <span id="health-text"></span>
       <span class="health-actions">
-        <button type="button" id="health-memory" class="primary" hidden>More memory...</button>
-        <button type="button" id="health-room" hidden>See what takes room</button>
-        <button type="button" id="health-disk" hidden>Give it more disk...</button>
-        <button type="button" id="health-restart">Restart...</button>
-        <button type="button" id="health-terminal" hidden>See the terminal</button>
-        <button type="button" id="health-dismiss" aria-label="Seen: no longer in Needs you" title="Seen: no longer in Needs you, until something else comes">&#x2713; Seen</button>
+        <button type="button" id="health-memory" class="primary" hidden data-said="set-act-memory">More memory...</button>
+        <button type="button" id="health-room" hidden data-said="set-act-room">See what takes room</button>
+        <button type="button" id="health-disk" hidden data-said="set-act-disk">Give it more disk...</button>
+        <button type="button" id="health-restart" data-said="set-act-restart">Restart...</button>
+        <button type="button" id="health-terminal" hidden data-said="set-act-terminal">See the terminal</button>
+        <button type="button" id="health-dismiss" aria-label="Seen: no longer in Needs you" title="Seen: no longer in Needs you, until something else comes" data-said="set-act-seen" data-said-label="set-act-seen-tip">&#x2713; Seen</button>
       </span>
     </div>
     <div id="signin-strip" hidden>

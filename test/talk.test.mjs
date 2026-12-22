@@ -447,7 +447,30 @@ test('a machine short, lasting or nearly full: one calm line in the reader\'s wo
     assert.equal(sys().length, before + 1);
     /* A severe one keeps its own title, at once. */
     b.talk.machine('helper', { state: 'Running', level: 'bad', problems: [{ level: 'bad', kind: 'disk', key: 'work-full', text: 'Its work folder is full.', say: { k: 'health-work-full', t: 'Work folder full.' } }] });
-    assert.deepEqual([sys().at(-1).level, sys().at(-1).tone, sys().at(-1).brief], ['needs-you', 'bad', 'Disk almost full']);
+    assert.deepEqual([sys().at(-1).level, sys().at(-1).tone, sys().at(-1).brief], ['needs-you', 'bad', { k: 'line-brief-disk', t: 'Disk almost full' }]);
+});
+
+/* #717 (21-12): « Disque à 85 % » stayed on the thread, orange, with its buttons, while the disk was at 74 %: the line that
+   follows says where it stands, with both numbers, in the reader's words -- and the one it closes is no longer an alert. */
+test('a problem its person was told of that goes away: the line that follows says both numbers, once (#717)', async (t) => {
+    const b = bench(t);
+    b.world.clock = Date.now();
+    await b.talk.set('helper', true);
+    await b.talk.say('helper', 'Start.');
+    const sys = () => b.talk.of('helper').messages.filter((m) => m.from === 'system');
+    const problem = (pct) => ({ level: 'warn', kind: 'disk', key: 'disk:/', text: `Its disk is ${pct}% full.`, say: { k: 'health-disk-high', v: { pct }, t: `Disk at ${pct}%.` } });
+    const shown = { state: 'Running', level: 'warn', problems: [problem(85)] };
+    b.talk.machine('helper', shown); b.talk.machine('helper', shown);
+    assert.equal(sys().filter((l) => l.event === 'machine-problem').length, 1);
+    b.talk.machine('helper', { state: 'Running', level: 'ok', problems: [], settled: [{ kind: 'disk', from: 85, to: 74 }] });
+    const after = sys().filter((l) => l.event === 'machine-ok');
+    assert.equal(after.length, 1, 'one line, not two');
+    assert.deepEqual(after[0].text, { k: 'health-fixed-disk', v: { from: 85, to: 74 }, t: 'Disk 85 % → 74 %: settled.' });
+    assert.equal(after[0].topic, 'Machine');
+    assert.equal(after[0].level, 'news', 'calm: nothing for the person to do');
+    assert.deepEqual(after[0].actions, []);
+    b.talk.machine('helper', { state: 'Running', level: 'ok', problems: [], settled: [] });
+    assert.equal(sys().filter((l) => l.event === 'machine-ok').length, 1, 'once');
 });
 
 test('after a restart its chat says so, and once the tool had time to start it is told, once, to read the whole thread; a message that waits is not announced on top', async (t) => {
@@ -457,7 +480,7 @@ test('after a restart its chat says so, and once the tool had time to start it i
     assert.equal(b.talk.of('helper').on, false, 'off: nothing');
     await b.talk.set('helper', true);
     b.talk.renewed('helper', 'Its machine was restarted: the tool started again.', true);
-    assert.deepEqual(b.talk.of('helper').messages.map((m) => [m.from, m.text, m.level, m.event, m.topic, m.tone]), [['system', 'Its machine was restarted: the tool started again.', 'news', 'restarted', 'Restarted', undefined]]);
+    assert.deepEqual(b.talk.of('helper').messages.map((m) => [m.from, m.text, m.level, m.event, m.topic, m.tone]), [['system', 'Its machine was restarted: the tool started again.', 'news', 'restarted', { k: 'line-topic-restarted', t: 'Restarted' }, undefined]]);
     /* The person writes meanwhile: nothing typed, the line to come tells it to read everything. */
     assert.equal((await b.talk.say('helper', 'Are you back?')).told, 'restarting');
     assert.deepEqual(b.talk.of('helper').wake, { waits: true, typed: null, why: 'restarting' });

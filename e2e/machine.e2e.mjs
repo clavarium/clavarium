@@ -244,7 +244,7 @@ test('memory saturated and a full disk are said; memory and disk are changed fro
        with the person's next message, never alone (a line typed while it reloads stayed unsent). */
     assert.equal((await me.api('/api/conversations/roomy/talk', { text: 'Where are we?' })).status, 201);
     await me.sees('Your chat with the person is kept: run "parley read --last 100" before going on;');
-    assert.ok((await me.api('/api/conversations/roomy/talk')).body.messages.some((m) => m.from === 'system' && m.text === 'Its machine was restarted with 2048 MB of memory, 1 core, 16 GB of disk: the tool started again.'));
+    assert.ok((await me.api('/api/conversations/roomy/talk')).body.messages.some((m) => m.from === 'system' && m.text?.k === 'line-settled-size' && m.text.v.size === '2048 MB of memory, 1 core, 16 GB of disk'));
     /* The line that offered Restart before it offers it no more: its machine was restarted since. */
     await me.page.locator('#view-chat').click();
     await me.until('Restart no longer offered by the older line', async () => !(await line.first().locator('button').allInnerTexts().catch(() => ['Restart...'])).includes('Restart...'), 20_000);
