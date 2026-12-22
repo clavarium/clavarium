@@ -770,6 +770,11 @@ export const SETTINGS_WORDS_FR = {
     /* Timers and stopwatch (#715): tiles in Assets; one short word each. */
     'set-tm-title': 'Minuteurs', 'set-tm-count': '{n} en cours', 'set-tm-more': '+1 min', 'set-tm-stop': 'Stop', 'set-tm-top': 'Top', 'set-tm-ready': 'Prêt',
     'set-tm-rings': '{name} : prêt', 'set-tm-lap-n': 'Top {n} · {t}', 'set-tm-say': 'Dites : « un minuteur de 10 minutes ».',
+    /* The timers in the chat (#720): the pill, its sheet, the alert above the box. The words seen: 20 characters at most. */
+    'set-tm-n': '{n} minuteurs', 'set-tm-ring-n': '{n} sonnent', 'set-tm-stop-all': 'Tout arrêter', 'set-tm-close': 'Fermer',
+    /* What a screen reader says of the pill (its name carries its state, never the colour alone). */
+    'set-tm-aria': 'Minuteurs, {n} en cours, le plus proche dans {t}', 'set-tm-aria-watch': 'Minuteurs, {n} en cours', 'set-tm-aria-ring': 'Minuteurs, ça sonne : {n}',
+    'set-tm-aria-plan': 'Minuteurs, {name} à {t}',
     /* The meal planning (#715, phase 2), on the same panel: two buttons, a title. */
     'set-pl-title': '{name} {t}', 'set-pl-delay': '+5 min', 'set-pl-done': 'Fait', 'set-pl-cancel': 'Annuler', 'set-pl-now': 'Maintenant : {name}',
 };

@@ -4210,3 +4210,65 @@ button.bw-x { width: 44px; padding: 0; font-size: 1.2rem; }
 .parley .ask-line .ask-line-up { flex: none; color: var(--parley-action); font-weight: 700; }
 .parley .ask-line .ask-line-text { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .parley .ask-line:hover .ask-line-text, .parley .ask-line:focus-visible .ask-line-text { color: var(--parley-text); text-decoration: underline; text-underline-offset: 2px; }
+
+/* ---------- THE TIMERS IN THE CHAT (#720, web/timerchat.js, mockup C) ----------
+   A pill in the bar; a drawer above the box on a phone, a panel on the right on a tablet or a desktop (the same tiles as the
+   Assets page, here as lines of 64 px); a one-line alert above the box while one rings. The state is never the colour alone
+   (a bell and words); the targets are 44 px and more; the colours are the page's tokens in both themes. */
+.tp-wrap { display: inline-flex; align-items: center; flex: none; }
+.tp-wrap[hidden] { display: none; }
+header .tp-now { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 12px; border-radius: 999px; background: transparent; color: var(--brass-ink); border: 1px solid var(--brass); font-weight: 700; font-variant-numeric: tabular-nums; max-width: 11rem; }
+html:root:not([data-door]) #room > header .tp-now { min-height: 44px; height: 44px; }
+.tp-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tp-svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.tp-icon { display: inline-flex; }
+.tp-chev { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; flex: none; transition: transform .15s; }
+.tp-now[data-open="true"] .tp-chev { transform: rotate(180deg); }
+header .tp-now[data-layout="panel"] .tp-chev { transform: rotate(90deg); }
+header .tp-now[data-layout="panel"][data-open="true"] .tp-chev { transform: rotate(-90deg); }
+header .tp-now[data-ringing="true"] { background: var(--warn); border-color: var(--warn); color: var(--on-warn); }
+header .tp-now:focus-visible, .tm-alert .tm-alert-stop:focus-visible, .tm-sheet .tm-sheet-shut:focus-visible, .tm-sheet .tm-btn:focus-visible, .tm-sheet .pl-btn:focus-visible { outline: 3px solid var(--brass); outline-offset: 2px; }
+@media (max-width: 640px) { header .tp-now { padding: 0 10px; max-width: 7.5rem; } header .tp-now[data-many="true"] .tp-text { display: none; } }
+@media (prefers-reduced-motion: reduce) { .tp-chev { transition: none; } }
+
+/* the alert: one line above the box; narrow and centred on a wide screen */
+.tm-alert { display: flex; align-items: center; gap: 10px; box-sizing: border-box; width: 100%; max-width: 480px; margin: 0 auto .5rem; padding: 6px 6px 6px 14px; border: 2px solid var(--warn); border-radius: 14px; background: color-mix(in srgb, var(--warn) 16%, var(--bg)); color: var(--ink); flex: none; }
+.tm-alert[hidden] { display: none; }
+@media (max-width: 640px) { .tm-alert { max-width: none; } }
+.tm-alert-bell { width: 20px; height: 20px; fill: none; stroke: var(--warn-ink); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.tm-alert-text { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 8px; overflow: hidden; white-space: nowrap; }
+.tm-alert-names { overflow: hidden; text-overflow: ellipsis; font-size: 1.0625rem; }
+.tm-alert-over { color: var(--warn-ink); font-weight: 700; font-variant-numeric: tabular-nums; }
+.tm-alert .tm-alert-stop { flex: none; min-width: 76px; min-height: 48px; padding: 0 16px; border-radius: 10px; background: var(--warn); border-color: var(--warn); color: var(--on-warn); font-weight: 700; font-size: 1rem; }
+
+/* the sheet: a drawer in the flow above the box (phone), a panel beside the thread (tablet, desktop) */
+.tm-sheet { box-sizing: border-box; display: flex; flex-direction: column; min-height: 0; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; }
+.tm-sheet[hidden] { display: none; }
+.tm-sheet-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 2px 6px 0 14px; flex: none; }
+.tm-sheet-title { font-size: 1rem; }
+.tm-sheet .tm-sheet-shut { min-width: 44px; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; background: transparent; border-color: transparent; color: var(--ink2); }
+.tm-sheet[data-layout="drawer"] { flex: none; max-height: min(45vh, 22rem); margin: 0 0 .5rem; }
+.tm-sheet[data-layout="drawer"] .tm-sheet-body { overflow: auto; -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 22px), transparent); mask-image: linear-gradient(to bottom, #000 calc(100% - 22px), transparent); padding-bottom: 22px; }
+.tm-sheet[data-layout="panel"] { flex: 0 0 370px; width: 370px; margin-left: 12px; }
+.tm-sheet[data-layout="panel"] .tm-sheet-shut .tp-chev { transform: rotate(-90deg); }
+.tm-sheet-body.tm-panel { flex: 1; min-height: 0; overflow: auto; padding: 2px 10px 10px; }
+#simple[data-chat] { flex-direction: row; }
+#simple[data-chat] > #simple-thread { min-width: 0; }
+/* the same tiles, as lines of 64 px: the ring a small round sign, the name above the time, the two buttons wide */
+.tm-sheet .tm-grid { grid-template-columns: 1fr; gap: 8px; }
+.tm-sheet .tm-tile { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "ring name actions" "ring time actions" "ring note actions"; align-items: center; justify-items: start; column-gap: 12px; row-gap: 0; min-height: 64px; padding: 8px 10px; text-align: left; border-radius: 12px; }
+.tm-sheet .tm-face { display: contents; }
+.tm-sheet .tm-ring { position: static; grid-area: ring; width: 2.4rem; height: 2.4rem; }
+.tm-sheet .tm-time { white-space: nowrap; }
+.tm-sheet .tm-name { grid-area: name; font-size: .9375rem; color: var(--ink2); }
+.tm-sheet .tm-time { grid-area: time; font-size: 1.5rem; }
+.tm-sheet .tm-time.tm-long { font-size: 1.25rem; }
+.tm-sheet .tm-bell { grid-area: ring; width: 1.6rem; height: 1.6rem; place-self: center; }
+.tm-sheet .tm-tile[data-state="ringing"] .tm-ring { display: none; }
+.tm-sheet .tm-ready { grid-area: time; font-size: 1.25rem; }
+.tm-sheet .tm-note { grid-area: note; }
+.tm-sheet .tm-actions { grid-area: actions; flex-wrap: nowrap; gap: 8px; justify-content: flex-end; }
+.tm-sheet .tm-btn { min-width: 76px; min-height: 48px; }
+.tm-sheet .pl-btn { min-width: 76px; min-height: 48px; }
+.tm-sheet .pl-step { min-height: 56px; }
+@media (max-width: 380px) { .tm-sheet .tm-btn, .tm-sheet .tm-actions { min-width: 76px; } .tm-sheet .tm-actions { gap: 6px; } .tm-sheet .tm-tile { column-gap: 8px; padding: 8px; } }

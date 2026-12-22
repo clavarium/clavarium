@@ -169,6 +169,8 @@ export const FILES = {
     '/timers.js': ['web/timers.js', 'text/javascript; charset=utf-8'],
     /* Its meal planning, above the tiles: « Dîner 20:00 » and its steps (planning.mjs). */
     '/planning.js': ['web/planning.js', 'text/javascript; charset=utf-8'],
+    /* The same, in the conversation's chat: a pill, a drawer or a panel, an alert above the box (#720). */
+    '/timerchat.js': ['web/timerchat.js', 'text/javascript; charset=utf-8'],
     /* A mail file (.eml) read as a mail program shows it (the file viewer, app.js showMail). */
     '/mail-view.js': ['web/mail-view.js', 'text/javascript; charset=utf-8'],
     '/gitgraph.js': ['web/gitgraph.js', 'text/javascript; charset=utf-8'],

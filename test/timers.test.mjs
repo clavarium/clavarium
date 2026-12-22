@@ -336,7 +336,7 @@ test('the page: a clock as 12:30 or 1:02:05, a stopwatch down to the second; the
 });
 
 test('its words: every key the page or the panel asks for is in French, one short line, the same fills; no prose, no innerHTML', () => {
-    const asked = new Set([...[...web('timers.js').matchAll(/say\('(set-tm-[a-z-]+)'/g)].map((m) => m[1]), ...[...web('app.js').matchAll(/uiSaid\('(set-tm-[a-z-]+)'/g)].map((m) => m[1])]);
+    const asked = new Set([...[...web('timers.js').matchAll(/say\('(set-tm-[a-z-]+)'/g)].map((m) => m[1]), ...[...web('app.js').matchAll(/uiSaid\('(set-tm-[a-z-]+)'/g)].map((m) => m[1]), ...[...web('timerchat.js').matchAll(/(?:say|said)\('(set-tm-[a-z-]+)'/g)].map((m) => m[1])]);
     assert.ok(asked.size >= 8, [...asked].join());
     for (const key of asked) { assert.ok(SETTINGS_WORDS_FR[key], key); assert.ok(SETTINGS_WORDS_FR[key].length <= 48, key); }
     for (const key of Object.keys(SETTINGS_WORDS_FR).filter((k) => k.startsWith('set-tm-'))) assert.ok(asked.has(key), `${key} is asked for`);
