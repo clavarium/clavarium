@@ -77,6 +77,7 @@ for (const screen of ['tel', 'tablette', 'paysage', 'ordi']) {
         assert.equal(await pill.evaluate((n) => n.tagName), 'BUTTON', 'a button: keyboard');
         const pg = await geo(pill);
         assert.ok(pg.height >= 44, `pill ${pg.height}px high`);
+        if (screen === 'tel') assert.ok((await geo(page.locator('#name'))).width >= 64, `the conversation's name keeps room beside the pill (${(await geo(page.locator('#name'))).width}px)`);
         assert.equal(await shown(alert), false, 'a running timer is not an alert');
         advance(90);
         await me.until('under two minutes: seconds', async () => /^\s*\d:\d\d/.test(await pill.innerText()), 5000);
