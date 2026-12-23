@@ -90,11 +90,58 @@ test('a category asked by hand, a changed test file, a changed e2e helper', () =
     assert.match(h.notes.join(' '), /helper/);
 });
 
-test('a shared file says so, and a source no category knows is reported; documents are not', () => {
-    const r = select(M, ['web/app.js', 'server/orphan.mjs', 'README.md']);
+test('a shared file alone: only the general scenarios, and it says so; documents change nothing', () => {
+    const r = select(M, ['web/app.js', 'README.md']);
+    assert.equal(r.doubt, null);
     assert.match(r.notes.join(' '), /web\/app\.js.*--cat/);
-    assert.deepEqual(r.unknown, ['server/orphan.mjs']);
+    assert.deepEqual(r.tests, ['e2e/smoke.e2e.mjs', 'test/box.test.mjs', 'test/chat.test.mjs']);
     assert.deepEqual(Object.keys(touchedCategories(M, ['web/style.css'])), ['web']);
+});
+
+const ALL = [...TESTS].sort();
+const D = { ...M, shared: ['deploy/**', 'tools/test-*.mjs', 'tools/test-manifest.json', ] };
+
+test('doubt: a source no category knows runs everything, and says why in one line', () => {
+    const r = select(D, ['server/orphan.mjs']);
+    assert.deepEqual(r.tests, ALL);
+    assert.match(r.doubt, /server\/orphan\.mjs.*no category/);
+});
+
+test('doubt: deploy, the selector, the manifest, run everything', () => {
+    for (const f of ['deploy/updater.mjs', 'tools/test-select.mjs', 'tools/test-manifest.json']) {
+        const r = select(D, [f]);
+        assert.deepEqual(r.tests, ALL, f);
+        assert.match(r.doubt, /shared/, f);
+    }
+});
+
+test('doubt: package.json runs everything only when more than its version changed', () => {
+    assert.deepEqual(select(D, ['package.json'], { facts: { depsChanged: false } }).tests.length, 3);
+    const r = select(D, ['package.json'], { facts: { depsChanged: true } });
+    assert.deepEqual(r.tests, ALL);
+    assert.match(r.doubt, /package\.json/);
+});
+
+test('doubt: --important, or more than 40 changed files, runs everything', () => {
+    assert.match(select(D, ['README.md'], { important: true }).doubt, /--important/);
+    assert.deepEqual(select(D, ['README.md'], { important: true }).tests, ALL);
+    const many = Array.from({ length: 41 }, (_, i) => `docs/p${i}.html`);
+    assert.match(select(D, many).doubt, /41 files/);
+    assert.equal(select(D, many.slice(1)).doubt, null);
+});
+
+test('doubt: web/app.js with more than 200 lines, or beside more than 3 domains, runs everything', () => {
+    assert.equal(select(D, ['web/app.js'], { facts: { appLines: 200 } }).doubt, null);
+    const r = select(D, ['web/app.js'], { facts: { appLines: 201 } });
+    assert.match(r.doubt, /201 lines/);
+    assert.deepEqual(r.tests, ALL);
+    const wide = { ...D, categories: { ...D.categories, a: { feature: 'A', paths: ['server/a.mjs'] }, b: { feature: 'B', paths: ['server/b.mjs'] } } };
+    assert.equal(select(wide, ['web/app.js', 'server/boxes.mjs', 'server/converse.mjs', 'server/a.mjs']).doubt, null);
+    assert.match(select(wide, ['web/app.js', 'server/boxes.mjs', 'server/converse.mjs', 'server/a.mjs', 'server/b.mjs']).doubt, /4 screens or blocks/);
+});
+
+test('the level always never doubts', () => {
+    assert.equal(select(D, ['server/orphan.mjs'], { level: 'always' }).doubt, null);
 });
 
 test('the minutes: the e2e seconds of the list, the unit seconds once', () => {

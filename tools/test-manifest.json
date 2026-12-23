@@ -1,6 +1,7 @@
 {
   "comment": "Every test file: [category, level, seconds (e2e: measured 22-12 full run, scaled)]. Levels: always, touch, release. See TESTS.md. npm run check:tests keeps it complete.",
   "unitSeconds": 223,
+  "shared": ["deploy/**", "tools/test-select.mjs", "tools/test-map.mjs", "tools/check-tests.mjs", "tools/test-manifest.json"],
   "wide": ["web/app.js","web/style.css","web/index.html"],
   "categories": {
     "boitier": {"feature":"Boîtier vocal","title":"Voix, réveil, wifi, câble, diffusion","paths":["server/box*.mjs","server/voice.mjs","server/wake*.mjs","server/speech.mjs","server/spoken.mjs","server/aloud.mjs","server/talk.mjs","server/dictation-engines.mjs","server/wifi.mjs","server/pocket.mjs","server/linewords.mjs","web/boxcable.js","web/voice*.js","web/wake*.js","web/wake/**","tools/trial-box/**","deploy/clavarium-host"]},
