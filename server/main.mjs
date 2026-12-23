@@ -108,7 +108,7 @@ import { MachineList } from './machinelist.mjs';
 import { WakeLearn } from './wakelearn.mjs';
 import { BoxCollect } from './boxcollect.mjs';
 import { programReader } from './boxprogram.mjs';
-import { BoxSources, GAMBELI_URL } from './boxsources.mjs';
+import { BoxSources, GAMBELI_URL, flashImageFrom } from './boxsources.mjs';
 import { Boxes, handleBoxes, voiceboxConnector, castRights, syncTargets, PAIR_PATH as BOX_PAIR_PATH, FIRMWARE_PATH as BOX_FIRMWARE_PATH, CAST_PATH, CAST_MAX } from './boxes.mjs';
 import { Pocket } from './pocket.mjs';
 import { Speech } from './speech.mjs';
@@ -1256,8 +1256,8 @@ export async function startHome({ speak = null, castAgainMs, port, host, dataDir
         local: programReader(env.CLAVARIUM_BOX_PROGRAM_DIR || `${dataDir}/box-firmware`), localOk: env.CLAVARIUM_BOX_SOURCES_LOCAL === '1',
         url: env.CLAVARIUM_BOX_SOURCE_URL || GAMBELI_URL, said: (text) => events.add({ kind: 'server', text }), changed: () => boxes?.offerAuto?.() });
     boxes = new Boxes({ file: new JsonFile(`${dataDir}/boxes.json`, []), sources: boxSources,
-        /* A new box programmed by cable from the page (#673): the merged image put here, if any. */
-        flashImage: () => readFileSync(`${dataDir}/box-firmware/gambeli-full.bin`),
+        /* A new box programmed by cable from the page (#673): the merged image of the followed source (its `full`), else the one put in this folder, if any. */
+        flashImage: () => flashImageFrom(boxSources, () => readFileSync(`${dataDir}/box-firmware/gambeli-full.bin`)),
         /* The program offered to a box in automatic mode (#708): gambeli.bin in this folder (a server setting: the environment
            variable, else the data folder's box-firmware). None there: nothing is offered. */
         program: (model) => boxSources.best(model),

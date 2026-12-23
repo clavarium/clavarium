@@ -639,7 +639,7 @@ export class Boxes {
        no sign-on: the token is the right), the box told to fetch it with its sha256 and size; it answers
        once installed, then restarts on the new program, on trial. By its AI (the verb): only in dev mode.
        By Clavarium itself (`auto`, offerAuto): only in automatic mode. */
-    async update(id, image, version = '', { auto = false } = {}) {
+    async update(id, image, version = '', { auto = false, from = '' } = {}) {
         const box = this.#box(id);
         if (!auto && modeOf(box) !== 'dev') throw new Refusal(403, 'This voice box is not in Dev mode: its owner turns it on in the page of the box, Settings, « Program update ». It is updated by Clavarium itself, automatically, otherwise.');
         if (!this.#links.has(id)) throw new Refusal(409, 'This voice box is not connected: it is updated when it is online.');
@@ -653,6 +653,7 @@ export class Boxes {
         try {
             const a = await this.command(id, { t: 'ota', url: `${origin}${FIRMWARE_PATH}${token}.bin`, sha256, size: bytes.length }, 5 * 60_000);
             if (a?.ok === false) throw new Refusal(502, `The box did not install it: ${a.detail ?? 'no reason given'}.`);
+            if (auto && version && from) this.#change(id, { programFrom: { name: String(from).slice(0, 40), version: String(version).slice(0, 20) } });
             this.#log(`voice box ${box.name}: updated${version ? ` to ${version}` : ''}${auto ? ' (automatic)' : ''}, restarting`);
             return { ok: true };
         } finally { this.#images.delete(token); }
@@ -687,7 +688,7 @@ export class Boxes {
             if (o.version === program.version && o.tries >= AUTO_TRIES) continue;
             if (this.#now() - o.at < AUTO_GAP_MS) continue;
             this.#offers.set(id, { at: this.#now(), version: program.version, tries: o.version === program.version ? o.tries + 1 : 1 });
-            this.update(id, program.bytes, program.version, { auto: true }).catch((error) => { this.#log(`voice box ${b.name}: automatic update to ${program.version} not done: ${error.message}`); });
+            this.update(id, program.bytes, program.version, { auto: true, from: program.name }).catch((error) => { this.#log(`voice box ${b.name}: automatic update to ${program.version} not done: ${error.message}`); });
         }
     }
     #quiet(link) {
@@ -1014,7 +1015,15 @@ export class Boxes {
 
     /* THE IMAGE A NEW BOX IS PROGRAMMED WITH, by cable from the page (#673, « Programmer le boîtier »): a merged image
        (written at 0x0) this server keeps, or null. */
-    flashImage() { try { const b = this.#flashImage(); return b?.length ? b : null; } catch { return null; } }
+    flashImage() { return this.flashAbout()?.bytes ?? null; }
+    /* ... with what is known of it: { bytes, version, name, source } (the program of the list it comes from), a bare Buffer when only bytes are kept. */
+    flashAbout() {
+        try {
+            const g = this.#flashImage(); const bytes = Buffer.isBuffer(g) ? g : g?.bytes;
+            if (!bytes?.length) return null;
+            return Buffer.isBuffer(g) ? { bytes } : { bytes, version: String(g.version ?? '').slice(0, 20), name: String(g.name ?? '').slice(0, 40), source: String(g.source ?? '').slice(0, 40) };
+        } catch { return null; }
+    }
 
     /* ITS LOG (#707): the lines the box sent, kept in memory only. `refresh`: asked of the box first (it answers with `log`
        messages, then an ack); a box too old, or silent, leaves what was received before. */
@@ -1549,7 +1558,7 @@ export async function handleBoxes(request, response, boxes, originOk, headers = 
     const { pathname } = new URL(request.url ?? '/', 'http://local');
     const send = (status, body) => { response.writeHead(status, { ...headers, 'content-type': 'application/json; charset=utf-8' }).end(JSON.stringify(body)); return true; };
     try {
-        if (request.method === 'GET' && pathname === '/api/boxes/firmware-about') { const b = boxes.flashImage(); return send(200, { present: Boolean(b), size: b?.length ?? 0 }); }
+        if (request.method === 'GET' && pathname === '/api/boxes/firmware-about') { const a = boxes.flashAbout(); return send(200, { present: Boolean(a), size: a?.bytes.length ?? 0, ...(a?.version ? { version: a.version } : {}), ...(a?.name ? { name: a.name } : {}), ...(a?.source ? { source: a.source } : {}) }); }
         if (request.method === 'GET' && pathname === '/api/boxes/firmware') {
             const b = boxes.flashImage();
             if (!b) return send(404, { error: 'No program for a voice box on this server.' });

@@ -16917,7 +16917,7 @@
             boxSection(uiSaid('bs-time', 'Time and version'), [
                 boxRow(uiSaid('bs-zone', 'Time zone'), zone, uiSaid('bs-zone-is', 'Its lights and its night follow these hours')),
                 boxRow(uiSaid('bs-version', 'Version'), el('span', 'box-version', b.firmware || '?'),
-                    b.firmwareState === 'trial' ? uiSaid('bu-trial', 'On trial') : b.firmwareState === 'valid' ? uiSaid('bu-valid', 'Valid') : uiSaid('bs-version-is', 'Installed')),
+                    `${b.firmwareState === 'trial' ? uiSaid('bu-trial', 'On trial') : b.firmwareState === 'valid' ? uiSaid('bu-valid', 'Valid') : uiSaid('bs-version-is', 'Installed')}${b.programFrom?.name && b.programFrom.version === b.firmware ? ` \u00b7 ${b.programFrom.name}` : ''}`),
                 boxRollback(b),
                 modeRow,
                 devWarn]),
@@ -17120,6 +17120,10 @@
         $('box-no-cable').hidden = Boolean(way); $('box-no-cable-go').hidden = Boolean(way);
         $('box-program').hidden = !(way && f?.present); $('box-program').disabled = flow.busy;
         $('box-program-none').hidden = !(way && f && !f.present);
+        /* The program it will write, from the administration's list: its name and version, one line. */
+        const said = f?.present ? [f.source === 'local' ? uiSaid('bp-local', 'This server\'s folder') : f.name, f.version].filter(Boolean) : [];
+        $('box-image').textContent = said.length ? (f.version && f.name && f.source !== 'local' ? uiSaid('bx-image', '{name} {v}', { name: f.name, v: f.version }) : said.join(' ')) : '';
+        $('box-image').hidden = !(way && said.length);
         $('box-once').hidden = $('box-program').hidden; $('box-once-a').hidden = flow.busy;
         $('box-installed').hidden = !way;
         document.querySelector('#box-add .box-install').classList.toggle('waiting', way && !f);

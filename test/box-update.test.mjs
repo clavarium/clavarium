@@ -205,3 +205,14 @@ test('the words: French, one short line each, asked for by the page', () => {
     }
     assert.equal(SETTINGS_WORDS_FR['bu-dev-warn'], 'Mode dev : une IA peut installer son programme');
 });
+
+test('automatic: the program it was given and the source it came from are kept on its card, while it stays on that version', async () => {
+    const boxes = make({ program: () => ({ bytes: image('0.1.55'), version: '0.1.55', size: 4096, name: 'Gambeli', source: 'gambeli' }) });
+    const { b, s } = await connect(boxes);
+    const ota = s.otas()[0]; s.box({ t: 'ack', id: ota.id, ok: true });
+    await new Promise((r) => setImmediate(r));
+    assert.deepEqual(boxes.all().find((x) => x.id === b.id).programFrom, { name: 'Gambeli', version: '0.1.55' });
+    const plain = make({ program: () => ({ bytes: image('0.1.55'), version: '0.1.55', size: 4096 }) });
+    const c = await connect(plain); c.s.box({ t: 'ack', id: c.s.otas()[0].id, ok: true }); await new Promise((r) => setImmediate(r));
+    assert.equal(plain.all().find((x) => x.id === c.b.id).programFrom ?? null, null, 'a program with no name says nothing');
+});

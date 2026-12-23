@@ -60,7 +60,7 @@ export const SETTINGS_WORDS_FR = {
     'bw-other-box': 'C\'est un autre boîtier ({name})', 'bw-unpaired': 'Ce boîtier n\'est pas encore ajouté',
     'set-na-step-program': 'Installer', 'set-na-step-wifi': 'Wi-Fi', 'set-na-step-name': 'Nommer',
     'bx-plug-title': 'Branchez le boîtier à cet appareil.', 'bx-plug-sub': 'Avec un câble USB.', 'bx-install': 'Installer le logiciel du boîtier',
-    'bx-install-once': 'Une seule fois, environ une minute.', 'bx-dont-unplug': 'Laissez le câble branché.',
+    'bx-image': '{name} {v}', 'bx-install-once': 'Une seule fois, environ une minute.', 'bx-dont-unplug': 'Laissez le câble branché.',
     'bx-no-image': 'Ce serveur n\'a pas le logiciel du boîtier.', 'bx-no-image-ask': 'Demandez à la personne qui gère Clavarium.',
     'bx-installed': 'Déjà installé ?', 'bx-to-wifi': 'Passer à la suite', 'bx-no-cable': 'Pas de câble depuis cet appareil.', 'bx-no-cable-go': 'Continuer sans câble', 'bx-nocable-q': 'Pas de câble ?',
     'bx-usb-no': 'Cette conversation n\'a pas accès au port USB.', 'bx-usb-give': 'Donnez-lui l\'accès dans Ressources.',
