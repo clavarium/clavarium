@@ -16709,7 +16709,10 @@
                 const card = el('form', 'card bw-add'); card.autocomplete = 'off';
                 card.append(el('h4', '', st.form.fix ? uiSaid('bw-fix', 'Fix the password') : uiSaid('bw-add', 'Add a Wi-Fi not here')));
                 const name = el('input'); name.value = st.form.ssid ?? ''; name.maxLength = 32; name.autocomplete = 'off'; name.spellcheck = false; name.readOnly = Boolean(st.form.fix);
-                const pw = bwPassword();
+                const pw = bwPassword(st.form.password ?? '');
+                /* What is typed, and the field the cursor is in, are kept: a repaint of the page (any change Assets hears of) never empties the form (#741). */
+                name.addEventListener('input', () => { st.form.ssid = name.value; }); pw.input.addEventListener('input', () => { st.form.password = pw.input.value; });
+                name.addEventListener('focus', () => { st.form.on = 'name'; }); pw.input.addEventListener('focus', () => { st.form.on = 'pw'; });
                 const fields = el('div', 'bw-fields'); fields.append(bwField(uiSaid('bw-name', 'Wi-Fi name'), name), bwField(uiSaid('bw-pass', 'Password'), pw.wrap));
                 card.append(fields);
                 const goes = el('p', 'callout bw-goes'); goes.setAttribute('role', 'alert');
@@ -16731,7 +16734,7 @@
                     });
                 });
                 parts.push(card);
-                queueMicrotask(() => focusField(st.form?.fix ? pw.input : name));
+                queueMicrotask(() => focusField(st.form?.on === 'pw' || (st.form?.fix && !st.form.on) ? pw.input : name));
             }
             /* Its networks. */
             const head = el('div', 'bw-head');
@@ -16752,7 +16755,8 @@
                     heard.append(row);
                     if (st.join?.ssid === n.ssid) {
                         const f = el('form', 'bw-join'); f.autocomplete = 'off';
-                        const pw = bwPassword();
+                        const pw = bwPassword(st.join.password ?? '');
+                        pw.input.addEventListener('input', () => { st.join.password = pw.input.value; });
                         const go = el('button', 'primary', uiSaid('bw-connect', 'Connect')); go.type = 'submit'; go.disabled = st.busy;
                         if (n.secure) f.append(bwField(uiSaid('bw-pass', 'Password'), pw.wrap));
                         f.append(go);
@@ -17141,14 +17145,14 @@
         if (all) grow.append(el('p', 'bo-lead', uiSaid('bp-unknown', '“{name}”: unknown', { name: asked })), el('p', 'bo-small', names.length ? uiSaid('bp-known', 'Known: {names}', { names: names.join(', ') }) : uiSaid('bp-none-here', 'No program.')));
         else grow.append(el('p', 'bo-small', uiSaid('bp-ask-admin', 'Ask your administrator.')));
         body.append(grow); root.append(body);
-        if (all) void post(`${API}/tether/job-done`, { id: job.id, ok: false, text: `No program named \u201c${asked}\u201d. Known: ${names.join(', ') || 'none'}.` }).catch(() => {});
-        return { root, state: () => 'err', refresh() {}, destroy() {} };
-    }
-    let boxOneKept = null;
         /* No dead end: closing says nothing more to the AI when it was told already (a list was there to name). */
         const closeBtn = el('button', 'bo-refuse', uiSaid('bp-close', 'Close')); closeBtn.type = 'button'; closeBtn.dataset.act = 'close';
         closeBtn.addEventListener('click', () => onCancel({ reported: Boolean(all) }));
         grow.append(closeBtn);
+        if (all) void post(`${API}/tether/job-done`, { id: job.id, ok: false, text: `No program named \u201c${asked}\u201d. Known: ${names.join(', ') || 'none'}.` }).catch(() => {});
+        return { root, state: () => 'err', refresh() {}, destroy() {} };
+    }
+    let boxOneKept = null;
     const boxOneModule = async () => (boxOneKept ??= await import('/boxone.js'));
     async function newBoxSheet({ where = '', job = null, onDone = () => {}, onCancel = () => {}, expert = null } = {}) {
         const [M, cable, listed, known] = await Promise.all([boxOneModule(), cableModule(), getJson('/boxes/sources', null), getJson('/boxes', [])]);

@@ -124,6 +124,39 @@ test('its Wi-Fi tab: its networks and their state, one added for later (the one 
     assert.deepEqual(me.errors, []);
 });
 
+/* THE INTERMITTENT (#741, found 23-12): a repaint of the page -- any change that Assets hears of, which a loaded machine delays to
+   the worst moment -- put the form back empty, and « Add » then sent a name and a password of nothing. What is typed stays. */
+test('the Wi-Fi form keeps what is typed, and where the cursor is, through a repaint of the page', { skip: SKIP }, async (t) => {
+    const b = await bench(t);
+    const me = await b.person();
+    const page = me.page;
+    await me.create('home');
+    const { code } = (await me.api('/api/boxes/code', { conversation: 'home', name: 'Salon' })).body;
+    const box = (await me.api('/c/api/box/pair', { code, firmware: '0.1.54' })).body;
+    const link = await playBox(t, b.origin, box.key, { known: structuredClone(EIGHT).slice(0, 3) });
+    await openBoxWifi(me, box.id);
+    const tab = page.locator('.box-wifi-tab');
+    await me.until('its networks', async () => (await tab.locator('.bw-known .bw-net').count()) === 3);
+    await tab.locator('button[data-act="add"]').click();
+    await tab.locator('.bw-add input').first().fill('Wifi-Papa-5G');
+    await tab.locator('.bw-add .bw-pw input').fill('motdepasse12');
+    const repaint = () => page.evaluate(() => document.getElementById('assets-search').dispatchEvent(new Event('input', { bubbles: true })));
+    for (let i = 0; i < 3; i++) {
+        const before = await tab.elementHandle();
+        await repaint();
+        await me.until('the page drawn again', async () => (await before.evaluate((n) => !n.isConnected)) === true);
+        await me.until('the form back', async () => (await tab.locator('.bw-add').count()) === 1);
+    }
+    assert.equal(await tab.locator('.bw-add input').first().inputValue(), 'Wifi-Papa-5G', 'the name is still there');
+    assert.equal(await tab.locator('.bw-add .bw-pw input').inputValue(), 'motdepasse12', 'the password is still there');
+    assert.equal(await page.evaluate(() => document.activeElement?.closest('.bw-pw') !== null), true, 'the cursor is still in the password');
+    await tab.locator('.bw-add button[type=submit]').click();
+    await me.until('added, first', async () => (await tab.locator('.bw-net').first().getAttribute('data-ssid')) === 'Wifi-Papa-5G');
+    const add = link.sent.find((m) => m.t === 'wifi.add');
+    assert.deepEqual([add.ssid, add.password], ['Wifi-Papa-5G', 'motdepasse12']);
+    assert.deepEqual(me.errors, []);
+});
+
 test('an older box: no « Add a Wi-Fi not here », « update the box » said instead', { skip: SKIP }, async (t) => {
     const b = await bench(t);
     const me = await b.person();
