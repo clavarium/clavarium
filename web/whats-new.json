@@ -1,5 +1,18 @@
 [
   {
+    "version": "0.4.0-beta.7",
+    "fr": [
+      "Les minuteurs sont visibles depuis la conversation : une pastille en haut montre le temps qui reste, un appui ouvre la liste.",
+      "Quand un minuteur sonne, une alerte apparaît au-dessus de la saisie, sans vous faire perdre ce que vous écriviez.",
+      "Un bouton pour tout arrêter quand plusieurs sonnent."
+    ],
+    "en": [
+      "Timers are visible from the conversation: a pill at the top shows the time left, a tap opens the list.",
+      "When a timer rings, an alert shows above the message box, and what you were typing stays put.",
+      "One button to stop everything when several ring."
+    ]
+  },
+  {
     "version": "0.4.0-beta.6",
     "fr": [
       "Planning de repas : dis « on dîne à 20 h », les minuteurs démarrent tout seuls.",

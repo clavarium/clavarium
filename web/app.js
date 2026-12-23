@@ -4384,6 +4384,7 @@
         /* The bar's dictation types into the terminal: not while the chat is in front, which has its own. */
         if ((wanted || offer) && simple && stopListening) stopVoice();
         paintSimple();
+        if (wanted) chatTimersWatch(); else chatTimersFeed(null);
         if (!wanted) { dockChat(false); thread?.destroy(); thread = null; threadOf = ''; return; }
         if (thread && threadOf === current) { if (look !== false) void thread.refresh(); return; }
         thread?.destroy(); thread = null; threadOf = '';
@@ -4405,7 +4406,7 @@
             return data.since === true ? { ...data, messages: [...data.messages.filter((m) => m.from !== 'system'), ...lines.values()] } : data;
         };
         let first = true;
-        const shaped = (data, asked) => Promise.resolve(withLines(data, asked)).then(machineLines).then((d) => withMachine(d, name)).then((d) => { refreshSecrets(); if (first) { first = false; fadeIn(box); } return d; });
+        const shaped = (data, asked) => Promise.resolve(withLines(data, asked)).then(machineLines).then((d) => withMachine(d, name)).then((d) => { refreshSecrets(); if (first) { first = false; fadeIn(box); } chatTimersLines(d); return d; });
         /* Kept (15-11): its first look is the copy this page kept, drawn at once; the next one asks the whole
            window again (the copy may be a shorter one, or old), and it takes its place. Then as before. */
         let keptFirst = kept.get(name)?.thread ?? null;
@@ -6215,25 +6216,23 @@
         };
         timersTimer = setTimeout(tick, 1500);
     }
-    function timersPanel(detail, chosen, data, back) {
-        timersWidget?.stop();
-        const body = el('div', 'tm-panel');
+    /* The tiles and the planning of a conversation, drawn in `body`: one drawing for the Assets page and for the chat's sheet
+       (#720). `after(next)` is told what the server said back to a tap, or on a read. */
+    function mountTimersBody(body, c, data, after) {
+        body.replaceChildren();
         const planHost = el('div', 'pl-host'); const tilesHost = el('div', 'tm-host');
         body.append(planHost, tilesHost);
-        const head = KIT.AssetPanel({ key: chosen.key, kind: 'timers', name: chosen.name, sub: chosen.sub }, { back: { onBack: () => { if (!nav.close('asset')) back(); } }, parts: [body] });
-        detail.append(head);
-        const c = current;
         const say = (k, en, v) => uiSaid(k, en, v);
         const base = `${API}/conversations/${encodeURIComponent(c)}`;
-        const settle = (next) => { const before = timersSig; timersSig = timersSigOf(next); if (timersSig !== before) void paintRoomAssets(); };
-        const reread = async () => { const d = await getJson(`/conversations/${encodeURIComponent(c)}/timers`, null); if (d && timersWidget) { timersWidget.update(d); settle(d); } };
         const skew = Number.isFinite(data?.now) ? data.now - Date.now() : 0;
+        let widget = null;
+        const reread = async () => { const d = await getJson(`/conversations/${encodeURIComponent(c)}/timers`, null); if (d && widget) { widget.update(d); after(d); } };
         const tiles = window.clavariumTimers.mount(tilesHost, { say, skew, reread,
-            act: async (id, what) => { const next = await post(`${base}/timers/${encodeURIComponent(id)}/${what}`, what === 'extend' ? { seconds: 60 } : {}); timersWidget?.update(next); settle(next); } });
+            act: async (id, what) => { const next = await post(`${base}/timers/${encodeURIComponent(id)}/${what}`, what === 'extend' ? { seconds: 60 } : {}); widget?.update(next); after(next); } });
         const plan = window.clavariumPlanning.mount(planHost, { say, skew, reread,
-            act: async (what, extra) => { const next = await post(`${base}/plan/${what}`, extra); timersWidget?.update(next); settle(next); } });
+            act: async (what, extra) => { const next = await post(`${base}/plan/${what}`, extra); widget?.update(next); after(next); } });
         /* The steps are the timers they started: drawn as steps, not as tiles. */
-        timersWidget = {
+        widget = {
             update: (d) => {
                 const own = new Set((d?.plan?.state === 'running' ? d.plan.steps : []).filter((x) => x.state === 'running' && x.timerId).map((x) => x.timerId));
                 body.dataset.plan = d?.plan ? 'true' : 'false';
@@ -6242,7 +6241,85 @@
             },
             stop: () => { plan.stop(); tiles.stop(); },
         };
-        timersWidget.update(data ?? { timers: [], now: Date.now() });
+        widget.update(data ?? { timers: [], now: Date.now() });
+        return widget;
+    }
+    function timersPanel(detail, chosen, data, back) {
+        timersWidget?.stop();
+        const body = el('div', 'tm-panel');
+        const head = KIT.AssetPanel({ key: chosen.key, kind: 'timers', name: chosen.name, sub: chosen.sub }, { back: { onBack: () => { if (!nav.close('asset')) back(); } }, parts: [body] });
+        detail.append(head);
+        const settle = (next) => { const before = timersSig; timersSig = timersSigOf(next); if (timersSig !== before) void paintRoomAssets(); chatTimersFeed(next); };
+        timersWidget = mountTimersBody(body, current, data, settle);
+    }
+    /* ---------- THE TIMERS IN THE CHAT (#720, web/timerchat.js): a pill in the bar, a drawer or a panel, an alert above the box ----------
+       Read from the same route as the tiles (the server's hour and end times: no second clock), every `poll` ms while the chat is
+       shown, when a count reaches zero, and when the thread brings a line of a timer. */
+    let chatTimers = null; let chatTimersData = null; let chatTimersOf = ''; let chatTimersWidget = null; let chatTimersWidgetFor = '';
+    let chatTimersLoop = 0; let chatTimersLine = ''; let chatTimersSkew = 0; let chatTimersPainted = false;
+    const chatTimersShown = () => Boolean(thread && threadOf === current && simple && !$('simple').hidden && !$('simple-thread').hidden);
+    function chatTimersMount() {
+        if (chatTimers || !window.clavariumTimerChat) return chatTimers;
+        /* A panel beside the thread only where the thread keeps room (a desktop, a tablet on its side); else the drawer. */
+        const wide = () => $('room').clientWidth >= 780;
+        chatTimers = window.clavariumTimerChat.mount({
+            say: (k, en, v) => uiSaid(k, en, v), wide,
+            changed: () => chatTimersPlace(),
+            stop: async (ids) => {
+                const c = current;
+                await Promise.allSettled(ids.map((id) => post(`${API}/conversations/${encodeURIComponent(c)}/timers/${encodeURIComponent(id)}/stop`, {})));
+                await chatTimersRead();
+            },
+        });
+        $('views').before(chatTimers.wrap);
+        let was = wide();
+        new ResizeObserver(() => { if (wide() !== was) { was = wide(); chatTimersPlace(); chatTimersFeed(null); } }).observe($('room'));
+        /* A drawer on a phone is closed by typing in the box. */
+        document.addEventListener('input', (e) => { if (chatTimers?.isOpen() && !wide() && e.target instanceof Element && e.target.closest('#simple-thread .parley-box')) chatTimers.close(); });
+        setInterval(() => { if (chatTimersData) chatTimersFeed(null); }, 1000);
+        return chatTimers;
+    }
+    function chatTimersPlace() { chatTimers?.place($('simple-thread'), $('simple')); }
+    /* `d`: what the server just said; null: the count goes on from the last one (its hour kept). */
+    function chatTimersFeed(d) {
+        const ui = chatTimersMount();
+        if (!ui) return;
+        if (d) { chatTimersData = d; chatTimersOf = current; chatTimersSkew = Number.isFinite(d.now) ? d.now - Date.now() : 0; }
+        const cur = chatTimersData;
+        if (!cur || chatTimersOf !== current || !chatTimersShown()) { ui.clear(); chatTimersPainted = false; return; }
+        chatTimersPlace();
+        /* The tiles in the sheet: built once the sheet is in the page (again when the chat was drawn anew). */
+        if (!ui.sheet.isConnected) { chatTimersWidget?.stop(); chatTimersWidget = null; }
+        const fresh = Boolean(d) || !chatTimersPainted;
+        const view = d ?? { ...cur, now: Date.now() + chatTimersSkew };
+        if (ui.sheet.isConnected && (!chatTimersWidget || chatTimersWidgetFor !== current)) {
+            chatTimersWidget?.stop();
+            chatTimersWidget = mountTimersBody(ui.body, current, view, (next) => chatTimersFeed(next));
+            chatTimersWidgetFor = current;
+        } else if (fresh) chatTimersWidget?.update(view);
+        if (fresh) { ui.update(view); chatTimersPainted = true; } else ui.tick();
+    }
+    async function chatTimersRead() {
+        if (!current || !chatTimersShown()) { chatTimersFeed(null); return null; }
+        const c = current;
+        const d = await getJson(`/conversations/${encodeURIComponent(c)}/timers`, null);
+        if (c !== current) return null;
+        if (d) chatTimersFeed(d);
+        return d;
+    }
+    function chatTimersWatch() {
+        if (chatTimersLoop) return;
+        const tick = async () => {
+            chatTimersLoop = 0;
+            const d = await chatTimersRead();
+            chatTimersLoop = setTimeout(tick, !chatTimersShown() ? 1000 : d ? Math.max(300, Number(d.poll) || 15000) : 5000);
+        };
+        chatTimersLoop = setTimeout(tick, 200);
+    }
+    /* A line of a timer in the thread (« Sauce: ready. ») is a reason to read them again now. */
+    function chatTimersLines(data) {
+        const newest = (data?.messages ?? []).filter((m) => m.from === 'system' && m.event === 'timer').map((m) => String(m.at ?? '')).sort().pop() ?? '';
+        if (newest && newest !== chatTimersLine) { chatTimersLine = newest; void chatTimersRead(); }
     }
     /* Painted again while a paint reads (a right changed, then the list refreshed): only the last one draws. */
     let roomPainting = 0;

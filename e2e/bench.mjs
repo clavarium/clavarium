@@ -365,5 +365,5 @@ export async function bench(t, { stopDelayMs = 60_000, launchSeconds = '1', micr
         async function more() { if ((await page.locator('#keys').getAttribute('data-more')) !== 'true') await page.locator('#keys-more').click(); }
         return { page, context, errors, screen, until, state, sees, printed, type, api, create, unfold, fromTheOne, nav, fullSize, openAccess, addAsset, openAsset, leaveAssets, newFolder, files, access, review, chapter, menu, more };
     }
-    return { origin, dir, person, browser, sshRoot, engineKeys, engineLanguages, engineUrl: `http://127.0.0.1:${engine.address().port}/v1/audio/transcriptions` };
+    return { origin, dir, server, person, browser, sshRoot, engineKeys, engineLanguages, engineUrl: `http://127.0.0.1:${engine.address().port}/v1/audio/transcriptions` };
 }
