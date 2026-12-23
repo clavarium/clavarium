@@ -474,3 +474,54 @@ test('(9) pictures of every state on both screens, both themes, both languages',
         }
     }
 });
+
+/* NO PROGRAM ON THIS SERVER (#739, 23-12): the line says what to do. An administrator: « Ajouter le programme », which opens Access >
+   Voice boxes on the list of programs (one gesture back); a member: « Demandez à l'administrateur », no link. */
+const noProgram = async (r, { member = false } = {}) => {
+    await r.page.route('**/api/boxes/firmware-about', (route) => route.fulfill({ json: { present: false, size: 0 } }));
+    await r.page.route('**/api/boxes/sources', (route) => (route.request().method() === 'GET' && member ? route.fulfill({ status: 404, json: { error: 'not found' } }) : route.continue()));
+    await r.again();
+    await r.at('ready');
+    await r.main().click();
+    await r.me.until('the line', async () => (await r.sheet().locator('.bo-note').count()) === 1);
+};
+test('(739a) no program, an administrator: the line and one link to the list of programs; back returns to the sheet', { skip: SKIP }, async (t) => {
+    const r = await rig(t);
+    await noProgram(r);
+    assert.equal(await text(r.sheet().locator('.bo-note')), 'Ce serveur n\'a pas le programme du boîtier.');
+    const link = r.sheet().locator('[data-act="add-program"]');
+    assert.equal(await text(link), 'Ajouter le programme ›');
+    assert.equal(await r.sheet().locator('.bo-ask-admin').count(), 0);
+    assert.equal(await r.state(), 'ready', 'nothing was written');
+    await shoot(r.page, 'sans-programme-admin');
+    await link.click();
+    await r.me.until('the list of programs is open', async () => (await r.page.locator('#box-sources').isVisible()) && (await r.page.locator('#box-sources h4').count()) === 1);
+    assert.match(await text(r.page.locator('#box-sources h4')), /Programmes de boîtier/i);
+    const box = await r.page.locator('#box-sources').boundingBox();
+    assert.ok(box.y < 800 && box.y + 40 > 0, 'the list is in view');
+    await r.page.goBack();
+    await r.me.until('back where we were', async () => !(await r.page.locator('#box-sources').isVisible()));
+    assert.deepEqual(r.me.errors, []);
+});
+test('(739b) no program, a member: « Demandez à l\'administrateur », no link', { skip: SKIP }, async (t) => {
+    const r = await rig(t);
+    await noProgram(r, { member: true });
+    assert.equal(await text(r.sheet().locator('.bo-note')), 'Ce serveur n\'a pas le programme du boîtier.');
+    assert.equal(await text(r.sheet().locator('.bo-ask-admin')), 'Demandez à l\'administrateur.');
+    assert.equal(await r.sheet().locator('[data-act="add-program"]').count(), 0, 'no link a member cannot follow');
+    await shoot(r.page, 'sans-programme-membre');
+    assert.deepEqual(r.me.errors, []);
+});
+/* The pictures only: phone and computer, light and dark, the sheet without program (administrator, member). */
+for (const size of ['phone', 'desktop']) for (const theme of ['light', 'dark']) {
+    test(`pictures: no program, ${size} ${theme}`, { skip: SKIP || !SHOTS }, async (t) => {
+        const r = await rig(t, { size, theme });
+        await noProgram(r);
+        await shoot(r.page, `sans-programme-admin-${size}-${theme}`);
+        await r.page.unroute('**/api/boxes/sources');
+        await r.page.route('**/api/boxes/sources', (route) => (route.request().method() === 'GET' ? route.fulfill({ status: 404, json: { error: 'not found' } }) : route.continue()));
+        await r.again(); await r.main().click();
+        await r.me.until('the member line', async () => (await r.sheet().locator('.bo-ask-admin').count()) === 1);
+        await shoot(r.page, `sans-programme-membre-${size}-${theme}`);
+    });
+}

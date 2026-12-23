@@ -21,6 +21,17 @@ given to git only after `--`, as `refs/heads/<branch>`, never as an option. Chan
 warning as adding a source, noted in What happened. A branch or a version that is not there is a calm line in the page and offers
 nothing. Sources recorded before this existed follow the main branch. A version is looked for in the file of the main branch.
 
+### The same repository, several times
+
+A repository can be listed again for another branch or version (a stable line and a beta line of the same program, say).
+A duplicate is the same address **and** the same « Follow »; anything else is a new line, with its own id (the address plus what it
+follows; a source with no « Follow » keeps the id it always had, and Gambeli's base source keeps `gambeli`). Gambeli's own address
+can be added again with another branch. Changing what a line follows so that it would equal another line is refused. Removing a
+line removes only that line. The limit of 8 sources counts every line.
+
+When the server has no full image to flash a new box (the sheet of a new voice box), an administrator is sent to the list of
+programs, a member is told to ask the administrator.
+
 ## The file `box-program.json`
 
 At the root of each repository (the branch it follows: the main one by default):

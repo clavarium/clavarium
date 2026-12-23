@@ -17058,10 +17058,14 @@
        asked for an installation (`job`: Tether's device.flash, its image from job-file, its end said by job-done). Where it
        speaks: where it was asked from (a job: its conversation), never asked again; its name a default one; its program
        the one of Settings › Box programs. The pairing code carries both; the box pairs with its room empty. */
+    /* WHERE THE PROGRAMS ARE ADDED: one function, so that the page can move (today Access > Voice boxes). */
+    async function openBoxPrograms() { await openAccessPage('boxes'); $('box-sources')?.scrollIntoView({ block: 'start' }); }
     let boxOneKept = null;
     const boxOneModule = async () => (boxOneKept ??= await import('/boxone.js'));
     async function newBoxSheet({ where = '', job = null, onDone = () => {}, onCancel = () => {}, expert = null } = {}) {
         const [M, cable, fw, known] = await Promise.all([boxOneModule(), cableModule(), job ? null : getJson('/boxes/firmware-about', { present: false }), getJson('/boxes', [])]);
+        /* Without a program here, an administrator (the one who gets the list of sources) is sent to it; a member is told to ask. */
+        const admin = !job && fw?.present === false && Boolean(await getJson('/boxes/sources', null));
         const conv = (job ? String(job.agent).replace(/^conversation:/, '') : (where && !where.startsWith('room:') ? where : '')) || current || conversations.find((c) => c.phase === 'ready')?.name || conversations[0]?.name || '';
         const name = String(job?.args?.room ?? '').trim() || M.nextName((Array.isArray(known) ? known : []).map((b) => b.name), uiSaid('bo-name', 'Box'));
         const polyfill = async () => (await import('/vendor/tether/vendor/web-serial-polyfill-1.0.15.js')).serial;
@@ -17071,6 +17075,7 @@
             way: () => cableWayHere(),
             program: () => (fw?.present ? [fw.source === 'local' ? uiSaid('bp-local', 'This server\'s folder') : fw.name, fw.version].filter(Boolean).join(' ') : ''),
             programInfo: async () => fw,
+            programs: admin ? async () => { onCancel(); await openBoxPrograms(); } : null,
             flash: async ({ root, words }) => {
                 const { run } = await import('/vendor/tether/device-flash.js');
                 const call = async (op, args) => { try { return { ok: true, data: await post(`${API}/tether/${op}`, args) }; } catch (error) { return { ok: false, text: error.message }; } };

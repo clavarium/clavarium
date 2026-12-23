@@ -455,3 +455,45 @@ test('the words of the install line: French, one short line', () => {
     assert.ok('bx-image' in SETTINGS_WORDS_FR && SETTINGS_WORDS_FR['bx-image'].length <= 48);
     assert.deepEqual([...SETTINGS_WORDS_FR['bx-image'].matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort(), ['name', 'v']);
 });
+
+test('the same repository can be listed again for another branch or version; a duplicate is the same address AND the same follow (#739)', async (t) => {
+    const { root, make } = fixture(t);
+    const a = image('0.2.0'); const b = image('0.3.0', 9);
+    const url = repo(root, 'twice', { 'box-program.json': descriptor([release('0.2.0', a)]), 'releases/0.2.0.bin': a });
+    const dir = url.replace('file://', '');
+    git(dir, 'checkout', '-q', '-b', 'next');
+    writeFileSync(join(dir, 'releases/0.3.0.bin'), b); writeFileSync(join(dir, 'box-program.json'), descriptor([release('0.3.0', b)]));
+    git(dir, 'add', '-A'); git(dir, 'commit', '-q', '-m', 'next'); git(dir, 'checkout', '-q', 'main');
+    const s = make();
+    await s.add(url, { confirm: true }); await s.add(url, { confirm: true, follow: 'next' });
+    await assert.rejects(() => s.add(url, { confirm: true }), /Already in the list/);
+    await assert.rejects(() => s.add(url, { confirm: true, follow: 'next' }), /Already in the list/);
+    await s.refresh();
+    const rows = s.list().filter((r) => r.url === url);
+    assert.equal(rows.length, 2); assert.notEqual(rows[0].id, rows[1].id, 'two ids for one address');
+    assert.deepEqual(rows.map((r) => [r.follow, r.version]), [['', '0.2.0'], ['next', '0.3.0']]);
+    assert.equal(rows[0].id, createHash('sha256').update(String(url).toLowerCase()).digest('hex').slice(0, 10), 'a source without follow keeps its former id');
+    s.remove(rows[1].id);
+    assert.deepEqual(s.list().filter((r) => r.url === url).map((r) => r.follow), [''], 'one line leaves, the other stays');
+});
+
+test('Gambeli too can be listed twice, with another branch; the base source keeps its id; the limit holds (#739)', async (t) => {
+    const { root, make } = fixture(t);
+    const a = image('0.2.0');
+    const url = repo(root, 'base', { 'box-program.json': descriptor([release('0.2.0', a)]), 'releases/0.2.0.bin': a });
+    const s = make({ url });
+    await assert.rejects(() => s.add(url, { confirm: true }), /Already in the list/);
+    await s.add(url, { confirm: true, follow: 'beta' });
+    const rows = s.list();
+    assert.equal(rows.length, 2); assert.equal(rows[0].id, 'gambeli'); assert.equal(rows[0].builtin, true); assert.equal(rows[1].builtin, false); assert.equal(rows[1].follow, 'beta');
+    assert.throws(() => s.follow(rows[1].id, '', { confirm: true }), /Already in the list/, 'a change that would make a duplicate');
+    for (let i = 0; i < 6; i++) await s.add(url, { confirm: true, follow: `b${i}` });
+    await assert.rejects(() => s.add(url, { confirm: true, follow: 'one-more' }), /8 sources at most/);
+    s.remove(rows[1].id);
+    assert.equal(s.list().length, 7, 'removing a line removes only that one');
+    assert.ok(s.list().some((r) => r.id === 'gambeli'));
+});
+
+test('the words of the missing program: French, one short line', () => {
+    for (const k of ['bo-add-program', 'bo-ask-admin']) assert.ok(SETTINGS_WORDS_FR[k] && SETTINGS_WORDS_FR[k].length <= 48, k);
+});

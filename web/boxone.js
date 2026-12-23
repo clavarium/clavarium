@@ -116,7 +116,14 @@ export function boxSheet(deps) {
             body.append(el('h3', '', say('bo-ready-h', 'Plug the box in by USB')));
             grow.append(big(say('bo-install', 'Install'), 'install', () => void install()));
             const prog = deps.program?.();
-            if (S.note) grow.append(el('p', 'bo-small bo-note', S.note));
+            if (S.note) {
+                grow.append(el('p', 'bo-small bo-note', S.note));
+                /* No program here: where to add it (an administrator), or whom to ask (a member). */
+                if (S.noProgram) {
+                    if (deps.programs) { const add = el('button', 'quiet bo-add-program', `${say('bo-add-program', 'Add the program')} \u203a`); add.type = 'button'; add.dataset.act = 'add-program'; add.addEventListener('click', () => void deps.programs()); grow.append(add); }
+                    else grow.append(el('p', 'bo-small bo-ask-admin', say('bo-ask-admin', 'Ask your administrator.')));
+                }
+            }
             else if (prog) grow.append(el('p', 'bo-small', say('bo-program', 'Program: {name}. Safe to redo.', { name: prog })));
         } else if (S.state === 'run') {
             pill = say('bo-st-run', 'Installing'); tone = 'go';
@@ -231,8 +238,8 @@ export function boxSheet(deps) {
         if (S.busy) return;
         if (!deps.way()) { go('ios'); return; }
         const prog = await deps.programInfo?.();
-        if (prog && prog.present === false && deps.mode !== 'job') { S.note = say('bo-no-program', 'This server has no box program.'); paint(); return; }
-        S.phase = 'install'; S.busy = true; S.note = ''; S.fill = { seg: 0, pct: 0 }; S.started = Date.now(); go('run');
+        if (prog && prog.present === false && deps.mode !== 'job') { S.note = say('bo-no-program', 'This server has no box program.'); S.noProgram = true; paint(); return; }
+        S.phase = 'install'; S.busy = true; S.note = ''; S.noProgram = false; S.fill = { seg: 0, pct: 0 }; S.started = Date.now(); go('run');
         /* Tether's writing draws its own lines into a root nobody sees; its words are tokens read here. */
         const hidden = document.createElement('div');
         watcher = new MutationObserver(() => {

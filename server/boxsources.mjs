@@ -171,17 +171,20 @@ export class BoxSources {
         const s = this.#store();
         const key = address.replace(/\/+$/, '').toLowerCase();
         const same = (u) => String(u).replace(/\/+$/, '').toLowerCase() === key;
+        /* The same repository may be listed again for another branch or version: a duplicate is the same address AND the same « follow ». */
+        if (s.added.some((a) => same(a.url) && (sourceFollow(a.follow) ?? '') === ref)) throw new Refusal(409, 'Already in the list.');
         if (same(this.#url)) {
-            if (!s.removedDefault) throw new Refusal(409, 'Already in the list.');
-            this.#file.set({ ...s, removedDefault: false, defaultFollow: ref });
-            this.#state.delete(GAMBELI_ID);
-            this.#said(`Box program source added: ${address}${ref ? ` (follows ${ref})` : ''}${by ? ` (by ${by})` : ''}`);
-            void this.refresh();
-            return this.list();
+            if (s.removedDefault) {
+                this.#file.set({ ...s, removedDefault: false, defaultFollow: ref });
+                this.#state.delete(GAMBELI_ID);
+                this.#said(`Box program source added: ${address}${ref ? ` (follows ${ref})` : ''}${by ? ` (by ${by})` : ''}`);
+                void this.refresh();
+                return this.list();
+            }
+            if (s.defaultFollow === ref) throw new Refusal(409, 'Already in the list.');
         }
-        if (s.added.some((a) => same(a.url))) throw new Refusal(409, 'Already in the list.');
         if (this.sourceCount() >= MAX_SOURCES) throw new Refusal(409, `${MAX_SOURCES} sources at most.`);
-        this.#file.set({ ...s, added: [...s.added, { id: sha(Buffer.from(key)).slice(0, 10), url: address, ...(ref ? { follow: ref } : {}), at: new Date(this.#now()).toISOString() }] });
+        this.#file.set({ ...s, added: [...s.added, { id: sha(Buffer.from(ref ? `${key}\n${ref}` : key)).slice(0, 10), url: address, ...(ref ? { follow: ref } : {}), at: new Date(this.#now()).toISOString() }] });
         this.#said(`Box program source added: ${address}${ref ? ` (follows ${ref})` : ''}${by ? ` (by ${by})` : ''}`);
         void this.refresh();
         return this.list();
@@ -194,6 +197,8 @@ export class BoxSources {
         const at = id === GAMBELI_ID && !s.removedDefault ? { url: this.#url } : s.added.find((a) => a.id === id);
         if (!at) throw new Refusal(404, 'No such source.');
         if (confirm !== true) throw new Refusal(400, 'Confirm first: this program will run on your voice boxes.');
+        const norm = (u) => String(u).replace(/\/+$/, '').toLowerCase();
+        if (this.#all().some((o) => o.id !== id && norm(o.url) === norm(at.url) && (o.follow ?? '') === ref)) throw new Refusal(409, 'Already in the list.');
         if (id === GAMBELI_ID) this.#file.set({ ...s, defaultFollow: ref });
         else this.#file.set({ ...s, added: s.added.map((a) => { if (a.id !== id) return a; const { follow: _old, ...rest } = a; return ref ? { ...rest, follow: ref } : rest; }) });
         this.#state.delete(id);

@@ -4138,6 +4138,7 @@ button.bw-x { width: 44px; padding: 0; font-size: 1.2rem; }
 @media (max-width: 560px) { .box-sources .set-row.bsrc-row { grid-template-columns: minmax(0, 1fr) auto; } }
 .box-sources .bsrc-row > button { width: auto; min-height: 0; padding: 6px 12px; }
 .box-sources .bsrc-row > .bsrc-confirm { grid-column: 1 / -1; margin: 0; }
+.bo-add-program { width: auto; min-height: 40px; padding: 10px 0; border: 0; background: none; box-shadow: none; font-size: .9375rem; font-weight: 600; text-decoration: underline; align-self: flex-start; text-align: left; }
 
 /* ---------- TIMERS AND STOPWATCH (#715, web/timers.js): tiles of a conversation's Assets, mockup B ----------
    The time left is big in a ring of progress; the tile that ends first is outlined in brass; the one that rings has a soft

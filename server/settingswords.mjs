@@ -72,7 +72,7 @@ export const SETTINGS_WORDS_FR = {
     'bx-room-living': 'Salon', 'bx-room-kitchen': 'Cuisine', 'bx-room-bedroom': 'Chambre', 'bx-room-office': 'Bureau',
     /* The voice box in one step (23-12, #735): one sheet that changes state; one short line each. */
     'bo-path': 'Ressources', 'bo-name': 'Boîtier', 'bo-st-ready': 'À installer', 'bo-st-run': 'Installation', 'bo-st-wifi': 'Installé', 'bo-st-join': 'Connexion', 'bo-st-done': 'En ligne', 'bo-st-err': 'À reprendre',
-    'bo-ready-h': 'Branchez le boîtier en USB', 'bo-install': 'Installer', 'bo-program': 'Programme : {name}. Sans risque.', 'bo-no-program': 'Ce serveur n\'a pas le programme du boîtier.',
+    'bo-ready-h': 'Branchez le boîtier en USB', 'bo-install': 'Installer', 'bo-program': 'Programme : {name}. Sans risque.', 'bo-no-program': 'Ce serveur n\'a pas le programme du boîtier.', 'bo-add-program': 'Ajouter le programme', 'bo-ask-admin': 'Demandez à l\'administrateur.',
     'bo-run-h': 'Installation', 'bo-seg-connect': 'Connexion', 'bo-seg-write': 'Écriture', 'bo-seg-restart': 'Redémarrage', 'bo-seg-search': 'Recherche des Wi-Fi',
     'bo-left': 'encore {n} s', 'bo-left-min': 'environ {n} min', 'bo-keep': 'Laissez le câble et la page ouverts.', 'bo-st-pick': 'Wi-Fi à choisir', 'bo-pass-where': 'Il ne va que dans le boîtier.', 'bo-qr-note': 'Ou scannez-le avec votre téléphone.', 'bo-boot-help': 'Maintenez le bouton BOOT en branchant.',
     'bo-wifi-h': 'Choisissez le Wi-Fi', 'bo-connect': 'Connecter', 'bo-pass': 'Mot de passe', 'bo-show': 'Voir', 'bo-hide': 'Cacher', 'bo-24': 'Seulement les Wi-Fi en 2,4 GHz.', 'bo-signal': 'Signal {n} sur 4',
