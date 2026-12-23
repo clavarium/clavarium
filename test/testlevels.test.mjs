@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { globToRegExp, pathMatches, classificationErrors, select, touchedCategories, seconds, discoverTests, loadManifest, kindOf } from '../tools/test-select.mjs';
+import { globToRegExp, pathMatches, classificationErrors, select, touchedCategories, seconds, discoverTests, loadManifest, kindOf, legacy } from '../tools/test-select.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const M = {
@@ -149,19 +149,13 @@ test('the minutes: the e2e seconds of the list, the unit seconds once', () => {
     assert.deepEqual(seconds(M, ['e2e/box-a.e2e.mjs']), { unit: 0, e2e: 30 });
 });
 
-test('the real repository: every test file is classified, every category reaches a file', () => {
-    const sources = execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard'], { cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 26 }).split('\n').filter(Boolean);
-    assert.deepEqual(classificationErrors(loadManifest(), discoverTests(ROOT), sources), []);
-});
-
-test('the real manifest: smoke scenarios are few, the unit tests are all always, nothing is dropped', () => {
+test('the real manifest: every domain has a readable name, the smoke tests are few and exist, the selector knows every test', () => {
     const m = loadManifest();
-    const all = Object.entries(m.tests);
-    for (const [t, [, level]] of all) if (kindOf(t) === 'unit') assert.equal(level, 'always', t);
-    const smoke = all.filter(([t, [, l]]) => kindOf(t) === 'e2e' && l === 'always');
-    assert.ok(smoke.length >= 3 && smoke.length <= 10, `${smoke.length} smoke scenarios`);
-    const run = select(m, [], { level: 'release' }).tests;
-    assert.deepEqual(run, discoverTests(ROOT));
+    for (const [glob, cat] of m.domains) assert.ok(m.features[cat], `${glob}: ${cat} has no name`);
+    const tests = discoverTests(ROOT);
+    for (const t of m.always) assert.ok(tests.includes(t), `${t} is no test file`);
+    assert.ok(m.always.length >= 3 && m.always.length <= 10, `${m.always.length} smoke scenarios`);
+    assert.deepEqual(select(legacy(m), [], { level: 'release' }).tests.filter((t) => tests.includes(t)), tests.filter((t) => m.fallback.tests[t]));
 });
 
 test('the selector command: lists files for a given change, and refuses an unknown option', () => {
@@ -172,7 +166,7 @@ test('the selector command: lists files for a given change, and refuses an unkno
 });
 
 /* THE READABLE MAP (tools/test-map.mjs): generated from the manifest, never written by hand. */
-import { renderMap } from '../tools/test-map.mjs';
+import { renderMap, expectedMap } from '../tools/test-map.mjs';
 import { readFileSync } from 'node:fs';
 
 test('the map: a line to doubt, a section per category with its what, sources, tests, level and minutes', () => {
@@ -194,5 +188,5 @@ test('the map: a category without feature is an error of the classification', ()
 
 test('the real map file is up to date with the manifest (npm run check:tests says how to regenerate)', () => {
     const sources = execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard'], { cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 26 }).split('\n').filter(Boolean);
-    assert.equal(readFileSync(join(ROOT, 'TESTS-MAP.md'), 'utf8'), renderMap(loadManifest(), sources));
+    assert.equal(readFileSync(join(ROOT, 'TESTS-MAP.md'), 'utf8'), expectedMap(loadManifest(), sources));
 });

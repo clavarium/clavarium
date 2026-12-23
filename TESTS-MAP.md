@@ -547,7 +547,7 @@ Tests : 7 unitaires, 0 e2e (environ 0 s)
 
 Ce que c'est : API, stockage, santé, journaux
 
-Source (32 fichiers) : `server/main.mjs`, `server/devicesgone.mjs`, `server/api.mjs`, `server/store.mjs`, `server/smoke.mjs`, `server/health*.mjs`, `server/dockets.mjs`, `server/jobs.mjs`, `server/bridge.mjs`, `server/serverlogs.mjs`, `server/resources.mjs`, `server/history.mjs`, `server/linkguard.mjs`, `server/alerts.mjs`, `server/shortcuts.mjs`, `server/capacity.mjs`, `hooks/**`, `tools/check-*.mjs`, `tools/test-*.mjs`, `tools/test-manifest.json`, `tools/try-agents.mjs`
+Source (33 fichiers) : `server/main.mjs`, `server/devicesgone.mjs`, `server/api.mjs`, `server/store.mjs`, `server/smoke.mjs`, `server/health*.mjs`, `server/dockets.mjs`, `server/jobs.mjs`, `server/bridge.mjs`, `server/serverlogs.mjs`, `server/resources.mjs`, `server/history.mjs`, `server/linkguard.mjs`, `server/alerts.mjs`, `server/shortcuts.mjs`, `server/capacity.mjs`, `hooks/**`, `tools/check-*.mjs`, `tools/test-*.mjs`, `tools/test-manifest.json`, `tools/try-agents.mjs`
 
 Tests : 12 unitaires, 1 e2e (environ 1,7 min)
 

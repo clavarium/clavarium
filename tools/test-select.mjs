@@ -1,20 +1,27 @@
 #!/usr/bin/env node
-/* WHICH TESTS FOR THIS CHANGE (card #736). The manifest (tools/test-manifest.json) gives every test file a category
- * (its domain) and a level:
- *   always  every change: the unit tests and a few smoke scenarios (with the static checks, npm run check:*);
- *   touch   replayed when the change touches a path of its category;
- *   release a production release, the night, a stable: everything, these included.
- * Usage: node tools/test-select.mjs [--base REF] [--head REF] [--level always|touch|release] [--cat a,b] [--important] [--list]
- *        [--run] [--files a,b]
- * The change is `git diff` against the base (default origin/next, else next, else HEAD~1), the working tree and the
- * new files included; in doubt (a source without category, a shared file, deploy/, the selector or the manifest,
- * package.json beyond its version, web/app.js by over 200 lines or beside over 3 screens, over 40 files, --important)
- * everything runs and one line says why; --head REF compares REF alone (a past commit). No test is ever skipped: a test only waits for
- * the level that asks for it. */
+/* WHICH TESTS FOR THIS CHANGE (card #736). The choice is computed, not kept by hand:
+ *   the map tools/test-coverage-map.json (what each test really loads, recorded by every run, see test-coverage.mjs);
+ *   the base is the last green commit (tools/last-green), else origin/next, else the commit before;
+ *   the change is `git diff` from the base, the working tree and the new files included;
+ *   the tests: those whose map line holds a changed file, the `always` ones (smoke, in the manifest), the tests the map
+ *   does not know or that changed since their line was recorded, and a changed test file itself.
+ * In doubt everything runs and one line says why: a changed file the map does not know (and no exception covers),
+ * deploy/, the selector or the manifest, package.json beyond its version, web/app.js by over 200 lines or beside over
+ * 3 screens, over 40 files, --important. A new file is no doubt: no old test could load it.
+ * Without a map (or older than 150 commits) the manual classification of the manifest (`fallback`) serves, and says so.
+ * web/app.js, style.css, index.html are loaded by every screen: they select the general e2e only; add screens with --cat.
+ * Usage: node tools/test-select.mjs [--base REF] [--head REF] [--level always|touch|release] [--cat a,b] [--important]
+ *        [--list] [--run] [--files a,b]
+ * --run runs the tests one file at a time WITH the collection (always) and updates their lines of the map. */
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import {
+    globToRegExp, pathMatches, kindOf, readMap, mapState, lastGreen, staleTests, categoriesOf, domainOf, runTests, recordRun, MAP_FILE, GREEN_FILE,
+} from './test-coverage.mjs';
+
+export { globToRegExp, pathMatches, kindOf };
 
 export const LEVELS = ['always', 'touch', 'release'];
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -25,22 +32,9 @@ export function loadManifest(path = MANIFEST_PATH) {
     return JSON.parse(readFileSync(path, 'utf8'));
 }
 
-/* A glob as a regular expression: ** crosses folders, * does not; a folder name alone (ending with /) is all in it. */
-export function globToRegExp(glob) {
-    let g = glob.endsWith('/') ? `${glob}**` : glob;
-    let re = '';
-    for (let i = 0; i < g.length; i++) {
-        const c = g[i];
-        if (c === '*' && g[i + 1] === '*') { re += '.*'; i++; if (g[i + 1] === '/') i++; }
-        else if (c === '*') re += '[^/]*';
-        else if (c === '?') re += '[^/]';
-        else re += c.replace(/[.+^${}()|[\]\\]/g, '\\$&');
-    }
-    return new RegExp(`^${re}$`);
-}
-
-export function pathMatches(globs, file) {
-    return globs.some((g) => globToRegExp(g).test(file));
+/* The manual classification (used only without a usable map) in the shape the older functions below read. */
+export function legacy(manifest) {
+    return { ...manifest, categories: manifest.fallback?.categories || {}, tests: manifest.fallback?.tests || {} };
 }
 
 /* The test files that exist: the ones npm test and npm run test:e2e run. */
@@ -52,8 +46,6 @@ export function discoverTests(root = ROOT) {
     }
     return out.sort();
 }
-
-export const kindOf = (file) => (file.startsWith('e2e/') ? 'e2e' : 'unit');
 
 /* What is wrong with the classification: a list of sentences, empty when all is well. `sources` are the tracked files
  * the category paths must reach (omit it to skip that check). */
@@ -183,8 +175,13 @@ export function defaultBase(cwd = ROOT) {
     return 'HEAD~1';
 }
 
+/* The commit a name stands for, or HEAD when this repository does not have it (a fresh clone, a one-commit repository). */
+function resolvable(base, cwd) {
+    try { execFileSync('git', ['rev-parse', '--verify', '-q', `${base}^{commit}`], { cwd, stdio: 'ignore' }); return base; } catch { return 'HEAD'; }
+}
+
 export function changedFiles({ base, head, cwd = ROOT }) {
-    const b = base || defaultBase(cwd);
+    const b = resolvable(base || defaultBase(cwd), cwd);
     if (head) return gitLines(['diff', '--name-only', `${b}...${head}`], cwd);
     const mb = gitLines(['merge-base', b, 'HEAD'], cwd)[0] || b;
     const files = new Set([...gitLines(['diff', '--name-only', mb], cwd), ...gitLines(['ls-files', '--others', '--exclude-standard'], cwd)]);
@@ -193,7 +190,7 @@ export function changedFiles({ base, head, cwd = ROOT }) {
 
 /* What the file names do not say: the lines of web/app.js changed, and whether package.json changed beyond its version. */
 export function changeFacts({ base, head, cwd = ROOT }) {
-    const b = base || defaultBase(cwd);
+    const b = resolvable(base || defaultBase(cwd), cwd);
     const range = head ? [`${b}...${head}`] : [gitLines(['merge-base', b, 'HEAD'], cwd)[0] || b];
     const facts = { appLines: 0, depsChanged: false };
     for (const l of gitLines(['diff', '--numstat', ...range, '--', 'web/app.js'], cwd)) {
@@ -209,6 +206,91 @@ export function changeFacts({ base, head, cwd = ROOT }) {
         }
     }
     return facts;
+}
+
+/* The base of the change: the last green commit, else origin/next, else the commit before. */
+export function baseOf(cwd, given) {
+    return given || lastGreen(cwd) || defaultBase(cwd);
+}
+
+const isTestFile = (f) => /^(test|e2e)\/.*\.(test|e2e)\.mjs$/.test(f);
+
+/* THE CHOICE BY THE MAP. all: the test files that exist. facts: { appLines, depsChanged, existed(file) }. */
+export function selectByMap(manifest, map, all, changed, { extra = [], important = false, facts = {}, stale = [], level = 'touch' } = {}) {
+    const cats = categoriesOf(manifest, map);
+    const wide = manifest.wide || [];
+    const ignored = manifest.ignored || [];
+    const existed = facts.existed || (() => true);
+    const mapped = new Set(Object.values(map.tests || {}).flat());
+    const plain = changed.filter((f) => !isTestFile(f) && !pathMatches(ignored, f));
+    const notes = [];
+    const why = {};
+    const pick = new Set();
+    const add = (t, reason) => { if (!all.includes(t)) return; pick.add(t); (why[t] ??= []).push(reason); };
+    for (const t of manifest.always || []) add(t, 'always');
+    for (const t of all) if (!map.tests?.[t]) add(t, 'not in the map yet'); else if (stale.includes(t)) add(t, 'changed since its line was recorded');
+    for (const f of changed) if (isTestFile(f)) add(f, 'changed itself');
+    const generic = ['web', 'noyau', 'site', 'recette'];
+    for (const [t, files] of Object.entries(map.tests || {})) {
+        for (const f of plain) {
+            if (!files.includes(f)) continue;
+            if (wide.includes(f) && kindOf(t) === 'e2e') continue;
+            add(t, `loads ${f}`);
+        }
+        if (plain.some((f) => wide.includes(f)) && generic.includes(cats[t]) && kindOf(t) === 'e2e') add(t, `general (${cats[t]})`);
+        if (extra.includes(cats[t])) add(t, `asked: ${cats[t]}`);
+    }
+    for (const f of plain.filter((x) => wide.includes(x))) notes.push(`${f}: shared by every screen, only the general ones run; add the screens you changed with --cat NAME`);
+    let doubt = null;
+    if (level === 'touch') {
+        const shared = plain.find((f) => pathMatches(manifest.shared || [], f));
+        const unmapped = plain.find((f) => !mapped.has(f) && !wide.includes(f) && !(facts.depsChanged === false && /^package(-lock)?\.json$/.test(f)) && existed(f));
+        if (important) doubt = '--important was asked';
+        else if (changed.length > BIG_DIFF) doubt = `${changed.length} files changed (more than ${BIG_DIFF})`;
+        else if (shared) doubt = `${shared} is shared (deploy, selector, manifest, lock file)`;
+        else if (facts.depsChanged && changed.some((f) => /^package(-lock)?\.json$/.test(f))) doubt = 'package.json changed beyond its version';
+        else if (unmapped) doubt = `${unmapped} is not in the map`;
+        else if (plain.some((f) => wide.includes(f))) {
+            if ((facts.appLines || 0) > BIG_APP_LINES) doubt = `web/app.js changed by ${facts.appLines} lines (more than ${BIG_APP_LINES})`;
+            else {
+                const blocks = new Set([...plain.map((f) => domainOf(manifest, f)).filter(Boolean), ...extra].filter((c) => !generic.includes(c)));
+                if (blocks.size > MAX_BLOCKS) doubt = `${blocks.size} screens or blocks touched beside a shared web file (more than ${MAX_BLOCKS})`;
+            }
+        }
+    }
+    if (doubt) return { tests: [...all].sort(), why: Object.fromEntries(all.map((t) => [t, ['doubt']])), doubt, notes, categories: cats };
+    return { tests: [...pick].sort(), why, doubt: null, notes, categories: cats };
+}
+
+/* The whole choice for a repository: { mode: map|fallback|release, base, changed, tests, why, doubt, notes, ... }. */
+export function plan(root = ROOT, o = {}) {
+    const manifest = loadManifest(join(root, 'tools/test-manifest.json'));
+    const all = discoverTests(root);
+    const level = o.level || 'touch';
+    if (level === 'release') return { mode: 'release', base: null, changed: [], tests: all, why: Object.fromEntries(all.map((t) => [t, ['release']])), doubt: null, notes: [], manifest };
+    const map = readMap(root);
+    const state = mapState(root, map);
+    const base = state.usable ? baseOf(root, o.base) : (o.base || defaultBase(root));
+    const changed = level === 'always' ? [] : (o.files || changedFiles({ base, head: o.head, cwd: root }));
+    const facts = o.facts || (o.files ? {} : changeFacts({ base, head: o.head, cwd: root }));
+    if (!state.usable) {
+        const lm = legacy(manifest);
+        const r = select(lm, changed, { ...o, level, facts });
+        const tests = new Set(r.tests.filter((t) => all.includes(t)));
+        for (const t of all) if (!lm.tests[t]) { tests.add(t); (r.why[t] ??= []).push('not classified: runs'); }
+        return { ...r, mode: 'fallback', fallbackWhy: state.reason, base, changed, tests: [...tests].sort(), manifest, map };
+    }
+    const resolved = resolvable(base, root);
+    const existed = (f) => { try { execFileSync('git', ['cat-file', '-e', `${resolved}:${f}`], { cwd: root, stdio: 'ignore' }); return true; } catch { return false; } };
+    const r = selectByMap(manifest, map, all, changed, { ...o, level, facts: { ...facts, existed }, stale: staleTests(root, map, all) });
+    return { ...r, mode: 'map', base, changed, manifest, map, age: state.age };
+}
+
+/* The minutes: the measured seconds of the map, else the old estimates. */
+export function estimate(manifest, map, tests) {
+    let e2e = 0;
+    for (const t of tests) if (kindOf(t) === 'e2e') e2e += map?.seconds?.[t] ?? manifest.fallback?.tests?.[t]?.[2] ?? 60;
+    return { unit: tests.some((t) => kindOf(t) === 'unit') ? (manifest.unitSeconds || 0) : 0, e2e };
 }
 
 function parseArgs(argv) {
@@ -231,29 +313,24 @@ function parseArgs(argv) {
 
 function main() {
     const o = parseArgs(process.argv.slice(2));
-    const manifest = loadManifest();
-    const errors = classificationErrors(manifest, discoverTests());
-    if (errors.length) { console.error(`test manifest: ${errors.length} problem(s), first: ${errors[0]}\n(npm run check:tests says all)`); process.exit(2); }
-    const changed = o.level === 'release' ? [] : (o.files || changedFiles(o));
-    const facts = o.level === 'touch' && !o.files ? changeFacts(o) : {};
-    const r = select(manifest, changed, { ...o, facts });
+    const r = plan(ROOT, o);
     const unit = r.tests.filter((t) => kindOf(t) === 'unit');
     const e2e = r.tests.filter((t) => kindOf(t) === 'e2e');
-    const s = seconds(manifest, r.tests);
+    const s = estimate(r.manifest, r.map, r.tests);
     if (o.list) { console.log(r.tests.join('\n')); }
     else {
-        console.log(`level ${o.level}: ${changed.length} changed file(s); categories touched: ${Object.keys(r.touched).join(', ') || 'none'}`);
+        console.log(r.mode === 'map' ? `Carte calculée, base ${String(r.base).slice(0, 12)}: ${r.changed.length} changed file(s)`
+            : r.mode === 'fallback' ? `Secours (classement manuel): ${r.fallbackWhy}; ${r.changed.length} changed file(s)` : 'level release: everything');
         console.log(`unit: ${unit.length} file(s), about ${(s.unit / 60).toFixed(1)} min; e2e: ${e2e.length} scenario file(s), about ${(s.e2e / 60).toFixed(1)} min`);
-        for (const t of e2e) console.log(`  ${t}  (${r.why[t].join(', ')})`);
+        for (const t of e2e) console.log(`  ${t}  (${(r.why[t] || []).slice(0, 3).join(', ')})`);
         if (r.doubt) console.log(`Doute : tout est lancé, parce que ${r.doubt}.`);
-        for (const n of r.notes) console.log(`note: ${n}`);
-        for (const f of r.unknown) console.log(`note: ${f} belongs to no category (only the always tests cover it)`);
+        for (const n of r.notes || []) console.log(`note: ${n}`);
     }
     if (!o.run) return;
-    let code = 0;
-    if (unit.length) code = spawnSync('node', ['--test', ...unit], { cwd: ROOT, stdio: 'inherit' }).status || code;
-    if (e2e.length) code = spawnSync('node', ['--test', '--test-concurrency=1', ...e2e], { cwd: ROOT, stdio: 'inherit' }).status || code;
-    process.exit(code);
+    const all = discoverTests(ROOT);
+    const results = runTests([...unit, ...e2e], { root: ROOT });
+    const rec = recordRun(ROOT, results, { full: r.tests.length === all.length });
+    import('./test-map.mjs').then(({ writeReadableMap }) => { writeReadableMap(ROOT); console.log(rec.message); process.exit(rec.failed ? 1 : 0); });
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) main();

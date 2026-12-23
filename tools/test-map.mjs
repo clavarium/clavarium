@@ -1,12 +1,14 @@
 #!/usr/bin/env node
-/* THE READABLE MAP OF THE TESTS (TESTS-MAP.md), generated from tools/test-manifest.json, never written by hand:
- * per feature, what it is, its source files, its tests with their level and estimated time.
+/* THE READABLE MAP OF THE TESTS (TESTS-MAP.md), generated, never written by hand: from the computed map
+ * tools/test-coverage-map.json when there is one (the category of a test is computed), else from the manual classification
+ * of the manifest (`fallback`). Per feature: its source files, its tests with their level and time.
  * node tools/test-map.mjs writes it; --check says whether the file is up to date (npm run check:tests does too). */
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { loadManifest, pathMatches, kindOf, ROOT } from './test-select.mjs';
+import { loadManifest, legacy, pathMatches, kindOf, ROOT } from './test-select.mjs';
+import { readMap, categoriesOf, domainOf } from './test-coverage.mjs';
 
 export const MAP_PATH = join(ROOT, 'TESTS-MAP.md');
 const LISTED = 12;
@@ -42,14 +44,55 @@ export function renderMap(manifest, sources) {
     return `${out.join('\n')}\n`;
 }
 
+/* From the computed map: a feature is the domain most of a test's own sources belong to. */
+export function renderMapFromCoverage(manifest, map) {
+    const cats = categoriesOf(manifest, map);
+    const always = new Set(manifest.always || []);
+    const out = [];
+    out.push('# Carte des tests');
+    out.push('');
+    out.push('En cas de doute : `npm run test:release` (tout, environ 1 h).');
+    out.push('');
+    out.push(`Fichier généré par \`node tools/test-map.mjs\` depuis la carte calculée \`tools/test-coverage-map.json\` (dernier commit vert ${String(map.commit || 'aucun').slice(0, 7)}, ${map.date || 'sans date'}) : ne pas l'écrire à la main. Chaque test est rangé dans le domaine de la plupart des fichiers qu'il charge vraiment. Niveau : **toujours** (fumée, à chaque changement) ou **carte** (quand un fichier qu'il charge change). Voir \`TESTS.md\`.`);
+    const names = [...new Set([...Object.keys(manifest.features || {}), ...Object.values(cats)])];
+    for (const name of names) {
+        const own = Object.keys(map.tests).filter((t) => cats[t] === name).sort();
+        if (!own.length) continue;
+        const files = [...new Set(own.flatMap((t) => map.tests[t]).filter((f) => domainOf(manifest, f) === name))].sort();
+        const e2e = own.filter((t) => kindOf(t) === 'e2e');
+        const secs = e2e.reduce((n, t) => n + (map.seconds?.[t] || 0), 0);
+        out.push('');
+        out.push(`## ${manifest.features?.[name] || name}`);
+        out.push('');
+        out.push(`Source (${files.length} fichier${files.length > 1 ? 's' : ''})`);
+        if (files.length && files.length <= LISTED) out.push('', files.map((f) => `- \`${f}\``).join('\n'));
+        out.push('');
+        out.push(`Tests : ${own.length - e2e.length} unitaires, ${e2e.length} e2e (environ ${minutes(secs)})`);
+        out.push('');
+        out.push('| Fichier | Sorte | Niveau | Durée | Fichiers chargés |');
+        out.push('|---|---|---|---|---|');
+        for (const t of own) out.push(`| \`${t}\` | ${kindOf(t) === 'e2e' ? 'e2e' : 'unitaire'} | ${always.has(t) ? 'toujours' : 'carte'} | ${kindOf(t) === 'e2e' ? minutes(map.seconds?.[t] || 0) : '-'} | ${map.tests[t].length} |`);
+    }
+    return `${out.join('\n')}\n`;
+}
+
 export function sourceFiles() {
     return execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard'], { cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 26 }).split('\n').filter(Boolean);
 }
 
 /* '' when the file on disk is the generated one, else a sentence saying what to run. */
+export function expectedMap(manifest, sources, root = ROOT) {
+    const map = readMap(root);
+    return map ? renderMapFromCoverage(manifest, map) : renderMap(legacy(manifest), sources);
+}
+
 export function mapProblem(manifest, sources) {
     const now = existsSync(MAP_PATH) ? readFileSync(MAP_PATH, 'utf8') : '';
-    return now === renderMap(manifest, sources) ? '' : 'TESTS-MAP.md is not up to date with tools/test-manifest.json: run node tools/test-map.mjs and commit it';
+    return now === expectedMap(manifest, sources) ? '' : 'TESTS-MAP.md is not up to date with the test map: run node tools/test-map.mjs and commit it';
+}
+
+export function writeReadableMap(root = ROOT) {
+    writeFileSync(join(root, 'TESTS-MAP.md'), expectedMap(loadManifest(join(root, 'tools/test-manifest.json')), sourceFiles(), root));
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
@@ -59,7 +102,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
         if (p) { console.error(p); process.exit(1); }
         console.log('TESTS-MAP.md is up to date');
     } else {
-        writeFileSync(MAP_PATH, renderMap(manifest, sourceFiles()));
+        writeReadableMap(ROOT);
         console.log('TESTS-MAP.md written');
     }
 }
