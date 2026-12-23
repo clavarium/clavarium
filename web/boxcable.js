@@ -50,6 +50,7 @@ export function cableLink(port, improv, { ms = 8000, joinMs = 60000 } = {}) {
     const read = reader();
     const waiting = new Set();
     let closed = false;
+    let gone = false;
     const reading = port.readable.getReader();
     void (async () => {
         try {
@@ -59,19 +60,23 @@ export function cableLink(port, improv, { ms = 8000, joinMs = 60000 } = {}) {
                 for (const p of read.push(value)) for (const w of [...waiting]) w(p);
             }
         } catch { /* closed */ }
+        /* The line ended and we did not close it: the box went (it restarts after its Wi-Fi is set). */
+        if (!closed) { gone = true; for (const w of [...waiting]) w({ gone: true }); }
     })();
     const writer = port.writable.getWriter();
     let turn = Promise.resolve();
     /* One exchange: `on(p)` returns undefined to wait on, a value to end with; an Improv error ends it refused. */
-    const exchange = (bytes, on, long = ms) => {
+    const exchange = (bytes, on, long = ms, onGone = null) => {
         const run = () => new Promise((resolve, reject) => {
             const timer = setTimeout(() => { waiting.delete(see); reject(new Error('the box did not answer')); }, long);
             function see(p) {
+                if (p.gone) { clearTimeout(timer); waiting.delete(see); if (onGone) resolve(onGone()); else reject(new Error('the box did not answer')); return; }
                 if (p.bad) return;
                 if (p.type === TYPE.ERROR && p.data[0] !== ERROR.NONE) { clearTimeout(timer); waiting.delete(see); reject(new CableRefusal(p.data[0])); return; }
                 const v = on(p);
                 if (v !== undefined) { clearTimeout(timer); waiting.delete(see); resolve(v); }
             }
+            if (gone && !onGone) { clearTimeout(timer); reject(new Error('the box did not answer')); return; }
             waiting.add(see);
             writer.write(bytes).catch((error) => { clearTimeout(timer); waiting.delete(see); reject(error); });
         });
@@ -103,10 +108,12 @@ export function cableLink(port, improv, { ms = 8000, joinMs = 60000 } = {}) {
         /* Where it pairs: kept until the next join, which then pairs too. */
         async app(url, room, code) { await one(C.APP, [url, room ?? '', code]); return { ok: true }; },
         async join(ssid, password) {
-            try { await exchange(command(C.JOIN, [ssid, password ?? '']), (p) => (p.type === TYPE.STATE && p.data[0] === STATE.PROVISIONED ? true : undefined), joinMs); }
+            let restarted = false;
+            /* The box restarts once its Wi-Fi is set: its cable dropping is the join done, never an error. */
+            try { await exchange(command(C.JOIN, [ssid, password ?? '']), (p) => (p.type === TYPE.STATE && p.data[0] === STATE.PROVISIONED ? true : undefined), joinMs, () => { restarted = true; return true; }); }
             /* Nothing for the whole minute: the box did not say why (a password, a network out of range). */
             catch (error) { if (!(error instanceof CableRefusal)) error.why = 'silent-join'; throw error; }
-            return { ok: true };
+            return restarted ? { ok: true, restarted } : { ok: true };
         },
         async close() {
             closed = true;

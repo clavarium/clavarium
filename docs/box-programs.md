@@ -43,6 +43,9 @@ At the root of each repository (the branch it follows: the main one by default):
 - `releases`: only **published versions**, never a branch in progress. `channel`: `stable` or `beta`.
 - `file`: a path inside the repository, or an `https` address (an IP address is refused).
 - `sha256` and `size` (bytes, 1 KiB to 8 MiB) are those of the image.
+- `full` (optional): `{ file, sha256, size }` of the merged image (bootloader, partitions, program) that a cable flash writes at 0x0 into an
+  empty box; same rules as `file` (size up to 12 MiB). It must start with `0xE9` and, when its program (at 0x20000) says a version, the same one as the
+  release. A bad one is left out; the program stays offered. The install step of the page offers it with its name and version.
 
 ## What the server does
 

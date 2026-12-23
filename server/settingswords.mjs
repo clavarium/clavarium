@@ -60,14 +60,14 @@ export const SETTINGS_WORDS_FR = {
     'bw-other-box': 'C\'est un autre boîtier ({name})', 'bw-unpaired': 'Ce boîtier n\'est pas encore ajouté',
     'set-na-step-program': 'Installer', 'set-na-step-wifi': 'Wi-Fi', 'set-na-step-name': 'Nommer',
     'bx-plug-title': 'Branchez le boîtier à cet appareil.', 'bx-plug-sub': 'Avec un câble USB.', 'bx-install': 'Installer le logiciel du boîtier',
-    'bx-install-once': 'Une seule fois, environ une minute.', 'bx-dont-unplug': 'Laissez le câble branché.',
+    'bx-image': '{name} {v}', 'bx-install-once': 'Une seule fois, environ une minute.', 'bx-dont-unplug': 'Laissez le câble branché.',
     'bx-no-image': 'Ce serveur n\'a pas le logiciel du boîtier.', 'bx-no-image-ask': 'Demandez à la personne qui gère Clavarium.',
     'bx-installed': 'Déjà installé ?', 'bx-to-wifi': 'Passer à la suite', 'bx-no-cable': 'Pas de câble depuis cet appareil.', 'bx-no-cable-go': 'Continuer sans câble', 'bx-nocable-q': 'Pas de câble ?',
     'bx-usb-no': 'Cette conversation n\'a pas accès au port USB.', 'bx-usb-give': 'Donnez-lui l\'accès dans Ressources.',
     'bx-choose-port': 'Choisissez le boîtier dans la liste.', 'bx-download': 'Récupération du logiciel…', 'bx-connecting': 'Connexion au boîtier…',
     'bx-programming': 'Installation… {pct} %', 'bx-restart': 'Le boîtier redémarre…', 'bx-programmed-ok': 'Installé.',
     'bx-wifi-title': 'Choisissez le Wi-Fi de la maison.', 'bx-wifi-first': 'Le boîtier cherche d\'abord les Wi-Fi proches.', 'bx-connect-box': 'Chercher les Wi-Fi autour du boîtier',
-    'bx-joining': 'Le boîtier se connecte (jusqu\'à une minute)…', 'bx-rescan': 'Chercher à nouveau', 'bx-joining-clavarium': 'Connecté. J\'attends qu\'il se présente…',
+    'bx-joining': 'Le boîtier se connecte (jusqu\'à une minute)…', 'bx-rescan': 'Chercher à nouveau', 'bx-joining-clavarium': 'Le boîtier redémarre, patientez…', 'bx-sending': 'Envoi au boîtier…',
     'bx-ready': 'Il est prêt.', 'bx-ready-on': 'Il est prêt, sur {name}.', 'bx-room-q': 'Dans quelle pièce est-il ?', 'bx-save': 'Terminer',
     'bx-room-living': 'Salon', 'bx-room-kitchen': 'Cuisine', 'bx-room-bedroom': 'Chambre', 'bx-room-office': 'Bureau',
     'set-tab-general': 'Général', 'set-tab-device': 'Cet appareil', 'set-tab-sharing': 'Partage et accès', 'set-tab-resources': 'Ressources', 'set-tab-access': 'Accès',
@@ -773,7 +773,7 @@ export const SETTINGS_WORDS_FR = {
     /* The timers in the chat (#720): the pill, its sheet, the alert above the box. The words seen: 20 characters at most. */
     'set-tm-n': '{n} minuteurs', 'set-tm-ring-n': '{n} sonnent', 'set-tm-stop-all': 'Tout arrêter', 'set-tm-close': 'Fermer',
     /* What a screen reader says of the pill (its name carries its state, never the colour alone). */
-    'set-tm-aria': 'Minuteurs, {n} en cours, le plus proche dans {t}', 'set-tm-aria-watch': 'Minuteurs, {n} en cours', 'set-tm-aria-ring': 'Minuteurs, ça sonne : {n}',
+    'set-tm-aria': 'Minuteurs, {n} en cours, le plus proche dans {t}', 'set-tm-aria-watch': 'Minuteurs, {n} en cours', 'set-tm-aria-ring': 'Minuteurs, ça sonne : {n}', 'set-tm-aria-ring-one': 'Minuteurs, 1 sonne : {name}',
     'set-tm-aria-plan': 'Minuteurs, {name} à {t}',
     /* The meal planning (#715, phase 2), on the same panel: two buttons, a title. */
     'set-pl-title': '{name} {t}', 'set-pl-delay': '+5 min', 'set-pl-done': 'Fait', 'set-pl-cancel': 'Annuler', 'set-pl-now': 'Maintenant : {name}',

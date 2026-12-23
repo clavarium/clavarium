@@ -25,6 +25,8 @@ export const DEFAULT_MODEL = 'waveshare-esp32s3';
 export const DESCRIPTOR = 'box-program.json';
 const MAX_DESCRIPTOR = 64 * 1024;
 const MAX_IMAGE = 8 * 1024 * 1024;
+const MAX_FULL = 12 * 1024 * 1024;     /* the merged image (bootloader, partitions, program): 6.7 MB today */
+const APP_AT = 0x20000;                 /* where the program starts in it (ota_0 of Gambeli's partitions.csv) */
 const MAX_SOURCES = 8;
 const MAX_RELEASES = 200;
 const TRIES = 3;                    /* releases tried, newest first, until one is whole */
@@ -58,6 +60,26 @@ export function sourceFollow(text) {
 const followKind = (f) => (!f ? 'main' : f === 'stable' || f === 'beta' ? 'channel' : VERSION.test(f) ? 'version' : 'branch');
 const BAD_FOLLOW = 'A branch, a version, stable or beta, please.';
 
+/* A release's `full` (the merged image a cable flash writes at 0x0): { file, sha256, size } by the same rules as its program; or null. */
+function readFull(f) {
+    if (!f || typeof f !== 'object') return null;
+    const file = typeof f.file === 'string' ? f.file : '';
+    const where = /^https:\/\//.test(file) ? (sourceAddress(file) ? 'url' : '') : (REPO_PATH.test(file) && !file.split('/').some((p) => p === '..' || p === '.' || !p) ? 'path' : '');
+    if (!where || typeof f.sha256 !== 'string' || !/^[0-9a-f]{64}$/i.test(f.sha256) || !Number.isInteger(f.size) || f.size < 1024 || f.size > MAX_FULL) return null;
+    return { file, where, sha256: f.sha256.toLowerCase(), size: f.size };
+}
+
+/* The image a new box is programmed with by cable: the full image of the followed source, else the file kept in this server's
+   folder, else none. { bytes, version, name, source } ('local': the folder; its version, when the image says it). */
+export function flashImageFrom(sources, readLocal, model = DEFAULT_MODEL) {
+    try { const got = sources?.fullImage?.(model); if (got?.bytes?.length) return got; } catch { /* the folder, then */ }
+    try {
+        const bytes = readLocal();
+        if (!bytes?.length) return null;
+        return { bytes, version: imageVersion(bytes.subarray(APP_AT)), name: '', source: 'local' };
+    } catch { return null; }
+}
+
 /* The descriptor as it was read: { name, models, releases } with only the releases that are well made, or { error }. */
 export function readDescriptor(text) {
     let d; try { d = JSON.parse(text); } catch { return { error: 'not JSON' }; }
@@ -73,7 +95,8 @@ export function readDescriptor(text) {
         const where = /^https:\/\//.test(file) ? (sourceAddress(file) ? 'url' : '') : (REPO_PATH.test(file) && !file.split('/').some((p) => p === '..' || p === '.' || !p) ? 'path' : '');
         if (typeof r.version !== 'string' || r.version.length > 20 || !VERSION.test(r.version) || !['stable', 'beta'].includes(r.channel) || !where
             || typeof r.sha256 !== 'string' || !/^[0-9a-f]{64}$/i.test(r.sha256) || !Number.isInteger(r.size) || r.size < 1024 || r.size > MAX_IMAGE) continue;
-        releases.push({ version: r.version, channel: r.channel, file, where, sha256: r.sha256.toLowerCase(), size: r.size });
+        const full = readFull(r.full);
+        releases.push({ version: r.version, channel: r.channel, file, where, sha256: r.sha256.toLowerCase(), size: r.size, ...(full ? { full } : {}) });
     }
     return { name, models, releases };
 }
@@ -126,6 +149,16 @@ export class BoxSources {
         const folder = this.#local?.();
         if (folder && (!best || compareVersions(folder.version, best.version) > 0)) best = folder;
         return best;
+    }
+
+    /* The merged image for a cable flash, of the newest program that has one (same choice as best(): channel, followed version). */
+    fullImage(model = DEFAULT_MODEL) {
+        let best = null;
+        for (const s of this.#all()) {
+            const p = this.#state.get(s.id)?.program;
+            if (p?.full && p.models.includes(model) && (!best || compareVersions(p.version, best.version) > 0)) best = p;
+        }
+        return best ? { bytes: best.full, version: best.version, name: best.name, source: best.source } : null;
     }
 
     /* THE OWNER'S GESTURE: add (confirmed in the page, after its warning) or remove; both noted in What happened. */
@@ -238,24 +271,36 @@ export class BoxSources {
         let problem = '';
         for (const r of candidates) {
             try {
-                const bytes = r.where === 'path' ? await read(r.file, MAX_IMAGE) : await this.#download(r);
+                const bytes = r.where === 'path' ? await read(r.file, MAX_IMAGE) : await this.#download(r.file, r);
                 if (bytes.length !== r.size) throw new Error(`${r.version}: not the size said`);
                 if (sha(bytes) !== r.sha256) throw new Error(`${r.version}: not the sha256 said`);
                 if (bytes[0] !== 0xe9) throw new Error(`${r.version}: not an app image (0xE9)`);
                 const said = imageVersion(bytes);
                 if (said && said !== r.version) throw new Error(`${r.version}: the image says ${said}`);
-                return { name: d.name, state: problem ? 'refused' : 'ok', problem, checkedAt, program: { bytes, version: r.version, size: bytes.length, sha256: r.sha256, models: d.models, source: source.id } };
+                const full = r.full ? await this.#full(r, read) : null;
+                return { name: d.name, state: problem ? 'refused' : 'ok', problem, checkedAt, program: { bytes, version: r.version, size: bytes.length, sha256: r.sha256, models: d.models, source: source.id, name: d.name, full } };
             } catch (error) { problem ||= String(error.message).slice(0, 120); }
         }
         return { name: d.name, state: 'refused', problem, checkedAt };
     }
 
+    /* A release's full image, whole or none: a full image that fails never takes the program with it. */
+    async #full(r, read) {
+        const f = r.full;
+        try {
+            const bytes = f.where === 'path' ? await read(f.file, MAX_FULL) : await this.#download(f.file, { ...f, version: r.version });
+            if (bytes.length !== f.size || sha(bytes) !== f.sha256 || bytes[0] !== 0xe9) return null;
+            const said = imageVersion(bytes.subarray(APP_AT));
+            return said && said !== r.version ? null : bytes;
+        } catch { return null; }
+    }
+
     /* An image at an https address: its size is the one said, redirects only to https, a time limit; kept once checked. */
-    async #download(r) {
+    async #download(file, r) {
         const cached = `${this.#dir}/cache/${r.sha256}.bin`;
         try { const b = readFileSync(cached); if (b.length === r.size && sha(b) === r.sha256) return b; } catch { /* not kept yet */ }
-        const answer = await this.#fetch(r.file, { signal: AbortSignal.timeout(this.#timeout), redirect: 'follow' });
-        if (!answer.ok || !String(answer.url || r.file).startsWith('https://')) throw new Error(`${r.version}: not downloaded`);
+        const answer = await this.#fetch(file, { signal: AbortSignal.timeout(this.#timeout), redirect: 'follow' });
+        if (!answer.ok || !String(answer.url || file).startsWith('https://')) throw new Error(`${r.version}: not downloaded`);
         const parts = []; let total = 0;
         for await (const piece of answer.body) { total += piece.length; if (total > r.size) throw new Error(`${r.version}: more than its size`); parts.push(piece); }
         const bytes = Buffer.concat(parts);

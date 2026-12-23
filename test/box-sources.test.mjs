@@ -8,7 +8,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { Readable } from 'node:stream';
-import { BoxSources, GAMBELI_ID, GAMBELI_URL, DEFAULT_MODEL, readDescriptor, sourceAddress, sourceFollow, runGit } from '../server/boxsources.mjs';
+import { BoxSources, GAMBELI_ID, GAMBELI_URL, DEFAULT_MODEL, readDescriptor, sourceAddress, sourceFollow, runGit, flashImageFrom } from '../server/boxsources.mjs';
 import { programReader } from '../server/boxprogram.mjs';
 import { Boxes, handleBoxes } from '../server/boxes.mjs';
 import { SETTINGS_WORDS_FR } from '../server/settingswords.mjs';
@@ -341,4 +341,117 @@ test('the words of what a source follows: French, one short line each', () => {
     for (const k of ['bp-options', 'bp-follow', 'bp-follow-is', 'bp-follow-line', 'bp-follow-main', 'bp-follow-beta', 'bp-follow-eg', 'bp-save', 'bp-err-follow', 'bp-missing-branch', 'bp-missing-version']) {
         assert.ok(k in SETTINGS_WORDS_FR && SETTINGS_WORDS_FR[k].length <= 48, k);
     }
+});
+
+/* THE FULL IMAGE (0.4.0-next.22): a release may also say `full` -- the merged image (bootloader, partitions, program) a cable
+   flash writes at 0x0 into an empty box. Same rules as the program's own file; kept beside it; the program stays offered if it fails. */
+const APP_AT = 0x20000;
+const fullImage = (version, fill = 5) => { const b = Buffer.alloc(APP_AT + 4096, fill); b[0] = 0xe9; image(version, fill).copy(b, APP_AT); return b; };
+const fullOf = (bytes, over = {}) => ({ file: 'releases/full.bin', sha256: sha(bytes), size: bytes.length, ...over });
+
+test('full: the descriptor reads it with the same path rules; a bad one leaves the release without it; none is as before', () => {
+    const a = image('0.2.0'); const f = fullImage('0.2.0');
+    const d = readDescriptor(descriptor([
+        release('0.2.0', a, { full: fullOf(f) }), release('0.2.1', a, { full: fullOf(f, { file: '../full.bin' }) }), release('0.2.2', a, { full: fullOf(f, { sha256: 'abc' }) }),
+        release('0.2.3', a, { full: fullOf(f, { file: '/etc/full.bin' }) }), release('0.2.4', a, { full: fullOf(f, { size: 20 * 1024 * 1024 }) }), release('0.2.5', a, { full: fullOf(f, { file: 'http://example.org/f.bin' }) }),
+        release('0.2.6', a, { full: fullOf(f, { file: 'https://example.org/f.bin' }) }), release('0.2.7', a)]));
+    assert.deepEqual(d.releases.map((r) => r.version), ['0.2.0', '0.2.1', '0.2.2', '0.2.3', '0.2.4', '0.2.5', '0.2.6', '0.2.7'], 'the program itself stays offered');
+    assert.equal(d.releases[0].full.file, 'releases/full.bin'); assert.equal(d.releases[0].full.where, 'path'); assert.equal(d.releases[0].full.size, f.length);
+    assert.deepEqual(d.releases.slice(1, 6).map((r) => r.full ?? null), [null, null, null, null, null]);
+    assert.equal(d.releases[6].full.where, 'url'); assert.equal(d.releases[7].full ?? null, null);
+});
+
+test('full: the source\'s newest release brings its image, whole; the program is the same as before', async (t) => {
+    const { root, make } = fixture(t);
+    const a = image('0.2.0'); const f = fullImage('0.2.0');
+    const url = repo(root, 'withfull', { 'box-program.json': descriptor([release('0.2.0', a, { full: fullOf(f) })]), 'releases/0.2.0.bin': a, 'releases/full.bin': f });
+    const s = make(); await listed(s, url);
+    const got = s.fullImage(DEFAULT_MODEL);
+    assert.ok(got.bytes.equals(f)); assert.equal(got.version, '0.2.0'); assert.equal(got.name, 'Made-up'); assert.equal(got.source, s.list().find((r) => r.url === url).id);
+    assert.equal(s.best().version, '0.2.0');
+    assert.equal(s.fullImage('another-model'), null, 'a model it does not list: nothing');
+});
+
+test('full: a wrong sha256, a wrong size, a path out of the repository, an image saying another version: refused; the program stays offered', async (t) => {
+    const { root, make } = fixture(t);
+    const a = image('0.2.0'); const f = fullImage('0.2.0'); const other = fullImage('0.1.9');
+    const bad = fullImage('0.2.0'); bad[0] = 0;
+    const cases = {
+        sha: { full: fullOf(f, { sha256: sha(Buffer.from('other')) }), files: { 'releases/full.bin': f } },
+        size: { full: fullOf(f, { size: f.length - 10 }), files: { 'releases/full.bin': f } },
+        says: { full: fullOf(other), files: { 'releases/full.bin': other } },
+        notimage: { full: fullOf(bad), files: { 'releases/full.bin': bad } },
+        gone: { full: fullOf(f), files: {} },
+        out: { full: fullOf(f, { file: '../full.bin' }), files: { 'releases/full.bin': f } },
+    };
+    for (const [name, c] of Object.entries(cases)) {
+        const url = repo(root, `f-${name}`, { 'box-program.json': descriptor([release('0.2.0', a, { full: c.full })]), 'releases/0.2.0.bin': a, ...c.files });
+        const s = make(); const row = await listed(s, url);
+        assert.equal(s.fullImage(DEFAULT_MODEL), null, `${name}: no full image`);
+        assert.equal(s.best().version, '0.2.0', `${name}: the program is still offered`); assert.equal(row.version, '0.2.0', name);
+    }
+});
+
+test('full: one of 10 MB is taken; none declared: nothing, as before', async (t) => {
+    const { root, make } = fixture(t);
+    const a = image('0.2.0'); const big = Buffer.alloc(APP_AT + 10 * 1024 * 1024, 5); big[0] = 0xe9; image('0.2.0').copy(big, APP_AT);
+    const url = repo(root, 'big', { 'box-program.json': descriptor([release('0.2.0', a, { full: fullOf(big) })]), 'releases/0.2.0.bin': a, 'releases/full.bin': big });
+    const s = make(); await listed(s, url); assert.equal(s.fullImage().bytes.length, big.length);
+    const plain = repo(root, 'plain', { 'box-program.json': descriptor([release('0.2.0', a)]), 'releases/0.2.0.bin': a });
+    const p = make(); await listed(p, plain); assert.equal(p.fullImage(), null); assert.equal(p.best().version, '0.2.0');
+});
+
+test('full: it follows the program\'s own choice -- the channel, a followed version; the newest source with an image wins', async (t) => {
+    const { root, make } = fixture(t);
+    const a = image('0.2.0'); const b = image('0.3.0-beta.1', 9); const fa = fullImage('0.2.0'); const fb = fullImage('0.3.0-beta.1', 9);
+    const files = { 'releases/0.2.0.bin': a, 'releases/0.3.0-beta.1.bin': b, 'releases/fa.bin': fa, 'releases/fb.bin': fb };
+    const rels = [release('0.2.0', a, { full: fullOf(fa, { file: 'releases/fa.bin' }) }), release('0.3.0-beta.1', b, { channel: 'beta', full: fullOf(fb, { file: 'releases/fb.bin' }) })];
+    const url = repo(root, 'chanfull', { 'box-program.json': descriptor(rels), ...files });
+    let channel = 'stable'; const s = make({ channel: () => channel });
+    await listed(s, url); assert.equal(s.fullImage().version, '0.2.0');
+    channel = 'beta'; await s.refresh(); assert.equal(s.fullImage().version, '0.3.0-beta.1'); assert.ok(s.fullImage().bytes.equals(fb));
+    await s.follow(s.list().find((r) => r.url === url).id, '0.2.0', { confirm: true }); await s.refresh(); assert.equal(s.fullImage().version, '0.2.0');
+});
+
+test('full: an image at an https address is downloaded with its size checked, then kept', async (t) => {
+    const { root, make } = fixture(t);
+    const a = image('0.2.0'); const f = fullImage('0.2.0'); let fetched = 0;
+    const url = repo(root, 'urlfull', { 'box-program.json': descriptor([release('0.2.0', a, { full: fullOf(f, { file: 'https://example.org/full.bin' }) })]), 'releases/0.2.0.bin': a });
+    const fetcher = async (u) => { fetched++; return { ok: true, url: u, body: Readable.from([f]) }; };
+    const s = make({ fetcher }); await listed(s, url);
+    assert.ok(s.fullImage().bytes.equals(f)); await s.refresh(); assert.equal(fetched, 1, 'kept once checked');
+});
+
+test('the flash image: the followed source\'s full image first, else the folder of this server, else nothing', async () => {
+    const f = fullImage('0.2.0'); const local = Buffer.alloc(8192, 3); local[0] = 0xe9;
+    const sources = { fullImage: () => ({ bytes: f, version: '0.2.0', name: 'Gambeli', source: 'gambeli' }) };
+    const first = flashImageFrom(sources, () => local);
+    assert.ok(first.bytes.equals(f)); assert.equal(first.version, '0.2.0'); assert.equal(first.name, 'Gambeli'); assert.equal(first.source, 'gambeli');
+    const second = flashImageFrom({ fullImage: () => null }, () => local);
+    assert.ok(second.bytes.equals(local)); assert.equal(second.source, 'local');
+    assert.equal(flashImageFrom({ fullImage: () => null }, () => { throw new Error('no file'); }), null);
+    assert.equal(flashImageFrom(null, () => null), null); assert.equal(flashImageFrom({ fullImage: () => null }, () => Buffer.alloc(0)), null);
+    assert.ok(flashImageFrom(null, () => local).bytes.equals(local), 'no sources at all: the folder');
+});
+
+test('the install API says the version and the source of the image it offers; as before when it only knows bytes', async () => {
+    const get = async (boxes, path) => {
+        const request = Object.assign(Readable.from([]), { method: 'GET', url: path, headers: {} });
+        let out; await handleBoxes(request, { writeHead() { return this; }, end(b) { out = b; } }, boxes, () => true);
+        return JSON.parse(out);
+    };
+    const mk = (flashImage) => new Boxes({ file: new MemoryFile([]), exists: () => true, hear: async () => '', say: async () => {}, speak: async () => Buffer.alloc(16), flashImage });
+    const f = fullImage('0.1.54-beta.1');
+    assert.deepEqual(await get(mk(() => ({ bytes: f, version: '0.1.54-beta.1', name: 'Gambeli', source: 'gambeli' })), '/api/boxes/firmware-about'), { present: true, size: f.length, version: '0.1.54-beta.1', name: 'Gambeli', source: 'gambeli' });
+    assert.deepEqual(await get(mk(() => ({ bytes: f, version: '', name: '', source: 'local' })), '/api/boxes/firmware-about'), { present: true, size: f.length, source: 'local' });
+    assert.deepEqual(await get(mk(() => f), '/api/boxes/firmware-about'), { present: true, size: f.length });
+    assert.deepEqual(await get(mk(() => null), '/api/boxes/firmware-about'), { present: false, size: 0 });
+    const request = Object.assign(Readable.from([]), { method: 'GET', url: '/api/boxes/firmware', headers: {} });
+    let sent; await handleBoxes(request, { writeHead() { return this; }, end(b) { sent = b; } }, mk(() => ({ bytes: f, version: '1', name: 'x', source: 's' })), () => true);
+    assert.ok(Buffer.isBuffer(sent) && sent.equals(f), 'the download is the bytes');
+});
+
+test('the words of the install line: French, one short line', () => {
+    assert.ok('bx-image' in SETTINGS_WORDS_FR && SETTINGS_WORDS_FR['bx-image'].length <= 48);
+    assert.deepEqual([...SETTINGS_WORDS_FR['bx-image'].matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort(), ['name', 'v']);
 });

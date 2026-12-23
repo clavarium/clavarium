@@ -88,3 +88,20 @@ test('a join nothing answers for its whole minute is told apart from a box that 
     await assert.rejects(link.who(), (e) => e.why === undefined && /did not answer/.test(e.message));
     await link.close();
 });
+
+test('a box that restarts after the join (its cable drops) is a join done, not an error', async () => {
+    let end;
+    const read = reader();
+    const readable = new ReadableStream({ start(c) { end = () => c.close(); } });
+    const writable = new WritableStream({ write(bytes) { for (const p of read.push(bytes)) if (result(p.data).cmd === CABLE.JOIN) end(); } });
+    const link = cableLink({ readable, writable }, improv, { ms: 50, joinMs: 400 });
+    assert.deepEqual(await link.join('Livebox', 'motdepasse12'), { ok: true, restarted: true });
+    await link.close();
+});
+
+test('a join that ends with the state "provisioned" is not said to be a restart', async () => {
+    const box = fakeBox();
+    const link = cableLink(box.port, improv);
+    assert.deepEqual(await link.join('Livebox', 'motdepasse12'), { ok: true });
+    await link.close();
+});

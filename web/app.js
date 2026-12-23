@@ -16917,7 +16917,7 @@
             boxSection(uiSaid('bs-time', 'Time and version'), [
                 boxRow(uiSaid('bs-zone', 'Time zone'), zone, uiSaid('bs-zone-is', 'Its lights and its night follow these hours')),
                 boxRow(uiSaid('bs-version', 'Version'), el('span', 'box-version', b.firmware || '?'),
-                    b.firmwareState === 'trial' ? uiSaid('bu-trial', 'On trial') : b.firmwareState === 'valid' ? uiSaid('bu-valid', 'Valid') : uiSaid('bs-version-is', 'Installed')),
+                    `${b.firmwareState === 'trial' ? uiSaid('bu-trial', 'On trial') : b.firmwareState === 'valid' ? uiSaid('bu-valid', 'Valid') : uiSaid('bs-version-is', 'Installed')}${b.programFrom?.name && b.programFrom.version === b.firmware ? ` \u00b7 ${b.programFrom.name}` : ''}`),
                 boxRollback(b),
                 modeRow,
                 devWarn]),
@@ -17120,6 +17120,10 @@
         $('box-no-cable').hidden = Boolean(way); $('box-no-cable-go').hidden = Boolean(way);
         $('box-program').hidden = !(way && f?.present); $('box-program').disabled = flow.busy;
         $('box-program-none').hidden = !(way && f && !f.present);
+        /* The program it will write, from the administration's list: its name and version, one line. */
+        const said = f?.present ? [f.source === 'local' ? uiSaid('bp-local', 'This server\'s folder') : f.name, f.version].filter(Boolean) : [];
+        $('box-image').textContent = said.length ? (f.version && f.name && f.source !== 'local' ? uiSaid('bx-image', '{name} {v}', { name: f.name, v: f.version }) : said.join(' ')) : '';
+        $('box-image').hidden = !(way && said.length);
         $('box-once').hidden = $('box-program').hidden; $('box-once-a').hidden = flow.busy;
         $('box-installed').hidden = !way;
         document.querySelector('#box-add .box-install').classList.toggle('waiting', way && !f);
@@ -17151,7 +17155,11 @@
         const flow = boxFlow; const root = $('box-cable');
         const parts = [];
         /* What it says goes under the password when a network is open (the refusal, the wait), else on top. */
-        const saidLine = () => { const s = el('p', flow.saidBad ? 'error' : 'hint', flow.said); s.setAttribute('role', flow.saidBad ? 'alert' : 'status'); return s; };
+        const saidLine = () => {
+            const s = el('p', flow.saidBad ? 'error' : 'hint', flow.said); s.setAttribute('role', flow.saidBad ? 'alert' : 'status');
+            if (flow.progress && !flow.saidBad) { const g = el('progress', 'bx-progress'); g.max = 3; g.value = flow.progress; s.append(g); }
+            return s;
+        };
         const under = Boolean(flow.cable && flow.chosen && flow.heard?.some((x) => x.ssid === flow.chosen));
         if (flow.said && !under) parts.push(saidLine());
         $('box-cable-none-row').hidden = Boolean(flow.cable) || flow.busy;
@@ -17190,13 +17198,15 @@
                     event.preventDefault();
                     const password = pw.input.value;
                     void boxCableStep(async () => {
-                        flow.said = uiSaid('bx-joining', 'The box is connecting (up to a minute)…'); flow.saidBad = false; paintBoxCable();
+                        flow.said = uiSaid('bx-sending', 'Sending to the box…'); flow.saidBad = false; flow.progress = 1; paintBoxCable();
                         const before = await getJson('/boxes', null);
                         const r = await pairCode({ conversation: flow.where || $('box-conversation').value, name: '' });
                         await flow.cable.link.app(location.origin, '', r.code);
+                        flow.said = uiSaid('bx-joining', 'The box is connecting (up to a minute)…'); flow.progress = 2; paintBoxCable();
                         await flow.cable.link.join(n.ssid, password);
                         flow.joined = n.ssid; flow.password = '';
-                        flow.said = uiSaid('bx-joining-clavarium', 'Connected. Waiting for it to show up…'); flow.saidBad = false;
+                        /* It restarts by itself after its Wi-Fi is set: never an error, we wait for it to come back. */
+                        flow.said = uiSaid('bx-joining-clavarium', 'The box is restarting, please wait…'); flow.saidBad = false; flow.progress = 3;
                         await closeBoxCable();
                         if (Array.isArray(before)) { flow.known = new Set(before.map((x) => x.id)); flow.until = Date.now() + Number(r.minutes || 10) * 60_000; waitBoxPaired(); }
                     });
@@ -17213,8 +17223,8 @@
     }
     async function boxCableStep(run) {
         const flow = boxFlow; if (!flow || flow.busy) return;
-        flow.busy = true; flow.said = ''; paintBoxCable();
-        try { await run(); } catch (error) { flow.said = bw.error(error); flow.saidBad = true; }
+        flow.busy = true; flow.said = ''; flow.progress = 0; paintBoxCable();
+        try { await run(); } catch (error) { flow.said = bw.error(error); flow.saidBad = true; flow.progress = 0; }
         flow.busy = false;
         if (boxFlow === flow && flow.step === 'wifi') paintBoxCable();
     }

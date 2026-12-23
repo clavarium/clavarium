@@ -4228,7 +4228,7 @@ header .tp-now[data-layout="panel"] .tp-chev { transform: rotate(90deg); }
 header .tp-now[data-layout="panel"][data-open="true"] .tp-chev { transform: rotate(-90deg); }
 header .tp-now[data-ringing="true"] { background: var(--warn); border-color: var(--warn); color: var(--on-warn); }
 header .tp-now:focus-visible, .tm-alert .tm-alert-stop:focus-visible, .tm-sheet .tm-sheet-shut:focus-visible, .tm-sheet .tm-btn:focus-visible, .tm-sheet .pl-btn:focus-visible { outline: 3px solid var(--brass); outline-offset: 2px; }
-@media (max-width: 640px) { header .tp-now { padding: 0 8px; gap: 3px; max-width: 6.5rem; } header .tp-now[data-ringing="false"] .tp-icon { display: none; } header .tp-now[data-many="true"] .tp-text { display: none; } }
+@media (max-width: 640px) { header .tp-now { padding: 0 8px; gap: 3px; max-width: 6.5rem; } header .tp-now[data-ringing="false"] .tp-icon { display: none; } header .tp-now[data-ringing="true"] .tp-text { display: none; } }
 @media (prefers-reduced-motion: reduce) { .tp-chev { transition: none; } }
 
 /* the alert: one line above the box; narrow and centred on a wide screen */

@@ -1,5 +1,18 @@
 [
   {
+    "version": "0.4.0-beta.8",
+    "fr": [
+      "Le redémarrage d'un boîtier après le Wi-Fi n'est plus pris pour une erreur : la page suit l'envoi, la connexion, puis le redémarrage.",
+      "À l'installation d'un boîtier, la page propose le programme de la liste de l'administration, avec son nom et sa version.",
+      "Au téléphone, la pastille du minuteur qui sonne laisse la place au nom de la conversation."
+    ],
+    "en": [
+      "A box restarting after Wi-Fi is no longer taken for an error: the page follows sending, connecting, then restarting.",
+      "When installing a box, the page offers the program from the administration's list, with its name and version.",
+      "On a phone, the ringing timer pill leaves room for the conversation's name."
+    ]
+  },
+  {
     "version": "0.4.0-beta.7",
     "fr": [
       "Les minuteurs sont visibles depuis la conversation : une pastille en haut montre le temps qui reste, un appui ouvre la liste.",
