@@ -3,6 +3,7 @@
  * main button a state: Install, (the Wi-Fi is chosen: Connect), Done; five errors, one phrase and one button each.
  *
  *   ready -> run (connection, writing, restart, search) -> wifi -> join (the box restarts: normal) -> done
+ *   a FILE the AI sent (23-12, #734): check -> review (its card: Refuse / Write) -> run ...; or refused (no image: nothing written)
  *   ios   (no cable: the box's own Wi-Fi « Gambeli ») -> ios-page -> done        err: at any step, « Try again »
  *
  * The program (kind, branch) is the one of Settings › Box programs, not asked again. The conversation is the one it
@@ -13,7 +14,7 @@
  * (Tether's device-flash, its lines read as tokens), the cable (boxcable.js), the pairing code, the list of boxes.
  */
 export const SEGMENTS = Object.freeze(['connect', 'write', 'restart', 'search']);
-export const STATES = Object.freeze(['ready', 'run', 'wifi', 'join', 'done', 'err', 'ios', 'ios-page']);
+export const STATES = Object.freeze(['ready', 'check', 'review', 'refused', 'run', 'wifi', 'join', 'done', 'err', 'ios', 'ios-page']);
 /* What each error asks for: the button. `install`: the writing again; `wifi`: the networks again; `password`: the
    password again; `wait`: another wait for it to come online. */
 export const ERRORS = Object.freeze({
@@ -52,6 +53,63 @@ export function nextName(existing, base) {
     for (let n = 2; ; n++) if (!taken.has(`${base} ${n}`)) return `${base} ${n}`;
 }
 
+/* ---- THE FILE AN AI SENDS (23-12, #734): read here, before the owner's card; nothing is written without that card ---- */
+/* The boxes' images: the chip the bootloader says (byte 12), the whole size (up to the end of the last part, never the settings
+   at `nvsAt`), where the partition table (0x8000) and the program (ota_0) are -- Gambeli's partitions.csv. */
+export const IMAGE_MODEL = 'waveshare-esp32s3';
+export const IMAGES = Object.freeze({ [IMAGE_MODEL]: Object.freeze({ chip: 9, size: 0x820000, tableAt: 0x8000, appAt: 0x20000, nvsAt: 0x820000 }) });
+/* What the AI is told when its file is refused: one sentence, English (the owner's card has its own words). */
+export const REFUSALS = Object.freeze({
+    empty: 'The file is empty.',
+    magic: 'Not a box image: it does not start with 0xE9.',
+    short: 'Not a whole box image: it is too small (the program alone is not enough).',
+    long: 'Too big: it would reach the settings area of the box.',
+    chip: 'Made for another chip than this box.',
+    table: 'Its partition table does not fit this box.',
+    sum: 'Its sha256 is not the one announced.',
+    read: 'The file could not be read.',
+});
+/* The same, as the owner's card says it in English (short, no code). */
+const REFUSAL_UI = Object.freeze({ empty: 'The file is empty.', magic: 'This is not a box image.', short: 'Incomplete: not the whole box image.', long: 'Too big: it would touch the settings.', chip: 'Made for another chip than this box.', table: 'It does not fit this box.', sum: 'The sum does not match the announcement.', read: 'The file could not be read.' });
+export async function sha256Hex(bytes) {
+    const d = await globalThis.crypto.subtle.digest('SHA-256', bytes);
+    return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+/* The partition table at `at`: [{ type, sub, offset, size, name }], up to its end mark (0xEB 0xEB) or the first empty line. */
+export function readPartitions(bytes, at) {
+    const out = [];
+    const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    for (let i = 0; i < 95 && at + 32 * (i + 1) <= bytes.length; i++) {
+        const o = at + 32 * i;
+        if (bytes[o] !== 0xaa || bytes[o + 1] !== 0x50) break;
+        let n = ''; for (let k = 12; k < 28 && bytes[o + k]; k++) n += String.fromCharCode(bytes[o + k]);
+        out.push({ type: bytes[o + 2], sub: bytes[o + 3], offset: v.getUint32(o + 4, true), size: v.getUint32(o + 8, true), name: n });
+    }
+    return out;
+}
+/* The version a program says of itself in its description (at appAt + 32, the version at +16), or '' (none: unknown). */
+export function descriptorVersion(bytes, appAt) {
+    const at = appAt + 32;
+    if (bytes.length < at + 48 || new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint32(at, true) !== 0xabcd5432) return '';
+    let v = ''; for (let k = at + 16; k < at + 48 && bytes[k]; k++) v += String.fromCharCode(bytes[k]);
+    v = v.replace(/[^0-9A-Za-z.+-]/g, '').slice(0, 20);
+    return /^\d+\.\d+\.\d+/.test(v) ? v : '';
+}
+/* Is this file a whole image of this box's model? { ok: true, version, size, model } (version '' = unknown), or { ok: false, why }. */
+export function reviewImage(bytes, model = IMAGE_MODEL) {
+    const m = IMAGES[model];
+    if (!bytes?.length) return { ok: false, why: 'empty' };
+    if (bytes[0] !== 0xe9) return { ok: false, why: 'magic' };
+    if (bytes.length < m.size) return { ok: false, why: 'short' };
+    if (bytes.length > m.size) return { ok: false, why: 'long' };
+    if (bytes[12] + bytes[13] * 256 !== m.chip) return { ok: false, why: 'chip' };
+    const parts = readPartitions(bytes, m.tableAt);
+    const app = parts.find((p) => p.type === 0 && p.sub === 0x10 && p.offset === m.appAt);
+    const nvs = parts.find((p) => p.type === 1 && p.sub === 2);
+    if (!app || (nvs && nvs.offset !== m.nvsAt)) return { ok: false, why: 'table' };
+    return { ok: true, version: descriptorVersion(bytes, m.appAt), size: bytes.length, model };
+}
+
 const el = (tag, cls = '', text = '') => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== '') e.textContent = text; return e; };
 const bars = (rssi, say) => {
     const n = rssi >= -55 ? 4 : rssi >= -67 ? 3 : rssi >= -78 ? 2 : 1;
@@ -62,11 +120,12 @@ const bars = (rssi, say) => {
 };
 
 /* The sheet. deps: say, name, where, mode ('asset'|'job'), way(), program(), flash({root, words}), reopen({click}),
-   pairCode({origin}), boxes(), whereName(where), onDone(made), onCancel(), report(ok, text), expert(), origin, timing? */
+   pairCode({origin}), boxes(), whereName(where), onDone(made), onCancel(), report(ok, text), expert(), origin, timing?
+   file() -> { bytes, file?, declared?, box? } (a file the AI sent: its card comes first, nothing is written before Write) */
 export function boxSheet(deps) {
     const { say } = deps;
     const timing = { ...WAIT, ...(deps.timing ?? {}) };
-    const S = { state: 'ready', fill: { seg: 0, pct: 0 }, nets: [], chosen: '', password: '', shown: false, joined: '', err: null, made: null, note: '', needPort: false, cable: null, since: 0, started: 0, page: null, busy: false, phase: 'install' };
+    const S = { state: deps.mode === 'job' && deps.file ? 'check' : 'ready', file: null, validated: false, fill: { seg: 0, pct: 0 }, nets: [], chosen: '', password: '', shown: false, joined: '', err: null, made: null, note: '', needPort: false, cable: null, since: 0, started: 0, page: null, busy: false, phase: 'install' };
     let timer = 0; let watcher = null; let gone = false;
     const root = el('div', 'bo-sheet'); root.dataset.state = S.state;
     const stop = () => { if (timer) { clearInterval(timer); timer = 0; } };
@@ -89,6 +148,7 @@ export function boxSheet(deps) {
         return g;
     };
     const big = (text, act, onClick) => { const b = el('button', 'primary bo-main', text); b.type = 'button'; b.dataset.act = act; b.disabled = S.busy; b.addEventListener('click', onClick); return b; };
+    const refuseButton = (text, act, onClick) => { const b = el('button', 'bo-refuse', text); b.type = 'button'; b.dataset.act = act; b.addEventListener('click', onClick); return b; };
     const quiet = (text, act, onClick) => { const b = el('button', 'bo-quiet', text); b.type = 'button'; b.dataset.act = act; b.addEventListener('click', onClick); return b; };
     const segWord = (seg) => ({
         0: say('bo-seg-connect', 'Connection'), 1: say('bo-seg-write', 'Writing'), 2: say('bo-seg-restart', 'Restart'), 3: say('bo-seg-search', 'Looking for Wi-Fi'),
@@ -107,12 +167,64 @@ export function boxSheet(deps) {
         if (f.childNodes.length) body.append(f);
     };
 
+    /* The file's card: what it is, in rows (the sum short, the whole one in the details). */
+    const sizeWord = (n) => {
+        const dec = say('bo-file-dec', '.');
+        return n >= 1048576 ? say('bo-file-mb', '{n} MB', { n: (n / 1048576).toFixed(1).replace('.', dec) }) : say('bo-file-kb', '{n} KB', { n: Math.max(1, Math.round(n / 1024)) });
+    };
+    function facts() {
+        const f = S.file; const dl = el('div', 'bo-facts');
+        const row = (k, label, value, cls = '') => { const r = el('div', 'bo-fact'); r.dataset.fact = k; r.append(el('span', 'bo-fl', label), el('span', `bo-fv ${cls}`.trim(), value)); dl.append(r); return r; };
+        row('name', say('bo-file-name', 'File'), f.name || say('bo-file-noname', 'No name'));
+        row('size', say('bo-file-size', 'Size'), sizeWord(f.size));
+        row('sum', say('bo-file-sum', 'sha256 sum'), `${f.sha.slice(0, 8)}…${f.sha.slice(-8)}`, 'bo-mono').querySelector('.bo-fv').title = f.sha;
+        row('version', say('bo-file-version', 'Version'), f.version || say('bo-file-noversion', 'unknown'));
+        row('box', say('bo-file-box', 'Box'), f.box || say('bo-file-new', 'New box'));
+        row('from', say('bo-file-from', 'Sent by'), say('bo-file-ai', 'the AI of “{name}”', { name: deps.whereName?.(deps.where) ?? deps.where }));
+        return dl;
+    }
+    const refusalWord = (why) => say(`bo-ref-${why}`, REFUSAL_UI[why] ?? REFUSAL_UI.read);
+    /* The file is fetched, read and judged here; a file that is no image ends the request at once, the AI told in one sentence. */
+    async function load() {
+        let v; let f = {};
+        try {
+            f = await deps.file();
+            const sha = await sha256Hex(f.bytes);
+            v = reviewImage(f.bytes);
+            if (v.ok && f.declared && String(f.declared).toLowerCase() !== sha) v = { ok: false, why: 'sum' };
+            S.file = { name: String(f.file ?? '').trim(), size: f.bytes.length, sha, version: v.version ?? '', box: f.box ?? '' };
+        } catch { v = { ok: false, why: 'read' }; }
+        if (gone) return;
+        if (!v.ok) { S.refusal = v.why; deps.report?.(false, `Refused, nothing was written: ${REFUSALS[v.why]}`); go('refused'); return; }
+        go('review');
+    }
+    /* Refuse: nothing was written, the AI is told, the card goes. */
+    function refuse() { gone = true; deps.report?.(false, 'Refused by the owner: nothing was written.'); deps.onCancel?.({ reported: true }); }
+
     function paint() {
         root.dataset.state = S.state;
         const body = el('div', 'bo-body');
         const grow = el('div', 'bo-grow');
         let pill = say('bo-st-ready', 'To install'); let tone = '';
-        if (S.state === 'ready') {
+        if (S.state === 'check') {
+            pill = say('bo-st-file', 'To check');
+            body.append(el('h3', '', say('bo-file-checking', 'Checking the file…')));
+        } else if (S.state === 'review') {
+            pill = say('bo-st-file', 'To check'); tone = 'need';
+            body.append(el('h3', '', say('bo-file-h', 'Write this file to the box?')));
+            grow.append(facts(), el('p', 'bo-lead', say('bo-file-does', 'This file will be written to the box.')));
+            { const d = el('details', 'bo-more'); d.append(el('summary', '', say('bo-details', 'Details')), el('p', 'bo-small bo-mono bo-sum', S.file.sha)); grow.append(d); }
+            const two = el('div', 'bo-two');
+            const no = el('button', 'bo-refuse', say('bo-file-refuse', 'Refuse')); no.type = 'button'; no.dataset.act = 'refuse'; no.addEventListener('click', () => refuse());
+            const yes = el('button', 'primary bo-main', say('bo-file-write', 'Write')); yes.type = 'button'; yes.dataset.act = 'write'; yes.disabled = S.busy; yes.addEventListener('click', () => { S.validated = true; void install(); });
+            two.append(no, yes); grow.append(two);
+        } else if (S.state === 'refused') {
+            pill = say('bo-st-refused', 'Refused'); tone = 'bad';
+            const hd = el('div', 'bo-hd'); hd.append(el('span', 'bo-ic bad', '!'), el('h3', '', say('bo-file-refused-h', 'File refused')));
+            body.append(hd);
+            grow.append(el('p', 'bo-lead', refusalWord(S.refusal)), el('p', 'bo-small', say('bo-file-nothing', 'Nothing was written.')));
+            grow.append(refuseButton(say('bo-file-close', 'Close'), 'close', () => { gone = true; deps.onCancel?.({ reported: true }); }));
+        } else if (S.state === 'ready') {
             body.append(el('h3', '', say('bo-ready-h', 'Plug the box in by USB')));
             grow.append(big(say('bo-install', 'Install'), 'install', () => void install()));
             const prog = deps.program?.();
@@ -236,6 +348,8 @@ export function boxSheet(deps) {
     const TOKENS = { 'choose-port': '@port', download: '@download', connect: '@connect', flash: '@flash {pct}', restart: '@restart', done: '@done' };
     async function install() {
         if (S.busy) return;
+        /* A file the AI sent is written only after the owner's card. */
+        if (deps.mode === 'job' && deps.file && !S.validated) return;
         if (!deps.way()) { go('ios'); return; }
         const prog = await deps.programInfo?.();
         if (prog && prog.present === false && deps.mode !== 'job') { S.note = say('bo-no-program', 'This server has no box program.'); S.noProgram = true; paint(); return; }
@@ -354,5 +468,6 @@ export function boxSheet(deps) {
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
     paint();
+    if (S.state === 'check') void load();
     return { root, state: () => S.state, destroy() { gone = true; stop(); watcher?.disconnect(); void closeCable(); } };
 }

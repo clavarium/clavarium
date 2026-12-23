@@ -7,7 +7,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { Boxes } from '../server/boxes.mjs';
 import { SETTINGS_WORDS_FR } from '../server/settingswords.mjs';
-import { flashLine, gaugeFills, errorKind, nextName, ERRORS, STATES, SEGMENTS, WAIT } from '../web/boxone.js';
+import { flashLine, gaugeFills, errorKind, nextName, ERRORS, STATES, SEGMENTS, WAIT, reviewImage, sha256Hex, REFUSALS, IMAGE_MODEL } from '../web/boxone.js';
+import { fullImage, FULL_SIZE } from './fixtures/box-image.mjs';
 import { reopenCable } from '../web/boxcable.js';
 
 test('the writing says its step in four segments: connection, writing, restart, search', () => {
@@ -36,7 +37,7 @@ test('five errors, one phrase and one button each; the restart is never one', ()
     for (const [kind, e] of Object.entries(ERRORS)) assert.ok(e.retry, `${kind} has its button`);
     assert.ok(!('restart' in ERRORS), 'a restart is no error');
     assert.ok(WAIT.pairMs >= 120_000, 'nothing is an error before two minutes');
-    assert.deepEqual(STATES, ['ready', 'run', 'wifi', 'join', 'done', 'err', 'ios', 'ios-page']);
+    assert.deepEqual(STATES, ['ready', 'check', 'review', 'refused', 'run', 'wifi', 'join', 'done', 'err', 'ios', 'ios-page']);
 });
 
 test('the default name: one box, then the next number', () => {
@@ -81,4 +82,50 @@ test('the pairing code carries the conversation of departure and the name: the b
     const mine = boxes.all().find((b) => b.id === paired.id);
     assert.equal(mine.conversation, 'home', 'the conversation of departure');
     assert.throws(() => boxes.code('nowhere', 'x'), /No such conversation/);
+});
+
+/* A FILE THE AI SENDS (card #734, 23-12 22:35): what the page reads of it before the owner's card, and what it refuses. */
+test('a whole image: its version read at 0x20000, its size, the model; the sum is sha256', async () => {
+    const v = reviewImage(fullImage({ version: '0.1.54-next.6' }));
+    assert.deepEqual({ ok: v.ok, version: v.version, size: v.size, model: v.model }, { ok: true, version: '0.1.54-next.6', size: FULL_SIZE, model: IMAGE_MODEL });
+    assert.equal(FULL_SIZE, 0x820000, 'up to the settings, never the settings');
+    assert.equal(await sha256Hex(Uint8Array.from([97, 98, 99])), 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad');
+});
+
+test('a whole image that says no version is valid, its version unknown (said calmly, not an error)', () => {
+    const v = reviewImage(fullImage({ version: '' }));
+    assert.equal(v.ok, true); assert.equal(v.version, '');
+    const noise = fullImage({ version: '' }); noise.writeUInt32LE(0xabcd5432, 0x20020); noise.write('not a version', 0x20030, 'latin1');
+    assert.equal(reviewImage(noise).version, '', 'a description that does not say a version number');
+});
+
+test('a file that is no image for this box is refused in one reason, nothing is read further', () => {
+    const cases = {
+        empty: Buffer.alloc(0),
+        text: Buffer.from('#!/bin/sh\necho hello\n'),
+        magic: fullImage({ magic: 0x7f }),
+        short: fullImage({ size: 0x320000 }),
+        app: (() => { const a = Buffer.alloc(1_455_728, 3); a[0] = 0xe9; return a; })(),
+        long: fullImage({ size: FULL_SIZE + 0x6000 }),
+        chip: fullImage({ chip: 5 }),
+        table: fullImage({ table: false }),
+        nvs: fullImage({ nvsAt: 0x7f0000 }),
+        noapp: fullImage({ appAt: 0x40000 }),
+    };
+    const want = { empty: 'empty', text: 'magic', magic: 'magic', short: 'short', app: 'short', long: 'long', chip: 'chip', table: 'table', nvs: 'table', noapp: 'table' };
+    for (const [name, bytes] of Object.entries(cases)) {
+        const v = reviewImage(bytes);
+        assert.equal(v.ok, false, name); assert.equal(v.why, want[name], name);
+        assert.ok(REFUSALS[v.why] && REFUSALS[v.why].length < 100 && !/\n/.test(REFUSALS[v.why]), `${name}: one readable sentence for the AI`);
+    }
+    assert.equal(reviewImage(null).why, 'empty'); assert.equal(reviewImage(undefined).why, 'empty');
+});
+
+test('the words of the file card: French and English, one short line each', () => {
+    const source = readFileSync(new URL('../web/boxone.js', import.meta.url), 'utf8');
+    for (const k of ['bo-file-h', 'bo-file-name', 'bo-file-size', 'bo-file-sum', 'bo-file-version', 'bo-file-box', 'bo-file-new', 'bo-file-noversion', 'bo-file-noname', 'bo-file-does', 'bo-file-write', 'bo-file-refuse', 'bo-file-checking', 'bo-file-refused-h', 'bo-file-close', 'bo-st-file', 'bo-st-refused']) {
+        assert.ok(source.includes(`'${k}'`), `${k} is said by the sheet`);
+        assert.ok(SETTINGS_WORDS_FR[k] && SETTINGS_WORDS_FR[k].length <= 48, `${k} has its French`);
+    }
+    for (const why of Object.keys(REFUSALS)) assert.ok(SETTINGS_WORDS_FR[`bo-ref-${why}`] && SETTINGS_WORDS_FR[`bo-ref-${why}`].length <= 48, `bo-ref-${why}`);
 });

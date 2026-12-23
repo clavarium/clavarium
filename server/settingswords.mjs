@@ -87,6 +87,12 @@ export const SETTINGS_WORDS_FR = {
     'bo-err-password-title': 'Mot de passe refusé', 'bo-err-password-line': 'Retapez-le : il est gardé.', 'bo-err-password-button': 'Réessayer',
     'bo-err-online-title': 'Pas encore en ligne', 'bo-err-online-line': 'Il a redémarré mais n\'atteint pas Clavarium.', 'bo-err-online-button': 'Réessayer',
     'bo-details': 'Détails', 'bo-wifi-add': 'Ajouter un Wi-Fi', 'bo-wifi-fix': 'Changer un mot de passe', 'bo-wifi-pick': 'Quel Wi-Fi ?', 'bo-wifi-nocable': 'Sans câble, sans redémarrage.', 'bo-expert': 'Pas à pas', 'bo-cancel': 'Annuler',
+    /* A file the AI sends (23-12, #734): its card, Refuse / Write; refused when it is no image of the box. */
+    'bo-st-file': 'À valider', 'bo-st-refused': 'Refusé', 'bo-file-checking': 'Vérification du fichier…', 'bo-file-h': 'Écrire ce fichier sur le boîtier ?', 'bo-file-name': 'Fichier', 'bo-file-noname': 'Sans nom', 'bo-file-size': 'Taille',
+    'bo-file-sum': 'Somme sha256', 'bo-file-version': 'Version', 'bo-file-noversion': 'inconnue', 'bo-file-box': 'Boîtier', 'bo-file-new': 'Nouveau boîtier', 'bo-file-does': 'Ce fichier sera écrit sur le boîtier.',
+    'bo-file-write': 'Écrire', 'bo-file-refuse': 'Refuser', 'bo-file-refused-h': 'Fichier refusé', 'bo-file-nothing': 'Rien n\'a été écrit.', 'bo-file-close': 'Fermer', 'bo-file-from': 'Envoyé par', 'bo-file-ai': 'l’IA de « {name} »', 'bo-file-mb': '{n} Mo', 'bo-file-kb': '{n} Ko', 'bo-file-dec': ',',
+    'bo-ref-empty': 'Le fichier est vide.', 'bo-ref-magic': 'Ce n’est pas une image de boîtier.', 'bo-ref-short': 'Incomplet : pas l’image entière du boîtier.', 'bo-ref-long': 'Trop grand : il toucherait aux réglages.', 'bo-ref-chip': 'Autre puce que celle de ce boîtier.',
+    'bo-ref-table': 'Ne convient pas à ce boîtier.', 'bo-ref-sum': 'La somme ne correspond pas à l’annonce.', 'bo-ref-read': 'Le fichier n’a pas pu être lu.',
     'set-tab-general': 'Général', 'set-tab-device': 'Cet appareil', 'set-tab-sharing': 'Partage et accès', 'set-tab-resources': 'Ressources', 'set-tab-access': 'Accès',
     'set-tab-chat': 'Chat et voix', 'set-tab-automatic': 'Automatique', 'set-tab-diagnostics': 'Diagnostics', 'set-tab-advanced': 'Avancé',
     'set-ch-general': 'Général', 'set-ch-machine': 'Machine', 'set-ch-access': 'Accès', 'set-ch-chat': 'Chat',

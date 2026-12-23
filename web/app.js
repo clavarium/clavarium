@@ -6554,7 +6554,7 @@
                 card.append(KIT.Bone({ w: '100%', h: '9rem' }));
                 jobPlaces.set(job.id, card);
                 const end = () => { jobPlaces.delete(job.id); after?.(); };
-                newBoxSheet({ job, onDone: end, onCancel: () => { void post(`${API}/tether/job-done`, { id: job.id, ok: false, text: 'cancelled by the owner' }).catch(() => {}); end(); } })
+                newBoxSheet({ job, onDone: end, onCancel: (o) => { if (!o?.reported) void post(`${API}/tether/job-done`, { id: job.id, ok: false, text: 'cancelled by the owner' }).catch(() => {}); end(); } })
                     .then((sheet) => card.replaceChildren(sheet.root), (error) => card.replaceChildren(el('p', 'error', error.message)));
             }
             return jobPlaces.get(job.id);
@@ -17070,16 +17070,26 @@
         const name = String(job?.args?.room ?? '').trim() || M.nextName((Array.isArray(known) ? known : []).map((b) => b.name), uiSaid('bo-name', 'Box'));
         const polyfill = async () => (await import('/vendor/tether/vendor/web-serial-polyfill-1.0.15.js')).serial;
         const test = window.__boxTiming;
+        /* A file its AI sent (#734): read once, judged by the sheet before its card; what is written is those very bytes. */
+        let sent = null;
+        const fileCall = async (op, args) => { try { return { ok: true, data: await post(`${API}/tether/${op}`, args) }; } catch (error) { return { ok: false, text: error.message }; } };
+        const sentFile = job?.args?.image ? async () => {
+            const f = await fileCall('job-file', { id: job.id }); if (!f.ok) throw new Error(f.text);
+            sent = Uint8Array.from(atob(f.data.image), (c) => c.charCodeAt(0));
+            const mine = (Array.isArray(known) ? known : []).find((b) => b.name === String(job.args.name ?? '').trim());
+            return { bytes: sent, file: job.args.file, declared: job.args.image?.sha256, box: mine?.name ?? '' };
+        } : null;
         const sheet = M.boxSheet({
             say: uiSaid, name, where: conv, mode: job ? 'job' : 'asset', origin: location.origin, timing: test ?? {}, flashOnly: job?.args?.wifi === false,
             way: () => cableWayHere(),
             program: () => (fw?.present ? [fw.source === 'local' ? uiSaid('bp-local', 'This server\'s folder') : fw.name, fw.version].filter(Boolean).join(' ') : ''),
             programInfo: async () => fw,
             programs: admin ? async () => { onCancel(); await openBoxPrograms(); } : null,
+            file: sentFile,
             flash: async ({ root, words }) => {
                 const { run } = await import('/vendor/tether/device-flash.js');
                 const call = async (op, args) => { try { return { ok: true, data: await post(`${API}/tether/${op}`, args) }; } catch (error) { return { ok: false, text: error.message }; } };
-                const image = job?.args?.image ? async () => { const f = await call('job-file', { id: job.id }); if (!f.ok) throw new Error(f.text); return Uint8Array.from(atob(f.data.image), (c) => c.charCodeAt(0)); } : null;
+                const image = job?.args?.image ? async () => { if (sent) return sent; const f = await call('job-file', { id: job.id }); if (!f.ok) throw new Error(f.text); return Uint8Array.from(atob(f.data.image), (c) => c.charCodeAt(0)); } : null;
                 const args = job ? { ...job.args, wifi: false, name: job.args?.name ?? name } : { name, wifi: false, firmware: `${API}/boxes/firmware` };
                 return run(args, { root, words, image });
             },
