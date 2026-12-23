@@ -79,7 +79,7 @@ export async function run(args, { root, words, image }) {
     return { ok: true, text: 'flashed' };
 }`;
 
-const SIZES = { phone: { width: 390, height: 800 }, desktop: { width: 1280, height: 800 } };
+const SIZES = { phone: { width: 390, height: 800 }, tablet: { width: 820, height: 1000 }, desktop: { width: 1280, height: 800 } };
 async function rig(t, { size = 'phone', theme = 'light', locale = 'fr-FR' } = {}) {
     const b = await bench(t);
     const me = await b.person({ locale, context: await b.browser.newContext({ viewport: SIZES[size], locale, hasTouch: size === 'phone' }) });
@@ -87,7 +87,7 @@ async function rig(t, { size = 'phone', theme = 'light', locale = 'fr-FR' } = {}
     await page.addInitScript((theme) => { try { localStorage.setItem('clavarium-theme', theme); } catch { /* */ } }, theme);
     await page.addInitScript(fakeCable);
     await page.route('**/vendor/tether/device-flash.js', (r) => r.fulfill({ contentType: 'text/javascript', body: WRITING }));
-    await page.route('**/api/boxes/firmware-about', (r) => r.fulfill({ json: { present: true, name: 'Gambeli', version: '0.1.60', source: 'github' } }));
+    await page.route('**/api/boxes/firmware-about*', (r) => r.fulfill({ json: { present: true, name: 'Gambeli', version: '0.1.60', source: 'github' } }));
     await page.reload();
     await me.create('home');
     const kept = {};
@@ -554,10 +554,10 @@ test('(9) pictures of every state on both screens, both themes, both languages',
     }
 });
 
-/* NO PROGRAM ON THIS SERVER (#739, 23-12): the line says what to do. An administrator: « Ajouter le programme », which opens Access >
+/* NO PROGRAM ON THIS SERVER (#739, 23-12): the line says what to do. An administrator: « Ajouter le programme », which opens Settings >
    Voice boxes on the list of programs (one gesture back); a member: « Demandez à l'administrateur », no link. */
 const noProgram = async (r, { member = false } = {}) => {
-    await r.page.route('**/api/boxes/firmware-about', (route) => route.fulfill({ json: { present: false, size: 0 } }));
+    await r.page.route('**/api/boxes/firmware-about*', (route) => route.fulfill({ json: { present: false, size: 0 } }));
     await r.page.route('**/api/boxes/sources', (route) => (route.request().method() === 'GET' && member ? route.fulfill({ status: 404, json: { error: 'not found' } }) : route.continue()));
     await r.again();
     await r.at('ready');
@@ -567,15 +567,16 @@ const noProgram = async (r, { member = false } = {}) => {
 test('(739a) no program, an administrator: the line and one link to the list of programs; back returns to the sheet', { skip: SKIP }, async (t) => {
     const r = await rig(t);
     await noProgram(r);
-    assert.equal(await text(r.sheet().locator('.bo-note')), 'Ce serveur n\'a pas le programme du boîtier.');
+    assert.equal(await text(r.sheet().locator('.bo-note')), 'Aucun programme.');
     const link = r.sheet().locator('[data-act="add-program"]');
-    assert.equal(await text(link), 'Ajouter le programme ›');
+    assert.equal(await text(link), 'Ouvrir Réglages ›');
     assert.equal(await r.sheet().locator('.bo-ask-admin').count(), 0);
     assert.equal(await r.state(), 'ready', 'nothing was written');
     await shoot(r.page, 'sans-programme-admin');
     await link.click();
     await r.me.until('the list of programs is open', async () => (await r.page.locator('#box-sources').isVisible()) && (await r.page.locator('#box-sources h4').count()) === 1);
-    assert.match(await text(r.page.locator('#box-sources h4')), /Programmes de boîtier/i);
+    assert.match(await text(r.page.locator('#box-sources h4')), /Programmes/i);
+    assert.match(await text(r.page.locator('#settings-ch-boxes > summary .chapter-title')), /Boîtiers vocaux/);
     const box = await r.page.locator('#box-sources').boundingBox();
     assert.ok(box.y < 800 && box.y + 40 > 0, 'the list is in view');
     await r.page.goBack();
@@ -585,14 +586,14 @@ test('(739a) no program, an administrator: the line and one link to the list of 
 test('(739b) no program, a member: « Demandez à l\'administrateur », no link', { skip: SKIP }, async (t) => {
     const r = await rig(t);
     await noProgram(r, { member: true });
-    assert.equal(await text(r.sheet().locator('.bo-note')), 'Ce serveur n\'a pas le programme du boîtier.');
+    assert.equal(await text(r.sheet().locator('.bo-note')), 'Aucun programme.');
     assert.equal(await text(r.sheet().locator('.bo-ask-admin')), 'Demandez à l\'administrateur.');
     assert.equal(await r.sheet().locator('[data-act="add-program"]').count(), 0, 'no link a member cannot follow');
     await shoot(r.page, 'sans-programme-membre');
     assert.deepEqual(r.me.errors, []);
 });
 /* The pictures only: phone and computer, light and dark, the sheet without program (administrator, member). */
-for (const size of ['phone', 'desktop']) for (const theme of ['light', 'dark']) {
+for (const size of ['phone', 'tablet', 'desktop']) for (const theme of ['light', 'dark']) {
     test(`pictures: no program, ${size} ${theme}`, { skip: SKIP || !SHOTS }, async (t) => {
         const r = await rig(t, { size, theme });
         await noProgram(r);
@@ -609,8 +610,8 @@ test('(10) pictures of the file card: valid, refused, version unknown; both scre
     mkdirSync(SHOTS, { recursive: true });
     const app = Buffer.alloc(1_455_728, 3); app[0] = 0xe9;
     const cases = [['valide', {}, 'review'], ['invalide', { bytes: app, file: 'gambeli-0.1.54-next.6.bin' }, 'refused'], ['sans-version', { bytes: fullImage({ version: '' }), file: 'mon-programme.bin' }, 'review']];
-    for (const size of ['phone', 'desktop']) for (const theme of ['light', 'dark']) for (const [name, over, want] of cases) {
-        const tag = `${size === 'phone' ? 'tel' : 'pc'}-${theme === 'light' ? 'clair' : 'sombre'}-fr-fichier-${name}`;
+    for (const size of ['phone', 'tablet', 'desktop']) for (const theme of ['light', 'dark']) for (const [name, over, want] of cases) {
+        const tag = `${size === 'phone' ? 'tel' : size === 'tablet' ? 'tab' : 'pc'}-${theme === 'light' ? 'clair' : 'sombre'}-fr-fichier-${name}`;
         await t.test(tag, async (st) => {
             const r = await aiFile(st, { ...over, size, theme });
             await r.at(want);

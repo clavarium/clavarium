@@ -787,8 +787,6 @@
               <div class="row box-flow-acts"><button type="button" id="box-back" data-said="set-na-back">Back</button><button type="button" id="box-next" class="primary" data-said="set-na-next">Next</button></div>
             </div>
             <div id="box-list"></div>
-            <!-- WHERE THE PROGRAMS COME FROM (#711): the git sources, painted by app.js (an administrator only). -->
-            <div id="box-sources" class="box-sect box-sources" hidden></div>
           </section>
         </div>
       </div>
@@ -1288,6 +1286,11 @@
             </div>
           </div>
           </div>
+        </details>
+        <!-- THE PROGRAMS OF THE VOICE BOXES (#734): the platform's administration, a name + a repository + a branch each; painted by app.js (an administrator only). -->
+        <details class="chapter" id="settings-ch-boxes" data-chapter="s-boxes" hidden>
+          <summary><span class="chapter-title" data-said="set-ch-s-boxes">Voice boxes</span><span class="chapter-about" data-said="set-ch-s-boxes-about">Programs.</span></summary>
+          <div class="chapter-body"><div id="box-sources" class="box-sect box-sources"></div></div>
         </details>
         </section>
         <section class="settings-group" id="settings-group-access" data-group="access" role="tabpanel" aria-label="Sharing &amp; access">

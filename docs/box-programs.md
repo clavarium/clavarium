@@ -1,36 +1,40 @@
 # Box programs: where a voice box's program comes from
 
-Clavarium does not carry the program of a voice box. It keeps a list of **sources**: git repositories of box
-programs. Gambeli's (`https://github.com/clavarium/clavarium-gambeli.git`) is the one it comes with. The owner can add or
-remove sources in Access, Voice boxes, "Box programs": an explicit gesture, with the warning "This program will run on
-your boxes", noted in What happened.
+Clavarium does not carry the program of a voice box. It keeps a list of **programs**: each one is a **name**, a git
+repository and a **branch**. Gambeli's (`https://github.com/clavarium/clavarium-gambeli.git`) is the one it comes with and
+the default one. It is the platform's administration: **Settings > Voice boxes > Programs**, administrators only, never
+a member (every route of it is refused to a member by the one access check). Adding, changing or removing one is an
+explicit gesture with the warning "This program will run on your boxes", noted in What happened.
 
-### What a source follows
+### A line of the list
 
-One short value per source, « Follow: » in the page (under « Options » when adding; on the source's line afterwards, Gambeli's too):
+- **Name**: unique (whatever the case), 40 characters at most; the one of the repository by default (« Radio cuisine », and
+  « Radio cuisine dev » for another branch). Lists recorded before names existed are taken over with such names; nothing else changes.
+- **Repository**: `user/name` on GitHub, or a whole https address.
+- **Branch**: empty or `main` = the main branch of the repository; `stable` or `beta` = the channel for this line; a version
+  (`0.1.54-beta.1`) = only that one; anything else = the name of a branch, where `box-program.json` is read. Letters, digits
+  and `.` `-` `_` `/` only (80 at most), given to git only after `--` as `refs/heads/<branch>`.
+- « Found: name version »: the repository looked at before adding (nothing kept).
+- **Default**: the program of the boxes that chose none (« Default » in the menu of a line). If it goes, Gambeli, else the first.
+- Where the program starts and ends in the flash is always automatic: nothing to fill in.
 
-| Value | Meaning |
-|---|---|
-| empty (« main ») | the main branch of the repository, as before |
-| `stable` or `beta` | the channel for this source (the instance's by default) |
-| a version, e.g. `0.1.54-beta.1` | only that version, whatever the channel; nothing if the file does not list it |
-| anything else | the name of a branch, where `box-program.json` is read |
+The same repository can be listed again for another branch: a duplicate is the same address **and** the same branch; each
+line has its own id (the address plus the branch; a line with no branch keeps the id it always had, Gambeli's base line
+keeps `gambeli`; editing a line keeps its id, so a box keeps its program). The limit of 8 lines counts every line.
 
-A reference is letters, digits and `.` `-` `_` `/` only (80 characters at most): no `..`, no `//`, no leading dash or dot. It is
-given to git only after `--`, as `refs/heads/<branch>`, never as an option. Changing it is an explicit gesture with the same
-warning as adding a source, noted in What happened. A branch or a version that is not there is a calm line in the page and offers
-nothing. Sources recorded before this existed follow the main branch. A version is looked for in the file of the main branch.
+### Who uses which
 
-### The same repository, several times
+- A new box (Assets, the sheet of a new voice box): one program, its name; several, a choice **by name**, the default
+  chosen. The default one is not pinned: the box follows it, whichever it becomes. Another one is kept with the box.
+- A box in place: its page says « Program: name »; an administrator with several programs picks one by name and presses
+  « Update » (its line « Gambeli 0.1.60 → Radio cuisine 1.2.0 »): the box installs it at once, when it is online.
+- A box that chose none is offered the default program; when that offers nothing, the newest of the list (as before names existed).
+  A box that chose one is offered that one, or nothing: never another.
+- An AI asking for an installation may name a program (`program`, one of the names): the card says its name, version,
+  repository and branch. A name that is not in the list is refused, readably, with the names known.
 
-A repository can be listed again for another branch or version (a stable line and a beta line of the same program, say).
-A duplicate is the same address **and** the same « Follow »; anything else is a new line, with its own id (the address plus what it
-follows; a source with no « Follow » keeps the id it always had, and Gambeli's base source keeps `gambeli`). Gambeli's own address
-can be added again with another branch. Changing what a line follows so that it would equal another line is refused. Removing a
-line removes only that line. The limit of 8 sources counts every line.
-
-When the server has no full image to flash a new box (the sheet of a new voice box), an administrator is sent to the list of
-programs, a member is told to ask the administrator.
+When the server has no program to flash a new box (the sheet of a new voice box), an administrator is sent to Settings >
+Voice boxes, a member is told to ask the administrator.
 
 ## The file `box-program.json`
 

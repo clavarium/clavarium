@@ -605,7 +605,7 @@ Tests : 4 unitaires, 17 e2e (environ 8,8 min)
 
 Ce que c'est : Site public et tutoriels
 
-Source (195 fichiers) : `docs/**`, `tools/site/**`, `tools/video/**`
+Source (216 fichiers) : `docs/**`, `tools/site/**`, `tools/video/**`
 
 Tests : 2 unitaires, 0 e2e (environ 0 s)
 

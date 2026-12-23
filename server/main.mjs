@@ -1258,10 +1258,10 @@ export async function startHome({ speak = null, castAgainMs, port, host, dataDir
         url: env.CLAVARIUM_BOX_SOURCE_URL || GAMBELI_URL, said: (text) => events.add({ kind: 'server', text }), changed: () => boxes?.offerAuto?.() });
     boxes = new Boxes({ file: new JsonFile(`${dataDir}/boxes.json`, []), sources: boxSources,
         /* A new box programmed by cable from the page (#673): the merged image of the followed source (its `full`), else the one put in this folder, if any. */
-        flashImage: () => flashImageFrom(boxSources, () => readFileSync(`${dataDir}/box-firmware/gambeli-full.bin`)),
+        flashImage: (program) => flashImageFrom(boxSources, () => readFileSync(`${dataDir}/box-firmware/gambeli-full.bin`), undefined, program),
         /* The program offered to a box in automatic mode (#708): gambeli.bin in this folder (a server setting: the environment
            variable, else the data folder's box-firmware). None there: nothing is offered. */
-        program: (model) => boxSources.best(model),
+        program: (model, id) => boxSources.forBox(id, model),
         /* A box withdrawn: what an API key was given of it goes with it. */
         removed: (id) => ownership.removed(`box:${id}`),
         /* A box speaks in a conversation, or in a room ('room:<id>', #281). */

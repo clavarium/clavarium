@@ -120,8 +120,9 @@ const bars = (rssi, say) => {
 };
 
 /* The sheet. deps: say, name, where, mode ('asset'|'job'), way(), program(), flash({root, words}), reopen({click}),
-   pairCode({origin}), boxes(), whereName(where), onDone(made), onCancel(), report(ok, text), expert(), origin, timing?
-   file() -> { bytes, file?, declared?, box? } (a file the AI sent: its card comes first, nothing is written before Write) */
+   pairCode({origin}), boxes(), whereName(where), onDone(made), onCancel(), report(ok, text), expert(), origin, timing?,
+   file() -> { bytes, file?, declared?, box? } (a file the AI sent: its card comes first, nothing is written before Write),
+   choices() -> { list: [{id, name}], chosen } and choose(id) (the programs by name, #734), programWhere() (the repository and branch, said) */
 export function boxSheet(deps) {
     const { say } = deps;
     const timing = { ...WAIT, ...(deps.timing ?? {}) };
@@ -236,7 +237,20 @@ export function boxSheet(deps) {
                     else grow.append(el('p', 'bo-small bo-ask-admin', say('bo-ask-admin', 'Ask your administrator.')));
                 }
             }
-            else if (prog) grow.append(el('p', 'bo-small', say('bo-program', 'Program: {name}. Safe to redo.', { name: prog })));
+            else {
+                /* Several programs: the choice, BY NAME, the default already there; one: its name, said. (#734) */
+                const choices = deps.choices?.();
+                if (choices?.list?.length > 1 && deps.mode !== 'job') {
+                    const pickRow = el('label', 'bo-prog'); pickRow.append(el('span', '', say('bp-pick', 'Program')));
+                    const sel = el('select'); sel.dataset.act = 'program'; sel.setAttribute('aria-label', say('bp-pick', 'Program'));
+                    for (const c of choices.list) { const o = el('option', '', c.name); o.value = c.id; if (c.id === choices.chosen) o.selected = true; sel.append(o); }
+                    sel.addEventListener('change', async () => { S.busy = true; paint(); try { await deps.choose?.(sel.value); } finally { S.busy = false; paint(); } });
+                    sel.disabled = S.busy; pickRow.append(sel); grow.append(pickRow);
+                } else if (prog) {
+                    grow.append(el('p', 'bo-small bo-program', say('bo-program', 'Program: {name}', { name: prog })));
+                    const where = deps.programWhere?.(); if (where) grow.append(el('p', 'bo-small bo-where', where));
+                }
+            }
         } else if (S.state === 'run') {
             pill = say('bo-st-run', 'Installing'); tone = 'go';
             body.append(el('h3', '', say('bo-run-h', 'Installing')));
@@ -352,7 +366,7 @@ export function boxSheet(deps) {
         if (deps.mode === 'job' && deps.file && !S.validated) return;
         if (!deps.way()) { go('ios'); return; }
         const prog = await deps.programInfo?.();
-        if (prog && prog.present === false && deps.mode !== 'job') { S.note = say('bo-no-program', 'This server has no box program.'); S.noProgram = true; paint(); return; }
+        if (prog && prog.present === false && (deps.mode !== 'job' || deps.namedProgram)) { S.note = say('bo-no-program', 'No program.'); S.noProgram = true; paint(); return; }
         S.phase = 'install'; S.busy = true; S.note = ''; S.noProgram = false; S.fill = { seg: 0, pct: 0 }; S.started = Date.now(); go('run');
         /* Tether's writing draws its own lines into a root nobody sees; its words are tokens read here. */
         const hidden = document.createElement('div');
@@ -469,5 +483,5 @@ export function boxSheet(deps) {
 
     paint();
     if (S.state === 'check') void load();
-    return { root, state: () => S.state, destroy() { gone = true; stop(); watcher?.disconnect(); void closeCable(); } };
+    return { root, state: () => S.state, refresh: () => paint(), destroy() { gone = true; stop(); watcher?.disconnect(); void closeCable(); } };
 }

@@ -11,7 +11,10 @@
    the channel for this source; a version (0.1.54-beta.1) = only that one, whatever the channel; anything else = the name of
    a branch, where box-program.json is read. The value is checked by a strict pattern (sourceFollow) and given to git only
    after « -- », as a ref under refs/heads/, never as an option. A source that fails is a calm
-   line in the page, never an alert and never in the way of another. */
+   line in the page, never an alert and never in the way of another.
+   A PROGRAM IS A NAME + A REPOSITORY + A BRANCH (card #734, the platform's administration, Settings): each line of the list has its
+   own name (unique), the same repository may be listed several times with other branches, one line is the DEFAULT (Gambeli's to begin
+   with), a box follows one by its id (kept when its name or branch is edited) or the default. */
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdirSync, existsSync, readFileSync, writeFileSync, renameSync } from 'node:fs';
@@ -34,6 +37,7 @@ const EVERY_MS = 6 * 3600_000;
 const VERSION = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?$/;
 const BRANCH = /^[0-9A-Za-z][0-9A-Za-z._/-]*$/;
 const REPO_PATH = /^[0-9A-Za-z_][0-9A-Za-z_./-]*$/;
+const NAME_MAX = 40;
 
 /* A repository address a server may be given: https, a host name (no IP, no localhost), no credentials; file:// only where
    the server was started for local tests. */
@@ -59,6 +63,22 @@ export function sourceFollow(text) {
 }
 const followKind = (f) => (!f ? 'main' : f === 'stable' || f === 'beta' ? 'channel' : VERSION.test(f) ? 'version' : 'branch');
 const BAD_FOLLOW = 'A branch, a version, stable or beta, please.';
+const sameName = (a, b) => String(a).trim().toLowerCase() === String(b).trim().toLowerCase();
+/* A name given: one short line; null when it is not one. '' = none given. */
+function programName(text) {
+    const s = String(text ?? '').replace(/\s+/g, ' ').trim();
+    if (!s) return '';
+    return s.length > NAME_MAX || /[\u0000-\u001f]/.test(s) ? null : s;
+}
+/* The name a line gets when none is given: the repository's, then its branch (« Radio cuisine », « Radio cuisine dev »); a free one. */
+function sensibleName(url, follow, taken) {
+    const last = String(url).replace(/\/+$/, '').replace(/\.git$/, '').split('/').pop() || 'Program';
+    const words = last.replace(/[-_]+/g, ' ').trim() || 'Program';
+    const base = `${words.charAt(0).toUpperCase()}${words.slice(1)}${follow ? ` ${follow}` : ''}`.slice(0, NAME_MAX - 3).trim();
+    let name = base;
+    for (let n = 2; [...taken].some((t) => sameName(t, name)); n++) name = `${base} ${n}`;
+    return name;
+}
 
 /* A release's `full` (the merged image a cable flash writes at 0x0): { file, sha256, size } by the same rules as its program; or null. */
 function readFull(f) {
@@ -71,8 +91,10 @@ function readFull(f) {
 
 /* The image a new box is programmed with by cable: the full image of the followed source, else the file kept in this server's
    folder, else none. { bytes, version, name, source } ('local': the folder; its version, when the image says it). */
-export function flashImageFrom(sources, readLocal, model = DEFAULT_MODEL) {
-    try { const got = sources?.fullImage?.(model); if (got?.bytes?.length) return got; } catch { /* the folder, then */ }
+export function flashImageFrom(sources, readLocal, model = DEFAULT_MODEL, program = '') {
+    try { const got = sources?.fullImage?.(model, program && program !== 'local' ? program : null); if (got?.bytes?.length) return got; } catch { /* the folder, then */ }
+    /* A program chosen by name has its own image or none: never another one in its place. */
+    if (program && program !== 'local') return null;
     try {
         const bytes = readLocal();
         if (!bytes?.length) return null;
@@ -117,24 +139,46 @@ export class BoxSources {
         this.#file = file; this.#dir = dir; this.#channel = channel; this.#local = local; this.#localOk = localOk; this.#url = url; this.#said = said; this.#now = now;
         this.#git = git; this.#fetch = fetcher; this.#timeout = timeoutMs; this.#changed = changed;
         this.#allow = localOk ? 'https:file' : 'https';
+        this.#migrate();
     }
 
+    /* The lists recorded before names existed: each line gets a sensible one, written once; ids, addresses, branches, dates stay. */
+    #migrate() {
+        const s = this.#store();
+        if (s.added.every((a) => typeof a.name === 'string' && a.name)) return;
+        const taken = [s.removedDefault ? '' : s.defaultName || 'Gambeli'];
+        const added = s.added.map((a) => { if (typeof a.name === 'string' && a.name) { taken.push(a.name); return a; } const name = sensibleName(a.url, sourceFollow(a.follow) ?? '', taken); taken.push(name); return { ...a, name }; });
+        this.#file.set({ ...this.#raw(), added });
+    }
+    #raw() { const v = this.#file.get(); return v && typeof v === 'object' ? v : {}; }
+
     /* The list: the default (unless the owner took it away), those the owner added, the folder of this server if it has a program. */
-    #store() { const v = this.#file.get(); return { added: Array.isArray(v?.added) ? v.added : [], removedDefault: v?.removedDefault === true, defaultFollow: sourceFollow(v?.defaultFollow) ?? '' }; }
+    #store() {
+        const v = this.#file.get();
+        return { added: Array.isArray(v?.added) ? v.added : [], removedDefault: v?.removedDefault === true, defaultFollow: sourceFollow(v?.defaultFollow) ?? '', defaultName: programName(v?.defaultName) || '', defaultId: typeof v?.defaultId === 'string' ? v.defaultId : '' };
+    }
     #all() {
         const s = this.#store(); const out = [];
-        if (!s.removedDefault) out.push({ id: GAMBELI_ID, url: this.#url, builtin: true, follow: s.defaultFollow });
-        for (const a of s.added) out.push({ id: a.id, url: a.url, builtin: false, follow: sourceFollow(a.follow) ?? '' });
+        if (!s.removedDefault) out.push({ id: GAMBELI_ID, url: this.#url, builtin: true, follow: s.defaultFollow, name: s.defaultName || 'Gambeli' });
+        for (const a of s.added) out.push({ id: a.id, url: a.url, builtin: false, follow: sourceFollow(a.follow) ?? '', name: programName(a.name) || sensibleName(a.url, sourceFollow(a.follow) ?? '', []) });
         return out;
     }
+    has(id) { return this.#all().some((s) => s.id === id); }
+    /* The program a box follows when none was chosen: the one the administrator marked, else Gambeli, else the first; none when the list is empty. */
+    defaultId() {
+        const all = this.#all(); const want = this.#store().defaultId;
+        if (want && all.some((s) => s.id === want)) return want;
+        return all.some((s) => s.id === GAMBELI_ID) ? GAMBELI_ID : (all[0]?.id ?? null);
+    }
     list() {
+        const dflt = this.defaultId();
         const rows = this.#all().map((s) => {
             const st = this.#state.get(s.id) ?? { state: 'waiting' };
-            const name = st.name ?? (s.builtin ? 'Gambeli' : String(s.url).replace(/\/+$/, '').replace(/\.git$/, '').split('/').pop());
-            return { id: s.id, name, url: s.url, builtin: s.builtin, follow: s.follow, state: st.state, version: st.program?.version ?? '', problem: st.problem ?? '', missing: st.missing ?? '', checkedAt: st.checkedAt ?? null };
+            return { id: s.id, name: s.name, url: s.url, builtin: s.builtin, follow: s.follow, default: s.id === dflt, found: st.name ? { name: st.name, version: st.program?.version ?? '' } : null,
+                state: st.state, version: st.program?.version ?? '', problem: st.problem ?? '', missing: st.missing ?? '', checkedAt: st.checkedAt ?? null };
         });
         const folder = this.#local?.();
-        if (folder) rows.push({ id: 'local', name: 'Local folder', url: '', builtin: false, follow: '', local: true, state: 'ok', version: folder.version, problem: '', checkedAt: null });
+        if (folder) rows.push({ id: 'local', name: 'Local folder', url: '', builtin: false, follow: '', default: false, found: null, local: true, state: 'ok', version: folder.version, problem: '', checkedAt: null });
         return rows;
     }
     sourceCount() { return this.#all().length; }
@@ -151,8 +195,27 @@ export class BoxSources {
         return best;
     }
 
-    /* The merged image for a cable flash, of the newest program that has one (same choice as best(): channel, followed version). */
-    fullImage(model = DEFAULT_MODEL) {
+    /* The program a box is offered: the one it follows (by id); none chosen, the default one, and when that offers nothing the newest of the
+       list, as before names existed; a chosen one that offers nothing offers nothing -- never another program instead. */
+    forBox(id, model = DEFAULT_MODEL) {
+        const own = (i) => { const p = this.has(i) ? this.#state.get(i)?.program : null; return p && p.models.includes(model) ? p : null; };
+        if (id) return own(id);
+        const dflt = this.defaultId();
+        return (dflt && own(dflt)) || this.best(model);
+    }
+    /* A program asked for by its name (an AI's request): its line, or a refusal that names the known ones. */
+    resolve(text) {
+        const rows = this.#all();
+        const hit = rows.find((r) => sameName(r.name, text)) ?? null;
+        if (hit) return this.list().find((r) => r.id === hit.id);
+        throw new Refusal(404, `No program named “${String(text ?? '').trim()}”. Known: ${rows.map((r) => r.name).join(', ') || 'none'}.`);
+    }
+
+    /* The merged image for a cable flash: the one of the program named (by id), else the default's, else the newest that has one. */
+    fullImage(model = DEFAULT_MODEL, id = null) {
+        if (id) { const p = this.has(id) ? this.#state.get(id)?.program : null; return p?.full && p.models.includes(model) ? { bytes: p.full, version: p.version, name: p.name, source: p.source } : null; }
+        const dflt = this.defaultId(); const mine = dflt ? this.#state.get(dflt)?.program : null;
+        if (mine?.full && mine.models.includes(model)) return { bytes: mine.full, version: mine.version, name: mine.name, source: mine.source };
         let best = null;
         for (const s of this.#all()) {
             const p = this.#state.get(s.id)?.program;
@@ -162,20 +225,25 @@ export class BoxSources {
     }
 
     /* THE OWNER'S GESTURE: add (confirmed in the page, after its warning) or remove; both noted in What happened. */
-    async add(url, { confirm = false, by = '', follow = '' } = {}) {
+    async add(url, { confirm = false, by = '', follow = '', name = '' } = {}) {
         if (confirm !== true) throw new Refusal(400, 'Confirm first: this program will run on your voice boxes.');
         const address = sourceAddress(url, { local: this.#localOk });
         if (!address) throw new Refusal(400, 'An https address of a git repository, please.');
         const ref = sourceFollow(follow);
         if (ref === null) throw new Refusal(400, BAD_FOLLOW);
+        const given = programName(name);
+        if (given === null) throw new Refusal(400, `A name of ${NAME_MAX} characters at most, please.`);
         const s = this.#store();
         const key = address.replace(/\/+$/, '').toLowerCase();
         const same = (u) => String(u).replace(/\/+$/, '').toLowerCase() === key;
+        const taken = this.#all().map((r) => r.name);
+        if (given && taken.some((t) => sameName(t, given))) throw new Refusal(409, 'Name already used.');
+        const label = given || sensibleName(address, ref, taken);
         /* The same repository may be listed again for another branch or version: a duplicate is the same address AND the same « follow ». */
         if (s.added.some((a) => same(a.url) && (sourceFollow(a.follow) ?? '') === ref)) throw new Refusal(409, 'Already in the list.');
         if (same(this.#url)) {
             if (s.removedDefault) {
-                this.#file.set({ ...s, removedDefault: false, defaultFollow: ref });
+                this.#file.set({ ...s, removedDefault: false, defaultFollow: ref, defaultName: given || '' });
                 this.#state.delete(GAMBELI_ID);
                 this.#said(`Box program source added: ${address}${ref ? ` (follows ${ref})` : ''}${by ? ` (by ${by})` : ''}`);
                 void this.refresh();
@@ -184,10 +252,55 @@ export class BoxSources {
             if (s.defaultFollow === ref) throw new Refusal(409, 'Already in the list.');
         }
         if (this.sourceCount() >= MAX_SOURCES) throw new Refusal(409, `${MAX_SOURCES} sources at most.`);
-        this.#file.set({ ...s, added: [...s.added, { id: sha(Buffer.from(ref ? `${key}\n${ref}` : key)).slice(0, 10), url: address, ...(ref ? { follow: ref } : {}), at: new Date(this.#now()).toISOString() }] });
+        this.#file.set({ ...s, added: [...s.added, { id: sha(Buffer.from(ref ? `${key}\n${ref}` : key)).slice(0, 10), url: address, name: label, ...(ref ? { follow: ref } : {}), at: new Date(this.#now()).toISOString() }] });
         this.#said(`Box program source added: ${address}${ref ? ` (follows ${ref})` : ''}${by ? ` (by ${by})` : ''}`);
         void this.refresh();
         return this.list();
+    }
+    /* A line changed (« Modifier »): its name, its branch, and the address of one that was added. The id stays, so a box keeps its program. Confirmed, noted. */
+    edit(id, { name, url, follow } = {}, { confirm = false, by = '' } = {}) {
+        const s = this.#store();
+        const line = this.#all().find((r) => r.id === id);
+        if (!line) throw new Refusal(404, 'No such source.');
+        if (confirm !== true) throw new Refusal(400, 'Confirm first: this program will run on your voice boxes.');
+        const label = name === undefined ? line.name : programName(name);
+        if (label === null) throw new Refusal(400, `A name of ${NAME_MAX} characters at most, please.`);
+        if (!label) throw new Refusal(400, 'A name, please.');
+        if (this.#all().some((o) => o.id !== id && sameName(o.name, label))) throw new Refusal(409, 'Name already used.');
+        const ref = follow === undefined ? line.follow : sourceFollow(follow);
+        if (ref === null) throw new Refusal(400, BAD_FOLLOW);
+        let address = line.url;
+        if (url !== undefined && String(url).trim() !== line.url) {
+            if (line.builtin) throw new Refusal(400, 'The address of the base source does not change.');
+            address = sourceAddress(url, { local: this.#localOk });
+            if (!address) throw new Refusal(400, 'An https address of a git repository, please.');
+        }
+        const norm = (u) => String(u).replace(/\/+$/, '').toLowerCase();
+        if (this.#all().some((o) => o.id !== id && norm(o.url) === norm(address) && (o.follow ?? '') === ref)) throw new Refusal(409, 'Already in the list.');
+        if (line.builtin) this.#file.set({ ...s, defaultFollow: ref, defaultName: label });
+        else this.#file.set({ ...s, added: s.added.map((a) => { if (a.id !== id) return a; const { follow: _old, ...rest } = a; return { ...rest, url: address, name: label, ...(ref ? { follow: ref } : {}) }; }) });
+        this.#state.delete(id);
+        this.#said(`Box program source edited: ${address}${ref ? ` (follows ${ref})` : ''}${by ? ` (by ${by})` : ''}`);
+        void this.refresh();
+        return this.list();
+    }
+    /* The program the boxes that chose none follow. */
+    setDefault(id, { by = '' } = {}) {
+        const line = this.#all().find((r) => r.id === id);
+        if (!line) throw new Refusal(404, 'No such source.');
+        this.#file.set({ ...this.#store(), defaultId: id });
+        this.#said(`Box program by default: ${line.name}${by ? ` (by ${by})` : ''}`);
+        return this.list();
+    }
+    /* Looked at before adding: what the repository says on that branch (its name, its newest version) or why not -- nothing is kept. */
+    async probe(url, follow = '') {
+        const address = sourceAddress(url, { local: this.#localOk });
+        if (!address) return { ok: false, problem: 'An https address of a git repository, please.' };
+        const ref = sourceFollow(follow);
+        if (ref === null) return { ok: false, problem: BAD_FOLLOW };
+        const r = await this.#look({ id: 'probe', url: address, follow: ref, name: '', scratch: true }, undefined);
+        if (r.state === 'ok' || (r.program && r.state === 'refused')) return { ok: true, name: r.name, version: r.program.version };
+        return { ok: false, ...(r.missing ? { missing: r.missing } : {}), problem: r.problem || (r.state === 'none' ? 'Nothing to offer.' : 'Not reached.') };
     }
     /* What a source follows, changed: the same gesture as adding one (confirmed, noted), read again at once. */
     follow(id, follow, { confirm = false, by = '' } = {}) {
@@ -218,6 +331,7 @@ export class BoxSources {
         }
         const url = id === GAMBELI_ID ? this.#url : s.added.find((a) => a.id === id)?.url;
         this.#state.delete(id);
+        if (this.#store().defaultId === id) this.#file.set({ ...this.#store(), defaultId: '' });
         this.#said(`Box program source removed: ${url}${by ? ` (by ${by})` : ''}`);
         return this.list();
     }
@@ -252,7 +366,7 @@ export class BoxSources {
     async #look(source, before) {
         const checkedAt = new Date(this.#now()).toISOString();
         const keep = (state, problem) => ({ name: before?.name, program: before?.program, state, problem, checkedAt });
-        const at = `${this.#dir}/${sha(Buffer.from(source.url)).slice(0, 16)}`;
+        const at = `${this.#dir}/${source.scratch ? 'probe-' : ''}${sha(Buffer.from(source.url)).slice(0, 16)}`;
         const follow = source.follow ?? ''; const kind = followKind(follow);
         const place = kind === 'branch' ? `refs/heads/${follow}` : 'HEAD';
         try {
@@ -283,7 +397,7 @@ export class BoxSources {
                 const said = imageVersion(bytes);
                 if (said && said !== r.version) throw new Error(`${r.version}: the image says ${said}`);
                 const full = r.full ? await this.#full(r, read) : null;
-                return { name: d.name, state: problem ? 'refused' : 'ok', problem, checkedAt, program: { bytes, version: r.version, size: bytes.length, sha256: r.sha256, models: d.models, source: source.id, name: d.name, full } };
+                return { name: d.name, state: problem ? 'refused' : 'ok', problem, checkedAt, program: { bytes, version: r.version, size: bytes.length, sha256: r.sha256, models: d.models, source: source.id, name: source.name || d.name, full } };
             } catch (error) { problem ||= String(error.message).slice(0, 120); }
         }
         return { name: d.name, state: 'refused', problem, checkedAt };

@@ -1,5 +1,18 @@
 [
   {
+    "version": "0.4.0-next.30",
+    "fr": [
+      "Une IA peut vous envoyer son propre programme pour un boîtier : une carte vous montre le fichier (nom, taille, empreinte, version) et rien n'est écrit avant votre accord.",
+      "Les programmes de boîtier se gèrent dans Réglages, Boîtiers vocaux : un nom, un dépôt, une branche. Le même dépôt peut y figurer avec plusieurs branches.",
+      "Un boîtier choisit son programme par son nom, sur sa fiche ; une IA peut aussi demander un programme par son nom."
+    ],
+    "en": [
+      "An AI can send you its own program for a box: a card shows the file (name, size, checksum, version) and nothing is written before you agree.",
+      "Box programs are managed in Settings, Voice boxes: a name, a repository, a branch. The same repository can be listed with several branches.",
+      "A box picks its program by name, on its sheet; an AI can also ask for a program by its name."
+    ]
+  },
+  {
     "version": "0.3.2-beta.22",
     "fr": [
       "Dans un fichier ouvert, « Infos du fichier » : taille, type et dates ; ses empreintes SHA-256, SHA-1 et MD5 sur demande, à copier d'un tap.",

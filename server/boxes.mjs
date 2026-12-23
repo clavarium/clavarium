@@ -400,14 +400,23 @@ export class Boxes {
             const volume = b.volume ?? (isNight(b.night, b.zone, this.#now()) ? undefined : l?.volume) ?? VOLUME_DEFAULT;
             return { ...b, online: Boolean(l), wifiAdd: canAddWifi(b.firmware), muted: l?.muted ?? null, volume,
                 voice: voiceOf(b.voice), pace: PACES.includes(b.pace) ? b.pace : 'normal', night: b.night ?? null, volumeNow: this.#volumeNow(b), volumeBy: VOLUME_BY.includes(b.volumeBy) ? b.volumeBy : 'box',
-                follow: b.follow !== false, word: wakeWordOf(b.word).id, wordFrom: WORD_FROM, updateMode: modeOf(b), firmwareState: b.firmwareState ?? null, rollback: b.rollback ?? null, castDevices: this.#castList(b), heardAt: l?.heardAt ? new Date(l.heardAt).toISOString() : null }; });
+                follow: b.follow !== false, word: wakeWordOf(b.word).id, wordFrom: WORD_FROM, updateMode: modeOf(b), firmwareState: b.firmwareState ?? null, rollback: b.rollback ?? null, program: b.program ?? null, programName: this.#programName(b.program), castDevices: this.#castList(b), heardAt: l?.heardAt ? new Date(l.heardAt).toISOString() : null }; });
     }
 
-    code(conversation, name, zone = '') {
+    /* The name of the program a box follows (the one chosen, else the default): for what the page says, never an address. */
+    #programName(id) {
+        try {
+            const want = id || this.#sources?.defaultId?.();
+            return want ? (this.#sources?.list?.().find((r) => r.id === want)?.name ?? '') : '';
+        } catch { return ''; }
+    }
+    code(conversation, name, zone = '', program = '') {
         if (!this.#exists(conversation)) throw new Refusal(404, 'No such conversation.');
+        const chosen = String(program ?? '').trim();
+        if (chosen && !this.#sources?.has?.(chosen)) throw new Refusal(404, 'No such program.');
         const code = newCode();
         const label = String(name ?? '').trim().slice(0, NAME_MAX);
-        this.#codes.set(plainCode(code), { conversation, since: this.stampOf(conversation), name: label, zone: zoneOf(zone), until: this.#now() + CODE_MINUTES * 60_000 });
+        this.#codes.set(plainCode(code), { conversation, since: this.stampOf(conversation), name: label, zone: zoneOf(zone), ...(chosen ? { program: chosen } : {}), until: this.#now() + CODE_MINUTES * 60_000 });
         return { code, minutes: CODE_MINUTES };
     }
 
@@ -430,6 +439,7 @@ export class Boxes {
             capabilities: Array.isArray(body.capabilities) ? body.capabilities.map(String).slice(0, 20) : [],
             createdAt: new Date(now).toISOString(), seenAt: null,
             ...(wanted.zone ? { zone: wanted.zone } : {}),
+            ...(wanted.program && this.#sources?.has?.(wanted.program) ? { program: wanted.program } : {}),
         };
         this.#save([...this.#all(), box]);
         this.#log(`voice box paired: ${name} (${box.conversation})`);
@@ -670,16 +680,32 @@ export class Boxes {
         return { ok: true, mode };
     }
 
+    /* A BOX'S PROGRAM CHOSEN (« Mettre à jour », administrators): the program of the list it follows from now on, installed at once --
+       only if it is online and the program offers something; the choice is kept once the box has taken it. */
+    async setProgram(id, program) {
+        const box = this.#box(id);
+        const want = String(program ?? '').trim();
+        if (!want || !this.#sources?.has?.(want)) throw new Refusal(404, 'No such program.');
+        const offer = this.#program?.(DEFAULT_MODEL, want);
+        if (!offer) throw new Refusal(409, 'This program has nothing to install yet.');
+        if (!this.#links.has(id)) throw new Refusal(409, 'This voice box is not connected: change its program when it is online.');
+        await this.update(id, offer.bytes, offer.version, { auto: true, from: offer.name });
+        this.#change(id, { program: want });
+        this.#log(`voice box ${box.name}: program ${offer.name} ${offer.version}`);
+        return { ok: true, program: want, name: offer.name, version: offer.version };
+    }
+
     /* AUTOMATIC (#708): the program this server has, offered to each connected box in automatic mode that has an older one --
        called when a box says hello, when the mode goes back to automatic, and every few minutes. Never while the box is in a
        conversation (it listens, a conversation is on, it spoke or heard a moment ago, something plays); never a program it is
        trying out; never the one it went back from; one offer in ten minutes; three that fail, and it stops (until a restart). */
     offerAuto(only = null) {
-        const program = this.#program?.(DEFAULT_MODEL);
-        if (!program) return;
         for (const [id, link] of this.#links) {
             if (only && id !== only) continue;
             const b = link.box();
+            /* The program it follows: the one chosen for it, else the default one (the list, boxsources.mjs forBox). */
+            const program = this.#program?.(DEFAULT_MODEL, b.program ?? null);
+            if (!program) continue;
             if (modeOf(b) !== 'auto' || b.firmwareState === 'trial' || !b.firmware) continue;
             if (compareVersions(program.version, b.firmware) <= 0) continue;
             if (b.rollback?.version && compareVersions(program.version, b.rollback.version) === 0) continue;
@@ -1015,11 +1041,11 @@ export class Boxes {
 
     /* THE IMAGE A NEW BOX IS PROGRAMMED WITH, by cable from the page (#673, « Programmer le boîtier »): a merged image
        (written at 0x0) this server keeps, or null. */
-    flashImage() { return this.flashAbout()?.bytes ?? null; }
+    flashImage(program = '') { return this.flashAbout(program)?.bytes ?? null; }
     /* ... with what is known of it: { bytes, version, name, source } (the program of the list it comes from), a bare Buffer when only bytes are kept. */
-    flashAbout() {
+    flashAbout(program = '') {
         try {
-            const g = this.#flashImage(); const bytes = Buffer.isBuffer(g) ? g : g?.bytes;
+            const g = this.#flashImage(program); const bytes = Buffer.isBuffer(g) ? g : g?.bytes;
             if (!bytes?.length) return null;
             return Buffer.isBuffer(g) ? { bytes } : { bytes, version: String(g.version ?? '').slice(0, 20), name: String(g.name ?? '').slice(0, 40), source: String(g.source ?? '').slice(0, 40) };
         } catch { return null; }
@@ -1537,6 +1563,10 @@ export class Boxes {
  *   POST /api/boxes/<id>/wake-erase      every clip of the box deleted -> the same
  *   POST /api/boxes/<id>/wake-improve    -> 202 {queued, at, tuning}: the threshold tuned now; nothing better, the
  *                                          trainer asked (queued)
+ *   POST /api/boxes/<id>/program          {program: id}: its program, installed at once (administrators; the id of a line of the list)
+ *   POST /api/boxes/sources/edit          {id, name?, url?, follow?, confirm: true}: a line changed (its id stays)
+ *   POST /api/boxes/sources/default       {id}: the program of the boxes that chose none
+ *   POST /api/boxes/sources/probe         {url, follow?} -> {ok, name, version} | {ok: false, problem}: the repository looked at, nothing kept
  *   GET  /api/boxes/sources               -> {sources: [{id, name, url, builtin, state, version, problem}]}: where programs come from (#711)
  *   POST /api/boxes/sources               {url, follow?, confirm: true} -> {sources}: one added (https git address; confirm = its warning read; follow = '', stable, beta, a version or a branch: #714)
  *   POST /api/boxes/sources/follow        {id, follow, confirm: true} -> {sources}: what a source follows, changed
@@ -1558,9 +1588,10 @@ export async function handleBoxes(request, response, boxes, originOk, headers = 
     const { pathname } = new URL(request.url ?? '/', 'http://local');
     const send = (status, body) => { response.writeHead(status, { ...headers, 'content-type': 'application/json; charset=utf-8' }).end(JSON.stringify(body)); return true; };
     try {
-        if (request.method === 'GET' && pathname === '/api/boxes/firmware-about') { const a = boxes.flashAbout(); return send(200, { present: Boolean(a), size: a?.bytes.length ?? 0, ...(a?.version ? { version: a.version } : {}), ...(a?.name ? { name: a.name } : {}), ...(a?.source ? { source: a.source } : {}) }); }
+        const chosenProgram = new URL(request.url ?? '/', 'http://local').searchParams.get('program') ?? '';
+        if (request.method === 'GET' && pathname === '/api/boxes/firmware-about') { const a = boxes.flashAbout(chosenProgram); return send(200, { present: Boolean(a), size: a?.bytes.length ?? 0, ...(a?.version ? { version: a.version } : {}), ...(a?.name ? { name: a.name } : {}), ...(a?.source ? { source: a.source } : {}) }); }
         if (request.method === 'GET' && pathname === '/api/boxes/firmware') {
-            const b = boxes.flashImage();
+            const b = boxes.flashImage(chosenProgram);
             if (!b) return send(404, { error: 'No program for a voice box on this server.' });
             response.writeHead(200, { ...headers, 'content-type': 'application/octet-stream', 'content-length': b.length, 'cache-control': 'no-store' }).end(b);
             return true;
@@ -1585,16 +1616,19 @@ export async function handleBoxes(request, response, boxes, originOk, headers = 
         const most = /\/cast\/show$/.test(pathname) ? Math.ceil(CAST_MAX * 4 / 3) + 8192 : 8192;
         if (body === undefined) { let text = ''; for await (const piece of request) { text += piece; if (text.length > most) return send(413, { error: 'Too long.' }); } body = text ? JSON.parse(text) : {}; }
         /* WHERE THE PROGRAMS COME FROM (#711): the owner's list of git sources (administrators only: not in the members' table). */
-        if (pathname === '/api/boxes/sources' || pathname === '/api/boxes/sources/remove' || pathname === '/api/boxes/sources/check' || pathname === '/api/boxes/sources/follow') {
+        if (['/api/boxes/sources', '/api/boxes/sources/remove', '/api/boxes/sources/check', '/api/boxes/sources/follow', '/api/boxes/sources/edit', '/api/boxes/sources/default', '/api/boxes/sources/probe'].includes(pathname)) {
             const sources = boxes.sources;
             if (!sources) return send(404, { error: 'No sources of programs on this server.' });
+            if (pathname === '/api/boxes/sources/probe') return send(200, await sources.probe(String(body.url ?? ''), body.follow));
+            if (pathname === '/api/boxes/sources/default') return send(200, { sources: sources.setDefault(String(body.id ?? '')) });
+            if (pathname === '/api/boxes/sources/edit') { sources.edit(String(body.id ?? ''), { name: body.name, url: body.url, follow: body.follow }, { confirm: body.confirm === true }); return send(200, { sources: await sources.refresh() }); }
             if (pathname === '/api/boxes/sources/check') return send(200, { sources: await sources.refresh() });
             if (pathname === '/api/boxes/sources/follow') { sources.follow(String(body.id ?? ''), body.follow, { confirm: body.confirm === true }); return send(200, { sources: await sources.refresh() }); }
             if (pathname === '/api/boxes/sources/remove') return send(200, { sources: sources.remove(String(body.id ?? ''), { confirm: body.confirm === true }) });
-            return send(201, { sources: await sources.add(String(body.url ?? ''), { confirm: body.confirm === true, follow: body.follow }) });
+            return send(201, { sources: await sources.add(String(body.url ?? ''), { confirm: body.confirm === true, follow: body.follow, name: body.name }) });
         }
         if (pathname === '/api/boxes/code') {
-            const made = boxes.code(String(body.conversation ?? ''), body.name, body.zone);
+            const made = boxes.code(String(body.conversation ?? ''), body.name, body.zone, body.program);
             /* With this page's address: the key, and a link (its QR code) that opens the box's page filled in. */
             const origin = /^https?:\/\/[^/\s]+$/.test(String(body.origin ?? '')) ? String(body.origin) : '';
             if (!origin) return send(201, made);
@@ -1633,6 +1667,7 @@ export async function handleBoxes(request, response, boxes, originOk, headers = 
         case 'night': return send(200, boxes.setNight(id, body));
         case 'volume-by': return send(200, boxes.setVolumeBy(id, body.mode));
         case 'language': return send(200, boxes.setLanguage(id, body));
+        case 'program': return send(200, await boxes.setProgram(id, body.program));
         case 'update-mode': return send(200, boxes.setUpdateMode(id, String(body.mode ?? '')));
         case 'word': return send(200, await boxes.setWord(id, String(body.word ?? '')));
         case 'cast-device': return send(200, boxes.setCastDevice(id, body.device, body.on === true));
