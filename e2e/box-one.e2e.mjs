@@ -145,7 +145,7 @@ test('(2) the whole way: installing, Wi-Fi, the restart said normal, online -- t
     await r.at('wifi');
     assert.equal(await r.page.evaluate(() => window.__flashed.args.wifi), false, 'the writing alone: its Wi-Fi is chosen here');
     assert.equal(await r.sheet().locator('.bo-net').count(), 3, 'the list arrives by itself');
-    assert.equal(await text(r.sheet().locator('.bo-pill')), 'Wi-Fi à choisir');
+    assert.equal(await text(r.sheet().locator('.bo-head .kit-chip')), 'Wi-Fi à choisir');
     await shoot(r.page, 'pc-3-wifi');
     await r.sheet().locator('.bo-net', { hasText: 'Maison' }).click();
     assert.equal(await r.sheet().locator('.bo-pick .bo-chosen', { hasText: 'Maison' }).count(), 1, 'the network touched rises to the top with its password');

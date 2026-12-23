@@ -17246,7 +17246,8 @@
         if (flow.said && !under) parts.push(saidLine());
         $('box-cable-none-row').hidden = Boolean(flow.cable) || flow.busy;
         if (!flow.cable) {
-            parts.unshift(el('p', 'hint', uiSaid('bx-wifi-first', 'The box first looks for the Wi-Fi around it.')));
+            /* Not once it connects: « restarting » is all it says then. */
+            if (!(flow.said && !flow.saidBad)) parts.unshift(el('p', 'hint', uiSaid('bx-wifi-first', 'The box first looks for the Wi-Fi around it.')));
             const go = el('button', 'primary box-big', uiSaid('bx-connect-box', 'Look for Wi-Fi around the box')); go.type = 'button'; go.id = 'box-cable-go'; go.disabled = flow.busy || !cableWayHere();
             go.addEventListener('click', () => void boxCableStep(async () => {
                 const cable = await cableModule();

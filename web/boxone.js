@@ -76,7 +76,8 @@ export function boxSheet(deps) {
     const head = (pill, tone) => {
         const h = el('div', 'bo-head');
         const nm = el('span', 'bo-nm'); nm.append(el('span', 'bo-path', say('bo-path', 'Assets')), el('b', 'bo-name', S.made?.name ?? deps.name));
-        const st = el('span', `bo-pill ${tone}`, pill); st.setAttribute('role', 'status');
+        /* The state is the kit's chip (KIT.Chips): tone ok / need / bad. */
+        const st = globalThis.clavariumKit.Chips([{ text: pill, tone: ({ go: 'need' })[tone] ?? tone }]); st.setAttribute('role', 'status');
         h.append(nm, st);
         return h;
     };

@@ -71,7 +71,7 @@
         return a;
     }
 
-    /* A chip: { text, cls?, tone?: 'need' | 'note', icon?: 'room' | 'box', title? }. Empty: nothing. */
+    /* A chip: { text, cls?, tone?: 'need' | 'note' | 'ok' | 'bad', icon?: 'room' | 'box', title? }. Empty: nothing. */
     function Chips(list = []) {
         const shown = list.filter((c) => c && (c.node || (c.text !== undefined && c.text !== '')));
         if (!shown.length) return null;
