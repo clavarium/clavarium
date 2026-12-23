@@ -133,6 +133,10 @@ test('the administrator: the page is in Settings (not in Access); adds a program
     assert.equal(await list.locator('[role="alert"]:visible').count(), 0, 'nothing red');
     assert.ok(await fits(page));
     await shoot(page, 'programmes-liste');
+    await rowOf(list, 'Radio').locator('[data-act="program-more"]').click();
+    assert.deepEqual(await list.locator('.bsrc-menu button').allInnerTexts(), ['Modifier', 'Dupliquer', 'Par défaut', 'Retirer']);
+    await shoot(page, 'programmes-menu');
+    await list.locator('h4').click();
     /* The same name again: refused in a few words. */
     await add(me, list, { name: 'radio', repo: url, branch: 'dev' });
     await me.until('the name is taken', async () => /existe déjà/.test(await text(list.locator('.bsrc-form .bsrc-err'))));
