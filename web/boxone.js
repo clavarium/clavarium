@@ -122,10 +122,10 @@ export function boxSheet(deps) {
             body.append(el('h3', '', say('bo-run-h', 'Installing')));
             const line = el('div', 'bo-gline'); line.append(el('b', '', segWord(S.fill.seg)), el('span', 'bo-left', leftWord()));
             grow.append(gauge(), line);
-            body.append(grow, el('div', 'bo-keep', say('bo-keep', 'Keep the cable plugged in.')));
+            body.append(grow, el('div', 'bo-keep', say('bo-keep', 'Cable in, page open.')));
             root.replaceChildren(head(pill, tone), body); return;
         } else if (S.state === 'wifi') {
-            pill = say('bo-st-wifi', 'Installed'); tone = 'ok';
+            pill = say('bo-st-pick', 'Wi-Fi to choose'); tone = 'ok';
             if (S.needPort) {
                 body.append(el('h3', '', say('bo-port-h', 'The box restarted')));
                 grow.append(big(say('bo-port', 'Choose the box'), 'port', () => void reopenByClick()));
@@ -157,10 +157,10 @@ export function boxSheet(deps) {
             if (p?.link) {
                 const a = el('a', 'primary bo-main bo-link', say('bo-page-open', 'Open the page')); a.href = p.link; a.target = '_blank'; a.rel = 'noopener'; a.dataset.act = 'open-page';
                 grow.append(a);
-                if (p.qr) { const q = el('div', 'bo-qr'); q.innerHTML = p.qr; grow.append(q); }
+                if (p.qr) { const q = el('div', 'bo-qr'); q.innerHTML = p.qr; grow.append(q, el('p', 'bo-small bo-qr-note', say('bo-qr-note', 'Or scan it with your phone.'))); }
             }
             grow.append(el('p', 'bo-small', say('bo-page-then', 'Then tell it your home Wi-Fi.')), el('p', 'bo-small bo-wait', say('bo-page-wait', 'Waiting for it to show up…')));
-            if (p?.code) { const d = el('details', 'bo-more'); d.append(el('summary', '', `${say('bo-details', 'Details')} ▸`), el('p', 'bo-small', say('bo-code', 'Code: {code}', { code: p.code })), el('p', 'bo-small bo-key', p.key ?? '')); grow.append(d); }
+            if (p?.code) { const d = el('details', 'bo-more'); d.append(el('summary', '', say('bo-details', 'Details')), el('p', 'bo-small', say('bo-code', 'Code: {code}', { code: p.code })), el('p', 'bo-small bo-key', p.key ?? '')); grow.append(d); }
         } else if (S.state === 'err') {
             pill = say('bo-st-err', 'To redo'); tone = 'bad';
             root.dataset.kind = S.err.kind;
@@ -168,7 +168,10 @@ export function boxSheet(deps) {
             const hd = el('div', 'bo-hd'); hd.append(el('span', 'bo-ic bad', '!'), el('h3', '', w.title));
             body.append(hd);
             grow.append(el('p', 'bo-lead', w.line), big(w.button, 'retry', () => void retry()));
-            if (S.err.detail) { const d = el('details', 'bo-more'); d.append(el('summary', '', `${say('bo-details', 'Details')} ▸`), el('p', 'bo-small bo-detail', S.err.detail)); grow.append(d); }
+            { const d = el('details', 'bo-more'); d.append(el('summary', '', say('bo-details', 'Details')));
+                if (S.err.kind === 'notfound') d.append(el('p', 'bo-small', say('bo-boot-help', 'Hold the BOOT button while plugging in.')));
+                if (S.err.detail) d.append(el('p', 'bo-small bo-detail', S.err.detail));
+                grow.append(d); }
         }
         if (S.state !== 'err') delete root.dataset.kind;
         body.append(grow); footer(body);
@@ -198,8 +201,13 @@ export function boxSheet(deps) {
                 input.addEventListener('input', () => { S.password = input.value; });
                 const see = el('button', 'bo-see', S.shown ? say('bo-hide', 'Hide') : say('bo-show', 'Show')); see.type = 'button'; see.addEventListener('click', () => { S.shown = !S.shown; input.type = S.shown ? 'text' : 'password'; see.textContent = S.shown ? say('bo-hide', 'Hide') : say('bo-show', 'Show'); });
                 f.append(input, see); card.append(f);
+                card.append(el('p', 'bo-small', say('bo-pass-where', 'It goes only to the box.')));
             }
-            const go = el('button', 'primary bo-main', say('bo-connect', 'Connect')); go.type = 'submit'; go.dataset.act = 'connect'; card.append(go);
+            const go = el('button', 'primary bo-main', say('bo-connect', 'Connect')); go.type = 'submit'; go.dataset.act = 'connect';
+            /* A Wi-Fi password has 8 characters at least: Connect waits for them. */
+            go.disabled = pick.secure && S.password.length < 8;
+            const field = card.querySelector('input'); if (field) field.addEventListener('input', () => { go.disabled = S.password.length < 8; });
+            card.append(go);
             card.addEventListener('submit', (event) => { event.preventDefault(); void connect(); });
             out.push(card);
         }

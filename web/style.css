@@ -4321,3 +4321,17 @@ header .tp-now:focus-visible, .tm-alert .tm-alert-stop:focus-visible, .tm-sheet 
 .bo-wifi-acts { display: grid; gap: 8px; }
 .bw-choosable { cursor: pointer; border-color: var(--brass); }
 .box-wifi-tab .bo-more { margin-top: 6px; }
+#assets details.bo-more > summary, #panel details.bo-more > summary, .bo-sheet details.bo-more > summary { padding: 0 4px; border: 0; background: transparent; color: var(--ink2); font-weight: 600; list-style: none; }
+#assets details.bo-more > summary::before, #panel details.bo-more > summary::before, .bo-sheet details.bo-more > summary::before { content: none; }
+.bo-sheet details.bo-more > summary::after, .box-wifi-tab details.bo-more > summary::after { content: '\00a0▸'; }
+.bo-sheet details.bo-more[open] > summary::after, .box-wifi-tab details.bo-more[open] > summary::after { content: '\00a0▾'; }
+.bo-sheet a.bo-link { background: transparent; border: 2px solid var(--brass); color: var(--brass-ink); border-radius: 10px; font-weight: 600; }
+.bo-sheet a.bo-link:hover { background: color-mix(in srgb, var(--brass) 12%, transparent); }
+
+.bo-sheet { max-width: 560px; }
+.bo-quiet { text-decoration: underline; color: var(--ink); padding: 0 12px; }
+.bo-see { min-width: 56px; color: var(--ink); text-decoration: underline; }
+.bo-sheet details.bo-more > summary, .box-wifi-tab details.bo-more > summary { min-height: 44px; display: flex; align-items: center; color: var(--ink); text-decoration: underline; }
+.bo-gauge i { background: color-mix(in srgb, var(--ink2) 35%, transparent); }
+.bo-card .bo-sheet { max-width: none; }
+@media (max-width: 700px) { .bo-qr, .bo-qr-note { display: none; } }

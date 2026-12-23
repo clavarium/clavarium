@@ -16635,7 +16635,7 @@
             /* Offline: what to do, then the cable. */
             if (!live()) {
                 const off = el('div', 'callout bw-offline');
-                off.append(el('b', '', uiSaid('bw-off-title', 'Offline')), el('span', '', `${uiSaid('bw-off-there-a', 'On site:')} ${uiSaid('bw-off-there-b', 'choose the « Gambeli » Wi-Fi on a phone')}`), el('small', 'hint', uiSaid('bw-off-light', 'Orange light: it has no Wi-Fi.')));
+                off.append(el('span', '', `${uiSaid('bw-off-there-a', 'On site:')} ${uiSaid('bw-off-there-b', 'choose the « Gambeli » Wi-Fi on a phone')}`), el('small', 'hint', uiSaid('bw-off-light', 'Orange light: it has no Wi-Fi.')));
                 const way = cableWayHere();
                 const usb = el('button', 'primary bw-usb', uiSaid('bw-usb', 'Plug in by USB')); usb.type = 'button'; usb.dataset.act = 'usb';
                 usb.prepend(bwIcon(['M4.7 19.3 19 5', 'm21 3-3 1 2 2Z', 'M9.26 7.68 5 12l2 5', 'm10 14 5 2 3.5-3.5', 'm18 12 1-1 1 1-1 1Z'], [[10, 7, 1], [4, 20, 1]]));
@@ -16753,7 +16753,7 @@
                 const more = el('details', 'bo-more bw-expert'); more.open = Boolean(st.scan);
                 const scan = el('button', '', uiSaid('bw-scan', 'Scan')); scan.type = 'button'; scan.dataset.act = 'scan'; scan.disabled = st.busy;
                 scan.addEventListener('click', () => void act(async () => { st.said = ''; st.scan = 'looking'; paint(); st.scan = (await ops.scan()).sort((x, y) => y.rssi - x.rssi); }));
-                more.append(el('summary', '', `${uiSaid('bo-details', 'Details')} ▸`), scan, ...scanBox);
+                more.append(el('summary', '', uiSaid('bo-details', 'Details')), scan, ...scanBox);
                 parts.push(more);
             }
             if (!live() && d.at) parts.push(el('small', 'hint bw-at', uiSaid('bw-read-at', 'Read on {when}', { when: new Date(d.at).toLocaleString(document.documentElement.lang || undefined, { dateStyle: 'short', timeStyle: 'short' }) })));

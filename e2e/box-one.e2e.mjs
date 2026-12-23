@@ -94,6 +94,7 @@ async function rig(t, { size = 'phone', theme = 'light', locale = 'fr-FR' } = {}
     const open = async () => {
         if (await page.locator('#back').isVisible()) await page.locator('#back').click();
         await page.locator('#nav-assets').click();
+        if (!(await page.locator('#assets-new').isVisible()) && (await page.locator('#assets-detail .as-back').count())) await page.locator('#assets-detail .as-back').first().click();
         await page.locator('#assets-new').click();
         await page.locator('.as-kinds button[data-kind="box"]').click();
         await sheet().waitFor({ state: 'visible' });
@@ -137,19 +138,21 @@ test('(2) the whole way: installing, Wi-Fi, the restart said normal, online -- t
     await r.me.until('writing at 46', async () => (await gauge(r)).join() === '100,46,0,0'.replace('100', '100'));
     assert.deepEqual(await gauge(r), [100, 46, 0, 0], 'four segments: connection done, writing under way');
     assert.equal(await r.sheet().locator('.bo-main').count(), 0, 'no button while it writes');
-    assert.match(await text(r.sheet().locator('.bo-keep')), /câble branché/);
+    assert.match(await text(r.sheet().locator('.bo-keep')), /câble branché, page ouverte/i);
     assert.match(await text(r.sheet().locator('.bo-gline')), /Écriture/);
     await shoot(r.page, 'pc-2-installation');
     await r.page.evaluate(() => window.__release());
     await r.at('wifi');
     assert.equal(await r.page.evaluate(() => window.__flashed.args.wifi), false, 'the writing alone: its Wi-Fi is chosen here');
     assert.equal(await r.sheet().locator('.bo-net').count(), 3, 'the list arrives by itself');
-    assert.equal(await text(r.sheet().locator('.bo-pill')), 'Installé');
+    assert.equal(await text(r.sheet().locator('.bo-pill')), 'Wi-Fi à choisir');
     await shoot(r.page, 'pc-3-wifi');
     await r.sheet().locator('.bo-net', { hasText: 'Maison' }).click();
     assert.equal(await r.sheet().locator('.bo-pick .bo-chosen', { hasText: 'Maison' }).count(), 1, 'the network touched rises to the top with its password');
     assert.equal(await r.main().count(), 1, 'one main button: Connecter');
     assert.equal(await text(r.main()), 'Connecter');
+    assert.equal(await r.main().isDisabled(), true, 'Connecter waits for a password of 8 characters');
+    assert.match(await text(r.sheet().locator('.bo-pick')), /Il ne va que dans le boîtier/);
     await r.sheet().locator('.bo-pick input').fill('motdepasse12');
     await shoot(r.page, 'pc-3b-wifi-choisi');
     await r.main().click();
@@ -314,6 +317,8 @@ async function wifiTab(r, id) {
     await page.reload();
     if (await page.locator('#back').isVisible()) await page.locator('#back').click();
     await page.locator('#nav-assets').click();
+    await page.waitForTimeout(400);
+    if ((await page.locator('#assets-detail .as-back:visible').count()) && !(await page.locator('#assets-rows').isVisible())) await page.locator('#assets-detail .as-back:visible').first().click();
     const row = page.locator(`#assets-rows .as-row[data-asset="connexion:voicebox-${id.slice(0, 8)}"]`);
     await me.until('the box among the assets', async () => (await row.count()) === 1);
     await row.click();
@@ -362,4 +367,106 @@ test('(8) a box offline: one button, plug it in by USB', { skip: SKIP }, async (
     assert.equal(await tab.locator('[data-act="add"]').count(), 0);
     await shoot(r.page, 'pc-10-fiche-hors-ligne');
     assert.deepEqual(r.me.errors, []);
+});
+
+/* THE PICTURES (only with CLAVARIUM_SHOTS): every state and the five errors, phone and computer, light and dark, French
+   and English; the sheet alone (`-f`) and the page around it (`-p`). Names: <pc|tel>-<clair|sombre>-<fr|en>-<state>. */
+test('(9) pictures of every state on both screens, both themes, both languages', { skip: SKIP || (!SHOTS && 'CLAVARIUM_SHOTS is not set') }, async (t) => {
+    for (const locale of ['fr-FR', 'en-GB']) {
+        const lg = locale.startsWith('fr') ? 'fr' : 'en';
+        const r = await rig(t, { locale, theme: 'system' });
+        const online = await pairedBox(r);
+        const known = [{ ssid: 'Maison', state: 'works' }, { ssid: 'Chez Paul', state: 'untried' }];
+        let played = await playBox(t, r.b.origin, online.key, known);
+        for (const size of ['phone', 'desktop']) for (const theme of ['light', 'dark']) {
+            const tag = `${size === 'phone' ? 'tel' : 'pc'}-${theme === 'light' ? 'clair' : 'sombre'}-${lg}`;
+            await r.page.setViewportSize(SIZES[size]);
+            await r.page.emulateMedia({ colorScheme: theme });
+            const snap = async (name, page = false) => {
+                await r.page.waitForTimeout(250);
+                await r.sheet().screenshot({ path: join(SHOTS, `${tag}-${name}-f${SHOT_TAG}.png`) });
+                if (page) await r.page.screenshot({ path: join(SHOTS, `${tag}-${name}-p${SHOT_TAG}.png`) });
+            };
+            mkdirSync(SHOTS, { recursive: true });
+            await r.set({ flash: 'hold', mode: 'ok', networks: NETWORKS, ports: true });
+            await r.again();
+            await snap('e1-pret', true);
+            await r.main().click(); await r.at('run');
+            await r.me.until('46', async () => (await gauge(r))[1] === 46);
+            await snap('e2-installation');
+            await r.page.evaluate(() => window.__release()); await r.at('wifi');
+            await snap('e3-wifi', true);
+            await r.sheet().locator('.bo-net', { hasText: 'Maison' }).click();
+            await r.sheet().locator('.bo-pick input').fill('motdepasse12');
+            await snap('e3b-wifi-choisi');
+            await r.main().click(); await r.at('join');
+            await snap('e4-connexion');
+            await pair(r); await r.at('done');
+            await snap('e5-en-ligne', true);
+            /* the five errors */
+            const err = async (kind) => { await r.at('err'); await snap(`err-${kind}`, kind === 'notfound'); };
+            await r.set({ flash: 'notfound' }); await r.again(); await r.main().click(); await err('notfound');
+            await r.set({ flash: 'write' }); await r.again(); await r.main().click(); await err('write');
+            await r.set({ flash: 'ok', networks: [] }); await r.again(); await r.main().click(); await err('wifi');
+            await r.set({ networks: NETWORKS, mode: 'badpass', flash: 'ok' }); await r.again(); await r.main().click(); await r.at('wifi');
+            await r.sheet().locator('.bo-net', { hasText: 'Maison' }).click(); await r.sheet().locator('.bo-pick input').fill('pasbon-12345'); await r.main().click(); await err('password');
+            await r.set({ mode: 'never' }); await r.again(); await r.main().click(); await r.at('wifi');
+            await r.sheet().locator('.bo-net', { hasText: 'Maison' }).click(); await r.sheet().locator('.bo-pick input').fill('motdepasse12'); await r.main().click(); await err('online');
+        }
+        for (const size of ['phone', 'desktop']) for (const theme of ['light', 'dark']) {
+            const tag = `${size === 'phone' ? 'tel' : 'pc'}-${theme === 'light' ? 'clair' : 'sombre'}-${lg}`;
+            await r.page.setViewportSize(SIZES[size]);
+            await r.page.emulateMedia({ colorScheme: theme });
+            await wifiTab(r, online.id);
+            await r.me.until('the actions', async () => (await r.page.locator('.box-wifi-tab [data-act="add"]').count()) === 1);
+            await r.page.waitForTimeout(250);
+            await r.page.screenshot({ path: join(SHOTS, `${tag}-on${SHOT_TAG}.png`) });
+            await r.page.locator('.box-wifi-tab [data-act="fix"]').click();
+            await r.page.waitForTimeout(250);
+            await r.page.screenshot({ path: join(SHOTS, `${tag}-on-mdp${SHOT_TAG}.png`) });
+        }
+        played.ws.terminate();
+        await r.me.until('offline on the server', async () => (await r.me.api('/api/boxes')).body.find((x) => x.id === online.id)?.online === false);
+        for (const size of ['phone', 'desktop']) for (const theme of ['light', 'dark']) {
+            const tag = `${size === 'phone' ? 'tel' : 'pc'}-${theme === 'light' ? 'clair' : 'sombre'}-${lg}`;
+            await r.page.setViewportSize(SIZES[size]);
+            await r.page.emulateMedia({ colorScheme: theme });
+            await wifiTab(r, online.id);
+            await r.page.waitForTimeout(300);
+            await r.page.screenshot({ path: join(SHOTS, `${tag}-off${SHOT_TAG}.png`) });
+        }
+        /* the AI's card, in the conversation's requests */
+        const job = { id: 'job-1', agent: 'conversation:home', verb: 'device.flash', module: 'device-flash.js', args: { name: 'Salon', image: true, pair: true, room: 'Salon', wifi: true } };
+        await r.page.route('**/api/tether', async (route) => { const real = await (await route.fetch()).json(); await route.fulfill({ json: { ...real, jobs: [job] } }); });
+        for (const size of ['phone', 'desktop']) for (const theme of ['light', 'dark']) {
+            const tag = `${size === 'phone' ? 'tel' : 'pc'}-${theme === 'light' ? 'clair' : 'sombre'}-${lg}`;
+            await r.page.setViewportSize(SIZES[size]);
+            await r.page.emulateMedia({ colorScheme: theme });
+            await r.page.goto(`${r.b.origin}/?c=home`);
+            await r.me.until('the conversation', async () => r.page.locator('#view-assets').isVisible());
+            await r.page.locator('#view-assets').click();
+            await r.me.until('the request', async () => (await r.page.locator('#cassets-rows [data-asset="demandes:mine"]').count()) === 1);
+            await r.page.locator('#cassets-rows [data-asset="demandes:mine"]').click();
+            await r.me.until('the card', async () => (await r.page.locator('.bo-sheet').count()) === 1);
+            await r.page.waitForTimeout(300);
+            await r.sheet().screenshot({ path: join(SHOTS, `${tag}-c-carte-f${SHOT_TAG}.png`) });
+            await r.page.screenshot({ path: join(SHOTS, `${tag}-c-carte-p${SHOT_TAG}.png`) });
+        }
+        /* no cable */
+        await r.page.unroute('**/api/tether');
+        await r.page.addInitScript(() => { try { delete Navigator.prototype.serial; delete Navigator.prototype.usb; } catch { /* */ } });
+        for (const size of ['phone', 'desktop']) for (const theme of ['light', 'dark']) {
+            const tag = `${size === 'phone' ? 'tel' : 'pc'}-${theme === 'light' ? 'clair' : 'sombre'}-${lg}`;
+            await r.page.setViewportSize(SIZES[size]);
+            await r.page.emulateMedia({ colorScheme: theme });
+            await r.again();
+            await r.main().click(); await r.at('ios');
+            await r.page.waitForTimeout(250);
+            await r.sheet().screenshot({ path: join(SHOTS, `${tag}-ios-f${SHOT_TAG}.png`) });
+            await r.main().click(); await r.at('ios-page');
+            await r.me.until('its page', async () => (await r.sheet().locator('a.bo-link').count()) === 1);
+            await r.page.waitForTimeout(250);
+            await r.sheet().screenshot({ path: join(SHOTS, `${tag}-ios-page-f${SHOT_TAG}.png`) });
+        }
+    }
 });
