@@ -267,6 +267,7 @@ The agreed design is in `blueprint/`: `architecture.html` (architecture,
 security layers, resources, app and sharing, rules, decisions, plan) and
 `app-designs.html` (three first design ideas for the installable app). Open
 either file in a browser. The public site is `docs/`: plain files, no build.
+The programs a voice box can run, and how to write one: `docs/box-programs.md`.
 
 ## Tests
 

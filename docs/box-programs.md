@@ -1,76 +1,211 @@
-# Box programs: where a voice box's program comes from
+# Box programs: where a voice box's program comes from, and how to write your own
 
-Clavarium does not carry the program of a voice box. It keeps a list of **programs**: each one is a **name**, a git
-repository and a **branch**. Gambeli's (`https://github.com/clavarium/clavarium-gambeli.git`) is the one it comes with and
-the default one. It is the platform's administration: **Settings > Voice boxes > Programs**, administrators only, never
-a member (every route of it is refused to a member by the one access check). Adding, changing or removing one is an
-explicit gesture with the warning "This program will run on your boxes", noted in What happened.
+A voice box runs a **program** (its firmware). Clavarium does not carry it: it reads programs from git
+repositories, checks them, and offers them to your boxes. Gambeli's
+(`https://github.com/clavarium/clavarium-gambeli.git`) is the one Clavarium comes with. Anyone can write another.
 
-### A line of the list
+> **Status of this page.** It describes the box-programs rework (card #740), as built in 0.4.0-next.30. What is
+> not true yet is said in "What exists today" at the end. A line that depends on code not written yet ends with
+> `<!-- after-code -->` in the source of this file (search for it); the public page `box-programs.html`
+> (experimental) says the same in its "Not there yet" list.
 
-- **Name**: unique (whatever the case), 40 characters at most; the one of the repository by default (« Radio cuisine », and
-  « Radio cuisine dev » for another branch). Lists recorded before names existed are taken over with such names; nothing else changes.
-- **Repository**: `user/name` on GitHub, or a whole https address.
-- **Branch**: empty or `main` = the main branch of the repository; `stable` or `beta` = the channel for this line; a version
-  (`0.1.54-beta.1`) = only that one; anything else = the name of a branch, where `box-program.json` is read. Letters, digits
-  and `.` `-` `_` `/` only (80 at most), given to git only after `--` as `refs/heads/<branch>`.
-- « Found: name version »: the repository looked at before adding (nothing kept).
-- **Default**: the program of the boxes that chose none (« Default » in the menu of a line). If it goes, Gambeli, else the first.
-- Where the program starts and ends in the flash is always automatic: nothing to fill in.
+- [For the person who runs Clavarium](#for-the-person-who-runs-clavarium)
+- [For the developer: your own program, step by step](#for-the-developer-your-own-program-step-by-step)
+- [The file `box-program.json`](#the-file-box-programjson)
+- [What Clavarium does with it](#what-clavarium-does-with-it)
+- [When an AI programs a box](#when-an-ai-programs-a-box)
+- [What exists today](#what-exists-today)
 
-The same repository can be listed again for another branch: a duplicate is the same address **and** the same branch; each
-line has its own id (the address plus the branch; a line with no branch keeps the id it always had, Gambeli's base line
-keeps `gambeli`; editing a line keeps its id, so a box keeps its program). The limit of 8 lines counts every line.
+## The idea in four lines
 
-### Who uses which
+- A **program** is: a **name**, a **GitHub repository** and a **branch**. The same repository can be added
+  several times with different branches ("Gambeli", "Gambeli trial").
+- The repository says what it offers in one file at the root of the branch: `box-program.json`.
+- Clavarium reads it (it never runs anything of it), checks the checksum of the image, and offers the update to the box.
+- A box uses one program, chosen **by its name**.
 
-- A new box (Assets, the sheet of a new voice box): one program, its name; several, a choice **by name**, the default
-  chosen. The default one is not pinned: the box follows it, whichever it becomes. Another one is kept with the box.
-- A box in place: its page says « Program: name »; an administrator with several programs picks one by name and presses
-  « Update » (its line « Gambeli 0.1.60 → Radio cuisine 1.2.0 »): the box installs it at once, when it is online.
-- A box that chose none is offered the default program; when that offers nothing, the newest of the list (as before names existed).
-  A box that chose one is offered that one, or nothing: never another.
-- An AI asking for an installation may name a program (`program`, one of the names): the card says its name, version,
-  repository and branch. A name that is not in the list is refused, readably, with the names known.
+## For the person who runs Clavarium
 
-When the server has no program to flash a new box (the sheet of a new voice box), an administrator is sent to Settings >
-Voice boxes, a member is told to ask the administrator.
+Programs are the administrator's, for the whole server: they are settings, not access rights.
 
-## The file `box-program.json`
+1. **Add a program**: Settings, Voice boxes, Programs, "Add a program". Three fields: **Name**, **GitHub
+   repository** (`user/name`), **Branch** (`main` if unsure). Clavarium looks at once and says what it found
+   ("Found: Kitchen radio 1.3.0") or why not ("Nothing found: no such branch"). Adding is an explicit gesture: the page
+   warns that this program will run on your boxes, and What happened notes it.
+2. **The default**: Gambeli comes with Clavarium and is the default program. The administrator can choose another
+   one as the default (the line's menu, "Default"); it is the one a new box gets.
+3. **A box uses a program, by name**: in Assets, the box's sheet has a "Program" choice (the names from step 1).
+   A new box gets the default one; changing it on an existing box is an update ("Update").
+4. **Updates**: a box in automatic mode is offered each newer version of its program, when the room is quiet
+   (see "What Clavarium does with it").
+5. **Remove a program**: Settings, Voice boxes, Programs, remove (asked in place; Gambeli's too). It stops being
+   offered; what a box already runs stays on the box. A box that used it is offered nothing, never another program, until it is given one.
 
-At the root of each repository (the branch it follows: the main one by default):
+Only the administrator sees and changes the list. A member sees, on a box's sheet, the program's name, read only.
+
+## For the developer: your own program, step by step
+
+You have your own ESP32 firmware for a box (today: the Waveshare ESP32-S3 audio board, model
+`waveshare-esp32s3`), built with ESP-IDF 5.4 (what Gambeli uses). It speaks the box protocol (Gambeli's
+`PROTOCOL.md`, Clavarium's `DEVICES.md`).
+
+**1. A repository, a branch.** On GitHub, a public repository with your firmware; the branch you publish from
+(`main`, or `dev`, `trial`...). Every program Clavarium reads is a (repository, branch) pair.
+
+**2. Say its version in the image.** With ESP-IDF, the version of the image is `PROJECT_VER`, set in the top
+`CMakeLists.txt` before `project(...)` (Gambeli: `set(PROJECT_VER "0.1.54-next.6")`). The server reads it back
+from the image (`esp_app_desc_t`, byte 48) and refuses a release whose image says another version than the file.
+Versions are `MAJOR.MINOR.PATCH` with an optional `-word.N` (`0.3.0`, `0.3.0-beta.2`); a pre-release is older
+than its release.
+
+**3. Build the application image.**
+
+```sh
+idf.py set-target esp32s3
+idf.py build        # the application image: build/<project>.bin, it starts with 0xE9
+```
+
+It is the application image, not the merged one (that is the optional `full`, below).
+
+**4. Publish a release: copy the image into the repository, then take its size and checksum.**
+
+```sh
+mkdir -p releases
+cp build/my-program.bin releases/my-program-0.3.0.bin
+sha256sum releases/my-program-0.3.0.bin     # macOS: shasum -a 256
+wc -c < releases/my-program-0.3.0.bin        # the size, in bytes
+```
+
+The image may be 1 KiB to 8 MiB. Instead of a path in the repository, `file` may be an `https` address
+(a release asset, for instance); Clavarium downloads it and checks the same size and checksum.
+
+**5. Write `box-program.json` at the root of the branch** (the smallest useful one):
 
 ```json
 {
-  "name": "Gambeli",
+  "name": "My program",
   "kind": "voicebox",
   "models": ["waveshare-esp32s3"],
   "releases": [
-    { "version": "0.1.55", "channel": "stable", "file": "releases/gambeli-0.1.55.bin",
-      "sha256": "<64 hex characters>", "size": 1234567 },
-    { "version": "0.1.56-beta.1", "channel": "beta", "file": "https://example.org/gambeli-0.1.56-beta.1.bin",
-      "sha256": "<64 hex characters>", "size": 1234890 }
+    { "version": "0.3.0", "channel": "stable", "file": "releases/my-program-0.3.0.bin",
+      "sha256": "<the 64 characters from sha256sum>", "size": 1234567 }
   ]
 }
 ```
 
-- `kind`: `voicebox` (other kinds of boxes will have their own). `models`: the box models the programs fit.
-- `releases`: only **published versions**, never a branch in progress. `channel`: `stable` or `beta`.
-- `file`: a path inside the repository, or an `https` address (an IP address is refused).
-- `sha256` and `size` (bytes, 1 KiB to 8 MiB) are those of the image.
-- `full` (optional): `{ file, sha256, size }` of the merged image (bootloader, partitions, program) that a cable flash writes at 0x0 into an
-  empty box; same rules as `file` (size up to 12 MiB). It must start with `0xE9` and, when its program (at 0x20000) says a version, the same one as the
-  release. A bad one is left out; the program stays offered. The install step of the page offers it with its name and version.
+Gambeli keeps a helper that does steps 4 and 5 for one release (`tools/box-program.mjs`, needs Node):
 
-## What the server does
+```sh
+node tools/box-program.mjs add --version 0.3.0 --file build/my-program.bin --path releases/my-program-0.3.0.bin --channel stable
+```
 
-- Reads the repository without running anything of it: a shallow, bare fetch (no checkout, no hook), the descriptor
-  (64 KiB at most) and the image read with `git cat-file`. Timeouts everywhere.
-- Checks the sha256 **and** the size of the image, that it starts with `0xE9` (an app image: the merged image for a
-  cable flash is refused) and that it says the same version as the descriptor, before proposing it.
-- Follows the instance's channel: stable offers `stable` only; beta and next also accept `beta`.
-- Offers each box in automatic mode the most recent compatible version over all the sources, by the rules of the
-  automatic update (never in a conversation, one offer in ten minutes, never the one it went back from).
-- Reads the sources at start, every six hours and on "Check now". A source that fails is a calm line in the page.
-- The box does not say its hardware model in `hello` (its `model` is the wake model): the default model
-  `waveshare-esp32s3` is the one compared to `models`.
+Then `git add`, `git commit`, `git push`: the release exists when the branch has it.
+
+**6. Add it in Clavarium** (administrator): Settings, Voice boxes, Programs, "Add a program": name, `user/repo`,
+branch.
+
+**7. Install it on a box.** New box: in Assets, "New", pick your program, plug the box in by USB, "Install".
+Existing box: change its program on its sheet ("Program", then "Update").
+(The installation by cable writes the program's `full` image, see below. A program without one cannot be
+written to an empty box; it can only update a box that already runs a program that accepts updates over Wi-Fi.)
+
+**8. Publish the next version.** Add a release to `releases` with a higher version, push. Clavarium reads the
+repository every six hours, or at once with "Check now"; a box in automatic mode is offered it.
+
+**9. Go back.** Three ways, from the lightest:
+- *Stop offering a bad release*: delete it from `releases` (or point the program at another branch) and push. The
+  box keeps what it already runs.
+- *Another branch*: add the same repository with another branch under another name, and give the box that program.
+- *Remove the program* from Settings: nothing more is offered from it.
+
+A box in automatic mode is only ever offered a version **newer** than the one it runs, so an older release is
+never installed automatically. To go back for real, publish the old code under a higher version number, or
+write the older image by cable. A new program that does not come up by itself goes back alone (see "On trial").
+
+## The file `box-program.json`
+
+At the root of the branch the program follows:
+
+| Field | What | Rule |
+|---|---|---|
+| `name` | what people see (the list may show the name given at "Add" instead) | 40 characters at most |
+| `kind` | `"voicebox"` | other kinds of boxes will have their own |
+| `models` | the box models the program fits | `waveshare-esp32s3` today |
+| `releases` | the published versions, never a branch in progress | 200 at most; a bad entry is left out, the others stay |
+| release `version` | `0.3.0`, `0.3.0-beta.2` | 20 characters at most |
+| release `channel` | `stable` or `beta` | a server on the stable channel is offered `stable` only; beta and next also accept `beta` |
+| release `file` | a path inside the repository, or an `https` address (an IP address is refused) | no `..` |
+| release `sha256` | 64 hexadecimal characters | of the file |
+| release `size` | bytes, 1 KiB to 8 MiB | of the file |
+| release `full` (optional) | `{ file, sha256, size }`: the **full image** written by cable at address 0 | same rules as `file`; up to 12 MiB |
+
+Nothing in the file says where the writing starts or ends: **start and end of the writing are always
+automatic.** The `full` image is the box's flash from address 0 **to the end of its `model` zone, never
+the `nvs` zone** (the box's own settings: its Wi-Fi, its key). It starts with `0xE9` and, when its program (at
+0x20000) says a version, the same one as the release. A bad `full` is left out; the program stays offered. <!-- after-code: "end of the model zone, never nvs" as the rule for any program; today the code only checks the size, 0xE9 and the version -->
+
+Gambeli's layout as an example (`partitions.csv`): bootloader and partition table, `otadata` 0xF000, `phy_init`
+0x11000, `ota_0` 0x20000 (3 MiB), `ota_1` 0x320000, `model` 0x620000 (2 MiB), `nvs` 0x820000. Its `full` image is
+0x820000 bytes: everything before `nvs`.
+
+Example of an entry with a `full`:
+
+```json
+{ "version": "0.1.54-next.6", "channel": "beta", "file": "releases/gambeli-0.1.54-next.6.bin",
+  "sha256": "<64 hex>", "size": 1455728,
+  "full": { "file": "releases/gambeli-0.1.54-next.6-full.bin", "sha256": "<64 hex>", "size": 8519680 } }
+```
+
+## What Clavarium does with it
+
+- **Reads the repository without running anything of it**: a shallow, bare fetch of the branch (no checkout,
+  no hook), the descriptor (64 KiB at most) and the image read with `git cat-file`. Timeouts everywhere.
+- **Checks** the sha256 **and** the size of the image, that it starts with `0xE9` (an application image: the
+  merged image is refused as a program) and that it says the same version as the descriptor, before offering it.
+  It tries the three newest releases until one is whole; a source that fails is a calm line in the page.
+- **Reads** at start, every six hours and on "Check now". At most 8 programs.
+- **Offers** each box in automatic mode a newer version of its program: never in a conversation (nothing
+  heard or said for 10 seconds, nothing playing, no recording), one offer in ten minutes, three
+  failures of one version and it stops until a restart, never the version the box just went back from.
+- **Installs** over Wi-Fi: the box is told to fetch the image at a one-use address on Clavarium, with its
+  sha256 and size; it checks, installs and restarts.
+- **On trial**: a new program has 3 minutes to join the Wi-Fi and reach Clavarium, then marks itself valid.
+  Otherwise (or after three starts in a row that crash) the old program comes back, and the box's sheet says
+  so, and why. A program written by cable is valid at once. (This is the firmware's part: Gambeli does it.
+  A program of yours should do the same: `esp_ota_mark_app_valid_cancel_rollback`, bootloader built with rollback.)
+
+## When an AI programs a box
+
+In a conversation, an AI can program a box in two different ways. In both, **you approve on a card before
+anything is written**.
+
+**(a) A program from the list, named.** The AI's `device-flash` request names the program ("Gambeli trial");
+Clavarium writes that program's full image. The card says the box and the program (name, version, where it
+comes from). A name that is not in the list is refused, with the names that are, and the AI is told the same.
+(This needs a Tether whose `device-flash` carries the `program` argument; with an older one the AI cannot name a program.)
+
+**(b) Its own program: a file.** The AI sends a file straight into the conversation. It is written on the box
+**without entering the list of programs**. This is code from the AI that will run on your box, so the card shows
+what it is before you decide: the **file name, its size, its sha256, the version read in the image, the box
+aimed at**. A file that is not the whole image of the box is refused in one sentence, and nothing is written.
+Your browser writes it over USB after you press "Write".
+
+For a box already online, in *Dev mode* (the box's sheet,
+"Program update"), an AI can also install a version it chooses over Wi-Fi (`voicebox-update`); in automatic mode
+only Clavarium updates the box.
+
+## What exists today
+
+The code today (0.4.0-next.30) does what this page says, except:
+
+| Not true yet | Target |
+|---|---|
+| `full` is checked for size, `0xE9` and version | the rule "to the end of the model zone, never nvs" for any program |
+| An AI names a program only with a Tether that has the `program` argument of `device-flash` | the Tether release that carries it |
+
+## Where to look in the code
+
+- `server/boxsources.mjs`: sources, descriptor, checks. `server/boxprogram.mjs`: version in an image, comparing versions.
+- `server/boxes.mjs`: update modes, the automatic offer, installing over Wi-Fi, on trial and rollback.
+- Gambeli: `box-program.json`, `tools/box-program.mjs`, `partitions.csv`, `PROTOCOL.md` ("Updates: on trial").
+- `DEVICES.md`: the protocol between a box and Clavarium. `test/box-sources.test.mjs`: what is guaranteed.
