@@ -23,7 +23,9 @@ export const MAP_FILE = 'tools/test-coverage-map.json';
 export const GREEN_FILE = 'tools/last-green';
 /* A map whose green commit is further behind than this is not trusted: the manual classification serves. */
 export const MAX_AGE_COMMITS = 150;
+export const BASELINE_FILE = 'tools/test-coverage-baseline.json';
 const PRELOAD = join(HERE, 'coverage-preload.mjs');
+const PROBE = 'tools/coverage-baseline.mjs';
 
 /* A glob as a regular expression: ** crosses folders, * does not; a folder name alone (ending with /) is all in it. */
 export function globToRegExp(glob) {
@@ -45,33 +47,56 @@ const git = (root, args, input) => execFileSync('git', args, { cwd: root, encodi
 
 /* ---- the files ---- */
 
-/* What one run of one test loaded: the repository files of its coverage dumps and of its read logs, `self` left out. */
-export function coveredSources({ dir, root, self }) {
-    const out = new Set();
-    const keep = (abs) => {
-        const rel = relative(root, abs).split(sep).join('/');
-        if (!rel || rel.startsWith('..') || rel.split('/').includes('node_modules') || rel === self) return;
-        out.add(rel);
+/* The dumps of one run: the scripts V8 saw (by repository path, with their functions) and the files the programs read. */
+function scan({ dir, root }) {
+    const rel = (abs) => {
+        const r = relative(root, abs).split(sep).join('/');
+        return !r || r.startsWith('..') || r.split('/').includes('node_modules') ? null : r;
     };
-    const scripts = new Set();
-    const reads = [];
+    const scripts = new Map();
+    const reads = new Set();
     for (const f of readdirSync(dir)) {
         if (!f.endsWith('.json')) continue;
         let data;
         try { data = JSON.parse(readFileSync(join(dir, f), 'utf8')); } catch { continue; }
-        if (Array.isArray(data)) { reads.push(...data); continue; }
+        if (Array.isArray(data)) { for (const p of data) { const r = rel(p); if (r) reads.add(r); } continue; }
         for (const script of data.result || []) {
             if (!script.url?.startsWith('file://')) continue;
-            const path = fileURLToPath(script.url);
-            scripts.add(path);
-            const fns = script.functions || [];
-            /* The first function is the file itself: imported alone is not used; data (nothing else) counts if it ran. */
-            const used = fns.length <= 1 ? (fns[0]?.ranges?.[0]?.count || 0) > 0 : fns.slice(1).some((fn) => (fn.ranges?.[0]?.count || 0) > 0);
-            if (used) keep(path);
+            const r = rel(fileURLToPath(script.url));
+            if (r) scripts.set(r, [...(scripts.get(r) || []), ...(script.functions || [])]);
         }
     }
+    return { scripts, reads };
+}
+
+/* The functions that ran, as "file:name:offset" ("file::top" for the file itself), and the files read. */
+export function functionKeys({ dir, root }) {
+    const { scripts, reads } = scan({ dir, root });
+    const functions = [];
+    for (const [file, fns] of scripts) {
+        fns.forEach((fn, i) => { if ((fn.ranges?.[0]?.count || 0) > 0) functions.push(i === 0 ? `${file}::top` : `${file}:${fn.functionName}:${fn.ranges[0].startOffset}`); });
+    }
+    return { functions: [...new Set(functions)].sort(), reads: [...reads].sort() };
+}
+
+/* What one run of one test loaded: the repository files of its dumps and read logs, `self` left out. A source counts when
+ * a function of it ran, or it is only data and ran; with a `baseline` (what every e2e does by starting) only what goes
+ * beyond it counts. */
+export function coveredSources({ dir, root, self, baseline = null }) {
+    const { scripts, reads } = scan({ dir, root });
+    const known = baseline ? { functions: new Set(baseline.functions), reads: new Set(baseline.reads) } : null;
+    const out = new Set();
+    for (const [file, fns] of scripts) {
+        if (file === self) continue;
+        const ran = (fn) => (fn.ranges?.[0]?.count || 0) > 0;
+        /* The first function is the file itself: imported alone is not used; data (nothing else) counts if it ran. */
+        const used = fns.length <= 1
+            ? fns.length === 1 && ran(fns[0]) && !known?.functions.has(`${file}::top`)
+            : fns.slice(1).some((fn) => ran(fn) && !known?.functions.has(`${file}:${fn.functionName}:${fn.ranges[0].startOffset}`));
+        if (used) out.add(file);
+    }
     /* A file read by a program (a page served, a fixture) counts; a script V8 saw is read by the module loader: only its functions decide. */
-    for (const p of reads) if (!scripts.has(p)) keep(p);
+    for (const r of reads) if (r !== self && !scripts.has(r) && !known?.reads.has(r)) out.add(r);
     return [...out].sort();
 }
 
@@ -179,26 +204,55 @@ function tracked(root) {
     try { return new Set(git(root, ['ls-files', '--cached', '--others', '--exclude-standard']).split('\n').filter(Boolean)); } catch { return null; }
 }
 
+/* The baseline: what the probe (an e2e that only starts the server and opens the page) runs. Every e2e does the same
+ * by starting, so it says nothing about one test: it is set aside, and a test is tied to the sources it uses beyond it. */
+export function readBaseline(root = ROOT) {
+    try { const b = JSON.parse(readFileSync(join(root, BASELINE_FILE), 'utf8')); return { functions: b.functions || [], reads: b.reads || [] }; } catch { return null; }
+}
+export function writeBaseline(root, baseline) {
+    const list = (a) => `[\n${a.map((x) => `    ${JSON.stringify(x)}`).join(',\n')}\n  ]`;
+    writeFileSync(join(root, BASELINE_FILE), `{\n  "functions": ${list(baseline.functions)},\n  "reads": ${list(baseline.reads)}\n}\n`);
+}
+/* Runs the probe and writes the baseline (about ten seconds). Returns false if the probe did not pass. */
+export function collectBaseline(root = ROOT, env = {}) {
+    const o = observed(PROBE, { root, env, baseline: null });
+    const dir = o.env.NODE_V8_COVERAGE;
+    const r = spawnSync(process.execPath, o.args, { cwd: root, stdio: 'inherit', env: o.env });
+    const keys = functionKeys({ dir, root });
+    rmSync(dir, { recursive: true, force: true });
+    if (r.status !== 0 || !keys.functions.some((k) => k.startsWith('server/main.mjs:'))) return false; /* skipped, or failed: no baseline */
+    writeBaseline(root, keys);
+    return true;
+}
+
+/* How to run one test file observed: the command line, its environment, and `finish(status)` giving the result
+ * { test, status, sources, seconds } once it ended (and removing the dumps). */
+export function observed(test, { root = ROOT, env = {}, known = tracked(root), baseline = null } = {}) {
+    const dir = mkdtempSync(join(tmpdir(), 'clv-cov-'));
+    const started = Date.now();
+    const inherited = { ...process.env };
+    delete inherited.NODE_TEST_CONTEXT; /* started from inside a test (the unit tests of this file): not a nested run */
+    return {
+        args: ['--test', ...(kindOf(test) === 'e2e' ? ['--test-concurrency=1'] : []), test],
+        env: { ...inherited, ...env, NODE_V8_COVERAGE: dir, CLAVARIUM_READ_LOG: dir, NODE_OPTIONS: `${process.env.NODE_OPTIONS || ''} --import ${pathToFileURL(PRELOAD).href}`.trim() },
+        finish(status) {
+            let sources = coveredSources({ dir, root, self: test, baseline: kindOf(test) === 'e2e' ? baseline : null });
+            if (known) sources = sources.filter((f) => known.has(f));
+            rmSync(dir, { recursive: true, force: true });
+            return { test, status: status ?? 1, sources, seconds: Math.round((Date.now() - started) / 1000) };
+        },
+    };
+}
+
 /* Runs each test file alone (node --test), watching what it loads: [{ test, status, sources, seconds }]. */
 export function runTests(files, { root = ROOT, env = {} } = {}) {
     const known = tracked(root);
-    const out = [];
-    for (const test of files) {
-        const dir = mkdtempSync(join(tmpdir(), 'clv-cov-'));
-        const started = Date.now();
-        const args = ['--test', ...(kindOf(test) === 'e2e' ? ['--test-concurrency=1'] : []), test];
-        const inherited = { ...process.env };
-        delete inherited.NODE_TEST_CONTEXT; /* started from inside a test (the unit tests of this file): not a nested run */
-        const r = spawnSync(process.execPath, args, {
-            cwd: root, stdio: 'inherit',
-            env: { ...inherited, ...env, NODE_V8_COVERAGE: dir, CLAVARIUM_READ_LOG: dir, NODE_OPTIONS: `${process.env.NODE_OPTIONS || ''} --import ${pathToFileURL(PRELOAD).href}`.trim() },
-        });
-        let sources = coveredSources({ dir, root, self: test });
-        if (known) sources = sources.filter((f) => known.has(f));
-        rmSync(dir, { recursive: true, force: true });
-        out.push({ test, status: r.status ?? 1, sources, seconds: Math.round((Date.now() - started) / 1000) });
-    }
-    return out;
+    const baseline = readBaseline(root);
+    return files.map((test) => {
+        const o = observed(test, { root, env, known, baseline });
+        const r = spawnSync(process.execPath, o.args, { cwd: root, stdio: 'inherit', env: o.env });
+        return o.finish(r.status);
+    });
 }
 
 const clean = (root) => {
@@ -241,7 +295,9 @@ function main() {
     import('./test-select.mjs').then(async ({ discoverTests }) => {
         const all = discoverTests(ROOT);
         const files = only || all;
-        const results = runTests(files, { root: ROOT });
+        const { runSelected } = await import('./test-lanes.mjs');
+        const { loadManifest } = await import('./test-select.mjs');
+        const results = await runSelected(files, { root: ROOT, serial: loadManifest().serial || {} });
         const r = recordRun(ROOT, results, { full: !only && files.length === all.length });
         const { writeReadableMap } = await import('./test-map.mjs');
         writeReadableMap(ROOT);

@@ -15,6 +15,7 @@ const manifest = loadManifest();
 const tests = discoverTests();
 const errors = [];
 for (const t of manifest.always || []) if (!tests.includes(t)) errors.push(`always: ${t} is no test file`);
+for (const [t, why] of Object.entries(manifest.serial || {})) { if (!tests.includes(t)) errors.push(`serial: ${t} is no test file`); if (!why) errors.push(`serial: ${t} has no reason`); }
 for (const [glob, cat] of manifest.domains || []) if (!manifest.features?.[cat]) errors.push(`domain ${glob}: category "${cat}" has no readable name in features`);
 for (const [cat, name] of Object.entries(manifest.features || {})) if (!name) errors.push(`features.${cat}: empty name`);
 if (!errors.length && sources) { const p = mapProblem(manifest, sources); if (p) errors.push(p); }

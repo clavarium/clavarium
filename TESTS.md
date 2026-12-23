@@ -12,4 +12,12 @@ The choice is computed, nothing is classified by hand. Every run records what ea
 - The manifest holds only what is not computable: the readable name of each domain, the table path -> domain (a test's category = the domain of most of its own sources), the smoke tests (`always`), the exceptions (`ignored`).
 - `TESTS-MAP.md` is generated from the map (`node tools/test-map.mjs`). `npm run check:tests` warns (never fails) when the map is missing or too old.
 
-How it observes: `node --test` of one file with NODE_V8_COVERAGE (the server and every process it starts), plus a preload noting the files read (pages served to the browser). A source counts when one of its functions ran. A browser is not measured: a served page counts as loaded.
+How it observes: `node --test` of one file with NODE_V8_COVERAGE (the server and every process it starts), plus a preload noting the files read (pages served to the browser). A source counts when one of its functions ran. A browser is not measured. What every e2e does by starting (the server, the page) is set aside: a probe (`tools/coverage-baseline.mjs`, made when missing and by each complete run, committed as `tools/test-coverage-baseline.json`) lists it, and an e2e is tied to the sources it uses beyond it. The files of the page (`web/**`) are loaded by every page: their e2e are those of their domain (the general ones for `app.js`, `style.css`, `index.html`).
+
+## The e2e in parallel lanes
+
+`--run` (test:change, test:release, test:map) runs the unit tests one after the other and the e2e in up to 3 lanes (`tools/test-lanes.mjs`). Lanes = min(3, MemAvailable / 1,6 GB) read at the start, at least 1; before each start MemAvailable must be at least 1,3 GB (else it waits); below 0,8 GB nothing new starts, what runs ends (never killed), the rest is reported "not run" and the code is not zero. A wait with nothing running stops after 10 minutes. `--lanes 1` or `CLAVARIUM_LANES=1` makes it serial. The results are those of a serial run (same status per test, its output in one block when it ends, code not zero as soon as one failed).
+
+Isolation: every e2e starts its own server on port 0 in its own mkdtemp folder (bench.mjs, tmux names per bench), so nothing is shared. A test that must not share the machine goes in `serial` of `tools/test-manifest.json` with its reason; it runs alone after the lanes (none today).
+
+With `/var/tmp/heavy-run.sh`: that script holds the one memory lock between heavy jobs (declared MB, MemAvailable, VMs alone). The lanes are ONE heavy job: start them as `heavy-run.sh --mem 4500 npm run test:change` (3 lanes; `--mem 1500` with `--lanes 1`). Inside, the lanes rely on MemAvailable, which already counts every other job, so they never take what another job holds.

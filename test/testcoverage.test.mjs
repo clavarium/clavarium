@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import {
     MAP_FILE, GREEN_FILE, MAX_AGE_COMMITS, coveredSources, mergeMap, stableJson, readMap, mapState, blobOf, staleTests,
-    categoriesOf, recordRun, runTests,
+    categoriesOf, recordRun, runTests, functionKeys,
 } from '../tools/test-coverage.mjs';
 import { plan } from '../tools/test-select.mjs';
 import { renderMapFromCoverage } from '../tools/test-map.mjs';
@@ -20,10 +20,11 @@ const MANIFEST = {
     unitSeconds: 10,
     shared: ['deploy/**', 'tools/test-select.mjs', 'tools/test-manifest.json'],
     wide: ['web/app.js'],
+    static: ['web/**'],
     ignored: ['**/*.md', 'docs/**', 'tools/test-coverage-map.json', 'tools/last-green', 'TESTS-MAP.md'],
     always: ['test/smoke.test.mjs'],
     features: { boitier: 'Boîtier vocal', minuteurs: 'Minuteurs', web: 'Page web', divers: 'Divers' },
-    domains: [['server/box*.mjs', 'boitier'], ['server/timers.mjs', 'minuteurs'], ['web/app.js', 'web'], ['web/style.css', 'web']],
+    domains: [['server/box*.mjs', 'boitier'], ['server/timers.mjs', 'minuteurs'], ['web/timers.js', 'minuteurs'], ['web/app.js', 'web'], ['web/style.css', 'web']],
     fallback: {
         categories: { boitier: { feature: 'Boîtier vocal', title: 't', paths: ['server/box*.mjs'] }, minuteurs: { feature: 'Minuteurs', title: 't', paths: ['server/timers.mjs'] } },
         tests: { 'test/smoke.test.mjs': ['boitier', 'always'], 'test/box.test.mjs': ['boitier', 'always'], 'test/timers.test.mjs': ['minuteurs', 'always'], 'e2e/timers.e2e.mjs': ['minuteurs', 'touch', 60] },
@@ -35,7 +36,7 @@ function repo({ map = true, green = true, mapCommitOld = false } = {}) {
     const root = mkdtempSync(join(tmpdir(), 'cov-'));
     git(root, 'init', '-q', '-b', 'main');
     git(root, 'config', 'user.email', 'a@b.c'); git(root, 'config', 'user.name', 'x');
-    for (const f of ['server/boxes.mjs', 'server/timers.mjs', 'server/util.mjs', 'web/app.js', 'web/style.css', 'docs/a.md', 'deploy/x.sh', 'README.md']) put(root, f);
+    for (const f of ['server/boxes.mjs', 'server/timers.mjs', 'server/util.mjs', 'web/app.js', 'web/style.css', 'web/timers.js', 'docs/a.md', 'deploy/x.sh', 'README.md']) put(root, f);
     for (const f of ['test/smoke.test.mjs', 'test/box.test.mjs', 'test/timers.test.mjs', 'e2e/timers.e2e.mjs', 'e2e/box.e2e.mjs']) put(root, f);
     put(root, 'tools/test-manifest.json', JSON.stringify(MANIFEST));
     git(root, 'add', '-A'); git(root, 'commit', '-qm', 'first');
@@ -266,5 +267,32 @@ test('running a test for real: its sources are recorded (a tiny test file, a tin
     assert.notEqual(results[1].status, 0);
     assert.ok(results[0].seconds >= 0);
     assert.ok(!existsSync(join(root, MAP_FILE)));
+    rmSync(root, { recursive: true });
+});
+
+test('the baseline: what every e2e does by starting (the server, the page) is set aside, what a test does beyond it stays', () => {
+    const fn = (name, start, count) => ({ functionName: name, ranges: [{ startOffset: start, endOffset: start + 5, count }] });
+    const dump = (dir, scripts) => writeFileSync(join(dir, 'coverage-1.json'), JSON.stringify({ result: scripts.map(([f, fns]) => ({ url: `file:///r/${f}`, functions: [fn('', 0, 1), ...fns] })) }));
+    const base = mkdtempSync(join(tmpdir(), 'covb-'));
+    dump(base, [['server/main.mjs', [fn('start', 10, 1)]], ['server/timers.mjs', [fn('Timers', 10, 1), fn('ring', 40, 0)]], ['server/data.mjs', []]]);
+    writeFileSync(join(base, 'reads-1.json'), JSON.stringify(['/r/web/app.js']));
+    const baseline = functionKeys({ dir: base, root: '/r' });
+    assert.ok(baseline.functions.includes('server/timers.mjs:Timers:10'));
+    assert.ok(!baseline.functions.includes('server/timers.mjs:ring:40'), 'a function that did not run is not in it');
+    const one = mkdtempSync(join(tmpdir(), 'covb-'));
+    dump(one, [['server/main.mjs', [fn('start', 10, 1)]], ['server/timers.mjs', [fn('Timers', 10, 1), fn('ring', 40, 3)]], ['server/data.mjs', []], ['server/other.mjs', [fn('o', 1, 1)]]]);
+    writeFileSync(join(one, 'reads-2.json'), JSON.stringify(['/r/web/app.js', '/r/fixtures/x.json']));
+    assert.deepEqual(coveredSources({ dir: one, root: '/r', self: 'e2e/t.e2e.mjs' }), ['fixtures/x.json', 'server/data.mjs', 'server/main.mjs', 'server/other.mjs', 'server/timers.mjs', 'web/app.js']);
+    assert.deepEqual(coveredSources({ dir: one, root: '/r', self: 'e2e/t.e2e.mjs', baseline }), ['fixtures/x.json', 'server/other.mjs', 'server/timers.mjs']);
+    rmSync(base, { recursive: true }); rmSync(one, { recursive: true });
+});
+
+test('selector: a static page file (web/**) loaded by every browser test selects the tests of its domain, not all, and is no doubt', () => {
+    const root = repo();
+    put(root, 'web/timers.js', '// edited\n');
+    const r = plan(root);
+    assert.equal(r.doubt, null);
+    assert.deepEqual(names(r), ['e2e/timers.e2e.mjs', 'test/smoke.test.mjs']);
+    assert.match(r.why['e2e/timers.e2e.mjs'].join(' '), /domain minuteurs/);
     rmSync(root, { recursive: true });
 });

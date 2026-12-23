@@ -11,14 +11,15 @@
  * Without a map (or older than 150 commits) the manual classification of the manifest (`fallback`) serves, and says so.
  * web/app.js, style.css, index.html are loaded by every screen: they select the general e2e only; add screens with --cat.
  * Usage: node tools/test-select.mjs [--base REF] [--head REF] [--level always|touch|release] [--cat a,b] [--important]
- *        [--list] [--run] [--files a,b]
- * --run runs the tests one file at a time WITH the collection (always) and updates their lines of the map. */
+ *        [--list] [--run] [--files a,b] [--lanes N]
+ * --run runs the tests one file at a time WITH the collection (always) and updates their lines of the map; the unit
+ * tests one after the other, the e2e in up to 3 lanes by the memory (tools/test-lanes.mjs; --lanes 1 or CLAVARIUM_LANES=1: serial). */
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-    globToRegExp, pathMatches, kindOf, readMap, mapState, lastGreen, staleTests, categoriesOf, domainOf, runTests, recordRun, MAP_FILE, GREEN_FILE,
+    globToRegExp, pathMatches, kindOf, readMap, mapState, lastGreen, staleTests, categoriesOf, domainOf, recordRun, MAP_FILE, GREEN_FILE,
 } from './test-coverage.mjs';
 
 export { globToRegExp, pathMatches, kindOf };
@@ -231,20 +232,29 @@ export function selectByMap(manifest, map, all, changed, { extra = [], important
     for (const t of all) if (!map.tests?.[t]) add(t, 'not in the map yet'); else if (stale.includes(t)) add(t, 'changed since its line was recorded');
     for (const f of changed) if (isTestFile(f)) add(f, 'changed itself');
     const generic = ['web', 'noyau', 'site', 'recette'];
+    /* A file the browser loads (web/**) is loaded by every page: its e2e are those of its domain (the general ones for the shared files). */
+    const isStatic = (f) => wide.includes(f) || pathMatches(manifest.static || [], f);
+    const statics = plain.filter(isStatic);
     for (const [t, files] of Object.entries(map.tests || {})) {
         for (const f of plain) {
             if (!files.includes(f)) continue;
-            if (wide.includes(f) && kindOf(t) === 'e2e') continue;
+            if (isStatic(f) && kindOf(t) === 'e2e') continue;
             add(t, `loads ${f}`);
         }
-        if (plain.some((f) => wide.includes(f)) && generic.includes(cats[t]) && kindOf(t) === 'e2e') add(t, `general (${cats[t]})`);
+        if (kindOf(t) === 'e2e') {
+            if (plain.some((f) => wide.includes(f)) && generic.includes(cats[t])) add(t, `general (${cats[t]})`);
+            for (const f of statics.filter((x) => !wide.includes(x))) {
+                const dom = domainOf(manifest, f);
+                if (dom ? cats[t] === dom : generic.includes(cats[t])) add(t, `domain ${dom || 'general'} (${f})`);
+            }
+        }
         if (extra.includes(cats[t])) add(t, `asked: ${cats[t]}`);
     }
     for (const f of plain.filter((x) => wide.includes(x))) notes.push(`${f}: shared by every screen, only the general ones run; add the screens you changed with --cat NAME`);
     let doubt = null;
     if (level === 'touch') {
         const shared = plain.find((f) => pathMatches(manifest.shared || [], f));
-        const unmapped = plain.find((f) => !mapped.has(f) && !wide.includes(f) && !(facts.depsChanged === false && /^package(-lock)?\.json$/.test(f)) && existed(f));
+        const unmapped = plain.find((f) => !mapped.has(f) && !isStatic(f) && !(facts.depsChanged === false && /^package(-lock)?\.json$/.test(f)) && existed(f));
         if (important) doubt = '--important was asked';
         else if (changed.length > BIG_DIFF) doubt = `${changed.length} files changed (more than ${BIG_DIFF})`;
         else if (shared) doubt = `${shared} is shared (deploy, selector, manifest, lock file)`;
@@ -305,13 +315,14 @@ function parseArgs(argv) {
         else if (a === '--list') o.list = true;
         else if (a === '--important') o.important = true;
         else if (a === '--run') o.run = true;
+        else if (a === '--lanes') o.lanes = Number(argv[++i]);
         else throw new Error(`unknown option ${a}`);
     }
     if (!LEVELS.includes(o.level)) throw new Error(`--level is one of ${LEVELS.join(', ')}`);
     return o;
 }
 
-function main() {
+async function main() {
     const o = parseArgs(process.argv.slice(2));
     const r = plan(ROOT, o);
     const unit = r.tests.filter((t) => kindOf(t) === 'unit');
@@ -328,9 +339,13 @@ function main() {
     }
     if (!o.run) return;
     const all = discoverTests(ROOT);
-    const results = runTests([...unit, ...e2e], { root: ROOT });
+    const { runSelected } = await import('./test-lanes.mjs');
+    const results = await runSelected([...unit, ...e2e], { root: ROOT, serial: r.manifest.serial || {}, lanes: o.lanes, refreshBaseline: r.tests.length === all.length });
     const rec = recordRun(ROOT, results, { full: r.tests.length === all.length });
-    import('./test-map.mjs').then(({ writeReadableMap }) => { writeReadableMap(ROOT); console.log(rec.message); process.exit(rec.failed ? 1 : 0); });
+    const { writeReadableMap } = await import('./test-map.mjs');
+    writeReadableMap(ROOT);
+    console.log(rec.message);
+    process.exit(rec.failed || process.exitCode ? 1 : 0);
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) main();
+if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) await main();
