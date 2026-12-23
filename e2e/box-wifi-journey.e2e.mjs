@@ -115,7 +115,7 @@ test('(c) the box does not answer at the code (8 s): plugged in and in range', {
     await choose(me, page, 'Livebox-7A21');
     await page.clock.install();
     await page.locator('#box-cable .bw-join button[type=submit]').tap();
-    await me.until('it tries', async () => (await said(page)).some((s) => /se connecte/.test(s)));
+    await me.until('it tries', async () => (await said(page)).some((s) => /Envoi/.test(s)));
     await page.clock.fastForward(9000);
     const line = await alert(me, page);
     await shoot(page, 'c-silence-au-code');
@@ -152,7 +152,7 @@ test('(e) all well: connected, waiting for it to show up, then it is named', { s
     const { me, page } = await toWifi(t, 'ok');
     await choose(me, page, 'Livebox-7A21');
     await page.locator('#box-cable .bw-join button[type=submit]').tap();
-    await me.until('connected', async () => (await said(page)).some((s) => /Connecté/.test(s)));
+    await me.until('connected', async () => (await said(page)).some((s) => /redémarre/.test(s)));
     await shoot(page, 'e-tout-va-bien');
     const got = await page.evaluate(() => window.__got);
     const code = got.find((g) => g.cmd === 0xc0).strings[2];

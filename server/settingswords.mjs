@@ -67,7 +67,7 @@ export const SETTINGS_WORDS_FR = {
     'bx-choose-port': 'Choisissez le boîtier dans la liste.', 'bx-download': 'Récupération du logiciel…', 'bx-connecting': 'Connexion au boîtier…',
     'bx-programming': 'Installation… {pct} %', 'bx-restart': 'Le boîtier redémarre…', 'bx-programmed-ok': 'Installé.',
     'bx-wifi-title': 'Choisissez le Wi-Fi de la maison.', 'bx-wifi-first': 'Le boîtier cherche d\'abord les Wi-Fi proches.', 'bx-connect-box': 'Chercher les Wi-Fi autour du boîtier',
-    'bx-joining': 'Le boîtier se connecte (jusqu\'à une minute)…', 'bx-rescan': 'Chercher à nouveau', 'bx-joining-clavarium': 'Connecté. J\'attends qu\'il se présente…',
+    'bx-joining': 'Le boîtier se connecte (jusqu\'à une minute)…', 'bx-rescan': 'Chercher à nouveau', 'bx-joining-clavarium': 'Le boîtier redémarre, patientez…', 'bx-sending': 'Envoi au boîtier…',
     'bx-ready': 'Il est prêt.', 'bx-ready-on': 'Il est prêt, sur {name}.', 'bx-room-q': 'Dans quelle pièce est-il ?', 'bx-save': 'Terminer',
     'bx-room-living': 'Salon', 'bx-room-kitchen': 'Cuisine', 'bx-room-bedroom': 'Chambre', 'bx-room-office': 'Bureau',
     'set-tab-general': 'Général', 'set-tab-device': 'Cet appareil', 'set-tab-sharing': 'Partage et accès', 'set-tab-resources': 'Ressources', 'set-tab-access': 'Accès',
