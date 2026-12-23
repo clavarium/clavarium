@@ -12,6 +12,7 @@ test('a new voice box, its conversation without the USB device (19-12: given on 
     await page.locator('#map-boxes').click();
     await me.until('the voice boxes', async () => page.locator('#box-new').isVisible());
     await page.locator('#box-new').click();
+    await page.locator('.bo-sheet [data-act="expert"]').click();
     await me.until('the form, at its first step', async () => page.locator('#box-conversation').isVisible());
     await page.locator('#box-conversation').selectOption('garden');
     await page.locator('#box-next').click();

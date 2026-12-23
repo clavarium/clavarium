@@ -1,5 +1,18 @@
 [
   {
+    "version": "0.4.0-beta.9",
+    "fr": [
+      "Ajouter un boîtier tient sur une seule fiche : un bouton, et tout s'enchaîne (installation, Wi-Fi, connexion).",
+      "Le redémarrage du boîtier après le Wi-Fi est normal : la fiche l'attend et passe en ligne toute seule.",
+      "Un boîtier en ligne peut recevoir un autre Wi-Fi ou un nouveau mot de passe, sans câble."
+    ],
+    "en": [
+      "Adding a box fits on one sheet: one button, and everything follows (install, Wi-Fi, connecting).",
+      "The box restarting after its Wi-Fi is normal: the sheet waits for it and goes online by itself.",
+      "A box that is online can be given another Wi-Fi or a new password, without a cable."
+    ]
+  },
+  {
     "version": "0.4.0-beta.8",
     "fr": [
       "Le redémarrage d'un boîtier après le Wi-Fi n'est plus pris pour une erreur : la page suit l'envoi, la connexion, puis le redémarrage.",

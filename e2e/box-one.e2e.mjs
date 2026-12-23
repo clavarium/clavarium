@@ -1,0 +1,476 @@
+/* THE VOICE BOX IN ONE STEP (23-12, card #735; mockup boitier-une-etape 2312f): one sheet in Assets that changes state,
+   ONE main button a state, no question asked (the conversation is the one of departure, the name a default one, the
+   program the one of Settings), five errors with one phrase and one button each, the restart said normal, a box online
+   changing its Wi-Fi with no cable, a box offline with one button, the same sheet as a card for the AI's request.
+   The box is played IN THE PAGE over a fake serial port (the protocol's own frames); Tether's writing is a stand-in that
+   says its lines as the real one does. CLAVARIUM_SHOTS: a folder for the pictures; the tag in CLAVARIUM_SHOT_TAG. */
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdirSync } from 'node:fs';
+import { join } from 'node:path';
+import WebSocket from 'ws';
+import { bench, SKIP } from './bench.mjs';
+
+const SHOTS = process.env.CLAVARIUM_SHOTS ?? '';
+const SHOT_TAG = process.env.CLAVARIUM_SHOT_TAG ?? '-2312g';
+const shoot = async (page, name) => {
+    if (!SHOTS) return;
+    mkdirSync(SHOTS, { recursive: true });
+    await page.screenshot({ path: join(SHOTS, `${name}${SHOT_TAG}.png`) });
+};
+const NETWORKS = [{ ssid: 'Maison', rssi: -48, secure: true }, { ssid: 'Freebox-4F2A', rssi: -62, secure: true }, { ssid: 'Voisin', rssi: -80, secure: true }];
+
+/* In the page: the box on its cable (`window.__cfg` says what it does, read at each use), Tether's writing (a stand-in
+   module that draws its lines in the root it is given, as the real one: `.tether-flash-line`). */
+const fakeCable = () => {
+    const enc = new TextEncoder();
+    let improv; let rd; let push;
+    window.__cfg = { mode: 'ok', networks: [], ports: true };
+    window.__got = [];
+    const load = async () => { improv ??= await import('/vendor/tether/improv.js'); rd ??= improv.reader(); return improv; };
+    const resultOf = (I, cmd, strings) => { const body = []; for (const s of strings) { const b = enc.encode(s); body.push(b.length, ...b); } return I.packet(I.TYPE.RESULT, Uint8Array.from([cmd, body.length, ...body])); };
+    const make = () => {
+        const port = {
+            readable: new ReadableStream({ start(c) { push = (b) => c.enqueue(b); } }),
+            writable: new WritableStream({ async write(bytes) {
+                const I = await load();
+                for (const p of rd.push(bytes)) {
+                    const { cmd, strings } = I.result(p.data);
+                    window.__got.push({ cmd, strings });
+                    const cfg = window.__cfg;
+                    if (cmd === 4) { for (const n of cfg.networks) push(resultOf(I, cmd, [n.ssid, String(n.rssi), n.secure ? 'YES' : 'NO'])); push(resultOf(I, cmd, [])); }
+                    if (cmd === 0xc0) push(resultOf(I, cmd, []));
+                    if (cmd === 1) {
+                        push(I.packet(I.TYPE.STATE, Uint8Array.from([I.STATE.PROVISIONING])));
+                        if (cfg.mode === 'badpass') push(I.packet(I.TYPE.ERROR, Uint8Array.from([I.ERROR.CONNECT])));
+                        if (cfg.mode === 'pairing') push(I.packet(I.TYPE.ERROR, Uint8Array.from([I.ERROR.PAIRING])));
+                        if (cfg.mode === 'ok' || cfg.mode === 'never') push(I.packet(I.TYPE.STATE, Uint8Array.from([I.STATE.PROVISIONED])));
+                    }
+                }
+            } }),
+            open: async () => {},
+            close: async () => {},
+        };
+        return port;
+    };
+    const port = make();
+    Object.defineProperty(Navigator.prototype, 'serial', { configurable: true, get: () => ({ requestPort: async () => port, getPorts: async () => (window.__cfg.ports ? [port] : []) }) });
+    window.__boxTiming = { settleMs: 0, pollMs: 300, pairMs: 4000, joinMs: 3000 };
+};
+const WRITING = `
+export async function run(args, { root, words, image }) {
+    const w = (k, v = {}) => String(words[k] ?? k).replace(/\\{(\\w+)\\}/g, (m, x) => v[x] ?? m);
+    const wrap = document.createElement('div'); const line = document.createElement('p'); line.className = 'tether-flash-line'; wrap.append(line); root.replaceChildren(wrap);
+    const mode = window.__cfg.flash ?? 'ok';
+    window.__flashed = { args, image: image ? (await image()).length : 0 };
+    line.textContent = w('choose-port');
+    await new Promise((r) => setTimeout(r, 30));
+    if (mode === 'notfound') return { ok: false, text: 'no device was chosen' };
+    line.textContent = w('connect');
+    await new Promise((r) => setTimeout(r, 30));
+    line.textContent = w('flash', { pct: 46 });
+    if (mode === 'hold') await new Promise((r) => { window.__release = r; });
+    if (mode === 'write') return { ok: false, text: 'Failed to write at 0x10000: lost connection' };
+    line.textContent = w('flash', { pct: 100 });
+    line.textContent = w('restart');
+    await new Promise((r) => setTimeout(r, 30));
+    return { ok: true, text: 'flashed' };
+}`;
+
+const SIZES = { phone: { width: 390, height: 800 }, desktop: { width: 1280, height: 800 } };
+async function rig(t, { size = 'phone', theme = 'light', locale = 'fr-FR' } = {}) {
+    const b = await bench(t);
+    const me = await b.person({ locale, context: await b.browser.newContext({ viewport: SIZES[size], locale, hasTouch: size === 'phone' }) });
+    const page = me.page;
+    await page.addInitScript((theme) => { try { localStorage.setItem('clavarium-theme', theme); } catch { /* */ } }, theme);
+    await page.addInitScript(fakeCable);
+    await page.route('**/vendor/tether/device-flash.js', (r) => r.fulfill({ contentType: 'text/javascript', body: WRITING }));
+    await page.route('**/api/boxes/firmware-about', (r) => r.fulfill({ json: { present: true, name: 'Gambeli', version: '0.1.60', source: 'github' } }));
+    await page.reload();
+    await me.create('home');
+    const kept = {};
+    const set = (cfg) => { Object.assign(kept, cfg); return page.evaluate((c) => Object.assign(window.__cfg, c), cfg); };
+    const sheet = () => page.locator('.bo-sheet');
+    const open = async () => {
+        if (await page.locator('#back').isVisible()) await page.locator('#back').click();
+        await page.locator('#nav-assets').click();
+        if (!(await page.locator('#assets-new').isVisible()) && (await page.locator('#assets-detail .as-back').count())) await page.locator('#assets-detail .as-back').first().click();
+        await page.locator('#assets-new').click();
+        await page.locator('.as-kinds button[data-kind="box"]').click();
+        await sheet().waitFor({ state: 'visible' });
+    };
+    const state = () => sheet().getAttribute('data-state');
+    const at = (want) => me.until(`state ${want}`, async () => (await sheet().count()) === 1 && (await state()) === want);
+    const main = () => sheet().locator('.bo-main:visible');
+    const again = async () => { await page.reload(); await page.evaluate((c) => Object.assign(window.__cfg, c), kept); await open(); };
+    return { b, me, page, set, sheet, open, state, at, main, again };
+}
+const pair = async (r) => {
+    await r.me.until('the code was given to the box', async () => r.page.evaluate(() => window.__got.some((g) => g.cmd === 0xc0)));
+    const got = await r.page.evaluate(() => window.__got);
+    const code = got.find((g) => g.cmd === 0xc0).strings[2];
+    assert.ok(code, 'the code was given to the box');
+    assert.equal((await r.me.api('/c/api/box/pair', { code, firmware: '0.1.60' })).status, 200);
+};
+const text = async (loc) => (await loc.innerText()).replace(/\s+/g, ' ').trim();
+const gauge = (r) => r.sheet().locator('.bo-gauge b').evaluateAll((bs) => bs.map((b) => Math.round(parseFloat(b.style.width))));
+
+test('(1) ready: the sheet of the new box, one button, nothing asked', { skip: SKIP }, async (t) => {
+    const r = await rig(t);
+    await r.open();
+    await r.at('ready');
+    assert.equal(await r.main().count(), 1, 'one main button');
+    assert.equal(await text(r.main()), 'Installer');
+    assert.equal(await r.page.locator('#box-conversation').isVisible(), false, 'no conversation asked');
+    assert.equal(await r.page.locator('#box-room').isVisible(), false, 'no name asked');
+    assert.match(await text(r.sheet().locator('.bo-small')), /Programme : Gambeli 0\.1\.60/);
+    assert.equal(await r.sheet().locator('[data-act="expert"]').count(), 1, 'the old step by step stays at hand');
+    await shoot(r.page, 'pc-1-pret');
+    assert.deepEqual(r.me.errors, []);
+});
+
+test('(2) the whole way: installing, Wi-Fi, the restart said normal, online -- the box of the conversation of departure, a default name', { skip: SKIP }, async (t) => {
+    const r = await rig(t);
+    await r.set({ flash: 'hold', networks: NETWORKS });
+    await r.open();
+    await r.main().click();
+    await r.at('run');
+    await r.me.until('writing at 46', async () => (await gauge(r)).join() === '100,46,0,0'.replace('100', '100'));
+    assert.deepEqual(await gauge(r), [100, 46, 0, 0], 'four segments: connection done, writing under way');
+    assert.equal(await r.sheet().locator('.bo-main').count(), 0, 'no button while it writes');
+    assert.match(await text(r.sheet().locator('.bo-keep')), /câble et la page/i);
+    assert.match(await text(r.sheet().locator('.bo-gline')), /Écriture/);
+    await shoot(r.page, 'pc-2-installation');
+    await r.page.evaluate(() => window.__release());
+    await r.at('wifi');
+    assert.equal(await r.page.evaluate(() => window.__flashed.args.wifi), false, 'the writing alone: its Wi-Fi is chosen here');
+    assert.equal(await r.sheet().locator('.bo-net').count(), 3, 'the list arrives by itself');
+    assert.equal(await text(r.sheet().locator('.bo-head .kit-chip')), 'Wi-Fi à choisir');
+    await shoot(r.page, 'pc-3-wifi');
+    await r.sheet().locator('.bo-net', { hasText: 'Maison' }).click();
+    assert.equal(await r.sheet().locator('.bo-pick .bo-chosen', { hasText: 'Maison' }).count(), 1, 'the network touched rises to the top with its password');
+    assert.equal(await r.main().count(), 1, 'one main button: Connecter');
+    assert.equal(await text(r.main()), 'Connecter');
+    assert.equal(await r.main().isDisabled(), true, 'Connecter waits for a password of 8 characters');
+    assert.match(await text(r.sheet().locator('.bo-pick')), /Il ne va que dans le boîtier/);
+    await r.sheet().locator('.bo-pick input').fill('motdepasse12');
+    await shoot(r.page, 'pc-3b-wifi-choisi');
+    await r.main().click();
+    await r.at('join');
+    assert.match(await text(r.sheet().locator('h3')), /redémarre, patientez/);
+    assert.match(await text(r.sheet().locator('.bo-keep')), /normal/);
+    assert.equal(await r.sheet().locator('.bo-err, [data-kind]').count(), 0, 'the restart is no error');
+    await shoot(r.page, 'pc-4-connexion');
+    await pair(r);
+    await r.at('done');
+    assert.equal(await text(r.sheet().locator('h3')), 'Le boîtier est en ligne');
+    assert.equal(await r.main().count(), 1);
+    assert.equal(await text(r.main()), 'Terminé');
+    await shoot(r.page, 'pc-5-en-ligne');
+    const boxes = await r.page.evaluate(async () => (await fetch('/api/boxes')).json());
+    assert.equal(boxes.length, 1);
+    assert.equal(boxes[0].conversation, 'home', 'attached to the conversation it was asked from');
+    assert.equal(boxes[0].name, 'Boîtier', 'a default name');
+    const got = await r.page.evaluate(() => window.__got);
+    assert.deepEqual(got.find((g) => g.cmd === 0xc0).strings.slice(0, 2), [await r.page.evaluate(() => location.origin), ''], 'its room empty at the pairing');
+    assert.ok(got.some((g) => g.cmd === 1 && g.strings[0] === 'Maison' && g.strings[1] === 'motdepasse12'));
+    assert.deepEqual(r.me.errors, []);
+});
+
+test('(3) the browser kept no port after the restart: one click, the box, then the same way', { skip: SKIP }, async (t) => {
+    const r = await rig(t);
+    await r.set({ ports: false, networks: NETWORKS });
+    await r.open();
+    await r.main().click();
+    await r.at('wifi');
+    assert.equal(await r.sheet().locator('.bo-net').count(), 0);
+    assert.equal(await text(r.main()), 'Choisir le boîtier');
+    await r.main().click();
+    await r.me.until('the list', async () => (await r.sheet().locator('.bo-net').count()) === 3);
+    assert.deepEqual(r.me.errors, []);
+});
+
+test('(4) five errors, one phrase and one button each; details for the expert', { skip: SKIP }, async (t) => {
+    const r = await rig(t);
+    const expect = async (kind, title, button) => {
+        await r.at('err');
+        assert.equal(await r.sheet().getAttribute('data-kind'), kind);
+        assert.equal(await text(r.sheet().locator('h3')), title);
+        assert.equal(await r.sheet().locator('.bo-lead').count(), 1, 'one phrase');
+        assert.equal(await r.main().count(), 1, 'one button');
+        assert.equal(await text(r.main()), button);
+        assert.equal(await r.sheet().locator('details.bo-more').count(), 1, 'Détails for the expert');
+        await shoot(r.page, `pc-6-erreur-${kind}`);
+    };
+    /* 1. not found, then the same button finds it */
+    await r.set({ flash: 'notfound', networks: NETWORKS });
+    await r.open();
+    await r.main().click();
+    await expect('notfound', 'Boîtier non trouvé', 'Réessayer');
+    await r.set({ flash: 'ok' });
+    await r.main().click();
+    await r.at('wifi');
+    /* 2. writing interrupted */
+    await r.set({ flash: 'write' });
+    await r.again();
+    await r.main().click();
+    await expect('write', 'Écriture interrompue', 'Réessayer');
+    /* 3. 2.4 GHz: no network heard */
+    await r.set({ flash: 'ok', networks: [] });
+    await r.again();
+    await r.main().click();
+    await expect('wifi', 'Votre Wi-Fi n\'apparaît pas', 'Chercher encore');
+    await r.set({ networks: NETWORKS });
+    await r.main().click();
+    await r.at('wifi');
+    /* 4. password refused: back on the same network, the password kept */
+    await r.set({ mode: 'badpass' });
+    await r.sheet().locator('.bo-net', { hasText: 'Maison' }).click();
+    await r.sheet().locator('.bo-pick input').fill('pasbon-12345');
+    await r.main().click();
+    await expect('password', 'Mot de passe refusé', 'Réessayer');
+    await r.main().click();
+    await r.at('wifi');
+    assert.equal(await r.sheet().locator('.bo-pick input').inputValue(), 'pasbon-12345', 'the password is kept');
+    /* 5. not online yet: it restarted, never paired */
+    await r.set({ mode: 'never' });
+    await r.main().click();
+    await r.at('join');
+    await expect('online', 'Pas encore en ligne', 'Réessayer');
+    assert.deepEqual(r.me.errors, []);
+});
+
+test('(5) no cable (iPhone, iPad): the same sheet, one button, then the box page', { skip: SKIP }, async (t) => {
+    const r = await rig(t);
+    await r.page.addInitScript(() => { try { delete Navigator.prototype.serial; delete Navigator.prototype.usb; } catch { /* */ } });
+    await r.page.reload();
+    await r.open();
+    await r.main().click();
+    await r.at('ios');
+    assert.match(await text(r.sheet()), /Gambeli/);
+    assert.equal(await r.main().count(), 1);
+    assert.equal(await text(r.main()), 'C\'est fait');
+    await shoot(r.page, 'pc-7-ios');
+    await r.main().click();
+    await r.at('ios-page');
+    await r.me.until('its page', async () => (await r.sheet().locator('a.bo-link').count()) === 1);
+    assert.equal(await text(r.sheet().locator('a.bo-link')), 'Ouvrir la page');
+    const code = (await r.sheet().locator('details.bo-more').textContent()).match(/Code : (\w{4}-\w{4})/)?.[1];
+    assert.ok(code, 'its code, in the details');
+    assert.equal((await r.me.api('/c/api/box/pair', { code, firmware: '0.1.60' })).status, 200);
+    await r.at('done');
+    assert.deepEqual(r.me.errors, []);
+});
+
+test('(6) the AI asked for an installation: the same sheet as a card, the same button; its end is the AI\'s answer', { skip: SKIP }, async (t) => {
+    const r = await rig(t);
+    const done = [];
+    const job = { id: 'job-1', agent: 'conversation:home', verb: 'device.flash', module: 'device-flash.js', args: { name: 'Salon', image: true, pair: true, room: 'Salon', wifi: true } };
+    await r.page.route('**/api/tether', async (route) => { const real = await (await route.fetch()).json(); await route.fulfill({ json: { ...real, jobs: [job] } }); });
+    await r.page.route('**/api/tether/job-file', (route) => route.fulfill({ json: { image: Buffer.from('firmware-bytes').toString('base64') } }));
+    await r.page.route('**/api/tether/job-done', (route) => { done.push(route.request().postDataJSON()); route.fulfill({ json: { ok: true } }); });
+    await r.page.reload();
+    await r.set({ networks: NETWORKS });
+    await r.page.locator('#view-assets').click();
+    await r.me.until('the request is among its assets', async () => (await r.page.locator('#cassets-rows [data-asset="demandes:mine"]').count()) === 1);
+    await r.page.locator('#cassets-rows [data-asset="demandes:mine"]').click();
+    await r.me.until('the card', async () => (await r.page.locator('.bo-sheet').count()) === 1);
+    assert.equal(await r.sheet().getAttribute('data-state'), 'ready');
+    assert.equal(await r.main().count(), 1);
+    assert.equal(await text(r.main()), 'Installer');
+    await shoot(r.page, 'pc-8-carte-conversation');
+    await r.main().click();
+    await r.at('wifi');
+    assert.equal(await r.page.evaluate(() => window.__flashed.image), 14, 'the image the AI handed over');
+    await r.sheet().locator('.bo-net', { hasText: 'Maison' }).click();
+    await r.sheet().locator('.bo-pick input').fill('motdepasse12');
+    await r.main().click();
+    await r.at('join');
+    await pair(r);
+    await r.at('done');
+    await r.me.until('the AI is answered', async () => done.length === 1);
+    assert.equal(done[0].ok, true);
+    assert.match(done[0].text, /Maison/);
+    const boxes = await r.page.evaluate(async () => (await fetch('/api/boxes')).json());
+    assert.equal(boxes[0].conversation, 'home', 'the conversation that asked');
+    assert.deepEqual(r.me.errors, []);
+});
+
+/* A box on its link (the protocol's frames): its Wi-Fi list, what it is told. */
+async function playBox(t, origin, key, known) {
+    const ws = new WebSocket(`${origin.replace('http', 'ws')}/c/api/box/ws`, { headers: { authorization: `Bearer ${key}` } });
+    await new Promise((resolve, reject) => { ws.once('open', resolve); ws.once('error', reject); });
+    t.after(() => ws.terminate());
+    const sent = [];
+    ws.on('message', (data, binary) => {
+        if (binary) return;
+        const m = JSON.parse(String(data)); sent.push(m);
+        const answer = (o) => ws.send(JSON.stringify({ ...o, id: m.id }));
+        if (m.t === 'wifi.list') answer({ t: 'ack', ok: true, networks: known.map((k) => k.ssid), current: known.find((k) => k.state === 'works')?.ssid ?? '', known });
+        if (m.t === 'wifi.add') { const i = known.findIndex((k) => k.ssid === m.ssid); if (i >= 0) known.splice(i, 1); known.unshift({ ssid: m.ssid, state: 'untried' }); answer({ t: 'ack', ok: true }); }
+    });
+    ws.send(JSON.stringify({ t: 'hello', firmware: '0.1.60', capabilities: ['wifi'], rssi: -50, volume: 60, muted: false, cutoff: 0.94, model: 'builtin' }));
+    return { ws, sent };
+}
+async function wifiTab(r, id) {
+    const { page, me } = r;
+    await page.reload();
+    if (await page.locator('#back').isVisible()) await page.locator('#back').click();
+    await page.locator('#nav-assets').click();
+    await page.waitForTimeout(400);
+    if ((await page.locator('#assets-detail .as-back:visible').count()) && !(await page.locator('#assets-rows').isVisible())) await page.locator('#assets-detail .as-back:visible').first().click();
+    const row = page.locator(`#assets-rows .as-row[data-asset="connexion:voicebox-${id.slice(0, 8)}"]`);
+    await me.until('the box among the assets', async () => (await row.count()) === 1);
+    await row.click();
+    await page.locator('#assets-detail .as-tabs button', { hasText: 'Wi-Fi' }).click();
+    await me.until('its Wi-Fi drawn', async () => (await page.locator('.box-wifi-tab').count()) === 1);
+}
+const pairedBox = async (r) => {
+    const { code } = (await r.me.api('/api/boxes/code', { conversation: 'home', name: 'Salon' })).body;
+    return (await r.me.api('/c/api/box/pair', { code, firmware: '0.1.60' })).body;
+};
+
+test('(7) a box online: add a Wi-Fi or change a password with no cable and no restart; the rest is folded', { skip: SKIP }, async (t) => {
+    const r = await rig(t);
+    const box = await pairedBox(r);
+    const known = [{ ssid: 'Maison', state: 'works' }, { ssid: 'Chez Paul', state: 'untried' }];
+    const played = await playBox(t, r.b.origin, box.key, known);
+    await wifiTab(r, box.id);
+    const tab = r.page.locator('.box-wifi-tab');
+    await r.me.until('the actions', async () => (await tab.locator('[data-act="add"]').count()) === 1 && (await tab.locator('[data-act="fix"]').count()) === 1);
+    assert.equal(await text(tab.locator('[data-act="add"]')), 'Ajouter un Wi-Fi');
+    assert.equal(await text(tab.locator('[data-act="fix"]')), 'Changer un mot de passe');
+    assert.equal(await tab.locator('[data-act="scan"]:visible').count(), 0, 'the scan is for the expert, folded');
+    assert.equal(await tab.locator('.bw-usb').count(), 0, 'no cable asked');
+    await shoot(r.page, 'pc-9-fiche-en-ligne');
+    await tab.locator('[data-act="add"]').click();
+    await tab.locator('.bw-add input').first().fill('Chez Marie');
+    await tab.locator('.bw-add input[type=password]').fill('motdepasse12');
+    await tab.locator('.bw-add button[type=submit]').click();
+    await r.me.until('it was told', async () => played.sent.some((m) => m.t === 'wifi.add' && m.ssid === 'Chez Marie'));
+    await tab.locator('[data-act="fix"]').click();
+    await tab.locator('.bw-net', { hasText: 'Chez Paul' }).click();
+    await tab.locator('.bw-add input[type=password]').fill('autremdp1234');
+    await tab.locator('.bw-add button[type=submit]').click();
+    await r.me.until('the password told', async () => played.sent.some((m) => m.t === 'wifi.add' && m.ssid === 'Chez Paul' && m.password === 'autremdp1234'));
+    assert.equal(played.sent.some((m) => m.t === 'wifi.join' || m.t === 'reboot'), false, 'the network in use is never touched: no join, no restart');
+    assert.deepEqual(r.me.errors, []);
+});
+
+test('(8) a box offline: one button, plug it in by USB', { skip: SKIP }, async (t) => {
+    const r = await rig(t);
+    const box = await pairedBox(r);
+    await wifiTab(r, box.id);
+    const tab = r.page.locator('.box-wifi-tab');
+    assert.equal(await tab.locator('.primary:visible').count(), 1, 'one main button');
+    assert.equal(await text(tab.locator('.primary:visible')), 'Brancher en USB');
+    assert.equal(await tab.locator('[data-act="add"]').count(), 0);
+    await shoot(r.page, 'pc-10-fiche-hors-ligne');
+    assert.deepEqual(r.me.errors, []);
+});
+
+/* THE PICTURES (only with CLAVARIUM_SHOTS): every state and the five errors, phone and computer, light and dark, French
+   and English; the sheet alone (`-f`) and the page around it (`-p`). Names: <pc|tel>-<clair|sombre>-<fr|en>-<state>. */
+test('(9) pictures of every state on both screens, both themes, both languages', { skip: SKIP || (!SHOTS && 'CLAVARIUM_SHOTS is not set') }, async (t) => {
+    for (const locale of ['fr-FR', 'en-GB']) {
+        const lg = locale.startsWith('fr') ? 'fr' : 'en';
+        const r = await rig(t, { locale, theme: 'system' });
+        const online = await pairedBox(r);
+        const known = [{ ssid: 'Maison', state: 'works' }, { ssid: 'Chez Paul', state: 'untried' }];
+        let played = await playBox(t, r.b.origin, online.key, known);
+        for (const size of ['phone', 'desktop']) for (const theme of ['light', 'dark']) {
+            const tag = `${size === 'phone' ? 'tel' : 'pc'}-${theme === 'light' ? 'clair' : 'sombre'}-${lg}`;
+            await r.page.setViewportSize(SIZES[size]);
+            await r.page.emulateMedia({ colorScheme: theme });
+            const snap = async (name, page = false) => {
+                await r.page.waitForTimeout(250);
+                await r.sheet().screenshot({ path: join(SHOTS, `${tag}-${name}-f${SHOT_TAG}.png`) });
+                if (page) await r.page.screenshot({ path: join(SHOTS, `${tag}-${name}-p${SHOT_TAG}.png`) });
+            };
+            mkdirSync(SHOTS, { recursive: true });
+            await r.set({ flash: 'hold', mode: 'ok', networks: NETWORKS, ports: true });
+            await r.again();
+            await snap('e1-pret', true);
+            await r.main().click(); await r.at('run');
+            await r.me.until('46', async () => (await gauge(r))[1] === 46);
+            await snap('e2-installation');
+            await r.page.evaluate(() => window.__release()); await r.at('wifi');
+            await snap('e3-wifi', true);
+            await r.sheet().locator('.bo-net', { hasText: 'Maison' }).click();
+            await r.sheet().locator('.bo-pick input').fill('court');
+            await snap('e3c-connecter-inactif');
+            await r.sheet().locator('.bo-pick input').fill('motdepasse12');
+            await snap('e3b-wifi-choisi');
+            await r.main().click(); await r.at('join');
+            await snap('e4-connexion');
+            await r.page.waitForTimeout(1500);
+            await snap('e4b-connexion-1s-plus-tard');
+            await pair(r); await r.at('done');
+            await snap('e5-en-ligne', true);
+            /* the five errors */
+            const err = async (kind) => { await r.at('err'); await snap(`err-${kind}`, kind === 'notfound'); };
+            await r.set({ flash: 'notfound' }); await r.again(); await r.main().click(); await err('notfound');
+            await r.set({ flash: 'write' }); await r.again(); await r.main().click(); await err('write');
+            await r.set({ flash: 'ok', networks: [] }); await r.again(); await r.main().click(); await err('wifi');
+            await r.set({ networks: NETWORKS, mode: 'badpass', flash: 'ok' }); await r.again(); await r.main().click(); await r.at('wifi');
+            await r.sheet().locator('.bo-net', { hasText: 'Maison' }).click(); await r.sheet().locator('.bo-pick input').fill('pasbon-12345'); await r.main().click(); await err('password');
+            await r.set({ mode: 'never' }); await r.again(); await r.main().click(); await r.at('wifi');
+            await r.sheet().locator('.bo-net', { hasText: 'Maison' }).click(); await r.sheet().locator('.bo-pick input').fill('motdepasse12'); await r.main().click(); await err('online');
+        }
+        for (const size of ['phone', 'desktop']) for (const theme of ['light', 'dark']) {
+            const tag = `${size === 'phone' ? 'tel' : 'pc'}-${theme === 'light' ? 'clair' : 'sombre'}-${lg}`;
+            await r.page.setViewportSize(SIZES[size]);
+            await r.page.emulateMedia({ colorScheme: theme });
+            await wifiTab(r, online.id);
+            await r.me.until('the actions', async () => (await r.page.locator('.box-wifi-tab [data-act="add"]').count()) === 1);
+            await r.page.waitForTimeout(250);
+            await r.page.screenshot({ path: join(SHOTS, `${tag}-on${SHOT_TAG}.png`) });
+            await r.page.locator('.box-wifi-tab [data-act="fix"]').click();
+            await r.page.waitForTimeout(250);
+            await r.page.screenshot({ path: join(SHOTS, `${tag}-on-mdp${SHOT_TAG}.png`) });
+        }
+        played.ws.terminate();
+        await r.me.until('offline on the server', async () => (await r.me.api('/api/boxes')).body.find((x) => x.id === online.id)?.online === false);
+        for (const size of ['phone', 'desktop']) for (const theme of ['light', 'dark']) {
+            const tag = `${size === 'phone' ? 'tel' : 'pc'}-${theme === 'light' ? 'clair' : 'sombre'}-${lg}`;
+            await r.page.setViewportSize(SIZES[size]);
+            await r.page.emulateMedia({ colorScheme: theme });
+            await wifiTab(r, online.id);
+            await r.page.waitForTimeout(300);
+            await r.page.screenshot({ path: join(SHOTS, `${tag}-off${SHOT_TAG}.png`) });
+        }
+        /* the AI's card, in the conversation's requests */
+        const job = { id: 'job-1', agent: 'conversation:home', verb: 'device.flash', module: 'device-flash.js', args: { name: 'Salon', image: true, pair: true, room: 'Salon', wifi: true } };
+        await r.page.route('**/api/tether', async (route) => { const real = await (await route.fetch()).json(); await route.fulfill({ json: { ...real, jobs: [job] } }); });
+        for (const size of ['phone', 'desktop']) for (const theme of ['light', 'dark']) {
+            const tag = `${size === 'phone' ? 'tel' : 'pc'}-${theme === 'light' ? 'clair' : 'sombre'}-${lg}`;
+            await r.page.setViewportSize(SIZES[size]);
+            await r.page.emulateMedia({ colorScheme: theme });
+            await r.page.goto(`${r.b.origin}/?c=home`);
+            await r.me.until('the conversation', async () => r.page.locator('#view-assets').isVisible());
+            await r.page.locator('#view-assets').click();
+            await r.me.until('the request', async () => (await r.page.locator('#cassets-rows [data-asset="demandes:mine"]').count()) === 1);
+            await r.page.locator('#cassets-rows [data-asset="demandes:mine"]').click();
+            await r.me.until('the card', async () => (await r.page.locator('.bo-sheet').count()) === 1);
+            await r.page.waitForTimeout(300);
+            await r.sheet().screenshot({ path: join(SHOTS, `${tag}-c-carte-f${SHOT_TAG}.png`) });
+            await r.page.screenshot({ path: join(SHOTS, `${tag}-c-carte-p${SHOT_TAG}.png`) });
+        }
+        /* no cable */
+        await r.page.unroute('**/api/tether');
+        await r.page.addInitScript(() => { try { delete Navigator.prototype.serial; delete Navigator.prototype.usb; } catch { /* */ } });
+        for (const size of ['phone', 'desktop']) for (const theme of ['light', 'dark']) {
+            const tag = `${size === 'phone' ? 'tel' : 'pc'}-${theme === 'light' ? 'clair' : 'sombre'}-${lg}`;
+            await r.page.setViewportSize(SIZES[size]);
+            await r.page.emulateMedia({ colorScheme: theme });
+            await r.again();
+            await r.main().click(); await r.at('ios');
+            await r.page.waitForTimeout(250);
+            await r.sheet().screenshot({ path: join(SHOTS, `${tag}-ios-f${SHOT_TAG}.png`) });
+            await r.main().click(); await r.at('ios-page');
+            await r.me.until('its page', async () => (await r.sheet().locator('a.bo-link').count()) === 1);
+            await r.page.waitForTimeout(250);
+            await r.sheet().screenshot({ path: join(SHOTS, `${tag}-ios-page-f${SHOT_TAG}.png`) });
+        }
+    }
+});

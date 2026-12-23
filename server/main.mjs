@@ -154,6 +154,7 @@ export const FILES = {
     '/kit.js': ['web/kit.js', 'text/javascript; charset=utf-8'],
     /* A voice box over its USB cable, and its Wi-Fi list's words (#673). */
     '/boxcable.js': ['web/boxcable.js', 'text/javascript; charset=utf-8'],
+    '/boxone.js': ['web/boxone.js', 'text/javascript; charset=utf-8'],
     '/seen.js': ['web/seen.js', 'text/javascript; charset=utf-8'],
     /* The chat beside a file shown (the same chat, moved): app.js preview. */
     '/chatdock.js': ['web/chatdock.js', 'text/javascript; charset=utf-8'],

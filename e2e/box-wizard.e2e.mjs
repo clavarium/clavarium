@@ -29,6 +29,7 @@ async function openForm(me, { phone = false } = {}) {
     if (phone) { await page.locator('#back').tap(); await page.locator('#nav-assets').tap(); } else await page.locator('#nav-assets').click();
     await page.locator('#assets-new').click();
     await page.locator('.as-kinds button[data-kind="box"]').click();
+    await page.locator('.bo-sheet [data-act="expert"]').click();
     await me.until('where', async () => page.locator('#box-conversation').isVisible());
 }
 const visibleSteps = (page) => page.evaluate(() => [...document.querySelectorAll('.box-step:not([hidden])')].map((s) => s.dataset.step));

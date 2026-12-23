@@ -6544,9 +6544,21 @@
         const close = el('button', '', 'Close'); close.type = 'button'; close.addEventListener('click', () => { panel.hidden = true; });
         const card = jobCard(job, () => { void paintRoomAssets(); });
         panel.replaceChildren(card, close);
-        card.querySelector('.action-row button.primary')?.click();
+        if (job.module !== 'device-flash.js') card.querySelector('.action-row button.primary')?.click();
     }
     function jobCard(job, after) {
+        /* The box's installation (23-12, #735): the SAME sheet as in Assets, as a card; its end is the AI's answer. */
+        if (job.module === 'device-flash.js') {
+            if (!jobPlaces.has(job.id)) {
+                const card = el('div', 'job-card bo-card'); card.dataset.job = job.id;
+                card.append(KIT.Bone({ w: '100%', h: '9rem' }));
+                jobPlaces.set(job.id, card);
+                const end = () => { jobPlaces.delete(job.id); after?.(); };
+                newBoxSheet({ job, onDone: end, onCancel: () => { void post(`${API}/tether/job-done`, { id: job.id, ok: false, text: 'cancelled by the owner' }).catch(() => {}); end(); } })
+                    .then((sheet) => card.replaceChildren(sheet.root), (error) => card.replaceChildren(el('p', 'error', error.message)));
+            }
+            return jobPlaces.get(job.id);
+        }
         if (!jobPlaces.has(job.id)) {
             const card = el('div', 'card job-card'); card.dataset.job = job.id;
             const what = job.args?.name ? `Flash ${job.args.name}` : 'Flash a device';
@@ -6643,9 +6655,11 @@
         const box = opts.kind === 'box' && !opts.made;
         const boxMade = box && boxFlow?.made && boxFlow.named ? boxFlow.made : null;
         const speaks = box && host.where ? { line: speaksLine(host.where) } : null;
+        /* ONE STEP (23-12, #735): the box's own sheet, which changes state; the old step by step is one link away. */
+        const one = box && !boxFlow?.expert;
         return KIT.NewAsset({
             kinds: newKinds(), ...opts,
-            ...(box ? { context: boxMade ? null : speaks, at: boxFlow ? 1 + boxStepAt(boxFlow.step) : 1,
+            ...(box ? { context: boxMade || one ? null : speaks, at: boxFlow ? 1 + boxStepAt(boxFlow.step) : 1,
                 made: boxMade ? { said: uiSaid('set-na-box-made', '{name} answers in {where}', { name: boxMade.name, where: whereName(boxMade.where) }) } : null,
                 onAnother: () => { startBoxFlow(host); host.repaint(); }, onDone: () => { stopBoxWait(); boxFlow = null; host.close(); } } : {}),
             onKind: (k) => {
@@ -6654,10 +6668,11 @@
             },
             words: { title: opts.title ?? uiSaid('set-na-new', 'New asset'), there: uiSaid('set-na-there', 'Already there'), orNew: uiSaid('set-na-or-new', 'or a new one'),
                 noCount: box,
-                steps: box ? [uiSaid('set-na-step-kind', 'Kind'), uiSaid('set-na-step-where', 'Where'), uiSaid('set-na-step-program', 'Install'), uiSaid('set-na-step-wifi', 'Wi-Fi'), uiSaid('set-na-step-name', 'Name')]
+                steps: one ? [] : box ? [uiSaid('set-na-step-kind', 'Kind'), uiSaid('set-na-step-where', 'Where'), uiSaid('set-na-step-program', 'Install'), uiSaid('set-na-step-wifi', 'Wi-Fi'), uiSaid('set-na-step-name', 'Name')]
                     : [uiSaid('set-na-step-kind', 'Kind'), uiSaid('set-na-step-set', 'Set up'), uiSaid('set-na-step-made', 'Created')],
                 back: uiSaid('set-na-back', 'Back'), another: uiSaid('set-na-another', 'Create another'), done: uiSaid('set-na-done', 'Done') },
             form: (kind) => {
+                if (kind === 'box' && one) { if (!boxFlow) startBoxFlow(host); boxFlow.build = () => newAssetBox(opts); return boxOneHolder(host); }
                 if (kind === 'box') { const f = paintBoxFlow(); if (boxFlow) boxFlow.build = () => newAssetBox(opts); return f; }
                 const form = $(`${addForm(kind)}-box`); form.hidden = false;
                 if (kind === 'git') { fillKeyChoice(); showVia(); }
@@ -16620,7 +16635,7 @@
             /* Offline: what to do, then the cable. */
             if (!live()) {
                 const off = el('div', 'callout bw-offline');
-                off.append(el('b', '', uiSaid('bw-off-title', 'Offline')), el('span', '', `${uiSaid('bw-off-there-a', 'On site:')} ${uiSaid('bw-off-there-b', 'choose the « Gambeli » Wi-Fi on a phone')}`), el('small', 'hint', uiSaid('bw-off-light', 'Orange light: it has no Wi-Fi.')));
+                off.append(el('span', '', `${uiSaid('bw-off-there-a', 'On site:')} ${uiSaid('bw-off-there-b', 'choose the « Gambeli » Wi-Fi on a phone')}`), el('small', 'hint', uiSaid('bw-off-light', 'Orange light: it has no Wi-Fi.')));
                 const way = cableWayHere();
                 const usb = el('button', 'primary bw-usb', uiSaid('bw-usb', 'Plug in by USB')); usb.type = 'button'; usb.dataset.act = 'usb';
                 usb.prepend(bwIcon(['M4.7 19.3 19 5', 'm21 3-3 1 2 2Z', 'M9.26 7.68 5 12l2 5', 'm10 14 5 2 3.5-3.5', 'm18 12 1-1 1 1-1 1Z'], [[10, 7, 1], [4, 20, 1]]));
@@ -16631,6 +16646,18 @@
                 parts.push(off);
             }
             if (st.said) { const s = el('p', st.saidTone === 'bad' ? 'error bw-said' : 'bw-okline bw-said', st.said); s.setAttribute('role', st.saidTone === 'bad' ? 'alert' : 'status'); parts.push(s); }
+            /* ONE STEP (23-12, #735): a box online adds a Wi-Fi or changes a password, no cable and no restart (the network
+               in use is never touched); the scan, which would switch it, is the expert's, folded below. */
+            if (live() && b.wifiAdd && !st.form) {
+                const acts = el('div', 'bo-wifi-acts');
+                const add = el('button', 'primary bo-main', uiSaid('bo-wifi-add', 'Add a Wi-Fi')); add.type = 'button'; add.dataset.act = 'add'; add.disabled = st.busy;
+                add.addEventListener('click', () => { st.form = { ssid: '' }; st.said = ''; st.choosing = false; paint(); });
+                const fix = el('button', 'bo-quiet bo-fixing', st.choosing ? uiSaid('bo-wifi-pick', 'Which Wi-Fi?') : uiSaid('bo-wifi-fix', 'Change a password')); fix.type = 'button'; fix.dataset.act = 'fix'; fix.disabled = st.busy || !known.length;
+                fix.addEventListener('click', () => { st.choosing = !st.choosing; st.said = ''; paint(); });
+                acts.append(add, fix);
+                parts.push(acts);
+                if (!viaCable()) parts.push(el('p', 'bo-small', uiSaid('bo-wifi-nocable', 'No cable, no restart.')));
+            }
             /* « Add a Wi-Fi not here »: name, password, the one it would replace said first. */
             if (live() && st.form) {
                 const card = el('form', 'card bw-add'); card.autocomplete = 'off';
@@ -16663,18 +16690,11 @@
             /* Its networks. */
             const head = el('div', 'bw-head');
             head.append(el('h4', '', uiSaid('bw-list', 'Its Wi-Fi · {n} of 8', { n: known.length })));
-            if (live()) {
-                const hacts = el('div', 'bw-head-acts');
-                if (b.wifiAdd) { const add = el('button', '', uiSaid('bw-add', 'Add a Wi-Fi not here')); add.type = 'button'; add.dataset.act = 'add'; add.disabled = st.busy; add.addEventListener('click', () => { st.form = { ssid: '' }; st.said = ''; paint(); }); hacts.append(add); }
-                const scan = el('button', '', uiSaid('bw-scan', 'Scan')); scan.type = 'button'; scan.dataset.act = 'scan'; scan.disabled = st.busy;
-                scan.addEventListener('click', () => void act(async () => { st.said = ''; st.scan = 'looking'; paint(); st.scan = (await ops.scan()).sort((x, y) => y.rssi - x.rssi); }));
-                hacts.append(scan);
-                head.append(hacts);
-            }
             parts.push(head);
             if (live() && !b.wifiAdd) parts.push(el('p', 'hint bw-update', uiSaid('bw-update', 'Wi-Fi not here: update the box')));
-            /* Scanned: the networks it hears, one chosen, its password, tried at once. */
-            if (st.scan === 'looking') parts.push(el('p', 'hint', uiSaid('bw-scanning', 'It listens…')));
+            /* Scanned (the expert's, folded): the networks it hears, one chosen, its password, tried at once. */
+            const scanBox = [];
+            if (st.scan === 'looking') scanBox.push(el('p', 'hint', uiSaid('bw-scanning', 'It listens…')));
             else if (Array.isArray(st.scan)) {
                 const heard = el('div', 'bw-list bw-heard');
                 if (!st.scan.length) heard.append(el('p', 'hint', uiSaid('bw-none-heard', 'No Wi-Fi heard')));
@@ -16704,13 +16724,14 @@
                         if (n.secure) queueMicrotask(() => focusField(pw.input));
                     }
                 }
-                parts.push(heard, el('p', 'hint bw-24', uiSaid('bw-24ghz', 'The box only sees 2.4 GHz Wi-Fi')));
+                scanBox.push(heard, el('p', 'hint bw-24', uiSaid('bw-24ghz', 'The box only sees 2.4 GHz Wi-Fi')));
             }
             const list = el('div', 'bw-list bw-known');
             if (!known.length) list.append(el('p', 'hint', d.at || live() ? uiSaid('bw-none-known', 'None so far') : uiSaid('bw-never', 'Not read yet: shown once it is online')));
             for (const k of known) {
                 const word = wifiWordOf(k, live() ? d.current : '');
                 const row = el('div', `bw-row bw-net${word === 'refused' ? ' bw-refused' : ''}`); row.dataset.ssid = k.ssid;
+                if (st.choosing) { row.classList.add('bw-choosable'); row.tabIndex = 0; row.setAttribute('role', 'button'); row.addEventListener('click', () => { st.form = { ssid: k.ssid, fix: true }; st.choosing = false; st.said = ''; paint(); }); }
                 const tag = el('span', `bw-state bw-${word}`, bw.state(word));
                 row.append(el('span', 'bw-name', k.ssid), tag);
                 if (live() && word === 'refused' && b.wifiAdd) {
@@ -16728,6 +16749,13 @@
                 list.append(row);
             }
             parts.push(list);
+            if (live()) {
+                const more = el('details', 'bo-more bw-expert'); more.open = Boolean(st.scan);
+                const scan = el('button', '', uiSaid('bw-scan', 'Scan')); scan.type = 'button'; scan.dataset.act = 'scan'; scan.disabled = st.busy;
+                scan.addEventListener('click', () => void act(async () => { st.said = ''; st.scan = 'looking'; paint(); st.scan = (await ops.scan()).sort((x, y) => y.rssi - x.rssi); }));
+                more.append(el('summary', '', uiSaid('bo-details', 'Details')), scan, ...scanBox);
+                parts.push(more);
+            }
             if (!live() && d.at) parts.push(el('small', 'hint bw-at', uiSaid('bw-read-at', 'Read on {when}', { when: new Date(d.at).toLocaleString(document.documentElement.lang || undefined, { dateStyle: 'short', timeStyle: 'short' }) })));
             if (viaCable()) {
                 const done = el('button', '', uiSaid('bw-unplug', 'Done, you can unplug it')); done.type = 'button'; done.dataset.act = 'unplug';
@@ -17026,10 +17054,64 @@
         return shownName(conversations.find((c) => c.name === w)) || w;
     }
     const speaksLine = (where) => uiSaid('set-na-speaks', 'Will speak in {name}', { name: whereName(where) });
+    /* THE VOICE BOX IN ONE STEP (23-12, #735, boxone.js): the sheet of a new box -- or the card of a conversation whose AI
+       asked for an installation (`job`: Tether's device.flash, its image from job-file, its end said by job-done). Where it
+       speaks: where it was asked from (a job: its conversation), never asked again; its name a default one; its program
+       the one of Settings › Box programs. The pairing code carries both; the box pairs with its room empty. */
+    let boxOneKept = null;
+    const boxOneModule = async () => (boxOneKept ??= await import('/boxone.js'));
+    async function newBoxSheet({ where = '', job = null, onDone = () => {}, onCancel = () => {}, expert = null } = {}) {
+        const [M, cable, fw, known] = await Promise.all([boxOneModule(), cableModule(), job ? null : getJson('/boxes/firmware-about', { present: false }), getJson('/boxes', [])]);
+        const conv = (job ? String(job.agent).replace(/^conversation:/, '') : (where && !where.startsWith('room:') ? where : '')) || current || conversations.find((c) => c.phase === 'ready')?.name || conversations[0]?.name || '';
+        const name = String(job?.args?.room ?? '').trim() || M.nextName((Array.isArray(known) ? known : []).map((b) => b.name), uiSaid('bo-name', 'Box'));
+        const polyfill = async () => (await import('/vendor/tether/vendor/web-serial-polyfill-1.0.15.js')).serial;
+        const test = window.__boxTiming;
+        const sheet = M.boxSheet({
+            say: uiSaid, name, where: conv, mode: job ? 'job' : 'asset', origin: location.origin, timing: test ?? {}, flashOnly: job?.args?.wifi === false,
+            way: () => cableWayHere(),
+            program: () => (fw?.present ? [fw.source === 'local' ? uiSaid('bp-local', 'This server\'s folder') : fw.name, fw.version].filter(Boolean).join(' ') : ''),
+            programInfo: async () => fw,
+            flash: async ({ root, words }) => {
+                const { run } = await import('/vendor/tether/device-flash.js');
+                const call = async (op, args) => { try { return { ok: true, data: await post(`${API}/tether/${op}`, args) }; } catch (error) { return { ok: false, text: error.message }; } };
+                const image = job?.args?.image ? async () => { const f = await call('job-file', { id: job.id }); if (!f.ok) throw new Error(f.text); return Uint8Array.from(atob(f.data.image), (c) => c.charCodeAt(0)); } : null;
+                const args = job ? { ...job.args, wifi: false, name: job.args?.name ?? name } : { name, wifi: false, firmware: `${API}/boxes/firmware` };
+                return run(args, { root, words, image });
+            },
+            reopen: async ({ click }) => {
+                const port = click ? await cable.openCable(navigator, polyfill) : await cable.reopenCable(navigator, polyfill, { tries: test ? 2 : 16, wait: 500 });
+                return port ? { port, link: cable.cableLink(port, await import('/vendor/tether/improv.js')) } : null;
+            },
+            pairCode: ({ origin }) => pairCode({ conversation: conv, name, ...(origin ? { origin: location.origin } : {}) }),
+            boxes: () => getJson('/boxes', null),
+            whereName,
+            report: job ? (ok, text) => { void post(`${API}/tether/job-done`, { id: job.id, ok, text }).catch(() => {}); } : null,
+            onPaired: () => { if (!$('boxes').closest('[hidden]')) void paintBoxes(); },
+            onDone, onCancel, expert,
+        });
+        return sheet;
+    }
+    /* In « New asset »: the sheet, kept from one paint to the next (a polling repaint never restarts it). */
+    function boxOneHolder(host) {
+        const flow = boxFlow; const holder = el('div', 'bo-host');
+        flow.one ??= { sheet: null, pending: null };
+        const attach = () => { if (flow.one?.sheet) holder.replaceChildren(flow.one.sheet.root); };
+        if (flow.one.sheet) { attach(); return holder; }
+        holder.append(KIT.Bone({ w: '100%', h: '9rem' }));
+        flow.one.pending ??= newBoxSheet({
+            where: host.where,
+            onDone: () => { stopBoxWait(); flow.one?.sheet?.destroy(); boxFlow = null; host.close(); if (!$('boxes').closest('[hidden]')) void paintBoxes(); },
+            onCancel: () => { stopBoxWait(); boxFlow = null; host.close(); },
+            expert: () => { flow.one?.sheet?.destroy(); flow.one = null; flow.expert = true; flow.host.repaint(); },
+        }).then((sheet) => { if (flow.one) flow.one.sheet = sheet; });
+        flow.one.pending.then(attach, (error) => { holder.replaceChildren(el('p', 'error', error.message)); });
+        return holder;
+    }
     function stopBoxWait() { if (boxFlow?.timer) { clearTimeout(boxFlow.timer); boxFlow.timer = null; } }
     function startBoxFlow(host) {
         stopBoxWait();
         void closeBoxCable();
+        boxFlow?.one?.sheet?.destroy();
         boxFlow = { host, where: host.where ?? '', step: 'where', made: null, named: false, known: null, timer: null, until: 0, cable: null, heard: null, chosen: null, said: '', busy: false, joined: '', pairNow: false, pairToken: 0, fw: null, tether: null, build: null };
         $('box-room').value = ''; $('box-ready').hidden = true; $('box-flash').replaceChildren(); $('box-error').hidden = true; $('box-waiting').textContent = '';
         $('box-pair-state').textContent = ''; $('box-pair-state').className = 'hint'; $('box-other').open = false;
@@ -17164,7 +17246,8 @@
         if (flow.said && !under) parts.push(saidLine());
         $('box-cable-none-row').hidden = Boolean(flow.cable) || flow.busy;
         if (!flow.cable) {
-            parts.unshift(el('p', 'hint', uiSaid('bx-wifi-first', 'The box first looks for the Wi-Fi around it.')));
+            /* Not once it connects: « restarting » is all it says then. */
+            if (!(flow.said && !flow.saidBad)) parts.unshift(el('p', 'hint', uiSaid('bx-wifi-first', 'The box first looks for the Wi-Fi around it.')));
             const go = el('button', 'primary box-big', uiSaid('bx-connect-box', 'Look for Wi-Fi around the box')); go.type = 'button'; go.id = 'box-cable-go'; go.disabled = flow.busy || !cableWayHere();
             go.addEventListener('click', () => void boxCableStep(async () => {
                 const cable = await cableModule();

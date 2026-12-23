@@ -61,6 +61,7 @@ async function toPlug(t, { source = null, locale = 'en-US' } = {}) {
     await page.locator('#nav-assets').click();
     await page.locator('#assets-new').click();
     await page.locator('.as-kinds button[data-kind="box"]').click();
+    await page.locator('.bo-sheet [data-act="expert"]').click();
     await me.until('where', async () => page.locator('#box-conversation').isVisible());
     await page.locator('#box-conversation').selectOption('home');
     await page.locator('#box-next').click();

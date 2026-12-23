@@ -106,6 +106,7 @@ test('its Wi-Fi tab: its networks and their state, one added for later (the one 
     await tab.locator('.bw-confirm button.danger').click();
     await me.until('gone', async () => (await tab.locator('.bw-net[data-ssid="Maison-Papa"]').count()) === 0);
     /* Scanned: what it hears, one chosen asks its password. */
+    await tab.locator('details.bw-expert > summary').click();
     await tab.locator('button[data-act="scan"]').click();
     await me.until('heard', async () => (await tab.locator('.bw-heard .bw-pick').count()) === 3);
     await tab.locator('.bw-heard .bw-pick', { hasText: 'Freebox-Voisins' }).click();
@@ -173,6 +174,7 @@ test('a new voice box: where, plugged (no program kept here: said), without a ca
     await page.locator('#nav-assets').click();
     await page.locator('#assets-new').click();
     await page.locator('.as-kinds button[data-kind="box"]').click();
+    await page.locator('.bo-sheet [data-act="expert"]').click();
     await me.until('where', async () => page.locator('#box-conversation').isVisible());
     await page.locator('#box-conversation').selectOption('home');
     await page.locator('#box-next').click();

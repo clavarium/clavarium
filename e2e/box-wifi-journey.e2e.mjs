@@ -65,6 +65,7 @@ async function toWifi(t, mode, networks = NETWORKS, { size = 'phone', theme = 's
     await page.locator('#nav-assets').click();
     await page.locator('#assets-new').click();
     await page.locator('.as-kinds button[data-kind="box"]').click();
+    await page.locator('.bo-sheet [data-act="expert"]').click();
     await me.until('where', async () => page.locator('#box-conversation').isVisible());
     await page.locator('#box-conversation').selectOption('home');
     await page.locator('#box-next').click();
@@ -153,6 +154,7 @@ test('(e) all well: connected, waiting for it to show up, then it is named', { s
     await choose(me, page, 'Livebox-7A21');
     await page.locator('#box-cable .bw-join button[type=submit]').tap();
     await me.until('connected', async () => (await said(page)).some((s) => /redémarre/.test(s)));
+    assert.ok(!(await said(page)).some((s) => /cherche d'abord/.test(s)), "the « looks for nearby Wi-Fi » hint is gone once it connects");
     await shoot(page, 'e-tout-va-bien');
     const got = await page.evaluate(() => window.__got);
     const code = got.find((g) => g.cmd === 0xc0).strings[2];
