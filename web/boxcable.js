@@ -133,3 +133,20 @@ export async function openCable(nav = globalThis.navigator, polyfill = null) {
     await port.open({ baudRate: 115200 });
     return port;
 }
+
+/* After a writing, the box restarts and comes back on USB: its port, kept by the browser, is opened again with no click
+   (getPorts asks nobody) -- tried a few times while it comes back. None kept: null, and the page asks for one click. */
+export async function reopenCable(nav = globalThis.navigator, polyfill = null, { tries = 1, wait = 500 } = {}) {
+    const way = cableWay(nav);
+    if (!way) return null;
+    const serial = way === 'usb' && polyfill ? await polyfill() : nav.serial;
+    for (let i = 0; i < tries; i++) {
+        let ports = [];
+        try { ports = (await serial?.getPorts?.()) ?? []; } catch { /* none */ }
+        for (const port of ports) {
+            try { await port.open({ baudRate: 115200 }); return port; } catch { /* busy, or not it: the next one */ }
+        }
+        if (i + 1 < tries) await new Promise((r) => setTimeout(r, wait));
+    }
+    return null;
+}
