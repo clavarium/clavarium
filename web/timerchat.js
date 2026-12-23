@@ -172,7 +172,7 @@
             let label; let shown; let name = '';
             if (ring) {
                 shown = ringing.length === 1 ? ringing[0].name : said('set-tm-ring-n', '{n} ringing', { n: ringing.length });
-                label = said('set-tm-aria-ring', 'Timers, {n} ringing', { n: ringing.length });
+                label = ringing.length === 1 ? said('set-tm-aria-ring-one', 'Timers, 1 ringing: {name}', { name: ringing[0].name }) : said('set-tm-aria-ring', 'Timers, {n} ringing', { n: ringing.length });
             } else if (view.next) {
                 const t = view.next;
                 shown = t.step ? `${t.name} ${clock(t.ms)}` : compact(t.ms); name = t.name;

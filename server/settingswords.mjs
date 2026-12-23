@@ -773,7 +773,7 @@ export const SETTINGS_WORDS_FR = {
     /* The timers in the chat (#720): the pill, its sheet, the alert above the box. The words seen: 20 characters at most. */
     'set-tm-n': '{n} minuteurs', 'set-tm-ring-n': '{n} sonnent', 'set-tm-stop-all': 'Tout arrêter', 'set-tm-close': 'Fermer',
     /* What a screen reader says of the pill (its name carries its state, never the colour alone). */
-    'set-tm-aria': 'Minuteurs, {n} en cours, le plus proche dans {t}', 'set-tm-aria-watch': 'Minuteurs, {n} en cours', 'set-tm-aria-ring': 'Minuteurs, ça sonne : {n}',
+    'set-tm-aria': 'Minuteurs, {n} en cours, le plus proche dans {t}', 'set-tm-aria-watch': 'Minuteurs, {n} en cours', 'set-tm-aria-ring': 'Minuteurs, ça sonne : {n}', 'set-tm-aria-ring-one': 'Minuteurs, 1 sonne : {name}',
     'set-tm-aria-plan': 'Minuteurs, {name} à {t}',
     /* The meal planning (#715, phase 2), on the same panel: two buttons, a title. */
     'set-pl-title': '{name} {t}', 'set-pl-delay': '+5 min', 'set-pl-done': 'Fait', 'set-pl-cancel': 'Annuler', 'set-pl-now': 'Maintenant : {name}',
