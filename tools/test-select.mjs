@@ -69,6 +69,7 @@ export function classificationErrors(manifest, tests, sources) {
         if (!LEVELS.includes(level)) errors.push(`${t}: level "${level}" is none of ${LEVELS.join(', ')}`);
     }
     for (const [name, c] of Object.entries(cats)) {
+        if (!c.feature) errors.push(`category ${name}: no feature (a short French name)`);
         if (!Array.isArray(c.paths) || c.paths.length === 0) errors.push(`category ${name}: no source path`);
         else if (sources) {
             for (const g of c.paths) {

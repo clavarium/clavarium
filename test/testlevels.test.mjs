@@ -12,9 +12,9 @@ const M = {
     unitSeconds: 100,
     wide: ['web/app.js'],
     categories: {
-        box: { paths: ['server/box*.mjs', 'web/wake/**'] },
-        chat: { paths: ['server/converse.mjs'] },
-        web: { paths: ['web/app.js', 'web/style.css'] },
+        box: { feature: 'Boîtier', paths: ['server/box*.mjs', 'web/wake/**'] },
+        chat: { feature: 'Chat', paths: ['server/converse.mjs'] },
+        web: { feature: 'Web', paths: ['web/app.js', 'web/style.css'] },
     },
     tests: {
         'test/box.test.mjs': ['box', 'always'],
@@ -122,4 +122,30 @@ test('the selector command: lists files for a given change, and refuses an unkno
     assert.match(out, /e2e\/timers\.e2e\.mjs/);
     assert.match(out, /test\/timers\.test\.mjs/);
     assert.throws(() => execFileSync('node', ['tools/test-select.mjs', '--nope'], { cwd: ROOT, stdio: 'pipe' }));
+});
+
+/* THE READABLE MAP (tools/test-map.mjs): generated from the manifest, never written by hand. */
+import { renderMap } from '../tools/test-map.mjs';
+import { readFileSync } from 'node:fs';
+
+test('the map: a line to doubt, a section per category with its what, sources, tests, level and minutes', () => {
+    const m = { ...M, categories: { box: { feature: 'Boîtier', title: 'Le boîtier vocal', paths: ['server/box*.mjs', 'web/wake/**'] }, chat: { feature: 'Chat', title: 'Le chat', paths: ['server/converse.mjs'] }, web: { feature: 'Web', title: 'La page', paths: ['web/app.js'] } } };
+    const text = renderMap(m, ['server/boxes.mjs', 'server/boxsources.mjs', 'server/converse.mjs', 'web/app.js']);
+    assert.match(text.split('\n').slice(0, 6).join('\n'), /En cas de doute : `npm run test:release` \(tout, environ 1 h\)/);
+    assert.match(text, /## Boîtier/);
+    assert.match(text, /Ce que c'est : Le boîtier vocal/);
+    assert.match(text, /server\/boxes\.mjs/);
+    assert.match(text, /\| `e2e\/box-a\.e2e\.mjs` \| e2e \| touch \| 30 s \|/);
+    assert.match(text, /\| `test\/box\.test\.mjs` \| unitaire \| always \|/);
+    assert.equal(renderMap(m, ['server/boxes.mjs']), renderMap(m, ['server/boxes.mjs']));
+});
+
+test('the map: a category without feature is an error of the classification', () => {
+    const m = { ...M, categories: { ...M.categories, box: { paths: ['server/box*.mjs'] } } };
+    assert.match(classificationErrors(m, TESTS).join('\n'), /category box: no feature/);
+});
+
+test('the real map file is up to date with the manifest (npm run check:tests says how to regenerate)', () => {
+    const sources = execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard'], { cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 26 }).split('\n').filter(Boolean);
+    assert.equal(readFileSync(join(ROOT, 'TESTS-MAP.md'), 'utf8'), renderMap(loadManifest(), sources));
 });
