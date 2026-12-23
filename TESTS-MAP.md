@@ -8,15 +8,16 @@ Fichier généré par `node tools/test-map.mjs` depuis `tools/test-manifest.json
 
 Ce que c'est : Voix, réveil, wifi, câble, diffusion
 
-Source (42 fichiers) : `server/box*.mjs`, `server/voice.mjs`, `server/wake*.mjs`, `server/speech.mjs`, `server/spoken.mjs`, `server/aloud.mjs`, `server/talk.mjs`, `server/dictation-engines.mjs`, `server/wifi.mjs`, `server/pocket.mjs`, `server/linewords.mjs`, `web/boxcable.js`, `web/voice*.js`, `web/wake*.js`, `web/wake/**`, `tools/trial-box/**`, `deploy/clavarium-host`
+Source (43 fichiers) : `server/box*.mjs`, `server/voice.mjs`, `server/wake*.mjs`, `server/speech.mjs`, `server/spoken.mjs`, `server/aloud.mjs`, `server/talk.mjs`, `server/dictation-engines.mjs`, `server/wifi.mjs`, `server/pocket.mjs`, `server/linewords.mjs`, `web/boxcable.js`, `web/boxone.js`, `web/voice*.js`, `web/wake*.js`, `web/wake/**`, `tools/trial-box/**`, `deploy/clavarium-host`
 
-Tests : 31 unitaires, 22 e2e (environ 12,4 min)
+Tests : 32 unitaires, 23 e2e (environ 13,1 min)
 
 | Fichier | Sorte | Niveau | Durée estimée |
 |---|---|---|---|
 | `e2e/box-cast.e2e.mjs` | e2e | touch | 7 s |
 | `e2e/box-install.e2e.mjs` | e2e | touch | 3 s |
 | `e2e/box-journal.e2e.mjs` | e2e | touch | 22 s |
+| `e2e/box-one.e2e.mjs` | e2e | touch | 40 s |
 | `e2e/box-page.e2e.mjs` | e2e | touch | 22 s |
 | `e2e/box-sources.e2e.mjs` | e2e | touch | 16 s |
 | `e2e/box-update.e2e.mjs` | e2e | touch | 26 s |
@@ -38,6 +39,7 @@ Tests : 31 unitaires, 22 e2e (environ 12,4 min)
 | `e2e/wakeups.e2e.mjs` | e2e | touch | 89 s |
 | `test/box-cable.test.mjs` | unitaire | always | - |
 | `test/box-journal.test.mjs` | unitaire | always | - |
+| `test/box-one.test.mjs` | unitaire | always | - |
 | `test/box-settings.test.mjs` | unitaire | always | - |
 | `test/box-sources.test.mjs` | unitaire | always | - |
 | `test/box-update.test.mjs` | unitaire | always | - |
