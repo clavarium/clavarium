@@ -122,7 +122,7 @@ export function boxSheet(deps) {
             body.append(el('h3', '', say('bo-run-h', 'Installing')));
             const line = el('div', 'bo-gline'); line.append(el('b', '', segWord(S.fill.seg)), el('span', 'bo-left', leftWord()));
             grow.append(gauge(), line);
-            body.append(grow, el('div', 'bo-keep', say('bo-keep', 'Cable in, page open.')));
+            body.append(grow, el('div', 'bo-keep', say('bo-keep', 'Keep the cable in and this page open.')));
             root.replaceChildren(head(pill, tone), body); return;
         } else if (S.state === 'wifi') {
             pill = say('bo-st-pick', 'Wi-Fi to choose'); tone = 'ok';

@@ -138,7 +138,7 @@ test('(2) the whole way: installing, Wi-Fi, the restart said normal, online -- t
     await r.me.until('writing at 46', async () => (await gauge(r)).join() === '100,46,0,0'.replace('100', '100'));
     assert.deepEqual(await gauge(r), [100, 46, 0, 0], 'four segments: connection done, writing under way');
     assert.equal(await r.sheet().locator('.bo-main').count(), 0, 'no button while it writes');
-    assert.match(await text(r.sheet().locator('.bo-keep')), /câble branché, page ouverte/i);
+    assert.match(await text(r.sheet().locator('.bo-keep')), /câble et la page/i);
     assert.match(await text(r.sheet().locator('.bo-gline')), /Écriture/);
     await shoot(r.page, 'pc-2-installation');
     await r.page.evaluate(() => window.__release());
@@ -397,10 +397,14 @@ test('(9) pictures of every state on both screens, both themes, both languages',
             await r.page.evaluate(() => window.__release()); await r.at('wifi');
             await snap('e3-wifi', true);
             await r.sheet().locator('.bo-net', { hasText: 'Maison' }).click();
+            await r.sheet().locator('.bo-pick input').fill('court');
+            await snap('e3c-connecter-inactif');
             await r.sheet().locator('.bo-pick input').fill('motdepasse12');
             await snap('e3b-wifi-choisi');
             await r.main().click(); await r.at('join');
             await snap('e4-connexion');
+            await r.page.waitForTimeout(1500);
+            await snap('e4b-connexion-1s-plus-tard');
             await pair(r); await r.at('done');
             await snap('e5-en-ligne', true);
             /* the five errors */

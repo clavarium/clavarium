@@ -74,7 +74,7 @@ export const SETTINGS_WORDS_FR = {
     'bo-path': 'Ressources', 'bo-name': 'Boîtier', 'bo-st-ready': 'À installer', 'bo-st-run': 'Installation', 'bo-st-wifi': 'Installé', 'bo-st-join': 'Connexion', 'bo-st-done': 'En ligne', 'bo-st-err': 'À reprendre',
     'bo-ready-h': 'Branchez le boîtier en USB', 'bo-install': 'Installer', 'bo-program': 'Programme : {name}. Sans risque.', 'bo-no-program': 'Ce serveur n\'a pas le programme du boîtier.',
     'bo-run-h': 'Installation', 'bo-seg-connect': 'Connexion', 'bo-seg-write': 'Écriture', 'bo-seg-restart': 'Redémarrage', 'bo-seg-search': 'Recherche des Wi-Fi',
-    'bo-left': 'encore {n} s', 'bo-left-min': 'environ {n} min', 'bo-keep': 'Câble branché, page ouverte.', 'bo-st-pick': 'Wi-Fi à choisir', 'bo-pass-where': 'Il ne va que dans le boîtier.', 'bo-qr-note': 'Ou scannez-le avec votre téléphone.', 'bo-boot-help': 'Maintenez le bouton BOOT en branchant.',
+    'bo-left': 'encore {n} s', 'bo-left-min': 'environ {n} min', 'bo-keep': 'Laissez le câble et la page ouverts.', 'bo-st-pick': 'Wi-Fi à choisir', 'bo-pass-where': 'Il ne va que dans le boîtier.', 'bo-qr-note': 'Ou scannez-le avec votre téléphone.', 'bo-boot-help': 'Maintenez le bouton BOOT en branchant.',
     'bo-wifi-h': 'Choisissez le Wi-Fi', 'bo-connect': 'Connecter', 'bo-pass': 'Mot de passe', 'bo-show': 'Voir', 'bo-hide': 'Cacher', 'bo-24': 'Seulement les Wi-Fi en 2,4 GHz.', 'bo-signal': 'Signal {n} sur 4',
     'bo-port-h': 'Le boîtier a redémarré', 'bo-port': 'Choisir le boîtier',
     'bo-join-h': 'Le boîtier redémarre, patientez', 'bo-joining': 'Connexion à « {name} »', 'bo-about-min': 'environ 1 min', 'bo-calm': 'Il redémarre tout seul : c\'est normal.',
