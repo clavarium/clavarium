@@ -165,16 +165,16 @@ const FIRED_SHOWN = 120;
 const sameDay = (a, b) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
 
 export class Wakeups {
-    #store; #vms; #conversations; #resources; #warm; #now; #fired; #docket; #typing; #pause; #log; #held = new Map(); #busy = false; #looked = new Map(); #arrivalEveryMs;
+    #store; #vms; #conversations; #resources; #warm; #now; #fired; #docket; #typing; #pause; #log; #held = new Map(); #beforeSend; #busy = false; #looked = new Map(); #arrivalEveryMs;
 
     /* `warm(name)`: opens the terminal of a machine that runs, if it is not open.
        `fired(name, { text, item })`: a wake-up was typed (its chat says so: Talk.event). */
     /* `docket`: { on(name), post(name, {kind, text, data}) } (dockets.mjs), or none: typed always. */
     /* `typing(name)`: someone is typing in its terminal from a screen (see TypingWatch): a line is held until it is free. */
-    constructor({ store, vms, conversations, resources, warm = async () => {}, now = () => new Date(), fired = () => {}, docket = null, typing = () => false, pause = (ms) => new Promise((ok) => setTimeout(ok, ms)), arrivalEveryMs = ARRIVAL_EVERY_MS, log = (line) => console.log(line) }) {
+    constructor({ store, vms, conversations, resources, warm = async () => {}, now = () => new Date(), fired = () => {}, docket = null, typing = () => false, beforeSend = null, pause = (ms) => new Promise((ok) => setTimeout(ok, ms)), arrivalEveryMs = ARRIVAL_EVERY_MS, log = (line) => console.log(line) }) {
         this.#arrivalEveryMs = arrivalEveryMs;
         this.#store = store; this.#vms = vms; this.#conversations = conversations; this.#resources = resources; this.#warm = warm; this.#now = now; this.#fired = fired; this.#docket = docket;
-        this.#typing = typing; this.#pause = pause; this.#log = log;
+        this.#typing = typing; this.#beforeSend = beforeSend; this.#pause = pause; this.#log = log;
     }
     /* Where its chat is on, posted to its docket (told at its next tick); else typed. Resolves with what to say of it, and whether it went. */
     async #deliver(name, item, text) {
@@ -366,6 +366,8 @@ export class Wakeups {
         /* In its terminal's turn (typeturn.mjs, #665): never between another line of this server and its Enter. */
         return inTurn(name, async () => {
             if (held && await Promise.resolve(held(name)).catch(() => false)) return false;
+            /* (Tests only: the moment between the last look at the line and the key sent, which a loaded machine makes long, #644.) */
+            if (this.#beforeSend) await this.#beforeSend(name);
             return (await this.#vms.exec(name, keys, { timeoutMs: 30_000 })).code === 0;
         });
     }
