@@ -25,7 +25,8 @@ const MANIFEST = {
 const unit = (name) => `import { test } from 'node:test';\nimport { appendFileSync } from 'node:fs';\n`
     + `test('${name}', () => { appendFileSync(process.env.MARKS, '${name}\\n'); if (process.env.FAIL === '${name}') throw new Error('asked to fail'); });\n`;
 const skippedE2e = `import { test } from 'node:test';\nimport { appendFileSync } from 'node:fs';\n`
-    + `test('x', { skip: process.env.BROWSER ? false : 'no browser' }, () => { appendFileSync(process.env.MARKS, 'x\\n'); if (process.env.FAIL === 'x') throw new Error('asked to fail'); });\n`;
+    + `test('x', { skip: process.env.BROWSER ? false : 'no browser' }, () => { appendFileSync(process.env.MARKS, 'x\\n'); if (process.env.FAIL === 'x') throw new Error('asked to fail'); });\n`
+    + `test('pictures', { skip: 'CLAVARIUM_SHOTS is not set' }, () => {});\n`;
 
 function bench(t, { map = true, manifest = JSON.stringify(MANIFEST) } = {}) {
     const dir = mkdtempSync(join(tmpdir(), 'clv-prepush-'));
@@ -147,17 +148,18 @@ test('a change of words alone is as before: the shapes, no test, on next as on b
     }
 });
 
-test('selected e2e skipped for want of a browser are said loudly, and refused when strict', (t) => {
+test('selected e2e all skipped (no browser) are said loudly, and refused when strict; a test that skips itself is not', (t) => {
     const b = bench(t);
     const head = b.change('server/b.mjs', 'export const b = 2;\n');
     let r = b.push('next', b.base, head);
     assert.equal(r.code, 0, r.out);
     assert.deepEqual(r.marks, []);
-    assert.match(r.out, /1 e2e test\(s\) SKIPPED/);
+    assert.match(r.out, /every e2e SKIPPED \(2 of 2\)/);
     r = b.push('next', b.base, head, { CLAVARIUM_PREPUSH_E2E_STRICT: '1' });
     assert.equal(r.code, 1, r.out);
-    r = b.push('next', b.base, head, { BROWSER: '1' });
+    r = b.push('next', b.base, head, { BROWSER: '1', CLAVARIUM_PREPUSH_E2E_STRICT: '1' });
     assert.equal(r.code, 0, r.out);
     assert.deepEqual(r.marks, ['x']);
-    assert.doesNotMatch(r.out, /SKIPPED/);
+    assert.doesNotMatch(r.out, /every e2e SKIPPED/);
+    assert.match(r.out, /1 of 2 e2e test\(s\) skipped by their own condition/);
 });
