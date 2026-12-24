@@ -887,7 +887,7 @@ test('(32) while it writes there is no way out; the first point is « Installer 
 
 test('(34) a box just started hears no network at its first scans: the page asks again by itself before saying so', { skip: SKIP }, async (t) => {
     const r = await rig(t);
-    await r.set({ flash: 'ok', networks: NETWORKS, emptyScans: 2 });
+    await r.set({ flash: 'ok', networks: NETWORKS, emptyScans: 1 });
     await r.open();
     await r.main().click();
     await toWifi(r);

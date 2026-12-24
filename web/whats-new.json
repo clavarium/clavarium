@@ -1,5 +1,18 @@
 [
   {
+    "version": "0.4.0-beta.13",
+    "fr": [
+      "Boîtier : la page attend un peu plus longtemps le résultat de la recherche Wi-Fi.",
+      "L'assistant peut lire ce que dit un boîtier branché en USB et lui parler, avec ton accord.",
+      "Sur téléphone, la barre du bas ne coupe plus le dernier onglet sur un petit écran."
+    ],
+    "en": [
+      "Box: the page waits a little longer for the Wi-Fi search result.",
+      "The assistant can read what a USB-connected box says and talk to it, with your approval.",
+      "On a phone, the bottom bar no longer cuts off the last tab on a small screen."
+    ]
+  },
+  {
     "version": "0.4.0-beta.12",
     "fr": [
       "Installation du boîtier : le pourcentage d'avancement s'affiche, et les 4 étapes tiennent sur un petit téléphone.",

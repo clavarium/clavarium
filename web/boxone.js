@@ -21,7 +21,7 @@ export const ERRORS = Object.freeze({
     notfound: { retry: 'install' }, write: { retry: 'install' }, wifi: { retry: 'wifi' }, password: { retry: 'password' }, online: { retry: 'wait' },
 });
 /* Nothing is an error before two minutes online (the restart is normal); the box is asked about every 3 s. */
-export const WAIT = { pairMs: 120_000, pollMs: 3000, settleMs: 3000, joinMs: 60_000, findMs: 30_000, tryMs: 8000, retryMs: 1500 };
+export const WAIT = { pairMs: 120_000, pollMs: 3000, settleMs: 3000, joinMs: 60_000, findMs: 30_000, tryMs: 22_000, retryMs: 1500 };
 /* The four points of the way, in one line: write, name, Wi-Fi, online. Where each state stands (the writing and the search that follows it are the first). */
 export const DOTS = Object.freeze(['write', 'name', 'wifi', 'online']);
 export const DOT_AT = Object.freeze({ ready: 0, check: 0, review: 0, refused: 0, run: 0, name: 1, known: 2, wifi: 2, join: 3, ios: 2, 'ios-page': 3, done: 4 });
@@ -521,9 +521,9 @@ export function boxSheet(deps) {
     }
     async function scan(c, ms = 20000) {
         S.cable = c;
-        /* A box just started often hears nothing at its first scans: ask again, a few times, before saying so. */
+        /* A box just started often hears nothing at its first scans: ask once more before saying so. */
         let nets = [];
-        for (let i = 0; i < 3 && !nets.length; i++) {
+        for (let i = 0; i < 2 && !nets.length; i++) {
             if (i) await sleep(timing.retryMs);
             if (gone || S.aborted) return;
             nets = (await c.link.scan(ms)).sort((x, y) => y.rssi - x.rssi);

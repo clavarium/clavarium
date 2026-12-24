@@ -836,9 +836,11 @@ svg.lk-links path.temp { stroke: var(--k-pick); stroke-dasharray: 4 4; }
   #nav { grid-row: 2; flex-direction: row; gap: 0; padding: 4px 6px calc(4px + env(safe-area-inset-bottom, 0)); border-right: 0; }
   /* The bar takes the system's strip at the bottom; where it is not shown, the page keeps it clear. */
   html:has(#nav:not([hidden])):has(#app:is([data-view="list"], [data-place="access"], [data-place="assets"], [data-place="settings"])) body { padding-bottom: 0; }
-  #nav button { flex: 1 1 0; flex-direction: column; gap: 2px; min-height: 52px; padding: 4px 2px; font-size: .75rem; text-align: center; justify-content: center; border-radius: 10px; }
+  #nav button { flex: 1 1 auto; min-width: 0; flex-direction: column; gap: 2px; min-height: 52px; padding: 4px 1px; font-size: .75rem; text-align: center; justify-content: center; border-radius: 10px; }
   #nav button[aria-current="page"] { box-shadow: none; background: transparent; border-color: transparent; color: var(--brass-ink); }
   #nav .nav-ic { width: 24px; height: 24px; }
+  /* Five labels in French (« Conversations », « Ressources ») are wider than a fifth of 360 px: each button takes its word, no more (24-12). */
+  @media (max-width: 400px) { #nav button { font-size: .68rem; } #nav { padding-inline: 2px; } }
   #app[data-view="room"][data-place="conversations"] #nav { display: none; }
   #app:has(input:not([type=checkbox]):not([type=radio]):not([type=file]):focus, textarea:not(.xterm-helper-textarea):focus) #nav { display: none; }
   /* Access and Settings take the whole screen: the bar of the conversation behind them is not theirs. */
