@@ -227,9 +227,10 @@ export function boxSheet(deps) {
             grow.append(refuseButton(say('bo-file-close', 'Close'), 'close', () => { gone = true; deps.onCancel?.({ reported: true }); }));
         } else if (S.state === 'ready') {
             body.append(el('h3', '', say('bo-ready-h', 'Plug the box in by USB')));
-            grow.append(big(say('bo-install', 'Install'), 'install', () => void install()));
+            const installBtn = big(say('bo-install', 'Install'), 'install', () => void install());
             const prog = deps.program?.();
             if (S.note) {
+                grow.append(installBtn);
                 grow.append(el('p', 'bo-small bo-note', S.note));
                 /* No program here: where to add it (an administrator), or whom to ask (a member). */
                 if (S.noProgram) {
@@ -250,6 +251,8 @@ export function boxSheet(deps) {
                     grow.append(el('p', 'bo-small bo-program', say('bo-program', 'Program: {name}', { name: prog })));
                     const where = deps.programWhere?.(); if (where) grow.append(el('p', 'bo-small bo-where', where));
                 }
+                /* The program is seen first, then the button (the validated mockup). */
+                grow.append(installBtn);
             }
         } else if (S.state === 'run') {
             pill = say('bo-st-run', 'Installing'); tone = 'go';

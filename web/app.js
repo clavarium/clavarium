@@ -16492,7 +16492,7 @@
     }
     /* The « ⋯ » menu open, if any: one at a time, closed by a tap elsewhere or Escape (wired once, the list is painted many times). */
     let bsrcMenu = null;
-    const bsrcClose = () => { if (bsrcMenu) { bsrcMenu.menu.remove(); bsrcMenu.dots.setAttribute('aria-expanded', 'false'); bsrcMenu = null; } };
+    const bsrcClose = () => { if (bsrcMenu) { bsrcMenu.menu.remove(); bsrcMenu.row.parentElement?.parentElement?.querySelector('.bsrc-addhost')?.style.removeProperty('padding-top'); bsrcMenu.dots.setAttribute('aria-expanded', 'false'); bsrcMenu = null; } };
     document.addEventListener('click', (event) => { if (bsrcMenu && !bsrcMenu.row.contains(event.target)) bsrcClose(); });
     document.addEventListener('keydown', (event) => { if (event.key === 'Escape') bsrcClose(); });
     /* The list, one line a program. */
@@ -16548,6 +16548,9 @@
                         yes: uiSaid('bp-remove-yes', 'Remove'), cancel: uiSaid('bp-cancel', 'Cancel'), cls: 'bsrc-confirm', onCancel: () => { void paintBoxSources(); },
                         onYes: async () => { try { await post(`${API}/boxes/sources/remove`, { id: s.id, confirm: true }); } catch { /* shown again below */ } void paintBoxSources(); } }), 'danger'));
                 row.append(menu); dots.setAttribute('aria-expanded', 'true'); bsrcMenu = { menu, dots, row };
+                /* Not enough room below: the « + Add a program » button steps down, so the menu hides nothing. */
+                const m = menu.getBoundingClientRect(), ad = addBtn?.getBoundingClientRect();
+                if (ad && ad.width && m.bottom > ad.top - 6) addHost.style.paddingTop = `${Math.ceil(m.bottom - ad.top + 10)}px`;
             });
             row.append(what, st, dots);
             rows.append(row);

@@ -133,6 +133,16 @@ test('the administrator: the page is in Settings (not in Access); adds a program
     assert.equal(await list.locator('[role="alert"]:visible').count(), 0, 'nothing red');
     assert.ok(await fits(page));
     await shoot(page, 'programmes-liste');
+    /* The menu never hides « + Add a program »: opened afresh at each size. */
+    for (const [screen, size] of SIZES) {
+        await page.setViewportSize(size);
+        await rowOf(list, 'Radio').locator('[data-act="program-more"]').click();
+        await list.locator('[data-act="program-add"]').scrollIntoViewIfNeeded();
+        const m = await list.locator('.bsrc-menu').boundingBox(); const ad = await list.locator('[data-act="program-add"]').boundingBox();
+        assert.ok(m.y + m.height <= ad.y + 1 || m.y >= ad.y + ad.height - 1, `the menu does not cover « Add a program » at ${screen}`);
+        await list.locator('h4').click();
+    }
+    await page.setViewportSize(SIZES[0][1]);
     await rowOf(list, 'Radio').locator('[data-act="program-more"]').click();
     assert.deepEqual(await list.locator('.bsrc-menu button').allInnerTexts(), ['Modifier', 'Dupliquer', 'Par défaut', 'Retirer']);
     await shoot(page, 'programmes-menu');
@@ -230,6 +240,15 @@ test('a new box takes a program BY NAME: one program, its name; several, a choic
     await pick.selectOption({ label: 'Radio dev' });
     await me.until('asked for the other one', async () => asked.at(-1) !== null);
     assert.equal(asked.at(-1), (await me.api('/api/boxes/sources')).body.sources.find((s) => s.name === 'Radio dev').id);
+    /* The choice is seen BEFORE « Install »: first in the document and higher on the screen, on every size. */
+    for (const [, size] of SIZES) {
+        await page.setViewportSize(size);
+        const at = async (loc) => (await loc.boundingBox()).y;
+        const install = sheet.locator('[data-act="install"]');
+        assert.ok(await pick.evaluate((n, btn) => !!(n.compareDocumentPosition(btn) & Node.DOCUMENT_POSITION_FOLLOWING), await install.elementHandle()), 'the choice precedes « Install » in the document');
+        assert.ok(await at(pick) < await at(install), `the choice is above « Install » at ${size.width}`);
+    }
+    await page.setViewportSize(SIZES[0][1]);
     await shoot(page, 'programmes-nouveau-boitier', '.bo-sheet');
     assert.equal(codes.length, 0, 'nothing asked of the server before the cable');
     assert.deepEqual(me.errors, []);
