@@ -4326,8 +4326,8 @@ header .tp-now:focus-visible, .tm-alert .tm-alert-stop:focus-visible, .tm-sheet 
 .bo-nets { display: grid; gap: 8px; }
 .bo-pick { border: 2px solid var(--brass); border-radius: 12px; padding: 10px; display: grid; gap: 10px; background: var(--panel); }
 .bo-pick .bo-net { border: 0; padding: 0 2px; background: none; min-height: 36px; }
-.bo-dots { list-style: none; margin: 0; padding: 8px 16px 0; display: flex; gap: 14px; font-size: .875rem; color: var(--ink2); }
-.bo-dots li { display: flex; align-items: center; gap: 5px; }
+.bo-dots { list-style: none; margin: 0; padding: 8px 16px 0; display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: .875rem; color: var(--ink2); }
+.bo-dots li { display: flex; align-items: center; gap: 5px; white-space: nowrap; }
 .bo-dots li.now { color: var(--ink); font-weight: 600; }
 .bo-sheet .bo-rooms.kit-seg > button:is([aria-pressed="true"], [aria-checked="true"]) { background: var(--brass); color: var(--on-brass); }
 .bo-stepline { margin: 0; }
