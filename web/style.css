@@ -4326,7 +4326,7 @@ header .tp-now:focus-visible, .tm-alert .tm-alert-stop:focus-visible, .tm-sheet 
 .bo-nets { display: grid; gap: 8px; }
 .bo-pick { border: 2px solid var(--brass); border-radius: 12px; padding: 10px; display: grid; gap: 10px; background: var(--panel); }
 .bo-pick .bo-net { border: 0; padding: 0 2px; background: none; min-height: 36px; }
-.bo-dots { list-style: none; margin: 4px 0 0; padding: 0; display: flex; gap: 14px; font-size: .8rem; color: var(--ink2); }
+.bo-dots { list-style: none; margin: 0; padding: 8px 16px 0; display: flex; gap: 14px; font-size: .8rem; color: var(--ink2); }
 .bo-dots li { display: flex; align-items: center; gap: 5px; }
 .bo-dots li.now { color: var(--ink); font-weight: 600; }
 .bo-gauge.calm i b { animation: bo-calm 1.4s ease-in-out infinite; }

@@ -798,3 +798,22 @@ test('(28) a box already on a Wi-Fi, back on the cable: change the Wi-Fi, or sto
     assert.equal(await r.page.evaluate(() => window.__flashCount ?? 0), 0);
     assert.deepEqual(r.me.errors, []);
 });
+
+/* THE PICTURES (CLAVARIUM_SHOTS): the checking and the search, on a phone and a computer, light and dark -- opened by a person. */
+for (const [size, theme] of [['phone', 'light'], ['phone', 'dark'], ['desktop', 'light'], ['desktop', 'dark']]) {
+    test(`(29) pictures: checking and searching, ${size} ${theme}`, { skip: SKIP || !SHOTS }, async (t) => {
+        const r = await rig(t, { size, theme });
+        await r.set({ flash: 'verify', networks: NETWORKS, bootMs: 2500, verifyMs: 3000 });
+        await r.open();
+        await r.main().click();
+        await r.me.until('the check is said', async () => /Vérification/.test(await text(r.sheet().locator('.bo-gline'))));
+        await r.page.waitForTimeout(600);
+        await shoot(r.page, `pc-29-verification-${size}-${theme}`);
+        await r.me.until('the search is said', async () => /Je cherche le boîtier/.test(await text(r.sheet().locator('.bo-gline'))));
+        await r.page.waitForTimeout(600);
+        await shoot(r.page, `pc-29-recherche-${size}-${theme}`);
+        await r.at('name');
+        await shoot(r.page, `pc-29-nom-${size}-${theme}`);
+        assert.deepEqual(r.me.errors, []);
+    });
+}
