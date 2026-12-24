@@ -348,4 +348,5 @@ async function main() {
     process.exit(rec.failed || process.exitCode ? 1 : 0);
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) await main();
+/* Not awaited at the top level: main() imports test-map.mjs, which imports this file back (a wait on itself, exit 13, 24-12). */
+if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) main().catch((error) => { console.error(error); process.exit(1); });
