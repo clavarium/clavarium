@@ -1,5 +1,18 @@
 [
   {
+    "version": "0.4.0-beta.11",
+    "fr": [
+      "Nouveau boîtier : l'installation se fait dans l'ordre (Installer, Nommer, Wi-Fi), s'écrit d'un trait puis se vérifie, et l'attente est dite en mots, avec « Annuler ».",
+      "Boîtier introuvable après l'écriture : la recherche attend son redémarrage et se relance seule ; « Relancer la recherche » ne réécrit rien. Une image du bouton BOOT peut s'afficher.",
+      "« Wi-Fi seulement » reprend un boîtier déjà programmé, et « Changer le Wi-Fi » modifie le Wi-Fi d'un boîtier sans le réinstaller."
+    ],
+    "en": [
+      "New box: setting up goes in order (Install, Name, Wi-Fi), writes in one go then checks itself, and the wait is told in words, with « Cancel ».",
+      "Box not found after writing: the search waits for its restart and starts again by itself; « Search again » writes nothing. A picture of the BOOT button may be shown.",
+      "« Wi-Fi only » picks up a box that is already programmed, and « Change Wi-Fi » changes a box's Wi-Fi without installing it again."
+    ]
+  },
+  {
     "version": "0.4.0-beta.10",
     "fr": [
       "Une IA peut vous envoyer son propre programme pour un boîtier : une carte vous montre le fichier (nom, taille, empreinte, version) et rien n'est écrit avant votre accord.",

@@ -104,7 +104,7 @@ export function cableLink(port, improv, { ms = 8000, joinMs = 60000 } = {}) {
         },
         async add(ssid, password) { const [, replaced = ''] = await one(C.ADD, [ssid, password ?? '']); return { replaced }; },
         async forget(ssid) { await one(C.FORGET, [ssid]); return { ok: true }; },
-        async scan() { return (await many(C.SCAN, [], 20000)).map(([ssid = '', rssi = '', secure = '']) => ({ ssid, rssi: Number(rssi), secure: secure === 'YES' })).filter((n) => n.ssid); },
+        async scan(ms = 20000) { return (await many(C.SCAN, [], ms)).map(([ssid = '', rssi = '', secure = '']) => ({ ssid, rssi: Number(rssi), secure: secure === 'YES' })).filter((n) => n.ssid); },
         /* Where it pairs: kept until the next join, which then pairs too. */
         async app(url, room, code) { await one(C.APP, [url, room ?? '', code]); return { ok: true }; },
         async join(ssid, password) {

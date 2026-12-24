@@ -2578,10 +2578,10 @@
                     showPlace('access'); paintTabs(); remember();
                     void (mapMode === 'flows' ? links?.openFlows() : board?.open({ pin: accessFor ? `conversation:${accessFor}` : null }));
                 }, { address: placeAddress() });
-                $('newconv-close').textContent = '‹ Access';
+                $('newconv-close').textContent = uiSaid('as-back-access', '‹ Access');
             } else {
                 enterPlace('new', push);
-                $('newconv-close').textContent = '‹ Conversations';
+                $('newconv-close').textContent = uiSaid('as-back-conversations', '‹ Conversations');
             }
         }
         $('newconv').scrollTop = 0;
@@ -8019,7 +8019,7 @@
         if (assetsAdding) {
             /* The New asset box: from the map's "+" of Assets, which kind first ("<" goes back to the map);
                from "+ New" of the list, which kind first too ("<" Assets). */
-            const out = assetsFromMap ? el('button', 'as-link', '‹ Access') : el('button', 'as-link as-back', '‹ Assets'); out.type = 'button';
+            const out = assetsFromMap ? el('button', 'as-link', uiSaid('as-back-access', '‹ Access')) : el('button', 'as-link as-back', uiSaid('as-back-assets', '‹ Assets')); out.type = 'button';
             out.addEventListener('click', () => { if (!nav.close(assetsFromMap ? 'compose' : 'asset')) back(); });
             const kind = assetsAdding === 'choose' ? '' : assetsAdding;
             detail.append(out, newAssetBox({ kind, onKind: (k) => { assetsAdding = k; void paintAssets(); }, boxHost: { where: '', repaint: () => { void paintAssets(); }, close: back } }));
@@ -16529,6 +16529,8 @@
             const nm = el('b', 'bsrc-name', s.name);
             if (s.default) { const tag = el('span', 'chip bsrc-def', uiSaid('bp-default', 'Default')); tag.dataset.act = 'program-default-tag'; nm.append(tag); }
             what.append(nm, el('small', 'bsrc-url', `${repoShown(s.url)} · ${branchShown(s.follow)}`));
+            /* A picture of the BOOT button the program named but that is not one (its type, its path): left out, said in a line. */
+            if (s.bootProblem) { const bad = el('small', 'status-line bsrc-boot-bad', uiSaid('bp-boot-bad', 'Boot button picture left out')); bad.dataset.tone = 'warn'; bad.title = s.bootProblem; what.append(bad); }
             const [key, plain, tone] = sourceWord[s.state] ?? sourceWord.waiting;
             const lacks = s.missing ? uiSaid('bp-missing', 'Not found') : '';
             const st = el('span', 'bsrc-st'); st.append(el('b', 'bsrc-ver', s.version || '–'));
@@ -17195,6 +17197,7 @@
             programInfo: async () => fw,
             namedProgram: Boolean(hit),
             programWhere: () => (hit ? `${repoShown(hit.url)} \u00b7 ${branchShown(hit.follow)}` : ''),
+            bootImage: () => (ready.find((r) => r.id === chosen)?.bootImage ? `${API}/boxes/sources/${encodeURIComponent(chosen)}/boot-image` : ''),
             choices: () => ({ list: ready.map((r) => ({ id: r.id, name: r.name })), chosen }),
             choose: async (id) => { chosen = id; fw = await aboutOf(id); sheet?.refresh?.(); },
             programs: admin ? async () => { onCancel(); await openBoxPrograms(); } : null,
@@ -17208,10 +17211,12 @@
                 return run(args, { root, words, image });
             },
             reopen: async ({ click }) => {
-                const port = click ? await cable.openCable(navigator, polyfill) : await cable.reopenCable(navigator, polyfill, { tries: test ? 2 : 16, wait: 500 });
+                const port = click ? await cable.openCable(navigator, polyfill) : await cable.reopenCable(navigator, polyfill, { tries: 1 });
                 return port ? { port, link: cable.cableLink(port, await import('/vendor/tether/improv.js')) } : null;
             },
-            pairCode: ({ origin }) => pairCode({ conversation: conv, name, program: sent(chosen), ...(origin ? { origin: location.origin } : {}) }),
+            pairCode: ({ origin, name: given }) => pairCode({ conversation: conv, name: given || name, program: sent(chosen), ...(origin ? { origin: location.origin } : {}) }),
+            /* What each step took: a word and milliseconds, for the server's journal (the page's own doing is invisible to it). */
+            step: (said) => { fetch('/api/box-step', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(said), keepalive: true }).catch(() => {}); },
             boxes: () => getJson('/boxes', null),
             whereName,
             report: job ? (ok, text) => { void post(`${API}/tether/job-done`, { id: job.id, ok, text }).catch(() => {}); } : null,

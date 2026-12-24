@@ -9,6 +9,10 @@ import { join } from 'node:path';
 import WebSocket from 'ws';
 import { bench, SKIP } from './bench.mjs';
 
+/* No real voice engine here: a voice action of this page makes the server fetch Kyutai's Pocket TTS from the Internet and keep
+   it starting in the background for up to 300 s after the last test (the file took 5 minutes for 16 s of tests). What is
+   checked is the page and what the server keeps, never the sound. */
+process.env.CLAVARIUM_POCKET = '0';
 const SHOTS = process.env.CLAVARIUM_SHOTS ?? '';
 const TAG = process.env.CLAVARIUM_SHOT_TAG ?? '';
 const SIZES = [['phone', { width: 390, height: 844 }], ['tablet', { width: 820, height: 1180 }], ['desktop', { width: 1280, height: 860 }]];
@@ -78,6 +82,7 @@ test('its page: three tabs; name, place, where it answers, volume and hearing it
     await openPage(me, box.id);
     const panel = page.locator('#assets-detail');
     assert.deepEqual(await panel.locator('.box-tabs button').allInnerTexts(), ['Settings', 'Wi-Fi', 'Log', 'Access']);
+    await panel.locator('.box-sect h4').first().waitFor();   /* its sections are painted after its tabs (seen empty under load) */
     assert.deepEqual(await panel.locator('.box-sect h4').allTextContents(), ['The box', 'Its voice', 'Calling it', 'Time and version']);
     await panel.locator('input[aria-label="Name"]').fill('Salon de papa');
     await panel.locator('input[aria-label="Name"]').press('Enter');

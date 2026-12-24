@@ -29,6 +29,8 @@ export const DESCRIPTOR = 'box-program.json';
 const MAX_DESCRIPTOR = 64 * 1024;
 const MAX_IMAGE = 8 * 1024 * 1024;
 const MAX_FULL = 12 * 1024 * 1024;     /* the merged image (bootloader, partitions, program): 6.7 MB today */
+const MAX_BOOT = 300 * 1024;            /* the picture of the boot button a program may bring */
+const BOOT_TYPES = { png: 'image/png', webp: 'image/webp', jpg: 'image/jpeg', jpeg: 'image/jpeg' };
 const APP_AT = 0x20000;                 /* where the program starts in it (ota_0 of Gambeli's partitions.csv) */
 const MAX_SOURCES = 8;
 const MAX_RELEASES = 200;
@@ -80,6 +82,23 @@ function sensibleName(url, follow, taken) {
     return name;
 }
 
+/* The type a picture says of itself by its first bytes (png, jpeg, webp), or '': what its name says counts for nothing. Never svg. */
+export function pictureType(b) {
+    if (!Buffer.isBuffer(b) || b.length < 12) return '';
+    if (b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return 'image/png';
+    if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return 'image/jpeg';
+    if (b.subarray(0, 4).toString('latin1') === 'RIFF' && b.subarray(8, 12).toString('latin1') === 'WEBP') return 'image/webp';
+    return '';
+}
+/* `bootImage` of a descriptor: a path inside the repository to a .png, .webp or .jpg; { bootImage } or { bootProblem } (said in the page), {} when none. */
+function readBoot(v) {
+    if (v === undefined || v === null || v === '') return {};
+    const f = typeof v === 'string' ? v : '';
+    const ext = /\.([A-Za-z]+)$/.exec(f)?.[1]?.toLowerCase();
+    if (!f || f.length > 120 || !REPO_PATH.test(f) || f.split('/').some((p) => p === '' || p === '.' || p === '..') || !BOOT_TYPES[ext]) return { bootProblem: 'bootImage is not a path to a png, webp or jpg picture in the repository' };
+    return { bootImage: f };
+}
+
 /* A release's `full` (the merged image a cable flash writes at 0x0): { file, sha256, size } by the same rules as its program; or null. */
 function readFull(f) {
     if (!f || typeof f !== 'object') return null;
@@ -120,7 +139,7 @@ export function readDescriptor(text) {
         const full = readFull(r.full);
         releases.push({ version: r.version, channel: r.channel, file, where, sha256: r.sha256.toLowerCase(), size: r.size, ...(full ? { full } : {}) });
     }
-    return { name, models, releases };
+    return { name, models, releases, ...readBoot(d.bootImage) };
 }
 
 /* git, read only, nothing of the repository executed: no prompt, no hook, no system or user configuration, https (and file
@@ -174,13 +193,15 @@ export class BoxSources {
         const dflt = this.defaultId();
         const rows = this.#all().map((s) => {
             const st = this.#state.get(s.id) ?? { state: 'waiting' };
-            return { id: s.id, name: s.name, url: s.url, builtin: s.builtin, follow: s.follow, default: s.id === dflt, found: st.name ? { name: st.name, version: st.program?.version ?? '' } : null,
+            return { id: s.id, name: s.name, url: s.url, builtin: s.builtin, follow: s.follow, default: s.id === dflt, found: st.name ? { name: st.name, version: st.program?.version ?? '' } : null, bootImage: Boolean(st.boot), bootProblem: st.bootProblem ?? '',
                 state: st.state, version: st.program?.version ?? '', problem: st.problem ?? '', missing: st.missing ?? '', checkedAt: st.checkedAt ?? null };
         });
         const folder = this.#local?.();
         if (folder) rows.push({ id: 'local', name: 'Local folder', url: '', builtin: false, follow: '', default: false, found: null, local: true, state: 'ok', version: folder.version, problem: '', checkedAt: null });
         return rows;
     }
+    /* The picture of the boot button a program brought, { bytes, type } (its type checked), or null. */
+    bootImage(id) { return this.has(id) ? (this.#state.get(id)?.boot ?? null) : null; }
     sourceCount() { return this.#all().length; }
 
     /* The newest program for a box model, over every source and the folder; a tie goes to the first listed. */
@@ -365,7 +386,7 @@ export class BoxSources {
     /* One source, read: its state in a word (ok, none, refused, failed) -- what was found before is kept when it could not be read. */
     async #look(source, before) {
         const checkedAt = new Date(this.#now()).toISOString();
-        const keep = (state, problem) => ({ name: before?.name, program: before?.program, state, problem, checkedAt });
+        const keep = (state, problem) => ({ name: before?.name, program: before?.program, boot: before?.boot, bootProblem: before?.bootProblem, state, problem, checkedAt });
         const at = `${this.#dir}/${source.scratch ? 'probe-' : ''}${sha(Buffer.from(source.url)).slice(0, 16)}`;
         const follow = source.follow ?? ''; const kind = followKind(follow);
         const place = kind === 'branch' ? `refs/heads/${follow}` : 'HEAD';
@@ -383,10 +404,11 @@ export class BoxSources {
         let d;
         try { d = readDescriptor((await read(DESCRIPTOR, MAX_DESCRIPTOR)).toString('utf8')); } catch { d = { error: `no ${DESCRIPTOR}` }; }
         if (d.error) return { name: before?.name, state: 'refused', problem: d.error, checkedAt };
+        const boot = await this.#boot(d, read);
         const channel = kind === 'channel' ? follow : this.#channel();
         const wanted = channel === 'stable' ? ['stable'] : ['stable', 'beta'];
         const candidates = d.releases.filter((r) => (kind === 'version' ? r.version === follow : wanted.includes(r.channel))).sort((a, b) => compareVersions(b.version, a.version)).slice(0, TRIES);
-        if (!candidates.length) return kind === 'version' ? { name: d.name, state: 'none', problem: `no version ${follow}`, missing: 'version', checkedAt } : { name: d.name, state: 'none', problem: '', checkedAt };
+        if (!candidates.length) return kind === 'version' ? { name: d.name, state: 'none', problem: `no version ${follow}`, missing: 'version', checkedAt, ...boot } : { name: d.name, state: 'none', problem: '', checkedAt, ...boot };
         let problem = '';
         for (const r of candidates) {
             try {
@@ -397,10 +419,23 @@ export class BoxSources {
                 const said = imageVersion(bytes);
                 if (said && said !== r.version) throw new Error(`${r.version}: the image says ${said}`);
                 const full = r.full ? await this.#full(r, read) : null;
-                return { name: d.name, state: problem ? 'refused' : 'ok', problem, checkedAt, program: { bytes, version: r.version, size: bytes.length, sha256: r.sha256, models: d.models, source: source.id, name: source.name || d.name, full } };
+                return { name: d.name, state: problem ? 'refused' : 'ok', problem, checkedAt, ...boot, program: { bytes, version: r.version, size: bytes.length, sha256: r.sha256, models: d.models, source: source.id, name: source.name || d.name, full } };
             } catch (error) { problem ||= String(error.message).slice(0, 120); }
         }
-        return { name: d.name, state: 'refused', problem, checkedAt };
+        return { name: d.name, state: 'refused', problem, checkedAt, ...boot };
+    }
+
+    /* The picture of the boot button the descriptor names, read as the descriptor is (same fetch, same trust): the right size, its
+       type by its bytes and the one its name says; else none and a reason for the page. Never run, never svg. */
+    async #boot(d, read) {
+        if (d.bootProblem) return { bootProblem: d.bootProblem };
+        if (!d.bootImage) return {};
+        try {
+            const bytes = await read(d.bootImage, MAX_BOOT);
+            const type = pictureType(bytes);
+            if (!type || type !== BOOT_TYPES[d.bootImage.split('.').pop().toLowerCase()]) return { bootProblem: 'the boot picture is not a png, webp or jpg of its name' };
+            return { boot: { bytes, type } };
+        } catch (error) { return { bootProblem: /too large/.test(String(error.message)) ? 'the boot picture is over 300 KB' : 'the boot picture is not in the repository' }; }
     }
 
     /* A release's full image, whole or none: a full image that fails never takes the program with it. */

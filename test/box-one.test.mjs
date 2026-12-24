@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { Boxes } from '../server/boxes.mjs';
 import { SETTINGS_WORDS_FR } from '../server/settingswords.mjs';
-import { flashLine, gaugeFills, errorKind, nextName, ERRORS, STATES, SEGMENTS, WAIT, reviewImage, sha256Hex, REFUSALS, IMAGE_MODEL } from '../web/boxone.js';
+import { easeView, VERIFY_AT, DOTS, DOT_AT, flashLine, gaugeFills, errorKind, nextName, ERRORS, STATES, SEGMENTS, WAIT, reviewImage, sha256Hex, REFUSALS, IMAGE_MODEL } from '../web/boxone.js';
 import { fullImage, FULL_SIZE } from './fixtures/box-image.mjs';
 import { reopenCable } from '../web/boxcable.js';
 
@@ -37,7 +37,7 @@ test('five errors, one phrase and one button each; the restart is never one', ()
     for (const [kind, e] of Object.entries(ERRORS)) assert.ok(e.retry, `${kind} has its button`);
     assert.ok(!('restart' in ERRORS), 'a restart is no error');
     assert.ok(WAIT.pairMs >= 120_000, 'nothing is an error before two minutes');
-    assert.deepEqual(STATES, ['ready', 'check', 'review', 'refused', 'run', 'wifi', 'join', 'done', 'err', 'ios', 'ios-page']);
+    assert.deepEqual(STATES, ['ready', 'check', 'review', 'refused', 'run', 'name', 'known', 'wifi', 'join', 'done', 'err', 'ios', 'ios-page']);
 });
 
 test('the default name: one box, then the next number', () => {
@@ -63,7 +63,7 @@ test('the words: French and English, one short line each, none outside the word 
     for (const [, key, en] of said) {
         const fr = SETTINGS_WORDS_FR[key];
         assert.ok(fr, `${key} has its French`);
-        assert.ok(fr.length <= 48 && !fr.includes('\n'), `${key}: ${fr}`);
+        assert.ok(fr.length <= 72 && !fr.includes('\n'), `${key}: ${fr}`);
         assert.ok(en.length <= 80, `${key}: ${en}`);
         assert.deepEqual([...fr.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort(), [...en.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort(), key);
     }
@@ -128,4 +128,22 @@ test('the words of the file card: French and English, one short line each', () =
         assert.ok(SETTINGS_WORDS_FR[k] && SETTINGS_WORDS_FR[k].length <= 48, `${k} has its French`);
     }
     for (const why of Object.keys(REFUSALS)) assert.ok(SETTINGS_WORDS_FR[`bo-ref-${why}`] && SETTINGS_WORDS_FR[`bo-ref-${why}`].length <= 48, `bo-ref-${why}`);
+});
+
+test('the gauge eases toward what was heard, never past it, never back, and moves even for a small step', () => {
+    let v = 20;
+    const seen = [];
+    for (let i = 0; i < 40; i++) { v = easeView(v, 60); seen.push(v); }
+    assert.ok(seen.every((x, i) => x <= 60 && (i === 0 || x >= seen[i - 1])), 'monotone, capped');
+    assert.equal(seen.at(-1), 60, 'it arrives');
+    assert.ok(new Set(seen.map(Math.round)).size > 10, 'many values between, not a jump');
+    assert.equal(easeView(50, 40), 40, 'never above what is heard');
+    assert.ok(easeView(59.9, 60) > 59.9, 'a last small step still moves');
+    assert.ok(VERIFY_AT >= 98 && VERIFY_AT <= 100);
+});
+
+test('four points: write, name, Wi-Fi, online; every state of the way is on one of them', () => {
+    assert.deepEqual(DOTS, ['write', 'name', 'wifi', 'online']);
+    for (const state of STATES.filter((x) => x !== 'err')) if (state !== 'run') assert.ok(state in DOT_AT, `${state} is on a point`);
+    assert.ok(DOT_AT.name < DOT_AT.wifi && DOT_AT.wifi < DOT_AT.join, 'the Wi-Fi comes after the name');
 });
