@@ -122,7 +122,7 @@ const bars = (rssi, say) => {
 /* The sheet. deps: say, name, where, mode ('asset'|'job'), way(), program(), flash({root, words}), reopen({click}),
    pairCode({origin}), boxes(), whereName(where), onDone(made), onCancel(), report(ok, text), expert(), origin, timing?,
    file() -> { bytes, file?, declared?, box? } (a file the AI sent: its card comes first, nothing is written before Write),
-   choices() -> { list: [{id, name}], chosen } and choose(id) (the programs by name, #734), programWhere() (the repository and branch, said) */
+   choices() -> { list: [{id, name}], chosen } and choose(id) (the programs by name, #734), programWhere() (the repository and branch, said), bootImage() (the address of the picture of its BOOT button, or '') */
 export function boxSheet(deps) {
     const { say } = deps;
     const timing = { ...WAIT, ...(deps.timing ?? {}) };
@@ -304,7 +304,11 @@ export function boxSheet(deps) {
             const w = errWords(S.err.kind);
             const hd = el('div', 'bo-hd'); hd.append(el('span', 'bo-ic bad', '!'), el('h3', '', w.title));
             body.append(hd);
-            grow.append(el('p', 'bo-lead', w.line), big(w.button, 'retry', () => void retry()));
+            grow.append(el('p', 'bo-lead', w.line));
+            /* The picture the CHOSEN program brings of its BOOT button (none: nothing, never one of ours). */
+            const pic = S.err.kind === 'notfound' ? deps.bootImage?.() : '';
+            if (pic) { const f = el('figure', 'bo-bootimg'); const i = el('img'); i.src = pic; i.alt = say('bo-boot-alt', 'BOOT button'); i.loading = 'lazy'; i.decoding = 'async'; i.referrerPolicy = 'no-referrer'; f.append(i); grow.append(f); }
+            grow.append(big(w.button, 'retry', () => void retry()));
             { const d = el('details', 'bo-more'); d.append(el('summary', '', say('bo-details', 'Details')));
                 if (S.err.kind === 'notfound') d.append(el('p', 'bo-small', say('bo-boot-help', 'Hold the BOOT button while plugging in.')));
                 if (S.err.detail) d.append(el('p', 'bo-small bo-detail', S.err.detail));

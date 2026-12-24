@@ -27,7 +27,7 @@ export const SETTINGS_WORDS_FR = {
     'bp-default': 'Par défaut', 'bp-set-default': 'Par défaut', 'bp-edit': 'Modifier', 'bp-dup': 'Dupliquer', 'bp-more': 'Plus', 'bp-save': 'Enregistrer', 'bp-cancel': 'Annuler',
     'bp-remove': 'Retirer', 'bp-remove-q': 'Retirer « {name} » ?', 'bp-remove-q-default': 'Retirer « {name} », le programme livré ?', 'bp-remove-yes': 'Retirer',
     'bp-ok': 'Prêt', 'bp-none': 'Rien à proposer', 'bp-refused': 'Refusé', 'bp-failed': 'Injoignable', 'bp-waiting': 'À lire', 'bp-latest': 'Version {v}', 'bp-latest-none': 'Aucune version',
-    'bp-local': 'Dossier de ce serveur', 'bp-err-address': 'Un dépôt (utilisateur/nom) ou une adresse https', 'bp-err-follow': 'Une branche, une version, stable ou bêta',
+    'bo-boot-alt': 'Bouton BOOT', 'bp-boot-bad': 'Image du bouton BOOT ignorée', 'bp-local': 'Dossier de ce serveur', 'bp-err-address': 'Un dépôt (utilisateur/nom) ou une adresse https', 'bp-err-follow': 'Une branche, une version, stable ou bêta',
     'bp-follow-main': 'main', 'bp-missing': 'Introuvable', 'bp-missing-branch': 'Branche absente', 'bp-missing-version': 'Version absente',
     'bp-pick': 'Programme', 'bp-line': 'Programme : {name}', 'bp-update': 'Mettre à jour', 'bp-updating': 'Je mets à jour…', 'bp-updated': 'Fait : il redémarre', 'bp-change-line': '{from} → {to}',
     'bp-offline': 'Quand il est en ligne', 'bp-none-here': 'Aucun programme.', 'bp-open-settings': 'Ouvrir Réglages', 'bp-ask-admin': 'Demandez à l\'administrateur.',

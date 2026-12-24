@@ -502,3 +502,75 @@ test('Gambeli too can be listed twice, with another branch; the base source keep
 test('the words of the missing program: French, one short line', () => {
     for (const k of ['bo-add-program', 'bo-ask-admin']) assert.ok(SETTINGS_WORDS_FR[k] && SETTINGS_WORDS_FR[k].length <= 48, k);
 });
+
+/* THE PICTURE OF THE BOOT BUTTON (24-12): a program may say `bootImage` in its descriptor -- a path inside the repository to a
+   png, webp or jpg picture of at most 300 KB. It is read with the descriptor (the program's trust), its type checked by its first
+   bytes, never run; a bad one is left out and the page of the programs says so in a line. */
+const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(300, 1)]);
+const JPG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(300, 2)]);
+const WEBP = Buffer.concat([Buffer.from('RIFF'), Buffer.from([0x2c, 1, 0, 0]), Buffer.from('WEBP'), Buffer.alloc(300, 3)]);
+const withBoot = (root, name, path, bytes, over = {}) => {
+    const a = image('0.2.0');
+    return repo(root, name, { 'box-program.json': descriptor([release('0.2.0', a)], { bootImage: path, ...over }), 'releases/0.2.0.bin': a, ...(bytes ? { [path]: bytes } : {}) });
+};
+
+test('bootImage: the descriptor keeps a good path, says why a bad one is left out; none declared says nothing', () => {
+    const a = image('0.2.0'); const one = (v) => readDescriptor(descriptor([release('0.2.0', a)], { bootImage: v }));
+    for (const ok of ['docs/boot-button.png', 'boot.webp', 'a/b/c.JPG', 'x.jpeg']) { const d = one(ok); assert.equal(d.bootImage, ok); assert.equal(d.bootProblem ?? '', ''); }
+    for (const bad of ['../boot.png', 'a/../boot.png', '/etc/boot.png', 'docs/boot.svg', 'docs/boot.gif', 'docs/boot', 'https://example.org/boot.png', 'a//b.png', 'a b.png', 5, ['x.png']]) {
+        const d = one(bad); assert.equal(d.bootImage ?? '', '', String(bad)); assert.ok(d.bootProblem, `${bad}: a line that says why`); assert.ok(d.releases.length === 1, 'the program stays offered');
+    }
+    const none = readDescriptor(descriptor([release('0.2.0', a)])); assert.equal(none.bootImage ?? '', ''); assert.equal(none.bootProblem ?? '', '');
+});
+
+test('bootImage: read with the program, served by its id with its type; the list says it has one', async (t) => {
+    const { root, make } = fixture(t);
+    const s = make();
+    for (const [path, bytes, type] of [['docs/boot.png', PNG, 'image/png'], ['docs/boot.jpg', JPG, 'image/jpeg'], ['docs/boot.webp', WEBP, 'image/webp']]) {
+        const url = withBoot(root, `b-${type.slice(6)}`, path, bytes);
+        const row = await listed(s, url);
+        assert.equal(row.bootImage, true, type); assert.equal(row.bootProblem ?? '', '');
+        const got = s.bootImage(row.id); assert.equal(got.type, type); assert.ok(got.bytes.equals(bytes));
+    }
+    assert.equal(s.bootImage('nobody'), null);
+});
+
+test('bootImage: none declared, a missing file, a wrong signature, a wrong type for its name, over 300 KB: no picture, a line that says why; the program stays', async (t) => {
+    const { root, make } = fixture(t);
+    const big = Buffer.concat([PNG, Buffer.alloc(300 * 1024, 9)]);
+    const cases = {
+        none: { url: repo(root, 'nb', { 'box-program.json': descriptor([release('0.2.0', image('0.2.0'))]), 'releases/0.2.0.bin': image('0.2.0') }), problem: false },
+        gone: { url: withBoot(root, 'gone', 'docs/boot.png', null), problem: true },
+        svg: { url: withBoot(root, 'svg', 'docs/boot.png', Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"/>')), problem: true },
+        text: { url: withBoot(root, 'text', 'docs/boot.png', Buffer.from('not a picture at all')), problem: true },
+        mismatch: { url: withBoot(root, 'mm', 'docs/boot.jpg', PNG), problem: true },
+        large: { url: withBoot(root, 'large', 'docs/boot.png', big), problem: true },
+        path: { url: withBoot(root, 'path', '../boot.png', PNG), problem: true },
+    };
+    for (const [name, c] of Object.entries(cases)) {
+        const s = make(); const row = await listed(s, c.url);
+        assert.equal(row.bootImage ?? false, false, `${name}: no picture`); assert.equal(s.bootImage(row.id), null, name);
+        assert.equal(Boolean(row.bootProblem), c.problem, `${name}: ${row.bootProblem}`); assert.equal(row.version, '0.2.0', `${name}: the program is still there`);
+    }
+});
+
+test('bootImage, the API: the picture of a program by its id, with safe headers; 404 when it has none; the list is without bytes', async (t) => {
+    const { root, make } = fixture(t);
+    const s = make(); const row = await listed(s, withBoot(root, 'api', 'docs/boot.png', PNG)); const bare = await listed(s, repo(root, 'bare', { 'box-program.json': descriptor([release('0.2.0', image('0.2.0'))]), 'releases/0.2.0.bin': image('0.2.0') }));
+    const boxes = new Boxes({ file: new MemoryFile([]), exists: () => true, hear: async () => '', say: async () => {}, speak: async () => Buffer.alloc(16), sources: s });
+    const get = async (path) => {
+        const request = Object.assign(Readable.from([]), { method: 'GET', url: path, headers: {} });
+        let status; let head; let out; await handleBoxes(request, { writeHead(st, h) { status = st; head = h; return this; }, end(b) { out = b; } }, boxes, () => true);
+        return { status, head, out };
+    };
+    const ok = await get(`/api/boxes/sources/${row.id}/boot-image`);
+    assert.equal(ok.status, 200); assert.equal(ok.head['content-type'], 'image/png'); assert.equal(ok.head['x-content-type-options'], 'nosniff'); assert.match(ok.head['content-security-policy'], /default-src 'none'/);
+    assert.ok(Buffer.isBuffer(ok.out) && ok.out.equals(PNG));
+    assert.equal((await get(`/api/boxes/sources/${bare.id}/boot-image`)).status, 404);
+    assert.equal((await get('/api/boxes/sources/nobody/boot-image')).status, 404);
+    assert.ok(!JSON.stringify(s.list()).includes('"bytes"'), 'the list says it, never carries it');
+});
+
+test('bootImage: its words (the line of the programs page), French, one short line', () => {
+    assert.ok('bp-boot-bad' in SETTINGS_WORDS_FR && SETTINGS_WORDS_FR['bp-boot-bad'].length <= 48);
+});

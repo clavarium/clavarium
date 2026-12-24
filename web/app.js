@@ -16529,6 +16529,8 @@
             const nm = el('b', 'bsrc-name', s.name);
             if (s.default) { const tag = el('span', 'chip bsrc-def', uiSaid('bp-default', 'Default')); tag.dataset.act = 'program-default-tag'; nm.append(tag); }
             what.append(nm, el('small', 'bsrc-url', `${repoShown(s.url)} · ${branchShown(s.follow)}`));
+            /* A picture of the BOOT button the program named but that is not one (its type, its path): left out, said in a line. */
+            if (s.bootProblem) { const bad = el('small', 'status-line bsrc-boot-bad', uiSaid('bp-boot-bad', 'Boot button picture left out')); bad.dataset.tone = 'warn'; bad.title = s.bootProblem; what.append(bad); }
             const [key, plain, tone] = sourceWord[s.state] ?? sourceWord.waiting;
             const lacks = s.missing ? uiSaid('bp-missing', 'Not found') : '';
             const st = el('span', 'bsrc-st'); st.append(el('b', 'bsrc-ver', s.version || '–'));
@@ -17195,6 +17197,7 @@
             programInfo: async () => fw,
             namedProgram: Boolean(hit),
             programWhere: () => (hit ? `${repoShown(hit.url)} \u00b7 ${branchShown(hit.follow)}` : ''),
+            bootImage: () => (ready.find((r) => r.id === chosen)?.bootImage ? `${API}/boxes/sources/${encodeURIComponent(chosen)}/boot-image` : ''),
             choices: () => ({ list: ready.map((r) => ({ id: r.id, name: r.name })), chosen }),
             choose: async (id) => { chosen = id; fw = await aboutOf(id); sheet?.refresh?.(); },
             programs: admin ? async () => { onCancel(); await openBoxPrograms(); } : null,

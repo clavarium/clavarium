@@ -137,7 +137,14 @@ At the root of the branch the program follows:
 | release `file` | a path inside the repository, or an `https` address (an IP address is refused) | no `..` |
 | release `sha256` | 64 hexadecimal characters | of the file |
 | release `size` | bytes, 1 KiB to 8 MiB | of the file |
+| `bootImage` (optional) | a path inside the repository to a **picture of the box's BOOT button**: `.png`, `.webp`, `.jpg` or `.jpeg` (never `.svg`) | no `..`; 300 KB at most; its type is checked by its first bytes and must be the one its name says |
 | release `full` (optional) | `{ file, sha256, size }`: the **full image** written by cable at address 0 | same rules as `file`; up to 12 MiB |
+
+**The picture of the BOOT button** belongs to the program, not to Clavarium: when the box is not found during an installation, the
+sheet shows the picture of the program chosen for it (a photo with the button marked works well, 700 px wide is plenty), and
+nothing when that program names none. It is read with the descriptor, served by this server (`/api/boxes/sources/<id>/boot-image`,
+`nosniff`, no script), never run. A picture that is not one, too large or out of the repository is left out, and the programs page
+says so in one line.
 
 Nothing in the file says where the writing starts or ends: **start and end of the writing are always
 automatic.** The `full` image is the box's flash from address 0 **to the end of its `model` zone, never

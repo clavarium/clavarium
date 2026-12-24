@@ -1525,6 +1525,7 @@ export class Boxes {
 /* The operator's side, behind the sign-on:
  *   GET  /api/boxes                       the boxes, online or not
  *   GET  /api/boxes/firmware-about        -> {present, size}: the image kept for a cable flash (« Programmer le boîtier »)
+ *   GET  /api/boxes/sources/<id>/boot-image  the picture of the boot button a program brought (png, webp or jpg; 404 when none)
  *   GET  /api/boxes/firmware              the image itself (written at 0x0 by the page), or 404
  *   POST /api/boxes/code                  {conversation, name?, origin?} -> {code, minutes, key?, link?, qr?}
  *   POST /api/boxes/<id>/rename           {name}
@@ -1594,6 +1595,14 @@ export async function handleBoxes(request, response, boxes, originOk, headers = 
             const b = boxes.flashImage(chosenProgram);
             if (!b) return send(404, { error: 'No program for a voice box on this server.' });
             response.writeHead(200, { ...headers, 'content-type': 'application/octet-stream', 'content-length': b.length, 'cache-control': 'no-store' }).end(b);
+            return true;
+        }
+        /* The picture of the boot button a program brought (by its id): its type was checked by its bytes; nothing of it runs. */
+        const bootOf = request.method === 'GET' && /^\/api\/boxes\/sources\/([0-9A-Za-z_-]{1,40})\/boot-image$/.exec(pathname);
+        if (bootOf) {
+            const pic = boxes.sources?.bootImage(bootOf[1]);
+            if (!pic) return send(404, { error: 'No picture.' });
+            response.writeHead(200, { ...headers, 'content-type': pic.type, 'content-length': pic.bytes.length, 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; sandbox", 'cache-control': 'private, max-age=300' }).end(pic.bytes);
             return true;
         }
         if (request.method === 'GET' && pathname === '/api/boxes/sources') return send(200, { sources: boxes.sources?.list() ?? [] });
