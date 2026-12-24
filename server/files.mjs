@@ -464,7 +464,11 @@ export async function saveText(root, relative, request, { version, copy = false,
     } else if (version !== 'any' && versionOf(at.info) !== version) throw changed();
     const partial = join(at.parent, `.${at.name}.${randomBytes(4).toString('hex')}.saving`);
     const handle = await open(partial, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, at.info.mode & 0o777);
-    try { await handle.writeFile(bytes); } finally { await handle.close(); }
+    /* The version we answer with is read from what we wrote, here, before the rename (which keeps inode and times): read from
+       the target afterwards, it could be that of the agent's own write just after -- and the editor, holding it, would
+       overwrite that write at its next save without a word. */
+    let wrote;
+    try { await handle.writeFile(bytes); wrote = versionOf(await handle.stat()); } finally { await handle.close(); }
     try {
         await still(at.base, at.parent);
         /* Looked at again, the moment before: a write of the agent in between is not lost silently. */
@@ -474,7 +478,7 @@ export async function saveText(root, relative, request, { version, copy = false,
         await rename(partial, target);
     } catch (error) { await unlink(partial).catch(() => {}); throw error; }
     renamed();   /* a seam for tests: the moment just after the file is in place */
-    return { name, version: versionOf(await lstat(target)), size: bytes.length };
+    return { name, version: wrote, size: bytes.length };
 }
 
 /* A FILE EDITED BY BLOCKS (#456): a .md, .tex, .html, or a .json Boussole page, read and written by Folio. The
