@@ -56,6 +56,10 @@ test('the cable is reopened after the writing without a click when the browser k
     assert.equal(await reopenCable({}), null, 'no cable here (iPhone)');
 });
 
+test('a Wi-Fi scan is waited for at least as long as the box may take (its budget is 20 s), never 8 s', () => {
+    assert.ok(WAIT.tryMs >= 20_000, `tryMs ${WAIT.tryMs}`);
+});
+
 test('the words: French and English, one short line each, none outside the word system', () => {
     const source = readFileSync(new URL('../web/boxone.js', import.meta.url), 'utf8');
     const said = [...source.matchAll(/\bsay\('(bo-[a-z0-9-]+)', '((?:[^'\\]|\\.)*)'/g)];
