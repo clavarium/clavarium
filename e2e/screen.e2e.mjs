@@ -12,7 +12,10 @@ const text = (me) => me.page.evaluate(() => window.clavariumText());
 test('an arrow held down repeats, as on a keyboard, and stops when let go or when the pointer leaves it', { skip: SKIP }, async (t) => {
     const b = await bench(t);
     const me = await b.person();
-    await me.create('held');
+    /* Its terminal only: with its chat on, the server types the wake of its docket into the terminal, at a moment that
+       depends on the load -- before the line below (the screen then holds a row above it) or in the middle of the count
+       (the keys read are those of the line). Nothing here is about the chat. */
+    await me.create('held', 'Shell', { chat: false });
     const up = me.page.locator('#keys button[data-keys="up"]');
     const box = await up.boundingBox();
     /* Counts the arrows that arrive within three seconds (three characters each). */
