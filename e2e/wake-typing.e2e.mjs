@@ -39,7 +39,7 @@ test('a docket line due while a person starts typing: the person\'s line stays w
     const called = await outside.request.post(address, { data: 'order 644' });
     assert.equal(called.status(), 202);
     /* The server found the line free and opens the terminal: meanwhile the person types half a line, slowly. */
-    await Promise.race([atWarm, pause(30_000).then(() => { throw new Error('the server never came to type its line'); })]);
+    await Promise.race([atWarm, new Promise((r, no) => { setTimeout(() => no(new Error('the server never came to type its line')), 30_000).unref(); /* a guard only: it does not keep the process 30 s after the test */ })]);
     await me.page.keyboard.type(LINE.slice(0, 20), { delay: 150 });
     await me.until('the half line is in the terminal', async () => (await me.screen()).includes(LINE.slice(0, 20)), 15_000);
     letGo();

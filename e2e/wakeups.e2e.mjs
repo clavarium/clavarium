@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { bench, SKIP } from './bench.mjs';
 
 test('two tools work together: one leaves a request in a folder they share, the other is told and gets to it', { skip: SKIP }, async (t) => {
-    const b = await bench(t);
+    const b = await bench(t, { arrivalEveryMs: 300 });
     const me = await b.person();
     /* Its chat off: a wake-up is typed in its terminal (with its chat on, now the default, it goes to its docket). */
     await me.create('painter', 'Other tool', { chat: false });
@@ -35,7 +35,7 @@ test('two tools work together: one leaves a request in a folder they share, the 
     await me.type('echo "a banner, 1200x400" > ../resources/handoff/need-a-banner.md; echo left');
     await me.sees('\nleft');
     const woken = async () => (await me.api('/api/conversations')).body.find((c) => c.name === 'painter').wakeups.items[0].last;
-    /* a folder is looked through every 30 s (wakeups.mjs ARRIVAL_EVERY_MS): up to two looks, then still 1 s */
+    /* a folder is looked through every 30 s (wakeups.mjs ARRIVAL_EVERY_MS), here every 0.3 s (arrivalEveryMs): then still 1 s */
     await me.until('the painter was told', async () => (await woken())?.ok === true, 80_000);
     assert.equal((await woken()).what, 'Typed: echo "told of: need-a-banner.md"');
     await me.page.goto(`${b.origin}/?c=painter`);
