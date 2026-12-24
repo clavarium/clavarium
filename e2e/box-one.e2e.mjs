@@ -296,7 +296,7 @@ async function aiFile(t, { bytes = fullImage({ version: '0.1.60' }), file = 'gam
     const r = await rig(t, look);
     const done = [];
     const job = { id: 'job-1', agent: 'conversation:home', verb: 'device.flash', module: 'device-flash.js', args: { name: 'Salon', image: { bytes: bytes.length, sha256: declared ?? sumOf(bytes) }, ...(file ? { file } : {}), pair: true, room: 'Salon', wifi } };
-    await r.page.route('**/api/tether', async (route) => { const real = await (await route.fetch()).json(); await route.fulfill({ json: { ...real, jobs: [job] } }); });
+    await r.page.route('**/api/tether', async (route) => { try { const real = await (await route.fetch()).json(); await route.fulfill({ json: { ...real, jobs: [job] } }); } catch { /* a page of an earlier case, its browser closing: no answer wanted (24-12) */ } });
     await r.page.route('**/api/tether/job-file', (route) => route.fulfill({ json: { image: bytes.toString('base64') } }));
     await r.page.route('**/api/tether/job-done', (route) => { done.push(route.request().postDataJSON()); route.fulfill({ json: { ok: true } }); });
     await r.page.reload();
@@ -545,7 +545,7 @@ test('(9) pictures of every state on both screens, both themes, both languages',
         }
         /* the AI's card, in the conversation's requests */
         const job = { id: 'job-1', agent: 'conversation:home', verb: 'device.flash', module: 'device-flash.js', args: { name: 'Salon', image: true, pair: true, room: 'Salon', wifi: true } };
-        await r.page.route('**/api/tether', async (route) => { const real = await (await route.fetch()).json(); await route.fulfill({ json: { ...real, jobs: [job] } }); });
+        await r.page.route('**/api/tether', async (route) => { try { const real = await (await route.fetch()).json(); await route.fulfill({ json: { ...real, jobs: [job] } }); } catch { /* a page of an earlier case, its browser closing: no answer wanted (24-12) */ } });
         for (const size of ['phone', 'desktop']) for (const theme of ['light', 'dark']) {
             const tag = `${size === 'phone' ? 'tel' : 'pc'}-${theme === 'light' ? 'clair' : 'sombre'}-${lg}`;
             await r.page.setViewportSize(SIZES[size]);
