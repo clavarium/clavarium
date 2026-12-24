@@ -356,20 +356,26 @@ export class Wakeups {
        before it is typed (#664: free when asked, the tool came to that prompt while the line waited): held, not typed. */
     async #type(name, text, held = null) {
         const start = this.#now().getTime();
-        const free = await this.#free(name, start);
+        let free = await this.#free(name, start);
         await this.#warm(name);
-        if (free) await this.#free(name, start);
-        return this.#send(name, text, held);
+        if (free) free = await this.#free(name, start);
+        return this.#send(name, text, held, start, !free);
     }
-    async #send(name, text, held = null) {
+    async #send(name, text, held = null, start = this.#now().getTime(), anyway = false) {
         const keys = ['tmux', '-L', SOCKET, 'send-keys', '-t', PANE, '-l', '--', text, ';', 'send-keys', '-t', PANE, 'Enter'];
-        /* In its terminal's turn (typeturn.mjs, #665): never between another line of this server and its Enter. */
-        return inTurn(name, async () => {
+        /* In its terminal's turn (typeturn.mjs, #665): never between another line of this server and its Enter; and the keys
+           of a person are kept meanwhile and come after it (24-12). Looked at once more inside it, with nothing able to
+           come between that look and the hold: a key that reached the terminal since the last look is seen here. */
+        const sent = await inTurn(name, async () => {
+            if (!anyway && this.#typing(name)) return 'busy';
             if (held && await Promise.resolve(held(name)).catch(() => false)) return false;
             /* (Tests only: the moment between the last look at the line and the key sent, which a loaded machine makes long, #644.) */
             if (this.#beforeSend) await this.#beforeSend(name);
             return (await this.#vms.exec(name, keys, { timeoutMs: 30_000 })).code === 0;
         });
+        if (sent !== 'busy') return sent;
+        const free = await this.#free(name, start);
+        return this.#send(name, text, held, start, !free);
     }
 
     /* A line from this server itself (a repository that could not be read,
