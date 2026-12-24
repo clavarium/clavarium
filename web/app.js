@@ -17211,10 +17211,12 @@
                 return run(args, { root, words, image });
             },
             reopen: async ({ click }) => {
-                const port = click ? await cable.openCable(navigator, polyfill) : await cable.reopenCable(navigator, polyfill, { tries: test ? 2 : 16, wait: 500 });
+                const port = click ? await cable.openCable(navigator, polyfill) : await cable.reopenCable(navigator, polyfill, { tries: 1 });
                 return port ? { port, link: cable.cableLink(port, await import('/vendor/tether/improv.js')) } : null;
             },
-            pairCode: ({ origin }) => pairCode({ conversation: conv, name, program: sent(chosen), ...(origin ? { origin: location.origin } : {}) }),
+            pairCode: ({ origin, name: given }) => pairCode({ conversation: conv, name: given || name, program: sent(chosen), ...(origin ? { origin: location.origin } : {}) }),
+            /* What each step took: a word and milliseconds, for the server's journal (the page's own doing is invisible to it). */
+            step: (said) => { fetch('/api/box-step', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(said), keepalive: true }).catch(() => {}); },
             boxes: () => getJson('/boxes', null),
             whereName,
             report: job ? (ok, text) => { void post(`${API}/tether/job-done`, { id: job.id, ok, text }).catch(() => {}); } : null,

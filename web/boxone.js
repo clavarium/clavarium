@@ -14,14 +14,24 @@
  * (Tether's device-flash, its lines read as tokens), the cable (boxcable.js), the pairing code, the list of boxes.
  */
 export const SEGMENTS = Object.freeze(['connect', 'write', 'restart', 'search']);
-export const STATES = Object.freeze(['ready', 'check', 'review', 'refused', 'run', 'wifi', 'join', 'done', 'err', 'ios', 'ios-page']);
+export const STATES = Object.freeze(['ready', 'check', 'review', 'refused', 'run', 'name', 'known', 'wifi', 'join', 'done', 'err', 'ios', 'ios-page']);
 /* What each error asks for: the button. `install`: the writing again; `wifi`: the networks again; `password`: the
    password again; `wait`: another wait for it to come online. */
 export const ERRORS = Object.freeze({
     notfound: { retry: 'install' }, write: { retry: 'install' }, wifi: { retry: 'wifi' }, password: { retry: 'password' }, online: { retry: 'wait' },
 });
 /* Nothing is an error before two minutes online (the restart is normal); the box is asked about every 3 s. */
-export const WAIT = { pairMs: 120_000, pollMs: 3000, settleMs: 3000, joinMs: 60_000 };
+export const WAIT = { pairMs: 120_000, pollMs: 3000, settleMs: 3000, joinMs: 60_000, findMs: 30_000, tryMs: 8000, retryMs: 1500 };
+/* The four points of the way, in one line: write, name, Wi-Fi, online. Where each state stands (the writing and the search that follows it are the first). */
+export const DOTS = Object.freeze(['write', 'name', 'wifi', 'online']);
+export const DOT_AT = Object.freeze({ ready: 0, check: 0, review: 0, refused: 0, run: 0, name: 1, known: 2, wifi: 2, join: 3, ios: 2, 'ios-page': 3, done: 4 });
+/* The gauge of the writing: it moves toward what was heard (never a jump), and from 99 % on it says "checking" (the box checks what it was given). */
+export const VERIFY_AT = 99;
+/* Where the gauge stands now: `view` eased toward `heard`; a writing whose every byte is sent is full and checking. */
+export function easeView(view, heard) {
+    if (heard <= view) return Math.min(view, heard);
+    return Math.min(heard, view + Math.max((heard - view) * 0.2, 0.25));
+}
 
 /* What Tether's writing says (its words, given by the page as tokens) -> where the gauge is. */
 export function flashLine(text) {
@@ -126,11 +136,16 @@ const bars = (rssi, say) => {
 export function boxSheet(deps) {
     const { say } = deps;
     const timing = { ...WAIT, ...(deps.timing ?? {}) };
-    const S = { state: deps.mode === 'job' && deps.file ? 'check' : 'ready', file: null, validated: false, fill: { seg: 0, pct: 0 }, nets: [], chosen: '', password: '', shown: false, joined: '', err: null, made: null, note: '', needPort: false, cable: null, since: 0, started: 0, page: null, busy: false, phase: 'install' };
-    let timer = 0; let watcher = null; let gone = false;
+    const S = { dot: 0, view: 0, verifying: false, finding: null, nameTyped: '', who: null, state: deps.mode === 'job' && deps.file ? 'check' : 'ready', file: null, validated: false, fill: { seg: 0, pct: 0 }, nets: [], chosen: '', password: '', shown: false, joined: '', err: null, made: null, note: '', needPort: false, cable: null, since: 0, started: 0, page: null, busy: false, phase: 'install' };
+    let timer = 0; let ticker = 0; let watcher = null; let gone = false;
+    /* What each step took, told to the server's journal (milliseconds and a word; never a name, a password or a key). */
+    const T = {};
+    const begin = (n) => { T[n] = Date.now(); };
+    const end = (n, result = 'ok', extra = {}) => { if (!(n in T)) return; const ms = Date.now() - T[n]; delete T[n]; try { deps.step?.({ step: n, ms, result, ...extra }); } catch { /* the journal is not the way */ } };
+    const endAll = (result) => { for (const n of Object.keys(T)) end(n, result); };
     const root = el('div', 'bo-sheet'); root.dataset.state = S.state;
-    const stop = () => { if (timer) { clearInterval(timer); timer = 0; } };
-    const go = (state) => { S.state = state; stop(); paint(); };
+    const stop = () => { if (timer) { clearInterval(timer); timer = 0; } if (ticker) { clearInterval(ticker); ticker = 0; } };
+    const go = (state) => { S.state = state; if (state in DOT_AT) S.dot = DOT_AT[state]; stop(); paint(); };
 
     /* ---- what each state draws ---- */
     const head = (pill, tone) => {
@@ -139,11 +154,19 @@ export function boxSheet(deps) {
         /* The state is the kit's chip (KIT.Chips): tone ok / need / bad. */
         const st = globalThis.clavariumKit.Chips([{ text: pill, tone: ({ go: 'need' })[tone] ?? tone }]); st.setAttribute('role', 'status');
         h.append(nm, st);
-        return h;
+        const out = document.createDocumentFragment(); out.append(h);
+        if (!['check', 'review', 'refused', 'ios', 'ios-page'].includes(S.state)) {
+            const ol = el('ol', 'bo-dots'); ol.setAttribute('aria-label', say('bo-dots', 'Steps'));
+            const words = [say('bo-dot-write', 'Write'), say('bo-dot-name', 'Name'), say('bo-dot-wifi', 'Wi-Fi'), say('bo-dot-online', 'Online')];
+            words.forEach((w, i) => { const li = el('li', i < S.dot ? 'done' : i === S.dot ? 'now' : ''); li.append(globalThis.clavariumKit.StatusDot({ state: i < S.dot ? 'ok' : i === S.dot ? 'work' : 'sleep' }), el('span', '', w)); if (i === S.dot) li.setAttribute('aria-current', 'step'); ol.append(li); });
+            out.append(ol);
+        }
+        return out;
     };
+    const shownFills = () => gaugeFills(S.fill.seg === 1 ? { seg: 1, pct: S.verifying ? 100 : S.view } : S.fill);
     const gauge = (calm = false) => {
-        const g = el('div', `bo-gauge${calm ? ' calm' : ''}`); g.setAttribute('role', 'progressbar');
-        const fills = gaugeFills(S.fill);
+        const g = el('div', `bo-gauge${calm || S.verifying ? ' calm' : ''}`); g.setAttribute('role', 'progressbar');
+        const fills = shownFills();
         g.setAttribute('aria-valuenow', String(Math.round(fills.reduce((a, b) => a + b, 0) / 4))); g.setAttribute('aria-valuemin', '0'); g.setAttribute('aria-valuemax', '100');
         for (const f of fills) { const i = el('i'); const b = el('b'); b.style.width = `${f}%`; i.append(b); g.append(i); }
         return g;
@@ -151,11 +174,12 @@ export function boxSheet(deps) {
     const big = (text, act, onClick) => { const b = el('button', 'primary bo-main', text); b.type = 'button'; b.dataset.act = act; b.disabled = S.busy; b.addEventListener('click', onClick); return b; };
     const refuseButton = (text, act, onClick) => { const b = el('button', 'bo-refuse', text); b.type = 'button'; b.dataset.act = act; b.addEventListener('click', onClick); return b; };
     const quiet = (text, act, onClick) => { const b = el('button', 'bo-quiet', text); b.type = 'button'; b.dataset.act = act; b.addEventListener('click', onClick); return b; };
-    const segWord = (seg) => ({
+    const segWord = (seg) => (seg === 1 && S.verifying ? say('bo-seg-verify', 'Checking…') : seg === 3 && S.finding ? say('bo-seg-find', 'Looking for the box…') : ({
         0: say('bo-seg-connect', 'Connection'), 1: say('bo-seg-write', 'Writing'), 2: say('bo-seg-restart', 'Restart'), 3: say('bo-seg-search', 'Looking for Wi-Fi'),
-    })[seg];
+    })[seg]);
     const leftWord = () => {
-        if (S.fill.seg !== 1 || S.fill.pct < 5 || !S.started) return '';
+        if (S.fill.seg === 3 && S.finding?.until) return say('bo-find-left', '{n} s', { n: Math.max(0, Math.ceil((S.finding.until - Date.now()) / 1000)) });
+        if (S.fill.seg !== 1 || S.verifying || S.fill.pct < 5 || !S.started) return '';
         const s = Math.max(1, Math.round(((Date.now() - S.started) / S.fill.pct) * (100 - S.fill.pct) / 1000));
         return s >= 90 ? say('bo-left-min', 'about {n} min', { n: Math.round(s / 60) }) : say('bo-left', '{n} s left', { n: s });
     };
@@ -163,6 +187,7 @@ export function boxSheet(deps) {
         const f = el('div', 'bo-foot');
         if (S.state === 'ready') {
             if (deps.mode === 'job') f.append(quiet(say('bo-cancel', 'Cancel'), 'cancel', () => { gone = true; deps.onCancel?.(); }));
+            if (deps.mode !== 'job' && deps.way?.()) f.append(quiet(say('bo-resume', 'Wi-Fi only'), 'resume', () => void resume()));
             if (deps.expert) f.append(quiet(`${say('bo-expert', 'Step by step')} ▸`, 'expert', () => deps.expert()));
         }
         if (f.childNodes.length) body.append(f);
@@ -255,12 +280,26 @@ export function boxSheet(deps) {
                 grow.append(installBtn);
             }
         } else if (S.state === 'run') {
-            pill = say('bo-st-run', 'Installing'); tone = 'go';
-            body.append(el('h3', '', say('bo-run-h', 'Installing')));
+            pill = S.resume ? say('bo-st-find', 'Looking') : say('bo-st-run', 'Installing'); tone = 'go';
+            body.append(el('h3', '', S.resume ? say('bo-find-h', 'Looking for the box') : say('bo-run-h', 'Installing')));
             const line = el('div', 'bo-gline'); line.append(el('b', '', segWord(S.fill.seg)), el('span', 'bo-left', leftWord()));
             grow.append(gauge(), line);
             body.append(grow, el('div', 'bo-keep', say('bo-keep', 'Keep the cable in and this page open.')));
             root.replaceChildren(head(pill, tone), body); return;
+        } else if (S.state === 'name') {
+            pill = say('bo-st-name', 'To name'); tone = 'ok';
+            body.append(el('h3', '', say('bo-name-h', 'Name it')));
+            const f = el('div', 'bo-field'); const input = el('input'); input.value = S.nameTyped || deps.name; input.maxLength = 40; input.autocomplete = 'off'; input.spellcheck = false; input.dataset.act = 'name'; input.setAttribute('aria-label', say('bo-name-h', 'Name it'));
+            input.addEventListener('input', () => { S.nameTyped = input.value; });
+            f.append(input);
+            const rooms = [say('bx-room-living', 'Living room'), say('bx-room-kitchen', 'Kitchen'), say('bx-room-bedroom', 'Bedroom'), say('bx-room-office', 'Office')];
+            const chips = globalThis.clavariumKit.Segmented({ options: rooms.map((c) => ({ value: c, label: c })), value: rooms.includes(input.value) ? input.value : '', label: say('bo-name-h', 'Name it'), cls: 'bo-rooms', onChange: (c) => { input.value = c; S.nameTyped = c; } });
+            grow.append(f, chips, big(say('bo-continue', 'Continue'), 'name-next', () => { S.nameTyped = input.value.trim().slice(0, 40) || deps.name; go('wifi'); }));
+            queueMicrotask(() => input.focus());
+        } else if (S.state === 'known') {
+            pill = say('bo-st-known', 'Online'); tone = 'ok';
+            body.append(el('h3', '', say('bo-known-h', 'It already has a Wi-Fi')));
+            grow.append(big(say('bo-known-change', 'Change the Wi-Fi'), 'change-wifi', () => go('wifi')), refuseButton(say('bo-known-stop', 'Stop'), 'stop', () => { gone = true; void closeCable(); deps.onCancel?.(); }));
         } else if (S.state === 'wifi') {
             pill = say('bo-st-pick', 'Wi-Fi to choose'); tone = 'ok';
             if (S.needPort) {
@@ -279,9 +318,9 @@ export function boxSheet(deps) {
             root.replaceChildren(head(pill, tone), body); return;
         } else if (S.state === 'done') {
             pill = S.flashed ? say('bo-st-wifi', 'Installed') : say('bo-st-done', 'Online'); tone = 'ok';
-            const hd = el('div', 'bo-hd'); hd.append(el('span', 'bo-ic ok', '✓'), el('h3', '', S.flashed ? say('bo-flashed-h', 'The box is installed') : say('bo-done-h', 'The box is online')));
+            const hd = el('div', 'bo-hd'); hd.append(el('span', 'bo-ic ok', '✓'), el('h3', '', S.flashed ? say('bo-flashed-h', 'The box is installed') : S.rejoined ? say('bo-rejoined-h', 'Wi-Fi changed') : say('bo-done-h', 'The box is online')));
             body.append(hd);
-            if (!S.flashed) grow.append(el('p', 'bo-small', say('bo-done-in', 'It speaks in: {where}', { where: deps.whereName?.(S.made?.where ?? deps.where) ?? '' })), el('p', 'bo-small', say('bo-done-edit', 'Name and conversation: in the sheet.')));
+            if (!S.flashed && !S.rejoined) grow.append(el('p', 'bo-small', say('bo-done-in', 'It speaks in: {where}', { where: deps.whereName?.(S.made?.where ?? deps.where) ?? '' })), el('p', 'bo-small', say('bo-done-edit', 'Name and conversation: in the sheet.')));
             grow.append(big(say('bo-finish', 'Done'), 'finish', () => { gone = true; deps.onDone?.(S.made); }));
         } else if (S.state === 'ios') {
             body.append(el('h3', '', say('bo-ios-h', 'Plug the box into power')));
@@ -301,7 +340,7 @@ export function boxSheet(deps) {
         } else if (S.state === 'err') {
             pill = say('bo-st-err', 'To redo'); tone = 'bad';
             root.dataset.kind = S.err.kind;
-            const w = errWords(S.err.kind);
+            const w = errWords(S.err.kind, S.err.phase);
             const hd = el('div', 'bo-hd'); hd.append(el('span', 'bo-ic bad', '!'), el('h3', '', w.title));
             body.append(hd);
             grow.append(el('p', 'bo-lead', w.line));
@@ -320,7 +359,8 @@ export function boxSheet(deps) {
         if (S.state === 'wifi' && S.chosen) queueMicrotask(() => root.querySelector('.bo-pick input')?.focus());
     }
     /* Five errors: the words, literally, one phrase and one button each. */
-    function errWords(kind) {
+    function errWords(kind, phase) {
+        if (kind === 'notfound' && phase === 'wifi') return { title: say('bo-err-notfound-title', 'Box not found'), line: say('bo-err-find-line', 'Plugged in? Nothing to write again.'), button: say('bo-err-find-button', 'Search again') };
         switch (kind) {
         case 'notfound': return { title: say('bo-err-notfound-title', 'Box not found'), line: say('bo-err-notfound-line', 'Data cable? Else hold BOOT as you plug it in.'), button: say('bo-err-notfound-button', 'Try again') };
         case 'write': return { title: say('bo-err-write-title', 'Writing interrupted'), line: say('bo-err-write-line', 'No harm: we start again, nothing breaks.'), button: say('bo-err-write-button', 'Try again') };
@@ -363,6 +403,7 @@ export function boxSheet(deps) {
     const fail = (error, phase = S.phase) => {
         stop();
         const kind = errorKind(error, phase);
+        endAll(kind);
         S.err = { kind, phase, detail: String(error?.message ?? error ?? '') };
         S.busy = false; go('err');
     };
@@ -374,13 +415,14 @@ export function boxSheet(deps) {
         if (!deps.way()) { go('ios'); return; }
         const prog = await deps.programInfo?.();
         if (prog && prog.present === false && (deps.mode !== 'job' || deps.namedProgram)) { S.note = say('bo-no-program', 'No program.'); S.noProgram = true; paint(); return; }
-        S.phase = 'install'; S.busy = true; S.note = ''; S.noProgram = false; S.fill = { seg: 0, pct: 0 }; S.started = Date.now(); go('run');
+        S.phase = 'install'; S.dot = 0; S.resume = false; S.busy = true; S.note = ''; S.noProgram = false; S.fill = { seg: 0, pct: 0 }; S.view = 0; S.verifying = false; S.started = Date.now(); begin('write'); go('run'); ticker = setInterval(tick, 100);
         /* Tether's writing draws its own lines into a root nobody sees; its words are tokens read here. */
         const hidden = document.createElement('div');
         watcher = new MutationObserver(() => {
             const f = flashLine(hidden.querySelector('.tether-flash-line')?.textContent);
             if (!f) return;
             if (f.seg === 1 && S.fill.seg !== 1) S.started = Date.now();
+            if (f.seg !== 1) { end('verify'); end('write'); S.verifying = false; S.view = 0; }
             S.fill = f; if (S.state === 'run') paintRun();
         });
         watcher.observe(hidden, { subtree: true, childList: true, characterData: true });
@@ -391,36 +433,89 @@ export function boxSheet(deps) {
         if (gone) return;
         if (!r?.ok) { fail(r?.error ?? new Error(r?.text ?? 'failed'), 'install'); return; }
         S.report = String(r.text ?? '');
+        end('verify'); end('write');
         /* An installation alone (the AI wants no Wi-Fi): done once written. */
         if (deps.flashOnly) { deps.report?.(true, S.report); S.flashed = true; go('done'); return; }
         await toWifi();
     }
+    /* Each tenth of a second: the gauge eases toward what the writing said; every byte sent, it says it checks; the search counts down. */
+    function tick() {
+        if (S.state !== 'run') return;
+        if (S.fill.seg === 1) {
+            S.view = easeView(S.view, S.fill.pct);
+            if (S.fill.pct >= VERIFY_AT && !S.verifying) { S.verifying = true; end('write'); begin('verify'); }
+        } else if (S.fill.seg === 3 && S.finding) S.fill = { seg: 3, pct: Math.min(95, (100 * (Date.now() - S.finding.from)) / timing.findMs) };
+        paintRun();
+    }
     /* The gauge and its line move without drawing the sheet again. */
     function paintRun() {
         const g = root.querySelector('.bo-gauge'); if (!g) return;
-        const fills = gaugeFills(S.fill);
+        const fills = shownFills();
+        g.classList.toggle('calm', S.verifying);
         g.querySelectorAll('b').forEach((b, i) => { b.style.width = `${fills[i]}%`; });
         g.setAttribute('aria-valuenow', String(Math.round(fills.reduce((a, b) => a + b, 0) / 4)));
         const line = root.querySelector('.bo-gline'); if (line) { line.firstChild.textContent = segWord(S.fill.seg); line.lastChild.textContent = leftWord(); }
     }
+    /* After the writing the box restarts: look for it for as long as it takes (the whole `findMs`), once more by itself, then say it. */
     async function toWifi() {
-        S.phase = 'wifi'; S.fill = { seg: 3, pct: 0 }; S.busy = true; go('run');
+        S.phase = 'wifi'; S.dot = 0; S.fill = { seg: 3, pct: 0 }; S.busy = true; S.verifying = false; S.view = 0;
+        S.finding = { from: Date.now(), until: Date.now() + timing.findMs }; begin('find');
+        go('run'); ticker = setInterval(tick, 100);
+        let tries = 0; let saw = false; let c = null;
         try {
             await sleep(timing.settleMs);
-            const c = await deps.reopen({ click: false });
-            if (!c) { S.busy = false; S.needPort = true; go('wifi'); return; }
-            await scan(c);
-        } catch (error) { fail(error, 'wifi'); }
+            for (let round = 0; round < 2 && !c && !gone; round++) {
+                S.finding = { from: Date.now(), until: Date.now() + timing.findMs };
+                while (!c && !gone && Date.now() < S.finding.until) {
+                    tries++;
+                    let got = null;
+                    try { got = await deps.reopen({ click: false }); } catch { got = null; }
+                    if (got) {
+                        saw = true;
+                        try { await scan(got, timing.tryMs); c = got; } catch (error) { if (error?.kind === 'wifi') throw error; await closeCable(); }
+                    }
+                    if (!c) await sleep(timing.retryMs);
+                }
+                if (!saw) break;
+            }
+            if (gone) return;
+            S.finding = null;
+            if (!c && !saw) { end('find', 'port', { tries }); S.busy = false; S.needPort = true; go('wifi'); return; }
+            if (!c) throw Object.assign(new Error('the box did not answer'), { kind: 'notfound' });
+            end('find', 'ok', { tries });
+            afterFound();
+        } catch (error) { S.finding = null; if (!(error?.kind in ERRORS)) error.kind = error?.kind; fail(error, 'wifi'); }
     }
-    async function scan(c) {
+    /* Found: its name first (a box already on a Wi-Fi asks if it is to change), the Wi-Fi last. */
+    function afterFound() {
+        S.busy = false;
+        if (S.resume && S.who && /^(online|wifi)$/.test(S.who.wifi)) go('known');
+        else go('name');
+    }
+    async function scan(c, ms = 20000) {
         S.cable = c;
-        const nets = (await c.link.scan()).sort((x, y) => y.rssi - x.rssi);
+        const nets = (await c.link.scan(ms)).sort((x, y) => y.rssi - x.rssi);
         if (!nets.length) throw Object.assign(new Error('no network heard'), { kind: 'wifi' });
-        S.nets = nets; S.needPort = false; S.busy = false; go('wifi');
+        S.nets = nets; S.needPort = false;
     }
     async function reopenByClick() {
         S.phase = 'wifi';
-        try { S.busy = true; paint(); const c = await deps.reopen({ click: true }); if (!c) throw Object.assign(new Error('no device was chosen'), { kind: 'notfound' }); await scan(c); } catch (error) { fail(error, 'wifi'); }
+        try { S.busy = true; paint(); const c = await deps.reopen({ click: true }); if (!c) throw Object.assign(new Error('no device was chosen'), { kind: 'notfound' }); await scan(c); afterFound(); } catch (error) { fail(error, 'wifi'); }
+    }
+    /* Only the Wi-Fi (the program is written already): the box on the cable, asked who it is, then its name and its Wi-Fi. */
+    async function resume() {
+        if (S.busy) return;
+        S.phase = 'wifi'; S.dot = 0; S.resume = true; S.busy = true; S.view = 0; S.verifying = false; S.finding = null; S.who = null; S.fill = { seg: 3, pct: 0 };
+        const asking = deps.reopen({ click: true });   /* the click is what lets the browser ask */
+        begin('find'); go('run');
+        try {
+            const c = await asking;
+            if (!c) throw Object.assign(new Error('no device was chosen'), { kind: 'notfound' });
+            S.cable = c;
+            S.who = await c.link.who().catch(() => null);
+            await scan(c);
+            end('find', 'ok'); afterFound();
+        } catch (error) { fail(error, 'wifi'); }
     }
     async function closeCable() { const c = S.cable; S.cable = null; if (c) { await c.link.close().catch(() => {}); await c.port.close().catch(() => {}); } }
     async function connect() {
@@ -429,13 +524,19 @@ export function boxSheet(deps) {
         go('join');
         timer = setInterval(() => { if (S.state !== 'join') return; S.fill = { seg: S.fill.seg, pct: Math.min(95, S.fill.pct + 100 * 1000 / timing.joinMs) }; const g = root.querySelector('.bo-gauge'); if (g) { const f = gaugeFills(S.fill); g.querySelectorAll('b').forEach((b, i) => { b.style.width = `${f[i]}%`; }); } }, 1000);
         try {
-            const before = await deps.boxes();
-            S.known = new Set((Array.isArray(before) ? before : []).map((b) => b.id));
-            const r = await deps.pairCode({});
-            S.minutes = Number(r.minutes) || 10;
-            await S.cable.link.app(deps.origin, '', r.code);
+            const again = S.resume && S.who && /^(online|wifi)$/.test(S.who.wifi);   /* a box already paired: its Wi-Fi only changes */
+            begin('wifi-send');
+            if (!again) {
+                const before = await deps.boxes();
+                S.known = new Set((Array.isArray(before) ? before : []).map((b) => b.id));
+                const r = await deps.pairCode({ name: S.nameTyped });
+                S.minutes = Number(r.minutes) || 10;
+                await S.cable.link.app(deps.origin, '', r.code);
+            }
             await S.cable.link.join(net.ssid, S.password);
+            end('wifi-send', 'ok', { ssid: net.ssid.length });
             S.password = '';
+            if (again) { await closeCable(); stop(); S.busy = false; S.rejoined = true; go('done'); return; }
             /* The box restarts once its Wi-Fi is set: its line dropping is the join done, never an error. */
             await closeCable();
             S.fill = { seg: 3, pct: 0 };
@@ -443,14 +544,14 @@ export function boxSheet(deps) {
         } catch (error) { if (!gone) { if (S.cable && ['connect', 'silent-join'].includes(error?.why) === false) await closeCable(); fail(error, 'join'); } }
     }
     function waitOnline() {
-        stop(); S.since = Date.now(); S.phase = 'join';
+        stop(); S.since = Date.now(); S.phase = 'join'; begin('online');
         const until = S.since + Math.max(timing.pairMs, 0);
         return new Promise((resolve) => {
             const look = async () => {
                 if (gone || S.state !== 'join' && S.state !== 'ios-page') return resolve();
                 const list = await deps.boxes();
                 const fresh = Array.isArray(list) && S.known ? list.find((b) => !S.known.has(b.id)) : null;
-                if (fresh) { S.made = { id: fresh.id, name: fresh.name, where: fresh.conversation }; deps.report?.(true, S.report ? `${S.report}; joined the Wi-Fi ${S.joined} and paired` : `joined the Wi-Fi ${S.joined} and paired`); S.busy = false; go('done'); deps.onPaired?.(S.made); return resolve(); }
+                if (fresh) { end('online'); S.made = { id: fresh.id, name: fresh.name, where: fresh.conversation }; deps.report?.(true, S.report ? `${S.report}; joined the Wi-Fi ${S.joined} and paired` : `joined the Wi-Fi ${S.joined} and paired`); S.busy = false; go('done'); deps.onPaired?.(S.made); return resolve(); }
                 if (Date.now() >= until) { S.busy = false; fail(Object.assign(new Error('not online yet'), { kind: 'online' }), 'join'); return resolve(); }
                 const g = root.querySelector('.bo-gauge');
                 if (g && S.state === 'join') { S.fill = { seg: 3, pct: Math.min(95, ((Date.now() - S.since) / timing.pairMs) * 100) }; const f = gaugeFills(S.fill); g.querySelectorAll('b').forEach((b, i) => { b.style.width = `${f[i]}%`; }); }
@@ -477,12 +578,14 @@ export function boxSheet(deps) {
         const e = S.err; if (!e) return;
         const how = ERRORS[e.kind].retry;
         S.err = null; S.busy = false;
+        /* The box was written: looking for it again writes nothing. */
+        if (e.kind === 'notfound' && e.phase === 'wifi') { if (S.resume) await resume(); else await toWifi(); return; }
         if (how === 'install') { S.state = 'ready'; await install(); return; }
         /* Not online yet, the box still on the cable (its join was refused): the Wi-Fi again; else another wait. */
         if (how === 'wait' && S.cable) { go('wifi'); return; }
         if (how === 'wait') { S.busy = true; go('join'); await waitOnline(); return; }
         if (how === 'wifi' || how === 'password') {
-            if (S.cable) { if (how === 'wifi') { try { S.busy = true; S.fill = { seg: 3, pct: 0 }; go('run'); await scan(S.cable); } catch (error) { fail(error, 'wifi'); } return; } go('wifi'); return; }
+            if (S.cable) { if (how === 'wifi') { try { S.busy = true; S.fill = { seg: 3, pct: 0 }; S.dot = 2; go('run'); await scan(S.cable); S.busy = false; go('wifi'); } catch (error) { fail(error, 'wifi'); } return; } go('wifi'); return; }
             S.needPort = true; S.nets = how === 'password' ? S.nets : []; go('wifi'); return;
         }
     }

@@ -79,6 +79,10 @@ export const SETTINGS_WORDS_FR = {
     /* The voice box in one step (23-12, #735): one sheet that changes state; one short line each. */
     'bo-path': 'Ressources', 'bo-name': 'Boîtier', 'bo-st-ready': 'À installer', 'bo-st-run': 'Installation', 'bo-st-wifi': 'Installé', 'bo-st-join': 'Connexion', 'bo-st-done': 'En ligne', 'bo-st-err': 'À reprendre',
     'bo-ready-h': 'Branchez le boîtier en USB', 'bo-install': 'Installer', 'bo-program': 'Programme : {name}', 'bo-no-program': 'Aucun programme.', 'bo-add-program': 'Ouvrir Réglages', 'bo-ask-admin': 'Demandez à l\'administrateur.',
+    'bo-dots': 'Étapes', 'bo-dot-write': 'Écrire', 'bo-dot-name': 'Nommer', 'bo-dot-wifi': 'Wi-Fi', 'bo-dot-online': 'En ligne',
+    'bo-seg-verify': 'Vérification…', 'bo-seg-find': 'Je cherche le boîtier…', 'bo-find-left': '{n} s', 'bo-resume': 'Wi-Fi seulement', 'bo-st-find': 'Recherche', 'bo-find-h': 'Je cherche le boîtier',
+    'bo-st-name': 'À nommer', 'bo-name-h': 'Son nom', 'bo-continue': 'Continuer', 'bo-st-known': 'En ligne', 'bo-known-h': 'Il a déjà un Wi-Fi', 'bo-known-change': 'Changer le Wi-Fi', 'bo-known-stop': 'Arrêter',
+    'bo-rejoined-h': 'Wi-Fi changé', 'bo-err-find-line': 'Branché ? Rien à réécrire.', 'bo-err-find-button': 'Relancer la recherche',
     'bo-run-h': 'Installation', 'bo-seg-connect': 'Connexion', 'bo-seg-write': 'Écriture', 'bo-seg-restart': 'Redémarrage', 'bo-seg-search': 'Recherche des Wi-Fi',
     'bo-left': 'encore {n} s', 'bo-left-min': 'environ {n} min', 'bo-keep': 'Laissez le câble et la page ouverts.', 'bo-st-pick': 'Wi-Fi à choisir', 'bo-pass-where': 'Il ne va que dans le boîtier.', 'bo-qr-note': 'Ou scannez-le avec votre téléphone.', 'bo-boot-help': 'Maintenez le bouton BOOT en branchant.',
     'bo-wifi-h': 'Choisissez le Wi-Fi', 'bo-connect': 'Connecter', 'bo-pass': 'Mot de passe', 'bo-show': 'Voir', 'bo-hide': 'Cacher', 'bo-24': 'Seulement les Wi-Fi en 2,4 GHz.', 'bo-signal': 'Signal {n} sur 4',
