@@ -4296,10 +4296,10 @@ header .tp-now:focus-visible, .tm-alert .tm-alert-stop:focus-visible, .tm-sheet 
 .bo-body { display: flex; flex-direction: column; gap: 14px; padding: 16px; }
 .bo-body h3 { margin: 0; font-size: 1.25rem; line-height: 1.25; }
 .bo-grow { display: flex; flex-direction: column; gap: 12px; }
-.bo-small { font-size: .8125rem; color: var(--ink2); margin: 0; }
+.bo-small { font-size: .875rem; color: var(--ink2); margin: 0; }
 /* The picture of the BOOT button, brought by the program: whole, never wider than the sheet nor than 320 px. */
 .bo-bootimg { margin: 0; display: flex; justify-content: center; }
-.bo-bootimg img { display: block; width: 100%; max-width: 320px; height: auto; border-radius: 10px; border: 1px solid var(--line); }
+.bo-bootimg img { display: block; width: 100%; max-width: 420px; height: auto; border-radius: 10px; border: 1px solid var(--line); }
 .bo-lead { font-size: .9375rem; color: var(--ink); margin: 0; }
 .bo-main { width: 100%; min-height: 56px; font-size: 1.125rem; border-width: 2px; border-radius: 10px; display: flex; align-items: center; justify-content: center; text-decoration: none; }
 .bo-quiet { background: transparent; border-color: transparent; color: var(--ink2); min-height: 44px; }
@@ -4326,9 +4326,12 @@ header .tp-now:focus-visible, .tm-alert .tm-alert-stop:focus-visible, .tm-sheet 
 .bo-nets { display: grid; gap: 8px; }
 .bo-pick { border: 2px solid var(--brass); border-radius: 12px; padding: 10px; display: grid; gap: 10px; background: var(--panel); }
 .bo-pick .bo-net { border: 0; padding: 0 2px; background: none; min-height: 36px; }
-.bo-dots { list-style: none; margin: 0; padding: 8px 16px 0; display: flex; gap: 14px; font-size: .8rem; color: var(--ink2); }
+.bo-dots { list-style: none; margin: 0; padding: 8px 16px 0; display: flex; gap: 14px; font-size: .875rem; color: var(--ink2); }
 .bo-dots li { display: flex; align-items: center; gap: 5px; }
 .bo-dots li.now { color: var(--ink); font-weight: 600; }
+.bo-sheet .bo-rooms.kit-seg > button:is([aria-pressed="true"], [aria-checked="true"]) { background: var(--brass); color: var(--on-brass); }
+.bo-stepline { margin: 0; }
+.bo-cancel-slot { margin-top: 6px; }
 .bo-gauge.calm i b { animation: bo-calm 1.4s ease-in-out infinite; }
 @keyframes bo-calm { 50% { opacity: .55; } }
 @media (prefers-reduced-motion: reduce) { .bo-gauge.calm i b { animation: none; } }

@@ -157,7 +157,7 @@ export function boxSheet(deps) {
         const out = document.createDocumentFragment(); out.append(h);
         if (!['check', 'review', 'refused', 'ios', 'ios-page'].includes(S.state)) {
             const ol = el('ol', 'bo-dots'); ol.setAttribute('aria-label', say('bo-dots', 'Steps'));
-            const words = [say('bo-dot-write', 'Write'), say('bo-dot-name', 'Name'), say('bo-dot-wifi', 'Wi-Fi'), say('bo-dot-online', 'Online')];
+            const words = [say('bo-dot-write', 'Install'), say('bo-dot-name', 'Name'), say('bo-dot-wifi', 'Wi-Fi'), say('bo-dot-online', 'Online')];
             words.forEach((w, i) => { const li = el('li', i < S.dot ? 'done' : i === S.dot ? 'now' : ''); li.append(globalThis.clavariumKit.StatusDot({ state: i < S.dot ? 'ok' : i === S.dot ? 'work' : 'sleep' }), el('span', '', w)); if (i === S.dot) li.setAttribute('aria-current', 'step'); ol.append(li); });
             out.append(ol);
         }
@@ -183,11 +183,14 @@ export function boxSheet(deps) {
         const s = Math.max(1, Math.round(((Date.now() - S.started) / S.fill.pct) * (100 - S.fill.pct) / 1000));
         return s >= 90 ? say('bo-left-min', 'about {n} min', { n: Math.round(s / 60) }) : say('bo-left', '{n} s left', { n: s });
     };
+    /* « Step 2 of 4 », and for the two waits whose length is not known, how long it may be. */
+    const waiting = () => (S.fill.seg === 1 && S.verifying) || (S.fill.seg === 3 && Boolean(S.finding));
+    const stepWord = () => `${say('bo-step-of', 'Step {n} of 4', { n: S.fill.seg + 1 })}${waiting() ? ` \u00b7 ${say('bo-about-1min', 'about 1 minute')}` : ''}`;
     const footer = (body) => {
         const f = el('div', 'bo-foot');
         if (S.state === 'ready') {
             if (deps.mode === 'job') f.append(quiet(say('bo-cancel', 'Cancel'), 'cancel', () => { gone = true; deps.onCancel?.(); }));
-            if (deps.mode !== 'job' && deps.way?.()) f.append(quiet(say('bo-resume', 'Wi-Fi only'), 'resume', () => void resume()));
+            if (deps.mode !== 'job' && deps.way?.()) f.append(quiet(say('bo-resume', 'Already installed? Wi-Fi only'), 'resume', () => void resume()));
             if (deps.expert) f.append(quiet(`${say('bo-expert', 'Step by step')} ▸`, 'expert', () => deps.expert()));
         }
         if (f.childNodes.length) body.append(f);
@@ -283,8 +286,9 @@ export function boxSheet(deps) {
             pill = S.resume ? say('bo-st-find', 'Looking') : say('bo-st-run', 'Installing'); tone = 'go';
             body.append(el('h3', '', S.resume ? say('bo-find-h', 'Looking for the box') : say('bo-run-h', 'Installing')));
             const line = el('div', 'bo-gline'); line.append(el('b', '', segWord(S.fill.seg)), el('span', 'bo-left', leftWord()));
-            grow.append(gauge(), line);
+            grow.append(gauge(), line, el('p', 'bo-small bo-stepline', stepWord()), el('div', 'bo-cancel-slot'));
             body.append(grow, el('div', 'bo-keep', say('bo-keep', 'Keep the cable in and this page open.')));
+            queueMicrotask(() => paintRun());
             root.replaceChildren(head(pill, tone), body); return;
         } else if (S.state === 'name') {
             pill = say('bo-st-name', 'To name'); tone = 'ok';
@@ -320,7 +324,7 @@ export function boxSheet(deps) {
             pill = S.flashed ? say('bo-st-wifi', 'Installed') : say('bo-st-done', 'Online'); tone = 'ok';
             const hd = el('div', 'bo-hd'); hd.append(el('span', 'bo-ic ok', '✓'), el('h3', '', S.flashed ? say('bo-flashed-h', 'The box is installed') : S.rejoined ? say('bo-rejoined-h', 'Wi-Fi changed') : say('bo-done-h', 'The box is online')));
             body.append(hd);
-            if (!S.flashed && !S.rejoined) grow.append(el('p', 'bo-small', say('bo-done-in', 'It speaks in: {where}', { where: deps.whereName?.(S.made?.where ?? deps.where) ?? '' })), el('p', 'bo-small', say('bo-done-edit', 'Name and conversation: in the sheet.')));
+            if (!S.flashed && !S.rejoined) grow.append(el('p', 'bo-small', say('bo-done-in', 'It speaks in: {where}', { where: deps.whereName?.(S.made?.where ?? deps.where) ?? '' })), );
             grow.append(big(say('bo-finish', 'Done'), 'finish', () => { gone = true; deps.onDone?.(S.made); }));
         } else if (S.state === 'ios') {
             body.append(el('h3', '', say('bo-ios-h', 'Plug the box into power')));
@@ -362,7 +366,7 @@ export function boxSheet(deps) {
     function errWords(kind, phase) {
         if (kind === 'notfound' && phase === 'wifi') return { title: say('bo-err-notfound-title', 'Box not found'), line: say('bo-err-find-line', 'Plugged in? Nothing to write again.'), button: say('bo-err-find-button', 'Search again') };
         switch (kind) {
-        case 'notfound': return { title: say('bo-err-notfound-title', 'Box not found'), line: say('bo-err-notfound-line', 'Data cable? Else hold BOOT as you plug it in.'), button: say('bo-err-notfound-button', 'Try again') };
+        case 'notfound': return { title: say('bo-err-notfound-title', 'Box not found'), line: say('bo-err-notfound-line', 'Data cable? Else hold BOOT (red, 2) while plugging in.'), button: say('bo-err-notfound-button', 'Try again') };
         case 'write': return { title: say('bo-err-write-title', 'Writing interrupted'), line: say('bo-err-write-line', 'No harm: we start again, nothing breaks.'), button: say('bo-err-write-button', 'Try again') };
         case 'wifi': return { title: say('bo-err-wifi-title', 'Your Wi-Fi does not show up'), line: say('bo-err-wifi-line', 'The box only sees 2.4 GHz.'), button: say('bo-err-wifi-button', 'Look again') };
         case 'password': return { title: say('bo-err-password-title', 'Password refused'), line: say('bo-err-password-line', 'Type it again: it is kept.'), button: say('bo-err-password-button', 'Try again') };
@@ -405,6 +409,7 @@ export function boxSheet(deps) {
         const kind = errorKind(error, phase);
         endAll(kind);
         S.err = { kind, phase, detail: String(error?.message ?? error ?? '') };
+        if (kind === 'password' || kind === 'wifi') S.dot = DOT_AT.wifi;
         S.busy = false; go('err');
     };
     const TOKENS = { 'choose-port': '@port', download: '@download', connect: '@connect', flash: '@flash {pct}', restart: '@restart', done: '@done' };
@@ -415,7 +420,7 @@ export function boxSheet(deps) {
         if (!deps.way()) { go('ios'); return; }
         const prog = await deps.programInfo?.();
         if (prog && prog.present === false && (deps.mode !== 'job' || deps.namedProgram)) { S.note = say('bo-no-program', 'No program.'); S.noProgram = true; paint(); return; }
-        S.phase = 'install'; S.dot = 0; S.resume = false; S.busy = true; S.note = ''; S.noProgram = false; S.fill = { seg: 0, pct: 0 }; S.view = 0; S.verifying = false; S.started = Date.now(); begin('write'); go('run'); ticker = setInterval(tick, 100);
+        S.phase = 'install'; S.aborted = false; S.dot = 0; S.resume = false; S.busy = true; S.note = ''; S.noProgram = false; S.fill = { seg: 0, pct: 0 }; S.view = 0; S.verifying = false; S.started = Date.now(); begin('write'); go('run'); ticker = setInterval(tick, 100);
         /* Tether's writing draws its own lines into a root nobody sees; its words are tokens read here. */
         const hidden = document.createElement('div');
         watcher = new MutationObserver(() => {
@@ -431,6 +436,7 @@ export function boxSheet(deps) {
         watcher.disconnect(); watcher = null;
         S.busy = false;
         if (gone) return;
+        if (S.aborted) { S.aborted = false; paint(); return; }
         if (!r?.ok) { fail(r?.error ?? new Error(r?.text ?? 'failed'), 'install'); return; }
         S.report = String(r.text ?? '');
         end('verify'); end('write');
@@ -447,6 +453,12 @@ export function boxSheet(deps) {
         } else if (S.fill.seg === 3 && S.finding) S.fill = { seg: 3, pct: Math.min(95, (100 * (Date.now() - S.finding.from)) / timing.findMs) };
         paintRun();
     }
+    /* Cancel while it checks or looks: the start again; a writing in hand ends by itself, and the start waits for it. */
+    function cancelRun() {
+        S.aborted = true; endAll('cancel'); S.finding = null; S.verifying = false; S.view = 0;
+        if (S.phase === 'install') { go('ready'); return; }   /* S.busy holds until the writing returns */
+        S.busy = false; void closeCable(); go('ready');
+    }
     /* The gauge and its line move without drawing the sheet again. */
     function paintRun() {
         const g = root.querySelector('.bo-gauge'); if (!g) return;
@@ -455,18 +467,25 @@ export function boxSheet(deps) {
         g.querySelectorAll('b').forEach((b, i) => { b.style.width = `${fills[i]}%`; });
         g.setAttribute('aria-valuenow', String(Math.round(fills.reduce((a, b) => a + b, 0) / 4)));
         const line = root.querySelector('.bo-gline'); if (line) { line.firstChild.textContent = segWord(S.fill.seg); line.lastChild.textContent = leftWord(); }
+        const step = root.querySelector('.bo-stepline'); if (step) step.textContent = stepWord();
+        /* A quiet way out while it checks or looks: back to the start, nothing more written. */
+        const slot = root.querySelector('.bo-cancel-slot');
+        if (slot) {
+            if (waiting() && !slot.firstChild) slot.append(quiet(say('bo-cancel-run', 'Cancel'), 'cancel', () => cancelRun()));
+            else if (!waiting() && slot.firstChild) slot.replaceChildren();
+        }
     }
     /* After the writing the box restarts: look for it for as long as it takes (the whole `findMs`), once more by itself, then say it. */
     async function toWifi() {
-        S.phase = 'wifi'; S.dot = 0; S.fill = { seg: 3, pct: 0 }; S.busy = true; S.verifying = false; S.view = 0;
+        S.phase = 'wifi'; S.aborted = false; S.dot = 0; S.fill = { seg: 3, pct: 0 }; S.busy = true; S.verifying = false; S.view = 0;
         S.finding = { from: Date.now(), until: Date.now() + timing.findMs }; begin('find');
         go('run'); ticker = setInterval(tick, 100);
         let tries = 0; let saw = false; let c = null;
         try {
             await sleep(timing.settleMs);
-            for (let round = 0; round < 2 && !c && !gone; round++) {
+            for (let round = 0; round < 2 && !c && !gone && !S.aborted; round++) {
                 S.finding = { from: Date.now(), until: Date.now() + timing.findMs };
-                while (!c && !gone && Date.now() < S.finding.until) {
+                while (!c && !gone && !S.aborted && S.finding && Date.now() < S.finding.until) {
                     tries++;
                     let got = null;
                     try { got = await deps.reopen({ click: false }); } catch { got = null; }
@@ -478,7 +497,7 @@ export function boxSheet(deps) {
                 }
                 if (!saw) break;
             }
-            if (gone) return;
+            if (gone || S.aborted) { if (S.aborted && c) await closeCable(); return; }
             S.finding = null;
             if (!c && !saw) { end('find', 'port', { tries }); S.busy = false; S.needPort = true; go('wifi'); return; }
             if (!c) throw Object.assign(new Error('the box did not answer'), { kind: 'notfound' });

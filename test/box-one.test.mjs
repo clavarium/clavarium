@@ -63,7 +63,7 @@ test('the words: French and English, one short line each, none outside the word 
     for (const [, key, en] of said) {
         const fr = SETTINGS_WORDS_FR[key];
         assert.ok(fr, `${key} has its French`);
-        assert.ok(fr.length <= 48 && !fr.includes('\n'), `${key}: ${fr}`);
+        assert.ok(fr.length <= 72 && !fr.includes('\n'), `${key}: ${fr}`);
         assert.ok(en.length <= 80, `${key}: ${en}`);
         assert.deepEqual([...fr.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort(), [...en.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort(), key);
     }

@@ -24,7 +24,7 @@ test('every settings word the page asks for has its French; English is the page\
 
 test('one short line each, the same {fills} as in English', () => {
     for (const [key, fr] of Object.entries(SETTINGS_WORDS_FR)) {
-        assert.ok(fr.length <= 48 && !fr.includes('\n'), `${key}: ${fr}`);
+        assert.ok(fr.length <= 72 && !fr.includes('\n'), `${key}: ${fr}`);
         const en = web('app.js').match(new RegExp(`uiSaid\\('${key}', '((?:[^'\\\\]|\\\\.)*)'`))?.[1];
         if (en) assert.deepEqual([...fr.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort(), [...en.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort(), key);
     }

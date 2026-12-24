@@ -2578,10 +2578,10 @@
                     showPlace('access'); paintTabs(); remember();
                     void (mapMode === 'flows' ? links?.openFlows() : board?.open({ pin: accessFor ? `conversation:${accessFor}` : null }));
                 }, { address: placeAddress() });
-                $('newconv-close').textContent = '‹ Access';
+                $('newconv-close').textContent = uiSaid('as-back-access', '‹ Access');
             } else {
                 enterPlace('new', push);
-                $('newconv-close').textContent = '‹ Conversations';
+                $('newconv-close').textContent = uiSaid('as-back-conversations', '‹ Conversations');
             }
         }
         $('newconv').scrollTop = 0;
@@ -8019,7 +8019,7 @@
         if (assetsAdding) {
             /* The New asset box: from the map's "+" of Assets, which kind first ("<" goes back to the map);
                from "+ New" of the list, which kind first too ("<" Assets). */
-            const out = assetsFromMap ? el('button', 'as-link', '‹ Access') : el('button', 'as-link as-back', '‹ Assets'); out.type = 'button';
+            const out = assetsFromMap ? el('button', 'as-link', uiSaid('as-back-access', '‹ Access')) : el('button', 'as-link as-back', uiSaid('as-back-assets', '‹ Assets')); out.type = 'button';
             out.addEventListener('click', () => { if (!nav.close(assetsFromMap ? 'compose' : 'asset')) back(); });
             const kind = assetsAdding === 'choose' ? '' : assetsAdding;
             detail.append(out, newAssetBox({ kind, onKind: (k) => { assetsAdding = k; void paintAssets(); }, boxHost: { where: '', repaint: () => { void paintAssets(); }, close: back } }));
