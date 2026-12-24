@@ -1,6 +1,16 @@
 #!/bin/bash
 # ---------------------------------------------------------------------------
-# BEFORE A PUSH: everything, because a push is what leaves this machine.
+# BEFORE A PUSH: everything a change needs, because a push is what leaves this machine.
+#
+# GITHUB DOES X, THIS HOOK DOES Y (24-12, its owner's choice):
+#   GitHub (publish.yml), on every push to next, beta and main, before it publishes: the checks a runner can
+#   make (hooks, shapes, names, shell) and every unit test. It never runs the e2e (no browser, no machine).
+#   This hook: the quick guards (names, signatures, shapes, check:hooks, check:shell, check:tests) and every
+#   unit test (about 4 minutes), always. Only the e2e, the heavy part, are chosen: for a push that moves next
+#   forward, the e2e the selector computes (tools/prepush-select.mjs, on the map tools/test-coverage-map.json).
+#   For beta, main, a new branch, any other ref, and whenever the selector doubts (no map or too old, deploy/,
+#   package.json, the selector, the manifest, too many files...) or cannot decide: every e2e (npm run check),
+#   as before. Never no e2e by mistake.
 #
 # A gate that depends on somebody reading a screen is not a gate: the suite
 # runs here, and a failure stops the push.
@@ -24,6 +34,8 @@ whole=0             # a new branch, or a range git cannot diff: the whole suite
 while read -r local_ref local_sha remote_ref remote_sha; do
     [ -z "${local_sha:-}" ] && continue
     case "$local_sha" in *[!0]*) : ;; *) continue ;; esac   # a deletion
+    refs="${refs:-}$local_ref $local_sha $remote_ref ${remote_sha:-}
+"
     if [ -z "${remote_sha:-}" ] || ! echo "$remote_sha" | grep -q '[1-9a-f]'; then
         range="$local_sha"                  # a new ref: everything it carries
     else
@@ -104,11 +116,48 @@ fi
 # Git runs this hook with its own variables (GIT_DIR...): the tests make
 # repositories of their own, which must not be taken for this one.
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX GIT_COMMON_DIR
-echo "--- npm run check"
-if ! npm run check --silent; then
+refuse() {
     echo
-    echo "REFUSED: the suite fails. Nothing goes out."
+    echo "REFUSED: $1 Nothing goes out."
     echo "Fix the cause, never the check."
     exit 1
+}
+log="$(mktemp)"
+trap 'rm -f "$log"' EXIT
+# Everything the tests print, kept to count the e2e skipped (the last summary of node --test, spec or tap).
+logged() { "$@" 2>&1 | tee -a "$log"; return "${PIPESTATUS[0]}"; }
+# WHICH TESTS (24-12): only a push moving next forward, with a usable map and no doubt, gets a selection;
+# anything else, a selector that fails or says something unexpected included, is the whole suite.
+selection="$(printf '%s' "${refs:-}" | node "$(dirname "$0")/../tools/prepush-select.mjs" 2>&1)" || selection="full	the selector exited with an error"
+first="$(printf '%s\n' "$selection" | head -n 1)"
+if [ "${first%%	*}" = select ]; then
+    echo "--- selected e2e: ${first#*	} (tools/test-select.mjs on the map; beta and main run every e2e)"
+    for c in check:hooks check:shapes check:names check:shell check:tests; do
+        npm run "$c" --silent || refuse "npm run $c fails."
+    done
+    echo "--- every unit test (npm test)"
+    logged npm test --silent || refuse "the unit tests fail."
+    e2es=()
+    while IFS= read -r f; do
+        case "$f" in e2e/*) e2es+=("$f") ;; esac
+    done < <(printf '%s\n' "$selection" | tail -n +2)
+    if [ "${#e2es[@]}" -gt 0 ]; then
+        echo "--- e2e: ${#e2es[@]} file(s): ${e2es[*]}"
+        : > "$log"; e2e_ran=1
+        logged node --test --test-concurrency=1 "${e2es[@]}" || refuse "the selected e2e fail."
+    else echo "--- e2e: none selected"
+    fi
+else
+    echo "--- npm run check (the whole suite: ${first#*	})"
+    e2e_ran=1
+    logged npm run check --silent || refuse "the suite fails."
+fi
+# AN E2E SKIPPED IS NOT A PASS: without a browser (CLAVARIUM_E2E_PLAYWRIGHT) every e2e is skipped and node says
+# "pass". Said here, at the end, where the keeper's bounded output keeps it; refused with CLAVARIUM_PREPUSH_E2E_STRICT=1.
+skipped=""
+[ "${e2e_ran:-0}" = 1 ] && skipped="$(grep -aE '^(ℹ|#) skipped [0-9]+' "$log" | tail -n 1 | grep -oE '[0-9]+$' || true)"
+if [ -n "$skipped" ] && [ "$skipped" != 0 ]; then
+    echo "--- WARNING: $skipped e2e test(s) SKIPPED (no browser? set CLAVARIUM_E2E_PLAYWRIGHT): they were NOT checked"
+    [ "${CLAVARIUM_PREPUSH_E2E_STRICT:-}" = 1 ] && refuse "e2e were skipped (CLAVARIUM_PREPUSH_E2E_STRICT=1)."
 fi
 echo "--- all green"
