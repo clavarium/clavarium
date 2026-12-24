@@ -60,7 +60,7 @@ test('a source with a valid descriptor: its newest published program is proposed
     const a = image('0.2.0'); const b = image('0.2.1', 8);
     const url = repo(root, 'good', { 'box-program.json': descriptor([release('0.2.0', a), release('0.2.1', b)]), 'releases/0.2.0.bin': a, 'releases/0.2.1.bin': b });
     const s = make(); const row = await listed(s, url);
-    assert.equal(row.state, 'ok'); assert.equal(row.version, '0.2.1'); assert.equal(row.name, 'Made-up');
+    assert.equal(row.state, 'ok'); assert.equal(row.version, '0.2.1'); assert.equal(row.name, 'Good', 'the name of the line (made from the repository), not the descriptor\'s'); assert.equal(row.found.name, 'Made-up');
     const p = s.best(DEFAULT_MODEL);
     assert.equal(p.version, '0.2.1'); assert.equal(p.size, 4096); assert.equal(p.sha256, sha(b)); assert.ok(p.bytes.equals(b));
     assert.equal(s.best('another-model'), null, 'a model it does not list: nothing');
@@ -149,7 +149,7 @@ test('the list: Gambeli by default, an addition needs the confirmation and an ht
     await assert.rejects(s.add(DEF, { confirm: true }), /Already/);
     const mine = 'file:///nowhere/mine.git';
     await s.add(mine, { confirm: true }); await assert.rejects(s.add(mine, { confirm: true }), /Already/);
-    assert.equal(s.list().length, 2); assert.equal(s.list()[1].name, 'mine');
+    assert.equal(s.list().length, 2); assert.equal(s.list()[1].name, 'Mine');
     assert.throws(() => s.remove(GAMBELI_ID), /Confirm/); assert.equal(s.list().length, 2);
     s.remove(GAMBELI_ID, { confirm: true }); assert.deepEqual(s.list().map((r) => r.url), [mine]);
     s.remove(s.list()[0].id); assert.equal(s.list().length, 0); assert.throws(() => s.remove('nope'), /No such/);
@@ -171,11 +171,16 @@ test('the list is kept, and the folder of the server stays a local source', asyn
     assert.equal(s.best().version, '0.9.0'); assert.equal(s.list().at(-1).local, true);
 });
 
-test('what the box is offered comes from the sources: the model it is compared to is the default one', async (t) => {
+test('what the box is offered comes from the sources: the model it is compared to is the default one, the program it follows is asked by id', async (t) => {
     const asked = [];
-    const boxes = new Boxes({ file: new MemoryFile([]), exists: () => true, hear: async () => '', say: async () => {}, speak: async () => Buffer.alloc(16), program: (m) => { asked.push(m); return null; } });
+    const boxes = new Boxes({ file: new MemoryFile([]), exists: () => true, hear: async () => '', say: async () => {}, speak: async () => Buffer.alloc(16), program: (m, id) => { asked.push([m, id]); return null; } });
+    const b = boxes.pair({ code: boxes.code('home', 'Salon').code, firmware: '0.1.54' });
+    const socket = Object.assign(new (await import('node:events')).EventEmitter(), { readyState: 1, send() {}, close() {} });
+    boxes.accept(socket, boxes.byKey(b.key));
+    socket.emit('message', Buffer.from(JSON.stringify({ t: 'hello', firmware: '0.1.54', firmware_state: 'valid', volume: 50, muted: false })), false);
+    await new Promise((r) => setImmediate(r));
     boxes.offerAuto();
-    assert.deepEqual(asked, [DEFAULT_MODEL], 'asked for the default model');
+    assert.ok(asked.length > 0 && asked.every(([m, id]) => m === DEFAULT_MODEL && id === null), 'asked for the default model, no program chosen');
     assert.equal(DEFAULT_MODEL, 'waveshare-esp32s3');
 });
 
@@ -204,7 +209,7 @@ test('the page\'s API: the list, an addition after its confirmation, a removal, 
 });
 
 test('the words of the page: French, one short line each, every one said', () => {
-    for (const k of ['bp-title', 'bp-title-is', 'bp-check', 'bp-checking', 'bp-add', 'bp-add-label', 'bp-add-eg', 'bp-warn', 'bp-remove', 'bp-remove-q', 'bp-remove-q-default', 'bp-remove-yes', 'bp-cancel', 'bp-ok', 'bp-none', 'bp-refused', 'bp-failed', 'bp-waiting', 'bp-latest', 'bp-latest-none', 'bp-local', 'bp-err-address']) {
+    for (const k of ['bp-section', 'bp-check', 'bp-checking', 'bp-add', 'bp-add-open', 'bp-repo-eg', 'bp-warn', 'bp-remove', 'bp-remove-q', 'bp-remove-q-default', 'bp-remove-yes', 'bp-cancel', 'bp-ok', 'bp-none', 'bp-refused', 'bp-failed', 'bp-waiting', 'bp-latest', 'bp-latest-none', 'bp-local', 'bp-err-address']) {
         assert.ok(k in SETTINGS_WORDS_FR && SETTINGS_WORDS_FR[k].length <= 48, k);
     }
     assert.equal(SETTINGS_WORDS_FR['bp-warn'], 'Ce programme tournera sur vos boîtiers');
@@ -338,7 +343,7 @@ test('follow, the page\'s API: given on adding, changed on its own route; a bad 
 });
 
 test('the words of what a source follows: French, one short line each', () => {
-    for (const k of ['bp-options', 'bp-follow', 'bp-follow-is', 'bp-follow-line', 'bp-follow-main', 'bp-follow-beta', 'bp-follow-eg', 'bp-save', 'bp-err-follow', 'bp-missing-branch', 'bp-missing-version']) {
+    for (const k of ['bp-follow-main', 'bp-save', 'bp-err-follow', 'bp-missing', 'bp-missing-branch', 'bp-missing-version']) {
         assert.ok(k in SETTINGS_WORDS_FR && SETTINGS_WORDS_FR[k].length <= 48, k);
     }
 });
@@ -367,7 +372,7 @@ test('full: the source\'s newest release brings its image, whole; the program is
     const url = repo(root, 'withfull', { 'box-program.json': descriptor([release('0.2.0', a, { full: fullOf(f) })]), 'releases/0.2.0.bin': a, 'releases/full.bin': f });
     const s = make(); await listed(s, url);
     const got = s.fullImage(DEFAULT_MODEL);
-    assert.ok(got.bytes.equals(f)); assert.equal(got.version, '0.2.0'); assert.equal(got.name, 'Made-up'); assert.equal(got.source, s.list().find((r) => r.url === url).id);
+    assert.ok(got.bytes.equals(f)); assert.equal(got.version, '0.2.0'); assert.equal(got.name, 'Withfull'); assert.equal(got.source, s.list().find((r) => r.url === url).id);
     assert.equal(s.best().version, '0.2.0');
     assert.equal(s.fullImage('another-model'), null, 'a model it does not list: nothing');
 });
@@ -454,4 +459,46 @@ test('the install API says the version and the source of the image it offers; as
 test('the words of the install line: French, one short line', () => {
     assert.ok('bx-image' in SETTINGS_WORDS_FR && SETTINGS_WORDS_FR['bx-image'].length <= 48);
     assert.deepEqual([...SETTINGS_WORDS_FR['bx-image'].matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort(), ['name', 'v']);
+});
+
+test('the same repository can be listed again for another branch or version; a duplicate is the same address AND the same follow (#739)', async (t) => {
+    const { root, make } = fixture(t);
+    const a = image('0.2.0'); const b = image('0.3.0', 9);
+    const url = repo(root, 'twice', { 'box-program.json': descriptor([release('0.2.0', a)]), 'releases/0.2.0.bin': a });
+    const dir = url.replace('file://', '');
+    git(dir, 'checkout', '-q', '-b', 'next');
+    writeFileSync(join(dir, 'releases/0.3.0.bin'), b); writeFileSync(join(dir, 'box-program.json'), descriptor([release('0.3.0', b)]));
+    git(dir, 'add', '-A'); git(dir, 'commit', '-q', '-m', 'next'); git(dir, 'checkout', '-q', 'main');
+    const s = make();
+    await s.add(url, { confirm: true }); await s.add(url, { confirm: true, follow: 'next' });
+    await assert.rejects(() => s.add(url, { confirm: true }), /Already in the list/);
+    await assert.rejects(() => s.add(url, { confirm: true, follow: 'next' }), /Already in the list/);
+    await s.refresh();
+    const rows = s.list().filter((r) => r.url === url);
+    assert.equal(rows.length, 2); assert.notEqual(rows[0].id, rows[1].id, 'two ids for one address');
+    assert.deepEqual(rows.map((r) => [r.follow, r.version]), [['', '0.2.0'], ['next', '0.3.0']]);
+    assert.equal(rows[0].id, createHash('sha256').update(String(url).toLowerCase()).digest('hex').slice(0, 10), 'a source without follow keeps its former id');
+    s.remove(rows[1].id);
+    assert.deepEqual(s.list().filter((r) => r.url === url).map((r) => r.follow), [''], 'one line leaves, the other stays');
+});
+
+test('Gambeli too can be listed twice, with another branch; the base source keeps its id; the limit holds (#739)', async (t) => {
+    const { root, make } = fixture(t);
+    const a = image('0.2.0');
+    const url = repo(root, 'base', { 'box-program.json': descriptor([release('0.2.0', a)]), 'releases/0.2.0.bin': a });
+    const s = make({ url });
+    await assert.rejects(() => s.add(url, { confirm: true }), /Already in the list/);
+    await s.add(url, { confirm: true, follow: 'beta' });
+    const rows = s.list();
+    assert.equal(rows.length, 2); assert.equal(rows[0].id, 'gambeli'); assert.equal(rows[0].builtin, true); assert.equal(rows[1].builtin, false); assert.equal(rows[1].follow, 'beta');
+    assert.throws(() => s.follow(rows[1].id, '', { confirm: true }), /Already in the list/, 'a change that would make a duplicate');
+    for (let i = 0; i < 6; i++) await s.add(url, { confirm: true, follow: `b${i}` });
+    await assert.rejects(() => s.add(url, { confirm: true, follow: 'one-more' }), /8 sources at most/);
+    s.remove(rows[1].id);
+    assert.equal(s.list().length, 7, 'removing a line removes only that one');
+    assert.ok(s.list().some((r) => r.id === 'gambeli'));
+});
+
+test('the words of the missing program: French, one short line', () => {
+    for (const k of ['bo-add-program', 'bo-ask-admin']) assert.ok(SETTINGS_WORDS_FR[k] && SETTINGS_WORDS_FR[k].length <= 48, k);
 });

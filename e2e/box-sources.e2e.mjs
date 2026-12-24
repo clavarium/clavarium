@@ -1,7 +1,10 @@
-/* WHERE A VOICE BOX'S PROGRAM COMES FROM (#711): Access > Voice boxes, « Box programs ». The list of git sources (here small
-   local repositories: no network), an addition after its warning, a wrong address said calmly, « Check now » (the newest
-   version and its state; a box in automatic mode is offered it by itself), a removal asked in place (Gambeli's too), and
-   what happened noted. CLAVARIUM_SHOTS: its pictures (phone 390, tablet 820, desktop 1280; light and dark), CLAVARIUM_SHOT_TAG their ending. */
+/* THE PROGRAMS OF THE VOICE BOXES = THE PLATFORM'S ADMINISTRATION (card #734, 23-12): Settings > Voice boxes (an administrator's; never
+   Access). A program is a NAME + a repository + a BRANCH; the same repository may be listed again with another branch; one is the
+   default (Gambeli's to begin with). Real people: an administrator adds one (three fields, a green line of what the repository
+   holds), duplicates it for another branch, makes one the default, removes one (asked in place, Gambeli's too); a member sees none of it
+   and the server refuses it too; a box takes one BY NAME (the sheet of a new box, the page of a box: « Update » with its line A -> B);
+   an AI that names a program gets it, or a readable refusal. Local git repositories (no network).
+   CLAVARIUM_SHOTS: the pictures (phone 390, tablet 820, desktop 1280; light and dark), CLAVARIUM_SHOT_TAG their ending. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -15,17 +18,20 @@ import { bench, SKIP } from './bench.mjs';
 const SHOTS = process.env.CLAVARIUM_SHOTS ?? '';
 const TAG = process.env.CLAVARIUM_SHOT_TAG ?? '';
 const SIZES = [['phone', { width: 390, height: 844 }], ['tablet', { width: 820, height: 1180 }], ['desktop', { width: 1280, height: 860 }]];
-const programImage = (version) => { const b = Buffer.alloc(4096, 7); b[0] = 0xe9; b.writeUInt32LE(0xabcd5432, 32); b.write(version, 48, 'latin1'); b[48 + version.length] = 0; return b; };
+const programImage = (version, fill = 7) => { const b = Buffer.alloc(4096, fill); b[0] = 0xe9; b.writeUInt32LE(0xabcd5432, 32); b.write(version, 48, 'latin1'); b[48 + version.length] = 0; return b; };
 const sha = (b) => createHash('sha256').update(b).digest('hex');
 const GIT_ENV = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' };
 const git = (cwd, ...a) => execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.org', '-c', 'init.defaultBranch=main', ...a], { cwd, env: GIT_ENV, stdio: 'pipe' });
-/* A repository of programs, committed; its address. */
-function sourceRepo(root, name, version) {
+/* A repository of programs: the main branch offers 0.2.0, the branch `dev` 0.3.0; its address. */
+function sourceRepo(root, name, title = 'Radio') {
     const dir = join(root, name); mkdirSync(join(dir, 'releases'), { recursive: true });
-    const bytes = programImage(version);
-    writeFileSync(join(dir, 'releases', `${version}.bin`), bytes);
-    writeFileSync(join(dir, 'box-program.json'), JSON.stringify({ name: 'Garden program', kind: 'voicebox', models: ['waveshare-esp32s3'], releases: [{ version, channel: 'stable', file: `releases/${version}.bin`, sha256: sha(bytes), size: bytes.length }] }));
+    const a = programImage('0.2.0'); const b = programImage('0.3.0', 9);
+    const desc = (v, bytes) => JSON.stringify({ name: title, kind: 'voicebox', models: ['waveshare-esp32s3'], releases: [{ version: v, channel: 'stable', file: `releases/${v}.bin`, sha256: sha(bytes), size: bytes.length }] });
+    writeFileSync(join(dir, 'releases/0.2.0.bin'), a); writeFileSync(join(dir, 'box-program.json'), desc('0.2.0', a));
     git(dir, 'init', '-q'); git(dir, 'add', '-A'); git(dir, 'commit', '-q', '-m', 'x');
+    git(dir, 'checkout', '-q', '-b', 'dev');
+    writeFileSync(join(dir, 'releases/0.3.0.bin'), b); writeFileSync(join(dir, 'box-program.json'), desc('0.3.0', b));
+    git(dir, 'add', '-A'); git(dir, 'commit', '-q', '-m', 'dev'); git(dir, 'checkout', '-q', 'main');
     return `file://${dir}`;
 }
 async function online(origin, key) {
@@ -33,11 +39,13 @@ async function online(origin, key) {
     await new Promise((resolve, reject) => { ws.once('open', resolve); ws.once('error', reject); });
     ws.otas = [];
     ws.on('message', (data, binary) => { if (binary) return; const m = JSON.parse(String(data)); if (m.t === 'ota') ws.otas.push(m); if (m.id) ws.send(JSON.stringify({ t: 'ack', id: m.id, ok: true })); });
-    ws.send(JSON.stringify({ t: 'hello', firmware: '0.1.54', firmware_state: 'valid', capabilities: ['wifi'], rssi: -50, volume: 60, muted: false, cutoff: 0.94, model: 'builtin' }));
+    ws.send(JSON.stringify({ t: 'hello', firmware: '0.1.60', firmware_state: 'valid', capabilities: ['wifi'], rssi: -50, volume: 60, muted: false, cutoff: 0.94, model: 'builtin' }));
     return ws;
 }
 const fits = (page) => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1 && document.body.scrollWidth <= window.innerWidth + 1);
-const shoot = async (page, name) => {
+const text = async (loc) => (await loc.innerText()).replace(/\s+/g, ' ').trim();
+/* Pictures of what the page shows now: three sizes, light and dark. `target`: what is brought into view. */
+const shoot = async (page, name, target = '#box-sources') => {
     if (!SHOTS) return;
     mkdirSync(SHOTS, { recursive: true });
     const was = page.viewportSize();
@@ -45,8 +53,8 @@ const shoot = async (page, name) => {
         await page.setViewportSize(size);
         for (const scheme of ['light', 'dark']) {
             await page.emulateMedia({ colorScheme: scheme });
-            await page.waitForTimeout(200);
-            await page.locator('#box-sources').scrollIntoViewIfNeeded().catch(() => {});
+            await page.waitForTimeout(250);
+            await page.locator(target).first().scrollIntoViewIfNeeded().catch(() => {});
             assert.ok(await fits(page), `${name} fits at ${screen} ${scheme}`);
             await page.screenshot({ path: join(SHOTS, `${name}-${screen}-${scheme}${TAG}.png`), fullPage: true });
         }
@@ -54,154 +62,286 @@ const shoot = async (page, name) => {
     await page.setViewportSize(was);
     await page.emulateMedia({ colorScheme: 'dark' });
 };
-async function open(t, { stub = null } = {}) {
-    const b = await bench(t, { boxOrigin: 'https://clavarium.example.org' });
-    const root = mkdtempSync(join(tmpdir(), 'box-src-e2e-')); t.after(() => rmSync(root, { recursive: true, force: true }));
-    const me = await b.person({});
+const OWNER = 'owner@example.com'; const MEMBER = 'mum@example.com';
+async function open(t, { members = false, locale = 'fr-FR' } = {}) {
+    const b = await bench(t, { boxOrigin: 'https://clavarium.example.org', ...(members ? { operators: [OWNER, MEMBER], members: [MEMBER] } : {}) });
+    const root = mkdtempSync(join(tmpdir(), 'box-prog-e2e-')); t.after(() => rmSync(root, { recursive: true, force: true }));
+    const me = await b.person({ locale, ...(members ? { as: OWNER } : {}) });
     const page = me.page;
     await page.context().addInitScript(() => { try { localStorage.setItem('clavarium-theme', 'system'); } catch { /* */ } });
     await page.emulateMedia({ colorScheme: 'dark' });
     await page.reload();
     await me.create('home');
-    const { code } = (await me.api('/api/boxes/code', { conversation: 'home', name: 'Salon' })).body;
-    const box = (await me.api('/c/api/box/pair', { code, firmware: '0.1.54' })).body;
-    const ws = await online(b.origin, box.key); t.after(() => ws.terminate());
-    if (stub) await page.route('**/api/boxes/sources', (route) => (route.request().method() === 'GET' ? route.fulfill({ json: { sources: stub } }) : route.continue()));
-    await me.nav('access');
-    await page.locator('#map-boxes').click();
-    await me.until('the sources', async () => (await page.locator('#box-sources .bsrc-row').count()) === (stub?.length ?? 1));
-    return { b, me, page, root, ws };
+    return { b, me, page, root };
 }
+/* Settings, the tab « Advanced », the chapter of the voice boxes open. */
+async function settings(me, page) {
+    await me.nav('settings');
+    await page.locator('#settings-nav button[data-group="advanced"]').click();
+    const chapter = page.locator('#settings-ch-boxes');
+    await me.until('the chapter of the voice boxes', async () => chapter.isVisible());
+    if (!(await chapter.evaluate((d) => d.open))) await chapter.locator('> summary').click();
+    await me.until('its list', async () => (await page.locator('#box-sources .bsrc-row').count()) >= 1);
+    return page.locator('#box-sources');
+}
+const rowOf = (list, name) => list.locator(`.bsrc-row[data-name="${name}"]`);
+const menu = async (list, name, act) => { await rowOf(list, name).locator('[data-act="program-more"]').click(); await list.locator(`[data-act="${act}"]`).click(); };
+const add = async (me, list, { name, repo, branch = '', found }) => {
+    await list.locator('[data-act="program-add"]').click();
+    const form = list.locator('.bsrc-form');
+    assert.equal(await text(form.locator('.bsrc-hint')), 'Dépôt : utilisateur/nom. Branche : main si vous hésitez.', 'the help line says the repository form too');
+    await form.locator('[data-act="program-repo"]').fill(repo);
+    if (branch) await form.locator('[data-act="program-branch"]').fill(branch);
+    await me.until('what the repository holds', async () => /Trouvé|Rien trouvé/.test(await text(form.locator('[data-act="program-found"]'))));
+    if (found) assert.equal(await text(form.locator('[data-act="program-found"]')), found);
+    if (name) await form.locator('[data-act="program-name"]').fill(name);
+    await form.locator('[data-act="program-save"]').click();
+};
 
-test('the sources: Gambeli by default; a source added after its warning, read now, offered to a box; removed in place; Gambeli too, asked first', { skip: SKIP }, async (t) => {
-    const { me, page, root, ws } = await open(t);
-    const list = page.locator('#box-sources');
-    assert.match(await list.locator('.bsrc-row').first().innerText(), /Gambeli/);
-    assert.equal(await list.locator('[data-act="sources-remove"]').count(), 1);
-    const field = list.locator('[data-act="sources-url"]');
-    assert.equal(await field.isVisible(), false, 'the field is folded away at first');
-    await list.locator('.bsrc-add > summary').click();
-    assert.equal(await list.locator('.callout').innerText(), 'This program will run on your boxes', 'the warning in plain sight, with the field');
-    const near = async () => { const f = await field.boundingBox(); const g = await list.locator('[data-act="sources-add"]').boundingBox(); return Math.abs(f.y - g.y) < 40 && g.x - (f.x + f.width) < 24; };
-    assert.ok(await near(), 'the button is next to its field');
-    /* A wrong address: a calm line, nothing added. */
-    await field.fill('http://example.org/box.git'); await list.locator('[data-act="sources-add"]').click();
-    await me.until('its line', async () => (await list.locator('.bsrc-err').isVisible()));
-    assert.match(await list.locator('.bsrc-err').innerText(), /https/);
+test('the administrator: the page is in Settings (not in Access); adds a program, duplicates it for another branch, makes one the default, removes one; Gambeli too', { skip: SKIP }, async (t) => {
+    const { me, page, root, b } = await open(t);
+    const url = sourceRepo(root, 'radio');
+    /* Not in Access any more. */
+    await me.nav('access'); await page.locator('#map-boxes').click();
+    await me.until('the boxes page', async () => page.locator('#boxes').isVisible());
+    assert.equal(await page.locator('#boxes #box-sources').count(), 0, 'nothing of the programs in Access');
+    const list = await settings(me, page);
+    assert.equal(await text(page.locator('#settings-ch-boxes > summary .chapter-title')), 'Boîtiers vocaux');
+    assert.equal((await list.locator('h4').textContent()).trim(), 'Programmes');
+    assert.match(await text(rowOf(list, 'Gambeli')), /Gambeli Par défaut/);
+    assert.match(await text(rowOf(list, 'Gambeli')), /clavarium-gambeli · main/);
+    assert.equal(await list.locator('.bsrc-form').count(), 0);
+    /* A wrong address: said calmly, nothing added. */
+    await list.locator('[data-act="program-add"]').click();
+    const form = list.locator('.bsrc-form');
+    assert.equal(await form.locator('label').count(), 3, 'three fields: name, repository, branch');
+    assert.deepEqual(await form.locator('label > span').allInnerTexts(), ['Nom', 'Dépôt GitHub', 'Branche']);
+    assert.equal(await form.locator('summary, details').count(), 0, 'no « Avancé »: the start and the end of the writing are automatic');
+    await form.locator('[data-act="program-repo"]').fill('http://example.org/x.git');
+    await form.locator('[data-act="program-name"]').fill('Mauvais');
+    await form.locator('[data-act="program-save"]').click();
+    await me.until('its line', async () => form.locator('.bsrc-err').isVisible());
+    assert.match(await text(form.locator('.bsrc-err')), /https/);
     assert.equal(await list.locator('.bsrc-row').count(), 1);
-    assert.ok(await fits(page));
-    /* A good one: added, read when asked, its version shown, the box offered it. */
-    const url = sourceRepo(root, 'garden', '0.2.0');
-    await field.fill(url); await list.locator('[data-act="sources-add"]').click();
-    await me.until('two sources', async () => (await list.locator('.bsrc-row').count()) === 2);
+    await form.locator('[data-act="program-cancel"]').click();
+    /* A good one: the green line, the name taken from the repository, added. */
+    await add(me, list, { repo: url, found: 'Trouvé : Radio 0.2.0' });
+    await me.until('two programs', async () => (await list.locator('.bsrc-row').count()) === 2);
     await list.locator('[data-act="sources-check"]').click();
-    await me.until('its version', async () => /Version 0\.2\.0 · Ready/.test(await list.locator('.bsrc-row').nth(1).innerText()));
-    assert.match(await list.locator('.bsrc-row').nth(0).innerText(), /Not reached/, 'Gambeli is nowhere here: a word, not an alert');
-    assert.equal(await list.locator('.error, [role="alert"]:visible').count(), 0, 'nothing red');
-    await me.until('offered by itself', async () => ws.otas.length === 1);
-    assert.equal(ws.otas[0].size, 4096);
+    await me.until('its version', async () => /0\.2\.0 Prêt/.test(await text(rowOf(list, 'Radio'))));
+    assert.match(await text(rowOf(list, 'Gambeli')), /Injoignable/, 'Gambeli is nowhere here: a word, not an alert');
+    assert.equal(await list.locator('[role="alert"]:visible').count(), 0, 'nothing red');
     assert.ok(await fits(page));
-    await shoot(page, 'boitier-sources');
-    /* Removal asked in place: cancelled, then done. */
-    const row = list.locator('.bsrc-row').nth(1);
-    await row.locator('[data-act="sources-remove"]').click();
-    assert.match(await row.innerText(), /Remove this source\?/);
-    await row.getByRole('button', { name: 'Cancel' }).click();
-    assert.equal(await list.locator('.bsrc-row').count(), 2);
-    await row.locator('[data-act="sources-remove"]').click();
-    await row.locator('.bsrc-confirm button.danger, .bsrc-confirm .danger').click();
-    await me.until('one source', async () => (await list.locator('.bsrc-row').count()) === 1);
-    /* Gambeli: not without its question. */
-    const gambeli = list.locator('.bsrc-row').first();
-    await gambeli.locator('[data-act="sources-remove"]').click();
-    assert.match(await gambeli.innerText(), /Remove Gambeli, the base source\?/);
-    await shoot(page, 'boitier-sources-retirer');
-    await gambeli.locator('.bsrc-confirm button.danger, .bsrc-confirm .danger').click();
-    await me.until('none', async () => (await list.locator('.bsrc-row').count()) === 0);
-    assert.equal((await me.api('/api/boxes/sources')).body.sources.length, 0, 'kept by the server');
-    const said = (await me.api('/api/events?limit=50')).body;
-    const texts = JSON.stringify(said);
-    assert.match(texts, /Box program source added/); assert.match(texts, /Box program source removed/);
-    await me.until('it fits again', async () => fits(page));
+    await shoot(page, 'programmes-liste');
+    /* The menu never hides « + Add a program »: opened afresh at each size. */
+    for (const [screen, size] of SIZES) {
+        await page.setViewportSize(size);
+        await rowOf(list, 'Radio').locator('[data-act="program-more"]').click();
+        await list.locator('[data-act="program-add"]').scrollIntoViewIfNeeded();
+        const m = await list.locator('.bsrc-menu').boundingBox(); const ad = await list.locator('[data-act="program-add"]').boundingBox();
+        assert.ok(m.y + m.height <= ad.y + 1 || m.y >= ad.y + ad.height - 1, `the menu does not cover « Add a program » at ${screen}`);
+        await list.locator('h4').click();
+    }
+    await page.setViewportSize(SIZES[0][1]);
+    await rowOf(list, 'Radio').locator('[data-act="program-more"]').click();
+    assert.deepEqual(await list.locator('.bsrc-menu button').allInnerTexts(), ['Modifier', 'Dupliquer', 'Par défaut', 'Retirer']);
+    await shoot(page, 'programmes-menu');
+    await list.locator('h4').click();
+    /* The same name again: refused in a few words. */
+    await add(me, list, { name: 'radio', repo: url, branch: 'dev' });
+    await me.until('the name is taken', async () => /existe déjà/.test(await text(list.locator('.bsrc-form .bsrc-err'))));
+    await list.locator('[data-act="program-cancel"]').click();
+    /* Duplicated for another branch: the repository filled in, the branch asked. */
+    await menu(list, 'Radio', 'program-dup');
+    const dup = list.locator('.bsrc-form');
+    assert.equal(await dup.locator('[data-act="program-repo"]').inputValue(), url);
+    assert.equal(await dup.locator('[data-act="program-name"]').inputValue(), 'Radio 2');
+    await dup.locator('[data-act="program-branch"]').fill('dev');
+    await me.until('the dev branch holds 0.3.0', async () => (await text(dup.locator('[data-act="program-found"]'))) === 'Trouvé : Radio 0.3.0');
+    await dup.locator('[data-act="program-name"]').fill('Radio dev');
+    await shoot(page, 'programmes-ajout', '.bsrc-form');
+    await dup.locator('[data-act="program-save"]').click();
+    await me.until('three programs', async () => (await list.locator('.bsrc-row').count()) === 3);
+    await list.locator('[data-act="sources-check"]').click();
+    await me.until('both read', async () => /0\.3\.0 Prêt/.test(await text(rowOf(list, 'Radio dev'))) && /0\.2\.0 Prêt/.test(await text(rowOf(list, 'Radio'))));
+    assert.match(await text(rowOf(list, 'Radio dev')), /· dev/); assert.match(await text(rowOf(list, 'Radio')), /· main/);
+    /* Edited: its name; the branch; not into a duplicate. */
+    await menu(list, 'Radio dev', 'program-edit');
+    const edit = list.locator('.bsrc-form');
+    assert.equal(await edit.locator('[data-act="program-name"]').inputValue(), 'Radio dev');
+    await edit.locator('[data-act="program-name"]').fill('Radio essai');
+    await edit.locator('[data-act="program-save"]').click();
+    await me.until('renamed', async () => (await rowOf(list, 'Radio essai').count()) === 1);
+    /* The default one. */
+    await menu(list, 'Radio essai', 'program-set-default');
+    await me.until('the default moved', async () => /Par défaut/.test(await text(rowOf(list, 'Radio essai'))) && !/Par défaut/.test(await text(rowOf(list, 'Gambeli'))));
+    assert.deepEqual((await me.api('/api/boxes/sources')).body.sources.map((s) => [s.name, s.default]), [['Gambeli', false], ['Radio', false], ['Radio essai', true]]);
+    await rowOf(list, 'Radio essai').locator('[data-act="program-more"]').click();
+    assert.equal(await list.locator('[data-act="program-set-default"]').count(), 0, 'the default one is not offered « Par défaut » again');
+    await list.locator('h4').click();
+    await shoot(page, 'programmes-liste-defaut');
+    /* Removed: asked in place, cancelled, then done; the default goes back to Gambeli. */
+    await menu(list, 'Radio essai', 'program-remove');
+    assert.match(await text(rowOf(list, 'Radio essai')), /Retirer « Radio essai » \?/);
+    await shoot(page, 'programmes-retirer');
+    await rowOf(list, 'Radio essai').getByRole('button', { name: 'Annuler' }).click();
+    assert.equal(await list.locator('.bsrc-row').count(), 3);
+    await menu(list, 'Radio essai', 'program-remove');
+    await rowOf(list, 'Radio essai').locator('.bsrc-confirm .danger, .bsrc-confirm button.danger').click();
+    await me.until('two programs', async () => (await list.locator('.bsrc-row').count()) === 2);
+    assert.match(await text(rowOf(list, 'Gambeli')), /Par défaut/, 'Gambeli is the default again');
+    /* Gambeli, the one delivered: the same question, and it goes. */
+    await menu(list, 'Gambeli', 'program-remove');
+    assert.match(await text(rowOf(list, 'Gambeli')), /Retirer « Gambeli », le programme livré \?/);
+    await rowOf(list, 'Gambeli').locator('.bsrc-confirm .danger, .bsrc-confirm button.danger').click();
+    await me.until('Radio alone', async () => (await list.locator('.bsrc-row').count()) === 1);
+    assert.match(await text(rowOf(list, 'Radio')), /Par défaut/, 'the first one takes over');
+    const said = JSON.stringify((await me.api('/api/events?limit=80')).body);
+    assert.match(said, /Box program source added/); assert.match(said, /Box program source removed/); assert.match(said, /Box program by default/); assert.match(said, /Box program source edited/);
+    assert.equal(b.errors?.length ?? 0, 0);
     assert.deepEqual(me.errors, []);
 });
 
-/* The pictures only (CLAVARIUM_SHOTS): the list as a real one reads, with the public address of Gambeli and a source that cannot be reached. */
-test('pictures: the list with Gambeli, another source, one not reached', { skip: SKIP || !SHOTS }, async (t) => {
-    const stub = [
-        { id: 'gambeli', name: 'Gambeli', url: 'https://github.com/clavarium/clavarium-gambeli.git', builtin: true, state: 'ok', version: '0.1.55', problem: '' },
-        { id: 'a1b2c3d4e5', name: 'Garden program', url: 'https://example.org/garden/box-program.git', builtin: false, state: 'ok', version: '0.3.0-beta.2', problem: '' },
-        { id: 'f6e5d4c3b2', name: 'kitchen-box', url: 'https://example.net/kitchen/kitchen-box.git', builtin: false, state: 'failed', version: '', problem: 'not reached' }];
-    const { page, me } = await open(t, { stub });
-    await page.locator('#box-sources .bsrc-add > summary').click();
-    await shoot(page, 'boitier-sources-liste');
-    await me.until('it fits again (the layout settles after the picture sizes)', async () => fits(page));
-    assert.deepEqual(me.errors, []);
+test('a member: nothing of it in Settings, and the server refuses every route too (one decision for the whole API)', { skip: SKIP }, async (t) => {
+    const { b } = await open(t, { members: true });
+    const member = await b.person({ as: MEMBER, locale: 'fr-FR' });
+    await member.page.locator('#nav-settings').click().catch(() => {});
+    await member.page.waitForTimeout(600);
+    assert.equal(await member.page.locator('#settings-ch-boxes').isVisible(), false, 'no chapter of the voice boxes');
+    assert.equal(await member.page.locator('#box-sources').isVisible(), false);
+    const ask = (path, body) => member.page.evaluate(async ([p, bd]) => (await fetch(p, bd === undefined ? {} : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(bd) })).status, [path, body]);
+    for (const path of ['/api/boxes/sources']) assert.equal(await ask(path), 403, `GET ${path}`);
+    for (const [path, body] of [['/api/boxes/sources', { url: 'https://example.org/a.git', confirm: true }], ['/api/boxes/sources/edit', { id: 'gambeli', name: 'x', confirm: true }], ['/api/boxes/sources/default', { id: 'gambeli' }], ['/api/boxes/sources/probe', { url: 'https://example.org/a.git' }], ['/api/boxes/sources/remove', { id: 'gambeli', confirm: true }], ['/api/boxes/sources/check', {}], ['/api/boxes/11111111-1111-4111-8111-111111111111/program', { program: 'gambeli' }]]) {
+        assert.equal(await ask(path, body), 403, `POST ${path}`);
+    }
+    assert.deepEqual(member.errors.filter((e) => !/403/.test(e)), []);
 });
 
-/* WHAT A SOURCE FOLLOWS (#714): « Options » folded under the address, one field « Follow : »; what is followed shown on the source's own line,
-   changed in place; a wrong value said calmly; a version that is not there is a line, not an alert; every change noted in What happened. */
-test('follow: given when adding (a branch), shown on the line, changed in place, a missing version said calmly', { skip: SKIP }, async (t) => {
+test('a new box takes a program BY NAME: one program, its name; several, a choice with the default chosen; the code carries it', { skip: SKIP }, async (t) => {
     const { me, page, root } = await open(t);
-    const list = page.locator('#box-sources');
-    assert.match(await list.locator('.bsrc-row').first().innerText(), /Follow: main/, 'Gambeli follows the main branch by default, said on its line');
-    await list.locator('.bsrc-add > summary').click();
-    const follow = list.locator('[data-act="sources-follow-new"]');
-    assert.equal(await follow.isVisible(), false, 'the option is folded away at first');
-    await list.locator('.bsrc-opts > summary').click();
-    assert.equal(await follow.isVisible(), true);
-    /* A source with a branch other than the main one. */
-    const url = sourceRepo(root, 'garden', '0.2.0');
-    const dir = url.replace('file://', '');
-    git(dir, 'checkout', '-q', '-b', 'next');
-    const bytes = programImage('0.3.0'); writeFileSync(join(dir, 'releases', '0.3.0.bin'), bytes);
-    writeFileSync(join(dir, 'box-program.json'), JSON.stringify({ name: 'Garden program', kind: 'voicebox', models: ['waveshare-esp32s3'], releases: [{ version: '0.3.0', channel: 'stable', file: 'releases/0.3.0.bin', sha256: sha(bytes), size: bytes.length }] }));
-    git(dir, 'add', '-A'); git(dir, 'commit', '-q', '-m', 'next'); git(dir, 'checkout', '-q', 'main');
-    /* A wrong value: a calm line, nothing added. */
-    await list.locator('[data-act="sources-url"]').fill(url); await follow.fill('--upload-pack=x');
-    await list.locator('[data-act="sources-add"]').click();
-    await me.until('its line', async () => (await list.locator('.bsrc-err').isVisible()));
-    assert.match(await list.locator('.bsrc-err').innerText(), /branch, a version/i);
-    assert.equal(await list.locator('.bsrc-row').count(), 1);
-    await follow.fill('next'); await list.locator('[data-act="sources-add"]').click();
-    await me.until('two sources', async () => (await list.locator('.bsrc-row').count()) === 2);
-    const mine = list.locator('.bsrc-row').nth(1);
-    await list.locator('[data-act="sources-check"]').click();
-    await me.until('the branch\'s version', async () => /Version 0\.3\.0 · Ready/.test(await mine.innerText()));
-    assert.match(await mine.innerText(), /Follow: next/);
-    assert.ok(await fits(page));
-    await shoot(page, 'boitier-sources-suivre');
-    /* Changed in place: the warning with it; a version that does not exist is a line. */
-    await mine.locator('[data-act="sources-follows"]').click();
-    assert.equal(await mine.locator('.callout').innerText(), 'This program will run on your boxes');
-    await mine.locator('[data-act="sources-follow-edit"]').fill('9.9.9');
-    await mine.locator('[data-act="sources-follow-save"]').click();
-    await me.until('the line says it', async () => /Version 9\.9\.9 not found/.test(await list.locator('.bsrc-row').nth(1).innerText()));
-    assert.equal(await list.locator('.error, [role="alert"]:visible').count(), 0, 'nothing red');
-    assert.match(await list.locator('.bsrc-row').nth(1).innerText(), /Follow: 9\.9\.9/);
-    await shoot(page, 'boitier-sources-absente');
-    await list.locator('.bsrc-row').nth(1).locator('[data-act="sources-follows"]').click();
-    await list.locator('.bsrc-row').nth(1).locator('[data-act="sources-follow-edit"]').fill('');
-    await list.locator('.bsrc-row').nth(1).locator('[data-act="sources-follow-save"]').click();
-    await me.until('back to main', async () => /Version 0\.2\.0 · Ready/.test(await list.locator('.bsrc-row').nth(1).innerText()));
-    assert.match(await list.locator('.bsrc-row').nth(1).innerText(), /Follow: main/);
-    const texts = JSON.stringify((await me.api('/api/events?limit=50')).body);
-    assert.match(texts, /follows next/); assert.match(texts, /Box program source followed/);
+    const url = sourceRepo(root, 'radio');
+    for (const [name, branch] of [['Radio', ''], ['Radio dev', 'dev']]) await me.api('/api/boxes/sources', { url, name, follow: branch, confirm: true });
+    await me.api('/api/boxes/sources/check', {});
+    await me.until('both read', async () => (await me.api('/api/boxes/sources')).body.sources.filter((s) => s.state === 'ok').length === 2);
+    await me.api('/api/boxes/sources/remove', { id: 'gambeli', confirm: true });
+    await me.api('/api/boxes/sources/default', { id: (await me.api('/api/boxes/sources')).body.sources[0].id });
+    const asked = [];
+    await page.route('**/api/boxes/firmware-about*', (route) => { asked.push(new URL(route.request().url()).searchParams.get('program')); route.fulfill({ json: { present: true, name: 'Radio', version: '0.2.0', source: 'x' } }); });
+    const codes = [];
+    await page.route('**/api/boxes/code', (route) => { codes.push(route.request().postDataJSON()); route.continue(); });
+    await page.reload();
+    await me.nav('assets'); await page.locator('#assets-new').click(); await page.locator('.as-kinds button[data-kind="box"]').click();
+    const sheet = page.locator('.bo-sheet'); await sheet.waitFor({ state: 'visible' });
+    const pick = sheet.locator('[data-act="program"]');
+    await me.until('the choice', async () => (await pick.count()) === 1);
+    assert.deepEqual(await pick.locator('option').allInnerTexts(), ['Radio', 'Radio dev'], 'by name');
+    assert.equal(await pick.locator('option:checked').innerText(), 'Radio', 'the default is chosen already');
+    assert.equal(asked.at(-1), null, 'the default one is not pinned');
+    await pick.selectOption({ label: 'Radio dev' });
+    await me.until('asked for the other one', async () => asked.at(-1) !== null);
+    assert.equal(asked.at(-1), (await me.api('/api/boxes/sources')).body.sources.find((s) => s.name === 'Radio dev').id);
+    /* The choice is seen BEFORE « Install »: first in the document and higher on the screen, on every size. */
+    for (const [, size] of SIZES) {
+        await page.setViewportSize(size);
+        const at = async (loc) => (await loc.boundingBox()).y;
+        const install = sheet.locator('[data-act="install"]');
+        assert.ok(await pick.evaluate((n, btn) => !!(n.compareDocumentPosition(btn) & Node.DOCUMENT_POSITION_FOLLOWING), await install.elementHandle()), 'the choice precedes « Install » in the document');
+        assert.ok(await at(pick) < await at(install), `the choice is above « Install » at ${size.width}`);
+    }
+    await page.setViewportSize(SIZES[0][1]);
+    await shoot(page, 'programmes-nouveau-boitier', '.bo-sheet');
+    assert.equal(codes.length, 0, 'nothing asked of the server before the cable');
     assert.deepEqual(me.errors, []);
 });
 
-/* The pictures only: the options open, a source followed, one followed to a version that is not there, the change in place. */
-test('pictures: follow, the option open, a branch followed, a version not found, the change in place', { skip: SKIP || !SHOTS }, async (t) => {
-    const stub = [
-        { id: 'gambeli', name: 'Gambeli', url: 'https://github.com/clavarium/clavarium-gambeli.git', builtin: true, follow: '', state: 'ok', version: '0.1.55', problem: '', missing: '' },
-        { id: 'a1b2c3d4e5', name: 'Garden program', url: 'https://example.org/garden/box-program.git', builtin: false, follow: 'next', state: 'ok', version: '0.3.0', problem: '', missing: '' },
-        { id: 'f6e5d4c3b2', name: 'kitchen-box', url: 'https://example.net/kitchen/kitchen-box.git', builtin: false, follow: '0.1.54-beta.1', state: 'none', version: '', problem: 'no version', missing: 'version' }];
-    const { page, me } = await open(t, { stub });
-    const list = page.locator('#box-sources');
-    await list.locator('.bsrc-add > summary').click();
-    await list.locator('.bsrc-opts > summary').click();
-    await list.locator('[data-act="sources-follows"]').nth(1).click();
-    await shoot(page, 'boitier-sources-options');
-    await me.until('it fits again', async () => fits(page));
+test('a box in place: « Program: Radio », several programs, a choice by name and « Update » with its line A -> B; the box installs it', { skip: SKIP }, async (t) => {
+    const { me, page, root, b } = await open(t);
+    const url = sourceRepo(root, 'radio');
+    for (const [name, branch] of [['Radio', ''], ['Radio dev', 'dev']]) await me.api('/api/boxes/sources', { url, name, follow: branch, confirm: true });
+    await me.api('/api/boxes/sources/check', {});
+    await me.until('both read', async () => (await me.api('/api/boxes/sources')).body.sources.filter((s) => s.state === 'ok').length === 2);
+    await me.api('/api/boxes/sources/default', { id: (await me.api('/api/boxes/sources')).body.sources.find((s) => s.name === 'Radio').id });
+    const { code } = (await me.api('/api/boxes/code', { conversation: 'home', name: 'Salon' })).body;
+    const box = (await me.api('/c/api/box/pair', { code, firmware: '0.1.60' })).body;
+    const ws = await online(b.origin, box.key); t.after(() => ws.terminate());
+    await me.until('its program offered by itself', async () => ws.otas.length >= 1);
+    await me.nav('assets');
+    const row = page.locator(`#assets-rows .as-row[data-asset="connexion:voicebox-${box.id.slice(0, 8)}"]`);
+    await me.until('the box among the assets', async () => (await row.count()) === 1);
+    await row.click();
+    const panel = page.locator('#assets-detail');
+    await me.until('its settings', async () => (await panel.locator('.box-settings').count()) === 1);
+    const line = panel.locator('[data-act="program-row"]');
+    await me.until('the choice', async () => (await line.locator('select').count()) === 1);
+    assert.equal(await line.locator('select option:checked').innerText(), 'Radio', 'the program it follows, by name');
+    assert.equal(await panel.locator('[data-act="program-update"]').isVisible(), false, 'nothing to update before a change');
+    await line.locator('select').selectOption({ label: 'Radio dev' });
+    assert.match(await text(line.locator('.box-prog-line')), /^Radio 0\.1\.60 → Radio dev 0\.3\.0$/);
+    await shoot(page, 'programmes-fiche-boitier', '[data-act="program-row"]');
+    ws.otas.length = 0;
+    await panel.locator('[data-act="program-update"]').click();
+    await me.until('the box is told to fetch it', async () => ws.otas.length === 1);
+    assert.equal(ws.otas[0].sha256, sha(programImage('0.3.0', 9)));
+    await me.until('it says so', async () => /Fait/.test(await text(line.locator('.box-prog-line'))));
+    assert.equal((await me.api('/api/boxes')).body.find((x) => x.id === box.id).program, (await me.api('/api/boxes/sources')).body.sources.find((s) => s.name === 'Radio dev').id);
+    assert.deepEqual(me.errors, []);
+});
+
+test('a box in place, a member\'s view (or only one program): the line « Program: name », nothing to change', { skip: SKIP }, async (t) => {
+    const { me, page, b } = await open(t);
+    const { code } = (await me.api('/api/boxes/code', { conversation: 'home', name: 'Salon' })).body;
+    const box = (await me.api('/c/api/box/pair', { code, firmware: '0.1.60' })).body;
+    const ws = await online(b.origin, box.key); t.after(() => ws.terminate());
+    await page.route('**/api/boxes/sources', (route) => (route.request().method() === 'GET' ? route.fulfill({ status: 403, json: { error: 'This is for administrators.' } }) : route.continue()));
+    await me.nav('assets');
+    const row = page.locator(`#assets-rows .as-row[data-asset="connexion:voicebox-${box.id.slice(0, 8)}"]`);
+    await me.until('the box among the assets', async () => (await row.count()) === 1);
+    await row.click();
+    const line = page.locator('#assets-detail [data-act="program-row"]');
+    await me.until('its program line', async () => (await line.count()) === 1);
+    assert.match(await text(line), /^Programme Gambeli/);
+    await page.waitForTimeout(400);
+    assert.equal(await line.locator('select, button').count(), 0, 'read only');
+    assert.deepEqual(me.errors, []);
+});
+
+test('the AI names a program: the card names it (name, version, repository · branch); an unknown name is a readable refusal with the names known', { skip: SKIP }, async (t) => {
+    const { me, page, root } = await open(t);
+    const url = sourceRepo(root, 'radio');
+    for (const [name, branch] of [['Radio', ''], ['Radio dev', 'dev']]) await me.api('/api/boxes/sources', { url, name, follow: branch, confirm: true });
+    await me.api('/api/boxes/sources/check', {});
+    await me.until('both read', async () => (await me.api('/api/boxes/sources')).body.sources.filter((s) => s.state === 'ok').length === 2);
+    const done = [];
+    await page.route('**/api/tether/job-done', (route) => { done.push(route.request().postDataJSON()); route.fulfill({ json: { ok: true } }); });
+    let jobs = [{ id: 'job-1', agent: 'conversation:home', verb: 'device.flash', module: 'device-flash.js', args: { name: 'Salon', program: 'radio DEV', wifi: false } }];
+    await page.route('**/api/tether', async (route) => { const real = await (await route.fetch()).json(); await route.fulfill({ json: { ...real, jobs } }); });
+    await page.reload();
+    const openRequest = async () => { await page.locator('#view-assets').click(); await me.until('the request is among its assets', async () => (await page.locator('#cassets-rows [data-asset="demandes:mine"]').count()) === 1); await page.locator('#cassets-rows [data-asset="demandes:mine"]').click(); };
+    const card = () => page.locator('.bo-sheet').first();
+    await openRequest();
+    await me.until('its card', async () => (await card().count()) === 1, 30_000);
+    assert.match(await text(card()), /Programme : Radio dev 0\.3\.0/);
+    assert.match(await text(card()), /radio · dev$|· dev/);
+    assert.equal(done.length, 0, 'nothing is said to the AI before it is done');
+    await shoot(page, 'programmes-demande-ia', '.bo-sheet');
+    /* An unknown one. */
+    done.length = 0;
+    jobs = [{ id: 'job-2', agent: 'conversation:home', verb: 'device.flash', module: 'device-flash.js', args: { name: 'Salon', program: 'Cuisine', wifi: false } }];
+    await page.reload();
+    await openRequest();
+    await me.until('the refusal', async () => (await page.locator('.bo-refused').count()) === 1, 30_000);
+    const said = await text(page.locator('.bo-refused'));
+    assert.match(said, /Programme inconnu/); assert.match(said, /« Cuisine » : inconnu/); assert.match(said, /Connus : Gambeli, Radio, Radio dev/);
+    await me.until('the AI is told', async () => done.length === 1);
+    assert.equal(done[0].ok, false); assert.match(done[0].text, /No program named “Cuisine”\. Known: Gambeli, Radio, Radio dev\./);
+    await shoot(page, 'programmes-demande-refusee', '.bo-refused');
+    /* No dead end: the refusal has its button, « Fermer »; the AI was told once already, closing tells it nothing more. */
+    const closeIt = page.locator('.bo-refused [data-act="close"]');
+    assert.equal(await closeIt.count(), 1, 'a button to close the refusal');
+    assert.equal(await text(closeIt), 'Fermer');
+    jobs = [];
+    await closeIt.click();
+    await me.until('the refusal is gone', async () => (await page.locator('.bo-refused').count()) === 0);
+    assert.equal(done.length, 1, 'the AI is not told a second time');
     assert.deepEqual(me.errors, []);
 });

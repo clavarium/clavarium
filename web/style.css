@@ -4115,29 +4115,38 @@ button.bw-x { width: 44px; padding: 0; font-size: 1.2rem; }
 
 /* The clock of a time field, seen in the dark (20-12). */
 .box-night-hours input[type=time] { color-scheme: light dark; }
-/* Where a box's programs come from (#711): a short list, the add field next to its button, the warning in sight. */
-.box-sources { margin-top: 20px; }
-.box-sources .bsrc-row .bsrc-url { overflow-wrap: anywhere; }
-.box-sources .bsrc-row > .callout.confirm { grid-column: 1 / -1; }
-.box-sources .bsrc-add { margin-top: 8px; }
-.box-sources .bsrc-add > summary { cursor: pointer; font-size: .875rem; padding: 8px 0; }
-.box-sources .bsrc-add > .callout { margin: 4px 0 8px; padding: 8px 12px; }
-.box-sources .bsrc-field { display: flex; gap: 8px; align-items: center; }
-.box-sources .bsrc-field > input { flex: 1 1 auto; min-width: 0; }
-.box-sources .bsrc-err { margin: 6px 0 0; }
-.box-sources .bsrc-opts { margin-top: 4px; }
-.box-sources .bsrc-opts > summary { cursor: pointer; font-size: .8125rem; color: var(--muted, inherit); padding: 6px 0; }
-.box-sources .bsrc-follow { display: flex; gap: 8px; align-items: center; }
-.box-sources .bsrc-follow > input { flex: 1 1 auto; min-width: 0; }
-.box-sources .bsrc-follows { display: block; width: auto; min-height: 0; padding: 2px 0; border: 0; background: none; box-shadow: none; font-size: .8125rem; font-weight: 400; text-align: left; overflow-wrap: anywhere; opacity: .85; }
-.box-sources .bsrc-follows:hover, .box-sources .bsrc-follows:focus-visible { opacity: 1; text-decoration: underline; }
-.box-sources .bsrc-edit .bsrc-field > input { flex: 1 1 6rem; }
-.box-sources .bsrc-row > .bsrc-edit { grid-column: 1 / -1; }
-.box-sources .bsrc-edit > .callout { margin: 4px 0 8px; padding: 8px 12px; }
-.box-sources .bsrc-edit .bsrc-field > button { width: auto; min-height: 0; padding: 6px 12px; }
-@media (max-width: 560px) { .box-sources .set-row.bsrc-row { grid-template-columns: minmax(0, 1fr) auto; } }
-.box-sources .bsrc-row > button { width: auto; min-height: 0; padding: 6px 12px; }
+/* The programs of the voice boxes (#734): Settings > Voice boxes. One line each: name, repository · branch, version and its state, « ⋯ ». */
+.box-sources { margin-top: 4px; }
+.box-sources .bsrc-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 6px 12px; align-items: center; position: relative; }
+.box-sources .bsrc-name { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.box-sources .bsrc-def { font-weight: 600; color: var(--ok); border-color: var(--ok); }
+.box-sources .bsrc-url { overflow-wrap: anywhere; }
+.box-sources .bsrc-st { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; text-align: right; }
+.box-sources .bsrc-ver { font-variant-numeric: tabular-nums; }
+.box-sources .bsrc-dots { width: auto; min-height: 0; padding: 4px 10px; font-size: 1.125rem; line-height: 1; }
+.box-sources .bsrc-menu { position: absolute; right: 8px; top: calc(100% - 6px); z-index: 6; display: flex; flex-direction: column; min-width: 11rem; padding: 4px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); box-shadow: 0 8px 24px rgba(0, 0, 0, .28); }
+.box-sources .bsrc-item { width: 100%; text-align: left; border: 0; background: transparent; color: var(--ink); padding: 10px 12px; border-radius: 6px; font-weight: 500; }
+.box-sources .bsrc-item:hover, .box-sources .bsrc-item:focus-visible { background: var(--button); }
+.box-sources .bsrc-item.danger { color: var(--danger); }
 .box-sources .bsrc-row > .bsrc-confirm { grid-column: 1 / -1; margin: 0; }
+.box-sources .bsrc-addhost { margin-top: 10px; }
+.box-sources .bsrc-add { width: 100%; justify-content: center; padding: 10px 12px; border-style: dashed; }
+.box-sources .bsrc-form { display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
+.box-sources .set-rows > .bsrc-form { border: 0; border-radius: 0; }
+.box-sources .bsrc-form-title { font-size: .9375rem; }
+.box-sources .bsrc-f { display: flex; flex-direction: column; gap: 4px; font-size: .8125rem; color: var(--ink2); }
+.box-sources .bsrc-f > input { width: 100%; min-width: 0; font-size: 1rem; }
+.box-sources .bsrc-hint, .box-sources .bsrc-warn, .box-sources .bsrc-err { margin: 0; }
+.box-sources .bsrc-found { margin: 0; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line); font-weight: 600; }
+.box-sources .bsrc-found[data-tone="ok"] { color: var(--ok); border-color: var(--ok); background: color-mix(in srgb, var(--ok) 10%, transparent); }
+.box-sources .bsrc-found[data-tone="off"] { color: var(--ink2); font-weight: 400; }
+.box-sources .bsrc-acts { display: flex; gap: 8px; justify-content: flex-end; }
+.box-sources .bsrc-acts > button { width: auto; min-height: 44px; padding: 8px 16px; }
+@media (max-width: 560px) { .box-sources .bsrc-row { grid-template-columns: minmax(0, 1fr) auto; } .box-sources .bsrc-st { grid-column: 1; align-items: flex-start; flex-direction: row; gap: 8px; text-align: left; } .box-sources .bsrc-dots { grid-column: 2; grid-row: 1; } }
+.box-prog-line { display: block; margin-top: 4px; }
+.bo-prog { display: flex; flex-direction: column; gap: 4px; font-size: .8125rem; color: var(--ink2); }
+.bo-prog > select { width: 100%; font-size: 1rem; min-height: 44px; }
+.bo-add-program { width: auto; min-height: 40px; padding: 10px 0; border: 0; background: none; box-shadow: none; font-size: .9375rem; font-weight: 600; text-decoration: underline; align-self: flex-start; text-align: left; }
 
 /* ---------- TIMERS AND STOPWATCH (#715, web/timers.js): tiles of a conversation's Assets, mockup B ----------
    The time left is big in a ring of progress; the tile that ends first is outlined in brass; the one that rings has a soft
@@ -4292,6 +4301,15 @@ header .tp-now:focus-visible, .tm-alert .tm-alert-stop:focus-visible, .tm-sheet 
 .bo-main { width: 100%; min-height: 56px; font-size: 1.125rem; border-width: 2px; border-radius: 10px; display: flex; align-items: center; justify-content: center; text-decoration: none; }
 .bo-quiet { background: transparent; border-color: transparent; color: var(--ink2); min-height: 44px; }
 .bo-foot { display: flex; flex-wrap: wrap; gap: 4px 12px; justify-content: space-between; }
+.bo-facts { border: 1px solid var(--line); border-radius: 10px; background: var(--panel); overflow: hidden; }
+.bo-fact { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 9px 12px; font-size: .9375rem; }
+.bo-fact + .bo-fact { border-top: 1px solid var(--line); }
+.bo-fl { color: var(--ink2); flex: none; }
+.bo-fv { min-width: 0; text-align: right; overflow-wrap: anywhere; font-weight: 600; }
+.bo-sum { overflow-wrap: anywhere; user-select: all; }
+.bo-mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .8125rem; }
+.bo-two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.bo-refuse { min-height: 56px; border-width: 2px; border-radius: 10px; font-size: 1.125rem; background: transparent; color: var(--ink); }
 .bo-gauge { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; margin-top: 8px; }
 .bo-gauge i { display: block; height: 12px; border-radius: 99px; background: var(--line); overflow: hidden; }
 .bo-gauge i b { display: block; height: 100%; background: var(--brass); transition: width .3s; }

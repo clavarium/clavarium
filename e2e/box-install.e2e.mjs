@@ -73,9 +73,9 @@ test('a source with a full image: the step says which program it installs, in on
     const { me, page } = await toPlug(t, { source: { full: true } });
     await me.until('its button', async () => page.locator('#box-program').isVisible());
     assert.equal(await page.locator('#box-program-none').isVisible(), false);
-    assert.equal(await page.locator('#box-image').innerText(), 'Garden program 0.2.0');
+    assert.equal(await page.locator('#box-image').innerText(), 'Garden 0.2.0');
     const about = await page.evaluate(async () => (await fetch('/api/boxes/firmware-about')).json());
-    assert.deepEqual({ present: about.present, version: about.version, name: about.name }, { present: true, version: '0.2.0', name: 'Garden program' });
+    assert.deepEqual({ present: about.present, version: about.version, name: about.name }, { present: true, version: '0.2.0', name: 'Garden' });
     await shoot(page, 'installer-avec-image-en');
     assert.deepEqual(me.errors, []);
 });
@@ -83,7 +83,7 @@ test('a source with a full image: the step says which program it installs, in on
 test('a source with a full image, in French: the same line', { skip: SKIP }, async (t) => {
     const { me, page } = await toPlug(t, { source: { full: true }, locale: 'fr-FR' });
     await me.until('its button', async () => page.locator('#box-program').isVisible());
-    assert.equal(await page.locator('#box-image').innerText(), 'Garden program 0.2.0');
+    assert.equal(await page.locator('#box-image').innerText(), 'Garden 0.2.0');
     assert.equal(await page.locator('#box-program').innerText(), 'Installer le logiciel du boîtier');
     await shoot(page, 'installer-avec-image-fr');
     assert.deepEqual(me.errors, []);

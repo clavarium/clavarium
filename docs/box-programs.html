@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Your own program for your voice box (experimental) · Clavarium</title>
+<meta name="robots" content="noindex">
+<meta name="description" content="Experimental page: how to write your own program for a voice box, and how Clavarium finds it, checks it and installs it.">
+<link rel="stylesheet" href="style.css?v=20261129">
+<script src="site.js?v=20261129" defer></script>
+<style>
+.pfig{margin:14px 0;max-width:560px}
+.pimg{width:100%;height:auto;border:1px solid var(--line);border-radius:10px}
+.pfig figcaption{font-size:.9rem;color:var(--mute);margin-top:6px}
+.pfig .mock{color:var(--u)}
+.pfig .real{color:var(--f)}
+.pgrid{display:grid;gap:18px;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));align-items:start}
+.pgrid .pfig{margin:0;max-width:none}
+@media(min-width:600px){.pgrid.two,.does.two{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.limits li{list-style:disc;margin-left:1.2em;padding:2px 0}
+pre.json{white-space:pre!important;overflow-wrap:normal!important;font-size:.76rem!important}
+.pfig.wide{max-width:none}
+ol.dev{padding-left:1.2em}
+@media(max-width:600px){pre.cmdb{white-space:pre-wrap;overflow-wrap:anywhere;font-size:.8rem}ol.dev{padding-left:1em}}
+.soon{border-left:4px solid var(--u);padding:2px 0 2px 12px;color:var(--mute);margin:10px 0}
+pre.cmdb{background:var(--code);color:var(--code-ink);border-radius:10px;padding:12px 14px;overflow-x:auto;font:.88rem/1.5 var(--mono);margin:10px 0}
+.mock{color:var(--u)}
+details.dev summary{font-weight:700;cursor:pointer;min-height:44px;display:flex;align-items:center}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <a class="logo" href="index.html">&gt;_ clavarium</a>
+    <button class="menu" data-open-map>☰ Menu</button>
+    <a class="gh" href="https://github.com/clavarium/clavarium">GitHub</a>
+  </header>
+  <div class="exp-banner">Experimental page, being fine-tuned. <a href="voice-boxes.html">The voice boxes page</a></div>
+
+  <main>
+    <div class="page-hero">
+      <span class="kind f">Feature</span>
+      <h1>Your own program for your voice box</h1>
+      <p class="lead">A voice box runs a program (its software). Clavarium comes with one. You can pick another, or write your own: Clavarium finds it in a GitHub repository, checks it, and installs it.</p>
+      <p class="note">Two paths: <a href="#run">you run Clavarium</a> and want another program, or <a href="#write">you write the program</a> yourself. A <b>repository</b> is a project folder on GitHub; a <b>branch</b> is one line of versions inside it.</p>
+    </div>
+<section><div class="flow"><span class="u">Your GitHub repository</span><i>→</i><span class="f">Clavarium reads and checks it</span><i>→</i><span class="f">Offers it to your box</span><i>→</i><span class="u">Your box runs it</span></div><p class="note">Clavarium only reads the repository. It never runs anything from it on your server.</p></section>
+<section id="run"><h2>If you run Clavarium</h2><ol class="steps"><li><span><b>Add a program.</b> Settings, Voice boxes: a name, a GitHub repository, a branch.</span></li><li><span><b>Pick it for a box.</b> In Assets, the box has a "Program" choice, by name.</span></li><li><span><b>Let it update.</b> When a newer version is published, the box is offered it in a quiet moment.</span></li></ol><div class="pgrid two"><figure class="pfig"><picture><source media="(prefers-color-scheme: dark)" srcset="shots/programs/m-list-dark.png"><img class="pimg" src="shots/programs/m-list-light.png" alt="Settings, Voice boxes, Programs: Gambeli (default), Gambeli trial, Kitchen radio, and Kitchen radio dev with its branch not found" loading="lazy"></picture><figcaption><b class="mock">Mockup, not built yet.</b> Settings, Voice boxes: the list of programs. The same repository can appear twice, on two branches.</figcaption></figure><figure class="pfig"><picture><source media="(prefers-color-scheme: dark)" srcset="shots/programs/m-add-dark.png"><img class="pimg" src="shots/programs/m-add-light.png" alt="Add a program: three fields, Name, GitHub repository and Branch, and a line saying what was found" loading="lazy"></picture><figcaption><b class="mock">Mockup, not built yet.</b> Add a program: three fields, and Clavarium says what it found.</figcaption></figure><figure class="pfig"><picture><source media="(prefers-color-scheme: dark)" srcset="shots/programs/m-pick-dark.png"><img class="pimg" src="shots/programs/m-pick-light.png" alt="The box sheet with a Program choice listing the programs by name" loading="lazy"></picture><figcaption><b class="mock">Mockup, not built yet.</b> The box sheet: choose its program by name.</figcaption></figure><figure class="pfig"><picture><source media="(prefers-color-scheme: dark)" srcset="shots/programs/m-update-dark.png"><img class="pimg" src="shots/programs/m-update-light.png" alt="The sheet of a box that is online: Program Kitchen radio chosen, the line Gambeli 0.1.60 to Kitchen radio 1.2.0, and an Update button" loading="lazy"></picture><figcaption><b class="mock">Mockup, not built yet.</b> A box already running: changing its program is an update.</figcaption></figure></div><p>Gambeli is the default program: it comes with Clavarium, and the administrator can choose another one as the default. A program is code that runs on your box: add only repositories you trust. Clavarium warns you before it adds one.</p><div class="soon"><b>Coming.</b> The screens above are mockups. Today the list lives in Access, Voice boxes, as a list of repository addresses (below, example data).</div><details class="dev"><summary>What it looks like today (real screens)</summary><figure class="pfig wide"><a href="shots/programs/r-sources-light.png"><picture><source media="(max-width:600px) and (prefers-color-scheme: dark)" srcset="shots/programs/r-sources-phone-dark.png"><source media="(max-width:600px)" srcset="shots/programs/r-sources-phone-light.png"><source media="(prefers-color-scheme: dark)" srcset="shots/programs/r-sources-dark.png"><img class="pimg" src="shots/programs/r-sources-light.png" alt="Access, Voice boxes, Box programs: Gambeli, Garden program and a third program not reached, each with Remove, and an Add a source form" loading="lazy"></picture></a><figcaption><b class="real">Real screen.</b> Today: the list of sources, in Access. It says "source" where the mockup says "program". Example data. Tap to enlarge.</figcaption></figure><figure class="pfig"><picture><source media="(prefers-color-scheme: dark)" srcset="shots/programs/r-install-dark.png"><img class="pimg" src="shots/programs/r-install-light.png" alt="The new box sheet: Plug the box in by USB, an Install button, and the line Program: Gambeli 0.1.60" loading="lazy"></picture><figcaption><b class="real">Real screen.</b> Today: installing a new box. The program is shown, not yet chosen.</figcaption></figure></details></section>
+<section id="write"><h2>If you write the program</h2><p>You have firmware for an ESP32 box. Here is the whole path. You need ESP-IDF 5.4 (what Gambeli uses), and your firmware must speak the box protocol: <a href="https://github.com/clavarium/clavarium-gambeli/blob/main/PROTOCOL.md">PROTOCOL.md</a>. The full file format is in the <a href="https://github.com/clavarium/clavarium/blob/main/docs/box-programs.md">documentation</a>.</p><div class="soon"><b>Today.</b> Steps 1 to 5 work as written. For step 6, the administrator adds your repository address in Access, Voice boxes, with your branch under "Options, Follow"; the Settings page of the mockups comes later.</div><ol class="dev"><li><h3>A repository and a branch</h3><p>A public GitHub repository with your firmware. A program is a name, a repository and a branch: <code>main</code>, or <code>dev</code>, <code>trial</code>...</p></li><li><h3>Put the version in the image</h3><p>With ESP-IDF, set <code>PROJECT_VER</code> in your top <code>CMakeLists.txt</code>, for example <code>set(PROJECT_VER "0.3.0")</code>. Clavarium reads it back from the image and refuses a release that says another version than the file.</p></li><li><h3>Build and copy the image</h3><pre class="cmdb">idf.py set-target esp32s3
+idf.py build
+mkdir -p releases
+cp build/my-program.bin releases/my-program-0.3.0.bin
+sha256sum releases/my-program-0.3.0.bin    # macOS: shasum -a 256
+wc -c &lt; releases/my-program-0.3.0.bin       # the size in bytes</pre><p>The application image starts with the byte <code>0xE9</code> and is 1 KiB to 8 MiB.</p></li><li><h3>Describe the release</h3><p>At the root of the branch, a file named <code>box-program.json</code>:</p><pre class="cmdb json">{
+  "name": "My program",
+  "kind": "voicebox",
+  "models": ["waveshare-esp32s3"],
+  "releases": [
+    { "version": "0.3.0", "channel": "stable",
+      "file": "releases/my-program-0.3.0.bin",
+      "sha256": "the 64 characters from sha256sum",
+      "size": 1234567 }
+  ]
+}</pre><p><code>channel</code> is <code>stable</code> or <code>beta</code>. <code>file</code> is a path in the repository, or an https address. Then commit and push: a release exists once the branch has it.</p></li><li><h3>Optional: a full image for a new box</h3><p>To install on an empty box over USB, add <code>full</code> to the release (same <code>file</code>, <code>sha256</code>, <code>size</code>): the box's flash from address 0 up to the end of its <code>model</code> zone, never the <code>nvs</code> zone, where the box keeps its Wi-Fi and its key. Gambeli's layout is the example (<code>partitions.csv</code>). Up to 12 MiB. Without a full image, your program can only update a box that already runs a program with Wi-Fi updates.</p></li><li><h3>Add it in Clavarium, install it <span class="mock">(Settings page coming)</span></h3><p>As administrator, add the program (name, repository, branch). Then pick it when you add a box, plug the box in by USB, and press Install.</p></li><li><h3>Publish the next version</h3><p>Add a release with a higher version and push. Clavarium looks every six hours, or at once with "Check now".</p></li></ol></section>
+<section><h2>What happens at an update</h2><ul class="does two"><li>Clavarium checks the size and the sha256 of the image, and its version.</li><li>A box is offered it only when nobody is talking to it.</li><li>The box downloads it from Clavarium, installs it and restarts.</li><li>If the new program does not reach Clavarium in 3 minutes, the old one comes back.</li></ul><p class="note">The return to the old program is done by the firmware: Gambeli does it, and yours must too (documentation, "On trial"). Going back: delete the release from the file and push, or add the same repository on another branch under another name. A box in automatic mode is only offered a <b>newer</b> version, so to really go back, publish the old code under a higher number, or write it by cable.</p></section>
+<section><h2>When an AI programs a box</h2><p>In a conversation, an AI can do it in two different ways. Either way, <b>you approve on a card before anything is written.</b></p><div class="pgrid"><div><h3>A program from the list</h3><p>The AI names it. The card shows the box and the program.</p><figure class="pfig"><picture><source media="(prefers-color-scheme: dark)" srcset="shots/programs/m-ai-a-dark.png"><img class="pimg" src="shots/programs/m-ai-a-light.png" alt="Approval card: Write a program, box Living room, program Gambeli trial 0.1.61, Refuse and Write buttons" loading="lazy"></picture><figcaption><b class="mock">Mockup, not built yet.</b> The card, for a named program.</figcaption></figure></div><div><h3>Its own program</h3><p>The AI sends a file. It is written on the box and <b>does not enter the list</b>. It is its code, running on your box: the card shows the file, size, sha256, version and box.</p><figure class="pfig"><picture><source media="(prefers-color-scheme: dark)" srcset="shots/programs/m-ai-b-dark.png"><img class="pimg" src="shots/programs/m-ai-b-light.png" alt="Approval card: Write its own program, with box, file name, size, version read in the image, the sha256, a warning that code written by the AI will run on the box, and Refuse and Write buttons" loading="lazy"></picture><figcaption><b class="mock">Mockup, not built yet.</b> The card, for the AI's own file.</figcaption></figure></div></div></section>
+<section><h2>Not there yet</h2><ul class="limits"><li>The exact rule for the full image (everything before the box's own settings) is decided; today Clavarium only checks that it is a whole image of the right size and version.</li><li>Naming a program in an AI's request works only with a Tether version that carries the <code>program</code> argument of <code>device-flash</code>.</li><li>Any public https git address works today, not only GitHub. Private repositories do not.</li><li>One model of box today: the Waveshare ESP32-S3 audio board.</li></ul><div class="btns"><a class="btn" href="voice-boxes.html">Voice boxes</a><a class="btn u" href="https://github.com/clavarium/clavarium-gambeli">Gambeli, the default program</a></div></section>
+<section><h2>Questions</h2><details><summary>Does Clavarium run my code?</summary><p>No. It reads files with git and checks the image. The program runs on your box, not on the server.</p></details><details><summary>Can I use a private repository?</summary><p>Not today: the address must be a public https one.</p></details><details><summary>Can two programs come from one repository?</summary><p>Yes: add it twice with two branches and two names.</p></details><details><summary>What if my program is broken?</summary><p>A release whose checksum, size or version does not match is not offered. A program that installs but cannot reach Clavarium goes back by itself.</p></details></section>
+  </main>
+  <footer>
+    <p class="cmd-label">Install on your server, in one line:</p>
+    <div class="cmd"><code>curl -fsSL https://clavarium.org/install.sh | sudo bash</code><button type="button">Copy</button></div>
+    <div class="meta"><span>Free and open source, MIT.</span><a class="rs" href="https://clavarium.org/install.sh">Read the script</a><a href="index.html">Home</a><a href="install.html">Install</a><a href="faq.html">FAQ</a><a href="security.html">Security</a><a href="built-to-last.html">Built to last</a><a href="https://github.com/clavarium/clavarium">GitHub</a><span>Not affiliated with the AI vendors named.</span></div>
+  </footer>
+</div>
+</body>
+</html>

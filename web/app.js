@@ -6554,7 +6554,7 @@
                 card.append(KIT.Bone({ w: '100%', h: '9rem' }));
                 jobPlaces.set(job.id, card);
                 const end = () => { jobPlaces.delete(job.id); after?.(); };
-                newBoxSheet({ job, onDone: end, onCancel: () => { void post(`${API}/tether/job-done`, { id: job.id, ok: false, text: 'cancelled by the owner' }).catch(() => {}); end(); } })
+                newBoxSheet({ job, onDone: end, onCancel: (o) => { if (!o?.reported) void post(`${API}/tether/job-done`, { id: job.id, ok: false, text: 'cancelled by the owner' }).catch(() => {}); end(); } })
                     .then((sheet) => card.replaceChildren(sheet.root), (error) => card.replaceChildren(el('p', 'error', error.message)));
             }
             return jobPlaces.get(job.id);
@@ -10133,6 +10133,7 @@
         void paintDictation();
         void paintOperators();
         void paintApiKeys();
+        void paintBoxSources();
         /* With no shortcut, one line: how to add one (this is the only place to remove them). */
         $('settings-shortcuts-hint').textContent = saved.length ? 'Added under the terminal, with "+ Shortcut".' : 'No shortcut yet · add one under the terminal, with "+ Shortcut".';
         $('settings-people').textContent = (platform.operators ?? []).length
@@ -16419,98 +16420,146 @@
             wrap.append(go);
         }
         if (list.length) rows.append(wrap);
-        void paintBoxSources();
     }
-    /* WHERE THE PROGRAMS COME FROM (#711, 21-12): under the voice boxes, one short list -- each source, the newest version found
-       and its state in a word -- a field to add one (its warning beside it), « Check now ». An administrator's: a member's
-       page does not get the list, so nothing shows. A source that fails is a calm word, never an alert. */
-    const sourceWord = { ok: ['bp-ok', 'Ready'], none: ['bp-none', 'Nothing to offer'], refused: ['bp-refused', 'Refused'], failed: ['bp-failed', 'Not reached'], waiting: ['bp-waiting', 'To read'], checking: ['bp-checking', 'Checking…'] };
-    /* WHAT A SOURCE FOLLOWS (#714): one short value -- « main » (the default), a branch, a version, stable or beta. */
-    const followWord = (f) => (!f ? uiSaid('bp-follow-main', 'main') : f === 'beta' ? uiSaid('bp-follow-beta', 'beta') : f);
-    const followValue = (text) => {
-        const t = String(text ?? '').trim(), low = t.toLowerCase();
-        return low === uiSaid('bp-follow-main', 'main').toLowerCase() ? '' : low === uiSaid('bp-follow-beta', 'beta').toLowerCase() ? 'beta' : t;
-    };
-    const followError = (error) => (/branch|version|stable/i.test(error.message) ? uiSaid('bp-err-follow', 'A branch, a version, stable or beta') : /https/.test(error.message) ? uiSaid('bp-err-address', 'An https address of a git repository') : error.message);
+    /* THE PROGRAMS OF THE VOICE BOXES (#734, 23-12): the platform's administration -- Settings, « Voice boxes », an administrator's (a
+       member's page does not get the list: nothing shows). A program is a NAME, a GitHub repository and a BRANCH; the same repository
+       may be listed again with another branch; one is the default. One line each (name, repository · branch, version, its state in a word,
+       « ⋯ »: Edit, Duplicate, Default, Remove), a form of three fields to add one with a green line of what the repository holds. */
+    const sourceWord = { ok: ['bp-ok', 'Ready', 'ok'], none: ['bp-none', 'Nothing to offer', 'off'], refused: ['bp-refused', 'Refused', 'bad'], failed: ['bp-failed', 'Not reached', 'off'], waiting: ['bp-waiting', 'To read', 'off'], checking: ['bp-checking', 'Checking…', 'off'] };
+    /* The branch as it is said and as it is sent: nothing, or « main », is the repository's main branch ('' for the server). */
+    const branchShown = (follow) => follow || uiSaid('bp-follow-main', 'main');
+    const branchValue = (text) => { const t = String(text ?? '').trim(); return !t || t.toLowerCase() === uiSaid('bp-follow-main', 'main').toLowerCase() ? '' : t; };
+    /* « user/name » is a GitHub repository; a whole https address is kept as it is. */
+    const repoAddress = (text) => { const t = String(text ?? '').trim(); return /^[a-z][a-z0-9+.-]*:\/\//i.test(t) ? t : /^[\w.-]+\/[\w.-]+$/.test(t) ? `https://github.com/${t}.git` : t; };
+    /* In the field: « user/name » for GitHub, the whole address otherwise (a form must give back what it was given). */
+    const repoField = (url) => (/^https:\/\/(www\.)?github\.com\/[\w.-]+\/[\w.-]+?(\.git)?\/?$/.test(String(url)) ? String(url).replace(/^https:\/\/(www\.)?github\.com\//, '').replace(/\.git$/, '').replace(/\/+$/, '') : String(url));
+    const repoShown = (url) => String(url ?? '').replace(/^https:\/\/(www\.)?github\.com\//, '').replace(/^[a-z]+:\/\//i, '').replace(/\.git$/, '').replace(/\/+$/, '');
+    const programError = (error) => (/Name already used/i.test(error.message) ? uiSaid('bp-name-used', 'This name is taken') : /branch|version|stable/i.test(error.message) ? uiSaid('bp-err-follow', 'A branch, a version, stable or beta') : /https/.test(error.message) ? uiSaid('bp-err-address', 'A repository (user/name) or an https address') : error.message);
+    /* The form, for adding and for changing a line: Name, GitHub repository, Branch -- and, once the repository is looked at, what it holds. */
+    function programForm({ line = null, name = '', repo = '', branch = '', onDone, onCancel }) {
+        const form = el('form', 'bsrc-form'); form.autocomplete = 'off'; form.dataset.mode = line ? 'edit' : 'add';
+        const field = (key, label, value, extra = {}) => {
+            const wrap = el('label', 'bsrc-f'); wrap.append(el('span', '', label));
+            const input = el('input'); input.type = 'text'; input.value = value; input.dataset.act = `program-${key}`; input.autocomplete = 'off'; input.spellcheck = false; input.autocapitalize = 'off';
+            Object.assign(input, extra); wrap.append(input); form.append(wrap); return input;
+        };
+        const title = el('b', 'bsrc-form-title', line ? uiSaid('bp-edit', 'Edit') : uiSaid('bp-add-title', 'Add a program'));
+        form.append(title);
+        const nameIn = field('name', uiSaid('bp-name', 'Name'), name, { maxLength: 40 });
+        const repoIn = field('repo', uiSaid('bp-repo', 'GitHub repository'), repo, { placeholder: uiSaid('bp-repo-eg', 'user/name'), readOnly: Boolean(line?.builtin) });
+        const branchIn = field('branch', uiSaid('bp-branch', 'Branch'), branch, { placeholder: uiSaid('bp-follow-main', 'main') });
+        form.append(el('p', 'hint bsrc-hint', `${uiSaid('bp-hint-repo', 'Repository: user/name.')} ${uiSaid('bp-hint', 'Branch: main if unsure.')}`));
+        const found = el('p', 'bsrc-found'); found.dataset.act = 'program-found'; found.hidden = true; found.setAttribute('role', 'status'); form.append(found);
+        form.append(el('p', 'hint bsrc-warn', uiSaid('bp-warn', 'This program will run on your boxes')));
+        const err = el('p', 'hint bsrc-err'); err.hidden = true; err.setAttribute('role', 'status'); form.append(err);
+        const acts = el('div', 'bsrc-acts');
+        const cancel = el('button', 'quiet', uiSaid('bp-cancel', 'Cancel')); cancel.type = 'button'; cancel.dataset.act = 'program-cancel'; cancel.addEventListener('click', () => onCancel());
+        const save = el('button', 'primary', line ? uiSaid('bp-save', 'Save') : uiSaid('bp-add', 'Add')); save.type = 'submit'; save.dataset.act = 'program-save';
+        acts.append(cancel, save); form.append(acts);
+        /* What the repository holds, looked at once the fields rest (the name, if still empty, is the one it says). */
+        let timer = 0; let token = 0; let touched = Boolean(name);
+        nameIn.addEventListener('input', () => { touched = true; });
+        const look = async () => {
+            const url = repoAddress(repoIn.value); const mine = ++token;
+            if (!url) { found.hidden = true; return; }
+            found.hidden = false; found.dataset.tone = 'off'; found.textContent = uiSaid('bp-looking', 'Looking');
+            let r; try { r = await post(`${API}/boxes/sources/probe`, { url, follow: branchValue(branchIn.value) }); } catch (error) { r = { ok: false, problem: error.message }; }
+            if (mine !== token) return;
+            if (r.ok) {
+                found.dataset.tone = 'ok'; found.textContent = uiSaid('bp-found', 'Found: {name} {v}', { name: r.name, v: r.version });
+                if (!touched && !nameIn.value.trim() && !line) nameIn.value = r.name;
+            } else {
+                found.dataset.tone = 'off';
+                found.textContent = uiSaid('bp-not-found', 'Nothing found: {why}', { why: r.missing === 'branch' ? uiSaid('bp-missing-branch', 'no such branch') : r.missing === 'version' ? uiSaid('bp-missing-version', 'no such version') : /https/.test(r.problem ?? '') ? uiSaid('bp-err-address', 'A repository (user/name) or an https address') : (r.problem || '') });
+            }
+        };
+        const later = () => { clearTimeout(timer); timer = setTimeout(() => void look(), 450); };
+        repoIn.addEventListener('input', later); branchIn.addEventListener('input', later);
+        if (repo) void look();
+        form.addEventListener('submit', async (event) => {
+            event.preventDefault(); err.hidden = true;
+            const label = nameIn.value.trim();
+            if (!label || !repoIn.value.trim()) { err.textContent = uiSaid('bp-need', 'A name and a repository'); err.hidden = false; return; }
+            save.disabled = true;
+            try {
+                if (line) await post(`${API}/boxes/sources/edit`, { id: line.id, name: label, ...(line.builtin ? {} : { url: repoAddress(repoIn.value) }), follow: branchValue(branchIn.value), confirm: true });
+                else await post(`${API}/boxes/sources`, { name: label, url: repoAddress(repoIn.value), follow: branchValue(branchIn.value), confirm: true });
+                clearTimeout(timer); onDone();
+            } catch (error) { err.textContent = programError(error); err.hidden = false; save.disabled = false; }
+        });
+        queueMicrotask(() => nameIn.focus());
+        return form;
+    }
+    /* The « ⋯ » menu open, if any: one at a time, closed by a tap elsewhere or Escape (wired once, the list is painted many times). */
+    let bsrcMenu = null;
+    const bsrcClose = () => { if (bsrcMenu) { bsrcMenu.menu.remove(); bsrcMenu.row.parentElement?.parentElement?.querySelector('.bsrc-addhost')?.style.removeProperty('padding-top'); bsrcMenu.dots.setAttribute('aria-expanded', 'false'); bsrcMenu = null; } };
+    document.addEventListener('click', (event) => { if (bsrcMenu && !bsrcMenu.row.contains(event.target)) bsrcClose(); });
+    document.addEventListener('keydown', (event) => { if (event.key === 'Escape') bsrcClose(); });
+    /* The list, one line a program. */
     async function paintBoxSources() {
-        const host = $('box-sources');
+        const host = $('box-sources'); const chapter = $('settings-ch-boxes');
         const got = await getJson('/boxes/sources', null);
-        host.hidden = !got;
+        chapter.hidden = !got;
         if (!got) return;
-        let rows = host.querySelector('.bsrc-rows');
-        if (!rows) {
-            const head = el('div', 'box-sect-head'); head.append(el('h4', '', uiSaid('bp-title', 'Box programs')));
-            const check = el('button', '', uiSaid('bp-check', 'Check now')); check.type = 'button'; check.dataset.act = 'sources-check';
-            check.addEventListener('click', async () => {
-                check.disabled = true; check.textContent = uiSaid('bp-checking', 'Checking…');
-                try { await post(`${API}/boxes/sources/check`, {}); } catch { /* a calm word per source, below */ }
-                check.disabled = false; check.textContent = uiSaid('bp-check', 'Check now'); void paintBoxSources();
+        const list = (got.sources ?? []).filter((s) => !s.local);
+        chapterNow('s-boxes', list.length ? uiSaid(list.length === 1 ? 'set-boxes-n1' : 'set-boxes-n', list.length === 1 ? '1 program' : '{n} programs', { n: list.length }) : uiSaid('set-ch-s-boxes-about', 'Programs.'));
+        const open = host.querySelector('.bsrc-form')?.dataset.keep === '1';
+        if (open) return;
+        const head = el('div', 'box-sect-head'); head.append(el('h4', '', uiSaid('bp-section', 'Programs')));
+        const check = el('button', 'quiet', uiSaid('bp-check', 'Check')); check.type = 'button'; check.dataset.act = 'sources-check';
+        check.addEventListener('click', async () => {
+            check.disabled = true; check.textContent = uiSaid('bp-checking', 'Checking…');
+            try { await post(`${API}/boxes/sources/check`, {}); } catch { /* a calm word per program, below */ }
+            void paintBoxSources();
+        });
+        head.append(check);
+        const rows = el('div', 'set-rows card bsrc-rows');
+        const addHost = el('div', 'bsrc-addhost');
+        const showForm = (where, props, replace = null) => {
+            const form = programForm({ ...props, onDone: () => { form.remove(); void paintBoxSources(); }, onCancel: () => { form.remove(); if (replace) replace.hidden = false; addBtn.hidden = false; void paintBoxSources(); } });
+            form.dataset.keep = '1';
+            if (replace) { replace.hidden = true; replace.after(form); } else { addBtn.hidden = true; addHost.append(form); }
+            return form;
+        };
+        let addBtn;
+        bsrcClose();
+        for (const s of list) {
+            const row = el('div', 'set-row bsrc-row'); row.dataset.source = s.id; row.dataset.name = s.name;
+            const what = el('span', 'set-what');
+            const nm = el('b', 'bsrc-name', s.name);
+            if (s.default) { const tag = el('span', 'chip bsrc-def', uiSaid('bp-default', 'Default')); tag.dataset.act = 'program-default-tag'; nm.append(tag); }
+            what.append(nm, el('small', 'bsrc-url', `${repoShown(s.url)} · ${branchShown(s.follow)}`));
+            const [key, plain, tone] = sourceWord[s.state] ?? sourceWord.waiting;
+            const lacks = s.missing ? uiSaid('bp-missing', 'Not found') : '';
+            const st = el('span', 'bsrc-st'); st.append(el('b', 'bsrc-ver', s.version || '–'));
+            const word = el('small', 'status-line', lacks || uiSaid(key, plain)); word.dataset.tone = lacks ? 'warn' : tone === 'ok' ? 'ok' : 'off'; if (s.problem) word.title = s.problem;
+            st.append(word);
+            const dots = el('button', 'quiet bsrc-dots', '⋯'); dots.type = 'button'; dots.dataset.act = 'program-more'; dots.setAttribute('aria-haspopup', 'menu'); dots.setAttribute('aria-expanded', 'false'); dots.setAttribute('aria-label', uiSaid('bp-more', 'More'));
+            const item = (act, label, onClick, cls = '') => { const b = el('button', `bsrc-item${cls ? ` ${cls}` : ''}`, label); b.type = 'button'; b.setAttribute('role', 'menuitem'); b.dataset.act = act; b.addEventListener('click', () => { bsrcClose(); onClick(); }); return b; };
+            dots.addEventListener('click', () => {
+                if (bsrcMenu?.dots === dots) { bsrcClose(); return; }
+                bsrcClose();
+                const menu = el('div', 'bsrc-menu'); menu.setAttribute('role', 'menu');
+                menu.append(
+                    item('program-edit', uiSaid('bp-edit', 'Edit'), () => showForm(row, { line: s, name: s.name, repo: repoField(s.url), branch: s.follow }, row)),
+                    item('program-dup', uiSaid('bp-dup', 'Duplicate'), () => { if (!addHost.querySelector('.bsrc-form')) { const f = showForm(null, { name: `${s.name} 2`, repo: repoField(s.url), branch: '' }); f.querySelector('[data-act="program-branch"]').focus(); } }),
+                    ...(s.default ? [] : [item('program-set-default', uiSaid('bp-set-default', 'Default'), async () => { try { await post(`${API}/boxes/sources/default`, { id: s.id }); } catch { /* shown again below */ } void paintBoxSources(); })]),
+                    item('program-remove', uiSaid('bp-remove', 'Remove'), () => KIT.InlineConfirm(dots, { question: s.builtin ? uiSaid('bp-remove-q-default', 'Remove “{name}”, the one that comes with Clavarium?', { name: s.name }) : uiSaid('bp-remove-q', 'Remove “{name}”?', { name: s.name }),
+                        yes: uiSaid('bp-remove-yes', 'Remove'), cancel: uiSaid('bp-cancel', 'Cancel'), cls: 'bsrc-confirm', onCancel: () => { void paintBoxSources(); },
+                        onYes: async () => { try { await post(`${API}/boxes/sources/remove`, { id: s.id, confirm: true }); } catch { /* shown again below */ } void paintBoxSources(); } }), 'danger'));
+                row.append(menu); dots.setAttribute('aria-expanded', 'true'); bsrcMenu = { menu, dots, row };
+                /* Not enough room below: the « + Add a program » button steps down, so the menu hides nothing. */
+                const m = menu.getBoundingClientRect(), ad = addBtn?.getBoundingClientRect();
+                if (ad && ad.width && m.bottom > ad.top - 6) addHost.style.paddingTop = `${Math.ceil(m.bottom - ad.top + 10)}px`;
             });
-            head.append(check);
-            rows = el('div', 'set-rows card bsrc-rows');
-            const add = el('details', 'bsrc-add'); add.append(el('summary', '', uiSaid('bp-add-label', 'Add a source')));
-            add.append(el('p', 'callout bad', uiSaid('bp-warn', 'This program will run on your boxes')));
-            const line = el('div', 'row bsrc-field'); const field = el('input'); field.type = 'url'; field.dataset.act = 'sources-url'; field.placeholder = uiSaid('bp-add-eg', 'https://github.com/…'); field.autocomplete = 'off'; field.setAttribute('aria-label', uiSaid('bp-add-label', 'Add a source'));
-            const go = el('button', 'primary', uiSaid('bp-add', 'Add')); go.type = 'button'; go.dataset.act = 'sources-add'; line.append(field, go);
-            const err = el('p', 'hint bsrc-err'); err.hidden = true; err.setAttribute('role', 'status');
-            /* « Options »: folded under the address; one field, « Follow: main ». */
-            const opts = el('details', 'bsrc-opts'); opts.append(el('summary', '', uiSaid('bp-options', 'Options')));
-            const fline = el('label', 'row bsrc-follow'); fline.append(el('span', '', uiSaid('bp-follow-is', 'Follow:')));
-            const follow = el('input'); follow.type = 'text'; follow.dataset.act = 'sources-follow-new'; follow.placeholder = uiSaid('bp-follow-main', 'main'); follow.autocomplete = 'off'; follow.spellcheck = false; follow.title = uiSaid('bp-follow-eg', 'branch, version, stable or beta');
-            fline.append(follow); opts.append(fline);
-            go.addEventListener('click', async () => {
-                err.hidden = true; go.disabled = true;
-                try { await post(`${API}/boxes/sources`, { url: field.value.trim(), follow: followValue(follow.value), confirm: true }); field.value = ''; follow.value = ''; opts.open = false; add.open = false; void paintBoxSources(); }
-                catch (error) { err.textContent = followError(error); err.hidden = false; if (/branch|version|stable/i.test(error.message)) opts.open = true; }
-                go.disabled = false;
-            });
-            field.addEventListener('keydown', (event) => { if (event.key === 'Enter') { event.preventDefault(); go.click(); } });
-            add.append(line, opts, err);
-            host.replaceChildren(head, rows, add);
-        }
-        rows.replaceChildren();
-        for (const s of got.sources ?? []) {
-            const row = el('div', 'set-row bsrc-row'); row.dataset.source = s.id;
-            const what = el('span', 'set-what'); what.append(el('b', '', s.name));
-            if (s.url) what.append(el('small', 'bsrc-url', s.url.replace(/^https:\/\//, '').replace(/\.git$/, '')));
-            const [key, plain] = s.local ? ['bp-local', 'This server\'s folder'] : (sourceWord[s.state] ?? sourceWord.waiting);
-            const lacks = s.missing === 'branch' ? uiSaid('bp-missing-branch', 'Branch {v} not found', { v: s.follow }) : s.missing === 'version' ? uiSaid('bp-missing-version', 'Version {v} not found', { v: s.follow }) : '';
-            const state = el('small', 'status-line', lacks || `${s.version ? uiSaid('bp-latest', 'Version {v}', { v: s.version }) : uiSaid('bp-latest-none', 'No version')} \u00b7 ${uiSaid(key, plain)}`);
-            state.dataset.tone = s.state === 'ok' ? 'ok' : 'off'; if (s.problem) state.title = s.problem;
-            what.append(state);
-            /* What it follows, on its line; a tap opens the change in place (same warning, same explicit gesture). */
-            let edit = null;
-            if (!s.local) {
-                const mark = el('button', 'quiet bsrc-follows', `${uiSaid('bp-follow-line', 'Follow: {v}', { v: followWord(s.follow) })} \u203a`); mark.type = 'button'; mark.dataset.act = 'sources-follows';
-                what.append(mark);
-                mark.addEventListener('click', () => {
-                    if (edit) { edit.remove(); edit = null; return; }
-                    edit = el('div', 'bsrc-edit'); edit.append(el('p', 'callout bad', uiSaid('bp-warn', 'This program will run on your boxes')));
-                    const line = el('div', 'row bsrc-field'); const input = el('input'); input.type = 'text'; input.value = s.follow; input.placeholder = uiSaid('bp-follow-main', 'main'); input.dataset.act = 'sources-follow-edit'; input.autocomplete = 'off'; input.spellcheck = false;
-                    input.setAttribute('aria-label', uiSaid('bp-follow', 'Follow')); input.title = uiSaid('bp-follow-eg', 'branch, version, stable or beta');
-                    const save = el('button', 'primary', uiSaid('bp-save', 'Save')); save.type = 'button'; save.dataset.act = 'sources-follow-save';
-                    const cancel = el('button', 'quiet', uiSaid('bp-cancel', 'Cancel')); cancel.type = 'button'; cancel.addEventListener('click', () => { edit.remove(); edit = null; });
-                    const oops = el('p', 'hint bsrc-err'); oops.hidden = true; oops.setAttribute('role', 'status');
-                    save.addEventListener('click', async () => {
-                        oops.hidden = true; save.disabled = true;
-                        try { await post(`${API}/boxes/sources/follow`, { id: s.id, follow: followValue(input.value), confirm: true }); void paintBoxSources(); return; }
-                        catch (error) { oops.textContent = followError(error); oops.hidden = false; }
-                        save.disabled = false;
-                    });
-                    input.addEventListener('keydown', (event) => { if (event.key === 'Enter') { event.preventDefault(); save.click(); } });
-                    line.append(input, save, cancel); edit.append(line, oops); row.append(edit); input.focus();
-                });
-            }
-            row.prepend(what);
-            if (!s.local) {
-                const out = el('button', 'quiet', uiSaid('bp-remove', 'Remove')); out.type = 'button'; out.dataset.act = 'sources-remove';
-                out.addEventListener('click', () => KIT.InlineConfirm(out, { question: s.builtin ? uiSaid('bp-remove-q-default', 'Remove Gambeli, the base source?') : uiSaid('bp-remove-q', 'Remove this source?'),
-                    yes: uiSaid('bp-remove-yes', 'Remove'), cancel: uiSaid('bp-cancel', 'Cancel'), cls: 'bsrc-confirm',
-                    onYes: async () => { try { await post(`${API}/boxes/sources/remove`, { id: s.id, confirm: true }); } catch { /* shown again below */ } void paintBoxSources(); } }));
-                row.append(out);
-            }
+            row.append(what, st, dots);
             rows.append(row);
         }
+        if (!list.length) rows.append(el('p', 'hint', uiSaid('bp-none-here', 'No program.')));
+        addBtn = el('button', 'quiet bsrc-add', uiSaid('bp-add-open', '+ Add a program')); addBtn.type = 'button'; addBtn.dataset.act = 'program-add';
+        addBtn.addEventListener('click', () => { showForm(null, {}); });
+        addHost.append(addBtn);
+        host.replaceChildren(head, rows, addHost);
     }
     /* A VOICE BOX'S WI-FI (#673, 19-12, the owner's design: /work mockup v7): the networks it knows (8 at most), each
        with its state; Scanner (the networks it hears, tried at once), « Add a Wi-Fi not here » (kept for later, 0.1.54),
@@ -16663,7 +16712,10 @@
                 const card = el('form', 'card bw-add'); card.autocomplete = 'off';
                 card.append(el('h4', '', st.form.fix ? uiSaid('bw-fix', 'Fix the password') : uiSaid('bw-add', 'Add a Wi-Fi not here')));
                 const name = el('input'); name.value = st.form.ssid ?? ''; name.maxLength = 32; name.autocomplete = 'off'; name.spellcheck = false; name.readOnly = Boolean(st.form.fix);
-                const pw = bwPassword();
+                const pw = bwPassword(st.form.password ?? '');
+                /* What is typed, and the field the cursor is in, are kept: a repaint of the page (any change Assets hears of) never empties the form (#741). */
+                name.addEventListener('input', () => { st.form.ssid = name.value; }); pw.input.addEventListener('input', () => { st.form.password = pw.input.value; });
+                name.addEventListener('focus', () => { st.form.on = 'name'; }); pw.input.addEventListener('focus', () => { st.form.on = 'pw'; });
                 const fields = el('div', 'bw-fields'); fields.append(bwField(uiSaid('bw-name', 'Wi-Fi name'), name), bwField(uiSaid('bw-pass', 'Password'), pw.wrap));
                 card.append(fields);
                 const goes = el('p', 'callout bw-goes'); goes.setAttribute('role', 'alert');
@@ -16685,7 +16737,7 @@
                     });
                 });
                 parts.push(card);
-                queueMicrotask(() => focusField(st.form?.fix ? pw.input : name));
+                queueMicrotask(() => focusField(st.form?.on === 'pw' || (st.form?.fix && !st.form.on) ? pw.input : name));
             }
             /* Its networks. */
             const head = el('div', 'bw-head');
@@ -16706,7 +16758,8 @@
                     heard.append(row);
                     if (st.join?.ssid === n.ssid) {
                         const f = el('form', 'bw-join'); f.autocomplete = 'off';
-                        const pw = bwPassword();
+                        const pw = bwPassword(st.join.password ?? '');
+                        pw.input.addEventListener('input', () => { st.join.password = pw.input.value; });
                         const go = el('button', 'primary', uiSaid('bw-connect', 'Connect')); go.type = 'submit'; go.disabled = st.busy;
                         if (n.secure) f.append(bwField(uiSaid('bw-pass', 'Password'), pw.wrap));
                         f.append(go);
@@ -16927,6 +16980,30 @@
         const modeHint = () => { const h = modeRow.querySelector('.set-what small') ?? modeRow.querySelector('.set-what').appendChild(el('small', '')); h.textContent = b.updateMode === 'dev' ? uiSaid('bu-mode-dev-is', 'None by itself') : uiSaid('bu-mode-is', 'When Clavarium has a newer one'); };
         modeHint();
         updateMode.addEventListener('change', modeHint);
+        /* ITS PROGRAM (#734): said for everyone (« Program: Gambeli »); an administrator who has several programs picks one BY NAME, and the change is
+           a « Update » with its line « A → B ». */
+        const progRow = boxRow(uiSaid('bp-pick', 'Program'), el('b', 'box-prog-name', b.programName || '\u2013'), '');
+        progRow.dataset.act = 'program-row';
+        void getJson('/boxes/sources', null).then((got) => {
+            const ready = (got?.sources ?? []).filter((r) => !r.local && r.state === 'ok');
+            if (!got || ready.length < 2) return;
+            const mine = b.program || ready.find((r) => r.default)?.id || ready[0].id;
+            const pick = boxSelect(uiSaid('bp-pick', 'Program'), ready.map((r) => [r.id, r.name]), ready.some((r) => r.id === mine) ? mine : ready[0].id); pick.dataset.act = 'program';
+            const line = el('small', 'box-prog-line'); line.hidden = true; line.setAttribute('role', 'status');
+            const go = el('button', 'primary', uiSaid('bp-update', 'Update')); go.type = 'button'; go.dataset.act = 'program-update'; go.hidden = true;
+            const changed = () => {
+                const to = ready.find((r) => r.id === pick.value); const same = pick.value === mine;
+                go.hidden = same; line.hidden = same; go.disabled = !b.online; go.title = b.online ? '' : uiSaid('bp-offline', 'When it is online');
+                if (!same) line.textContent = b.online ? uiSaid('bp-change-line', '{from} \u2192 {to}', { from: `${b.programName || '?'} ${b.firmware ?? ''}`.trim(), to: `${to.name} ${to.version}`.trim() }) : uiSaid('bp-offline', 'When it is online');
+            };
+            pick.addEventListener('change', changed);
+            go.addEventListener('click', async () => {
+                go.disabled = true; line.textContent = uiSaid('bp-updating', 'Updating…');
+                try { await post(`${API}/boxes/${b.id}/program`, { program: pick.value }); line.textContent = uiSaid('bp-updated', 'Done: it restarts'); setTimeout(() => void repaint(), 1500); }
+                catch (error) { line.textContent = error.message; go.disabled = false; }
+            });
+            progRow.querySelector('.set-control').replaceChildren(pick, go); progRow.querySelector('.set-what').append(line);
+        });
         root.append(
             boxSection(uiSaid('bs-the-box', 'The box'), [
                 boxRow(uiSaid('bs-name', 'Name'), name),
@@ -16947,6 +17024,7 @@
                 boxRow(uiSaid('bs-version', 'Version'), el('span', 'box-version', b.firmware || '?'),
                     `${b.firmwareState === 'trial' ? uiSaid('bu-trial', 'On trial') : b.firmwareState === 'valid' ? uiSaid('bu-valid', 'Valid') : uiSaid('bs-version-is', 'Installed')}${b.programFrom?.name && b.programFrom.version === b.firmware ? ` \u00b7 ${b.programFrom.name}` : ''}`),
                 boxRollback(b),
+                progRow,
                 modeRow,
                 devWarn]),
             said, boxAdvanced(b, { repaint }));
@@ -17058,31 +17136,82 @@
        asked for an installation (`job`: Tether's device.flash, its image from job-file, its end said by job-done). Where it
        speaks: where it was asked from (a job: its conversation), never asked again; its name a default one; its program
        the one of Settings › Box programs. The pairing code carries both; the box pairs with its room empty. */
+    /* WHERE THE PROGRAMS ARE ADDED: one function, so that the page can move (today Settings > Voice boxes). */
+    async function openBoxPrograms() { await openSettings(); await paintBoxSources(); openChapter('s-boxes')?.scrollIntoView({ block: 'start' }); }
+    /* An AI named a program the list does not have (or a member asked): a readable refusal that says the names known; the AI is told the same. */
+    function refusedProgram({ job, asked, all, onCancel }) {
+        const names = (all ?? []).map((r) => r.name);
+        const root = el('div', 'bo-sheet bo-refused'); root.dataset.state = 'err';
+        const body = el('div', 'bo-body'); const hd = el('div', 'bo-hd'); hd.append(el('span', 'bo-ic bad', '!'), el('h3', '', all ? uiSaid('bp-job-unknown', 'Unknown program') : uiSaid('bp-none-here', 'No program.')));
+        body.append(hd);
+        const grow = el('div', 'bo-grow');
+        if (all) grow.append(el('p', 'bo-lead', uiSaid('bp-unknown', '“{name}”: unknown', { name: asked })), el('p', 'bo-small', names.length ? uiSaid('bp-known', 'Known: {names}', { names: names.join(', ') }) : uiSaid('bp-none-here', 'No program.')));
+        else grow.append(el('p', 'bo-small', uiSaid('bp-ask-admin', 'Ask your administrator.')));
+        body.append(grow); root.append(body);
+        /* No dead end: closing says nothing more to the AI when it was told already (a list was there to name). */
+        const closeBtn = el('button', 'bo-refuse', uiSaid('bp-close', 'Close')); closeBtn.type = 'button'; closeBtn.dataset.act = 'close';
+        closeBtn.addEventListener('click', () => onCancel({ reported: Boolean(all) }));
+        grow.append(closeBtn);
+        if (all) void post(`${API}/tether/job-done`, { id: job.id, ok: false, text: `No program named \u201c${asked}\u201d. Known: ${names.join(', ') || 'none'}.` }).catch(() => {});
+        return { root, state: () => 'err', refresh() {}, destroy() {} };
+    }
     let boxOneKept = null;
     const boxOneModule = async () => (boxOneKept ??= await import('/boxone.js'));
     async function newBoxSheet({ where = '', job = null, onDone = () => {}, onCancel = () => {}, expert = null } = {}) {
-        const [M, cable, fw, known] = await Promise.all([boxOneModule(), cableModule(), job ? null : getJson('/boxes/firmware-about', { present: false }), getJson('/boxes', [])]);
+        const [M, cable, listed, known] = await Promise.all([boxOneModule(), cableModule(), getJson('/boxes/sources', null), getJson('/boxes', [])]);
+        /* THE PROGRAMS (#734): the administration's list -- an administrator has it, a member does not. A box takes one BY NAME: the default
+           one is chosen already. An AI that names one gets it, or a refusal that says the names known. */
+        const all = listed ? (listed.sources ?? []).filter((r) => !r.local) : null;
+        const ready = (all ?? []).filter((r) => r.state === 'ok');
+        const asked = String(job?.args?.program ?? '').trim();
+        const hit = asked && all ? all.find((r) => r.name.trim().toLowerCase() === asked.toLowerCase()) : null;
+        if (asked && !hit) return refusedProgram({ job, asked, all, onCancel });
+        const dflt = all?.find((r) => r.default);
+        let chosen = hit ? hit.id : all?.length ? ((dflt && ready.some((r) => r.id === dflt.id)) ? dflt.id : (ready[0]?.id ?? dflt?.id ?? '')) : '';
+        /* The default one is never pinned: a box left on it follows the default, whichever it becomes. Only another one, or a named one, is sent. */
+        const sent = (id) => (hit || (id && id !== dflt?.id) ? id : '');
+        const aboutOf = (id) => getJson(`/boxes/firmware-about${sent(id) ? `?program=${encodeURIComponent(sent(id))}` : ''}`, { present: false });
+        let fw = job && !hit ? null : await aboutOf(chosen);
+        /* Without a program here, an administrator (the one who gets the list of programs) is sent to it; a member is told to ask. */
+        const admin = (!job || Boolean(hit)) && fw?.present === false && Boolean(all);
         const conv = (job ? String(job.agent).replace(/^conversation:/, '') : (where && !where.startsWith('room:') ? where : '')) || current || conversations.find((c) => c.phase === 'ready')?.name || conversations[0]?.name || '';
         const name = String(job?.args?.room ?? '').trim() || M.nextName((Array.isArray(known) ? known : []).map((b) => b.name), uiSaid('bo-name', 'Box'));
         const polyfill = async () => (await import('/vendor/tether/vendor/web-serial-polyfill-1.0.15.js')).serial;
         const test = window.__boxTiming;
-        const sheet = M.boxSheet({
+        /* A file its AI sent (#734): read once, judged by the sheet before its card; what is written is those very bytes. */
+        let fileBytes = null;
+        const fileCall = async (op, args) => { try { return { ok: true, data: await post(`${API}/tether/${op}`, args) }; } catch (error) { return { ok: false, text: error.message }; } };
+        const sentFile = job?.args?.image ? async () => {
+            const f = await fileCall('job-file', { id: job.id }); if (!f.ok) throw new Error(f.text);
+            fileBytes = Uint8Array.from(atob(f.data.image), (c) => c.charCodeAt(0));
+            const mine = (Array.isArray(known) ? known : []).find((b) => b.name === String(job.args.name ?? '').trim());
+            return { bytes: fileBytes, file: job.args.file, declared: job.args.image?.sha256, box: mine?.name ?? '' };
+        } : null;
+        let sheet = null;
+        sheet = M.boxSheet({
             say: uiSaid, name, where: conv, mode: job ? 'job' : 'asset', origin: location.origin, timing: test ?? {}, flashOnly: job?.args?.wifi === false,
             way: () => cableWayHere(),
-            program: () => (fw?.present ? [fw.source === 'local' ? uiSaid('bp-local', 'This server\'s folder') : fw.name, fw.version].filter(Boolean).join(' ') : ''),
+            program: () => (hit ? `${hit.name} ${hit.version}`.trim() : fw?.present ? [fw.source === 'local' ? uiSaid('bp-local', 'This server\'s folder') : fw.name, fw.version].filter(Boolean).join(' ') : ''),
             programInfo: async () => fw,
+            namedProgram: Boolean(hit),
+            programWhere: () => (hit ? `${repoShown(hit.url)} \u00b7 ${branchShown(hit.follow)}` : ''),
+            choices: () => ({ list: ready.map((r) => ({ id: r.id, name: r.name })), chosen }),
+            choose: async (id) => { chosen = id; fw = await aboutOf(id); sheet?.refresh?.(); },
+            programs: admin ? async () => { onCancel(); await openBoxPrograms(); } : null,
+            file: sentFile,
             flash: async ({ root, words }) => {
                 const { run } = await import('/vendor/tether/device-flash.js');
                 const call = async (op, args) => { try { return { ok: true, data: await post(`${API}/tether/${op}`, args) }; } catch (error) { return { ok: false, text: error.message }; } };
-                const image = job?.args?.image ? async () => { const f = await call('job-file', { id: job.id }); if (!f.ok) throw new Error(f.text); return Uint8Array.from(atob(f.data.image), (c) => c.charCodeAt(0)); } : null;
-                const args = job ? { ...job.args, wifi: false, name: job.args?.name ?? name } : { name, wifi: false, firmware: `${API}/boxes/firmware` };
+                const image = job?.args?.image ? async () => { if (fileBytes) return fileBytes; const f = await call('job-file', { id: job.id }); if (!f.ok) throw new Error(f.text); return Uint8Array.from(atob(f.data.image), (c) => c.charCodeAt(0)); } : null;
+                const from = `${API}/boxes/firmware${sent(chosen) ? `?program=${encodeURIComponent(sent(chosen))}` : ''}`;
+                const args = job ? { ...job.args, wifi: false, name: job.args?.name ?? name, ...(hit ? { firmware: from } : {}) } : { name, wifi: false, firmware: from };
                 return run(args, { root, words, image });
             },
             reopen: async ({ click }) => {
                 const port = click ? await cable.openCable(navigator, polyfill) : await cable.reopenCable(navigator, polyfill, { tries: test ? 2 : 16, wait: 500 });
                 return port ? { port, link: cable.cableLink(port, await import('/vendor/tether/improv.js')) } : null;
             },
-            pairCode: ({ origin }) => pairCode({ conversation: conv, name, ...(origin ? { origin: location.origin } : {}) }),
+            pairCode: ({ origin }) => pairCode({ conversation: conv, name, program: sent(chosen), ...(origin ? { origin: location.origin } : {}) }),
             boxes: () => getJson('/boxes', null),
             whereName,
             report: job ? (ok, text) => { void post(`${API}/tether/job-done`, { id: job.id, ok, text }).catch(() => {}); } : null,
@@ -17341,8 +17470,8 @@
     });
     /* ONE PAIRING CODE for a voice box (boxes.mjs), whoever asks: this flow, a flash run from the thread. With
        `origin` (this page's address), the server adds the setup key, its link and QR code. */
-    function pairCode({ conversation, name, origin = '' }) {
-        return post(`${API}/boxes/code`, { conversation, name, ...(origin ? { origin } : {}), zone: Intl.DateTimeFormat().resolvedOptions().timeZone });
+    function pairCode({ conversation, name, origin = '', program = '' }) {
+        return post(`${API}/boxes/code`, { conversation, name, ...(program ? { program } : {}), ...(origin ? { origin } : {}), zone: Intl.DateTimeFormat().resolvedOptions().timeZone });
     }
     /* It answers: paired, it shows among the boxes -- read again until it does, while the code holds. */
     function waitBoxPaired() {

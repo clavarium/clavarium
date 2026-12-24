@@ -18,7 +18,7 @@ const sections = [...settings.matchAll(/<section class="settings-group" id="([^"
 const where = Object.fromEntries(sections.flatMap((s) => s.chapters.map((c) => [c, s.group])));
 
 /* Every chapter of Settings before the four (0.3.2-next.156), by its key. */
-const BEFORE = ['s-features', 's-general', 's-about', 's-screen', 's-alerts', 's-wake', 's-resources', 's-machines',
+const BEFORE = ['s-features', 's-boxes', 's-general', 's-about', 's-screen', 's-alerts', 's-wake', 's-resources', 's-machines',
     's-operators', 's-apikeys', 's-network', 's-remote-screen', 's-words', 's-dictation', 's-shortcuts', 's-thread',
     's-updates', 's-binders', 's-events', 's-jobs', 's-load', 's-logs', 's-usage', 's-backup', 's-advanced'];
 
@@ -38,7 +38,7 @@ test('no chapter removed: each one of before is in one of the four, once', () =>
         's-operators': 'access', 's-apikeys': 'access', 's-remote-screen': 'access', 's-binders': 'access',
         's-about': 'advanced', 's-resources': 'advanced', 's-machines': 'advanced', 's-network': 'advanced', 's-updates': 'advanced',
         's-events': 'advanced', 's-jobs': 'advanced', 's-load': 'advanced', 's-logs': 'advanced', 's-usage': 'advanced',
-        's-backup': 'advanced', 's-advanced': 'advanced',
+        's-backup': 'advanced', 's-advanced': 'advanced', 's-boxes': 'advanced',
     });
 });
 

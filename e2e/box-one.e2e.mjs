@@ -9,7 +9,9 @@ import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import WebSocket from 'ws';
+import { createHash } from 'node:crypto';
 import { bench, SKIP } from './bench.mjs';
+import { fullImage, FULL_SIZE } from '../test/fixtures/box-image.mjs';
 
 const SHOTS = process.env.CLAVARIUM_SHOTS ?? '';
 const SHOT_TAG = process.env.CLAVARIUM_SHOT_TAG ?? '-2312g';
@@ -77,7 +79,7 @@ export async function run(args, { root, words, image }) {
     return { ok: true, text: 'flashed' };
 }`;
 
-const SIZES = { phone: { width: 390, height: 800 }, desktop: { width: 1280, height: 800 } };
+const SIZES = { phone: { width: 390, height: 800 }, tablet: { width: 820, height: 1000 }, desktop: { width: 1280, height: 800 } };
 async function rig(t, { size = 'phone', theme = 'light', locale = 'fr-FR' } = {}) {
     const b = await bench(t);
     const me = await b.person({ locale, context: await b.browser.newContext({ viewport: SIZES[size], locale, hasTouch: size === 'phone' }) });
@@ -85,7 +87,7 @@ async function rig(t, { size = 'phone', theme = 'light', locale = 'fr-FR' } = {}
     await page.addInitScript((theme) => { try { localStorage.setItem('clavarium-theme', theme); } catch { /* */ } }, theme);
     await page.addInitScript(fakeCable);
     await page.route('**/vendor/tether/device-flash.js', (r) => r.fulfill({ contentType: 'text/javascript', body: WRITING }));
-    await page.route('**/api/boxes/firmware-about', (r) => r.fulfill({ json: { present: true, name: 'Gambeli', version: '0.1.60', source: 'github' } }));
+    await page.route('**/api/boxes/firmware-about*', (r) => r.fulfill({ json: { present: true, name: 'Gambeli', version: '0.1.60', source: 'github' } }));
     await page.reload();
     await me.create('home');
     const kept = {};
@@ -262,38 +264,115 @@ test('(5) no cable (iPhone, iPad): the same sheet, one button, then the box page
     assert.deepEqual(r.me.errors, []);
 });
 
-test('(6) the AI asked for an installation: the same sheet as a card, the same button; its end is the AI\'s answer', { skip: SKIP }, async (t) => {
-    const r = await rig(t);
+/* A FILE THE AI SENDS (card #734): its card first -- name, size, sum, version, box, one line, Refuse / Write. Nothing is written
+   before Write; a file that is no image is refused, the AI told in one sentence. `bytes`: what job-file gives. */
+const sumOf = (bytes) => createHash('sha256').update(bytes).digest('hex');
+async function aiFile(t, { bytes = fullImage({ version: '0.1.60' }), file = 'gambeli-0.1.60-full.bin', declared, wifi = true, ...look } = {}) {
+    const r = await rig(t, look);
     const done = [];
-    const job = { id: 'job-1', agent: 'conversation:home', verb: 'device.flash', module: 'device-flash.js', args: { name: 'Salon', image: true, pair: true, room: 'Salon', wifi: true } };
+    const job = { id: 'job-1', agent: 'conversation:home', verb: 'device.flash', module: 'device-flash.js', args: { name: 'Salon', image: { bytes: bytes.length, sha256: declared ?? sumOf(bytes) }, ...(file ? { file } : {}), pair: true, room: 'Salon', wifi } };
     await r.page.route('**/api/tether', async (route) => { const real = await (await route.fetch()).json(); await route.fulfill({ json: { ...real, jobs: [job] } }); });
-    await r.page.route('**/api/tether/job-file', (route) => route.fulfill({ json: { image: Buffer.from('firmware-bytes').toString('base64') } }));
+    await r.page.route('**/api/tether/job-file', (route) => route.fulfill({ json: { image: bytes.toString('base64') } }));
     await r.page.route('**/api/tether/job-done', (route) => { done.push(route.request().postDataJSON()); route.fulfill({ json: { ok: true } }); });
     await r.page.reload();
     await r.set({ networks: NETWORKS });
-    await r.page.locator('#view-assets').click();
-    await r.me.until('the request is among its assets', async () => (await r.page.locator('#cassets-rows [data-asset="demandes:mine"]').count()) === 1);
-    await r.page.locator('#cassets-rows [data-asset="demandes:mine"]').click();
-    await r.me.until('the card', async () => (await r.page.locator('.bo-sheet').count()) === 1);
-    assert.equal(await r.sheet().getAttribute('data-state'), 'ready');
-    assert.equal(await r.main().count(), 1);
-    assert.equal(await text(r.main()), 'Installer');
-    await shoot(r.page, 'pc-8-carte-conversation');
-    await r.main().click();
+    const show = async () => {
+        await r.page.locator('#view-assets').click();
+        await r.me.until('the request is among its assets', async () => (await r.page.locator('#cassets-rows [data-asset="demandes:mine"]').count()) === 1);
+        await r.page.locator('#cassets-rows [data-asset="demandes:mine"]').click();
+        await r.me.until('the card', async () => (await r.page.locator('.bo-sheet').count()) === 1);
+    };
+    await show();
+    const flashed = () => r.page.evaluate(() => window.__flashed ?? null);
+    const fact = (k) => text(r.sheet().locator(`[data-fact="${k}"]`));
+    return { ...r, done, job, show, flashed, fact };
+}
+
+test('(6) the AI sends a file: its card says the file, the size, the sum, the version, the box -- nothing is written yet', { skip: SKIP }, async (t) => {
+    const bytes = fullImage({ version: '0.1.60' });
+    const r = await aiFile(t, { bytes });
+    await r.at('review');
+    assert.equal(await r.fact('name'), 'Fichier gambeli-0.1.60-full.bin');
+    assert.equal(await r.fact('size'), 'Taille 8,1 Mo');
+    assert.match(await r.fact('sum'), new RegExp(`^Somme sha256 ${sumOf(bytes).slice(0, 8)}…${sumOf(bytes).slice(-8)}$`));
+    assert.equal(await r.fact('version'), 'Version 0.1.60');
+    assert.equal(await r.fact('box'), 'Boîtier Nouveau boîtier');
+    assert.equal(await r.fact('from'), 'Envoyé par l’IA de « home »');
+    assert.ok((await r.sheet().locator('details.bo-more').textContent()).includes(sumOf(bytes)), 'the whole sum, to compare');
+    assert.match(await text(r.sheet()), /Ce fichier sera écrit sur le boîtier\./);
+    assert.equal(await text(r.sheet().locator('[data-act="refuse"]')), 'Refuser');
+    assert.equal(await text(r.sheet().locator('[data-act="write"]')), 'Écrire');
+    assert.equal(await r.sheet().locator('[data-act="install"]').count(), 0, 'no other way to write');
+    await r.page.waitForTimeout(300);
+    assert.equal(await r.flashed(), null, 'nothing written before Write');
+    assert.equal(r.done.length, 0, 'the AI is not answered yet');
+    assert.deepEqual(r.me.errors, []);
+});
+
+test('(6b) Write: the file the card showed is written, then the Wi-Fi as before; its end is the AI\'s answer', { skip: SKIP }, async (t) => {
+    const r = await aiFile(t);
+    await r.at('review');
+    await r.sheet().locator('[data-act="write"]').click();
     await r.at('wifi');
-    assert.equal(await r.page.evaluate(() => window.__flashed.image), 14, 'the image the AI handed over');
+    assert.equal(await r.page.evaluate(() => window.__flashed.image), FULL_SIZE, 'the image the AI handed over');
     await r.sheet().locator('.bo-net', { hasText: 'Maison' }).click();
     await r.sheet().locator('.bo-pick input').fill('motdepasse12');
     await r.main().click();
     await r.at('join');
     await pair(r);
     await r.at('done');
-    await r.me.until('the AI is answered', async () => done.length === 1);
-    assert.equal(done[0].ok, true);
-    assert.match(done[0].text, /Maison/);
+    await r.me.until('the AI is answered', async () => r.done.length === 1);
+    assert.equal(r.done[0].ok, true);
+    assert.match(r.done[0].text, /Maison/);
     const boxes = await r.page.evaluate(async () => (await fetch('/api/boxes')).json());
     assert.equal(boxes[0].conversation, 'home', 'the conversation that asked');
     assert.deepEqual(r.me.errors, []);
+});
+
+test('(6c) Refuse: nothing is written, the AI is told it was refused', { skip: SKIP }, async (t) => {
+    const r = await aiFile(t);
+    await r.at('review');
+    await r.sheet().locator('[data-act="refuse"]').click();
+    await r.me.until('the AI is answered', async () => r.done.length === 1);
+    assert.equal(r.done[0].ok, false);
+    assert.match(r.done[0].text, /refused/i);
+    assert.equal(await r.flashed(), null, 'nothing was written');
+    assert.deepEqual(r.me.errors, []);
+});
+
+test('(6d) a file that is no image: refused at once, in one sentence; the AI is told why; no way to write it', { skip: SKIP }, async (t) => {
+    const r = await aiFile(t, { bytes: Buffer.from('#!/bin/sh\necho hello\n'), file: 'hello.sh' });
+    await r.at('refused');
+    assert.match(await text(r.sheet()), /Fichier refusé/);
+    assert.match(await text(r.sheet()), /Ce n’est pas une image de boîtier\./);
+    await r.me.until('the AI is told', async () => r.done.length === 1);
+    assert.equal(r.done[0].ok, false);
+    assert.match(r.done[0].text, /Refused, nothing was written: Not a box image/);
+    assert.equal(await r.sheet().locator('[data-act="write"], [data-act="install"]').count(), 0);
+    assert.equal(await r.flashed(), null);
+    assert.deepEqual(r.me.errors, []);
+});
+
+test('(6e) a program alone, a file reaching the settings, another chip, a sum that does not match: each refused', { skip: SKIP }, async (t) => {
+    const app = Buffer.alloc(1_455_728, 3); app[0] = 0xe9;
+    const cases = [[app, 'Incomplet'], [fullImage({ size: FULL_SIZE + 0x6000 }), 'Trop grand'], [fullImage({ chip: 5 }), 'Autre puce'], [fullImage(), 'La somme ne correspond pas', sumOf(Buffer.from('other'))]];
+    for (const [bytes, said, declared] of cases) {
+        const r = await aiFile(t, { bytes, declared });
+        await r.at('refused');
+        assert.match(await text(r.sheet()), new RegExp(said), said);
+        await r.me.until('the AI is told', async () => r.done.length === 1);
+        assert.equal(r.done[0].ok, false);
+        assert.equal(await r.flashed(), null);
+    }
+});
+
+test('(6f) a whole image that says no version: the card says it calmly, it can be written', { skip: SKIP }, async (t) => {
+    const r = await aiFile(t, { bytes: fullImage({ version: '' }), file: '' });
+    await r.at('review');
+    assert.equal(await r.fact('version'), 'Version inconnue');
+    assert.equal(await r.fact('name'), 'Fichier Sans nom');
+    assert.equal(await r.sheet().locator('[data-act="write"]').count(), 1);
+    assert.equal(await r.sheet().locator('.bo-ic.bad').count(), 0, 'no alarm: unknown is not wrong');
 });
 
 /* A box on its link (the protocol's frames): its Wi-Fi list, what it is told. */
@@ -472,5 +551,73 @@ test('(9) pictures of every state on both screens, both themes, both languages',
             await r.page.waitForTimeout(250);
             await r.sheet().screenshot({ path: join(SHOTS, `${tag}-ios-page-f${SHOT_TAG}.png`) });
         }
+    }
+});
+
+/* NO PROGRAM ON THIS SERVER (#739, 23-12): the line says what to do. An administrator: « Ajouter le programme », which opens Settings >
+   Voice boxes on the list of programs (one gesture back); a member: « Demandez à l'administrateur », no link. */
+const noProgram = async (r, { member = false } = {}) => {
+    await r.page.route('**/api/boxes/firmware-about*', (route) => route.fulfill({ json: { present: false, size: 0 } }));
+    await r.page.route('**/api/boxes/sources', (route) => (route.request().method() === 'GET' && member ? route.fulfill({ status: 404, json: { error: 'not found' } }) : route.continue()));
+    await r.again();
+    await r.at('ready');
+    await r.main().click();
+    await r.me.until('the line', async () => (await r.sheet().locator('.bo-note').count()) === 1);
+};
+test('(739a) no program, an administrator: the line and one link to the list of programs; back returns to the sheet', { skip: SKIP }, async (t) => {
+    const r = await rig(t);
+    await noProgram(r);
+    assert.equal(await text(r.sheet().locator('.bo-note')), 'Aucun programme.');
+    const link = r.sheet().locator('[data-act="add-program"]');
+    assert.equal(await text(link), 'Ouvrir Réglages ›');
+    assert.equal(await r.sheet().locator('.bo-ask-admin').count(), 0);
+    assert.equal(await r.state(), 'ready', 'nothing was written');
+    await shoot(r.page, 'sans-programme-admin');
+    await link.click();
+    await r.me.until('the list of programs is open', async () => (await r.page.locator('#box-sources').isVisible()) && (await r.page.locator('#box-sources h4').count()) === 1);
+    assert.match(await text(r.page.locator('#box-sources h4')), /Programmes/i);
+    assert.match(await text(r.page.locator('#settings-ch-boxes > summary .chapter-title')), /Boîtiers vocaux/);
+    const box = await r.page.locator('#box-sources').boundingBox();
+    assert.ok(box.y < 800 && box.y + 40 > 0, 'the list is in view');
+    await r.page.goBack();
+    await r.me.until('back where we were', async () => !(await r.page.locator('#box-sources').isVisible()));
+    assert.deepEqual(r.me.errors, []);
+});
+test('(739b) no program, a member: « Demandez à l\'administrateur », no link', { skip: SKIP }, async (t) => {
+    const r = await rig(t);
+    await noProgram(r, { member: true });
+    assert.equal(await text(r.sheet().locator('.bo-note')), 'Aucun programme.');
+    assert.equal(await text(r.sheet().locator('.bo-ask-admin')), 'Demandez à l\'administrateur.');
+    assert.equal(await r.sheet().locator('[data-act="add-program"]').count(), 0, 'no link a member cannot follow');
+    await shoot(r.page, 'sans-programme-membre');
+    assert.deepEqual(r.me.errors, []);
+});
+/* The pictures only: phone and computer, light and dark, the sheet without program (administrator, member). */
+for (const size of ['phone', 'tablet', 'desktop']) for (const theme of ['light', 'dark']) {
+    test(`pictures: no program, ${size} ${theme}`, { skip: SKIP || !SHOTS }, async (t) => {
+        const r = await rig(t, { size, theme });
+        await noProgram(r);
+        await shoot(r.page, `sans-programme-admin-${size}-${theme}`);
+        await r.page.unroute('**/api/boxes/sources');
+        await r.page.route('**/api/boxes/sources', (route) => (route.request().method() === 'GET' ? route.fulfill({ status: 404, json: { error: 'not found' } }) : route.continue()));
+        await r.again(); await r.main().click();
+        await r.me.until('the member line', async () => (await r.sheet().locator('.bo-ask-admin').count()) === 1);
+        await shoot(r.page, `sans-programme-membre-${size}-${theme}`);
+    });
+}
+/* THE FILE CARD'S PICTURES (only with CLAVARIUM_SHOTS): a valid file, a file that is no image, a whole image with no version; phone and computer, light and dark, French. */
+test('(10) pictures of the file card: valid, refused, version unknown; both screens, both themes', { skip: SKIP || (!SHOTS && 'CLAVARIUM_SHOTS is not set') }, async (t) => {
+    mkdirSync(SHOTS, { recursive: true });
+    const app = Buffer.alloc(1_455_728, 3); app[0] = 0xe9;
+    const cases = [['valide', {}, 'review'], ['invalide', { bytes: app, file: 'gambeli-0.1.54-next.6.bin' }, 'refused'], ['sans-version', { bytes: fullImage({ version: '' }), file: 'mon-programme.bin' }, 'review']];
+    for (const size of ['phone', 'tablet', 'desktop']) for (const theme of ['light', 'dark']) for (const [name, over, want] of cases) {
+        const tag = `${size === 'phone' ? 'tel' : size === 'tablet' ? 'tab' : 'pc'}-${theme === 'light' ? 'clair' : 'sombre'}-fr-fichier-${name}`;
+        await t.test(tag, async (st) => {
+            const r = await aiFile(st, { ...over, size, theme });
+            await r.at(want);
+            await r.page.waitForTimeout(300);
+            await r.sheet().screenshot({ path: join(SHOTS, `${tag}-f${SHOT_TAG}.png`) });
+            await r.page.screenshot({ path: join(SHOTS, `${tag}-p${SHOT_TAG}.png`) });
+        });
     }
 });

@@ -16,7 +16,7 @@ const SHOWN = {
     general: ['s-features', 's-general', 's-words', 's-dictation', 's-shortcuts', 's-thread'],
     device: ['s-screen', 's-alerts'],
     access: ['s-operators', 's-remote-screen', 's-binders'],
-    advanced: ['s-about', 's-resources', 's-machines', 's-network', 's-updates', 's-events', 's-jobs', 's-load', 's-logs', 's-backup', 's-advanced'],
+    advanced: ['s-about', 's-resources', 's-machines', 's-network', 's-boxes', 's-updates', 's-events', 's-jobs', 's-load', 's-logs', 's-backup', 's-advanced'],
 };
 const SCREENS = { ordinateur: { viewport: { width: 1440, height: 900 } }, tablette: { viewport: { width: 820, height: 1180 }, isMobile: true, hasTouch: true }, telephone: { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true } };
 
