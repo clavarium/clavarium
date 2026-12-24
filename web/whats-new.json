@@ -1,5 +1,18 @@
 [
   {
+    "version": "0.4.0-beta.12",
+    "fr": [
+      "Installation du boîtier : le pourcentage d'avancement s'affiche, et les 4 étapes tiennent sur un petit téléphone.",
+      "Boîtier muet : débranchez-le puis rebranchez-le, sans appuyer sur BOOT.",
+      "La liste Wi-Fi indique le nombre de réseaux trouvés, et relance la recherche si elle est vide."
+    ],
+    "en": [
+      "Setting up the box: the progress shows as a percentage, and the 4 steps fit on a small phone.",
+      "Box not answering: unplug it, plug it in again, without pressing BOOT.",
+      "The Wi-Fi list shows how many networks were found, and searches again if it is empty."
+    ]
+  },
+  {
     "version": "0.4.0-beta.11",
     "fr": [
       "Nouveau boîtier : l'installation se fait dans l'ordre (Installer, Nommer, Wi-Fi), s'écrit d'un trait puis se vérifie, et l'attente est dite en mots, avec « Annuler ».",

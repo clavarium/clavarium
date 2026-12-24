@@ -179,9 +179,9 @@ export function boxSheet(deps) {
     })[seg]);
     const leftWord = () => {
         if (S.fill.seg === 3 && S.finding?.until) return say('bo-find-left', '{n} s', { n: Math.max(0, Math.ceil((S.finding.until - Date.now()) / 1000)) });
-        if (S.fill.seg !== 1 || S.verifying || S.fill.pct < 5 || !S.started) return '';
-        const s = Math.max(1, Math.round(((Date.now() - S.started) / S.fill.pct) * (100 - S.fill.pct) / 1000));
-        return s >= 90 ? say('bo-left-min', 'about {n} min', { n: Math.round(s / 60) }) : say('bo-left', '{n} s left', { n: s });
+        /* The writing says how far it is, in percent: a time left would be a guess. */
+        if (S.fill.seg !== 1 || S.verifying) return '';
+        return say('bo-pct', '{n} %', { n: Math.round(S.view) });
     };
     /* « Step 2 of 4 », and for the two waits whose length is not known, how long it may be. */
     const waiting = () => (S.fill.seg === 1 && S.verifying) || (S.fill.seg === 3 && Boolean(S.finding));
@@ -286,7 +286,7 @@ export function boxSheet(deps) {
             pill = S.resume ? say('bo-st-find', 'Looking') : say('bo-st-run', 'Installing'); tone = 'go';
             body.append(el('h3', '', S.resume ? say('bo-find-h', 'Looking for the box') : say('bo-run-h', 'Installing')));
             const line = el('div', 'bo-gline'); line.append(el('b', '', segWord(S.fill.seg)), el('span', 'bo-left', leftWord()));
-            grow.append(gauge(), line, el('p', 'bo-small bo-stepline', stepWord()), el('div', 'bo-cancel-slot'));
+            grow.append(gauge(), line, el('p', 'bo-small bo-stepline', stepWord()), el('div', 'bo-replug-slot'), el('div', 'bo-cancel-slot'));
             body.append(grow, el('div', 'bo-keep', say('bo-keep', 'Keep the cable in and this page open.')));
             queueMicrotask(() => paintRun());
             root.replaceChildren(head(pill, tone), body); return;
@@ -308,7 +308,7 @@ export function boxSheet(deps) {
             pill = say('bo-st-pick', 'Wi-Fi to choose'); tone = 'ok';
             if (S.needPort) {
                 body.append(el('h3', '', say('bo-port-h', 'The box restarted')));
-                grow.append(big(say('bo-port', 'Choose the box'), 'port', () => void reopenByClick()));
+                grow.append(el('p', 'bo-small bo-port-help', say('bo-port-help', 'Tap the button, then pick the box in the list.')), big(say('bo-port', 'Choose the box'), 'port', () => void reopenByClick()));
             } else {
                 body.append(el('h3', '', say('bo-wifi-h', 'Choose the Wi-Fi')));
                 grow.append(...wifiList());
@@ -349,11 +349,11 @@ export function boxSheet(deps) {
             body.append(hd);
             grow.append(el('p', 'bo-lead', w.line));
             /* The picture the CHOSEN program brings of its BOOT button (none: nothing, never one of ours). */
-            const pic = S.err.kind === 'notfound' ? deps.bootImage?.() : '';
+            const pic = S.err.kind === 'notfound' && S.err.phase !== 'wifi' ? deps.bootImage?.() : '';
             if (pic) { const f = el('figure', 'bo-bootimg'); const i = el('img'); i.src = pic; i.alt = say('bo-boot-alt', 'BOOT button'); i.loading = 'lazy'; i.decoding = 'async'; i.referrerPolicy = 'no-referrer'; f.append(i); grow.append(f); }
             grow.append(big(w.button, 'retry', () => void retry()));
             { const d = el('details', 'bo-more'); d.append(el('summary', '', say('bo-details', 'Details')));
-                if (S.err.kind === 'notfound') d.append(el('p', 'bo-small', say('bo-boot-help', 'Hold the BOOT button while plugging in.')));
+                if (S.err.kind === 'notfound' && S.err.phase !== 'wifi') d.append(el('p', 'bo-small', say('bo-boot-help', 'Hold the BOOT button while plugging in.')));
                 if (S.err.detail) d.append(el('p', 'bo-small bo-detail', S.err.detail));
                 grow.append(d); }
         }
@@ -364,7 +364,7 @@ export function boxSheet(deps) {
     }
     /* Five errors: the words, literally, one phrase and one button each. */
     function errWords(kind, phase) {
-        if (kind === 'notfound' && phase === 'wifi') return { title: say('bo-err-notfound-title', 'Box not found'), line: say('bo-err-find-line', 'Plugged in? Nothing to write again.'), button: say('bo-err-find-button', 'Search again') };
+        if (kind === 'notfound' && phase === 'wifi') return { title: say('bo-err-notfound-title', 'Box not found'), line: say('bo-err-find-line', 'Unplug the box and plug it back in, without pressing BOOT.'), button: say('bo-err-find-button', 'Search again') };
         switch (kind) {
         case 'notfound': return { title: say('bo-err-notfound-title', 'Box not found'), line: say('bo-err-notfound-line', 'Data cable? Else hold BOOT (red, 2) while plugging in.'), button: say('bo-err-notfound-button', 'Try again') };
         case 'write': return { title: say('bo-err-write-title', 'Writing interrupted'), line: say('bo-err-write-line', 'No harm: we start again, nothing breaks.'), button: say('bo-err-write-button', 'Try again') };
@@ -396,6 +396,7 @@ export function boxSheet(deps) {
             card.addEventListener('submit', (event) => { event.preventDefault(); void connect(); });
             out.push(card);
         }
+        out.unshift(el('p', 'bo-small bo-count', S.nets.length === 1 ? say('bo-count-one', '1 network found') : say('bo-count', '{n} networks found', { n: S.nets.length })));
         const rest = el('div', 'bo-nets');
         for (const n of S.nets) if (n.ssid !== S.chosen) rest.append(row(n));
         if (rest.childNodes.length) out.push(rest);
@@ -468,6 +469,13 @@ export function boxSheet(deps) {
         g.setAttribute('aria-valuenow', String(Math.round(fills.reduce((a, b) => a + b, 0) / 4)));
         const line = root.querySelector('.bo-gline'); if (line) { line.firstChild.textContent = segWord(S.fill.seg); line.lastChild.textContent = leftWord(); }
         const step = root.querySelector('.bo-stepline'); if (step) step.textContent = stepWord();
+        /* The box may not restart by itself after a writing: past half of a round, say what to do. */
+        const hint = root.querySelector('.bo-replug-slot');
+        if (hint) {
+            const late = S.fill.seg === 3 && S.finding && Date.now() - S.finding.from > timing.findMs / 2;
+            if (late && !hint.firstChild) hint.append(el('p', 'bo-small bo-replug', say('bo-replug', 'Nothing? Unplug and replug the box, without BOOT.')));
+            else if (!late && hint.firstChild) hint.replaceChildren();
+        }
         /* A quiet way out while it checks or looks: back to the start, nothing more written. */
         const slot = root.querySelector('.bo-cancel-slot');
         if (slot) {
@@ -513,7 +521,13 @@ export function boxSheet(deps) {
     }
     async function scan(c, ms = 20000) {
         S.cable = c;
-        const nets = (await c.link.scan(ms)).sort((x, y) => y.rssi - x.rssi);
+        /* A box just started often hears nothing at its first scans: ask again, a few times, before saying so. */
+        let nets = [];
+        for (let i = 0; i < 3 && !nets.length; i++) {
+            if (i) await sleep(timing.retryMs);
+            if (gone || S.aborted) return;
+            nets = (await c.link.scan(ms)).sort((x, y) => y.rssi - x.rssi);
+        }
         if (!nets.length) throw Object.assign(new Error('no network heard'), { kind: 'wifi' });
         S.nets = nets; S.needPort = false;
     }

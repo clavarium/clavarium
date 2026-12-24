@@ -42,6 +42,7 @@ const fakeCable = () => {
                     const cfg = window.__cfg;
                     if (window.__bootAt && Date.now() < window.__bootAt) continue;   /* still starting: what is sent is lost */
                     if (cmd === 4 && cfg.silentScans > 0) { cfg.silentScans--; continue; }
+                    if (cmd === 4 && cfg.emptyScans > 0) { cfg.emptyScans--; push(resultOf(I, cmd, [])); continue; }
                     if (cmd === 4) { for (const n of cfg.networks) push(resultOf(I, cmd, [n.ssid, String(n.rssi), n.secure ? 'YES' : 'NO'])); push(resultOf(I, cmd, [])); }
                     if (cmd === 0xc0) push(resultOf(I, cmd, []));
                     if (cmd === 0xc4) push(resultOf(I, cmd, [cfg.whoId ?? '', '0.1.60', '', cfg.whoWifi ?? 'no network']));
@@ -156,11 +157,18 @@ test('(2) the whole way: installing, Wi-Fi, the restart said normal, online -- t
     assert.equal(await r.sheet().locator('.bo-main').count(), 0, 'no button while it writes');
     assert.match(await text(r.sheet().locator('.bo-keep')), /câble et la page/i);
     assert.match(await text(r.sheet().locator('.bo-gline')), /Écriture/);
+    const written = await text(r.sheet().locator('.bo-left'));
+    assert.match(written, /^\d{1,3} ?%$/, 'the writing says how far it is, in percent, never in seconds');
+    await r.page.setViewportSize({ width: 330, height: 800 });
+    const dotsFit = await r.page.evaluate(() => { const ol = document.querySelector('.bo-dots'); const o = ol.getBoundingClientRect(); return [...ol.children].every((li) => { const b = li.getBoundingClientRect(); return b.right <= o.right + 1 && b.height < 30; }); });
+    assert.equal(dotsFit, true, 'on a narrow phone the four steps each stay on one line, none cut off');
+    await r.page.setViewportSize(SIZES.phone);
     await shoot(r.page, 'pc-2-installation');
     await r.page.evaluate(() => window.__release());
     await toWifi(r);
     assert.equal(await r.page.evaluate(() => window.__flashed.args.wifi), false, 'the writing alone: its Wi-Fi is chosen here');
     assert.equal(await r.sheet().locator('.bo-net').count(), 3, 'the list arrives by itself');
+    assert.equal(await text(r.sheet().locator('.bo-count')), '3 réseaux trouvés', 'the list received is said, with its count');
     assert.equal(await text(r.sheet().locator('.bo-head .kit-chip')), 'Wi-Fi à choisir');
     await shoot(r.page, 'pc-3-wifi');
     await r.sheet().locator('.bo-net', { hasText: 'Maison' }).click();
@@ -201,6 +209,7 @@ test('(3) the browser kept no port after the restart: one click, the box, then t
     await toWifi(r);
     assert.equal(await r.sheet().locator('.bo-net').count(), 0);
     assert.equal(await text(r.main()), 'Choisir le boîtier');
+    assert.equal(await text(r.sheet().locator('.bo-port-help')), 'Touchez le bouton, puis choisissez le boîtier dans la liste.', 'what to do is said');
     await r.main().click();
     await r.at('name');
     await r.sheet().locator('[data-act="name-next"]').click();
@@ -237,7 +246,7 @@ test('(4) five errors, one phrase and one button each; details for the expert', 
     await r.set({ flash: 'ok', networks: [] });
     await r.again();
     await r.main().click();
-    await expect('wifi', 'Votre Wi-Fi n\'apparaît pas', 'Chercher encore');
+    await expect('wifi', 'Liste reçue : aucun réseau', 'Chercher encore');
     await r.set({ networks: NETWORKS });
     await r.main().click();
     await toWifi(r);
@@ -701,10 +710,13 @@ test('(24) never found: « not found » only after both rounds; its button looks
     await r.open();
     const t0 = Date.now();
     await r.main().click();
+    await r.me.until('the replug advice shows while it looks', async () => (await r.sheet().locator('.bo-replug').count()) === 1);
+    assert.equal(await text(r.sheet().locator('.bo-replug')), 'Rien ? Débranchez, rebranchez le boîtier, sans BOOT.');
     await r.at('err');
     assert.ok(Date.now() - t0 >= 3800, `two rounds of 2 s before the failure (${Date.now() - t0} ms)`);
     assert.equal(await r.sheet().getAttribute('data-kind'), 'notfound');
     assert.equal(await text(r.main()), 'Relancer la recherche');
+    assert.equal(await text(r.sheet().locator('.bo-lead')), 'Débranchez puis rebranchez le boîtier, sans appuyer sur BOOT.', 'after a writing the advice is to plug it again, never BOOT');
     await r.set({ bootMs: 0 });
     await r.page.evaluate(() => { window.__bootAt = 0; });
     await r.main().click();
@@ -871,6 +883,16 @@ test('(32) while it writes there is no way out; the first point is « Installer 
     await r.main().click();
     await r.at('err');
     assert.equal(await text(r.sheet().locator('.bo-lead')), 'Câble de données ? Sinon gardez BOOT (rouge, 2) appuyé en branchant.');
+});
+
+test('(34) a box just started hears no network at its first scans: the page asks again by itself before saying so', { skip: SKIP }, async (t) => {
+    const r = await rig(t);
+    await r.set({ flash: 'ok', networks: NETWORKS, emptyScans: 2 });
+    await r.open();
+    await r.main().click();
+    await toWifi(r);
+    assert.equal(await r.sheet().locator('.bo-net').count(), 3, 'the list came after the empty ones, with no error shown');
+    assert.deepEqual(r.me.errors, []);
 });
 
 test('(33) the name: the room touched is filled and goes into the field', { skip: SKIP }, async (t) => {

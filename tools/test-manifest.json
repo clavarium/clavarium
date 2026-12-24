@@ -1,7 +1,7 @@
 {
   "comment": "What a computer cannot know: the readable name of each domain, the table path -> domain (a test's category = the domain of most of its own sources), the smoke tests (always), the exceptions. What a test loads is the MAP tools/test-coverage-map.json, recorded by every run. `fallback` is the old manual classification, used only while there is no usable map. See TESTS.md.",
   "unitSeconds": 223,
-  "shared": ["deploy/**", "tools/test-select.mjs", "tools/test-map.mjs", "tools/check-tests.mjs", "tools/test-manifest.json", "tools/test-coverage.mjs", "tools/coverage-preload.mjs"],
+  "shared": ["deploy/**", "tools/test-select.mjs", "tools/prepush-select.mjs", "hooks/**", "tools/test-map.mjs", "tools/check-tests.mjs", "tools/test-manifest.json", "tools/test-coverage.mjs", "tools/coverage-preload.mjs"],
   "wide": ["web/app.js", "web/style.css", "web/index.html"],
   "ignored": ["**/*.md", "docs/**", "tools/site/**", "tools/video/**", "tools/test-coverage-map.json","tools/test-coverage-baseline.json", "tools/last-green", "TESTS-MAP.md", "LICENSE", ".gitignore"],
   "always": ["e2e/converse.e2e.mjs", "e2e/home-step.e2e.mjs", "e2e/navigation.e2e.mjs", "e2e/settings-tab.e2e.mjs", "e2e/signin-code.e2e.mjs", "e2e/simple.e2e.mjs", "e2e/updates.e2e.mjs"],
