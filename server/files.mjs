@@ -449,7 +449,7 @@ export async function readText(root, relative) {
    not at that version any more (the agent wrote it meanwhile), nothing is
    written and the answer says so (409, kind "changed"); 'any' writes over
    it all the same. `copy`: written beside it under a free name instead. */
-export async function saveText(root, relative, request, { version, copy = false, ok = () => {} } = {}) {
+export async function saveText(root, relative, request, { version, copy = false, ok = () => {}, renamed = () => {} } = {}) {
     const parts = []; let size = 0;
     for await (const chunk of request) { size += chunk.length; if (size > EDIT_MAX) throw new Refusal(413, `A text edited here is ${EDIT_MAX / 1024 / 1024} MB at most.`); parts.push(chunk); }
     const bytes = Buffer.concat(parts);
@@ -473,6 +473,7 @@ export async function saveText(root, relative, request, { version, copy = false,
         ok();
         await rename(partial, target);
     } catch (error) { await unlink(partial).catch(() => {}); throw error; }
+    renamed();   /* a seam for tests: the moment just after the file is in place */
     return { name, version: versionOf(await lstat(target)), size: bytes.length };
 }
 

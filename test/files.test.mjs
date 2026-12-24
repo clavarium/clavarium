@@ -162,6 +162,17 @@ test('make, rename, move, remove: each where asked, never over something else, n
     assert.deepEqual(readdirSync(join(root, 'out')).sort(), ['chart.png', 'q3 final.txt']);
 });
 
+test('the version an edited text is saved at is that of what was written, not of what the agent wrote right after', async (t) => {
+    const { root } = folder(t);
+    const read = await readText(root, 'q3.txt');
+    /* The agent writes the file in the moment between our rename and the answer (a loaded machine makes that moment long). */
+    const saved = await saveText(root, 'q3.txt', body('mine\n'), { version: read.version, renamed: () => writeFileSync(join(root, 'q3.txt'), 'the agent wrote this\n') });
+    assert.equal(readFileSync(join(root, 'q3.txt'), 'utf8'), 'the agent wrote this\n');
+    /* Saved again at the version we were given, the agent's text must not be overwritten silently. */
+    await assert.rejects(saveText(root, 'q3.txt', body('mine again\n'), { version: saved.version }), (e) => e.status === 409 && e.kind === 'changed');
+    assert.equal(readFileSync(join(root, 'q3.txt'), 'utf8'), 'the agent wrote this\n');
+});
+
 test('a text is edited at the version it was read: written meanwhile, it is not overwritten unless asked; a copy is offered', async (t) => {
     const { root } = folder(t);
     const read = await readText(root, 'q3.txt');
