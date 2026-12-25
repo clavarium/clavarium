@@ -1,5 +1,14 @@
 [
   {
+    "version": "0.3.3",
+    "fr": [
+      "Sécurité : le lecteur de mails ne peut plus ralentir le serveur."
+    ],
+    "en": [
+      "Security: the mail reader can no longer slow down the server."
+    ]
+  },
+  {
     "version": "0.3.2",
     "fr": [
       "Un point « Nouveau » dans les Réglages : ce qui a changé, en quelques lignes.",
