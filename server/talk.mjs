@@ -483,7 +483,11 @@ export class Talk {
             const asks = open.some((q) => !person.some((p) => p.at >= q.at && !(p.answers && p.answers !== q.id)));
             const needs = asks || (now.status?.state === 'waiting' && String(now.status.at ?? '') > personAt);
             /* What it says it does (status, doing) is not given: it lifted idle conversations in Recent (18-12). */
-            return { waiting: now.waiting, state: now.status?.state ?? null, needs, ...(last ? { lastAt: last.at, lastFrom: last.from === 'person' ? 'person' : 'agent', lastText: plainLine(last.short || last.text || '') } : {}) };
+            /* TOPICS (#751): when each open one last heard from the tool -- the list shows a point when it is newer than what this device saw. */
+            const openTopics = new Set(topicsOf(this.#dir(name)).filter((x) => !x.closed).map((x) => x.name));
+            const heard = new Map();
+            for (const m of messages) if (m.from === 'agent' && ['say', 'ask', 'show'].includes(m.kind) && !m.quiet && openTopics.has(m.topic) && String(m.at) > (heard.get(m.topic) ?? '')) heard.set(m.topic, String(m.at));
+            return { waiting: now.waiting, state: now.status?.state ?? null, needs, ...(heard.size ? { topics: [...heard].map(([name, lastAt]) => ({ name, lastAt })) } : {}), ...(last ? { lastAt: last.at, lastFrom: last.from === 'person' ? 'person' : 'agent', lastText: plainLine(last.short || last.text || '') } : {}) };
         } catch { return { waiting: 0, state: null }; }
     }
 

@@ -571,7 +571,9 @@
     /* A conversation's bar (its page, or a device's: no list to fold; its state in words and its own controls on the right). */
     {
         const old = document.getElementById('room')?.querySelector(':scope > header');
-        if (old) old.replaceWith(KIT.TopBar({ variant: 'main', fold: $('fold'), back: { element: $('back'), label: 'Conversations' }, state: $('state'), title: $('name'), actions: [$('jobs-room'), $('views')] }));
+        /* THE TOPIC PICKER (#751), under its name: « All » or one subject of the conversation; hidden till its chat is shown. */
+        const topicBox = document.createElement('span'); topicBox.id = 'topic-box'; topicBox.hidden = true;
+        if (old) old.replaceWith(KIT.TopBar({ variant: 'main', fold: $('fold'), back: { element: $('back'), label: 'Conversations' }, state: $('state'), title: $('name'), sub: [topicBox], actions: [$('jobs-room'), $('views')] }));
     }
     /* A room (the device page has none): its dot, its name, under it who speaks now (only then); on its right who is
        in it (07-11: small stacked avatars, a click opens the list) then its settings, in the same group of views a
@@ -1797,6 +1799,9 @@
         if (c.hidden === true && query) chips.push({ text: uiSaid('set-list-hidden', 'hidden'), cls: 'shared-mark', tone: 'note' });
         /* Made by a member (29-11): whose it is, by the name before the @. */
         if (c.owner) chips.push({ text: String(c.owner).split('@')[0], icon: 'person', cls: 'shared-mark', tone: 'note', wide: true });
+        /* A subject of its chat has news this device has not seen (#751): the count, on the conversation. */
+        const points = (() => { try { return topicPoints(c); } catch { return 0; /* painted before its part has run */ } })();
+        if (points > 0) chips.push({ text: String(points), tone: 'count', title: uiSaid('set-tp-news', '{n} new', { n: points }) });
         /* Several models answer its simple questions; or they stopped, and it waits for its owner. */
         const waking = (c.wakeups?.items ?? []).filter((w) => w.on).length;
         if (waking > 0) chips.push({ text: uiSaid(waking > 1 ? 'set-list-wakeups' : 'set-list-wakeup', waking > 1 ? '{n} wake-ups' : '1 wake-up', { n: waking }), cls: 'shared-mark', tone: 'note' });
@@ -4355,6 +4360,170 @@
         if (talk.on) keptOf(name).state = talk; else kept.delete(name);
         return talk;
     }
+    /* TOPICS (#751): several subjects in ONE conversation, version simple. The picker sits under the conversation's name
+       (« All » or one subject); the thread is filtered to the one chosen, and what is written there carries its label.
+       What the page keeps, per device: the choice per conversation, and when each subject was last seen (for the points). */
+    const TOPIC_CHOICE = 'clavarium-topic'; const TOPIC_SEEN = 'clavarium-topic-seen';
+    const topicRead = (key) => { try { const v = JSON.parse(localStorage.getItem(key) ?? '{}'); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; } catch { return {}; } };
+    const topicWrite = (key, v) => { try { localStorage.setItem(key, JSON.stringify(v)); } catch { /* a private window */ } };
+    const topicChoice = (name) => { const t = topicRead(TOPIC_CHOICE)[name]; return typeof t === 'string' ? t : ''; };
+    const topicChoose = (name, t) => { const all = topicRead(TOPIC_CHOICE); if (t) all[name] = t; else delete all[name]; topicWrite(TOPIC_CHOICE, all); };
+    const topicSeenAt = (name, t) => { const v = topicRead(TOPIC_SEEN)[name]?.[t]; return typeof v === 'string' ? v : undefined; };
+    const topicSee = (name, t, at) => { if (!at) return; const all = topicRead(TOPIC_SEEN); const mine = all[name] ?? (all[name] = {}); if (!(String(mine[t] ?? '') >= String(at))) { mine[t] = String(at); topicWrite(TOPIC_SEEN, all); } };
+    /* A subject's name is plain letters (Parley): shown with its dashes as spaces; a title typed becomes a name. */
+    const topicTitle = (n) => String(n).replace(/[-_]+/g, ' ');
+    const topicSlug = (text) => String(text ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^A-Za-z0-9._-]+/g, '-').replace(/^[^A-Za-z0-9]+|-+$/g, '').slice(0, 40).replace(/-+$/, '');
+    /* The agent's lines that count as news in a subject. */
+    const topicNews = (m) => m.from === 'agent' && ['say', 'ask', 'show'].includes(m.kind) && !m.quiet;
+    /* What the page knows of the subjects of the conversation shown: the list, and when each last heard from the tool. */
+    let topicKnown = { name: '', list: [], heard: {} };
+    /* The conversation's row in the list: how many subjects have news this device has not seen (a first sight is « seen »). */
+    function topicPoints(c) {
+        let n = 0;
+        for (const t of c?.talk?.topics ?? []) {
+            const seen = topicSeenAt(c.name, t.name);
+            if (seen === undefined) { topicSee(c.name, t.name, t.lastAt); continue; }
+            if (String(t.lastAt) > seen && !(c.name === current && topicChoice(c.name) === t.name && !document.hidden)) n += 1;
+        }
+        return n;
+    }
+    /* A thread payload read: its subjects (the declared, and those only used as a label), what is new in each, and -- the one
+       shown being looked at -- seen. */
+    function topicLearn(name, data) {
+        const declared = Array.isArray(data?.topics) ? data.topics : [];
+        const list = declared.map((x) => ({ ...x }));
+        const kept = keptOf(name).thread?.messages ?? [];
+        const all = [...kept, ...(Array.isArray(data?.messages) ? data.messages : [])];
+        const heard = {};
+        for (const m of all) {
+            if (typeof m.topic !== 'string' || !m.topic) continue;
+            if (!list.some((x) => x.name === m.topic)) list.push({ name: m.topic, mission: '', closed: false });
+            if (topicNews(m) && String(m.at) > (heard[m.topic] ?? '')) heard[m.topic] = String(m.at);
+        }
+        topicKnown = { name, list, heard };
+        const now = topicChoice(name);
+        for (const [t, at] of Object.entries(heard)) if (topicSeenAt(name, t) === undefined || (!document.hidden && (!now || now === t))) topicSee(name, t, at);
+        return list;
+    }
+    /* The messages of one subject: its own, what was written in it, and the answers to its questions. */
+    function topicOnly(name, t, data) {
+        if (!Array.isArray(data?.messages)) return data;
+        const mine = new Set([...(keptOf(name).thread?.messages ?? []), ...data.messages].filter((m) => m.topic === t).map((m) => m.id));
+        return { ...data, messages: data.messages.filter((m) => m.from !== 'system' && (m.topic === t || (typeof m.answers === 'string' && mine.has(m.answers)) || (typeof m.re === 'string' && mine.has(m.re)))) };
+    }
+    /* The subject an answer belongs to: the one it answers, when the card was a subject's. */
+    function topicOfAnswer(name, answers) {
+        if (typeof answers !== 'string') return '';
+        return (keptOf(name).thread?.messages ?? []).find((m) => m.id === answers)?.topic ?? '';
+    }
+    /* Said again with a new subject chosen: the thread drawn again, filtered. */
+    function topicSwitch(name, t) {
+        topicChoose(name, t);
+        if (name !== current) return;
+        thread?.destroy(); thread = null; threadOf = '';
+        topicPaint();
+        void paintThread(true);
+    }
+    const topicPost = (name, body) => post(talkPath(name, '/topic'), body);
+    let topicMenu = null;
+    function topicClose() { if (!topicMenu) return; topicMenu.remove(); topicMenu = null; document.removeEventListener('click', topicOutside, true); document.removeEventListener('keydown', topicEsc, true); $('topic-pick')?.setAttribute('aria-expanded', 'false'); }
+    function topicOutside(event) { if (topicMenu && !topicMenu.contains(event.target) && !$('topic-box').contains(event.target)) topicClose(); }
+    function topicEsc(event) { if (event.key === 'Escape') { topicClose(); $('topic-pick')?.focus(); } }
+    /* The picker, its menu and the mission line, painted from what is known. Nothing when the chat is not shown. */
+    function topicPaint() {
+        const box = $('topic-box'); const line = $('topic-mission');
+        if (!box) return;
+        const name = current;
+        const shown = Boolean(thread && threadOf === name && name);
+        box.hidden = !shown; line.hidden = true;
+        $('simple-thread').removeAttribute('data-topic-closed');
+        if (!shown) { topicClose(); return; }
+        const choice = topicChoice(name);
+        const known = topicKnown.name === name ? topicKnown : { list: [], heard: {} };
+        const mine = known.list.find((x) => x.name === choice);
+        const news = (t) => (topicSeenAt(name, t) === undefined ? 0 : (known.heard[t] && String(known.heard[t]) > topicSeenAt(name, t) ? 1 : 0));
+        const others = known.list.filter((x) => !x.closed && x.name !== choice).reduce((n, x) => n + news(x.name), 0);
+        let pick = document.getElementById('topic-pick');
+        if (!pick) {
+            pick = el('button', 'topic-pick'); pick.id = 'topic-pick'; pick.type = 'button'; pick.setAttribute('aria-haspopup', 'true'); pick.setAttribute('aria-expanded', 'false');
+            pick.addEventListener('click', () => { if (topicMenu) topicClose(); else topicOpen(); });
+            box.append(pick);
+        }
+        pick.setAttribute('aria-label', uiSaid('set-tp-aria', 'Topic'));
+        const label = el('span', 'topic-pick-name', choice ? topicTitle(choice) : uiSaid('set-tp-all', 'All'));
+        const dot = others > 0 ? el('span', 'topic-count', String(others)) : null;
+        if (dot) dot.title = uiSaid('set-tp-news', '{n} new', { n: others });
+        pick.replaceChildren(label, ...(dot ? [dot] : []), el('span', 'topic-caret', '▾'));
+        /* Its mission, one line, and what can be done with the subject. */
+        if (choice) {
+            line.replaceChildren();
+            line.append(el('b', '', uiSaid('set-tp-mission', 'Mission')));
+            if (mine?.mission) line.append(el('span', 'topic-mission-text', mine.mission));
+            const acts = el('span', 'topic-acts');
+            const act = (key, en, run) => { const b = el('button', 'as-link topic-act', uiSaid(key, en)); b.type = 'button'; b.addEventListener('click', run); acts.append(b); };
+            if (mine?.closed) {
+                $('simple-thread').setAttribute('data-topic-closed', 'true');
+                act('set-tp-open', 'Reopen', async () => { try { await topicPost(name, { name: choice, open: true }); } catch { /* shown by the next paint */ } void thread?.refresh(); });
+                act('set-tp-again', 'New time', async () => { try { await topicAgain(name, choice); } catch { /* as above */ } });
+            } else act('set-tp-close', 'Close', async () => { try { await topicPost(name, { name: choice, close: true }); } catch { /* as above */ } void thread?.refresh(); });
+            line.append(acts);
+            line.hidden = false;
+        }
+    }
+    /* « New time » of a subject: a new one, its name and the date, begun with the summary of the last. */
+    async function topicAgain(name, from) {
+        const day = new Date().toISOString().slice(0, 10);
+        const next = `${from.replace(/-\d{4}-\d{2}-\d{2}$/, '')}-${day}`.slice(0, 40);
+        const mission = (topicKnown.list.find((x) => x.name === from)?.mission ?? '');
+        await topicPost(name, { name: next, mission });
+        topicSwitch(name, next);
+    }
+    function topicOpen() {
+        const name = current; const known = topicKnown.name === name ? topicKnown : { list: [], heard: {} };
+        const choice = topicChoice(name);
+        const menu = el('div', 'topic-menu'); menu.setAttribute('role', 'menu');
+        const row = (label, t, count) => {
+            const b = el('button', 'topic-row'); b.type = 'button'; b.setAttribute('role', 'menuitem');
+            if (t === choice) b.setAttribute('aria-current', 'true');
+            b.append(el('span', 'topic-row-name', label));
+            if (count) b.append(el('span', 'topic-count', String(count)));
+            b.addEventListener('click', () => { topicClose(); if (t !== choice) topicSwitch(name, t); });
+            return b;
+        };
+        const news = (t) => (topicSeenAt(name, t) === undefined ? 0 : (known.heard[t] && String(known.heard[t]) > topicSeenAt(name, t) ? 1 : 0));
+        menu.append(row(uiSaid('set-tp-all', 'All'), '', known.list.filter((x) => !x.closed && x.name !== choice).reduce((n, x) => n + news(x.name), 0)));
+        for (const t of known.list.filter((x) => !x.closed)) menu.append(row(topicTitle(t.name), t.name, t.name === choice ? 0 : news(t.name)));
+        const closed = known.list.filter((x) => x.closed);
+        if (closed.length) {
+            const more = el('details', 'topic-closed'); more.open = closed.some((x) => x.name === choice);
+            more.append(el('summary', '', uiSaid('set-tp-closed', 'Closed')), ...closed.map((t) => row(topicTitle(t.name), t.name, 0)));
+            menu.append(more);
+        }
+        const form = el('form', 'topic-new'); form.autocomplete = 'off';
+        const open = el('button', 'topic-row topic-add', uiSaid('set-tp-new', '+ New topic')); open.type = 'button';
+        const nameIn = el('input'); nameIn.type = 'text'; nameIn.maxLength = 60; nameIn.placeholder = uiSaid('set-tp-name', 'Name'); nameIn.setAttribute('aria-label', nameIn.placeholder); nameIn.hidden = true;
+        const missionIn = el('input'); missionIn.type = 'text'; missionIn.maxLength = 200; missionIn.placeholder = uiSaid('set-tp-mission', 'Mission'); missionIn.setAttribute('aria-label', missionIn.placeholder); missionIn.hidden = true;
+        const go = el('button', 'primary', uiSaid('set-tp-create', 'Create')); go.type = 'submit'; go.hidden = true;
+        const said = el('small', 'hint'); said.hidden = true; said.setAttribute('role', 'status');
+        open.addEventListener('click', () => { open.hidden = true; nameIn.hidden = false; missionIn.hidden = false; go.hidden = false; nameIn.focus(); });
+        form.addEventListener('submit', async (event) => {
+            event.preventDefault();
+            const slug = topicSlug(nameIn.value);
+            if (!slug) { said.textContent = uiSaid('set-tp-bad', 'Give it a name'); said.hidden = false; return; }
+            try { await topicPost(name, { name: slug, mission: missionIn.value }); } catch (error) { said.textContent = String(error?.message ?? error); said.hidden = false; return; }
+            topicClose(); topicSwitch(name, slug);
+        });
+        form.append(open, nameIn, missionIn, go, said);
+        menu.append(form);
+        topicMenu = menu;
+        /* On the page itself, not in the bar (its line cuts what overflows): under the picker, kept on the screen. */
+        document.body.append(menu);
+        const at = document.getElementById('topic-pick').getBoundingClientRect();
+        menu.style.top = `${Math.round(at.bottom + 6)}px`;
+        menu.style.left = `${Math.round(Math.max(8, Math.min(at.left, window.innerWidth - menu.offsetWidth - 8)))}px`;
+        $('topic-pick').setAttribute('aria-expanded', 'true');
+        document.addEventListener('click', topicOutside, true); document.addEventListener('keydown', topicEsc, true);
+    }
     /* `look`: false from the clock below -- the thread drawn already is not asked again (its own clock does). */
     async function paintThread(look = true) {
         const box = $('simple-thread');
@@ -4385,7 +4554,7 @@
         if ((wanted || offer) && simple && stopListening) stopVoice();
         paintSimple();
         if (wanted) chatTimersWatch(); else chatTimersFeed(null);
-        if (!wanted) { dockChat(false); thread?.destroy(); thread = null; threadOf = ''; return; }
+        if (!wanted) { dockChat(false); thread?.destroy(); thread = null; threadOf = ''; topicPaint(); return; }
         if (thread && threadOf === current) { if (look !== false) void thread.refresh(); return; }
         thread?.destroy(); thread = null; threadOf = '';
         const name = current;
@@ -4406,7 +4575,7 @@
             return data.since === true ? { ...data, messages: [...data.messages.filter((m) => m.from !== 'system'), ...lines.values()] } : data;
         };
         let first = true;
-        const shaped = (data, asked) => Promise.resolve(withLines(data, asked)).then(machineLines).then((d) => withMachine(d, name)).then((d) => { refreshSecrets(); if (first) { first = false; fadeIn(box); } chatTimersLines(d); return d; });
+        const shaped = (data, asked) => Promise.resolve(withLines(data, asked)).then(machineLines).then((d) => withMachine(d, name)).then((d) => { refreshSecrets(); if (first) { first = false; fadeIn(box); } chatTimersLines(d); return d; }).then((d) => { if (threadOf !== name) return d; topicLearn(name, d); topicPaint(); return topicChoice(name) ? topicOnly(name, topicChoice(name), d) : d; });
         /* Kept (15-11): its first look is the copy this page kept, drawn at once; the next one asks the whole
            window again (the copy may be a shorter one, or old), and it takes its place. Then as before. */
         let keptFirst = kept.get(name)?.thread ?? null;
@@ -4421,6 +4590,8 @@
         if (!viewerAsked) { viewerAsked = true; void fetch(`${API}/me`).then((r) => (r.ok ? r.json() : null)).catch(() => null).then((got) => { viewerEmail = String(got?.email ?? ''); if (viewerEmail && thread) void thread.refresh(); }); }
         thread = mount(box, {
             words, view: chatView,
+            /* « All »: each message tags its subject; in one subject, the tag would say nothing (#751). */
+            topicTags: !topicChoice(name),
             onView: (v) => { chatView = v; try { localStorage.setItem('clavarium-chat-view', v); } catch { /* as above */ } },
             /* A part of the thread: its end at first, then what changed, the page before on demand (Parley's window). */
             window: windowFor(chatWindow),
@@ -4440,7 +4611,9 @@
             /* `via: 'voice'`: part of it was dictated, said to the tool. */
             send: (text, answers, files, extra) => post(talkPath(name), { text, answers, quick: true, ...(files ? { files: files.map((f) => (f.note ? { path: f.path, note: f.note } : f.path)) } : {}), ...(extra?.via === 'voice' ? { via: 'voice', ...(extra.aloud === true ? { aloud: true } : {}), ...(extra.converse === true ? { converse: true } : {}), ...(extra.cut && typeof extra.cut === 'object' ? { cut: extra.cut } : {}) } : {}),
                 /* The choices ticked, the answers of a group, the zone of a picture the answer is about. */
-                ...(extra?.picked ? { picked: extra.picked } : {}), ...(extra?.replies ? { replies: extra.replies } : {}), ...(extra?.about ? { about: extra.about } : {}) }),
+                ...(extra?.picked ? { picked: extra.picked } : {}), ...(extra?.replies ? { replies: extra.replies } : {}), ...(extra?.about ? { about: extra.about } : {}),
+                /* Written in a subject (#751): its label; an answer to a subject's card keeps that subject; in « All », none. */
+                ...((topicChoice(name) || topicOfAnswer(name, answers)) ? { topic: topicChoice(name) || topicOfAnswer(name, answers) } : {}) }),
             /* Formulas: Parley's own KaTeX, served here. Zones and people may point to a file of a shared folder (file:/work/...). */
             math: { url: new URL('vendor/katex/katex.mjs', new URL('/', location.href)).href },
             refs: {

@@ -991,3 +991,19 @@ test('topics: the owner opens one with its mission, closes it, opens it again --
     await b.parley('topic', 'blog', '--mission', 'Draft');
     assert.deepEqual(b.talk.topic('helper', { name: 'blog', close: true }).find((x) => x.name === 'blog'), { name: 'blog', mission: 'Draft', closed: true });
 });
+
+test('topics: the list of conversations learns when each OPEN topic last heard from the tool (a point on the conversation), nothing when there is none', async (t) => {
+    const b = bench(t);
+    await b.talk.set('helper', true);
+    await b.parley('tell', 'free word');
+    assert.equal('topics' in b.talk.brief('helper'), false, 'no topic: the brief is as before');
+    await b.parley('topic', 'billing', '--mission', 'Settle the invoice');
+    await b.parley('topic', 'old', '--mission', 'Done');
+    await b.parley('tell', '--topic', 'old', 'bye');
+    await b.parley('topic', 'old', '--close');
+    await b.parley('tell', '--topic', 'billing', 'one');
+    await b.parley('doing', '--topic', 'billing', 'working');
+    await b.parley('tell', '--topic', 'billing', 'two');
+    const mine = b.talk.of('helper').messages.filter((m) => m.from === 'agent' && m.topic === 'billing' && m.kind === 'say');
+    assert.deepEqual(b.talk.brief('helper').topics, [{ name: 'billing', lastAt: mine.at(-1).at }]);
+});
