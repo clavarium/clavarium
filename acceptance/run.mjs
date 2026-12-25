@@ -147,6 +147,8 @@ export async function run(o, log = console.log) {
     const conv = async () => (await api('/api/conversations')).find((c) => c.name === o.conversation);
     const shown = (p, sel) => p.locator(sel).first().isVisible();
     const pressed = async (p, sel) => (await p.locator(sel).getAttribute('aria-pressed')) === 'true';
+    /* A view of the bar (25-12): « ⋯ » first, then its line; the chat is on the bar. */
+    const openIn = async (p, id) => { if (id !== '#view-chat') await p.locator('#views-more').click(); await p.locator(id).click(); };
     const inChat = async (p) => (await pressed(p, '#view-chat')) && await shown(p, '#simple');
     const onList = async (p, isPhone) => new URL(p.url()).searchParams.get('c') === null && (!isPhone || await shown(p, '#list'));
     const escape = async (p) => { await p.evaluate(() => document.activeElement?.blur?.()); await p.keyboard.press('Escape'); };
@@ -172,12 +174,12 @@ export async function run(o, log = console.log) {
         await until(`the chapter ${id}, open`, () => shown(p, inside));
     };
     const openGeneral = async (p) => {
-        await p.locator('#folders').click();
+        await openIn(p, '#folders');
         await until('its settings', () => shown(p, '#panel'));
         await chapter(p, 'chapter-general', '#group-name');
     };
     const openMachineChapter = async (p) => {
-        await p.locator('#folders').click();
+        await openIn(p, '#folders');
         await until('its settings', () => shown(p, '#panel'));
         await chapter(p, 'chapter-machine', '#machine-memory');
         await until('its sizes', async () => /^\d+$/.test(await p.locator('#machine-memory').inputValue()) && /^\d+$/.test(await p.locator('#machine-disk').inputValue()));
@@ -189,7 +191,7 @@ export async function run(o, log = console.log) {
         await until(`${what}: it comes back`, async () => { const c = await conv(); return c?.phase === 'ready' && !c.progress && c.toolStarted !== false; }, 8 * 60_000, 3000);
         await p.goto(`${o.target}/?c=${encodeURIComponent(o.conversation)}`, { waitUntil: 'domcontentloaded' });
         await until(`${what}: its views`, () => shown(p, '#views'), 30_000);
-        await p.locator('#view-terminal').click();
+        await openIn(p, '#view-terminal');
         /* The phone page of this run, still on the conversation, may take the terminal when both come back: it is taken back. */
         await until(`${what}: its terminal is live`, async () => {
             if (/open on another screen/.test(await p.locator('#notice-text').innerText().catch(() => '')) && await p.locator('#notice-action').isVisible()) await p.locator('#notice-action').click();
@@ -288,7 +290,7 @@ export async function run(o, log = console.log) {
             await until('the conversation, on its chat', () => inChat(p), 20_000);
             await pic(p, 'phone-chat');
             for (const [tab, id] of [['terminal', '#view-terminal'], ['assets', '#view-assets'], ['settings', '#folders']]) {
-                await bothWays(p, () => p.locator(id).click(), () => pressed(p, id), () => inChat(p), `the ${tab} tab`);
+                await bothWays(p, () => openIn(p, id), () => pressed(p, id), () => inChat(p), `the ${tab} tab`);
             }
             await p.locator('#back').click();
             await until('"<": the list', () => shown(p, '#list'));
@@ -479,7 +481,7 @@ export async function run(o, log = console.log) {
             const known = new Set((before.messages ?? []).map((m) => m.id));
             const knownSteps = new Set((before.steps ?? []).map((s) => s.id));
             await openConversation(page);
-            await page.locator('#view-chat').click();
+            await openIn(page, '#view-chat');
             await until('the chat', () => inChat(page));
             await page.locator('#simple .parley-box').fill(MESSAGE);
             await page.locator('#simple .parley-send').click();

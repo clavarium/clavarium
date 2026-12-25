@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { writeFileSync, readFileSync, existsSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import { bench, SKIP } from './bench.mjs';
+import { bench, SKIP, openView } from './bench.mjs';
 
 const vmHome = (b, name) => join(b.dir, 'vms', `clv-${name}`);
 const report = (b, name, health) => writeFileSync(join(vmHome(b, name), 'health.json'), JSON.stringify(health));
@@ -19,7 +19,7 @@ test('folders that came loose while it slept are put back when it wakes; a machi
     await me.create('loose', 'Shell', { chat: false });
     await me.newFolder('notes');
     await me.access('notes', 'Write');
-    await me.page.locator('#folders').click();
+    await openView(me.page, 'folders');
     await me.page.locator('#sleep').click();
     await me.until('asleep', async () => (await me.state()) === 'asleep');
     /* The VM manager still believes both are mounted; inside, their links are dead. */
@@ -53,7 +53,7 @@ test('folders that came loose while it slept are put back when it wakes; a machi
     assert.deepEqual(reported(b, 'loose').dead, []);
     await me.type('echo again > ../resources/notes/back.txt; cat ../resources/notes/back.txt');
     await me.sees('\nagain');
-    await me.page.locator('#folders').click();
+    await openView(me.page, 'folders');
     await me.until('the Machine chapter says it', async () => /\/resources\/notes had come loose in the machine: it was mounted again/.test(await me.page.locator('#machine-health').innerText()));
     assert.deepEqual(me.errors, []);
 });
@@ -68,7 +68,7 @@ test('a machine that does not answer is said over the terminal; Restart is asked
     /* Its tools (Parley, Docket, Binder, Tether) were installed in it by the server (never by the tool), from /tools, offline. */
     assert.match(readFileSync(join(vmHome(b, 'silent'), 'npm-installs'), 'utf8'), /^\/tools\/clavarium-parley-\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?\.tgz\n\/tools\/clavarium-docket-\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?\.tgz\n\/tools\/clavarium-binder-\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?\.tgz\n\/tools\/clavarium-tether-\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?\.tgz\n$/);
     report(b, 'silent', { silent: true });
-    await me.page.locator('#folders').click();
+    await openView(me.page, 'folders');
     await me.chapter('health');
     await me.page.locator('#health-check').click();
     await me.until('the Machine chapter says it', async () => /Its machine does not answer/.test(await me.page.locator('#machine-health').innerText()));
@@ -125,7 +125,7 @@ test('a machine that does not answer is said over the terminal; Restart is asked
     assert.equal(readFileSync(join(vmHome(b, 'silent'), 'npm-installs'), 'utf8').split('\n').filter(Boolean).length, 4);
     /* Looked at again after the start: nothing wrong, nothing said over the terminal. */
     await me.until('looked at after the restart', async () => (await me.api('/api/conversations/silent/health')).body?.level === 'ok');
-    await me.page.locator('#folders').click();
+    await openView(me.page, 'folders');
     await me.until('the strip is gone', async () => !(await me.page.locator('#health-strip').isVisible()));
     await me.until('the Machine chapter says it was restarted', async () => /Restarted\./.test(await me.page.locator('#machine-restarted').innerText()));
     await me.page.goBack();
@@ -176,7 +176,7 @@ test('memory saturated and a full disk are said; memory and disk are changed fro
     /* It talks through the app: what is wrong with its machine is said in its chat too. */
     await me.api('/api/conversations/roomy/talk', { on: true });
     report(b, 'roomy', { oom: 2, oomMachine: 2, availableMb: 20, diskLeftMb: 50 });
-    await me.page.locator('#folders').click();
+    await openView(me.page, 'folders');
     await me.chapter('health');
     await me.page.locator('#health-check').click();
     await me.until('it is said', async () => /whole machine ran out of memory 2 times/.test(await me.page.locator('#machine-health').innerText()));
@@ -215,7 +215,7 @@ test('memory saturated and a full disk are said; memory and disk are changed fro
     assert.equal(await me.page.locator('#machine-memory').inputValue(), '1024');
     /* Its chat says it too, where it happened, with the same ways out; and the terminal is shown only when asked. */
     await me.page.goBack();
-    await me.page.locator('#view-chat').click();
+    await openView(me.page, 'chat');
     /* Calm (#710): the one block says « Machine »; its lines, and their ways out, are under « details ». */
     await me.until('the block of the machine', async () => /Machine/.test(await me.page.locator('#simple-thread .parley-issue').first().innerText().catch(() => '')));
     const line = me.page.locator('#simple-thread .parley-system', { hasText: 'Its memory is 97% full' });
@@ -226,7 +226,7 @@ test('memory saturated and a full disk are said; memory and disk are changed fro
     await me.page.locator('#simple-thread .parley-issue', { hasText: 'Machine' }).first().locator('.parley-issue-more').click();
     await line.first().locator('button', { hasText: 'See the terminal' }).click();
     assert.equal(await me.page.locator('#simple').isVisible(), false);
-    if (!(await me.page.locator('#panel').isVisible())) await me.page.locator('#folders').click();
+    if (!(await me.page.locator('#panel').isVisible())) await openView(me.page, 'folders');
     await me.until('its settings', async () => me.page.locator('#panel').isVisible());
     await me.chapter('machine');
     await me.page.selectOption('#machine-memory', '2048');
@@ -246,17 +246,17 @@ test('memory saturated and a full disk are said; memory and disk are changed fro
     await me.sees('Your chat with the person is kept: run "parley read --last 100" before going on;');
     assert.ok((await me.api('/api/conversations/roomy/talk')).body.messages.some((m) => m.from === 'system' && m.text?.k === 'line-settled-size' && m.text.v.size === '2048 MB of memory, 1 core, 16 GB of disk'));
     /* The line that offered Restart before it offers it no more: its machine was restarted since. */
-    await me.page.locator('#view-chat').click();
+    await openView(me.page, 'chat');
     await me.until('Restart no longer offered by the older line', async () => !(await line.first().locator('button').allInnerTexts().catch(() => ['Restart...'])).includes('Restart...'), 20_000);
     /* Its problem went away since (machine-ok, 0.2.148): nothing left to do on that line, More memory gone too. */
     await me.until('More memory no longer offered either', async () => !(await line.first().locator('button').allInnerTexts().catch(() => ['More memory...'])).includes('More memory...'), 20_000);
-    await me.page.locator('#view-terminal').click();
+    await openView(me.page, 'terminal');
     assert.equal(c.memoryMb, 2048); assert.equal(c.diskGb, 16);
     assert.deepEqual(JSON.parse(readFileSync(join(vmHome(b, 'roomy'), 'size.json'), 'utf8')), { memory: 2048, disk: 16 });
     /* A disk never shrinks; a tool's least memory is kept. */
     assert.match((await me.api('/api/conversations/roomy/machine', { diskGb: 8 })).body.error, /can only grow: it has 16 GB/);
     assert.match((await me.api('/api/conversations/roomy/machine', { memoryMb: 512 })).body.error, /between 768 MB/);
-    if (!(await me.page.locator('#panel').isVisible())) await me.page.locator('#folders').click();
+    if (!(await me.page.locator('#panel').isVisible())) await openView(me.page, 'folders');
     await me.chapter('machine');
     await me.until('the choices follow what it has now', async () => (await me.page.locator('#machine-disk option').first().innerText()) === '16 GB (now)');
     assert.equal(await me.page.locator('#machine-memory').inputValue(), '2048');
@@ -273,7 +273,7 @@ test('memory saturated and a full disk are said; memory and disk are changed fro
     await me.page.locator('#notice-action', { hasText: 'Back' }).click();
     assert.equal((await me.api('/api/conversations')).body[0].diskGb, 16);
     await me.until('live again, never stopped', async () => (await me.state()) === 'live', 30_000);
-    await me.page.locator('#view-terminal').click();
+    await openView(me.page, 'terminal');
     /* Its tool came back after the restart: given the time a loaded bench takes. */
     await me.type('echo still-here');
     await me.sees('\nstill-here', 40_000);
@@ -317,7 +317,7 @@ test('its machine from its settings: five buttons always there; Stop asked in on
     const b = await bench(t);
     const me = await b.person();
     await me.create('lever', 'Shell', { chat: false });
-    await me.page.locator('#folders').click();
+    await openView(me.page, 'folders');
     const FIVE = ['m-start', 'm-stop', 'restart', 'sleep', 'm-force'];
     const allThere = async () => { for (const id of FIVE) assert.equal(await me.page.locator(`#${id}`).isVisible(), true, id); };
     await allThere();
@@ -371,7 +371,7 @@ test('its watchdog in its Machine chapter; Settings, Machines: each machine, For
     await me.create('watched', 'Shell', { chat: false });
     await me.create('other', 'Shell', { chat: false });
     /* Its watchdog: a quarter of an hour by default (0.3.1-next.70, #512: an hour frozen was too long); Off, then minutes of its own. */
-    await me.page.locator('#folders').click();
+    await openView(me.page, 'folders');
     await me.chapter('machine');
     const dog = me.page.locator('#m-dog');
     assert.equal(await dog.locator('button[aria-pressed="true"]').innerText(), '15 min');

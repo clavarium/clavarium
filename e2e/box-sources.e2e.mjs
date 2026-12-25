@@ -13,7 +13,7 @@ import { mkdirSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import WebSocket from 'ws';
-import { bench, SKIP } from './bench.mjs';
+import { bench, SKIP, openView } from './bench.mjs';
 
 const SHOTS = process.env.CLAVARIUM_SHOTS ?? '';
 const TAG = process.env.CLAVARIUM_SHOT_TAG ?? '';
@@ -316,7 +316,7 @@ test('the AI names a program: the card names it (name, version, repository · br
     let jobs = [{ id: 'job-1', agent: 'conversation:home', verb: 'device.flash', module: 'device-flash.js', args: { name: 'Salon', program: 'radio DEV', wifi: false } }];
     await page.route('**/api/tether', async (route) => { const real = await (await route.fetch()).json(); await route.fulfill({ json: { ...real, jobs } }); });
     await page.reload();
-    const openRequest = async () => { await page.locator('#view-assets').click(); await me.until('the request is among its assets', async () => (await page.locator('#cassets-rows [data-asset="demandes:mine"]').count()) === 1); await page.locator('#cassets-rows [data-asset="demandes:mine"]').click(); };
+    const openRequest = async () => { await openView(page, 'assets'); await me.until('the request is among its assets', async () => (await page.locator('#cassets-rows [data-asset="demandes:mine"]').count()) === 1); await page.locator('#cassets-rows [data-asset="demandes:mine"]').click(); };
     const card = () => page.locator('.bo-sheet').first();
     await openRequest();
     await me.until('its card', async () => (await card().count()) === 1, 30_000);

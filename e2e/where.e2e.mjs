@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { bench, SKIP } from './bench.mjs';
+import { bench, SKIP, openView } from './bench.mjs';
 
 test('the creation form: its own machine by default; a shared one asks its name and hides where its files go', { skip: SKIP }, async (t) => {
     const b = await bench(t);
@@ -54,7 +54,7 @@ test('in a shared machine, its settings: its limit (no cores nor disk of its own
     });
     await me.page.reload();
     await me.until('in the list', async () => me.page.locator('[data-name="mail"], [data-conversation="mail"]').first().isVisible().catch(() => false), 20_000).catch(() => {});
-    await me.page.locator('#folders').click();
+    await openView(me.page, 'folders');
     await me.chapter('machine');
     await me.until('its shared size', async () => me.page.locator('#shared-size').isVisible());
     assert.equal(await me.page.locator('#machine-cpus').isVisible(), false, 'cores: the machine\'s');
@@ -79,7 +79,7 @@ test('in a shared machine, its settings: its limit (no cores nor disk of its own
     assert.match(await me.page.locator('#notice').innerText(), /IT IS STOPPED AND STARTED AGAIN/);
     /* 28-11: its disk and cores too, the machine's; a disk only grows, and the question says so. */
     await me.page.locator('#notice-action, #notice-cancel, #notice button').last().click().catch(() => {});
-    await me.page.locator('#folders').click().catch(() => {});
+    await openView(me.page, 'folders').catch(() => {});
     await me.chapter('machine');
     await me.until('its shared size again', async () => me.page.locator('#shared-size').isVisible());
     assert.equal(await me.page.locator('#shared-cpus').isVisible(), true);
@@ -110,7 +110,7 @@ test('in a machine of its own, its settings: Move... into a shared machine -- on
     await me.page.route('**/api/conversations/mail/into-machine', async (route) => { asked = route.request().postDataJSON(); await route.fulfill({ status: 409, json: { error: 'Stopped here by the test.' } }); });
     await me.page.reload();
     await me.until('in the list', async () => me.page.locator('[data-name="mail"], [data-conversation="mail"]').first().isVisible().catch(() => false), 20_000).catch(() => {});
-    await me.page.locator('#folders').click();
+    await openView(me.page, 'folders');
     await me.chapter('machine');
     await me.until('offered', async () => me.page.locator('#where-move').isVisible());
     assert.equal(await me.page.locator('#shared-size').isVisible(), false);
@@ -151,7 +151,7 @@ test('its settings: Copy... into a shared machine -- its name given, sent, a ref
     await me.page.route('**/api/conversations/mail/copy', async (route) => { asked = route.request().postDataJSON(); await route.fulfill({ status: 409, json: { error: 'Stopped here by the test.' } }); });
     await me.page.reload();
     await me.until('in the list', async () => me.page.locator('[data-name="mail"], [data-conversation="mail"]').first().isVisible().catch(() => false), 20_000).catch(() => {});
-    await me.page.locator('#folders').click();
+    await openView(me.page, 'folders');
     await me.chapter('machine');
     await me.until('offered', async () => me.page.locator('#where-copy').isVisible());
     await me.page.locator('#where-copy').click();
@@ -174,7 +174,7 @@ test('its settings: Copy... into a shared machine -- its name given, sent, a ref
     await me.page.locator('#cm-toast-close').click();
     await me.page.evaluate(() => { document.querySelector('[data-name="diary"], [data-conversation="diary"]')?.click(); });
     await me.until('diary open', async () => (await me.page.locator('#name').innerText().catch(() => '')) === 'Diary');
-    await me.page.locator('#folders').click();
+    await openView(me.page, 'folders');
     await me.chapter('machine');
     await me.until('its place said', async () => /Shared machine « assist », alone in it/.test(await me.page.locator('#where-now').innerText().catch(() => '')));
     /* (Diary is only seen, its machine never made: its page is veiled, its button pressed from the page.) */

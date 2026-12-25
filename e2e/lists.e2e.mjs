@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { bench, SKIP } from './bench.mjs';
+import { bench, SKIP, openView, hasView } from './bench.mjs';
 
 /* The tool here is a plain shell: what an agent would run, the test types. */
 test('Lists: the owner makes a list in Assets and gives it to a conversation, which shows it in its Lists tab; its tool adds to it with binder, never approves; the owner ticks, the tool goes on', { skip: SKIP }, async (t) => {
@@ -18,7 +18,7 @@ test('Lists: the owner makes a list in Assets and gives it to a conversation, wh
 
     /* No Lists in the menu: a kind of asset. Nothing yet; a list made from a template. */
     assert.equal(await page.locator('#nav-lists').count(), 0);
-    assert.equal(await page.locator('#view-lists').isVisible(), false, 'no Lists tab before it was given one');
+    assert.equal(await (await hasView(page, 'lists')), false, 'no Lists tab before it was given one');
     await page.locator('#nav-assets').click();
     const kind = page.locator('#assets-rows .kit-aslist-sec[data-kind="list"]');
     /* None yet: no empty section for them; the one "+ New", then the kind. */
@@ -42,18 +42,18 @@ test('Lists: the owner makes a list in Assets and gives it to a conversation, wh
     await me.leaveAssets();
 
     /* In the conversation, a Lists tab: its lists alone. */
-    await me.until('the Lists tab', async () => page.locator('#view-lists').isVisible(), 15_000);
-    await page.locator('#view-lists').click();
+    await me.until('the Lists tab', async () => (await hasView(page, 'lists')), 15_000);
+    await openView(page, 'lists');
     await me.until('its list, there', async () => (await page.locator('#clists-binder .binder-tabs [role="tab"]').count()) === 1);
     const lists = page.locator('#clists-binder');
 
     /* What its tool runs, in its terminal (the Terminal tab, then Lists again). */
     const run = async (line, mark) => {
-        await page.locator('#view-terminal').click();
+        await openView(page, 'terminal');
         await me.type(`clear; ${line}`);
         await me.printed(mark, 30_000);
         const said = await me.screen();
-        await page.locator('#view-lists').click();
+        await openView(page, 'lists');
         return said;
     };
     /* Its tool proposes, through its own folder: the server answers, and says who asked by the folder. */
@@ -63,6 +63,7 @@ test('Lists: the owner makes a list in Assets and gives it to a conversation, wh
     assert.match(await row.innerText(), /Proposed/);
     /* Counted on the tab: one waits for the owner's tick. */
     await me.until('counted', async () => (await page.locator('#lists-count').innerText()) === '1', 15_000);
+    await me.until('and on « ⋯ », which carries what waits', async () => (await page.locator('#views-more .count').innerText()) === '1', 15_000);
     const kept = (await me.api('/api/binder', { op: 'get', args: { id: '1' } })).body.data.record;
     assert.equal(kept.by, 'conversation:coder');
     /* It cannot approve: refused, and said so in its terminal. */
@@ -72,6 +73,7 @@ test('Lists: the owner makes a list in Assets and gives it to a conversation, wh
     await row.locator('.binder-tick').click();
     await me.until('approved', async () => (await row.locator('.binder-tick').getAttribute('aria-checked')) === 'true');
     await me.until('no longer counted', async () => (await page.locator('#lists-count').innerText()) === '', 15_000);
+    await me.until('nothing waits: nothing on « ⋯ »', async () => (await page.locator('#views-more .count').innerText()) === '', 15_000);
     await run('binder move 1 Doing && binder note 1 "started" && echo moved-ok', 'moved-ok');
     await me.until('the page shows it doing', async () => /Doing/.test(await row.innerText()), 15_000);
 
@@ -89,7 +91,7 @@ test('Lists: the owner makes a list in Assets and gives it to a conversation, wh
     await page.locator('#assets-detail .as-users:not(.as-picker) .given-row[data-conversation="coder"] button', { hasText: 'None' }).click();
     await me.until('taken back', async () => !(await me.api('/api/binder', { op: 'lists', args: {} })).body.data.find((l) => l.id === 'batches').grants['conversation:coder']);
     await me.leaveAssets();
-    await me.until('no Lists tab', async () => !(await page.locator('#view-lists').isVisible()), 15_000);
+    await me.until('no Lists tab', async () => !(await (await hasView(page, 'lists'))), 15_000);
     assert.equal(await page.locator('#assets').isVisible(), false);
     assert.deepEqual(me.errors, [], 'no error in the page');
 });

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { bench, SKIP, wait } from './bench.mjs';
+import { bench, SKIP, wait, openView } from './bench.mjs';
 
 test('a conversation is created from the page, built, and its terminal answers', { skip: SKIP }, async (t) => {
     const b = await bench(t, { launchSeconds: '6' });
@@ -137,7 +137,7 @@ test('a sleep that was asked for holds through a reload, shows in the list, and 
     await me.create('sleeper', 'Shell', { chat: false });
     await me.type('KEPT=through-sleep; echo ok');
     await me.sees('ok');
-    await me.page.locator('#folders').click();
+    await openView(me.page, 'folders');
     await me.page.locator('#sleep').click();
     await me.until('asleep', async () => (await me.state()) === 'asleep');
     assert.equal(require_state(b, 'sleeper'), 'Suspended');
@@ -156,7 +156,7 @@ test('archiving asks first, then removes the conversation and its machine', { sk
     const b = await bench(t);
     const me = await b.person();
     await me.create('short-lived');
-    await me.page.locator('#folders').click();
+    await openView(me.page, 'folders');
     await me.chapter('advanced');
     await me.page.locator('#archive').click();
     assert.match(await me.page.locator('#notice-text').innerText(), /Its machine is deleted/);
@@ -165,7 +165,7 @@ test('archiving asks first, then removes the conversation and its machine', { sk
     /* Its settings may still be open behind the question, or closing: the gear toggles them, so it is pressed only when they are shut. */
     await me.until('Archive at hand again', async () => {
         if (await me.page.locator('#archive').isVisible()) return true;
-        if (!(await me.page.locator('#panel').isVisible())) await me.page.locator('#folders').click();
+        if (!(await me.page.locator('#panel').isVisible())) await openView(me.page, 'folders');
         else await me.chapter('advanced');
         return false;
     });

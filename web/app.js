@@ -2945,6 +2945,7 @@
         $('view-lists').title = given?.waiting ? `${given.waiting} to approve` : LISTS_WORD.its;
         if (listsShown && !given?.lists) leaveLists();
         paintViews();
+        paintBarMore();
         /* Drawn again only when what it was given changed (not at each look at the list). */
         const sig = JSON.stringify([current, c?.resources, c?.secrets, c?.work]);
         if (assetsShown && sig !== roomSig) void paintRoomAssets();
@@ -2956,7 +2957,77 @@
            any other tab) takes the veil away, so a tab already there is not covered. */
         if (notice.dataset.loading && now !== 'terminal') notice.hidden = true;
         segOf($('views')).set(now);
+        paintBarHere(now);
     }
+    /* THE BAR (25-12): « Chat » and « ⋯ ». Terminal, Assets, Binders and Settings are the lines of its menu.
+       In any view but the chat, the main button says where we are (that view's icon and name, a cross) and one touch
+       brings the chat back. The dot of « ⋯ » is for what waits for the person alone: binders to approve (their number),
+       a secret near its expiry; the count of assets stays in its own line. */
+    const MENU_VIEWS = ['view-terminal', 'view-assets', 'view-lists', 'folders'];
+    /* A line offered: not hidden by the page, nor by the member's rights (the style). */
+    const barLines = () => MENU_VIEWS.map($).filter((b) => !b.hidden && getComputedStyle(b).display !== 'none');
+    let barWas = null;
+    function paintBarHere(now) {
+        const main = $('view-chat');
+        const line = now === 'chat' ? null : document.getElementById(now === 'settings' ? 'folders' : `view-${now}`);
+        for (const id of MENU_VIEWS) { const b = $(id); b.setAttribute('aria-pressed', String(b === line)); }
+        const span = main.querySelector(':scope > span');
+        const own = main.querySelector(':scope > svg:not(.back-x)');
+        if (!main.dataset.chatIcon) { main.dataset.chatIcon = own.innerHTML; main.dataset.chatWord = span.textContent; }
+        if (line) {
+            const word = TAB_WORD[now];
+            main.dataset.here = now;
+            span.textContent = word;
+            own.innerHTML = line.querySelector('svg').innerHTML;
+            main.setAttribute('aria-label', `${word}, ${uiSaid('set-back-chat', 'back to the chat')}`);
+            main.title = uiSaid('set-back-chat', 'Back to the chat');
+        } else {
+            delete main.dataset.here;
+            span.textContent = main.dataset.chatWord;
+            own.innerHTML = main.dataset.chatIcon;
+            main.removeAttribute('aria-label');
+            main.title = 'Its chat';
+        }
+        if (barWas !== now) closeBarMenu();
+        barWas = now;
+    }
+    function paintBarMore() {
+        const waiting = $('lists-count').textContent;
+        const due = $('view-assets').hasAttribute('data-attention');
+        /* The number of binders to approve; a secret near its expiry alone: a mark. */
+        $('more-count').textContent = waiting || (due ? '!' : '');
+        $('views-more').toggleAttribute('data-attention', Boolean(waiting) || due);
+        /* No line to offer (a member's chat alone): no « ⋯ ». */
+        const any = barLines().length > 0;
+        $('views-more').hidden = !any;
+        if (!any) closeBarMenu();
+    }
+    function closeBarMenu(focus = false) {
+        const more = $('views-more');
+        if ($('views-menu').hidden) return;
+        $('views-menu').hidden = true; more.setAttribute('aria-expanded', 'false');
+        if (focus) more.focus();
+    }
+    function openBarMenu() { $('views-menu').hidden = false; $('views-more').setAttribute('aria-expanded', 'true'); }
+    $('views-more').addEventListener('click', () => { if ($('views-menu').hidden) openBarMenu(); else closeBarMenu(); });
+    $('views-more').addEventListener('keydown', (e) => {
+        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); openBarMenu(); const l = barLines(); (e.key === 'ArrowUp' ? l.at(-1) : l[0])?.focus(); }
+    });
+    $('views-menu').addEventListener('keydown', (e) => {
+        const l = barLines(); const at = l.indexOf(document.activeElement);
+        if (e.key === 'Tab') { closeBarMenu(); return; }
+        const to = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: l.length - 1 }[e.key];
+        if (to === undefined) return;
+        e.preventDefault(); l[(to + l.length) % l.length]?.focus();
+    });
+    $('views-menu').addEventListener('click', () => closeBarMenu());
+    document.addEventListener('click', (e) => { if (!$('views-menu').hidden && !$('views').contains(e.target)) closeBarMenu(); });
+    /* Escape closes the menu first (before Back does). */
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('views-menu').hidden) { e.stopImmediatePropagation(); e.preventDefault(); closeBarMenu(true); } }, true);
+    new MutationObserver(paintBarMore).observe($('views-menu'), { subtree: true, attributes: true, attributeFilter: ['hidden'] });
+    new MutationObserver(paintBarMore).observe(document.documentElement, { attributes: true, attributeFilter: ['data-role', 'data-mine', 'data-manage'] });
+    new MutationObserver(paintBarMore).observe($('lists-count'), { childList: true, characterData: true, subtree: true });
+    new MutationObserver(paintBarMore).observe($('view-assets'), { attributes: true, attributeFilter: ['data-attention'] });
     /* THE FOUR TABS: Chat, Terminal, Assets, Settings. The one it opened on
        takes no step; any other is one step (one only, whichever other tab is
        shown), and Back comes back to the first. Changing tab closes what was

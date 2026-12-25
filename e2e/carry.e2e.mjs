@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { bench, SKIP } from './bench.mjs';
+import { bench, SKIP, openView } from './bench.mjs';
 
 const homeOf = (b, name) => join(b.dir, 'vms', `clv-${name}`, 'root', 'home', 'ubuntu');
 
@@ -17,7 +17,7 @@ test('its tool memory: exported from its settings as one file, imported into ano
     mkdirSync(homeOf(b, 'first'), { recursive: true });
     writeFileSync(join(homeOf(b, 'first'), '.bash_history'), 'make deploy\n');
     writeFileSync(join(homeOf(b, 'first'), 'not-its-state.txt'), 'x');
-    await me.page.locator('#folders').click();
+    await openView(me.page, 'folders');
     await me.chapter('machine');
     await me.until('its tool memory', async () => me.page.locator('#carry-box').isVisible());
     assert.match(await me.page.locator('#carry-export').getAttribute('href'), /\/api\/conversations\/first\/export$/);
@@ -38,7 +38,7 @@ test('its tool memory: exported from its settings as one file, imported into ano
     /* Import into another conversation of the same tool, from its settings. */
     await me.create('second', 'Shell', { chat: false });
     mkdirSync(homeOf(b, 'second'), { recursive: true });
-    await me.page.locator('#folders').click();
+    await openView(me.page, 'folders');
     await me.chapter('machine');
     await me.page.locator('#carry-file').setInputFiles(file);
     await me.until('asked first', async () => /second/.test(await me.page.locator('#notice').innerText().catch(() => '')));
@@ -64,7 +64,7 @@ test('everything of it: exported as one file, imported into another conversation
     const workOf = (name) => join(b.dir, 'data', 'work', name);
     mkdirSync(join(workOf('whole'), 'src'), { recursive: true });
     writeFileSync(join(workOf('whole'), 'src', 'main.c'), 'int main(){}\n');
-    await me.page.locator('#folders').click();
+    await openView(me.page, 'folders');
     await me.chapter('machine');
     await me.until('its export', async () => me.page.locator('#carry-export-all').isVisible());
     assert.equal(await me.page.locator('#carry-export-all').getAttribute('aria-disabled'), null, 'its work is kept here');
@@ -76,7 +76,7 @@ test('everything of it: exported as one file, imported into another conversation
     mkdirSync(homeOf(b, 'other'), { recursive: true });
     mkdirSync(workOf('other'), { recursive: true });
     writeFileSync(join(workOf('other'), 'old.txt'), 'old\n');
-    await me.page.locator('#folders').click();
+    await openView(me.page, 'folders');
     await me.chapter('machine');
     await me.page.locator('#carry-file').setInputFiles(file);
     await me.until('asked first', async () => /other/.test(await me.page.locator('#notice').innerText().catch(() => '')));

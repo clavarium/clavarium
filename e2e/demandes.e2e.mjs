@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { bench, SKIP } from './bench.mjs';
+import { bench, SKIP, openView } from './bench.mjs';
 
 /* A REQUEST IN THE CHAT (05-11, "B enrichie"): a Tether call its agent asks the owner to allow arrives in the
    thread as Parley's request card -- one sentence of what will happen, the act's own verb, unfolded in place,
@@ -23,7 +23,7 @@ test('a request in the chat: its card, unfolded, everything in a sheet; refused 
     mkdirSync(side, { recursive: true });
     const ask = (id, args) => appendFileSync(join(side, 'asks.jsonl'), `${JSON.stringify({ id, op: 'mail.send', args: { target: 'work-mail', ...args }, at: new Date().toISOString() })}\n`);
     ask('q1', { to: 'sales@example.com', subject: 'Re: Kitchen quote', body: BODY, why: 'you asked me to confirm option B' });
-    await me.page.locator('#view-chat').click();
+    await openView(me.page, 'chat');
     const card = me.page.locator('#simple-thread .parley-request').first();
     await me.until('the request is a card in the thread', async () => (await card.count()) > 0, 30_000);
     assert.equal(await card.locator('.parley-request-title').innerText(), 'Send “Re: Kitchen quote” to sales@example.com?', 'a question (Parley 0.17.122)');
@@ -89,14 +89,14 @@ test('a request in the chat: its card, unfolded, everything in a sheet; refused 
     assert.doesNotMatch(answerOf('q2').text, /refused/i, 'accepted: the mailbox was tried, not refused');
     /* Back in the thread: both cards folded to one line each. */
     await me.page.goto(`${b.origin}/?c=asker`);
-    await me.page.locator('#view-chat').click();
+    await openView(me.page, 'chat');
     const decidedYes = me.page.locator('#simple-thread .parley-request[data-state="yes"]');
     await me.until('the card says it was accepted', async () => (await decidedYes.count()) === 1, 15_000);
     assert.equal(await decidedYes.locator('.parley-request-done-text').innerText(), 'Allowed · Send “Minutes” to team@example.org');
     /* A French device: the same lines, said in French -- the server sent words and values, each screen says them. */
     ask('q3', { to: 'sales@example.com', subject: 'Devis', body: 'Bonjour,\nVoici le devis.' });
     const fr = await b.person({ locale: 'fr-FR', at: '/?c=asker' });
-    await fr.page.locator('#view-chat').click();
+    await openView(fr.page, 'chat');
     const card3 = fr.page.locator('#simple-thread .parley-request:not([data-state])');
     await fr.until('the third card, on the French screen', async () => (await card3.count()) === 1, 30_000);
     assert.match(await card3.locator('.parley-request-title').innerText(), /^Envoyer « Devis » à sales@example\.com\s\?$/, 'a question, French spacing');

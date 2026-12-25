@@ -10,7 +10,7 @@ import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import WebSocket from 'ws';
 import { createHash } from 'node:crypto';
-import { bench, SKIP } from './bench.mjs';
+import { bench, SKIP, openView, hasView } from './bench.mjs';
 import { fullImage, FULL_SIZE } from '../test/fixtures/box-image.mjs';
 
 const SHOTS = process.env.CLAVARIUM_SHOTS ?? '';
@@ -302,7 +302,7 @@ async function aiFile(t, { bytes = fullImage({ version: '0.1.60' }), file = 'gam
     await r.page.reload();
     await r.set({ networks: NETWORKS });
     const show = async () => {
-        await r.page.locator('#view-assets').click();
+        await openView(r.page, 'assets');
         await r.me.until('the request is among its assets', async () => (await r.page.locator('#cassets-rows [data-asset="demandes:mine"]').count()) === 1);
         await r.page.locator('#cassets-rows [data-asset="demandes:mine"]').click();
         await r.me.until('the card', async () => (await r.page.locator('.bo-sheet').count()) === 1);
@@ -551,8 +551,8 @@ test('(9) pictures of every state on both screens, both themes, both languages',
             await r.page.setViewportSize(SIZES[size]);
             await r.page.emulateMedia({ colorScheme: theme });
             await r.page.goto(`${r.b.origin}/?c=home`);
-            await r.me.until('the conversation', async () => r.page.locator('#view-assets').isVisible());
-            await r.page.locator('#view-assets').click();
+            await r.me.until('the conversation', async () => (await hasView(r.page, 'assets')));
+            await openView(r.page, 'assets');
             await r.me.until('the request', async () => (await r.page.locator('#cassets-rows [data-asset="demandes:mine"]').count()) === 1);
             await r.page.locator('#cassets-rows [data-asset="demandes:mine"]').click();
             await r.me.until('the card', async () => (await r.page.locator('.bo-sheet').count()) === 1);

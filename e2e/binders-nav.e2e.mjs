@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
-import { bench, SKIP, wait } from './bench.mjs';
+import { bench, SKIP, wait, openView } from './bench.mjs';
 
 /* Pictures of each card page, to look at; nothing is compared with them. */
 const SHOTS = process.env.CLAVARIUM_E2E_SHOTS ?? '';
@@ -18,10 +18,10 @@ test('Binders, walked back: a card is one step over its binder (Back, its "‹",
     const page = me.page;
     await page.setViewportSize({ width: 1280, height: 800 });
     await me.create('coder');
-    await page.locator('#folders').click();
+    await openView(page, 'folders');
     await page.locator('#talk-on').check();
     await page.goBack();
-    await page.locator('#view-terminal').click();
+    await openView(page, 'terminal');
     await me.type('clear; export PATH="$FAKE_VM_ROOT"/usr/local/bin:$PATH; parley tell "Ready." >/dev/null && binder new batches >/dev/null && echo made-ok');
     await me.printed('made-ok', 30_000);
     /* Enough cards for the list to scroll, and a card long enough for its page to scroll. */
@@ -30,7 +30,7 @@ test('Binders, walked back: a card is one step over its binder (Back, its "‹",
     const clients = (await me.api('/api/binder', { op: 'create-list', args: { template: 'customers', title: 'Clients' } })).body.data;
     await me.api('/api/binder', { op: 'grant', args: { list: clients.id, to: 'conversation:coder', access: 'write' } });
     const alice = (await add(clients.id, 'Alice Martin')).body.data;
-    await page.locator('#view-chat').click();
+    await openView(page, 'chat');
     await me.until('the batches beside the chat', async () => (await page.locator('#simple-thread .parley-panel-item').count()) === 24, 20_000);
 
     for (const screen of SCREENS) for (const scheme of ['light', 'dark']) {
@@ -69,7 +69,7 @@ test('Binders, walked back: a card is one step over its binder (Back, its "‹",
         await who.until(`${at}: its chat`, async () => (await tab('view-chat')) === 'true', 30_000);
 
         /* Binders tab, Clients, a card; Back: its list, still in Binders. */
-        await tap(p.locator('#view-lists'));
+        await tap(p.locator('#views-more')); await tap(p.locator('#view-lists'));
         await who.until(`${at}: its binders`, async () => (await lists.locator('.binder-tabs [role="tab"]').count()) === 2);
         await choose(clients.id);
         await who.until(`${at}: Clients`, async () => (await lists.locator('.binder-bar h2').innerText().catch(() => '')) === 'Clients');
@@ -128,7 +128,7 @@ test('Binders, walked back: a card is one step over its binder (Back, its "‹",
         await tap(backButton);
         await who.until(`${at}: "‹ Chat", the chat`, async () => (await tab('view-chat')) === 'true' && !(await p.locator('#clists').isVisible()));
         /* The Binders tab again: its binder, not that card. */
-        await tap(p.locator('#view-lists'));
+        await tap(p.locator('#views-more')); await tap(p.locator('#view-lists'));
         await who.until(`${at}: its binder, not the card`, async () => (await lists.locator('.binder-rows').count()) === 1 && (await card.count()) === 0);
 
         /* A reload on a card: that card; Back, its binder; Back, the chat. */

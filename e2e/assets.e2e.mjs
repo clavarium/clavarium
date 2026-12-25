@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { writeFileSync, mkdirSync, chmodSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { bench, SKIP } from './bench.mjs';
+import { bench, SKIP, openView, viewOn, hasView } from './bench.mjs';
 
 const ENV = { PATH: process.env.PATH, HOME: '/nonexistent', GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_NAME: 'Robin', GIT_AUTHOR_EMAIL: 'robin@example.com', GIT_COMMITTER_NAME: 'Robin', GIT_COMMITTER_EMAIL: 'robin@example.com' };
 const git = (cwd, ...argv) => execFileSync('git', argv, { cwd, env: ENV, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
@@ -51,14 +51,14 @@ test('a conversation\'s bar, its Assets, the branch diagram and the review page'
     for (const gone of ['#tool', '#chips', '#files-open', '#menu']) assert.equal(await page.locator(gone).isVisible(), false, gone);
     await me.until('Assets counts what it was given', async () => (await page.locator('#assets-count').innerText()) === '3', 'its work folder, a repository, a folder');
     assert.equal(await page.locator('#view-terminal').getAttribute('aria-pressed'), 'true');
-    assert.equal(await page.locator('#folders').isVisible(), true, 'its settings, at the end of the bar');
+    assert.equal(await (await hasView(page, 'folders')), true, 'its settings, at the end of the bar');
     /* Chat, then Terminal again. */
-    await page.locator('#view-chat').click();
-    await me.until('the chat is shown', async () => (await page.locator('#view-chat').getAttribute('aria-pressed')) === 'true' && await page.locator('#simple').isVisible());
-    await page.locator('#view-terminal').click();
+    await openView(page, 'chat');
+    await me.until('the chat is shown', async () => (await viewOn(page, 'chat')) && await page.locator('#simple').isVisible());
+    await openView(page, 'terminal');
     await me.until('the terminal is back', async () => !(await page.locator('#simple').isVisible()));
     /* Its Assets: by kind, the repository first; nothing opened until one is chosen. */
-    await page.locator('#view-assets').click();
+    await openView(page, 'assets');
     const rows = page.locator('#cassets-rows .as-row');
     /* (No USB device: given on purpose only since 19-12, not to every conversation.) */
     await me.until('its assets are listed', async () => (await rows.count()) === 4);
@@ -112,20 +112,21 @@ test('a conversation\'s bar, its Assets, the branch diagram and the review page'
     await page.locator('#gitview-tabs [data-tab="changes"]').click();
     await shot(page, 'tablet-review');
     /* Inside the page, never over it: the conversations and the bar stay, Assets chosen; Chat leaves it. */
-    for (const kept of ['#list', '#room > header', '#view-chat', '#view-terminal', '#view-assets']) assert.equal(await page.locator(kept).isVisible(), true, kept);
+    for (const kept of ['#list', '#room > header', '#view-chat']) assert.equal(await page.locator(kept).isVisible(), true, kept);
+    for (const kept of ['terminal', 'assets']) assert.equal(await hasView(page, kept), true, `in the menu: ${kept}`);
     assert.equal(await page.locator('#view-assets').getAttribute('aria-pressed'), 'true');
     assert.equal(await page.locator('#cassets #gitview').isVisible(), true, 'in the Assets view');
     assert.equal(await page.locator('#cassets-rows').isVisible(), false, 'the review has the room');
-    await page.locator('#view-chat').click();
+    await openView(page, 'chat');
     await me.until('Chat leaves the review', async () => !(await page.locator('#gitview').isVisible()) && !(await page.locator('#cassets').isVisible()));
-    await page.locator('#view-assets').click();
+    await openView(page, 'assets');
     await me.until('Assets again, without the review', async () => await page.locator('#cassets-rows').isVisible() && !(await page.locator('#gitview').isVisible()));
     /* A folder: its files, here. */
     await page.locator('#cassets-rows .as-row[data-asset="folder:notes"]').click();
     await me.until('its files are shown in the detail', async () => await page.locator('#cassets-detail #files').isVisible());
     assert.equal(await page.locator('#files-tabs').isVisible(), false);
     /* Chat again: the Assets view gives way, the files go back to their sheet. */
-    await page.locator('#view-terminal').click();
+    await openView(page, 'terminal');
     await me.until('the Assets view is shut', async () => !(await page.locator('#cassets').isVisible()) && !(await page.locator('#files').isVisible()));
 
     /* THE SERVER'S ASSETS: a place of its own; Access is the map alone. */
@@ -171,7 +172,7 @@ test('a conversation\'s bar, its Assets, the branch diagram and the review page'
 
     /* A PHONE: the list, then one asset with "All assets"; the review unified, file by file. */
     const phone = await b.person({ phone: true, at: '/?c=coder' });
-    await phone.page.locator('#view-assets').click();
+    await openView(phone.page, 'assets');
     await phone.until('the list first', async () => (await phone.page.locator('#cassets-rows .as-row').count()) === 5 && !(await phone.page.locator('#cassets-detail').isVisible()));
     await shot(phone.page, 'phone-conversation-assets-list');
     await phone.page.locator('#cassets-rows .as-row[data-asset="git:site"]').tap();
@@ -183,7 +184,8 @@ test('a conversation\'s bar, its Assets, the branch diagram and the review page'
     assert.equal(await phone.page.locator('#gitview-layout').isVisible(), false, 'unified only');
     assert.equal(await phone.page.locator('#gitview-diff .d2h-file-wrapper:visible').count(), 1);
     await shot(phone.page, 'phone-review');
-    for (const kept of ['#view-chat', '#view-terminal', '#view-assets']) assert.equal(await phone.page.locator(kept).isVisible(), true, `on a phone too: ${kept}`);
+    assert.equal(await phone.page.locator('#view-chat').isVisible(), true, 'on a phone too: chat');
+    for (const kept of ['terminal', 'assets']) assert.equal(await hasView(phone.page, kept), true, `on a phone too, in the menu: ${kept}`);
     await phone.page.locator('#gitview-picker button[data-step="1"]').tap();
     await phone.until('the second file', async () => (await phone.page.locator('#gitview-picker-at').innerText()) === '2 / 2');
     await phone.page.locator('#gitview-close').tap();
@@ -211,7 +213,7 @@ test('the last checks of a repository are kept and shown in its detail: their re
     const kept = JSON.parse(readFileSync(join(b.dir, 'data', 'git-checks.json'), 'utf8'));
     assert.deepEqual([kept[0].name, kept[0].targets.main.status, kept[0].targets.main.head], ['site', 'failed', head], 'kept in the data folder');
     /* In the conversation's Assets. */
-    await page.locator('#view-assets').click();
+    await openView(page, 'assets');
     await page.locator('#cassets-rows .as-row[data-asset="git:site"]').click();
     const card = page.locator('#cassets-detail .as-lastchecks');
     await me.until('the last checks are shown', async () => await card.isVisible(), 20_000);

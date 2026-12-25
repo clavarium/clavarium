@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { bench, SKIP } from './bench.mjs';
+import { bench, SKIP, openView, hasView } from './bench.mjs';
 
 /* Each animation frame, what the page shows: the name in its bar, the chat, the binders, the room. */
 const SAMPLE = () => {
@@ -34,8 +34,8 @@ test('Switching, the server slow: another conversation never shows the chat or t
     await p.evaluate(() => { localStorage.setItem('clavarium-list-pin', 'on'); });
     await p.reload();
     await second.until('alpha\'s chat', async () => (await p.locator('#simple-thread').innerText().catch(() => '')).includes('ALPHA-WORDS'), 30_000);
-    await second.until('alpha\'s Binders tab', async () => p.locator('#view-lists').isVisible(), 30_000);
-    await p.locator('#view-lists').click();
+    await second.until('alpha\'s Binders tab', async () => (await hasView(p, 'lists')), 30_000);
+    await openView(p, 'lists');
     await second.until('alpha\'s matrix', async () => (await p.locator('#clists-binder').innerText().catch(() => '')).includes('Alpha matrix'));
 
     /* Beta picked: its chat state, its binders' people, slow. */
@@ -44,7 +44,7 @@ test('Switching, the server slow: another conversation never shows the chat or t
     await p.evaluate(SAMPLE);
     await p.locator('#list .item[data-name="beta"]').first().click();
     await second.until('beta\'s chat', async () => (await p.locator('#simple-thread').innerText().catch(() => '')).includes('BETA-WORDS'), 30_000);
-    await p.locator('#view-lists').click();
+    await openView(p, 'lists');
     await second.until('beta\'s binder', async () => (await p.locator('#clists-binder').innerText().catch(() => '')).includes('Beta batches'), 30_000);
     const seen = await frames(p);
     const wrongChat = seen.filter((f) => f.name === 'beta' && f.chat.includes('ALPHA-WORDS'));

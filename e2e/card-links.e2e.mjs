@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { writeFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { bench, SKIP } from './bench.mjs';
+import { bench, SKIP, viewOn, hasView } from './bench.mjs';
 
 const T0 = Date.now() - 3 * 3600_000;
 const at = (i) => new Date(T0 + i * 30_000).toISOString();
@@ -48,8 +48,8 @@ test('a card\'s message opens its chat at that message (further back than shown 
         const tap = (l) => (touch ? l.tap() : l.click());
         const card2 = page.locator(`#clists-binder .binder-record[data-record="${card.id}"]`);
         const openCard = async () => {
-            await who.until(`${label}: the Binders tab`, async () => page.locator('#view-lists').isVisible(), 15_000);
-            await tap(page.locator('#view-lists'));
+            await who.until(`${label}: the Binders tab`, async () => (await hasView(page, 'lists')), 15_000);
+            await tap(page.locator('#views-more')); await tap(page.locator('#view-lists'));
             const row = page.locator(`#clists-binder [data-record="${card.id}"]:not(.binder-record)`);
             await who.until(`${label}: its card in the list, or open`, async () => (await card2.isVisible()) || (await row.count()) === 1, 15_000);
             if (!(await card2.isVisible())) await tap(row);
@@ -59,7 +59,7 @@ test('a card\'s message opens its chat at that message (further back than shown 
         await openCard();
         assert.equal(await thread.locator(`.parley-said[data-id="${pointed}"]`).count(), 0, 'not among those shown at first');
         await tap(card2.locator('.binder-att[data-kind="message"] .binder-link'));
-        await who.until(`${label}: its Chat tab`, async () => (await page.locator('#view-chat').getAttribute('aria-pressed')) === 'true');
+        await who.until(`${label}: its Chat tab`, async () => (await viewOn(page, 'chat')));
         /* A Parley without reveal (before 0.17): the Chat tab alone. */
         if (await page.evaluate(async () => (await (await fetch('/vendor/parley-ui.js')).text()).includes('reveal,'))) {
             await page.waitForSelector(`#simple-thread .parley-said[data-id="${pointed}"][data-found="true"]`, { timeout: 20_000 });

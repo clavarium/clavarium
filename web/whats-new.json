@@ -1,5 +1,16 @@
 [
   {
+    "version": "0.4.0-beta.19",
+    "fr": [
+      "La barre du haut : Chat et un menu ⋯",
+      "Bibliothèques mises à jour"
+    ],
+    "en": [
+      "The top bar: Chat and a ⋯ menu",
+      "Libraries updated"
+    ]
+  },
+  {
     "version": "0.4.0-beta.18",
     "fr": [
       "L'IA peut ranger vos messages dans les sujets ; un message rangé par elle l'indique, et un geste le remet dans Tous.",

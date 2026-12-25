@@ -12,7 +12,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { writeFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { bench, SKIP } from './bench.mjs';
+import { bench, SKIP, openView } from './bench.mjs';
 
 const ENV = { PATH: process.env.PATH, HOME: '/nonexistent', GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_NAME: 'Robin', GIT_AUTHOR_EMAIL: ['robin', 'example.com'].join('@'), GIT_COMMITTER_NAME: 'Robin', GIT_COMMITTER_EMAIL: ['robin', 'example.com'].join('@') };
 const git = (cwd, ...argv) => execFileSync('git', argv, { cwd, env: ENV, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
@@ -119,12 +119,12 @@ async function walk(t, { phone }) {
     /* THE TABS: the one it opened on (its chat) is no step; each other is one, Back and Escape come back to the chat. */
     assert.equal(await page.locator('#folders').getAttribute('aria-label'), 'Settings', 'the fourth tab, named for a screen reader');
     for (const [tab, id] of [['terminal', '#view-terminal'], ['assets', '#view-assets'], ['settings', '#folders']]) {
-        await bothWays(() => page.locator(id).click(), () => pressed(id), inChat, `the ${tab} tab`);
+        await bothWays(() => openView(page, tab), () => pressed(id), inChat, `the ${tab} tab`);
     }
     /* From one other tab to another: still one step from the chat. */
-    await page.locator('#view-terminal').click();
-    await page.locator('#view-assets').click();
-    await page.locator('#folders').click();
+    await openView(page, 'terminal');
+    await openView(page, 'assets');
+    await openView(page, 'folders');
     await until('its settings, as a tab', async () => (await pressed('#folders')) && await shown('#panel'));
     assert.equal(await shown('#panel-close'), false, 'a tab has no Close');
     await shot(page, `${tag}-settings-tab`);
@@ -132,7 +132,7 @@ async function walk(t, { phone }) {
     await until('one Back: the chat again', inChat);
 
     /* AN ASSET of the conversation: a step; its link says "< Assets". */
-    await page.locator('#view-assets').click();
+    await openView(page, 'assets');
     const notes = page.locator('#cassets-rows .as-row[data-asset="folder:notes"]');
     const detailOf = (key) => async () => (await page.locator('#cassets-detail').getAttribute('data-asset')) === key && await shown('#cassets-detail');
     await until('notes is listed', async () => (await notes.count()) === 1);
@@ -200,12 +200,12 @@ async function walk(t, { phone }) {
         async () => !(await shown('.parley-prefs-menu')) && await inChat(), 'the menu of the chat');
 
     /* NOTHING STAYS ON TOP once the tab changed: Copy over the terminal, then the chat. */
-    await page.locator('#view-terminal').click();
+    await openView(page, 'terminal');
     if (phone) await me.more();
     await page.locator('#copy-open').click();
     await until('Copy, over the terminal', async () => shown('#copy'));
     assert.equal(await page.locator('#copy-close').getAttribute('aria-label'), 'Close');
-    await page.locator('#view-chat').click();
+    await openView(page, 'chat');
     await until('the chat, nothing over it', async () => (await inChat()) && !(await shown('#copy')));
     await page.goBack();
     await until('Back now leaves the conversation: Copy and the terminal took no step any more', async () => new URL(page.url()).searchParams.get('c') === null);

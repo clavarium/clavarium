@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { bench, SKIP, wait } from './bench.mjs';
+import { bench, SKIP, wait, openView } from './bench.mjs';
 
 /* A finger dragged over the terminal, as a touch screen reports it. */
 async function drag(person, fromY, toY) {
@@ -154,6 +154,8 @@ test('with the lock on, nothing the page does brings the on-screen keyboard back
         assert.deepEqual(await unasked(me), [], `no field took the focus by itself: ${path}`);
     };
     const tap = (selector) => me.page.locator(selector).tap();
+    /* A view of the bar: « ⋯ » first, then its line. */
+    const tapView = async (id) => { await tap('#views-more'); await tap(id); };
     await holds('at first');
 
     /* A key of the row, then a shortcut, then its own form, which used to put the cursor in its first field. */
@@ -189,15 +191,15 @@ test('with the lock on, nothing the page does brings the on-screen keyboard back
     await holds('a resize');
 
     /* Sheets and windows that give the focus back when they close. */
-    await tap('#view-assets'); await tap('#view-terminal');
+    await tapView('#view-assets'); await tapView('#view-terminal');
     await holds('Assets closed');
-    await me.menu(); await tap('#folders');
+    await me.menu(); await tapView('#folders');
     await me.chapter('wakeups');
     await me.page.locator('#wakeups-new-box summary').tap();
     await me.page.selectOption('#wakeup-kind', 'cron');
     await me.page.selectOption('#wakeup-often', 'custom');
     await holds('a wake-up "by the clock", written by hand');
-    await tap('#view-terminal');
+    await tapView('#view-terminal');
     await holds('the panel closed');
     await me.more(); await tap('#copy-open');
     /* The browser does not let the page read the clipboard here: it says
@@ -226,12 +228,12 @@ test('with the lock on, nothing the page does brings the on-screen keyboard back
     await holds('a file shown, then closed');
 
     /* A notice answered: archiving asked, then cancelled. */
-    await me.menu(); await tap('#folders'); await me.chapter('advanced'); await tap('#archive');
+    await me.menu(); await tapView('#folders'); await me.chapter('advanced'); await tap('#archive');
     await tap('#notice-cancel');
     await holds('a notice cancelled');
 
     /* Asleep, then woken: the terminal is opened again. */
-    await me.menu(); await tap('#folders'); await tap('#sleep');
+    await me.menu(); await tapView('#folders'); await tap('#sleep');
     await me.until('asleep', async () => (await me.state()) === 'asleep');
     await me.page.locator('#notice-action', { hasText: 'Wake it' }).tap();
     await me.until('awake', async () => (await me.state()) === 'live');
@@ -483,7 +485,7 @@ test('a field being written in keeps its focus when the terminal\'s connection o
     assert.equal((await me.api('/api/conversations/named/talk', { on: true })).status, 200);
     await me.page.reload();
     await me.until('its chat', async () => me.page.locator('#simple-thread .parley-box').isVisible(), 30_000);
-    await me.page.locator('#folders').click();
+    await openView(me.page, 'folders');
     /* ⚙ opens on Access the first time (14-11): its name is in General. */
     await me.chapter('general');
     const field = me.page.locator('#title-name');

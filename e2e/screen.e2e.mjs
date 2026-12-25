@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { bench, SKIP, wait, tmuxOf } from './bench.mjs';
+import { bench, SKIP, wait, tmuxOf, openView, hasView, viewOn } from './bench.mjs';
 
 const pane = (name) => spawnSync('tmux', ['-L', tmuxOf(name), 'list-panes', '-a', '-F', '#{pane_width}x#{pane_height}'], { encoding: 'utf8' }).stdout.trim();
 const text = (me) => me.page.evaluate(() => window.clavariumText());
@@ -119,7 +119,8 @@ test('on a phone the terminal has the room: one line of bar, one line of keys, t
     assert.equal(first.sideways, false);
     for (const hidden of ['#copy-open', '#keys button[data-keys="tab"]']) assert.equal(await me.page.locator(hidden).isVisible(), false, hidden);
     /* The bar, in one line: Chat | Terminal | Assets as signs, and its settings. */
-    for (const shown of ['#view-chat', '#view-terminal', '#view-assets', '#folders']) assert.equal(await me.page.locator(shown).isVisible(), true, shown);
+    assert.equal(await me.page.locator('#view-chat').isVisible(), true, '#view-chat');
+    for (const shown of ['terminal', 'assets', 'folders']) assert.equal(await hasView(me.page, shown), true, `in the menu: ${shown}`);
     /* "More": the other keys, and the ready-made answers. */
     await me.page.locator('#keys-more').tap();
     for (const shown of ['#copy-open', '#keys button[data-keys="tab"]', '#keys button[data-keys="backspace"]', '#keys button[data-keys="stop"]', '#shortcuts']) assert.equal(await me.page.locator(shown).isVisible(), true, shown);
@@ -142,8 +143,8 @@ test('on a phone the terminal has the room: one line of bar, one line of keys, t
     await me.page.locator('#nav-conversations').tap();
     await me.page.locator('#items .item', { hasText: 'pocket' }).tap();
     /* Its chat is on (the default, 02-11): opened again, it shows its chat first; its terminal is one tap away. */
-    await me.until('back in pocket', async () => (await me.state()) === 'live' && me.page.locator('#view-terminal').isVisible());
-    if ((await me.page.locator('#view-terminal').getAttribute('aria-pressed')) !== 'true') await me.page.locator('#view-terminal').tap();
+    await me.until('back in pocket', async () => (await me.state()) === 'live' && (await hasView(me.page, 'terminal')));
+    if (!(await viewOn(me.page, 'terminal'))) await openView(me.page, 'terminal');
     await me.until('its terminal', async () => me.page.locator('#terminal').isVisible());
     const client = await me.page.context().newCDPSession(me.page);
     const fingers = (type, spread) => client.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x: 195 - spread, y: 300, id: 1 }, { x: 195 + spread, y: 300, id: 2 }] });
@@ -164,7 +165,7 @@ test('the settings of a conversation are chapters that fold, all folded at first
     const b = await bench(t);
     const me = await b.person({ chapters: {} });
     await me.create('tidy');
-    await me.page.locator('#folders').click();
+    await openView(me.page, 'folders');
     const open = () => me.page.evaluate(() => Object.fromEntries([...document.querySelectorAll('#panel details.chapter')].map((d) => [d.dataset.chapter, d.open])));
     /* Its ⚙, the very first time, opens on its Access (14-11): that one chapter is open, the others folded. */
     await me.until('its Access opened', async () => (await open()).access === true);
@@ -179,7 +180,7 @@ test('the settings of a conversation are chapters that fold, all folded at first
     await me.page.goBack();
     await me.page.reload();
     await me.until('live again', async () => (await me.state()) === 'live');
-    await me.page.locator('#folders').click();
+    await openView(me.page, 'folders');
     /* Kept as left: General and Wake-ups opened by hand, Access by that first time. */
     assert.deepEqual(await open(), { general: true, machine: false, access: true, chat: false, wakeups: true, answerer: false, health: false, advanced: false });
     await me.chapter('machine');

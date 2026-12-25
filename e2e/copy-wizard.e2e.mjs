@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { bench, SKIP } from './bench.mjs';
+import { bench, SKIP, openView } from './bench.mjs';
 
 const SHOTS = process.env.WIZARD_SHOTS ?? '';
 
@@ -49,7 +49,7 @@ test('Copy...: the wizard, its own machine, the copy under way, then « Copy rea
         await page.emulateMedia({ colorScheme: 'dark' });
     };
 
-    await page.locator('#folders').click();
+    await openView(page, 'folders');
     await me.chapter('machine');
     await me.until('where it runs', async () => page.locator('#where-row').isVisible());
     assert.equal(await page.locator('#where-now').innerText(), 'Its own machine');

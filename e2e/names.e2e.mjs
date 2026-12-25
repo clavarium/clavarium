@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { bench, SKIP } from './bench.mjs';
+import { bench, SKIP, openView } from './bench.mjs';
 
 test('a free name: the identifier drawn from it, the name changed later and shown as text; hidden from the list, and "N hidden" shows it', { skip: SKIP }, async (t) => {
     const b = await bench(t);
@@ -15,7 +15,7 @@ test('a free name: the identifier drawn from it, the name changed later and show
     assert.deepEqual((await list()).map((c) => [c.name, c.title]), [['location-voiture', 'Location voiture']]);
     assert.equal(await me.page.locator('#name').innerText(), 'Location voiture');
     /* Renamed at any time; markup in a name is only text. */
-    await me.page.locator('#folders').click();
+    await openView(me.page, 'folders');
     await me.chapter('general');
     await me.until('its identifier is said, small', async () => /Identifier\s+location-voiture/.test(await me.page.locator('#general-facts').innerText()));
     await me.until('its name is ready to change', async () => (await me.page.locator('#title-name').inputValue()) === 'Location voiture');

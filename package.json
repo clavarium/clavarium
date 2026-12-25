@@ -1,6 +1,6 @@
 {
   "name": "clavarium",
-  "version": "0.4.0-beta.18",
+  "version": "0.4.0-beta.19",
   "license": "MIT",
   "type": "module",
   "description": "A conversation is a VM with a terminal in it. Everything else is a folder.",
@@ -64,7 +64,7 @@
     "prismjs": "1.30.0",
     "qrcode": "^1.5.4",
     "web-push": "^3.6.7",
-    "ws": "^8.18.0",
+    "ws": "^8.23.4",
     "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"
   },
   "publishConfig": {
@@ -72,5 +72,10 @@
   },
   "optionalDependencies": {
     "sherpa-onnx-node": "1.12.40"
+  },
+  "overrides": {
+    "dompurify": "^3.5.2",
+    "es-toolkit": "^1.53.1",
+    "katex": "^0.18.11"
   }
 }

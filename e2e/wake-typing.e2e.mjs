@@ -5,7 +5,7 @@
    terminal is ready. The person's line must run whole, and the server's line come after it, whole too. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { bench, SKIP } from './bench.mjs';
+import { bench, SKIP, hasView, viewOn, openView } from './bench.mjs';
 
 const pause = (ms) => new Promise((r) => { setTimeout(r, ms); });
 const WAKE = 'You have something to handle: run "docket".';
@@ -24,8 +24,7 @@ test('a docket line due while a person starts typing: the person\'s line stays w
     const made = await me.api('/api/conversations/typist/wakeups', { kind: 'call', message: 'look at the queue' });
     assert.equal(made.status, 201);
     const address = `${b.origin}${made.body.address}`;
-    const tab = me.page.locator('#view-terminal');
-    if (await tab.isVisible() && (await tab.getAttribute('aria-pressed')) !== 'true') await tab.click();
+    if ((await hasView(me.page, 'terminal')) && !(await viewOn(me.page, 'terminal'))) await openView(me.page, 'terminal');
     /* Focused without a click: a click is a mouse report, which the old server took for a line begun (now it is not:
        see TypingWatch); the race is what this test is about. */
     await me.page.locator('#terminal .xterm-helper-textarea').focus();
@@ -73,8 +72,7 @@ test('a docket line sent as a person begins a line, the last look having found i
     const made = await me.api('/api/conversations/hasty/wakeups', { kind: 'call', message: 'look at the queue' });
     assert.equal(made.status, 201);
     const address = `${b.origin}${made.body.address}`;
-    const tab = me.page.locator('#view-terminal');
-    if (await tab.isVisible() && (await tab.getAttribute('aria-pressed')) !== 'true') await tab.click();
+    if ((await hasView(me.page, 'terminal')) && !(await viewOn(me.page, 'terminal'))) await openView(me.page, 'terminal');
     await me.page.locator('#terminal .xterm-helper-textarea').focus();
     await pause(4000);
     const count = (screen) => screen.split(WAKE).length - 1;

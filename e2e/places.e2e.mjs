@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { bench, SKIP } from './bench.mjs';
+import { bench, SKIP, openView, viewOn } from './bench.mjs';
 
 test('three places at the bottom left -- Assets, Access, Settings; Access is people, conversations and assets, and the voice boxes; Export and Import are in Settings; a conversation opens its own Assets; old addresses lead to their place; Back walks them', { skip: SKIP }, async (t) => {
     const b = await bench(t);
@@ -40,8 +40,8 @@ test('three places at the bottom left -- Assets, Access, Settings; Access is peo
     for (const id of ['#flows-export', '#flows-import']) assert.equal(await page.locator(id).isVisible(), true, id);
     await page.locator('#settings-close').click();
     /* From a conversation: its own Assets, and « Give… » -- the one picker (07-11: Settings › Access is one line to it). */
-    await page.locator('#view-assets').click();
-    await me.until('its own Assets', async () => (await page.locator('#cassets').isVisible()) && (await page.locator('#view-assets').getAttribute('aria-pressed')) === 'true');
+    await openView(page, 'assets');
+    await me.until('its own Assets', async () => (await page.locator('#cassets').isVisible()) && (await viewOn(page, 'assets')));
     await page.locator('#cassets-attach').click();
     await me.until('the picker', async () => page.locator('#cassets-detail .kit-aspick').isVisible());
     assert.equal(await page.locator('#access-assets-here').count(), 0, 'one way to give');

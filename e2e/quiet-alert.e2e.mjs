@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { writeFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { bench, SKIP } from './bench.mjs';
+import { bench, SKIP, openView } from './bench.mjs';
 
 const SHOTS = process.env.CLAVARIUM_SHOTS ?? '';
 const TAG = process.env.CLAVARIUM_SHOT_TAG ?? '';
@@ -41,7 +41,7 @@ test('the machine short, quietly: its AI only at 81 %, one calm line once settle
     const look = async (name) => { await me.api(`/api/conversations/${name}/health`, {}); await me.api(`/api/conversations/${name}/health`, {}); };
     const lines = async (name) => (await me.api(`/api/conversations/${name}/talk`)).body.messages.filter((m) => m.from === 'system' && m.topic === 'Machine');
     const docket = async (name) => (await me.api(`/api/conversations/${name}/docket`)).body.events.filter((e) => e.kind === 'machine-health').map((e) => e.text);
-    const chat = async () => { if (await me.page.locator('#view-chat').isVisible()) await me.page.locator('#view-chat').click(); await me.page.waitForTimeout(600); };
+    const chat = async () => { if (await me.page.locator('#view-chat').isVisible()) await openView(me.page, 'chat'); await me.page.waitForTimeout(600); };
 
     /* 1. At 81 %: its AI is told; its person's thread says nothing of it. */
     await me.create('quiet');
