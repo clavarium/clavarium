@@ -958,7 +958,9 @@ test('topics: the agent\'s labelled messages and the declared topics come with t
     await b.parley('tell', '--topic', 'billing', 'about the invoice');
     await b.parley('tell', 'free word');
     const of = b.talk.of('helper');
-    assert.deepEqual(of.topics, [{ name: 'billing', mission: 'Settle the invoice', closed: false }, { name: 'old', mission: 'Done', closed: true, summary: false }]);
+    /* Parley 0.17.130 and later dates a closing (closedAt, ISO); the server passes it on as it is. */
+    assert.ok(Number.isFinite(Date.parse(of.topics.find((x) => x.name === 'old').closedAt)), 'the closed one carries its date');
+    assert.deepEqual(of.topics.map(({ closedAt, ...rest }) => rest), [{ name: 'billing', mission: 'Settle the invoice', closed: false }, { name: 'old', mission: 'Done', closed: true, summary: false }]);
     assert.deepEqual(of.messages.filter((m) => m.from === 'agent').map((m) => m.topic), ['billing', undefined]);
 });
 
