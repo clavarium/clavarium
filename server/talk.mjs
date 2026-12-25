@@ -73,7 +73,8 @@ import { Refusal, SESSION } from './conversations.mjs';
 import { SOCKET } from './tmux.mjs';
 import { inTurn } from './typeturn.mjs';
 import { isConversationName } from './names.mjs';
-import { topicsOf, isClosed, topicName, changeTopic, readSummary, summaryAsk } from './topics.mjs';
+import { parleyVersion } from './parley.mjs';
+import { topicsOf, isClosed, topicName, changeTopic, readSummary, summaryAsk, retagKnown, putBack } from './topics.mjs';
 
 export const FOLDER = '.parley';
 /* ITS KEPT WORK FOLDER FULL (#509): its chat lives there, so nothing more can be written to it -- said as such, never
@@ -258,7 +259,7 @@ const PART = /^[A-Za-z0-9._~-]{1,200}$/;
 export class Talk {
     #store; #words; #vms; #conversations; #resources; #toolbox; #warm; #alert; #spoke; #inRoom; #listening = new Map(); #every; #now;
     #typedAt = new Map(); #nextTry = new Map(); #trying = new Map(); #ticking = new Map(); #timer; #lastLang = 'en'; #rereadAfter;
-    #terminal; #health; #ranAt = new Map(); #kept; #screen; #dropSecret; #log; #holdLine;
+    #terminal; #health; #ranAt = new Map(); #kept; #screen; #dropSecret; #log; #holdLine; #retag;
 
     /* `alert({ title, body, url })`: told when the tool asks, or waits.
        `words`: a store for the owner's choice of words (one record). */
@@ -268,7 +269,9 @@ export class Talk {
     /* `keptDir`: where each conversation's thread is kept (its own folder),
        in this server's data -- never in the work folder, which its machine
        writes. Without it, the bridge folder is all there is. */
-    constructor({ store, words, vms, conversations, resources, toolbox = null, warm = async () => {}, alert = () => {}, spoke = () => {}, inRoom = () => {}, listenEveryMs = 2000, now = () => Date.now(), rereadAfterMs = REREAD_AFTER_MS, terminal = null, health = null, keptDir = null, screen = null, dropSecret = null, holdLine = null, log = (line) => console.log(line) }) {
+    constructor({ store, words, vms, conversations, resources, toolbox = null, warm = async () => {}, alert = () => {}, spoke = () => {}, inRoom = () => {}, listenEveryMs = 2000, now = () => Date.now(), rereadAfterMs = REREAD_AFTER_MS, terminal = null, health = null, keptDir = null, screen = null, dropSecret = null, holdLine = null, retag = null, log = (line) => console.log(line) }) {
+        /* Whether Parley's host knows « filed by the AI » (its version); a stand-in may say so. */
+        this.#retag = retag ?? retagKnown(parleyVersion());
         this.#log = log; this.#holdLine = holdLine;
         this.#terminal = terminal; this.#health = health; this.#kept = keptDir; this.#screen = screen; this.#dropSecret = dropSecret;
         this.#store = store; this.#words = words; this.#vms = vms; this.#conversations = conversations; this.#resources = resources; this.#toolbox = toolbox; this.#warm = warm; this.#alert = alert; this.#spoke = spoke; this.#inRoom = inRoom; this.#every = listenEveryMs; this.#now = now; this.#rereadAfter = rereadAfterMs;
@@ -625,6 +628,15 @@ export class Talk {
     topic(name, change) {
         if (!this.of(name).on) throw new Refusal(409, 'Talking through the app is not turned on for this conversation.');
         return changeTopic(this.#dir(name), change);
+    }
+
+    /* « Put back » (25-12): a message the AI filed under a topic goes back to « All » -- an event of the person's, the last one wins; its words are never touched. */
+    async untag(name, to) {
+        if (!this.of(name).on) throw new Refusal(409, 'Talking through the app is not turned on for this conversation.');
+        if (typeof to !== 'string' || !/^[A-Za-z0-9._-]{1,100}$/.test(to)) throw new Refusal(400, 'Say which message (to).');
+        if (!this.#retag) throw new Refusal(409, 'This version of Parley cannot file a message yet.');
+        putBack(this.#dir(name), to);
+        return { ok: true };
     }
 
     /* The summary its AI wrote for a closed topic, or null. */

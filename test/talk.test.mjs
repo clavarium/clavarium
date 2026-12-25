@@ -4,22 +4,24 @@
    itself, its verbs and its cleaning are tested where they live, in Parley. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, mkdirSync, readFileSync, existsSync, writeFileSync, symlinkSync, readdirSync, utimesSync } from 'node:fs';
+import { mkdtempSync, rmSync, mkdirSync, readFileSync, existsSync, writeFileSync, appendFileSync, symlinkSync, readdirSync, utimesSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { randomUUID } from 'node:crypto';
 import { Store } from '../server/store.mjs';
+import { retagKnown } from '../server/topics.mjs';
 import { Talk, plainLine, SYSTEM_MAX, EVENT_LEVELS, TYPING_QUIET_MS, RETRY_MS, REREAD_AFTER_MS, SETTLED_MS, READY_MAX_MS, typeCommand, TYPED_AT, RENUDGE_MS, enterCommand, ENTER_AFTER_MS, TYPED_KNOWN_MS, HEALTH_KNOWN_MS } from '../server/talk.mjs';
 import { Readable } from 'node:stream';
 import { WAKE, REREAD, URGENT } from 'clavarium-parley/host';
-import { packageFile } from '../server/parley.mjs';
+import { packageFile, parleyVersion } from '../server/parley.mjs';
 const { run } = await import(packageFile('clavarium-parley', 'bin/parley.mjs'));
 
 const BRIDGE = packageFile('clavarium-parley', 'server/parley-mcp.mjs');
 const until = async (what, check, ms = 5000) => { const end = Date.now() + ms; for (;;) { if (await check()) return; if (Date.now() > end) throw new Error(`never happened: ${what}`); await new Promise((r) => setTimeout(r, 20)); } };
 
 /* A conversation "helper" whose machine runs a tool, all of it stand-ins. */
-function bench(t, { work = 'kept', tools = true, before = [] } = {}) {
+function bench(t, { work = 'kept', tools = true, before = [], more = {} } = {}) {
     const dir = mkdtempSync(join(tmpdir(), 'clv-talk-'));
     t.after(() => rmSync(dir, { recursive: true, force: true }));
     mkdirSync(join(dir, 'work', 'helper'), { recursive: true });
@@ -51,7 +53,7 @@ function bench(t, { work = 'kept', tools = true, before = [] } = {}) {
     const make = () => new Talk({ store: new Store(join(dir, 'talk.json')), words: new Store(join(dir, 'talk-words.json')), vms, toolbox, terminal, health,
         conversations: { list: () => [...before, 'helper'].map((name) => ({ name, work })), awake: () => (world.awake ? [...before, 'helper'] : []) },
         resources: { workFolder: (name) => join(dir, 'work', name), of: () => world.attached.map((name) => ({ name, access: 'read' })) },
-        warm: async (name) => { warmed.push(name); world.onWarm?.(name); }, holdLine: (name) => world.hold?.(name) === true, alert: (payload) => alerted.push(payload), listenEveryMs: 30, now: () => world.clock, keptDir: join(dir, 'data', 'talk-kept'), log: (line) => logged.push(line) });
+        warm: async (name) => { warmed.push(name); world.onWarm?.(name); }, holdLine: (name) => world.hold?.(name) === true, alert: (payload) => alerted.push(payload), listenEveryMs: 30, now: () => world.clock, keptDir: join(dir, 'data', 'talk-kept'), log: (line) => logged.push(line) , ...more});
     const talk = make();
     t.after(() => talk.stop());
     const bridge = join(dir, 'work', 'helper', '.parley');
@@ -1048,4 +1050,63 @@ test('topics: « new time » opens a new subject (its name and the date) with th
     assert.equal(head[0].from, 'person');
     assert.match(head[0].text, /Invoice settled\./);
     await assert.rejects(b.talk.topicAgain('helper', { from: 'nothing' }), (e) => e.status === 404);
+});
+
+/* RETAG (25-12): the AI files a message of the person under a topic; the owner puts it back in « All » with one touch. */
+test('retag: Parley that knows it is told by its version (0.17.129 and after); older ones are not', () => {
+    assert.equal(retagKnown('0.17.128'), false);
+    assert.equal(retagKnown('0.16.200'), false);
+    assert.equal(retagKnown('0.17.129-next.1'), true);
+    assert.equal(retagKnown('0.17.129'), true);
+    assert.equal(retagKnown('0.18.0'), true);
+    assert.equal(retagKnown('1.0.0'), true);
+    assert.equal(retagKnown('garbage'), false);
+});
+
+test('retag: « Put back » writes one event on the agent side (topic null, by the person), the words untouched; refused where it cannot', async (t) => {
+    const b = bench(t, { more: { retag: true } });
+    await b.talk.set('helper', true);
+    await b.talk.say('helper', 'the box answers on Wi-Fi', undefined, [], undefined, { quick: true });
+    const mine = b.talk.of('helper').messages.find((m) => m.from === 'person');
+    const person = readFileSync(join(b.bridge, 'to-agent.jsonl'), 'utf8');
+    await assert.rejects(b.talk.untag('helper', 12), (e) => e.status === 400);
+    await assert.rejects(b.talk.untag('helper', ''), (e) => e.status === 400);
+    assert.deepEqual((await b.talk.untag('helper', mine.id)).ok, true);
+    const lines = readFileSync(join(b.bridge, 'from-agent.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+    const ev = lines.at(-1);
+    assert.deepEqual({ ...ev, id: 'id', at: 'at' }, { id: 'id', at: 'at', kind: 'retag', text: '', retag: mine.id, topic: null, by: 'person' });
+    assert.match(ev.id, /^[0-9a-f-]{36}$/); assert.ok(!Number.isNaN(Date.parse(ev.at)));
+    assert.equal(readFileSync(join(b.bridge, 'to-agent.jsonl'), 'utf8'), person, 'the person\'s line is never touched');
+    /* Off: refused. */
+    await b.talk.set('helper', false);
+    await assert.rejects(b.talk.untag('helper', mine.id), (e) => e.status === 409);
+});
+
+test('retag: a Parley that does not know it refuses (nothing written: its host would show an empty line)', async (t) => {
+    const b = bench(t, { more: { retag: false } });
+    await b.talk.set('helper', true);
+    const size = readFileSync(join(b.bridge, 'from-agent.jsonl'), 'utf8');
+    await assert.rejects(b.talk.untag('helper', 'abc'), (e) => e.status === 409);
+    assert.equal(readFileSync(join(b.bridge, 'from-agent.jsonl'), 'utf8'), size);
+});
+
+/* Only where the installed Parley knows retag (0.17.129 and after): the chat hands the filed message with `topic` and
+   `topicBy: 'ai'`, the words unchanged; the event is no message; « Put back » takes it out of the topic; a read `since` hands it again. */
+test('retag, with the host that knows it: the thread carries topic + topicBy, put back clears it, since hands it again', { skip: !retagKnown(parleyVersion()) }, async (t) => {
+    const b = bench(t);
+    await b.talk.set('helper', true);
+    await b.parley('topic', 'billing', '--mission', 'Invoices');
+    await b.talk.say('helper', 'the invoice of March is wrong', undefined, [], undefined, { quick: true });
+    const mine = b.talk.of('helper').messages.find((m) => m.from === 'person');
+    const event = (extra) => appendFileSync(join(b.bridge, 'from-agent.jsonl'), `${JSON.stringify({ id: randomUUID(), at: new Date().toISOString(), kind: 'retag', text: '', retag: mine.id, ...extra })}\n`);
+    const first = b.talk.of('helper', { last: 50 }); const cursor = first.cursor;
+    event({ topic: 'billing', by: 'ai' });
+    const filed = b.talk.of('helper');
+    const one = filed.messages.find((m) => m.id === mine.id);
+    assert.deepEqual([one.text, one.topic, one.topicBy], ['the invoice of March is wrong', 'billing', 'ai']);
+    assert.equal(filed.messages.filter((m) => m.kind === 'retag').length, 0, 'the event is no message');
+    assert.ok(b.talk.of('helper', { since: cursor }).messages.some((m) => m.id === mine.id && m.topic === 'billing'), 'a read since hands it again');
+    await b.talk.untag('helper', mine.id);
+    const back = b.talk.of('helper').messages.find((m) => m.id === mine.id);
+    assert.deepEqual([back.text, back.topic, back.topicBy], ['the invoice of March is wrong', undefined, undefined]);
 });

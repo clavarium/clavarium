@@ -352,6 +352,7 @@ test('audit 6: a member\'s words are all marked as a member\'s: empty text with 
     assert.doesNotMatch(thread, /"q1"/, 'no answer given for the owner');
     /* A reaction: an action of its chat, as writing (the gate: w on it) -- not refused by a role any more. */
     assert.notEqual((await b.as(KID, '/api/conversations/family/talk/react', { body: { to: 'x', reaction: 'ok' } })).status, 403);
+    assert.notEqual((await b.as(KID, '/api/conversations/family/talk/retag', { body: { to: 'x' } })).status, 403, 'put back: w, as the other actions of the chat');
 });
 
 test('audit 6: an account gone outside the page takes its role and what it was given with it; added again, it starts from nothing', async () => {

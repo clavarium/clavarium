@@ -4399,3 +4399,8 @@ header .tp-now:focus-visible, .tm-alert .tm-alert-stop:focus-visible, .tm-sheet 
 #topic-summary[hidden] { display: none; }
 #topic-summary b { flex: none; font-weight: 700; }
 #topic-summary p { margin: 0; white-space: pre-wrap; }
+
+/* FILED BY THE AI (25-12): one quiet line under the person's message, a touch to put it back in « All ». */
+.parley-said .filed-note { display: flex; justify-content: flex-end; align-items: baseline; gap: 8px; margin: 2px 0 0; font-size: .72rem; line-height: 1.3; color: var(--ink2); }
+.parley-said .filed-note .filed-undo { font-size: inherit; min-height: 0 !important; min-width: 0 !important; padding: 0 2px; border: 0 !important; background: transparent !important; box-shadow: none; color: var(--brass-ink); font-weight: 600; cursor: pointer; }
+@media (pointer: coarse) { .parley-said .filed-note .filed-undo { padding: 8px 4px; } }

@@ -4413,6 +4413,29 @@
         return { ...data, messages: data.messages.filter((m) => m.from !== 'system' && (m.topic === t || (typeof m.answers === 'string' && mine.has(m.answers)) || (typeof m.re === 'string' && mine.has(m.re)))) };
     }
     /* The subject an answer belongs to: the one it answers, when the card was a subject's. */
+    /* FILED BY THE AI (25-12): a message of the person that the AI put under a subject (`topicBy: 'ai'`, Parley 0.17.129)
+       says so in one short line, with one touch to put it back in « All ». Its words are never touched; without
+       `topicBy` (an older Parley, a subject the person chose) nothing is added. */
+    const filedByAi = (name, id) => { const m = (keptOf(name).thread?.messages ?? []).find((x) => x.id === id); return Boolean(m && m.from === 'person' && m.topicBy === 'ai' && typeof m.topic === 'string' && m.topic); };
+    function dressFiled(root) {
+        if (!root || !threadOf) return;
+        for (const b of root.querySelectorAll('.parley-said[data-from="person"]')) {
+            const on = filedByAi(threadOf, b.dataset.id);
+            const note = b.querySelector(':scope > .filed-note');
+            if (on === Boolean(note)) continue;
+            if (!on) { note.remove(); continue; }
+            const line = el('p', 'filed-note'); const name = threadOf; const to = b.dataset.id;
+            const undo = el('button', 'as-link filed-undo', uiSaid('set-fl-undo', 'Put back')); undo.type = 'button';
+            undo.addEventListener('click', async () => { undo.disabled = true; try { await post(talkPath(name, '/retag'), { to }); } catch { undo.disabled = false; return; }
+                /* Put back at once on this page's copy; in a subject the thread is drawn again (it cannot drop a line by a delta). */
+                const k = keptOf(name); if (k.thread?.messages) k.thread = { ...k.thread, messages: k.thread.messages.map((m) => { if (m.id !== to) return m; const { topic: _t, topicBy: _b, ...rest } = m; return rest; }) };
+                if (name === current && topicChoice(name)) topicSwitch(name, topicChoice(name)); else void thread?.refresh();
+            });
+            line.append(el('span', 'filed-by', uiSaid('set-fl-note', 'Filed by the AI')), undo);
+            b.append(line);
+        }
+    }
+    new MutationObserver(() => dressFiled($('simple-thread'))).observe($('simple-thread'), { childList: true, subtree: true });
     function topicOfAnswer(name, answers) {
         if (typeof answers !== 'string') return '';
         return (keptOf(name).thread?.messages ?? []).find((m) => m.id === answers)?.topic ?? '';

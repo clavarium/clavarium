@@ -42,6 +42,7 @@
  *                                                aloud: true with via 'voice': its answer is read aloud there (the tool is told)
  *                                                converse: true, cut?: {after} (17-12): in a voice conversation; its last answer
  *                                                cut short after these words -> converse: 'ended' | 'on' (its end / start words)
+ *   POST /api/conversations/<name>/talk/retag    {to}: a message the AI filed under a topic goes back to « All » (w)
  *   POST /api/conversations/<name>/talk/react    {to, reaction}: the owner's reaction to a message of the tool (null: taken back)
  *   POST /api/conversations/<name>/talk/pin      {to, on}: the owner pins a message of the chat (on: false unpins); 5 at most
  *   GET  /api/conversations/<name>/talk/topic?name=   the summary its AI wrote for a closed topic: {name, summary: text|null}
@@ -1407,7 +1408,7 @@ export async function handleApi(request, response, conversations, headers, resou
             }
             return send(200, { asset, rights, given }), true;
         }
-        const talking = /^\/api\/conversations\/([^/]+)\/talk(\/invite|\/remind|\/react|\/pin|\/split|\/topic)?$/.exec(pathname);
+        const talking = /^\/api\/conversations\/([^/]+)\/talk(\/invite|\/remind|\/react|\/pin|\/split|\/topic|\/retag)?$/.exec(pathname);
         if (talking && talk) {
             const conversation = decodeURIComponent(talking[1]);
             /* A member's words (the gate checked w on it, as for every action of its chat): marked as a member's. */
@@ -1423,6 +1424,7 @@ export async function handleApi(request, response, conversations, headers, resou
             if (talking[2] === '/invite') return send(200, await talk.invite(conversation, typeof body.lang === 'string' ? body.lang : 'en')), true;
             if (talking[2] === '/remind') return send(200, await talk.remind(conversation, { urgent: body?.urgent === true })), true;
             if (talking[2] === '/react') return send(200, await talk.react(conversation, body.to, body.reaction ?? null)), true;
+            if (talking[2] === '/retag') return send(200, await talk.untag(conversation, body.to)), true;
             if (talking[2] === '/pin') return send(200, await talk.pin(conversation, body.to, body.on !== false)), true;
             if (talking[2] === '/topic') {
                 if (typeof body.from === 'string') return send(200, await talk.topicAgain(conversation, { from: body.from })), true;
