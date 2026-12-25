@@ -2960,34 +2960,16 @@
         paintBarHere(now);
     }
     /* THE BAR (25-12): « Chat » and « ⋯ ». Terminal, Assets, Binders and Settings are the lines of its menu.
-       In any view but the chat, the main button says where we are (that view's icon and name, a cross) and one touch
-       brings the chat back. The dot of « ⋯ » is for what waits for the person alone: binders to approve (their number),
+       The main button is always Chat (lit in the chat, a touch brings back the chat); the menu marks the view shown. The dot of « ⋯ » is for what waits for the person alone: binders to approve (their number),
        a secret near its expiry; the count of assets stays in its own line. */
     const MENU_VIEWS = ['view-terminal', 'view-assets', 'view-lists', 'folders'];
     /* A line offered: not hidden by the page, nor by the member's rights (the style). */
     const barLines = () => MENU_VIEWS.map($).filter((b) => !b.hidden && getComputedStyle(b).display !== 'none');
     let barWas = null;
     function paintBarHere(now) {
-        const main = $('view-chat');
         const line = now === 'chat' ? null : document.getElementById(now === 'settings' ? 'folders' : `view-${now}`);
-        for (const id of MENU_VIEWS) { const b = $(id); b.setAttribute('aria-pressed', String(b === line)); }
-        const span = main.querySelector(':scope > span');
-        const own = main.querySelector(':scope > svg:not(.back-x)');
-        if (!main.dataset.chatIcon) { main.dataset.chatIcon = own.innerHTML; main.dataset.chatWord = span.textContent; }
-        if (line) {
-            const word = TAB_WORD[now];
-            main.dataset.here = now;
-            span.textContent = word;
-            own.innerHTML = line.querySelector('svg').innerHTML;
-            main.setAttribute('aria-label', `${word}, ${uiSaid('set-back-chat', 'back to the chat')}`);
-            main.title = uiSaid('set-back-chat', 'Back to the chat');
-        } else {
-            delete main.dataset.here;
-            span.textContent = main.dataset.chatWord;
-            own.innerHTML = main.dataset.chatIcon;
-            main.removeAttribute('aria-label');
-            main.title = 'Its chat';
-        }
+        /* The line of the view shown is marked (the chat is the button, lit by segOf). */
+        for (const id of MENU_VIEWS) { const b = $(id); b.setAttribute('aria-pressed', String(b === line)); if (b === line) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); }
         if (barWas !== now) closeBarMenu();
         barWas = now;
     }

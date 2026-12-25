@@ -712,7 +712,6 @@ export const SETTINGS_WORDS_FR = {
     'set-search-tip': 'Chercher (/ ou Ctrl+K)',
     'set-what-see': 'Que voir',
     'set-more-aria': 'Plus',
-    'set-back-chat': 'Retour au chat',
     'set-search-assets': 'Chercher dans les ressources',
     'set-search-here': 'Chercher dans ces réglages',
     'set-curve-over': '{what} dans le temps',
