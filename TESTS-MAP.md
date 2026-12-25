@@ -2,69 +2,68 @@
 
 En cas de doute : `npm run test:release` (tout, environ 1 h).
 
-Fichier généré par `node tools/test-map.mjs` depuis la carte calculée `tools/test-coverage-map.json` (dernier commit vert 858cf4f, 2026-12-24) : ne pas l'écrire à la main. Chaque test est rangé dans le domaine de la plupart des fichiers qu'il charge vraiment. Niveau : **toujours** (fumée, à chaque changement) ou **carte** (quand un fichier qu'il charge change). Voir `TESTS.md`.
+Fichier généré par `node tools/test-map.mjs` depuis la carte calculée `tools/test-coverage-map.json` (dernier commit vert c7dd47b, 2026-12-25) : ne pas l'écrire à la main. Chaque test est rangé dans le domaine de la plupart des fichiers qu'il charge vraiment. Niveau : **toujours** (fumée, à chaque changement) ou **carte** (quand un fichier qu'il charge change). Voir `TESTS.md`.
 
 ## Boîtier vocal
 
 Source (36 fichiers)
 
-Tests : 46 unitaires, 53 e2e (environ 35,7 min)
+Tests : 46 unitaires, 52 e2e (environ 35,9 min)
 
 | Fichier | Sorte | Niveau | Durée | Fichiers chargés |
 |---|---|---|---|---|
-| `e2e/answerer.e2e.mjs` | e2e | carte | 35 s | 62 |
-| `e2e/apikeys.e2e.mjs` | e2e | carte | 13 s | 62 |
-| `e2e/backups.e2e.mjs` | e2e | carte | 1,6 min | 66 |
-| `e2e/binders-nav.e2e.mjs` | e2e | carte | 33 s | 56 |
-| `e2e/box-boot-image.e2e.mjs` | e2e | carte | 30 s | 64 |
-| `e2e/box-cast.e2e.mjs` | e2e | carte | 9 s | 55 |
-| `e2e/box-install.e2e.mjs` | e2e | carte | 31 s | 52 |
-| `e2e/box-journal.e2e.mjs` | e2e | carte | 23 s | 56 |
-| `e2e/box-one.e2e.mjs` | e2e | carte | 4,4 min | 71 |
-| `e2e/box-page.e2e.mjs` | e2e | carte | 21 s | 59 |
-| `e2e/box-sources.e2e.mjs` | e2e | carte | 52 s | 70 |
-| `e2e/box-update.e2e.mjs` | e2e | carte | 25 s | 54 |
-| `e2e/box-usb.e2e.mjs` | e2e | carte | 7 s | 51 |
-| `e2e/box-wifi-journey.e2e.mjs` | e2e | carte | 80 s | 54 |
-| `e2e/box-wifi.e2e.mjs` | e2e | carte | 36 s | 55 |
-| `e2e/box-wizard.e2e.mjs` | e2e | carte | 38 s | 53 |
-| `e2e/converse.e2e.mjs` | e2e | toujours | 1 s | 2 |
-| `e2e/folders.e2e.mjs` | e2e | carte | 1,6 min | 66 |
-| `e2e/french-accounts-perms.e2e.mjs` | e2e | carte | 5 s | 41 |
-| `e2e/hands.e2e.mjs` | e2e | carte | 1,8 min | 77 |
-| `e2e/install.e2e.mjs` | e2e | carte | 11 s | 60 |
-| `e2e/jobs.e2e.mjs` | e2e | carte | 8 s | 60 |
-| `e2e/list-fold.e2e.mjs` | e2e | carte | 2 s | 31 |
-| `e2e/list-window.e2e.mjs` | e2e | carte | 22 s | 50 |
-| `e2e/machine.e2e.mjs` | e2e | carte | 2,6 min | 71 |
-| `e2e/map.e2e.mjs` | e2e | carte | 50 s | 70 |
-| `e2e/member-515.e2e.mjs` | e2e | carte | 16 s | 68 |
-| `e2e/meshcentral.e2e.mjs` | e2e | carte | 13 s | 61 |
-| `e2e/nav-phone.e2e.mjs` | e2e | carte | 2 s | 7 |
-| `e2e/no-shift.e2e.mjs` | e2e | carte | 46 s | 63 |
-| `e2e/places.e2e.mjs` | e2e | carte | 19 s | 65 |
-| `e2e/planning.e2e.mjs` | e2e | carte | 28 s | 52 |
-| `e2e/preview-scroll.e2e.mjs` | e2e | carte | 52 s | 50 |
-| `e2e/preview.e2e.mjs` | e2e | carte | 54 s | 66 |
-| `e2e/private-git.e2e.mjs` | e2e | carte | 19 s | 71 |
-| `e2e/progress.e2e.mjs` | e2e | carte | 33 s | 52 |
-| `e2e/propose.e2e.mjs` | e2e | carte | 15 s | 55 |
-| `e2e/quiet-alert.e2e.mjs` | e2e | carte | 38 s | 50 |
-| `e2e/screen.e2e.mjs` | e2e | carte | 37 s | 63 |
-| `e2e/server.e2e.mjs` | e2e | carte | 1,6 min | 75 |
-| `e2e/settings-four.e2e.mjs` | e2e | carte | 23 s | 63 |
-| `e2e/shelf.e2e.mjs` | e2e | carte | 27 s | 60 |
-| `e2e/speak.e2e.mjs` | e2e | carte | 39 s | 65 |
-| `e2e/switch-ai.e2e.mjs` | e2e | carte | 23 s | 50 |
-| `e2e/talk-fold.e2e.mjs` | e2e | carte | 34 s | 50 |
-| `e2e/talk.e2e.mjs` | e2e | carte | 27 s | 65 |
-| `e2e/tasks.e2e.mjs` | e2e | carte | 37 s | 54 |
-| `e2e/timers.e2e.mjs` | e2e | carte | 48 s | 53 |
-| `e2e/wake-mode.e2e.mjs` | e2e | carte | 10 s | 48 |
-| `e2e/wake-typing.e2e.mjs` | e2e | carte | 62 s | 49 |
-| `e2e/wake-words.e2e.mjs` | e2e | carte | 8 s | 66 |
-| `e2e/wake.e2e.mjs` | e2e | carte | 75 s | 70 |
-| `e2e/whats-new.e2e.mjs` | e2e | carte | 15 s | 61 |
+| `e2e/answerer.e2e.mjs` | e2e | carte | 35 s | 63 |
+| `e2e/apikeys.e2e.mjs` | e2e | carte | 14 s | 63 |
+| `e2e/backups.e2e.mjs` | e2e | carte | 1,7 min | 67 |
+| `e2e/binders-nav.e2e.mjs` | e2e | carte | 35 s | 58 |
+| `e2e/box-boot-image.e2e.mjs` | e2e | carte | 35 s | 64 |
+| `e2e/box-cast.e2e.mjs` | e2e | carte | 9 s | 56 |
+| `e2e/box-install.e2e.mjs` | e2e | carte | 33 s | 53 |
+| `e2e/box-journal.e2e.mjs` | e2e | carte | 27 s | 57 |
+| `e2e/box-one.e2e.mjs` | e2e | carte | 5,1 min | 71 |
+| `e2e/box-page.e2e.mjs` | e2e | carte | 25 s | 59 |
+| `e2e/box-sources.e2e.mjs` | e2e | carte | 58 s | 71 |
+| `e2e/box-update.e2e.mjs` | e2e | carte | 29 s | 55 |
+| `e2e/box-usb.e2e.mjs` | e2e | carte | 9 s | 52 |
+| `e2e/box-wifi-journey.e2e.mjs` | e2e | carte | 1,6 min | 55 |
+| `e2e/box-wifi.e2e.mjs` | e2e | carte | 44 s | 56 |
+| `e2e/box-wizard.e2e.mjs` | e2e | carte | 42 s | 54 |
+| `e2e/converse.e2e.mjs` | e2e | toujours | 33 s | 55 |
+| `e2e/folders.e2e.mjs` | e2e | carte | 1,6 min | 67 |
+| `e2e/french-accounts-perms.e2e.mjs` | e2e | carte | 6 s | 44 |
+| `e2e/home-step.e2e.mjs` | e2e | toujours | 5 s | 12 |
+| `e2e/install.e2e.mjs` | e2e | carte | 11 s | 61 |
+| `e2e/jobs.e2e.mjs` | e2e | carte | 10 s | 61 |
+| `e2e/list-fold.e2e.mjs` | e2e | carte | 3 s | 34 |
+| `e2e/list-window.e2e.mjs` | e2e | carte | 24 s | 52 |
+| `e2e/machine.e2e.mjs` | e2e | carte | 2,8 min | 72 |
+| `e2e/map.e2e.mjs` | e2e | carte | 51 s | 71 |
+| `e2e/member-515.e2e.mjs` | e2e | carte | 17 s | 69 |
+| `e2e/meshcentral.e2e.mjs` | e2e | carte | 14 s | 62 |
+| `e2e/nav-phone.e2e.mjs` | e2e | carte | 3 s | 7 |
+| `e2e/no-shift.e2e.mjs` | e2e | carte | 46 s | 64 |
+| `e2e/places.e2e.mjs` | e2e | carte | 19 s | 66 |
+| `e2e/planning.e2e.mjs` | e2e | carte | 28 s | 53 |
+| `e2e/preview-scroll.e2e.mjs` | e2e | carte | 52 s | 52 |
+| `e2e/preview.e2e.mjs` | e2e | carte | 59 s | 67 |
+| `e2e/progress.e2e.mjs` | e2e | carte | 34 s | 54 |
+| `e2e/propose.e2e.mjs` | e2e | carte | 15 s | 57 |
+| `e2e/quiet-alert.e2e.mjs` | e2e | carte | 37 s | 52 |
+| `e2e/screen.e2e.mjs` | e2e | carte | 42 s | 63 |
+| `e2e/server.e2e.mjs` | e2e | carte | 1,6 min | 76 |
+| `e2e/settings-four.e2e.mjs` | e2e | carte | 22 s | 65 |
+| `e2e/shelf.e2e.mjs` | e2e | carte | 29 s | 61 |
+| `e2e/speak.e2e.mjs` | e2e | carte | 42 s | 66 |
+| `e2e/switch-ai.e2e.mjs` | e2e | carte | 24 s | 53 |
+| `e2e/talk-fold.e2e.mjs` | e2e | carte | 34 s | 52 |
+| `e2e/talk.e2e.mjs` | e2e | carte | 28 s | 66 |
+| `e2e/tasks.e2e.mjs` | e2e | carte | 39 s | 56 |
+| `e2e/timers.e2e.mjs` | e2e | carte | 45 s | 54 |
+| `e2e/updates.e2e.mjs` | e2e | toujours | 5 s | 37 |
+| `e2e/wake-mode.e2e.mjs` | e2e | carte | 10 s | 51 |
+| `e2e/wake-words.e2e.mjs` | e2e | carte | 10 s | 67 |
+| `e2e/wake.e2e.mjs` | e2e | carte | 83 s | 71 |
+| `e2e/whats-new.e2e.mjs` | e2e | carte | 16 s | 62 |
 | `test/agenda.test.mjs` | unitaire | carte | - | 15 |
 | `test/api-attach.test.mjs` | unitaire | carte | - | 12 |
 | `test/apikeys-act-manage.test.mjs` | unitaire | carte | - | 12 |
@@ -95,7 +94,7 @@ Tests : 46 unitaires, 53 e2e (environ 35,7 min)
 | `test/ownership-step2b.test.mjs` | unitaire | carte | - | 18 |
 | `test/pocket.test.mjs` | unitaire | carte | - | 4 |
 | `test/putback.test.mjs` | unitaire | carte | - | 7 |
-| `test/real-tmux.test.mjs` | unitaire | carte | - | 26 |
+| `test/real-tmux.test.mjs` | unitaire | carte | - | 27 |
 | `test/relayjoin.test.mjs` | unitaire | carte | - | 5 |
 | `test/speech.test.mjs` | unitaire | carte | - | 3 |
 | `test/spoken.test.mjs` | unitaire | carte | - | 2 |
@@ -149,17 +148,18 @@ Tests : 1 unitaires, 0 e2e (environ 0 s)
 
 Source (16 fichiers)
 
-Tests : 16 unitaires, 7 e2e (environ 2,0 min)
+Tests : 16 unitaires, 8 e2e (environ 2,1 min)
 
 | Fichier | Sorte | Niveau | Durée | Fichiers chargés |
 |---|---|---|---|---|
-| `e2e/copy-wizard.e2e.mjs` | e2e | carte | 11 s | 49 |
-| `e2e/fresh-start.e2e.mjs` | e2e | carte | 15 s | 48 |
-| `e2e/history.e2e.mjs` | e2e | carte | 16 s | 48 |
-| `e2e/names.e2e.mjs` | e2e | carte | 30 s | 49 |
-| `e2e/offline-shared.e2e.mjs` | e2e | carte | 10 s | 48 |
-| `e2e/where.e2e.mjs` | e2e | carte | 23 s | 48 |
-| `e2e/worksize.e2e.mjs` | e2e | carte | 14 s | 48 |
+| `e2e/copy-wizard.e2e.mjs` | e2e | carte | 11 s | 52 |
+| `e2e/fresh-start.e2e.mjs` | e2e | carte | 12 s | 51 |
+| `e2e/history.e2e.mjs` | e2e | carte | 13 s | 51 |
+| `e2e/names.e2e.mjs` | e2e | carte | 32 s | 51 |
+| `e2e/offline-shared.e2e.mjs` | e2e | carte | 11 s | 51 |
+| `e2e/settings-tab.e2e.mjs` | e2e | toujours | 8 s | 51 |
+| `e2e/where.e2e.mjs` | e2e | carte | 24 s | 51 |
+| `e2e/worksize.e2e.mjs` | e2e | carte | 16 s | 51 |
 | `test/backups-api.test.mjs` | unitaire | carte | - | 7 |
 | `test/beat.test.mjs` | unitaire | carte | - | 9 |
 | `test/copy.test.mjs` | unitaire | carte | - | 9 |
@@ -234,49 +234,52 @@ Tests : 44 unitaires, 0 e2e (environ 0 s)
 
 Source (23 fichiers)
 
-Tests : 36 unitaires, 39 e2e (environ 12,3 min)
+Tests : 36 unitaires, 42 e2e (environ 16,4 min)
 
 | Fichier | Sorte | Niveau | Durée | Fichiers chargés |
 |---|---|---|---|---|
-| `e2e/access-why-fold.e2e.mjs` | e2e | carte | 3 s | 19 |
-| `e2e/agenda.e2e.mjs` | e2e | carte | 19 s | 19 |
-| `e2e/asset-groups.e2e.mjs` | e2e | carte | 11 s | 52 |
-| `e2e/binder-tabs.e2e.mjs` | e2e | carte | 10 s | 51 |
-| `e2e/browser.e2e.mjs` | e2e | carte | 13 s | 53 |
-| `e2e/chat-names.e2e.mjs` | e2e | carte | 8 s | 53 |
-| `e2e/chat-timers.e2e.mjs` | e2e | carte | 63 s | 49 |
-| `e2e/contactview.e2e.mjs` | e2e | carte | 5 s | 15 |
-| `e2e/conversation.e2e.mjs` | e2e | carte | 67 s | 54 |
-| `e2e/demandes.e2e.mjs` | e2e | carte | 31 s | 56 |
-| `e2e/editor-annotepage.e2e.mjs` | e2e | carte | 56 s | 52 |
-| `e2e/editor-boxes.e2e.mjs` | e2e | carte | 12 s | 52 |
-| `e2e/files-folder.e2e.mjs` | e2e | carte | 11 s | 12 |
-| `e2e/google-files.e2e.mjs` | e2e | carte | 10 s | 14 |
-| `e2e/list-chip-whose.e2e.mjs` | e2e | carte | 8 s | 53 |
-| `e2e/lists.e2e.mjs` | e2e | carte | 31 s | 49 |
-| `e2e/mailbox.e2e.mjs` | e2e | carte | 7 s | 52 |
-| `e2e/mailview.e2e.mjs` | e2e | carte | 6 s | 16 |
-| `e2e/mcp-oauth.e2e.mjs` | e2e | carte | 4 s | 19 |
-| `e2e/mcp.e2e.mjs` | e2e | carte | 12 s | 57 |
-| `e2e/member-assets.e2e.mjs` | e2e | carte | 10 s | 55 |
-| `e2e/member-chat-only.e2e.mjs` | e2e | carte | 17 s | 52 |
-| `e2e/member-lists.e2e.mjs` | e2e | carte | 18 s | 53 |
-| `e2e/member-open.e2e.mjs` | e2e | carte | 9 s | 52 |
-| `e2e/member-own.e2e.mjs` | e2e | carte | 36 s | 57 |
-| `e2e/member-uses.e2e.mjs` | e2e | carte | 18 s | 53 |
-| `e2e/members.e2e.mjs` | e2e | carte | 16 s | 59 |
-| `e2e/microsoft-files.e2e.mjs` | e2e | carte | 9 s | 14 |
-| `e2e/nextcloud-connect.e2e.mjs` | e2e | carte | 19 s | 18 |
-| `e2e/one-conversation.e2e.mjs` | e2e | carte | 21 s | 53 |
-| `e2e/preview-zoom-chat.e2e.mjs` | e2e | carte | 15 s | 52 |
-| `e2e/secrets.e2e.mjs` | e2e | carte | 55 s | 54 |
-| `e2e/ssh-machine.e2e.mjs` | e2e | carte | 3 s | 23 |
-| `e2e/ssh-share.e2e.mjs` | e2e | carte | 21 s | 56 |
-| `e2e/switch-speed.e2e.mjs` | e2e | carte | 26 s | 49 |
-| `e2e/switching.e2e.mjs` | e2e | carte | 18 s | 50 |
-| `e2e/talk-kept.e2e.mjs` | e2e | carte | 13 s | 51 |
-| `e2e/tap.e2e.mjs` | e2e | carte | 12 s | 50 |
-| `e2e/terminal-two.e2e.mjs` | e2e | carte | 12 s | 51 |
+| `e2e/access-why-fold.e2e.mjs` | e2e | carte | 4 s | 24 |
+| `e2e/agenda.e2e.mjs` | e2e | carte | 20 s | 24 |
+| `e2e/asset-groups.e2e.mjs` | e2e | carte | 13 s | 54 |
+| `e2e/binder-tabs.e2e.mjs` | e2e | carte | 12 s | 54 |
+| `e2e/browser.e2e.mjs` | e2e | carte | 15 s | 55 |
+| `e2e/chat-names.e2e.mjs` | e2e | carte | 10 s | 55 |
+| `e2e/chat-timers.e2e.mjs` | e2e | carte | 72 s | 51 |
+| `e2e/contactview.e2e.mjs` | e2e | carte | 6 s | 20 |
+| `e2e/conversation.e2e.mjs` | e2e | carte | 75 s | 56 |
+| `e2e/demandes.e2e.mjs` | e2e | carte | 33 s | 58 |
+| `e2e/editor-annotepage.e2e.mjs` | e2e | carte | 61 s | 54 |
+| `e2e/editor-boxes.e2e.mjs` | e2e | carte | 13 s | 54 |
+| `e2e/files-folder.e2e.mjs` | e2e | carte | 16 s | 17 |
+| `e2e/google-files.e2e.mjs` | e2e | carte | 9 s | 19 |
+| `e2e/hands.e2e.mjs` | e2e | carte | 1,6 min | 78 |
+| `e2e/list-chip-whose.e2e.mjs` | e2e | carte | 10 s | 55 |
+| `e2e/lists.e2e.mjs` | e2e | carte | 31 s | 51 |
+| `e2e/mailbox.e2e.mjs` | e2e | carte | 9 s | 55 |
+| `e2e/mailview.e2e.mjs` | e2e | carte | 6 s | 21 |
+| `e2e/mcp-oauth.e2e.mjs` | e2e | carte | 4 s | 24 |
+| `e2e/mcp.e2e.mjs` | e2e | carte | 13 s | 59 |
+| `e2e/member-assets.e2e.mjs` | e2e | carte | 12 s | 57 |
+| `e2e/member-chat-only.e2e.mjs` | e2e | carte | 18 s | 54 |
+| `e2e/member-lists.e2e.mjs` | e2e | carte | 19 s | 55 |
+| `e2e/member-open.e2e.mjs` | e2e | carte | 8 s | 54 |
+| `e2e/member-own.e2e.mjs` | e2e | carte | 37 s | 59 |
+| `e2e/member-uses.e2e.mjs` | e2e | carte | 19 s | 55 |
+| `e2e/members.e2e.mjs` | e2e | carte | 16 s | 60 |
+| `e2e/microsoft-files.e2e.mjs` | e2e | carte | 10 s | 19 |
+| `e2e/nextcloud-connect.e2e.mjs` | e2e | carte | 20 s | 23 |
+| `e2e/one-conversation.e2e.mjs` | e2e | carte | 23 s | 55 |
+| `e2e/preview-zoom-chat.e2e.mjs` | e2e | carte | 15 s | 54 |
+| `e2e/secrets.e2e.mjs` | e2e | carte | 54 s | 56 |
+| `e2e/signin-code.e2e.mjs` | e2e | toujours | 29 s | 54 |
+| `e2e/ssh-machine.e2e.mjs` | e2e | carte | 4 s | 26 |
+| `e2e/ssh-share.e2e.mjs` | e2e | carte | 22 s | 58 |
+| `e2e/switch-speed.e2e.mjs` | e2e | carte | 27 s | 51 |
+| `e2e/switching.e2e.mjs` | e2e | carte | 20 s | 52 |
+| `e2e/talk-kept.e2e.mjs` | e2e | carte | 13 s | 53 |
+| `e2e/tap.e2e.mjs` | e2e | carte | 11 s | 52 |
+| `e2e/terminal-two.e2e.mjs` | e2e | carte | 12 s | 54 |
+| `e2e/wake-typing.e2e.mjs` | e2e | carte | 65 s | 50 |
 | `test/access-posix.test.mjs` | unitaire | carte | - | 7 |
 | `test/accessboard.test.mjs` | unitaire | carte | - | 3 |
 | `test/accounts.test.mjs` | unitaire | carte | - | 10 |
@@ -284,11 +287,11 @@ Tests : 36 unitaires, 39 e2e (environ 12,3 min)
 | `test/api-rooms-give.test.mjs` | unitaire | carte | - | 15 |
 | `test/apikeys-binders-reminders.test.mjs` | unitaire | carte | - | 13 |
 | `test/apikeys-jobs.test.mjs` | unitaire | carte | - | 10 |
-| `test/bridge.test.mjs` | unitaire | carte | - | 5 |
+| `test/bridge.test.mjs` | unitaire | carte | - | 6 |
 | `test/byhand.test.mjs` | unitaire | carte | - | 4 |
 | `test/grants.test.mjs` | unitaire | carte | - | 5 |
 | `test/groups.test.mjs` | unitaire | carte | - | 14 |
-| `test/line-words.test.mjs` | unitaire | carte | - | 123 |
+| `test/line-words.test.mjs` | unitaire | carte | - | 124 |
 | `test/mail-oauth.test.mjs` | unitaire | carte | - | 6 |
 | `test/mailbox.test.mjs` | unitaire | carte | - | 11 |
 | `test/mcpoauth.test.mjs` | unitaire | carte | - | 21 |
@@ -305,7 +308,7 @@ Tests : 36 unitaires, 39 e2e (environ 12,3 min)
 | `test/seats.test.mjs` | unitaire | carte | - | 2 |
 | `test/secret-scan.test.mjs` | unitaire | carte | - | 2 |
 | `test/secrets.test.mjs` | unitaire | carte | - | 17 |
-| `test/settings-four.test.mjs` | unitaire | carte | - | 106 |
+| `test/settings-four.test.mjs` | unitaire | carte | - | 107 |
 | `test/signin.test.mjs` | unitaire | carte | - | 7 |
 | `test/team.test.mjs` | unitaire | carte | - | 6 |
 | `test/tether-files-folder.test.mjs` | unitaire | carte | - | 13 |
@@ -369,27 +372,28 @@ Source (9 fichiers)
 - `web/prism-manual.js`
 - `web/seen.js`
 
-Tests : 9 unitaires, 17 e2e (environ 6,7 min)
+Tests : 9 unitaires, 18 e2e (environ 7,0 min)
 
 | Fichier | Sorte | Niveau | Durée | Fichiers chargés |
 |---|---|---|---|---|
-| `e2e/card-links.e2e.mjs` | e2e | carte | 12 s | 52 |
-| `e2e/carry.e2e.mjs` | e2e | carte | 29 s | 50 |
-| `e2e/code-colour.e2e.mjs` | e2e | carte | 8 s | 50 |
-| `e2e/editor-asks.e2e.mjs` | e2e | carte | 8 s | 51 |
-| `e2e/editor-follow.e2e.mjs` | e2e | carte | 16 s | 50 |
-| `e2e/editor-gestures.e2e.mjs` | e2e | carte | 8 s | 50 |
-| `e2e/editor-notes.e2e.mjs` | e2e | carte | 7 s | 50 |
-| `e2e/editor-place.e2e.mjs` | e2e | carte | 36 s | 54 |
-| `e2e/editor-write.e2e.mjs` | e2e | carte | 22 s | 52 |
-| `e2e/file-info.e2e.mjs` | e2e | carte | 8 s | 50 |
-| `e2e/keyboard-seen.e2e.mjs` | e2e | carte | 26 s | 49 |
-| `e2e/machine-fr.e2e.mjs` | e2e | carte | 22 s | 49 |
-| `e2e/mail-view.e2e.mjs` | e2e | carte | 10 s | 49 |
-| `e2e/markdown.e2e.mjs` | e2e | carte | 46 s | 52 |
-| `e2e/preview-chat.e2e.mjs` | e2e | carte | 10 s | 51 |
-| `e2e/preview-follow.e2e.mjs` | e2e | carte | 14 s | 50 |
-| `e2e/touch.e2e.mjs` | e2e | carte | 1,9 min | 55 |
+| `e2e/card-links.e2e.mjs` | e2e | carte | 15 s | 54 |
+| `e2e/carry.e2e.mjs` | e2e | carte | 36 s | 53 |
+| `e2e/code-colour.e2e.mjs` | e2e | carte | 9 s | 52 |
+| `e2e/editor-asks.e2e.mjs` | e2e | carte | 10 s | 53 |
+| `e2e/editor-follow.e2e.mjs` | e2e | carte | 17 s | 52 |
+| `e2e/editor-gestures.e2e.mjs` | e2e | carte | 8 s | 52 |
+| `e2e/editor-notes.e2e.mjs` | e2e | carte | 8 s | 52 |
+| `e2e/editor-place.e2e.mjs` | e2e | carte | 36 s | 56 |
+| `e2e/editor-write.e2e.mjs` | e2e | carte | 21 s | 54 |
+| `e2e/file-info.e2e.mjs` | e2e | carte | 8 s | 52 |
+| `e2e/keyboard-seen.e2e.mjs` | e2e | carte | 29 s | 51 |
+| `e2e/machine-fr.e2e.mjs` | e2e | carte | 22 s | 51 |
+| `e2e/mail-view.e2e.mjs` | e2e | carte | 8 s | 51 |
+| `e2e/markdown.e2e.mjs` | e2e | carte | 32 s | 54 |
+| `e2e/preview-chat.e2e.mjs` | e2e | carte | 12 s | 53 |
+| `e2e/preview-follow.e2e.mjs` | e2e | carte | 14 s | 52 |
+| `e2e/simple.e2e.mjs` | e2e | toujours | 15 s | 50 |
+| `e2e/touch.e2e.mjs` | e2e | carte | 2,0 min | 57 |
 | `test/carry-whole.test.mjs` | unitaire | carte | - | 7 |
 | `test/carry.test.mjs` | unitaire | carte | - | 7 |
 | `test/code-lang.test.mjs` | unitaire | carte | - | 3 |
@@ -409,11 +413,11 @@ Source (4 fichiers)
 - `server/mailref.mjs`
 - `web/mail-view.js`
 
-Tests : 5 unitaires, 1 e2e (environ 16 s)
+Tests : 5 unitaires, 1 e2e (environ 17 s)
 
 | Fichier | Sorte | Niveau | Durée | Fichiers chargés |
 |---|---|---|---|---|
-| `e2e/mail-ref.e2e.mjs` | e2e | carte | 16 s | 56 |
+| `e2e/mail-ref.e2e.mjs` | e2e | carte | 17 s | 58 |
 | `test/api-rooms-shown.test.mjs` | unitaire | carte | - | 18 |
 | `test/imap.test.mjs` | unitaire | carte | - | 4 |
 | `test/mailref.test.mjs` | unitaire | carte | - | 14 |
@@ -431,18 +435,20 @@ Source (6 fichiers)
 - `server/gitrunner.mjs`
 - `web/gitgraph.js`
 
-Tests : 7 unitaires, 8 e2e (environ 4,5 min)
+Tests : 7 unitaires, 10 e2e (environ 5,8 min)
 
 | Fichier | Sorte | Niveau | Durée | Fichiers chargés |
 |---|---|---|---|---|
-| `e2e/assets.e2e.mjs` | e2e | carte | 42 s | 58 |
-| `e2e/bureau.e2e.mjs` | e2e | carte | 12 s | 53 |
-| `e2e/gitsend.e2e.mjs` | e2e | carte | 77 s | 58 |
-| `e2e/rebuild.e2e.mjs` | e2e | carte | 13 s | 49 |
-| `e2e/tosend-under-way.e2e.mjs` | e2e | carte | 36 s | 56 |
-| `e2e/tosend.e2e.mjs` | e2e | carte | 39 s | 55 |
-| `e2e/wakeups.e2e.mjs` | e2e | carte | 19 s | 55 |
-| `e2e/work.e2e.mjs` | e2e | carte | 35 s | 55 |
+| `e2e/assets.e2e.mjs` | e2e | carte | 49 s | 60 |
+| `e2e/bureau.e2e.mjs` | e2e | carte | 13 s | 55 |
+| `e2e/gitsend.e2e.mjs` | e2e | carte | 73 s | 60 |
+| `e2e/navigation.e2e.mjs` | e2e | toujours | 38 s | 72 |
+| `e2e/private-git.e2e.mjs` | e2e | carte | 21 s | 72 |
+| `e2e/rebuild.e2e.mjs` | e2e | carte | 14 s | 52 |
+| `e2e/tosend-under-way.e2e.mjs` | e2e | carte | 36 s | 58 |
+| `e2e/tosend.e2e.mjs` | e2e | carte | 42 s | 57 |
+| `e2e/wakeups.e2e.mjs` | e2e | carte | 22 s | 55 |
+| `e2e/work.e2e.mjs` | e2e | carte | 38 s | 57 |
 | `test/gitaccess.test.mjs` | unitaire | carte | - | 14 |
 | `test/gitchecks.test.mjs` | unitaire | carte | - | 4 |
 | `test/gitgraph.test.mjs` | unitaire | carte | - | 2 |
@@ -495,23 +501,19 @@ Tests : 7 unitaires, 0 e2e (environ 0 s)
 
 Source (19 fichiers)
 
-Tests : 14 unitaires, 13 e2e (environ 1,9 min)
+Tests : 15 unitaires, 9 e2e (environ 1,9 min)
 
 | Fichier | Sorte | Niveau | Durée | Fichiers chargés |
 |---|---|---|---|---|
-| `e2e/ask-line.e2e.mjs` | e2e | carte | 15 s | 49 |
-| `e2e/binder-scroll.e2e.mjs` | e2e | carte | 24 s | 47 |
-| `e2e/chat-timers-ring-phone.e2e.mjs` | e2e | carte | 16 s | 48 |
-| `e2e/header-phone.e2e.mjs` | e2e | carte | 9 s | 47 |
-| `e2e/home-step.e2e.mjs` | e2e | toujours | 1 s | 1 |
-| `e2e/navigation.e2e.mjs` | e2e | toujours | 1 s | 1 |
-| `e2e/pins.e2e.mjs` | e2e | carte | 9 s | 48 |
-| `e2e/settings-tab.e2e.mjs` | e2e | toujours | 1 s | 1 |
-| `e2e/signin-code.e2e.mjs` | e2e | toujours | 1 s | 1 |
-| `e2e/simple.e2e.mjs` | e2e | toujours | 1 s | 1 |
-| `e2e/talk-search.e2e.mjs` | e2e | carte | 23 s | 48 |
-| `e2e/talk-window.e2e.mjs` | e2e | carte | 10 s | 48 |
-| `e2e/updates.e2e.mjs` | e2e | toujours | 1 s | 1 |
+| `e2e/ask-line.e2e.mjs` | e2e | carte | 18 s | 51 |
+| `e2e/binder-scroll.e2e.mjs` | e2e | carte | 27 s | 49 |
+| `e2e/chat-timers-ring-phone.e2e.mjs` | e2e | carte | 17 s | 50 |
+| `e2e/editor-audit.e2e.mjs` | e2e | carte | 1 s | 1 |
+| `e2e/editor-shots.e2e.mjs` | e2e | carte | 1 s | 1 |
+| `e2e/header-phone.e2e.mjs` | e2e | carte | 8 s | 49 |
+| `e2e/pins.e2e.mjs` | e2e | carte | 8 s | 50 |
+| `e2e/talk-search.e2e.mjs` | e2e | carte | 24 s | 50 |
+| `e2e/talk-window.e2e.mjs` | e2e | carte | 12 s | 50 |
 | `test/alerts.test.mjs` | unitaire | carte | - | 5 |
 | `test/health.test.mjs` | unitaire | carte | - | 6 |
 | `test/healthdocket.test.mjs` | unitaire | carte | - | 7 |
@@ -524,7 +526,8 @@ Tests : 14 unitaires, 13 e2e (environ 1,9 min)
 | `test/test-select-main.test.mjs` | unitaire | carte | - | 3 |
 | `test/testcoverage.test.mjs` | unitaire | carte | - | 4 |
 | `test/testlanes.test.mjs` | unitaire | carte | - | 2 |
-| `test/testlevels.test.mjs` | unitaire | carte | - | 7 |
+| `test/testlevels.test.mjs` | unitaire | carte | - | 8 |
+| `test/tether-vendor-routes.test.mjs` | unitaire | carte | - | 2 |
 | `test/twolevels.test.mjs` | unitaire | carte | - | 8 |
 
 ## Page web en général
@@ -590,12 +593,10 @@ Tests : 1 unitaires, 0 e2e (environ 0 s)
 
 Source (0 fichier)
 
-Tests : 6 unitaires, 3 e2e (environ 2 s)
+Tests : 6 unitaires, 1 e2e (environ 0 s)
 
 | Fichier | Sorte | Niveau | Durée | Fichiers chargés |
 |---|---|---|---|---|
-| `e2e/editor-audit.e2e.mjs` | e2e | carte | 1 s | 0 |
-| `e2e/editor-shots.e2e.mjs` | e2e | carte | 1 s | 0 |
 | `e2e/runner-attack.e2e.mjs` | e2e | carte | 0 s | 0 |
 | `test/appliance.test.mjs` | unitaire | carte | - | 1 |
 | `test/backup.test.mjs` | unitaire | carte | - | 1 |
