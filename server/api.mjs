@@ -44,6 +44,7 @@
  *                                                cut short after these words -> converse: 'ended' | 'on' (its end / start words)
  *   POST /api/conversations/<name>/talk/react    {to, reaction}: the owner's reaction to a message of the tool (null: taken back)
  *   POST /api/conversations/<name>/talk/pin      {to, on}: the owner pins a message of the chat (on: false unpins); 5 at most
+ *   POST /api/conversations/<name>/talk/topic    {name, mission?, close?, open?}: a topic of its chat opened, its mission changed, closed or opened again -> {topics}; a message's own `topic` (POST .../talk) writes in one; GET .../talk says `topics`
  *   POST /api/conversations/<name>/talk/split    {messages: 500..100000} | {days: 0.5..365} | {off: true}: when its thread is
  *                                                archived into volumes (nothing deleted) -> {split}; read back as `split` in GET .../talk
  *   POST /api/conversations/<name>/tool          {tool}: changes its AI, in the same conversation (202: goes on; `toolSwitch`, then `toolSwitchFailed`)
@@ -1402,7 +1403,7 @@ export async function handleApi(request, response, conversations, headers, resou
             }
             return send(200, { asset, rights, given }), true;
         }
-        const talking = /^\/api\/conversations\/([^/]+)\/talk(\/invite|\/remind|\/react|\/pin|\/split)?$/.exec(pathname);
+        const talking = /^\/api\/conversations\/([^/]+)\/talk(\/invite|\/remind|\/react|\/pin|\/split|\/topic)?$/.exec(pathname);
         if (talking && talk) {
             const conversation = decodeURIComponent(talking[1]);
             /* A member's words (the gate checked w on it, as for every action of its chat): marked as a member's. */
@@ -1413,19 +1414,20 @@ export async function handleApi(request, response, conversations, headers, resou
                 const mark = `[${request.member.email}, a member]`;
                 const clean = (t) => String(t ?? '').replace(/[\u200B-\u200F\u2060\uFEFF]/g, '').replace(/[[\uFF3B]/g, '(');
                 const files = Array.isArray(body.files) ? body.files.map((f) => (f && typeof f === 'object' ? { ...f, note: `${mark} ${clean(f.note)}`.trim() } : f)) : body.files;
-                return send(201, await talk.say(conversation, `${mark} ${clean(body.text)}`.trim(), undefined, files, undefined, { quick: false, writer: { id: request.member.email, name: request.member.email } })), true;
+                return send(201, await talk.say(conversation, `${mark} ${clean(body.text)}`.trim(), undefined, files, undefined, { quick: false, topic: body.topic, writer: { id: request.member.email, name: request.member.email } })), true;
             }
             if (talking[2] === '/invite') return send(200, await talk.invite(conversation, typeof body.lang === 'string' ? body.lang : 'en')), true;
             if (talking[2] === '/remind') return send(200, await talk.remind(conversation, { urgent: body?.urgent === true })), true;
             if (talking[2] === '/react') return send(200, await talk.react(conversation, body.to, body.reaction ?? null)), true;
             if (talking[2] === '/pin') return send(200, await talk.pin(conversation, body.to, body.on !== false)), true;
+            if (talking[2] === '/topic') return send(200, { topics: talk.topic(conversation, { name: body.name, mission: body.mission, close: body.close === true, open: body.open === true }) }), true;
             if (talking[2] === '/split') return send(200, talk.setSplit(conversation, { messages: body.messages, days: body.days, off: body.off })), true;
             if (typeof body.on === 'boolean') { const now = await talk.set(conversation, body.on); retell(conversation); return send(200, now), true; }
             /* A sign-in code pasted in the chat while its sign-in waits: typed into its tool, never in the thread (#405). */
             if (conversations.signinHelp?.codeInChat(conversation, body.text, body.files)) return send(201, { ...(await conversations.signinHelp.enterCode(conversation, body.text)), told: 'signin' }), true;
             /* What the chat may add to an answer: the choices ticked, the answers of a group, the zone of a picture it is about (Parley checks each). */
             /* Who typed it (16-12): each viewer sees the others' names above their words, never its own (Parley's writer). */
-            return send(201, await talk.say(conversation, body.text, body.answers, body.files, body.via, { picked: body.picked, replies: body.replies, about: body.about, quick: body.quick === true, aloud: body.aloud === true, converse: body.converse === true, ...(body.cut && typeof body.cut === 'object' ? { cut: { after: typeof body.cut.after === 'string' ? body.cut.after.slice(0, CUT_AFTER_MAX) : '' } } : {}), ...(identity ? { writer: { id: identity, name: identity } } : {}) })), true;
+            return send(201, await talk.say(conversation, body.text, body.answers, body.files, body.via, { picked: body.picked, replies: body.replies, about: body.about, topic: body.topic, quick: body.quick === true, aloud: body.aloud === true, converse: body.converse === true, ...(body.cut && typeof body.cut === 'object' ? { cut: { after: typeof body.cut.after === 'string' ? body.cut.after.slice(0, CUT_AFTER_MAX) : '' } } : {}), ...(identity ? { writer: { id: identity, name: identity } } : {}) })), true;
         }
         const docketed = /^\/api\/conversations\/([^/]+)\/docket(\/cancel)?$/.exec(pathname);
         if (docketed && wakeups) {

@@ -943,3 +943,51 @@ test('the last message in the list of conversations reads plain: a link as its w
     assert.equal(plainLine('**Done**: see `notes.md` and [the card](list:l1/4).'), 'Done: see notes.md and the card.');
     assert.equal(plainLine('x'.repeat(120)).length, 90);
 });
+
+/* TOPICS (#751, sub-conversations in ONE conversation): the label a message carries and the list of topics with their mission
+   (topics.json in the bridge folder, Parley's own file) cross this server as they are; the owner writes in a topic. */
+test('topics: the agent\'s labelled messages and the declared topics come with the chat; a chat without any says none', async (t) => {
+    const b = bench(t);
+    await b.talk.set('helper', true);
+    assert.deepEqual(b.talk.of('helper').topics, [], 'none declared: an empty list');
+    await b.parley('topic', 'billing', '--mission', 'Settle the invoice');
+    await b.parley('topic', 'old', '--mission', 'Done');
+    await b.parley('topic', 'old', '--close');
+    await b.parley('tell', '--topic', 'billing', 'about the invoice');
+    await b.parley('tell', 'free word');
+    const of = b.talk.of('helper');
+    assert.deepEqual(of.topics, [{ name: 'billing', mission: 'Settle the invoice', closed: false }, { name: 'old', mission: 'Done', closed: true }]);
+    assert.deepEqual(of.messages.filter((m) => m.from === 'agent').map((m) => m.topic), ['billing', undefined]);
+});
+
+test('topics: the owner writes in one (his line carries it, the tool reads it with that topic); free lines stay in « All »; a bad or closed one is refused', async (t) => {
+    const b = bench(t);
+    await b.talk.set('helper', true);
+    await b.parley('topic', 'billing', '--mission', 'Settle the invoice');
+    await b.parley('topic', 'old', '--mission', 'Done');
+    await b.parley('topic', 'old', '--close');
+    await b.talk.say('helper', 'for billing', undefined, [], undefined, { quick: true, topic: 'billing' });
+    await b.talk.say('helper', 'free line', undefined, [], undefined, { quick: true });
+    assert.deepEqual(b.talk.of('helper').messages.filter((m) => m.from === 'person').map((m) => m.topic), ['billing', undefined]);
+    const r = await b.parley('read', '--all', '--topic', 'billing');
+    assert.match(r.out, /for billing/);
+    assert.doesNotMatch(r.out, /free line/);
+    await assert.rejects(b.talk.say('helper', 'x', undefined, [], undefined, { quick: true, topic: 'not ok/..' }), (e) => e.status === 400);
+    await assert.rejects(b.talk.say('helper', 'x', undefined, [], undefined, { quick: true, topic: 'old' }), (e) => e.status === 409);
+});
+
+test('topics: the owner opens one with its mission, closes it, opens it again -- in Parley\'s own file, so the tool sees the same', async (t) => {
+    const b = bench(t);
+    await b.talk.set('helper', true);
+    assert.deepEqual(b.talk.topic('helper', { name: 'billing', mission: '  Settle   the invoice ' }), [{ name: 'billing', mission: 'Settle the invoice', closed: false }]);
+    assert.match((await b.parley('topics')).out, /billing: Settle the invoice/);
+    assert.deepEqual(b.talk.topic('helper', { name: 'billing', close: true }).map((x) => x.closed), [true]);
+    assert.match((await b.parley('topics')).out, /billing: .*\(closed\)/);
+    assert.deepEqual(b.talk.topic('helper', { name: 'billing', open: true }).map((x) => x.closed), [false]);
+    assert.throws(() => b.talk.topic('helper', { name: 'bad name' }), (e) => e.status === 400);
+    assert.throws(() => b.talk.topic('helper', { name: 'x', mission: 'y'.repeat(201) }), (e) => e.status === 400);
+    assert.throws(() => b.talk.topic('helper', { name: 'x', close: true, open: true }), (e) => e.status === 400);
+    /* A topic declared by the tool alone, closed by the owner: the mission stays. */
+    await b.parley('topic', 'blog', '--mission', 'Draft');
+    assert.deepEqual(b.talk.topic('helper', { name: 'blog', close: true }).find((x) => x.name === 'blog'), { name: 'blog', mission: 'Draft', closed: true });
+});

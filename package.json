@@ -1,6 +1,6 @@
 {
   "name": "clavarium",
-  "version": "0.4.0-next.45",
+  "version": "0.4.0-next.46",
   "license": "MIT",
   "type": "module",
   "description": "A conversation is a VM with a terminal in it. Everything else is a folder.",
@@ -55,7 +55,7 @@
     "clavarium-binder": "0.1.74",
     "clavarium-docket": "0.1.5-next.1",
     "clavarium-folio": "0.1.7",
-    "clavarium-parley": "0.17.127",
+    "clavarium-parley": "0.17.128-next.5",
     "clavarium-tether": "0.1.10",
     "mammoth": "1.13.0",
     "mermaid": "11.17.2",
