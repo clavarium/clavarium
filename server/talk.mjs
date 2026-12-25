@@ -407,18 +407,18 @@ export class Talk {
         if (!asked) {
             const read = this.#parley(name).read();
             const messages = [...read.messages, ...lines].sort((a, b) => String(a.at).localeCompare(String(b.at))).slice(-SHOWN_MAX);
-            return { on: true, possible, tools, ...read, messages, wake, split: this.split(name), topics: topicsOf(this.#dir(name), this.#resources.workFolder(name)) };
+            return { on: true, possible, tools, ...read, messages, wake, split: this.split(name), topics: topicsOf(this.#dir(name), this.#resources.workFolder(name), this.#now()) };
         }
         /* Its own lines change apart from the thread (and their buttons with what was marked seen): their stamp is part of the cursor. */
         const stamp = createHash('sha256').update(JSON.stringify([record.system ?? [], this.#health?.of?.(name)?.seenAt ?? null])).digest('hex').slice(0, 10);
         const [thread, ours] = asked.since ? String(asked.since).split('~') : [];
         const read = this.#parley(name).read({ ...asked, ...(asked.since ? { since: thread } : {}) });
         const cursor = `${read.cursor}~${stamp}`;
-        if (read.since === true) return { on: true, possible, tools, ...read, messages: [...read.messages, ...(ours === stamp ? [] : lines)].sort((a, b) => String(a.at).localeCompare(String(b.at))), cursor, wake, topics: topicsOf(this.#dir(name), this.#resources.workFolder(name)) };
+        if (read.since === true) return { on: true, possible, tools, ...read, messages: [...read.messages, ...(ours === stamp ? [] : lines)].sort((a, b) => String(a.at).localeCompare(String(b.at))), cursor, wake, topics: topicsOf(this.#dir(name), this.#resources.workFolder(name), this.#now()) };
         /* A part: the lines of its time. */
         const w = read.window ?? {};
         const mine = lines.filter((l) => (!(w.more > 0) || String(l.at) >= String(w.from ?? '')) && (w.until === null || w.until === undefined || String(l.at) < String(w.until)));
-        return { on: true, possible, tools, ...read, messages: [...read.messages, ...mine].sort((a, b) => String(a.at).localeCompare(String(b.at))), cursor, wake, topics: topicsOf(this.#dir(name), this.#resources.workFolder(name)) };
+        return { on: true, possible, tools, ...read, messages: [...read.messages, ...mine].sort((a, b) => String(a.at).localeCompare(String(b.at))), cursor, wake, topics: topicsOf(this.#dir(name), this.#resources.workFolder(name), this.#now()) };
     }
 
     /* The whole thread searched, however little of it a screen shows (Parley's search). */
@@ -487,7 +487,7 @@ export class Talk {
             const needs = asks || (now.status?.state === 'waiting' && String(now.status.at ?? '') > personAt);
             /* What it says it does (status, doing) is not given: it lifted idle conversations in Recent (18-12). */
             /* TOPICS (#751): when each open one last heard from the tool -- the list shows a point when it is newer than what this device saw. */
-            const openTopics = new Set(topicsOf(this.#dir(name), this.#resources.workFolder(name)).filter((x) => !x.closed).map((x) => x.name));
+            const openTopics = new Set(topicsOf(this.#dir(name), this.#resources.workFolder(name), this.#now()).filter((x) => !x.closed).map((x) => x.name));
             const heard = new Map();
             for (const m of messages) if (m.from === 'agent' && ['say', 'ask', 'show'].includes(m.kind) && !m.quiet && openTopics.has(m.topic) && String(m.at) > (heard.get(m.topic) ?? '')) heard.set(m.topic, String(m.at));
             return { waiting: now.waiting, state: now.status?.state ?? null, needs, ...(heard.size ? { topics: [...heard].map(([name, lastAt]) => ({ name, lastAt })) } : {}), ...(last ? { lastAt: last.at, lastFrom: last.from === 'person' ? 'person' : 'agent', lastText: plainLine(last.short || last.text || '') } : {}) };
@@ -627,7 +627,7 @@ export class Talk {
     /* TOPICS (#751): the owner opens one (a name, a mission), changes its mission, closes it or opens it again: Parley's own file. */
     topic(name, change) {
         if (!this.of(name).on) throw new Refusal(409, 'Talking through the app is not turned on for this conversation.');
-        return changeTopic(this.#dir(name), change);
+        return changeTopic(this.#dir(name), change, this.#now());
     }
 
     /* « Put back » (25-12): a message the AI filed under a topic goes back to « All » -- an event of the person's, the last one wins; its words are never touched. */
@@ -661,7 +661,7 @@ export class Talk {
         const topics = this.topic(name, { name: next, mission: old.mission });
         const summary = readSummary(this.#resources.workFolder(name), old.name);
         if (summary) await this.say(name, `Last time (${old.name}):\n${summary}`, undefined, [], undefined, { quick: true, topic: next });
-        return { name: next, topics: topicsOf(this.#dir(name), this.#resources.workFolder(name)) };
+        return { name: next, topics: topicsOf(this.#dir(name), this.#resources.workFolder(name), this.#now()) };
     }
 
     /* THE OWNER REACTS to a message of the tool (`reaction` null: taken

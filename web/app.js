@@ -4581,7 +4581,8 @@
         const news = (t) => (topicSeenAt(name, t) === undefined ? 0 : (known.heard[t] && String(known.heard[t]) > topicSeenAt(name, t) ? 1 : 0));
         menu.append(row(uiSaid('set-tp-all', 'All'), '', known.list.filter((x) => !x.closed && x.name !== choice).reduce((n, x) => n + news(x.name), 0)));
         for (const t of known.list.filter((x) => !x.closed)) menu.append(row(topicTitle(t.name), t.name, t.name === choice ? 0 : news(t.name)));
-        const closed = known.list.filter((x) => x.closed);
+        /* The ones closed more than a week ago (`old`, said by the server) leave the menu; the one looked at stays. */
+        const closed = known.list.filter((x) => x.closed && (!x.old || x.name === choice));
         if (closed.length) {
             const more = el('details', 'topic-closed'); more.open = closed.some((x) => x.name === choice);
             more.append(el('summary', '', uiSaid('set-tp-closed', 'Closed')), ...closed.map((t) => row(topicTitle(t.name), t.name, 0)));
