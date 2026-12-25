@@ -73,6 +73,7 @@ import { Refusal, SESSION } from './conversations.mjs';
 import { SOCKET } from './tmux.mjs';
 import { inTurn } from './typeturn.mjs';
 import { isConversationName } from './names.mjs';
+import { topicsOf, isClosed, topicName, changeTopic, readSummary, summaryAsk } from './topics.mjs';
 
 export const FOLDER = '.parley';
 /* ITS KEPT WORK FOLDER FULL (#509): its chat lives there, so nothing more can be written to it -- said as such, never
@@ -403,18 +404,18 @@ export class Talk {
         if (!asked) {
             const read = this.#parley(name).read();
             const messages = [...read.messages, ...lines].sort((a, b) => String(a.at).localeCompare(String(b.at))).slice(-SHOWN_MAX);
-            return { on: true, possible, tools, ...read, messages, wake, split: this.split(name) };
+            return { on: true, possible, tools, ...read, messages, wake, split: this.split(name), topics: topicsOf(this.#dir(name), this.#resources.workFolder(name)) };
         }
         /* Its own lines change apart from the thread (and their buttons with what was marked seen): their stamp is part of the cursor. */
         const stamp = createHash('sha256').update(JSON.stringify([record.system ?? [], this.#health?.of?.(name)?.seenAt ?? null])).digest('hex').slice(0, 10);
         const [thread, ours] = asked.since ? String(asked.since).split('~') : [];
         const read = this.#parley(name).read({ ...asked, ...(asked.since ? { since: thread } : {}) });
         const cursor = `${read.cursor}~${stamp}`;
-        if (read.since === true) return { on: true, possible, tools, ...read, messages: [...read.messages, ...(ours === stamp ? [] : lines)].sort((a, b) => String(a.at).localeCompare(String(b.at))), cursor, wake };
+        if (read.since === true) return { on: true, possible, tools, ...read, messages: [...read.messages, ...(ours === stamp ? [] : lines)].sort((a, b) => String(a.at).localeCompare(String(b.at))), cursor, wake, topics: topicsOf(this.#dir(name), this.#resources.workFolder(name)) };
         /* A part: the lines of its time. */
         const w = read.window ?? {};
         const mine = lines.filter((l) => (!(w.more > 0) || String(l.at) >= String(w.from ?? '')) && (w.until === null || w.until === undefined || String(l.at) < String(w.until)));
-        return { on: true, possible, tools, ...read, messages: [...read.messages, ...mine].sort((a, b) => String(a.at).localeCompare(String(b.at))), cursor, wake };
+        return { on: true, possible, tools, ...read, messages: [...read.messages, ...mine].sort((a, b) => String(a.at).localeCompare(String(b.at))), cursor, wake, topics: topicsOf(this.#dir(name), this.#resources.workFolder(name)) };
     }
 
     /* The whole thread searched, however little of it a screen shows (Parley's search). */
@@ -482,7 +483,11 @@ export class Talk {
             const asks = open.some((q) => !person.some((p) => p.at >= q.at && !(p.answers && p.answers !== q.id)));
             const needs = asks || (now.status?.state === 'waiting' && String(now.status.at ?? '') > personAt);
             /* What it says it does (status, doing) is not given: it lifted idle conversations in Recent (18-12). */
-            return { waiting: now.waiting, state: now.status?.state ?? null, needs, ...(last ? { lastAt: last.at, lastFrom: last.from === 'person' ? 'person' : 'agent', lastText: plainLine(last.short || last.text || '') } : {}) };
+            /* TOPICS (#751): when each open one last heard from the tool -- the list shows a point when it is newer than what this device saw. */
+            const openTopics = new Set(topicsOf(this.#dir(name), this.#resources.workFolder(name)).filter((x) => !x.closed).map((x) => x.name));
+            const heard = new Map();
+            for (const m of messages) if (m.from === 'agent' && ['say', 'ask', 'show'].includes(m.kind) && !m.quiet && openTopics.has(m.topic) && String(m.at) > (heard.get(m.topic) ?? '')) heard.set(m.topic, String(m.at));
+            return { waiting: now.waiting, state: now.status?.state ?? null, needs, ...(heard.size ? { topics: [...heard].map(([name, lastAt]) => ({ name, lastAt })) } : {}), ...(last ? { lastAt: last.at, lastFrom: last.from === 'person' ? 'person' : 'agent', lastText: plainLine(last.short || last.text || '') } : {}) };
         } catch { return { waiting: 0, state: null }; }
     }
 
@@ -603,15 +608,48 @@ export class Talk {
            short-lived store, and the message keeps only a reference -- the
            thread never holds the value (secret-scan.mjs, secrets.mjs). It must
            never lose a message: on any trouble the text is sent as it came. */
+        const topic = topicName(extra?.topic);
+        if (topic && isClosed(this.#dir(name), topic)) throw new Refusal(409, 'This topic is closed: open it again to write in it.');
         let said = text ?? '';
         if (this.#screen && said) { try { said = await this.#screen(name, said); } catch { said = text ?? ''; } }
-        try { this.#parley(name).say(said, answers, attached, { via: via === 'voice' ? 'voice' : undefined, ...(extra && typeof extra === 'object' ? { picked: extra.picked, replies: extra.replies, about: extra.about, by: extra.by, writer: extra.writer, room: extra.room } : {}), ...(via === 'voice' && extra?.aloud === true ? { aloud: true, ...(extra.converse === true ? { converse: true } : {}) } : {}), ...(via === 'voice' && extra?.cut && typeof extra.cut === 'object' ? { cut: { after: typeof extra.cut.after === 'string' ? extra.cut.after : '' } } : {}) }); } catch (error) { if (error instanceof RangeError) throw new Refusal(400, error.message); if (error?.code === 'ENOSPC') throw new Refusal(507, WORK_FULL); throw error; }
+        try { this.#parley(name).say(said, answers, attached, { via: via === 'voice' ? 'voice' : undefined, ...(extra && typeof extra === 'object' ? { picked: extra.picked, replies: extra.replies, about: extra.about, by: extra.by, writer: extra.writer, room: extra.room, topic } : {}), ...(via === 'voice' && extra?.aloud === true ? { aloud: true, ...(extra.converse === true ? { converse: true } : {}) } : {}), ...(via === 'voice' && extra?.cut && typeof extra.cut === 'object' ? { cut: { after: typeof extra.cut.after === 'string' ? extra.cut.after : '' } } : {}) }); } catch (error) { if (error instanceof RangeError) throw new Refusal(400, error.message); if (error?.code === 'ENOSPC') throw new Refusal(507, WORK_FULL); throw error; }
         /* A page's voice conversation (17-12): its end words end it, its start words start it -- the boxes' rule. */
         const talked = via === 'voice' && !extra?.by ? conversed(said, { converse: extra?.converse === true, aloud: extra?.aloud === true }) : undefined;
         const turn = talked ? { converse: talked } : {};
         if (extra?.quick === true) { void this.#wake(name).catch(() => {}); return { ok: true, told: 'later', ...turn }; }
         const told = await this.#wake(name);
         return { ...this.of(name), told, ...turn };
+    }
+
+    /* TOPICS (#751): the owner opens one (a name, a mission), changes its mission, closes it or opens it again: Parley's own file. */
+    topic(name, change) {
+        if (!this.of(name).on) throw new Refusal(409, 'Talking through the app is not turned on for this conversation.');
+        return changeTopic(this.#dir(name), change);
+    }
+
+    /* The summary its AI wrote for a closed topic, or null. */
+    topicSummary(name, topic) { this.#known(name); return readSummary(this.#resources.workFolder(name), topic); }
+    /* Closing: the topic is closed, and its AI is asked once for ten lines (the server never summarises). */
+    async closeTopic(name, topic) {
+        const was = isClosed(this.#dir(name), topicName(topic));
+        /* Asked in the topic itself, before it closes (a closed one takes no message). */
+        if (!was) await this.say(name, summaryAsk(topic), undefined, [], undefined, { quick: true, topic });
+        return this.topic(name, { name: topic, close: true });
+    }
+    /* « New time »: a new topic (its name and the date), the same mission, the last one's summary at its head. */
+    async topicAgain(name, { from } = {}) {
+        if (!this.of(name).on) throw new Refusal(409, 'Talking through the app is not turned on for this conversation.');
+        const old = topicsOf(this.#dir(name)).find((x) => x.name === topicName(from));
+        if (!old) throw new Refusal(404, 'No such topic.');
+        const base = old.name.replace(/-\d{4}-\d{2}-\d{2}(-\d+)?$/, '');
+        const day = new Date(this.#now()).toISOString().slice(0, 10);
+        const taken = new Set(topicsOf(this.#dir(name)).map((x) => x.name));
+        let next = `${base}-${day}`.slice(0, 40); let n = 2;
+        while (taken.has(next)) { next = `${base}-${day}-${n}`.slice(0, 40); n += 1; }
+        const topics = this.topic(name, { name: next, mission: old.mission });
+        const summary = readSummary(this.#resources.workFolder(name), old.name);
+        if (summary) await this.say(name, `Last time (${old.name}):\n${summary}`, undefined, [], undefined, { quick: true, topic: next });
+        return { name: next, topics: topicsOf(this.#dir(name), this.#resources.workFolder(name)) };
     }
 
     /* THE OWNER REACTS to a message of the tool (`reaction` null: taken

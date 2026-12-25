@@ -943,3 +943,109 @@ test('the last message in the list of conversations reads plain: a link as its w
     assert.equal(plainLine('**Done**: see `notes.md` and [the card](list:l1/4).'), 'Done: see notes.md and the card.');
     assert.equal(plainLine('x'.repeat(120)).length, 90);
 });
+
+/* TOPICS (#751, sub-conversations in ONE conversation): the label a message carries and the list of topics with their mission
+   (topics.json in the bridge folder, Parley's own file) cross this server as they are; the owner writes in a topic. */
+test('topics: the agent\'s labelled messages and the declared topics come with the chat; a chat without any says none', async (t) => {
+    const b = bench(t);
+    await b.talk.set('helper', true);
+    assert.deepEqual(b.talk.of('helper').topics, [], 'none declared: an empty list');
+    await b.parley('topic', 'billing', '--mission', 'Settle the invoice');
+    await b.parley('topic', 'old', '--mission', 'Done');
+    await b.parley('topic', 'old', '--close');
+    await b.parley('tell', '--topic', 'billing', 'about the invoice');
+    await b.parley('tell', 'free word');
+    const of = b.talk.of('helper');
+    assert.deepEqual(of.topics, [{ name: 'billing', mission: 'Settle the invoice', closed: false }, { name: 'old', mission: 'Done', closed: true, summary: false }]);
+    assert.deepEqual(of.messages.filter((m) => m.from === 'agent').map((m) => m.topic), ['billing', undefined]);
+});
+
+test('topics: the owner writes in one (his line carries it, the tool reads it with that topic); free lines stay in « All »; a bad or closed one is refused', async (t) => {
+    const b = bench(t);
+    await b.talk.set('helper', true);
+    await b.parley('topic', 'billing', '--mission', 'Settle the invoice');
+    await b.parley('topic', 'old', '--mission', 'Done');
+    await b.parley('topic', 'old', '--close');
+    await b.talk.say('helper', 'for billing', undefined, [], undefined, { quick: true, topic: 'billing' });
+    await b.talk.say('helper', 'free line', undefined, [], undefined, { quick: true });
+    assert.deepEqual(b.talk.of('helper').messages.filter((m) => m.from === 'person').map((m) => m.topic), ['billing', undefined]);
+    const r = await b.parley('read', '--all', '--topic', 'billing');
+    assert.match(r.out, /for billing/);
+    assert.doesNotMatch(r.out, /free line/);
+    await assert.rejects(b.talk.say('helper', 'x', undefined, [], undefined, { quick: true, topic: 'not ok/..' }), (e) => e.status === 400);
+    await assert.rejects(b.talk.say('helper', 'x', undefined, [], undefined, { quick: true, topic: 'old' }), (e) => e.status === 409);
+});
+
+test('topics: the owner opens one with its mission, closes it, opens it again -- in Parley\'s own file, so the tool sees the same', async (t) => {
+    const b = bench(t);
+    await b.talk.set('helper', true);
+    assert.deepEqual(b.talk.topic('helper', { name: 'billing', mission: '  Settle   the invoice ' }), [{ name: 'billing', mission: 'Settle the invoice', closed: false }]);
+    assert.match((await b.parley('topics')).out, /billing: Settle the invoice/);
+    assert.deepEqual(b.talk.topic('helper', { name: 'billing', close: true }).map((x) => x.closed), [true]);
+    assert.match((await b.parley('topics')).out, /billing: .*\(closed\)/);
+    assert.deepEqual(b.talk.topic('helper', { name: 'billing', open: true }).map((x) => x.closed), [false]);
+    assert.throws(() => b.talk.topic('helper', { name: 'bad name' }), (e) => e.status === 400);
+    assert.throws(() => b.talk.topic('helper', { name: 'x', mission: 'y'.repeat(201) }), (e) => e.status === 400);
+    assert.throws(() => b.talk.topic('helper', { name: 'x', close: true, open: true }), (e) => e.status === 400);
+    /* A topic declared by the tool alone, closed by the owner: the mission stays. */
+    await b.parley('topic', 'blog', '--mission', 'Draft');
+    assert.deepEqual(b.talk.topic('helper', { name: 'blog', close: true }).find((x) => x.name === 'blog'), { name: 'blog', mission: 'Draft', closed: true });
+});
+
+test('topics: the list of conversations learns when each OPEN topic last heard from the tool (a point on the conversation), nothing when there is none', async (t) => {
+    const b = bench(t);
+    await b.talk.set('helper', true);
+    await b.parley('tell', 'free word');
+    assert.equal('topics' in b.talk.brief('helper'), false, 'no topic: the brief is as before');
+    await b.parley('topic', 'billing', '--mission', 'Settle the invoice');
+    await b.parley('topic', 'old', '--mission', 'Done');
+    await b.parley('tell', '--topic', 'old', 'bye');
+    await b.parley('topic', 'old', '--close');
+    await b.parley('tell', '--topic', 'billing', 'one');
+    await b.parley('doing', '--topic', 'billing', 'working');
+    await b.parley('tell', '--topic', 'billing', 'two');
+    const mine = b.talk.of('helper').messages.filter((m) => m.from === 'agent' && m.topic === 'billing' && m.kind === 'say');
+    assert.deepEqual(b.talk.brief('helper').topics, [{ name: 'billing', lastAt: mine.at(-1).at }]);
+});
+
+/* THE SUMMARY OF A CLOSED TOPIC (#751, phase 3): this server never summarises -- it asks its AI, which writes
+   /work/sujets/<name>/resume.md; the server only files and shows it; no file, « no summary ». */
+test('topics: closing one asks its AI, once, for ten lines in sujets/<name>/resume.md; the file, when it is there, is read back; none: null', async (t) => {
+    const b = await bench(t);
+    await b.talk.set('helper', true);
+    b.talk.topic('helper', { name: 'billing', mission: 'Settle the invoice' });
+    assert.equal(b.talk.topicSummary('helper', 'billing'), null, 'no file: no summary');
+    await b.talk.closeTopic('helper', 'billing');
+    const asked = () => readFileSync(join(b.bridge, 'to-agent.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((l) => l.topic === 'billing');
+    assert.equal(asked().length, 1);
+    assert.match(asked()[0].text, /sujets\/billing\/resume\.md/);
+    assert.match(asked()[0].text, /10 lines/);
+    await b.talk.closeTopic('helper', 'billing');
+    assert.equal(asked().length, 1, 'closed already: asked once');
+    assert.equal(b.talk.of('helper').topics[0].summary, false);
+    mkdirSync(join(b.dir, 'work', 'helper', 'sujets', 'billing'), { recursive: true });
+    writeFileSync(join(b.dir, 'work', 'helper', 'sujets', 'billing', 'resume.md'), 'Invoice settled.\nWaiting for the receipt.\n');
+    assert.equal(b.talk.topicSummary('helper', 'billing'), 'Invoice settled.\nWaiting for the receipt.');
+    assert.equal(b.talk.of('helper').topics[0].summary, true);
+    assert.throws(() => b.talk.topicSummary('helper', '../x'), (e) => e.status === 400);
+});
+
+test('topics: « new time » opens a new subject (its name and the date) with the summary of the last at its head; no summary, nothing at its head', async (t) => {
+    const b = await bench(t);
+    await b.talk.set('helper', true);
+    b.talk.topic('helper', { name: 'billing', mission: 'Settle the invoice' });
+    await b.talk.closeTopic('helper', 'billing');
+    const none = await b.talk.topicAgain('helper', { from: 'billing' });
+    assert.match(none.name, /^billing-\d{4}-\d{2}-\d{2}$/);
+    assert.deepEqual(none.topics.map((x) => [x.name, x.mission, x.closed]), [['billing', 'Settle the invoice', true], [none.name, 'Settle the invoice', false]]);
+    assert.equal(b.talk.of('helper').messages.filter((m) => m.topic === none.name).length, 0, 'no summary: nothing at its head');
+    mkdirSync(join(b.dir, 'work', 'helper', 'sujets', 'billing'), { recursive: true });
+    writeFileSync(join(b.dir, 'work', 'helper', 'sujets', 'billing', 'resume.md'), 'Invoice settled.\n');
+    const again = await b.talk.topicAgain('helper', { from: 'billing' });
+    assert.equal(again.name, `${none.name}-2`, 'the same day twice: a number');
+    const head = b.talk.of('helper').messages.filter((m) => m.topic === again.name);
+    assert.equal(head.length, 1);
+    assert.equal(head[0].from, 'person');
+    assert.match(head[0].text, /Invoice settled\./);
+    await assert.rejects(b.talk.topicAgain('helper', { from: 'nothing' }), (e) => e.status === 404);
+});

@@ -1,5 +1,16 @@
 [
   {
+    "version": "0.4.0-beta.17",
+    "fr": [
+      "Une conversation peut avoir des sujets : un sélecteur en haut, une mission en une ligne, des sujets fermés qu'on retrouve.",
+      "Le boîtier redémarre tout seul à la fin de l'installation."
+    ],
+    "en": [
+      "A conversation can have topics: a picker at the top, a one-line mission, closed topics you can find again.",
+      "The box restarts by itself at the end of the installation."
+    ]
+  },
+  {
     "version": "0.4.0-beta.16",
     "fr": [
       "La lecture du boîtier par l'assistant fonctionne sur ton téléphone, et « Relancer la recherche » redemande le boîtier au système.",
