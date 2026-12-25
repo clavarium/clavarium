@@ -804,6 +804,7 @@ export const SETTINGS_WORDS_FR = {
     /* Topics (#751): several subjects in one conversation; the picker under its name, one line each. */
     'set-tp-aria': 'Sujet', 'set-tp-all': 'Tout', 'set-tp-closed': 'Fermés', 'set-tp-new': '+ Nouveau sujet', 'set-tp-name': 'Nom', 'set-tp-mission': 'Mission',
     'set-tp-create': 'Créer', 'set-tp-close': 'Fermer', 'set-tp-open': 'Rouvrir', 'set-tp-again': 'Nouvelle fois', 'set-tp-bad': 'Donnez un nom', 'set-tp-news': '{n} nouveau(x)',
+    'set-fl-note': 'Rangé par l’IA', 'set-fl-undo': 'Remettre',
     'set-tp-sum': 'Résumé', 'set-tp-nosum': 'Pas de résumé',
     /* Timers and stopwatch (#715): tiles in Assets; one short word each. */
     'set-tm-title': 'Minuteurs', 'set-tm-count': '{n} en cours', 'set-tm-more': '+1 min', 'set-tm-stop': 'Stop', 'set-tm-top': 'Top', 'set-tm-ready': 'Prêt',

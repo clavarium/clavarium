@@ -70,18 +70,93 @@ export function dateOf(v) {
 
 /* ---------- words, as text ---------- */
 const ENTITIES = { nbsp: ' ', amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", '#39': "'" };
+/* Scans along the text, each once, where a regular expression would back up on a long run of the same sign (25-12). */
+/* text.replace(/<[^>]*>/g, ''): a tag, from "<" to the first ">" after it; a "<" with no ">" after it stays. */
+export function stripTags(text) {
+    let out = ''; let i = 0;
+    for (;;) {
+        const lt = text.indexOf('<', i); if (lt < 0) break;
+        const gt = text.indexOf('>', lt + 1); if (gt < 0) break;
+        out += text.slice(i, lt); i = gt + 1;
+    }
+    return out + text.slice(i);
+}
+/* text.replace(/[ \t]+\n/g, '\n') */
+export function trimLineEnds(text) {
+    const n = text.length; let out = ''; let last = 0; let i = 0;
+    while (i < n) {
+        if (text[i] !== ' ' && text[i] !== '\t') { i++; continue; }
+        let j = i; while (j < n && (text[j] === ' ' || text[j] === '\t')) j++;
+        if (text[j] === '\n') { out += text.slice(last, i); last = j; }
+        i = j;
+    }
+    return out + text.slice(last);
+}
+/* /<\s*(html|body|div|table|p|br|span|img|a)\b[^>]*>/i.test(text) */
+const HTML_TAGS = new Set(['html', 'body', 'div', 'table', 'p', 'br', 'span', 'img', 'a']);
+export function looksHtml(text) {
+    const blank = /\s/; const wordy = /[A-Za-z0-9_]/;
+    let i = text.indexOf('<');
+    while (i >= 0) {
+        let j = i + 1; while (j < text.length && blank.test(text[j])) j++;
+        let k = j; while (k < text.length && wordy.test(text[k])) k++;
+        if (k > j && HTML_TAGS.has(text.slice(j, k).toLowerCase())) return text.indexOf('>', k) >= 0;
+        i = text.indexOf('<', i + 1);
+    }
+    return false;
+}
+/* text.replace(/<!--[\s\S]*?-->/g, '') */
+export function dropComments(text) {
+    let out = ''; let last = 0; let i = 0;
+    for (;;) {
+        const open = text.indexOf('<!--', i); if (open < 0) break;
+        const close = text.indexOf('-->', open + 4); if (close < 0) break;
+        out += text.slice(last, open); last = i = close + 3;
+    }
+    return out + text.slice(last);
+}
+/* text.replace(/<\s*(script|style|head|title|template|svg|object|iframe)\b[^>]*>[\s\S]*?<\s*\/\s*\1\s*>/gi, ' '):
+   what is between such a tag and its closing tag. A search that failed is not made again for what follows it. */
+const RAW_NAMES = new Set(['script', 'style', 'head', 'title', 'template', 'svg', 'object', 'iframe']);
+export function dropRawBlocks(text) {
+    const n = text.length; const blank = /\s/; const wordy = /[A-Za-z0-9_]/;
+    const skipBlanks = (q) => { while (q < n && blank.test(text[q])) q++; return q; };
+    let out = ''; let last = 0; let i = 0;
+    let gtFrom = -1; let gtAt = -1; const noClose = new Set();
+    const firstGt = (from) => { if (gtFrom >= 0 && from >= gtFrom && (gtAt < 0 || from <= gtAt)) return gtAt; gtAt = text.indexOf('>', from); gtFrom = from; return gtAt; };
+    for (;;) {
+        i = text.indexOf('<', i); if (i < 0) break;
+        const j = skipBlanks(i + 1); let k = j; while (k < n && wordy.test(text[k])) k++;
+        const name = text.slice(j, k).toLowerCase();
+        if (k > j && RAW_NAMES.has(name) && !noClose.has(name)) {
+            const gt = firstGt(k); if (gt < 0) break;
+            let end = -1; let p = gt + 1;
+            for (;;) {
+                const lt = text.indexOf('<', p); if (lt < 0) break;
+                let q = skipBlanks(lt + 1);
+                if (text[q] === '/') {
+                    q = skipBlanks(q + 1);
+                    if (text.slice(q, q + name.length).toLowerCase() === name) { q = skipBlanks(q + name.length); if (text[q] === '>') { end = q + 1; break; } }
+                }
+                p = lt + 1;
+            }
+            if (end >= 0) { out += `${text.slice(last, i)} `; last = i = end; continue; }
+            noClose.add(name);
+        }
+        i++;
+    }
+    return out + text.slice(last);
+}
 /* HTML made text: what runs or draws dropped, line breaks kept, the rest of the tags taken away, entities read. */
 export function textOfHtml(html) {
-    return String(html ?? '')
-        .replace(/<!--[\s\S]*?-->/g, '')
-        .replace(/<\s*(script|style|head|title|template|svg|object|iframe)\b[^>]*>[\s\S]*?<\s*\/\s*\1\s*>/gi, ' ')
+    const bare = stripTags(dropRawBlocks(dropComments(String(html ?? '')))
         .replace(/<\s*br\s*\/?\s*>/gi, '\n').replace(/<\s*\/\s*(p|div|li|tr|h[1-6]|table|blockquote)\s*>/gi, '\n')
-        .replace(/<[^>]*>/g, '')
+        );
+    return trimLineEnds(bare
         .replace(/&(nbsp|amp|lt|gt|quot|apos|#39);/gi, (_, e) => ENTITIES[e.toLowerCase()])
         .replace(/&#(\d{1,6});/g, (_, n) => { const c = Number(n); return c > 31 && c < 0x110000 ? String.fromCodePoint(c) : ''; })
-        .replace(/[ \t\u00a0]{2,}/g, ' ').replace(/[ \t]+\n/g, '\n').replace(/\n[ \t]+/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+        .replace(/[ \t\u00a0]{2,}/g, ' ')).replace(/\n[ \t]+/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
 }
-const looksHtml = (s) => /<\s*(html|body|div|table|p|br|span|img|a)\b[^>]*>/i.test(s);
 /* A message's words: text, control characters dropped, lines kept, short enough. Still HTML: made text. */
 export function wordsOf(v) {
     let s = String(v ?? '').replace(/\r\n?/g, '\n');
@@ -155,8 +230,9 @@ const attachmentOf = (a) => {
     return { name, type: line(a.type, 100) || null, size: Number.isFinite(n) && n >= 0 ? Math.round(n) : null };
 };
 /* "name (type, N KB)" or "name (type, ~N KB)", as Tether's mail-read lists them. */
-const attachmentOfText = (l) => {
-    const m = /^\s*(?:- )?(.*?) \(([^,()]*), ~?(\d+) KB\)\s*$/.exec(l);
+const ATTACHMENT_LINE = /^(?:- )?(.*?) \(([^,()]*), ~?(\d+) KB\)$/;
+export const attachmentOfText = (l) => {
+    const m = ATTACHMENT_LINE.exec(l.trim());
     return m ? attachmentOf({ name: m[1], type: m[2], size: Number(m[3]) * 1024 }) : null;
 };
 /* The text Tether's mail-read says, read back: "ref:", the head (From, To, Cc, Date, Subject), a blank line, the words,

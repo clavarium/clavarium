@@ -104,8 +104,16 @@ export function contactOfText(text, id) {
         if (org) c.company = org;
         const title = one('TITLE'); if (title) c.facts.push(['title', title]);
         c.notes = one('NOTE');
-    } else c.notes = rest.replace(/\n*id: \S+$/, '');
+    } else c.notes = withoutIdLine(rest);
     return c;
+}
+/* text.replace(/\n*id: \S+$/, ''): the "id: ..." that ends a text, and the line breaks before it; one scan, however long the text (25-12). */
+export function withoutIdLine(text) {
+    const blank = /\s/; let k = text.length;
+    while (k > 0 && !blank.test(text[k - 1])) k--;
+    if (k === text.length || k < 4 || text[k - 1] !== ' ' || text.slice(k - 4, k - 1) !== 'id:') return text;
+    let start = k - 4; while (start > 0 && text[start - 1] === '\n') start--;
+    return text.slice(0, start);
 }
 /* ONE CONTACT OF AN ADDRESS BOOK TARGET, read now: its fields as text. */
 export async function readContact(tethers, { target, id } = {}, { who, wait = READ_MS } = {}) {

@@ -3,7 +3,8 @@
  * This server reads it as it is and writes it as the tool's `parley topic` does (so the tool and the page see the same);
  * nothing else is added: no process, no second copy. Who may read or write it is decided where the chat is (the one
  * check of the conversation). */
-import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
+import { readFileSync, writeFileSync, appendFileSync, mkdirSync, existsSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { Refusal } from './conversations.mjs';
 
@@ -56,4 +57,20 @@ export function changeTopic(dir, { name, mission, close = false, open = false } 
     mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, TOPICS_FILE), JSON.stringify(next));
     return topicsOf(dir);
+}
+
+/* FILED BY THE AI (25-12): Parley 0.17.129 and after let the AI file a message of the person under a topic (an event on
+   the agent's side; the host hands the message with `topic` and `topicBy: 'ai'`, the words untouched). An older host
+   reads such an event as an empty line: it is never written for it. */
+export const RETAG_FROM = [0, 17, 129];
+export function retagKnown(version) {
+    const m = /^(\d+)\.(\d+)\.(\d+)/.exec(String(version ?? ''));
+    if (!m) return false;
+    for (let i = 0; i < 3; i += 1) { const d = Number(m[i + 1]) - RETAG_FROM[i]; if (d !== 0) return d > 0; }
+    return true;
+}
+/* « Put back »: the person's own event, the last one wins: this message is in « All » again. */
+export function putBack(dir, message) {
+    mkdirSync(dir, { recursive: true });
+    appendFileSync(join(dir, 'from-agent.jsonl'), `${JSON.stringify({ id: randomUUID(), at: new Date().toISOString(), kind: 'retag', text: '', retag: message, topic: null, by: 'person' })}\n`);
 }
