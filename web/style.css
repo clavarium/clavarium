@@ -2781,7 +2781,7 @@ button.kit-asset-chip { min-height: 32px; color: var(--ink); cursor: pointer; }
 /* THE TOP BAR of every page (03-11; 06-11: kit.js TopBar, one look everywhere): a conversation's, a room's, their
    settings', Assets', Access', Settings', the deck's, a new conversation's -- the same height, padding, type, button
    and places. 'main' (a conversation, a room) has its views on the right; 'sub' (a page) its way back, last. */
-header.topbar { flex-shrink: 0; flex-wrap: nowrap; gap: 8px; box-sizing: border-box; height: 52px; min-height: 52px; padding: 0 12px; background: var(--bar); border-bottom: 1px solid var(--line); }
+header.topbar { flex-shrink: 0; flex-wrap: nowrap; gap: 8px; box-sizing: border-box; height: auto; min-height: 52px; padding: 0 12px; background: var(--bar); border-bottom: 1px solid var(--line); }
 header.topbar > :is(.topbar-fold, .topbar-lead-back) { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 36px; height: 36px; padding: 0; font-size: 1.125rem; line-height: 1; background: transparent; color: var(--ink2); border: 1px solid var(--line); border-radius: 8px; }
 header.topbar > :is(.topbar-fold, .topbar-lead-back):hover { color: var(--ink); border-color: var(--ink2); }
 header.topbar > .topbar-lead-back[hidden] { display: none; }
@@ -2791,7 +2791,7 @@ header.topbar .bar-state, html:root:not([data-door]) header.topbar #state { widt
 header.topbar .bar-state[hidden] { display: none; }
 /* A room one of whose AIs speaks now: its dot as a conversation's at work, the words under its name. */
 header.topbar .bar-state.parley-state-dot { box-sizing: border-box; }
-header.topbar > .topbar-title { display: flex; flex-direction: column; justify-content: center; flex: 1 1 auto; min-width: 0; line-height: 1.25; }
+header.topbar > .topbar-title { display: flex; flex-direction: column; justify-content: center; flex: 1 1 0; min-width: 0; line-height: 1.25; }
 header.topbar .topbar-name { display: block; flex: none; min-width: 0; max-width: 100%; font-size: 1rem; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 header.topbar .topbar-sub { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: .75rem; font-weight: 400; color: var(--ink2); overflow: hidden; white-space: nowrap; }
 header.topbar .topbar-sub > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
@@ -2801,7 +2801,7 @@ header.topbar .topbar-back { flex: none; min-height: 36px; white-space: nowrap; 
 header.topbar .bar-views .icon-btn { width: auto; height: auto; }
 /* Its views (tabs, gear): one height in every bar. */
 header.topbar .bar-views button { height: 32px; min-height: 32px; padding-block: 0; }
-@media (max-width: 700px) { header.topbar { height: 48px; min-height: 48px; padding: 0 8px; gap: 6px; } }
+@media (max-width: 700px) { header.topbar { height: auto; min-height: 48px; padding: 0 8px; gap: 6px; } }
 /* A place's top bar stays at the top while its page scrolls (05-11), edge to edge over the page's own margins.
    (A page with a bar starts at its bar: no margin above it, so it sticks where it rests.) */
 :is(.sheet, #newconv, #salon-new):has(> header.topbar) { padding-top: 0; }
