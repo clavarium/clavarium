@@ -1,0 +1,87 @@
+/* THE PORT OF THE BOX IS NEVER LEFT OPEN (26-12): after a failure, a new try, or a sheet that is left while the browser
+   was still being asked, every port that was opened is closed -- « Try again » never meets « already open ». The sheet
+   (web/boxone.js) runs here on a bare stand-in of the page's elements and a port that counts, and refuses to open twice
+   as a real one does (InvalidStateError). */
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+
+class Node_ {
+    constructor(tag) { this.tag = tag; this.children = []; this.dataset = {}; this.handlers = {}; this.style = {}; this.classList = { toggle() {}, add() {}, remove() {} }; this.textContent = ''; this.attrs = {}; }
+    get childNodes() { return this.children; }
+    get firstChild() { return this.children[0] ?? null; }
+    get lastChild() { return this.children.at(-1) ?? null; }
+    append(...n) { this.children.push(...n.filter((x) => typeof x === 'object')); }
+    replaceChildren(...n) { this.children = n.filter((x) => typeof x === 'object'); }
+    addEventListener(type, fn) { this.handlers[type] = fn; }
+    setAttribute(k, v) { this.attrs[k] = v; }
+    querySelector() { return null; }
+    querySelectorAll() { return []; }
+    focus() {}
+    find(act) { if (this.dataset.act === act) return this; for (const c of this.children) { const f = c.find?.(act); if (f) return f; } return null; }
+}
+const kit = new Proxy({}, { get: () => () => new Node_('kit') });
+globalThis.document = { createElement: (tag) => new Node_(tag), createDocumentFragment: () => new Node_('frag') };
+globalThis.clavariumKit = kit;
+globalThis.MutationObserver = class { observe() {} disconnect() {} };
+const { boxSheet } = await import('../web/boxone.js');
+
+const FAST = { settleMs: 0, pollMs: 10, pairMs: 100, joinMs: 100, findMs: 100, tryMs: 20, retryMs: 5 };
+const later = (ms = 0) => new Promise((r) => setTimeout(r, ms));
+const until = async (what, ok) => { for (let i = 0; i < 400; i++) { if (ok()) return; await later(5); } assert.fail(`waited for ${what}`); };
+
+/* The box's side: ports that count, and a browser that refuses to open an open port. */
+function rig({ silent = 0, ask = null } = {}) {
+    const cables = [];
+    const log = { invalid: 0, silent };
+    const reopen = async () => {
+        if (ask) await ask;
+        if (cables.some((c) => c.open)) { log.invalid++; throw Object.assign(new Error('The port is already open.'), { name: 'InvalidStateError' }); }
+        const c = { open: true, closes: 0 };
+        c.port = { async close() { c.closes++; c.open = false; } };
+        c.link = {
+            async close() { c.linkClosed = true; },
+            async who() { return { id: '', firmware: '', room: '', wifi: 'no network' }; },
+            async scan() { if (log.silent > 0) { log.silent--; throw new Error('the box did not answer'); } return [{ ssid: 'Maison', rssi: -50, secure: true }]; },
+        };
+        cables.push(c);
+        return { port: c.port, link: c.link };
+    };
+    const sheet = boxSheet({ say: (k, en, v) => String(en).replace(/\{(\w+)\}/g, (m, x) => v?.[x] ?? m), name: 'Box', where: 'home', mode: 'asset', way: () => 'serial', timing: FAST, reopen, boxes: async () => [], pairCode: async () => ({}), flash: async () => ({ ok: true }), onDone() {}, onCancel() {} });
+    return { sheet, cables, log, click: (act) => sheet.root.find(act).handlers.click() };
+}
+
+test('(a) the box does not answer: the port opened is closed before « Try again » is offered', async () => {
+    const r = rig({ silent: 2 });
+    r.click('resume');
+    await until('the error', () => r.sheet.state() === 'err');
+    assert.equal(r.cables.length, 1);
+    await until('the port closed', () => !r.cables[0].open);
+    assert.equal(r.cables[0].closes, 1);
+});
+
+test('(b) « Try again » twice in a row: never a second open on an open port, and the third one gets through', async () => {
+    const r = rig({ silent: 2 });
+    r.click('resume');
+    await until('the first error', () => r.sheet.state() === 'err');
+    r.click('retry');
+    await until('the second try is on its way', () => r.cables.length === 2);
+    await until('the second error', () => r.sheet.state() === 'err' && !r.cables[1].open);
+    r.click('retry');
+    await until('the box is found', () => r.sheet.state() === 'name');
+    assert.equal(r.log.invalid, 0, 'no InvalidStateError was met');
+    assert.deepEqual(r.cables.map((c) => c.open), [false, false, true], 'only the live one is open');
+});
+
+test('(c) the sheet is left while the browser is still being asked: the port that arrives is closed, nothing goes on', async () => {
+    let arrive; const ask = new Promise((r) => { arrive = r; });
+    const r = rig({ ask });
+    r.click('resume');
+    await later(20);
+    r.sheet.destroy();
+    arrive();
+    await until('the port arrived', () => r.cables.length === 1);
+    await until('closed', () => !r.cables[0].open);
+    await later(40);
+    assert.notEqual(r.sheet.state(), 'name', 'the run did not go on to the next step');
+    assert.equal(r.cables[0].closes, 1);
+});

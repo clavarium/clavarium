@@ -201,6 +201,7 @@
       "test/box-cable.test.mjs": ["boitier", "always"],
       "test/box-journal.test.mjs": ["boitier", "always"],
       "test/box-one.test.mjs": ["boitier", "always"],
+      "test/box-ports.test.mjs": ["boitier", "always"],
       "test/box-settings.test.mjs": ["boitier", "always"],
       "test/box-sources.test.mjs": ["boitier", "always"],
       "test/box-update.test.mjs": ["boitier", "always"],

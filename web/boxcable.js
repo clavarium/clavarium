@@ -52,6 +52,9 @@ export function cableLink(port, improv, { ms = 8000, joinMs = 60000 } = {}) {
     let closed = false;
     let gone = false;
     const reading = port.readable.getReader();
+    /* No second lock to leak: if the writer cannot be had, the reader is let go before the error goes on. */
+    let writer;
+    try { writer = port.writable.getWriter(); } catch (error) { reading.cancel().catch(() => {}); try { reading.releaseLock(); } catch { /* */ } throw error; }
     void (async () => {
         try {
             while (!closed) {
@@ -63,7 +66,6 @@ export function cableLink(port, improv, { ms = 8000, joinMs = 60000 } = {}) {
         /* The line ended and we did not close it: the box went (it restarts after its Wi-Fi is set). */
         if (!closed) { gone = true; for (const w of [...waiting]) w({ gone: true }); }
     })();
-    const writer = port.writable.getWriter();
     let turn = Promise.resolve();
     /* One exchange: `on(p)` returns undefined to wait on, a value to end with; an Improv error ends it refused. */
     const exchange = (bytes, on, long = ms, onGone = null) => {
@@ -123,6 +125,14 @@ export function cableLink(port, improv, { ms = 8000, joinMs = 60000 } = {}) {
         },
     };
 }
+
+/* A port opened, put on the link: if the link cannot be made (the streams are locked, the helper does not load), the port is
+   closed again before the error goes on -- never left open for the next try to meet (« already open »). */
+export async function linkPort(port, loadImprov, opts) {
+    try { return { port, link: cableLink(port, await loadImprov(), opts) }; }
+    catch (error) { await closePort(port); throw error; }
+}
+export async function closePort(port) { try { await port?.close?.(); } catch { /* already closed, or still held */ } }
 
 /* The port, chosen by the person (a click only), opened. `polyfill()` loads the WebUSB serial for Android. */
 export async function openCable(nav = globalThis.navigator, polyfill = null) {

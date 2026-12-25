@@ -92,7 +92,7 @@ export const SETTINGS_WORDS_FR = {
     'bo-done-h': 'Le boîtier est en ligne', 'bo-flashed-h': 'Le boîtier est installé', 'bo-done-in': 'Il parle dans : {where}', 'bo-finish': 'Terminé',
     'bo-ios-h': 'Branchez le boîtier au courant', 'bo-ios-1': 'Rejoignez le Wi-Fi « Gambeli » du boîtier.', 'bo-ios-2': 'Puis revenez ici.', 'bo-ios-done': 'C\'est fait', 'bo-ios-note': 'Sans câble : le programme doit déjà y être.',
     'bo-page-h': 'Ouvrez la page du boîtier', 'bo-page-open': 'Ouvrir la page', 'bo-page-then': 'Dites-lui ensuite le Wi-Fi de la maison.', 'bo-page-wait': 'J\'attends qu\'il se présente…', 'bo-code': 'Code : {code}',
-    'bo-err-notfound-title': 'Boîtier non trouvé', 'bo-err-notfound-line': 'Câble de données ? Sinon gardez BOOT (rouge, 2) appuyé en branchant.', 'bo-err-notfound-button': 'Réessayer',
+    'bo-err-notfound-title': 'Boîtier non trouvé', 'bo-err-notfound-line': 'Câble de données ? Sinon gardez BOOT (rouge, 2) appuyé en branchant.', 'bo-err-notfound-button': 'Réessayer', 'bo-err-busy-line': 'Port occupé : fermez l\'autre onglet ou programme.', 'bo-err-none-line': 'Aucun boîtier choisi : prenez-le dans la liste.', 'bo-err-silent-line': 'Le boîtier ne répond pas : débranchez, rebranchez.',
     'bo-err-write-title': 'Écriture interrompue', 'bo-err-write-line': 'Pas grave : on recommence, rien ne casse.', 'bo-err-write-button': 'Réessayer',
     'bo-err-wifi-title': 'Liste reçue : aucun réseau', 'bo-err-wifi-line': 'Le boîtier ne voit que le 2,4 GHz.', 'bo-err-wifi-button': 'Chercher encore',
     'bo-err-password-title': 'Mot de passe refusé', 'bo-err-password-line': 'Retapez-le : il est gardé.', 'bo-err-password-button': 'Réessayer',

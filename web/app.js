@@ -17089,7 +17089,7 @@
                 const cable = await cableModule();
                 const port = await cable.openCable(navigator, async () => (await import('/vendor/tether/vendor/web-serial-polyfill-1.0.15.js')).serial);
                 if (!port) throw new Error(noCableLine());
-                const link = cable.cableLink(port, await import('/vendor/tether/improv.js'));
+                const { link } = await cable.linkPort(port, () => import('/vendor/tether/improv.js'));
                 try {
                     const who = await link.who();
                     if (who.id !== b.id) throw new Error(who.id ? uiSaid('bw-other-box', 'This is another box ({name})', { name: who.room || who.id.slice(0, 8) }) : uiSaid('bw-unpaired', 'This box is not added yet'));
@@ -17474,7 +17474,7 @@
             },
             reopen: async ({ click }) => {
                 const port = click ? await cable.openCable(navigator, polyfill) : await cable.reopenCable(navigator, polyfill, { tries: 1 });
-                return port ? { port, link: cable.cableLink(port, await import('/vendor/tether/improv.js')) } : null;
+                return port ? await cable.linkPort(port, () => import('/vendor/tether/improv.js')) : null;
             },
             pairCode: ({ origin, name: given }) => pairCode({ conversation: conv, name: given || name, program: sent(chosen), ...(origin ? { origin: location.origin } : {}) }),
             /* What each step took: a word and milliseconds, for the server's journal (the page's own doing is invisible to it). */
@@ -17649,7 +17649,7 @@
                 const cable = await cableModule();
                 const port = await cable.openCable(navigator, async () => (await import('/vendor/tether/vendor/web-serial-polyfill-1.0.15.js')).serial);
                 if (!port) throw new Error(noCableLine());
-                flow.cable = { port, link: cable.cableLink(port, await import('/vendor/tether/improv.js')) };
+                flow.cable = await cable.linkPort(port, () => import('/vendor/tether/improv.js'));
                 flow.heard = (await flow.cable.link.scan()).sort((x, y) => y.rssi - x.rssi);
             }));
             parts.push(go);
