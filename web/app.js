@@ -4396,7 +4396,8 @@
         const all = [...kept, ...(Array.isArray(data?.messages) ? data.messages : [])];
         const heard = {};
         for (const m of all) {
-            if (typeof m.topic !== 'string' || !m.topic) continue;
+            /* The machine's own lines (Sent, Checking, Restarted...) carry a `topic` that only GROUPS them: not a subject. */
+            if (m.from === 'system' || typeof m.topic !== 'string' || !m.topic) continue;
             if (!list.some((x) => x.name === m.topic)) list.push({ name: m.topic, mission: '', closed: false });
             if (topicNews(m) && String(m.at) > (heard[m.topic] ?? '')) heard[m.topic] = String(m.at);
         }

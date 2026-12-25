@@ -144,3 +144,64 @@ for (const device of ['desktop', 'tablet', 'phone']) {
         assert.deepEqual(me.errors, []);
     });
 }
+
+/* A REALISTIC THREAD (25-12): the machine's own lines carry a `topic` too -- the label that groups them (Sent, Checking,
+   Restarted...) -- and that is NOT a subject. The shapes below are those the server really makes (gitkeeper.mjs, dockets.mjs,
+   linewords.mjs). The picker lists only the declared subjects; no system line wears a subject tag. */
+const lineOf = (n, s, event, level, topic, text, extra = {}) => ({ id: `${String(n).padStart(8, '0')}-0000-4000-8000-0000000000aa`, at: at(s), from: 'system', kind: 'system', choices: [], event, text, level, ...(topic ? { topic } : {}), actions: [], ...extra });
+const SYSTEM_LINES = [
+    lineOf(1, 4, 'sent', 'news', 'Sent', 'Sent: clavarium → next, 2 commits.', { brief: 'next' }),
+    lineOf(2, 5, 'checking', 'trace', 'Checking', 'Not online yet: clavarium → next (abc1234) is being checked before it is sent.', { brief: 'next' }),
+    lineOf(3, 6, 'refused', 'needs-you', 'Not sent', 'Not sent to next of clavarium: checks failed.', { tone: 'bad' }),
+    lineOf(4, 7, 'origin', 'trace', 'Origin updated', 'Origin of clavarium updated: 1 new commit (next).'),
+    lineOf(5, 8, 'sent-by-hand', 'news', 'Sent', 'Sent by hand: clavarium → next, 1 commit.'),
+    lineOf(6, 9, 'docket-done', 'trace', 'Handled', 'Handled: a sign-in.', { brief: 'Sign-in' }),
+    lineOf(7, 10, 'docket-failed', 'needs-you', 'Not handled', 'Could not be handled: a thing -- no.', { tone: 'warn' }),
+    lineOf(8, 11, 'docket-unhandled', 'needs-you', 'Not handled', 'Not handled, told 3 times: a thing.', { tone: 'warn' }),
+    lineOf(9, 12, 'docket-reminder', 'trace', 'Reminder', 'Reminder set: at 09:00, call.'),
+    lineOf(10, 13, 'restarted', 'news', 'Restarted', 'Its machine was restarted: the tool started again.'),
+    lineOf(11, 14, 'tools-updated', 'news', 'Tools', 'New tools in its machine: restart recommended.'),
+    lineOf(12, 15, 'signin-help', 'news', 'Sign-in', 'Signed in through another conversation.'),
+    lineOf(13, 16, 'room-hops', 'news', 'Room', 'A room passed the baton.'),
+    lineOf(14, 17, 'machine-ok', 'news', 'Machine', 'Disk 85 % → 70 %: settled.'),
+];
+const SYSTEM_TOPICS = ['Sent', 'Checking', 'Not sent', 'Origin updated', 'Handled', 'Not handled', 'Reminder', 'Restarted', 'Tools', 'Sign-in', 'Room', 'Machine'];
+
+test('subjects: the machine\'s own lines (Sent, Checking, Restarted...) are not subjects and wear no subject tag (realistic thread)', { skip: SKIP }, async (t) => {
+    const b = await bench(t);
+    const me = await b.person({});
+    await me.create('maison');
+    await me.create('clavarium');
+    assert.equal((await me.api('/api/conversations/clavarium/talk', { on: true })).status, 200);
+    const bridge = join(b.dir, 'data', 'work', 'clavarium', '.parley');
+    writeFileSync(join(bridge, 'topics.json'), JSON.stringify([{ name: 'boitier', mission: 'Le boitier.' }, { name: 'sujets', mission: 'La revue des fils.' }]));
+    writeFileSync(join(bridge, 'from-agent.jsonl'),
+        row(1, 0, { kind: 'say', text: 'A word with no subject.' })
+        + row(2, 1, { kind: 'say', text: 'The box answers on the Wi-Fi.', topic: 'boitier' })
+        + row(3, 2, { kind: 'say', text: 'The review of the threads.', topic: 'sujets' })
+        + row(4, 3, { kind: 'ask', text: 'Which one first?', topic: 'sujets', choices: ['A', 'B'] }));
+    const { page } = me;
+    await page.route('**/api/conversations/clavarium/talk*', async (route) => {
+        const response = await route.fetch();
+        let json; try { json = await response.json(); } catch { await route.fulfill({ response }); return; }
+        if (Array.isArray(json?.messages)) json.messages = [...json.messages, ...SYSTEM_LINES].sort((x, y) => String(x.at).localeCompare(String(y.at)));
+        await route.fulfill({ response, json });
+    });
+    await page.setViewportSize(SCREENS.phone);
+    await page.evaluate(() => { try { localStorage.setItem('clavarium-theme', 'system'); } catch { /* none */ } });
+    await page.goto(`${b.origin}/?c=clavarium`);
+    const thread = page.locator('#simple-thread');
+    await me.until('the four messages', async () => (await thread.locator('.parley-said[data-from=agent]').count()) === 4);
+    const pick = page.locator('#topic-pick');
+    await me.until('the picker', async () => pick.isVisible().catch(() => false));
+    await pick.click();
+    const rows = (await page.locator('.topic-menu .topic-row').allInnerTexts()).map((x) => x.replace(/\s+/g, ' ').trim().replace(/ \d+$/, '')).filter(Boolean);
+    await shot(me, 'sujets-realiste-menu', async () => { if (!(await page.locator('.topic-menu').isVisible().catch(() => false))) await pick.click(); });
+    assert.deepEqual(rows, ['All', 'boitier', 'sujets', '+ New topic'], 'only the declared subjects');
+    await pick.click();
+    const tags = await thread.locator('.parley-topic-tag').allInnerTexts();
+    for (const x of SYSTEM_TOPICS) assert.ok(!tags.includes(x), `no system label as a subject tag: ${x}`);
+    assert.deepEqual([...new Set(tags)].sort(), ['boitier', 'sujets'], 'only the subjects of the real messages are tagged');
+    assert.equal(await thread.locator('.parley-system .parley-topic-tag, .parley-issue .parley-topic-tag').count(), 0);
+    assert.deepEqual(me.errors, []);
+});
