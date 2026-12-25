@@ -205,3 +205,52 @@ test('subjects: the machine\'s own lines (Sent, Checking, Restarted...) are not 
     assert.equal(await thread.locator('.parley-system .parley-topic-tag, .parley-issue .parley-topic-tag').count(), 0);
     assert.deepEqual(me.errors, []);
 });
+
+/* THE « CLOSED » SECTION, ONE WEEK (25-12): a conversation with open subjects and subjects closed 2 days ago, 10 days ago
+   and before the closing carried a date. The menu lists the first and the last (nothing vanishes by mistake), not the
+   10-day-old one -- still readable by its own link in the thread; when every closed subject is old, no section. */
+const AGO = (days) => new Date(Date.now() - days * 86_400_000).toISOString();
+for (const device of ['desktop', 'phone']) {
+    test(`subjects: « Closed » shows only what closed less than a week ago (${device})`, { skip: SKIP }, async (t) => {
+        const b = await bench(t);
+        const me = await b.person({ phone: device === 'phone' });
+        if (device !== 'phone') await me.create('maison');
+        await me.create('clavarium');
+        assert.equal((await me.api('/api/conversations/clavarium/talk', { on: true })).status, 200);
+        const bridge = join(b.dir, 'data', 'work', 'clavarium', '.parley');
+        const declared = [
+            { name: 'Boitier', mission: 'Le boitier de la cuisine.' },
+            { name: 'Revue-de-mardi', mission: 'La revue des fils.', closed: true, closedAt: AGO(2) },
+            { name: 'Blog-de-novembre', mission: 'Le billet de novembre.', closed: true, closedAt: AGO(10) },
+            { name: 'Ancien', mission: 'Fini avant la date.', closed: true },
+        ];
+        writeFileSync(join(bridge, 'topics.json'), JSON.stringify(declared));
+        writeFileSync(join(bridge, 'from-agent.jsonl'),
+            row(1, 0, { kind: 'say', text: 'A word with no subject.' })
+            + row(2, 1, { kind: 'say', text: 'The box answers on the Wi-Fi.', topic: 'Boitier' })
+            + row(3, 2, { kind: 'say', text: 'The review is done.', topic: 'Revue-de-mardi' })
+            + row(4, 3, { kind: 'say', text: 'The post is published.', topic: 'Blog-de-novembre' }));
+        const { page } = me;
+        await page.setViewportSize(SCREENS[device]);
+        await page.evaluate(() => { try { localStorage.setItem('clavarium-theme', 'system'); } catch { /* none */ } });
+        await page.goto(`${b.origin}/?c=clavarium`);
+        const pick = page.locator('#topic-pick');
+        await me.until('the picker', async () => pick.isVisible().catch(() => false));
+        const closedRows = async () => (await page.locator('.topic-menu details.topic-closed .topic-row').allInnerTexts()).map((x) => x.replace(/\s+/g, ' ').trim());
+        await pick.click();
+        await page.locator('.topic-menu details.topic-closed summary').click();
+        assert.deepEqual(await closedRows(), ['Revue de mardi', 'Ancien'], 'closed 2 days ago, and closed without a date; not the one of 10 days');
+        assert.equal(await page.locator('.topic-menu').getByText('Blog de novembre').count(), 0, 'the 10-day-old one left the menu');
+        await shot(me, `ferme-semaine-${device}`, async () => { if (!(await page.locator('.topic-menu').isVisible().catch(() => false))) await pick.click(); if ((await page.locator('.topic-menu details.topic-closed').getAttribute('open')) === null) await page.locator('.topic-menu details.topic-closed summary').click(); });
+        await pick.click();
+        /* Every closed one is old: the section is not there at all. */
+        writeFileSync(join(bridge, 'topics.json'), JSON.stringify([declared[0], { ...declared[1], closedAt: AGO(8) }, declared[2]]));
+        await page.goto(`${b.origin}/?c=clavarium`);
+        await me.until('the picker again', async () => pick.isVisible().catch(() => false));
+        await pick.click();
+        assert.deepEqual((await page.locator('.topic-menu .topic-row').allInnerTexts()).map((x) => x.replace(/\s+/g, ' ').trim().replace(/ \d+$/, '')).filter(Boolean), ['All', 'Boitier', '+ New topic']);
+        assert.equal(await page.locator('.topic-menu details.topic-closed').count(), 0, 'no « Closed » section when all are old');
+        await shot(me, `ferme-semaine-${device}-vide`, async () => { if (!(await page.locator('.topic-menu').isVisible().catch(() => false))) await pick.click(); });
+        assert.deepEqual(me.errors, []);
+    });
+}

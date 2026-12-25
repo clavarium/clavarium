@@ -1278,9 +1278,6 @@ header .ic, #folders .ic { width: 18px; height: 18px; fill: none; stroke: curren
 .bar-views { position: relative; }
 .bar-views #views-more { position: relative; }
 .bar-views #views-more .count { position: absolute; top: -3px; right: -5px; background: var(--wait); color: var(--bg); font-weight: 700; border: 2px solid var(--bar); box-sizing: content-box; line-height: 1.4; padding: 0 4px; }
-.bar-views #view-chat .back-x { display: none; width: 14px; height: 14px; opacity: .7; }
-.bar-views #view-chat[data-here] { background: var(--parley-seg-raised, var(--panel)); box-shadow: 0 0 0 1px var(--brass); color: var(--brass-ink); }
-.bar-views #view-chat[data-here] .back-x { display: block; }
 .bar-views #views-more .dots { font-style: normal; font-size: 1.25rem; line-height: 1; font-weight: 700; }
 #views-menu { position: absolute; top: calc(100% + 6px); right: 0; z-index: 30; min-width: 220px; padding: 6px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 8px 24px rgba(0, 0, 0, .35); display: flex; flex-direction: column; }
 #views-menu[hidden] { display: none; }
@@ -1291,7 +1288,7 @@ html:root:not([data-door]) #room > header #views-menu button, #views-menu button
 #views-menu button span, .bar-views #views-menu button span { display: inline; }
 #views-menu button .count { margin-left: auto; flex: 0 0 auto; min-width: 1.8em; }
 #views-menu button:hover, #views-menu button:focus-visible { background: var(--button); }
-#views-menu button[aria-pressed="true"] { background: var(--button); color: var(--brass-ink); font-weight: 600; }
+html:root:not([data-door]) #room > header #views-menu button[aria-current="page"], #views-menu button[aria-current="page"], #views-menu button[aria-pressed="true"] { background: var(--button); color: var(--brass-ink); font-weight: 600; }
 #views-menu #lists-count { background: var(--wait); color: var(--bg); font-weight: 600; }
 @media (max-width: 700px) { html:root:not([data-door]) #room > header #menu { display: none; } }
 

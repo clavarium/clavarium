@@ -1,5 +1,5 @@
 /* THE TOPICS OF A CONVERSATION (#751): several subjects in ONE conversation, each a short label on the messages and,
- * apart, a mission in one sentence -- Parley's own file, topics.json in the bridge folder: [{ name, mission, closed? }].
+ * apart, a mission in one sentence -- Parley's own file, topics.json in the bridge folder: [{ name, mission, closed?, closedAt? }].
  * This server reads it as it is and writes it as the tool's `parley topic` does (so the tool and the page see the same);
  * nothing else is added: no process, no second copy. Who may read or write it is decided where the chat is (the one
  * check of the conversation). */
@@ -20,8 +20,20 @@ const declared = (dir) => {
     } catch { return []; }
 };
 
-/* The list for the page: each with its mission and whether it is closed. */
-export const topicsOf = (dir, work) => declared(dir).filter((x) => TOPIC_NAME.test(x.name)).map((x) => ({ name: x.name, mission: x.mission, closed: x.closed === true, ...(work && x.closed === true ? { summary: existsSync(summaryFile(work, x.name)) } : {}) }));
+/* A week: the picker's « Closed » section shows the topics closed less than that long ago; the older ones stay readable
+   (parley read --topic NAME, their summary in the work folder) but leave the menu. */
+export const CLOSED_SHOWN_DAYS = 7;
+const DAY_MS = 86_400_000;
+const dateOf = (v) => (typeof v === 'string' && Number.isFinite(Date.parse(v)) ? v : undefined);
+
+/* The list for the page: each with its mission and whether it is closed; a closed one carries the day it was closed
+   (closedAt, when Parley wrote it) and `old` when that is more than CLOSED_SHOWN_DAYS before `now` (ms; injected in tests).
+   A topic closed without a date is never old: nothing disappears by mistake. */
+export const topicsOf = (dir, work, now = Date.now()) => declared(dir).filter((x) => TOPIC_NAME.test(x.name)).map((x) => {
+    const closed = x.closed === true;
+    const closedAt = closed ? dateOf(x.closedAt) : undefined;
+    return { name: x.name, mission: x.mission, closed, ...(closedAt ? { closedAt } : {}), ...(closedAt && now - Date.parse(closedAt) > CLOSED_SHOWN_DAYS * DAY_MS ? { old: true } : {}), ...(work && closed ? { summary: existsSync(summaryFile(work, x.name)) } : {}) };
+});
 
 /* THE SUMMARY of a closed topic: written by its AI, asked at the closing, kept in its work folder as sujets/<name>/resume.md.
    This server files and shows it, never writes it. */
@@ -43,7 +55,7 @@ export function topicName(value) {
 }
 
 /* Open one (its name, a mission), change its mission, close it or open it again; returns the list. */
-export function changeTopic(dir, { name, mission, close = false, open = false } = {}) {
+export function changeTopic(dir, { name, mission, close = false, open = false } = {}, now = Date.now()) {
     const label = topicName(name);
     if (!label) throw new Refusal(400, 'Give the topic\'s name.');
     if (close === true && open === true) throw new Refusal(400, 'Close or open, not both.');
@@ -52,11 +64,13 @@ export function changeTopic(dir, { name, mission, close = false, open = false } 
     const list = declared(dir);
     const known = list.find((x) => x.name === label);
     const closed = close === true ? true : open === true ? false : known?.closed === true;
-    const entry = { name: label, mission: one ?? known?.mission ?? '', ...(closed ? { closed: true } : {}) };
+    /* Dated when closed, as Parley's `topic --close` does; the date stays while it stays closed, and goes when it is opened again. */
+    const closedAt = closed ? (known?.closed === true ? dateOf(known.closedAt) : undefined) ?? (close === true ? new Date(now).toISOString() : undefined) : undefined;
+    const entry = { name: label, mission: one ?? known?.mission ?? '', ...(closed ? { closed: true } : {}), ...(closedAt ? { closedAt } : {}) };
     const next = known ? list.map((x) => (x.name === label ? entry : x)) : [...list, entry];
     mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, TOPICS_FILE), JSON.stringify(next));
-    return topicsOf(dir);
+    return topicsOf(dir, undefined, now);
 }
 
 /* FILED BY THE AI (25-12): Parley 0.17.129 and after let the AI file a message of the person under a topic (an event on

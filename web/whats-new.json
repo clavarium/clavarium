@@ -1,5 +1,16 @@
 [
   {
+    "version": "0.4.0-beta.20",
+    "fr": [
+      "Dans toute vue, la barre garde Chat et ⋯",
+      "Les sujets fermés depuis plus d'une semaine disparaissent de la liste"
+    ],
+    "en": [
+      "In every view, the bar keeps Chat and ⋯",
+      "Topics closed for over a week disappear from the list"
+    ]
+  },
+  {
     "version": "0.4.0-beta.19",
     "fr": [
       "La barre du haut : Chat et un menu ⋯",

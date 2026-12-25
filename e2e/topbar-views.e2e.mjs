@@ -1,7 +1,7 @@
 /* THE TOP BAR OF A CONVERSATION (25-12, variant A): one visible button, « Chat », and « ⋯ » that opens a menu --
    Terminal, Assets (with its count), Binders (once given one), then a rule and Settings.
-   Two retouches: (1) when a view other than the chat is open, the bar says where we are (the main button takes
-   its icon and its name) and one touch brings the chat back; (2) the dot of « ⋯ » carries only what waits for the
+   Two retouches: (1) the main button is always « Chat » (lit in the chat, one touch brings the chat back from any view,
+   no cross), and the menu marks the view shown (aria-current); (2) the dot of « ⋯ » carries only what waits for the
    person (binders to approve, a secret near its expiry), never the count of assets, which is in the menu.
    Droits: no Terminal line for a member given the chat alone; no « ⋯ » when the menu has nothing. */
 import { test } from 'node:test';
@@ -10,7 +10,9 @@ import { bench, SKIP, openView, hasView, viewOn } from './bench.mjs';
 
 const OWNER = 'owner@example.com'; const DAD = 'dad@example.com';
 const shown = (page, sel) => page.locator(sel).isVisible();
-const label = (page) => page.locator('#view-chat').evaluate((e) => ({ text: e.innerText.trim(), here: e.dataset.here ?? '', pressed: e.getAttribute('aria-pressed') }));
+const main = (page) => page.locator('#view-chat').evaluate((e) => ({ text: e.innerText.trim(), pressed: e.getAttribute('aria-pressed'), label: e.getAttribute('aria-label'), cross: Boolean(e.querySelector('.back-x')) && getComputedStyle(e.querySelector('.back-x')).display !== 'none', here: e.dataset.here ?? '' }));
+/* The menu's line of the view shown, marked. */
+const marked = (page) => page.locator('#views-menu button').evaluateAll((l) => l.filter((b) => b.getAttribute('aria-current') === 'page').map((b) => b.id));
 
 test('the bar of a conversation: Chat and a menu; the place shown when a view is open; the dot only for what waits; Escape closes', { skip: SKIP }, async (t) => {
     const b = await bench(t);
@@ -53,25 +55,35 @@ test('the bar of a conversation: Chat and a menu; the place shown when a view is
         await page.keyboard.press('ArrowDown');
         assert.equal(await page.evaluate(() => document.activeElement?.id), 'view-terminal', 'the arrows go down the lines');
         await page.keyboard.press('Escape');
-        /* Retouch 1: a view other than the chat: the bar says where we are, one touch back. */
+        /* In the chat: the main button is lit; no line of the menu is marked. */
+        assert.equal((await main(page)).pressed, 'true', `Chat is lit in the chat (${where})`);
+        assert.deepEqual(await marked(page), [], 'no line marked in the chat');
+        /* A view other than the chat: the bar still says Chat (no cross, no other name); the menu marks the view shown. */
         await openView(page, 'assets');
         await me.until(`its assets (${where})`, async () => shown(page, '#cassets'));
         assert.equal(await shown(page, '#views-menu'), false, 'the menu closes once a view is chosen');
-        const here = await label(page);
-        assert.equal(here.here, 'assets', `the main button says where we are (${where})`);
-        assert.equal(here.pressed, 'false', 'and is not the chat');
-        if (!phone) assert.match(here.text, /Assets/);
-        assert.equal(await viewOn(page, 'assets'), true, 'its line is the one marked');
-        assert.match(await page.locator('#view-chat').getAttribute('aria-label'), /chat/i, 'its name says it goes back to the chat');
+        const here = await main(page);
+        assert.equal(here.cross, false, `no cross in a view (${where})`);
+        assert.equal(here.here, '', 'the main button does not take the name of the view');
+        assert.equal(here.label, null, 'nor another accessible name');
+        assert.equal(here.pressed, 'false', 'Chat is not lit outside the chat');
+        if (!phone) assert.equal(here.text, 'Chat');
+        assert.equal(await viewOn(page, 'assets'), true, 'its line is pressed');
+        await page.locator('#views-more').click();
+        assert.deepEqual(await marked(page), ['view-assets'], `the menu marks where we are (${where})`);
+        await page.keyboard.press('Escape');
         await page.locator('#view-chat').click();
         await me.until(`back in the chat (${where})`, async () => (await shown(page, '#simple')) && !(await shown(page, '#cassets')));
-        assert.equal((await label(page)).here, '', 'the chat again: the bar says Chat');
+        assert.equal((await main(page)).pressed, 'true', 'Chat lit again');
         for (const view of ['terminal', 'folders']) {
             await openView(page, view);
-            await me.until(`${view} open (${where})`, async () => (await label(page)).here !== '');
-            assert.equal((await label(page)).here, view === 'folders' ? 'settings' : view);
+            await me.until(`${view} open (${where})`, async () => (await main(page)).pressed === 'false');
+            await page.locator('#views-more').click();
+            assert.deepEqual(await marked(page), [view === 'folders' ? 'folders' : 'view-terminal'], `${view} marked`);
+            await page.keyboard.press('Escape');
+            assert.equal((await main(page)).cross, false);
             await page.locator('#view-chat').click();
-            await me.until(`chat after ${view} (${where})`, async () => (await label(page)).here === '');
+            await me.until(`chat after ${view} (${where})`, async () => (await main(page)).pressed === 'true');
         }
         assert.equal(await hasView(page, 'terminal'), true);
         /* Nothing in the menu: no « ⋯ ». */

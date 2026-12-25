@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
 import { Store } from '../server/store.mjs';
-import { retagKnown } from '../server/topics.mjs';
+import { retagKnown, CLOSED_SHOWN_DAYS } from '../server/topics.mjs';
 import { Talk, plainLine, SYSTEM_MAX, EVENT_LEVELS, TYPING_QUIET_MS, RETRY_MS, REREAD_AFTER_MS, SETTLED_MS, READY_MAX_MS, typeCommand, TYPED_AT, RENUDGE_MS, enterCommand, ENTER_AFTER_MS, TYPED_KNOWN_MS, HEALTH_KNOWN_MS } from '../server/talk.mjs';
 import { Readable } from 'node:stream';
 import { WAKE, REREAD, URGENT } from 'clavarium-parley/host';
@@ -958,7 +958,9 @@ test('topics: the agent\'s labelled messages and the declared topics come with t
     await b.parley('tell', '--topic', 'billing', 'about the invoice');
     await b.parley('tell', 'free word');
     const of = b.talk.of('helper');
-    assert.deepEqual(of.topics, [{ name: 'billing', mission: 'Settle the invoice', closed: false }, { name: 'old', mission: 'Done', closed: true, summary: false }]);
+    /* Parley 0.17.130 and later dates a closing (closedAt, ISO); the server passes it on as it is. */
+    assert.ok(Number.isFinite(Date.parse(of.topics.find((x) => x.name === 'old').closedAt)), 'the closed one carries its date');
+    assert.deepEqual(of.topics.map(({ closedAt, ...rest }) => rest), [{ name: 'billing', mission: 'Settle the invoice', closed: false }, { name: 'old', mission: 'Done', closed: true, summary: false }]);
     assert.deepEqual(of.messages.filter((m) => m.from === 'agent').map((m) => m.topic), ['billing', undefined]);
 });
 
@@ -991,7 +993,7 @@ test('topics: the owner opens one with its mission, closes it, opens it again --
     assert.throws(() => b.talk.topic('helper', { name: 'x', close: true, open: true }), (e) => e.status === 400);
     /* A topic declared by the tool alone, closed by the owner: the mission stays. */
     await b.parley('topic', 'blog', '--mission', 'Draft');
-    assert.deepEqual(b.talk.topic('helper', { name: 'blog', close: true }).find((x) => x.name === 'blog'), { name: 'blog', mission: 'Draft', closed: true });
+    assert.deepEqual(b.talk.topic('helper', { name: 'blog', close: true }).find((x) => x.name === 'blog'), { name: 'blog', mission: 'Draft', closed: true, closedAt: new Date(b.world.clock).toISOString() });
 });
 
 test('topics: the list of conversations learns when each OPEN topic last heard from the tool (a point on the conversation), nothing when there is none', async (t) => {
@@ -1109,4 +1111,36 @@ test('retag, with the host that knows it: the thread carries topic + topicBy, pu
     await b.talk.untag('helper', mine.id);
     const back = b.talk.of('helper').messages.find((m) => m.id === mine.id);
     assert.deepEqual([back.text, back.topic, back.topicBy], ['the invoice of March is wrong', undefined, undefined]);
+});
+
+/* THE « CLOSED » SECTION OF THE PICKER shows only the topics closed less than a week ago (25-12): the server dates the
+   closing (closedAt), and says `old` of a topic closed longer ago, by its own clock (injected here). A topic closed
+   before the date existed has none: it is shown, nothing disappears by mistake. */
+test('topics: closing dates the topic; the list says which closed ones are old (a week), by the injected clock; undated ones are not old', async (t) => {
+    const b = bench(t);
+    const DAY = 86_400_000;
+    b.world.clock = Date.parse('2026-12-25T12:00:00Z');
+    assert.equal(CLOSED_SHOWN_DAYS, 7);
+    await b.talk.set('helper', true);
+    writeFileSync(join(b.bridge, 'topics.json'), JSON.stringify([
+        { name: 'recent', mission: 'Two days', closed: true, closedAt: new Date(b.world.clock - 2 * DAY).toISOString() },
+        { name: 'edge', mission: 'Just under', closed: true, closedAt: new Date(b.world.clock - 7 * DAY + 60_000).toISOString() },
+        { name: 'ancient', mission: 'Ten days', closed: true, closedAt: new Date(b.world.clock - 10 * DAY).toISOString() },
+        { name: 'undated', mission: 'Before the date existed', closed: true },
+        { name: 'live', mission: 'Open' },
+    ]));
+    const by = Object.fromEntries(b.talk.of('helper').topics.map((x) => [x.name, x]));
+    assert.deepEqual([by.recent.old, by.edge.old, by.ancient.old, by.undated.old, by.live.old], [undefined, undefined, true, undefined, undefined]);
+    assert.equal(by.ancient.closedAt, new Date(b.world.clock - 10 * DAY).toISOString());
+    assert.equal(by.undated.closedAt, undefined);
+    /* The clock moves on: the recent one ages out. */
+    b.world.clock += 6 * DAY;
+    assert.equal(b.talk.of('helper').topics.find((x) => x.name === 'recent').old, true);
+    /* Closed from the page: dated by the clock; opened again: the date is gone. */
+    await b.talk.closeTopic('helper', 'live');
+    const closed = b.talk.of('helper').topics.find((x) => x.name === 'live');
+    assert.equal(closed.closedAt, new Date(b.world.clock).toISOString());
+    assert.equal(closed.old, undefined);
+    b.talk.topic('helper', { name: 'live', open: true });
+    assert.deepEqual(b.talk.of('helper').topics.find((x) => x.name === 'live'), { name: 'live', mission: 'Open', closed: false });
 });
