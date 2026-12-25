@@ -484,13 +484,20 @@ export function boxSheet(deps) {
         }
     }
     /* After the writing the box restarts: look for it for as long as it takes (the whole `findMs`), once more by itself, then say it. */
-    async function toWifi() {
+    async function toWifi({ ask = false } = {}) {
         S.phase = 'wifi'; S.aborted = false; S.dot = 0; S.fill = { seg: 3, pct: 0 }; S.busy = true; S.verifying = false; S.view = 0;
         S.finding = { from: Date.now(), until: Date.now() + timing.findMs }; begin('find');
         go('run'); ticker = setInterval(tick, 100);
         let tries = 0; let saw = false; let c = null;
         try {
-            await sleep(timing.settleMs);
+            /* Started by a tap (« Look again »): the browser may ask the system for the box now; after a replug its permission is new (24-12). */
+            if (ask) {
+                const chosen = await deps.reopen({ click: true }).catch(() => null);
+                if (!chosen) { S.finding = null; end('find', 'port', { tries }); S.busy = false; S.needPort = true; go('wifi'); return; }
+                saw = true; tries++;
+                try { await scan(chosen, timing.tryMs); c = chosen; } catch (error) { if (error?.kind === 'wifi') throw error; await closeCable(); }
+            }
+            if (!c) await sleep(timing.settleMs);
             for (let round = 0; round < 2 && !c && !gone && !S.aborted; round++) {
                 S.finding = { from: Date.now(), until: Date.now() + timing.findMs };
                 while (!c && !gone && !S.aborted && S.finding && Date.now() < S.finding.until) {
@@ -612,7 +619,7 @@ export function boxSheet(deps) {
         const how = ERRORS[e.kind].retry;
         S.err = null; S.busy = false;
         /* The box was written: looking for it again writes nothing. */
-        if (e.kind === 'notfound' && e.phase === 'wifi') { if (S.resume) await resume(); else await toWifi(); return; }
+        if (e.kind === 'notfound' && e.phase === 'wifi') { if (S.resume) await resume(); else await toWifi({ ask: true }); return; }
         if (how === 'install') { S.state = 'ready'; await install(); return; }
         /* Not online yet, the box still on the cable (its join was refused): the Wi-Fi again; else another wait. */
         if (how === 'wait' && S.cable) { go('wifi'); return; }

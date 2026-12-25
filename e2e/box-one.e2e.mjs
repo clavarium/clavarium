@@ -61,7 +61,7 @@ const fakeCable = () => {
         return port;
     };
     const port = make();
-    Object.defineProperty(Navigator.prototype, 'serial', { configurable: true, get: () => ({ requestPort: async () => port, getPorts: async () => (window.__cfg.ports ? [port] : []) }) });
+    Object.defineProperty(Navigator.prototype, 'serial', { configurable: true, get: () => ({ requestPort: async () => { window.__asked = (window.__asked || 0) + 1; return port; }, getPorts: async () => (window.__cfg.ports ? [port] : []) }) });
     window.__boxTiming = { settleMs: 0, pollMs: 300, pairMs: 4000, joinMs: 3000, findMs: 2000, tryMs: 300, retryMs: 100 };
 };
 const WRITING = `
@@ -718,8 +718,10 @@ test('(24) never found: « not found » only after both rounds; its button looks
     assert.equal(await text(r.main()), 'Relancer la recherche');
     assert.equal(await text(r.sheet().locator('.bo-lead')), 'Débranchez puis rebranchez le boîtier, sans appuyer sur BOOT.', 'after a writing the advice is to plug it again, never BOOT');
     await r.set({ bootMs: 0 });
-    await r.page.evaluate(() => { window.__bootAt = 0; });
+    await r.page.evaluate(() => { window.__bootAt = 0; window.__asked = 0; });
     await r.main().click();
+    /* The button is a tap: the browser asks the system for the box then (24-12: after a replug its permission is new, and nothing asked). */
+    await r.me.until('the system is asked for the box at the tap', async () => (await r.page.evaluate(() => window.__asked)) >= 1);
     await toWifi(r);
     assert.equal(await r.page.evaluate(() => window.__flashCount), 1, 'the program was not written again');
     assert.deepEqual(r.me.errors, []);

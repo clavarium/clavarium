@@ -1,5 +1,20 @@
 [
   {
+    "version": "0.4.0-beta.16",
+    "fr": [
+      "La lecture du boîtier par l'assistant fonctionne sur ton téléphone, et « Relancer la recherche » redemande le boîtier au système.",
+      "L'assistant peut lire ce que dit un boîtier branché en USB, avec ton accord à chaque fois.",
+      "Boîtier : la page attend un peu plus longtemps le résultat de la recherche Wi-Fi.",
+      "Sur téléphone, la barre du bas ne coupe plus le dernier onglet sur un petit écran."
+    ],
+    "en": [
+      "The assistant's reading of the box works on your phone, and « Search again » asks the system for the box again.",
+      "The assistant can read what a USB-connected box says, with your approval each time.",
+      "Box: the page waits a little longer for the Wi-Fi search result.",
+      "On a phone, the bottom bar no longer cuts off the last tab on a small screen."
+    ]
+  },
+  {
     "version": "0.4.0-beta.15",
     "fr": [
       "L'assistant peut lire ce que dit un boîtier branché en USB, avec ton accord à chaque fois.",
