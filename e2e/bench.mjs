@@ -45,6 +45,24 @@ const TOOLS = readTools(JSON.stringify([
 ]));
 
 export const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/* THE BAR OF A CONVERSATION (25-12, variant A): « Chat » and « ⋯ »; Terminal, Assets, Binders and Settings are the menu's
+   lines (#view-terminal, #view-assets, #view-lists, #folders keep their ids). One way to open a view, for every test:
+   'chat' | 'terminal' | 'assets' | 'lists' | 'folders' (its settings). */
+const VIEW_IDS = { chat: 'view-chat', terminal: 'view-terminal', assets: 'view-assets', lists: 'view-lists', folders: 'folders', settings: 'folders' };
+export const viewId = (which) => { const id = VIEW_IDS[which]; if (!id) throw new Error(`unknown view ${which}`); return id; };
+export async function openView(page, which) {
+    const id = viewId(which);
+    if (id !== 'view-chat') {
+        const more = page.locator('#views-more');
+        if ((await more.getAttribute('aria-expanded')) !== 'true') await more.click();
+    }
+    await page.locator(`#${id}`).click();
+}
+/* Is the view offered: shown on the bar (chat), or a line the menu would show (not hidden by the page). */
+export const hasView = (page, which) => page.evaluate((id) => { const e = document.getElementById(id); return Boolean(e) && !e.hidden && !e.closest('[hidden]:not(#views-menu)'); }, viewId(which));
+/* Is it the view shown (aria-pressed on its button or its line). */
+export const viewOn = async (page, which) => (await page.locator(`#${viewId(which)}`).getAttribute('aria-pressed')) === 'true';
 /* The tmux servers of this computer's user, by name. */
 const tmuxDir = () => join(process.env.TMUX_TMPDIR || '/tmp', `tmux-${process.getuid()}`);
 const tmuxSockets = () => { try { return readdirSync(tmuxDir()); } catch { return []; } };
@@ -196,8 +214,7 @@ export async function bench(t, { stopDelayMs = 60_000, launchSeconds = '1', arri
         /* Typed in its terminal: its Terminal tab first, if its chat is the one shown (a conversation whose chat is on
            opens on it after a reload or a rebuild). */
         const type = async (text) => {
-            const tab = page.locator('#view-terminal');
-            if (await tab.isVisible() && (await tab.getAttribute('aria-pressed')) !== 'true') await tab.click();
+            if ((await hasView(page, 'terminal')) && !(await viewOn(page, 'terminal'))) await openView(page, 'terminal');
             await page.locator('#terminal').click(); await page.keyboard.type(text); await page.keyboard.press('Enter');
         };
         const api = (path, body) => page.evaluate(async ([p, b]) => { const r = await fetch(p, b === undefined ? {} : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(b) }); return { status: r.status, body: await r.json().catch(() => null) }; }, [path, body]);
@@ -308,7 +325,7 @@ export async function bench(t, { stopDelayMs = 60_000, launchSeconds = '1', arri
         }
         /* The files of a folder of the conversation shown: its Assets, that folder. */
         async function files(name) {
-            if ((await page.locator('#view-assets').getAttribute('aria-pressed')) !== 'true') await page.locator('#view-assets').click();
+            if (!(await viewOn(page, 'assets'))) await openView(page, 'assets');
             const row = page.locator(`#cassets-rows .as-row[data-name="${name}"]`);
             await until(`${name} is in its Assets`, async () => (await row.count()) === 1);
             await row.click();
@@ -321,7 +338,7 @@ export async function bench(t, { stopDelayMs = 60_000, launchSeconds = '1', arri
            Then back to the tab it was on. */
         async function access(name, level) {
             const want = level === 'Off' ? 'None' : level;
-            if ((await page.locator('#view-assets').getAttribute('aria-pressed')) !== 'true') await page.locator('#view-assets').click();
+            if (!(await viewOn(page, 'assets'))) await openView(page, 'assets');
             await until('its Assets tab is painted', async () => (await page.locator('#cassets').isVisible()) && (await page.locator('#cassets-rows .kit-aslist').count()) === 1);
             const row = page.locator(`#cassets-rows .as-row[data-name="${name}"]`);
             const mine = page.locator(`#cassets-detail .kit-access-here .kit-rights-pick`);
@@ -346,7 +363,7 @@ export async function bench(t, { stopDelayMs = 60_000, launchSeconds = '1', arri
         }
         /* A repository of the conversation shown, its review: its Assets tab, the repository, « Open the review ». */
         async function review(name) {
-            if ((await page.locator('#view-assets').getAttribute('aria-pressed')) !== 'true') await page.locator('#view-assets').click();
+            if (!(await viewOn(page, 'assets'))) await openView(page, 'assets');
             const row = page.locator(`#cassets-rows .as-row[data-asset="git:${name}"]`);
             await until(`${name} is in its Assets`, async () => (await row.count()) === 1);
             await row.click();

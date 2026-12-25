@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import WebSocket from 'ws';
-import { bench, SKIP } from './bench.mjs';
+import { bench, SKIP, openView } from './bench.mjs';
 
 const SHOTS = process.env.CLAVARIUM_SHOTS ?? '';
 const TAG = process.env.CLAVARIUM_SHOT_TAG ?? '';
@@ -83,7 +83,7 @@ test('planning: the AI plans a dinner for 20:00, the steps start by themselves, 
     const states = async () => rows.evaluateAll((els) => els.map((e) => e.dataset.state));
     /* Back on the Assets tab after the terminal: the entry again, until its panel is there. */
     const toAssets = async () => {
-        await page.locator('#view-assets').click();
+        await openView(page, 'assets');
         await page.waitForTimeout(800);
         await me.until('the planning shown', async () => {
             if ((await page.locator('#cassets-detail .pl').count()) === 0 && (await page.locator('#cassets-rows .timers-entry').count()) === 1) await page.locator('#cassets-rows .timers-entry').click();
@@ -110,7 +110,7 @@ test('planning: the AI plans a dinner for 20:00, the steps start by themselves, 
     assert.equal((await state()).timers.length, 0, 'nothing starts before its hour');
 
     /* the page: one entry that says the dinner and its hour, then its steps in the order they start */
-    await page.locator('#view-assets').click();
+    await openView(page, 'assets');
     const entry = page.locator('#cassets-rows .timers-entry');
     await me.until('the Timers entry', async () => (await entry.count()) === 1);
     assert.match(await entry.innerText(), /Timers[\s\S]*Dinner 20:00/);
@@ -209,7 +209,7 @@ test('planning: the AI plans a dinner for 20:00, the steps start by themselves, 
         const other = await b.person({ phone: mobile, at: '/?c=cuisine' });
         await other.page.setViewportSize(size);
         await other.until(`${name}: its terminal`, async () => (await other.state()) === 'live');
-        await other.page.locator('#view-assets').click();
+        await openView(other.page, 'assets');
         await other.until(`${name}: the entry`, async () => (await other.page.locator('#cassets-rows .timers-entry').count()) === 1);
         await other.page.locator('#cassets-rows .timers-entry').click();
         await other.until(`${name}: the steps`, async () => (await other.page.locator('#cassets-detail .pl-step').count()) === 3);
@@ -232,7 +232,7 @@ test('planning: a French page says it in French (title, buttons, thread line, wh
     await me.sees('UN-1', 60_000);
     assert.match(await me.screen(), /Dîner à \d+ h(?: \d\d)? : tout finit ensemble\./);
     assert.match(await me.screen(), /Les pâtes : démarre à \d+ h(?: \d\d)?, douze minutes\./);
-    await me.page.locator('#view-assets').click();
+    await openView(me.page, 'assets');
     await me.until('the entry', async () => (await me.page.locator('#cassets-rows .timers-entry').count()) === 1);
     assert.match(await me.page.locator('#cassets-rows .timers-entry').innerText(), /Minuteurs[\s\S]*Dîner \d\d:\d\d/);
     await me.page.locator('#cassets-rows .timers-entry').click();

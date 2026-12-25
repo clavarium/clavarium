@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { bench, SKIP } from './bench.mjs';
+import { bench, SKIP, openView } from './bench.mjs';
 
 /* A day as the date field and the server take it, `n` days from today. */
 const day = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
@@ -178,12 +178,13 @@ test('an expiry: said a few days ahead, with a dot on Assets; past it the secret
 
     /* Its own Assets show the expired one too. */
     await me.leaveAssets();
-    await me.page.locator('#view-assets').click();
+    await openView(me.page, 'assets');
     const pastHere = me.page.locator('#cassets-rows .as-row[data-asset="secret:PAST_KEY"] .kit-asset-sub');
     await me.until('its own Assets say it expired', async () => (await pastHere.innerText().catch(() => '')) === 'Expired');
     assert.equal(await pastHere.getAttribute('data-tone'), 'bad');
     await me.until('a dot on its Assets', async () => (await me.page.locator('#view-assets[data-attention]').count()) === 1);
-    await me.page.locator('#view-terminal').click();
+    await me.until('and the mark on « ⋯ », which carries what waits for the person', async () => (await me.page.locator('#views-more[data-attention] .count').innerText()) === '!');
+    await openView(me.page, 'terminal');
 
     /* At its next start: the new value, and nothing of the expired one. */
     await me.type('exit');

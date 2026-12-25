@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { writeFileSync, mkdtempSync, readlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { bench, SKIP, wait } from './bench.mjs';
+import { bench, SKIP, wait, openView } from './bench.mjs';
 import { toWav, RATE } from '../web/voice-core.js';
 
 test('shortcuts: one is sent with Enter, another is left to be completed; both can be removed', { skip: SKIP }, async (t) => {
@@ -126,7 +126,7 @@ test('folders, from the owner: a read attachment mounts the read-only view, and 
     assert.equal(download.suggestedFilename(), 'q3.txt');
     await me.page.locator('#files-rows .file', { hasText: 'out' }).click();
     await me.until('inside the sub-folder', async () => (await me.page.locator('#files-path').innerText()).replace(/\s+/g, '') === 'reports/out');
-    await me.page.locator('#view-terminal').click();
+    await openView(me.page, 'terminal');
     /* Removed from Assets: only a folder attached nowhere can go -- the button is there, greyed, and says why. */
     const asset = await me.openAsset('folder', 'reports');
     await me.until('it says which conversation uses it', async () => (await asset.locator('.as-users .given-row[data-conversation="with-folders"]').count()) === 1);
@@ -149,7 +149,7 @@ test('one Give… in a conversation\'s tab: what it has not yet, its right, then
     await me.create('coder');
     await me.newFolder('seeds');
     /* Settings › Access: one line, to its tab. */
-    await page.locator('#folders').click();
+    await openView(page, 'folders');
     await me.chapter('access');
     await me.until('its line', async () => /assets? · see/.test(await page.locator('#access-assets').innerText()));
     await page.locator('#access-assets').click();
@@ -231,7 +231,7 @@ test('a git repository is added from the page, attached like a folder, and is a 
     await me.files('site');
     await me.until('the file is listed', async () => (await me.page.locator('#files-rows').innerText()).includes('README.md'));
     assert.equal((await me.page.locator('#files-rows').innerText()).includes('.git'), false);
-    await me.page.locator('#view-terminal').click();
+    await openView(me.page, 'terminal');
     /* An address that is not one is refused before git is run; ssh asks for a key. */
     assert.match((await me.api('/api/resources', { name: 'bad', type: 'git', from: 'file:///etc' })).body.error, /repository address is https/);
     assert.match((await me.api('/api/resources', { name: 'bad', type: 'git', from: 'ssh://git@example.com/x.git' })).body.error, /needs a key/);
@@ -283,7 +283,7 @@ test('what a tool committed is shown to the owner, then sent -- by the server, w
     await me.page.locator('#gitview-close').click();
     await me.leaveAssets();
     /* The page closed: its Assets tab is there again, as it was left; the terminal is one tab away. */
-    await me.page.locator('#view-terminal').click();
+    await openView(me.page, 'terminal');
     /* a marked count, given time: a whole /work looked through can be slow on a loaded host (1 run in 2). The
        machine's own /work: in the fake machine, under its root (FAKE_VM_ROOT) -- never this computer's /work. */
     await me.type('echo "count=$(grep -r "a-token-the-tool-never-sees" ../resources/site "${FAKE_VM_ROOT:-}/work" 2>/dev/null | wc -l)"');

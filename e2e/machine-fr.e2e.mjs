@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { writeFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { bench, SKIP } from './bench.mjs';
+import { bench, SKIP, openView } from './bench.mjs';
 
 const SHOTS = process.env.CLAVARIUM_SHOTS ?? '';
 const TAG = process.env.CLAVARIUM_SHOT_TAG ?? '';
@@ -39,7 +39,7 @@ test('a French phone: the alert in French, then the line that says it is settled
     await me.page.reload();
     const look = async (name) => { await me.api(`/api/conversations/${name}/health`, {}); await me.api(`/api/conversations/${name}/health`, {}); };
     const lines = async (name) => (await me.api(`/api/conversations/${name}/talk`)).body.messages.filter((m) => m.from === 'system' && m.topic === 'Machine');
-    const chat = async () => { if (await me.page.locator('#view-chat').isVisible()) await me.page.locator('#view-chat').click(); await me.page.waitForTimeout(700); };
+    const chat = async () => { if (await me.page.locator('#view-chat').isVisible()) await openView(me.page, 'chat'); await me.page.waitForTimeout(700); };
     const thread = async () => (await me.page.locator('#simple-thread').innerText());
 
     await me.create('disque');

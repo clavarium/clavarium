@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { writeFileSync, chmodSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import { bench, SKIP } from './bench.mjs';
+import { bench, SKIP, openView, viewOn } from './bench.mjs';
 
 const ENV = { PATH: process.env.PATH, HOME: '/nonexistent', GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_NAME: 'Robin', GIT_AUTHOR_EMAIL: 'robin@example.com', GIT_COMMITTER_NAME: 'Robin', GIT_COMMITTER_EMAIL: 'robin@example.com' };
 const git = (cwd, ...argv) => execFileSync('git', argv, { cwd, env: ENV, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
@@ -106,7 +106,7 @@ test('the owner chooses the branch, sees the checks from the machine, refreshes 
        its repository, in its Assets tab: the tool commits on try/idea, the hook passes again. */
     writeFileSync(hook, '#!/bin/sh\nexit 0\n');
     await me.page.locator('#gitview-close').click();
-    if ((await me.page.locator('#view-assets').getAttribute('aria-pressed')) !== 'true') await me.page.locator('#view-assets').click();
+    if (!(await viewOn(me.page, 'assets'))) await openView(me.page, 'assets');
     await me.page.locator('#cassets-rows .as-row[data-asset="git:site"]').click();
     const line = me.page.locator('#cassets-detail .auto-send');
     await me.until('its automatic sending', async () => (await line.count()) === 1);
@@ -198,7 +198,7 @@ test('automatic sending is set per conversation, in its repository seen from it,
     await me.api('/api/conversations/builder/resources', { resource: 'shop', access: 'read' });
     /* Its repository, opened in its Assets tab: its own right first, then its automatic sending. */
     const open = async () => {
-        if ((await me.page.locator('#view-assets').getAttribute('aria-pressed')) !== 'true') await me.page.locator('#view-assets').click();
+        if (!(await viewOn(me.page, 'assets'))) await openView(me.page, 'assets');
         const r = me.page.locator('#cassets-rows .as-row[data-asset="git:shop"]');
         await me.until('the repository is listed', async () => (await r.count()) === 1);
         await r.click();

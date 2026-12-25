@@ -7,7 +7,7 @@
    it stops and starts, as the real one does. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { bench, SKIP } from './bench.mjs';
+import { bench, SKIP, openView } from './bench.mjs';
 
 const BUILD = ['starting', 'preparing', 'installing', 'folders', 'tool'];
 const RESTART = ['stopping', 'starting', 'answering', 'folders', 'tool'];
@@ -62,7 +62,7 @@ test('a build, a restart, a wake: the same steps panel, in order, all the way to
     /* RESTARTED, its tool taking up its last session: six steps. */
     process.env.FAKE_VM_STOP_SECONDS = '2'; process.env.FAKE_VM_START_SECONDS = '2';
     t.after(() => { delete process.env.FAKE_VM_STOP_SECONDS; delete process.env.FAKE_VM_START_SECONDS; });
-    await me.page.locator('#folders').click();
+    await openView(me.page, 'folders');
     await me.page.locator('#restart').click();
     /* Asked in the page, in one line (09-11). */
     assert.match(await me.page.locator('#m-confirm-text').innerText(), /^Restart it\?/);
@@ -82,7 +82,7 @@ test('a build, a restart, a wake: the same steps panel, in order, all the way to
     assert.equal((await me.api('/api/conversations')).body[0].progress, undefined, 'over once its tool is there');
     /* RESTARTED FRESH, as its owner chose: the last step says so. */
     await me.api('/api/conversations/stepper/resume', { on: false });
-    await me.page.locator('#folders').click();
+    await openView(me.page, 'folders');
     await me.page.locator('#restart').click();
     await me.page.locator('#m-confirm-yes').click();
     await me.until('its last step is a new session', async () => /^(Starting a new session|New session started)$/.test(await me.page.locator('#notice-steps li').last().innerText().catch(() => '')));
@@ -104,7 +104,7 @@ test('a build, a restart, a wake: the same steps panel, in order, all the way to
     /* WOKEN FROM SLEEP: its memory was kept, and its tool is there as it was. */
     await me.type('KEPT=through-sleep; echo ok');
     await me.sees('\nok');
-    await me.page.locator('#folders').click();
+    await openView(me.page, 'folders');
     await me.page.locator('#sleep').click();
     await me.until('asleep', async () => (await me.state()) === 'asleep');
     /* What was seen since the last wake (its panel fading out after « live ») is not of this one. */

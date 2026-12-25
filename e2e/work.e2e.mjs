@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { writeFileSync, readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { bench, SKIP } from './bench.mjs';
+import { bench, SKIP, openView } from './bench.mjs';
 
 test('what the tool makes where it works is seen in Files, at once, and can be downloaded', { skip: SKIP }, async (t) => {
     const b = await bench(t);
@@ -49,7 +49,7 @@ test('what the tool makes where it works is seen in Files, at once, and can be d
     await me.page.locator('.entry.open .acts button', { hasText: 'Delete the folder' }).click();
     await me.until('the folder is gone', async () => !existsSync(join(work, 'drafts')));
     await me.page.locator('#files-views button[data-view=list]').click();
-    await me.page.locator('#view-terminal').click();
+    await openView(me.page, 'terminal');
     /* Archived: its work is put aside on the server, not erased. */
     assert.equal((await me.api('/api/conversations/writer/archive', {})).status, 200);
     assert.match((await me.api('/api/resources', { name: 'work' })).body.error, /where each conversation works/);
@@ -63,7 +63,7 @@ test('asked to work on the disk of its machine, a conversation keeps nothing her
     await me.type('echo x > built.txt; echo ok');
     await me.sees('\nok');
     assert.equal((await me.api('/api/conversations')).body[0].work, 'disk');
-    await me.page.locator('#view-assets').click();
+    await openView(me.page, 'assets');
     await me.until('it says its work is not kept here', async () => /disk of its machine/.test(await me.page.locator('#cassets-rows').innerText()));
     assert.equal(await me.page.locator('#cassets-rows .as-row').count(), 0, 'no folder is shown');
     assert.equal((await me.page.evaluate(async () => (await fetch('/api/files?c=big-project&r=work&p=')).status)), 404);
@@ -77,7 +77,7 @@ test('the work of a conversation moves to a kept folder and back, with a warning
     await me.sees('\nok');
     const move = async (button, warning) => {
         const before = (await me.api('/api/conversations')).body[0].work;
-        await me.page.locator('#folders').click();
+        await openView(me.page, 'folders');
         await me.chapter('machine');
         await me.until('the way to the other place is offered', async () => (await me.page.locator('#work-move').innerText()).startsWith(button));
         await me.page.locator('#work-move').click();
@@ -94,7 +94,7 @@ test('the work of a conversation moves to a kept folder and back, with a warning
     assert.equal((await me.api('/api/conversations')).body[0].work, 'kept');
     await me.files('work');
     await me.until('what was made before the move is listed', async () => (await me.page.locator('#files-rows').innerText()).includes('early.txt'));
-    await me.page.locator('#view-terminal').click();
+    await openView(me.page, 'terminal');
     await me.type('cat early.txt sub/deep.txt; echo "made after" > late.txt; echo seen');
     await me.sees('made before the move\ndeep');
     /* And back to the disk of its machine: nothing is shown here any more, nothing is lost. */
@@ -102,9 +102,9 @@ test('the work of a conversation moves to a kept folder and back, with a warning
     assert.equal((await me.api('/api/conversations')).body[0].work, 'disk');
     await me.type('cat early.txt late.txt; echo both-there');
     await me.sees('made before the move\nmade after');
-    await me.page.locator('#view-assets').click();
+    await openView(me.page, 'assets');
     await me.until('no folder is shown', async () => /disk of its machine/.test(await me.page.locator('#cassets-rows').innerText()) && (await me.page.locator('#cassets-rows .as-row[data-asset^="folder:"]').count()) === 0);
-    await me.page.locator('#view-terminal').click();
+    await openView(me.page, 'terminal');
     /* A link made by the tool travels as a link. */
     await me.type('ln -s early.txt link-to-it; echo linked');
     await me.sees('\nlinked');

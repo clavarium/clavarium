@@ -11,7 +11,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { bench, SKIP, wait } from './bench.mjs';
+import { bench, SKIP, wait, openView } from './bench.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const OLD = process.env.NO_SHIFT_OLD === '1';
@@ -110,14 +110,16 @@ test('both Settings keep their size while their figures are read, say they are b
             await page.unroute(LATE);
             await page.goto(`${b.origin}/?c=alpha`);
             await me.until('alpha is live', async () => (await me.state()) === 'live', 30_000);
-            await page.locator('#folders').click();
+            await openView(page, 'folders');
             await settled('#panel');
             await page.goto(`${b.origin}/?c=alpha`);
             await page.route(LATE, async (route) => { await wait(DELAY); await route.continue().catch(() => {}); });
             await me.until('alpha is live again', async () => (await me.state()) === 'live', 30_000);
             await wait(300);
+            /* The menu opened first: the clock starts at the touch on Settings, as it did on its button. */
+            await page.locator('#views-more').click();
             const t1 = await now(page);
-            await page.locator('#folders').click();
+            await openView(page, 'folders');
             await me.until('its settings are shown', async () => page.locator('#panel').isVisible());
             await wait(250);
             const parts = ['#panel-tiles', '#panel-hand', '#panel-nav', '#machine-curves', '#chapter-machine'];

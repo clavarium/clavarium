@@ -4,7 +4,7 @@
    Approve (the owner's word: a writer approves). Read only: neither. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { bench, SKIP } from './bench.mjs';
+import { bench, SKIP, openView, hasView } from './bench.mjs';
 
 const OWNER = 'owner@example.com'; const KID = 'kid@example.com';
 
@@ -22,9 +22,8 @@ test('a member of a conversation given a list: its Lists button at the top right
     await kid.until('its page, a member\'s', async () => (await page.evaluate(() => document.documentElement.dataset.role)) === 'member');
     await page.goto(`${b.origin}/?c=family`);
     /* The button at the top right, as its owner has it. */
-    const button = page.locator('#view-lists');
-    await kid.until('the Lists button', async () => button.isVisible(), 20_000);
-    await button.click();
+    await kid.until('the Lists button', async () => hasView(page, 'lists'), 20_000);
+    await openView(page, 'lists');
     const lists = page.locator('#clists-binder');
     await kid.until('its list', async () => (await lists.locator('.binder-row').count()) === 1, 20_000);
     assert.match(await lists.innerText(), /Book the train/);
@@ -50,8 +49,8 @@ test('a member of a conversation given a list: its Lists button at the top right
     await me.api('/api/binder', { op: 'add', args: { list: plan.id, title: 'Find a hotel' } });
     assert.equal((await me.api(`/api/operators/${encodeURIComponent(KID)}/give`, { conversation: 'family', chat: 'read' })).status, 200);
     await page.goto(`${b.origin}/?c=family`);
-    await kid.until('the Lists button again', async () => button.isVisible(), 20_000);
-    await button.click();
+    await kid.until('the Lists button again', async () => hasView(page, 'lists'), 20_000);
+    await openView(page, 'lists');
     await kid.until('its list again', async () => (await lists.locator('.binder-row').count()) === 2, 20_000);
     await lists.locator('.binder-row', { hasText: 'Find a hotel' }).click();
     await kid.until('its card again', async () => title.isVisible());
@@ -78,8 +77,8 @@ test('a member and a priorities list: the matrix and its four quadrants; a card 
     const lists = page.locator('#clists-binder');
     const open = async () => {
         await page.goto(`${b.origin}/?c=family`);
-        await kid.until('the Lists button', async () => page.locator('#view-lists').isVisible(), 20_000);
-        await page.locator('#view-lists').click();
+        await kid.until('the Lists button', async () => (await hasView(page, 'lists')), 20_000);
+        await openView(page, 'lists');
         await kid.until('the matrix', async () => lists.locator('.binder-matrix').isVisible(), 20_000);
     };
     await open();

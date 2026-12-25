@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { bench, SKIP } from './bench.mjs';
+import { bench, SKIP, openView, viewOn } from './bench.mjs';
 
 const SHOTS = process.env.CLAVARIUM_NAV_SHOTS;
 const shot = async (page, name) => { if (!SHOTS) return; mkdirSync(SHOTS, { recursive: true }); await page.screenshot({ path: join(SHOTS, `${name}.png`) }); };
@@ -61,7 +61,7 @@ test('folders: made at creation and in General, folded on this device only, rena
     await me.page.unroute('**/api/conversations');
     /* In General: moved to another folder; the folder renamed for all its conversations. */
     await me.page.locator('#items .item[data-name="site-web"]').click();
-    await me.page.locator('#folders').click();
+    await openView(me.page, 'folders');
     await me.chapter('general');
     await me.page.fill('#group-name', 'Clients');
     await me.page.locator('#group-form button[type=submit]').click();
@@ -93,7 +93,7 @@ test('the order: Move up and down in General, dragged with a mouse, held then dr
     /* its page opened first (its terminal starting may draw over a click given too soon: 1 run in 2 on a slow host) */
     await me.until('one is open', async () => /^one$/i.test((await me.page.locator('#name').innerText()).trim()));
     await me.until('its order buttons', async () => {
-        if ((await me.page.locator('#folders').getAttribute('aria-pressed')) !== 'true') await me.page.locator('#folders').click();
+        if (!(await viewOn(me.page, 'folders'))) await openView(me.page, 'folders');
         await me.chapter('general');
         return me.page.locator('#move-up').isVisible();
     });
@@ -199,7 +199,7 @@ test('a machine not ready: its memory and disk are shown, greyed, and said avail
         if (!phone) assert.equal((await me.api('/api/conversations', { name, tool: 'shell' })).status, 201);
         else await me.api('/api/conversations', { name, tool: 'shell' });
         await me.page.goto(`${b.origin}/?c=${name}`);
-        await me.page.locator('#folders').click();
+        await openView(me.page, 'folders');
         await me.chapter('machine');
         await me.until('the machine chapter, while it is built', async () => (await me.page.locator('#machine-size').isVisible()) && me.page.locator('#machine-size-wait').isVisible());
         assert.equal(await me.page.locator('#machine-memory').isDisabled(), true);

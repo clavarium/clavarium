@@ -1274,6 +1274,25 @@ html:root:not([data-door]) #room > header #state::before { width: 10px; height: 
 header .ic, #folders .ic { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto; }
 #folders { display: inline-flex; align-items: center; gap: 6px; flex: 0 0 auto; }
 @media (max-width: 900px) { .bar-views button span, #folders span { display: none; } .bar-views button { padding: 6px 10px; } }
+/* THE BAR (25-12): « Chat » + « ⋯ »; the other views are the lines of its menu. */
+.bar-views { position: relative; }
+.bar-views #views-more { position: relative; }
+.bar-views #views-more .count { position: absolute; top: -3px; right: -5px; background: var(--wait); color: var(--bg); font-weight: 700; border: 2px solid var(--bar); box-sizing: content-box; line-height: 1.4; padding: 0 4px; }
+.bar-views #view-chat .back-x { display: none; width: 14px; height: 14px; opacity: .7; }
+.bar-views #view-chat[data-here] { background: var(--parley-seg-raised, var(--panel)); box-shadow: 0 0 0 1px var(--brass); color: var(--brass-ink); }
+.bar-views #view-chat[data-here] .back-x { display: block; }
+.bar-views #views-more .dots { font-style: normal; font-size: 1.25rem; line-height: 1; font-weight: 700; }
+#views-menu { position: absolute; top: calc(100% + 6px); right: 0; z-index: 30; min-width: 220px; padding: 6px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 8px 24px rgba(0, 0, 0, .35); display: flex; flex-direction: column; }
+#views-menu[hidden] { display: none; }
+#views-menu hr { border: 0; border-top: 1px solid var(--line); margin: 4px 6px; width: auto; }
+html:root:not([data-door]) #room > header #views-menu button, #views-menu button { display: flex; align-items: center; gap: 12px; width: 100%; height: auto; min-height: 44px; padding: 0 12px; border: 0; border-radius: 8px; background: transparent; color: var(--ink); font-size: .9375rem; text-align: left; box-shadow: none; }
+#views-menu button[hidden] { display: none; }
+#views-menu button .ic { color: var(--ink2); }
+#views-menu button span, .bar-views #views-menu button span { display: inline; }
+#views-menu button .count { margin-left: auto; flex: 0 0 auto; min-width: 1.8em; }
+#views-menu button:hover, #views-menu button:focus-visible { background: var(--button); }
+#views-menu button[aria-pressed="true"] { background: var(--button); color: var(--brass-ink); font-weight: 600; }
+#views-menu #lists-count { background: var(--wait); color: var(--bg); font-weight: 600; }
 @media (max-width: 700px) { html:root:not([data-door]) #room > header #menu { display: none; } }
 
 /* The chat's display settings: an eye, not sliders (Parley draws its own sign; it is masked here). */
