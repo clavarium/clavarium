@@ -184,6 +184,8 @@ export const FILES = {
     /* Tether's own module that flashes a device from this browser (ui/device-flash.js), and what it loads. */
     '/vendor/tether/jobs.js': [packageFile('clavarium-tether', 'ui/jobs.js'), 'text/javascript; charset=utf-8'],
     '/vendor/tether/device-flash.js': [packageFile('clavarium-tether', 'ui/device-flash.js'), 'text/javascript; charset=utf-8'],
+    '/vendor/tether/device-log.js': [packageFile('clavarium-tether', 'ui/device-log.js'), 'text/javascript; charset=utf-8'],
+    '/vendor/tether/device-talk.js': [packageFile('clavarium-tether', 'ui/device-talk.js'), 'text/javascript; charset=utf-8'],
     '/vendor/tether/improv.js': [packageFile('clavarium-tether', 'ui/improv.js'), 'text/javascript; charset=utf-8'],
     '/vendor/tether/vendor/esptool-0.6.1.js': [packageFile('clavarium-tether', 'ui/vendor/esptool-0.6.1.js'), 'text/javascript; charset=utf-8'],
     '/vendor/tether/vendor/web-serial-polyfill-1.0.15.js': [packageFile('clavarium-tether', 'ui/vendor/web-serial-polyfill-1.0.15.js'), 'text/javascript; charset=utf-8'],
