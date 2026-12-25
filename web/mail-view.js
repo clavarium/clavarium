@@ -14,6 +14,95 @@
  * scripts or same-origin); the server (files.mjs) uses the same code when remote pictures are asked for.
  * Loaded as a classic script (index.html): window.clavariumMail. */
 (function (root) {
+    /* ---------- bounded scans ----------
+     * A mail is what a stranger wrote: nothing below backs up, each runs once along its text (24-12).
+     * They give what the regular expressions in their comments gave. */
+    const BLANK_CODES = new Set([32, 160, 5760, 8232, 8233, 8239, 8287, 12288, 65279]);
+    /* The same characters as \s */
+    const isBlank = (ch) => { if (ch === undefined) return false; const c = ch.charCodeAt(0); return (c >= 9 && c <= 13) || BLANK_CODES.has(c) || (c >= 8192 && c <= 8202); };
+    /* The same characters as the dot of a regular expression does not match. */
+    const isBreak = (ch) => ch === '\n' || ch === '\r' || ch === '\u2028' || ch === '\u2029';
+    /* s.replace(/[ \t]+(\r?\n)/g, '$1') */
+    function trimLineEnds(s) {
+        const n = s.length; const parts = []; let last = 0; let i = 0;
+        while (i < n) {
+            if (s[i] !== ' ' && s[i] !== '\t') { i++; continue; }
+            let j = i; while (j < n && (s[j] === ' ' || s[j] === '\t')) j++;
+            if (s[j] === '\n' || (s[j] === '\r' && s[j + 1] === '\n')) { parts.push(s.slice(last, i)); last = j; }
+            i = j;
+        }
+        if (!last) return s;
+        parts.push(s.slice(last));
+        return parts.join('');
+    }
+    /* line.replace(/[ \t]+$/, '') */
+    function trimEndBlanks(s) { let j = s.length; while (j > 0 && (s[j - 1] === ' ' || s[j - 1] === '\t')) j--; return s.slice(0, j); }
+    /* The match of /\s*\(([^)]*)\)\s*$/ in s: { start, note } or null. */
+    function endComment(s) {
+        let e = s.length; while (e > 0 && isBlank(s[e - 1])) e--;
+        if (e === 0 || s[e - 1] !== ')') return null;
+        const close = e - 1; let p = close; while (p > 0 && s[p - 1] !== ')') p--;
+        const open = s.indexOf('(', p);
+        if (open < 0 || open >= close) return null;
+        let start = open; while (start > 0 && isBlank(s[start - 1])) start--;
+        return { start, note: s.slice(open + 1, close) };
+    }
+    /* s.replace(/\s*\([^)]*\)\s*$/, '') */
+    function dropEndComment(s) { const c = endComment(s); return c ? s.slice(0, c.start) : s; }
+    /* /^(.*?)<([^>]*)>\s*$/.exec(s) for a trimmed s: { name, address } or null. */
+    function endAngle(s) {
+        const n = s.length;
+        if (s[n - 1] !== '>') return null;
+        let p = n - 1; while (p > 0 && s[p - 1] !== '>') p--;
+        const open = s.indexOf('<', p);
+        if (open < 0 || open >= n - 1) return null;
+        for (let i = 0; i < open; i++) if (isBreak(s[i])) return null;
+        return { name: s.slice(0, open), address: s.slice(open + 1, n - 1) };
+    }
+    /* s.replace(/url\(\s*(['"]?)(.*?)\1\s*\)/gi, (all, q, v) => make(v)) */
+    function replaceUrls(s, make) {
+        const n = s.length; const parts = []; let last = 0; let i = 0;
+        const memo = new Map();
+        /* The first hit of find(from), kept while a later start still has the same answer. find gives { at, upTo } (at -1: none up to upTo). */
+        const cached = (key, from, find) => {
+            const m = memo.get(key);
+            if (m && from >= m.from && from <= m.upTo) return m.at;
+            const r = find(from); memo.set(key, { from, at: r.at, upTo: r.upTo }); return r.at;
+        };
+        const nextBreak = (from) => cached('b', from, (f) => { for (let k = f; k < n; k++) if (isBreak(s[k])) return { at: k, upTo: k }; return { at: -1, upTo: n }; });
+        const nextParen = (from) => cached('p', from, (f) => { const k = s.indexOf(')', f); return { at: k, upTo: k < 0 ? n : k }; });
+        const blankEnd = (from) => { let k = from; while (k < n && isBlank(s[k])) k++; return k; };
+        const runStarts = new Map();
+        const blankStart = (at) => { if (runStarts.has(at)) return runStarts.get(at); let k = at; while (k > 0 && isBlank(s[k - 1])) k--; runStarts.clear(); runStarts.set(at, k); return k; };
+        const quoted = (c, from) => cached(c, from, (f) => {
+            const t = nextBreak(f); const stop = t < 0 ? n : t;
+            for (let k = f; k < stop; k++) if (s[k] === c && s[blankEnd(k + 1)] === ')') return { at: k, upTo: k };
+            return { at: -1, upTo: stop };
+        });
+        while (i < n) {
+            const c = s[i];
+            if ((c !== 'u' && c !== 'U') || (s[i + 1] !== 'r' && s[i + 1] !== 'R') || (s[i + 2] !== 'l' && s[i + 2] !== 'L') || s[i + 3] !== '(') { i++; continue; }
+            const from = blankEnd(i + 4);
+            let v = null; let end = -1;
+            if (s[from] === '"' || s[from] === "'") {
+                const at = quoted(s[from], from + 1);
+                if (at >= 0) { v = s.slice(from + 1, at); end = blankEnd(at + 1) + 1; }
+            }
+            if (v === null) {
+                const r = nextParen(from);
+                if (r >= 0) {
+                    const e = Math.max(from, blankStart(r)); const t = nextBreak(from);
+                    if (e <= (t < 0 ? n : t)) { v = s.slice(from, e); end = r + 1; }
+                }
+            }
+            if (v === null) { i++; continue; }
+            parts.push(s.slice(last, i), make(v)); last = end; i = end;
+        }
+        if (!last) return s;
+        parts.push(s.slice(last));
+        return parts.join('');
+    }
+
     /* ---------- bytes and words ---------- */
     const latin = (bytes) => {
         let s = '';
@@ -54,7 +143,7 @@
     }
     /* Quoted-printable, on the binary string: "=XX" a byte, "=" at a line's end a soft break. */
     function fromQuotedPrintable(binary, header = false) {
-        let s = String(binary).replace(/[ \t]+(\r?\n)/g, '$1').replace(/=\r?\n/g, '');
+        let s = trimLineEnds(String(binary)).replace(/=\r?\n/g, '');
         if (header) s = s.replace(/_/g, ' ');
         const out = [];
         for (let i = 0; i < s.length; i++) {
@@ -146,7 +235,7 @@
             const lines = body.split(/\r?\n/);
             let cur = null;
             for (const line of lines) {
-                const t = line.replace(/[ \t]+$/, '');
+                const t = trimEndBlanks(line);
                 if (t === mark || t === `${mark}--`) {
                     if (cur) node.parts.push(entity(cur.join('\r\n'), depth + 1, node.type));
                     cur = t === mark ? [] : null;
@@ -172,11 +261,10 @@
         }
         out.push(cur);
         return out.map((one) => {
-            const m = /^(.*?)<([^>]*)>\s*$/.exec(one.trim());
-            if (m) return { name: m[1].trim().replace(/^"|"$/g, '').replace(/\\(.)/g, '$1').trim(), address: m[2].trim() };
-            const bare = one.trim().replace(/\s*\(([^)]*)\)\s*$/, '');
-            const note = /\(([^)]*)\)\s*$/.exec(one.trim());
-            return { name: note ? note[1].trim() : '', address: bare };
+            const m = endAngle(one.trim());
+            if (m) return { name: m.name.trim().replace(/^"|"$/g, '').replace(/\\(.)/g, '$1').trim(), address: m.address.trim() };
+            const whole = one.trim(); const note = endComment(whole);
+            return { name: note ? note.note.trim() : '', address: note ? whole.slice(0, note.start) : whole };
         }).filter((a) => a.address || a.name);
     }
 
@@ -191,7 +279,7 @@
             replyTo: addresses(first(top.headers, 'reply-to')),
             date: null, html: null, text: null, attachments: [], cids: {},
         };
-        const d = Date.parse(first(top.headers, 'date').replace(/\s*\([^)]*\)\s*$/, ''));
+        const d = Date.parse(dropEndComment(first(top.headers, 'date')));
         mail.date = Number.isNaN(d) ? null : new Date(d);
         const attach = (node, inline) => {
             const content = contentOf(node);
@@ -273,11 +361,10 @@
             return null;
         };
         /* CSS: nothing that runs or binds, no @import; a url() kept only as a picture is. */
-        const cssOnce = (text) => unescape(String(text)).replace(/\\/g, '')
+        const cssOnce = (text) => cssUrls(unescape(String(text)).replace(/\\/g, '')
             .replace(/expression\s*\(|behaviou?r\s*:|-moz-binding|javascript:|vbscript:/gi, 'x-')
-            .replace(/@import[^;]*;?/gi, '')
-            .replace(/url\(\s*(['"]?)(.*?)\1\s*\)/gi, (all, q, v) => { const p = picture(v); return p ? `url("${p.replace(/"/g, '%22')}")` : 'none'; })
-            ;
+            .replace(/@import[^;]*;?/gi, ''));
+        const cssUrls = (text) => replaceUrls(text, (v) => { const p = picture(v); return p ? `url("${p.replace(/"/g, '%22')}")` : 'none'; });
         const css = (text) => { let t = cssOnce(text); for (let n = 0; n < 5 && /<\/?\s*style/i.test(t); n++) t = t.replace(/<\/?\s*style/gi, ''); return t.replace(/<\/?\s*style/gi, '').replace(/</g, ' '); };
         let out = ''; let i = 0; const s = String(html ?? '');
         let skip = null; let depth = 0; let bodyOpen = false;
@@ -368,19 +455,57 @@
     }
 
     /* Words and links, for the page to draw as text and <a> (never as markup). */
+    const isWordChar = (ch) => { const c = ch.charCodeAt(0); return (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c === 95; };
+    const isLocalChar = (ch) => isWordChar(ch) || ch === '.' || ch === '%' || ch === '+' || ch === '-';
+    const isLetter = (ch) => { const c = ch.charCodeAt(0); return (c >= 65 && c <= 90) || (c >= 97 && c <= 122); };
+    const endsLink = (ch) => /[\s<>"']/.test(ch);
+    /* The first link of t from `from`, as /\b(https?:\/\/[^\s<>"']+|mailto:[^\s<>"']+|[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,})/g
+       finds it: { index, end } or null. One scan, however long the text: a start that fails for an address
+       fails for the whole run of characters it is in, which is looked at once. */
+    function findLink(t, from, memo) {
+        const n = t.length;
+        const urlEnd = (at, head) => { if (!t.startsWith(head, at)) return -1; let e = at + head.length; const first = e; while (e < n && !endsLink(t[e])) e++; return e > first ? e : -1; };
+        for (let p = from; p < n; p++) {
+            const c = t[p];
+            if ((p > 0 && isWordChar(t[p - 1])) === isWordChar(c)) continue;
+            if (c === 'h') {
+                let e = urlEnd(p, 'https://'); if (e < 0) e = urlEnd(p, 'http://');
+                if (e >= 0) return { index: p, end: e };
+            } else if (c === 'm') {
+                const e = urlEnd(p, 'mailto:'); if (e >= 0) return { index: p, end: e };
+            }
+            if (isLocalChar(c)) {
+                if (!(p >= memo.from && p < memo.stop)) {
+                    let e = p; while (e < n && isLocalChar(t[e])) e++;
+                    memo.from = p; memo.stop = e; memo.end = -1;
+                    if (t[e] === '@') {
+                        let m = e + 1; while (m < n && (isLetter(t[m]) || (t.charCodeAt(m) >= 48 && t.charCodeAt(m) <= 57) || t[m] === '.' || t[m] === '-')) m++;
+                        /* the domain is t[e+1, m): the longest part before a "." that is followed by two letters or more */
+                        const letters = new Array(m - e + 1).fill(0);
+                        for (let k = m - 1; k > e; k--) letters[k - e] = isLetter(t[k]) ? letters[k - e + 1] + 1 : 0;
+                        for (let d = m - 1; d > e + 1; d--) if (t[d] === '.' && letters[d + 1 - e] >= 2) { memo.end = d + 1 + letters[d + 1 - e]; break; }
+                    }
+                }
+                if (memo.end >= 0) return { index: p, end: memo.end };
+            }
+        }
+        return null;
+    }
     function linkify(text) {
-        const out = []; const re = /\b(https?:\/\/[^\s<>"']+|mailto:[^\s<>"']+|[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,})/g;
-        let last = 0; let m;
+        const out = []; const memo = { from: 0, stop: 0, end: -1 };
+        let last = 0;
         const t = String(text ?? '');
-        while ((m = re.exec(t))) {
-            let link = m[0]; const trail = /[.,;:!?)\]]+$/.exec(link); if (trail) link = link.slice(0, -trail[0].length);
+        for (let m = findLink(t, 0, memo); m; m = findLink(t, last, memo)) {
+            let link = t.slice(m.index, m.end);
+            let cut = link.length; while (cut > 0 && '.,;:!?)]'.includes(link[cut - 1])) cut--;
+            link = link.slice(0, cut);
             if (m.index > last) out.push({ text: t.slice(last, m.index) });
             out.push({ text: link, href: /^(https?|mailto):/i.test(link) ? link : `mailto:${link}` });
-            last = m.index + link.length; re.lastIndex = last;
+            last = m.index + link.length;
         }
         if (last < t.length) out.push({ text: t.slice(last) });
         return out;
     }
 
-    root.clavariumMail = { parse, sanitize, pageOf, linkify, words, decode, addresses };
+    root.clavariumMail = { parse, sanitize, pageOf, linkify, words, decode, addresses, scan: { isBlank, trimLineEnds, trimEndBlanks, endComment, dropEndComment, endAngle, replaceUrls } };
 })(typeof window !== 'undefined' ? window : globalThis);
