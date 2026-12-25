@@ -44,6 +44,8 @@
  *                                                cut short after these words -> converse: 'ended' | 'on' (its end / start words)
  *   POST /api/conversations/<name>/talk/react    {to, reaction}: the owner's reaction to a message of the tool (null: taken back)
  *   POST /api/conversations/<name>/talk/pin      {to, on}: the owner pins a message of the chat (on: false unpins); 5 at most
+ *   GET  /api/conversations/<name>/talk/topic?name=   the summary its AI wrote for a closed topic: {name, summary: text|null}
+ *   POST /api/conversations/<name>/talk/topic    {from}: « new time » -> {name, topics}; {name, close: true} asks its AI for the summary (sujets/<name>/resume.md)
  *   POST /api/conversations/<name>/talk/topic    {name, mission?, close?, open?}: a topic of its chat opened, its mission changed, closed or opened again -> {topics}; a message's own `topic` (POST .../talk) writes in one; GET .../talk says `topics`
  *   POST /api/conversations/<name>/talk/split    {messages: 500..100000} | {days: 0.5..365} | {off: true}: when its thread is
  *                                                archived into volumes (nothing deleted) -> {split}; read back as `split` in GET .../talk
@@ -882,6 +884,8 @@ export async function handleApi(request, response, conversations, headers, resou
             if (searched && talk) return send(200, talk.search(decodeURIComponent(searched[1]), query.get('q') ?? '')), true;
             const guided = /^\/api\/conversations\/([^/]+)\/guide$/.exec(pathname);
             if (guided && guide) return send(200, guide.about(decodeURIComponent(guided[1]))), true;
+            const summed = /^\/api\/conversations\/([^/]+)\/talk\/topic$/.exec(pathname);
+            if (summed && talk) return send(200, { name: query.get('name'), summary: talk.topicSummary(decodeURIComponent(summed[1]), query.get('name')) }), true;
             const talked = /^\/api\/conversations\/([^/]+)\/talk$/.exec(pathname);
             if (talked && talk) return send(200, talk.of(decodeURIComponent(talked[1]), query)), true;
             /* Its docket: the reminders its tool set, the newest events (dockets.mjs). */
@@ -1420,7 +1424,11 @@ export async function handleApi(request, response, conversations, headers, resou
             if (talking[2] === '/remind') return send(200, await talk.remind(conversation, { urgent: body?.urgent === true })), true;
             if (talking[2] === '/react') return send(200, await talk.react(conversation, body.to, body.reaction ?? null)), true;
             if (talking[2] === '/pin') return send(200, await talk.pin(conversation, body.to, body.on !== false)), true;
-            if (talking[2] === '/topic') return send(200, { topics: talk.topic(conversation, { name: body.name, mission: body.mission, close: body.close === true, open: body.open === true }) }), true;
+            if (talking[2] === '/topic') {
+                if (typeof body.from === 'string') return send(200, await talk.topicAgain(conversation, { from: body.from })), true;
+                if (body.close === true) return send(200, { topics: await talk.closeTopic(conversation, body.name) }), true;
+                return send(200, { topics: talk.topic(conversation, { name: body.name, mission: body.mission, open: body.open === true }) }), true;
+            }
             if (talking[2] === '/split') return send(200, talk.setSplit(conversation, { messages: body.messages, days: body.days, off: body.off })), true;
             if (typeof body.on === 'boolean') { const now = await talk.set(conversation, body.on); retell(conversation); return send(200, now), true; }
             /* A sign-in code pasted in the chat while its sign-in waits: typed into its tool, never in the thread (#405). */

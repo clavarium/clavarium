@@ -956,7 +956,7 @@ test('topics: the agent\'s labelled messages and the declared topics come with t
     await b.parley('tell', '--topic', 'billing', 'about the invoice');
     await b.parley('tell', 'free word');
     const of = b.talk.of('helper');
-    assert.deepEqual(of.topics, [{ name: 'billing', mission: 'Settle the invoice', closed: false }, { name: 'old', mission: 'Done', closed: true }]);
+    assert.deepEqual(of.topics, [{ name: 'billing', mission: 'Settle the invoice', closed: false }, { name: 'old', mission: 'Done', closed: true, summary: false }]);
     assert.deepEqual(of.messages.filter((m) => m.from === 'agent').map((m) => m.topic), ['billing', undefined]);
 });
 
@@ -1006,4 +1006,46 @@ test('topics: the list of conversations learns when each OPEN topic last heard f
     await b.parley('tell', '--topic', 'billing', 'two');
     const mine = b.talk.of('helper').messages.filter((m) => m.from === 'agent' && m.topic === 'billing' && m.kind === 'say');
     assert.deepEqual(b.talk.brief('helper').topics, [{ name: 'billing', lastAt: mine.at(-1).at }]);
+});
+
+/* THE SUMMARY OF A CLOSED TOPIC (#751, phase 3): this server never summarises -- it asks its AI, which writes
+   /work/sujets/<name>/resume.md; the server only files and shows it; no file, « no summary ». */
+test('topics: closing one asks its AI, once, for ten lines in sujets/<name>/resume.md; the file, when it is there, is read back; none: null', async (t) => {
+    const b = await bench(t);
+    await b.talk.set('helper', true);
+    b.talk.topic('helper', { name: 'billing', mission: 'Settle the invoice' });
+    assert.equal(b.talk.topicSummary('helper', 'billing'), null, 'no file: no summary');
+    await b.talk.closeTopic('helper', 'billing');
+    const asked = () => readFileSync(join(b.bridge, 'to-agent.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((l) => l.topic === 'billing');
+    assert.equal(asked().length, 1);
+    assert.match(asked()[0].text, /sujets\/billing\/resume\.md/);
+    assert.match(asked()[0].text, /10 lines/);
+    await b.talk.closeTopic('helper', 'billing');
+    assert.equal(asked().length, 1, 'closed already: asked once');
+    assert.equal(b.talk.of('helper').topics[0].summary, false);
+    mkdirSync(join(b.dir, 'work', 'helper', 'sujets', 'billing'), { recursive: true });
+    writeFileSync(join(b.dir, 'work', 'helper', 'sujets', 'billing', 'resume.md'), 'Invoice settled.\nWaiting for the receipt.\n');
+    assert.equal(b.talk.topicSummary('helper', 'billing'), 'Invoice settled.\nWaiting for the receipt.');
+    assert.equal(b.talk.of('helper').topics[0].summary, true);
+    assert.throws(() => b.talk.topicSummary('helper', '../x'), (e) => e.status === 400);
+});
+
+test('topics: « new time » opens a new subject (its name and the date) with the summary of the last at its head; no summary, nothing at its head', async (t) => {
+    const b = await bench(t);
+    await b.talk.set('helper', true);
+    b.talk.topic('helper', { name: 'billing', mission: 'Settle the invoice' });
+    await b.talk.closeTopic('helper', 'billing');
+    const none = await b.talk.topicAgain('helper', { from: 'billing' });
+    assert.match(none.name, /^billing-\d{4}-\d{2}-\d{2}$/);
+    assert.deepEqual(none.topics.map((x) => [x.name, x.mission, x.closed]), [['billing', 'Settle the invoice', true], [none.name, 'Settle the invoice', false]]);
+    assert.equal(b.talk.of('helper').messages.filter((m) => m.topic === none.name).length, 0, 'no summary: nothing at its head');
+    mkdirSync(join(b.dir, 'work', 'helper', 'sujets', 'billing'), { recursive: true });
+    writeFileSync(join(b.dir, 'work', 'helper', 'sujets', 'billing', 'resume.md'), 'Invoice settled.\n');
+    const again = await b.talk.topicAgain('helper', { from: 'billing' });
+    assert.equal(again.name, `${none.name}-2`, 'the same day twice: a number');
+    const head = b.talk.of('helper').messages.filter((m) => m.topic === again.name);
+    assert.equal(head.length, 1);
+    assert.equal(head[0].from, 'person');
+    assert.match(head[0].text, /Invoice settled\./);
+    await assert.rejects(b.talk.topicAgain('helper', { from: 'nothing' }), (e) => e.status === 404);
 });

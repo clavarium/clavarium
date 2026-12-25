@@ -4436,6 +4436,7 @@
         const name = current;
         const shown = Boolean(thread && threadOf === name && name);
         box.hidden = !shown; line.hidden = true;
+        const sum = document.getElementById('topic-summary'); if (sum) sum.hidden = true;
         $('simple-thread').removeAttribute('data-topic-closed');
         if (!shown) { topicClose(); return; }
         const choice = topicChoice(name);
@@ -4463,6 +4464,7 @@
             const act = (key, en, run) => { const b = el('button', 'as-link topic-act', uiSaid(key, en)); b.type = 'button'; b.addEventListener('click', run); acts.append(b); };
             if (mine?.closed) {
                 $('simple-thread').setAttribute('data-topic-closed', 'true');
+                void topicSummaryShow(name, choice, mine.summary === true);
                 act('set-tp-open', 'Reopen', async () => { try { await topicPost(name, { name: choice, open: true }); } catch { /* shown by the next paint */ } void thread?.refresh(); });
                 act('set-tp-again', 'New time', async () => { try { await topicAgain(name, choice); } catch { /* as above */ } });
             } else act('set-tp-close', 'Close', async () => { try { await topicPost(name, { name: choice, close: true }); } catch { /* as above */ } void thread?.refresh(); });
@@ -4470,13 +4472,22 @@
             line.hidden = false;
         }
     }
-    /* « New time » of a subject: a new one, its name and the date, begun with the summary of the last. */
+    /* The summary its AI wrote, shown under the mission of a closed subject; none written: said. */
+    const topicSummaries = new Map();
+    async function topicSummaryShow(name, topic, written) {
+        const sum = document.getElementById('topic-summary'); if (!sum) return;
+        const key = `${name}/${topic}`;
+        if (written && !topicSummaries.get(key)) { const got = await fetch(talkPath(name, '/topic', { name: topic })).then((r) => (r.ok ? r.json() : null)).catch(() => null); if (got?.summary) topicSummaries.set(key, got.summary); }
+        if (name !== current || topicChoice(name) !== topic) return;
+        const text = written ? topicSummaries.get(key) : '';
+        sum.replaceChildren(el('b', '', uiSaid('set-tp-sum', 'Summary')), el('p', text ? 'topic-sum-text' : 'topic-sum-none', text || uiSaid('set-tp-nosum', 'No summary')));
+        sum.hidden = false;
+    }
+    /* « New time » of a subject: the server makes the new one (its name and the date) with the summary of the last at its head. */
     async function topicAgain(name, from) {
-        const day = new Date().toISOString().slice(0, 10);
-        const next = `${from.replace(/-\d{4}-\d{2}-\d{2}$/, '')}-${day}`.slice(0, 40);
-        const mission = (topicKnown.list.find((x) => x.name === from)?.mission ?? '');
-        await topicPost(name, { name: next, mission });
-        topicSwitch(name, next);
+        const got = await topicPost(name, { from });
+        const next = typeof got?.name === 'string' ? got.name : '';
+        if (next) topicSwitch(name, next);
     }
     function topicOpen() {
         const name = current; const known = topicKnown.name === name ? topicKnown : { list: [], heard: {} };

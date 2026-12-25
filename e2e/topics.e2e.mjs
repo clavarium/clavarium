@@ -31,7 +31,8 @@ for (const device of ['desktop', 'tablet', 'phone']) {
         if (device !== 'phone') await me.create('maison');
         await me.create('clavarium');
         assert.equal((await me.api('/api/conversations/clavarium/talk', { on: true })).status, 200);
-        const bridge = join(b.dir, 'data', 'work', 'clavarium', '.parley');
+        const work = join(b.dir, 'data', 'work', 'clavarium');
+        const bridge = join(work, '.parley');
         writeFileSync(join(bridge, 'topics.json'), JSON.stringify([
             { name: 'Test-de-la-version', mission: 'Verifier la version avant de publier.' },
             { name: 'Boitier', mission: 'Le boitier de la cuisine.' },
@@ -116,6 +117,13 @@ for (const device of ['desktop', 'tablet', 'phone']) {
         await me.until('read only', async () => (await thread.locator('.parley-form').isVisible().catch(() => false)) === false);
         await me.until('Reopen offered', async () => page.locator('.topic-act', { hasText: 'Reopen' }).isVisible());
         assert.equal(JSON.parse(readFileSync(join(bridge, 'topics.json'), 'utf8')).at(-1).closed, true);
+        /* The AI was asked for ten lines (a line of the person, in the subject); none written yet: said. */
+        assert.match(readFileSync(join(bridge, 'to-agent.jsonl'), 'utf8'), /sujets\/Cafe-du-matin\/resume\.md/);
+        const sum = page.locator('#topic-summary');
+        await me.until('no summary said', async () => /No summary/.test(await sum.innerText().catch(() => '')));
+        mkdirSync(join(work, 'sujets', 'Cafe-du-matin'), { recursive: true });
+        writeFileSync(join(work, 'sujets', 'Cafe-du-matin', 'resume.md'), 'Three beans compared.\nThe second one won.\n');
+        await me.until('its summary shown', async () => /The second one won/.test(await sum.innerText().catch(() => '')), 30_000);
         await shot(me, `sujets-n46-${device}-ferme`);
         await page.locator('.topic-act', { hasText: 'Reopen' }).click();
         await me.until('the box is back', async () => thread.locator('.parley-form').isVisible().catch(() => false));
@@ -123,6 +131,16 @@ for (const device of ['desktop', 'tablet', 'phone']) {
         await pick.click();
         await page.locator('.topic-menu .topic-row').first().click();
         await me.until('all again', async () => (await thread.locator('.parley-said[data-from=agent]').count()) === 5);
+        /* « New time »: the same subject again, its name and the date, the summary of the last at its head. */
+        await pick.click();
+        await page.locator('.topic-menu').getByText('Cafe du matin', { exact: true }).click();
+        await page.locator('.topic-act', { hasText: 'Close' }).click();
+        await me.until('closed again', async () => page.locator('.topic-act', { hasText: 'New time' }).isVisible().catch(() => false));
+        await page.locator('.topic-act', { hasText: 'New time' }).click();
+        await me.until('the new time chosen', async () => /^Cafe du matin \d{4} \d{2} \d{2}/.test(await pick.innerText()));
+        await me.until('the summary at its head', async () => /Last time[\s\S]*The second one won/.test((await said()).join('|')));
+        assert.equal(await thread.locator('.parley-form').isVisible(), true, 'open, to write in');
+        await shot(me, `sujets-n46-${device}-nouvelle-fois`);
         assert.deepEqual(me.errors, []);
     });
 }

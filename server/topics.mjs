@@ -3,7 +3,7 @@
  * This server reads it as it is and writes it as the tool's `parley topic` does (so the tool and the page see the same);
  * nothing else is added: no process, no second copy. Who may read or write it is decided where the chat is (the one
  * check of the conversation). */
-import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { Refusal } from './conversations.mjs';
 
@@ -20,7 +20,16 @@ const declared = (dir) => {
 };
 
 /* The list for the page: each with its mission and whether it is closed. */
-export const topicsOf = (dir) => declared(dir).filter((x) => TOPIC_NAME.test(x.name)).map((x) => ({ name: x.name, mission: x.mission, closed: x.closed === true }));
+export const topicsOf = (dir, work) => declared(dir).filter((x) => TOPIC_NAME.test(x.name)).map((x) => ({ name: x.name, mission: x.mission, closed: x.closed === true, ...(work && x.closed === true ? { summary: existsSync(summaryFile(work, x.name)) } : {}) }));
+
+/* THE SUMMARY of a closed topic: written by its AI, asked at the closing, kept in its work folder as sujets/<name>/resume.md.
+   This server files and shows it, never writes it. */
+export const summaryFile = (work, name) => join(work, 'sujets', name, 'resume.md');
+export const summaryAsk = (name) => `Topic ${name} is closed: write its summary, 10 lines at most, in /work/sujets/${name}/resume.md (the folder may need making).`;
+export function readSummary(work, name) {
+    if (!TOPIC_NAME.test(String(name))) throw new Refusal(400, 'A topic is a short name: letters, digits, . _ - (40 characters at most, no spaces).');
+    try { const text = readFileSync(summaryFile(work, name), 'utf8').trim().split('\n').slice(0, 12).join('\n').slice(0, 2000); return text || null; } catch { return null; }
+}
 
 /* Is this name a closed topic? */
 export const isClosed = (dir, name) => declared(dir).some((x) => x.name === name && x.closed === true);

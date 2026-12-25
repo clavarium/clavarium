@@ -931,5 +931,9 @@ test('topics: through the chat\'s own routes, the right on the conversation alon
     assert.deepEqual(thread.messages.filter((m) => m.from === 'person').map((m) => m.topic), ['trip', 'trip']);
     assert.equal((await b.as(OWNER, '/api/conversations/family/talk/topic', { body: { name: 'bad name' } })).status, 400);
     assert.equal((await b.as(OWNER, '/api/conversations/family/talk/topic', { body: { name: 'trip', close: true } })).status, 200);
+    assert.deepEqual(await (await b.as(KID, '/api/conversations/family/talk/topic?name=trip')).json(), { name: 'trip', summary: null }, 'its summary, read: none yet');
+    assert.equal((await b.as(OWNER, '/api/conversations/family/talk/topic', { body: { from: 'nothing' } })).status, 404);
+    const next = await (await b.as(OWNER, '/api/conversations/family/talk/topic', { body: { from: 'trip' } })).json();
+    assert.match(next.name, /^trip-\d{4}-\d{2}-\d{2}$/);
     assert.equal((await b.as(OWNER, '/api/conversations/family/talk', { body: { text: 'late', topic: 'trip' } })).status, 409, 'closed: read only');
 });

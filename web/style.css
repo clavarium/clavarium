@@ -4395,3 +4395,7 @@ header .tp-now:focus-visible, .tm-alert .tm-alert-stop:focus-visible, .tm-sheet 
 #topic-mission .topic-act { font-size: .75rem; min-height: 32px !important; min-width: 0 !important; padding: 0 2px; }
 #simple-thread[data-topic-closed] .parley-form { display: none; }
 #simple-thread[data-topic-closed] .parley-empty { display: none; }
+#topic-summary { display: flex; gap: 8px; margin: 0; padding: 6px 12px; font-size: .8125rem; color: var(--ink2); background: var(--bar); border-bottom: 1px solid var(--line); max-height: 28vh; overflow: auto; }
+#topic-summary[hidden] { display: none; }
+#topic-summary b { flex: none; font-weight: 700; }
+#topic-summary p { margin: 0; white-space: pre-wrap; }
