@@ -187,6 +187,7 @@ export const FILES = {
     '/vendor/tether/device-flash.js': [packageFile('clavarium-tether', 'ui/device-flash.js'), 'text/javascript; charset=utf-8'],
     '/vendor/tether/device-log.js': [packageFile('clavarium-tether', 'ui/device-log.js'), 'text/javascript; charset=utf-8'],
     '/vendor/tether/device-talk.js': [packageFile('clavarium-tether', 'ui/device-talk.js'), 'text/javascript; charset=utf-8'],
+    '/vendor/tether/usb-port.js': [packageFile('clavarium-tether', 'ui/usb-port.js'), 'text/javascript; charset=utf-8'],
     '/vendor/tether/improv.js': [packageFile('clavarium-tether', 'ui/improv.js'), 'text/javascript; charset=utf-8'],
     '/vendor/tether/vendor/esptool-0.6.1.js': [packageFile('clavarium-tether', 'ui/vendor/esptool-0.6.1.js'), 'text/javascript; charset=utf-8'],
     '/vendor/tether/vendor/web-serial-polyfill-1.0.15.js': [packageFile('clavarium-tether', 'ui/vendor/web-serial-polyfill-1.0.15.js'), 'text/javascript; charset=utf-8'],

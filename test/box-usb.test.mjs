@@ -210,3 +210,40 @@ test('(m) a client that only keeps the box connected leaves it « ready »; work
     assert.equal(usb.snapshot().reason, 'scan');
     await work.end({ release: true });
 });
+
+/* THE AI'S JOURNAL / TALK / FLASH WITH THE LENT PORT (26-12, Tether 0.1.12-next.2: run(args, { port, expect })). The code that
+   opens its own port is given the box's port, closed, by the one cable: no list to choose from, one gesture only. */
+test('(l) a lend hands the code the connected box\'s port, closed; the box is connected again after, with no tap', async () => {
+    const port = fakePort();
+    const { usb } = rig({ chosen: port, ports: [port] });
+    const lease = usb.begin('plug', { owner: 'pill' });
+    await lease.connect({ click: true });
+    await lease.end();
+    let given = null; let wasOpen = null;
+    await usb.lend('log', async ({ port: lent }) => { given = await lent(); wasOpen = port.io.isOpen; }, { owner: 'job:1', keep: true });
+    assert.equal(given, port, 'the same port, the one the person plugged');
+    assert.equal(wasOpen, false, 'handed closed (Tether opens it itself)');
+    assert.equal(port.io.isOpen, false, 'and left closed by us after');
+    await later(50);
+    assert.equal(usb.snapshot().connected, true, 'connected again without a tap');
+});
+
+test('(m) a lend with no box connected takes a port the browser kept (no tap); none kept: no port is given', async () => {
+    const port = fakePort();
+    const { usb } = rig({ ports: [port] });
+    let got = null;
+    await usb.lend('log', async ({ port: lent }) => { got = await lent(); }, { owner: 'job:2' });
+    assert.equal(got, port, 'the kept port, found silently');
+    const none = rig();
+    let nothing = 'unset';
+    await none.usb.lend('log', async ({ port: lent }) => { nothing = await lent(); }, { owner: 'job:3' });
+    assert.equal(nothing, null, 'no box: null, which Tether says as « absent »');
+});
+
+test('(n) the cable that dropped (transferIn) is told apart from a port in use', async () => {
+  const { cableDropped } = await import('../web/boxusb.js');
+  assert.equal(cableDropped('NetworkError: transferIn on USBDevice: A transfer error has occurred.'), true);
+  assert.equal(cableDropped('Failed to execute read on SerialPort: A transfer error has occurred.'), true);
+  assert.equal(cableDropped('busy: the port is already open: something else uses it'), false);
+  assert.equal(cableDropped(''), false);
+});

@@ -4932,6 +4932,26 @@
         if (stop) { void post(`${API}/tether/lease-stop`, { id: stop[1] }).catch((error) => flash(error.message, undefined, 6000)).then(() => after?.()); return true; }
         const m = /^(allow|deny|always):(.+)$/.exec(String(id)); if (!m) return false; void decideTether(m[2], DECISION[m[1]], after, m[1] === 'allow' ? choice : undefined); return true;
     };
+    /* THE AI ASKS FOR THE BOX'S CABLE (journal, talk): approving the request is the ONE gesture. The tap that approves also
+       connects the box here -- the port the browser kept, else its list, once -- so the job, when it comes, runs on it with
+       nothing more asked. (Parley holds an approval a few seconds, so the port is taken at the tap, not when it is sent.) */
+    const usbRequests = new Set();
+    /* Does the Tether this page runs lend its port to the modules (0.1.12)? Else the old way: the card keeps its button. */
+    const tetherLends = import('/vendor/tether/usb-port.js').then(() => true, () => false);
+    document.addEventListener('click', (event) => {
+        const yes = event.target?.closest?.('.parley-request-yes');
+        const id = /^allow:(.+)$/.exec(String(yes?.dataset?.act ?? ''))?.[1];
+        if (!id || !usbRequests.has(id)) return;
+        void (async () => {
+            const usb = await usbReady;
+            if (!cableWayHere() || usb.snapshot().state !== 'off' || !(await tetherLends)) return;
+            const kept = await usb.hasKept();
+            let lease = null;
+            try { lease = usb.begin('request', { owner: 'request' }); await lease.connect({ click: !kept }); await lease.end(); }
+            /* Nothing chosen, or no box on it: no error here; the job then waits on its card, with its own button. */
+            catch (error) { await lease?.end({ release: true }); }
+        })();
+    }, true);
     const COMMIT = /^commit:([a-z0-9][a-z0-9-]*)\.([0-9a-f]{7,40})$/;
     function openCommits(id) {
         const many = COMMITS.exec(id); const one = COMMIT.exec(id);
@@ -4969,6 +4989,7 @@
         const requestOf = (m) => {
             const r = m.request;
             const id = /^allow:(.+)$/.exec(String(r.yes?.id ?? ''))?.[1] ?? '';
+            if (id && /^device\.(log|talk)\b/.test(String(r.detail ?? ''))) usbRequests.add(id);
             const done = id ? settled.get(id) : null;
             if (done) { const o = String(done.outcome ?? ''); return { ...r, state: { decision: o === 'yes' || o === 'always' ? 'yes' : o === 'no' ? 'no' : 'ended', at: String(done.at ?? ''), ...(r.kind === 'lease' && done.text ? { text: done.text } : {}) /* a said line ({ k, v, t }): Parley words it */, ...(made.has(id) ? { re: made.get(id) } : {}) } }; }
             if (!may(String(r.yes?.id ?? ''))) { const { yes: _y, no: _n, others: _o, ...shown } = r; return shown; }
@@ -6713,7 +6734,7 @@
             if (chosen.kind === 'demandes') {
                 for (const j of mineJobs) body.append(jobCard(j, () => paintRoomAssets()));
                 if (mineDemandes.length) {
-                    body.append(el('p', 'hint', 'Its agent asked you to allow these Tether calls. Accept, and it runs; refuse, and it is told so.'));
+                    body.append(el('p', 'hint', uiSaid('as-demandes-hint', 'Accept and it runs; refuse and it is told.')));
                     body.append(demandesList(mineDemandes, { withWho: false, after: () => paintRoomAssets() }));
                 }
             } else await sendDetail(body, gits);
@@ -6864,6 +6885,11 @@
         panel.replaceChildren(card, close);
         if (job.module !== 'device-flash.js') card.querySelector('.action-row button.primary')?.click();
     }
+    /* Tether's own lines for a journal or a talk, in the person's language (its keys, our words). */
+    const tetherWords = () => Object.fromEntries([['log-choose', 'Choose the box in the list.'], ['log-no-serial', 'Use Chrome or Edge (USB)'], ['log-reading', 'Reading…'], ['log-done', 'Done'], ['log-no-device', 'No box chosen'], ['log-nothing', 'Nothing received: replug the box'], ['talk-sending', 'Sending…'], ['talk-listening', 'Listening…'], ['talk-done', 'Done'], ['talk-silence', 'nothing received']].map(([k, en]) => [k, uiSaid(`tj-${k}`, en)]));
+    const JOB_USES = { 'device-log.js': ['job-log', 'Read the box journal', 'journal'], 'device-talk.js': ['job-talk', 'Talk to the box', 'talk'] };
+    /* The voice box on its own USB (ESP32-S3): what a lent port must be (Tether's `expect`). */
+    const BOX_USB_ID = { usbVendorId: 0x303a, usbProductId: 0x1001 };
     function jobCard(job, after) {
         /* The box's installation (23-12, #735): the SAME sheet as in Assets, as a card; its end is the AI's answer. */
         if (job.module === 'device-flash.js') {
@@ -6879,30 +6905,52 @@
         }
         if (!jobPlaces.has(job.id)) {
             const card = el('div', 'card job-card'); card.dataset.job = job.id;
-            const what = job.args?.name ? `Flash ${job.args.name}` : 'Flash a device';
-            card.append(el('b', '', `${what} from this browser`), el('p', 'hint', 'Plug it into this computer (or this Android phone) by USB, then start. Chrome or Edge.'));
+            /* One short label a use (the journal is not « Flash »). */
+            const use = JOB_USES[job.module] ?? ['job-use', 'Use the box', 'device'];
+            card.append(el('b', '', uiSaid(use[0], use[1])));
+            const hint = el('p', 'hint', uiSaid('job-hint', 'Plug the box in by USB.'));
             const place = el('div', 'job-place');
-            const start = el('button', 'primary', 'Plug it in and start'); start.type = 'button';
-            const cancel = el('button', '', 'Cancel'); cancel.type = 'button';
+            const start = el('button', 'primary', uiSaid('job-start', 'Plug in and start')); start.type = 'button';
+            const cancel = el('button', '', uiSaid('job-cancel', 'Cancel')); cancel.type = 'button';
             const row = el('div', 'action-row'); row.append(start, cancel);
-            start.addEventListener('click', async () => {
-                row.hidden = true;
+            let started = false;
+            const run = async () => {
+                if (started) return;
+                started = true;
+                row.hidden = true; hint.hidden = true;
                 const call = async (op, args) => { try { return { ok: true, data: await post(`${API}/tether/${op}`, args) }; } catch (error) { return { ok: false, text: error.message }; } };
                 /* A device that pairs (a voice box): a one-use code for the conversation that asked, made here. */
                 const pair = async (room) => { const r = await pairCode({ conversation: String(job.agent).replace(/^conversation:/, ''), name: room }); return { url: location.origin, code: r.code }; };
+                /* A cable that drops under a read (transferIn) is tried once more; dropped again, said in words (never the browser's). */
+                const { cableDropped } = await import('/boxusb.js');
+                let again = false; let dropped = false; let gaveUp = false;
+                const told = (op, args) => {
+                    if (op === 'job-done' && args && args.ok === false && cableDropped(args.text)) {
+                        if (!dropped) { dropped = true; again = true; return Promise.resolve({ ok: true }); }
+                        gaveUp = true;
+                        return call(op, { ...args, text: 'cable: the USB cable dropped while reading (transfer error); unplug and plug the box back in, then ask again' });
+                    }
+                    return call(op, args);
+                };
                 try {
                     const { runJob } = await import('/vendor/tether/jobs.js');
-                    /* Journal, talk, a flash: each opens the port itself, so through the one cable's lock -- the AI is told « in use » at once. */
-                    await usbLend(String(job.module ?? 'device').replace(/^device-|\.js$/g, '') || 'device', `job:${job.id}`, () => runJob(job, { call, root: place, pair }));
+                    /* Journal, talk: the port the one cable holds is lent (never a list to choose from), under its lock -- the AI is told « busy » at once. */
+                    await usbLend(use[2], `job:${job.id}`, async ({ port }) => {
+                        do { again = false; await runJob(job, { call: told, root: place, pair, port, expect: BOX_USB_ID, words: tetherWords() }); if (again) await new Promise((done) => setTimeout(done, 1200)); } while (again);
+                    }, { keep: () => !gaveUp });
+                    if (gaveUp) place.textContent = uiSaid('job-err-dropped', 'The cable dropped: unplug the box and plug it back in.');
                 } catch (error) {
                     if (error?.kind === 'busy') { place.textContent = uiSaid('bo-err-locked-line', 'Used here for something else: wait for it to end.'); await call('job-done', { id: job.id, ok: false, text: `busy: the box's USB port is in use${error.reason ? ` (${error.reason})` : ''}; try again in a moment` }); }
                     else place.textContent = `It could not start: ${error.message}`;
                 }
                 setTimeout(() => { jobPlaces.delete(job.id); after?.(); }, 4000);
-            });
+            };
+            start.addEventListener('click', () => void run());
             cancel.addEventListener('click', async () => { await post(`${API}/tether/job-done`, { id: job.id, ok: false, text: 'cancelled by the owner' }).catch(() => {}); jobPlaces.delete(job.id); after?.(); });
-            card.append(row, place);
+            card.append(hint, row, place);
             jobPlaces.set(job.id, card);
+            /* Approved, and the box is already on its cable: nothing more to ask of the person. */
+            void Promise.all([usbReady, tetherLends]).then(([usb, lends]) => { if (lends && usb.snapshot().state === 'ready') void run(); }).catch(() => {});
         }
         return jobPlaces.get(job.id);
     }
@@ -6919,6 +6967,7 @@
             cardSteps ??= P.stepper({ open: (name, close) => nav.over(`demande-${name}`, () => close(), { stack: true }), closed: (step) => { if (step) nav.drop(step); } });
             for (const q of approvals) {
                 if (!q.view) continue;
+                if (/^device\.(log|talk)$/.test(String(q.verb ?? ''))) usbRequests.add(String(q.id));
                 /* (Its conversation's name, `conv`, goes through as it is: Parley's card says it; not again in its sub.) */
                 const view = withWho && q.agent?.name && !q.view.conv ? { ...q.view, sub: [q.agent.name, ...(Array.isArray(q.view.sub) ? q.view.sub : [q.view.sub])].filter(Boolean) } : q.view;
                 /* The mail it answers (its `re`): opened in the mail viewer, Reply writing in the chat of the conversation that asks. */
@@ -17193,7 +17242,7 @@
         } catch (error) { await lease.end({ release: true }); throw error; }
     }
     /* Code that opens the port itself (Tether's writing, journal, talk): through the same lock. */
-    const usbLend = async (reason, owner, fn) => (await usbReady).lend(reason, fn, { owner });
+    const usbLend = async (reason, owner, fn, opts = {}) => (await usbReady).lend(reason, fn, { owner, ...opts });
     /* THE BOX INDICATOR (26-12, variant A of the 25-12 mockup): one pill in the top bar, drawn only when a box is known
        (one connected here before, or one among the server's boxes) and this browser does USB. Off: « Plug in » (a tap
        chooses the port); connected: its name; working: « Working », no tap; error: why, Try again, Disconnect. It reads

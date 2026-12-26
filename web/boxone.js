@@ -341,7 +341,7 @@ export function boxSheet(deps) {
             body.append(hd);
             if (!S.flashed && !S.rejoined) grow.append(el('p', 'bo-small', say('bo-done-in', 'It speaks in: {where}', { where: deps.whereName?.(S.made?.where ?? deps.where) ?? '' })), );
             const wifiNext = S.flashed && !deps.flashOnly;
-            if (wifiNext) grow.append(big(say('bo-to-wifi', 'Set up Wi-Fi'), 'wifi', () => void resume()));
+            if (wifiNext) grow.append(el('p', 'bo-lead bo-replug', say('bo-replug', 'Unplug the box, then plug it back in')), big(say('bo-to-wifi', 'Set up Wi-Fi'), 'wifi', () => void resume()));
             const finish = () => { gone = true; if (S.flashed && !S.told) { S.told = true; deps.report?.(true, `${S.report}; Wi-Fi not set up`); } deps.onDone?.(S.made); };
             grow.append(wifiNext ? quiet(say('bo-finish', 'Done'), 'finish', finish) : big(say('bo-finish', 'Done'), 'finish', finish));
         } else if (S.state === 'ios') {

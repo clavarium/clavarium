@@ -9,7 +9,8 @@
  *                                  else the ports it kept; null when none. Already connected: the same session.
  *   lease.end({ release })         the lock is let go; release: the port too (always safe, every path calls it).
  *   usb.lend(reason, fn, { owner })  fn is code that opens its own port (Tether's writing, journal, talk): the lock is
- *                                  held, our port is closed first, and given back to nobody after.
+ *                                  held, our port is closed first; fn({ port }) asks for the box's port (closed, lent);
+ *                                  after, the port is let go and the box connected again by itself.
  *   usb.snapshot() / usb.subscribe(fn)   { state: off | ready | busy, connected, who, reason, error, known }
  *
  * One box at a time. Pure but for the port and the page's storage; app.js wires it, boxcable.js says the protocol.
@@ -28,6 +29,8 @@ export class UsbCancelled extends Error {
 }
 /* The browser says the port is taken (another tab, a program, an open stream) -- not that the box is missing. */
 const taken = (error) => error?.name === 'InvalidStateError' || error?.name === 'NetworkError' || /already open|failed to open|in use|busy|unable to claim/i.test(String(error?.message ?? ''));
+/* The cable that dropped under a read (« transferIn on USBDevice: A transfer error has occurred »): not a port in use. */
+export const cableDropped = (text) => /transferIn|transfer error/i.test(String(text ?? ''));
 const quick = (promise, ms) => new Promise((resolve, reject) => { const t = setTimeout(() => reject(new Error('the box did not answer')), ms); promise.then((v) => { clearTimeout(t); resolve(v); }, (e) => { clearTimeout(t); reject(e); }); });
 
 export function createUsb({ nav = globalThis.navigator, polyfill = null, loadImprov, storage = globalThis.localStorage, whoMs = 4000, linkOpts = {} } = {}) {
@@ -136,11 +139,35 @@ export function createUsb({ nav = globalThis.navigator, polyfill = null, loadImp
         return lease;
     }
 
-    /* Code that opens the port itself: ours is closed first, the lock held for the whole of it. */
+    /* Code that opens the port itself: ours is closed first, the lock held for the whole of it. `fn` is given `{ port }`: a
+       function giving the box's port, CLOSED (Tether's `run(args, { port })` opens it itself): the one that was connected, else
+       one the browser kept (no list, no tap), else null. Afterwards the port is let go; `keep` (true, or a function asked at the end): a box that was
+       connected is connected again by itself (the AI's journal, which touches nothing). */
     async function lend(reason, fn, opts) {
         const lease = begin(reason, { ...opts, work: true });
-        try { await drop(); await closing; return await fn(); }
-        finally { await lease.end(); }
+        const was = session?.port ?? null;
+        let given = null;
+        try {
+            await drop(); await closing;
+            const port = async () => {
+                if (was) return (given = was);
+                const serial = await serialOf();
+                let ports = [];
+                try { ports = (await serial?.getPorts?.()) ?? []; } catch { /* none */ }
+                return (given = ports[0] ?? null);
+            };
+            return await fn({ port });
+        } finally {
+            await lease.end();
+            if (given) await closePort(given);
+            if (was && (typeof opts?.keep === 'function' ? opts.keep() : opts?.keep)) void back(opts?.owner);
+        }
+    }
+    /* After a lend: the box that was connected is connected again, quietly (a failure is no news: the pill says « Plug in »). */
+    async function back(owner) {
+        let lease = null;
+        try { lease = begin('back', { owner: `${owner ?? 'lend'}:back` }); await lease.connect({ click: false }); await lease.end(); }
+        catch { try { await lease?.end({ release: true }); } catch { /* nothing held */ } }
     }
 
     /* Let go of everything: the port, and the use that held it. */
@@ -160,6 +187,8 @@ export function createUsb({ nav = globalThis.navigator, polyfill = null, loadImp
         snapshot,
         subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); },
         way: () => cableWay(nav),
+        /* Has the browser kept a port for this page (no list would be needed)? */
+        async hasKept() { try { return ((await (await serialOf())?.getPorts?.()) ?? []).length > 0; } catch { return false; } },
         begin, lend, release,
         /* The red state is told once, then cleared (« Disconnect », or the next try). */
         clearError() { if (error) { error = ''; tell(); } },
