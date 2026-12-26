@@ -6,11 +6,17 @@
    says its lines as the real one does. CLAVARIUM_SHOTS: a folder for the pictures; the tag in CLAVARIUM_SHOT_TAG. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, existsSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import WebSocket from 'ws';
 import { createHash } from 'node:crypto';
 import { bench, SKIP, openView, hasView } from './bench.mjs';
+/* THE ONE TAP ON THE AI'S REQUEST needs the Tether that lends its port (0.1.12: ui/usb-port.js). With the Tether the beta pins
+   (0.1.11) the tests of that way (42, 60, 61, 63, 63b) are not registered, and (60-old) says what the page really does there:
+   the old way, the card keeps its button. */
+const LENDS = existsSync(fileURLToPath(new URL('../node_modules/clavarium-tether/ui/usb-port.js', import.meta.url)));
+const lending = (name, options, fn) => { if (LENDS) test(name, options, fn); };
 import { fullImage, FULL_SIZE } from '../test/fixtures/box-image.mjs';
 import { demandeView } from '../server/demandes.mjs';
 
@@ -1070,7 +1076,7 @@ test('(41) while the program is written the box is held (the AI is told « in us
     assert.deepEqual(r.me.errors, []);
 });
 
-test('(42) the AI\'s journal while the box is in use: refused at once on the card, the AI told « busy »; nothing is opened', { skip: SKIP }, async (t) => {
+lending('(42) the AI\'s journal while the box is in use: refused at once on the card, the AI told « busy »; nothing is opened', { skip: SKIP }, async (t) => {
     const r = await rig(t);
     const done = [];
     const job = { id: 'job-log', agent: 'conversation:home', verb: 'device.log', module: 'device-log.js', args: { seconds: 5 } };
@@ -1261,7 +1267,7 @@ async function aiAsks(r, { verb = 'device.log', module = 'device-log.js', args =
 const askedCount = (r) => r.page.evaluate(() => window.__asked ?? 0);
 const rigAi = async (t, opts = {}) => { const r = await rig(t, { size: 'desktop', ...opts }); await r.set({ journal: true, ports: opts.ports ?? true }); return r; };
 
-test('(60) the AI asks to read the journal: ONE tap on the request, the kept port is lent, the journal goes back to it -- no second card, no second button, no list', { skip: SKIP }, async (t) => {
+lending('(60) the AI asks to read the journal: ONE tap on the request, the kept port is lent, the journal goes back to it -- no second card, no second button, no list', { skip: SKIP }, async (t) => {
     const r = await rigAi(t, { ports: true });
     const st = await aiAsks(r);
     await r.me.until('the request card', async () => (await r.page.locator('.parley-request-yes').count()) === 1);
@@ -1278,7 +1284,7 @@ test('(60) the AI asks to read the journal: ONE tap on the request, the kept por
     assert.deepEqual(r.me.errors, []);
 });
 
-test('(61) no port kept yet: the tap on the request chooses it once (the browser\'s list); the job then runs with it, asking nothing more', { skip: SKIP }, async (t) => {
+lending('(61) no port kept yet: the tap on the request chooses it once (the browser\'s list); the job then runs with it, asking nothing more', { skip: SKIP }, async (t) => {
     const r = await rigAi(t, { ports: false });
     const st = await aiAsks(r);
     await r.me.until('the request card', async () => (await r.page.locator('.parley-request-yes').count()) === 1);
@@ -1305,7 +1311,7 @@ test('(62) one short label for each use, in the person\'s language -- never « F
     }
 });
 
-test('(63) the cable drops under the read (transferIn): tried once more by itself; if it drops again the AI and the person are told in words and the port is handed back', { skip: SKIP }, async (t) => {
+lending('(63) the cable drops under the read (transferIn): tried once more by itself; if it drops again the AI and the person are told in words and the port is handed back', { skip: SKIP }, async (t) => {
     const r = await rigAi(t, { ports: true });
     await r.set({ failOpens: [2] });  /* open 1 is the tap's connection, 2 the job's first try */
     const st = await aiAsks(r);
@@ -1316,7 +1322,7 @@ test('(63) the cable drops under the read (transferIn): tried once more by itsel
     assert.equal(st.done.length, 1, 'one answer only');
 });
 
-test('(63b) the cable drops twice: the answer says so plainly (not « NetworkError: transferIn … ») and nothing stays open', { skip: SKIP }, async (t) => {
+lending('(63b) the cable drops twice: the answer says so plainly (not « NetworkError: transferIn … ») and nothing stays open', { skip: SKIP }, async (t) => {
     const r = await rigAi(t, { ports: true });
     await r.set({ failOpens: [2, 3] });
     const st = await aiAsks(r);
@@ -1513,4 +1519,17 @@ test('(75) pictures: « Connexion… », then the stop with « Réessayer » (no
             }
         }
     }
+});
+
+test('(60-old) with a Tether that does not lend its port: the tap on the request starts nothing by itself -- the card keeps its button, no port opened, nothing hangs', { skip: SKIP || LENDS }, async (t) => {
+    const r = await rigAi(t, { ports: true });
+    const st = await aiAsks(r);
+    await r.me.until('the request card', async () => (await r.page.locator('.parley-request-yes').count()) === 1);
+    const opened = await r.page.evaluate(() => window.__io.open);
+    await r.page.locator('.parley-request-yes').click();
+    await r.me.until('the card with its button', async () => (await r.page.locator('.job-card button.primary:visible').count()) === 1);
+    assert.equal(await r.page.evaluate(() => window.__io.open), opened, 'no port was opened by the tap');
+    assert.equal(st.done.length, 0, 'the AI is not answered before the person starts the job');
+    assert.equal(await askedCount(r), 0, 'no list was shown');
+    assert.deepEqual(r.me.errors, []);
 });
