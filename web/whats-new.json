@@ -1,5 +1,14 @@
 [
   {
+    "version": "0.4.0-beta.24",
+    "fr": [
+      "Boîtier : un seul clic pour que l'IA lise le journal du boîtier"
+    ],
+    "en": [
+      "Box: one click for the AI to read the box's log"
+    ]
+  },
+  {
     "version": "0.4.0-beta.23",
     "fr": [
       "Boîtier : « Connexion… » ne tourne plus sans fin : au bout de 40 secondes, l'écran dit « Pas de connexion » et propose « Réessayer »",
