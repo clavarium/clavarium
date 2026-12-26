@@ -135,8 +135,12 @@ const pair = async (r) => {
     assert.ok(code, 'the code was given to the box');
     assert.equal((await r.me.api('/c/api/box/pair', { code, firmware: '0.1.60' })).status, 200);
 };
-/* After the box is found: its name first (Continue), the Wi-Fi last -- or already there (a way back from an error). */
+/* After the writing: « Installed » (the port untouched), then the Wi-Fi as a step of its own, started by a tap (26-12). */
+const tapWifi = async (r) => { await r.at('done'); await r.sheet().locator('[data-act="wifi"]').click(); };
+/* After the box is found: its name first (Continue), the Wi-Fi last -- or already there (a way back from an error); from « Installed », the tap first. */
 const toWifi = async (r) => {
+    await r.me.until('« Installed », its name or its Wi-Fi', async () => ['done', 'name', 'wifi'].includes(await r.state()));
+    if ((await r.state()) === 'done') await r.sheet().locator('[data-act="wifi"]').click();
     await r.me.until('its name or its Wi-Fi', async () => ['name', 'wifi'].includes(await r.state()));
     if ((await r.state()) === 'name') await r.sheet().locator('[data-act="name-next"]').click();
     await r.at('wifi');
@@ -213,19 +217,28 @@ test('(2) the whole way: installing, Wi-Fi, the restart said normal, online -- t
     assert.deepEqual(r.me.errors, []);
 });
 
-test('(3) the browser kept no port after the restart: one click, the box, then the same way', { skip: SKIP }, async (t) => {
+test('(3) the writing ends at « Installé »: the port is not asked for nor opened; one button for the Wi-Fi, one to stop', { skip: SKIP }, async (t) => {
     const r = await rig(t);
-    await r.set({ ports: false, networks: NETWORKS });
+    await r.set({ networks: NETWORKS });
     await r.open();
     await r.main().click();
-    await toWifi(r);
-    assert.equal(await r.sheet().locator('.bo-net').count(), 0);
-    assert.equal(await text(r.main()), 'Choisir le boîtier');
-    assert.equal(await text(r.sheet().locator('.bo-port-help')), 'Touchez le bouton, puis choisissez le boîtier dans la liste.', 'what to do is said');
-    await r.main().click();
+    await r.at('done');
+    await r.page.waitForTimeout(1200);
+    assert.equal(await r.state(), 'done', 'it stays there by itself');
+    assert.deepEqual(await r.page.evaluate(() => ({ asked: window.__asked ?? 0, ...window.__io })), { asked: 0, open: 0, close: 0, invalid: 0, isOpen: false }, 'no port asked, none opened');
+    assert.equal(await text(r.sheet().locator('h3')), 'Le boîtier est installé');
+    assert.equal(await text(r.sheet().locator('.bo-head .kit-chip')), 'Installé');
+    assert.equal(await text(r.sheet().locator('[data-act="wifi"]')), 'Régler le Wi-Fi');
+    assert.equal(await text(r.sheet().locator('[data-act="finish"]')), 'Terminé');
+    assert.equal(await r.sheet().locator('.bo-main:visible').count(), 1, 'one main button: the Wi-Fi');
+    assert.equal(await text(r.sheet().locator('.bo-dots li.now')), 'Nommer', 'the way is not at its end');
+    await shoot(r.page, 'pc-3-installe');
+    await r.sheet().locator('[data-act="wifi"]').click();
     await r.at('name');
+    assert.equal(await r.page.evaluate(() => window.__asked), 1, 'the box is asked for once, by the tap');
     await r.sheet().locator('[data-act="name-next"]').click();
     await r.me.until('the list', async () => (await r.sheet().locator('.bo-net').count()) === 3);
+    assert.equal(await r.page.evaluate(() => window.__flashCount), 1, 'nothing written again');
     assert.deepEqual(r.me.errors, []);
 });
 
@@ -258,6 +271,7 @@ test('(4) five errors, one phrase and one button each; details for the expert', 
     await r.set({ flash: 'ok', networks: [] });
     await r.again();
     await r.main().click();
+    await tapWifi(r);
     await expect('wifi', 'Liste reçue : aucun réseau', 'Chercher encore');
     await r.set({ networks: NETWORKS });
     await r.main().click();
@@ -510,7 +524,9 @@ test('(9) pictures of every state on both screens, both themes, both languages',
             await r.main().click(); await r.at('run');
             await r.me.until('46', async () => (await gauge(r))[1] === 46);
             await snap('e2-installation');
-            await r.page.evaluate(() => window.__release()); await toWifi(r);
+            await r.page.evaluate(() => window.__release()); await r.at('done');
+            await snap('e2b-installe', true);
+            await toWifi(r);
             await snap('e3-wifi', true);
             await r.sheet().locator('.bo-net', { hasText: 'Maison' }).click();
             await r.sheet().locator('.bo-pick input').fill('court');
@@ -527,7 +543,7 @@ test('(9) pictures of every state on both screens, both themes, both languages',
             const err = async (kind) => { await r.at('err'); await snap(`err-${kind}`, kind === 'notfound'); };
             await r.set({ flash: 'notfound' }); await r.again(); await r.main().click(); await err('notfound');
             await r.set({ flash: 'write' }); await r.again(); await r.main().click(); await err('write');
-            await r.set({ flash: 'ok', networks: [] }); await r.again(); await r.main().click(); await err('wifi');
+            await r.set({ flash: 'ok', networks: [] }); await r.again(); await r.main().click(); await tapWifi(r); await err('wifi');
             await r.set({ networks: NETWORKS, mode: 'badpass', flash: 'ok' }); await r.again(); await r.main().click(); await toWifi(r);
             await r.sheet().locator('.bo-net', { hasText: 'Maison' }).click(); await r.sheet().locator('.bo-pick input').fill('pasbon-12345'); await r.main().click(); await err('password');
             await r.set({ mode: 'never' }); await r.again(); await r.main().click(); await toWifi(r);
@@ -691,51 +707,40 @@ test('(21) every byte sent: « Vérification », the gauge calm, never a number 
     assert.deepEqual(r.me.errors, []);
 });
 
-test('(22) the box restarts: « Je cherche le boîtier » with a countdown, never « non trouvé » while it boots', { skip: SKIP }, async (t) => {
-    const r = await rig(t);
-    await r.set({ flash: 'ok', networks: NETWORKS, bootMs: 1200 });
-    await r.open();
-    await r.main().click();
-    await r.me.until('the search is said', async () => /Je cherche le boîtier/.test(await text(r.sheet().locator('.bo-gline'))));
-    assert.match(await text(r.sheet().locator('.bo-gline')), /\d+ s/, 'a discreet countdown');
-    await shoot(r.page, 'pc-9-je-cherche');
-    await toWifi(r);
-    assert.equal(await r.sheet().locator('.bo-net').count(), 3);
-    assert.equal(await r.page.evaluate(() => window.__flashCount), 1);
-    assert.deepEqual(r.me.errors, []);
-});
-
-test('(23) a box slower than one search: the search starts again by itself, once, before any failure', { skip: SKIP }, async (t) => {
-    const r = await rig(t);
-    await r.set({ flash: 'ok', networks: NETWORKS, bootMs: 3200 });
-    await r.open();
-    await r.main().click();
-    await r.me.until('either', async () => ['name', 'err'].includes(await r.state()));
-    assert.equal(await r.state(), 'name', 'found at the second round, no error shown');
-    assert.equal(await r.page.evaluate(() => window.__flashCount), 1);
-    assert.deepEqual(r.me.errors, []);
-});
-
-test('(24) never found: « not found » only after both rounds; its button looks again and writes nothing', { skip: SKIP }, async (t) => {
+test('(22) the box still starting when the Wi-Fi is tapped: one honest line, never a loop; the button looks again and writes nothing', { skip: SKIP }, async (t) => {
     const r = await rig(t);
     await r.set({ flash: 'ok', networks: NETWORKS, bootMs: 600000 });
     await r.open();
-    const t0 = Date.now();
     await r.main().click();
-    await r.me.until('the replug advice shows while it looks', async () => (await r.sheet().locator('.bo-replug').count()) === 1);
-    assert.equal(await text(r.sheet().locator('.bo-replug')), 'Rien ? Débranchez, rebranchez le boîtier, sans BOOT.');
+    await tapWifi(r);
     await r.at('err');
-    assert.ok(Date.now() - t0 >= 3800, `two rounds of 2 s before the failure (${Date.now() - t0} ms)`);
     assert.equal(await r.sheet().getAttribute('data-kind'), 'notfound');
+    assert.match(await text(r.sheet().locator('.bo-lead')), /ne répond pas/);
     assert.equal(await text(r.main()), 'Relancer la recherche');
-    assert.equal(await text(r.sheet().locator('.bo-lead')), 'Débranchez puis rebranchez le boîtier, sans appuyer sur BOOT.', 'after a writing the advice is to plug it again, never BOOT');
-    await r.set({ bootMs: 0 });
-    await r.page.evaluate(() => { window.__bootAt = 0; window.__asked = 0; });
+    assert.equal(await text(r.sheet().locator('.bo-dots li.now')), 'Nommer', 'the writing is behind, it is not « Installer » again');
+    assert.equal(await r.page.evaluate(() => window.__asked), 1, 'one search, none of its own');
+    await r.page.waitForTimeout(1500);
+    assert.equal(await r.page.evaluate(() => window.__asked), 1, 'nothing opens the port again by itself');
+    await shoot(r.page, 'pc-22-ne-repond-pas');
+    await r.page.evaluate(() => { window.__bootAt = 0; });
     await r.main().click();
-    /* The button is a tap: the browser asks the system for the box then (24-12: after a replug its permission is new, and nothing asked). */
-    await r.me.until('the system is asked for the box at the tap', async () => (await r.page.evaluate(() => window.__asked)) >= 1);
-    await toWifi(r);
+    await r.at('name');
+    assert.equal(await r.page.evaluate(() => window.__asked), 2, 'the second search is the tap');
     assert.equal(await r.page.evaluate(() => window.__flashCount), 1, 'the program was not written again');
+    assert.deepEqual(r.me.errors, []);
+});
+
+test('(23) the Wi-Fi tapped twice in a row, or after a cancel: never two searches at once', { skip: SKIP }, async (t) => {
+    const r = await rig(t);
+    await r.set({ flash: 'ok', networks: NETWORKS, strict: true });
+    await r.open();
+    await r.main().click();
+    await r.at('done');
+    await r.sheet().locator('[data-act="wifi"]').dblclick().catch(() => {});
+    await toWifi(r);
+    const io = await r.page.evaluate(() => ({ ...window.__io, asked: window.__asked }));
+    assert.equal(io.invalid, 0, 'never a second open on an open port');
+    assert.equal(io.asked, 1, 'one search');
     assert.deepEqual(r.me.errors, []);
 });
 
@@ -765,6 +770,7 @@ test('(26) after the writing: its name first, then the Wi-Fi last; the name give
     await r.set({ flash: 'ok', networks: NETWORKS });
     await r.open();
     await r.main().click();
+    await tapWifi(r);
     await r.at('name');
     assert.equal(await r.sheet().locator('.bo-net').count(), 0, 'no Wi-Fi list yet');
     assert.equal(await r.sheet().locator('[data-act="name"]').inputValue(), 'Boîtier', 'a default name, kept if nothing is typed');
@@ -826,18 +832,22 @@ test('(28) a box already on a Wi-Fi, back on the cable: change the Wi-Fi, or sto
 });
 
 /* THE PICTURES (CLAVARIUM_SHOTS): the checking and the search, on a phone and a computer, light and dark -- opened by a person. */
-for (const [size, theme] of [['phone', 'light'], ['phone', 'dark'], ['desktop', 'light'], ['desktop', 'dark']]) {
+for (const [size, theme] of [['phone', 'light'], ['phone', 'dark'], ['tablet', 'light'], ['tablet', 'dark'], ['desktop', 'light'], ['desktop', 'dark']]) {
     test(`(29) pictures: checking and searching, ${size} ${theme}`, { skip: SKIP || !SHOTS }, async (t) => {
         const r = await rig(t, { size, theme });
-        await r.set({ flash: 'verify', networks: NETWORKS, bootMs: 2500, verifyMs: 3000 });
+        await r.set({ flash: 'verify', networks: NETWORKS, bootMs: 600000, verifyMs: 3000 });
         await r.open();
         await r.main().click();
         await r.me.until('the check is said', async () => /Vérification/.test(await text(r.sheet().locator('.bo-gline'))));
         await r.page.waitForTimeout(600);
         await shoot(r.page, `pc-29-verification-${size}-${theme}`);
-        await r.me.until('the search is said', async () => /Je cherche le boîtier/.test(await text(r.sheet().locator('.bo-gline'))));
-        await r.page.waitForTimeout(600);
-        await shoot(r.page, `pc-29-recherche-${size}-${theme}`);
+        await r.at('done');
+        await shoot(r.page, `pc-29-installe-${size}-${theme}`);
+        await r.sheet().locator('[data-act="wifi"]').click();
+        await r.at('err');
+        await shoot(r.page, `pc-29-ne-repond-pas-${size}-${theme}`);
+        await r.page.evaluate(() => { window.__bootAt = 0; });
+        await r.main().click();
         await r.at('name');
         await shoot(r.page, `pc-29-nom-${size}-${theme}`);
         assert.deepEqual(r.me.errors, []);
@@ -902,22 +912,6 @@ test('(30) the checking: the wait in words, the step under the bar, a quiet « A
     assert.deepEqual(r.me.errors, []);
 });
 
-test('(31) the search: « environ 1 minute » and « Annuler » too; cancelled, the search ends and the start is back', { skip: SKIP }, async (t) => {
-    const r = await rig(t);
-    await r.set({ flash: 'ok', networks: NETWORKS, bootMs: 600000 });
-    await r.open();
-    await r.main().click();
-    await r.me.until('the search is said', async () => /Je cherche le boîtier/.test(await text(r.sheet().locator('.bo-gline'))));
-    assert.match(await text(r.sheet().locator('.bo-stepline')), /Étape 4 sur 4.*environ 1 minute|environ 1 minute.*Étape 4 sur 4/);
-    await r.sheet().locator('[data-act="cancel"]').click();
-    await r.at('ready');
-    await r.page.waitForTimeout(2500);
-    assert.equal(await r.state(), 'ready', 'no error comes after the cancel');
-    assert.equal(await r.main().isDisabled(), false);
-    assert.equal(await r.page.evaluate(() => window.__flashCount), 1);
-    assert.deepEqual(r.me.errors, []);
-});
-
 test('(32) while it writes there is no way out; the first point is « Installer »; not found says the cable and BOOT', { skip: SKIP }, async (t) => {
     const r = await rig(t);
     await r.set({ flash: 'hold', networks: NETWORKS });
@@ -951,6 +945,7 @@ test('(33) the name: the room touched is filled and goes into the field', { skip
     await r.set({ flash: 'ok', networks: NETWORKS });
     await r.open();
     await r.main().click();
+    await tapWifi(r);
     await r.at('name');
     const chip = r.sheet().locator('.bo-rooms button', { hasText: 'Cuisine' }).first();
     const fill = (loc) => loc.evaluate((b) => getComputedStyle(b).backgroundColor);
@@ -964,15 +959,16 @@ test('(33) the name: the room touched is filled and goes into the field', { skip
 
 /* THE SCREENS THE PERSONAS HAVE NOT SEEN (CLAVARIUM_SHOTS): the start with « Wi-Fi seulement », the Wi-Fi step (the search, the choice,
    the password), the connection, « En ligne », « Wi-Fi changé », « Mot de passe refusé » -- phone and computer, light and dark. */
-for (const [size, theme] of [['phone', 'light'], ['phone', 'dark'], ['desktop', 'light'], ['desktop', 'dark']]) {
+for (const [size, theme] of [['phone', 'light'], ['phone', 'dark'], ['tablet', 'light'], ['tablet', 'dark'], ['desktop', 'light'], ['desktop', 'dark']]) {
     test(`(34) pictures: the whole way, ${size} ${theme}`, { skip: SKIP || !SHOTS }, async (t) => {
         const r = await rig(t, { size, theme });
         const at = (n) => `pc-34-${n}-${size}-${theme}`;
-        await r.set({ flash: 'ok', networks: NETWORKS, bootMs: 3000 });
+        await r.set({ flash: 'ok', networks: NETWORKS });
         await r.open();
         await r.page.waitForTimeout(400);
         await shoot(r.page, at('1-depart'));
         await r.main().click();
+        await tapWifi(r);
         await r.at('name');
         await r.sheet().locator('.bo-rooms button', { hasText: 'Cuisine' }).first().click();
         await shoot(r.page, at('3-nom-choisi'));
@@ -996,6 +992,7 @@ for (const [size, theme] of [['phone', 'light'], ['phone', 'dark'], ['desktop', 
         await r.set({ mode: 'ok', bootMs: 0 });
         await r.again();
         await r.main().click();
+        await tapWifi(r);
         await r.at('name'); await r.main().click(); await r.at('wifi');
         await r.sheet().locator('.bo-net', { hasText: 'Maison' }).click();
         await r.sheet().locator('.bo-pick input').fill('motdepasse12');

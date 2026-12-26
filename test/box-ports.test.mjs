@@ -30,10 +30,11 @@ const later = (ms = 0) => new Promise((r) => setTimeout(r, ms));
 const until = async (what, ok) => { for (let i = 0; i < 400; i++) { if (ok()) return; await later(5); } assert.fail(`waited for ${what}`); };
 
 /* The box's side: ports that count, and a browser that refuses to open an open port. */
-function rig({ silent = 0, ask = null } = {}) {
+function rig({ silent = 0, ask = null, flashOnly = false, mode = 'asset' } = {}) {
     const cables = [];
-    const log = { invalid: 0, silent };
-    const reopen = async () => {
+    const log = { invalid: 0, silent, asked: [], reports: [], done: 0 };
+    const reopen = async (how) => {
+        log.asked.push(how?.click === true);
         if (ask) await ask;
         if (cables.some((c) => c.open)) { log.invalid++; throw Object.assign(new Error('The port is already open.'), { name: 'InvalidStateError' }); }
         const c = { open: true, closes: 0 };
@@ -46,7 +47,7 @@ function rig({ silent = 0, ask = null } = {}) {
         cables.push(c);
         return { port: c.port, link: c.link };
     };
-    const sheet = boxSheet({ say: (k, en, v) => String(en).replace(/\{(\w+)\}/g, (m, x) => v?.[x] ?? m), name: 'Box', where: 'home', mode: 'asset', way: () => 'serial', timing: FAST, reopen, boxes: async () => [], pairCode: async () => ({}), flash: async () => ({ ok: true }), onDone() {}, onCancel() {} });
+    const sheet = boxSheet({ say: (k, en, v) => String(en).replace(/\{(\w+)\}/g, (m, x) => v?.[x] ?? m), name: 'Box', where: 'home', mode, way: () => 'serial', timing: FAST, reopen, boxes: async () => [], pairCode: async () => ({}), flash: async () => ({ ok: true, text: 'flashed' }), flashOnly, report: (ok, text) => log.reports.push({ ok, text }), onDone() { log.done++; }, onCancel() {} });
     return { sheet, cables, log, click: (act) => sheet.root.find(act).handlers.click() };
 }
 
@@ -84,4 +85,48 @@ test('(c) the sheet is left while the browser is still being asked: the port tha
     await later(40);
     assert.notEqual(r.sheet.state(), 'name', 'the run did not go on to the next step');
     assert.equal(r.cables[0].closes, 1);
+});
+
+/* (d-g) 26-12, the Wi-Fi is a step of its own (design 25-12, route B): the writing ends at « Installed » and touches no port. */
+test('(d) after the writing: « Installed », the port never asked or opened, a button for the Wi-Fi', async () => {
+    const r = rig();
+    r.click('install');
+    await until('installed', () => r.sheet.state() === 'done');
+    await later(60);
+    assert.equal(r.sheet.state(), 'done', 'it stays there, nothing goes on by itself');
+    assert.deepEqual(r.log.asked, [], 'the port was never asked for');
+    assert.equal(r.cables.length, 0, 'no port was opened');
+    assert.ok(r.sheet.root.find('wifi'), 'one button for the Wi-Fi');
+    assert.ok(r.sheet.root.find('finish'), 'and a way to stop here');
+});
+
+test('(e) the Wi-Fi button asks for the box once, by a click, and goes on to the name', async () => {
+    const r = rig();
+    r.click('install');
+    await until('installed', () => r.sheet.state() === 'done');
+    r.click('wifi');
+    await until('the name', () => r.sheet.state() === 'name');
+    assert.deepEqual(r.log.asked, [true], 'one search, started by the tap');
+    assert.equal(r.cables.length, 1);
+    assert.equal(r.log.invalid, 0);
+});
+
+test('(f) the AI wants the writing alone: « Installed » is the end, reported once, no Wi-Fi button', async () => {
+    const r = rig({ flashOnly: true, mode: 'job' });
+    r.click('install');
+    await until('installed', () => r.sheet.state() === 'done');
+    assert.equal(r.sheet.root.find('wifi'), null);
+    assert.deepEqual(r.log.reports, [{ ok: true, text: 'flashed' }]);
+});
+
+test('(g) the AI asked for the Wi-Fi too and the owner stops at « Installed »: the AI is told once', async () => {
+    const r = rig({ mode: 'job' });
+    r.click('install');
+    await until('installed', () => r.sheet.state() === 'done');
+    assert.deepEqual(r.log.reports, [], 'nothing is told while the Wi-Fi may still come');
+    r.click('finish');
+    r.click('finish');
+    assert.equal(r.log.reports.length, 1);
+    assert.equal(r.log.reports[0].ok, true);
+    assert.match(r.log.reports[0].text, /Wi-Fi/);
 });
