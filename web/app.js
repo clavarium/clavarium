@@ -6835,8 +6835,14 @@
                 const call = async (op, args) => { try { return { ok: true, data: await post(`${API}/tether/${op}`, args) }; } catch (error) { return { ok: false, text: error.message }; } };
                 /* A device that pairs (a voice box): a one-use code for the conversation that asked, made here. */
                 const pair = async (room) => { const r = await pairCode({ conversation: String(job.agent).replace(/^conversation:/, ''), name: room }); return { url: location.origin, code: r.code }; };
-                try { const { runJob } = await import('/vendor/tether/jobs.js'); await runJob(job, { call, root: place, pair }); }
-                catch (error) { place.textContent = `It could not start: ${error.message}`; }
+                try {
+                    const { runJob } = await import('/vendor/tether/jobs.js');
+                    /* Journal, talk, a flash: each opens the port itself, so through the one cable's lock -- the AI is told « in use » at once. */
+                    await usbLend(String(job.module ?? 'device').replace(/^device-|\.js$/g, '') || 'device', `job:${job.id}`, () => runJob(job, { call, root: place, pair }));
+                } catch (error) {
+                    if (error?.kind === 'busy') { place.textContent = uiSaid('bo-err-locked-line', 'Used here for something else: wait for it to end.'); await call('job-done', { id: job.id, ok: false, text: `busy: the box's USB port is in use${error.reason ? ` (${error.reason})` : ''}; try again in a moment` }); }
+                    else place.textContent = `It could not start: ${error.message}`;
+                }
                 setTimeout(() => { jobPlaces.delete(job.id); after?.(); }, 4000);
             });
             cancel.addEventListener('click', async () => { await post(`${API}/tether/job-done`, { id: job.id, ok: false, text: 'cancelled by the owner' }).catch(() => {}); jobPlaces.delete(job.id); after?.(); });
@@ -16846,6 +16852,8 @@
         /* The box's or the server's refusal, in the page's words. */
         error: (error) => {
             const m = String(error?.why ?? error?.message ?? error);
+            /* The one cable is held (by another use here, or by another tab or program): said so, never « not found ». */
+            if (error?.kind === 'busy') return error.reason ? uiSaid('bo-err-locked-line', 'Used here for something else: wait for it to end.') : uiSaid('bo-err-busy-line', 'Port in use: close the other tab or program.');
             if (m === 'pairing') return uiSaid('bw-err-pairing', 'Code refused: try again');
             if (m === 'connect') return uiSaid('bw-err-connect', 'Password refused: check it and try again');
             if (m === 'silent-join') return uiSaid('bw-err-silent-join', 'Nothing heard: try again or recheck the password');
@@ -17088,21 +17096,20 @@
         async function plugCable() {
             await act(async () => {
                 st.said = '';
-                const cable = await cableModule();
-                const port = await cable.openCable(navigator, async () => (await import('/vendor/tether/vendor/web-serial-polyfill-1.0.15.js')).serial);
-                if (!port) throw new Error(noCableLine());
-                const { link } = await cable.linkPort(port, () => import('/vendor/tether/improv.js'));
+                const got = await usbOpen(`box-page:${b.id}`, 'wifi', true);
+                if (!got) throw new Error(noCableLine());
+                const { link, release } = got;
                 try {
-                    const who = await link.who();
+                    const who = got.who ?? await link.who();
                     if (who.id !== b.id) throw new Error(who.id ? uiSaid('bw-other-box', 'This is another box ({name})', { name: who.room || who.id.slice(0, 8) }) : uiSaid('bw-unpaired', 'This box is not added yet'));
-                    st.cable = { link, port, who };
+                    st.cable = { link, release, who };
                     st.data = { ...(await link.list()), offline: false };
-                } catch (error) { await link.close(); await port.close().catch(() => {}); st.cable = null; throw error; }
+                } catch (error) { await release(); st.cable = null; throw error; }
             });
         }
         async function unplug() {
             const c = st.cable; st.cable = null; st.form = null; st.scan = null; st.join = null; st.said = '';
-            if (c) { await c.link.close(); await c.port.close().catch(() => {}); }
+            if (c) await c.release();
             await read();
         }
         paint();
@@ -17114,6 +17121,24 @@
     let boxCable = null;
     const cableModule = async () => (boxCable ??= await import('/boxcable.js'));
     void cableModule().catch(() => {});
+    /* THE ONE CABLE (boxusb.js, 26-12): the box's USB port is held by ONE object; the sheet, the box's Wi-Fi page, the old
+       Assets way and the AI's jobs ask it -- none opens a port itself. One use at a time: the second is told « in use ». */
+    const usbPolyfill = async () => (await import('/vendor/tether/vendor/web-serial-polyfill-1.0.15.js')).serial;
+    const usbReady = import('/boxusb.js').then((m) => m.createUsb({ nav: navigator, polyfill: usbPolyfill, loadImprov: () => import('/vendor/tether/improv.js') }));
+    usbReady.catch(() => {});
+    window.__usb = usbReady;
+    /* The box on its cable for one client, as the sheets and pages take it: `release` hands it back (that use's own). */
+    async function usbOpen(owner, reason, click) {
+        const usb = await usbReady;
+        const lease = usb.begin(reason, { owner });
+        try {
+            const s = await lease.connect({ click });
+            if (!s) { await lease.end({ release: true }); return null; }
+            return { port: s.port, link: s.link, who: s.who, release: () => lease.end({ release: true }) };
+        } catch (error) { await lease.end({ release: true }); throw error; }
+    }
+    /* Code that opens the port itself (Tether's writing, journal, talk): through the same lock. */
+    const usbLend = async (reason, owner, fn) => (await usbReady).lend(reason, fn, { owner });
     const cableWayHere = () => boxCable?.cableWay(navigator) ?? (navigator.serial ? 'serial' : navigator.usb ? 'usb' : '');
     const wifiReplacedOf = (known, current, ssid) => boxCable?.wifiReplaced(known, current, ssid) ?? '';
     const wifiWordOf = (k, current) => boxCable?.wifiStateWord(k, current) ?? (current && k.ssid === current ? 'now' : k.state);
@@ -17424,7 +17449,7 @@
     let boxOneKept = null;
     const boxOneModule = async () => (boxOneKept ??= await import('/boxone.js'));
     async function newBoxSheet({ where = '', job = null, onDone = () => {}, onCancel = () => {}, expert = null } = {}) {
-        const [M, cable, listed, known] = await Promise.all([boxOneModule(), cableModule(), getJson('/boxes/sources', null), getJson('/boxes', [])]);
+        const [M, , listed, known] = await Promise.all([boxOneModule(), cableModule(), getJson('/boxes/sources', null), getJson('/boxes', [])]);
         /* THE PROGRAMS (#734): the administration's list -- an administrator has it, a member does not. A box takes one BY NAME: the default
            one is chosen already. An AI that names one gets it, or a refusal that says the names known. */
         const all = listed ? (listed.sources ?? []).filter((r) => !r.local) : null;
@@ -17442,7 +17467,7 @@
         const admin = (!job || Boolean(hit)) && fw?.present === false && Boolean(all);
         const conv = (job ? String(job.agent).replace(/^conversation:/, '') : (where && !where.startsWith('room:') ? where : '')) || current || conversations.find((c) => c.phase === 'ready')?.name || conversations[0]?.name || '';
         const name = String(job?.args?.room ?? '').trim() || M.nextName((Array.isArray(known) ? known : []).map((b) => b.name), uiSaid('bo-name', 'Box'));
-        const polyfill = async () => (await import('/vendor/tether/vendor/web-serial-polyfill-1.0.15.js')).serial;
+        const usbOwner = `sheet:${job?.id ?? 'asset'}`;
         const test = window.__boxTiming;
         /* A file its AI sent (#734): read once, judged by the sheet before its card; what is written is those very bytes. */
         let fileBytes = null;
@@ -17472,12 +17497,10 @@
                 const image = job?.args?.image ? async () => { if (fileBytes) return fileBytes; const f = await call('job-file', { id: job.id }); if (!f.ok) throw new Error(f.text); return Uint8Array.from(atob(f.data.image), (c) => c.charCodeAt(0)); } : null;
                 const from = `${API}/boxes/firmware${sent(chosen) ? `?program=${encodeURIComponent(sent(chosen))}` : ''}`;
                 const args = job ? { ...job.args, wifi: false, name: job.args?.name ?? name, ...(hit ? { firmware: from } : {}) } : { name, wifi: false, firmware: from };
-                return run(args, { root, words, image });
+                /* Tether's writing opens the port itself: through the one cable's lock, ours closed first. */
+                return usbLend('install', usbOwner, () => run(args, { root, words, image }));
             },
-            reopen: async ({ click }) => {
-                const port = click ? await cable.openCable(navigator, polyfill) : await cable.reopenCable(navigator, polyfill, { tries: 1 });
-                return port ? await cable.linkPort(port, () => import('/vendor/tether/improv.js')) : null;
-            },
+            reopen: ({ click }) => usbOpen(usbOwner, 'install', Boolean(click)),
             pairCode: ({ origin, name: given }) => pairCode({ conversation: conv, name: given || name, program: sent(chosen), ...(origin ? { origin: location.origin } : {}) }),
             /* What each step took: a word and milliseconds, for the server's journal (the page's own doing is invisible to it). */
             step: (said) => { fetch('/api/box-step', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(said), keepalive: true }).catch(() => {}); },
@@ -17614,9 +17637,10 @@
         const fr = (k, en) => uiSaid(k, en);
         try {
             const { run } = await import('/vendor/tether/device-flash.js');
-            const r = await run({ name: uiSaid('set-na-k-box', 'Voice box'), wifi: false, firmware: `${API}/boxes/firmware` }, { root: $('box-flash'),
+            await closeBoxCable();
+            const r = await usbLend('install', 'assets-flow', () => run({ name: uiSaid('set-na-k-box', 'Voice box'), wifi: false, firmware: `${API}/boxes/firmware` }, { root: $('box-flash'),
                 words: { 'choose-port': fr('bx-choose-port', 'Choose the box in the list.'), download: fr('bx-download', 'Getting the software…'), connect: fr('bx-connecting', 'Connecting to the box…'),
-                    flash: fr('bx-programming', 'Installing… {pct} %'), restart: fr('bx-restart', 'The box restarts…'), done: fr('bx-programmed-ok', 'Installed.') } });
+                    flash: fr('bx-programming', 'Installing… {pct} %'), restart: fr('bx-restart', 'The box restarts…'), done: fr('bx-programmed-ok', 'Installed.') } }));
             flow.busy = false;
             if (r.ok && boxFlow === flow) boxGo('wifi'); else paintBoxPlug();
         } catch (error) { flow.busy = false; $('box-flash').replaceChildren(el('p', 'error', error.message)); if (boxFlow === flow) paintBoxPlug(); }
@@ -17629,7 +17653,7 @@
     async function closeBoxCable() {
         const c = boxFlow?.cable; if (!c) return;
         boxFlow.cable = null;
-        await c.link.close().catch(() => {}); await c.port.close().catch(() => {});
+        await c.release();
     }
     function paintBoxCable() {
         const flow = boxFlow; const root = $('box-cable');
@@ -17648,11 +17672,11 @@
             if (!(flow.said && !flow.saidBad)) parts.unshift(el('p', 'hint', uiSaid('bx-wifi-first', 'The box first looks for the Wi-Fi around it.')));
             const go = el('button', 'primary box-big', uiSaid('bx-connect-box', 'Look for Wi-Fi around the box')); go.type = 'button'; go.id = 'box-cable-go'; go.disabled = flow.busy || !cableWayHere();
             go.addEventListener('click', () => void boxCableStep(async () => {
-                const cable = await cableModule();
-                const port = await cable.openCable(navigator, async () => (await import('/vendor/tether/vendor/web-serial-polyfill-1.0.15.js')).serial);
-                if (!port) throw new Error(noCableLine());
-                flow.cable = await cable.linkPort(port, () => import('/vendor/tether/improv.js'));
-                flow.heard = (await flow.cable.link.scan()).sort((x, y) => y.rssi - x.rssi);
+                const got = await usbOpen('assets-flow', 'wifi', true);
+                if (!got) throw new Error(noCableLine());
+                flow.cable = got;
+                try { flow.heard = (await flow.cable.link.scan()).sort((x, y) => y.rssi - x.rssi); }
+                catch (error) { await closeBoxCable(); throw error; }
             }));
             parts.push(go);
             root.replaceChildren(...parts);

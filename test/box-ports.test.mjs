@@ -32,7 +32,7 @@ const until = async (what, ok) => { for (let i = 0; i < 400; i++) { if (ok()) re
 /* The box's side: ports that count, and a browser that refuses to open an open port. */
 function rig({ silent = 0, ask = null, flashOnly = false, mode = 'asset' } = {}) {
     const cables = [];
-    const log = { invalid: 0, silent, asked: [], reports: [], done: 0 };
+    const log = { invalid: 0, silent, asked: [], reports: [], done: 0, released: 0 };
     const reopen = async (how) => {
         log.asked.push(how?.click === true);
         if (ask) await ask;
@@ -45,7 +45,7 @@ function rig({ silent = 0, ask = null, flashOnly = false, mode = 'asset' } = {})
             async scan() { if (log.silent > 0) { log.silent--; throw new Error('the box did not answer'); } return [{ ssid: 'Maison', rssi: -50, secure: true }]; },
         };
         cables.push(c);
-        return { port: c.port, link: c.link };
+        return { port: c.port, link: c.link, release: async () => { log.released++; await c.link.close(); await c.port.close(); } };
     };
     const sheet = boxSheet({ say: (k, en, v) => String(en).replace(/\{(\w+)\}/g, (m, x) => v?.[x] ?? m), name: 'Box', where: 'home', mode, way: () => 'serial', timing: FAST, reopen, boxes: async () => [], pairCode: async () => ({}), flash: async () => ({ ok: true, text: 'flashed' }), flashOnly, report: (ok, text) => log.reports.push({ ok, text }), onDone() { log.done++; }, onCancel() {} });
     return { sheet, cables, log, click: (act) => sheet.root.find(act).handlers.click() };
@@ -129,4 +129,30 @@ test('(g) the AI asked for the Wi-Fi too and the owner stops at « Installed »:
     assert.equal(r.log.reports.length, 1);
     assert.equal(r.log.reports[0].ok, true);
     assert.match(r.log.reports[0].text, /Wi-Fi/);
+});
+
+/* (h-j) 26-12, the one cable (boxusb.js): the sheet never keeps the box to itself -- it hands it back on every path. */
+test('(h) the sheet is left with the box held: the one cable is handed back', async () => {
+    const r = rig();
+    r.click('resume');
+    await until('the box is found', () => r.sheet.state() === 'name');
+    const before = r.log.released;
+    r.sheet.destroy();
+    await until('handed back', () => r.log.released > before);
+});
+
+test('(i) the box does not answer: it is handed back before « Try again » is offered', async () => {
+    const r = rig({ silent: 2 });
+    r.click('resume');
+    await until('the error', () => r.sheet.state() === 'err');
+    await until('handed back', () => r.log.released >= 1);
+});
+
+test('(j) busy here (another use holds the box) is its own line, not « box not found »: said in the sheet', async () => {
+    const { portProblem, errorKind } = await import('../web/boxone.js');
+    const held = Object.assign(new Error('the box is in use (journal)'), { kind: 'busy', reason: 'journal' });
+    assert.equal(errorKind(held, 'wifi'), 'notfound');
+    assert.equal(portProblem(held), 'locked');
+    const elsewhere = Object.assign(new Error('the port is in use'), { kind: 'busy', reason: '' });
+    assert.equal(portProblem(elsewhere), 'busy');
 });

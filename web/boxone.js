@@ -52,6 +52,8 @@ export function gaugeFills({ seg = 0, pct = 0 } = {}) {
    `none` (nothing was chosen), `silent` (opened, the box does not answer). '' for anything else. */
 export function portProblem(error) {
     const m = String(error?.message ?? error ?? '');
+    /* Held here by another use of the one cable (boxusb.js): `locked`, its reason in `error.reason`. */
+    if (error?.kind === 'busy' && error.reason) return 'locked';
     if (error?.name === 'InvalidStateError' || error?.name === 'NetworkError' || /already open|failed to open|access denied|in use|busy/i.test(m)) return 'busy';
     if (error?.name === 'NotFoundError' || /no device was chosen/i.test(m)) return 'none';
     if (/did not answer/i.test(m)) return 'silent';
@@ -61,6 +63,7 @@ export function portProblem(error) {
 /* What went wrong, as one of five. `phase`: install | wifi | join. A cause named by the page (`error.kind`) wins. */
 export function errorKind(error, phase = 'install') {
     if (error?.kind in ERRORS) return error.kind;
+    if (error?.kind === 'busy') return 'notfound';
     const why = String(error?.why ?? '');
     const m = String(error?.message ?? error ?? '');
     if (why === 'connect' || why === 'silent-join') return 'password';
@@ -141,7 +144,7 @@ const bars = (rssi, say) => {
     return s;
 };
 
-/* The sheet. deps: say, name, where, mode ('asset'|'job'), way(), program(), flash({root, words}), reopen({click}),
+/* The sheet. deps: say, name, where, mode ('asset'|'job'), way(), program(), flash({root, words}), reopen({click}) -> { port, link, release? } (release: hands the one cable back),
    pairCode({origin}), boxes(), whereName(where), onDone(made), onCancel(), report(ok, text), expert(), origin, timing?,
    file() -> { bytes, file?, declared?, box? } (a file the AI sent: its card comes first, nothing is written before Write),
    choices() -> { list: [{id, name}], chosen } and choose(id) (the programs by name, #734), programWhere() (the repository and branch, said), bootImage() (the address of the picture of its BOOT button, or '') */
@@ -380,6 +383,7 @@ export function boxSheet(deps) {
     /* Five errors: the words, literally, one phrase and one button each. */
     function errWords(kind, phase, sub = '') {
         /* The port itself said what is wrong: in use elsewhere, nothing chosen, the box silent (Wi-Fi only; after a writing the advice is to plug it again) -- one short line each. */
+        if (kind === 'notfound' && sub === 'locked') return { title: say('bo-err-locked-title', 'Box in use'), line: say('bo-err-locked-line', 'Used here for something else: wait for it to end.'), button: say('bo-err-notfound-button', 'Try again') };
         if (kind === 'notfound' && sub === 'busy') return { title: say('bo-err-notfound-title', 'Box not found'), line: say('bo-err-busy-line', 'Port in use: close the other tab or program.'), button: say('bo-err-notfound-button', 'Try again') };
         if (kind === 'notfound' && phase === 'wifi' && sub === 'none') return { title: say('bo-err-notfound-title', 'Box not found'), line: say('bo-err-none-line', 'No box chosen: pick it in the list.'), button: say('bo-err-find-button', 'Search again') };
         if (kind === 'notfound' && phase === 'wifi' && sub === 'silent' && S.resume) return { title: say('bo-err-notfound-title', 'Box not found'), line: say('bo-err-silent-line', 'The box does not answer: unplug it, plug it back in.'), button: say('bo-err-find-button', 'Search again') };
@@ -546,10 +550,13 @@ export function boxSheet(deps) {
     let closing = Promise.resolve();
     function closeCable() {
         const c = S.cable; S.cable = null;
-        if (c) closing = closing.then(async () => { await c.link.close().catch(() => {}); await c.port.close().catch(() => {}); });
+        /* The one cable (boxusb.js) is handed back last: `c.release` is that very use's, never a later one's. */
+        if (c) closing = closing.then(() => handBack(c));
         return closing;
     }
-    async function dispose(c) { await c.link.close().catch(() => {}); await c.port.close().catch(() => {}); if (S.cable === c) S.cable = null; }
+    async function dispose(c) { await handBack(c); if (S.cable === c) S.cable = null; }
+    /* The one cable takes its port back itself (link, then port); a cable that has no such hand is closed here. */
+    async function handBack(c) { if (c.release) { await c.release(); return; } await c.link.close().catch(() => {}); await c.port.close().catch(() => {}); }
     async function connect() {
         const net = S.nets.find((n) => n.ssid === S.chosen); if (!net || S.busy) return;
         S.phase = 'join'; S.busy = true; S.joined = net.ssid; S.fill = { seg: 2, pct: 0 }; S.started = Date.now();

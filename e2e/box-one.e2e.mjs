@@ -46,7 +46,7 @@ const fakeCable = () => {
                     if (cmd === 4 && cfg.emptyScans > 0) { cfg.emptyScans--; push(resultOf(I, cmd, [])); continue; }
                     if (cmd === 4) { for (const n of cfg.networks) push(resultOf(I, cmd, [n.ssid, String(n.rssi), n.secure ? 'YES' : 'NO'])); push(resultOf(I, cmd, [])); }
                     if (cmd === 0xc0) push(resultOf(I, cmd, []));
-                    if (cmd === 0xc4) push(resultOf(I, cmd, [cfg.whoId ?? '', '0.1.60', '', cfg.whoWifi ?? 'no network']));
+                    if (cmd === 0xc4) push(resultOf(I, cmd, [cfg.whoId ?? '', '0.1.60', cfg.whoRoom ?? '', cfg.whoWifi ?? 'no network']));
                     if (cmd === 1) {
                         push(I.packet(I.TYPE.STATE, Uint8Array.from([I.STATE.PROVISIONING])));
                         if (cfg.mode === 'badpass') push(I.packet(I.TYPE.ERROR, Uint8Array.from([I.ERROR.CONNECT])));
@@ -1020,3 +1020,69 @@ for (const [size, theme] of [['phone', 'light'], ['phone', 'dark'], ['tablet', '
         assert.deepEqual(r.me.errors, []);
     });
 }
+
+/* THE ONE CABLE (26-12, design 25-12, steps 1-4): the box's port is held by one object for the whole page; the sheet, the
+   box's page and the AI's jobs ask it, and the second is told « in use » -- never « box not found ». */
+const usbTry = (page, reason) => page.evaluate(async (why) => { try { const usb = await window.__usb; const lease = usb.begin(why, { owner: `test:${why}` }); await lease.end(); return { ok: true }; } catch (error) { return { ok: false, kind: error.kind, reason: error.reason }; } }, reason);
+
+test('(40) while the sheet holds the box, another use is refused as « in use » naming what holds it; once the sheet lets go, it is free', { skip: SKIP }, async (t) => {
+    const r = await rig(t);
+    await r.set({ networks: NETWORKS });
+    await r.open();
+    await r.sheet().locator('[data-act="resume"]').click();
+    await r.me.until('the box is found', async () => ['name', 'wifi', 'known'].includes(await r.state()));
+    const refused = await usbTry(r.page, 'journal');
+    assert.deepEqual(refused, { ok: false, kind: 'busy', reason: 'install' }, 'refused at once, with what holds it');
+    assert.equal((await r.page.evaluate(async () => (await window.__usb).snapshot().connected)), true, 'the sheet keeps its box');
+    assert.deepEqual(r.me.errors, []);
+});
+
+test('(40b) the box does not answer: the sheet hands the cable back before « Réessayer » is offered', { skip: SKIP }, async (t) => {
+    const r = await rig(t);
+    await r.set({ networks: NETWORKS, silentScans: 2 });
+    await r.open();
+    await r.sheet().locator('[data-act="resume"]').click();
+    await r.at('err');
+    await r.me.until('handed back', async () => (await usbTry(r.page, 'journal')).ok === true);
+    assert.equal(await r.page.evaluate(async () => (await window.__usb).snapshot().connected), false, 'and the port is closed');
+    assert.deepEqual(r.me.errors, []);
+});
+
+test('(41) while the program is written the box is held (the AI is told « in use »), and handed back when it is done', { skip: SKIP }, async (t) => {
+    const r = await rig(t);
+    await r.set({ flash: 'hold', networks: NETWORKS });
+    await r.open();
+    await r.main().click();
+    await r.at('run');
+    await r.me.until('the writing holds the box', async () => (await usbTry(r.page, 'journal')).ok === false);
+    assert.deepEqual(await usbTry(r.page, 'journal'), { ok: false, kind: 'busy', reason: 'install' });
+    assert.equal(await r.page.evaluate(async () => (await window.__usb).snapshot().state), 'busy', 'the indicator\'s state is busy while it writes');
+    await r.page.evaluate(() => window.__release());
+    await r.at('done');
+    assert.deepEqual(await usbTry(r.page, 'journal'), { ok: true }, 'handed back after the writing');
+    assert.deepEqual(r.me.errors, []);
+});
+
+test('(42) the AI\'s journal while the box is in use: refused at once on the card, the AI told « busy »; nothing is opened', { skip: SKIP }, async (t) => {
+    const r = await rig(t);
+    const done = [];
+    const job = { id: 'job-log', agent: 'conversation:home', verb: 'device.log', module: 'device-log.js', args: { seconds: 5 } };
+    await r.page.route('**/api/tether', async (route) => { try { const real = await (await route.fetch()).json(); await route.fulfill({ json: { ...real, jobs: [job] } }); } catch { /* a page of an earlier case */ } });
+    await r.page.route('**/api/tether/job-done', (route) => { done.push(route.request().postDataJSON()); route.fulfill({ json: { ok: true } }); });
+    await r.page.reload();
+    await r.set({ networks: NETWORKS });
+    await openView(r.page, 'assets');
+    await r.me.until('the request is among its assets', async () => (await r.page.locator('#cassets-rows [data-asset="demandes:mine"]').count()) === 1);
+    /* Something else holds the box (the box's page, say). */
+    await r.page.evaluate(async () => { const usb = await window.__usb; const lease = usb.begin('wifi', { owner: 'test:other' }); await lease.connect({ click: true }); window.__held = lease; });
+    await r.page.locator('#cassets-rows [data-asset="demandes:mine"]').click();
+    await r.me.until('the card', async () => (await r.page.locator('.job-card button.primary').count()) === 1);
+    const opened = await r.page.evaluate(() => window.__io.open);
+    await r.page.locator('.job-card button.primary').click();
+    await r.me.until('the line', async () => /autre chose/.test(await r.page.locator('.job-card .job-place').innerText().catch(() => '')));
+    await r.me.until('the AI is told', async () => done.length === 1);
+    assert.equal(done[0].ok, false);
+    assert.match(done[0].text, /^busy/);
+    assert.equal(await r.page.evaluate(() => window.__io.open), opened, 'no port was opened for the AI');
+    assert.deepEqual(r.me.errors, []);
+});
