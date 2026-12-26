@@ -1273,3 +1273,63 @@ test('tags: the AI files a message of the person under two tags (a new retag eve
     assert.deepEqual([back.tags, back.topic, back.topicBy], [undefined, undefined, undefined], 'put back (the person\'s event, last wins): in no tag');
     assert.deepEqual(b.talk.tags('helper').tags, []);
 });
+
+/* THE PAGE'S PART OF THE SORTING (26-12, lot 3): the owner turns the sorting on or off (tags.json, the file Parley's `tags on|off`
+   writes), files a message of the person under tags (the whole set, accents too), and writes under a tag whatever the old
+   topics said (nothing is closed any more once the sorting is on). What the installed Parley's host keeps of a line depends on
+   its version: the pinned one only knows `topic` (one name, no accent), 0.17.129-next.7 and after know `tags`; each test says
+   what it asserts for which. */
+const HOST_TAGS = readFileSync(packageFile('clavarium-parley', 'host/parley-host.mjs'), 'utf8').includes('tagClean');
+test('sorting: the owner turns it on and off -- tags.json as Parley writes it; refused where the chat is off or the answer is no yes/no', async (t) => {
+    const b = bench(t);
+    assert.throws(() => b.talk.sorting('helper', true), (e) => e.status === 409, 'the chat is off');
+    await b.talk.set('helper', true);
+    assert.deepEqual(b.talk.of('helper').sorting, { on: false });
+    const on = b.talk.sorting('helper', true);
+    assert.equal(on.sorting.on, true);
+    assert.ok(Number.isFinite(Date.parse(on.sorting.at)));
+    assert.equal(JSON.parse(readFileSync(join(b.bridge, 'tags.json'), 'utf8')).on, true);
+    assert.equal(b.talk.of('helper').sorting.on, true);
+    assert.equal(b.talk.of('helper', { state: '1' }).sorting.on, true, 'the quick look every few seconds says it too');
+    if (HOST_TAGS) assert.match((await b.parley('tags')).out, /Sorting is on/, 'the tool sees the same file');
+    assert.equal(b.talk.sorting('helper', false).sorting.on, false);
+    if (HOST_TAGS) assert.match((await b.parley('tags')).out, /Sorting is off/);
+    for (const bad of [undefined, 'yes', 1, null]) assert.throws(() => b.talk.sorting('helper', bad), (e) => e.status === 400);
+});
+
+test('retag: the owner files a message of the person under tags (the whole set, accents composed), or takes them all off; the words are never touched', async (t) => {
+    const b = bench(t, { more: { retag: true } });
+    await b.talk.set('helper', true);
+    await b.talk.say('helper', 'the box answers on Wi-Fi', undefined, [], undefined, { quick: true });
+    const mine = b.talk.of('helper').messages.find((m) => m.from === 'person');
+    const person = readFileSync(join(b.bridge, 'to-agent.jsonl'), 'utf8');
+    const lastEvent = () => readFileSync(join(b.bridge, 'from-agent.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)).at(-1);
+    const tagsNow = () => b.talk.of('helper').messages.find((m) => m.id === mine.id).tags;
+    await b.talk.untag('helper', mine.id, ['boîtier', 'accueil']);
+    assert.deepEqual({ ...lastEvent(), id: 'id', at: 'at' }, { id: 'id', at: 'at', kind: 'retag', text: '', retag: mine.id, tags: ['boîtier', 'accueil'], topic: 'boîtier', by: 'person' });
+    /* The host that knows `tags` hands both; the pinned one hands the first (and, for an accent, none). */
+    if (HOST_TAGS) assert.deepEqual(tagsNow(), ['boîtier', 'accueil']);
+    await b.talk.untag('helper', mine.id, ['accueil', 'securite']);
+    assert.deepEqual(tagsNow().slice(0, 1), ['accueil']);
+    if (HOST_TAGS) assert.deepEqual(tagsNow(), ['accueil', 'securite']);
+    await b.talk.untag('helper', mine.id, []);
+    assert.deepEqual({ ...lastEvent(), id: 'id', at: 'at' }, { id: 'id', at: 'at', kind: 'retag', text: '', retag: mine.id, tags: [], topic: null, by: 'person' });
+    assert.equal(tagsNow(), undefined, 'none: « All » again');
+    assert.equal(readFileSync(join(b.bridge, 'to-agent.jsonl'), 'utf8'), person, 'the person\'s line is never touched');
+    for (const bad of [['bad name'], ['a', 'b', 'c', 'd', 'e', 'f'], 'accueil', [3]]) await assert.rejects(b.talk.untag('helper', mine.id, bad), (e) => e.status === 400);
+});
+
+test('tags: the owner writes under an accented tag; once the sorting is on an old closed topic no longer refuses a message', async (t) => {
+    const b = bench(t);
+    await b.talk.set('helper', true);
+    if (HOST_TAGS) {
+        await b.talk.say('helper', 'about the box', undefined, [], undefined, { quick: true, topic: 'boîtier' });
+        assert.deepEqual(b.talk.of('helper').messages.find((m) => m.from === 'person').tags, ['boîtier']);
+    }
+    await b.parley('topic', 'old', '--mission', 'Done');
+    await b.parley('topic', 'old', '--close');
+    await assert.rejects(b.talk.say('helper', 'x', undefined, [], undefined, { quick: true, topic: 'old' }), (e) => e.status === 409, 'sorting off: as before');
+    b.talk.sorting('helper', true);
+    await b.talk.say('helper', 'back on it', undefined, [], undefined, { quick: true, topic: 'old' });
+    assert.deepEqual(b.talk.of('helper').messages.filter((m) => m.from === 'person').at(-1).tags, ['old']);
+});

@@ -2960,7 +2960,8 @@
        a secret near its expiry; the count of assets stays in its own line. */
     const MENU_VIEWS = ['view-terminal', 'view-assets', 'view-lists', 'folders'];
     /* A line offered: not hidden by the page, nor by the member's rights (the style). */
-    const barLines = () => MENU_VIEWS.map($).filter((b) => !b.hidden && getComputedStyle(b).display !== 'none');
+    /* The lines the arrows go through, in the order of the menu: the views, and the quiet item of the tags (it marks no view). */
+    const barLines = () => ['view-terminal', 'view-assets', 'view-lists', 'tags-toggle', 'folders'].map($).filter((b) => b && !b.hidden && getComputedStyle(b).display !== 'none');
     let barWas = null;
     function paintBarHere(now) {
         const line = now === 'chat' ? null : document.getElementById(now === 'settings' ? 'folders' : `view-${now}`);
@@ -4382,7 +4383,8 @@
     }
     /* The same on this server's own page and on a device's (which speaks for its own conversation). */
     const talkPath = (name, tail = '', params = {}) => {
-        const q = new URLSearchParams({ ...Object.fromEntries(Object.entries(params).filter(([, v]) => v !== undefined && v !== null).map(([k, v]) => [k, String(v)])) });
+        const q = new URLSearchParams();
+        for (const [k, v] of Object.entries(params)) { if (v === undefined || v === null) continue; if (Array.isArray(v)) for (const one of v) q.append(k, String(one)); else q.set(k, String(v)); }
         return `${API}/conversations/${encodeURIComponent(name)}/talk${tail}${String(q) ? `?${q}` : ''}`;
     };
     /* WHAT THE CHAT SHOWS AT FIRST, chosen on each device (Settings, Chat screen): the newest
@@ -4409,141 +4411,234 @@
         if (talk.on) keptOf(name).state = talk; else kept.delete(name);
         return talk;
     }
-    /* TOPICS (#751): several subjects in ONE conversation, version simple. The picker sits under the conversation's name
-       (« All » or one subject); the thread is filtered to the one chosen, and what is written there carries its label.
-       What the page keeps, per device: the choice per conversation, and when each subject was last seen (for the points). */
-    const TOPIC_CHOICE = 'clavarium-topic'; const TOPIC_SEEN = 'clavarium-topic-seen';
-    const topicRead = (key) => { try { const v = JSON.parse(localStorage.getItem(key) ?? '{}'); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; } catch { return {}; } };
-    const topicWrite = (key, v) => { try { localStorage.setItem(key, JSON.stringify(v)); } catch { /* a private window */ } };
-    const topicChoice = (name) => { const t = topicRead(TOPIC_CHOICE)[name]; return typeof t === 'string' ? t : ''; };
-    const topicChoose = (name, t) => { const all = topicRead(TOPIC_CHOICE); if (t) all[name] = t; else delete all[name]; topicWrite(TOPIC_CHOICE, all); };
-    const topicSeenAt = (name, t) => { const v = topicRead(TOPIC_SEEN)[name]?.[t]; return typeof v === 'string' ? v : undefined; };
-    const topicSee = (name, t, at) => { if (!at) return; const all = topicRead(TOPIC_SEEN); const mine = all[name] ?? (all[name] = {}); if (!(String(mine[t] ?? '') >= String(at))) { mine[t] = String(at); topicWrite(TOPIC_SEEN, all); } };
-    /* A subject's name is plain letters (Parley): shown with its dashes as spaces; a title typed becomes a name. */
-    const topicTitle = (n) => String(n).replace(/[-_]+/g, ' ');
-    const topicSlug = (text) => String(text ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^A-Za-z0-9._-]+/g, '-').replace(/^[^A-Za-z0-9]+|-+$/g, '').slice(0, 40).replace(/-+$/, '');
-    /* The agent's lines that count as news in a subject. */
-    const topicNews = (m) => m.from === 'agent' && ['say', 'ask', 'show'].includes(m.kind) && !m.quiet;
-    /* What the page knows of the subjects of the conversation shown: the list, and when each last heard from the tool. */
-    let topicKnown = { name: '', list: [], heard: {} };
-    /* The conversation's row in the list: how many subjects have news this device has not seen (a first sight is « seen »). */
+    /* TAGS (26-12, Binder card 767; the operator chose variant A): a message may carry up to five short tags, and the AI places them.
+       The sorting is OPTIONAL and off unless it is turned on (tags.json, the server's `sorting`): off, the conversation is a plain
+       one -- no row, no button, no label. On: a row « Tags · All · a · b… » under its name, one or several chosen at a touch keep
+       the messages that carry any of them (the server filters, the whole thread), each message wears its tags as small pills,
+       and the owner corrects the tags of a message of the person's with one touch. Nothing is open or closed, nothing has a
+       mission. What the page keeps, per device: the tags chosen per conversation, and when each tag was last seen (the points). */
+    const TAG_CHOICE = 'clavarium-tags-filter'; const TAG_SEEN = 'clavarium-topic-seen'; const TAGS_MAX = 5;
+    const tagRead = (key) => { try { const v = JSON.parse(localStorage.getItem(key) ?? '{}'); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; } catch { return {}; } };
+    const tagWrite = (key, v) => { try { localStorage.setItem(key, JSON.stringify(v)); } catch { /* a private window */ } };
+    const tagChoice = (name) => { const v = tagRead(TAG_CHOICE)[name]; return Array.isArray(v) ? v.filter((x) => typeof x === 'string' && x).slice(0, TAGS_MAX) : []; };
+    const tagChoose = (name, list) => { const all = tagRead(TAG_CHOICE); if (list.length) all[name] = list.slice(0, TAGS_MAX); else delete all[name]; tagWrite(TAG_CHOICE, all); };
+    const tagSeenAt = (name, t) => { const v = tagRead(TAG_SEEN)[name]?.[t]; return typeof v === 'string' ? v : undefined; };
+    const tagSee = (name, t, at) => { if (!at) return; const all = tagRead(TAG_SEEN); const mine = all[name] ?? (all[name] = {}); if (!(String(mine[t] ?? '') >= String(at))) { mine[t] = String(at); tagWrite(TAG_SEEN, all); } };
+    /* A tag is plain words joined by dashes (Parley): shown with spaces; a title typed becomes a name, accents kept (composed). */
+    const tagTitle = (n) => String(n).replace(/[-_]+/g, ' ');
+    const tagSlug = (text) => String(text ?? '').normalize('NFC').trim().replace(/\s+/g, '-').replace(/[^\p{L}\p{N}\p{M}._-]+/gu, '').replace(/^[^\p{L}\p{N}]+/u, '').slice(0, 40).replace(/-+$/, '');
+    /* The agent's lines that count as news under a tag. */
+    const tagNews = (m) => m.from === 'agent' && ['say', 'ask', 'show'].includes(m.kind) && !m.quiet;
+    /* Is the sorting on here? What the server says in every look at the chat (the quick one too): the owner or the AI turning it on is seen. */
+    const tagsOn = () => Boolean(current) && talkOf === current && talk?.on === true && talk.sorting?.on === true;
+    /* What the page knows of the tags of the conversation shown: when each was last used, the news (the tool's lines), and each message's own. */
+    let tagKnown = { name: '', list: new Map(), heard: {}, msgs: new Map(), fetched: false };
+    const tagKnownOf = (name) => { if (tagKnown.name !== name) tagKnown = { name, list: new Map(), heard: {}, msgs: new Map(), fetched: false }; return tagKnown; };
+    /* The conversation's row in the list: how many tags have news this device has not seen (a first sight is « seen »). */
     function topicPoints(c) {
         let n = 0;
-        for (const t of c?.talk?.topics ?? []) {
-            const seen = topicSeenAt(c.name, t.name);
-            if (seen === undefined) { topicSee(c.name, t.name, t.lastAt); continue; }
-            if (String(t.lastAt) > seen && !(c.name === current && topicChoice(c.name) === t.name && !document.hidden)) n += 1;
+        for (const t of c?.talk?.tags ?? []) {
+            const seen = tagSeenAt(c.name, t.name);
+            if (seen === undefined) { tagSee(c.name, t.name, t.lastAt); continue; }
+            if (String(t.lastAt) > seen && !(c.name === current && tagChoice(c.name).includes(t.name) && !document.hidden)) n += 1;
         }
         return n;
     }
-    /* A thread payload read: its subjects (the declared, and those only used as a label), what is new in each, and -- the one
-       shown being looked at -- seen. */
+    /* A thread payload read: what each message carries, the tags in use, what is new under each; the one looked at is seen. */
     function topicLearn(name, data) {
-        const declared = Array.isArray(data?.topics) ? data.topics : [];
-        const list = declared.map((x) => ({ ...x }));
-        const kept = keptOf(name).thread?.messages ?? [];
-        const all = [...kept, ...(Array.isArray(data?.messages) ? data.messages : [])];
-        const heard = {};
-        for (const m of all) {
-            /* The machine's own lines (Sent, Checking, Restarted...) carry a `topic` that only GROUPS them: not a subject. */
-            if (m.from === 'system' || typeof m.topic !== 'string' || !m.topic) continue;
-            if (!list.some((x) => x.name === m.topic)) list.push({ name: m.topic, mission: '', closed: false });
-            if (topicNews(m) && String(m.at) > (heard[m.topic] ?? '')) heard[m.topic] = String(m.at);
+        const k = tagKnownOf(name);
+        for (const m of Array.isArray(data?.messages) ? data.messages : []) {
+            /* The machine's own lines (Sent, Checking, Restarted...) carry a `topic` that only GROUPS them: not a tag. */
+            if (m.from === 'system' || typeof m.id !== 'string') continue;
+            const tags = Array.isArray(m.tags) ? m.tags.filter((x) => typeof x === 'string') : [];
+            k.msgs.set(m.id, { from: m.from, tags, ai: m.topicBy === 'ai' });
+            for (const t of tags) {
+                if (String(m.at) > (k.list.get(t) ?? '')) k.list.set(t, String(m.at)); else if (!k.list.has(t)) k.list.set(t, '');
+                if (tagNews(m) && String(m.at) > (k.heard[t] ?? '')) k.heard[t] = String(m.at);
+            }
         }
-        topicKnown = { name, list, heard };
-        const now = topicChoice(name);
-        for (const [t, at] of Object.entries(heard)) if (topicSeenAt(name, t) === undefined || (!document.hidden && (!now || now === t))) topicSee(name, t, at);
-        return list;
+        const here = tagChoice(name);
+        for (const [t, at] of Object.entries(k.heard)) if (tagSeenAt(name, t) === undefined || (!document.hidden && (!here.length || here.includes(t)))) tagSee(name, t, at);
+        if (tagsOn() && !k.fetched) { k.fetched = true; void tagFetch(name); }
     }
-    /* The messages of one subject: its own, what was written in it, and the answers to its questions. */
-    function topicOnly(name, t, data) {
-        if (!Array.isArray(data?.messages)) return data;
-        const mine = new Set([...(keptOf(name).thread?.messages ?? []), ...data.messages].filter((m) => m.topic === t).map((m) => m.id));
-        return { ...data, messages: data.messages.filter((m) => m.from !== 'system' && (m.topic === t || (typeof m.answers === 'string' && mine.has(m.answers)) || (typeof m.re === 'string' && mine.has(m.re)))) };
+    /* The tags in use in the whole thread (a filtered view only sees its own): asked once, and again when the page learns it may be stale. */
+    async function tagFetch(name) {
+        const got = await fetch(talkPath(name, '/tags')).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+        if (!got || name !== current) return;
+        const k = tagKnownOf(name);
+        for (const t of got.tags ?? []) if (typeof t?.name === 'string' && String(t.lastAt ?? '') >= (k.list.get(t.name) ?? '')) k.list.set(t.name, String(t.lastAt ?? ''));
+        topicPaint();
     }
-    /* The subject an answer belongs to: the one it answers, when the card was a subject's. */
-    /* FILED BY THE AI (25-12): a message of the person that the AI put under a subject (`topicBy: 'ai'`, Parley 0.17.129)
-       says so in one short line, with one touch to put it back in « All ». Its words are never touched; without
-       `topicBy` (an older Parley, a subject the person chose) nothing is added. */
-    const filedByAi = (name, id) => { const m = (keptOf(name).thread?.messages ?? []).find((x) => x.id === id); return Boolean(m && m.from === 'person' && m.topicBy === 'ai' && typeof m.topic === 'string' && m.topic); };
-    function dressFiled(root) {
-        if (!root || !threadOf) return;
-        for (const b of root.querySelectorAll('.parley-said[data-from="person"]')) {
-            const on = filedByAi(threadOf, b.dataset.id);
-            const note = b.querySelector(':scope > .filed-note');
-            if (on === Boolean(note)) continue;
-            if (!on) { note.remove(); continue; }
-            const line = el('p', 'filed-note'); const name = threadOf; const to = b.dataset.id;
-            const undo = el('button', 'as-link filed-undo', uiSaid('set-fl-undo', 'Put back')); undo.type = 'button';
-            undo.addEventListener('click', async () => { undo.disabled = true; try { await post(talkPath(name, '/retag'), { to }); } catch { undo.disabled = false; return; }
-                /* Put back at once on this page's copy; in a subject the thread is drawn again (it cannot drop a line by a delta). */
-                const k = keptOf(name); if (k.thread?.messages) k.thread = { ...k.thread, messages: k.thread.messages.map((m) => { if (m.id !== to) return m; const { topic: _t, topicBy: _b, ...rest } = m; return rest; }) };
-                if (name === current && topicChoice(name)) topicSwitch(name, topicChoice(name)); else void thread?.refresh();
-            });
-            line.append(el('span', 'filed-by', uiSaid('set-fl-note', 'Filed by the AI')), undo);
-            b.append(line);
-        }
+    /* The tags a news may be heard under: the list's own look (the tool's lines only) covers those a filtered view does not read. */
+    const tagHeard = (name, t) => { const own = tagKnown.name === name ? tagKnown.heard[t] : undefined; const row = conversations.find((x) => x.name === name)?.talk?.tags?.find((x) => x.name === t)?.lastAt; return [own, row].filter(Boolean).sort().at(-1); };
+    /* What a message carries, for the answer it gets: a message of the person's answering a card keeps the card's first tag. */
+    const tagOfAnswer = (name, answers) => (typeof answers === 'string' ? tagKnownOf(name).msgs.get(answers)?.tags?.[0] ?? '' : '');
+    /* The sorting turned on or off since the last look (by the AI, by another screen): the thread is drawn again, as it must be. */
+    let tagWas = { name: '', on: false };
+    function tagFlipped() { const was = tagWas.name === current ? tagWas.on : null; const now = tagsOn(); tagWas = { name: current, on: now }; return was !== null && was !== now; }
+    /* A thread payload says the sorting too: the page takes it before the next quick look. */
+    function tagSeen(name, d) {
+        if (!d?.sorting || typeof d.sorting.on !== 'boolean' || talkOf !== name || !talk || talk.sorting?.on === d.sorting.on) return;
+        talk = { ...talk, sorting: d.sorting };
+        keptOf(name).state = talk;
+        setTimeout(() => { if (name === current && tagFlipped()) topicSwitch(name); }, 0);
     }
-    new MutationObserver(() => dressFiled($('simple-thread'))).observe($('simple-thread'), { childList: true, subtree: true });
-    function topicOfAnswer(name, answers) {
-        if (typeof answers !== 'string') return '';
-        return (keptOf(name).thread?.messages ?? []).find((m) => m.id === answers)?.topic ?? '';
-    }
-    /* Said again with a new subject chosen: the thread drawn again, filtered. */
-    function topicSwitch(name, t) {
-        topicChoose(name, t);
+    /* Said again with other tags chosen: the thread drawn again, filtered by the server. */
+    function topicSwitch(name) {
         if (name !== current) return;
         thread?.destroy(); thread = null; threadOf = '';
         topicPaint();
         void paintThread(true);
     }
-    const topicPost = (name, body) => post(talkPath(name, '/topic'), body);
-    /* THE NEW-SUBJECT FIELD (variant P): one name, one help line; it stays across repaints, Escape closes it and only it (#761). */
-    let topicFormOpen = false; let topicClosedOpen = false; let topicForm = null;
+    const tagsToggleSet = async (on) => {
+        const name = current;
+        let got; try { got = await post(talkPath(name, '/tags'), { on }); } catch { return; }
+        if (!got?.sorting) return;
+        if (talkOf === name && talk) { talk = { ...talk, sorting: got.sorting }; keptOf(name).state = talk; }
+        tagKnownOf(name).fetched = false;
+        if (name === current) topicSwitch(name);
+    };
+    /* THE ONE QUIET ITEM that turns the sorting on or off: in the « ⋯ » menu, never on the screen of a conversation that does not sort. */
+    function tagsTogglePaint() {
+        const b = $('tags-toggle'); if (!b) return;
+        const may = Boolean(current) && talkOf === current && talk?.on === true && !MEMBER_PAGE;
+        b.hidden = !may;
+        b.setAttribute('aria-pressed', String(tagsOn()));
+        paintBarMore();
+    }
+    $('tags-toggle')?.addEventListener('click', () => { void tagsToggleSet(!tagsOn()); });
+    /* THE PILLS OF A MESSAGE and the one touch that corrects them. A message of the person's is open to correction when the AI
+       filed it or it has none; one he wrote under a tag himself is his, and the AI's are the AI's. One editor open at a time. */
+    let tagEditing = null; let tagTouched = null;
+    const tagEditable = (info) => info?.from === 'person' && (info.ai || info.tags.length === 0);
+    async function tagApply(name, id, next) {
+        const k = tagKnownOf(name); const info = k.msgs.get(id); if (!info) return;
+        const before = info.tags;
+        k.msgs.set(id, { ...info, tags: next, ai: true });
+        for (const t of next) if (!k.list.has(t)) k.list.set(t, new Date().toISOString());
+        dressTags($('simple-thread')); topicPaint();
+        try { await post(talkPath(name, '/retag'), { to: id, tags: next }); } catch { k.msgs.set(id, { ...info, tags: before }); dressTags($('simple-thread')); return; }
+        if (name === current) void thread?.refresh();
+        k.fetched = false; if (name === current) topicLearn(name, {});
+    }
+    function tagEditor(name, id, info, bubble, sig) {
+        const box = el('div', 'tag-editor'); box.dataset.sig = sig; box.setAttribute('role', 'group'); box.setAttribute('aria-label', uiSaid('set-tg-edit', 'Message tags'));
+        const k = tagKnownOf(name);
+        for (const t of info.tags) {
+            const b = el('button', 'tag-x'); b.type = 'button'; b.append(el('span', '', tagTitle(t)), el('span', 'tag-cross', '✕')); b.setAttribute('aria-label', uiSaid('set-tg-remove', 'Remove {name}', { name: tagTitle(t) }));
+            b.addEventListener('click', () => { void tagApply(name, id, info.tags.filter((x) => x !== t)); });
+            box.append(b);
+        }
+        if (info.tags.length < TAGS_MAX) {
+            const known = [...k.list].sort((a, b) => String(b[1]).localeCompare(String(a[1]))).map(([t]) => t).filter((t) => !info.tags.includes(t)).slice(0, 4);
+            for (const t of known) {
+                const b = el('button', 'tag-more', `+ ${tagTitle(t)}`); b.type = 'button';
+                b.addEventListener('click', () => { void tagApply(name, id, [...info.tags, t]); });
+                box.append(b);
+            }
+            const form = el('form', 'tag-form'); form.autocomplete = 'off'; form.hidden = true;
+            const input = el('input'); input.type = 'text'; input.maxLength = 60; input.placeholder = uiSaid('set-tp-name', 'Tag name'); input.setAttribute('aria-label', input.placeholder);
+            const go = el('button', 'primary', uiSaid('set-tp-create', 'Create')); go.type = 'submit';
+            form.append(input, go);
+            form.addEventListener('submit', (event) => {
+                event.preventDefault();
+                const slug = tagSlug(input.value); if (!slug) return;
+                const same = [...k.list.keys()].find((x) => x.toLowerCase() === slug.toLowerCase()) ?? slug;
+                if (!info.tags.some((x) => x.toLowerCase() === same.toLowerCase())) void tagApply(name, id, [...info.tags, same]);
+            });
+            const add = el('button', 'tag-new', uiSaid('set-tp-new', '+ Tag')); add.type = 'button';
+            add.addEventListener('click', () => { form.hidden = false; add.hidden = true; input.focus(); });
+            box.append(add, form);
+        }
+        const done = el('button', 'tag-done', uiSaid('set-tg-done', 'Done')); done.type = 'button';
+        done.addEventListener('click', () => { tagEditing = null; dressTags($('simple-thread')); });
+        box.append(done);
+        bubble.append(box);
+        box.scrollIntoView?.({ block: 'nearest' });
+    }
+    function dressTags(root) {
+        if (!root || !threadOf) return;
+        const on = tagsOn(); const k = tagKnown.name === threadOf ? tagKnown : null;
+        for (const b of root.querySelectorAll('.parley-said[data-id]')) {
+            b.classList.toggle('tag-touched', tagTouched === b.dataset.id);
+            const info = on && k ? k.msgs.get(b.dataset.id) : undefined;
+            const editable = tagEditable(info);
+            const open = editable && tagEditing?.name === threadOf && tagEditing.id === b.dataset.id;
+            const sig = info ? `${info.tags.join('\u0001')}|${editable}|${open}` : '';
+            const had = b.querySelector(':scope > .tag-marks, :scope > .tag-editor');
+            if ((had?.dataset.sig ?? '') === sig) continue;
+            had?.remove();
+            if (!info || (!info.tags.length && !editable)) continue;
+            /* Open, the editor stands in place of the pills (it shows the same tags, each with its cross). */
+            if (open) { tagEditor(threadOf, b.dataset.id, info, b, sig); continue; }
+            const wrap = el(editable ? 'button' : 'div', `tag-marks${editable ? ' tag-edit' : ''}`); wrap.dataset.sig = sig;
+            if (editable) { wrap.type = 'button'; wrap.setAttribute('aria-expanded', String(open)); wrap.setAttribute('aria-label', uiSaid('set-tg-edit', 'Message tags')); }
+            const chips = KIT.Chips(info.tags.map((t) => ({ text: tagTitle(t), title: t })));
+            if (chips) wrap.append(chips);
+            if (editable) wrap.append(el('span', 'tag-plus', '+'));
+            if (editable) { const id = b.dataset.id; wrap.addEventListener('click', (e) => { e.stopPropagation(); tagEditing = open ? null : { name: threadOf, id }; dressTags($('simple-thread')); }); }
+            b.append(wrap);
+        }
+    }
+    new MutationObserver(() => dressTags($('simple-thread'))).observe($('simple-thread'), { childList: true, subtree: true });
+    /* A touch on one of his messages shows its quiet « + » (a pointer that hovers has it at once). */
+    $('simple-thread').addEventListener('click', (e) => {
+        const m = e.target.closest?.('.parley-said[data-from="person"]');
+        tagTouched = m?.dataset.id ?? null;
+        dressTags($('simple-thread'));
+    });
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && tagEditing) { e.preventDefault(); e.stopImmediatePropagation(); tagEditing = null; dressTags($('simple-thread')); } }, true);
+    /* THE NEW-TAG FIELD (variant P's): one name, one help line; it stays across repaints, Escape closes it and only it (#761). */
+    let topicFormOpen = false; let topicForm = null;
     function topicFormShut() { if (!topicFormOpen) return; topicFormOpen = false; if (topicForm) topicForm.hidden = true; document.removeEventListener('keydown', topicEsc, true); document.querySelector('#topic-chips .topic-add')?.setAttribute('aria-expanded', 'false'); }
     function topicEsc(event) { if (event.key === 'Escape') { event.preventDefault(); event.stopImmediatePropagation(); const add = document.querySelector('#topic-chips .topic-add'); topicFormShut(); add?.focus(); } }
     function topicFormGet() {
         if (topicForm) return topicForm;
         const form = el('form', 'topic-new'); form.autocomplete = 'off'; form.hidden = true;
-        const nameIn = el('input'); nameIn.type = 'text'; nameIn.maxLength = 60; nameIn.placeholder = uiSaid('set-tp-name', 'Topic name'); nameIn.setAttribute('aria-label', nameIn.placeholder);
+        const nameIn = el('input'); nameIn.type = 'text'; nameIn.maxLength = 60; nameIn.placeholder = uiSaid('set-tp-name', 'Tag name'); nameIn.setAttribute('aria-label', nameIn.placeholder);
         const go = el('button', 'primary', uiSaid('set-tp-create', 'Create')); go.type = 'submit';
-        const help = el('small', 'topic-help hint', uiSaid('set-tp-help', 'Same assistant, same memory: a subject is for tidying.'));
+        const help = el('small', 'topic-help hint', uiSaid('set-tp-help', 'A tag helps you find things.'));
         const said = el('small', 'hint'); said.hidden = true; said.setAttribute('role', 'status');
         form.append(nameIn, go, help, said);
-        form.addEventListener('submit', async (event) => {
+        form.addEventListener('submit', (event) => {
             event.preventDefault();
-            const slug = topicSlug(nameIn.value);
+            const slug = tagSlug(nameIn.value);
             if (!slug) { said.textContent = uiSaid('set-tp-bad', 'Give it a name'); said.hidden = false; return; }
-            try { await topicPost(current, { name: slug, mission: '' }); } catch (error) { said.textContent = String(error?.message ?? error); said.hidden = false; return; }
-            nameIn.value = ''; said.hidden = true; topicFormShut(); topicSwitch(current, slug);
+            /* A tag exists once a message carries it: here it is only chosen; the same name in other letters is the same tag. */
+            const k = tagKnownOf(current);
+            const same = [...k.list.keys()].find((x) => x.toLowerCase() === slug.toLowerCase()) ?? slug;
+            const now = tagChoice(current);
+            nameIn.value = ''; said.hidden = true; topicFormShut();
+            tagChoose(current, now.some((x) => x.toLowerCase() === same.toLowerCase()) ? now : [...now, same].slice(-TAGS_MAX));
+            topicSwitch(current);
         });
         topicForm = form;
         return form;
     }
-    /* The chips: « Topics », « All », one per open subject, « + New topic »; the closed ones behind « Closed ». No subject: only the new one (#762). */
-    function topicChipsPaint(name, choice, known, news) {
+    /* The row: « Tags », « All », one chip per tag (the most recently used first), « + Tag ». A chosen one is pressed; the choice cumulates. */
+    function topicChipsPaint(name, choice, news) {
         const nav = $('topic-chips');
         let rowEl = nav.querySelector('.topic-row');
         if (!rowEl) { rowEl = el('div', 'topic-row'); nav.append(rowEl); }
-        const chip = (label, t, count, closed) => {
+        const chip = (label, t, count) => {
             const b = el('button', 'kit-chip topic-btn'); b.type = 'button';
-            if (closed) b.dataset.closed = 'true';
-            if (t === choice) b.setAttribute('aria-current', 'true');
+            const pressed = t === '' ? choice.length === 0 : choice.includes(t);
+            b.setAttribute('aria-pressed', String(pressed));
             b.append(el('span', 'topic-btn-name', label));
             if (count) b.append(el('span', 'topic-count', String(count)));
-            b.addEventListener('click', () => { if (t !== choice) topicSwitch(name, t); });
+            b.addEventListener('click', () => {
+                if (t === '') { if (choice.length) { tagChoose(name, []); topicSwitch(name); } return; }
+                tagChoose(name, pressed ? choice.filter((x) => x !== t) : [...choice, t].slice(-TAGS_MAX));
+                topicSwitch(name);
+            });
             return b;
         };
-        const open = known.list.filter((x) => !x.closed);
-        /* The ones closed more than a week ago (`old`, said by the server) leave; the one looked at stays. */
-        const closed = known.list.filter((x) => x.closed && (!x.old || x.name === choice));
-        const any = open.length > 0 || closed.length > 0 || Boolean(choice);
-        const parts = [];
-        if (any) {
-            parts.push(el('span', 'topic-label', uiSaid('set-tp-label', 'Topics')), chip(uiSaid('set-tp-all', 'All'), '', 0, false));
-            for (const t of open) parts.push(chip(topicTitle(t.name), t.name, t.name === choice ? 0 : news(t.name), false));
-        }
-        const add = el('button', 'kit-chip topic-btn topic-add', uiSaid('set-tp-new', '+ New topic')); add.type = 'button';
+        const k = tagKnownOf(name);
+        const known = [...k.list].sort((a, b) => String(b[1]).localeCompare(String(a[1])) || (a[0] < b[0] ? -1 : 1)).map(([t]) => t);
+        const list = [...known, ...choice.filter((t) => !known.includes(t))];
+        const parts = [el('span', 'topic-label', uiSaid('set-tp-label', 'Tags')), chip(uiSaid('set-tp-all', 'All'), '', 0)];
+        for (const t of list) parts.push(chip(tagTitle(t), t, choice.includes(t) ? 0 : news(t)));
+        const add = el('button', 'kit-chip topic-btn topic-add', uiSaid('set-tp-new', '+ Tag')); add.type = 'button';
         add.setAttribute('aria-expanded', String(topicFormOpen));
         add.addEventListener('click', () => {
             if (topicFormOpen) { topicFormShut(); return; }
@@ -4551,68 +4646,24 @@
             document.addEventListener('keydown', topicEsc, true); topicForm.querySelector('input').focus();
         });
         parts.push(add);
-        if (closed.length) {
-            const showClosed = topicClosedOpen || closed.some((x) => x.name === choice);
-            const link = el('button', 'as-link topic-closed-link', uiSaid('set-tp-closed', 'Closed')); link.type = 'button'; link.setAttribute('aria-expanded', String(showClosed));
-            link.addEventListener('click', () => { topicClosedOpen = !showClosed; topicPaint(); });
-            parts.push(link);
-            if (showClosed) for (const t of closed) parts.push(chip(topicTitle(t.name), t.name, 0, true));
-        }
         rowEl.replaceChildren(...parts);
-        if (choice) rowEl.querySelector('[aria-current]')?.scrollIntoView?.({ inline: 'nearest', block: 'nearest' });
+        if (choice.length) rowEl.querySelector('[aria-pressed="true"]:not(:first-of-type)')?.scrollIntoView?.({ inline: 'nearest', block: 'nearest' });
         const form = topicFormGet(); if (form.parentNode !== nav) nav.append(form);
         form.hidden = !topicFormOpen;
     }
-    /* The picker, its menu and the mission line, painted from what is known. Nothing when the chat is not shown. */
+    /* The row and its sub-title, painted from what is known: nothing when the chat is not shown or does not sort. */
     function topicPaint() {
-        const box = $('topic-box'); const line = $('topic-mission'); const chipsEl = $('topic-chips');
+        const box = $('topic-box'); const chipsEl = $('topic-chips');
         if (!box || !chipsEl) return;
         const name = current;
-        const shown = Boolean(thread && threadOf === name && name);
-        box.hidden = !shown; line.hidden = true; chipsEl.hidden = true;
-        const sum = document.getElementById('topic-summary'); if (sum) sum.hidden = true;
-        $('simple-thread').removeAttribute('data-topic-closed');
-        if (!shown) { topicFormShut(); return; }
-        const choice = topicChoice(name);
-        const known = topicKnown.name === name ? topicKnown : { list: [], heard: {} };
-        const mine = known.list.find((x) => x.name === choice);
-        const news = (t) => (topicSeenAt(name, t) === undefined ? 0 : (known.heard[t] && String(known.heard[t]) > topicSeenAt(name, t) ? 1 : 0));
+        const shown = Boolean(thread && threadOf === name && name) && tagsOn();
+        box.hidden = !shown; chipsEl.hidden = !shown;
+        tagsTogglePaint();
+        if (!shown) { topicFormShut(); chipsEl.querySelector('.topic-row')?.replaceChildren(); return; }
+        const choice = tagChoice(name);
+        const news = (t) => { const heard = tagHeard(name, t); const seen = tagSeenAt(name, t); return seen === undefined || !heard ? 0 : String(heard) > seen ? 1 : 0; };
         box.replaceChildren(uiSaid('set-tp-sub', 'One conversation, that keeps going'));
-        chipsEl.hidden = false;
-        topicChipsPaint(name, choice, known, news);
-        /* Its mission, one line, and what can be done with the subject. */
-        if (choice) {
-            line.replaceChildren();
-            line.append(el('b', '', uiSaid('set-tp-mission', 'Mission')));
-            if (mine?.mission) line.append(el('span', 'topic-mission-text', mine.mission));
-            const acts = el('span', 'topic-acts');
-            const act = (key, en, run) => { const b = el('button', `as-link topic-act topic-act-${key.slice(7)}`, uiSaid(key, en)); b.type = 'button'; b.addEventListener('click', run); acts.append(b); };
-            if (mine?.closed) {
-                $('simple-thread').setAttribute('data-topic-closed', 'true');
-                void topicSummaryShow(name, choice, mine.summary === true);
-                act('set-tp-open', 'Reopen', async () => { try { await topicPost(name, { name: choice, open: true }); } catch { /* shown by the next paint */ } void thread?.refresh(); });
-                act('set-tp-again', 'Start fresh', async () => { try { await topicAgain(name, choice); } catch { /* as above */ } });
-            } else act('set-tp-close', 'Close this topic', async () => { try { await topicPost(name, { name: choice, close: true }); } catch { /* as above */ } void thread?.refresh(); });
-            line.append(acts);
-            line.hidden = false;
-        }
-    }
-    /* The summary its AI wrote, shown under the mission of a closed subject; none written: said. */
-    const topicSummaries = new Map();
-    async function topicSummaryShow(name, topic, written) {
-        const sum = document.getElementById('topic-summary'); if (!sum) return;
-        const key = `${name}/${topic}`;
-        if (written && !topicSummaries.get(key)) { const got = await fetch(talkPath(name, '/topic', { name: topic })).then((r) => (r.ok ? r.json() : null)).catch(() => null); if (got?.summary) topicSummaries.set(key, got.summary); }
-        if (name !== current || topicChoice(name) !== topic) return;
-        const text = written ? topicSummaries.get(key) : '';
-        sum.replaceChildren(el('b', '', uiSaid('set-tp-sum', 'Summary')), el('p', text ? 'topic-sum-text' : 'topic-sum-none', text || uiSaid('set-tp-nosum', 'No summary')));
-        sum.hidden = false;
-    }
-    /* « New time » of a subject: the server makes the new one (its name and the date) with the summary of the last at its head. */
-    async function topicAgain(name, from) {
-        const got = await topicPost(name, { from });
-        const next = typeof got?.name === 'string' ? got.name : '';
-        if (next) topicSwitch(name, next);
+        topicChipsPaint(name, choice, news);
     }
     /* `look`: false from the clock below -- the thread drawn already is not asked again (its own clock does). */
     async function paintThread(look = true) {
@@ -4645,7 +4696,8 @@
         paintSimple();
         if (wanted) chatTimersWatch(); else chatTimersFeed(null);
         if (!wanted) { dockChat(false); thread?.destroy(); thread = null; threadOf = ''; topicPaint(); return; }
-        if (thread && threadOf === current) { if (look !== false) void thread.refresh(); return; }
+        const flipped = tagFlipped();
+        if (thread && threadOf === current) { if (flipped) { topicSwitch(current); return; } if (look !== false) void thread.refresh(); return; }
         thread?.destroy(); thread = null; threadOf = '';
         const name = current;
         const [{ mount, since }, words] = await Promise.all([parleyUi(), readWords()]);
@@ -4665,10 +4717,10 @@
             return data.since === true ? { ...data, messages: [...data.messages.filter((m) => m.from !== 'system'), ...lines.values()] } : data;
         };
         let first = true;
-        const shaped = (data, asked) => Promise.resolve(withLines(data, asked)).then(machineLines).then((d) => withMachine(d, name)).then((d) => { refreshSecrets(); if (first) { first = false; fadeIn(box); } chatTimersLines(d); return d; }).then((d) => { if (threadOf !== name) return d; topicLearn(name, d); topicPaint(); return topicChoice(name) ? topicOnly(name, topicChoice(name), d) : d; });
+        const shaped = (data, asked) => Promise.resolve(withLines(data, asked)).then(machineLines).then((d) => withMachine(d, name)).then((d) => { refreshSecrets(); if (first) { first = false; fadeIn(box); } chatTimersLines(d); return d; }).then((d) => { if (threadOf !== name) return d; tagSeen(name, d); topicLearn(name, d); topicPaint(); return d; });
         /* Kept (15-11): its first look is the copy this page kept, drawn at once; the next one asks the whole
            window again (the copy may be a shorter one, or old), and it takes its place. Then as before. */
-        let keptFirst = kept.get(name)?.thread ?? null;
+        let keptFirst = tagsOn() && tagChoice(name).length ? null : kept.get(name)?.thread ?? null;
         let whole = false;
         const keepThread = (data, asked) => {
             if (!Array.isArray(data?.messages) || asked.before || threadOf !== name) return data;
@@ -4681,11 +4733,14 @@
         thread = mount(box, {
             words, view: chatView,
             /* « All »: each message tags its subject; in one subject, the tag would say nothing (#751). */
-            topicTags: !topicChoice(name),
+            topicTags: false,
             onView: (v) => { chatView = v; try { localStorage.setItem('clavarium-chat-view', v); } catch { /* as above */ } },
             /* A part of the thread: its end at first, then what changed, the page before on demand (Parley's window). */
             window: windowFor(chatWindow),
             load: (asked = {}) => {
+                /* Under tags chosen the SERVER reads the thread (the whole of it, any of them): no delta, nothing of this is kept. */
+                const filter = tagsOn() ? tagChoice(name) : [];
+                if (filter.length) { whole = false; const { since: _s, ...rest } = asked; return fetch(talkPath(name, '', { ...rest, tag: filter })).then((r) => r.json()).then((data) => shaped(data, rest)); }
                 if (keptFirst && !asked.since && !asked.before) {
                     const data = keptFirst; keptFirst = null; whole = true;
                     setTimeout(() => { if (thread && threadOf === name) void thread.refresh(); }, 0);
@@ -4702,8 +4757,8 @@
             send: (text, answers, files, extra) => post(talkPath(name), { text, answers, quick: true, ...(files ? { files: files.map((f) => (f.note ? { path: f.path, note: f.note } : f.path)) } : {}), ...(extra?.via === 'voice' ? { via: 'voice', ...(extra.aloud === true ? { aloud: true } : {}), ...(extra.converse === true ? { converse: true } : {}), ...(extra.cut && typeof extra.cut === 'object' ? { cut: extra.cut } : {}) } : {}),
                 /* The choices ticked, the answers of a group, the zone of a picture the answer is about. */
                 ...(extra?.picked ? { picked: extra.picked } : {}), ...(extra?.replies ? { replies: extra.replies } : {}), ...(extra?.about ? { about: extra.about } : {}),
-                /* Written in a subject (#751): its label; an answer to a subject's card keeps that subject; in « All », none. */
-                ...((topicChoice(name) || topicOfAnswer(name, answers)) ? { topic: topicChoice(name) || topicOfAnswer(name, answers) } : {}) }),
+                /* Written under a tag chosen (the first of them): that tag; an answer to a tagged card keeps the card's; with none chosen, none; never where the sorting is off. */
+                ...(tagsOn() && (tagChoice(name)[0] || tagOfAnswer(name, answers)) ? { topic: tagChoice(name)[0] || tagOfAnswer(name, answers) } : {}) }),
             /* Formulas: Parley's own KaTeX, served here. Zones and people may point to a file of a shared folder (file:/work/...). */
             math: { url: new URL('vendor/katex/katex.mjs', new URL('/', location.href)).href },
             refs: {

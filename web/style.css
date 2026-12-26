@@ -4407,47 +4407,52 @@ header .tp-now:focus-visible, .tm-alert .tm-alert-stop:focus-visible, .tm-sheet 
 .bo-card .bo-sheet { max-width: none; }
 @media (max-width: 700px) { .bo-qr, .bo-qr-note { display: none; } }
 
-/* TOPICS (#751): the picker under a conversation's name, its menu, its mission line; one quiet look in light and dark. */
+/* TAGS (card 767): the row under a conversation's name and the pills on a message; one quiet look in light and dark. */
 #topic-box { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#topic-box[hidden], #topic-mission[hidden], #topic-chips[hidden] { display: none; }
+#topic-box[hidden], #topic-chips[hidden] { display: none; }
 /* A file open beside its chat: the room is the file's, the subjects wait (the sub-title stays). */
 body:has(#viewer-chat:not([hidden])) #topic-chips { display: none; }
-/* THE SUBJECTS IN VIEW (variant P): a row of chips under the bar, scrolling sideways; a field under it for a new one. */
+/* THE ROW (variant P's, now of tags): a row of chips under the bar, scrolling sideways; a field under it for a new one. */
 #topic-chips { margin: 0; padding: 6px 12px 0; background: var(--bar); border-bottom: 1px solid var(--line); }
 #topic-chips .topic-row { display: flex; align-items: center; gap: 8px; overflow-x: auto; overflow-y: hidden; padding-bottom: 6px; scrollbar-width: thin; }
 .topic-label { flex: none; font-size: .75rem; color: var(--ink2); }
 #topic-chips .topic-btn { flex: none; display: inline-flex; align-items: center; gap: 6px; max-width: 62vw; min-height: 32px !important; min-width: 0 !important; margin: 0; padding: 0 12px; font-size: .8125rem; font-weight: 400; color: var(--ink); background: transparent; border: 1px solid var(--line); border-radius: 999px; cursor: pointer; }
 #topic-chips .topic-btn:hover { border-color: var(--ink2); }
-#topic-chips .topic-btn[aria-current="true"] { font-weight: 700; background: var(--panel); border-color: var(--brass); }
-#topic-chips .topic-btn[data-closed] { color: var(--ink2); border-style: dashed; }
+#topic-chips .topic-btn[aria-pressed="true"] { font-weight: 700; background: var(--panel); border-color: var(--brass); }
 #topic-chips .topic-add { color: var(--brass-ink); border-style: dashed; font-weight: 700; }
 .topic-btn-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#topic-chips .topic-closed-link { flex: none; min-height: 32px !important; min-width: 0 !important; padding: 0 6px; font-size: .75rem; color: var(--ink2); }
 .topic-new { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 0 0 8px; }
 .topic-new[hidden] { display: none; }
 .topic-new input { flex: 1 1 200px; min-width: 0; min-height: 36px; padding: 0 10px; font-size: .875rem; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; }
 .topic-new .primary { min-height: 36px; }
 .topic-help { flex: 1 0 100%; font-size: .75rem; color: var(--ink2); }
 @media (max-width: 640px), (pointer: coarse) {
-  #topic-chips .topic-btn, #topic-chips .topic-closed-link { min-height: 40px !important; }
+  #topic-chips .topic-btn { min-height: 40px !important; }
   .topic-new input, .topic-new .primary { min-height: 44px; }
-  #topic-mission .topic-act { min-height: 40px !important; }
 }
 .topic-count { display: inline-flex; align-items: center; justify-content: center; min-width: 16px; height: 16px; padding: 0 4px; box-sizing: border-box; font-size: .65rem; font-weight: 700; color: var(--on-brass); background: var(--brass); border-radius: 999px; }
-#topic-mission { display: flex; align-items: baseline; gap: 8px; margin: 0; padding: 4px 12px; font-size: .75rem; color: var(--ink2); background: var(--bar); border-bottom: 1px solid var(--line); }
-#topic-mission b { flex: none; font-weight: 700; color: var(--brass-ink); }
-.topic-mission-text { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.topic-acts { display: inline-flex; gap: 12px; flex: none; margin-left: auto; }
-#topic-mission .topic-act { font-size: .75rem; min-height: 32px !important; min-width: 0 !important; padding: 0 2px; color: var(--ink2); }
-#topic-mission .topic-act-open { color: var(--brass-ink); font-weight: 700; }
-#simple-thread[data-topic-closed] .parley-form { display: none; }
-#simple-thread[data-topic-closed] .parley-empty { display: none; }
-#topic-summary { display: flex; gap: 8px; margin: 0; padding: 6px 12px; font-size: .8125rem; color: var(--ink2); background: var(--bar); border-bottom: 1px solid var(--line); max-height: 28vh; overflow: auto; }
-#topic-summary[hidden] { display: none; }
-#topic-summary b { flex: none; font-weight: 700; }
-#topic-summary p { margin: 0; white-space: pre-wrap; }
 
-/* FILED BY THE AI (25-12): one quiet line under the person's message, a touch to put it back in « All ». */
-.parley-said .filed-note { display: flex; justify-content: flex-end; align-items: baseline; gap: 8px; margin: 2px 0 0; font-size: .72rem; line-height: 1.3; color: var(--ink2); }
-.parley-said .filed-note .filed-undo { font-size: inherit; min-height: 0 !important; min-width: 0 !important; padding: 0 2px; border: 0 !important; background: transparent !important; box-shadow: none; color: var(--brass-ink); font-weight: 600; cursor: pointer; }
-@media (pointer: coarse) { .parley-said .filed-note .filed-undo { padding: 8px 4px; } }
+
+/* THE MARKS OF A MESSAGE (card 767): its tags as the kit's small chips, quiet; on a message of the person's, one touch opens the editor (a button of 24 px,
+   40 on a touch screen); its « + » shows when the message is touched or hovered, and always where it already has tags. */
+.parley-said .tag-marks { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 4px 0 0; padding: 0; font: inherit; }
+.parley-said .tag-marks .kit-chips { margin: 0; }
+.parley-said .tag-marks .kit-chip { max-width: 14em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-block; line-height: 1.6; color: var(--ink2); background: transparent; }
+.parley-said button.tag-edit { min-height: 24px; min-width: 0; margin: 4px 0 0; padding: 0; border: 0; background: transparent; box-shadow: none; cursor: pointer; color: inherit; }
+.parley-said button.tag-edit:hover .kit-chip, .parley-said button.tag-edit[aria-expanded="true"] .kit-chip { border-color: var(--brass); }
+.parley-said .tag-plus { display: inline-flex; align-items: center; justify-content: center; min-width: 24px; height: 22px; font-size: .8125rem; line-height: 1; color: var(--brass-ink); border: 1px dashed var(--line); border-radius: 999px; }
+.parley-said button.tag-edit:not(:has(.kit-chip)) { display: none; }
+.parley-said:hover button.tag-edit, .parley-said.tag-touched button.tag-edit, .parley-said button.tag-edit:focus-visible, .parley-said button.tag-edit[aria-expanded="true"] { display: inline-flex; }
+@media (pointer: coarse), (max-width: 640px) { .parley-said button.tag-edit { min-height: 40px; min-width: 40px; align-items: center; } }
+.parley-said .tag-editor { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 4px 0 0; }
+.parley-said .tag-editor button { min-height: 32px; min-width: 0; padding: 0 12px; font-size: .8125rem; color: var(--ink); background: transparent; border: 1px solid var(--line); border-radius: 999px; cursor: pointer; }
+.parley-said .tag-editor .tag-x { border-color: var(--brass); display: inline-flex; align-items: center; gap: 8px; }
+.parley-said .tag-editor .tag-cross { color: var(--ink2); font-size: .75rem; }
+.parley-said .tag-editor .tag-more, .parley-said .tag-editor .tag-new { color: var(--ink2); border-style: dashed; }
+.parley-said .tag-editor .tag-done { color: var(--brass-ink); border: 0; font-weight: 600; margin-left: auto; }
+.parley-said .tag-editor .tag-form { display: flex; gap: 8px; flex: 1 1 100%; }
+.parley-said .tag-editor .tag-form[hidden] { display: none; }
+.parley-said .tag-editor .tag-form input { flex: 1 1 140px; min-width: 0; min-height: 32px; padding: 0 10px; font-size: .875rem; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; }
+@media (pointer: coarse), (max-width: 640px) { .parley-said .tag-editor button, .parley-said .tag-editor .tag-form input { min-height: 40px; } }
+#views-menu .ic-gap { flex: none; width: 18px; height: 18px; }
+#views-menu #tags-toggle[aria-pressed="true"]::after { content: "✓"; margin-inline-start: auto; font-weight: 700; }

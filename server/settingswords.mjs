@@ -802,11 +802,10 @@ export const SETTINGS_WORDS_FR = {
     'set-x-copied-all': 'Toutes les machines sont copiées sur ce disque.',
     'set-x-old-kept': ' ; l’ancienne copie est gardée.',
     'set-x-over-aria': 'Sur',
-    /* Topics (#751): several subjects in one conversation; the picker under its name, one line each. */
-    'set-tp-aria': 'Sujets', 'set-tp-label': 'Sujets', 'set-tp-sub': 'Une seule conversation, qui continue', 'set-tp-help': 'Même assistant, même mémoire : un sujet sert à ranger.', 'set-tp-all': 'Tout', 'set-tp-closed': 'Fermés', 'set-tp-new': '+ Nouveau sujet', 'set-tp-name': 'Nom du sujet', 'set-tp-mission': 'Mission',
-    'set-tp-create': 'Créer', 'set-tp-close': 'Fermer ce sujet', 'set-tp-open': 'Rouvrir', 'set-tp-again': 'Reprendre à neuf', 'set-tp-bad': 'Donnez un nom', 'set-tp-news': '{n} nouveau(x)',
-    'set-fl-note': 'Rangé par l’IA', 'set-fl-undo': 'Remettre',
-    'set-tp-sum': 'Résumé', 'set-tp-nosum': 'Pas de résumé',
+    /* Tags (card 767): optional sorting; the row under the conversation's name, the pills on a message, one line each. */
+    'set-tp-aria': 'Étiquettes', 'set-tp-label': 'Étiquettes', 'set-tp-sub': 'Une seule conversation, qui continue', 'set-tp-help': 'Une étiquette sert à retrouver.', 'set-tp-all': 'Tout', 'set-tp-new': '+ Étiquette', 'set-tp-name': 'Nom de l’étiquette',
+    'set-tp-create': 'Créer', 'set-tp-bad': 'Donnez un nom', 'set-tp-news': '{n} nouveau(x)',
+    'set-tg-menu': 'Étiquettes', 'set-tg-edit': 'Étiquettes du message', 'set-tg-remove': 'Retirer {name}', 'set-tg-done': 'Terminé',
     /* Timers and stopwatch (#715): tiles in Assets; one short word each. */
     'set-tm-title': 'Minuteurs', 'set-tm-count': '{n} en cours', 'set-tm-more': '+1 min', 'set-tm-stop': 'Stop', 'set-tm-top': 'Top', 'set-tm-ready': 'Prêt',
     'set-tm-rings': '{name} : prêt', 'set-tm-lap-n': 'Top {n} · {t}', 'set-tm-say': 'Dites : « un minuteur de 10 minutes ».',

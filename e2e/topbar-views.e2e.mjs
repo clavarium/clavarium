@@ -37,7 +37,7 @@ test('the bar of a conversation: Chat and a menu; the place shown when a view is
         assert.equal(await page.locator('#views-more').getAttribute('aria-expanded'), 'true');
         assert.equal(await shown(page, '#views-menu'), true, 'the menu opens');
         const order = await page.locator('#views-menu').evaluate((m) => [...m.children].filter((e) => !e.hidden).map((e) => (e.tagName === 'HR' ? '---' : e.id)));
-        assert.deepEqual(order, ['view-terminal', 'view-assets', '---', 'folders'], `the menu's lines (${where})`);
+        assert.deepEqual(order, ['view-terminal', 'view-assets', 'tags-toggle', '---', 'folders'], `the menu's lines (${where})`);
         /* The count of assets is in its line, never on « ⋯ ». */
         await page.evaluate(() => { document.getElementById('assets-count').textContent = '32'; });
         assert.equal(await shown(page, '#view-assets .count'), true, 'the 32 is in the menu');
@@ -87,9 +87,9 @@ test('the bar of a conversation: Chat and a menu; the place shown when a view is
         }
         assert.equal(await hasView(page, 'terminal'), true);
         /* Nothing in the menu: no « ⋯ ». */
-        await page.evaluate(() => { for (const id of ['view-terminal', 'view-assets', 'view-lists', 'folders']) document.getElementById(id).hidden = true; });
+        await page.evaluate(() => { for (const id of ['view-terminal', 'view-assets', 'view-lists', 'folders']) document.getElementById(id).hidden = true; document.getElementById('tags-toggle').style.display = 'none'; });
         await me.until(`no « ⋯ » when its menu is empty (${where})`, async () => !(await shown(page, '#views-more')));
-        await page.evaluate(() => { for (const id of ['view-terminal', 'view-assets', 'folders']) document.getElementById(id).hidden = false; });
+        await page.evaluate(() => { for (const id of ['view-terminal', 'view-assets', 'folders']) document.getElementById(id).hidden = false; document.getElementById('tags-toggle').style.display = ''; });
         await me.until(`« ⋯ » is back (${where})`, async () => shown(page, '#views-more'));
     }
     assert.deepEqual(me.errors, []);

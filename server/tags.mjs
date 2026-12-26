@@ -4,7 +4,7 @@
    hands over and what tags.json says (written by `parley tags on|off`): is the sorting on (off unless it says so).
    There is no list to declare, no mission, nothing open or closed: the tags in use are those the messages carry.
    A name is plain words in any language (accents kept, written in its composed form), never a machine line's group. */
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { Refusal } from './conversations.mjs';
 
@@ -40,6 +40,22 @@ export function sortingOf(dir) {
         if (!v || typeof v !== 'object' || Array.isArray(v) || typeof v.on !== 'boolean') return { on: false };
         return { on: v.on, ...(typeof v.at === 'string' && Number.isFinite(Date.parse(v.at)) ? { at: v.at } : {}) };
     } catch { return { on: false }; }
+}
+
+/* The owner turns the sorting on or off: the same file, in the same shape, as `parley tags on|off` writes (the tool and the page see one). */
+export function setSorting(dir, on, now = Date.now()) {
+    if (typeof on !== 'boolean') throw new Refusal(400, 'Say on: true or on: false.');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, SORTING_FILE), JSON.stringify({ on, at: new Date(now).toISOString() }));
+    return sortingOf(dir);
+}
+
+/* The whole set of tags the owner puts on a message of the person: [] none, five at most, each a good name, composed, no doubles. */
+export function tagSet(value) {
+    if (!Array.isArray(value)) throw new Refusal(400, 'Say the tags (tags: [...]).');
+    const names = [...new Set(value.map(tagName))];
+    if (names.length > TAGS_MAX) throw new Refusal(400, `${TAGS_MAX} tags at most.`);
+    return names;
 }
 
 /* The tags asked in a request: `tag` once or again, or several in one separated by commas (no name has one); the same

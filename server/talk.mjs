@@ -74,7 +74,7 @@ import { SOCKET } from './tmux.mjs';
 import { inTurn } from './typeturn.mjs';
 import { isConversationName } from './names.mjs';
 import { parleyVersion } from './parley.mjs';
-import { withTags, byTags, tagList, tagsAsked, tagsOf, sortingOf } from './tags.mjs';
+import { withTags, byTags, tagList, tagsAsked, tagsOf, sortingOf, setSorting, tagName, tagSet } from './tags.mjs';
 import { topicsOf, isClosed, topicName, changeTopic, readSummary, summaryAsk, retagKnown, putBack } from './topics.mjs';
 
 export const FOLDER = '.parley';
@@ -409,7 +409,7 @@ export class Talk {
         const under = asked?.state ? { names: [] } : tagsAsked(part);
         if (under.names.length) return this.#under(name, { possible, tools, wake }, under, asked);
         /* When its thread is archived (split), with the rest of its chat's state: a small file read. */
-        if (asked?.state) return { on: true, possible, tools, wake, split: this.split(name) };
+        if (asked?.state) return { on: true, possible, tools, wake, split: this.split(name), sorting: sortingOf(this.#dir(name)) };
         if (!asked) {
             const read = this.#parley(name).read();
             const messages = [...withTags(read.messages), ...lines].sort((a, b) => String(a.at).localeCompare(String(b.at))).slice(-SHOWN_MAX);
@@ -639,8 +639,9 @@ export class Talk {
            short-lived store, and the message keeps only a reference -- the
            thread never holds the value (secret-scan.mjs, secrets.mjs). It must
            never lose a message: on any trouble the text is sent as it came. */
-        const topic = topicName(extra?.topic);
-        if (topic && isClosed(this.#dir(name), topic)) throw new Refusal(409, 'This topic is closed: open it again to write in it.');
+        /* A tag, accents too (composed); an old topic closed refuses a message only while the sorting is off. */
+        const topic = extra?.topic === undefined || extra?.topic === null || extra?.topic === '' ? undefined : tagName(extra.topic);
+        if (topic && isClosed(this.#dir(name), topic) && !sortingOf(this.#dir(name)).on) throw new Refusal(409, 'This topic is closed: open it again to write in it.');
         let said = text ?? '';
         if (this.#screen && said) { try { said = await this.#screen(name, said); } catch { said = text ?? ''; } }
         try { this.#parley(name).say(said, answers, attached, { via: via === 'voice' ? 'voice' : undefined, ...(extra && typeof extra === 'object' ? { picked: extra.picked, replies: extra.replies, about: extra.about, by: extra.by, writer: extra.writer, room: extra.room, topic } : {}), ...(via === 'voice' && extra?.aloud === true ? { aloud: true, ...(extra.converse === true ? { converse: true } : {}) } : {}), ...(via === 'voice' && extra?.cut && typeof extra.cut === 'object' ? { cut: { after: typeof extra.cut.after === 'string' ? extra.cut.after : '' } } : {}) }); } catch (error) { if (error instanceof RangeError) throw new Refusal(400, error.message); if (error?.code === 'ENOSPC') throw new Refusal(507, WORK_FULL); throw error; }
@@ -659,12 +660,18 @@ export class Talk {
     }
 
     /* « Put back » (25-12): a message the AI filed under a topic goes back to « All » -- an event of the person's, the last one wins; its words are never touched. */
-    async untag(name, to) {
+    async untag(name, to, tags) {
         if (!this.of(name).on) throw new Refusal(409, 'Talking through the app is not turned on for this conversation.');
         if (typeof to !== 'string' || !/^[A-Za-z0-9._-]{1,100}$/.test(to)) throw new Refusal(400, 'Say which message (to).');
         if (!this.#retag) throw new Refusal(409, 'This version of Parley cannot file a message yet.');
-        putBack(this.#dir(name), to);
+        putBack(this.#dir(name), to, tags === undefined ? undefined : tagSet(tags));
         return { ok: true };
+    }
+
+    /* The sorting turned on or off by the owner (26-12): tags.json, as Parley's `tags on|off` writes it. */
+    sorting(name, on) {
+        if (!this.of(name).on) throw new Refusal(409, 'Talking through the app is not turned on for this conversation.');
+        return { sorting: setSorting(this.#dir(name), on, this.#now()) };
     }
 
     /* The summary its AI wrote for a closed topic, or null. */

@@ -42,7 +42,8 @@
  *                                                aloud: true with via 'voice': its answer is read aloud there (the tool is told)
  *                                                converse: true, cut?: {after} (17-12): in a voice conversation; its last answer
  *                                                cut short after these words -> converse: 'ended' | 'on' (its end / start words)
- *   POST /api/conversations/<name>/talk/retag    {to}: a message the AI filed under a topic goes back to « All » (w)
+ *   POST /api/conversations/<name>/talk/retag    {to}: a message the AI filed under a topic goes back to « All »; {to, tags: [...]}: the whole set of tags the owner gives it ([] none, 5 at most) (w)
+ *   POST /api/conversations/<name>/talk/tags     {on: true|false}: the owner turns the sorting on or off (tags.json, as Parley's `tags on|off`) -> {sorting} (w)
  *   POST /api/conversations/<name>/talk/react    {to, reaction}: the owner's reaction to a message of the tool (null: taken back)
  *   POST /api/conversations/<name>/talk/pin      {to, on}: the owner pins a message of the chat (on: false unpins); 5 at most
  *   GET  /api/conversations/<name>/talk?tag=A&tag=B (or tag=A,B; match=all)   the messages under those tags (any of them, or every one), newest `last`, `before` pages back; each message carries `tags` (an old `topic` reads as one), the answer `sorting` ({on, at?}: tags.json, off unless on) and `tag` ({names, match})
@@ -1412,7 +1413,7 @@ export async function handleApi(request, response, conversations, headers, resou
             }
             return send(200, { asset, rights, given }), true;
         }
-        const talking = /^\/api\/conversations\/([^/]+)\/talk(\/invite|\/remind|\/react|\/pin|\/split|\/topic|\/retag)?$/.exec(pathname);
+        const talking = /^\/api\/conversations\/([^/]+)\/talk(\/invite|\/remind|\/react|\/pin|\/split|\/topic|\/retag|\/tags)?$/.exec(pathname);
         if (talking && talk) {
             const conversation = decodeURIComponent(talking[1]);
             /* A member's words (the gate checked w on it, as for every action of its chat): marked as a member's. */
@@ -1428,7 +1429,8 @@ export async function handleApi(request, response, conversations, headers, resou
             if (talking[2] === '/invite') return send(200, await talk.invite(conversation, typeof body.lang === 'string' ? body.lang : 'en')), true;
             if (talking[2] === '/remind') return send(200, await talk.remind(conversation, { urgent: body?.urgent === true })), true;
             if (talking[2] === '/react') return send(200, await talk.react(conversation, body.to, body.reaction ?? null)), true;
-            if (talking[2] === '/retag') return send(200, await talk.untag(conversation, body.to)), true;
+            if (talking[2] === '/retag') return send(200, await talk.untag(conversation, body.to, body.tags)), true;
+            if (talking[2] === '/tags') return send(200, talk.sorting(conversation, body.on)), true;
             if (talking[2] === '/pin') return send(200, await talk.pin(conversation, body.to, body.on !== false)), true;
             if (talking[2] === '/topic') {
                 if (typeof body.from === 'string') return send(200, await talk.topicAgain(conversation, { from: body.from })), true;
