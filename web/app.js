@@ -3,7 +3,6 @@
    neither: no link is made clickable, no output becomes a card. */
 (() => {
     const CLOSE_ENDED = 1000;
-    const CLOSE_TAKEN = 4001;
     const CLOSE_ASLEEP = 4004;
     const CLOSE_FAILED = 1011;
     const RETRY_MS = 1500;
@@ -1082,9 +1081,6 @@
             if (event.code === CLOSE_ASLEEP) {
                 say('asleep', 'off');
                 show(uiSaid('set-asleep-page', 'Asleep. It wakes only when you wake it.'), uiSaid('set-wake-it', 'Wake it'), connect); mascot('asleep');
-            } else if (event.code === CLOSE_TAKEN) {
-                say('open elsewhere', 'off');
-                show('This conversation is now open on another screen.', 'Use it here', connect);
             } else if (event.code === CLOSE_ENDED) {
                 say('ended', 'ended');
                 show(home ? 'The tool has exited. Its machine will stop in a minute.' : 'The tool has exited. The session is over.', 'Start it again', connect);
