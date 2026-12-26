@@ -20,10 +20,13 @@ export const STATES = Object.freeze(['ready', 'check', 'review', 'refused', 'run
 /* What each error asks for: the button. `install`: the writing again; `wifi`: the networks again; `password`: the
    password again; `wait`: another wait for it to come online. */
 export const ERRORS = Object.freeze({
-    notfound: { retry: 'install' }, write: { retry: 'install' }, wifi: { retry: 'wifi' }, password: { retry: 'password' }, online: { retry: 'wait' },
+    notfound: { retry: 'install' }, write: { retry: 'install' }, wifi: { retry: 'wifi' }, password: { retry: 'password' }, online: { retry: 'wait' }, join: { retry: 'password' },
 });
 /* Nothing is an error before two minutes online (the restart is normal); the box is asked about every 3 s. */
-export const WAIT = { pairMs: 120_000, pollMs: 3000, settleMs: 3000, joinMs: 60_000, findMs: 30_000, tryMs: 22_000, retryMs: 1500 };
+export const WAIT = { pairMs: 120_000, pollMs: 3000, settleMs: 3000, joinMs: 60_000, findMs: 30_000, tryMs: 22_000, retryMs: 1500, legMs: 40_000, closeMs: 5000, askMs: 8000 };
+/* What may hang is capped (26-12, « Connexion… » turning with no end): the leg to the box (the code, then the join: the box's own
+   join takes 20 s) stops at `legMs`; a close of the port at `closeMs`; a look at the boxes at `askMs`. */
+export const within = (promise, ms, fallback) => new Promise((resolve) => { const t = setTimeout(() => resolve(fallback), ms); Promise.resolve(promise).then((v) => { clearTimeout(t); resolve(v); }, () => { clearTimeout(t); resolve(fallback); }); });
 /* The four points of the way, in one line: write, name, Wi-Fi, online. Where each state stands (the writing and the search that follows it are the first). */
 export const DOTS = Object.freeze(['write', 'name', 'wifi', 'online']);
 export const DOT_AT = Object.freeze({ ready: 0, check: 0, review: 0, refused: 0, run: 0, name: 1, known: 2, wifi: 2, join: 3, ios: 2, 'ios-page': 3, done: 4 });
@@ -66,7 +69,8 @@ export function errorKind(error, phase = 'install') {
     if (error?.kind === 'busy') return 'notfound';
     const why = String(error?.why ?? '');
     const m = String(error?.message ?? error ?? '');
-    if (why === 'connect' || why === 'silent-join') return 'password';
+    if (why === 'connect') return 'password';
+    if (why === 'silent-join') return 'join';
     if (why === 'pairing') return 'online';
     if (error?.name === 'NotFoundError' || /no device was chosen|did not answer|no cable|not connected|could not open|failed to open|access denied|no serial/i.test(m)) return 'notfound';
     return phase === 'install' ? 'write' : 'online';
@@ -151,7 +155,7 @@ const bars = (rssi, say) => {
 export function boxSheet(deps) {
     const { say } = deps;
     const timing = { ...WAIT, ...(deps.timing ?? {}) };
-    const S = { dot: 0, view: 0, verifying: false, nameTyped: '', who: null, state: deps.mode === 'job' && deps.file ? 'check' : 'ready', file: null, validated: false, fill: { seg: 0, pct: 0 }, nets: [], chosen: '', password: '', shown: false, joined: '', err: null, made: null, note: '', needPort: false, cable: null, since: 0, started: 0, page: null, busy: false, phase: 'install' };
+    const S = { dot: 0, view: 0, verifying: false, nameTyped: '', who: null, state: deps.mode === 'job' && deps.file ? 'check' : 'ready', file: null, validated: false, fill: { seg: 0, pct: 0 }, nets: [], chosen: '', password: '', shown: false, joined: '', err: null, made: null, note: '', needPort: false, cable: null, since: 0, started: 0, page: null, busy: false, phase: 'install', attempt: 0 };
     let timer = 0; let ticker = 0; let watcher = null; let gone = false;
     /* What each step took, told to the server's journal (milliseconds and a word; never a name, a password or a key). */
     const T = {};
@@ -367,11 +371,11 @@ export function boxSheet(deps) {
             body.append(hd);
             grow.append(el('p', 'bo-lead', w.line));
             /* The picture the CHOSEN program brings of its BOOT button (none: nothing, never one of ours). */
-            const pic = S.err.kind === 'notfound' && S.err.phase !== 'wifi' ? deps.bootImage?.() : '';
+            const pic = S.err.kind === 'notfound' && S.err.phase !== 'wifi' && S.err.phase !== 'join' ? deps.bootImage?.() : '';
             if (pic) { const f = el('figure', 'bo-bootimg'); const i = el('img'); i.src = pic; i.alt = say('bo-boot-alt', 'BOOT button'); i.loading = 'lazy'; i.decoding = 'async'; i.referrerPolicy = 'no-referrer'; f.append(i); grow.append(f); }
             grow.append(big(w.button, 'retry', () => void retry()));
             { const d = el('details', 'bo-more'); d.append(el('summary', '', say('bo-details', 'Details')));
-                if (S.err.kind === 'notfound' && S.err.phase !== 'wifi') d.append(el('p', 'bo-small', say('bo-boot-help', 'Hold the BOOT button while plugging in.')));
+                if (S.err.kind === 'notfound' && S.err.phase !== 'wifi' && S.err.phase !== 'join') d.append(el('p', 'bo-small', say('bo-boot-help', 'Hold the BOOT button while plugging in.')));
                 if (S.err.detail) d.append(el('p', 'bo-small bo-detail', S.err.detail));
                 grow.append(d); }
         }
@@ -385,14 +389,15 @@ export function boxSheet(deps) {
         /* The port itself said what is wrong: in use elsewhere, nothing chosen, the box silent (Wi-Fi only; after a writing the advice is to plug it again) -- one short line each. */
         if (kind === 'notfound' && sub === 'locked') return { title: say('bo-err-locked-title', 'Box in use'), line: say('bo-err-locked-line', 'Used here for something else: wait for it to end.'), button: say('bo-err-notfound-button', 'Try again') };
         if (kind === 'notfound' && sub === 'busy') return { title: say('bo-err-notfound-title', 'Box not found'), line: say('bo-err-busy-line', 'Port in use: close the other tab or program.'), button: say('bo-err-notfound-button', 'Try again') };
-        if (kind === 'notfound' && phase === 'wifi' && sub === 'none') return { title: say('bo-err-notfound-title', 'Box not found'), line: say('bo-err-none-line', 'No box chosen: pick it in the list.'), button: say('bo-err-find-button', 'Search again') };
-        if (kind === 'notfound' && phase === 'wifi' && sub === 'silent' && S.resume) return { title: say('bo-err-notfound-title', 'Box not found'), line: say('bo-err-silent-line', 'The box does not answer: unplug it, plug it back in.'), button: say('bo-err-find-button', 'Search again') };
-        if (kind === 'notfound' && phase === 'wifi') return { title: say('bo-err-notfound-title', 'Box not found'), line: say('bo-err-find-line', 'Unplug the box and plug it back in, without pressing BOOT.'), button: say('bo-err-find-button', 'Search again') };
+        if (kind === 'notfound' && (phase === 'wifi' || phase === 'join') && sub === 'none') return { title: say('bo-err-notfound-title', 'Box not found'), line: say('bo-err-none-line', 'No box chosen: pick it in the list.'), button: say('bo-err-find-button', 'Search again') };
+        if (kind === 'notfound' && (phase === 'wifi' || phase === 'join') && sub === 'silent' && S.resume) return { title: say('bo-err-notfound-title', 'Box not found'), line: say('bo-err-silent-line', 'The box does not answer: unplug it, plug it back in.'), button: say('bo-err-find-button', 'Search again') };
+        if (kind === 'notfound' && (phase === 'wifi' || phase === 'join')) return { title: say('bo-err-notfound-title', 'Box not found'), line: say('bo-err-find-line', 'Unplug the box and plug it back in, without pressing BOOT.'), button: say('bo-err-find-button', 'Search again') };
         switch (kind) {
         case 'notfound': return { title: say('bo-err-notfound-title', 'Box not found'), line: say('bo-err-notfound-line', 'Data cable? Else hold BOOT (red, 2) while plugging in.'), button: say('bo-err-notfound-button', 'Try again') };
         case 'write': return { title: say('bo-err-write-title', 'Writing interrupted'), line: say('bo-err-write-line', 'No harm: we start again, nothing breaks.'), button: say('bo-err-write-button', 'Try again') };
         case 'wifi': return { title: say('bo-err-wifi-title', 'Your Wi-Fi does not show up'), line: say('bo-err-wifi-line', 'The box only sees 2.4 GHz.'), button: say('bo-err-wifi-button', 'Look again') };
-        case 'password': return { title: say('bo-err-password-title', 'Password refused'), line: say('bo-err-password-line', 'Type it again: it is kept.'), button: say('bo-err-password-button', 'Try again') };
+        case 'password': return { title: say('bo-err-password-title', 'Password refused'), line: say('bo-err-password-line', 'Check password (kept), 2.4 GHz, distance.'), button: say('bo-err-password-button', 'Try again') };
+        case 'join': return { title: say('bo-err-join-title', 'No connection'), line: say('bo-err-join-line', 'Password? 2.4 GHz? Distance? Else unplug, replug.'), button: say('bo-err-join-button', 'Try again') };
         default: return { title: say('bo-err-online-title', 'Not online yet'), line: say('bo-err-online-line', 'It restarted but cannot reach Clavarium.'), button: say('bo-err-online-button', 'Try again') };
         }
     }
@@ -435,7 +440,7 @@ export function boxSheet(deps) {
         S.err = { kind, phase, detail: String(error?.message ?? error ?? ''), sub: kind === 'notfound' ? portProblem(error) : '' };
         /* « Try again » for these opens the port anew: it is closed first, never left open for it to meet. */
         if (kind === 'notfound' || kind === 'write') void closeCable();
-        if (kind === 'password' || kind === 'wifi') S.dot = DOT_AT.wifi;
+        if (kind === 'password' || kind === 'wifi' || kind === 'join') S.dot = DOT_AT.wifi;
         S.busy = false; go('err');
     };
     const TOKENS = { 'choose-port': '@port', download: '@download', connect: '@connect', flash: '@flash {pct}', restart: '@restart', done: '@done' };
@@ -551,7 +556,7 @@ export function boxSheet(deps) {
     function closeCable() {
         const c = S.cable; S.cable = null;
         /* The one cable (boxusb.js) is handed back last: `c.release` is that very use's, never a later one's. */
-        if (c) closing = closing.then(() => handBack(c));
+        if (c) closing = closing.then(() => within(handBack(c), timing.closeMs));
         return closing;
     }
     async function dispose(c) { await handBack(c); if (S.cable === c) S.cable = null; }
@@ -560,27 +565,54 @@ export function boxSheet(deps) {
     async function connect() {
         const net = S.nets.find((n) => n.ssid === S.chosen); if (!net || S.busy) return;
         S.phase = 'join'; S.busy = true; S.joined = net.ssid; S.fill = { seg: 2, pct: 0 }; S.started = Date.now();
+        const mine = ++S.attempt; const live = () => !gone && mine === S.attempt;
+        const c = S.cable;
         go('join');
         timer = setInterval(() => { if (S.state !== 'join') return; S.fill = { seg: S.fill.seg, pct: Math.min(95, S.fill.pct + 100 * 1000 / timing.joinMs) }; const g = root.querySelector('.bo-gauge'); if (g) { const f = gaugeFills(S.fill); g.querySelectorAll('b').forEach((b, i) => { b.style.width = `${f[i]}%`; }); } }, 1000);
-        try {
-            const again = S.resume && S.who && /^(online|wifi)$/.test(S.who.wifi);   /* a box already paired: its Wi-Fi only changes */
+        const again = S.resume && S.who && /^(online|wifi)$/.test(S.who.wifi);   /* a box already paired: its Wi-Fi only changes */
+        let stage = 'server';
+        /* The leg to the box: the code, where it pairs, the join. It may be slow; it is never endless (the cap below). */
+        const leg = (async () => {
             begin('wifi-send');
             if (!again) {
                 const before = await deps.boxes();
                 S.known = new Set((Array.isArray(before) ? before : []).map((b) => b.id));
                 const r = await deps.pairCode({ name: S.nameTyped });
+                if (!live()) return false;
                 S.minutes = Number(r.minutes) || 10;
-                await S.cable.link.app(deps.origin, '', r.code);
+                stage = 'box';
+                await c.link.app(deps.origin, '', r.code);
+                if (!live()) return false;
             }
-            await S.cable.link.join(net.ssid, S.password);
+            stage = 'box';
+            await c.link.join(net.ssid, S.password);
             end('wifi-send', 'ok', { ssid: net.ssid.length });
+            return live();
+        })();
+        /* What follows a join the box answered. */
+        const after = async () => {
             S.password = '';
             if (again) { await closeCable(); stop(); S.busy = false; S.rejoined = true; go('done'); return; }
             /* The box restarts once its Wi-Fi is set: its line dropping is the join done, never an error. */
             await closeCable();
             S.fill = { seg: 3, pct: 0 };
             await waitOnline();
-        } catch (error) { if (!gone) { if (S.cable && ['connect', 'silent-join'].includes(error?.why) === false) await closeCable(); fail(error, 'join'); } }
+        };
+        const fall = (error) => { if (!live()) return; if (!error?.keep && S.cable && ['connect', 'silent-join'].includes(error?.why) === false) void closeCable(); fail(error, 'join'); };
+        let capTimer = 0;
+        const cap = new Promise((_, no) => { capTimer = setTimeout(() => no(Object.assign(new Error(stage === 'server' ? 'Clavarium did not answer in time' : 'the box did not answer in time'), { kind: stage === 'server' ? 'online' : 'join', keep: true })), timing.legMs); });
+        try {
+            const ok = await Promise.race([leg, cap]);
+            clearTimeout(capTimer);
+            if (ok) await after();
+        } catch (error) {
+            clearTimeout(capTimer);
+            if (!live()) return;
+            if (!error?.keep) { fall(error); return; }
+            /* The cap: the screen stops here, with what to do. A answer that comes later is still taken up (the box was slow, not lost). */
+            fail(error, 'join');
+            leg.then(async (ok2) => { if (ok2 && live() && S.state === 'err' && S.err?.kind === (error.kind)) { S.err = null; S.busy = true; S.fill = { seg: 2, pct: 90 }; go('join'); await after(); } }, (late) => { if (live() && S.state === 'err') fall(late); });
+        }
     }
     function waitOnline() {
         stop(); S.since = Date.now(); S.phase = 'join'; begin('online');
@@ -588,7 +620,8 @@ export function boxSheet(deps) {
         return new Promise((resolve) => {
             const look = async () => {
                 if (gone || S.state !== 'join' && S.state !== 'ios-page') return resolve();
-                const list = await deps.boxes();
+                const list = await within(deps.boxes(), timing.askMs, null);
+                if (gone || S.state !== 'join' && S.state !== 'ios-page') return resolve();
                 const fresh = Array.isArray(list) && S.known ? list.find((b) => !S.known.has(b.id)) : null;
                 if (fresh) { end('online'); S.made = { id: fresh.id, name: fresh.name, where: fresh.conversation }; deps.report?.(true, S.report ? `${S.report}; joined the Wi-Fi ${S.joined} and paired` : `joined the Wi-Fi ${S.joined} and paired`); S.busy = false; go('done'); deps.onPaired?.(S.made); return resolve(); }
                 if (Date.now() >= until) { S.busy = false; fail(Object.assign(new Error('not online yet'), { kind: 'online' }), 'join'); return resolve(); }
@@ -616,9 +649,10 @@ export function boxSheet(deps) {
     async function retry() {
         const e = S.err; if (!e) return;
         const how = ERRORS[e.kind].retry;
-        S.err = null; S.busy = false;
+        S.err = null; S.busy = false; S.attempt++;
+        if (e.kind === 'join' || e.kind === 'online') S.cable?.link?.abandon?.();
         /* The box was written: looking for it again writes nothing. */
-        if (e.kind === 'notfound' && e.phase === 'wifi') { await resume(); return; }
+        if (e.kind === 'notfound' && (e.phase === 'wifi' || e.phase === 'join')) { await resume(); return; }
         if (how === 'install') { S.state = 'ready'; await install(); return; }
         /* Not online yet, the box still on the cable (its join was refused): the Wi-Fi again; else another wait. */
         if (how === 'wait' && S.cable) { go('wifi'); return; }

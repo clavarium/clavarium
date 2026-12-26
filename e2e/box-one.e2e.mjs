@@ -55,6 +55,8 @@ const fakeCable = () => {
                         if (cfg.mode === 'badpass') push(I.packet(I.TYPE.ERROR, Uint8Array.from([I.ERROR.CONNECT])));
                         if (cfg.mode === 'pairing') push(I.packet(I.TYPE.ERROR, Uint8Array.from([I.ERROR.PAIRING])));
                         if (cfg.mode === 'ok' || cfg.mode === 'never') push(I.packet(I.TYPE.STATE, Uint8Array.from([I.STATE.PROVISIONED])));
+                        /* 'silent': it says « provisioning » and never more; 'late': the answer comes after `lateMs` */
+                        if (cfg.mode === 'late') { const say = push; setTimeout(() => say(I.packet(I.TYPE.STATE, Uint8Array.from([I.STATE.PROVISIONED]))), cfg.lateMs ?? 4000); }
                     }
                 }
             } }),
@@ -78,7 +80,7 @@ const fakeCable = () => {
     };
     const port = make();
     Object.defineProperty(Navigator.prototype, 'serial', { configurable: true, get: () => ({ requestPort: async () => { window.__asked = (window.__asked || 0) + 1; if (window.__cfg.refuse) throw Object.assign(new Error('No port selected by the user.'), { name: 'NotFoundError' }); return port; }, getPorts: async () => (window.__cfg.ports ? [port] : []) }) });
-    window.__boxTiming = { settleMs: 0, pollMs: 300, pairMs: 4000, joinMs: 3000, findMs: 2000, tryMs: 300, retryMs: 100 };
+    window.__boxTiming = { settleMs: 0, pollMs: 300, pairMs: 4000, joinMs: 3000, findMs: 2000, tryMs: 300, retryMs: 100, legMs: 2500 };
 };
 const WRITING = `
 export async function run(args, { root, words, image }) {
@@ -1389,6 +1391,124 @@ test('(66) pictures: « Installé » with the replug line, the AI\'s request, it
                     await w.me.until('the card', async () => (await w.page.locator('.job-card').count()) === 1);
                     await shoot(w.page, name('4-carte'));
                     assert.deepEqual(w.me.errors, []);
+                });
+            }
+        }
+    }
+});
+
+/* THE JOIN NEVER ENDS (26-12, the owner's real box, beta 22): « Connexion… » turned with no end. The leg to the box (the code, the
+   join) is capped; past it the sheet stops with one line that says what to do and « Réessayer ». */
+const toConnect = async (r, ssid = 'Maison') => {
+    await r.open();
+    await r.sheet().locator('[data-act="resume"]').click();
+    await toWifi(r);
+    await r.sheet().locator('.bo-net', { hasText: ssid }).click();
+    await r.sheet().locator('.bo-pick input').fill('motdepasse12');
+    await r.main().click();
+};
+
+test('(70) the box says « provisioning » and never more: the screen stops at the cap, says what to do, « Réessayer » gives the Wi-Fi back with the password kept', { skip: SKIP }, async (t) => {
+    const r = await rig(t);
+    await r.set({ networks: NETWORKS, mode: 'silent' });
+    await toConnect(r);
+    await r.at('join');
+    await r.me.until('the screen stops', async () => (await r.state()) === 'err', 9000);
+    assert.equal(await r.sheet().getAttribute('data-kind'), 'join');
+    assert.equal(await text(r.sheet().locator('h3')), 'Pas de connexion');
+    assert.match(await text(r.sheet().locator('.bo-lead')), /mot de passe.*2,4 GHz.*débranchez/i);
+    assert.equal(await text(r.main()), 'Réessayer');
+    assert.equal(await r.sheet().locator('.bo-keep.calm').count(), 0, 'no « it restarts, that is normal » any more');
+    await shoot(r.page, 'pc-70-sans-reponse');
+    await r.set({ mode: 'ok' });
+    await r.main().click();
+    await r.at('wifi');
+    assert.equal(await r.sheet().locator('.bo-pick input').inputValue(), 'motdepasse12', 'the password is kept');
+    await r.main().click();
+    await r.at('join');
+    await pair(r);
+    await r.at('done');
+    assert.deepEqual(r.me.errors, []);
+});
+
+test('(71) the box answers « could not join »: a line that says the three things to check, one button', { skip: SKIP }, async (t) => {
+    const r = await rig(t);
+    await r.set({ networks: NETWORKS, mode: 'badpass' });
+    await toConnect(r);
+    await r.at('err');
+    assert.equal(await r.sheet().getAttribute('data-kind'), 'password');
+    assert.match(await text(r.sheet().locator('.bo-lead')), /mot de passe.*2,4 GHz.*distance/i);
+    assert.equal(await text(r.main()), 'Réessayer');
+    await shoot(r.page, 'pc-71-refuse');
+    assert.deepEqual(r.me.errors, []);
+});
+
+test('(72) a late answer (after the cap, before the box gives up): the screen stopped, then goes on by itself to « online »', { skip: SKIP }, async (t) => {
+    const r = await rig(t);
+    await r.set({ networks: NETWORKS, mode: 'late', lateMs: 4500 });
+    await toConnect(r);
+    await r.me.until('the screen stops', async () => (await r.state()) === 'err', 9000);
+    assert.equal(await r.sheet().getAttribute('data-kind'), 'join');
+    await r.me.until('the late answer takes the screen back', async () => (await r.state()) === 'join', 9000);
+    await pair(r);
+    await r.at('done');
+    assert.deepEqual(r.me.errors, []);
+});
+
+test('(73) the server never answers the pairing code: the screen stops at the cap too, never a wait with no end', { skip: SKIP }, async (t) => {
+    const r = await rig(t);
+    await r.set({ networks: NETWORKS });
+    await r.page.route('**/api/boxes/code', () => { /* never answered */ });
+    await toConnect(r);
+    await r.at('join');
+    await r.me.until('the screen stops', async () => (await r.state()) === 'err', 9000);
+    assert.equal(await r.sheet().getAttribute('data-kind'), 'online');
+    assert.equal(await text(r.main()), 'Réessayer');
+    assert.deepEqual(r.me.errors, []);
+});
+
+test('(74) a box already on a Wi-Fi that never answers the change: the same stop', { skip: SKIP }, async (t) => {
+    const r = await rig(t);
+    await r.set({ networks: NETWORKS, whoId: 'box-1', whoWifi: 'online', mode: 'silent' });
+    await r.open();
+    await r.sheet().locator('[data-act="resume"]').click();
+    await r.at('known');
+    await r.sheet().locator('[data-act="change-wifi"]').click();
+    await r.at('wifi');
+    await r.sheet().locator('.bo-net', { hasText: 'Freebox' }).click();
+    await r.sheet().locator('.bo-pick input').fill('motdepasse12');
+    await r.main().click();
+    await r.me.until('the screen stops', async () => (await r.state()) === 'err', 9000);
+    assert.equal(await r.sheet().getAttribute('data-kind'), 'join');
+    assert.deepEqual(r.me.errors, []);
+});
+
+test('(75) pictures: « Connexion… », then the stop with « Réessayer » (nothing answered, then refused); three screens, both themes, both languages', { skip: SKIP || (!SHOTS && 'CLAVARIUM_SHOTS is not set') }, async (t) => {
+    for (const size of ['desktop', 'tablet', 'phone']) {
+        for (const theme of ['light', 'dark']) {
+            for (const locale of ['fr-FR', 'en-US']) {
+                await t.test(`pictures: ${size} ${theme} ${locale}`, async (tt) => {
+                    const r = await rig(tt, { size, theme, locale });
+                    const lang = locale.slice(0, 2);
+                    const shot = async (name) => { mkdirSync(SHOTS, { recursive: true }); await r.page.waitForTimeout(250); await r.page.screenshot({ path: join(SHOTS, `join-${size}-${theme}-${lang}-${name}${SHOT_TAG}.png`) }); };
+                    await r.set({ networks: NETWORKS, mode: 'silent' });
+                    await r.open();
+                    await r.sheet().locator('[data-act="resume"]').click();
+                    await toWifi(r);
+                    await r.sheet().locator('.bo-net', { hasText: 'Maison' }).click();
+                    await r.sheet().locator('.bo-pick input').fill('motdepasse12');
+                    await r.main().click();
+                    await r.at('join');
+                    await shot('1-connexion');
+                    await r.me.until('the stop', async () => (await r.state()) === 'err', 9000);
+                    await shot('2-sans-reponse');
+                    await r.set({ mode: 'badpass' });
+                    await r.main().click();
+                    await r.at('wifi');
+                    await r.main().click();
+                    await r.me.until('refused', async () => (await r.state()) === 'err' && (await r.sheet().getAttribute('data-kind')) === 'password', 9000);
+                    await shot('3-refuse');
+                    assert.deepEqual(r.me.errors, []);
                 });
             }
         }

@@ -135,3 +135,17 @@ test('a writer that cannot be had lets the reader go (the port can be closed aft
     assert.throws(() => cableLink(port, improv), /locked to a writer/);
     assert.equal(readable.locked, false, 'the reader lock was released');
 });
+
+test('a join nothing answers is let go by abandon(): the next try is not queued behind its minute', async () => {
+    const port = { readable: new ReadableStream({ start() {} }), writable: new WritableStream({ write() {} }) };
+    const link = cableLink(port, improv, { ms: 80, joinMs: 5000 });
+    const first = link.join('Livebox', 'motdepasse12');
+    const seen = first.then(() => 'ok', (e) => e.message);
+    await new Promise((r) => setTimeout(r, 20));
+    link.abandon();
+    assert.match(await seen, /did not answer/, 'the waiting join ends at once');
+    const t0 = Date.now();
+    await assert.rejects(link.who(), /did not answer/);
+    assert.ok(Date.now() - t0 < 1000, 'the next exchange runs (and times out on its own 80 ms), not after the 5 s of the first');
+    await link.close();
+});

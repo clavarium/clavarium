@@ -31,9 +31,10 @@ export class UsbCancelled extends Error {
 const taken = (error) => error?.name === 'InvalidStateError' || error?.name === 'NetworkError' || /already open|failed to open|in use|busy|unable to claim/i.test(String(error?.message ?? ''));
 /* The cable that dropped under a read (« transferIn on USBDevice: A transfer error has occurred »): not a port in use. */
 export const cableDropped = (text) => /transferIn|transfer error/i.test(String(text ?? ''));
+const bounded = (promise, ms) => new Promise((resolve) => { const t = setTimeout(resolve, ms); Promise.resolve(promise).then(() => { clearTimeout(t); resolve(); }, () => { clearTimeout(t); resolve(); }); });
 const quick = (promise, ms) => new Promise((resolve, reject) => { const t = setTimeout(() => reject(new Error('the box did not answer')), ms); promise.then((v) => { clearTimeout(t); resolve(v); }, (e) => { clearTimeout(t); reject(e); }); });
 
-export function createUsb({ nav = globalThis.navigator, polyfill = null, loadImprov, storage = globalThis.localStorage, whoMs = 4000, linkOpts = {} } = {}) {
+export function createUsb({ nav = globalThis.navigator, polyfill = null, loadImprov, storage = globalThis.localStorage, whoMs = 4000, closeMs = 5000, linkOpts = {} } = {}) {
     const listeners = new Set();
     let session = null;   /* { port, link, who } */
     let lock = null;      /* { id, reason, owner, lease } */
@@ -58,7 +59,8 @@ export function createUsb({ nav = globalThis.navigator, polyfill = null, loadImp
     /* The port let go, link first: one close after another, so nobody opens it before the last close is done. */
     function drop() {
         const s = session; session = null;
-        if (s) closing = closing.then(async () => { await s.link.close().catch(() => {}); await closePort(s.port); });
+        /* A close that never ends (a box that left under a read) is given up after `closeMs`: it never holds every later open. */
+        if (s) closing = closing.then(async () => { await bounded(s.link.close().catch(() => {}), closeMs); await bounded(closePort(s.port), closeMs); });
         tell();
         return closing;
     }
