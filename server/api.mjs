@@ -45,6 +45,8 @@
  *   POST /api/conversations/<name>/talk/retag    {to}: a message the AI filed under a topic goes back to « All » (w)
  *   POST /api/conversations/<name>/talk/react    {to, reaction}: the owner's reaction to a message of the tool (null: taken back)
  *   POST /api/conversations/<name>/talk/pin      {to, on}: the owner pins a message of the chat (on: false unpins); 5 at most
+ *   GET  /api/conversations/<name>/talk?tag=A&tag=B (or tag=A,B; match=all)   the messages under those tags (any of them, or every one), newest `last`, `before` pages back; each message carries `tags` (an old `topic` reads as one), the answer `sorting` ({on, at?}: tags.json, off unless on) and `tag` ({names, match})
+ *   GET  /api/conversations/<name>/talk/tags    the tags in use: {sorting, tags: [{name, count, lastAt}]}, the most recent first
  *   GET  /api/conversations/<name>/talk/topic?name=   the summary its AI wrote for a closed topic: {name, summary: text|null}
  *   POST /api/conversations/<name>/talk/topic    {from}: « new time » -> {name, topics}; {name, close: true} asks its AI for the summary (sujets/<name>/resume.md)
  *   POST /api/conversations/<name>/talk/topic    {name, mission?, close?, open?}: a topic of its chat opened, its mission changed, closed or opened again -> {topics}; a message's own `topic` (POST .../talk) writes in one; GET .../talk says `topics`
@@ -885,6 +887,8 @@ export async function handleApi(request, response, conversations, headers, resou
             if (searched && talk) return send(200, talk.search(decodeURIComponent(searched[1]), query.get('q') ?? '')), true;
             const guided = /^\/api\/conversations\/([^/]+)\/guide$/.exec(pathname);
             if (guided && guide) return send(200, guide.about(decodeURIComponent(guided[1]))), true;
+            const tagged = /^\/api\/conversations\/([^/]+)\/talk\/tags$/.exec(pathname);
+            if (tagged && talk) return send(200, talk.tags(decodeURIComponent(tagged[1]))), true;
             const summed = /^\/api\/conversations\/([^/]+)\/talk\/topic$/.exec(pathname);
             if (summed && talk) return send(200, { name: query.get('name'), summary: talk.topicSummary(decodeURIComponent(summed[1]), query.get('name')) }), true;
             const talked = /^\/api\/conversations\/([^/]+)\/talk$/.exec(pathname);

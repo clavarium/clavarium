@@ -74,6 +74,7 @@ import { SOCKET } from './tmux.mjs';
 import { inTurn } from './typeturn.mjs';
 import { isConversationName } from './names.mjs';
 import { parleyVersion } from './parley.mjs';
+import { withTags, byTags, tagList, tagsAsked, tagsOf, sortingOf } from './tags.mjs';
 import { topicsOf, isClosed, topicName, changeTopic, readSummary, summaryAsk, retagKnown, putBack } from './topics.mjs';
 
 export const FOLDER = '.parley';
@@ -402,23 +403,47 @@ export class Talk {
         /* The machine's lines go among the messages, where they happened. */
         const lines = (record.system ?? []).map((l) => ({ from: 'system', kind: 'system', choices: [], ...l }));
         const asked = partOf(part);
+        /* UNDER SOME TAGS (?tag=a&tag=b, or ?tag=a,b; ?match=all for the messages with every one): the whole thread is read, whatever
+           volume it is in, and those under them come back, the newest `last` of them (?last=, ?before= pages further back);
+           `window` is of these. Not a part of time: ?days, ?from and ?since are not read here (the page keeps its own place). */
+        const under = asked?.state ? { names: [] } : tagsAsked(part);
+        if (under.names.length) return this.#under(name, { possible, tools, wake }, under, asked);
         /* When its thread is archived (split), with the rest of its chat's state: a small file read. */
         if (asked?.state) return { on: true, possible, tools, wake, split: this.split(name) };
         if (!asked) {
             const read = this.#parley(name).read();
-            const messages = [...read.messages, ...lines].sort((a, b) => String(a.at).localeCompare(String(b.at))).slice(-SHOWN_MAX);
-            return { on: true, possible, tools, ...read, messages, wake, split: this.split(name), topics: topicsOf(this.#dir(name), this.#resources.workFolder(name), this.#now()) };
+            const messages = [...withTags(read.messages), ...lines].sort((a, b) => String(a.at).localeCompare(String(b.at))).slice(-SHOWN_MAX);
+            return { on: true, possible, tools, ...read, messages, wake, split: this.split(name), sorting: sortingOf(this.#dir(name)), topics: topicsOf(this.#dir(name), this.#resources.workFolder(name), this.#now()) };
         }
         /* Its own lines change apart from the thread (and their buttons with what was marked seen): their stamp is part of the cursor. */
         const stamp = createHash('sha256').update(JSON.stringify([record.system ?? [], this.#health?.of?.(name)?.seenAt ?? null])).digest('hex').slice(0, 10);
         const [thread, ours] = asked.since ? String(asked.since).split('~') : [];
         const read = this.#parley(name).read({ ...asked, ...(asked.since ? { since: thread } : {}) });
         const cursor = `${read.cursor}~${stamp}`;
-        if (read.since === true) return { on: true, possible, tools, ...read, messages: [...read.messages, ...(ours === stamp ? [] : lines)].sort((a, b) => String(a.at).localeCompare(String(b.at))), cursor, wake, topics: topicsOf(this.#dir(name), this.#resources.workFolder(name), this.#now()) };
+        const sorting = sortingOf(this.#dir(name));
+        if (read.since === true) return { on: true, possible, tools, ...read, messages: [...withTags(read.messages), ...(ours === stamp ? [] : lines)].sort((a, b) => String(a.at).localeCompare(String(b.at))), cursor, wake, sorting, topics: topicsOf(this.#dir(name), this.#resources.workFolder(name), this.#now()) };
         /* A part: the lines of its time. */
         const w = read.window ?? {};
         const mine = lines.filter((l) => (!(w.more > 0) || String(l.at) >= String(w.from ?? '')) && (w.until === null || w.until === undefined || String(l.at) < String(w.until)));
-        return { on: true, possible, tools, ...read, messages: [...read.messages, ...mine].sort((a, b) => String(a.at).localeCompare(String(b.at))), cursor, wake, topics: topicsOf(this.#dir(name), this.#resources.workFolder(name), this.#now()) };
+        return { on: true, possible, tools, ...read, messages: [...withTags(read.messages), ...mine].sort((a, b) => String(a.at).localeCompare(String(b.at))), cursor, wake, sorting, topics: topicsOf(this.#dir(name), this.#resources.workFolder(name), this.#now()) };
+    }
+
+    /* A part of the thread under tags (see of): newest `last`, or those before `before`, with a window of the tagged ones. */
+    #under(name, { possible, tools, wake }, { names, all }, asked) {
+        const { messages: _all, window: _window, ...read } = this.#parley(name).read({ all: true });
+        const tagged = byTags(withTags(_all), names, all ? 'all' : 'any');
+        const end = asked?.before ? Math.max(0, tagged.findIndex((m) => m.id === asked.before)) : tagged.length;
+        const from = Math.max(0, end - (asked?.last ?? SHOWN_MAX));
+        const page = tagged.slice(from, end);
+        return { on: true, possible, tools, ...read, messages: page, window: { before: from > 0 ? page[0]?.id ?? null : null, more: page.length ? from : 0, total: tagged.length }, tag: { names, match: all ? 'all' : 'any' }, wake, split: this.split(name), sorting: sortingOf(this.#dir(name)), topics: topicsOf(this.#dir(name), this.#resources.workFolder(name), this.#now()) };
+    }
+
+    /* The tags in use in its chat -- each with how many messages carry it and when last, the most recent first -- and whether its sorting is on. */
+    tags(name) {
+        this.#known(name);
+        const sorting = sortingOf(this.#dir(name));
+        if (this.#store.get(name)?.on !== true) return { sorting, tags: [] };
+        return { sorting, tags: tagList(this.#parley(name).read({ all: true }).messages) };
     }
 
     /* The whole thread searched, however little of it a screen shows (Parley's search). */
@@ -490,7 +515,10 @@ export class Talk {
             const openTopics = new Set(topicsOf(this.#dir(name), this.#resources.workFolder(name), this.#now()).filter((x) => !x.closed).map((x) => x.name));
             const heard = new Map();
             for (const m of messages) if (m.from === 'agent' && ['say', 'ask', 'show'].includes(m.kind) && !m.quiet && openTopics.has(m.topic) && String(m.at) > (heard.get(m.topic) ?? '')) heard.set(m.topic, String(m.at));
-            return { waiting: now.waiting, state: now.status?.state ?? null, needs, ...(heard.size ? { topics: [...heard].map(([name, lastAt]) => ({ name, lastAt })) } : {}), ...(last ? { lastAt: last.at, lastFrom: last.from === 'person' ? 'person' : 'agent', lastText: plainLine(last.short || last.text || '') } : {}) };
+            /* TAGS (26-12): where the sorting is on, when each tag last heard from the tool (a point on the list, as for a topic). */
+            const heardTags = new Map();
+            if (sortingOf(this.#dir(name)).on) for (const m of messages) if (m.from === 'agent' && ['say', 'ask', 'show'].includes(m.kind) && !m.quiet) for (const tag of tagsOf(m)) if (String(m.at) > (heardTags.get(tag) ?? '')) heardTags.set(tag, String(m.at));
+            return { waiting: now.waiting, state: now.status?.state ?? null, needs, ...(heardTags.size ? { tags: [...heardTags].map(([name, lastAt]) => ({ name, lastAt })) } : {}), ...(heard.size ? { topics: [...heard].map(([name, lastAt]) => ({ name, lastAt })) } : {}), ...(last ? { lastAt: last.at, lastFrom: last.from === 'person' ? 'person' : 'agent', lastText: plainLine(last.short || last.text || '') } : {}) };
         } catch { return { waiting: 0, state: null }; }
     }
 

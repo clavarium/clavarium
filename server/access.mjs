@@ -62,6 +62,7 @@ export const MEMBER_ROUTES = Object.freeze([
     /* A conversation: its chat read (r), written in (w). */
     ['GET', new RegExp(`^/api/conversations/${NAME}/talk$`), (h) => [{ asset: conv(h[1]), letter: 'r' }]],
     ['GET', new RegExp(`^/api/conversations/${NAME}/talk/search$`), (h) => [{ asset: conv(h[1]), letter: 'r' }]],
+    ['GET', new RegExp(`^/api/conversations/${NAME}/talk/tags$`), (h) => [{ asset: conv(h[1]), letter: 'r' }]],
     ['GET', new RegExp(`^/api/conversations/${NAME}/talk/topic$`), (h) => [{ asset: conv(h[1]), letter: 'r' }]],
     ['POST', new RegExp(`^/api/conversations/${NAME}/talk$`), (h) => [{ asset: conv(h[1]), letter: 'w' }]],
     ['POST', new RegExp(`^/api/conversations/${NAME}/talk/remind$`), (h) => [{ asset: conv(h[1]), letter: 'w' }]],

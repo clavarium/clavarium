@@ -351,6 +351,7 @@
       "test/switch-tool.test.mjs": ["outils", "always"],
       "test/talk-window.test.mjs": ["boitier", "always"],
       "test/talk.test.mjs": ["boitier", "always"],
+      "test/tags.test.mjs": ["boitier", "always"],
       "test/tap-guard.test.mjs": ["boitier", "always"],
       "test/team.test.mjs": ["acces", "always"],
       "test/testlevels.test.mjs": ["noyau", "always"],
