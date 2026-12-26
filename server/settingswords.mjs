@@ -577,7 +577,7 @@ export const SETTINGS_WORDS_FR = {
     'desk-folder-empty': 'Dossier vide', 'desk-close': 'Fermer', 'desk-add-title': 'Ajouter au bureau', 'desk-add-convs': 'Conversations',
     'desk-add-rooms': 'Salons', 'desk-add-assets': 'Ressources', 'desk-add-more': 'Dossiers', 'desk-add-all': 'Tout est déjà sur le bureau',
     'desk-added': 'Ajouté au bureau', 'desk-editing': 'Mode modification', 'desk-drop-folder': 'Lâcher : faire un dossier',
-    'desk-drop-into': 'Lâcher : mettre dans le dossier', 'desk-create': 'Créer', 'desk-new-conv': 'Nouvelle conversation', 'desk-new-room': 'Nouveau salon',
+    'desk-drop-into': 'Lâcher : mettre dans le dossier', 'desk-create': 'Créer', 'desk-new-conv': 'Nouvel assistant', 'desk-new-room': 'Nouveau salon',
     /* A machine's shared console (16-11, app.js consoleParts). */
     'set-sc-title': 'Console', 'set-sc-console': 'Console', 'set-sc-keys': 'Touches', 'set-sc-take': 'Reprendre la main', 'set-sc-hide-ai': 'Cacher à l’IA',
     'set-sc-show-ai': 'Montrer à l’IA', 'set-sc-secret': 'Saisie cachée', 'set-sc-ctrlc': 'Interrompt ce qui tourne', 'set-sc-full': 'Plein écran',
@@ -691,7 +691,7 @@ export const SETTINGS_WORDS_FR = {
     'set-pin-off-tip': 'Épingler la liste : elle ne se replie plus',
     'set-pin-on': 'Ne plus épingler la liste',
     'set-pin-off': 'Garder la liste ouverte',
-    'set-new-conv-in': 'Nouvelle conversation dans {g}',
+    'set-new-conv-in': 'Nouvel assistant dans {g}', 'set-new-assistant': 'Nouvel assistant',
     'set-companion-general-hint': 'Connecte les outils avec son navigateur',
     'set-companion-here-hint': 'Connecte son outil avec son navigateur',
     'set-usb-device': 'Port USB (votre navigateur)',
@@ -803,8 +803,8 @@ export const SETTINGS_WORDS_FR = {
     'set-x-old-kept': ' ; l’ancienne copie est gardée.',
     'set-x-over-aria': 'Sur',
     /* Topics (#751): several subjects in one conversation; the picker under its name, one line each. */
-    'set-tp-aria': 'Sujet', 'set-tp-all': 'Tout', 'set-tp-closed': 'Fermés', 'set-tp-new': '+ Nouveau sujet', 'set-tp-name': 'Nom', 'set-tp-mission': 'Mission',
-    'set-tp-create': 'Créer', 'set-tp-close': 'Fermer', 'set-tp-open': 'Rouvrir', 'set-tp-again': 'Nouvelle fois', 'set-tp-bad': 'Donnez un nom', 'set-tp-news': '{n} nouveau(x)',
+    'set-tp-aria': 'Sujets', 'set-tp-label': 'Sujets', 'set-tp-sub': 'Une seule conversation, qui continue', 'set-tp-help': 'Même assistant, même mémoire : un sujet sert à ranger.', 'set-tp-all': 'Tout', 'set-tp-closed': 'Fermés', 'set-tp-new': '+ Nouveau sujet', 'set-tp-name': 'Nom du sujet', 'set-tp-mission': 'Mission',
+    'set-tp-create': 'Créer', 'set-tp-close': 'Fermer ce sujet', 'set-tp-open': 'Rouvrir', 'set-tp-again': 'Reprendre à neuf', 'set-tp-bad': 'Donnez un nom', 'set-tp-news': '{n} nouveau(x)',
     'set-fl-note': 'Rangé par l’IA', 'set-fl-undo': 'Remettre',
     'set-tp-sum': 'Résumé', 'set-tp-nosum': 'Pas de résumé',
     /* Timers and stopwatch (#715): tiles in Assets; one short word each. */

@@ -29,7 +29,7 @@ const measure = (page) => page.evaluate(() => {
     const name = document.getElementById('name');
     return {
         vw: document.documentElement.clientWidth, scrollW: document.documentElement.scrollWidth,
-        bar: r(bar), name: r(name), pick: r(document.getElementById('topic-pick')), chat: r(document.getElementById('view-chat')), more: r(document.getElementById('views-more')),
+        bar: r(bar), name: r(name), pick: r(document.getElementById('topic-box')), chat: r(document.getElementById('view-chat')), more: r(document.getElementById('views-more')),
         nameClipped: name.scrollWidth > name.clientWidth, nameLines: Math.round(name.getBoundingClientRect().height / parseFloat(getComputedStyle(name).lineHeight || 20)),
         nameStyle: { overflow: getComputedStyle(name).overflow, ellipsis: getComputedStyle(name).textOverflow, nowrap: getComputedStyle(name).whiteSpace },
         barScrollH: bar.scrollHeight, barClientH: bar.clientHeight,
@@ -53,18 +53,16 @@ test('the top bar keeps Chat and ⋯ whole, its height and one line for the name
         assert.equal((await me.api('/api/conversations/clavarium/title', { title: key in FORCED ? 'Maison' : title })).status, 200, `the name ${key}`);
         await page.goto(`${b.origin}/?c=clavarium`);
         if (key in FORCED) await page.evaluate((x) => { document.getElementById('name').textContent = x; }, title);
-        await me.until(`the picker (${key})`, async () => page.locator('#topic-pick').isVisible().catch(() => false));
+        await me.until(`the picker (${key})`, async () => page.locator('#topic-chips').isVisible().catch(() => false));
         for (const [screen, size] of Object.entries(SCREENS)) {
             await page.setViewportSize(size);
             for (const topic of ['all', 'long']) {
                 if (topic === 'long') {
-                    await page.locator('#topic-pick').click();
-                    await page.locator('.topic-menu .topic-row', { hasText: 'Un sujet' }).click();
-                    await me.until('the subject chosen', async () => /Un sujet/.test(await page.locator('#topic-pick').innerText()));
-                } else if (/Un sujet/.test(await page.locator('#topic-pick').innerText())) {
-                    await page.locator('#topic-pick').click();
-                    await page.locator('.topic-menu .topic-row').first().click();
-                    await me.until('all again', async () => /^All/.test(await page.locator('#topic-pick').innerText()));
+                    await page.locator('#topic-chips .topic-btn', { hasText: 'Un sujet' }).click();
+                    await me.until('the subject chosen', async () => /Un sujet/.test(await page.locator('#topic-chips .topic-btn[aria-current=true]').innerText()));
+                } else if (/Un sujet/.test(await page.locator('#topic-chips .topic-btn[aria-current=true]').innerText())) {
+                    await page.locator('#topic-chips .topic-btn').first().click();
+                    await me.until('all again', async () => /^All/.test(await page.locator('#topic-chips .topic-btn[aria-current=true]').innerText()));
                 }
                 for (const waiting of [false, true]) {
                     for (const scale of [1, 1.5]) {

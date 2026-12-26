@@ -51,23 +51,24 @@ for (const device of ['desktop', 'tablet', 'phone']) {
         const said = () => thread.locator('.parley-said').evaluateAll((n) => n.map((x) => x.textContent));
         await me.until('the four messages', async () => (await thread.locator('.parley-said[data-from=agent]').count()) === 4);
         /* « All »: everything, each message tagged with its subject, the picker says « All », no mission line. */
-        const pick = page.locator('#topic-pick');
-        await me.until('the picker', async () => pick.isVisible().catch(() => false));
-        assert.match(await pick.innerText(), /^All/);
+        const pick = page.locator('#topic-chips');
+        const here = () => pick.locator('.topic-btn[aria-current=true]');
+        await me.until('the chips', async () => pick.isVisible().catch(() => false));
+        assert.match(await here().innerText(), /^All/);
         assert.deepEqual(await thread.locator('.parley-topic-tag').allInnerTexts(), ['Test-de-la-version', 'Boitier', 'Ancien']);
         assert.equal(await page.locator('#topic-mission').isVisible(), false);
         await shot(me, `sujets-n46-${device}-tout`);
         /* The menu: All, the open subjects, the closed ones apart, a new one. */
-        await pick.click();
-        const menu = page.locator('.topic-menu');
-        assert.deepEqual((await menu.locator('.topic-row').allInnerTexts()).map((x) => x.replace(/\s+/g, ' ').trim()).filter(Boolean), ['All', 'Test de la version', 'Boitier', '+ New topic']);
-        assert.equal(await menu.locator('details.topic-closed .topic-row').count(), 1, 'the closed one, apart');
-        assert.equal(await menu.locator('details.topic-closed').getAttribute('open'), null, 'the closed ones folded');
+        const menu = pick;
+        assert.deepEqual((await menu.locator('.topic-row .topic-btn').allInnerTexts()).map((x) => x.replace(/\s+/g, ' ').trim()).filter(Boolean), ['All', 'Test de la version', 'Boitier', '+ New topic']);
+        assert.equal(await menu.locator('.topic-btn[data-closed]').count(), 0, 'the closed ones folded');
+        await menu.locator('.topic-closed-link').click();
+        assert.equal(await menu.locator('.topic-btn[data-closed]').count(), 1, 'the closed one, apart');
+        await menu.locator('.topic-closed-link').click();
         const box = await menu.boundingBox();
-        assert.ok(box.x >= 0 && box.x + box.width <= SCREENS[device].width, 'the menu is on the screen');
-        await shot(me, `sujets-n46-${device}-menu`, async () => { if (!(await page.locator('.topic-menu').isVisible().catch(() => false))) await pick.click(); });
+        assert.ok(box.x >= 0 && box.x + box.width <= SCREENS[device].width + 1, 'the chips are on the screen');
         /* One subject: only its messages, its mission on one line, the tags gone. */
-        await menu.getByText('Test de la version').click();
+        await menu.locator('.topic-btn', { hasText: 'Test de la version' }).click();
         await me.until('filtered', async () => (await thread.locator('.parley-said[data-from=agent]').count()) === 1);
         assert.match((await said()).join('|'), /test of the version is launched/);
         assert.doesNotMatch((await said()).join('|'), /Wi-Fi|no subject|old one/);
@@ -76,7 +77,7 @@ for (const device of ['desktop', 'tablet', 'phone']) {
         assert.equal(await mission.isVisible(), true);
         assert.match(await mission.innerText(), /Mission\s+Verifier la version/);
         assert.ok((await mission.locator('.topic-mission-text').boundingBox()).height < 24, 'the mission on one line');
-        assert.match(await pick.innerText(), /^Test de la version/);
+        assert.match(await here().innerText(), /^Test de la version/);
         /* A message written there carries its label; the tool reads it with that subject. */
         const box1 = thread.locator('.parley-box');
         await box1.fill('Run it again on 0.3.3');
@@ -85,7 +86,7 @@ for (const device of ['desktop', 'tablet', 'phone']) {
         await shot(me, `sujets-n46-${device}-sujet`);
         /* News in another subject: a point on the picker, and on the conversation in the list. */
         writeFileSync(join(bridge, 'from-agent.jsonl'), readFileSync(join(bridge, 'from-agent.jsonl'), 'utf8') + row(5, 400, { kind: 'say', text: 'The box restarted by itself.', topic: 'Boitier' }));
-        await me.until('the count on the picker', async () => /\b1\b/.test(await pick.innerText()), 30_000);
+        await me.until('the count on the chip', async () => /\b1\b/.test(await pick.locator('.topic-btn', { hasText: 'Boitier' }).innerText()), 30_000);
         if (device !== 'phone') {
             const rowOf = page.locator('#list .item[data-name="clavarium"]');
             await me.until('the point in the list', async () => (await rowOf.locator('.kit-chip[data-tone="count"]').count()) > 0, 30_000);
@@ -95,25 +96,22 @@ for (const device of ['desktop', 'tablet', 'phone']) {
             await me.until('the point in the list', async () => (await page.locator('.item[data-name="clavarium"] .kit-chip[data-tone="count"]').count()) > 0, 30_000);
             await shot(me, `sujets-n46-${device}-point`);
             await page.locator('.item[data-name="clavarium"]').first().click();
-            await me.until('the picker again', async () => pick.isVisible().catch(() => false));
+            await me.until('the chips again', async () => pick.isVisible().catch(() => false));
         }
         /* Looking at the subject with news clears it. */
-        await pick.click();
-        await page.locator('.topic-menu').getByText('Boitier').click();
+        await pick.locator('.topic-btn', { hasText: 'Boitier' }).click();
         await me.until('its message', async () => /restarted by itself/.test((await said()).join('|')));
-        await me.until('no count left', async () => !/\b\d\b/.test(await pick.innerText()), 30_000);
+        await me.until('no count left', async () => !/\b\d\b/.test(await pick.locator('.topic-row').innerText()), 30_000);
         if (device !== 'phone') await me.until('no point left in the list', async () => (await page.locator('#list .item[data-name="clavarium"] .kit-chip[data-tone="count"]').count()) === 0, 30_000);
         /* A new subject: a name and a mission; it is chosen at once, empty. */
-        await pick.click();
-        await page.locator('.topic-menu .topic-add').click();
-        await page.locator('.topic-menu input[type=text]').first().fill('Café du matin');
-        await page.locator('.topic-menu input[type=text]').nth(1).fill('Choose the beans');
-        await shot(me, `sujets-n46-${device}-nouveau`, async () => { if (!(await page.locator('.topic-menu').isVisible().catch(() => false))) { await pick.click(); await page.locator('.topic-menu .topic-add').click(); await page.locator('.topic-menu input[type=text]').first().fill('Café du matin'); await page.locator('.topic-menu input[type=text]').nth(1).fill('Choose the beans'); } });
-        await page.locator('.topic-menu button[type=submit]').click();
-        await me.until('the new subject chosen', async () => /^Cafe du matin/.test(await pick.innerText()));
-        assert.deepEqual(JSON.parse(readFileSync(join(bridge, 'topics.json'), 'utf8')).at(-1), { name: 'Cafe-du-matin', mission: 'Choose the beans' });
+        await pick.locator('.topic-add').click();
+        await pick.locator('.topic-new input[type=text]').fill('Café du matin');
+        await shot(me, `sujets-n46-${device}-nouveau`, async () => { if (!(await pick.locator('.topic-new input[type=text]').isVisible().catch(() => false))) { await pick.locator('.topic-add').click(); await pick.locator('.topic-new input[type=text]').fill('Café du matin'); } });
+        await pick.locator('.topic-new button[type=submit]').click();
+        await me.until('the new subject chosen', async () => /^Cafe du matin/.test(await here().innerText()));
+        assert.deepEqual(JSON.parse(readFileSync(join(bridge, 'topics.json'), 'utf8')).at(-1), { name: 'Cafe-du-matin', mission: '' });
         /* Closing: read only (no box), shown among the closed ones; reopening brings the box back. */
-        await page.locator('.topic-act', { hasText: 'Close' }).click();
+        await page.locator('.topic-act', { hasText: 'Close this topic' }).click();
         await me.until('read only', async () => (await thread.locator('.parley-form').isVisible().catch(() => false)) === false);
         await me.until('Reopen offered', async () => page.locator('.topic-act', { hasText: 'Reopen' }).isVisible());
         assert.equal(JSON.parse(readFileSync(join(bridge, 'topics.json'), 'utf8')).at(-1).closed, true);
@@ -128,16 +126,14 @@ for (const device of ['desktop', 'tablet', 'phone']) {
         await page.locator('.topic-act', { hasText: 'Reopen' }).click();
         await me.until('the box is back', async () => thread.locator('.parley-form').isVisible().catch(() => false));
         /* Back to « All »: everything again, with the tags. */
-        await pick.click();
-        await page.locator('.topic-menu .topic-row').first().click();
+        await pick.locator('.topic-btn').first().click();
         await me.until('all again', async () => (await thread.locator('.parley-said[data-from=agent]').count()) === 5);
         /* « New time »: the same subject again, its name and the date, the summary of the last at its head. */
-        await pick.click();
-        await page.locator('.topic-menu').getByText('Cafe du matin', { exact: true }).click();
-        await page.locator('.topic-act', { hasText: 'Close' }).click();
-        await me.until('closed again', async () => page.locator('.topic-act', { hasText: 'New time' }).isVisible().catch(() => false));
-        await page.locator('.topic-act', { hasText: 'New time' }).click();
-        await me.until('the new time chosen', async () => /^Cafe du matin \d{4} \d{2} \d{2}/.test(await pick.innerText()));
+        await pick.locator('.topic-btn', { hasText: /^Cafe du matin$/ }).click();
+        await page.locator('.topic-act', { hasText: 'Close this topic' }).click();
+        await me.until('closed again', async () => page.locator('.topic-act', { hasText: 'Start fresh' }).isVisible().catch(() => false));
+        await page.locator('.topic-act', { hasText: 'Start fresh' }).click();
+        await me.until('the new time chosen', async () => /^Cafe du matin \d{4} \d{2} \d{2}/.test(await here().innerText()));
         await me.until('the summary at its head', async () => /Last time[\s\S]*The second one won/.test((await said()).join('|')));
         assert.equal(await thread.locator('.parley-form').isVisible(), true, 'open, to write in');
         await shot(me, `sujets-n46-${device}-nouvelle-fois`);
@@ -192,13 +188,11 @@ test('subjects: the machine\'s own lines (Sent, Checking, Restarted...) are not 
     await page.goto(`${b.origin}/?c=clavarium`);
     const thread = page.locator('#simple-thread');
     await me.until('the four messages', async () => (await thread.locator('.parley-said[data-from=agent]').count()) === 4);
-    const pick = page.locator('#topic-pick');
-    await me.until('the picker', async () => pick.isVisible().catch(() => false));
-    await pick.click();
-    const rows = (await page.locator('.topic-menu .topic-row').allInnerTexts()).map((x) => x.replace(/\s+/g, ' ').trim().replace(/ \d+$/, '')).filter(Boolean);
-    await shot(me, 'sujets-realiste-menu', async () => { if (!(await page.locator('.topic-menu').isVisible().catch(() => false))) await pick.click(); });
+    const pick = page.locator('#topic-chips');
+    await me.until('the chips', async () => pick.isVisible().catch(() => false));
+    const rows = (await pick.locator('.topic-row .topic-btn').allInnerTexts()).map((x) => x.replace(/\s+/g, ' ').trim().replace(/ \d+$/, '')).filter(Boolean);
+    await shot(me, 'sujets-realiste-menu');
     assert.deepEqual(rows, ['All', 'boitier', 'sujets', '+ New topic'], 'only the declared subjects');
-    await pick.click();
     const tags = await thread.locator('.parley-topic-tag').allInnerTexts();
     for (const x of SYSTEM_TOPICS) assert.ok(!tags.includes(x), `no system label as a subject tag: ${x}`);
     assert.deepEqual([...new Set(tags)].sort(), ['boitier', 'sujets'], 'only the subjects of the real messages are tagged');
@@ -234,23 +228,20 @@ for (const device of ['desktop', 'phone']) {
         await page.setViewportSize(SCREENS[device]);
         await page.evaluate(() => { try { localStorage.setItem('clavarium-theme', 'system'); } catch { /* none */ } });
         await page.goto(`${b.origin}/?c=clavarium`);
-        const pick = page.locator('#topic-pick');
-        await me.until('the picker', async () => pick.isVisible().catch(() => false));
-        const closedRows = async () => (await page.locator('.topic-menu details.topic-closed .topic-row').allInnerTexts()).map((x) => x.replace(/\s+/g, ' ').trim());
-        await pick.click();
-        await page.locator('.topic-menu details.topic-closed summary').click();
+        const pick = page.locator('#topic-chips');
+        await me.until('the chips', async () => pick.isVisible().catch(() => false));
+        const closedRows = async () => (await pick.locator('.topic-btn[data-closed]').allInnerTexts()).map((x) => x.replace(/\s+/g, ' ').trim());
+        await pick.locator('.topic-closed-link').click();
         assert.deepEqual(await closedRows(), ['Revue de mardi', 'Ancien'], 'closed 2 days ago, and closed without a date; not the one of 10 days');
-        assert.equal(await page.locator('.topic-menu').getByText('Blog de novembre').count(), 0, 'the 10-day-old one left the menu');
-        await shot(me, `ferme-semaine-${device}`, async () => { if (!(await page.locator('.topic-menu').isVisible().catch(() => false))) await pick.click(); if ((await page.locator('.topic-menu details.topic-closed').getAttribute('open')) === null) await page.locator('.topic-menu details.topic-closed summary').click(); });
-        await pick.click();
+        assert.equal(await pick.getByText('Blog de novembre').count(), 0, 'the 10-day-old one left the menu');
+        await shot(me, `ferme-semaine-${device}`);
         /* Every closed one is old: the section is not there at all. */
         writeFileSync(join(bridge, 'topics.json'), JSON.stringify([declared[0], { ...declared[1], closedAt: AGO(8) }, declared[2]]));
         await page.goto(`${b.origin}/?c=clavarium`);
-        await me.until('the picker again', async () => pick.isVisible().catch(() => false));
-        await pick.click();
-        assert.deepEqual((await page.locator('.topic-menu .topic-row').allInnerTexts()).map((x) => x.replace(/\s+/g, ' ').trim().replace(/ \d+$/, '')).filter(Boolean), ['All', 'Boitier', '+ New topic']);
-        assert.equal(await page.locator('.topic-menu details.topic-closed').count(), 0, 'no « Closed » section when all are old');
-        await shot(me, `ferme-semaine-${device}-vide`, async () => { if (!(await page.locator('.topic-menu').isVisible().catch(() => false))) await pick.click(); });
+        await me.until('the chips again', async () => pick.isVisible().catch(() => false));
+        assert.deepEqual((await pick.locator('.topic-row .topic-btn').allInnerTexts()).map((x) => x.replace(/\s+/g, ' ').trim().replace(/ \d+$/, '')).filter(Boolean), ['All', 'Boitier', '+ New topic']);
+        assert.equal(await pick.locator('.topic-closed-link').count(), 0, 'no « Closed » link when all are old');
+        await shot(me, `ferme-semaine-${device}-vide`);
         assert.deepEqual(me.errors, []);
     });
 }
@@ -259,7 +250,7 @@ for (const device of ['desktop', 'phone']) {
    the person out of the conversation. Now the first Escape closes the menu and the conversation stays; the next one,
    with no menu, does what it always did (the phone goes back to the list). */
 for (const device of ['desktop', 'phone']) {
-    test(`subjects: Escape with the menu open closes the menu only, not the conversation (${device})`, { skip: SKIP }, async (t) => {
+    test(`subjects: Escape with the new-subject field open closes the field only, not the conversation (${device})`, { skip: SKIP }, async (t) => {
         const b = await bench(t);
         const me = await b.person({ phone: device === 'phone' });
         if (device !== 'phone') await me.create('maison');
@@ -271,17 +262,18 @@ for (const device of ['desktop', 'phone']) {
         const { page } = me;
         await page.setViewportSize(SCREENS[device]);
         await page.goto(`${b.origin}/?c=clavarium`);
-        const pick = page.locator('#topic-pick');
-        await me.until('the picker', async () => pick.isVisible().catch(() => false));
-        await pick.click();
-        assert.equal(await page.locator('.topic-menu').isVisible(), true, 'the menu is open');
+        const pick = page.locator('#topic-chips');
+        await me.until('the chips', async () => pick.isVisible().catch(() => false));
+        await pick.locator('.topic-add').click();
+        const field = pick.locator('.topic-new input[type=text]');
+        assert.equal(await field.isVisible(), true, 'the field is open');
         await page.keyboard.press('Escape');
-        assert.equal(await page.locator('.topic-menu').count(), 0, 'the menu is closed');
+        assert.equal(await field.isVisible(), false, 'the field is closed');
         await page.waitForTimeout(400);
         assert.equal(await pick.isVisible(), true, 'the conversation is still there');
         assert.equal(await page.locator('#simple-thread .parley-said').count() > 0, true, 'its thread too');
-        /* No menu now: Escape does what it did. */
-        await pick.focus();
+        /* Nothing open now: Escape does what it did. */
+        await pick.locator('.topic-add').focus();
         await page.keyboard.press('Escape');
         if (device === 'phone') await me.until('back to the list', async () => !(await pick.isVisible().catch(() => false)));
         assert.deepEqual(me.errors, []);

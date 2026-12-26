@@ -78,9 +78,8 @@ for (const device of ['desktop', 'phone']) {
         assert.equal(await thread.locator('.filed-note .parley-topic-tag').count(), 0);
         await shot(me, `rangement-${device}-tout`);
         /* Its subject: the message is there too, with the mention. */
-        const pick = page.locator('#topic-pick');
-        await pick.click();
-        await page.locator('.topic-menu .topic-row', { hasText: 'boitier' }).click();
+        const pick = page.locator('#topic-chips');
+        await pick.locator('.topic-btn', { hasText: 'boitier' }).click();
         await me.until('the subject shows it', async () => (await bubble(FILED).count()) === 1);
         assert.equal(await bubble(FILED).locator('.filed-note').count(), 1);
         assert.equal(await bubble(FREE).count(), 0, 'the free one is not in the subject');
@@ -91,8 +90,7 @@ for (const device of ['desktop', 'phone']) {
         const events = readFileSync(join(bridge, 'from-agent.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((e) => e.kind === 'retag');
         assert.deepEqual(events.at(-1) && { kind: events.at(-1).kind, retag: events.at(-1).retag, topic: events.at(-1).topic, by: events.at(-1).by }, { kind: 'retag', retag: filedId, topic: null, by: 'person' });
         assert.equal(readFileSync(join(bridge, 'to-agent.jsonl'), 'utf8').includes(FILED), true, 'its words are untouched');
-        await pick.click();
-        await page.locator('.topic-menu .topic-row', { hasText: /^All/ }).click();
+        await pick.locator('.topic-btn', { hasText: /^All/ }).click();
         await me.until('in All, without the mention', async () => (await bubble(FILED).count()) === 1 && (await thread.locator('.filed-note').count()) === 0);
         assert.equal(await bubble(FILED).locator('.parley-topic-tag').count(), 0, 'no subject label any more');
         /* Nothing disappeared: the three of the person, the three of the AI, the machine's lines. */

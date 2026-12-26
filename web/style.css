@@ -4387,28 +4387,38 @@ header .tp-now:focus-visible, .tm-alert .tm-alert-stop:focus-visible, .tm-sheet 
 @media (max-width: 700px) { .bo-qr, .bo-qr-note { display: none; } }
 
 /* TOPICS (#751): the picker under a conversation's name, its menu, its mission line; one quiet look in light and dark. */
-#topic-box { position: relative; display: inline-flex; max-width: 100%; }
-#topic-box[hidden], #topic-mission[hidden] { display: none; }
-#topic-box .topic-pick { min-height: 0 !important; min-width: 0 !important; height: auto; margin: 0; display: inline-flex; align-items: center; gap: 6px; max-width: 100%; padding: 1px 8px; font-size: .75rem; line-height: 1.5; color: var(--ink2); background: transparent; border: 1px solid var(--line); border-radius: 999px; cursor: pointer; }
-#topic-box .topic-pick:hover, #topic-box .topic-pick[aria-expanded="true"] { color: var(--ink); border-color: var(--ink2); }
-.topic-pick-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.topic-caret { font-size: .7rem; opacity: .8; }
+#topic-box { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#topic-box[hidden], #topic-mission[hidden], #topic-chips[hidden] { display: none; }
+/* A file open beside its chat: the room is the file's, the subjects wait (the sub-title stays). */
+body:has(#viewer-chat:not([hidden])) #topic-chips { display: none; }
+/* THE SUBJECTS IN VIEW (variant P): a row of chips under the bar, scrolling sideways; a field under it for a new one. */
+#topic-chips { margin: 0; padding: 6px 12px 0; background: var(--bar); border-bottom: 1px solid var(--line); }
+#topic-chips .topic-row { display: flex; align-items: center; gap: 8px; overflow-x: auto; overflow-y: hidden; padding-bottom: 6px; scrollbar-width: thin; }
+.topic-label { flex: none; font-size: .75rem; color: var(--ink2); }
+#topic-chips .topic-btn { flex: none; display: inline-flex; align-items: center; gap: 6px; max-width: 62vw; min-height: 32px !important; min-width: 0 !important; margin: 0; padding: 0 12px; font-size: .8125rem; font-weight: 400; color: var(--ink); background: transparent; border: 1px solid var(--line); border-radius: 999px; cursor: pointer; }
+#topic-chips .topic-btn:hover { border-color: var(--ink2); }
+#topic-chips .topic-btn[aria-current="true"] { font-weight: 700; background: var(--panel); border-color: var(--brass); }
+#topic-chips .topic-btn[data-closed] { color: var(--ink2); border-style: dashed; }
+#topic-chips .topic-add { color: var(--brass-ink); border-style: dashed; font-weight: 700; }
+.topic-btn-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#topic-chips .topic-closed-link { flex: none; min-height: 32px !important; min-width: 0 !important; padding: 0 6px; font-size: .75rem; color: var(--ink2); }
+.topic-new { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 0 0 8px; }
+.topic-new[hidden] { display: none; }
+.topic-new input { flex: 1 1 200px; min-width: 0; min-height: 36px; padding: 0 10px; font-size: .875rem; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; }
+.topic-new .primary { min-height: 36px; }
+.topic-help { flex: 1 0 100%; font-size: .75rem; color: var(--ink2); }
+@media (max-width: 640px), (pointer: coarse) {
+  #topic-chips .topic-btn, #topic-chips .topic-closed-link { min-height: 40px !important; }
+  .topic-new input, .topic-new .primary { min-height: 44px; }
+  #topic-mission .topic-act { min-height: 40px !important; }
+}
 .topic-count { display: inline-flex; align-items: center; justify-content: center; min-width: 16px; height: 16px; padding: 0 4px; box-sizing: border-box; font-size: .65rem; font-weight: 700; color: var(--on-brass); background: var(--brass); border-radius: 999px; }
-.topic-menu { position: fixed; z-index: 60; display: flex; flex-direction: column; min-width: 220px; max-width: min(88vw, 340px); padding: 6px; gap: 2px; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 24px rgba(0, 0, 0, .28); }
-.topic-row { font-weight: 400; display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; padding: 8px 10px; font-size: .875rem; text-align: left; color: var(--ink); background: transparent; border: 0; border-radius: 8px; cursor: pointer; }
-.topic-row:hover { background: var(--bar); }
-.topic-row[aria-current="true"] { font-weight: 700; background: var(--bar); }
-.topic-row-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.topic-closed > summary { padding: 8px 10px; font-size: .75rem; color: var(--ink2); cursor: pointer; }
-.topic-add { color: var(--ink2); border-top: 1px solid var(--line); border-radius: 0 0 8px 8px; margin-top: 4px; }
-.topic-new { display: flex; flex-direction: column; gap: 6px; }
-.topic-new input { padding: 7px 9px; font-size: .875rem; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; }
-.topic-new input[hidden], .topic-new button[hidden] { display: none; }
 #topic-mission { display: flex; align-items: baseline; gap: 8px; margin: 0; padding: 4px 12px; font-size: .75rem; color: var(--ink2); background: var(--bar); border-bottom: 1px solid var(--line); }
 #topic-mission b { flex: none; font-weight: 700; color: var(--brass-ink); }
 .topic-mission-text { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .topic-acts { display: inline-flex; gap: 12px; flex: none; margin-left: auto; }
-#topic-mission .topic-act { font-size: .75rem; min-height: 32px !important; min-width: 0 !important; padding: 0 2px; }
+#topic-mission .topic-act { font-size: .75rem; min-height: 32px !important; min-width: 0 !important; padding: 0 2px; color: var(--ink2); }
+#topic-mission .topic-act-open { color: var(--brass-ink); font-weight: 700; }
 #simple-thread[data-topic-closed] .parley-form { display: none; }
 #simple-thread[data-topic-closed] .parley-empty { display: none; }
 #topic-summary { display: flex; gap: 8px; margin: 0; padding: 6px 12px; font-size: .8125rem; color: var(--ink2); background: var(--bar); border-bottom: 1px solid var(--line); max-height: 28vh; overflow: auto; }

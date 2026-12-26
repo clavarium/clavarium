@@ -1932,7 +1932,7 @@
         if (!String(g).startsWith('\u0001')) {
             const add = document.createElement('button'); add.type = 'button'; add.className = 'group-add'; add.textContent = '+';
             const where = g === NONE ? '' : g;
-            add.title = where ? uiSaid('set-new-conv-in', 'New conversation in {g}', { g: label }) : uiSaid('desk-new-conv', 'New conversation');
+            add.title = where ? uiSaid('set-new-conv-in', 'New assistant in {g}', { g: label }) : uiSaid('desk-new-conv', 'New assistant');
             add.setAttribute('aria-label', add.title);
             add.addEventListener('click', (event) => { event.stopPropagation(); void openNew({ group: where }); });
             box.append(add);
@@ -4498,50 +4498,101 @@
         void paintThread(true);
     }
     const topicPost = (name, body) => post(talkPath(name, '/topic'), body);
-    let topicMenu = null;
-    function topicClose() { if (!topicMenu) return; topicMenu.remove(); topicMenu = null; document.removeEventListener('click', topicOutside, true); document.removeEventListener('keydown', topicEsc, true); $('topic-pick')?.setAttribute('aria-expanded', 'false'); }
-    function topicOutside(event) { if (topicMenu && !topicMenu.contains(event.target) && !$('topic-box').contains(event.target)) topicClose(); }
-    /* Escape shuts the menu and only it (#761): the page's own Escape (Back) must not also leave the conversation. */
-    function topicEsc(event) { if (event.key === 'Escape') { event.preventDefault(); event.stopImmediatePropagation(); topicClose(); $('topic-pick')?.focus(); } }
+    /* THE NEW-SUBJECT FIELD (variant P): one name, one help line; it stays across repaints, Escape closes it and only it (#761). */
+    let topicFormOpen = false; let topicClosedOpen = false; let topicForm = null;
+    function topicFormShut() { if (!topicFormOpen) return; topicFormOpen = false; if (topicForm) topicForm.hidden = true; document.removeEventListener('keydown', topicEsc, true); document.querySelector('#topic-chips .topic-add')?.setAttribute('aria-expanded', 'false'); }
+    function topicEsc(event) { if (event.key === 'Escape') { event.preventDefault(); event.stopImmediatePropagation(); const add = document.querySelector('#topic-chips .topic-add'); topicFormShut(); add?.focus(); } }
+    function topicFormGet() {
+        if (topicForm) return topicForm;
+        const form = el('form', 'topic-new'); form.autocomplete = 'off'; form.hidden = true;
+        const nameIn = el('input'); nameIn.type = 'text'; nameIn.maxLength = 60; nameIn.placeholder = uiSaid('set-tp-name', 'Topic name'); nameIn.setAttribute('aria-label', nameIn.placeholder);
+        const go = el('button', 'primary', uiSaid('set-tp-create', 'Create')); go.type = 'submit';
+        const help = el('small', 'topic-help hint', uiSaid('set-tp-help', 'Same assistant, same memory: a subject is for tidying.'));
+        const said = el('small', 'hint'); said.hidden = true; said.setAttribute('role', 'status');
+        form.append(nameIn, go, help, said);
+        form.addEventListener('submit', async (event) => {
+            event.preventDefault();
+            const slug = topicSlug(nameIn.value);
+            if (!slug) { said.textContent = uiSaid('set-tp-bad', 'Give it a name'); said.hidden = false; return; }
+            try { await topicPost(current, { name: slug, mission: '' }); } catch (error) { said.textContent = String(error?.message ?? error); said.hidden = false; return; }
+            nameIn.value = ''; said.hidden = true; topicFormShut(); topicSwitch(current, slug);
+        });
+        topicForm = form;
+        return form;
+    }
+    /* The chips: « Topics », « All », one per open subject, « + New topic »; the closed ones behind « Closed ». No subject: only the new one (#762). */
+    function topicChipsPaint(name, choice, known, news) {
+        const nav = $('topic-chips');
+        let rowEl = nav.querySelector('.topic-row');
+        if (!rowEl) { rowEl = el('div', 'topic-row'); nav.append(rowEl); }
+        const chip = (label, t, count, closed) => {
+            const b = el('button', 'kit-chip topic-btn'); b.type = 'button';
+            if (closed) b.dataset.closed = 'true';
+            if (t === choice) b.setAttribute('aria-current', 'true');
+            b.append(el('span', 'topic-btn-name', label));
+            if (count) b.append(el('span', 'topic-count', String(count)));
+            b.addEventListener('click', () => { if (t !== choice) topicSwitch(name, t); });
+            return b;
+        };
+        const open = known.list.filter((x) => !x.closed);
+        /* The ones closed more than a week ago (`old`, said by the server) leave; the one looked at stays. */
+        const closed = known.list.filter((x) => x.closed && (!x.old || x.name === choice));
+        const any = open.length > 0 || closed.length > 0 || Boolean(choice);
+        const parts = [];
+        if (any) {
+            parts.push(el('span', 'topic-label', uiSaid('set-tp-label', 'Topics')), chip(uiSaid('set-tp-all', 'All'), '', 0, false));
+            for (const t of open) parts.push(chip(topicTitle(t.name), t.name, t.name === choice ? 0 : news(t.name), false));
+        }
+        const add = el('button', 'kit-chip topic-btn topic-add', uiSaid('set-tp-new', '+ New topic')); add.type = 'button';
+        add.setAttribute('aria-expanded', String(topicFormOpen));
+        add.addEventListener('click', () => {
+            if (topicFormOpen) { topicFormShut(); return; }
+            topicFormOpen = true; topicFormGet().hidden = false; add.setAttribute('aria-expanded', 'true');
+            document.addEventListener('keydown', topicEsc, true); topicForm.querySelector('input').focus();
+        });
+        parts.push(add);
+        if (closed.length) {
+            const showClosed = topicClosedOpen || closed.some((x) => x.name === choice);
+            const link = el('button', 'as-link topic-closed-link', uiSaid('set-tp-closed', 'Closed')); link.type = 'button'; link.setAttribute('aria-expanded', String(showClosed));
+            link.addEventListener('click', () => { topicClosedOpen = !showClosed; topicPaint(); });
+            parts.push(link);
+            if (showClosed) for (const t of closed) parts.push(chip(topicTitle(t.name), t.name, 0, true));
+        }
+        rowEl.replaceChildren(...parts);
+        if (choice) rowEl.querySelector('[aria-current]')?.scrollIntoView?.({ inline: 'nearest', block: 'nearest' });
+        const form = topicFormGet(); if (form.parentNode !== nav) nav.append(form);
+        form.hidden = !topicFormOpen;
+    }
     /* The picker, its menu and the mission line, painted from what is known. Nothing when the chat is not shown. */
     function topicPaint() {
-        const box = $('topic-box'); const line = $('topic-mission');
-        if (!box) return;
+        const box = $('topic-box'); const line = $('topic-mission'); const chipsEl = $('topic-chips');
+        if (!box || !chipsEl) return;
         const name = current;
         const shown = Boolean(thread && threadOf === name && name);
-        box.hidden = !shown; line.hidden = true;
+        box.hidden = !shown; line.hidden = true; chipsEl.hidden = true;
         const sum = document.getElementById('topic-summary'); if (sum) sum.hidden = true;
         $('simple-thread').removeAttribute('data-topic-closed');
-        if (!shown) { topicClose(); return; }
+        if (!shown) { topicFormShut(); return; }
         const choice = topicChoice(name);
         const known = topicKnown.name === name ? topicKnown : { list: [], heard: {} };
         const mine = known.list.find((x) => x.name === choice);
         const news = (t) => (topicSeenAt(name, t) === undefined ? 0 : (known.heard[t] && String(known.heard[t]) > topicSeenAt(name, t) ? 1 : 0));
-        const others = known.list.filter((x) => !x.closed && x.name !== choice).reduce((n, x) => n + news(x.name), 0);
-        let pick = document.getElementById('topic-pick');
-        if (!pick) {
-            pick = el('button', 'topic-pick'); pick.id = 'topic-pick'; pick.type = 'button'; pick.setAttribute('aria-haspopup', 'true'); pick.setAttribute('aria-expanded', 'false');
-            pick.addEventListener('click', () => { if (topicMenu) topicClose(); else topicOpen(); });
-            box.append(pick);
-        }
-        pick.setAttribute('aria-label', uiSaid('set-tp-aria', 'Topic'));
-        const label = el('span', 'topic-pick-name', choice ? topicTitle(choice) : uiSaid('set-tp-all', 'All'));
-        const dot = others > 0 ? el('span', 'topic-count', String(others)) : null;
-        if (dot) dot.title = uiSaid('set-tp-news', '{n} new', { n: others });
-        pick.replaceChildren(label, ...(dot ? [dot] : []), el('span', 'topic-caret', '▾'));
+        box.replaceChildren(uiSaid('set-tp-sub', 'One conversation, that keeps going'));
+        chipsEl.hidden = false;
+        topicChipsPaint(name, choice, known, news);
         /* Its mission, one line, and what can be done with the subject. */
         if (choice) {
             line.replaceChildren();
             line.append(el('b', '', uiSaid('set-tp-mission', 'Mission')));
             if (mine?.mission) line.append(el('span', 'topic-mission-text', mine.mission));
             const acts = el('span', 'topic-acts');
-            const act = (key, en, run) => { const b = el('button', 'as-link topic-act', uiSaid(key, en)); b.type = 'button'; b.addEventListener('click', run); acts.append(b); };
+            const act = (key, en, run) => { const b = el('button', `as-link topic-act topic-act-${key.slice(7)}`, uiSaid(key, en)); b.type = 'button'; b.addEventListener('click', run); acts.append(b); };
             if (mine?.closed) {
                 $('simple-thread').setAttribute('data-topic-closed', 'true');
                 void topicSummaryShow(name, choice, mine.summary === true);
                 act('set-tp-open', 'Reopen', async () => { try { await topicPost(name, { name: choice, open: true }); } catch { /* shown by the next paint */ } void thread?.refresh(); });
-                act('set-tp-again', 'New time', async () => { try { await topicAgain(name, choice); } catch { /* as above */ } });
-            } else act('set-tp-close', 'Close', async () => { try { await topicPost(name, { name: choice, close: true }); } catch { /* as above */ } void thread?.refresh(); });
+                act('set-tp-again', 'Start fresh', async () => { try { await topicAgain(name, choice); } catch { /* as above */ } });
+            } else act('set-tp-close', 'Close this topic', async () => { try { await topicPost(name, { name: choice, close: true }); } catch { /* as above */ } void thread?.refresh(); });
             line.append(acts);
             line.hidden = false;
         }
@@ -4562,53 +4613,6 @@
         const got = await topicPost(name, { from });
         const next = typeof got?.name === 'string' ? got.name : '';
         if (next) topicSwitch(name, next);
-    }
-    function topicOpen() {
-        const name = current; const known = topicKnown.name === name ? topicKnown : { list: [], heard: {} };
-        const choice = topicChoice(name);
-        const menu = el('div', 'topic-menu'); menu.setAttribute('role', 'menu');
-        const row = (label, t, count) => {
-            const b = el('button', 'topic-row'); b.type = 'button'; b.setAttribute('role', 'menuitem');
-            if (t === choice) b.setAttribute('aria-current', 'true');
-            b.append(el('span', 'topic-row-name', label));
-            if (count) b.append(el('span', 'topic-count', String(count)));
-            b.addEventListener('click', () => { topicClose(); if (t !== choice) topicSwitch(name, t); });
-            return b;
-        };
-        const news = (t) => (topicSeenAt(name, t) === undefined ? 0 : (known.heard[t] && String(known.heard[t]) > topicSeenAt(name, t) ? 1 : 0));
-        menu.append(row(uiSaid('set-tp-all', 'All'), '', known.list.filter((x) => !x.closed && x.name !== choice).reduce((n, x) => n + news(x.name), 0)));
-        for (const t of known.list.filter((x) => !x.closed)) menu.append(row(topicTitle(t.name), t.name, t.name === choice ? 0 : news(t.name)));
-        /* The ones closed more than a week ago (`old`, said by the server) leave the menu; the one looked at stays. */
-        const closed = known.list.filter((x) => x.closed && (!x.old || x.name === choice));
-        if (closed.length) {
-            const more = el('details', 'topic-closed'); more.open = closed.some((x) => x.name === choice);
-            more.append(el('summary', '', uiSaid('set-tp-closed', 'Closed')), ...closed.map((t) => row(topicTitle(t.name), t.name, 0)));
-            menu.append(more);
-        }
-        const form = el('form', 'topic-new'); form.autocomplete = 'off';
-        const open = el('button', 'topic-row topic-add', uiSaid('set-tp-new', '+ New topic')); open.type = 'button';
-        const nameIn = el('input'); nameIn.type = 'text'; nameIn.maxLength = 60; nameIn.placeholder = uiSaid('set-tp-name', 'Name'); nameIn.setAttribute('aria-label', nameIn.placeholder); nameIn.hidden = true;
-        const missionIn = el('input'); missionIn.type = 'text'; missionIn.maxLength = 200; missionIn.placeholder = uiSaid('set-tp-mission', 'Mission'); missionIn.setAttribute('aria-label', missionIn.placeholder); missionIn.hidden = true;
-        const go = el('button', 'primary', uiSaid('set-tp-create', 'Create')); go.type = 'submit'; go.hidden = true;
-        const said = el('small', 'hint'); said.hidden = true; said.setAttribute('role', 'status');
-        open.addEventListener('click', () => { open.hidden = true; nameIn.hidden = false; missionIn.hidden = false; go.hidden = false; nameIn.focus(); });
-        form.addEventListener('submit', async (event) => {
-            event.preventDefault();
-            const slug = topicSlug(nameIn.value);
-            if (!slug) { said.textContent = uiSaid('set-tp-bad', 'Give it a name'); said.hidden = false; return; }
-            try { await topicPost(name, { name: slug, mission: missionIn.value }); } catch (error) { said.textContent = String(error?.message ?? error); said.hidden = false; return; }
-            topicClose(); topicSwitch(name, slug);
-        });
-        form.append(open, nameIn, missionIn, go, said);
-        menu.append(form);
-        topicMenu = menu;
-        /* On the page itself, not in the bar (its line cuts what overflows): under the picker, kept on the screen. */
-        document.body.append(menu);
-        const at = document.getElementById('topic-pick').getBoundingClientRect();
-        menu.style.top = `${Math.round(at.bottom + 6)}px`;
-        menu.style.left = `${Math.round(Math.max(8, Math.min(at.left, window.innerWidth - menu.offsetWidth - 8)))}px`;
-        $('topic-pick').setAttribute('aria-expanded', 'true');
-        document.addEventListener('click', topicOutside, true); document.addEventListener('keydown', topicEsc, true);
     }
     /* `look`: false from the clock below -- the thread drawn already is not asked again (its own clock does). */
     async function paintThread(look = true) {
@@ -8831,7 +8835,7 @@
                 { title: uiSaid('desk-add-assets', 'Assets'), items: [...deskAssets].map(([id, a]) => ({ id, name: a.name, what: uiSaid(`set-acc-kind-${a.kind}`, ASSET_WORD[a.kind] ?? a.kind), sign: deskMini(id) })) },
             ],
             /* A member: a new conversation once a room is given it, never a new room (19-12, the server refuses both otherwise). */
-            get create() { return [...(!MEMBER_PAGE || document.documentElement.hasAttribute('data-makes') ? [{ label: uiSaid('desk-new-conv', 'New conversation'), run: () => { void openNew(); } }] : []), ...(MEMBER_PAGE ? [] : [{ label: uiSaid('desk-new-room', 'New room'), run: () => { void openSalonNew(); } }])]; },
+            get create() { return [...(!MEMBER_PAGE || document.documentElement.hasAttribute('data-makes') ? [{ label: uiSaid('desk-new-conv', 'New assistant'), run: () => { void openNew(); } }] : []), ...(MEMBER_PAGE ? [] : [{ label: uiSaid('desk-new-room', 'New room'), run: () => { void openSalonNew(); } }])]; },
             word: (key, en, vars) => uiSaid(key, en, vars),
         });
         return desk;
