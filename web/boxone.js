@@ -46,6 +46,16 @@ export function flashLine(text) {
 export function gaugeFills({ seg = 0, pct = 0 } = {}) {
     return SEGMENTS.map((_, i) => (i < seg ? 100 : i === seg ? pct : 0));
 }
+/* What is wrong with the port, in three words for the page: `busy` (open here already, or by another tab or program),
+   `none` (nothing was chosen), `silent` (opened, the box does not answer). '' for anything else. */
+export function portProblem(error) {
+    const m = String(error?.message ?? error ?? '');
+    if (error?.name === 'InvalidStateError' || error?.name === 'NetworkError' || /already open|failed to open|access denied|in use|busy/i.test(m)) return 'busy';
+    if (error?.name === 'NotFoundError' || /no device was chosen/i.test(m)) return 'none';
+    if (/did not answer/i.test(m)) return 'silent';
+    return '';
+}
+
 /* What went wrong, as one of five. `phase`: install | wifi | join. A cause named by the page (`error.kind`) wins. */
 export function errorKind(error, phase = 'install') {
     if (error?.kind in ERRORS) return error.kind;
@@ -344,7 +354,7 @@ export function boxSheet(deps) {
         } else if (S.state === 'err') {
             pill = say('bo-st-err', 'To redo'); tone = 'bad';
             root.dataset.kind = S.err.kind;
-            const w = errWords(S.err.kind, S.err.phase);
+            const w = errWords(S.err.kind, S.err.phase, S.err.sub);
             const hd = el('div', 'bo-hd'); hd.append(el('span', 'bo-ic bad', '!'), el('h3', '', w.title));
             body.append(hd);
             grow.append(el('p', 'bo-lead', w.line));
@@ -363,7 +373,11 @@ export function boxSheet(deps) {
         if (S.state === 'wifi' && S.chosen) queueMicrotask(() => root.querySelector('.bo-pick input')?.focus());
     }
     /* Five errors: the words, literally, one phrase and one button each. */
-    function errWords(kind, phase) {
+    function errWords(kind, phase, sub = '') {
+        /* The port itself said what is wrong: in use elsewhere, nothing chosen, the box silent (Wi-Fi only; after a writing the advice is to plug it again) -- one short line each. */
+        if (kind === 'notfound' && sub === 'busy') return { title: say('bo-err-notfound-title', 'Box not found'), line: say('bo-err-busy-line', 'Port in use: close the other tab or program.'), button: say('bo-err-notfound-button', 'Try again') };
+        if (kind === 'notfound' && phase === 'wifi' && sub === 'none') return { title: say('bo-err-notfound-title', 'Box not found'), line: say('bo-err-none-line', 'No box chosen: pick it in the list.'), button: say('bo-err-find-button', 'Search again') };
+        if (kind === 'notfound' && phase === 'wifi' && sub === 'silent' && S.resume) return { title: say('bo-err-notfound-title', 'Box not found'), line: say('bo-err-silent-line', 'The box does not answer: unplug it, plug it back in.'), button: say('bo-err-find-button', 'Search again') };
         if (kind === 'notfound' && phase === 'wifi') return { title: say('bo-err-notfound-title', 'Box not found'), line: say('bo-err-find-line', 'Unplug the box and plug it back in, without pressing BOOT.'), button: say('bo-err-find-button', 'Search again') };
         switch (kind) {
         case 'notfound': return { title: say('bo-err-notfound-title', 'Box not found'), line: say('bo-err-notfound-line', 'Data cable? Else hold BOOT (red, 2) while plugging in.'), button: say('bo-err-notfound-button', 'Try again') };
@@ -409,7 +423,9 @@ export function boxSheet(deps) {
         stop();
         const kind = errorKind(error, phase);
         endAll(kind);
-        S.err = { kind, phase, detail: String(error?.message ?? error ?? '') };
+        S.err = { kind, phase, detail: String(error?.message ?? error ?? ''), sub: kind === 'notfound' ? portProblem(error) : '' };
+        /* « Try again » for these opens the port anew: it is closed first, never left open for it to meet. */
+        if (kind === 'notfound' || kind === 'write') void closeCable();
         if (kind === 'password' || kind === 'wifi') S.dot = DOT_AT.wifi;
         S.busy = false; go('err');
     };
@@ -491,6 +507,7 @@ export function boxSheet(deps) {
         let tries = 0; let saw = false; let c = null;
         try {
             /* Started by a tap (« Look again »): the browser may ask the system for the box now; after a replug its permission is new (24-12). */
+            await closeCable();
             if (ask) {
                 const chosen = await deps.reopen({ click: true }).catch(() => null);
                 if (!chosen) { S.finding = null; end('find', 'port', { tries }); S.busy = false; S.needPort = true; go('wifi'); return; }
@@ -540,24 +557,37 @@ export function boxSheet(deps) {
     }
     async function reopenByClick() {
         S.phase = 'wifi';
-        try { S.busy = true; paint(); const c = await deps.reopen({ click: true }); if (!c) throw Object.assign(new Error('no device was chosen'), { kind: 'notfound' }); await scan(c); afterFound(); } catch (error) { fail(error, 'wifi'); }
+        try { S.busy = true; paint(); await closeCable(); const c = await deps.reopen({ click: true }); if (!c) throw Object.assign(new Error('no device was chosen'), { kind: 'notfound' }); await scan(c); afterFound(); } catch (error) { fail(error, 'wifi'); }
     }
     /* Only the Wi-Fi (the program is written already): the box on the cable, asked who it is, then its name and its Wi-Fi. */
     async function resume() {
         if (S.busy) return;
-        S.phase = 'wifi'; S.dot = 0; S.resume = true; S.busy = true; S.view = 0; S.verifying = false; S.finding = null; S.who = null; S.fill = { seg: 3, pct: 0 };
-        const asking = deps.reopen({ click: true });   /* the click is what lets the browser ask */
+        S.phase = 'wifi'; S.aborted = false; S.dot = 0; S.resume = true; S.busy = true; S.view = 0; S.verifying = false; S.finding = null; S.who = null; S.fill = { seg: 3, pct: 0 };
+        /* A port still open from before is closed first, then the browser is asked (the click is what lets it). */
+        const asking = closeCable().then(() => deps.reopen({ click: true }));
         begin('find'); go('run');
+        let c = null;
+        const stale = () => gone || S.aborted;
         try {
-            const c = await asking;
+            c = await asking;
             if (!c) throw Object.assign(new Error('no device was chosen'), { kind: 'notfound' });
+            if (stale()) { await dispose(c); return; }
             S.cable = c;
             S.who = await c.link.who().catch(() => null);
-            await scan(c);
+            if (stale()) { await dispose(c); return; }
+            await scan(c, timing.tryMs);
+            if (stale()) { await dispose(c); return; }
             end('find', 'ok'); afterFound();
-        } catch (error) { fail(error, 'wifi'); }
+        } catch (error) { if (stale()) { if (c) await dispose(c); return; } fail(error, 'wifi'); }
     }
-    async function closeCable() { const c = S.cable; S.cable = null; if (c) { await c.link.close().catch(() => {}); await c.port.close().catch(() => {}); } }
+    /* One close after another: whoever asks for the port next waits for the last one to be closed. */
+    let closing = Promise.resolve();
+    function closeCable() {
+        const c = S.cable; S.cable = null;
+        if (c) closing = closing.then(async () => { await c.link.close().catch(() => {}); await c.port.close().catch(() => {}); });
+        return closing;
+    }
+    async function dispose(c) { await c.link.close().catch(() => {}); await c.port.close().catch(() => {}); if (S.cable === c) S.cable = null; }
     async function connect() {
         const net = S.nets.find((n) => n.ssid === S.chosen); if (!net || S.busy) return;
         S.phase = 'join'; S.busy = true; S.joined = net.ssid; S.fill = { seg: 2, pct: 0 }; S.started = Date.now();

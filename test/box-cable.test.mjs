@@ -105,3 +105,33 @@ test('a join that ends with the state "provisioned" is not said to be a restart'
     assert.deepEqual(await link.join('Livebox', 'motdepasse12'), { ok: true });
     await link.close();
 });
+
+/* A port that is opened stays opened until someone closes it: what cannot be put on a link is closed again (26-12). */
+test('a link that cannot be made closes the port it was given (the next try never meets « already open »)', async () => {
+    const { linkPort } = await import('../web/boxcable.js');
+    const { portProblem } = await import('../web/boxone.js');
+    let closed = 0;
+    const locked = { readable: { getReader() { throw new TypeError('locked to a reader'); } }, writable: new WritableStream(), async close() { closed++; } };
+    await assert.rejects(linkPort(locked, async () => improv), /locked/);
+    assert.equal(closed, 1, 'the port was closed');
+    const noHelper = { readable: new ReadableStream({ start() {} }), writable: new WritableStream(), async close() { closed++; } };
+    await assert.rejects(linkPort(noHelper, async () => { throw new Error('no improv'); }), /no improv/);
+    assert.equal(closed, 2, 'the port was closed when the helper did not load');
+    const ok = { readable: new ReadableStream({ start() {} }), writable: new WritableStream(), async close() { closed++; } };
+    const made = await linkPort(ok, async () => improv);
+    assert.equal(closed, 2, 'a link made keeps its port open');
+    await made.link.close();
+    assert.equal(portProblem(Object.assign(new Error('x'), { name: 'InvalidStateError' })), 'busy');
+    assert.equal(portProblem(new Error('Failed to open serial port.')), 'busy');
+    assert.equal(portProblem(new Error('no device was chosen')), 'none');
+    assert.equal(portProblem(Object.assign(new Error('x'), { name: 'NotFoundError' })), 'none');
+    assert.equal(portProblem(new Error('the box did not answer')), 'silent');
+    assert.equal(portProblem(new Error('whatever')), '');
+});
+
+test('a writer that cannot be had lets the reader go (the port can be closed afterwards)', async () => {
+    const readable = new ReadableStream({ start() {} });
+    const port = { readable, writable: { getWriter() { throw new TypeError('locked to a writer'); } } };
+    assert.throws(() => cableLink(port, improv), /locked to a writer/);
+    assert.equal(readable.locked, false, 'the reader lock was released');
+});

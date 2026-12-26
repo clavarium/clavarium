@@ -29,6 +29,7 @@ const fakeCable = () => {
     let improv; let rd; let push;
     window.__cfg = { mode: 'ok', networks: [], ports: true };
     window.__got = [];
+    window.__io = { open: 0, close: 0, invalid: 0, isOpen: false };
     const load = async () => { improv ??= await import('/vendor/tether/improv.js'); rd ??= improv.reader(); return improv; };
     const resultOf = (I, cmd, strings) => { const body = []; for (const s of strings) { const b = enc.encode(s); body.push(b.length, ...b); } return I.packet(I.TYPE.RESULT, Uint8Array.from([cmd, body.length, ...body])); };
     const make = () => {
@@ -55,13 +56,24 @@ const fakeCable = () => {
                 }
             } }),
             /* As a real port: each opening gives the page a new stream to read. */
-            open: async () => { port.readable = new ReadableStream({ start(c) { push = (b) => c.enqueue(b); } }); },
-            close: async () => {},
+            open: async () => {
+                const io = window.__io;
+                if (window.__cfg.busy) throw Object.assign(new Error('Failed to execute open on SerialPort: Failed to open serial port.'), { name: 'NetworkError' });
+                /* strict: a port opens once, closes only when no stream of it is held (as the browser's own) */
+                if (window.__cfg.strict && io.isOpen) { io.invalid++; throw Object.assign(new Error('Failed to execute open on SerialPort: The port is already open.'), { name: 'InvalidStateError' }); }
+                io.open++; io.isOpen = true;
+                port.readable = new ReadableStream({ start(c) { push = (b) => c.enqueue(b); } });
+            },
+            close: async () => {
+                const io = window.__io;
+                if (window.__cfg.strict && (port.readable?.locked || port.writable.locked)) throw new TypeError('Failed to execute close on SerialPort: a stream is locked.');
+                io.close++; io.isOpen = false;
+            },
         };
         return port;
     };
     const port = make();
-    Object.defineProperty(Navigator.prototype, 'serial', { configurable: true, get: () => ({ requestPort: async () => { window.__asked = (window.__asked || 0) + 1; return port; }, getPorts: async () => (window.__cfg.ports ? [port] : []) }) });
+    Object.defineProperty(Navigator.prototype, 'serial', { configurable: true, get: () => ({ requestPort: async () => { window.__asked = (window.__asked || 0) + 1; if (window.__cfg.refuse) throw Object.assign(new Error('No port selected by the user.'), { name: 'NotFoundError' }); return port; }, getPorts: async () => (window.__cfg.ports ? [port] : []) }) });
     window.__boxTiming = { settleMs: 0, pollMs: 300, pairMs: 4000, joinMs: 3000, findMs: 2000, tryMs: 300, retryMs: 100 };
 };
 const WRITING = `
@@ -834,6 +846,43 @@ for (const [size, theme] of [['phone', 'light'], ['phone', 'dark'], ['desktop', 
 
 /* THE PERSONAS' SMALL CORRECTIONS (24-12): the wait said in words with a way out, the steps said under the bar, « Installer »,
    the not-found phrase, the chosen room filled. */
+/* (37) 26-12: a port is never left open by a failure -- « Try again » gets the box, never « already open » nor an endless « not found ». */
+test('(37) the box silent twice, then answering: every port opened is closed, « Try again » never meets an open port', { skip: SKIP }, async (t) => {
+    const r = await rig(t);
+    await r.set({ networks: NETWORKS, strict: true, silentScans: 2 });
+    await r.open();
+    await r.sheet().locator('[data-act="resume"]').click();
+    await r.at('err');
+    assert.equal(await r.sheet().getAttribute('data-kind'), 'notfound');
+    assert.match(await text(r.sheet().locator('.bo-lead')), /ne répond pas/);
+    assert.deepEqual(await r.page.evaluate(() => ({ ...window.__io })), { open: 1, close: 1, invalid: 0, isOpen: false }, 'the port was closed with the failure');
+    await r.sheet().locator('[data-act="retry"]').click();
+    await r.me.until('the second failure', async () => (await r.page.evaluate(() => window.__io.open)) === 2 && (await r.state()) === 'err');
+    await r.sheet().locator('[data-act="retry"]').click();
+    await toWifi(r);
+    const io = await r.page.evaluate(() => ({ ...window.__io }));
+    assert.equal(io.invalid, 0, 'never a second open on an open port');
+    assert.equal(io.open - io.close, 1, 'only the live port is open');
+    assert.deepEqual(r.me.errors, []);
+});
+
+test('(38) three causes, three lines: a port in use elsewhere, no box chosen, a box that does not answer', { skip: SKIP }, async (t) => {
+    const r = await rig(t);
+    await r.set({ networks: NETWORKS });
+    await r.open();
+    await r.set({ busy: true });
+    await r.sheet().locator('[data-act="resume"]').click();
+    await r.at('err');
+    assert.equal(await text(r.sheet().locator('.bo-lead')), 'Port occupé : fermez l\'autre onglet ou programme.');
+    await r.set({ busy: false, refuse: true });
+    await r.sheet().locator('[data-act="retry"]').click();
+    await r.me.until('the other line', async () => /Aucun boîtier choisi/.test(await text(r.sheet().locator('.bo-lead')).catch(() => '')));
+    await r.set({ refuse: false, silentScans: 1 });
+    await r.sheet().locator('[data-act="retry"]').click();
+    await r.me.until('the third line', async () => /ne répond pas/.test(await text(r.sheet().locator('.bo-lead')).catch(() => '')));
+    assert.deepEqual(r.me.errors, []);
+});
+
 test('(30) the checking: the wait in words, the step under the bar, a quiet « Annuler » that goes back to the start and writes nothing more', { skip: SKIP }, async (t) => {
     const r = await rig(t);
     await r.set({ flash: 'verify', networks: NETWORKS, verifyMs: 2500 });

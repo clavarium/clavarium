@@ -1,5 +1,18 @@
 [
   {
+    "version": "0.4.0-beta.21",
+    "fr": [
+      "Le boîtier se reconnecte sans rester bloqué sur « introuvable » ; messages plus clairs",
+      "Barre du haut : les longs noms ne cachent plus les boutons",
+      "Échap ferme le menu des sujets sans quitter la conversation"
+    ],
+    "en": [
+      "The box reconnects without getting stuck on \"not found\"; clearer messages",
+      "Top bar: long names no longer hide the buttons",
+      "Escape closes the topics menu without leaving the conversation"
+    ]
+  },
+  {
     "version": "0.4.0-beta.20",
     "fr": [
       "Dans toute vue, la barre garde Chat et ⋯",

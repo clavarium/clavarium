@@ -254,3 +254,36 @@ for (const device of ['desktop', 'phone']) {
         assert.deepEqual(me.errors, []);
     });
 }
+
+/* ESCAPE CLOSES THE OPEN MENU, AND ONLY IT (#761): with the subject menu (« All ▾ ») open, Escape shut the menu AND took
+   the person out of the conversation. Now the first Escape closes the menu and the conversation stays; the next one,
+   with no menu, does what it always did (the phone goes back to the list). */
+for (const device of ['desktop', 'phone']) {
+    test(`subjects: Escape with the menu open closes the menu only, not the conversation (${device})`, { skip: SKIP }, async (t) => {
+        const b = await bench(t);
+        const me = await b.person({ phone: device === 'phone' });
+        if (device !== 'phone') await me.create('maison');
+        await me.create('clavarium');
+        assert.equal((await me.api('/api/conversations/clavarium/talk', { on: true })).status, 200);
+        const bridge = join(b.dir, 'data', 'work', 'clavarium', '.parley');
+        writeFileSync(join(bridge, 'topics.json'), JSON.stringify([{ name: 'Boitier', mission: 'Le boitier de la cuisine.' }]));
+        writeFileSync(join(bridge, 'from-agent.jsonl'), row(1, 0, { kind: 'say', text: 'The box answers on the Wi-Fi.', topic: 'Boitier' }));
+        const { page } = me;
+        await page.setViewportSize(SCREENS[device]);
+        await page.goto(`${b.origin}/?c=clavarium`);
+        const pick = page.locator('#topic-pick');
+        await me.until('the picker', async () => pick.isVisible().catch(() => false));
+        await pick.click();
+        assert.equal(await page.locator('.topic-menu').isVisible(), true, 'the menu is open');
+        await page.keyboard.press('Escape');
+        assert.equal(await page.locator('.topic-menu').count(), 0, 'the menu is closed');
+        await page.waitForTimeout(400);
+        assert.equal(await pick.isVisible(), true, 'the conversation is still there');
+        assert.equal(await page.locator('#simple-thread .parley-said').count() > 0, true, 'its thread too');
+        /* No menu now: Escape does what it did. */
+        await pick.focus();
+        await page.keyboard.press('Escape');
+        if (device === 'phone') await me.until('back to the list', async () => !(await pick.isVisible().catch(() => false)));
+        assert.deepEqual(me.errors, []);
+    });
+}

@@ -4505,7 +4505,8 @@
     let topicMenu = null;
     function topicClose() { if (!topicMenu) return; topicMenu.remove(); topicMenu = null; document.removeEventListener('click', topicOutside, true); document.removeEventListener('keydown', topicEsc, true); $('topic-pick')?.setAttribute('aria-expanded', 'false'); }
     function topicOutside(event) { if (topicMenu && !topicMenu.contains(event.target) && !$('topic-box').contains(event.target)) topicClose(); }
-    function topicEsc(event) { if (event.key === 'Escape') { topicClose(); $('topic-pick')?.focus(); } }
+    /* Escape shuts the menu and only it (#761): the page's own Escape (Back) must not also leave the conversation. */
+    function topicEsc(event) { if (event.key === 'Escape') { event.preventDefault(); event.stopImmediatePropagation(); topicClose(); $('topic-pick')?.focus(); } }
     /* The picker, its menu and the mission line, painted from what is known. Nothing when the chat is not shown. */
     function topicPaint() {
         const box = $('topic-box'); const line = $('topic-mission');
@@ -16756,7 +16757,8 @@
     let bsrcMenu = null;
     const bsrcClose = () => { if (bsrcMenu) { bsrcMenu.menu.remove(); bsrcMenu.row.parentElement?.parentElement?.querySelector('.bsrc-addhost')?.style.removeProperty('padding-top'); bsrcMenu.dots.setAttribute('aria-expanded', 'false'); bsrcMenu = null; } };
     document.addEventListener('click', (event) => { if (bsrcMenu && !bsrcMenu.row.contains(event.target)) bsrcClose(); });
-    document.addEventListener('keydown', (event) => { if (event.key === 'Escape') bsrcClose(); });
+    /* Capture, and only with a menu open: that Escape shuts the menu, never the page under it too (#761). */
+    document.addEventListener('keydown', (event) => { if (event.key === 'Escape' && bsrcMenu) { event.preventDefault(); event.stopImmediatePropagation(); bsrcClose(); } }, true);
     /* The list, one line a program. */
     async function paintBoxSources() {
         const host = $('box-sources'); const chapter = $('settings-ch-boxes');
@@ -17089,7 +17091,7 @@
                 const cable = await cableModule();
                 const port = await cable.openCable(navigator, async () => (await import('/vendor/tether/vendor/web-serial-polyfill-1.0.15.js')).serial);
                 if (!port) throw new Error(noCableLine());
-                const link = cable.cableLink(port, await import('/vendor/tether/improv.js'));
+                const { link } = await cable.linkPort(port, () => import('/vendor/tether/improv.js'));
                 try {
                     const who = await link.who();
                     if (who.id !== b.id) throw new Error(who.id ? uiSaid('bw-other-box', 'This is another box ({name})', { name: who.room || who.id.slice(0, 8) }) : uiSaid('bw-unpaired', 'This box is not added yet'));
@@ -17474,7 +17476,7 @@
             },
             reopen: async ({ click }) => {
                 const port = click ? await cable.openCable(navigator, polyfill) : await cable.reopenCable(navigator, polyfill, { tries: 1 });
-                return port ? { port, link: cable.cableLink(port, await import('/vendor/tether/improv.js')) } : null;
+                return port ? await cable.linkPort(port, () => import('/vendor/tether/improv.js')) : null;
             },
             pairCode: ({ origin, name: given }) => pairCode({ conversation: conv, name: given || name, program: sent(chosen), ...(origin ? { origin: location.origin } : {}) }),
             /* What each step took: a word and milliseconds, for the server's journal (the page's own doing is invisible to it). */
@@ -17649,7 +17651,7 @@
                 const cable = await cableModule();
                 const port = await cable.openCable(navigator, async () => (await import('/vendor/tether/vendor/web-serial-polyfill-1.0.15.js')).serial);
                 if (!port) throw new Error(noCableLine());
-                flow.cable = { port, link: cable.cableLink(port, await import('/vendor/tether/improv.js')) };
+                flow.cable = await cable.linkPort(port, () => import('/vendor/tether/improv.js'));
                 flow.heard = (await flow.cable.link.scan()).sort((x, y) => y.rssi - x.rssi);
             }));
             parts.push(go);
