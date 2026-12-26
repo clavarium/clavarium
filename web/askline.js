@@ -17,7 +17,7 @@
     /* Its words alone: without who says it, its buttons, its answer or its closing. */
     function wordsOf(bubble) {
         const copy = bubble.cloneNode(true);
-        for (const n of copy.querySelectorAll('.parley-who, .parley-choices, button, .parley-answered, .parley-answered-others, .parley-closed, .parley-react-open, .parley-label, .parley-inreply, .parley-by-why')) n.remove();
+        for (const n of copy.querySelectorAll('.parley-who, .parley-choices, button, .parley-answered, .parley-answered-others, .parley-closed, .parley-react-open, .parley-label, .parley-inreply, .parley-by-why, .tag-marks, .tag-editor')) n.remove();
         return questionOf(copy.textContent);
     }
 

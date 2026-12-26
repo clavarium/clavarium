@@ -1,5 +1,16 @@
 [
   {
+    "version": "0.4.0-beta.23",
+    "fr": [
+      "Boîtier : « Connexion… » ne tourne plus sans fin : au bout de 40 secondes, l'écran dit « Pas de connexion » et propose « Réessayer »",
+      "Boîtier : après « Installé », un rappel clair « Débranche puis rebranche le boîtier » avant de régler le Wi-Fi"
+    ],
+    "en": [
+      "Box: \"Connecting…\" no longer spins forever: after 40 seconds the screen says \"No connection\" and offers \"Try again\"",
+      "Box: after \"Installed\", a clear \"Unplug and plug the box back in\" before setting up Wi-Fi"
+    ]
+  },
+  {
     "version": "0.4.0-beta.22",
     "fr": [
       "Sujets en vue : une rangée de pastilles sous le nom de la conversation, pour passer d'un sujet à l'autre",

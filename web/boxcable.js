@@ -67,16 +67,23 @@ export function cableLink(port, improv, { ms = 8000, joinMs = 60000 } = {}) {
         if (!closed) { gone = true; for (const w of [...waiting]) w({ gone: true }); }
     })();
     let turn = Promise.resolve();
+    /* `abandon()`: what waits for the box (an answer that never came) is let go, so the next try is not queued behind it. */
+    let generation = 0;
+    const ends = new Set();
     /* One exchange: `on(p)` returns undefined to wait on, a value to end with; an Improv error ends it refused. */
     const exchange = (bytes, on, long = ms, onGone = null) => {
+        const gen = generation;
         const run = () => new Promise((resolve, reject) => {
-            const timer = setTimeout(() => { waiting.delete(see); reject(new Error('the box did not answer')); }, long);
+            if (gen !== generation) { reject(new Error('the box did not answer')); return; }
+            const timer = setTimeout(() => { ends.delete(letGo); waiting.delete(see); reject(new Error('the box did not answer')); }, long);
+            const letGo = () => { clearTimeout(timer); waiting.delete(see); reject(new Error('the box did not answer')); };
+            ends.add(letGo);
             function see(p) {
-                if (p.gone) { clearTimeout(timer); waiting.delete(see); if (onGone) resolve(onGone()); else reject(new Error('the box did not answer')); return; }
+                if (p.gone) { clearTimeout(timer); ends.delete(letGo); waiting.delete(see); if (onGone) resolve(onGone()); else reject(new Error('the box did not answer')); return; }
                 if (p.bad) return;
-                if (p.type === TYPE.ERROR && p.data[0] !== ERROR.NONE) { clearTimeout(timer); waiting.delete(see); reject(new CableRefusal(p.data[0])); return; }
+                if (p.type === TYPE.ERROR && p.data[0] !== ERROR.NONE) { clearTimeout(timer); waiting.delete(see); ends.delete(letGo); reject(new CableRefusal(p.data[0])); return; }
                 const v = on(p);
-                if (v !== undefined) { clearTimeout(timer); waiting.delete(see); resolve(v); }
+                if (v !== undefined) { clearTimeout(timer); ends.delete(letGo); waiting.delete(see); resolve(v); }
             }
             if (gone && !onGone) { clearTimeout(timer); reject(new Error('the box did not answer')); return; }
             waiting.add(see);
@@ -117,6 +124,8 @@ export function cableLink(port, improv, { ms = 8000, joinMs = 60000 } = {}) {
             catch (error) { if (!(error instanceof CableRefusal)) error.why = 'silent-join'; throw error; }
             return restarted ? { ok: true, restarted } : { ok: true };
         },
+        /* Let go of every wait: a box that stays silent does not hold the next try. */
+        abandon() { generation++; turn = Promise.resolve(); for (const f of [...ends]) { ends.delete(f); f(); } },
         async close() {
             closed = true;
             try { await reading.cancel(); } catch { /* */ }

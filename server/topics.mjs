@@ -84,7 +84,9 @@ export function retagKnown(version) {
     return true;
 }
 /* « Put back »: the person's own event, the last one wins: this message is in « All » again. */
-export function putBack(dir, message) {
+export function putBack(dir, message, tags) {
     mkdirSync(dir, { recursive: true });
-    appendFileSync(join(dir, 'from-agent.jsonl'), `${JSON.stringify({ id: randomUUID(), at: new Date().toISOString(), kind: 'retag', text: '', retag: message, topic: null, by: 'person' })}\n`);
+    /* With `tags` (26-12): the whole set it carries now ([] = none); an older reader only knows `topic`, the first. */
+    const set = Array.isArray(tags) && tags.length ? { tags, topic: tags[0] } : Array.isArray(tags) ? { tags: [], topic: null } : { topic: null };
+    appendFileSync(join(dir, 'from-agent.jsonl'), `${JSON.stringify({ id: randomUUID(), at: new Date().toISOString(), kind: 'retag', text: '', retag: message, ...set, by: 'person' })}\n`);
 }

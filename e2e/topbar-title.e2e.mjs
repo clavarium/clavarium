@@ -43,8 +43,8 @@ test('the top bar keeps Chat and ⋯ whole, its height and one line for the name
     await me.create('clavarium');
     assert.equal((await me.api('/api/conversations/clavarium/talk', { on: true })).status, 200);
     const bridge = join(b.dir, 'data', 'work', 'clavarium', '.parley');
-    writeFileSync(join(bridge, 'topics.json'), JSON.stringify([{ name: LONG_TOPIC, mission: 'Long.' }]));
-    writeFileSync(join(bridge, 'from-agent.jsonl'), `${JSON.stringify({ id: '00000001-0000-4000-8000-000000000000', at: new Date().toISOString(), kind: 'say', text: 'Hello.' })}\n`);
+    writeFileSync(join(bridge, 'tags.json'), JSON.stringify({ on: true }));
+    writeFileSync(join(bridge, 'from-agent.jsonl'), `${JSON.stringify({ id: '00000001-0000-4000-8000-000000000000', at: new Date().toISOString(), kind: 'say', text: 'Hello.', topic: LONG_TOPIC, tags: [LONG_TOPIC] })}\n`);
     const { page } = me;
     await page.evaluate(() => { try { localStorage.setItem('clavarium-theme', 'system'); } catch { /* none */ } });
     const heights = new Map();
@@ -53,16 +53,16 @@ test('the top bar keeps Chat and ⋯ whole, its height and one line for the name
         assert.equal((await me.api('/api/conversations/clavarium/title', { title: key in FORCED ? 'Maison' : title })).status, 200, `the name ${key}`);
         await page.goto(`${b.origin}/?c=clavarium`);
         if (key in FORCED) await page.evaluate((x) => { document.getElementById('name').textContent = x; }, title);
-        await me.until(`the picker (${key})`, async () => page.locator('#topic-chips').isVisible().catch(() => false));
+        await me.until(`the row (${key})`, async () => page.locator('#topic-chips').isVisible().catch(() => false));
         for (const [screen, size] of Object.entries(SCREENS)) {
             await page.setViewportSize(size);
             for (const topic of ['all', 'long']) {
                 if (topic === 'long') {
                     await page.locator('#topic-chips .topic-btn', { hasText: 'Un sujet' }).click();
-                    await me.until('the subject chosen', async () => /Un sujet/.test(await page.locator('#topic-chips .topic-btn[aria-current=true]').innerText()));
-                } else if (/Un sujet/.test(await page.locator('#topic-chips .topic-btn[aria-current=true]').innerText())) {
+                    await me.until('the tag chosen', async () => /Un sujet/.test(await page.locator('#topic-chips .topic-btn[aria-pressed=true]').innerText()));
+                } else if (/Un sujet/.test(await page.locator('#topic-chips .topic-btn[aria-pressed=true]').innerText())) {
                     await page.locator('#topic-chips .topic-btn').first().click();
-                    await me.until('all again', async () => /^All/.test(await page.locator('#topic-chips .topic-btn[aria-current=true]').innerText()));
+                    await me.until('all again', async () => /^All/.test(await page.locator('#topic-chips .topic-btn[aria-pressed=true]').innerText()));
                 }
                 for (const waiting of [false, true]) {
                     for (const scale of [1, 1.5]) {

@@ -22,15 +22,15 @@ test('the writing says its step in four segments: connection, writing, restart, 
     assert.deepEqual(gaugeFills({ seg: 0, pct: 0 }), [0, 0, 0, 0]);
 });
 
-test('five errors, one phrase and one button each; the restart is never one', () => {
-    assert.deepEqual(Object.keys(ERRORS).sort(), ['notfound', 'online', 'password', 'wifi', 'write']);
+test('six errors, one phrase and one button each; the restart is never one', () => {
+    assert.deepEqual(Object.keys(ERRORS).sort(), ['join', 'notfound', 'online', 'password', 'wifi', 'write']);
     assert.equal(errorKind(new Error('no device was chosen'), 'install'), 'notfound');
     assert.equal(errorKind(Object.assign(new Error('x'), { name: 'NotFoundError' }), 'install'), 'notfound');
     assert.equal(errorKind(new Error('the box did not answer'), 'wifi'), 'notfound');
     assert.equal(errorKind(new Error('Failed to write: lost connection'), 'install'), 'write');
     assert.equal(errorKind(new Error('whatever happened'), 'install'), 'write');
     assert.equal(errorKind(Object.assign(new Error('the box refused (connect)'), { why: 'connect' }), 'wifi'), 'password');
-    assert.equal(errorKind(Object.assign(new Error('nothing'), { why: 'silent-join' }), 'wifi'), 'password');
+    assert.equal(errorKind(Object.assign(new Error('nothing'), { why: 'silent-join' }), 'wifi'), 'join', 'a join nothing answered: its own words (password, 2.4 GHz, distance), not only the password');
     assert.equal(errorKind(Object.assign(new Error('the box refused (pairing)'), { why: 'pairing' }), 'wifi'), 'online');
     assert.equal(errorKind(Object.assign(new Error('no network'), { kind: 'wifi' }), 'wifi'), 'wifi');
     assert.equal(errorKind(Object.assign(new Error('late'), { kind: 'online' }), 'join'), 'online');

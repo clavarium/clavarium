@@ -16,7 +16,7 @@ import { Catalogue } from './catalog.mjs';
  *   node server/main.mjs --command "your-tool" --cwd /path/to/work
  *       no VM: one tool on this machine, at /?c=<name>. For development.
  */
-import { readFileSync, readdirSync, statSync, rmSync } from 'node:fs';
+import { readFileSync, readdirSync, statSync, rmSync, existsSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
@@ -155,6 +155,7 @@ export const FILES = {
     '/kit.js': ['web/kit.js', 'text/javascript; charset=utf-8'],
     /* A voice box over its USB cable, and its Wi-Fi list's words (#673). */
     '/boxcable.js': ['web/boxcable.js', 'text/javascript; charset=utf-8'],
+    '/boxusb.js': ['web/boxusb.js', 'text/javascript; charset=utf-8'],
     '/boxone.js': ['web/boxone.js', 'text/javascript; charset=utf-8'],
     '/seen.js': ['web/seen.js', 'text/javascript; charset=utf-8'],
     /* The chat beside a file shown (the same chat, moved): app.js preview. */
@@ -189,6 +190,8 @@ export const FILES = {
     '/vendor/tether/improv.js': [packageFile('clavarium-tether', 'ui/improv.js'), 'text/javascript; charset=utf-8'],
     '/vendor/tether/vendor/esptool-0.6.1.js': [packageFile('clavarium-tether', 'ui/vendor/esptool-0.6.1.js'), 'text/javascript; charset=utf-8'],
     '/vendor/tether/vendor/web-serial-polyfill-1.0.15.js': [packageFile('clavarium-tether', 'ui/vendor/web-serial-polyfill-1.0.15.js'), 'text/javascript; charset=utf-8'],
+    /* Tether lends its USB port to the modules from 0.1.12: its file is served only where the installed Tether has it (else 404, and the page keeps the old way). */
+    ...(existsSync(packageFile('clavarium-tether', 'ui/usb-port.js')) ? { '/vendor/tether/usb-port.js': [packageFile('clavarium-tether', 'ui/usb-port.js'), 'text/javascript; charset=utf-8'] } : {}),
     '/vendor/xterm.js': [packageFile('@xterm/xterm', 'lib/xterm.js'), 'text/javascript; charset=utf-8'],
     '/vendor/xterm.css': [packageFile('@xterm/xterm', 'css/xterm.css'), 'text/css; charset=utf-8'],
     '/vendor/fit.js': [packageFile('@xterm/addon-fit', 'lib/addon-fit.js'), 'text/javascript; charset=utf-8'],
@@ -302,7 +305,9 @@ function serve(port, conversations, resources, { gate = () => 'local', memberGat
     const sendManifest = (response, url) => response.writeHead(200, { ...HEADERS, 'content-type': 'application/manifest+json' }).end(instance.manifest(new URL(url ?? '/', 'http://local').searchParams.get('name') ?? undefined));
     const sendFile = async (response, file) => {
         /* Several files are one, in their order. */
-        const body = Array.isArray(file[0]) ? Buffer.concat((await Promise.all(file[0].map((f) => readFile(f.startsWith('/') ? f : ROOT + f)))).flatMap((b) => [b, Buffer.from('\n;\n')])) : await readFile(file[0].startsWith('/') ? file[0] : ROOT + file[0]);
+        /* A file the installed tool does not ship (Tether's usb-port.js before 0.1.12) is a 404: the page then takes the old way. */
+        const body = await (Array.isArray(file[0]) ? Promise.all(file[0].map((f) => readFile(f.startsWith('/') ? f : ROOT + f))).then((all) => Buffer.concat(all.flatMap((b) => [b, Buffer.from('\n;\n')]))) : readFile(file[0].startsWith('/') ? file[0] : ROOT + file[0])).catch(() => null);
+        if (!body) { response.writeHead(404, HEADERS).end(); return; }
         response.writeHead(200, { ...(file[0] === MAINTENANCE ? MAINTENANCE_HEADERS : HEADERS), 'content-type': file[1] }).end(body);
     };
     /* A file shown on a TV (a prototype, administrators only): one of a conversation's work folder, read as its Files

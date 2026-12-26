@@ -89,13 +89,14 @@ export const SETTINGS_WORDS_FR = {
     'bo-wifi-h': 'Choisissez le Wi-Fi', 'bo-connect': 'Connecter', 'bo-pass': 'Mot de passe', 'bo-show': 'Voir', 'bo-hide': 'Cacher', 'bo-24': 'Seulement les Wi-Fi en 2,4 GHz.', 'bo-signal': 'Signal {n} sur 4',
     'bo-port-h': 'Le boîtier a redémarré', 'bo-port': 'Choisir le boîtier',
     'bo-join-h': 'Le boîtier redémarre, patientez', 'bo-joining': 'Connexion à « {name} »', 'bo-about-min': 'environ 1 min', 'bo-calm': 'Il redémarre tout seul : c\'est normal.',
-    'bo-done-h': 'Le boîtier est en ligne', 'bo-flashed-h': 'Le boîtier est installé', 'bo-to-wifi': 'Régler le Wi-Fi', 'bo-done-in': 'Il parle dans : {where}', 'bo-finish': 'Terminé',
+    'bo-done-h': 'Le boîtier est en ligne', 'bo-flashed-h': 'Le boîtier est installé', 'bo-to-wifi': 'Régler le Wi-Fi', 'bo-replug': 'Débranche puis rebranche le boîtier', 'job-log': 'Lire le journal du boîtier', 'job-talk': 'Parler au boîtier', 'job-use': 'Utiliser le boîtier', 'job-hint': 'Branche le boîtier en USB.', 'job-start': 'Brancher et lancer', 'job-cancel': 'Annuler', 'as-demandes-hint': 'Acceptez : elle agit. Refusez : elle le saura.', 'tj-log-choose': 'Choisissez le boîtier dans la liste.', 'tj-log-no-serial': 'Utilisez Chrome ou Edge (USB)', 'tj-log-reading': 'Lecture en cours…', 'tj-log-done': 'Terminé', 'tj-log-no-device': 'Aucun boîtier choisi', 'tj-log-nothing': 'Rien reçu : rebranchez le boîtier', 'tj-talk-sending': 'Envoi…', 'tj-talk-listening': 'Écoute…', 'tj-talk-done': 'Terminé', 'tj-talk-silence': 'rien reçu', 'job-err-dropped': 'Le câble a lâché : débranche et rebranche le boîtier.', 'bo-done-in': 'Il parle dans : {where}', 'bo-finish': 'Terminé',
     'bo-ios-h': 'Branchez le boîtier au courant', 'bo-ios-1': 'Rejoignez le Wi-Fi « Gambeli » du boîtier.', 'bo-ios-2': 'Puis revenez ici.', 'bo-ios-done': 'C\'est fait', 'bo-ios-note': 'Sans câble : le programme doit déjà y être.',
     'bo-page-h': 'Ouvrez la page du boîtier', 'bo-page-open': 'Ouvrir la page', 'bo-page-then': 'Dites-lui ensuite le Wi-Fi de la maison.', 'bo-page-wait': 'J\'attends qu\'il se présente…', 'bo-code': 'Code : {code}',
-    'bo-err-notfound-title': 'Boîtier non trouvé', 'bo-err-notfound-line': 'Câble de données ? Sinon gardez BOOT (rouge, 2) appuyé en branchant.', 'bo-err-notfound-button': 'Réessayer', 'bo-err-busy-line': 'Port occupé : fermez l\'autre onglet ou programme.', 'bo-err-none-line': 'Aucun boîtier choisi : prenez-le dans la liste.', 'bo-err-silent-line': 'Le boîtier ne répond pas : débranchez, rebranchez.',
+    'bo-err-notfound-title': 'Boîtier non trouvé', 'bo-err-notfound-line': 'Câble de données ? Sinon gardez BOOT (rouge, 2) appuyé en branchant.', 'bo-err-notfound-button': 'Réessayer', 'usb-box': 'Boîtier', 'usb-busy': 'En cours', 'usb-error': 'Erreur', 'usb-plug': 'Brancher', 'usb-unplug': 'Déconnecter', 'usb-retry': 'Réessayer', 'usb-why-busy': 'Port pris ailleurs', 'usb-why-absent': 'Ne répond pas', 'usb-aria-plug': 'Boîtier USB : brancher', 'usb-aria-busy': 'Boîtier USB : en cours', 'usb-aria-error': 'Boîtier USB : erreur', 'usb-aria-on': 'Boîtier USB : {name}', 'bo-err-locked-title': 'Boîtier occupé', 'bo-err-locked-line': 'Utilisé ici pour autre chose : attendez la fin.', 'bo-err-busy-line': 'Port occupé : fermez l\'autre onglet ou programme.', 'bo-err-none-line': 'Aucun boîtier choisi : prenez-le dans la liste.', 'bo-err-silent-line': 'Le boîtier ne répond pas : débranchez, rebranchez.',
     'bo-err-write-title': 'Écriture interrompue', 'bo-err-write-line': 'Pas grave : on recommence, rien ne casse.', 'bo-err-write-button': 'Réessayer',
     'bo-err-wifi-title': 'Liste reçue : aucun réseau', 'bo-err-wifi-line': 'Le boîtier ne voit que le 2,4 GHz.', 'bo-err-wifi-button': 'Chercher encore',
-    'bo-err-password-title': 'Mot de passe refusé', 'bo-err-password-line': 'Retapez-le : il est gardé.', 'bo-err-password-button': 'Réessayer',
+    'bo-err-password-title': 'Mot de passe refusé', 'bo-err-password-line': 'Mot de passe (gardé), 2,4 GHz, distance : vérifiez.', 'bo-err-password-button': 'Réessayer',
+    'bo-err-join-title': 'Pas de connexion', 'bo-err-join-line': 'Mot de passe ? 2,4 GHz ? Distance ? Sinon débranchez, rebranchez.', 'bo-err-join-button': 'Réessayer',
     'bo-err-online-title': 'Pas encore en ligne', 'bo-err-online-line': 'Il a redémarré mais n\'atteint pas Clavarium.', 'bo-err-online-button': 'Réessayer',
     'bo-details': 'Détails', 'bo-wifi-add': 'Ajouter un Wi-Fi', 'bo-wifi-fix': 'Changer un mot de passe', 'bo-wifi-pick': 'Quel Wi-Fi ?', 'bo-wifi-nocable': 'Sans câble, sans redémarrage.', 'bo-expert': 'Pas à pas', 'bo-cancel': 'Annuler',
     /* A file the AI sends (23-12, #734): its card, Refuse / Write; refused when it is no image of the box. */
@@ -802,11 +803,10 @@ export const SETTINGS_WORDS_FR = {
     'set-x-copied-all': 'Toutes les machines sont copiées sur ce disque.',
     'set-x-old-kept': ' ; l’ancienne copie est gardée.',
     'set-x-over-aria': 'Sur',
-    /* Topics (#751): several subjects in one conversation; the picker under its name, one line each. */
-    'set-tp-aria': 'Sujets', 'set-tp-label': 'Sujets', 'set-tp-sub': 'Une seule conversation, qui continue', 'set-tp-help': 'Même assistant, même mémoire : un sujet sert à ranger.', 'set-tp-all': 'Tout', 'set-tp-closed': 'Fermés', 'set-tp-new': '+ Nouveau sujet', 'set-tp-name': 'Nom du sujet', 'set-tp-mission': 'Mission',
-    'set-tp-create': 'Créer', 'set-tp-close': 'Fermer ce sujet', 'set-tp-open': 'Rouvrir', 'set-tp-again': 'Reprendre à neuf', 'set-tp-bad': 'Donnez un nom', 'set-tp-news': '{n} nouveau(x)',
-    'set-fl-note': 'Rangé par l’IA', 'set-fl-undo': 'Remettre',
-    'set-tp-sum': 'Résumé', 'set-tp-nosum': 'Pas de résumé',
+    /* Tags (card 767): optional sorting; the row under the conversation's name, the pills on a message, one line each. */
+    'set-tp-aria': 'Étiquettes', 'set-tp-label': 'Étiquettes', 'set-tp-sub': 'Une seule conversation, qui continue', 'set-tp-help': 'Une étiquette sert à retrouver.', 'set-tp-all': 'Tout', 'set-tp-new': '+ Étiquette', 'set-tp-name': 'Nom de l’étiquette',
+    'set-tp-create': 'Créer', 'set-tp-bad': 'Donnez un nom', 'set-tp-news': '{n} nouveau(x)',
+    'set-tg-menu': 'Étiquettes', 'set-tg-edit': 'Étiquettes du message', 'set-tg-remove': 'Retirer {name}', 'set-tg-done': 'Terminé',
     /* Timers and stopwatch (#715): tiles in Assets; one short word each. */
     'set-tm-title': 'Minuteurs', 'set-tm-count': '{n} en cours', 'set-tm-more': '+1 min', 'set-tm-stop': 'Stop', 'set-tm-top': 'Top', 'set-tm-ready': 'Prêt',
     'set-tm-rings': '{name} : prêt', 'set-tm-lap-n': 'Top {n} · {t}', 'set-tm-say': 'Dites : « un minuteur de 10 minutes ».',
