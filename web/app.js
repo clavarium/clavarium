@@ -6886,7 +6886,7 @@
         if (job.module !== 'device-flash.js') card.querySelector('.action-row button.primary')?.click();
     }
     /* Tether's own lines for a journal or a talk, in the person's language (its keys, our words). */
-    const tetherWords = () => Object.fromEntries([['log-choose', 'Choose the box in the list.'], ['log-no-serial', 'Use Chrome or Edge (USB)'], ['log-reading', 'Reading…'], ['log-done', 'Done'], ['log-no-device', 'No box chosen'], ['log-nothing', 'Nothing received: replug the box'], ['talk-sending', 'Sending…'], ['talk-listening', 'Listening…'], ['talk-done', 'Done'], ['talk-silence', 'nothing received']].map(([k, en]) => [k, uiSaid(`tj-${k}`, en)]));
+    const tetherWords = () => Object.fromEntries([['log-choose', 'Choose the box in the list.'], ['log-no-serial', 'Use Chrome or Edge (USB)'], ['log-reading', 'Reading the box…'], ['log-done', 'Done'], ['log-no-device', 'No box chosen'], ['log-nothing', 'Nothing received: replug the box'], ['talk-sending', 'Sending…'], ['talk-listening', 'Listening…'], ['talk-done', 'Done'], ['talk-silence', 'nothing received']].map(([k, en]) => [k, uiSaid(`tj-${k}`, en)]));
     const JOB_USES = { 'device-log.js': ['job-log', 'Read the box journal', 'journal'], 'device-talk.js': ['job-talk', 'Talk to the box', 'talk'] };
     /* The voice box on its own USB (ESP32-S3): what a lent port must be (Tether's `expect`). */
     const BOX_USB_ID = { usbVendorId: 0x303a, usbProductId: 0x1001 };

@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { writeFileSync, readFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { bench, SKIP } from './bench.mjs';
 
 /* THE TAGS ON THE PAGE (26-12, lot 3 of the optional sorting, Binder card 767; the operator chose variant A): the sorting is
@@ -13,6 +14,13 @@ import { bench, SKIP } from './bench.mjs';
    CLAVARIUM_SHOTS=dir: each screen is also photographed, light and dark (et- files). */
 const SHOTS = process.env.CLAVARIUM_SHOTS;
 const SCREENS = { desktop: { width: 1280, height: 800 }, tablet: { width: 1056, height: 660 }, phone: { width: 390, height: 844 } };
+/* WITH THE PARLEY THE BETA PINS, AND WITH THE ONE THAT CARRIES TAGS (26-12): a Parley before the tags (0.17.130) hands over a
+   message's `topic` only when it is plain ASCII, never its `tags`. The tests of the full behaviour (several tags, accents, the
+   AI's or the owner's filing) run when the installed Parley hands tags over; with the older one, the test at the end says what
+   the page really does (the sorting stays off unless turned on; turned on, it keeps to the old plain subjects, and breaks nothing). */
+const PARLEY_HOST = readFileSync(fileURLToPath(new URL('../node_modules/clavarium-parley/host/parley-host.mjs', import.meta.url)), 'utf8');
+const FULL = /Array\.isArray\(m\?\.tags\)/.test(PARLEY_HOST);
+const full = (name, options, fn) => { if (FULL) test(name, options, fn); };
 const at = (s) => new Date(Date.now() - 600_000 + s * 1000).toISOString();
 const id = (n) => `${String(n).padStart(8, '0')}-0000-4000-8000-000000000000`;
 const row = (n, s, rest) => `${JSON.stringify({ id: id(n), at: at(s), ...rest })}\n`;
@@ -86,7 +94,7 @@ for (const device of ['desktop', 'tablet', 'phone']) {
 }
 
 for (const device of ['desktop', 'tablet', 'phone']) {
-    test(`tags: sorting on, no filter -- the row, the pills on every message, nothing of subjects left (${device})`, { skip: SKIP }, async (t) => {
+    full(`tags: sorting on, no filter -- the row, the pills on every message, nothing of subjects left (${device})`, { skip: SKIP }, async (t) => {
         const { me, page } = await setup(t, { device });
         const chips = page.locator('#topic-chips');
         await me.until('the row', async () => chips.isVisible().catch(() => false));
@@ -125,7 +133,7 @@ for (const device of ['desktop', 'tablet', 'phone']) {
 }
 
 for (const device of ['desktop', 'tablet', 'phone']) {
-    test(`tags: a tap keeps the messages with that tag, a second one adds (any of them), Tout clears, the choice stays after a reload (${device})`, { skip: SKIP }, async (t) => {
+    full(`tags: a tap keeps the messages with that tag, a second one adds (any of them), Tout clears, the choice stays after a reload (${device})`, { skip: SKIP }, async (t) => {
         const { b, me, page } = await setup(t, { device });
         const chips = page.locator('#topic-chips');
         await me.until('the row', async () => chips.isVisible().catch(() => false));
@@ -155,7 +163,7 @@ for (const device of ['desktop', 'tablet', 'phone']) {
     });
 }
 
-test('tags: news under a tag not looked at is a count on its chip and a point on the conversation in the list; looking at it clears them', { skip: SKIP }, async (t) => {
+full('tags: news under a tag not looked at is a count on its chip and a point on the conversation in the list; looking at it clears them', { skip: SKIP }, async (t) => {
     const { me, page, bridge } = await setup(t, { device: 'desktop' });
     const chips = page.locator('#topic-chips');
     await me.until('the row', async () => chips.isVisible().catch(() => false));
@@ -171,7 +179,7 @@ test('tags: news under a tag not looked at is a count on its chip and a point on
     assert.deepEqual(me.errors, []);
 });
 
-test('tags: the owner turns the sorting on and off from the « ⋯ » menu; the AI turning it on is seen too', { skip: SKIP }, async (t) => {
+full('tags: the owner turns the sorting on and off from the « ⋯ » menu; the AI turning it on is seen too', { skip: SKIP }, async (t) => {
     const { me, page, bridge } = await setup(t, { device: 'desktop', on: false });
     const chips = page.locator('#topic-chips');
     /* The keyboard reaches it too: Enter opens the menu, the arrows go down its lines (Terminal, Assets, Tags). */
@@ -201,7 +209,7 @@ test('tags: the owner turns the sorting on and off from the « ⋯ » menu; the 
 });
 
 for (const device of ['desktop', 'phone']) {
-    test(`tags: the owner corrects the tags of a message of his -- take one off, add a known one, make a new one with an accent; the AI's messages and his own choices are left (${device})`, { skip: SKIP }, async (t) => {
+    full(`tags: the owner corrects the tags of a message of his -- take one off, add a known one, make a new one with an accent; the AI's messages and his own choices are left (${device})`, { skip: SKIP }, async (t) => {
         const { me, page, bridge, ids, sent } = await setup(t, { device });
         const mine = page.locator('#simple-thread .parley-said', { hasText: 'Et pour le boîtier' });
         await me.until('the message', async () => mine.isVisible().catch(() => false));
@@ -246,7 +254,7 @@ for (const device of ['desktop', 'phone']) {
 }
 
 for (const device of ['desktop', 'phone']) {
-    test(`tags: what is written under a filter carries its tag; with none chosen, none; a new tag from the row is chosen at once (${device})`, { skip: SKIP }, async (t) => {
+    full(`tags: what is written under a filter carries its tag; with none chosen, none; a new tag from the row is chosen at once (${device})`, { skip: SKIP }, async (t) => {
         const { me, page, bridge } = await setup(t, { device });
         const chips = page.locator('#topic-chips');
         await me.until('the row', async () => chips.isVisible().catch(() => false));
@@ -304,7 +312,7 @@ test('tags: Escape closes the new-tag field only, not the conversation (desktop)
     assert.deepEqual(me.errors, []);
 });
 
-test('tags: a very long name is cut inside its chip, the row stays tidy (phone)', { skip: SKIP }, async (t) => {
+full('tags: a very long name is cut inside its chip, the row stays tidy (phone)', { skip: SKIP }, async (t) => {
     const long = 'Préparation-voyage-famille-Lisbonne-2027';
     const { me, page } = await setup(t, { device: 'phone', agent: AGENT + row(6, 9, { kind: 'say', text: 'Un long nom.', topic: long, tags: [long] }) });
     const chips = page.locator('#topic-chips');
@@ -319,7 +327,7 @@ test('tags: a very long name is cut inside its chip, the row stays tidy (phone)'
     assert.deepEqual(me.errors, []);
 });
 
-test('tags: the machine\'s own lines (Sent, Checking, Restarted...) are not tags and wear no pill (realistic thread)', { skip: SKIP }, async (t) => {
+full('tags: the machine\'s own lines (Sent, Checking, Restarted...) are not tags and wear no pill (realistic thread)', { skip: SKIP }, async (t) => {
     const lines = ['Sent', 'Checking', 'Not sent', 'Restarted', 'Machine'].map((topic, i) => ({ id: `${String(40 + i).padStart(8, '0')}-0000-4000-8000-0000000000aa`, at: at(10 + i), from: 'system', kind: 'system', choices: [], event: 'sent', text: `${topic} line.`, level: 'news', topic }));
     const { me, page } = await setup(t, { device: 'phone' });
     await page.route('**/api/conversations/clavarium/talk*', async (route) => {
@@ -336,7 +344,7 @@ test('tags: the machine\'s own lines (Sent, Checking, Restarted...) are not tags
     assert.deepEqual(me.errors, []);
 });
 
-test('tags: English words', { skip: SKIP }, async (t) => {
+full('tags: English words', { skip: SKIP }, async (t) => {
     const { me, page } = await setup(t, { device: 'desktop', locale: 'en-US' });
     const chips = page.locator('#topic-chips');
     await me.until('the row', async () => chips.isVisible().catch(() => false));
@@ -355,4 +363,18 @@ test('the « + » of the list says « Nouvel assistant »', { skip: SKIP }, asyn
     assert.equal(await page.locator('#new').getAttribute('title'), 'Nouvel assistant');
     assert.equal(await page.locator('#new').getAttribute('aria-label'), 'Nouvel assistant');
     assert.deepEqual(me.errors, []);
+});
+
+test('tags with a Parley that does not hand tags over: turned on, the page keeps to the plain subjects and breaks nothing', { skip: SKIP || FULL }, async (t) => {
+    const { me, page } = await setup(t, { device: 'desktop' });
+    const chips = page.locator('#topic-chips');
+    await me.until('the row', async () => chips.isVisible().catch(() => false));
+    /* Only the names Parley still hands over (plain ASCII topics); the accented ones and the second tags are not there, and nothing is invented. */
+    assert.deepEqual(await names(chips), ['Tout', 'voyage', 'impots', '+ Étiquette']);
+    assert.ok((await page.locator('#simple-thread .parley-said').count()) >= 8, 'every message is still shown');
+    await chips.locator('.topic-btn', { hasText: 'voyage' }).click();
+    await me.until('the filter', async () => (await page.locator('#simple-thread .parley-said').count()) < 8);
+    await chips.locator('.topic-btn').first().click();
+    await me.until('all again', async () => (await page.locator('#simple-thread .parley-said').count()) >= 8);
+    assert.equal(await page.locator('.parley-error, #error:not([hidden])').count(), 0, 'no error shown');
 });
