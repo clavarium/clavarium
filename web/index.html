@@ -49,6 +49,11 @@
       <b id="name"></b>
       <button type="button" id="jobs-room" class="jobs-badge jobs-room" hidden aria-expanded="false" aria-controls="jobs"></button>
       <!-- THE BAR: its chat, its terminal, what it was given, its binders (once it has one), its settings (G). -->
+      <!-- THE BOX ON ITS CABLE (26-12): a pill, only when a box is known and this browser does USB; one object under it (boxusb.js). -->
+      <span id="usb" class="usb" hidden>
+        <button type="button" id="usb-btn" class="usb-btn" data-state="off" aria-haspopup="menu" aria-expanded="false" aria-controls="usb-menu"></button>
+        <div id="usb-menu" role="menu" hidden></div>
+      </span>
       <div id="views" class="parley-seg parley-seg-quiet kit-seg bar-views" role="group" aria-label="What to see" data-said-aria="set-what-see">
         <button type="button" id="view-chat" data-view="chat" aria-pressed="false" title="Its chat"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414 .586l-2.202 2.202A.71 .71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z"/></svg><span>Chat</span></button>
         <button type="button" id="views-more" aria-haspopup="true" aria-expanded="false" aria-controls="views-menu" aria-label="More" data-said-aria="set-more-aria" title="More"><i class="dots" aria-hidden="true">⋯</i><b id="more-count" class="count"></b></button>

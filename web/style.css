@@ -1284,6 +1284,27 @@ header .ic, #folders .ic { width: 18px; height: 18px; fill: none; stroke: curren
 #views-menu hr { border: 0; border-top: 1px solid var(--line); margin: 4px 6px; width: auto; }
 html:root:not([data-door]) #room > header #views-menu button, #views-menu button { display: flex; align-items: center; gap: 12px; width: 100%; height: auto; min-height: 44px; padding: 0 12px; border: 0; border-radius: 8px; background: transparent; color: var(--ink); font-size: .9375rem; text-align: left; box-shadow: none; }
 #views-menu button[hidden] { display: none; }
+/* THE BOX ON ITS CABLE (26-12, variant A): a pill beside « Chat »; off a plug, connected a green dot and its name, working dashed, error red. */
+.usb { position: relative; flex: 0 0 auto; display: inline-flex; }
+.usb[hidden] { display: none; }
+header .usb-btn { display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 11px 0 10px; border: 1px solid var(--line); border-radius: 20px; background: transparent; color: var(--ink2); font: 600 .8125rem var(--sans); box-shadow: none; }
+header .usb-btn[data-state="off"] { border-color: transparent; padding: 0; width: 32px; justify-content: center; opacity: .8; }
+header .usb-btn[data-state="ready"] { color: var(--ink); }
+header .usb-btn[aria-expanded="true"] { border-color: var(--ink2); background: var(--panel); color: var(--ink); }
+header .usb-btn[data-state="busy"] { border-style: dashed; cursor: not-allowed; }
+header .usb-btn[data-state="error"] { border-color: var(--danger); color: var(--danger); }
+.usb-btn .bw-ic { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto; }
+.usb-btn[data-state="busy"] .usb-word, .usb-btn[data-state="error"] .usb-word { max-width: none; }
+#usb-menu { position: absolute; top: calc(100% + 6px); right: 0; z-index: 30; min-width: 200px; max-width: calc(100vw - 16px); padding: 6px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 8px 24px rgba(0, 0, 0, .35); display: flex; flex-direction: column; }
+#usb-menu[hidden] { display: none; }
+html:root:not([data-door]) #room > header #usb-menu button, #usb-menu button { display: flex; align-items: center; gap: 12px; width: 100%; height: auto; min-height: 44px; padding: 0 12px; border: 0; border-radius: 8px; background: transparent; color: var(--ink); font-size: .9375rem; text-align: left; box-shadow: none; }
+#usb-menu .usb-why { margin: 0; padding: 8px 12px 4px; font-size: .8125rem; font-weight: 600; color: var(--danger); }
+/* A phone: the pill is a 40 px target (the mockup's 40-44). */
+@media (max-width: 700px) {
+  header .usb-btn { height: 40px; }
+  header .usb-btn[data-state="off"] { width: 40px; }
+}
+
 #views-menu button .ic { color: var(--ink2); }
 #views-menu button span, .bar-views #views-menu button span { display: inline; }
 #views-menu button .count { margin-left: auto; flex: 0 0 auto; min-width: 1.8em; }

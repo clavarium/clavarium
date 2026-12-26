@@ -572,7 +572,7 @@
         const old = document.getElementById('room')?.querySelector(':scope > header');
         /* THE TOPIC PICKER (#751), under its name: « All » or one subject of the conversation; hidden till its chat is shown. */
         const topicBox = document.createElement('span'); topicBox.id = 'topic-box'; topicBox.hidden = true;
-        if (old) old.replaceWith(KIT.TopBar({ variant: 'main', fold: $('fold'), back: { element: $('back'), label: 'Conversations' }, state: $('state'), title: $('name'), sub: [topicBox], actions: [$('jobs-room'), $('views')] }));
+        if (old) old.replaceWith(KIT.TopBar({ variant: 'main', fold: $('fold'), back: { element: $('back'), label: 'Conversations' }, state: $('state'), title: $('name'), sub: [topicBox], actions: [$('jobs-room'), $('usb'), $('views')] }));
     }
     /* A room (the device page has none): its dot, its name, under it who speaks now (only then); on its right who is
        in it (07-11: small stacked avatars, a click opens the list) then its settings, in the same group of views a
@@ -17139,6 +17139,62 @@
     }
     /* Code that opens the port itself (Tether's writing, journal, talk): through the same lock. */
     const usbLend = async (reason, owner, fn) => (await usbReady).lend(reason, fn, { owner });
+    /* THE BOX INDICATOR (26-12, variant A of the 25-12 mockup): one pill in the top bar, drawn only when a box is known
+       (one connected here before, or one among the server's boxes) and this browser does USB. Off: « Plug in » (a tap
+       chooses the port); connected: its name; working: « Working », no tap; error: why, Try again, Disconnect. It reads
+       the same one object as the sheet, the box's page and the AI's jobs -- never a port of its own. */
+    {
+        const wrap = $('usb'); const chipEl = $('usb-btn'); const menuEl = $('usb-menu');
+        let snap = null; let serverKnows = false;
+        const closeMenu = () => { menuEl.hidden = true; chipEl.setAttribute('aria-expanded', 'false'); };
+        const mode = (x) => (x.state === 'busy' ? 'busy' : x.connected ? 'ready' : x.error ? 'error' : 'off');
+        const nameOf = (x) => x.who?.room || uiSaid('usb-box', 'Box');
+        async function plugUsb() {
+            closeMenu();
+            const usb = await usbReady;
+            usb.clearError();
+            let lease = null;
+            try { lease = usb.begin('plug', { owner: 'indicator' }); await lease.connect({ click: true }); await lease.end(); }
+            /* Kept connected on success (the use ends, the port stays). Nothing chosen is no error; the rest is in the pill. */
+            catch (error) { await lease?.end({ release: true }); if (error?.name === 'NotFoundError') usb.clearError(); }
+        }
+        const unplug = async () => { closeMenu(); const usb = await usbReady; usb.clearError(); await usb.release(); };
+        function paintUsb() {
+            if (!snap) return;
+            const known = (snap.known || serverKnows) && Boolean(cableWayHere());
+            wrap.hidden = !known;
+            if (!known) { closeMenu(); return; }
+            const m = mode(snap);
+            chipEl.dataset.state = m;
+            chipEl.setAttribute('aria-disabled', String(m === 'busy'));
+            const word = { off: '', busy: uiSaid('usb-busy', 'Working'), error: uiSaid('usb-error', 'Error'), ready: nameOf(snap) }[m];
+            const label = { off: uiSaid('usb-aria-plug', 'USB box: plug in'), busy: uiSaid('usb-aria-busy', 'USB box: working'), error: uiSaid('usb-aria-error', 'USB box: error'), ready: uiSaid('usb-aria-on', 'USB box: {name}', { name: nameOf(snap) }) }[m];
+            chipEl.setAttribute('aria-label', label); chipEl.title = label;
+            const mark = m === 'off' ? bwIcon(['M4.7 19.3 19 5', 'm21 3-3 1 2 2Z', 'M9.26 7.68 5 12l2 5', 'm10 14 5 2 3.5-3.5', 'm18 12 1-1 1 1-1 1Z'], [[10, 7, 1], [4, 20, 1]]) : KIT.StatusDot({ state: { ready: 'ok', error: 'problem', busy: 'work' }[m] });
+            chipEl.replaceChildren(mark, ...(word ? [el('span', 'usb-word', word)] : []));
+            if (m === 'busy') closeMenu();
+            if (!menuEl.hidden) fillUsbMenu(m);
+        }
+        function fillUsbMenu(m) {
+            const line = (act, text, run) => { const b = el('button', '', text); b.type = 'button'; b.dataset.act = act; b.setAttribute('role', 'menuitem'); b.addEventListener('click', () => void run()); return b; };
+            const why = snap.error === 'busy' ? uiSaid('usb-why-busy', 'Port in use elsewhere') : uiSaid('usb-why-absent', 'No answer');
+            const rows = { off: [line('plug', uiSaid('usb-plug', 'Plug in'), plugUsb)], ready: [line('unplug', uiSaid('usb-unplug', 'Disconnect'), unplug)],
+                error: [(() => { const p = el('p', 'usb-why', why); p.setAttribute('role', 'status'); return p; })(), line('retry', uiSaid('usb-retry', 'Try again'), plugUsb), line('unplug', uiSaid('usb-unplug', 'Disconnect'), unplug)], busy: [] }[m];
+            menuEl.replaceChildren(...rows);
+        }
+        chipEl.addEventListener('click', () => {
+            const m = mode(snap ?? { state: 'off' });
+            if (m === 'busy') return;
+            if (!menuEl.hidden) { closeMenu(); return; }
+            fillUsbMenu(m); menuEl.hidden = false; chipEl.setAttribute('aria-expanded', 'true');
+            menuEl.querySelector('button')?.focus();
+        });
+        document.addEventListener('click', (event) => { if (!menuEl.hidden && !wrap.contains(event.target)) closeMenu(); });
+        wrap.addEventListener('keydown', (event) => { if (event.key === 'Escape' && !menuEl.hidden) { event.stopPropagation(); closeMenu(); chipEl.focus(); } });
+        void usbReady.then((usb) => { snap = usb.snapshot(); usb.subscribe((x) => { snap = x; paintUsb(); }); paintUsb(); }).catch(() => {});
+        /* A box among the server's boxes counts as known too: asked once, a moment after the start, only where USB exists. */
+        setTimeout(() => { if (cableWayHere()) void getJson('/boxes', []).then((list) => { serverKnows = Array.isArray(list) && list.length > 0; paintUsb(); }); }, 1500);
+    }
     const cableWayHere = () => boxCable?.cableWay(navigator) ?? (navigator.serial ? 'serial' : navigator.usb ? 'usb' : '');
     const wifiReplacedOf = (known, current, ssid) => boxCable?.wifiReplaced(known, current, ssid) ?? '';
     const wifiWordOf = (k, current) => boxCable?.wifiStateWord(k, current) ?? (current && k.ssid === current ? 'now' : k.state);
