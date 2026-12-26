@@ -1100,6 +1100,52 @@ lending('(42) the AI\'s journal while the box is in use: refused at once on the 
     assert.deepEqual(r.me.errors, []);
 });
 
+lending('(68) a second request of the AI approved while its first read still runs: the AI is told « busy » at once -- no second button, no waiting for ever (26-12, found on test-c)', { skip: SKIP }, async (t) => {
+    const r = await rig(t);
+    await r.set({ journal: true, ports: true });
+    const done = [];
+    const job = { id: 'job-second', agent: 'conversation:home', verb: 'device.log', module: 'device-log.js', args: { seconds: 5 } };
+    let phase = 'before';
+    await r.page.route('**/api/tether', async (route) => { try { const real = await (await route.fetch()).json(); await route.fulfill({ json: { ...real, jobs: phase === 'second' ? [job] : [] } }); } catch { /* a page of an earlier case */ } });
+    await r.page.route('**/api/tether/job-done', (route) => { done.push(route.request().postDataJSON()); route.fulfill({ json: { ok: true } }); });
+    await r.page.reload();
+    await r.page.evaluate((c) => Object.assign(window.__cfg, c), r.kept);
+    await openView(r.page, 'assets');
+    /* The first read holds the cable, working (what the real first job does). */
+    await r.page.evaluate(async () => { const usb = await window.__usb; window.__done = new Promise((res) => { window.__finish = res; }); void usb.lend('journal', () => window.__done, { owner: 'job:first' }); });
+    await r.me.until('the first read works', async () => (await r.page.evaluate(async () => (await window.__usb).snapshot().state)) === 'busy');
+    const opened = await r.page.evaluate(() => window.__io.open);
+    phase = 'second';
+    await r.page.reload();
+    await r.page.evaluate((c) => Object.assign(window.__cfg, c), r.kept);
+    await openView(r.page, 'assets');
+    await r.page.evaluate(async () => { const usb = await window.__usb; window.__done = new Promise((res) => { window.__finish = res; }); void usb.lend('journal', () => window.__done, { owner: 'job:first' }); });
+    await r.me.until('the first read works again', async () => (await r.page.evaluate(async () => (await window.__usb).snapshot().state)) === 'busy');
+    await r.me.until('the request is among its assets', async () => (await r.page.locator('#cassets-rows [data-asset="demandes:mine"]').count()) === 1);
+    await r.page.locator('#cassets-rows [data-asset="demandes:mine"]').click();
+    await r.me.until('the second job is on its card', async () => (await r.page.locator('.job-card').count()) === 1, 20000);
+    await r.me.until('the AI is told, at once', async () => done.length === 1, 8000);
+    assert.equal(done[0].ok, false);
+    assert.match(done[0].text, /^busy/);
+    assert.equal(await r.page.locator('.job-card button.primary:visible').count(), 0, 'no second button');
+    assert.equal(await r.page.evaluate(() => window.__io.open), opened, 'no port was opened for the second');
+    await r.page.evaluate(() => window.__finish());
+    assert.deepEqual(r.me.errors, []);
+});
+
+lending('(69) the AI\'s request is said in the person\'s language, as the screen says it: « Lire le journal du boîtier 5 s ? », never « device.log read its journal for 5 s ? »', { skip: SKIP }, async (t) => {
+    for (const [locale, verb, module, want, where] of [['fr-FR', 'device.log', 'device-log.js', /^Lire le journal du boîtier 5 s ?/, /Port USB \(votre navigateur\)/], ['en-US', 'device.log', 'device-log.js', /^Read the box journal for 5 s\?/, /USB port \(your browser\)/], ['fr-FR', 'device.talk', 'device-talk.js', /^Parler au boîtier ?/, /Port USB/], ['en-US', 'device.talk', 'device-talk.js', /^Talk to the box\?/, /USB port/]]) {
+        const r = await rigAi(t, { ports: true, locale });
+        await aiAsks(r, { verb, module, args: { seconds: 5 } });
+        await r.me.until('the request card', async () => (await r.page.locator('.parley-request-yes').count()) === 1);
+        const head = await text(r.page.locator('.parley-request-head').first());
+        assert.match(head, want, `${locale} ${verb}: the title`);
+        assert.doesNotMatch(head, /device\.(log|talk)/, 'no verb name on the screen');
+        assert.match(head, where, `${locale} ${verb}: the place`);
+        assert.deepEqual(r.me.errors, []);
+    }
+});
+
 /* THE INDICATOR (26-12, variant A of the mockup of 25-12): a pill in the top bar, only when a box is known and the browser does
    USB. Nothing known: nothing drawn. Plug in (a tap), connected (its name), working (« En cours », no tap), error (red, why,
    Try again, Disconnect). On a phone the pill is 40 to 44 px high. One object under it all: the same as the sheet and the AI's jobs. */
@@ -1246,7 +1292,7 @@ test('(56) pictures of the pill: every state on three screens, both themes, both
    label a use (journal, talk), in the person's language. A cable that drops under a read is tried once more, then said in words. */
 const REQ = '11111111-2222-4333-8444-555555555555';
 async function aiAsks(r, { verb = 'device.log', module = 'device-log.js', args = { seconds: 5 }, already = false, beforeOpen = null } = {}) {
-    const q = { id: REQ, agent: { id: 'conversation:home', name: 'home' }, target: { id: 'usb-device', title: 'USB' }, verb, detail: 'seconds 5', why: 'to see why it does not start' };
+    const q = { id: REQ, agent: { id: 'conversation:home', name: 'home' }, target: { id: 'usb-device', title: 'USB' }, verb, detail: verb === 'device.talk' ? 'send 1 line to the device' : 'read its journal for 5 s', card: { kind: 'device', action: verb === 'device.talk' ? 'talk' : 'log', seconds: 5 }, why: 'to see why it does not start' };
     const view = demandeView(q, { conv: 'home' });
     const job = { id: 'job-ai', agent: 'conversation:home', verb, module, args };
     const st = { phase: already ? 'approved' : 'asking', decided: [], done: [], changes: 1 };

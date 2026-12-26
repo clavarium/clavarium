@@ -6949,8 +6949,8 @@
             cancel.addEventListener('click', async () => { await post(`${API}/tether/job-done`, { id: job.id, ok: false, text: 'cancelled by the owner' }).catch(() => {}); jobPlaces.delete(job.id); after?.(); });
             card.append(hint, row, place);
             jobPlaces.set(job.id, card);
-            /* Approved, and the box is already on its cable: nothing more to ask of the person. */
-            void Promise.all([usbReady, tetherLends]).then(([usb, lends]) => { if (lends && usb.snapshot().state === 'ready') void run(); }).catch(() => {});
+            /* Approved, and the box is already on its cable -- or something else works on it (« busy », told to the AI at once, never a button that waits): nothing more to ask of the person. */
+            void Promise.all([usbReady, tetherLends]).then(([usb, lends]) => { if (lends && ['ready', 'busy'].includes(usb.snapshot().state)) void run(); }).catch(() => {});
         }
         return jobPlaces.get(job.id);
     }
@@ -6958,6 +6958,18 @@
        the thread shows, from the same data (`q.view`, server/demandes.mjs) -- one gesture, one
        implementation. Accept waits a few seconds with Undo (Parley holds it), then goes to Tether.
        `withWho`: name the conversation that asks. `after` repaints the surface it sits in. */
+    /* The AI's request for the box's cable, said in the screen's language (the verb and its English line come from Tether): the use, its seconds, the place. */
+    function usbRequestSaid(q, view) {
+        const verb = String(q?.verb ?? '');
+        if (!/^device\.(log|talk)$/.test(verb)) return view;
+        const n = Number(q?.card?.seconds ?? /\d+/.exec(String(q?.detail ?? ''))?.[0]);
+        const title = verb === 'device.log'
+            ? (Number.isFinite(n) && n > 0 ? uiSaid('req-usb-log', 'Read the box journal for {n} s?', { n }) : uiSaid('req-usb-log-any', 'Read the box journal?'))
+            : uiSaid('req-usb-talk', 'Talk to the box?');
+        const place = String(q?.target?.title ?? '');
+        const sub = Array.isArray(view.sub) ? view.sub.map((x) => (place && x === place ? uiSaid('set-usb-device', 'USB port (your browser)') : x)) : view.sub;
+        return { ...view, title, sub };
+    }
     let cardSteps = null;
     function demandesList(approvals, { withWho = false, after } = {}) {
         const box = el('div', 'demandes-box');
@@ -6972,7 +6984,7 @@
                 const view = withWho && q.agent?.name && !q.view.conv ? { ...q.view, sub: [q.agent.name, ...(Array.isArray(q.view.sub) ? q.view.sub : [q.view.sub])].filter(Boolean) } : q.view;
                 /* The mail it answers (its `re`): opened in the mail viewer, Reply writing in the chat of the conversation that asks. */
                 const schemes = { mail: { icon: 'mail', open: (ref, label) => { void openMailRef(ref, { label, of: String(q.agent?.id ?? '').startsWith('conversation:') ? q.agent.id.slice('conversation:'.length) : current }); } } };
-                box.append(P.requestCard(view, { act, words, steps: cardSteps, host: document.body, schemes }));
+                box.append(P.requestCard(usbRequestSaid(q, view), { act, words, steps: cardSteps, host: document.body, schemes }));
             }
         });
         return box;
