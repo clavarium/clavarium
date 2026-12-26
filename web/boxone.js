@@ -2,7 +2,9 @@
  * is shown -- the new box's asset sheet (Assets) and the card of a conversation whose AI asked for an installation. One
  * main button a state: Install, (the Wi-Fi is chosen: Connect), Done; five errors, one phrase and one button each.
  *
- *   ready -> run (connection, writing, restart, search) -> wifi -> join (the box restarts: normal) -> done
+ *   ready -> run (connection, writing, restart) -> done (« Installed »: the port is not touched again) ...
+ *   ... then, by a tap, the Wi-Fi as a step of its own, over the cable (26-12, design 25-12, route B):
+ *   run (one search) -> name -> wifi -> join (the box restarts: normal) -> done
  *   a FILE the AI sent (23-12, #734): check -> review (its card: Refuse / Write) -> run ...; or refused (no image: nothing written)
  *   ios   (no cable: the box's own Wi-Fi « Gambeli ») -> ios-page -> done        err: at any step, « Try again »
  *
@@ -146,7 +148,7 @@ const bars = (rssi, say) => {
 export function boxSheet(deps) {
     const { say } = deps;
     const timing = { ...WAIT, ...(deps.timing ?? {}) };
-    const S = { dot: 0, view: 0, verifying: false, finding: null, nameTyped: '', who: null, state: deps.mode === 'job' && deps.file ? 'check' : 'ready', file: null, validated: false, fill: { seg: 0, pct: 0 }, nets: [], chosen: '', password: '', shown: false, joined: '', err: null, made: null, note: '', needPort: false, cable: null, since: 0, started: 0, page: null, busy: false, phase: 'install' };
+    const S = { dot: 0, view: 0, verifying: false, nameTyped: '', who: null, state: deps.mode === 'job' && deps.file ? 'check' : 'ready', file: null, validated: false, fill: { seg: 0, pct: 0 }, nets: [], chosen: '', password: '', shown: false, joined: '', err: null, made: null, note: '', needPort: false, cable: null, since: 0, started: 0, page: null, busy: false, phase: 'install' };
     let timer = 0; let ticker = 0; let watcher = null; let gone = false;
     /* What each step took, told to the server's journal (milliseconds and a word; never a name, a password or a key). */
     const T = {};
@@ -155,7 +157,8 @@ export function boxSheet(deps) {
     const endAll = (result) => { for (const n of Object.keys(T)) end(n, result); };
     const root = el('div', 'bo-sheet'); root.dataset.state = S.state;
     const stop = () => { if (timer) { clearInterval(timer); timer = 0; } if (ticker) { clearInterval(ticker); ticker = 0; } };
-    const go = (state) => { S.state = state; if (state in DOT_AT) S.dot = DOT_AT[state]; stop(); paint(); };
+    /* « Installed » with the Wi-Fi still to come, and the search for the box on the cable, stand at the second point (the name): the writing is behind. */
+    const go = (state) => { S.state = state; if (state in DOT_AT) S.dot = (state === 'done' && S.flashed && !deps.flashOnly) || (state === 'run' && S.resume) ? 1 : DOT_AT[state]; stop(); paint(); };
 
     /* ---- what each state draws ---- */
     const head = (pill, tone) => {
@@ -184,17 +187,16 @@ export function boxSheet(deps) {
     const big = (text, act, onClick) => { const b = el('button', 'primary bo-main', text); b.type = 'button'; b.dataset.act = act; b.disabled = S.busy; b.addEventListener('click', onClick); return b; };
     const refuseButton = (text, act, onClick) => { const b = el('button', 'bo-refuse', text); b.type = 'button'; b.dataset.act = act; b.addEventListener('click', onClick); return b; };
     const quiet = (text, act, onClick) => { const b = el('button', 'bo-quiet', text); b.type = 'button'; b.dataset.act = act; b.addEventListener('click', onClick); return b; };
-    const segWord = (seg) => (seg === 1 && S.verifying ? say('bo-seg-verify', 'Checking…') : seg === 3 && S.finding ? say('bo-seg-find', 'Looking for the box…') : ({
+    const segWord = (seg) => (seg === 1 && S.verifying ? say('bo-seg-verify', 'Checking…') : ({
         0: say('bo-seg-connect', 'Connection'), 1: say('bo-seg-write', 'Writing'), 2: say('bo-seg-restart', 'Restart'), 3: say('bo-seg-search', 'Looking for Wi-Fi'),
     })[seg]);
     const leftWord = () => {
-        if (S.fill.seg === 3 && S.finding?.until) return say('bo-find-left', '{n} s', { n: Math.max(0, Math.ceil((S.finding.until - Date.now()) / 1000)) });
         /* The writing says how far it is, in percent: a time left would be a guess. */
         if (S.fill.seg !== 1 || S.verifying) return '';
         return say('bo-pct', '{n} %', { n: Math.round(S.view) });
     };
-    /* « Step 2 of 4 », and for the two waits whose length is not known, how long it may be. */
-    const waiting = () => (S.fill.seg === 1 && S.verifying) || (S.fill.seg === 3 && Boolean(S.finding));
+    /* « Step 2 of 4 », and for the wait whose length is not known, how long it may be. */
+    const waiting = () => S.fill.seg === 1 && S.verifying;
     const stepWord = () => `${say('bo-step-of', 'Step {n} of 4', { n: S.fill.seg + 1 })}${waiting() ? ` \u00b7 ${say('bo-about-1min', 'about 1 minute')}` : ''}`;
     const footer = (body) => {
         const f = el('div', 'bo-foot');
@@ -296,7 +298,7 @@ export function boxSheet(deps) {
             pill = S.resume ? say('bo-st-find', 'Looking') : say('bo-st-run', 'Installing'); tone = 'go';
             body.append(el('h3', '', S.resume ? say('bo-find-h', 'Looking for the box') : say('bo-run-h', 'Installing')));
             const line = el('div', 'bo-gline'); line.append(el('b', '', segWord(S.fill.seg)), el('span', 'bo-left', leftWord()));
-            grow.append(gauge(), line, el('p', 'bo-small bo-stepline', stepWord()), el('div', 'bo-replug-slot'), el('div', 'bo-cancel-slot'));
+            grow.append(gauge(), line, el('p', 'bo-small bo-stepline', stepWord()), el('div', 'bo-cancel-slot'));
             body.append(grow, el('div', 'bo-keep', say('bo-keep', 'Keep the cable in and this page open.')));
             queueMicrotask(() => paintRun());
             root.replaceChildren(head(pill, tone), body); return;
@@ -335,7 +337,10 @@ export function boxSheet(deps) {
             const hd = el('div', 'bo-hd'); hd.append(el('span', 'bo-ic ok', '✓'), el('h3', '', S.flashed ? say('bo-flashed-h', 'The box is installed') : S.rejoined ? say('bo-rejoined-h', 'Wi-Fi changed') : say('bo-done-h', 'The box is online')));
             body.append(hd);
             if (!S.flashed && !S.rejoined) grow.append(el('p', 'bo-small', say('bo-done-in', 'It speaks in: {where}', { where: deps.whereName?.(S.made?.where ?? deps.where) ?? '' })), );
-            grow.append(big(say('bo-finish', 'Done'), 'finish', () => { gone = true; deps.onDone?.(S.made); }));
+            const wifiNext = S.flashed && !deps.flashOnly;
+            if (wifiNext) grow.append(big(say('bo-to-wifi', 'Set up Wi-Fi'), 'wifi', () => void resume()));
+            const finish = () => { gone = true; if (S.flashed && !S.told) { S.told = true; deps.report?.(true, `${S.report}; Wi-Fi not set up`); } deps.onDone?.(S.made); };
+            grow.append(wifiNext ? quiet(say('bo-finish', 'Done'), 'finish', finish) : big(say('bo-finish', 'Done'), 'finish', finish));
         } else if (S.state === 'ios') {
             body.append(el('h3', '', say('bo-ios-h', 'Plug the box into power')));
             grow.append(el('p', 'bo-lead', say('bo-ios-1', 'Join the box Wi-Fi “Gambeli”.')), el('p', 'bo-lead', say('bo-ios-2', 'Then come back here.')),
@@ -457,9 +462,11 @@ export function boxSheet(deps) {
         if (!r?.ok) { fail(r?.error ?? new Error(r?.text ?? 'failed'), 'install'); return; }
         S.report = String(r.text ?? '');
         end('verify'); end('write');
-        /* An installation alone (the AI wants no Wi-Fi): done once written. */
-        if (deps.flashOnly) { deps.report?.(true, S.report); S.flashed = true; go('done'); return; }
-        await toWifi();
+        /* The writing ends here: « Installed », the port not touched again. The Wi-Fi is a step of its own, started by a tap
+           (resume); an AI that wanted no Wi-Fi is answered now, the others when the box is online or the owner stops. */
+        S.flashed = true;
+        if (deps.flashOnly) { S.told = true; deps.report?.(true, S.report); }
+        go('done');
     }
     /* Each tenth of a second: the gauge eases toward what the writing said; every byte sent, it says it checks; the search counts down. */
     function tick() {
@@ -467,12 +474,12 @@ export function boxSheet(deps) {
         if (S.fill.seg === 1) {
             S.view = easeView(S.view, S.fill.pct);
             if (S.fill.pct >= VERIFY_AT && !S.verifying) { S.verifying = true; end('write'); begin('verify'); }
-        } else if (S.fill.seg === 3 && S.finding) S.fill = { seg: 3, pct: Math.min(95, (100 * (Date.now() - S.finding.from)) / timing.findMs) };
+        }
         paintRun();
     }
     /* Cancel while it checks or looks: the start again; a writing in hand ends by itself, and the start waits for it. */
     function cancelRun() {
-        S.aborted = true; endAll('cancel'); S.finding = null; S.verifying = false; S.view = 0;
+        S.aborted = true; endAll('cancel'); S.verifying = false; S.view = 0;
         if (S.phase === 'install') { go('ready'); return; }   /* S.busy holds until the writing returns */
         S.busy = false; void closeCable(); go('ready');
     }
@@ -485,57 +492,12 @@ export function boxSheet(deps) {
         g.setAttribute('aria-valuenow', String(Math.round(fills.reduce((a, b) => a + b, 0) / 4)));
         const line = root.querySelector('.bo-gline'); if (line) { line.firstChild.textContent = segWord(S.fill.seg); line.lastChild.textContent = leftWord(); }
         const step = root.querySelector('.bo-stepline'); if (step) step.textContent = stepWord();
-        /* The box may not restart by itself after a writing: past half of a round, say what to do. */
-        const hint = root.querySelector('.bo-replug-slot');
-        if (hint) {
-            const late = S.fill.seg === 3 && S.finding && Date.now() - S.finding.from > timing.findMs / 2;
-            if (late && !hint.firstChild) hint.append(el('p', 'bo-small bo-replug', say('bo-replug', 'Nothing? Unplug and replug the box, without BOOT.')));
-            else if (!late && hint.firstChild) hint.replaceChildren();
-        }
-        /* A quiet way out while it checks or looks: back to the start, nothing more written. */
+        /* A quiet way out while it checks: back to the start, nothing more written. */
         const slot = root.querySelector('.bo-cancel-slot');
         if (slot) {
             if (waiting() && !slot.firstChild) slot.append(quiet(say('bo-cancel-run', 'Cancel'), 'cancel', () => cancelRun()));
             else if (!waiting() && slot.firstChild) slot.replaceChildren();
         }
-    }
-    /* After the writing the box restarts: look for it for as long as it takes (the whole `findMs`), once more by itself, then say it. */
-    async function toWifi({ ask = false } = {}) {
-        S.phase = 'wifi'; S.aborted = false; S.dot = 0; S.fill = { seg: 3, pct: 0 }; S.busy = true; S.verifying = false; S.view = 0;
-        S.finding = { from: Date.now(), until: Date.now() + timing.findMs }; begin('find');
-        go('run'); ticker = setInterval(tick, 100);
-        let tries = 0; let saw = false; let c = null;
-        try {
-            /* Started by a tap (« Look again »): the browser may ask the system for the box now; after a replug its permission is new (24-12). */
-            await closeCable();
-            if (ask) {
-                const chosen = await deps.reopen({ click: true }).catch(() => null);
-                if (!chosen) { S.finding = null; end('find', 'port', { tries }); S.busy = false; S.needPort = true; go('wifi'); return; }
-                saw = true; tries++;
-                try { await scan(chosen, timing.tryMs); c = chosen; } catch (error) { if (error?.kind === 'wifi') throw error; await closeCable(); }
-            }
-            if (!c) await sleep(timing.settleMs);
-            for (let round = 0; round < 2 && !c && !gone && !S.aborted; round++) {
-                S.finding = { from: Date.now(), until: Date.now() + timing.findMs };
-                while (!c && !gone && !S.aborted && S.finding && Date.now() < S.finding.until) {
-                    tries++;
-                    let got = null;
-                    try { got = await deps.reopen({ click: false }); } catch { got = null; }
-                    if (got) {
-                        saw = true;
-                        try { await scan(got, timing.tryMs); c = got; } catch (error) { if (error?.kind === 'wifi') throw error; await closeCable(); }
-                    }
-                    if (!c) await sleep(timing.retryMs);
-                }
-                if (!saw) break;
-            }
-            if (gone || S.aborted) { if (S.aborted && c) await closeCable(); return; }
-            S.finding = null;
-            if (!c && !saw) { end('find', 'port', { tries }); S.busy = false; S.needPort = true; go('wifi'); return; }
-            if (!c) throw Object.assign(new Error('the box did not answer'), { kind: 'notfound' });
-            end('find', 'ok', { tries });
-            afterFound();
-        } catch (error) { S.finding = null; if (!(error?.kind in ERRORS)) error.kind = error?.kind; fail(error, 'wifi'); }
     }
     /* Found: its name first (a box already on a Wi-Fi asks if it is to change), the Wi-Fi last. */
     function afterFound() {
@@ -562,7 +524,7 @@ export function boxSheet(deps) {
     /* Only the Wi-Fi (the program is written already): the box on the cable, asked who it is, then its name and its Wi-Fi. */
     async function resume() {
         if (S.busy) return;
-        S.phase = 'wifi'; S.aborted = false; S.dot = 0; S.resume = true; S.busy = true; S.view = 0; S.verifying = false; S.finding = null; S.who = null; S.fill = { seg: 3, pct: 0 };
+        S.phase = 'wifi'; S.aborted = false; S.dot = 1; S.resume = true; S.flashed = false; S.busy = true; S.view = 0; S.verifying = false; S.who = null; S.fill = { seg: 3, pct: 0 };
         /* A port still open from before is closed first, then the browser is asked (the click is what lets it). */
         const asking = closeCable().then(() => deps.reopen({ click: true }));
         begin('find'); go('run');
@@ -649,7 +611,7 @@ export function boxSheet(deps) {
         const how = ERRORS[e.kind].retry;
         S.err = null; S.busy = false;
         /* The box was written: looking for it again writes nothing. */
-        if (e.kind === 'notfound' && e.phase === 'wifi') { if (S.resume) await resume(); else await toWifi({ ask: true }); return; }
+        if (e.kind === 'notfound' && e.phase === 'wifi') { await resume(); return; }
         if (how === 'install') { S.state = 'ready'; await install(); return; }
         /* Not online yet, the box still on the cable (its join was refused): the Wi-Fi again; else another wait. */
         if (how === 'wait' && S.cable) { go('wifi'); return; }

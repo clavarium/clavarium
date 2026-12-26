@@ -1,5 +1,16 @@
 [
   {
+    "version": "0.4.0-beta.22",
+    "fr": [
+      "Sujets en vue : une rangée de pastilles sous le nom de la conversation, pour passer d'un sujet à l'autre",
+      "Boîtier : le Wi-Fi se règle à part, par le câble, avec un seul bouton « Régler le Wi-Fi »"
+    ],
+    "en": [
+      "Topics in view: a row of chips under the conversation name, to switch between topics",
+      "Box: Wi-Fi is set up as a separate step, over the cable, with a single \"Set up Wi-Fi\" button"
+    ]
+  },
+  {
     "version": "0.4.0-beta.21",
     "fr": [
       "Le boîtier se reconnecte sans rester bloqué sur « introuvable » ; messages plus clairs",
