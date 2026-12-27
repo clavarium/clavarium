@@ -50,12 +50,15 @@ const fakeCable = () => {
                     const { cmd, strings } = I.result(p.data);
                     window.__got.push({ cmd, strings });
                     const cfg = window.__cfg;
+                    /* Its own restart (0xC6): it wakes a box that stayed silent -- unless this one is an older program that does not know it. */
+                    if (cmd === 0xc6 && !cfg.noRestart) { window.__restarted = (window.__restarted ?? 0) + 1; window.__bootAt = 0; push(resultOf(I, cmd, ['restarting'])); continue; }
                     if (window.__bootAt && Date.now() < window.__bootAt) continue;   /* still starting: what is sent is lost */
                     if (cmd === 4 && cfg.silentScans > 0) { cfg.silentScans--; continue; }
                     if (cmd === 4 && cfg.emptyScans > 0) { cfg.emptyScans--; push(resultOf(I, cmd, [])); continue; }
                     if (cmd === 4) { for (const n of cfg.networks) push(resultOf(I, cmd, [n.ssid, String(n.rssi), n.secure ? 'YES' : 'NO'])); push(resultOf(I, cmd, [])); }
                     if (cmd === 0xc0) push(resultOf(I, cmd, []));
-                    if (cmd === 0xc4) push(resultOf(I, cmd, [cfg.whoId ?? '', '0.1.60', cfg.whoRoom ?? '', cfg.whoWifi ?? 'no network']));
+                    if (cmd === 0xc4) push(resultOf(I, cmd, [cfg.whoId ?? '', cfg.whoFirmware ?? '0.1.60', cfg.whoRoom ?? '', window.__joined ? (cfg.whoWifiAfter ?? cfg.whoWifi ?? 'no network') : (cfg.whoWifi ?? 'no network')]));
+                    if (cmd === 1 && cfg.mode === 'drop') { window.__joined = true; try { window.__end(); } catch { /* closed */ } continue; }
                     if (cmd === 1) {
                         push(I.packet(I.TYPE.STATE, Uint8Array.from([I.STATE.PROVISIONING])));
                         if (cfg.mode === 'badpass') push(I.packet(I.TYPE.ERROR, Uint8Array.from([I.ERROR.CONNECT])));
@@ -74,7 +77,7 @@ const fakeCable = () => {
                 if (window.__cfg.strict && io.isOpen) { io.invalid++; throw Object.assign(new Error('Failed to execute open on SerialPort: The port is already open.'), { name: 'InvalidStateError' }); }
                 io.open++; io.isOpen = true;
                 port.writable = port.mk();
-                port.readable = new ReadableStream({ start(c) { push = (b) => c.enqueue(b); if ((window.__cfg.failOpens ?? []).includes(io.open)) { setTimeout(() => { try { c.error(Object.assign(new Error('transferIn on USBDevice: A transfer error has occurred.'), { name: 'NetworkError' })); } catch { /* closed */ } }, 150); } else if (window.__cfg.journal) setTimeout(() => { try { c.enqueue(new TextEncoder().encode('boot: ok\r\nwifi: online\r\n')); } catch { /* closed */ } }, 100); } });
+                port.readable = new ReadableStream({ start(c) { push = (b) => c.enqueue(b); window.__end = () => c.close(); if ((window.__cfg.failOpens ?? []).includes(io.open)) { setTimeout(() => { try { c.error(Object.assign(new Error('transferIn on USBDevice: A transfer error has occurred.'), { name: 'NetworkError' })); } catch { /* closed */ } }, 150); } else if (window.__cfg.journal) setTimeout(() => { try { c.enqueue(new TextEncoder().encode('boot: ok\r\nwifi: online\r\n')); } catch { /* closed */ } }, 100); } });
             },
             close: async () => {
                 const io = window.__io;
@@ -88,7 +91,7 @@ const fakeCable = () => {
     };
     const port = make();
     Object.defineProperty(Navigator.prototype, 'serial', { configurable: true, get: () => ({ requestPort: async () => { window.__asked = (window.__asked || 0) + 1; if (window.__cfg.slowList) await new Promise((r) => setTimeout(r, window.__cfg.slowList)); if (window.__cfg.refuse) throw Object.assign(new Error('No port selected by the user.'), { name: 'NotFoundError' }); window.__granted = true; return port; }, getPorts: async () => (window.__cfg.ports || window.__granted ? [port] : []) }) });
-    window.__boxTiming = { settleMs: 0, pollMs: 300, pairMs: 4000, joinMs: 3000, findMs: 2000, tryMs: 300, retryMs: 100, legMs: 2500 };
+    window.__boxTiming = { settleMs: 0, pollMs: 300, pairMs: 4000, joinMs: 3000, findMs: 2000, tryMs: 300, retryMs: 100, legMs: 2500, verifyMs: 200, verifyTries: 3, verifyTotalMs: 6000, verifyEveryMs: 300 };
 };
 const WRITING = `
 export async function run(args, { root, words, image, port: lent }) {
@@ -884,6 +887,123 @@ test('(28) a box already on a Wi-Fi, back on the cable: change the Wi-Fi, or sto
     assert.deepEqual(r.me.errors, []);
 });
 
+/* PROGRAM THE BOX IN ONE GESTURE (27-12): « ⋯ > Box > Program the box »: the port, the program alone for a box already installed, the check that it
+   came back, the end -- one tap, no trip to Assets, nothing asked twice. */
+const programTap = async (r) => { await openEntry(r); await r.page.locator('#usb-sub [data-act="program"]').click(); };
+const programmed = (page) => page.locator('#program-panel');
+
+test('(68) one gesture: a box already installed is given the program alone, checked, and the sheet closes by itself -- no list, no second tap', { skip: SKIP }, async (t) => {
+    const r = await inChat(t, { program: true });
+    await r.set({ whoId: 'box-1', whoRoom: 'Salon', whoWifi: 'online', ports: true, flash: 'ok' });
+    await r.me.until('the box is known on the cable', async () => { const u = await r.page.evaluate(async () => { const usb = await window.__usb; const l = usb.begin('plug', { owner: 'test' }); try { await l.connect({ click: true }); await l.end(); return usb.snapshot().connected; } catch { return false; } }); return u === true; });
+    await programTap(r);
+    await r.page.waitForTimeout(5000); console.log('DBG', await r.page.evaluate(() => document.querySelector('#program-panel')?.innerText), JSON.stringify(await r.page.evaluate(() => window.__flashed ?? null)));
+    await r.me.until('written', async () => (await r.page.evaluate(() => window.__flashed?.lent)) === true, 20000);
+    assert.equal(await r.page.evaluate(() => window.__flashed.image), 0x620000, 'the program alone: the wake-word zone is not written over');
+    await r.me.until('closed by itself', async () => !(await programmed(r.page).isVisible()), 25000);
+    assert.equal(await askedCount(r), 0, 'the port the browser kept: no list');
+    assert.equal(await r.page.evaluate(() => window.__flashCount), 1);
+    assert.deepEqual(r.me.errors, []);
+});
+
+test('(68b) one gesture, a new box (nothing paired): the whole image; nothing granted yet: the list once, by that very tap', { skip: SKIP }, async (t) => {
+    const r = await inChat(t, { program: true });
+    await r.set({ whoId: '', whoRoom: '', ports: false, flash: 'ok' });
+    await r.page.evaluate(() => { window.__granted = false; });
+    await programTap(r);
+    await r.me.until('written', async () => (await r.page.evaluate(() => window.__flashed?.lent)) === true, 20000);
+    assert.equal(await r.page.evaluate(() => window.__flashed.image), 0x820000, 'a new box: the whole image');
+    await r.me.until('closed by itself', async () => !(await programmed(r.page).isVisible()), 25000);
+    assert.equal(await askedCount(r), 1, 'the list once, for the writing; the check after it reopens the port the browser now keeps');
+    assert.deepEqual(r.me.errors, []);
+});
+
+test('(68c) one gesture: the box stays silent after the writing, it is restarted by its own command (0xC6) and comes back: done', { skip: SKIP }, async (t) => {
+    const r = await inChat(t, { program: true });
+    await r.set({ whoId: 'box-1', whoRoom: 'Salon', whoWifi: 'online', ports: true, flash: 'ok', bootMs: 600000 });
+    await programTap(r);
+    await r.me.until('closed by itself', async () => !(await programmed(r.page).isVisible()), 30000);
+    assert.equal((await r.page.evaluate(() => window.__restarted ?? 0)) >= 1, true, 'the page sent the restart command');
+    assert.deepEqual(r.me.errors, []);
+});
+
+test('(68d) one gesture: a box that never comes back (an older program without the restart command): one line, the note to unplug and plug again, Try again looks again', { skip: SKIP }, async (t) => {
+    const r = await inChat(t, { program: true });
+    await r.set({ whoId: 'box-1', whoRoom: 'Salon', whoWifi: 'online', ports: true, flash: 'ok', bootMs: 600000, noRestart: true });
+    await programTap(r);
+    await r.me.until('the error', async () => (await programmed(r.page).locator('.bo-sheet').count()) === 1 && (await programmed(r.page).locator('.bo-sheet').getAttribute('data-state')) === 'err', 30000);
+    assert.match(await text(programmed(r.page).locator('.bo-lead')), /débranchez, rebranchez/);
+    assert.equal(await r.page.evaluate(() => window.__flashCount), 1, 'written once');
+    await r.set({ noRestart: false });
+    await r.page.locator('#program-panel [data-act="retry"]').click();
+    await r.me.until('closed by itself', async () => !(await programmed(r.page).isVisible()), 30000);
+    assert.equal(await r.page.evaluate(() => window.__flashCount), 1, 'looking again wrote nothing');
+});
+
+test('(69) pictures of « Program the box »: the entry, writing, checking, a box not back -- three screens, both themes', { skip: SKIP || (!SHOTS && 'CLAVARIUM_SHOTS is not set') }, async (t) => {
+    for (const size of ['desktop', 'tablet', 'phone']) {
+        for (const theme of ['light', 'dark']) {
+            const tag = `c3-${size}-${theme}`;
+            await t.test(`pictures: program ${size} ${theme}`, async (tt) => {
+                const r = await inChat(tt, { size, theme, program: true });
+                await r.set({ whoId: 'box-1', whoRoom: 'Salon', whoWifi: 'online', ports: true, flash: 'hold' });
+                await r.me.until('the box is on the cable', async () => (await r.page.evaluate(async () => { const usb = await window.__usb; const l = usb.begin('plug', { owner: 'test' }); try { await l.connect({ click: true }); await l.end(); return usb.snapshot().connected; } catch { return false; } })) === true);
+                await openEntry(r);
+                await shoot(r.page, `${tag}-1-menu`);
+                await r.page.locator('#usb-sub [data-act="program"]').click();
+                await r.me.until('writing', async () => (await r.page.evaluate(() => window.__flashed?.lent)) === true, 20000);
+                await r.page.waitForTimeout(500);
+                await shoot(r.page, `${tag}-2-ecriture`);
+                await r.set({ bootMs: 600000, noRestart: true });
+                await r.page.evaluate(() => window.__release());
+                await r.me.until('checking', async () => (await programmed(r.page).locator('.bo-sheet').getAttribute('data-state').catch(() => '')) === 'run', 10000).catch(() => {});
+                await shoot(r.page, `${tag}-3-verification`);
+                await r.me.until('not back', async () => (await programmed(r.page).locator('.bo-sheet').getAttribute('data-state').catch(() => '')) === 'err', 30000);
+                await shoot(r.page, `${tag}-4-pas-revenu`);
+                await r.set({ noRestart: false, bootMs: 0 });
+                await r.page.locator('#program-panel [data-act="retry"]').click();
+                await r.me.until('done', async () => !(await programmed(r.page).isVisible()), 30000);
+                assert.deepEqual(r.me.errors, []);
+            });
+        }
+    }
+});
+
+/* A CABLE THAT DROPS IS NOT A WI-FI SET (27-12, study of the Wi-Fi norm, gap 3): the box's line cut during the join is checked by asking it
+   again, once the port is open anew -- never counted as « Wi-Fi changed » by itself. */
+test('(29b) a paired box\'s Wi-Fi: the cable drops in the join and the box says it is online again: Wi-Fi changed', { skip: SKIP }, async (t) => {
+    const r = await rig(t);
+    await r.set({ networks: NETWORKS, whoId: 'box-1', whoWifi: 'online', whoWifiAfter: 'online', mode: 'drop' });
+    await r.open();
+    await r.sheet().locator('[data-act="resume"]').click();
+    await r.at('known');
+    await r.sheet().locator('[data-act="change-wifi"]').click();
+    await r.at('wifi');
+    await r.sheet().locator('.bo-net', { hasText: 'Freebox' }).click();
+    await r.sheet().locator('.bo-pick input').fill('motdepasse12');
+    await r.main().click();
+    await r.at('done');
+    assert.equal(await text(r.sheet().locator('h3')), 'Wi-Fi changé');
+    assert.deepEqual(r.me.errors, []);
+});
+
+test('(29c) a paired box\'s Wi-Fi: the cable drops in the join and the box does NOT come back online: not a success, one line and a button', { skip: SKIP }, async (t) => {
+    const r = await rig(t);
+    await r.set({ networks: NETWORKS, whoId: 'box-1', whoWifi: 'online', whoWifiAfter: 'no network', mode: 'drop' });
+    await r.open();
+    await r.sheet().locator('[data-act="resume"]').click();
+    await r.at('known');
+    await r.sheet().locator('[data-act="change-wifi"]').click();
+    await r.at('wifi');
+    await r.sheet().locator('.bo-net', { hasText: 'Freebox' }).click();
+    await r.sheet().locator('.bo-pick input').fill('motdepasse12');
+    await r.main().click();
+    await r.at('err');
+    assert.equal(await r.sheet().getAttribute('data-kind'), 'join', 'told as a join that did not work');
+    assert.notEqual(await text(r.sheet().locator('h3')), 'Wi-Fi changé');
+    assert.deepEqual(r.me.errors, []);
+});
+
 /* THE PICTURES (CLAVARIUM_SHOTS): the checking and the search, on a phone and a computer, light and dark -- opened by a person. */
 for (const [size, theme] of [['phone', 'light'], ['phone', 'dark'], ['tablet', 'light'], ['tablet', 'dark'], ['desktop', 'light'], ['desktop', 'dark']]) {
     test(`(29) pictures: checking and searching, ${size} ${theme}`, { skip: SKIP || !SHOTS }, async (t) => {
@@ -1209,6 +1329,11 @@ async function inChat(t, opts = {}, { knownBox = true } = {}) {
     await page.addInitScript(fakeCable);
     if (knownBox) await page.addInitScript(() => { try { localStorage.setItem('clavarium-usb-box', '1'); } catch { /* */ } });
     if (opts.boxes !== 'real') await page.route('**/api/boxes', (route) => route.request().method() === 'GET' ? route.fulfill({ json: opts.boxes ?? [] }) : route.continue());
+    if (opts.program) {
+        await page.route('**/vendor/tether/device-flash.js', (route) => route.fulfill({ contentType: 'text/javascript', body: WRITING }));
+        await page.route('**/api/boxes/firmware-about*', (route) => route.fulfill({ json: { present: true, name: 'Gambeli', version: '0.1.60', source: 'github' } }));
+        await page.route('**/api/boxes/firmware', (route) => route.fulfill({ contentType: 'application/octet-stream', body: fullImage({ version: '0.1.60' }) }));
+    }
     if (opts.ask) await page.route('**/api/tether', (route) => route.request().method() === 'GET' ? route.fulfill({ json: { approvals: opts.ask(), jobs: [], changes: 1, targets: [] } }) : route.continue());
     await page.reload();
     await me.create('home');

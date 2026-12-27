@@ -17303,11 +17303,11 @@
     usbReady.catch(() => {});
     window.__usb = usbReady;
     /* The box on its cable for one client, as the sheets and pages take it: `release` hands it back (that use's own). */
-    async function usbOpen(owner, reason, click) {
+    async function usbOpen(owner, reason, click, opts = {}) {
         const usb = await usbReady;
         const lease = usb.begin(reason, { owner });
         try {
-            const s = await lease.connect({ click });
+            const s = await lease.connect({ click, ...opts });
             if (!s) { await lease.end({ release: true }); return null; }
             return { port: s.port, link: s.link, who: s.who, release: () => lease.end({ release: true }) };
         } catch (error) { await lease.end({ release: true }); throw error; }
@@ -17360,6 +17360,29 @@
             startBoxFlow({ where: current ?? '', repaint: () => { void paintAssets(); }, close: () => { assetOpen = ''; assetsAdding = ''; void paintAssets(); } });
             await paintAssets();
         }
+        /* PROGRAM THE BOX IN ONE GESTURE (27-12): the port (the one the browser kept, else its list once), the program alone for a box already
+           installed, the check that it came back, the end -- one sheet over the page, no trip to Assets, nothing asked twice. */
+        async function programBox() {
+            $('views-menu').hidden = true; moreEl.setAttribute('aria-expanded', 'false');
+            let panel = document.getElementById('program-panel');
+            if (!panel) { panel = el('div', 'card job-panel'); panel.id = 'program-panel'; panel.setAttribute('role', 'dialog'); document.body.append(panel); }
+            panel.hidden = false;
+            panel.replaceChildren(el('b', '', uiSaid('usb-program', 'Program the box')), KIT.Bone({ w: '100%', h: '9rem' }));
+            let sheet = null;
+            const end = () => { panel.hidden = true; panel.replaceChildren(); sheet?.destroy?.(); void readBoxes(); };
+            try {
+                sheet = await newBoxSheet({ where: current ?? '', one: true, onDone: end, onCancel: end });
+                const close = el('button', '', uiSaid('usb-close', 'Close')); close.type = 'button'; close.dataset.act = 'program-close'; close.addEventListener('click', end);
+                panel.replaceChildren(el('b', '', uiSaid('usb-program', 'Program the box')), sheet.root, close);
+            } catch (error) { panel.replaceChildren(el('p', 'error', error.message)); }
+        }
+        /* The box restarted by its own command (0xC6): the cable drops and comes back by itself. */
+        async function restartBox() {
+            const usb = await usbReady;
+            const lease = usb.begin('restart', { owner: 'indicator' });
+            try { const s = await lease.connect({ click: false }); await s?.link.restart(); } catch { /* the line says it */ }
+            await lease.end({ release: true });
+        }
         const why = () => (asked ? 'ask' : snap && mode(snap) === 'error' ? 'error' : snap && mode(snap) === 'busy' ? 'busy' : '');
         function paintUsb() {
             if (!snap) return;
@@ -17385,7 +17408,9 @@
             const cable = { off: [line('plug', uiSaid('usb-plug', 'Plug in'), plugUsb)], ready: [line('unplug', uiSaid('usb-unplug', 'Disconnect'), unplug)],
                 error: [(() => { const p = el('p', 'usb-why', reason); p.setAttribute('role', 'status'); return p; })(), line('retry', uiSaid('usb-retry', 'Try again'), plugUsb), line('unplug', uiSaid('usb-unplug', 'Disconnect'), unplug)], busy: [] }[m];
             const paired = serverBoxes.some((b) => b.mine !== false);
-            subEl.replaceChildren(...cable, line('install', uiSaid('usb-install', 'Install or update'), toInstall),
+            const program = line('program', uiSaid('usb-program', 'Program the box'), programBox); program.classList.add('usb-program');
+            const restart = m === 'ready' ? [line('restart', uiSaid('usb-restart', 'Restart'), restartBox)] : [];
+            subEl.replaceChildren(program, ...cable, ...restart, line('install', uiSaid('usb-install', 'Install or update'), toInstall),
                 ...(paired ? [line('wifi', uiSaid('usb-wifi', 'Box Wi-Fi'), () => toBoxTab('wifi')), line('journal', uiSaid('usb-log', 'Log'), () => toBoxTab('journal'))] : []), ...(usbWinState.menu?.() ?? []));
         }
         async function readBoxes() { const list = await getJson('/boxes', []); serverBoxes = Array.isArray(list) ? list : []; paintUsb(); }
@@ -17782,7 +17807,7 @@
     }
     let boxOneKept = null;
     const boxOneModule = async () => (boxOneKept ??= await import('/boxone.js'));
-    async function newBoxSheet({ where = '', job = null, onDone = () => {}, onCancel = () => {}, expert = null } = {}) {
+    async function newBoxSheet({ where = '', job = null, onDone = () => {}, onCancel = () => {}, expert = null, one = false } = {}) {
         const [M, , listed, known] = await Promise.all([boxOneModule(), cableModule(), getJson('/boxes/sources', null), getJson('/boxes', [])]);
         /* THE PROGRAMS (#734): the administration's list -- an administrator has it, a member does not. A box takes one BY NAME: the default
            one is chosen already. An AI that names one gets it, or a refusal that says the names known. */
@@ -17812,9 +17837,28 @@
             const mine = (Array.isArray(known) ? known : []).find((b) => b.name === String(job.args.name ?? '').trim());
             return { bytes: fileBytes, file: job.args.file, declared: job.args.image?.sha256, box: mine?.name ?? '' };
         } : null;
+        let expectedVersion = '';
+        /* After the writing: the box comes back on the cable the browser kept and says what it runs. A box that stays silent is asked to restart
+           by its own command (0xC6, boxes from next.9 on); one that never comes back is the one to unplug and plug again. */
+        const verifyBox = async () => {
+            const until = Date.now() + (test?.verifyTotalMs ?? 60_000); let asked = false;
+            while (Date.now() < until) {
+                let got = null;
+                try { got = await usbOpen('program:verify', 'verify', false, { silentOk: true }); } catch { got = null; }
+                if (got) {
+                    try {
+                        if (!got.who) { if (!asked) { asked = true; await got.link.restart().catch(() => {}); } }
+                        else if (expectedVersion && got.who.firmware && got.who.firmware !== expectedVersion) return { ok: false, text: `the box did not come back on the new version (it runs ${got.who.firmware})` };
+                        else return { ok: true };
+                    } finally { await got.release().catch(() => {}); }
+                }
+                await new Promise((done) => setTimeout(done, test?.verifyEveryMs ?? 2500));
+            }
+            return { ok: false, text: 'the box did not come back' };
+        };
         let sheet = null;
         sheet = M.boxSheet({
-            say: uiSaid, name, where: conv, mode: job ? 'job' : 'asset', origin: location.origin, timing: test ?? {}, flashOnly: job?.args?.wifi === false,
+            say: uiSaid, name, where: conv, mode: job ? 'job' : 'asset', origin: location.origin, timing: test ?? {}, flashOnly: job?.args?.wifi === false || one, oneGesture: one, verify: one ? verifyBox : undefined,
             way: () => cableWayHere(),
             program: () => (hit ? `${hit.name} ${hit.version}`.trim() : fw?.present ? [fw.source === 'local' ? uiSaid('bp-local', 'This server\'s folder') : fw.name, fw.version].filter(Boolean).join(' ') : ''),
             programInfo: async () => fw,
@@ -17832,12 +17876,24 @@
                 const image = job?.args?.image ? async () => { if (fileBytes) return fileBytes; const f = await call('job-file', { id: job.id }); if (!f.ok) throw new Error(f.text); return Uint8Array.from(atob(f.data.image), (c) => c.charCodeAt(0)); } : null;
                 const from = `${API}/boxes/firmware${sent(chosen) ? `?program=${encodeURIComponent(sent(chosen))}` : ''}`;
                 const args = job ? { ...job.args, wifi: false, name: job.args?.name ?? name, ...(hit ? { firmware: from } : {}) } : { name, wifi: false, firmware: from };
+                /* One gesture (« Program the box »): the image is checked by its own content (start, size, chip, partition table); a box
+                   already installed is given the program alone -- its wake-word zone is not written over, a new box the whole image. */
+                const alone = one ? Boolean((await usbReady).snapshot().who?.id) : false;
+                const oneImage = one ? async () => {
+                    const res = await fetch(from, { credentials: 'same-origin' });
+                    if (!res.ok) throw new Error(`firmware not found (${res.status})`);
+                    const all = new Uint8Array(await res.arrayBuffer());
+                    const v = M.reviewImage(all);
+                    if (!v.ok) throw new Error(M.REFUSALS[v.why] ?? 'not a box image');
+                    expectedVersion = v.version;
+                    return alone ? M.appOnly(all) : all;
+                } : null;
                 /* Tether's writing opens the port itself: through the one cable's lock, ours closed first. */
                 /* Inside the USB authorization window: the box is named in the bar while it is written, and what was written is journaled. */
                 const inWindow = Boolean(usbWinState.api?.on()); const shown = String(job?.args?.name ?? name);
                 if (inWindow) usbWinState.api.writing(shown);
                 try {
-                    const r = await usbLend('install', usbOwner, ({ port }) => run(args, { root, words, image, port }), { click: true });
+                    const r = await usbLend('install', usbOwner, ({ port }) => run(args, { root, words, image: oneImage ?? image, port }), { click: true });
                     if (inWindow && r?.ok) {
                         const bytes = fileBytes; const sha = bytes ? [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].map((x) => x.toString(16).padStart(2, '0')).join('').slice(0, 8) : '';
                         void usbWinState.api.audit({ what: 'flash', box: shown, program: bytes ? String(job?.args?.file ?? '') : (hit ? `${hit.name} ${hit.version}`.trim() : ''), sha });

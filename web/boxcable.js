@@ -1,14 +1,14 @@
 /* A VOICE BOX OVER ITS USB CABLE (#673, 19-12): its Wi-Fi networks seen and changed from this page when the box is
  * plugged into this computer or Android device -- the box offline, or a new one just programmed. Improv Wi-Fi over
  * serial (Tether's improv.js, handed in: `improv`), with the box's own commands (gambeli PROTOCOL.md « Over the USB
- * cable »): 0xC0 where to pair, 0xC1 add for later, 0xC2 its networks, 0xC3 forget, 0xC4 who it is; 4 the networks
- * it hears, 1 join one. No password ever comes back over it.
+ * cable »): 0xC0 where to pair, 0xC1 add for later, 0xC2 its networks, 0xC3 forget, 0xC4 who it is, 0xC5 its log, 0xC6
+ * restart it; 2 its state, 4 the networks it hears, 1 join one. No password ever comes back over it.
  *
  * And what the page says of a list: the network a ninth one replaces (as the box chooses it), a row's state word.
  * Pure but for the port; app.js draws.
  */
 export const KNOWN_MAX = 8;
-const C = Object.freeze({ JOIN: 1, SCAN: 4, APP: 0xc0, ADD: 0xc1, LIST: 0xc2, FORGET: 0xc3, WHO: 0xc4 });
+const C = Object.freeze({ JOIN: 1, STATE: 2, SCAN: 4, APP: 0xc0, ADD: 0xc1, LIST: 0xc2, FORGET: 0xc3, WHO: 0xc4, JOURNAL: 0xc5, RESTART: 0xc6 });
 export const CABLE = C;
 
 /* The one a ninth network drops (PROTOCOL.md « Adding »): none when known already or room is left; else the oldest
@@ -114,6 +114,14 @@ export function cableLink(port, improv, { ms = 8000, joinMs = 60000 } = {}) {
         async add(ssid, password) { const [, replaced = ''] = await one(C.ADD, [ssid, password ?? '']); return { replaced }; },
         async forget(ssid) { await one(C.FORGET, [ssid]); return { ok: true }; },
         async scan(ms = 20000) { return (await many(C.SCAN, [], ms)).map(([ssid = '', rssi = '', secure = '']) => ({ ssid, rssi: Number(rssi), secure: secure === 'YES' })).filter((n) => n.ssid); },
+        /* Its state (Improv 0x02): the byte it says (ready, provisioned...). */
+        async state() { return exchange(command(C.STATE), (p) => (p.type === TYPE.STATE ? p.data[0] : undefined)); },
+        /* The state asked first when a port is opened (what other Improv clients do), not waited for: a box that is busy or restarting is not taken for absent. */
+        kick() { writer.write(command(C.STATE)).catch(() => {}); },
+        /* Its own restart (0xC6, from its 0.1.54-next.9): it answers, then restarts and the cable drops -- that is the answer, not an error. */
+        async restart() { await exchange(command(C.RESTART), (p) => (p.type === TYPE.RESULT && result(p.data).cmd === C.RESTART ? true : undefined), ms, () => true); return { ok: true }; },
+        /* Its log (0xC5): every line, or from the line number `from`; a line and its number. */
+        async journal(from) { const rows = await many(C.JOURNAL, from ? [String(from)] : []); return rows.map(([line = '', n = '']) => ({ line, n: Number(n) })); },
         /* Where it pairs: kept until the next join, which then pairs too. */
         async app(url, room, code) { await one(C.APP, [url, room ?? '', code]); return { ok: true }; },
         async join(ssid, password) {

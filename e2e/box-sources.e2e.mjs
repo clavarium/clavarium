@@ -219,6 +219,8 @@ test('the address of a program, the base one too, is changed in the form as one 
     await form.locator('[data-act="program-repo"]').fill(`${GIT}github.com:octo/hello.git`);
     await form.locator('[data-act="program-save"]').click();
     await me.until('its line', async () => (await list.locator('.bsrc-form').count()) === 0);
+    /* the line is painted again once the answer is in: waited for, not read the instant the form closes */
+    await me.until('its line says the new address', async () => /octo\/hello · main/.test(await text(rowOf(list, 'Gambeli'))));
     assert.match(await text(rowOf(list, 'Gambeli')), /octo\/hello · main/);
     const got = (await me.api('/api/boxes/sources')).body.sources.find((s) => s.id === 'gambeli');
     assert.equal(got.url, 'https://github.com/octo/hello.git');

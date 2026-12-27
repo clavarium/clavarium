@@ -23,7 +23,7 @@ export const ERRORS = Object.freeze({
     notfound: { retry: 'install' }, write: { retry: 'install' }, wifi: { retry: 'wifi' }, password: { retry: 'password' }, online: { retry: 'wait' }, join: { retry: 'password' },
 });
 /* Nothing is an error before two minutes online (the restart is normal); the box is asked about every 3 s. */
-export const WAIT = { pairMs: 120_000, pollMs: 3000, settleMs: 3000, joinMs: 60_000, findMs: 30_000, tryMs: 22_000, retryMs: 1500, legMs: 40_000, closeMs: 5000, askMs: 8000, doneMs: 2500 };
+export const WAIT = { pairMs: 120_000, pollMs: 3000, settleMs: 3000, joinMs: 60_000, findMs: 30_000, tryMs: 22_000, retryMs: 1500, legMs: 40_000, closeMs: 5000, askMs: 8000, doneMs: 2500, verifyMs: 2500, verifyTries: 8 };
 /* What may hang is capped (26-12, « Connexion… » turning with no end): the leg to the box (the code, then the join: the box's own
    join takes 20 s) stops at `legMs`; a close of the port at `closeMs`; a look at the boxes at `askMs`. */
 export const within = (promise, ms, fallback) => new Promise((resolve) => { const t = setTimeout(() => resolve(fallback), ms); Promise.resolve(promise).then((v) => { clearTimeout(t); resolve(v); }, () => { clearTimeout(t); resolve(fallback); }); });
@@ -59,6 +59,7 @@ export function portProblem(error) {
     if (error?.kind === 'busy' && error.reason) return 'locked';
     if (error?.name === 'InvalidStateError' || error?.name === 'NetworkError' || /already open|failed to open|access denied|in use|busy/i.test(m)) return 'busy';
     if (error?.name === 'NotFoundError' || /no device was chosen/i.test(m)) return 'none';
+    if (/did not come back/i.test(m)) return 'back';
     if (/did not answer/i.test(m)) return 'silent';
     return '';
 }
@@ -116,6 +117,13 @@ export function readPartitions(bytes, at) {
     }
     return out;
 }
+/* The part of a whole image that is the program and its system (up to the box's own `model` zone, the wake word it keeps): what a box
+   already installed is given -- its wake word is not written over. An image with no such zone: all of it. */
+export function appOnly(bytes, model = IMAGE_MODEL) {
+    const m = IMAGES[model];
+    const zone = readPartitions(bytes, m.tableAt).find((p) => p.type === 1 && p.name === 'model');
+    return zone && zone.offset > m.appAt && zone.offset < bytes.length ? bytes.subarray(0, zone.offset) : bytes;
+}
 /* The version a program says of itself in its description (at appAt + 32, the version at +16), or '' (none: unknown). */
 export function descriptorVersion(bytes, appAt) {
     const at = appAt + 32;
@@ -150,6 +158,7 @@ const bars = (rssi, say) => {
 
 /* The sheet. deps: say, name, where, mode ('asset'|'job'), way(), program(), flash({root, words}), reopen({click}) -> { port, link, release? } (release: hands the one cable back),
    pairCode({origin}), boxes(), whereName(where), onDone(made), onCancel(), report(ok, text), expert(), origin, timing?,
+   verify() -> { ok, text } (one gesture: the box is looked for again and checked after the writing), oneGesture (it starts by itself and closes by itself),
    windowOn() (inside the USB authorization window: a checked file is written, a job starts, with no tap),
    file() -> { bytes, file?, declared?, box? } (a file the AI sent: its card comes first, nothing is written before Write),
    choices() -> { list: [{id, name}], chosen } and choose(id) (the programs by name, #734), programWhere() (the repository and branch, said), bootImage() (the address of the picture of its BOOT button, or '') */
@@ -352,7 +361,7 @@ export function boxSheet(deps) {
             if (wifiNext) grow.append(el('p', 'bo-lead bo-replug', say('bo-replug', 'Unplug the box, then plug it back in')), big(say('bo-to-wifi', 'Set up Wi-Fi'), 'wifi', () => void resume()));
             const finish = () => { gone = true; if (S.flashed && !S.told) { S.told = true; deps.report?.(true, `${S.report}; Wi-Fi not set up`); } deps.onDone?.(S.made); };
             /* The AI's file, written with no Wi-Fi: the card closes by itself (install()), no button left to tap. */
-            if (!(deps.flashOnly && deps.mode === 'job' && S.flashed)) grow.append(wifiNext ? quiet(say('bo-finish', 'Done'), 'finish', finish) : big(say('bo-finish', 'Done'), 'finish', finish));
+            if (!(deps.flashOnly && (deps.mode === 'job' || deps.oneGesture) && S.flashed)) grow.append(wifiNext ? quiet(say('bo-finish', 'Done'), 'finish', finish) : big(say('bo-finish', 'Done'), 'finish', finish));
         } else if (S.state === 'ios') {
             body.append(el('h3', '', say('bo-ios-h', 'Plug the box into power')));
             grow.append(el('p', 'bo-lead', say('bo-ios-1', 'Join the box Wi-Fi “Gambeli”.')), el('p', 'bo-lead', say('bo-ios-2', 'Then come back here.')),
@@ -392,6 +401,7 @@ export function boxSheet(deps) {
     /* Five errors: the words, literally, one phrase and one button each. */
     function errWords(kind, phase, sub = '') {
         /* The port itself said what is wrong: in use elsewhere, nothing chosen, the box silent (Wi-Fi only; after a writing the advice is to plug it again) -- one short line each. */
+        if (kind === 'notfound' && sub === 'back') return { title: say('bo-err-back-title', 'Box not back'), line: say('bo-err-back-line', 'Not back after 1 min: unplug it, plug it back in.'), button: say('bo-err-notfound-button', 'Try again') };
         if (kind === 'notfound' && sub === 'locked') return { title: say('bo-err-locked-title', 'Box in use'), line: say('bo-err-locked-line', 'Used here for something else: wait for it to end.'), button: say('bo-err-notfound-button', 'Try again') };
         if (kind === 'notfound' && sub === 'busy') return { title: say('bo-err-notfound-title', 'Box not found'), line: say('bo-err-busy-line', 'Port in use: close the other tab or program.'), button: say('bo-err-notfound-button', 'Try again') };
         if (kind === 'notfound' && (phase === 'wifi' || phase === 'join') && sub === 'none') return { title: say('bo-err-notfound-title', 'Box not found'), line: say('bo-err-none-line', 'No box chosen: pick it in the list.'), button: say('bo-err-find-button', 'Search again') };
@@ -479,10 +489,26 @@ export function boxSheet(deps) {
         /* The writing ends here: « Installed », the port not touched again. The Wi-Fi is a step of its own, started by a tap
            (resume); an AI that wanted no Wi-Fi is answered now, the others when the box is online or the owner stops. */
         S.flashed = true;
+        /* One gesture (« Program the box »): the box is looked for again and checked before « Installed » -- written is not yet working. */
+        if (deps.verify && !(await verifyAfter())) return;
+        finishInstall();
+    }
+    /* After a writing, once: the box comes back on its cable and says what it runs (deps.verify() -> { ok, text }). */
+    async function verifyAfter() {
+        S.phase = 'wifi'; S.resume = true; S.busy = true; S.fill = { seg: 3, pct: 0 }; begin('find'); go('run');
+        let v;
+        try { v = await deps.verify(); } catch (error) { v = { ok: false, text: String(error?.message ?? error) }; }
+        S.resume = false; S.busy = false;
+        if (gone) return false;
+        if (!v?.ok) { end('find', 'back'); fail(Object.assign(new Error(v?.text || 'the box did not come back'), { kind: 'notfound', phase: 'verify' }), 'verify'); return false; }
+        end('find', 'ok');
+        return true;
+    }
+    /* « Installed »: the AI is answered when no Wi-Fi follows, and its card (or the one-gesture sheet) closes by itself. */
+    function finishInstall() {
         if (deps.flashOnly) { S.told = true; deps.report?.(true, S.report); }
         go('done');
-        /* The AI is answered and no Wi-Fi follows: the card closes by itself, nothing left to tap (rule 10). */
-        if (deps.flashOnly && deps.mode === 'job') setTimeout(() => { if (!gone && S.state === 'done') { gone = true; deps.onDone?.(S.made); } }, timing.doneMs);
+        if (deps.flashOnly && (deps.mode === 'job' || deps.oneGesture)) setTimeout(() => { if (!gone && S.state === 'done') { gone = true; deps.onDone?.(S.made); } }, timing.doneMs);
     }
     /* Each tenth of a second: the gauge eases toward what the writing said; every byte sent, it says it checks; the search counts down. */
     function tick() {
@@ -592,14 +618,20 @@ export function boxSheet(deps) {
                 if (!live()) return false;
             }
             stage = 'box';
-            await c.link.join(net.ssid, S.password);
+            const joined = await c.link.join(net.ssid, S.password);
+            S.dropped = joined?.restarted === true;   /* its line was cut and no « provisioned » came: not yet a success */
             end('wifi-send', 'ok', { ssid: net.ssid.length });
             return live();
         })();
         /* What follows a join the box answered. */
         const after = async () => {
             S.password = '';
-            if (again) { await closeCable(); stop(); S.busy = false; S.rejoined = true; go('done'); return; }
+            if (again) {
+                await closeCable(); stop();
+                /* A line cut with no « provisioned » is no success by itself (a power dip does the same): the box is asked again, port opened anew. */
+                if (S.dropped && !(await verifyBack())) { S.busy = false; fail(Object.assign(new Error('the box did not come back online'), { kind: 'join' }), 'join'); return; }
+                S.busy = false; S.rejoined = true; go('done'); return;
+            }
             /* The box restarts once its Wi-Fi is set: its line dropping is the join done, never an error. */
             await closeCable();
             S.fill = { seg: 3, pct: 0 };
@@ -620,6 +652,21 @@ export function boxSheet(deps) {
             fail(error, 'join');
             leg.then(async (ok2) => { if (ok2 && live() && S.state === 'err' && S.err?.kind === (error.kind)) { S.err = null; S.busy = true; S.fill = { seg: 2, pct: 90 }; go('join'); await after(); } }, (late) => { if (live() && S.state === 'err') fall(late); });
         }
+    }
+    /* The box, after a join that cut its line: back on the cable (the port the browser kept), saying it is online. */
+    async function verifyBack() {
+        for (let i = 0; i < timing.verifyTries; i++) {
+            if (gone || S.aborted) return false;
+            if (i) await sleep(timing.verifyMs);
+            let c2 = null;
+            try { c2 = await deps.reopen({ click: false }); } catch { c2 = null; }
+            if (!c2) continue;
+            let who = c2.who ?? null;
+            if (!who) { try { who = await c2.link.who(); } catch { who = null; } }
+            await handBack(c2).catch(() => {});
+            if (who?.wifi === 'online') return true;
+        }
+        return false;
     }
     function waitOnline() {
         stop(); S.since = Date.now(); S.phase = 'join'; begin('online');
@@ -659,6 +706,8 @@ export function boxSheet(deps) {
         S.err = null; S.busy = false; S.attempt++;
         if (e.kind === 'join' || e.kind === 'online') S.cable?.link?.abandon?.();
         /* The box was written: looking for it again writes nothing. */
+        /* The box was written but did not come back: look again, write nothing. */
+        if (e.kind === 'notfound' && e.phase === 'verify') { if (await verifyAfter()) finishInstall(); return; }
         if (e.kind === 'notfound' && (e.phase === 'wifi' || e.phase === 'join')) { await resume(); return; }
         if (how === 'install') { S.state = 'ready'; await install(); return; }
         /* Not online yet, the box still on the cable (its join was refused): the Wi-Fi again; else another wait. */
@@ -674,6 +723,6 @@ export function boxSheet(deps) {
     paint();
     if (S.state === 'check') void load();
     /* The AI's writing of the program chosen here, inside the authorization window: no button to tap. */
-    else if (deps.mode === 'job' && !deps.file && deps.windowOn?.()) queueMicrotask(() => { if (!gone && S.state === 'ready') void install(); });
+    else if ((deps.mode === 'job' && !deps.file && deps.windowOn?.()) || deps.oneGesture) queueMicrotask(() => { if (!gone && S.state === 'ready') void install(); });
     return { root, state: () => S.state, refresh: () => paint(), destroy() { gone = true; stop(); watcher?.disconnect(); void closeCable(); } };
 }

@@ -1,5 +1,14 @@
 [
   {
+    "version": "0.4.0-next.84",
+    "fr": [
+      "« Programmer le boîtier » dans le menu Boîtier : un geste écrit le programme (sans toucher au mot d'éveil), vérifie que le boîtier revient, et se ferme seul."
+    ],
+    "en": [
+      "\"Program the box\" in the Box menu: one gesture writes the program (wake word untouched), checks the box comes back, and closes by itself."
+    ]
+  },
+  {
     "version": "0.4.0-next.83",
     "fr": [
       "Autorisation USB à durée : un appui (15 min, 1 h ou jusqu'à l'arrêt) et l'IA lit le journal, parle ou écrit le programme sans carte ; une ligne en haut dit le temps restant, avec Arrêter."

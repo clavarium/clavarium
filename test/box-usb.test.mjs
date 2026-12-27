@@ -18,7 +18,7 @@ const later = (ms = 0) => new Promise((r) => setTimeout(r, ms));
 
 /* A port: the box on it (`silent`: a serial device that is no box), counting opens and closes, one opening at a time. */
 function fakePort({ silent = false, room = 'Salon', openDelay = 0, takenBy = '' } = {}) {
-    const io = { opened: 0, closed: 0, invalid: 0, isOpen: false };
+    const io = { opened: 0, closed: 0, invalid: 0, isOpen: false, cmds: [] };
     let push;
     const read = reader();
     const port = {
@@ -26,7 +26,7 @@ function fakePort({ silent = false, room = 'Salon', openDelay = 0, takenBy = '' 
         readable: null,
         writable: new WritableStream({ write(bytes) {
             if (silent) return;
-            for (const p of read.push(bytes)) { const { cmd } = result(p.data); if (cmd === CABLE.WHO) push(resultOf(cmd, ['box-1', '0.1.60', room, 'online'])); }
+            for (const p of read.push(bytes)) { const { cmd } = result(p.data); io.cmds.push(cmd); if (cmd === CABLE.WHO) push(resultOf(cmd, ['box-1', '0.1.60', room, 'online'])); }
         } }),
         async open() {
             if (takenBy) throw Object.assign(new Error('Failed to execute open on SerialPort: Failed to open serial port.'), { name: 'NetworkError' });
@@ -311,4 +311,29 @@ test('(r) the use that connects at the approval tap is waited for: the job does 
     await usb.whenFree('request', 2000);
     assert.ok(Date.now() - t0 < 200, 'another holder is not waited for: its « busy » is told at once');
     await other.end({ release: true });
+});
+
+test('(s) a port opened asks the box its state first (0x02, not waited for), then who it is', async () => {
+    const port = fakePort();
+    const { usb } = askRig({ ports: [port] });
+    const lease = usb.begin('plug', { owner: 'pill' });
+    await lease.connect({ click: false });
+    assert.deepEqual(port.io.cmds.slice(0, 2), [2, CABLE.WHO]);
+    await lease.end({ release: true });
+});
+
+test('(t) silentOk: a kept port that does not answer yet (a box still starting) is kept as the session, who unknown; without it, let go', async () => {
+    const quiet = fakePort({ silent: true });
+    const a = askRig({ ports: [quiet] });
+    const lease = a.usb.begin('verify', { owner: 'sheet' });
+    const s = await lease.connect({ click: false, silentOk: true });
+    assert.equal(s.port, quiet);
+    assert.equal(s.who, null);
+    await lease.end({ release: true });
+    const other = fakePort({ silent: true });
+    const b = askRig({ ports: [other] });
+    const l2 = b.usb.begin('verify', { owner: 'sheet' });
+    assert.equal(await l2.connect({ click: false }), null);
+    assert.equal(other.io.isOpen, false);
+    await l2.end({ release: true });
 });

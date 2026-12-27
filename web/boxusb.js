@@ -76,13 +76,14 @@ export function createUsb({ nav = globalThis.navigator, polyfill = null, loadImp
     async function open(port, must, live, ms = whoMs) {
         await port.open({ baudRate: 115200 });
         const made = await linkPort(port, loadImprov, linkOpts);
+        try { made.link.kick?.(); } catch { /* the state is a courtesy: who follows */ }
         let who = null;
         try { who = await quick(made.link.who(), ms); } catch { made.link.abandon(); if (must) { await made.link.close().catch(() => {}); await closePort(port); return null; } }
         if (!live()) { await made.link.close().catch(() => {}); await closePort(port); throw new UsbCancelled(); }
         return { port, link: made.link, who };
     }
 
-    async function connectIn(mine, { click = false } = {}) {
+    async function connectIn(mine, { click = false, silentOk = false } = {}) {
         const live = () => lock?.id === mine;
         if (!live()) throw new UsbCancelled();
         if (session) return session;
@@ -97,7 +98,7 @@ export function createUsb({ nav = globalThis.navigator, polyfill = null, loadImp
             try { ports = (await serial.getPorts?.()) ?? []; } catch { /* none */ }
             let sawTaken = null; const silent = new Set();
             for (const port of ports) {
-                try { found = await open(port, true, live); if (!found) silent.add(port); } catch (e) { if (e instanceof UsbCancelled) throw e; if (taken(e)) sawTaken = e; }
+                try { found = await open(port, !silentOk, live); if (!found) silent.add(port); } catch (e) { if (e instanceof UsbCancelled) throw e; if (taken(e)) sawTaken = e; }
                 if (found) break;
             }
             if (!found && click) {
