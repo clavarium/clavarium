@@ -1,5 +1,14 @@
 [
   {
+    "version": "0.4.0-next.79",
+    "fr": [
+      "Une demande de l'IA pour le câble déjà autorisé est servie tout de suite, sans carte ; une demande terminée disparaît de Ressources."
+    ],
+    "en": [
+      "An AI request for a cable you already allowed is served at once, without a card; a finished request leaves Assets."
+    ]
+  },
+  {
     "version": "0.4.0-next.78",
     "fr": [
       "Le bouton du câble USB est maintenant dans le menu ⋯ ; un point orange sur ⋯ dit quand l'IA attend le câble."

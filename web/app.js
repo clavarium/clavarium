@@ -6942,7 +6942,7 @@
                     if (gaveUp) place.textContent = uiSaid('job-err-dropped', 'The cable dropped: unplug the box and plug it back in.');
                 } catch (error) {
                     if (error?.kind === 'busy') { place.textContent = uiSaid('bo-err-locked-line', 'Used here for something else: wait for it to end.'); await call('job-done', { id: job.id, ok: false, text: `busy: the box's USB port is in use${error.reason ? ` (${error.reason})` : ''}; try again in a moment` }); }
-                    else place.textContent = `It could not start: ${error.message}`;
+                    else { place.textContent = `It could not start: ${error.message}`; await call('job-done', { id: job.id, ok: false, text: `error: it could not start (${error.message})` }); }
                 }
                 setTimeout(() => { jobPlaces.delete(job.id); after?.(); }, 4000);
             };
@@ -6951,7 +6951,7 @@
             card.append(hint, row, place);
             jobPlaces.set(job.id, card);
             /* Approved, and the box is already on its cable -- or something else works on it (« busy », told to the AI at once, never a button that waits): nothing more to ask of the person. */
-            void Promise.all([usbReady, tetherLends]).then(([usb, lends]) => { if (lends && ['ready', 'busy'].includes(usb.snapshot().state)) void run(); }).catch(() => {});
+            void Promise.all([usbReady, tetherLends]).then(async ([usb, lends]) => { if (lends && (['ready', 'busy'].includes(usb.snapshot().state) || (usb.snapshot().state === 'off' && await usb.hasKept()))) void run(); }).catch(() => {});
         }
         return jobPlaces.get(job.id);
     }
@@ -7002,11 +7002,13 @@
             if (!tetherViewOpen()) { tetherTimer = 0; tetherSeen = null; return; }
             const t = await getJson('/tether', null);
             if (t && typeof t.changes === 'number') {
-                if (tetherSeen !== null && t.changes !== tetherSeen) {
+                /* The number of changes, and what is waiting (a job the keeper dropped by itself -- a timeout -- moves no number). */
+                const sig = `${t.changes}|${(t.jobs ?? []).map((j) => j.id).join(',')}|${(t.approvals ?? []).map((q) => q.id).join(',')}`;
+                if (tetherSeen !== null && sig !== tetherSeen) {
                     if (place === 'assets') void paintAssets();
                     else if (assetsShown) void paintRoomAssets();
                 }
-                tetherSeen = t.changes;
+                tetherSeen = sig;
             }
             tetherTimer = setTimeout(tick, 2500);
         };

@@ -1386,7 +1386,7 @@ async function aiAsks(r, { verb = 'device.log', module = 'device-log.js', args =
     const st = { phase: already ? 'approved' : 'asking', decided: [], done: [], changes: 1 };
     await r.page.route('**/api/tether', async (route) => {
         if (route.request().method() !== 'GET') return route.continue();
-        try { const real = await (await route.fetch()).json(); await route.fulfill({ json: { ...real, changes: st.changes, approvals: st.phase === 'asking' ? [{ ...q, view }] : [], jobs: st.phase === 'approved' ? [job] : [] } }); } catch { /* a page of an earlier case */ }
+        try { const real = await (await route.fetch()).json(); await route.fulfill({ json: { ...real, changes: st.changes, approvals: st.phase === 'asking' ? [{ ...q, view }] : [], jobs: st.phase === 'approved' && !st.gone ? [job] : [] } }); } catch { /* a page of an earlier case */ }
     });
     await r.page.route('**/api/tether/decide', (route) => { st.decided.push(route.request().postDataJSON()); st.phase = 'approved'; st.changes++; route.fulfill({ json: { ok: true } }); });
     await r.page.route('**/api/tether/job-done', (route) => { st.done.push(route.request().postDataJSON()); st.phase = 'ended'; st.changes++; route.fulfill({ json: { ok: true } }); });
@@ -1470,6 +1470,24 @@ lending('(63b) the cable drops twice: the answer says so plainly (not « Network
     assert.doesNotMatch(await r.page.locator('.job-card .job-place').innerText(), /transferIn|NetworkError/);
     assert.equal(await r.page.evaluate(() => window.__io.isOpen), false, 'the port is handed back');
     assert.equal(await r.page.evaluate(async () => (await window.__usb).snapshot().state !== 'busy'), true, 'the cable is free for the next use');
+    assert.deepEqual(r.me.errors, []);
+});
+
+lending('(73a) the port was granted before the AI asked (kept by the browser, not connected here): the request is served at once with it -- no card, no button', { skip: SKIP }, async (t) => {
+    const r = await rigAi(t, { ports: true });
+    const st = await aiAsks(r, { already: true });
+    await r.me.until('the AI has its answer', async () => st.done.length === 1, 12000);
+    assert.equal(st.done[0].ok, true, st.done[0].text);
+    assert.equal(await r.page.locator('.job-card button.primary:visible').count(), 0, 'no button was ever needed');
+    assert.deepEqual(r.me.errors, []);
+});
+
+test('(73b) a request that ended on the Tether side (no job-done from here, nothing else changed) leaves Demandes by itself', { skip: SKIP }, async (t) => {
+    const r = await rigAi(t, { ports: false });
+    const st = await aiAsks(r, { already: true });
+    await r.me.until('the card', async () => (await r.page.locator('.job-card').count()) === 1);
+    st.gone = true;   /* the keeper dropped the job (timeout, taken back): the number of changes did not move */
+    await r.me.until('the card is gone', async () => (await r.page.locator('.job-card').count()) === 0, 9000);
     assert.deepEqual(r.me.errors, []);
 });
 
