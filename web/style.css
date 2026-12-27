@@ -2,7 +2,7 @@
    a narrow one, the list and the conversation are two screens. */
 :root {
   --bg: #0f141a; --bar: #161d26; --panel: #131a22; --line: #2b3745; --ink: #e7edf4; --ink2: #a3b1c2;
-  --brass: #d2a94e; --on-brass: #1b1405; --ok: #5fc39d; --warn: #e39a5c; --danger: #ee7f79; --wait: #5aa9f0;
+  --brass: #d2a94e; --on-brass: #1b1405; --ok: #5fc39d; --warn: #e39a5c; --danger: #ee7f79; --wait: #5aa9f0; --alert: #f29a3d;
   /* Brass as the colour of text or of a small sign: darker on a light screen, to be read. */
   --brass-ink: #d2a94e;
   --button: #222c38;   /* declared in both themes (02-11, the charter): no fallback scattered in the rules */
@@ -12,7 +12,7 @@
    colours of its own for it (app.js): a tool's "white" must stay readable. */
 :root[data-theme="light"] {
   --bg: #fbfbfa; --bar: #eef0f3; --panel: #ffffff; --line: #c5cdd8; --ink: #17202b; --ink2: #4f5d6d;
-  --brass: #c79a3a; --on-brass: #1b1405; --ok: #1f7a5a; --warn: #a3581a; --danger: #b3261e; --wait: #2a74c4; --button: #e6eaef; --brass-ink: #8a5d00;
+  --brass: #c79a3a; --on-brass: #1b1405; --ok: #1f7a5a; --warn: #a3581a; --danger: #b3261e; --wait: #2a74c4; --alert: #c75706; --button: #e6eaef; --brass-ink: #8a5d00;
 }
 /* THE SWITCH is Parley's kit (parley-ui.css, .parley-switch): one look everywhere, given this page's colours
    (green when yes, the charter). */
@@ -1284,26 +1284,15 @@ header .ic, #folders .ic { width: 18px; height: 18px; fill: none; stroke: curren
 #views-menu hr { border: 0; border-top: 1px solid var(--line); margin: 4px 6px; width: auto; }
 html:root:not([data-door]) #room > header #views-menu button, #views-menu button { display: flex; align-items: center; gap: 12px; width: 100%; height: auto; min-height: 44px; padding: 0 12px; border: 0; border-radius: 8px; background: transparent; color: var(--ink); font-size: .9375rem; text-align: left; box-shadow: none; }
 #views-menu button[hidden] { display: none; }
-/* THE BOX ON ITS CABLE (26-12, variant A): a pill beside « Chat »; off a plug, connected a green dot and its name, working dashed, error red. */
-.usb { position: relative; flex: 0 0 auto; display: inline-flex; }
-.usb[hidden] { display: none; }
-header .usb-btn { display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 11px 0 10px; border: 1px solid var(--line); border-radius: 20px; background: transparent; color: var(--ink2); font: 600 .8125rem var(--sans); box-shadow: none; }
-header .usb-btn[data-state="off"] { border-color: transparent; padding: 0; width: 32px; justify-content: center; opacity: .8; }
-header .usb-btn[data-state="ready"] { color: var(--ink); }
-header .usb-btn[aria-expanded="true"] { border-color: var(--ink2); background: var(--panel); color: var(--ink); }
-header .usb-btn[data-state="busy"] { border-style: dashed; cursor: not-allowed; }
-header .usb-btn[data-state="error"] { border-color: var(--danger); color: var(--danger); }
-.usb-btn .bw-ic { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto; }
-.usb-btn[data-state="busy"] .usb-word, .usb-btn[data-state="error"] .usb-word { max-width: none; }
-#usb-menu { position: absolute; top: calc(100% + 6px); right: 0; z-index: 30; min-width: 200px; max-width: calc(100vw - 16px); padding: 6px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 8px 24px rgba(0, 0, 0, .35); display: flex; flex-direction: column; }
-#usb-menu[hidden] { display: none; }
-html:root:not([data-door]) #room > header #usb-menu button, #usb-menu button { display: flex; align-items: center; gap: 12px; width: 100%; height: auto; min-height: 44px; padding: 0 12px; border: 0; border-radius: 8px; background: transparent; color: var(--ink); font-size: .9375rem; text-align: left; box-shadow: none; }
-#usb-menu .usb-why { margin: 0; padding: 8px 12px 4px; font-size: .8125rem; font-weight: 600; color: var(--danger); }
-/* A phone: the pill is a 40 px target (the mockup's 40-44). */
-@media (max-width: 700px) {
-  header .usb-btn { height: 40px; }
-  header .usb-btn[data-state="off"] { width: 40px; }
-}
+/* THE BOX IN « ⋯ » (27-12): its line and the actions under it; the dot on « ⋯ » is orange, 12 px, only when something needs the person. */
+#usb-entry[hidden], #usb-sub[hidden], .bar-views #views-more .more-dot[hidden] { display: none; }
+#usb-entry .usb-state { margin-left: auto; font-size: .8125rem; color: var(--ink2); }
+#usb-entry[data-attention="true"] .usb-state { color: var(--alert); font-weight: 700; }
+#views-menu #usb-entry .usb-state .state-dot { display: inline-block; margin-right: 6px; background: var(--alert); }
+#usb-sub { display: flex; flex-direction: column; margin: 0 0 4px 22px; padding-left: 6px; border-left: 2px solid var(--line); }
+#views-menu #usb-sub button { min-height: 40px; }
+#usb-sub .usb-why { margin: 0; padding: 8px 12px 4px; font-size: .8125rem; font-weight: 600; color: var(--danger); }
+.bar-views #views-more .more-dot:not([hidden]) { display: block; position: absolute; min-width: 0; flex: none; right: -4px; bottom: -4px; width: 12px; height: 12px; background: var(--alert); border: 2px solid var(--bar); box-sizing: content-box; pointer-events: none; }
 
 #views-menu button .ic { color: var(--ink2); }
 #views-menu button span, .bar-views #views-menu button span { display: inline; }
@@ -4163,7 +4152,20 @@ button.bw-x { width: 44px; padding: 0; font-size: 1.2rem; }
 .box-sources .bsrc-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 6px 12px; align-items: center; position: relative; }
 .box-sources .bsrc-name { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .box-sources .bsrc-def { font-weight: 600; color: var(--ok); border-color: var(--ok); }
-.box-sources .bsrc-url { overflow-wrap: anywhere; }
+.box-sources .bsrc-url { overflow-wrap: break-word; min-width: 0; }
+.box-sources .bsrc-what, .box-sources .bsrc-row > .set-what { min-width: 0; cursor: pointer; }
+.box-sources .bsrc-chev { color: var(--ink2); font-weight: 400; transition: transform .15s; }
+.box-sources [aria-expanded="true"] .bsrc-chev { transform: rotate(90deg); }
+.box-sources .bsrc-sheet { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 8px; padding: 8px 0 2px; border-top: 1px solid var(--line); }
+.box-sources .bsrc-sheet[hidden] { display: none; }
+.box-sources .bsrc-facts { margin: 0; display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 14px; font-size: .875rem; }
+.box-sources .bsrc-facts dt { color: var(--ink2); }
+.box-sources .bsrc-facts dd { margin: 0; overflow-wrap: anywhere; }
+.box-sources .bsrc-more > summary { cursor: pointer; color: var(--ink2); font-size: .875rem; min-height: 32px; display: flex; align-items: center; }
+.box-sources .bsrc-more .bsrc-facts, .box-sources .bsrc-rels { margin: 4px 0 0; }
+.box-sources .bsrc-rels { padding-left: 18px; font-size: .875rem; }
+.box-sources .bsrc-ones { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+.box-sources .bsrc-one { flex: 1 1 8rem; width: auto; min-height: 44px; justify-content: center; padding: 10px 12px; border-style: dashed; }
 .box-sources .bsrc-st { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; text-align: right; }
 .box-sources .bsrc-ver { font-variant-numeric: tabular-nums; }
 .box-sources .bsrc-dots { width: auto; min-height: 0; padding: 4px 10px; font-size: 1.125rem; line-height: 1; }
@@ -4460,3 +4462,16 @@ body:has(#viewer-chat:not([hidden])) #topic-chips { display: none; }
 @media (pointer: coarse), (max-width: 640px) { .parley-said .tag-editor button, .parley-said .tag-editor .tag-form input { min-height: 40px; } }
 #views-menu .ic-gap { flex: none; width: 18px; height: 18px; }
 #views-menu #tags-toggle[aria-pressed="true"]::after { content: "✓"; margin-inline-start: auto; font-weight: 700; }
+
+/* THE USB AUTHORIZATION (27-12): one line over everything while it lasts -- the time left, Stop; the box being written is named. */
+.usb-bar { position: fixed; top: 0; left: 0; right: 0; z-index: 60; height: 32px; display: flex; align-items: center; justify-content: center; gap: 12px; padding: env(safe-area-inset-top, 0) 12px 0; box-sizing: content-box; background: var(--panel); color: var(--ink); border-bottom: 2px solid var(--alert); font-size: .8125rem; font-weight: 600; }
+.usb-bar[hidden] { display: none; }
+.usb-bar #usb-bar-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.usb-bar button { min-height: 28px; padding: 0 12px; border: 1px solid var(--line); border-radius: 8px; background: transparent; color: var(--ink); font: inherit; font-weight: 700; cursor: pointer; }
+html.usb-bar-on body { padding-top: calc(env(safe-area-inset-top, 0px) + 34px); }
+#usb-sub .usbw-title { margin: 0; padding: 8px 12px 2px; font-size: .75rem; font-weight: 700; color: var(--ink2); text-transform: uppercase; letter-spacing: .04em; }
+#usb-sub .usbw-durations { display: flex; gap: 6px; padding: 2px 8px 6px; flex-wrap: wrap; }
+#views-menu #usb-sub .usbw-durations button { width: auto; min-height: 40px; padding: 0 12px; border: 1px solid var(--line); gap: 6px; }
+#views-menu #usb-sub .usbw-durations button[data-default="true"] { border-color: var(--ink2); font-weight: 700; }
+#usb-sub .usbw-audit { margin: 0; padding: 4px 12px 8px; list-style: none; font-size: .75rem; color: var(--ink2); display: flex; flex-direction: column; gap: 2px; }
+#views-menu #usb-sub button.usb-program { font-weight: 800; color: var(--accent, var(--ink)); }

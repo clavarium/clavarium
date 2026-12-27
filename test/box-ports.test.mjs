@@ -25,12 +25,12 @@ globalThis.clavariumKit = kit;
 globalThis.MutationObserver = class { observe() {} disconnect() {} };
 const { boxSheet } = await import('../web/boxone.js');
 
-const FAST = { settleMs: 0, pollMs: 10, pairMs: 100, joinMs: 100, findMs: 100, tryMs: 20, retryMs: 5 };
+const FAST = { settleMs: 0, pollMs: 10, pairMs: 100, joinMs: 100, findMs: 100, tryMs: 20, retryMs: 5, doneMs: 30 };
 const later = (ms = 0) => new Promise((r) => setTimeout(r, ms));
 const until = async (what, ok) => { for (let i = 0; i < 400; i++) { if (ok()) return; await later(5); } assert.fail(`waited for ${what}`); };
 
 /* The box's side: ports that count, and a browser that refuses to open an open port. */
-function rig({ silent = 0, ask = null, flashOnly = false, mode = 'asset' } = {}) {
+function rig({ silent = 0, ask = null, flashOnly = false, mode = 'asset', extra = {} } = {}) {
     const cables = [];
     const log = { invalid: 0, silent, asked: [], reports: [], done: 0, released: 0 };
     const reopen = async (how) => {
@@ -47,7 +47,7 @@ function rig({ silent = 0, ask = null, flashOnly = false, mode = 'asset' } = {})
         cables.push(c);
         return { port: c.port, link: c.link, release: async () => { log.released++; await c.link.close(); await c.port.close(); } };
     };
-    const sheet = boxSheet({ say: (k, en, v) => String(en).replace(/\{(\w+)\}/g, (m, x) => v?.[x] ?? m), name: 'Box', where: 'home', mode, way: () => 'serial', timing: FAST, reopen, boxes: async () => [], pairCode: async () => ({}), flash: async () => ({ ok: true, text: 'flashed' }), flashOnly, report: (ok, text) => log.reports.push({ ok, text }), onDone() { log.done++; }, onCancel() {} });
+    const sheet = boxSheet({ say: (k, en, v) => String(en).replace(/\{(\w+)\}/g, (m, x) => v?.[x] ?? m), name: 'Box', where: 'home', mode, way: () => 'serial', timing: FAST, reopen, boxes: async () => [], pairCode: async () => ({}), flash: async () => ({ ok: true, text: 'flashed' }), flashOnly, report: (ok, text) => log.reports.push({ ok, text }), onDone() { log.done++; }, onCancel() {}, ...extra });
     return { sheet, cables, log, click: (act) => sheet.root.find(act).handlers.click() };
 }
 
@@ -117,6 +117,9 @@ test('(f) the AI wants the writing alone: « Installed » is the end, reported o
     await until('installed', () => r.sheet.state() === 'done');
     assert.equal(r.sheet.root.find('wifi'), null);
     assert.deepEqual(r.log.reports, [{ ok: true, text: 'flashed' }]);
+    /* The AI is answered: the card goes by itself (one authorization, rule 10), with no « Done » left to tap. */
+    assert.equal(r.sheet.root.find('finish'), null);
+    await until('closed by itself', () => r.log.done === 1);
 });
 
 test('(g) the AI asked for the Wi-Fi too and the owner stops at « Installed »: the AI is told once', async () => {
@@ -155,4 +158,26 @@ test('(j) busy here (another use holds the box) is its own line, not « box not 
     assert.equal(portProblem(held), 'locked');
     const elsewhere = Object.assign(new Error('the port is in use'), { kind: 'busy', reason: '' });
     assert.equal(portProblem(elsewhere), 'busy');
+});
+
+/* PROGRAM THE BOX IN ONE GESTURE (27-12): it starts by itself, the box is looked for again after the writing and checked, then it
+   closes by itself -- never a second tap. A box that does not come back is said in one line, and « Try again » looks again, writing nothing. */
+test('(k) one gesture: the writing starts by itself, the box is checked after it, the sheet closes by itself', async () => {
+    let verified = 0;
+    const r = rig({ flashOnly: true, extra: { oneGesture: true, verify: async () => { verified++; return { ok: true }; } } });
+    await until('closed by itself', () => r.log.done === 1);
+    assert.equal(verified, 1, 'the box was looked for again');
+    assert.equal(r.sheet.root.find('install'), null, 'no button was needed');
+    assert.equal(r.sheet.root.find('finish'), null, 'and none is left');
+});
+
+test('(l) one gesture: a box that does not come back says so; Try again looks again and writes nothing more', async () => {
+    let tries = 0; let wrote = 0;
+    const r = rig({ flashOnly: true, extra: { oneGesture: true, flash: async () => { wrote++; return { ok: true, text: 'flashed' }; }, verify: async () => (++tries < 2 ? { ok: false, text: 'the box did not come back' } : { ok: true }) } });
+    await until('the error', () => r.sheet.state() === 'err');
+    assert.equal(wrote, 1);
+    r.click('retry');
+    await until('closed by itself', () => r.log.done === 1);
+    assert.equal(wrote, 1, 'nothing was written again');
+    assert.equal(tries, 2);
 });

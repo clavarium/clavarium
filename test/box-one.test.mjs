@@ -151,3 +151,14 @@ test('four points: write, name, Wi-Fi, online; every state of the way is on one 
     for (const state of STATES.filter((x) => x !== 'err')) if (state !== 'run') assert.ok(state in DOT_AT, `${state} is on a point`);
     assert.ok(DOT_AT.name < DOT_AT.wifi && DOT_AT.wifi < DOT_AT.join, 'the Wi-Fi comes after the name');
 });
+
+/* THE PROGRAM ALONE (27-12): a box already installed is given the image up to its wake-word zone, never that zone. */
+import { appOnly } from '../web/boxone.js';
+test('the program alone: the image up to the box\'s own model zone; no such zone, all of it', () => {
+    const whole = fullImage();
+    assert.equal(appOnly(whole).length, 0x620000, 'up to the model zone (the wake word is kept)');
+    assert.equal(appOnly(whole).length < FULL_SIZE, true);
+    assert.equal(whole.subarray(0x20000, 0x20010).equals(appOnly(whole).subarray(0x20000, 0x20010)), true, 'the program is in it');
+    const bare = fullImage({ table: false });
+    assert.equal(appOnly(bare).length, FULL_SIZE, 'no table: nothing is cut');
+});

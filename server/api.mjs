@@ -223,6 +223,7 @@ import { writeFileSync } from 'node:fs';
 import { suggest } from './suggest.mjs';
 import { sameOrigin } from './bridge.mjs';
 import { Refusal, DISK_GB } from './conversations.mjs';
+import { WINDOW_VERBS } from './usbwindow.mjs';
 import { withUpdates } from './jobs.mjs';
 import { readRights, typeOf, nameOf } from './grants.mjs';
 import { VmUnknown } from './vm.mjs';
@@ -734,6 +735,8 @@ export async function handleApi(request, response, conversations, headers, resou
             if (pathname === '/api/mailboxes' && mailboxes && request.member) return send(200, mailboxes.list().filter((m) => request.member.mayRead(`mailbox:${m.name}`)).map((m) => ({ name: m.name, messages: m.messages, syncedAt: m.syncedAt, ...(m.failure ? { failure: m.failure } : {}) }))), true;
             if (pathname === '/api/mailboxes' && mailboxes) return send(200, mailboxes.list()), true;
             /* Which providers and kinds an account can be connected for here. */
+            /* The USB authorization window of whoever asks, and the trace of what was done in it (usbwindow.mjs). */
+            if (pathname === '/api/usb-window' && tethers?.usbWindow) { const who = request.member?.email ?? 'owner'; return send(200, { ...tethers.usbWindow.state(who), admin: !request.member, audit: tethers.usbWindow.audit(who, 12) }), true; }
             if (pathname === '/api/accounts' && accounts) return send(200, { supported: accounts.supported() }), true;
             /* Assets > Access: the targets, who was given each at which level, the
                calls waiting, and the recent journal -- all the page needs to read. */
@@ -1179,6 +1182,27 @@ export async function handleApi(request, response, conversations, headers, resou
         if (pathname === '/api/tether/browser-pair' && tethers?.browsers) return send(201, tethers.browsers.pair({ code: body?.code, name: body?.name, target: body?.target })), true;
         /* A server taken away: the key kept for it goes too. */
         const mcpGone = pathname === '/api/tether/remove-target' && tethers ? tethers.store().target(String(body?.target ?? '')) : null;
+        /* THE USB AUTHORIZATION WINDOW (usbwindow.mjs): each person's own; inside it the page says yes for them to the AI's calls for the box's cable. */
+        const usbw = /^\/api\/usb-window(?:\/(stop|audit|decide))?$/.exec(pathname);
+        if (usbw && tethers?.usbWindow) {
+            const win = tethers.usbWindow; const who = request.member?.email ?? 'owner'; const admin = !request.member;
+            const reply = (extra = {}) => ({ ...win.state(who), admin, audit: win.audit(who, 12), ...extra });
+            try {
+                if (request.method !== 'POST') return send(405, { error: 'POST' }), true;
+                if (!usbw[1]) { win.start(who, body?.minutes ?? 15, { admin }); return send(200, reply()), true; }
+                if (usbw[1] === 'stop') { win.stop(who); return send(200, reply()), true; }
+                if (usbw[1] === 'audit') { win.record(who, body ?? {}); return send(200, reply()), true; }
+                /* decide: only a call of the cable's verbs, only inside the window; the owner's right to decide it was checked by the gate. */
+                const q = tethers.waiting(String(body?.id ?? ''));
+                if (!q) throw new Refusal(404, 'This request is no longer waiting.');
+                if (!WINDOW_VERBS.includes(q.verb)) throw new Refusal(403, 'This is not a call for the box\'s cable.');
+                if (!win.covers(who)) throw new Refusal(403, 'No USB authorization is on: tap the card.');
+                const r = await tethers.act('decide', { id: q.id, decision: 'yes' }, request.member?.email ?? '');
+                if (!r.ok) throw new Refusal(400, r.text);
+                win.record(who, { what: q.verb, conversation: String(q.agent?.id ?? '').replace(/^conversation:/, ''), verb: 'allowed in the window' });
+                return send(200, reply()), true;
+            } catch (error) { if (error instanceof Refusal) throw error; throw new Refusal(error.status ?? 400, error.message); }
+        }
         const tetherOp = /^\/api\/tether\/(level|allow|unallow|decide|remove-target|stop|resume|job-done|job-file|lease-stop)$/.exec(pathname);
         /* An access removed (#431 step 2b): what was given of it, and its owner, go with it. */
         const accessGone = () => { if (mcpGone && !['device', 'voicebox'].includes(mcpGone.kind) && mcpGone.connector !== 'annotepage' && mcpGone.connector !== 'timers') ownership?.removed(`access:${mcpGone.id}`); };

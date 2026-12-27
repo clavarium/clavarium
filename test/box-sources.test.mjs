@@ -145,7 +145,7 @@ test('the list: Gambeli by default, an addition needs the confirmation and an ht
     const s = make({ url: DEF, said: (x) => said.push(x) });
     assert.deepEqual(s.list().map((r) => [r.id, r.name, r.builtin, r.state]), [[GAMBELI_ID, 'Gambeli', true, 'waiting']]);
     await assert.rejects(s.add('https://example.org/a/b.git'), /Confirm/);
-    await assert.rejects(s.add('http://example.org/a/b.git', { confirm: true }), /https/);
+    await assert.rejects(s.add('http://example.org/a/b.git', { confirm: true }), /Format/);
     await assert.rejects(s.add(DEF, { confirm: true }), /Already/);
     const mine = 'file:///nowhere/mine.git';
     await s.add(mine, { confirm: true }); await assert.rejects(s.add(mine, { confirm: true }), /Already/);
@@ -245,6 +245,22 @@ test('follow: the main branch by default, another branch when asked; a branch th
     assert.equal(row.version, '0.3.0'); assert.equal(row.follow, 'next'); assert.equal(s.best().version, '0.3.0');
     const none = make({ dir: join(root, 'd3') }); row = await followed(none, url, 'nope');
     assert.equal(row.state, 'none'); assert.equal(row.missing, 'branch'); assert.equal(none.best(), null); assert.equal(row.version, '');
+});
+
+test('a program older than another branch of the same repository says so: « newer » = the highest version known there; none for the newest, a pinned version or another repository', async (t) => {
+    const { root, make } = fixture(t);
+    const url = twoBranches(root, 'older'); const other = twoBranches(root, 'elsewhere');
+    const s = make({ url });
+    await s.add(url, { confirm: true, follow: 'next', name: 'Newer one' });
+    await s.add(url, { confirm: true, follow: '0.2.0', name: 'Pinned' });
+    await s.add(other, { confirm: true, name: 'Other repo' });
+    await s.refresh();
+    const by = Object.fromEntries(s.list().map((r) => [r.name, r]));
+    assert.equal(by.Gambeli.version, '0.2.0');
+    assert.deepEqual(by.Gambeli.newer, { version: '0.3.0', follow: 'next' }, 'main is behind next');
+    assert.equal(by['Newer one'].newer, null);
+    assert.equal(by.Pinned.newer, null, 'a pinned version is chosen, not old');
+    assert.equal(by['Other repo'].newer, null, 'another repository is not compared');
 });
 
 test('follow: one exact version offers only that one; a beta one even on stable; an absent one offers nothing', async (t) => {
@@ -573,4 +589,33 @@ test('bootImage, the API: the picture of a program by its id, with safe headers;
 
 test('bootImage: its words (the line of the programs page), French, one short line', () => {
     assert.ok('bp-boot-bad' in SETTINGS_WORDS_FR && SETTINGS_WORDS_FR['bp-boot-bad'].length <= 48);
+});
+
+/* THE PROGRAM'S SHEET (28-12): what the page shows of a program -- size, fingerprint, models, the channel of the version, what the repository holds. */
+test('a program line carries what its sheet shows: the channel, size, fingerprint, models of the newest version, and the releases the repository holds', async (t) => {
+    const { root, make } = fixture(t);
+    const a = image('0.2.0'); const b = image('0.2.1-beta.1', 8);
+    const url = repo(root, 'sheet', { 'box-program.json': descriptor([release('0.2.0', a), release('0.2.1-beta.1', b, { channel: 'beta' })]), 'releases/0.2.0.bin': a, 'releases/0.2.1-beta.1.bin': b });
+    const s = make({ channel: () => 'beta' }); const row = await listed(s, url);
+    assert.equal(row.version, '0.2.1-beta.1');
+    assert.equal(row.channel, 'beta'); assert.equal(row.size, 4096); assert.equal(row.sha256, sha(b)); assert.deepEqual(row.models, [DEFAULT_MODEL]);
+    assert.deepEqual(row.releases, [{ version: '0.2.1-beta.1', channel: 'beta', size: 4096 }, { version: '0.2.0', channel: 'stable', size: 4096 }]);
+    assert.equal(JSON.stringify(row).includes('"bytes"'), false, 'never the image itself in the list');
+});
+
+test('a line that follows « beta » or « stable » reads the branch of that name when the repository has one, else the main branch', async (t) => {
+    const { root, make } = fixture(t);
+    const a = image('0.2.0'); const b = image('0.3.0-beta.1', 8);
+    const dir = join(root, 'chan'); mkdirSync(join(dir, 'releases'), { recursive: true });
+    writeFileSync(join(dir, 'releases/0.2.0.bin'), a); writeFileSync(join(dir, 'box-program.json'), descriptor([release('0.2.0', a)]));
+    git(dir, 'init', '-q'); git(dir, 'add', '-A'); git(dir, 'commit', '-q', '-m', 'x');
+    git(dir, 'checkout', '-q', '-b', 'beta');
+    writeFileSync(join(dir, 'releases/0.3.0-beta.1.bin'), b); writeFileSync(join(dir, 'box-program.json'), descriptor([release('0.3.0-beta.1', b, { channel: 'beta' })]));
+    git(dir, 'add', '-A'); git(dir, 'commit', '-q', '-m', 'beta'); git(dir, 'checkout', '-q', 'main');
+    const url = `file://${dir}`;
+    const s = make({ channel: () => 'stable' });
+    await s.add(url, { confirm: true, follow: 'beta', name: 'Chan beta' }); await s.add(url, { confirm: true, follow: 'stable', name: 'Chan stable' }); await s.refresh();
+    const rows = s.list();
+    assert.equal(rows.find((r) => r.name === 'Chan beta').version, '0.3.0-beta.1', 'the beta branch');
+    assert.equal(rows.find((r) => r.name === 'Chan stable').version, '0.2.0', 'no stable branch: the main branch, as before');
 });

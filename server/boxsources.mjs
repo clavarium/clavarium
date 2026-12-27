@@ -54,6 +54,30 @@ export function sourceAddress(text, { local = false } = {}) {
     return s;
 }
 
+/* A repository as an administrator writes it, as the one https address git is given: « owner/repo » (GitHub), « github.com/o/r », a link
+   (with or without .git, a /tree/... tail cut), the ssh forms (git@host:path, ssh://git@host/path -> https://host/path). A GitHub address
+   always ends in .git. The result is checked by sourceAddress (strict) -- this only rewrites; '' when it is none of those. */
+export const BAD_ADDRESS = 'Format: owner/repo or GitHub link';
+export function repoAddress(text, { local = false } = {}) {
+    let t = String(text ?? '').trim();
+    if (!t || t.length > 200 || /[\s\u0000-\u001f]/.test(t) || t.startsWith('-')) return '';
+    let host = ''; let path = '';
+    let m;
+    if ((m = /^[\w.-]+@([\w.-]+):(?!\/)(.+)$/.exec(t))) { host = m[1]; path = m[2]; }
+    else if ((m = /^ssh:\/\/(?:[\w.-]+@)?([\w.-]+)(?::\d+)?\/(.+)$/i.exec(t))) { host = m[1]; path = m[2]; }
+    else if ((m = /^https:\/\/([^/@?#]+)\/([^?#]*)$/i.exec(t))) { host = m[1]; path = m[2]; }
+    else if (/^[\w.-]+\/[\w.-]+$/.test(t) && !t.includes('..')) { host = 'github.com'; path = t; }
+    else if ((m = /^((?:www\.)?github\.com)\/(.+)$/i.exec(t))) { host = m[1]; path = m[2]; }
+    else return sourceAddress(t, { local });
+    host = host.toLowerCase().replace(/^www\./, '');
+    if (!/^[a-z0-9]/.test(host)) return '';
+    path = path.replace(/\/+$/, '');
+    if (host === 'github.com') { const [o, r] = path.split('/'); if (!o || !r) return ''; path = `${o}/${r.replace(/\.git$/, '')}.git`; }
+    else if (!path || path.split('/').some((p) => !p || p === '.' || p === '..' || p.startsWith('-'))) return '';
+    return sourceAddress(`https://${host}/${path}`, { local });
+}
+const sameUrl = (a, b) => String(a).replace(/\/+$/, '').replace(/\.git$/i, '').toLowerCase() === String(b).replace(/\/+$/, '').replace(/\.git$/i, '').toLowerCase();
+
 /* What a source follows, as the page and the list say it: '' (main branch), 'stable', 'beta', a version, or a branch name; null if it
    is none of those (letters, digits . - _ / only; no « .. », no « // », no leading dash or dot, no trailing slash, no « .lock »). */
 export function sourceFollow(text) {
@@ -174,11 +198,11 @@ export class BoxSources {
     /* The list: the default (unless the owner took it away), those the owner added, the folder of this server if it has a program. */
     #store() {
         const v = this.#file.get();
-        return { added: Array.isArray(v?.added) ? v.added : [], removedDefault: v?.removedDefault === true, defaultFollow: sourceFollow(v?.defaultFollow) ?? '', defaultName: programName(v?.defaultName) || '', defaultId: typeof v?.defaultId === 'string' ? v.defaultId : '' };
+        return { added: Array.isArray(v?.added) ? v.added : [], removedDefault: v?.removedDefault === true, defaultFollow: sourceFollow(v?.defaultFollow) ?? '', defaultName: programName(v?.defaultName) || '', defaultId: typeof v?.defaultId === 'string' ? v.defaultId : '', defaultUrl: typeof v?.defaultUrl === 'string' ? (sourceAddress(v.defaultUrl, { local: this.#localOk }) || '') : '' };
     }
     #all() {
         const s = this.#store(); const out = [];
-        if (!s.removedDefault) out.push({ id: GAMBELI_ID, url: this.#url, builtin: true, follow: s.defaultFollow, name: s.defaultName || 'Gambeli' });
+        if (!s.removedDefault) out.push({ id: GAMBELI_ID, url: s.defaultUrl || this.#url, builtin: true, follow: s.defaultFollow, name: s.defaultName || 'Gambeli' });
         for (const a of s.added) out.push({ id: a.id, url: a.url, builtin: false, follow: sourceFollow(a.follow) ?? '', name: programName(a.name) || sensibleName(a.url, sourceFollow(a.follow) ?? '', []) });
         return out;
     }
@@ -194,8 +218,19 @@ export class BoxSources {
         const rows = this.#all().map((s) => {
             const st = this.#state.get(s.id) ?? { state: 'waiting' };
             return { id: s.id, name: s.name, url: s.url, builtin: s.builtin, follow: s.follow, default: s.id === dflt, found: st.name ? { name: st.name, version: st.program?.version ?? '' } : null, bootImage: Boolean(st.boot), bootProblem: st.bootProblem ?? '',
-                state: st.state, version: st.program?.version ?? '', problem: st.problem ?? '', missing: st.missing ?? '', checkedAt: st.checkedAt ?? null };
+                state: st.state, version: st.program?.version ?? '', problem: st.problem ?? '', missing: st.missing ?? '', checkedAt: st.checkedAt ?? null,
+                /* The sheet: the channel, size, fingerprint and models of that version, what the repository holds (never the image). */
+                channel: st.program?.channel ?? '', size: st.program?.size ?? 0, sha256: st.program?.sha256 ?? '', models: st.program?.models ?? [], releases: st.releases ?? [] };
         });
+        /* « newer »: the highest version read on another line of the SAME repository (another branch), when this line is behind it; a line
+           pinned to one version chose it, so it is never « old ». */
+        for (const r of rows) {
+            r.newer = null;
+            if (!r.version || followKind(r.follow) === 'version') continue;
+            let top = null;
+            for (const o of rows) if (o !== r && o.version && sameUrl(o.url, r.url) && (!top || compareVersions(o.version, top.version) > 0)) top = o;
+            if (top && compareVersions(top.version, r.version) > 0) r.newer = { version: top.version, follow: top.follow };
+        }
         const folder = this.#local?.();
         if (folder) rows.push({ id: 'local', name: 'Local folder', url: '', builtin: false, follow: '', default: false, found: null, local: true, state: 'ok', version: folder.version, problem: '', checkedAt: null });
         return rows;
@@ -248,23 +283,24 @@ export class BoxSources {
     /* THE OWNER'S GESTURE: add (confirmed in the page, after its warning) or remove; both noted in What happened. */
     async add(url, { confirm = false, by = '', follow = '', name = '' } = {}) {
         if (confirm !== true) throw new Refusal(400, 'Confirm first: this program will run on your voice boxes.');
-        const address = sourceAddress(url, { local: this.#localOk });
-        if (!address) throw new Refusal(400, 'An https address of a git repository, please.');
+        const address = repoAddress(url, { local: this.#localOk });
+        if (!address) throw new Refusal(400, BAD_ADDRESS);
         const ref = sourceFollow(follow);
         if (ref === null) throw new Refusal(400, BAD_FOLLOW);
         const given = programName(name);
         if (given === null) throw new Refusal(400, `A name of ${NAME_MAX} characters at most, please.`);
         const s = this.#store();
         const key = address.replace(/\/+$/, '').toLowerCase();
-        const same = (u) => String(u).replace(/\/+$/, '').toLowerCase() === key;
+        const same = (u) => sameUrl(u, address);
+        const base = s.removedDefault ? this.#url : (s.defaultUrl || this.#url);
         const taken = this.#all().map((r) => r.name);
         if (given && taken.some((t) => sameName(t, given))) throw new Refusal(409, 'Name already used.');
         const label = given || sensibleName(address, ref, taken);
         /* The same repository may be listed again for another branch or version: a duplicate is the same address AND the same « follow ». */
         if (s.added.some((a) => same(a.url) && (sourceFollow(a.follow) ?? '') === ref)) throw new Refusal(409, 'Already in the list.');
-        if (same(this.#url)) {
+        if (same(base)) {
             if (s.removedDefault) {
-                this.#file.set({ ...s, removedDefault: false, defaultFollow: ref, defaultName: given || '' });
+                this.#file.set({ ...s, removedDefault: false, defaultFollow: ref, defaultName: given || '', defaultUrl: '' });
                 this.#state.delete(GAMBELI_ID);
                 this.#said(`Box program source added: ${address}${ref ? ` (follows ${ref})` : ''}${by ? ` (by ${by})` : ''}`);
                 void this.refresh();
@@ -292,13 +328,11 @@ export class BoxSources {
         if (ref === null) throw new Refusal(400, BAD_FOLLOW);
         let address = line.url;
         if (url !== undefined && String(url).trim() !== line.url) {
-            if (line.builtin) throw new Refusal(400, 'The address of the base source does not change.');
-            address = sourceAddress(url, { local: this.#localOk });
-            if (!address) throw new Refusal(400, 'An https address of a git repository, please.');
+            address = repoAddress(url, { local: this.#localOk });
+            if (!address) throw new Refusal(400, BAD_ADDRESS);
         }
-        const norm = (u) => String(u).replace(/\/+$/, '').toLowerCase();
-        if (this.#all().some((o) => o.id !== id && norm(o.url) === norm(address) && (o.follow ?? '') === ref)) throw new Refusal(409, 'Already in the list.');
-        if (line.builtin) this.#file.set({ ...s, defaultFollow: ref, defaultName: label });
+        if (this.#all().some((o) => o.id !== id && sameUrl(o.url, address) && (o.follow ?? '') === ref)) throw new Refusal(409, 'Already in the list.');
+        if (line.builtin) this.#file.set({ ...s, defaultFollow: ref, defaultName: label, defaultUrl: sameUrl(address, this.#url) ? '' : address });
         else this.#file.set({ ...s, added: s.added.map((a) => { if (a.id !== id) return a; const { follow: _old, ...rest } = a; return { ...rest, url: address, name: label, ...(ref ? { follow: ref } : {}) }; }) });
         this.#state.delete(id);
         this.#said(`Box program source edited: ${address}${ref ? ` (follows ${ref})` : ''}${by ? ` (by ${by})` : ''}`);
@@ -315,8 +349,8 @@ export class BoxSources {
     }
     /* Looked at before adding: what the repository says on that branch (its name, its newest version) or why not -- nothing is kept. */
     async probe(url, follow = '') {
-        const address = sourceAddress(url, { local: this.#localOk });
-        if (!address) return { ok: false, problem: 'An https address of a git repository, please.' };
+        const address = repoAddress(url, { local: this.#localOk });
+        if (!address) return { ok: false, problem: BAD_ADDRESS };
         const ref = sourceFollow(follow);
         if (ref === null) return { ok: false, problem: BAD_FOLLOW };
         const r = await this.#look({ id: 'probe', url: address, follow: ref, name: '', scratch: true }, undefined);
@@ -328,11 +362,10 @@ export class BoxSources {
         const ref = sourceFollow(follow);
         if (ref === null) throw new Refusal(400, BAD_FOLLOW);
         const s = this.#store();
-        const at = id === GAMBELI_ID && !s.removedDefault ? { url: this.#url } : s.added.find((a) => a.id === id);
+        const at = id === GAMBELI_ID && !s.removedDefault ? { url: s.defaultUrl || this.#url } : s.added.find((a) => a.id === id);
         if (!at) throw new Refusal(404, 'No such source.');
         if (confirm !== true) throw new Refusal(400, 'Confirm first: this program will run on your voice boxes.');
-        const norm = (u) => String(u).replace(/\/+$/, '').toLowerCase();
-        if (this.#all().some((o) => o.id !== id && norm(o.url) === norm(at.url) && (o.follow ?? '') === ref)) throw new Refusal(409, 'Already in the list.');
+        if (this.#all().some((o) => o.id !== id && sameUrl(o.url, at.url) && (o.follow ?? '') === ref)) throw new Refusal(409, 'Already in the list.');
         if (id === GAMBELI_ID) this.#file.set({ ...s, defaultFollow: ref });
         else this.#file.set({ ...s, added: s.added.map((a) => { if (a.id !== id) return a; const { follow: _old, ...rest } = a; return ref ? { ...rest, follow: ref } : rest; }) });
         this.#state.delete(id);
@@ -350,7 +383,7 @@ export class BoxSources {
             if (!at) throw new Refusal(404, 'No such source.');
             this.#file.set({ ...s, added: s.added.filter((a) => a.id !== id) });
         }
-        const url = id === GAMBELI_ID ? this.#url : s.added.find((a) => a.id === id)?.url;
+        const url = id === GAMBELI_ID ? (s.defaultUrl || this.#url) : s.added.find((a) => a.id === id)?.url;
         this.#state.delete(id);
         if (this.#store().defaultId === id) this.#file.set({ ...this.#store(), defaultId: '' });
         this.#said(`Box program source removed: ${url}${by ? ` (by ${by})` : ''}`);
@@ -386,14 +419,17 @@ export class BoxSources {
     /* One source, read: its state in a word (ok, none, refused, failed) -- what was found before is kept when it could not be read. */
     async #look(source, before) {
         const checkedAt = new Date(this.#now()).toISOString();
-        const keep = (state, problem) => ({ name: before?.name, program: before?.program, boot: before?.boot, bootProblem: before?.bootProblem, state, problem, checkedAt });
+        const keep = (state, problem) => ({ name: before?.name, program: before?.program, boot: before?.boot, bootProblem: before?.bootProblem, releases: before?.releases, state, problem, checkedAt });
         const at = `${this.#dir}/${source.scratch ? 'probe-' : ''}${sha(Buffer.from(source.url)).slice(0, 16)}`;
         const follow = source.follow ?? ''; const kind = followKind(follow);
         const place = kind === 'branch' ? `refs/heads/${follow}` : 'HEAD';
         try {
             mkdirSync(at, { recursive: true });
             if (!existsSync(`${at}/HEAD`)) await this.#git(['init', '--bare', '-q', at], { allow: this.#allow, timeoutMs: this.#timeout });
-            await this.#git([`--git-dir=${at}`, '-c', 'core.hooksPath=/dev/null', 'fetch', '-q', '--depth', '1', '--no-tags', '--no-recurse-submodules', '--', source.url, place], { allow: this.#allow, timeoutMs: this.#timeout });
+            const fetchRef = (ref) => this.#git([`--git-dir=${at}`, '-c', 'core.hooksPath=/dev/null', 'fetch', '-q', '--depth', '1', '--no-tags', '--no-recurse-submodules', '--', source.url, ref], { allow: this.#allow, timeoutMs: this.#timeout });
+            /* « beta » / « stable »: the branch of that name when the repository has one (Gambeli's beta), else the main branch. */
+            if (kind === 'channel') { try { await fetchRef(`refs/heads/${follow}`); } catch (error) { if (!/couldn't find remote ref/.test(String(error.stderr ?? error.message))) throw error; await fetchRef(place); } }
+            else await fetchRef(place);
         } catch (error) {
             if (kind === 'branch' && /couldn't find remote ref/.test(String(error.stderr ?? error.message))) return { state: 'none', problem: `no branch ${follow}`, missing: 'branch', checkedAt }; return keep('failed', `not reached: ${String(error.message).split('\n')[0].slice(0, 120)}`); }
         const read = async (path, max) => {
@@ -405,10 +441,11 @@ export class BoxSources {
         try { d = readDescriptor((await read(DESCRIPTOR, MAX_DESCRIPTOR)).toString('utf8')); } catch { d = { error: `no ${DESCRIPTOR}` }; }
         if (d.error) return { name: before?.name, state: 'refused', problem: d.error, checkedAt };
         const boot = await this.#boot(d, read);
+        const releases = d.releases.map((r) => ({ version: r.version, channel: r.channel, size: r.size })).sort((a, b) => compareVersions(b.version, a.version));
         const channel = kind === 'channel' ? follow : this.#channel();
         const wanted = channel === 'stable' ? ['stable'] : ['stable', 'beta'];
         const candidates = d.releases.filter((r) => (kind === 'version' ? r.version === follow : wanted.includes(r.channel))).sort((a, b) => compareVersions(b.version, a.version)).slice(0, TRIES);
-        if (!candidates.length) return kind === 'version' ? { name: d.name, state: 'none', problem: `no version ${follow}`, missing: 'version', checkedAt, ...boot } : { name: d.name, state: 'none', problem: '', checkedAt, ...boot };
+        if (!candidates.length) return kind === 'version' ? { name: d.name, state: 'none', problem: `no version ${follow}`, missing: 'version', checkedAt, releases, ...boot } : { name: d.name, state: 'none', problem: '', checkedAt, releases, ...boot };
         let problem = '';
         for (const r of candidates) {
             try {
@@ -419,10 +456,10 @@ export class BoxSources {
                 const said = imageVersion(bytes);
                 if (said && said !== r.version) throw new Error(`${r.version}: the image says ${said}`);
                 const full = r.full ? await this.#full(r, read) : null;
-                return { name: d.name, state: problem ? 'refused' : 'ok', problem, checkedAt, ...boot, program: { bytes, version: r.version, size: bytes.length, sha256: r.sha256, models: d.models, source: source.id, name: source.name || d.name, full } };
+                return { name: d.name, state: problem ? 'refused' : 'ok', problem, checkedAt, releases, ...boot, program: { bytes, version: r.version, channel: r.channel, size: bytes.length, sha256: r.sha256, models: d.models, source: source.id, name: source.name || d.name, full } };
             } catch (error) { problem ||= String(error.message).slice(0, 120); }
         }
-        return { name: d.name, state: 'refused', problem, checkedAt, ...boot };
+        return { name: d.name, state: 'refused', problem, checkedAt, releases, ...boot };
     }
 
     /* The picture of the boot button the descriptor names, read as the descriptor is (same fetch, same trust): the right size, its

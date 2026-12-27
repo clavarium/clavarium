@@ -30,6 +30,9 @@ function fakeBox() {
             if (cmd === CABLE.FORGET) say(strings[0] === 'Nowhere' ? packet(TYPE.ERROR, Uint8Array.from([0x82])) : resultOf(cmd, ['forgotten']));
             if (cmd === CABLE.SCAN) { say(resultOf(cmd, ['Livebox', '-50', 'YES'])); say(resultOf(cmd, ['Cafe', '-80', 'NO'])); say(resultOf(cmd, [])); }
             if (cmd === CABLE.APP) say(resultOf(cmd, []));
+            if (cmd === 2) say(packet(TYPE.STATE, Uint8Array.from([STATE.READY])));
+            if (cmd === CABLE.RESTART) { say(packet(TYPE.ERROR, Uint8Array.from([0]))); say(resultOf(cmd, ['restarting'])); }
+            if (cmd === CABLE.JOURNAL) { for (const l of [['boot: ok', '1'], ['wifi: up', '2']].slice(strings[0] ? Number(strings[0]) : 0)) say(resultOf(cmd, l)); say(resultOf(cmd, [])); }
             if (cmd === CABLE.JOIN) { say(packet(TYPE.STATE, Uint8Array.from([STATE.PROVISIONING]))); say(packet(TYPE.STATE, Uint8Array.from([STATE.PROVISIONED]))); }
         }
     } });
@@ -147,5 +150,40 @@ test('a join nothing answers is let go by abandon(): the next try is not queued 
     const t0 = Date.now();
     await assert.rejects(link.who(), /did not answer/);
     assert.ok(Date.now() - t0 < 1000, 'the next exchange runs (and times out on its own 80 ms), not after the 5 s of the first');
+    await link.close();
+});
+
+/* THE BOX'S OWN RESTART AND LOG, AND ITS STATE FIRST (27-12, study of the Wi-Fi norm, gaps 1, 3, 6): the page never sent 0xC6 nor 0xC5
+   nor asked 0x02 -- « could not restart it » was the page lacking the command. */
+test('over the cable: the box is restarted by its own command (0xC6), the answer said, the cable dropping after it is no error', async () => {
+    const box = fakeBox();
+    const link = cableLink(box.port, improv);
+    assert.deepEqual(await link.restart(), { ok: true });
+    assert.deepEqual(box.got.map((g) => g.cmd), [CABLE.RESTART]);
+    await link.close();
+    /* the cable that drops at once after asking */
+    let end; const read = reader();
+    const readable = new ReadableStream({ start(c) { end = () => c.close(); } });
+    const writable = new WritableStream({ write(bytes) { for (const p of read.push(bytes)) if (result(p.data).cmd === CABLE.RESTART) end(); } });
+    const gone = cableLink({ readable, writable }, improv, { ms: 100 });
+    assert.deepEqual(await gone.restart(), { ok: true });
+    await gone.close();
+});
+
+test('over the cable: its log is read (0xC5), the whole or from a line; its state is asked (0x02)', async () => {
+    const box = fakeBox();
+    const link = cableLink(box.port, improv);
+    assert.deepEqual(await link.journal(), [{ line: 'boot: ok', n: 1 }, { line: 'wifi: up', n: 2 }]);
+    assert.deepEqual(await link.journal(1), [{ line: 'wifi: up', n: 2 }]);
+    assert.equal(await link.state(), STATE.READY);
+    await link.close();
+});
+
+test('over the cable: a link that is only opened asks the state first (0x02), without waiting for it', async () => {
+    const box = fakeBox();
+    const link = cableLink(box.port, improv);
+    link.kick();
+    assert.deepEqual(await link.who(), { id: 'box-1', firmware: '0.1.54', room: 'Salon', wifi: 'no network' });
+    assert.deepEqual(box.got.map((g) => g.cmd), [2, CABLE.WHO], 'the state asked, then who');
     await link.close();
 });

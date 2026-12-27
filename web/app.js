@@ -2961,7 +2961,7 @@
     const MENU_VIEWS = ['view-terminal', 'view-assets', 'view-lists', 'folders'];
     /* A line offered: not hidden by the page, nor by the member's rights (the style). */
     /* The lines the arrows go through, in the order of the menu: the views, and the quiet item of the tags (it marks no view). */
-    const barLines = () => ['view-terminal', 'view-assets', 'view-lists', 'tags-toggle', 'folders'].map($).filter((b) => b && !b.hidden && getComputedStyle(b).display !== 'none');
+    const barLines = () => ['view-terminal', 'view-assets', 'view-lists', 'tags-toggle', 'usb-entry', 'folders'].flatMap((id) => (id === 'usb-entry' ? [$(id), ...$('usb-sub').querySelectorAll('button')] : [$(id)])).filter((b) => b && !b.hidden && getComputedStyle(b).display !== 'none');
     let barWas = null;
     function paintBarHere(now) {
         const line = now === 'chat' ? null : document.getElementById(now === 'settings' ? 'folders' : `view-${now}`);
@@ -4992,6 +4992,7 @@
             const id = /^allow:(.+)$/.exec(String(r.yes?.id ?? ''))?.[1] ?? '';
             if (id && /^device\.(log|talk)\b/.test(String(r.detail ?? ''))) usbRequests.add(id);
             const done = id ? settled.get(id) : null;
+            if (done) usbRequests.delete(id);
             if (done) { const o = String(done.outcome ?? ''); return { ...r, state: { decision: o === 'yes' || o === 'always' ? 'yes' : o === 'no' ? 'no' : 'ended', at: String(done.at ?? ''), ...(r.kind === 'lease' && done.text ? { text: done.text } : {}) /* a said line ({ k, v, t }): Parley words it */, ...(made.has(id) ? { re: made.get(id) } : {}) } }; }
             if (!may(String(r.yes?.id ?? ''))) { const { yes: _y, no: _n, others: _o, ...shown } = r; return shown; }
             return r;
@@ -6915,10 +6916,15 @@
             const cancel = el('button', '', uiSaid('job-cancel', 'Cancel')); cancel.type = 'button';
             const row = el('div', 'action-row'); row.append(start, cancel);
             let started = false;
-            const run = async () => {
+            const run = async (tap = false) => {
                 if (started) return;
                 started = true;
                 row.hidden = true; hint.hidden = true;
+                /* The tap that approved connects the box (see usbRequests): its use is waited for, never met as « busy » (the AI would have to ask again). */
+                const free = await usbReady;
+                await free.whenFree('request', 30000);
+                /* Nothing granted and no tap here (the list was dismissed): the card keeps its button, the AI is not told anything yet. */
+                if (!tap && free.snapshot().state === 'off' && !(await free.hasKept())) { started = false; row.hidden = false; hint.hidden = false; return; }
                 const call = async (op, args) => { try { return { ok: true, data: await post(`${API}/tether/${op}`, args) }; } catch (error) { return { ok: false, text: error.message }; } };
                 /* A device that pairs (a voice box): a one-use code for the conversation that asked, made here. */
                 const pair = async (room) => { const r = await pairCode({ conversation: String(job.agent).replace(/^conversation:/, ''), name: room }); return { url: location.origin, code: r.code }; };
@@ -6938,20 +6944,20 @@
                     /* Journal, talk: the port the one cable holds is lent (never a list to choose from), under its lock -- the AI is told « busy » at once. */
                     await usbLend(use[2], `job:${job.id}`, async ({ port }) => {
                         do { again = false; await runJob(job, { call: told, root: place, pair, port, expect: BOX_USB_ID, words: tetherWords() }); if (again) await new Promise((done) => setTimeout(done, 1200)); } while (again);
-                    }, { keep: () => !gaveUp });
+                    }, { keep: () => !gaveUp, click: tap });
                     if (gaveUp) place.textContent = uiSaid('job-err-dropped', 'The cable dropped: unplug the box and plug it back in.');
                 } catch (error) {
                     if (error?.kind === 'busy') { place.textContent = uiSaid('bo-err-locked-line', 'Used here for something else: wait for it to end.'); await call('job-done', { id: job.id, ok: false, text: `busy: the box's USB port is in use${error.reason ? ` (${error.reason})` : ''}; try again in a moment` }); }
-                    else place.textContent = `It could not start: ${error.message}`;
+                    else { place.textContent = `It could not start: ${error.message}`; await call('job-done', { id: job.id, ok: false, text: `error: it could not start (${error.message})` }); }
                 }
                 setTimeout(() => { jobPlaces.delete(job.id); after?.(); }, 4000);
             };
-            start.addEventListener('click', () => void run());
+            start.addEventListener('click', () => void run(true));
             cancel.addEventListener('click', async () => { await post(`${API}/tether/job-done`, { id: job.id, ok: false, text: 'cancelled by the owner' }).catch(() => {}); jobPlaces.delete(job.id); after?.(); });
             card.append(hint, row, place);
             jobPlaces.set(job.id, card);
             /* Approved, and the box is already on its cable -- or something else works on it (« busy », told to the AI at once, never a button that waits): nothing more to ask of the person. */
-            void Promise.all([usbReady, tetherLends]).then(([usb, lends]) => { if (lends && ['ready', 'busy'].includes(usb.snapshot().state)) void run(); }).catch(() => {});
+            void Promise.all([usbReady, tetherLends]).then(async ([usb, lends]) => { if (lends && (['ready', 'busy'].includes(usb.snapshot().state) || (usb.snapshot().state === 'off' && await usb.hasKept()))) void run(); }).catch(() => {});
         }
         return jobPlaces.get(job.id);
     }
@@ -7002,11 +7008,13 @@
             if (!tetherViewOpen()) { tetherTimer = 0; tetherSeen = null; return; }
             const t = await getJson('/tether', null);
             if (t && typeof t.changes === 'number') {
-                if (tetherSeen !== null && t.changes !== tetherSeen) {
+                /* The number of changes, and what is waiting (a job the keeper dropped by itself -- a timeout -- moves no number). */
+                const sig = `${t.changes}|${(t.jobs ?? []).map((j) => j.id).join(',')}|${(t.approvals ?? []).map((q) => q.id).join(',')}`;
+                if (tetherSeen !== null && sig !== tetherSeen) {
                     if (place === 'assets') void paintAssets();
                     else if (assetsShown) void paintRoomAssets();
                 }
-                tetherSeen = t.changes;
+                tetherSeen = sig;
             }
             tetherTimer = setTimeout(tick, 2500);
         };
@@ -16815,12 +16823,18 @@
     /* The branch as it is said and as it is sent: nothing, or « main », is the repository's main branch ('' for the server). */
     const branchShown = (follow) => follow || uiSaid('bp-follow-main', 'main');
     const branchValue = (text) => { const t = String(text ?? '').trim(); return !t || t.toLowerCase() === uiSaid('bp-follow-main', 'main').toLowerCase() ? '' : t; };
-    /* « user/name » is a GitHub repository; a whole https address is kept as it is. */
-    const repoAddress = (text) => { const t = String(text ?? '').trim(); return /^[a-z][a-z0-9+.-]*:\/\//i.test(t) ? t : /^[\w.-]+\/[\w.-]+$/.test(t) ? `https://github.com/${t}.git` : t; };
     /* In the field: « user/name » for GitHub, the whole address otherwise (a form must give back what it was given). */
     const repoField = (url) => (/^https:\/\/(www\.)?github\.com\/[\w.-]+\/[\w.-]+?(\.git)?\/?$/.test(String(url)) ? String(url).replace(/^https:\/\/(www\.)?github\.com\//, '').replace(/\.git$/, '').replace(/\/+$/, '') : String(url));
     const repoShown = (url) => String(url ?? '').replace(/^https:\/\/(www\.)?github\.com\//, '').replace(/^[a-z]+:\/\//i, '').replace(/\.git$/, '').replace(/\/+$/, '');
-    const programError = (error) => (/Name already used/i.test(error.message) ? uiSaid('bp-name-used', 'This name is taken') : /branch|version|stable/i.test(error.message) ? uiSaid('bp-err-follow', 'A branch, a version, stable or beta') : /https/.test(error.message) ? uiSaid('bp-err-address', 'A repository (user/name) or an https address') : error.message);
+    /* A repository name that may go to the next line at a « / » or a « - », never in the middle of a word. */
+    const repoWrapped = (text) => { const f = document.createDocumentFragment(); String(text).split(/(?<=[/\-._])/).forEach((part) => { f.append(part, document.createElement('wbr')); }); return f; };
+    /* The two lines of Gambeli's own branches, made by one tap. */
+    const GAMBELI_REPO = 'clavarium/clavarium-gambeli';
+    const GAMBELI_LINES = [['beta', 'Gambeli beta'], ['next', 'Gambeli next']];
+    /* The program lines open in the page's list (kept when it is painted again). */
+    const bsrcOpen = new Set();
+    const sizeSaid = (n) => (n >= 1048576 ? uiSaid('bp-mb', '{n} MB', { n: (n / 1048576).toFixed(1).replace(/\.0$/, '') }) : uiSaid('bp-kb', '{n} KB', { n: Math.max(1, Math.round(n / 1024)) }));
+    const programError = (error) => (/^Format/.test(error.message) ? uiSaid('bp-err-address', 'Format: owner/repo or GitHub link') : /Name already used/i.test(error.message) ? uiSaid('bp-name-used', 'This name is taken') : /branch|version|stable/i.test(error.message) ? uiSaid('bp-err-follow', 'A branch, a version, stable or beta') : error.message);
     /* The form, for adding and for changing a line: Name, GitHub repository, Branch -- and, once the repository is looked at, what it holds. */
     function programForm({ line = null, name = '', repo = '', branch = '', onDone, onCancel }) {
         const form = el('form', 'bsrc-form'); form.autocomplete = 'off'; form.dataset.mode = line ? 'edit' : 'add';
@@ -16832,9 +16846,9 @@
         const title = el('b', 'bsrc-form-title', line ? uiSaid('bp-edit', 'Edit') : uiSaid('bp-add-title', 'Add a program'));
         form.append(title);
         const nameIn = field('name', uiSaid('bp-name', 'Name'), name, { maxLength: 40 });
-        const repoIn = field('repo', uiSaid('bp-repo', 'GitHub repository'), repo, { placeholder: uiSaid('bp-repo-eg', 'user/name'), readOnly: Boolean(line?.builtin) });
+        const repoIn = field('repo', uiSaid('bp-repo', 'GitHub repository'), repo, { placeholder: uiSaid('bp-repo-eg', 'owner/repo') });
         const branchIn = field('branch', uiSaid('bp-branch', 'Branch'), branch, { placeholder: uiSaid('bp-follow-main', 'main') });
-        form.append(el('p', 'hint bsrc-hint', `${uiSaid('bp-hint-repo', 'Repository: user/name.')} ${uiSaid('bp-hint', 'Branch: main if unsure.')}`));
+        form.append(el('p', 'hint bsrc-hint', `${uiSaid('bp-hint-repo', 'Repository: owner/repo or GitHub link.')} ${uiSaid('bp-hint', 'Branch: main if unsure.')}`));
         const found = el('p', 'bsrc-found'); found.dataset.act = 'program-found'; found.hidden = true; found.setAttribute('role', 'status'); form.append(found);
         form.append(el('p', 'hint bsrc-warn', uiSaid('bp-warn', 'This program will run on your boxes')));
         const err = el('p', 'hint bsrc-err'); err.hidden = true; err.setAttribute('role', 'status'); form.append(err);
@@ -16846,7 +16860,7 @@
         let timer = 0; let token = 0; let touched = Boolean(name);
         nameIn.addEventListener('input', () => { touched = true; });
         const look = async () => {
-            const url = repoAddress(repoIn.value); const mine = ++token;
+            const url = repoIn.value.trim(); const mine = ++token;
             if (!url) { found.hidden = true; return; }
             found.hidden = false; found.dataset.tone = 'off'; found.textContent = uiSaid('bp-looking', 'Looking');
             let r; try { r = await post(`${API}/boxes/sources/probe`, { url, follow: branchValue(branchIn.value) }); } catch (error) { r = { ok: false, problem: error.message }; }
@@ -16856,7 +16870,7 @@
                 if (!touched && !nameIn.value.trim() && !line) nameIn.value = r.name;
             } else {
                 found.dataset.tone = 'off';
-                found.textContent = uiSaid('bp-not-found', 'Nothing found: {why}', { why: r.missing === 'branch' ? uiSaid('bp-missing-branch', 'no such branch') : r.missing === 'version' ? uiSaid('bp-missing-version', 'no such version') : /https/.test(r.problem ?? '') ? uiSaid('bp-err-address', 'A repository (user/name) or an https address') : (r.problem || '') });
+                found.textContent = uiSaid('bp-not-found', 'Nothing found: {why}', { why: r.missing === 'branch' ? uiSaid('bp-missing-branch', 'no such branch') : r.missing === 'version' ? uiSaid('bp-missing-version', 'no such version') : /^Format/.test(r.problem ?? '') ? uiSaid('bp-err-address', 'Format: owner/repo or GitHub link') : (r.problem || '') });
             }
         };
         const later = () => { clearTimeout(timer); timer = setTimeout(() => void look(), 450); };
@@ -16868,8 +16882,8 @@
             if (!label || !repoIn.value.trim()) { err.textContent = uiSaid('bp-need', 'A name and a repository'); err.hidden = false; return; }
             save.disabled = true;
             try {
-                if (line) await post(`${API}/boxes/sources/edit`, { id: line.id, name: label, ...(line.builtin ? {} : { url: repoAddress(repoIn.value) }), follow: branchValue(branchIn.value), confirm: true });
-                else await post(`${API}/boxes/sources`, { name: label, url: repoAddress(repoIn.value), follow: branchValue(branchIn.value), confirm: true });
+                if (line) await post(`${API}/boxes/sources/edit`, { id: line.id, name: label, url: repoIn.value.trim(), follow: branchValue(branchIn.value), confirm: true });
+                else await post(`${API}/boxes/sources`, { name: label, url: repoIn.value.trim(), follow: branchValue(branchIn.value), confirm: true });
                 clearTimeout(timer); onDone();
             } catch (error) { err.textContent = programError(error); err.hidden = false; save.disabled = false; }
         });
@@ -16889,6 +16903,8 @@
         chapter.hidden = !got;
         if (!got) return;
         const list = (got.sources ?? []).filter((s) => !s.local);
+        const boxList = await getJson('/boxes', []);
+        const defaultId = list.find((s) => s.default)?.id;
         chapterNow('s-boxes', list.length ? uiSaid(list.length === 1 ? 'set-boxes-n1' : 'set-boxes-n', list.length === 1 ? '1 program' : '{n} programs', { n: list.length }) : uiSaid('set-ch-s-boxes-about', 'Programs.'));
         const open = host.querySelector('.bsrc-form')?.dataset.keep === '1';
         if (open) return;
@@ -16915,9 +16931,14 @@
             const what = el('span', 'set-what');
             const nm = el('b', 'bsrc-name', s.name);
             if (s.default) { const tag = el('span', 'chip bsrc-def', uiSaid('bp-default', 'Default')); tag.dataset.act = 'program-default-tag'; nm.append(tag); }
-            what.append(nm, el('small', 'bsrc-url', `${repoShown(s.url)} · ${branchShown(s.follow)}`));
+            const chev = el('span', 'bsrc-chev', '\u203a'); chev.setAttribute('aria-hidden', 'true'); nm.append(chev);
+            const url = el('small', 'bsrc-url'); url.append(repoWrapped(repoShown(s.url)), ` \u00b7 ${branchShown(s.follow)}`);
+            what.append(nm, url);
+            what.dataset.act = 'program-sheet'; what.setAttribute('role', 'button'); what.tabIndex = 0;
             /* A picture of the BOOT button the program named but that is not one (its type, its path): left out, said in a line. */
             if (s.bootProblem) { const bad = el('small', 'status-line bsrc-boot-bad', uiSaid('bp-boot-bad', 'Boot button picture left out')); bad.dataset.tone = 'warn'; bad.title = s.bootProblem; what.append(bad); }
+            /* Behind another branch of the same repository: one calm line, no alert. */
+            if (s.newer) { const old = el('small', 'status-line bsrc-old', uiSaid('bp-old', 'Old version: the newest is {v} on {b}', { v: s.newer.version, b: branchShown(s.newer.follow) })); old.dataset.tone = 'warn'; old.dataset.act = 'program-old'; what.append(old); }
             const [key, plain, tone] = sourceWord[s.state] ?? sourceWord.waiting;
             const lacks = s.missing ? uiSaid('bp-missing', 'Not found') : '';
             const st = el('span', 'bsrc-st'); st.append(el('b', 'bsrc-ver', s.version || '–'));
@@ -16942,11 +16963,48 @@
                 if (ad && ad.width && m.bottom > ad.top - 6) addHost.style.paddingTop = `${Math.ceil(m.bottom - ad.top + 10)}px`;
             });
             row.append(what, st, dots);
+            /* THE SHEET (a tap on the line): the short facts; fingerprint, size and models one level down; what the repository holds, folded. */
+            const sheet = el('div', 'bsrc-sheet');
+            const facts = el('dl', 'bsrc-facts');
+            const fact = (into, label, value) => { into.append(el('dt', '', label), el('dd', '', value)); };
+            const using = boxList.filter((b) => (b.program || defaultId) === s.id).map((b) => b.name);
+            const chanWord = s.channel === 'stable' ? uiSaid('bp-chan-stable', 'stable') : s.channel === 'beta' ? uiSaid('bp-chan-beta', 'beta') : '\u2013';
+            const verified = [lacks || uiSaid(key, plain), s.version, s.checkedAt ? agoSaid(s.checkedAt) : ''].filter(Boolean).join(' \u00b7 ');
+            fact(facts, uiSaid('bp-name', 'Name'), s.name); fact(facts, uiSaid('bp-k-repo', 'Repository'), repoShown(s.url)); fact(facts, uiSaid('bp-branch', 'Branch'), branchShown(s.follow));
+            fact(facts, uiSaid('bp-k-newest', 'Newest'), s.version || '\u2013'); fact(facts, uiSaid('bp-k-channel', 'Channel'), chanWord);
+            fact(facts, uiSaid('bp-k-checked', 'Checked'), verified); fact(facts, uiSaid('bp-k-boxes', 'Boxes'), using.length ? using.join(', ') : uiSaid('bp-k-nobox', 'None'));
+            sheet.append(facts);
+            const more = el('details', 'bsrc-more'); more.dataset.act = 'program-more-info'; more.append(el('summary', '', uiSaid('bp-k-more', 'More info')));
+            const deep = el('dl', 'bsrc-facts');
+            fact(deep, uiSaid('bp-k-sum', 'Fingerprint'), s.sha256 ? `${s.sha256.slice(0, 8)}\u2026${s.sha256.slice(-4)}` : '\u2013'); fact(deep, uiSaid('bp-k-size', 'Size'), s.size ? sizeSaid(s.size) : '\u2013'); fact(deep, uiSaid('bp-k-models', 'Models'), (s.models ?? []).join(', ') || '\u2013');
+            more.append(deep); sheet.append(more);
+            const avail = el('details', 'bsrc-more'); avail.dataset.act = 'program-available'; avail.append(el('summary', '', uiSaid('bp-k-avail', 'Available in this repository')));
+            const rel = el('ul', 'bsrc-rels');
+            for (const r of s.releases ?? []) rel.append(el('li', '', `${r.version} \u00b7 ${r.channel === 'stable' ? uiSaid('bp-chan-stable', 'stable') : uiSaid('bp-chan-beta', 'beta')} \u00b7 ${sizeSaid(r.size)}`));
+            if (!rel.children.length) rel.append(el('li', '', '\u2013'));
+            avail.append(rel); sheet.append(avail);
+            sheet.hidden = !bsrcOpen.has(s.id); what.setAttribute('aria-expanded', String(bsrcOpen.has(s.id)));
+            const toggle = () => { if (bsrcOpen.has(s.id)) bsrcOpen.delete(s.id); else bsrcOpen.add(s.id); sheet.hidden = !bsrcOpen.has(s.id); what.setAttribute('aria-expanded', String(bsrcOpen.has(s.id))); };
+            what.addEventListener('click', toggle);
+            what.addEventListener('keydown', (event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); toggle(); } });
+            row.append(sheet);
             rows.append(row);
         }
         if (!list.length) rows.append(el('p', 'hint', uiSaid('bp-none-here', 'No program.')));
         addBtn = el('button', 'quiet bsrc-add', uiSaid('bp-add-open', '+ Add a program')); addBtn.type = 'button'; addBtn.dataset.act = 'program-add';
         addBtn.addEventListener('click', () => { showForm(null, {}); });
+        /* « + Gambeli beta » / « + Gambeli next »: one tap makes the line (name, repository, branch); gone once it is there. */
+        const have = (follow) => list.some((s) => repoShown(s.url) === GAMBELI_REPO && (s.follow ?? '') === follow);
+        const ones = GAMBELI_LINES.filter(([follow]) => !have(follow));
+        if (ones.length) {
+            const bar = el('div', 'bsrc-ones');
+            for (const [follow, name] of ones) {
+                const b = el('button', 'quiet bsrc-one', `+ ${name}`); b.type = 'button'; b.dataset.act = 'program-add-gambeli'; b.dataset.follow = follow;
+                b.addEventListener('click', async () => { b.disabled = true; try { await post(`${API}/boxes/sources`, { name, url: GAMBELI_REPO, follow, confirm: true }); } catch { /* already there: the list says so */ } void paintBoxSources(); });
+                bar.append(b);
+            }
+            addHost.append(bar);
+        }
         addHost.append(addBtn);
         host.replaceChildren(head, rows, addHost);
     }
@@ -17245,72 +17303,200 @@
     usbReady.catch(() => {});
     window.__usb = usbReady;
     /* The box on its cable for one client, as the sheets and pages take it: `release` hands it back (that use's own). */
-    async function usbOpen(owner, reason, click) {
+    async function usbOpen(owner, reason, click, opts = {}) {
         const usb = await usbReady;
         const lease = usb.begin(reason, { owner });
         try {
-            const s = await lease.connect({ click });
+            const s = await lease.connect({ click, ...opts });
             if (!s) { await lease.end({ release: true }); return null; }
             return { port: s.port, link: s.link, who: s.who, release: () => lease.end({ release: true }) };
         } catch (error) { await lease.end({ release: true }); throw error; }
     }
     /* Code that opens the port itself (Tether's writing, journal, talk): through the same lock. */
     const usbLend = async (reason, owner, fn, opts = {}) => (await usbReady).lend(reason, fn, { owner, ...opts });
-    /* THE BOX INDICATOR (26-12, variant A of the 25-12 mockup): one pill in the top bar, drawn only when a box is known
-       (one connected here before, or one among the server's boxes) and this browser does USB. Off: « Plug in » (a tap
-       chooses the port); connected: its name; working: « Working », no tap; error: why, Try again, Disconnect. It reads
-       the same one object as the sheet, the box's page and the AI's jobs -- never a port of its own. */
+    /* The USB authorization window (usbwindow.js), told to the sheets: set by the block below. */
+    const usbWinState = { api: null, writing: '' };
+    /* THE BOX IN « ⋯ » (27-12, the owner's choice « C allégée » of the 26-12 study; it was a pill in the top bar): a line « Boîtier »
+       in the menu, drawn only when a box is known (one connected here before, or one among the server's boxes) and this
+       browser does USB -- never greyed. Its state at the right (Plugged / Not plugged / Busy / Error); a tap opens its few
+       actions under it (plug in or disconnect, try again, install or update, the box's Wi-Fi, its log: the last two where
+       the box's page exists). A dot on « ⋯ », orange and 12 px, only when something needs the person: the AI waits for the
+       cable (a device.* request), a use in progress, an error -- never a green one. It reads the same one object as the
+       sheet, the box's page and the AI's jobs -- never a port of its own. */
     {
-        const wrap = $('usb'); const chipEl = $('usb-btn'); const menuEl = $('usb-menu');
-        let snap = null; let serverKnows = false;
-        const closeMenu = () => { menuEl.hidden = true; chipEl.setAttribute('aria-expanded', 'false'); };
+        const entryEl = $('usb-entry'); const subEl = $('usb-sub'); const moreEl = $('views-more');
+        /* The point on « ⋯ » is the kit's (state « warn », the palette's orange); the line's icon is drawn like the other cable signs. */
+        const dotEl = KIT.StatusDot({ state: 'warn', cls: 'more-dot' }); dotEl.id = 'more-dot'; dotEl.hidden = true; dotEl.setAttribute('aria-hidden', 'true');
+        moreEl.append(dotEl);
+        const lineIc = bwIcon(['M4.7 19.3 19 5', 'm21 3-3 1 2 2Z', 'M9.26 7.68 5 12l2 5', 'm10 14 5 2 3.5-3.5', 'm18 12 1-1 1 1-1 1Z'], [[10, 7, 1], [4, 20, 1]]); lineIc.classList.add('ic');
+        entryEl.prepend(lineIc);
+        let snap = null; let serverBoxes = []; let asked = false; let moreBase = '';
+        const closeSub = () => { subEl.hidden = true; entryEl.setAttribute('aria-expanded', 'false'); };
         const mode = (x) => (x.state === 'busy' ? 'busy' : x.connected ? 'ready' : x.error ? 'error' : 'off');
-        const nameOf = (x) => x.who?.room || uiSaid('usb-box', 'Box');
+        const knownNow = () => Boolean(snap) && (snap.known || serverBoxes.length > 0) && Boolean(cableWayHere());
         async function plugUsb() {
-            closeMenu();
             const usb = await usbReady;
             usb.clearError();
             let lease = null;
             try { lease = usb.begin('plug', { owner: 'indicator' }); await lease.connect({ click: true }); await lease.end(); }
-            /* Kept connected on success (the use ends, the port stays). Nothing chosen is no error; the rest is in the pill. */
+            /* Kept connected on success (the use ends, the port stays). Nothing chosen is no error; the rest is on the line. */
             catch (error) { await lease?.end({ release: true }); if (error?.name === 'NotFoundError') usb.clearError(); }
         }
-        const unplug = async () => { closeMenu(); const usb = await usbReady; usb.clearError(); await usb.release(); };
+        const unplug = async () => { const usb = await usbReady; usb.clearError(); await usb.release(); };
+        /* The box's own page in Assets (its Wi-Fi or its log tab): where it exists; else the list of Assets. */
+        async function toBoxTab(tab) {
+            const [list, tether] = await Promise.all([getJson('/boxes', []), getJson('/tether', {})]);
+            const mine = (Array.isArray(list) ? list : []).filter((b) => b.mine !== false);
+            const b = mine.find((x) => snap?.who?.room && x.name === snap.who.room) ?? mine[0];
+            const target = (Array.isArray(tether.targets) ? tether.targets : []).find((t) => t.kind === 'voicebox' && b && t.config?.box === b.id);
+            if (!target) { await openAssetsPlace(''); return; }
+            boxTabs.set(`connexion:${target.id}`, tab);
+            await openAssetsPlace(`connexion:${target.id}`);
+        }
+        /* Install or update: the box's own sheet in Assets (« New asset », a voice box), the one place that writes a box. */
+        async function toInstall() {
+            await openAssetsPlace('');
+            assetsAdding = 'box';
+            startBoxFlow({ where: current ?? '', repaint: () => { void paintAssets(); }, close: () => { assetOpen = ''; assetsAdding = ''; void paintAssets(); } });
+            await paintAssets();
+        }
+        /* PROGRAM THE BOX IN ONE GESTURE (27-12): the port (the one the browser kept, else its list once), the program alone for a box already
+           installed, the check that it came back, the end -- one sheet over the page, no trip to Assets, nothing asked twice. */
+        async function programBox() {
+            $('views-menu').hidden = true; moreEl.setAttribute('aria-expanded', 'false');
+            let panel = document.getElementById('program-panel');
+            if (!panel) { panel = el('div', 'card job-panel'); panel.id = 'program-panel'; panel.setAttribute('role', 'dialog'); document.body.append(panel); }
+            panel.hidden = false;
+            panel.replaceChildren(el('b', '', uiSaid('usb-program', 'Program the box')), KIT.Bone({ w: '100%', h: '9rem' }));
+            let sheet = null;
+            const end = () => { panel.hidden = true; panel.replaceChildren(); sheet?.destroy?.(); void readBoxes(); };
+            try {
+                sheet = await newBoxSheet({ where: current ?? '', one: true, onDone: end, onCancel: end });
+                const close = el('button', '', uiSaid('usb-close', 'Close')); close.type = 'button'; close.dataset.act = 'program-close'; close.addEventListener('click', end);
+                panel.replaceChildren(el('b', '', uiSaid('usb-program', 'Program the box')), sheet.root, close);
+            } catch (error) { panel.replaceChildren(el('p', 'error', error.message)); }
+        }
+        /* The box restarted by its own command (0xC6): the cable drops and comes back by itself. */
+        async function restartBox() {
+            const usb = await usbReady;
+            const lease = usb.begin('restart', { owner: 'indicator' });
+            try { const s = await lease.connect({ click: false }); await s?.link.restart(); } catch { /* the line says it */ }
+            await lease.end({ release: true });
+        }
+        const why = () => (asked ? 'ask' : snap && mode(snap) === 'error' ? 'error' : snap && mode(snap) === 'busy' ? 'busy' : '');
         function paintUsb() {
             if (!snap) return;
-            const known = (snap.known || serverKnows) && Boolean(cableWayHere());
-            wrap.hidden = !known;
-            if (!known) { closeMenu(); return; }
-            const m = mode(snap);
-            chipEl.dataset.state = m;
-            chipEl.setAttribute('aria-disabled', String(m === 'busy'));
-            const word = { off: '', busy: uiSaid('usb-busy', 'Working'), error: uiSaid('usb-error', 'Error'), ready: nameOf(snap) }[m];
-            const label = { off: uiSaid('usb-aria-plug', 'USB box: plug in'), busy: uiSaid('usb-aria-busy', 'USB box: working'), error: uiSaid('usb-aria-error', 'USB box: error'), ready: uiSaid('usb-aria-on', 'USB box: {name}', { name: nameOf(snap) }) }[m];
-            chipEl.setAttribute('aria-label', label); chipEl.title = label;
-            const mark = m === 'off' ? bwIcon(['M4.7 19.3 19 5', 'm21 3-3 1 2 2Z', 'M9.26 7.68 5 12l2 5', 'm10 14 5 2 3.5-3.5', 'm18 12 1-1 1 1-1 1Z'], [[10, 7, 1], [4, 20, 1]]) : KIT.StatusDot({ state: { ready: 'ok', error: 'problem', busy: 'work' }[m] });
-            chipEl.replaceChildren(mark, ...(word ? [el('span', 'usb-word', word)] : []));
-            if (m === 'busy') closeMenu();
-            if (!menuEl.hidden) fillUsbMenu(m);
+            const known = knownNow();
+            entryEl.hidden = !known;
+            if (!known) { closeSub(); dotEl.hidden = true; if (moreBase) { moreEl.setAttribute('aria-label', moreBase); moreEl.title = moreBase; } return; }
+            const m = mode(snap); const w = why();
+            entryEl.dataset.state = m;
+            entryEl.dataset.attention = String(Boolean(w));
+            const word = w === 'ask' ? uiSaid('usb-ask', 'AI waiting') : { off: uiSaid('usb-off', 'Not plugged'), ready: uiSaid('usb-on', 'Plugged'), busy: uiSaid('usb-busy', 'Busy'), error: uiSaid('usb-error', 'Error') }[m];
+            entryEl.querySelector('.usb-name').textContent = uiSaid('usb-box', 'Box');
+            entryEl.querySelector('.usb-state').replaceChildren(...(w ? [KIT.StatusDot({ state: 'warn' })] : []), word);
+            dotEl.hidden = !w; dotEl.dataset.why = w;
+            moreBase ||= moreEl.getAttribute('aria-label') ?? '';
+            const label = w ? `${moreBase}: ${uiSaid('usb-box', 'Box')}, ${word}` : moreBase;
+            moreEl.setAttribute('aria-label', label); moreEl.title = label;
+            if (m === 'busy') closeSub();
+            if (!subEl.hidden) fillUsbSub(m);
         }
-        function fillUsbMenu(m) {
+        function fillUsbSub(m) {
             const line = (act, text, run) => { const b = el('button', '', text); b.type = 'button'; b.dataset.act = act; b.setAttribute('role', 'menuitem'); b.addEventListener('click', () => void run()); return b; };
-            const why = snap.error === 'busy' ? uiSaid('usb-why-busy', 'Port in use elsewhere') : uiSaid('usb-why-absent', 'No answer');
-            const rows = { off: [line('plug', uiSaid('usb-plug', 'Plug in'), plugUsb)], ready: [line('unplug', uiSaid('usb-unplug', 'Disconnect'), unplug)],
-                error: [(() => { const p = el('p', 'usb-why', why); p.setAttribute('role', 'status'); return p; })(), line('retry', uiSaid('usb-retry', 'Try again'), plugUsb), line('unplug', uiSaid('usb-unplug', 'Disconnect'), unplug)], busy: [] }[m];
-            menuEl.replaceChildren(...rows);
+            const reason = snap.error === 'busy' ? uiSaid('usb-why-busy', 'Port in use elsewhere') : uiSaid('usb-why-absent', 'No answer');
+            const cable = { off: [line('plug', uiSaid('usb-plug', 'Plug in'), plugUsb)], ready: [line('unplug', uiSaid('usb-unplug', 'Disconnect'), unplug)],
+                error: [(() => { const p = el('p', 'usb-why', reason); p.setAttribute('role', 'status'); return p; })(), line('retry', uiSaid('usb-retry', 'Try again'), plugUsb), line('unplug', uiSaid('usb-unplug', 'Disconnect'), unplug)], busy: [] }[m];
+            const paired = serverBoxes.some((b) => b.mine !== false);
+            const program = line('program', uiSaid('usb-program', 'Program the box'), programBox); program.classList.add('usb-program');
+            const restart = m === 'ready' ? [line('restart', uiSaid('usb-restart', 'Restart'), restartBox)] : [];
+            subEl.replaceChildren(program, ...cable, ...restart, line('install', uiSaid('usb-install', 'Install or update'), toInstall),
+                ...(paired ? [line('wifi', uiSaid('usb-wifi', 'Box Wi-Fi'), () => toBoxTab('wifi')), line('journal', uiSaid('usb-log', 'Log'), () => toBoxTab('journal'))] : []), ...(usbWinState.menu?.() ?? []));
         }
-        chipEl.addEventListener('click', () => {
+        async function readBoxes() { const list = await getJson('/boxes', []); serverBoxes = Array.isArray(list) ? list : []; paintUsb(); }
+        entryEl.addEventListener('click', (event) => {
+            event.stopPropagation();   /* the menu stays open: the actions are under the line */
             const m = mode(snap ?? { state: 'off' });
             if (m === 'busy') return;
-            if (!menuEl.hidden) { closeMenu(); return; }
-            fillUsbMenu(m); menuEl.hidden = false; chipEl.setAttribute('aria-expanded', 'true');
-            menuEl.querySelector('button')?.focus();
+            if (!subEl.hidden) { closeSub(); return; }
+            fillUsbSub(m); subEl.hidden = false; entryEl.setAttribute('aria-expanded', 'true');
+            subEl.querySelector('button')?.focus();
+            void readBoxes().then(() => { if (!subEl.hidden) fillUsbSub(mode(snap)); });
         });
-        document.addEventListener('click', (event) => { if (!menuEl.hidden && !wrap.contains(event.target)) closeMenu(); });
-        wrap.addEventListener('keydown', (event) => { if (event.key === 'Escape' && !menuEl.hidden) { event.stopPropagation(); closeMenu(); chipEl.focus(); } });
-        void usbReady.then((usb) => { snap = usb.snapshot(); usb.subscribe((x) => { snap = x; paintUsb(); }); paintUsb(); }).catch(() => {});
+        /* The menu closed, its actions fold. */
+        new MutationObserver(() => { if ($('views-menu').hidden) closeSub(); }).observe($('views-menu'), { attributes: true, attributeFilter: ['hidden'] });
+        /* The AI waits for the cable: a request of this conversation for the journal or to talk, read every few seconds while a box is known. */
+        const watchAsk = async () => {
+            if (!knownNow() || document.hidden) { if (asked) { asked = false; paintUsb(); } return; }
+            const t = await getJson('/tether', null);
+            if (!t) return;
+            const now = (Array.isArray(t.approvals) ? t.approvals : []).some((q) => /^device\.(log|talk)$/.test(String(q.verb ?? '')) && (q.agent?.id ?? '') === `conversation:${current}`);
+            if (now !== asked) { asked = now; paintUsb(); }
+        };
+        void usbReady.then((usb) => { snap = usb.snapshot(); usb.subscribe((x) => { snap = x; paintUsb(); }); paintUsb(); setInterval(() => void watchAsk(), 3000); }).catch(() => {});
+
+        /* THE USB AUTHORIZATION (27-12, the owner's rule: after an authorization, never ask again): one tap, 15 min by default (1 h, or until
+           stopped for an administrator), during which the AI's calls for the cable -- journal, talk, writing -- are said yes to for the
+           person (the server decides who may and only inside the window). The tap also opens the port. One line over everything says
+           the time left, with Stop; what is written is named there and journaled. */
+        let win = null; const barEl = $('usb-bar'); const barText = $('usb-bar-text'); const barStop = $('usb-bar-stop');
+        barStop.textContent = uiSaid('usbw-stop', 'Stop');
+        const stopWindow = async () => { try { await win?.stop(); } catch (error) { flash(error.message, undefined, 6000); } };
+        const startWindow = async (minutes) => {
+            try { await win.start(minutes); } catch (error) { flash(error.message, undefined, 6000); return; }
+            /* The same tap opens the port: the one the browser kept, else its list once. */
+            if (snap && !snap.connected && snap.state === 'off' && cableWayHere()) await plugUsb();
+        };
+        barStop.addEventListener('click', () => void stopWindow());
+        const paintBar = () => {
+            const s = win?.snapshot(); const on = Boolean(s?.active);
+            barEl.hidden = !on; document.documentElement.classList.toggle('usb-bar-on', on);
+            if (!on) return;
+            barStop.textContent = uiSaid('usbw-stop', 'Stop');
+            barText.textContent = usbWinState.writing ? uiSaid('usbw-writing', 'Writing to “{name}”', { name: usbWinState.writing }) : s.untilStopped ? uiSaid('usbw-bar-all', 'USB authorization: until stopped') : uiSaid('usbw-bar', 'USB authorization: {left}', { left: win.leftWord(s.left, uiSaid) });
+        };
+        const auditWord = (l) => uiSaid(`usbw-a-${{ start: 'start', stop: 'stop', end: 'end', 'device.log': 'log', 'device.talk': 'talk', 'device.flash': 'flash', flash: 'flash' }[l.what] ?? 'other'}`, { start: 'Authorization on', stop: 'Authorization stopped', end: 'Authorization ended', 'device.log': 'Journal read', 'device.talk': 'Talk sent', 'device.flash': 'Written', flash: 'Written' }[l.what] ?? 'Done');
+        const hour = (at) => new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        /* In the ⋯ menu, under the box: the durations (or Stop), and what was done in the person's name. */
+        usbWinState.menu = () => {
+            const s = win?.snapshot(); if (!s) return [];
+            const out = [];
+            if (s.active) {
+                const b = el('button', '', uiSaid('usbw-stop-line', 'Stop the authorization')); b.type = 'button'; b.dataset.act = 'usbw-stop'; b.setAttribute('role', 'menuitem'); b.addEventListener('click', () => void stopWindow()); out.push(b);
+            } else {
+                const t = el('p', 'usbw-title', uiSaid('usbw-title', 'USB authorization'));
+                const row = el('div', 'usbw-durations'); row.setAttribute('role', 'group'); row.setAttribute('aria-label', uiSaid('usbw-title', 'USB authorization'));
+                for (const [minutes, key, en] of [[15, 'usbw-d15', '15 min'], [60, 'usbw-d60', '1 h'], ...(s.admin ? [[0, 'usbw-dall', 'Until stopped']] : [])]) {
+                    const b = el('button', '', `${uiSaid(key, en)}${minutes === 15 ? ' ✓' : ''}`); b.type = 'button'; b.dataset.act = `usbw-${minutes}`; if (minutes === 15) b.dataset.default = 'true';
+                    b.addEventListener('click', () => void startWindow(minutes)); row.append(b);
+                }
+                out.push(t, row);
+            }
+            if (s.audit.length) {
+                const ul = el('ul', 'usbw-audit'); ul.setAttribute('aria-label', uiSaid('usbw-audit', 'Done in your name'));
+                for (const l of s.audit.slice(0, 4)) ul.append(el('li', '', [hour(l.at), auditWord(l), l.box, l.program].filter(Boolean).join(' · ')));
+                out.push(ul);
+            }
+            return out;
+        };
+        usbWinState.api = {
+            on: () => Boolean(win?.snapshot().active),
+            writing: (name) => { usbWinState.writing = name; paintBar(); },
+            audit: async (entry) => { try { await post(`${API}/usb-window/audit`, entry); await win?.refresh(); } catch { /* the trace is not the way */ } },
+        };
+        void import('/usbwindow.js').then((m) => {
+            const calls = { state: () => getJson('/usb-window', { active: false }), start: (minutes) => post(`${API}/usb-window`, { minutes }), stop: () => post(`${API}/usb-window/stop`, {}), decide: (id) => post(`${API}/usb-window/decide`, { id }) };
+            win = Object.assign(m.createUsbWindow({ calls }), { leftWord: m.leftWord });
+            window.__usbWin = win;
+            win.subscribe(() => { paintBar(); if (snap && !subEl.hidden) fillUsbSub(mode(snap)); });
+            void win.refresh();
+            setInterval(() => { win.tick(); paintBar(); }, 1000);
+            setInterval(() => void win.refresh(), 30_000);
+            /* Inside the window, the calls waiting for the cable are said yes to (never endlessly: the page keeps no card back). */
+            setInterval(async () => { if (!win.snapshot().active || !cableWayHere()) return; const t = await getJson('/tether', null); if (t) await win.serve(t.approvals); }, 2500);
+        }).catch(() => {});
         /* A box among the server's boxes counts as known too: asked once, a moment after the start, only where USB exists. */
-        setTimeout(() => { if (cableWayHere()) void getJson('/boxes', []).then((list) => { serverKnows = Array.isArray(list) && list.length > 0; paintUsb(); }); }, 1500);
+        setTimeout(() => { if (cableWayHere()) void readBoxes(); }, 1500);
     }
     const cableWayHere = () => boxCable?.cableWay(navigator) ?? (navigator.serial ? 'serial' : navigator.usb ? 'usb' : '');
     const wifiReplacedOf = (known, current, ssid) => boxCable?.wifiReplaced(known, current, ssid) ?? '';
@@ -17621,7 +17807,7 @@
     }
     let boxOneKept = null;
     const boxOneModule = async () => (boxOneKept ??= await import('/boxone.js'));
-    async function newBoxSheet({ where = '', job = null, onDone = () => {}, onCancel = () => {}, expert = null } = {}) {
+    async function newBoxSheet({ where = '', job = null, onDone = () => {}, onCancel = () => {}, expert = null, one = false } = {}) {
         const [M, , listed, known] = await Promise.all([boxOneModule(), cableModule(), getJson('/boxes/sources', null), getJson('/boxes', [])]);
         /* THE PROGRAMS (#734): the administration's list -- an administrator has it, a member does not. A box takes one BY NAME: the default
            one is chosen already. An AI that names one gets it, or a refusal that says the names known. */
@@ -17651,9 +17837,28 @@
             const mine = (Array.isArray(known) ? known : []).find((b) => b.name === String(job.args.name ?? '').trim());
             return { bytes: fileBytes, file: job.args.file, declared: job.args.image?.sha256, box: mine?.name ?? '' };
         } : null;
+        let expectedVersion = '';
+        /* After the writing: the box comes back on the cable the browser kept and says what it runs. A box that stays silent is asked to restart
+           by its own command (0xC6, boxes from next.9 on); one that never comes back is the one to unplug and plug again. */
+        const verifyBox = async () => {
+            const until = Date.now() + (test?.verifyTotalMs ?? 60_000); let asked = false;
+            while (Date.now() < until) {
+                let got = null;
+                try { got = await usbOpen('program:verify', 'verify', false, { silentOk: true }); } catch { got = null; }
+                if (got) {
+                    try {
+                        if (!got.who) { if (!asked) { asked = true; await got.link.restart().catch(() => {}); } }
+                        else if (expectedVersion && got.who.firmware && got.who.firmware !== expectedVersion) return { ok: false, text: `the box did not come back on the new version (it runs ${got.who.firmware})` };
+                        else return { ok: true };
+                    } finally { await got.release().catch(() => {}); }
+                }
+                await new Promise((done) => setTimeout(done, test?.verifyEveryMs ?? 2500));
+            }
+            return { ok: false, text: 'the box did not come back' };
+        };
         let sheet = null;
         sheet = M.boxSheet({
-            say: uiSaid, name, where: conv, mode: job ? 'job' : 'asset', origin: location.origin, timing: test ?? {}, flashOnly: job?.args?.wifi === false,
+            say: uiSaid, name, where: conv, mode: job ? 'job' : 'asset', origin: location.origin, timing: test ?? {}, flashOnly: job?.args?.wifi === false || one, oneGesture: one, verify: one ? verifyBox : undefined,
             way: () => cableWayHere(),
             program: () => (hit ? `${hit.name} ${hit.version}`.trim() : fw?.present ? [fw.source === 'local' ? uiSaid('bp-local', 'This server\'s folder') : fw.name, fw.version].filter(Boolean).join(' ') : ''),
             programInfo: async () => fw,
@@ -17664,14 +17869,37 @@
             choose: async (id) => { chosen = id; fw = await aboutOf(id); sheet?.refresh?.(); },
             programs: admin ? async () => { onCancel(); await openBoxPrograms(); } : null,
             file: sentFile,
+            windowOn: () => Boolean(usbWinState.api?.on()),
             flash: async ({ root, words }) => {
                 const { run } = await import('/vendor/tether/device-flash.js');
                 const call = async (op, args) => { try { return { ok: true, data: await post(`${API}/tether/${op}`, args) }; } catch (error) { return { ok: false, text: error.message }; } };
                 const image = job?.args?.image ? async () => { if (fileBytes) return fileBytes; const f = await call('job-file', { id: job.id }); if (!f.ok) throw new Error(f.text); return Uint8Array.from(atob(f.data.image), (c) => c.charCodeAt(0)); } : null;
                 const from = `${API}/boxes/firmware${sent(chosen) ? `?program=${encodeURIComponent(sent(chosen))}` : ''}`;
                 const args = job ? { ...job.args, wifi: false, name: job.args?.name ?? name, ...(hit ? { firmware: from } : {}) } : { name, wifi: false, firmware: from };
+                /* One gesture (« Program the box »): the image is checked by its own content (start, size, chip, partition table); a box
+                   already installed is given the program alone -- its wake-word zone is not written over, a new box the whole image. */
+                const alone = one ? Boolean((await usbReady).snapshot().who?.id) : false;
+                const oneImage = one ? async () => {
+                    const res = await fetch(from, { credentials: 'same-origin' });
+                    if (!res.ok) throw new Error(`firmware not found (${res.status})`);
+                    const all = new Uint8Array(await res.arrayBuffer());
+                    const v = M.reviewImage(all);
+                    if (!v.ok) throw new Error(M.REFUSALS[v.why] ?? 'not a box image');
+                    expectedVersion = v.version;
+                    return alone ? M.appOnly(all) : all;
+                } : null;
                 /* Tether's writing opens the port itself: through the one cable's lock, ours closed first. */
-                return usbLend('install', usbOwner, () => run(args, { root, words, image }));
+                /* Inside the USB authorization window: the box is named in the bar while it is written, and what was written is journaled. */
+                const inWindow = Boolean(usbWinState.api?.on()); const shown = String(job?.args?.name ?? name);
+                if (inWindow) usbWinState.api.writing(shown);
+                try {
+                    const r = await usbLend('install', usbOwner, ({ port }) => run(args, { root, words, image: oneImage ?? image, port }), { click: true });
+                    if (inWindow && r?.ok) {
+                        const bytes = fileBytes; const sha = bytes ? [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].map((x) => x.toString(16).padStart(2, '0')).join('').slice(0, 8) : '';
+                        void usbWinState.api.audit({ what: 'flash', box: shown, program: bytes ? String(job?.args?.file ?? '') : (hit ? `${hit.name} ${hit.version}`.trim() : ''), sha });
+                    }
+                    return r;
+                } finally { if (inWindow) usbWinState.api.writing(''); }
             },
             reopen: ({ click }) => usbOpen(usbOwner, 'install', Boolean(click)),
             pairCode: ({ origin, name: given }) => pairCode({ conversation: conv, name: given || name, program: sent(chosen), ...(origin ? { origin: location.origin } : {}) }),
@@ -17811,9 +18039,9 @@
         try {
             const { run } = await import('/vendor/tether/device-flash.js');
             await closeBoxCable();
-            const r = await usbLend('install', 'assets-flow', () => run({ name: uiSaid('set-na-k-box', 'Voice box'), wifi: false, firmware: `${API}/boxes/firmware` }, { root: $('box-flash'),
+            const r = await usbLend('install', 'assets-flow', ({ port }) => run({ name: uiSaid('set-na-k-box', 'Voice box'), wifi: false, firmware: `${API}/boxes/firmware` }, { root: $('box-flash'), port,
                 words: { 'choose-port': fr('bx-choose-port', 'Choose the box in the list.'), download: fr('bx-download', 'Getting the software…'), connect: fr('bx-connecting', 'Connecting to the box…'),
-                    flash: fr('bx-programming', 'Installing… {pct} %'), restart: fr('bx-restart', 'The box restarts…'), done: fr('bx-programmed-ok', 'Installed.') } }));
+                    flash: fr('bx-programming', 'Installing… {pct} %'), restart: fr('bx-restart', 'The box restarts…'), done: fr('bx-programmed-ok', 'Installed.') } }), { click: true });
             flow.busy = false;
             if (r.ok && boxFlow === flow) boxGo('wifi'); else paintBoxPlug();
         } catch (error) { flow.busy = false; $('box-flash').replaceChildren(el('p', 'error', error.message)); if (boxFlow === flow) paintBoxPlug(); }

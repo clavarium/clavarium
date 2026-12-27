@@ -1,5 +1,22 @@
 [
   {
+    "version": "0.4.0-beta.26",
+    "fr": [
+      "Boîtier : le bouton du câble USB passe dans le menu ⋯ ; un point orange dit quand l'IA attend le câble.",
+      "Autorisation USB à durée (15 min, 1 h ou jusqu'à l'arrêt) : une ligne en haut dit le temps restant, avec Arrêter.",
+      "Une demande de l'IA pour un câble déjà autorisé est servie sans nouvelle carte.",
+      "Programmes de boîtier : « + Gambeli beta » et « + Gambeli next » en un appui, une fiche par programme.",
+      "« Programmer le boîtier » en un geste depuis le menu Boîtier."
+    ],
+    "en": [
+      "Box: the USB cable button moves to the ⋯ menu; an orange dot shows when the AI waits for the cable.",
+      "Timed USB authorization (15 min, 1 h or until stopped): a line at the top shows the time left, with Stop.",
+      "An AI request for a cable you already allowed is served with no new card.",
+      "Box programs: « + Gambeli beta » and « + Gambeli next » in one tap, a sheet for each program.",
+      "\"Program the box\" in one gesture from the Box menu."
+    ]
+  },
+  {
     "version": "0.4.0-beta.25",
     "fr": [
       "Votre nom n'apparaît plus un instant au-dessus de vos messages"

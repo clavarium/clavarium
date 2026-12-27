@@ -94,3 +94,23 @@ test('a mail sent: its "Done" line carries the mail to open', () => {
     assert.equal(sentRe('mail.send', 'https://example.com'), null);
     assert.equal(sentRe('mail.send', 'mail:box/a b'), null);
 });
+
+/* THE LINE SAYS THE RIGHT VERB (27-12): a journal or a talk waiting in the browser is not « flash ». */
+test('the thread line of a browser job names its verb: journal, talk, flash', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'clv-tjob-'));
+    try {
+        let listen = () => {}; let jobs = [];
+        const make = () => ({ store: { target: () => ({ grants: {} }), putTarget() {} }, onChange: (fn) => { listen = fn; }, approvals: () => [], jobs: () => jobs });
+        const tethers = new Tethers({ dataDir: dir, resources: { workFolder: () => dir }, conversations: () => ['alpha'], secrets: {}, make });
+        const said = [];
+        tethers.announce = (name, e) => said.push({ name, ...e });
+        const agent = 'conversation:alpha';
+        jobs = [{ id: 'j1', agent, verb: 'device.log', args: {} }, { id: 'j2', agent, verb: 'device.talk', args: {} }, { id: 'j3', agent, verb: 'device.flash', args: { name: 'Salon' } }];
+        listen({});
+        const jobLines = said.filter((e) => e.kind === 'tether-job').map((e) => e.text.t);
+        assert.equal(jobLines.length, 3);
+        assert.match(jobLines[0], /journal/); assert.doesNotMatch(jobLines[0], /flash/);
+        assert.match(jobLines[1], /talk/); assert.doesNotMatch(jobLines[1], /flash/);
+        assert.match(jobLines[2], /flash Salon/);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+});

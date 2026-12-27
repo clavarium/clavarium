@@ -50,12 +50,15 @@ const fakeCable = () => {
                     const { cmd, strings } = I.result(p.data);
                     window.__got.push({ cmd, strings });
                     const cfg = window.__cfg;
+                    /* Its own restart (0xC6): it wakes a box that stayed silent -- unless this one is an older program that does not know it. */
+                    if (cmd === 0xc6 && !cfg.noRestart) { window.__restarted = (window.__restarted ?? 0) + 1; window.__bootAt = 0; push(resultOf(I, cmd, ['restarting'])); continue; }
                     if (window.__bootAt && Date.now() < window.__bootAt) continue;   /* still starting: what is sent is lost */
                     if (cmd === 4 && cfg.silentScans > 0) { cfg.silentScans--; continue; }
                     if (cmd === 4 && cfg.emptyScans > 0) { cfg.emptyScans--; push(resultOf(I, cmd, [])); continue; }
                     if (cmd === 4) { for (const n of cfg.networks) push(resultOf(I, cmd, [n.ssid, String(n.rssi), n.secure ? 'YES' : 'NO'])); push(resultOf(I, cmd, [])); }
                     if (cmd === 0xc0) push(resultOf(I, cmd, []));
-                    if (cmd === 0xc4) push(resultOf(I, cmd, [cfg.whoId ?? '', '0.1.60', cfg.whoRoom ?? '', cfg.whoWifi ?? 'no network']));
+                    if (cmd === 0xc4) push(resultOf(I, cmd, [cfg.whoId ?? '', cfg.whoFirmware ?? '0.1.60', cfg.whoRoom ?? '', window.__joined ? (cfg.whoWifiAfter ?? cfg.whoWifi ?? 'no network') : (cfg.whoWifi ?? 'no network')]));
+                    if (cmd === 1 && cfg.mode === 'drop') { window.__joined = true; try { window.__end(); } catch { /* closed */ } continue; }
                     if (cmd === 1) {
                         push(I.packet(I.TYPE.STATE, Uint8Array.from([I.STATE.PROVISIONING])));
                         if (cfg.mode === 'badpass') push(I.packet(I.TYPE.ERROR, Uint8Array.from([I.ERROR.CONNECT])));
@@ -74,10 +77,12 @@ const fakeCable = () => {
                 if (window.__cfg.strict && io.isOpen) { io.invalid++; throw Object.assign(new Error('Failed to execute open on SerialPort: The port is already open.'), { name: 'InvalidStateError' }); }
                 io.open++; io.isOpen = true;
                 port.writable = port.mk();
-                port.readable = new ReadableStream({ start(c) { push = (b) => c.enqueue(b); if ((window.__cfg.failOpens ?? []).includes(io.open)) { setTimeout(() => { try { c.error(Object.assign(new Error('transferIn on USBDevice: A transfer error has occurred.'), { name: 'NetworkError' })); } catch { /* closed */ } }, 150); } else if (window.__cfg.journal) setTimeout(() => { try { c.enqueue(new TextEncoder().encode('boot: ok\r\nwifi: online\r\n')); } catch { /* closed */ } }, 100); } });
+                port.readable = new ReadableStream({ start(c) { push = (b) => c.enqueue(b); window.__end = () => c.close(); if ((window.__cfg.failOpens ?? []).includes(io.open)) { setTimeout(() => { try { c.error(Object.assign(new Error('transferIn on USBDevice: A transfer error has occurred.'), { name: 'NetworkError' })); } catch { /* closed */ } }, 150); } else if (window.__cfg.journal) setTimeout(() => { try { c.enqueue(new TextEncoder().encode('boot: ok\r\nwifi: online\r\n')); } catch { /* closed */ } }, 100); } });
             },
             close: async () => {
                 const io = window.__io;
+                /* As a real port: closing one that is not open is refused (InvalidStateError), and counts for nothing. */
+                if (!io.isOpen) throw Object.assign(new Error('The port is already closed.'), { name: 'InvalidStateError' });
                 if (window.__cfg.strict && (port.readable?.locked || port.writable?.locked)) throw new TypeError('Failed to execute close on SerialPort: a stream is locked.');
                 io.close++; io.isOpen = false; port.readable = null; port.writable = null;
             },
@@ -85,16 +90,18 @@ const fakeCable = () => {
         return port;
     };
     const port = make();
-    Object.defineProperty(Navigator.prototype, 'serial', { configurable: true, get: () => ({ requestPort: async () => { window.__asked = (window.__asked || 0) + 1; if (window.__cfg.refuse) throw Object.assign(new Error('No port selected by the user.'), { name: 'NotFoundError' }); return port; }, getPorts: async () => (window.__cfg.ports ? [port] : []) }) });
-    window.__boxTiming = { settleMs: 0, pollMs: 300, pairMs: 4000, joinMs: 3000, findMs: 2000, tryMs: 300, retryMs: 100, legMs: 2500 };
+    Object.defineProperty(Navigator.prototype, 'serial', { configurable: true, get: () => ({ requestPort: async () => { window.__asked = (window.__asked || 0) + 1; if (window.__cfg.slowList) await new Promise((r) => setTimeout(r, window.__cfg.slowList)); if (window.__cfg.refuse) throw Object.assign(new Error('No port selected by the user.'), { name: 'NotFoundError' }); window.__granted = true; return port; }, getPorts: async () => (window.__cfg.ports || window.__granted ? [port] : []) }) });
+    window.__boxTiming = { settleMs: 0, pollMs: 300, pairMs: 4000, joinMs: 3000, findMs: 2000, tryMs: 300, retryMs: 100, legMs: 2500, verifyMs: 200, verifyTries: 3, verifyTotalMs: 6000, verifyEveryMs: 300 };
 };
 const WRITING = `
-export async function run(args, { root, words, image }) {
+export async function run(args, { root, words, image, port: lent }) {
     const w = (k, v = {}) => String(words[k] ?? k).replace(/\\{(\\w+)\\}/g, (m, x) => v[x] ?? m);
     const wrap = document.createElement('div'); const line = document.createElement('p'); line.className = 'tether-flash-line'; wrap.append(line); root.replaceChildren(wrap);
     const mode = window.__cfg.flash ?? 'ok';
-    window.__flashed = { args, image: image ? (await image()).length : 0 };
-    line.textContent = w('choose-port');
+    window.__flashed = { args, image: image ? (await image()).length : 0, lent: lent !== undefined };
+    /* As Tether's writing: a port lent is taken as it is (none: « absent »), else the person chooses in the browser's list. */
+    if (lent !== undefined) { const got = typeof lent === 'function' ? await lent() : await lent; if (!got) return { ok: false, kind: 'absent', text: 'absent: no device is plugged in' }; }
+    else { line.textContent = w('choose-port'); await navigator.serial.requestPort().catch(() => { throw Object.assign(new Error('no device was chosen'), { name: 'NotFoundError' }); }); }
     await new Promise((r) => setTimeout(r, 30));
     if (mode === 'notfound') return { ok: false, text: 'no device was chosen' };
     line.textContent = w('connect');
@@ -247,7 +254,7 @@ test('(3) the writing ends at « Installé »: the port is not asked for nor ope
     await shoot(r.page, 'pc-3-installe');
     await r.sheet().locator('[data-act="wifi"]').click();
     await r.at('name');
-    assert.equal(await r.page.evaluate(() => window.__asked), 1, 'the box is asked for once, by the tap');
+    assert.equal(await r.page.evaluate(() => window.__asked ?? 0), 0, 'the port the browser kept opens by itself: no list again (one authorization)');
     await r.sheet().locator('[data-act="name-next"]').click();
     await r.me.until('the list', async () => (await r.sheet().locator('.bo-net').count()) === 3);
     assert.equal(await r.page.evaluate(() => window.__flashCount), 1, 'nothing written again');
@@ -330,15 +337,16 @@ test('(5) no cable (iPhone, iPad): the same sheet, one button, then the box page
 /* A FILE THE AI SENDS (card #734): its card first -- name, size, sum, version, box, one line, Refuse / Write. Nothing is written
    before Write; a file that is no image is refused, the AI told in one sentence. `bytes`: what job-file gives. */
 const sumOf = (bytes) => createHash('sha256').update(bytes).digest('hex');
-async function aiFile(t, { bytes = fullImage({ version: '0.1.60' }), file = 'gambeli-0.1.60-full.bin', declared, wifi = true, ...look } = {}) {
+async function aiFile(t, { bytes = fullImage({ version: '0.1.60' }), file = 'gambeli-0.1.60-full.bin', declared, wifi = true, windowFirst = false, ...look } = {}) {
     const r = await rig(t, look);
     const done = [];
     const job = { id: 'job-1', agent: 'conversation:home', verb: 'device.flash', module: 'device-flash.js', args: { name: 'Salon', image: { bytes: bytes.length, sha256: declared ?? sumOf(bytes) }, ...(file ? { file } : {}), pair: true, room: 'Salon', wifi } };
-    await r.page.route('**/api/tether', async (route) => { try { const real = await (await route.fetch()).json(); await route.fulfill({ json: { ...real, jobs: [job] } }); } catch { /* a page of an earlier case, its browser closing: no answer wanted (24-12) */ } });
+    await r.page.route('**/api/tether', async (route) => { try { const real = await (await route.fetch()).json(); await route.fulfill({ json: { ...real, jobs: done.length ? [] : [job] } }); } catch { /* a page of an earlier case, its browser closing: no answer wanted (24-12) */ } });
     await r.page.route('**/api/tether/job-file', (route) => route.fulfill({ json: { image: bytes.toString('base64') } }));
     await r.page.route('**/api/tether/job-done', (route) => { done.push(route.request().postDataJSON()); route.fulfill({ json: { ok: true } }); });
     await r.page.reload();
     await r.set({ networks: NETWORKS });
+    if (windowFirst) { await r.page.waitForFunction(() => Boolean(window.__usbWin)); await r.page.evaluate(() => window.__usbWin.start(15)); }
     const show = async () => {
         await openView(r.page, 'assets');
         await r.me.until('the request is among its assets', async () => (await r.page.locator('#cassets-rows [data-asset="demandes:mine"]').count()) === 1);
@@ -369,6 +377,17 @@ test('(6) the AI sends a file: its card says the file, the size, the sum, the ve
     await r.page.waitForTimeout(300);
     assert.equal(await r.flashed(), null, 'nothing written before Write');
     assert.equal(r.done.length, 0, 'the AI is not answered yet');
+    assert.deepEqual(r.me.errors, []);
+});
+
+
+test('(6c) a file written with no Wi-Fi: the AI is answered and the card closes by itself -- no « Terminé » left to tap', { skip: SKIP }, async (t) => {
+    const r = await aiFile(t, { wifi: false });
+    await r.at('review');
+    await r.sheet().locator('[data-act="write"]').click();
+    await r.me.until('the AI is answered', async () => r.done.length === 1, 15000);
+    assert.equal(r.done[0].ok, true, r.done[0].text);
+    await r.me.until('the card closed by itself', async () => (await r.page.locator('.bo-sheet').count()) === 0, 8000);
     assert.deepEqual(r.me.errors, []);
 });
 
@@ -730,14 +749,14 @@ test('(22) the box still starting when the Wi-Fi is tapped: one honest line, nev
     assert.match(await text(r.sheet().locator('.bo-lead')), /ne répond pas/);
     assert.equal(await text(r.main()), 'Relancer la recherche');
     assert.equal(await text(r.sheet().locator('.bo-dots li.now')), 'Nommer', 'the writing is behind, it is not « Installer » again');
-    assert.equal(await r.page.evaluate(() => window.__asked), 1, 'one search, none of its own');
+    assert.equal(await r.page.evaluate(() => window.__asked), 1, 'the kept port stays silent while it starts: the list, once, by the tap');
     await r.page.waitForTimeout(1500);
     assert.equal(await r.page.evaluate(() => window.__asked), 1, 'nothing opens the port again by itself');
     await shoot(r.page, 'pc-22-ne-repond-pas');
     await r.page.evaluate(() => { window.__bootAt = 0; });
     await r.main().click();
     await r.at('name');
-    assert.equal(await r.page.evaluate(() => window.__asked), 2, 'the second search is the tap');
+    assert.equal(await r.page.evaluate(() => window.__asked), 1, 'the second search finds the kept port: no second list');
     assert.equal(await r.page.evaluate(() => window.__flashCount), 1, 'the program was not written again');
     assert.deepEqual(r.me.errors, []);
 });
@@ -752,7 +771,32 @@ test('(23) the Wi-Fi tapped twice in a row, or after a cancel: never two searche
     await toWifi(r);
     const io = await r.page.evaluate(() => ({ ...window.__io, asked: window.__asked }));
     assert.equal(io.invalid, 0, 'never a second open on an open port');
-    assert.equal(io.asked, 1, 'one search');
+    assert.equal(io.asked ?? 0, 0, 'one search, on the port the browser kept: no list');
+    assert.deepEqual(r.me.errors, []);
+});
+
+test('(23b) one authorization: the first time the list is shown ONCE for the writing and the Wi-Fi after it; nothing asked again', { skip: SKIP }, async (t) => {
+    const r = await rig(t);
+    await r.set({ flash: 'ok', networks: NETWORKS, ports: false });
+    await r.open();
+    await r.main().click();
+    await r.at('done');
+    assert.equal(await r.page.evaluate(() => window.__asked ?? 0), 1, 'the writing asked for the box once');
+    await r.sheet().locator('[data-act="wifi"]').click();
+    await toWifi(r);
+    assert.equal(await r.page.evaluate(() => window.__asked ?? 0), 1, 'the Wi-Fi after the writing does not open the list again');
+    assert.equal(await r.page.evaluate(() => window.__flashed.lent), true, 'the writing was lent the port: it opens no list of its own');
+    assert.deepEqual(r.me.errors, []);
+});
+
+test('(23c) a port already granted: the writing is lent it, the list is not shown', { skip: SKIP }, async (t) => {
+    const r = await rig(t);
+    await r.set({ flash: 'ok', networks: NETWORKS, ports: true });
+    await r.open();
+    await r.main().click();
+    await r.at('done');
+    assert.equal(await r.page.evaluate(() => window.__asked ?? 0), 0, 'no list');
+    assert.equal(await r.page.evaluate(() => window.__flashed.lent), true);
     assert.deepEqual(r.me.errors, []);
 });
 
@@ -843,6 +887,123 @@ test('(28) a box already on a Wi-Fi, back on the cable: change the Wi-Fi, or sto
     assert.deepEqual(r.me.errors, []);
 });
 
+/* PROGRAM THE BOX IN ONE GESTURE (27-12): « ⋯ > Box > Program the box »: the port, the program alone for a box already installed, the check that it
+   came back, the end -- one tap, no trip to Assets, nothing asked twice. */
+const programTap = async (r) => { await openEntry(r); await r.page.locator('#usb-sub [data-act="program"]').click(); };
+const programmed = (page) => page.locator('#program-panel');
+
+test('(68) one gesture: a box already installed is given the program alone, checked, and the sheet closes by itself -- no list, no second tap', { skip: SKIP }, async (t) => {
+    const r = await inChat(t, { program: true });
+    await r.set({ whoId: 'box-1', whoRoom: 'Salon', whoWifi: 'online', ports: true, flash: 'ok' });
+    await r.me.until('the box is known on the cable', async () => { const u = await r.page.evaluate(async () => { const usb = await window.__usb; const l = usb.begin('plug', { owner: 'test' }); try { await l.connect({ click: true }); await l.end(); return usb.snapshot().connected; } catch { return false; } }); return u === true; });
+    await programTap(r);
+    await r.page.waitForTimeout(5000); console.log('DBG', await r.page.evaluate(() => document.querySelector('#program-panel')?.innerText), JSON.stringify(await r.page.evaluate(() => window.__flashed ?? null)));
+    await r.me.until('written', async () => (await r.page.evaluate(() => window.__flashed?.lent)) === true, 20000);
+    assert.equal(await r.page.evaluate(() => window.__flashed.image), 0x620000, 'the program alone: the wake-word zone is not written over');
+    await r.me.until('closed by itself', async () => !(await programmed(r.page).isVisible()), 25000);
+    assert.equal(await askedCount(r), 0, 'the port the browser kept: no list');
+    assert.equal(await r.page.evaluate(() => window.__flashCount), 1);
+    assert.deepEqual(r.me.errors, []);
+});
+
+test('(68b) one gesture, a new box (nothing paired): the whole image; nothing granted yet: the list once, by that very tap', { skip: SKIP }, async (t) => {
+    const r = await inChat(t, { program: true });
+    await r.set({ whoId: '', whoRoom: '', ports: false, flash: 'ok' });
+    await r.page.evaluate(() => { window.__granted = false; });
+    await programTap(r);
+    await r.me.until('written', async () => (await r.page.evaluate(() => window.__flashed?.lent)) === true, 20000);
+    assert.equal(await r.page.evaluate(() => window.__flashed.image), 0x820000, 'a new box: the whole image');
+    await r.me.until('closed by itself', async () => !(await programmed(r.page).isVisible()), 25000);
+    assert.equal(await askedCount(r), 1, 'the list once, for the writing; the check after it reopens the port the browser now keeps');
+    assert.deepEqual(r.me.errors, []);
+});
+
+test('(68c) one gesture: the box stays silent after the writing, it is restarted by its own command (0xC6) and comes back: done', { skip: SKIP }, async (t) => {
+    const r = await inChat(t, { program: true });
+    await r.set({ whoId: 'box-1', whoRoom: 'Salon', whoWifi: 'online', ports: true, flash: 'ok', bootMs: 600000 });
+    await programTap(r);
+    await r.me.until('closed by itself', async () => !(await programmed(r.page).isVisible()), 30000);
+    assert.equal((await r.page.evaluate(() => window.__restarted ?? 0)) >= 1, true, 'the page sent the restart command');
+    assert.deepEqual(r.me.errors, []);
+});
+
+test('(68d) one gesture: a box that never comes back (an older program without the restart command): one line, the note to unplug and plug again, Try again looks again', { skip: SKIP }, async (t) => {
+    const r = await inChat(t, { program: true });
+    await r.set({ whoId: 'box-1', whoRoom: 'Salon', whoWifi: 'online', ports: true, flash: 'ok', bootMs: 600000, noRestart: true });
+    await programTap(r);
+    await r.me.until('the error', async () => (await programmed(r.page).locator('.bo-sheet').count()) === 1 && (await programmed(r.page).locator('.bo-sheet').getAttribute('data-state')) === 'err', 30000);
+    assert.match(await text(programmed(r.page).locator('.bo-lead')), /débranchez, rebranchez/);
+    assert.equal(await r.page.evaluate(() => window.__flashCount), 1, 'written once');
+    await r.set({ noRestart: false });
+    await r.page.locator('#program-panel [data-act="retry"]').click();
+    await r.me.until('closed by itself', async () => !(await programmed(r.page).isVisible()), 30000);
+    assert.equal(await r.page.evaluate(() => window.__flashCount), 1, 'looking again wrote nothing');
+});
+
+test('(69) pictures of « Program the box »: the entry, writing, checking, a box not back -- three screens, both themes', { skip: SKIP || (!SHOTS && 'CLAVARIUM_SHOTS is not set') }, async (t) => {
+    for (const size of ['desktop', 'tablet', 'phone']) {
+        for (const theme of ['light', 'dark']) {
+            const tag = `c3-${size}-${theme}`;
+            await t.test(`pictures: program ${size} ${theme}`, async (tt) => {
+                const r = await inChat(tt, { size, theme, program: true });
+                await r.set({ whoId: 'box-1', whoRoom: 'Salon', whoWifi: 'online', ports: true, flash: 'hold' });
+                await r.me.until('the box is on the cable', async () => (await r.page.evaluate(async () => { const usb = await window.__usb; const l = usb.begin('plug', { owner: 'test' }); try { await l.connect({ click: true }); await l.end(); return usb.snapshot().connected; } catch { return false; } })) === true);
+                await openEntry(r);
+                await shoot(r.page, `${tag}-1-menu`);
+                await r.page.locator('#usb-sub [data-act="program"]').click();
+                await r.me.until('writing', async () => (await r.page.evaluate(() => window.__flashed?.lent)) === true, 20000);
+                await r.page.waitForTimeout(500);
+                await shoot(r.page, `${tag}-2-ecriture`);
+                await r.set({ bootMs: 600000, noRestart: true });
+                await r.page.evaluate(() => window.__release());
+                await r.me.until('checking', async () => (await programmed(r.page).locator('.bo-sheet').getAttribute('data-state').catch(() => '')) === 'run', 10000).catch(() => {});
+                await shoot(r.page, `${tag}-3-verification`);
+                await r.me.until('not back', async () => (await programmed(r.page).locator('.bo-sheet').getAttribute('data-state').catch(() => '')) === 'err', 30000);
+                await shoot(r.page, `${tag}-4-pas-revenu`);
+                await r.set({ noRestart: false, bootMs: 0 });
+                await r.page.locator('#program-panel [data-act="retry"]').click();
+                await r.me.until('done', async () => !(await programmed(r.page).isVisible()), 30000);
+                assert.deepEqual(r.me.errors, []);
+            });
+        }
+    }
+});
+
+/* A CABLE THAT DROPS IS NOT A WI-FI SET (27-12, study of the Wi-Fi norm, gap 3): the box's line cut during the join is checked by asking it
+   again, once the port is open anew -- never counted as « Wi-Fi changed » by itself. */
+test('(29b) a paired box\'s Wi-Fi: the cable drops in the join and the box says it is online again: Wi-Fi changed', { skip: SKIP }, async (t) => {
+    const r = await rig(t);
+    await r.set({ networks: NETWORKS, whoId: 'box-1', whoWifi: 'online', whoWifiAfter: 'online', mode: 'drop' });
+    await r.open();
+    await r.sheet().locator('[data-act="resume"]').click();
+    await r.at('known');
+    await r.sheet().locator('[data-act="change-wifi"]').click();
+    await r.at('wifi');
+    await r.sheet().locator('.bo-net', { hasText: 'Freebox' }).click();
+    await r.sheet().locator('.bo-pick input').fill('motdepasse12');
+    await r.main().click();
+    await r.at('done');
+    assert.equal(await text(r.sheet().locator('h3')), 'Wi-Fi changé');
+    assert.deepEqual(r.me.errors, []);
+});
+
+test('(29c) a paired box\'s Wi-Fi: the cable drops in the join and the box does NOT come back online: not a success, one line and a button', { skip: SKIP }, async (t) => {
+    const r = await rig(t);
+    await r.set({ networks: NETWORKS, whoId: 'box-1', whoWifi: 'online', whoWifiAfter: 'no network', mode: 'drop' });
+    await r.open();
+    await r.sheet().locator('[data-act="resume"]').click();
+    await r.at('known');
+    await r.sheet().locator('[data-act="change-wifi"]').click();
+    await r.at('wifi');
+    await r.sheet().locator('.bo-net', { hasText: 'Freebox' }).click();
+    await r.sheet().locator('.bo-pick input').fill('motdepasse12');
+    await r.main().click();
+    await r.at('err');
+    assert.equal(await r.sheet().getAttribute('data-kind'), 'join', 'told as a join that did not work');
+    assert.notEqual(await text(r.sheet().locator('h3')), 'Wi-Fi changé');
+    assert.deepEqual(r.me.errors, []);
+});
+
 /* THE PICTURES (CLAVARIUM_SHOTS): the checking and the search, on a phone and a computer, light and dark -- opened by a person. */
 for (const [size, theme] of [['phone', 'light'], ['phone', 'dark'], ['tablet', 'light'], ['tablet', 'dark'], ['desktop', 'light'], ['desktop', 'dark']]) {
     test(`(29) pictures: checking and searching, ${size} ${theme}`, { skip: SKIP || !SHOTS }, async (t) => {
@@ -896,10 +1057,11 @@ test('(38) three causes, three lines: a port in use elsewhere, no box chosen, a 
     await r.sheet().locator('[data-act="resume"]').click();
     await r.at('err');
     assert.equal(await text(r.sheet().locator('.bo-lead')), 'Port occupé : fermez l\'autre onglet ou programme.');
-    await r.set({ busy: false, refuse: true });
+    await r.set({ busy: false, refuse: true, ports: false });
+    await r.page.evaluate(() => { window.__granted = false; });
     await r.sheet().locator('[data-act="retry"]').click();
     await r.me.until('the other line', async () => /Aucun boîtier choisi/.test(await text(r.sheet().locator('.bo-lead')).catch(() => '')));
-    await r.set({ refuse: false, silentScans: 1 });
+    await r.set({ refuse: false, ports: true, silentScans: 1 });
     await r.sheet().locator('[data-act="retry"]').click();
     await r.me.until('the third line', async () => /ne répond pas/.test(await text(r.sheet().locator('.bo-lead')).catch(() => '')));
     assert.deepEqual(r.me.errors, []);
@@ -1146,11 +1308,18 @@ lending('(69) the AI\'s request is said in the person\'s language, as the screen
     }
 });
 
-/* THE INDICATOR (26-12, variant A of the mockup of 25-12): a pill in the top bar, only when a box is known and the browser does
-   USB. Nothing known: nothing drawn. Plug in (a tap), connected (its name), working (« En cours », no tap), error (red, why,
-   Try again, Disconnect). On a phone the pill is 40 to 44 px high. One object under it all: the same as the sheet and the AI's jobs. */
-const chip = (r) => r.page.locator('#usb-btn');
+/* THE BOX IN « ⋯ » (27-12, the owner's choice « C allégée » of the 26-12 study): no pill in the top bar. The menu « ⋯ » has a
+   line « Boîtier » (only when a box is known and the browser does USB, never greyed): its state at the right (Branché / Pas
+   branché / Occupé), its few actions under it. A dot on « ⋯ » (10 px or more, orange) ONLY for: the AI waits for the cable,
+   a writing or a read in progress, an error -- never a green one. The one object under it all is the same (boxusb.js). */
+const entry = (r) => r.page.locator('#usb-entry');
+const dot = (r) => r.page.locator('#more-dot');
 const known = (r) => r.page.addInitScript(() => { try { localStorage.setItem('clavarium-usb-box', '1'); } catch { /* */ } });
+const openMore = async (r) => { if (await r.page.locator('#views-menu').isHidden()) await r.page.locator('#views-more').click(); };
+const openEntry = async (r) => { await openMore(r); if (await r.page.locator('#usb-sub').isHidden()) await entry(r).click(); };
+const closeMore = async (r) => { if (await r.page.locator('#views-menu').isVisible()) await r.page.locator('#views-more').click(); };
+const stateOf = async (r) => { await openMore(r); const s = await entry(r).getAttribute('data-state'); await closeMore(r); return s; };
+const sayOf = (r) => r.page.locator('#usb-entry .usb-state').innerText().then((x) => x.trim());
 async function inChat(t, opts = {}, { knownBox = true } = {}) {
     const b = await bench(t);
     const size = opts.size ?? 'desktop'; const theme = opts.theme ?? 'light'; const locale = opts.locale ?? 'fr-FR';
@@ -1159,127 +1328,213 @@ async function inChat(t, opts = {}, { knownBox = true } = {}) {
     await page.addInitScript((theme) => { try { localStorage.setItem('clavarium-theme', theme); } catch { /* */ } }, theme);
     await page.addInitScript(fakeCable);
     if (knownBox) await page.addInitScript(() => { try { localStorage.setItem('clavarium-usb-box', '1'); } catch { /* */ } });
-    await page.route('**/api/boxes', (route) => route.request().method() === 'GET' ? route.fulfill({ json: [] }) : route.continue());
+    if (opts.boxes !== 'real') await page.route('**/api/boxes', (route) => route.request().method() === 'GET' ? route.fulfill({ json: opts.boxes ?? [] }) : route.continue());
+    if (opts.program) {
+        await page.route('**/vendor/tether/device-flash.js', (route) => route.fulfill({ contentType: 'text/javascript', body: WRITING }));
+        await page.route('**/api/boxes/firmware-about*', (route) => route.fulfill({ json: { present: true, name: 'Gambeli', version: '0.1.60', source: 'github' } }));
+        await page.route('**/api/boxes/firmware', (route) => route.fulfill({ contentType: 'application/octet-stream', body: fullImage({ version: '0.1.60' }) }));
+    }
+    if (opts.ask) await page.route('**/api/tether', (route) => route.request().method() === 'GET' ? route.fulfill({ json: { approvals: opts.ask(), jobs: [], changes: 1, targets: [] } }) : route.continue());
     await page.reload();
     await me.create('home');
     const set = (cfg) => page.evaluate((c) => Object.assign(window.__cfg, c), cfg);
     const r = { b, me, page, set };
     await me.until('the bar', async () => page.locator('#view-chat').isVisible());
+    await me.until('the page is up', async () => (await page.evaluate(async () => Boolean(await window.__usb))) === true);
     return r;
 }
+const askOf = (verb = 'device.log') => () => [{ id: REQ, agent: { id: 'conversation:home', name: 'home' }, target: { id: 'usb-device', title: 'USB' }, verb, detail: 'read its journal for 5 s', card: { kind: 'device', action: 'log', seconds: 5 }, why: 'to see why it does not start', view: { title: 'Read the box journal?', sub: ['home'] } }];
 
-test('(50) no box ever known: nothing is drawn; known but no USB in this browser: nothing either', { skip: SKIP }, async (t) => {
+test('(50) the header has no pill; no box known: no line, no dot; known but no USB in this browser: none either', { skip: SKIP }, async (t) => {
     const r = await inChat(t, {}, { knownBox: false });
-    await r.me.until('the page is up', async () => (await r.page.evaluate(async () => Boolean(await window.__usb))) === true);
-    assert.equal(await chip(r).isVisible(), false, 'no box known: no pill');
+    assert.equal(await r.page.locator('#usb, #usb-btn').count(), 0, 'no pill in the top bar, ever');
+    await openMore(r);
+    assert.equal(await entry(r).isVisible(), false, 'no box known: no line in ⋯');
+    assert.equal(await dot(r).isVisible(), false, 'no dot');
     const q = await inChat(t, {}, { knownBox: true });
-    await q.me.until('a known box with USB: the pill', async () => chip(q).isVisible());
+    await openMore(q);
+    await q.me.until('a known box with USB: the line', async () => entry(q).isVisible());
+    assert.equal(await q.page.locator('#usb, #usb-btn').count(), 0, 'no pill in the top bar');
     await q.page.addInitScript(() => { try { delete Navigator.prototype.serial; delete Navigator.prototype.usb; } catch { /* */ } });
     await q.page.reload();
     await q.me.until('the page is up', async () => (await q.page.evaluate(async () => Boolean(await window.__usb))) === true);
-    assert.equal(await chip(q).isVisible(), false, 'no USB here (iPhone, Firefox): no pill');
+    await openMore(q);
+    assert.equal(await entry(q).isVisible(), false, 'no USB here (iPhone, Firefox): no line, never greyed');
     assert.deepEqual(r.me.errors, []);
 });
 
-test('(51) a known box: the pill says « Brancher »; a tap chooses the port; connected it says the box\'s name; Disconnect lets the port go', { skip: SKIP }, async (t) => {
+test('(51) a known box, not plugged: « Boîtier · Pas branché » in ⋯ and no dot; Brancher chooses the port; then « Branché », still no dot; Débrancher lets it go', { skip: SKIP }, async (t) => {
     const r = await inChat(t);
     await r.set({ whoId: 'box-1', whoRoom: 'Salon', whoWifi: 'online' });
-    await r.me.until('the pill', async () => chip(r).isVisible());
-    assert.equal(await chip(r).getAttribute('data-state'), 'off');
-    assert.equal(await chip(r).getAttribute('aria-label'), 'Boîtier USB : brancher');
-    await chip(r).click();
-    await r.page.locator('#usb-menu [data-act="plug"]').click();
-    await r.me.until('connected', async () => (await chip(r).getAttribute('data-state')) === 'ready');
-    assert.equal((await chip(r).innerText()).trim(), 'Salon');
+    assert.equal(await dot(r).isVisible(), false, 'nothing waits: no dot (never a green one)');
+    await openMore(r);
+    await r.me.until('the line', async () => entry(r).isVisible());
+    assert.equal(await entry(r).getAttribute('data-state'), 'off');
+    assert.match(await entry(r).innerText(), /Boîtier/);
+    assert.equal(await sayOf(r), 'Pas branché');
+    await entry(r).click();
+    await r.page.locator('#usb-sub [data-act="plug"]').click();
+    await r.me.until('connected', async () => (await stateOf(r)) === 'ready');
     assert.equal(await r.page.evaluate(() => window.__io.isOpen), true);
-    await chip(r).click();
-    assert.equal(await r.page.locator('#usb-menu [data-act="unplug"]').count(), 1);
-    await r.page.locator('#usb-menu [data-act="unplug"]').click();
-    await r.me.until('off again', async () => (await chip(r).getAttribute('data-state')) === 'off');
+    assert.equal(await dot(r).isVisible(), false, 'connected is calm: no dot');
+    await openMore(r);
+    assert.equal(await sayOf(r), 'Branché');
+    await entry(r).click();
+    assert.equal(await r.page.locator('#usb-sub [data-act="unplug"]').count(), 1);
+    await r.page.locator('#usb-sub [data-act="unplug"]').click();
+    await r.me.until('off again', async () => (await stateOf(r)) === 'off');
     assert.equal(await r.page.evaluate(() => window.__io.isOpen), false, 'the port is let go');
     assert.deepEqual(r.me.errors, []);
 });
 
-test('(52) while something works on the box the pill says « En cours » and does not open', { skip: SKIP }, async (t) => {
+test('(52) while something works on the box: the dot on ⋯ is orange, the line says « Occupé » and offers nothing to tap', { skip: SKIP }, async (t) => {
     const r = await inChat(t);
     await r.page.evaluate(async () => { const usb = await window.__usb; window.__done = new Promise((res) => { window.__finish = res; }); void usb.lend('journal', () => window.__done, { owner: 'job:x' }); });
-    await r.me.until('busy', async () => (await chip(r).getAttribute('data-state')) === 'busy');
-    assert.equal((await chip(r).innerText()).trim(), 'En cours');
-    assert.equal(await chip(r).getAttribute('aria-disabled'), 'true');
-    await chip(r).click({ force: true });
-    assert.equal(await r.page.locator('#usb-menu').isVisible(), false, 'nothing to open');
+    await r.me.until('the dot', async () => dot(r).isVisible());
+    assert.equal(await dot(r).getAttribute('data-why'), 'busy');
+    await openMore(r);
+    assert.equal(await entry(r).getAttribute('data-state'), 'busy');
+    assert.equal(await sayOf(r), 'Occupé');
+    assert.equal(await entry(r).getAttribute('data-attention'), 'true', 'same colour as the dot');
+    assert.equal(await r.page.locator('#usb-sub button').count(), 0, 'nothing to open while it works');
+    await closeMore(r);
     await r.page.evaluate(() => window.__finish());
-    await r.me.until('free again', async () => (await chip(r).getAttribute('data-state')) === 'off');
+    await r.me.until('free again, no dot', async () => !(await dot(r).isVisible()));
     assert.deepEqual(r.me.errors, []);
 });
 
-test('(53) the port taken elsewhere: the pill says « Erreur », the menu says why, Try again and Disconnect', { skip: SKIP }, async (t) => {
+test('(53) the port taken elsewhere: orange dot, the line says « Erreur », the sub-lines say why, Réessayer and Débrancher', { skip: SKIP }, async (t) => {
     const r = await inChat(t);
     await r.set({ busy: true });
-    await chip(r).click();
-    await r.page.locator('#usb-menu [data-act="plug"]').click();
-    await r.me.until('error', async () => (await chip(r).getAttribute('data-state')) === 'error');
-    assert.equal((await chip(r).innerText()).trim(), 'Erreur');
-    await chip(r).click();
-    assert.equal((await r.page.locator('#usb-menu .usb-why').innerText()).trim(), 'Port pris ailleurs');
+    await openEntry(r);
+    await r.page.locator('#usb-sub [data-act="plug"]').click();
+    await r.me.until('error', async () => (await stateOf(r)) === 'error');
+    assert.equal(await dot(r).isVisible(), true, 'an error shows the dot');
+    assert.equal(await dot(r).getAttribute('data-why'), 'error');
+    await openMore(r);
+    assert.equal(await sayOf(r), 'Erreur');
+    await entry(r).click();
+    assert.equal((await r.page.locator('#usb-sub .usb-why').innerText()).trim(), 'Port pris ailleurs');
+    assert.equal(await r.page.locator('#usb-sub [data-act="unplug"]').count(), 1);
     await r.set({ busy: false, whoId: 'box-1', whoRoom: 'Salon' });
-    await r.page.locator('#usb-menu [data-act="retry"]').click();
-    await r.me.until('connected', async () => (await chip(r).getAttribute('data-state')) === 'ready');
+    await r.page.locator('#usb-sub [data-act="retry"]').click();
+    await r.me.until('connected', async () => (await stateOf(r)) === 'ready');
+    assert.equal(await dot(r).isVisible(), false, 'the error went: no dot');
     assert.deepEqual(r.me.errors, []);
 });
 
-test('(54) on a phone the pill is 40 to 44 px high and the bar keeps « Chat » and « ⋯ » in view', { skip: SKIP }, async (t) => {
-    const r = await inChat(t, { size: 'phone' });
-    await r.set({ whoId: 'box-1', whoRoom: 'Salon' });
-    await chip(r).click();
-    await r.page.locator('#usb-menu [data-act="plug"]').click();
-    await r.me.until('connected', async () => (await chip(r).getAttribute('data-state')) === 'ready');
-    const box = await chip(r).boundingBox();
-    assert.ok(box.height >= 40 && box.height <= 44, `height ${box.height}`);
-    for (const id of ['#view-chat', '#views-more', '#usb-btn']) { const b = await r.page.locator(id).boundingBox(); assert.ok(b.x >= 0 && b.x + b.width <= 390, `${id} inside the screen: ${b.x} ${b.width}`); }
+test('(54) the AI waits for the cable (a device.* request): the dot on ⋯ is orange, the line is marked; once decided, both go', { skip: SKIP }, async (t) => {
+    let waiting = true;
+    const r = await inChat(t, { ask: () => (waiting ? askOf()() : []) });
+    await r.me.until('the dot', async () => dot(r).isVisible(), 9000);
+    assert.equal(await dot(r).getAttribute('data-why'), 'ask');
+    const d = await dot(r).boundingBox();
+    assert.ok(d.width >= 10 && Math.abs(d.width - d.height) <= 1, `a round dot, 10 px or more, on a desktop too: ${d.width}x${d.height}`);
+    await openMore(r);
+    assert.equal(await entry(r).getAttribute('data-attention'), 'true');
+    assert.equal(await sayOf(r), 'L\'IA attend');
+    await closeMore(r);
+    waiting = false;
+    await r.me.until('decided: no dot', async () => !(await dot(r).isVisible()), 9000);
+    assert.deepEqual(r.me.errors, []);
+});
+
+test('(54b) another kind of request (not the cable) does not light the dot', { skip: SKIP }, async (t) => {
+    const r = await inChat(t, { ask: () => [{ ...askOf()()[0], verb: 'mail.send', target: { id: 'mail' } }] });
+    await r.page.waitForTimeout(4500);
+    assert.equal(await dot(r).isVisible(), false);
+    assert.deepEqual(r.me.errors, []);
+});
+
+test('(55) a box known to the server: the line also offers Wi-Fi and Journal (the box\'s own tabs in Assets); Install goes to Assets', { skip: SKIP }, async (t) => {
+    const r = await inChat(t, { boxes: [{ id: 'b1', name: 'Salon', mine: true, state: 'online' }] });
+    await openEntry(r);
+    await r.me.until('the box is read', async () => (await r.page.locator('#usb-sub [data-act="wifi"]').count()) === 1);
+    assert.equal(await r.page.locator('#usb-sub [data-act="install"]').count(), 1, 'install / update');
+    assert.equal(await r.page.locator('#usb-sub [data-act="wifi"]').count(), 1, 'Wi-Fi of the box');
+    assert.equal(await r.page.locator('#usb-sub [data-act="journal"]').count(), 1, 'its journal');
+    await r.page.locator('#usb-sub [data-act="install"]').click();
+    await r.me.until('Assets is open, on the box\'s own sheet', async () => (await r.page.locator('#assets-as .bo-sheet').count()) > 0);
+    assert.deepEqual(r.me.errors, []);
+});
+
+test('(55b) with a real paired box: Wi-Fi opens its Wi-Fi tab, Journal its Log tab, on the box\'s page in Assets', { skip: SKIP }, async (t) => {
+    const r = await inChat(t, { boxes: 'real' });
+    const { code } = (await r.me.api('/api/boxes/code', { conversation: 'home', name: 'Salon' })).body;
+    assert.ok(code, 'a pairing code');
+    const box = (await r.me.api('/c/api/box/pair', { code, firmware: '0.1.54' })).body;
+    assert.ok(box.id, 'paired');
+    const tabNow = () => r.page.locator('#assets-detail .box-tabs [aria-pressed="true"], #assets-detail .box-tabs [aria-selected="true"], #assets-detail .box-tabs [aria-checked="true"]').first().innerText();
+    for (const [act, tab] of [['wifi', /Wi-Fi/], ['journal', /Journal|Log/]]) {
+        await openEntry(r);
+        await r.me.until('the box is read', async () => (await r.page.locator(`#usb-sub [data-act="${act}"]`).count()) === 1);
+        await r.page.locator(`#usb-sub [data-act="${act}"]`).click();
+        await r.me.until('its tab', async () => tab.test(await tabNow().catch(() => '')), 9000);
+        await r.page.goBack().catch(() => {});
+        await r.me.until('back in the chat', async () => r.page.locator('#view-chat').isVisible());
+    }
+    assert.deepEqual(r.me.errors, []);
+});
+
+test('(56) on a phone the bar keeps « Chat » and « ⋯ » alone in view; the dot is 10 px or more; the open menu stays on the screen', { skip: SKIP }, async (t) => {
+    const r = await inChat(t, { size: 'phone', ask: askOf() });
+    await r.me.until('the dot', async () => dot(r).isVisible(), 9000);
+    const d = await dot(r).boundingBox();
+    assert.ok(d.width >= 10 && d.height >= 10, `dot ${d.width}x${d.height}`);
+    for (const id of ['#view-chat', '#views-more']) { const b = await r.page.locator(id).boundingBox(); assert.ok(b.x >= 0 && b.x + b.width <= 390, `${id} inside the screen: ${b.x} ${b.width}`); }
+    const more = await r.page.locator('#views-more').boundingBox();
+    assert.ok(d.x >= more.x - 6 && d.x + d.width <= more.x + more.width + 8, 'the dot sits on the ⋯ button');
     await r.page.evaluate(() => { document.getElementById('name').textContent = 'Une conversation au nom vraiment très très long'; });
-    for (const id of ['#view-chat', '#views-more', '#usb-btn']) { const b = await r.page.locator(id).boundingBox(); assert.ok(b.x >= 0 && b.x + b.width <= 390, `a long name: ${id} stays inside the screen: ${b.x} ${b.width}`); }
-    await chip(r).click();
-    const m = await r.page.locator('#usb-menu').boundingBox();
-    assert.ok(m.x >= 0 && m.x + m.width <= 390, `the menu is inside the screen: ${m.x} ${m.width}`);
+    for (const id of ['#view-chat', '#views-more']) { const b = await r.page.locator(id).boundingBox(); assert.ok(b.x >= 0 && b.x + b.width <= 390, `a long name: ${id} stays inside the screen`); }
+    await openEntry(r);
+    const m = await r.page.locator('#views-menu').boundingBox();
+    assert.ok(m.x >= 0 && m.x + m.width <= 390 && m.y + m.height <= 800, `the menu is inside the screen: ${JSON.stringify(m)}`);
     assert.deepEqual(r.me.errors, []);
 });
 
-test('(55) a box connected from the pill is kept, and a use that comes after is not refused while nobody works on it', { skip: SKIP }, async (t) => {
+test('(57) a box connected from the line is kept, and a use that comes after is not refused while nobody works on it', { skip: SKIP }, async (t) => {
     const r = await inChat(t);
     await r.set({ whoId: 'box-1', whoRoom: 'Salon', networks: NETWORKS });
-    await chip(r).click();
-    await r.page.locator('#usb-menu [data-act="plug"]').click();
-    await r.me.until('connected', async () => (await chip(r).getAttribute('data-state')) === 'ready');
+    await openEntry(r);
+    await r.page.locator('#usb-sub [data-act="plug"]').click();
+    await r.me.until('connected', async () => (await stateOf(r)) === 'ready');
     assert.deepEqual(await usbTry(r.page, 'journal'), { ok: true }, 'a connected box that nobody works on is free for a use');
     assert.deepEqual(r.me.errors, []);
 });
 
-test('(56) pictures of the pill: every state on three screens, both themes, both languages', { skip: SKIP || (!SHOTS && 'CLAVARIUM_SHOTS is not set') }, async (t) => {
+test('(58) pictures of ⋯ and its dot: every state on three screens, both themes, both languages', { skip: SKIP || (!SHOTS && 'CLAVARIUM_SHOTS is not set') }, async (t) => {
     for (const size of ['desktop', 'tablet', 'phone']) {
         for (const theme of ['light', 'dark']) {
-            for (const locale of size === 'desktop' || size === 'phone' ? ['fr-FR', 'en-US'] : ['fr-FR']) {
+            for (const locale of size === 'tablet' ? ['fr-FR'] : ['fr-FR', 'en-US']) {
                 await t.test(`pictures: ${size} ${theme} ${locale}`, async (tt) => {
-                    const r = await inChat(tt, { size, theme, locale });
+                    let waiting = false;
+                    const r = await inChat(tt, { size, theme, locale, ask: () => (waiting ? askOf()() : []) });
                     const lang = locale.slice(0, 2);
-                    const shotBar = async (name) => { if (SHOTS) { mkdirSync(SHOTS, { recursive: true }); await r.page.screenshot({ path: join(SHOTS, `pill-${size}-${theme}-${lang}-${name}${SHOT_TAG}.png`), clip: { x: 0, y: 0, width: SIZES[size].width, height: 300 } }); } };
+                    const shotBar = async (name) => { if (SHOTS) { mkdirSync(SHOTS, { recursive: true }); await r.page.screenshot({ path: join(SHOTS, `more-${size}-${theme}-${lang}-${name}${SHOT_TAG}.png`), clip: { x: 0, y: 0, width: SIZES[size].width, height: 400 } }); } };
                     await r.set({ whoId: 'box-1', whoRoom: 'Salon', whoWifi: 'online' });
-                    await r.me.until('the pill', async () => chip(r).isVisible());
-                    await shotBar('1-off');
-                    await chip(r).click(); await shotBar('2-off-menu');
-                    await r.page.locator('#usb-menu [data-act="plug"]').click();
-                    await r.me.until('connected', async () => (await chip(r).getAttribute('data-state')) === 'ready');
-                    await shotBar('3-connected');
-                    await chip(r).click(); await shotBar('4-connected-menu'); await chip(r).click();
+                    await shotBar('1-off-closed');
+                    await openEntry(r); await shotBar('2-off-menu');
+                    await r.page.locator('#usb-sub [data-act="plug"]').click();
+                    await r.me.until('connected', async () => (await stateOf(r)) === 'ready');
+                    await shotBar('3-connected-closed');
+                    await openMore(r); await shotBar('4-connected-menu'); await closeMore(r);
+                    waiting = true;
+                    await r.me.until('the dot', async () => dot(r).isVisible(), 9000);
+                    await shotBar('5-ask-closed');
+                    await openMore(r); await shotBar('6-ask-menu'); await closeMore(r);
+                    waiting = false;
+                    await r.me.until('no dot', async () => !(await dot(r).isVisible()), 9000);
                     await r.page.evaluate(async () => { const usb = await window.__usb; await usb.release(); window.__done = new Promise((res) => { window.__finish = res; }); void usb.lend('journal', () => window.__done, { owner: 'job:x' }); });
-                    await r.me.until('busy', async () => (await chip(r).getAttribute('data-state')) === 'busy');
-                    await shotBar('5-busy');
+                    await r.me.until('the dot', async () => dot(r).isVisible());
+                    await shotBar('7-busy-closed');
+                    await openMore(r); await shotBar('8-busy-menu'); await closeMore(r);
                     await r.page.evaluate(() => window.__finish());
-                    await r.me.until('off', async () => (await chip(r).getAttribute('data-state')) === 'off');
+                    await r.me.until('off', async () => (await stateOf(r)) === 'off');
                     await r.set({ busy: true });
-                    await chip(r).click(); await r.page.locator('#usb-menu [data-act="plug"]').click();
-                    await r.me.until('error', async () => (await chip(r).getAttribute('data-state')) === 'error');
-                    await shotBar('6-error'); await chip(r).click(); await shotBar('7-error-menu');
+                    await openEntry(r); await r.page.locator('#usb-sub [data-act="plug"]').click();
+                    await r.me.until('error', async () => (await stateOf(r)) === 'error');
+                    await shotBar('9-error-closed');
+                    await openEntry(r); await shotBar('10-error-menu');
                     assert.deepEqual(r.me.errors, []);
                 });
             }
@@ -1295,12 +1550,14 @@ async function aiAsks(r, { verb = 'device.log', module = 'device-log.js', args =
     const q = { id: REQ, agent: { id: 'conversation:home', name: 'home' }, target: { id: 'usb-device', title: 'USB' }, verb, detail: verb === 'device.talk' ? 'send 1 line to the device' : 'read its journal for 5 s', card: { kind: 'device', action: verb === 'device.talk' ? 'talk' : 'log', seconds: 5 }, why: 'to see why it does not start' };
     const view = demandeView(q, { conv: 'home' });
     const job = { id: 'job-ai', agent: 'conversation:home', verb, module, args };
-    const st = { phase: already ? 'approved' : 'asking', decided: [], done: [], changes: 1 };
+    const st = { phase: already ? 'approved' : 'asking', decided: [], windowDecided: [], done: [], changes: 1 };
     await r.page.route('**/api/tether', async (route) => {
         if (route.request().method() !== 'GET') return route.continue();
-        try { const real = await (await route.fetch()).json(); await route.fulfill({ json: { ...real, changes: st.changes, approvals: st.phase === 'asking' ? [{ ...q, view }] : [], jobs: st.phase === 'approved' ? [job] : [] } }); } catch { /* a page of an earlier case */ }
+        try { const real = await (await route.fetch()).json(); await route.fulfill({ json: { ...real, changes: st.changes, approvals: st.phase === 'asking' ? [{ ...q, view }] : [], jobs: st.phase === 'approved' && !st.gone ? [job] : [] } }); } catch { /* a page of an earlier case */ }
     });
     await r.page.route('**/api/tether/decide', (route) => { st.decided.push(route.request().postDataJSON()); st.phase = 'approved'; st.changes++; route.fulfill({ json: { ok: true } }); });
+    /* Inside the USB authorization window the page says yes itself (the server holds the window: its own tests); here the card's request is the stand-in. */
+    await r.page.route('**/api/usb-window/decide', (route) => { st.windowDecided.push(route.request().postDataJSON().id); st.phase = 'approved'; st.changes++; route.fulfill({ json: { active: true, left: 600, audit: [] } }); });
     await r.page.route('**/api/tether/job-done', (route) => { st.done.push(route.request().postDataJSON()); st.phase = 'ended'; st.changes++; route.fulfill({ json: { ok: true } }); });
     await r.page.reload();
     await r.page.evaluate((c) => Object.assign(window.__cfg, c), r.kept);
@@ -1340,6 +1597,165 @@ lending('(61) no port kept yet: the tap on the request chooses it once (the brow
     assert.equal(await askedCount(r), 1, 'the list was shown once, by the tap on the request');
     assert.equal(await r.page.locator('.job-card button.primary:visible').count(), 0, 'no second button');
     assert.deepEqual(r.me.errors, []);
+});
+
+lending('(61b) approved before the box was ever plugged (nothing granted): the card\'s one button chooses the port once and the journal runs -- never « absent »', { skip: SKIP }, async (t) => {
+    const r = await rigAi(t, { ports: false });
+    const st = await aiAsks(r, { already: true });
+    await r.me.until('the card', async () => (await r.page.locator('.job-card').count()) === 1);
+    assert.equal(await askedCount(r), 0, 'nothing is asked of the person before the button');
+    await r.page.locator('.job-card button.primary').click();
+    await r.me.until('the AI has its answer', async () => st.done.length === 1);
+    assert.equal(st.done[0].ok, true, st.done[0].text);
+    assert.equal(await askedCount(r), 1, 'the list, once, at that tap');
+    assert.deepEqual(r.me.errors, []);
+});
+
+lending('(61c) the list of the tap on the request lasts longer than the 5 s the request is held: the job waits for it, the AI is not told « busy »', { skip: SKIP }, async (t) => {
+    const r = await rigAi(t, { ports: false });
+    await r.set({ slowList: 9000 });
+    const st = await aiAsks(r);
+    await r.me.until('the request card', async () => (await r.page.locator('.parley-request-yes').count()) === 1);
+    await r.page.locator('.parley-request-yes').click();
+    await r.me.until('the AI has its answer', async () => st.done.length === 1, 30000);
+    assert.equal(st.done[0].ok, true, st.done[0].text);
+    assert.doesNotMatch(String(st.done[0].text), /busy/i);
+    assert.equal(await askedCount(r), 1);
+    assert.deepEqual(r.me.errors, []);
+});
+
+test('(61d) pictures of the AI\'s journal card and of the writing that closes by itself: three screens, both themes', { skip: SKIP || (!SHOTS && 'CLAVARIUM_SHOTS is not set') }, async (t) => {
+    for (const size of ['desktop', 'tablet', 'phone']) {
+        for (const theme of ['light', 'dark']) {
+            await t.test(`pictures: ${size} ${theme}`, async (tt) => {
+                const r = await rigAi(tt, { ports: false, size, theme });
+                await aiAsks(r, { already: true });
+                await r.me.until('the card', async () => (await r.page.locator('.job-card').count()) === 1);
+                await shoot(r.page, `c1-${size}-${theme}-carte-journal`);
+                assert.deepEqual(r.me.errors, []);
+            });
+            await t.test(`pictures: file written ${size} ${theme}`, async (tt) => {
+                const r = await aiFile(tt, { wifi: false, size, theme });
+                await r.at('review');
+                await r.sheet().locator('[data-act="write"]').click();
+                await r.at('done');
+                await shoot(r.page, `c1-${size}-${theme}-ecrit-sans-wifi`);
+                assert.deepEqual(r.me.errors, []);
+            });
+        }
+    }
+});
+
+const windowReady = (page) => page.waitForFunction(() => Boolean(window.__usbWin));
+const bar = (page) => page.locator('#usb-bar');
+
+lending('(64) the USB authorization: one tap in the menu, 15 min by default; the bar says the time left with Stop; Stop ends it', { skip: SKIP }, async (t) => {
+    const r = await inChat(t);
+    await r.set({ whoId: 'box-1', whoRoom: 'Salon', whoWifi: 'online', ports: true });
+    await windowReady(r.page);
+    assert.equal(await bar(r.page).isVisible(), false, 'nothing without a tap');
+    await openEntry(r);
+    assert.match(await text(r.page.locator('#usb-sub .usbw-durations')), /^15 min ✓ 1 h Jusqu'à l'arrêt$/, 'three durations, the default marked; until stopped for an administrator');
+    await r.page.locator('#usb-sub [data-act="usbw-15"]').click();
+    await r.me.until('the bar', async () => bar(r.page).isVisible());
+    assert.equal(await text(bar(r.page)), 'Autorisation USB : 15 min Arrêter');
+    assert.equal(await askedCount(r), 0, 'the port the browser kept is opened by the same tap: no list');
+    await r.me.until('connected', async () => (await r.page.evaluate(async () => (await window.__usb).snapshot().connected)) === true);
+    await openEntry(r);
+    assert.equal(await text(r.page.locator('#usb-sub [data-act="usbw-stop"]')), "Arrêter l'autorisation", 'the menu says how to stop, in French');
+    await r.page.locator('#usb-bar-stop').click();
+    await r.me.until('the bar is gone', async () => !(await bar(r.page).isVisible()));
+    assert.deepEqual(r.me.errors, []);
+});
+
+lending('(65) inside the window the AI\'s journal is served with no card and no tap; stopped, the card stays as before', { skip: SKIP }, async (t) => {
+    const r = await rigAi(t, { ports: true });
+    const st = await aiAsks(r);
+    await r.me.until('the request card', async () => (await r.page.locator('.parley-request-yes').count()) === 1);
+    await windowReady(r.page);
+    /* stopped at once: nothing is said yes to */
+    await r.page.evaluate(async () => { await window.__usbWin.start(15); await window.__usbWin.stop(); });
+    await r.page.waitForTimeout(3500);
+    assert.equal(st.windowDecided.length, 0, 'no window: no yes of its own');
+    assert.equal(await r.page.locator('.parley-request-yes').count(), 1, 'the card waits for a person, as before');
+    /* open: the page says yes */
+    await r.page.evaluate(() => window.__usbWin.start(15));
+    await r.me.until('the AI has its answer', async () => st.done.length === 1, 20000);
+    assert.equal(st.windowDecided.length, 1);
+    assert.equal(st.decided.length, 0, 'no tap on the card');
+    assert.equal(st.done[0].ok, true, st.done[0].text);
+    assert.equal(await askedCount(r), 0);
+    assert.deepEqual(r.me.errors, []);
+});
+
+lending('(66) inside the window a checked file is written with no tap: the box is named in the bar, the writing is journaled (who, what, box, file, sum); a bad file is still refused', { skip: SKIP }, async (t) => {
+    const bytes = fullImage({ version: '0.1.60' });
+    const r = await aiFile(t, { bytes, wifi: false, windowFirst: true });
+    await r.me.until('the AI is answered', async () => r.done.length === 1, 20000);
+    assert.equal(r.done[0].ok, true, r.done[0].text);
+    assert.equal(await r.flashed().then((f) => f.args.name), 'Salon');
+    await r.me.until('journaled', async () => (await r.page.evaluate(async () => (await (await fetch('/api/usb-window')).json()).audit)).some((l) => l.what === 'flash' && l.box === 'Salon' && l.sha === sumOf(bytes).slice(0, 8)));
+    assert.deepEqual(r.me.errors, []);
+});
+
+lending('(66b) inside the window a file that fails its checks is NOT written: refused, the AI told', { skip: SKIP }, async (t) => {
+    const bytes = Buffer.from(fullImage({ version: '0.1.60' })); bytes[0] = 0x00;
+    const r = await aiFile(t, { bytes, wifi: false, windowFirst: true });
+    await r.me.until('the AI is answered', async () => r.done.length === 1, 20000);
+    assert.equal(r.done[0].ok, false);
+    assert.equal(await r.flashed(), null, 'nothing was written');
+});
+
+lending('(66c) the bar names the box while it is written', { skip: SKIP }, async (t) => {
+    const r = await aiFile(t, { wifi: false, windowFirst: true });
+    await r.set({ flash: 'hold' });
+    await r.me.until('the bar says the box', async () => /Écriture dans « Salon »/.test(await text(bar(r.page)).catch(() => '')), 20000);
+    await r.page.evaluate(() => window.__release());
+    await r.me.until('the bar is the time again', async () => /Autorisation USB : \d+ min/.test(await text(bar(r.page)).catch(() => '')), 20000);
+});
+
+test('(67) pictures of the USB authorization: menu, bar, writing named, ended, error -- three screens, both themes', { skip: SKIP || (!SHOTS && 'CLAVARIUM_SHOTS is not set') }, async (t) => {
+    for (const size of ['desktop', 'tablet', 'phone']) {
+        for (const theme of ['light', 'dark']) {
+            const tag = `c2-${size}-${theme}`;
+            await t.test(`pictures: menu and bar ${size} ${theme}`, async (tt) => {
+                const r = await inChat(tt, { size, theme });
+                await r.set({ whoId: 'box-1', whoRoom: 'Salon', whoWifi: 'online', ports: true });
+                await windowReady(r.page);
+                await openEntry(r);
+                await shoot(r.page, `${tag}-1-menu-arret`);
+                await r.page.locator('#usb-sub [data-act="usbw-15"]').click();
+                await r.me.until('the bar', async () => bar(r.page).isVisible());
+                await r.me.until('connected', async () => (await r.page.evaluate(async () => (await window.__usb).snapshot().connected)) === true);
+                await closeMore(r);
+                await shoot(r.page, `${tag}-2-barre`);
+                await openEntry(r);
+                await shoot(r.page, `${tag}-3-menu-actif`);
+                await closeMore(r);
+                await r.page.route('**/api/usb-window', (route) => (route.request().method() === 'GET' ? route.fulfill({ json: { active: false, admin: true, audit: [{ at: new Date().toISOString(), who: 'owner', what: 'end' }, { at: new Date().toISOString(), who: 'owner', what: 'device.log', conversation: 'home' }] } }) : route.continue()));
+                await r.page.evaluate(() => window.__usbWin.refresh());
+                await r.me.until('ended', async () => !(await bar(r.page).isVisible()));
+                await openEntry(r);
+                await shoot(r.page, `${tag}-4-menu-finie`);
+                assert.deepEqual(r.me.errors, []);
+            });
+            await t.test(`pictures: writing ${size} ${theme}`, async (tt) => {
+                const r = await aiFile(tt, { wifi: false, windowFirst: true, size, theme });
+                await r.set({ flash: 'hold' });
+                await r.me.until('the bar says the box', async () => /Écriture dans « Salon »/.test(await text(bar(r.page)).catch(() => '')), 20000);
+                await shoot(r.page, `${tag}-5-ecriture`);
+                await r.page.evaluate(() => window.__release());
+                assert.deepEqual(r.me.errors, []);
+            });
+            await t.test(`pictures: error ${size} ${theme}`, async (tt) => {
+                const r = await aiFile(tt, { wifi: false, windowFirst: true, size, theme });
+                await r.set({ flash: 'write' });
+                await r.me.until('the error', async () => (await r.sheet().count()) === 1 && (await r.state()) === 'err', 20000);
+                await shoot(r.page, `${tag}-6-erreur`);
+                assert.deepEqual(r.me.errors, []);
+            });
+        }
+    }
 });
 
 test('(62) one short label for each use, in the person\'s language -- never « Flash … from this browser » for a journal', { skip: SKIP }, async (t) => {
@@ -1382,6 +1798,24 @@ lending('(63b) the cable drops twice: the answer says so plainly (not « Network
     assert.doesNotMatch(await r.page.locator('.job-card .job-place').innerText(), /transferIn|NetworkError/);
     assert.equal(await r.page.evaluate(() => window.__io.isOpen), false, 'the port is handed back');
     assert.equal(await r.page.evaluate(async () => (await window.__usb).snapshot().state !== 'busy'), true, 'the cable is free for the next use');
+    assert.deepEqual(r.me.errors, []);
+});
+
+lending('(73a) the port was granted before the AI asked (kept by the browser, not connected here): the request is served at once with it -- no card, no button', { skip: SKIP }, async (t) => {
+    const r = await rigAi(t, { ports: true });
+    const st = await aiAsks(r, { already: true });
+    await r.me.until('the AI has its answer', async () => st.done.length === 1, 12000);
+    assert.equal(st.done[0].ok, true, st.done[0].text);
+    assert.equal(await r.page.locator('.job-card button.primary:visible').count(), 0, 'no button was ever needed');
+    assert.deepEqual(r.me.errors, []);
+});
+
+test('(73b) a request that ended on the Tether side (no job-done from here, nothing else changed) leaves Demandes by itself', { skip: SKIP }, async (t) => {
+    const r = await rigAi(t, { ports: false });
+    const st = await aiAsks(r, { already: true });
+    await r.me.until('the card', async () => (await r.page.locator('.job-card').count()) === 1);
+    st.gone = true;   /* the keeper dropped the job (timeout, taken back): the number of changes did not move */
+    await r.me.until('the card is gone', async () => (await r.page.locator('.job-card').count()) === 0, 9000);
     assert.deepEqual(r.me.errors, []);
 });
 

@@ -40,6 +40,22 @@ const settings = (hit) => [{ asset: conv(hit[1]), letter: 'w' }];
 /* Dictation, a phrase or a wake word's clip: w on the conversation or the room it is said in (?c=, ?room=). */
 const dictating = (ctx) => (ctx.roomAsked?.() ? [{ asset: `room:${ctx.roomAsked()}`, letter: 'w' }]
     : ctx.conversationAsked?.() ? [{ asset: conv(ctx.conversationAsked()), letter: 'w' }] : never('Dictation is for a conversation or a room: name it.'));
+/* The targets of a call waiting for a person (#510): its conversation's owner, or the owner of the access it uses. */
+function decideTargets(b, ctx) {
+    const q = ctx.approval?.(String(b?.id ?? ''));
+    if (!q) return never('This request is no longer waiting.');
+    /* A SETTING ITS AI PROPOSES (#618, proposals.mjs): the rights its registry names for that item -- a machine's
+       size, its owner's; an access, w on the conversation and that asset's own right for that level (as Settings
+       asks them). Its own conversation's only: the target is the one Clavarium gives, the agent a conversation. */
+    if (q.verb === 'propose') {
+        const agent = String(q.agent?.id ?? '');
+        if (q.target?.id !== 'settings' || !agent.startsWith('conversation:')) return never('This proposal is not one of a conversation\'s settings.');
+        return ctx.proposalGate?.(agent.slice('conversation:'.length), q.card) ?? never('Proposals are not available here.');
+    }
+    const asset = q.target?.id ? ctx.tetherAsset(q.target.id) : '';
+    const agent = String(q.agent?.id ?? '');
+    return [{ asset: '', letter: 'any', of: [...(agent.startsWith('conversation:') ? [{ asset: agent, letter: 'own' }] : []), ...(asset ? [{ asset, letter: 'own' }] : [])], why: 'Only the owner of this conversation, or of what it uses, decides this.' }];
+}
 export const MEMBER_ROUTES = Object.freeze([
     ['GET', /^\/api\/conversations$/, () => []],
     /* The Access page's overview (#506): answered with what this member may read only (accessmap.mjs). */
@@ -158,21 +174,14 @@ export const MEMBER_ROUTES = Object.freeze([
     }, true],
     /* A CALL WAITING FOR A PERSON (#510: the Send of a mail its AI wrote, any act of an access that asks first): decided
        by the owner of the conversation that asks, or of the access it uses -- nobody else. */
-    ['POST', /^\/api\/tether\/decide$/, (h, b, ctx) => {
-        const q = ctx.approval?.(String(b?.id ?? ''));
-        if (!q) return never('This request is no longer waiting.');
-        /* A SETTING ITS AI PROPOSES (#618, proposals.mjs): the rights its registry names for that item -- a machine's
-           size, its owner's; an access, w on the conversation and that asset's own right for that level (as Settings
-           asks them). Its own conversation's only: the target is the one Clavarium gives, the agent a conversation. */
-        if (q.verb === 'propose') {
-            const agent = String(q.agent?.id ?? '');
-            if (q.target?.id !== 'settings' || !agent.startsWith('conversation:')) return never('This proposal is not one of a conversation\'s settings.');
-            return ctx.proposalGate?.(agent.slice('conversation:'.length), q.card) ?? never('Proposals are not available here.');
-        }
-        const asset = q.target?.id ? ctx.tetherAsset(q.target.id) : '';
-        const agent = String(q.agent?.id ?? '');
-        return [{ asset: '', letter: 'any', of: [...(agent.startsWith('conversation:') ? [{ asset: agent, letter: 'own' }] : []), ...(asset ? [{ asset, letter: 'own' }] : [])], why: 'Only the owner of this conversation, or of what it uses, decides this.' }];
-    }, true],
+    ['POST', /^\/api\/tether\/decide$/, (h, b, ctx) => decideTargets(b, ctx), true],
+    /* THE USB AUTHORIZATION WINDOW (27-12, usbwindow.mjs): each person's own -- opened, stopped, read, its trace kept -- with nothing
+       of anyone else's; « until stopped » (minutes 0) is an administrator's. Its yes for a call waiting is the decision of a call
+       waiting (same targets: the owner of the conversation that asks, or of what it uses), and only inside the window (the handler). */
+    ['GET', /^\/api\/usb-window$/, () => []],
+    ['POST', /^\/api\/usb-window$/, (h, b) => (Number(b?.minutes) === 0 ? never('« Until stopped » is for administrators.') : [])],
+    ['POST', /^\/api\/usb-window\/(stop|audit)$/, () => []],
+    ['POST', /^\/api\/usb-window\/decide$/, (h, b, ctx) => decideTargets(b, ctx), true],
     /* AN AUTONOMY STOPPED (#515, its banner's Stop): as a call waiting is decided -- the owner of the conversation that
        holds it, or of an access it uses. Every autonomy at once (no id): an administrator's. */
     ['POST', /^\/api\/tether\/lease-stop$/, (h, b, ctx) => {
