@@ -54,7 +54,7 @@
     /* What Parley mounted for the chat screen, and for which conversation. */
     let thread = null;
     /* Who looks (16-12): its own address, asked once (GET /api/me) -- its chat names the others, never itself. */
-    let viewerEmail = ''; let viewerAsked = false;
+    let viewerEmail = ''; let viewerAsked = false; let viewerReady = Promise.resolve();
     let threadOf = '';
     const noTerminal = () => MEMBER_PAGE && !deviceParts.terminal;
     /* A MEMBER'S PARTS ARE THOSE OF THE ONE OPEN, at once (#510): taken from the list when it is opened -- never the
@@ -4729,7 +4729,7 @@
             k.mark = '';
             return data;
         };
-        if (!viewerAsked) { viewerAsked = true; void fetch(`${API}/me`).then((r) => (r.ok ? r.json() : null)).catch(() => null).then((got) => { viewerEmail = String(got?.email ?? ''); if (viewerEmail && thread) void thread.refresh(); }); }
+        if (!viewerAsked) { viewerAsked = true; viewerReady = fetch(`${API}/me`).then((r) => (r.ok ? r.json() : null)).catch(() => null).then((got) => { viewerEmail = String(got?.email ?? ''); if (viewerEmail && thread) void thread.refresh(); }); }
         thread = mount(box, {
             words, view: chatView,
             /* « All »: each message tags its subject; in one subject, the tag would say nothing (#751). */
@@ -4737,7 +4737,8 @@
             onView: (v) => { chatView = v; try { localStorage.setItem('clavarium-chat-view', v); } catch { /* as above */ } },
             /* A part of the thread: its end at first, then what changed, the page before on demand (Parley's window). */
             window: windowFor(chatWindow),
-            load: (asked = {}) => {
+            /* Who looks is known first (/me): else, for a moment, one's own name stands over one's own words. */
+            load: (asked = {}) => viewerReady.then(() => {
                 /* Under tags chosen the SERVER reads the thread (the whole of it, any of them): no delta, nothing of this is kept. */
                 const filter = tagsOn() ? tagChoice(name) : [];
                 if (filter.length) { whole = false; const { since: _s, ...rest } = asked; return fetch(talkPath(name, '', { ...rest, tag: filter })).then((r) => r.json()).then((data) => shaped(data, rest)); }
@@ -4750,7 +4751,7 @@
                 const ask = whole && asked.since ? all : asked;
                 whole = false;
                 return fetch(talkPath(name, '', ask)).then((r) => r.json()).then((data) => keepThread(data, ask)).then((data) => shaped(data, ask));
-            },
+            }),
             /* The whole thread searched, however little of it is shown. */
             search: (q) => fetch(talkPath(name, '/search', { q })).then((r) => (r.ok ? r.json() : { matches: [], count: 0 })),
             /* `via: 'voice'`: part of it was dictated, said to the tool. */

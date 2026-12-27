@@ -30,3 +30,31 @@ test('the administrator and the member each write: each sees only the other\'s n
         assert.deepEqual(who.errors, []);
     }
 });
+
+/* 27-12 night run, the first red of it: the page learns who looks from /api/me; the thread was drawn before that
+   answer, so for a moment the viewer's own name stood above their own words (named "where several people wrote").
+   Here /api/me answers late: at no moment may the member's own name be on the screen. */
+test('who looks is known before the thread is drawn: the member never sees its own name, even for a moment', { skip: SKIP }, async (t) => {
+    const b = await bench(t, { operators: [OWNER, DAD], members: [DAD] });
+    const me = await b.person({ as: OWNER });
+    await me.create('main-dad');
+    assert.equal((await me.api('/api/operators/dad%40example.com/give', { conversation: 'main-dad', chat: 'write' })).status, 200);
+    await me.api('/api/conversations/main-dad/talk', { on: true });
+    const dad = await b.person({ as: DAD });
+    const talk = (who, text) => who.page.evaluate(async (words) => (await fetch('/api/conversations/main-dad/talk', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: words }) })).status, text);
+    assert.equal(await talk(dad, 'Hello from dad'), 201);
+    assert.equal(await talk(me, 'Hello from the owner'), 201);
+    await dad.page.context().route('**/api/me', async (route) => { await new Promise((r) => setTimeout(r, 2500)); try { await route.continue(); } catch { /* page closing */ } });
+    await dad.page.context().addInitScript(() => {
+        window.__names = new Set();
+        const note = () => document.querySelectorAll('.parley-said[data-from="person"] .parley-who-person').forEach((n) => window.__names.add(n.textContent.trim()));
+        new MutationObserver(note).observe(document, { childList: true, subtree: true, characterData: true });
+    });
+    await dad.page.goto(`${b.origin}/?c=main-dad`);
+    await dad.until('both messages', async () => /Hello from dad/.test(await dad.page.evaluate(() => document.body.innerText)), 20_000);
+    await dad.until('the other\'s name', async () => (await dad.page.evaluate(() => [...window.__names])).includes(OWNER), 20_000);
+    await new Promise((r) => setTimeout(r, 3500));
+    const seen = await dad.page.evaluate(() => [...window.__names]);
+    assert.ok(!seen.includes(DAD), `${DAD} never sees its own name, not even for a moment: ${seen}`);
+    assert.deepEqual(dad.errors, []);
+});
