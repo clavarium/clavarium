@@ -1,5 +1,14 @@
 [
   {
+    "version": "0.4.0-next.78",
+    "fr": [
+      "Le bouton du câble USB est maintenant dans le menu ⋯ ; un point orange sur ⋯ dit quand l'IA attend le câble."
+    ],
+    "en": [
+      "The USB cable button is now in the ⋯ menu; an orange dot on ⋯ shows when the AI waits for the cable."
+    ]
+  },
+  {
     "version": "0.4.0-next.30",
     "fr": [
       "Une IA peut vous envoyer son propre programme pour un boîtier : une carte vous montre le fichier (nom, taille, empreinte, version) et rien n'est écrit avant votre accord.",

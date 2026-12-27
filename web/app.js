@@ -2961,7 +2961,7 @@
     const MENU_VIEWS = ['view-terminal', 'view-assets', 'view-lists', 'folders'];
     /* A line offered: not hidden by the page, nor by the member's rights (the style). */
     /* The lines the arrows go through, in the order of the menu: the views, and the quiet item of the tags (it marks no view). */
-    const barLines = () => ['view-terminal', 'view-assets', 'view-lists', 'tags-toggle', 'folders'].map($).filter((b) => b && !b.hidden && getComputedStyle(b).display !== 'none');
+    const barLines = () => ['view-terminal', 'view-assets', 'view-lists', 'tags-toggle', 'usb-entry', 'folders'].flatMap((id) => (id === 'usb-entry' ? [$(id), ...$('usb-sub').querySelectorAll('button')] : [$(id)])).filter((b) => b && !b.hidden && getComputedStyle(b).display !== 'none');
     let barWas = null;
     function paintBarHere(now) {
         const line = now === 'chat' ? null : document.getElementById(now === 'settings' ? 'folders' : `view-${now}`);
@@ -17256,61 +17256,101 @@
     }
     /* Code that opens the port itself (Tether's writing, journal, talk): through the same lock. */
     const usbLend = async (reason, owner, fn, opts = {}) => (await usbReady).lend(reason, fn, { owner, ...opts });
-    /* THE BOX INDICATOR (26-12, variant A of the 25-12 mockup): one pill in the top bar, drawn only when a box is known
-       (one connected here before, or one among the server's boxes) and this browser does USB. Off: « Plug in » (a tap
-       chooses the port); connected: its name; working: « Working », no tap; error: why, Try again, Disconnect. It reads
-       the same one object as the sheet, the box's page and the AI's jobs -- never a port of its own. */
+    /* THE BOX IN « ⋯ » (27-12, the owner's choice « C allégée » of the 26-12 study; it was a pill in the top bar): a line « Boîtier »
+       in the menu, drawn only when a box is known (one connected here before, or one among the server's boxes) and this
+       browser does USB -- never greyed. Its state at the right (Plugged / Not plugged / Busy / Error); a tap opens its few
+       actions under it (plug in or disconnect, try again, install or update, the box's Wi-Fi, its log: the last two where
+       the box's page exists). A dot on « ⋯ », orange and 12 px, only when something needs the person: the AI waits for the
+       cable (a device.* request), a use in progress, an error -- never a green one. It reads the same one object as the
+       sheet, the box's page and the AI's jobs -- never a port of its own. */
     {
-        const wrap = $('usb'); const chipEl = $('usb-btn'); const menuEl = $('usb-menu');
-        let snap = null; let serverKnows = false;
-        const closeMenu = () => { menuEl.hidden = true; chipEl.setAttribute('aria-expanded', 'false'); };
+        const entryEl = $('usb-entry'); const subEl = $('usb-sub'); const moreEl = $('views-more');
+        /* The point on « ⋯ » is the kit's (state « warn », the palette's orange); the line's icon is drawn like the other cable signs. */
+        const dotEl = KIT.StatusDot({ state: 'warn', cls: 'more-dot' }); dotEl.id = 'more-dot'; dotEl.hidden = true; dotEl.setAttribute('aria-hidden', 'true');
+        moreEl.append(dotEl);
+        const lineIc = bwIcon(['M4.7 19.3 19 5', 'm21 3-3 1 2 2Z', 'M9.26 7.68 5 12l2 5', 'm10 14 5 2 3.5-3.5', 'm18 12 1-1 1 1-1 1Z'], [[10, 7, 1], [4, 20, 1]]); lineIc.classList.add('ic');
+        entryEl.prepend(lineIc);
+        let snap = null; let serverBoxes = []; let asked = false; let moreBase = '';
+        const closeSub = () => { subEl.hidden = true; entryEl.setAttribute('aria-expanded', 'false'); };
         const mode = (x) => (x.state === 'busy' ? 'busy' : x.connected ? 'ready' : x.error ? 'error' : 'off');
-        const nameOf = (x) => x.who?.room || uiSaid('usb-box', 'Box');
+        const knownNow = () => Boolean(snap) && (snap.known || serverBoxes.length > 0) && Boolean(cableWayHere());
         async function plugUsb() {
-            closeMenu();
             const usb = await usbReady;
             usb.clearError();
             let lease = null;
             try { lease = usb.begin('plug', { owner: 'indicator' }); await lease.connect({ click: true }); await lease.end(); }
-            /* Kept connected on success (the use ends, the port stays). Nothing chosen is no error; the rest is in the pill. */
+            /* Kept connected on success (the use ends, the port stays). Nothing chosen is no error; the rest is on the line. */
             catch (error) { await lease?.end({ release: true }); if (error?.name === 'NotFoundError') usb.clearError(); }
         }
-        const unplug = async () => { closeMenu(); const usb = await usbReady; usb.clearError(); await usb.release(); };
+        const unplug = async () => { const usb = await usbReady; usb.clearError(); await usb.release(); };
+        /* The box's own page in Assets (its Wi-Fi or its log tab): where it exists; else the list of Assets. */
+        async function toBoxTab(tab) {
+            const [list, tether] = await Promise.all([getJson('/boxes', []), getJson('/tether', {})]);
+            const mine = (Array.isArray(list) ? list : []).filter((b) => b.mine !== false);
+            const b = mine.find((x) => snap?.who?.room && x.name === snap.who.room) ?? mine[0];
+            const target = (Array.isArray(tether.targets) ? tether.targets : []).find((t) => t.kind === 'voicebox' && b && t.config?.box === b.id);
+            if (!target) { await openAssetsPlace(''); return; }
+            boxTabs.set(`connexion:${target.id}`, tab);
+            await openAssetsPlace(`connexion:${target.id}`);
+        }
+        /* Install or update: the box's own sheet in Assets (« New asset », a voice box), the one place that writes a box. */
+        async function toInstall() {
+            await openAssetsPlace('');
+            assetsAdding = 'box';
+            startBoxFlow({ where: current ?? '', repaint: () => { void paintAssets(); }, close: () => { assetOpen = ''; assetsAdding = ''; void paintAssets(); } });
+            await paintAssets();
+        }
+        const why = () => (asked ? 'ask' : snap && mode(snap) === 'error' ? 'error' : snap && mode(snap) === 'busy' ? 'busy' : '');
         function paintUsb() {
             if (!snap) return;
-            const known = (snap.known || serverKnows) && Boolean(cableWayHere());
-            wrap.hidden = !known;
-            if (!known) { closeMenu(); return; }
-            const m = mode(snap);
-            chipEl.dataset.state = m;
-            chipEl.setAttribute('aria-disabled', String(m === 'busy'));
-            const word = { off: '', busy: uiSaid('usb-busy', 'Working'), error: uiSaid('usb-error', 'Error'), ready: nameOf(snap) }[m];
-            const label = { off: uiSaid('usb-aria-plug', 'USB box: plug in'), busy: uiSaid('usb-aria-busy', 'USB box: working'), error: uiSaid('usb-aria-error', 'USB box: error'), ready: uiSaid('usb-aria-on', 'USB box: {name}', { name: nameOf(snap) }) }[m];
-            chipEl.setAttribute('aria-label', label); chipEl.title = label;
-            const mark = m === 'off' ? bwIcon(['M4.7 19.3 19 5', 'm21 3-3 1 2 2Z', 'M9.26 7.68 5 12l2 5', 'm10 14 5 2 3.5-3.5', 'm18 12 1-1 1 1-1 1Z'], [[10, 7, 1], [4, 20, 1]]) : KIT.StatusDot({ state: { ready: 'ok', error: 'problem', busy: 'work' }[m] });
-            chipEl.replaceChildren(mark, ...(word ? [el('span', 'usb-word', word)] : []));
-            if (m === 'busy') closeMenu();
-            if (!menuEl.hidden) fillUsbMenu(m);
+            const known = knownNow();
+            entryEl.hidden = !known;
+            if (!known) { closeSub(); dotEl.hidden = true; if (moreBase) { moreEl.setAttribute('aria-label', moreBase); moreEl.title = moreBase; } return; }
+            const m = mode(snap); const w = why();
+            entryEl.dataset.state = m;
+            entryEl.dataset.attention = String(Boolean(w));
+            const word = w === 'ask' ? uiSaid('usb-ask', 'AI waiting') : { off: uiSaid('usb-off', 'Not plugged'), ready: uiSaid('usb-on', 'Plugged'), busy: uiSaid('usb-busy', 'Busy'), error: uiSaid('usb-error', 'Error') }[m];
+            entryEl.querySelector('.usb-name').textContent = uiSaid('usb-box', 'Box');
+            entryEl.querySelector('.usb-state').replaceChildren(...(w ? [KIT.StatusDot({ state: 'warn' })] : []), word);
+            dotEl.hidden = !w; dotEl.dataset.why = w;
+            moreBase ||= moreEl.getAttribute('aria-label') ?? '';
+            const label = w ? `${moreBase}: ${uiSaid('usb-box', 'Box')}, ${word}` : moreBase;
+            moreEl.setAttribute('aria-label', label); moreEl.title = label;
+            if (m === 'busy') closeSub();
+            if (!subEl.hidden) fillUsbSub(m);
         }
-        function fillUsbMenu(m) {
+        function fillUsbSub(m) {
             const line = (act, text, run) => { const b = el('button', '', text); b.type = 'button'; b.dataset.act = act; b.setAttribute('role', 'menuitem'); b.addEventListener('click', () => void run()); return b; };
-            const why = snap.error === 'busy' ? uiSaid('usb-why-busy', 'Port in use elsewhere') : uiSaid('usb-why-absent', 'No answer');
-            const rows = { off: [line('plug', uiSaid('usb-plug', 'Plug in'), plugUsb)], ready: [line('unplug', uiSaid('usb-unplug', 'Disconnect'), unplug)],
-                error: [(() => { const p = el('p', 'usb-why', why); p.setAttribute('role', 'status'); return p; })(), line('retry', uiSaid('usb-retry', 'Try again'), plugUsb), line('unplug', uiSaid('usb-unplug', 'Disconnect'), unplug)], busy: [] }[m];
-            menuEl.replaceChildren(...rows);
+            const reason = snap.error === 'busy' ? uiSaid('usb-why-busy', 'Port in use elsewhere') : uiSaid('usb-why-absent', 'No answer');
+            const cable = { off: [line('plug', uiSaid('usb-plug', 'Plug in'), plugUsb)], ready: [line('unplug', uiSaid('usb-unplug', 'Disconnect'), unplug)],
+                error: [(() => { const p = el('p', 'usb-why', reason); p.setAttribute('role', 'status'); return p; })(), line('retry', uiSaid('usb-retry', 'Try again'), plugUsb), line('unplug', uiSaid('usb-unplug', 'Disconnect'), unplug)], busy: [] }[m];
+            const paired = serverBoxes.some((b) => b.mine !== false);
+            subEl.replaceChildren(...cable, line('install', uiSaid('usb-install', 'Install or update'), toInstall),
+                ...(paired ? [line('wifi', uiSaid('usb-wifi', 'Box Wi-Fi'), () => toBoxTab('wifi')), line('journal', uiSaid('usb-log', 'Log'), () => toBoxTab('journal'))] : []));
         }
-        chipEl.addEventListener('click', () => {
+        async function readBoxes() { const list = await getJson('/boxes', []); serverBoxes = Array.isArray(list) ? list : []; paintUsb(); }
+        entryEl.addEventListener('click', (event) => {
+            event.stopPropagation();   /* the menu stays open: the actions are under the line */
             const m = mode(snap ?? { state: 'off' });
             if (m === 'busy') return;
-            if (!menuEl.hidden) { closeMenu(); return; }
-            fillUsbMenu(m); menuEl.hidden = false; chipEl.setAttribute('aria-expanded', 'true');
-            menuEl.querySelector('button')?.focus();
+            if (!subEl.hidden) { closeSub(); return; }
+            fillUsbSub(m); subEl.hidden = false; entryEl.setAttribute('aria-expanded', 'true');
+            subEl.querySelector('button')?.focus();
+            void readBoxes().then(() => { if (!subEl.hidden) fillUsbSub(mode(snap)); });
         });
-        document.addEventListener('click', (event) => { if (!menuEl.hidden && !wrap.contains(event.target)) closeMenu(); });
-        wrap.addEventListener('keydown', (event) => { if (event.key === 'Escape' && !menuEl.hidden) { event.stopPropagation(); closeMenu(); chipEl.focus(); } });
-        void usbReady.then((usb) => { snap = usb.snapshot(); usb.subscribe((x) => { snap = x; paintUsb(); }); paintUsb(); }).catch(() => {});
+        /* The menu closed, its actions fold. */
+        new MutationObserver(() => { if ($('views-menu').hidden) closeSub(); }).observe($('views-menu'), { attributes: true, attributeFilter: ['hidden'] });
+        /* The AI waits for the cable: a request of this conversation for the journal or to talk, read every few seconds while a box is known. */
+        const watchAsk = async () => {
+            if (!knownNow() || document.hidden) { if (asked) { asked = false; paintUsb(); } return; }
+            const t = await getJson('/tether', null);
+            if (!t) return;
+            const now = (Array.isArray(t.approvals) ? t.approvals : []).some((q) => /^device\.(log|talk)$/.test(String(q.verb ?? '')) && (q.agent?.id ?? '') === `conversation:${current}`);
+            if (now !== asked) { asked = now; paintUsb(); }
+        };
+        void usbReady.then((usb) => { snap = usb.snapshot(); usb.subscribe((x) => { snap = x; paintUsb(); }); paintUsb(); setInterval(() => void watchAsk(), 3000); }).catch(() => {});
         /* A box among the server's boxes counts as known too: asked once, a moment after the start, only where USB exists. */
-        setTimeout(() => { if (cableWayHere()) void getJson('/boxes', []).then((list) => { serverKnows = Array.isArray(list) && list.length > 0; paintUsb(); }); }, 1500);
+        setTimeout(() => { if (cableWayHere()) void readBoxes(); }, 1500);
     }
     const cableWayHere = () => boxCable?.cableWay(navigator) ?? (navigator.serial ? 'serial' : navigator.usb ? 'usb' : '');
     const wifiReplacedOf = (known, current, ssid) => boxCable?.wifiReplaced(known, current, ssid) ?? '';
