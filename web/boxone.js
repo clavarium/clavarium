@@ -150,6 +150,7 @@ const bars = (rssi, say) => {
 
 /* The sheet. deps: say, name, where, mode ('asset'|'job'), way(), program(), flash({root, words}), reopen({click}) -> { port, link, release? } (release: hands the one cable back),
    pairCode({origin}), boxes(), whereName(where), onDone(made), onCancel(), report(ok, text), expert(), origin, timing?,
+   windowOn() (inside the USB authorization window: a checked file is written, a job starts, with no tap),
    file() -> { bytes, file?, declared?, box? } (a file the AI sent: its card comes first, nothing is written before Write),
    choices() -> { list: [{id, name}], chosen } and choose(id) (the programs by name, #734), programWhere() (the repository and branch, said), bootImage() (the address of the picture of its BOOT button, or '') */
 export function boxSheet(deps) {
@@ -244,6 +245,9 @@ export function boxSheet(deps) {
         } catch { v = { ok: false, why: 'read' }; }
         if (gone) return;
         if (!v.ok) { S.refusal = v.why; deps.report?.(false, `Refused, nothing was written: ${REFUSALS[v.why]}`); go('refused'); return; }
+        /* Inside the USB authorization window the owner already said yes: a file that passed the checks above (the image's own
+           bytes: start, size, chip, partition table) is written at once, its box named in the bar; else the card as before. */
+        if (deps.windowOn?.()) { S.validated = true; void install(); return; }
         go('review');
     }
     /* Refuse: nothing was written, the AI is told, the card goes. */
@@ -669,5 +673,7 @@ export function boxSheet(deps) {
 
     paint();
     if (S.state === 'check') void load();
+    /* The AI's writing of the program chosen here, inside the authorization window: no button to tap. */
+    else if (deps.mode === 'job' && !deps.file && deps.windowOn?.()) queueMicrotask(() => { if (!gone && S.state === 'ready') void install(); });
     return { root, state: () => S.state, refresh: () => paint(), destroy() { gone = true; stop(); watcher?.disconnect(); void closeCable(); } };
 }

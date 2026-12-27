@@ -1,5 +1,14 @@
 [
   {
+    "version": "0.4.0-next.83",
+    "fr": [
+      "Autorisation USB à durée : un appui (15 min, 1 h ou jusqu'à l'arrêt) et l'IA lit le journal, parle ou écrit le programme sans carte ; une ligne en haut dit le temps restant, avec Arrêter."
+    ],
+    "en": [
+      "Timed USB authorization: one tap (15 min, 1 h or until stopped) and the AI reads the journal, talks or writes the program with no card; a line at the top shows the time left, with Stop."
+    ]
+  },
+  {
     "version": "0.4.0-next.82",
     "fr": [
       "Une fois le câble autorisé, plus de nouvelle question : installer, régler le Wi-Fi et les demandes de l'IA reprennent le port déjà accordé."

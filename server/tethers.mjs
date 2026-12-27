@@ -20,6 +20,7 @@
  * extension connects out to this server (browsers.mjs, `browsers`), each paired browser a target of
  * its own. The screen connector, which needs an engine, is wired in a later step.
  */
+import { UsbWindow } from './usbwindow.mjs';
 import { mkdirSync, lstatSync } from 'node:fs';
 import { keeper } from 'clavarium-tether/host';
 import { mailRef, oneLine } from 'clavarium-tether/verbs';
@@ -151,6 +152,7 @@ export class Tethers {
     /* Set by the server: (name, opts) => a Microsoft or Google Drive files target's access token, or undefined (accounts.mjs). */
     msGraph = null;
     constructor({ dataDir, resources, conversations, secrets, connectors, browsers = null, dockets = null, now = () => Date.now(), make = keeper }) {
+        this.usbWindow = new UsbWindow({ file: `${dataDir}/usb-audit.jsonl`, now });
         if (browsers) { connectors = { ...(connectors ?? {}), browser: browsers.connector }; this.browsers = browsers; }
         this.#resources = resources; this.#conversations = conversations; this.#secrets = secrets; this.#dockets = dockets;
         this.#noticed = new JsonFile(`${dataDir}/tether-notices-seen.json`, []);

@@ -334,7 +334,7 @@ test('(5) no cable (iPhone, iPad): the same sheet, one button, then the box page
 /* A FILE THE AI SENDS (card #734): its card first -- name, size, sum, version, box, one line, Refuse / Write. Nothing is written
    before Write; a file that is no image is refused, the AI told in one sentence. `bytes`: what job-file gives. */
 const sumOf = (bytes) => createHash('sha256').update(bytes).digest('hex');
-async function aiFile(t, { bytes = fullImage({ version: '0.1.60' }), file = 'gambeli-0.1.60-full.bin', declared, wifi = true, ...look } = {}) {
+async function aiFile(t, { bytes = fullImage({ version: '0.1.60' }), file = 'gambeli-0.1.60-full.bin', declared, wifi = true, windowFirst = false, ...look } = {}) {
     const r = await rig(t, look);
     const done = [];
     const job = { id: 'job-1', agent: 'conversation:home', verb: 'device.flash', module: 'device-flash.js', args: { name: 'Salon', image: { bytes: bytes.length, sha256: declared ?? sumOf(bytes) }, ...(file ? { file } : {}), pair: true, room: 'Salon', wifi } };
@@ -343,6 +343,7 @@ async function aiFile(t, { bytes = fullImage({ version: '0.1.60' }), file = 'gam
     await r.page.route('**/api/tether/job-done', (route) => { done.push(route.request().postDataJSON()); route.fulfill({ json: { ok: true } }); });
     await r.page.reload();
     await r.set({ networks: NETWORKS });
+    if (windowFirst) { await r.page.waitForFunction(() => Boolean(window.__usbWin)); await r.page.evaluate(() => window.__usbWin.start(15)); }
     const show = async () => {
         await openView(r.page, 'assets');
         await r.me.until('the request is among its assets', async () => (await r.page.locator('#cassets-rows [data-asset="demandes:mine"]').count()) === 1);
@@ -1424,12 +1425,14 @@ async function aiAsks(r, { verb = 'device.log', module = 'device-log.js', args =
     const q = { id: REQ, agent: { id: 'conversation:home', name: 'home' }, target: { id: 'usb-device', title: 'USB' }, verb, detail: verb === 'device.talk' ? 'send 1 line to the device' : 'read its journal for 5 s', card: { kind: 'device', action: verb === 'device.talk' ? 'talk' : 'log', seconds: 5 }, why: 'to see why it does not start' };
     const view = demandeView(q, { conv: 'home' });
     const job = { id: 'job-ai', agent: 'conversation:home', verb, module, args };
-    const st = { phase: already ? 'approved' : 'asking', decided: [], done: [], changes: 1 };
+    const st = { phase: already ? 'approved' : 'asking', decided: [], windowDecided: [], done: [], changes: 1 };
     await r.page.route('**/api/tether', async (route) => {
         if (route.request().method() !== 'GET') return route.continue();
         try { const real = await (await route.fetch()).json(); await route.fulfill({ json: { ...real, changes: st.changes, approvals: st.phase === 'asking' ? [{ ...q, view }] : [], jobs: st.phase === 'approved' && !st.gone ? [job] : [] } }); } catch { /* a page of an earlier case */ }
     });
     await r.page.route('**/api/tether/decide', (route) => { st.decided.push(route.request().postDataJSON()); st.phase = 'approved'; st.changes++; route.fulfill({ json: { ok: true } }); });
+    /* Inside the USB authorization window the page says yes itself (the server holds the window: its own tests); here the card's request is the stand-in. */
+    await r.page.route('**/api/usb-window/decide', (route) => { st.windowDecided.push(route.request().postDataJSON().id); st.phase = 'approved'; st.changes++; route.fulfill({ json: { active: true, left: 600, audit: [] } }); });
     await r.page.route('**/api/tether/job-done', (route) => { st.done.push(route.request().postDataJSON()); st.phase = 'ended'; st.changes++; route.fulfill({ json: { ok: true } }); });
     await r.page.reload();
     await r.page.evaluate((c) => Object.assign(window.__cfg, c), r.kept);
@@ -1512,6 +1515,118 @@ test('(61d) pictures of the AI\'s journal card and of the writing that closes by
                 await r.sheet().locator('[data-act="write"]').click();
                 await r.at('done');
                 await shoot(r.page, `c1-${size}-${theme}-ecrit-sans-wifi`);
+                assert.deepEqual(r.me.errors, []);
+            });
+        }
+    }
+});
+
+const windowReady = (page) => page.waitForFunction(() => Boolean(window.__usbWin));
+const bar = (page) => page.locator('#usb-bar');
+
+lending('(64) the USB authorization: one tap in the menu, 15 min by default; the bar says the time left with Stop; Stop ends it', { skip: SKIP }, async (t) => {
+    const r = await inChat(t);
+    await r.set({ whoId: 'box-1', whoRoom: 'Salon', whoWifi: 'online', ports: true });
+    await windowReady(r.page);
+    assert.equal(await bar(r.page).isVisible(), false, 'nothing without a tap');
+    await openEntry(r);
+    assert.match(await text(r.page.locator('#usb-sub .usbw-durations')), /^15 min ✓ 1 h Jusqu'à l'arrêt$/, 'three durations, the default marked; until stopped for an administrator');
+    await r.page.locator('#usb-sub [data-act="usbw-15"]').click();
+    await r.me.until('the bar', async () => bar(r.page).isVisible());
+    assert.equal(await text(bar(r.page)), 'Autorisation USB : 15 min Arrêter');
+    assert.equal(await askedCount(r), 0, 'the port the browser kept is opened by the same tap: no list');
+    await r.me.until('connected', async () => (await r.page.evaluate(async () => (await window.__usb).snapshot().connected)) === true);
+    await openEntry(r);
+    assert.equal(await text(r.page.locator('#usb-sub [data-act="usbw-stop"]')), "Arrêter l'autorisation", 'the menu says how to stop, in French');
+    await r.page.locator('#usb-bar-stop').click();
+    await r.me.until('the bar is gone', async () => !(await bar(r.page).isVisible()));
+    assert.deepEqual(r.me.errors, []);
+});
+
+lending('(65) inside the window the AI\'s journal is served with no card and no tap; stopped, the card stays as before', { skip: SKIP }, async (t) => {
+    const r = await rigAi(t, { ports: true });
+    const st = await aiAsks(r);
+    await r.me.until('the request card', async () => (await r.page.locator('.parley-request-yes').count()) === 1);
+    await windowReady(r.page);
+    /* stopped at once: nothing is said yes to */
+    await r.page.evaluate(async () => { await window.__usbWin.start(15); await window.__usbWin.stop(); });
+    await r.page.waitForTimeout(3500);
+    assert.equal(st.windowDecided.length, 0, 'no window: no yes of its own');
+    assert.equal(await r.page.locator('.parley-request-yes').count(), 1, 'the card waits for a person, as before');
+    /* open: the page says yes */
+    await r.page.evaluate(() => window.__usbWin.start(15));
+    await r.me.until('the AI has its answer', async () => st.done.length === 1, 20000);
+    assert.equal(st.windowDecided.length, 1);
+    assert.equal(st.decided.length, 0, 'no tap on the card');
+    assert.equal(st.done[0].ok, true, st.done[0].text);
+    assert.equal(await askedCount(r), 0);
+    assert.deepEqual(r.me.errors, []);
+});
+
+lending('(66) inside the window a checked file is written with no tap: the box is named in the bar, the writing is journaled (who, what, box, file, sum); a bad file is still refused', { skip: SKIP }, async (t) => {
+    const bytes = fullImage({ version: '0.1.60' });
+    const r = await aiFile(t, { bytes, wifi: false, windowFirst: true });
+    await r.me.until('the AI is answered', async () => r.done.length === 1, 20000);
+    assert.equal(r.done[0].ok, true, r.done[0].text);
+    assert.equal(await r.flashed().then((f) => f.args.name), 'Salon');
+    await r.me.until('journaled', async () => (await r.page.evaluate(async () => (await (await fetch('/api/usb-window')).json()).audit)).some((l) => l.what === 'flash' && l.box === 'Salon' && l.sha === sumOf(bytes).slice(0, 8)));
+    assert.deepEqual(r.me.errors, []);
+});
+
+lending('(66b) inside the window a file that fails its checks is NOT written: refused, the AI told', { skip: SKIP }, async (t) => {
+    const bytes = Buffer.from(fullImage({ version: '0.1.60' })); bytes[0] = 0x00;
+    const r = await aiFile(t, { bytes, wifi: false, windowFirst: true });
+    await r.me.until('the AI is answered', async () => r.done.length === 1, 20000);
+    assert.equal(r.done[0].ok, false);
+    assert.equal(await r.flashed(), null, 'nothing was written');
+});
+
+lending('(66c) the bar names the box while it is written', { skip: SKIP }, async (t) => {
+    const r = await aiFile(t, { wifi: false, windowFirst: true });
+    await r.set({ flash: 'hold' });
+    await r.me.until('the bar says the box', async () => /Écriture dans « Salon »/.test(await text(bar(r.page)).catch(() => '')), 20000);
+    await r.page.evaluate(() => window.__release());
+    await r.me.until('the bar is the time again', async () => /Autorisation USB : \d+ min/.test(await text(bar(r.page)).catch(() => '')), 20000);
+});
+
+test('(67) pictures of the USB authorization: menu, bar, writing named, ended, error -- three screens, both themes', { skip: SKIP || (!SHOTS && 'CLAVARIUM_SHOTS is not set') }, async (t) => {
+    for (const size of ['desktop', 'tablet', 'phone']) {
+        for (const theme of ['light', 'dark']) {
+            const tag = `c2-${size}-${theme}`;
+            await t.test(`pictures: menu and bar ${size} ${theme}`, async (tt) => {
+                const r = await inChat(tt, { size, theme });
+                await r.set({ whoId: 'box-1', whoRoom: 'Salon', whoWifi: 'online', ports: true });
+                await windowReady(r.page);
+                await openEntry(r);
+                await shoot(r.page, `${tag}-1-menu-arret`);
+                await r.page.locator('#usb-sub [data-act="usbw-15"]').click();
+                await r.me.until('the bar', async () => bar(r.page).isVisible());
+                await r.me.until('connected', async () => (await r.page.evaluate(async () => (await window.__usb).snapshot().connected)) === true);
+                await closeMore(r);
+                await shoot(r.page, `${tag}-2-barre`);
+                await openEntry(r);
+                await shoot(r.page, `${tag}-3-menu-actif`);
+                await closeMore(r);
+                await r.page.route('**/api/usb-window', (route) => (route.request().method() === 'GET' ? route.fulfill({ json: { active: false, admin: true, audit: [{ at: new Date().toISOString(), who: 'owner', what: 'end' }, { at: new Date().toISOString(), who: 'owner', what: 'device.log', conversation: 'home' }] } }) : route.continue()));
+                await r.page.evaluate(() => window.__usbWin.refresh());
+                await r.me.until('ended', async () => !(await bar(r.page).isVisible()));
+                await openEntry(r);
+                await shoot(r.page, `${tag}-4-menu-finie`);
+                assert.deepEqual(r.me.errors, []);
+            });
+            await t.test(`pictures: writing ${size} ${theme}`, async (tt) => {
+                const r = await aiFile(tt, { wifi: false, windowFirst: true, size, theme });
+                await r.set({ flash: 'hold' });
+                await r.me.until('the bar says the box', async () => /Écriture dans « Salon »/.test(await text(bar(r.page)).catch(() => '')), 20000);
+                await shoot(r.page, `${tag}-5-ecriture`);
+                await r.page.evaluate(() => window.__release());
+                assert.deepEqual(r.me.errors, []);
+            });
+            await t.test(`pictures: error ${size} ${theme}`, async (tt) => {
+                const r = await aiFile(tt, { wifi: false, windowFirst: true, size, theme });
+                await r.set({ flash: 'write' });
+                await r.me.until('the error', async () => (await r.sheet().count()) === 1 && (await r.state()) === 'err', 20000);
+                await shoot(r.page, `${tag}-6-erreur`);
                 assert.deepEqual(r.me.errors, []);
             });
         }

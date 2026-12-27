@@ -4462,3 +4462,15 @@ body:has(#viewer-chat:not([hidden])) #topic-chips { display: none; }
 @media (pointer: coarse), (max-width: 640px) { .parley-said .tag-editor button, .parley-said .tag-editor .tag-form input { min-height: 40px; } }
 #views-menu .ic-gap { flex: none; width: 18px; height: 18px; }
 #views-menu #tags-toggle[aria-pressed="true"]::after { content: "✓"; margin-inline-start: auto; font-weight: 700; }
+
+/* THE USB AUTHORIZATION (27-12): one line over everything while it lasts -- the time left, Stop; the box being written is named. */
+.usb-bar { position: fixed; top: 0; left: 0; right: 0; z-index: 60; height: 32px; display: flex; align-items: center; justify-content: center; gap: 12px; padding: env(safe-area-inset-top, 0) 12px 0; box-sizing: content-box; background: var(--panel); color: var(--ink); border-bottom: 2px solid var(--alert); font-size: .8125rem; font-weight: 600; }
+.usb-bar[hidden] { display: none; }
+.usb-bar #usb-bar-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.usb-bar button { min-height: 28px; padding: 0 12px; border: 1px solid var(--line); border-radius: 8px; background: transparent; color: var(--ink); font: inherit; font-weight: 700; cursor: pointer; }
+html.usb-bar-on body { padding-top: calc(env(safe-area-inset-top, 0px) + 34px); }
+#usb-sub .usbw-title { margin: 0; padding: 8px 12px 2px; font-size: .75rem; font-weight: 700; color: var(--ink2); text-transform: uppercase; letter-spacing: .04em; }
+#usb-sub .usbw-durations { display: flex; gap: 6px; padding: 2px 8px 6px; flex-wrap: wrap; }
+#views-menu #usb-sub .usbw-durations button { width: auto; min-height: 40px; padding: 0 12px; border: 1px solid var(--line); gap: 6px; }
+#views-menu #usb-sub .usbw-durations button[data-default="true"] { border-color: var(--ink2); font-weight: 700; }
+#usb-sub .usbw-audit { margin: 0; padding: 4px 12px 8px; list-style: none; font-size: .75rem; color: var(--ink2); display: flex; flex-direction: column; gap: 2px; }

@@ -17314,6 +17314,8 @@
     }
     /* Code that opens the port itself (Tether's writing, journal, talk): through the same lock. */
     const usbLend = async (reason, owner, fn, opts = {}) => (await usbReady).lend(reason, fn, { owner, ...opts });
+    /* The USB authorization window (usbwindow.js), told to the sheets: set by the block below. */
+    const usbWinState = { api: null, writing: '' };
     /* THE BOX IN « ⋯ » (27-12, the owner's choice « C allégée » of the 26-12 study; it was a pill in the top bar): a line « Boîtier »
        in the menu, drawn only when a box is known (one connected here before, or one among the server's boxes) and this
        browser does USB -- never greyed. Its state at the right (Plugged / Not plugged / Busy / Error); a tap opens its few
@@ -17384,7 +17386,7 @@
                 error: [(() => { const p = el('p', 'usb-why', reason); p.setAttribute('role', 'status'); return p; })(), line('retry', uiSaid('usb-retry', 'Try again'), plugUsb), line('unplug', uiSaid('usb-unplug', 'Disconnect'), unplug)], busy: [] }[m];
             const paired = serverBoxes.some((b) => b.mine !== false);
             subEl.replaceChildren(...cable, line('install', uiSaid('usb-install', 'Install or update'), toInstall),
-                ...(paired ? [line('wifi', uiSaid('usb-wifi', 'Box Wi-Fi'), () => toBoxTab('wifi')), line('journal', uiSaid('usb-log', 'Log'), () => toBoxTab('journal'))] : []));
+                ...(paired ? [line('wifi', uiSaid('usb-wifi', 'Box Wi-Fi'), () => toBoxTab('wifi')), line('journal', uiSaid('usb-log', 'Log'), () => toBoxTab('journal'))] : []), ...(usbWinState.menu?.() ?? []));
         }
         async function readBoxes() { const list = await getJson('/boxes', []); serverBoxes = Array.isArray(list) ? list : []; paintUsb(); }
         entryEl.addEventListener('click', (event) => {
@@ -17407,6 +17409,67 @@
             if (now !== asked) { asked = now; paintUsb(); }
         };
         void usbReady.then((usb) => { snap = usb.snapshot(); usb.subscribe((x) => { snap = x; paintUsb(); }); paintUsb(); setInterval(() => void watchAsk(), 3000); }).catch(() => {});
+
+        /* THE USB AUTHORIZATION (27-12, the owner's rule: after an authorization, never ask again): one tap, 15 min by default (1 h, or until
+           stopped for an administrator), during which the AI's calls for the cable -- journal, talk, writing -- are said yes to for the
+           person (the server decides who may and only inside the window). The tap also opens the port. One line over everything says
+           the time left, with Stop; what is written is named there and journaled. */
+        let win = null; const barEl = $('usb-bar'); const barText = $('usb-bar-text'); const barStop = $('usb-bar-stop');
+        barStop.textContent = uiSaid('usbw-stop', 'Stop');
+        const stopWindow = async () => { try { await win?.stop(); } catch (error) { flash(error.message, undefined, 6000); } };
+        const startWindow = async (minutes) => {
+            try { await win.start(minutes); } catch (error) { flash(error.message, undefined, 6000); return; }
+            /* The same tap opens the port: the one the browser kept, else its list once. */
+            if (snap && !snap.connected && snap.state === 'off' && cableWayHere()) await plugUsb();
+        };
+        barStop.addEventListener('click', () => void stopWindow());
+        const paintBar = () => {
+            const s = win?.snapshot(); const on = Boolean(s?.active);
+            barEl.hidden = !on; document.documentElement.classList.toggle('usb-bar-on', on);
+            if (!on) return;
+            barStop.textContent = uiSaid('usbw-stop', 'Stop');
+            barText.textContent = usbWinState.writing ? uiSaid('usbw-writing', 'Writing to “{name}”', { name: usbWinState.writing }) : s.untilStopped ? uiSaid('usbw-bar-all', 'USB authorization: until stopped') : uiSaid('usbw-bar', 'USB authorization: {left}', { left: win.leftWord(s.left, uiSaid) });
+        };
+        const auditWord = (l) => uiSaid(`usbw-a-${{ start: 'start', stop: 'stop', end: 'end', 'device.log': 'log', 'device.talk': 'talk', 'device.flash': 'flash', flash: 'flash' }[l.what] ?? 'other'}`, { start: 'Authorization on', stop: 'Authorization stopped', end: 'Authorization ended', 'device.log': 'Journal read', 'device.talk': 'Talk sent', 'device.flash': 'Written', flash: 'Written' }[l.what] ?? 'Done');
+        const hour = (at) => new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        /* In the ⋯ menu, under the box: the durations (or Stop), and what was done in the person's name. */
+        usbWinState.menu = () => {
+            const s = win?.snapshot(); if (!s) return [];
+            const out = [];
+            if (s.active) {
+                const b = el('button', '', uiSaid('usbw-stop-line', 'Stop the authorization')); b.type = 'button'; b.dataset.act = 'usbw-stop'; b.setAttribute('role', 'menuitem'); b.addEventListener('click', () => void stopWindow()); out.push(b);
+            } else {
+                const t = el('p', 'usbw-title', uiSaid('usbw-title', 'USB authorization'));
+                const row = el('div', 'usbw-durations'); row.setAttribute('role', 'group'); row.setAttribute('aria-label', uiSaid('usbw-title', 'USB authorization'));
+                for (const [minutes, key, en] of [[15, 'usbw-d15', '15 min'], [60, 'usbw-d60', '1 h'], ...(s.admin ? [[0, 'usbw-dall', 'Until stopped']] : [])]) {
+                    const b = el('button', '', `${uiSaid(key, en)}${minutes === 15 ? ' ✓' : ''}`); b.type = 'button'; b.dataset.act = `usbw-${minutes}`; if (minutes === 15) b.dataset.default = 'true';
+                    b.addEventListener('click', () => void startWindow(minutes)); row.append(b);
+                }
+                out.push(t, row);
+            }
+            if (s.audit.length) {
+                const ul = el('ul', 'usbw-audit'); ul.setAttribute('aria-label', uiSaid('usbw-audit', 'Done in your name'));
+                for (const l of s.audit.slice(0, 4)) ul.append(el('li', '', [hour(l.at), auditWord(l), l.box, l.program].filter(Boolean).join(' · ')));
+                out.push(ul);
+            }
+            return out;
+        };
+        usbWinState.api = {
+            on: () => Boolean(win?.snapshot().active),
+            writing: (name) => { usbWinState.writing = name; paintBar(); },
+            audit: async (entry) => { try { await post(`${API}/usb-window/audit`, entry); await win?.refresh(); } catch { /* the trace is not the way */ } },
+        };
+        void import('/usbwindow.js').then((m) => {
+            const calls = { state: () => getJson('/usb-window', { active: false }), start: (minutes) => post(`${API}/usb-window`, { minutes }), stop: () => post(`${API}/usb-window/stop`, {}), decide: (id) => post(`${API}/usb-window/decide`, { id }) };
+            win = Object.assign(m.createUsbWindow({ calls }), { leftWord: m.leftWord });
+            window.__usbWin = win;
+            win.subscribe(() => { paintBar(); if (snap && !subEl.hidden) fillUsbSub(mode(snap)); });
+            void win.refresh();
+            setInterval(() => { win.tick(); paintBar(); }, 1000);
+            setInterval(() => void win.refresh(), 30_000);
+            /* Inside the window, the calls waiting for the cable are said yes to (never endlessly: the page keeps no card back). */
+            setInterval(async () => { if (!win.snapshot().active || !cableWayHere()) return; const t = await getJson('/tether', null); if (t) await win.serve(t.approvals); }, 2500);
+        }).catch(() => {});
         /* A box among the server's boxes counts as known too: asked once, a moment after the start, only where USB exists. */
         setTimeout(() => { if (cableWayHere()) void readBoxes(); }, 1500);
     }
@@ -17762,6 +17825,7 @@
             choose: async (id) => { chosen = id; fw = await aboutOf(id); sheet?.refresh?.(); },
             programs: admin ? async () => { onCancel(); await openBoxPrograms(); } : null,
             file: sentFile,
+            windowOn: () => Boolean(usbWinState.api?.on()),
             flash: async ({ root, words }) => {
                 const { run } = await import('/vendor/tether/device-flash.js');
                 const call = async (op, args) => { try { return { ok: true, data: await post(`${API}/tether/${op}`, args) }; } catch (error) { return { ok: false, text: error.message }; } };
@@ -17769,7 +17833,17 @@
                 const from = `${API}/boxes/firmware${sent(chosen) ? `?program=${encodeURIComponent(sent(chosen))}` : ''}`;
                 const args = job ? { ...job.args, wifi: false, name: job.args?.name ?? name, ...(hit ? { firmware: from } : {}) } : { name, wifi: false, firmware: from };
                 /* Tether's writing opens the port itself: through the one cable's lock, ours closed first. */
-                return usbLend('install', usbOwner, ({ port }) => run(args, { root, words, image, port }), { click: true });
+                /* Inside the USB authorization window: the box is named in the bar while it is written, and what was written is journaled. */
+                const inWindow = Boolean(usbWinState.api?.on()); const shown = String(job?.args?.name ?? name);
+                if (inWindow) usbWinState.api.writing(shown);
+                try {
+                    const r = await usbLend('install', usbOwner, ({ port }) => run(args, { root, words, image, port }), { click: true });
+                    if (inWindow && r?.ok) {
+                        const bytes = fileBytes; const sha = bytes ? [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].map((x) => x.toString(16).padStart(2, '0')).join('').slice(0, 8) : '';
+                        void usbWinState.api.audit({ what: 'flash', box: shown, program: bytes ? String(job?.args?.file ?? '') : (hit ? `${hit.name} ${hit.version}`.trim() : ''), sha });
+                    }
+                    return r;
+                } finally { if (inWindow) usbWinState.api.writing(''); }
             },
             reopen: ({ click }) => usbOpen(usbOwner, 'install', Boolean(click)),
             pairCode: ({ origin, name: given }) => pairCode({ conversation: conv, name: given || name, program: sent(chosen), ...(origin ? { origin: location.origin } : {}) }),
