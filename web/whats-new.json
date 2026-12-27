@@ -1,5 +1,14 @@
 [
   {
+    "version": "0.4.0-beta.25",
+    "fr": [
+      "Votre nom n'apparaît plus un instant au-dessus de vos messages"
+    ],
+    "en": [
+      "Your name no longer shows for a moment above your own messages"
+    ]
+  },
+  {
     "version": "0.4.0-beta.24",
     "fr": [
       "Boîtier : un seul clic pour que l'IA lise le journal du boîtier"
