@@ -1,5 +1,14 @@
 [
   {
+    "version": "0.4.0-next.82",
+    "fr": [
+      "Une fois le câble autorisé, plus de nouvelle question : installer, régler le Wi-Fi et les demandes de l'IA reprennent le port déjà accordé."
+    ],
+    "en": [
+      "Once the cable is allowed, no more questions: installing, setting up Wi-Fi and the AI's requests reuse the port you already allowed."
+    ]
+  },
+  {
     "version": "0.4.0-next.80",
     "fr": [
       "Programmes de boîtier : « + Gambeli beta » et « + Gambeli next » en un appui, une fiche par programme, l'adresse du dépôt s'écrit comme on veut et se modifie (celle de Gambeli aussi)."

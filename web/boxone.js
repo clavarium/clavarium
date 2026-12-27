@@ -23,7 +23,7 @@ export const ERRORS = Object.freeze({
     notfound: { retry: 'install' }, write: { retry: 'install' }, wifi: { retry: 'wifi' }, password: { retry: 'password' }, online: { retry: 'wait' }, join: { retry: 'password' },
 });
 /* Nothing is an error before two minutes online (the restart is normal); the box is asked about every 3 s. */
-export const WAIT = { pairMs: 120_000, pollMs: 3000, settleMs: 3000, joinMs: 60_000, findMs: 30_000, tryMs: 22_000, retryMs: 1500, legMs: 40_000, closeMs: 5000, askMs: 8000 };
+export const WAIT = { pairMs: 120_000, pollMs: 3000, settleMs: 3000, joinMs: 60_000, findMs: 30_000, tryMs: 22_000, retryMs: 1500, legMs: 40_000, closeMs: 5000, askMs: 8000, doneMs: 2500 };
 /* What may hang is capped (26-12, « Connexion… » turning with no end): the leg to the box (the code, then the join: the box's own
    join takes 20 s) stops at `legMs`; a close of the port at `closeMs`; a look at the boxes at `askMs`. */
 export const within = (promise, ms, fallback) => new Promise((resolve) => { const t = setTimeout(() => resolve(fallback), ms); Promise.resolve(promise).then((v) => { clearTimeout(t); resolve(v); }, () => { clearTimeout(t); resolve(fallback); }); });
@@ -347,7 +347,8 @@ export function boxSheet(deps) {
             const wifiNext = S.flashed && !deps.flashOnly;
             if (wifiNext) grow.append(el('p', 'bo-lead bo-replug', say('bo-replug', 'Unplug the box, then plug it back in')), big(say('bo-to-wifi', 'Set up Wi-Fi'), 'wifi', () => void resume()));
             const finish = () => { gone = true; if (S.flashed && !S.told) { S.told = true; deps.report?.(true, `${S.report}; Wi-Fi not set up`); } deps.onDone?.(S.made); };
-            grow.append(wifiNext ? quiet(say('bo-finish', 'Done'), 'finish', finish) : big(say('bo-finish', 'Done'), 'finish', finish));
+            /* The AI's file, written with no Wi-Fi: the card closes by itself (install()), no button left to tap. */
+            if (!(deps.flashOnly && deps.mode === 'job' && S.flashed)) grow.append(wifiNext ? quiet(say('bo-finish', 'Done'), 'finish', finish) : big(say('bo-finish', 'Done'), 'finish', finish));
         } else if (S.state === 'ios') {
             body.append(el('h3', '', say('bo-ios-h', 'Plug the box into power')));
             grow.append(el('p', 'bo-lead', say('bo-ios-1', 'Join the box Wi-Fi “Gambeli”.')), el('p', 'bo-lead', say('bo-ios-2', 'Then come back here.')),
@@ -476,6 +477,8 @@ export function boxSheet(deps) {
         S.flashed = true;
         if (deps.flashOnly) { S.told = true; deps.report?.(true, S.report); }
         go('done');
+        /* The AI is answered and no Wi-Fi follows: the card closes by itself, nothing left to tap (rule 10). */
+        if (deps.flashOnly && deps.mode === 'job') setTimeout(() => { if (!gone && S.state === 'done') { gone = true; deps.onDone?.(S.made); } }, timing.doneMs);
     }
     /* Each tenth of a second: the gauge eases toward what the writing said; every byte sent, it says it checks; the search counts down. */
     function tick() {

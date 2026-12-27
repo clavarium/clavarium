@@ -25,7 +25,7 @@ globalThis.clavariumKit = kit;
 globalThis.MutationObserver = class { observe() {} disconnect() {} };
 const { boxSheet } = await import('../web/boxone.js');
 
-const FAST = { settleMs: 0, pollMs: 10, pairMs: 100, joinMs: 100, findMs: 100, tryMs: 20, retryMs: 5 };
+const FAST = { settleMs: 0, pollMs: 10, pairMs: 100, joinMs: 100, findMs: 100, tryMs: 20, retryMs: 5, doneMs: 30 };
 const later = (ms = 0) => new Promise((r) => setTimeout(r, ms));
 const until = async (what, ok) => { for (let i = 0; i < 400; i++) { if (ok()) return; await later(5); } assert.fail(`waited for ${what}`); };
 
@@ -117,6 +117,9 @@ test('(f) the AI wants the writing alone: « Installed » is the end, reported o
     await until('installed', () => r.sheet.state() === 'done');
     assert.equal(r.sheet.root.find('wifi'), null);
     assert.deepEqual(r.log.reports, [{ ok: true, text: 'flashed' }]);
+    /* The AI is answered: the card goes by itself (one authorization, rule 10), with no « Done » left to tap. */
+    assert.equal(r.sheet.root.find('finish'), null);
+    await until('closed by itself', () => r.log.done === 1);
 });
 
 test('(g) the AI asked for the Wi-Fi too and the owner stops at « Installed »: the AI is told once', async () => {

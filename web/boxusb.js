@@ -73,11 +73,11 @@ export function createUsb({ nav = globalThis.navigator, polyfill = null, loadImp
     }
     /* A port opened, put on the link and asked who it is. `must`: a box has to answer (a kept port, tried blind);
        else the person chose it and it is kept even when it stays silent (who null). */
-    async function open(port, must, live) {
+    async function open(port, must, live, ms = whoMs) {
         await port.open({ baudRate: 115200 });
         const made = await linkPort(port, loadImprov, linkOpts);
         let who = null;
-        try { who = await quick(made.link.who(), whoMs); } catch { if (must) { await made.link.close().catch(() => {}); await closePort(port); return null; } }
+        try { who = await quick(made.link.who(), ms); } catch { made.link.abandon(); if (must) { await made.link.close().catch(() => {}); await closePort(port); return null; } }
         if (!live()) { await made.link.close().catch(() => {}); await closePort(port); throw new UsbCancelled(); }
         return { port, link: made.link, who };
     }
@@ -92,20 +92,20 @@ export function createUsb({ nav = globalThis.navigator, polyfill = null, loadImp
         if (!serial) return null;
         let found = null;
         try {
-            if (click) {
+            /* A tap opens a port the browser already granted first (never the list again: one authorization, rule 10); the list only when none answers. */
+            let ports = [];
+            try { ports = (await serial.getPorts?.()) ?? []; } catch { /* none */ }
+            let sawTaken = null; const silent = new Set();
+            for (const port of ports) {
+                try { found = await open(port, true, live); if (!found) silent.add(port); } catch (e) { if (e instanceof UsbCancelled) throw e; if (taken(e)) sawTaken = e; }
+                if (found) break;
+            }
+            if (!found && click) {
                 const port = await serial.requestPort();
                 if (!live()) throw new UsbCancelled();
-                found = await open(port, false, live);
-            } else {
-                let ports = [];
-                try { ports = (await serial.getPorts?.()) ?? []; } catch { /* none */ }
-                let sawTaken = null;
-                for (const port of ports) {
-                    try { found = await open(port, true, live); } catch (e) { if (e instanceof UsbCancelled) throw e; if (taken(e)) sawTaken = e; }
-                    if (found) break;
-                }
-                if (!found && sawTaken) throw sawTaken;
-            }
+                /* A kept port that did not answer is not waited on again when the person picks it. */
+                found = await open(port, false, live, silent.has(port) ? 0 : whoMs);
+            } else if (!found && sawTaken) throw sawTaken;
         } catch (e) {
             if (e instanceof UsbCancelled) throw e;
             if (live()) { error = classify(e); tell(); }
@@ -156,6 +156,8 @@ export function createUsb({ nav = globalThis.navigator, polyfill = null, loadImp
                 const serial = await serialOf();
                 let ports = [];
                 try { ports = (await serial?.getPorts?.()) ?? []; } catch { /* none */ }
+                /* From a tap (`click`): the list, once, when nothing was granted. */
+                if (!ports[0] && opts?.click && serial?.requestPort) { try { return (given = await serial.requestPort()); } catch { return null; } }
                 return (given = ports[0] ?? null);
             };
             return await fn({ port });
@@ -170,6 +172,17 @@ export function createUsb({ nav = globalThis.navigator, polyfill = null, loadImp
         let lease = null;
         try { lease = begin('back', { owner: `${owner ?? 'lend'}:back` }); await lease.connect({ click: false }); await lease.end(); }
         catch { try { await lease?.end({ release: true }); } catch { /* nothing held */ } }
+    }
+
+    /* Resolves when the lock is not held for `reason` (any other holder's « busy » is told at once, never waited for), or after `ms`. */
+    function whenFree(reason, ms = 60000) {
+        return new Promise((resolve) => {
+            let off = () => {}; let timer = 0;
+            const check = () => { if (!lock || lock.reason !== reason) { off(); clearTimeout(timer); resolve(); return true; } return false; };
+            if (check()) return;
+            listeners.add(check); off = () => listeners.delete(check);
+            timer = setTimeout(() => { off(); resolve(); }, ms);
+        });
     }
 
     /* Let go of everything: the port, and the use that held it. */
@@ -191,7 +204,7 @@ export function createUsb({ nav = globalThis.navigator, polyfill = null, loadImp
         way: () => cableWay(nav),
         /* Has the browser kept a port for this page (no list would be needed)? */
         async hasKept() { try { return ((await (await serialOf())?.getPorts?.()) ?? []).length > 0; } catch { return false; } },
-        begin, lend, release,
+        begin, lend, release, whenFree,
         /* The red state is told once, then cleared (« Disconnect », or the next try). */
         clearError() { if (error) { error = ''; tell(); } },
         fail(kind) { error = kind; tell(); },

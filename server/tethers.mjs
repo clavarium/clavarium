@@ -216,7 +216,10 @@ export class Tethers {
             if (!who.startsWith(AGENT)) continue;
             const name = who.slice(AGENT.length);
             this.#seen.set(j.id, { name, verb: j.verb });
-            const text = j.args?.name ? said('line-flash', { name: String(j.args.name) }, `To do in your browser: flash ${j.args.name}. Plug it in by USB here, then start.`)
+            /* The line says the right verb (the journal or the talk is not a flash). */
+            const text = j.verb === 'device.log' ? said('line-log-device', undefined, 'To do in your browser: read the box journal. Plug it in by USB here.')
+                : j.verb === 'device.talk' ? said('line-talk-device', undefined, 'To do in your browser: talk to the box. Plug it in by USB here.')
+                : j.args?.name ? said('line-flash', { name: String(j.args.name) }, `To do in your browser: flash ${j.args.name}. Plug it in by USB here, then start.`)
                 : said('line-flash-device', undefined, 'To do in your browser: flash a device. Plug it in by USB here, then start.');
             try { this.announce(name, { kind: 'tether-job', text, topic: TOPIC_REQUEST, tone: 'warn', actions: [`flash:${j.id}`] }); } catch { /* its chat is off */ }
         }

@@ -4992,6 +4992,7 @@
             const id = /^allow:(.+)$/.exec(String(r.yes?.id ?? ''))?.[1] ?? '';
             if (id && /^device\.(log|talk)\b/.test(String(r.detail ?? ''))) usbRequests.add(id);
             const done = id ? settled.get(id) : null;
+            if (done) usbRequests.delete(id);
             if (done) { const o = String(done.outcome ?? ''); return { ...r, state: { decision: o === 'yes' || o === 'always' ? 'yes' : o === 'no' ? 'no' : 'ended', at: String(done.at ?? ''), ...(r.kind === 'lease' && done.text ? { text: done.text } : {}) /* a said line ({ k, v, t }): Parley words it */, ...(made.has(id) ? { re: made.get(id) } : {}) } }; }
             if (!may(String(r.yes?.id ?? ''))) { const { yes: _y, no: _n, others: _o, ...shown } = r; return shown; }
             return r;
@@ -6915,10 +6916,15 @@
             const cancel = el('button', '', uiSaid('job-cancel', 'Cancel')); cancel.type = 'button';
             const row = el('div', 'action-row'); row.append(start, cancel);
             let started = false;
-            const run = async () => {
+            const run = async (tap = false) => {
                 if (started) return;
                 started = true;
                 row.hidden = true; hint.hidden = true;
+                /* The tap that approved connects the box (see usbRequests): its use is waited for, never met as « busy » (the AI would have to ask again). */
+                const free = await usbReady;
+                await free.whenFree('request', 30000);
+                /* Nothing granted and no tap here (the list was dismissed): the card keeps its button, the AI is not told anything yet. */
+                if (!tap && free.snapshot().state === 'off' && !(await free.hasKept())) { started = false; row.hidden = false; hint.hidden = false; return; }
                 const call = async (op, args) => { try { return { ok: true, data: await post(`${API}/tether/${op}`, args) }; } catch (error) { return { ok: false, text: error.message }; } };
                 /* A device that pairs (a voice box): a one-use code for the conversation that asked, made here. */
                 const pair = async (room) => { const r = await pairCode({ conversation: String(job.agent).replace(/^conversation:/, ''), name: room }); return { url: location.origin, code: r.code }; };
@@ -6938,7 +6944,7 @@
                     /* Journal, talk: the port the one cable holds is lent (never a list to choose from), under its lock -- the AI is told « busy » at once. */
                     await usbLend(use[2], `job:${job.id}`, async ({ port }) => {
                         do { again = false; await runJob(job, { call: told, root: place, pair, port, expect: BOX_USB_ID, words: tetherWords() }); if (again) await new Promise((done) => setTimeout(done, 1200)); } while (again);
-                    }, { keep: () => !gaveUp });
+                    }, { keep: () => !gaveUp, click: tap });
                     if (gaveUp) place.textContent = uiSaid('job-err-dropped', 'The cable dropped: unplug the box and plug it back in.');
                 } catch (error) {
                     if (error?.kind === 'busy') { place.textContent = uiSaid('bo-err-locked-line', 'Used here for something else: wait for it to end.'); await call('job-done', { id: job.id, ok: false, text: `busy: the box's USB port is in use${error.reason ? ` (${error.reason})` : ''}; try again in a moment` }); }
@@ -6946,7 +6952,7 @@
                 }
                 setTimeout(() => { jobPlaces.delete(job.id); after?.(); }, 4000);
             };
-            start.addEventListener('click', () => void run());
+            start.addEventListener('click', () => void run(true));
             cancel.addEventListener('click', async () => { await post(`${API}/tether/job-done`, { id: job.id, ok: false, text: 'cancelled by the owner' }).catch(() => {}); jobPlaces.delete(job.id); after?.(); });
             card.append(hint, row, place);
             jobPlaces.set(job.id, card);
@@ -17763,7 +17769,7 @@
                 const from = `${API}/boxes/firmware${sent(chosen) ? `?program=${encodeURIComponent(sent(chosen))}` : ''}`;
                 const args = job ? { ...job.args, wifi: false, name: job.args?.name ?? name, ...(hit ? { firmware: from } : {}) } : { name, wifi: false, firmware: from };
                 /* Tether's writing opens the port itself: through the one cable's lock, ours closed first. */
-                return usbLend('install', usbOwner, () => run(args, { root, words, image }));
+                return usbLend('install', usbOwner, ({ port }) => run(args, { root, words, image, port }), { click: true });
             },
             reopen: ({ click }) => usbOpen(usbOwner, 'install', Boolean(click)),
             pairCode: ({ origin, name: given }) => pairCode({ conversation: conv, name: given || name, program: sent(chosen), ...(origin ? { origin: location.origin } : {}) }),
@@ -17903,9 +17909,9 @@
         try {
             const { run } = await import('/vendor/tether/device-flash.js');
             await closeBoxCable();
-            const r = await usbLend('install', 'assets-flow', () => run({ name: uiSaid('set-na-k-box', 'Voice box'), wifi: false, firmware: `${API}/boxes/firmware` }, { root: $('box-flash'),
+            const r = await usbLend('install', 'assets-flow', ({ port }) => run({ name: uiSaid('set-na-k-box', 'Voice box'), wifi: false, firmware: `${API}/boxes/firmware` }, { root: $('box-flash'), port,
                 words: { 'choose-port': fr('bx-choose-port', 'Choose the box in the list.'), download: fr('bx-download', 'Getting the software…'), connect: fr('bx-connecting', 'Connecting to the box…'),
-                    flash: fr('bx-programming', 'Installing… {pct} %'), restart: fr('bx-restart', 'The box restarts…'), done: fr('bx-programmed-ok', 'Installed.') } }));
+                    flash: fr('bx-programming', 'Installing… {pct} %'), restart: fr('bx-restart', 'The box restarts…'), done: fr('bx-programmed-ok', 'Installed.') } }), { click: true });
             flow.busy = false;
             if (r.ok && boxFlow === flow) boxGo('wifi'); else paintBoxPlug();
         } catch (error) { flow.busy = false; $('box-flash').replaceChildren(el('p', 'error', error.message)); if (boxFlow === flow) paintBoxPlug(); }

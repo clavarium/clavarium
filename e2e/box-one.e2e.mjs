@@ -78,6 +78,8 @@ const fakeCable = () => {
             },
             close: async () => {
                 const io = window.__io;
+                /* As a real port: closing one that is not open is refused (InvalidStateError), and counts for nothing. */
+                if (!io.isOpen) throw Object.assign(new Error('The port is already closed.'), { name: 'InvalidStateError' });
                 if (window.__cfg.strict && (port.readable?.locked || port.writable?.locked)) throw new TypeError('Failed to execute close on SerialPort: a stream is locked.');
                 io.close++; io.isOpen = false; port.readable = null; port.writable = null;
             },
@@ -85,16 +87,18 @@ const fakeCable = () => {
         return port;
     };
     const port = make();
-    Object.defineProperty(Navigator.prototype, 'serial', { configurable: true, get: () => ({ requestPort: async () => { window.__asked = (window.__asked || 0) + 1; if (window.__cfg.refuse) throw Object.assign(new Error('No port selected by the user.'), { name: 'NotFoundError' }); return port; }, getPorts: async () => (window.__cfg.ports ? [port] : []) }) });
+    Object.defineProperty(Navigator.prototype, 'serial', { configurable: true, get: () => ({ requestPort: async () => { window.__asked = (window.__asked || 0) + 1; if (window.__cfg.slowList) await new Promise((r) => setTimeout(r, window.__cfg.slowList)); if (window.__cfg.refuse) throw Object.assign(new Error('No port selected by the user.'), { name: 'NotFoundError' }); window.__granted = true; return port; }, getPorts: async () => (window.__cfg.ports || window.__granted ? [port] : []) }) });
     window.__boxTiming = { settleMs: 0, pollMs: 300, pairMs: 4000, joinMs: 3000, findMs: 2000, tryMs: 300, retryMs: 100, legMs: 2500 };
 };
 const WRITING = `
-export async function run(args, { root, words, image }) {
+export async function run(args, { root, words, image, port: lent }) {
     const w = (k, v = {}) => String(words[k] ?? k).replace(/\\{(\\w+)\\}/g, (m, x) => v[x] ?? m);
     const wrap = document.createElement('div'); const line = document.createElement('p'); line.className = 'tether-flash-line'; wrap.append(line); root.replaceChildren(wrap);
     const mode = window.__cfg.flash ?? 'ok';
-    window.__flashed = { args, image: image ? (await image()).length : 0 };
-    line.textContent = w('choose-port');
+    window.__flashed = { args, image: image ? (await image()).length : 0, lent: lent !== undefined };
+    /* As Tether's writing: a port lent is taken as it is (none: « absent »), else the person chooses in the browser's list. */
+    if (lent !== undefined) { const got = typeof lent === 'function' ? await lent() : await lent; if (!got) return { ok: false, kind: 'absent', text: 'absent: no device is plugged in' }; }
+    else { line.textContent = w('choose-port'); await navigator.serial.requestPort().catch(() => { throw Object.assign(new Error('no device was chosen'), { name: 'NotFoundError' }); }); }
     await new Promise((r) => setTimeout(r, 30));
     if (mode === 'notfound') return { ok: false, text: 'no device was chosen' };
     line.textContent = w('connect');
@@ -247,7 +251,7 @@ test('(3) the writing ends at « Installé »: the port is not asked for nor ope
     await shoot(r.page, 'pc-3-installe');
     await r.sheet().locator('[data-act="wifi"]').click();
     await r.at('name');
-    assert.equal(await r.page.evaluate(() => window.__asked), 1, 'the box is asked for once, by the tap');
+    assert.equal(await r.page.evaluate(() => window.__asked ?? 0), 0, 'the port the browser kept opens by itself: no list again (one authorization)');
     await r.sheet().locator('[data-act="name-next"]').click();
     await r.me.until('the list', async () => (await r.sheet().locator('.bo-net').count()) === 3);
     assert.equal(await r.page.evaluate(() => window.__flashCount), 1, 'nothing written again');
@@ -334,7 +338,7 @@ async function aiFile(t, { bytes = fullImage({ version: '0.1.60' }), file = 'gam
     const r = await rig(t, look);
     const done = [];
     const job = { id: 'job-1', agent: 'conversation:home', verb: 'device.flash', module: 'device-flash.js', args: { name: 'Salon', image: { bytes: bytes.length, sha256: declared ?? sumOf(bytes) }, ...(file ? { file } : {}), pair: true, room: 'Salon', wifi } };
-    await r.page.route('**/api/tether', async (route) => { try { const real = await (await route.fetch()).json(); await route.fulfill({ json: { ...real, jobs: [job] } }); } catch { /* a page of an earlier case, its browser closing: no answer wanted (24-12) */ } });
+    await r.page.route('**/api/tether', async (route) => { try { const real = await (await route.fetch()).json(); await route.fulfill({ json: { ...real, jobs: done.length ? [] : [job] } }); } catch { /* a page of an earlier case, its browser closing: no answer wanted (24-12) */ } });
     await r.page.route('**/api/tether/job-file', (route) => route.fulfill({ json: { image: bytes.toString('base64') } }));
     await r.page.route('**/api/tether/job-done', (route) => { done.push(route.request().postDataJSON()); route.fulfill({ json: { ok: true } }); });
     await r.page.reload();
@@ -369,6 +373,17 @@ test('(6) the AI sends a file: its card says the file, the size, the sum, the ve
     await r.page.waitForTimeout(300);
     assert.equal(await r.flashed(), null, 'nothing written before Write');
     assert.equal(r.done.length, 0, 'the AI is not answered yet');
+    assert.deepEqual(r.me.errors, []);
+});
+
+
+test('(6c) a file written with no Wi-Fi: the AI is answered and the card closes by itself -- no « Terminé » left to tap', { skip: SKIP }, async (t) => {
+    const r = await aiFile(t, { wifi: false });
+    await r.at('review');
+    await r.sheet().locator('[data-act="write"]').click();
+    await r.me.until('the AI is answered', async () => r.done.length === 1, 15000);
+    assert.equal(r.done[0].ok, true, r.done[0].text);
+    await r.me.until('the card closed by itself', async () => (await r.page.locator('.bo-sheet').count()) === 0, 8000);
     assert.deepEqual(r.me.errors, []);
 });
 
@@ -730,14 +745,14 @@ test('(22) the box still starting when the Wi-Fi is tapped: one honest line, nev
     assert.match(await text(r.sheet().locator('.bo-lead')), /ne répond pas/);
     assert.equal(await text(r.main()), 'Relancer la recherche');
     assert.equal(await text(r.sheet().locator('.bo-dots li.now')), 'Nommer', 'the writing is behind, it is not « Installer » again');
-    assert.equal(await r.page.evaluate(() => window.__asked), 1, 'one search, none of its own');
+    assert.equal(await r.page.evaluate(() => window.__asked), 1, 'the kept port stays silent while it starts: the list, once, by the tap');
     await r.page.waitForTimeout(1500);
     assert.equal(await r.page.evaluate(() => window.__asked), 1, 'nothing opens the port again by itself');
     await shoot(r.page, 'pc-22-ne-repond-pas');
     await r.page.evaluate(() => { window.__bootAt = 0; });
     await r.main().click();
     await r.at('name');
-    assert.equal(await r.page.evaluate(() => window.__asked), 2, 'the second search is the tap');
+    assert.equal(await r.page.evaluate(() => window.__asked), 1, 'the second search finds the kept port: no second list');
     assert.equal(await r.page.evaluate(() => window.__flashCount), 1, 'the program was not written again');
     assert.deepEqual(r.me.errors, []);
 });
@@ -752,7 +767,32 @@ test('(23) the Wi-Fi tapped twice in a row, or after a cancel: never two searche
     await toWifi(r);
     const io = await r.page.evaluate(() => ({ ...window.__io, asked: window.__asked }));
     assert.equal(io.invalid, 0, 'never a second open on an open port');
-    assert.equal(io.asked, 1, 'one search');
+    assert.equal(io.asked ?? 0, 0, 'one search, on the port the browser kept: no list');
+    assert.deepEqual(r.me.errors, []);
+});
+
+test('(23b) one authorization: the first time the list is shown ONCE for the writing and the Wi-Fi after it; nothing asked again', { skip: SKIP }, async (t) => {
+    const r = await rig(t);
+    await r.set({ flash: 'ok', networks: NETWORKS, ports: false });
+    await r.open();
+    await r.main().click();
+    await r.at('done');
+    assert.equal(await r.page.evaluate(() => window.__asked ?? 0), 1, 'the writing asked for the box once');
+    await r.sheet().locator('[data-act="wifi"]').click();
+    await toWifi(r);
+    assert.equal(await r.page.evaluate(() => window.__asked ?? 0), 1, 'the Wi-Fi after the writing does not open the list again');
+    assert.equal(await r.page.evaluate(() => window.__flashed.lent), true, 'the writing was lent the port: it opens no list of its own');
+    assert.deepEqual(r.me.errors, []);
+});
+
+test('(23c) a port already granted: the writing is lent it, the list is not shown', { skip: SKIP }, async (t) => {
+    const r = await rig(t);
+    await r.set({ flash: 'ok', networks: NETWORKS, ports: true });
+    await r.open();
+    await r.main().click();
+    await r.at('done');
+    assert.equal(await r.page.evaluate(() => window.__asked ?? 0), 0, 'no list');
+    assert.equal(await r.page.evaluate(() => window.__flashed.lent), true);
     assert.deepEqual(r.me.errors, []);
 });
 
@@ -896,10 +936,11 @@ test('(38) three causes, three lines: a port in use elsewhere, no box chosen, a 
     await r.sheet().locator('[data-act="resume"]').click();
     await r.at('err');
     assert.equal(await text(r.sheet().locator('.bo-lead')), 'Port occupé : fermez l\'autre onglet ou programme.');
-    await r.set({ busy: false, refuse: true });
+    await r.set({ busy: false, refuse: true, ports: false });
+    await r.page.evaluate(() => { window.__granted = false; });
     await r.sheet().locator('[data-act="retry"]').click();
     await r.me.until('the other line', async () => /Aucun boîtier choisi/.test(await text(r.sheet().locator('.bo-lead')).catch(() => '')));
-    await r.set({ refuse: false, silentScans: 1 });
+    await r.set({ refuse: false, ports: true, silentScans: 1 });
     await r.sheet().locator('[data-act="retry"]').click();
     await r.me.until('the third line', async () => /ne répond pas/.test(await text(r.sheet().locator('.bo-lead')).catch(() => '')));
     assert.deepEqual(r.me.errors, []);
@@ -1428,6 +1469,53 @@ lending('(61) no port kept yet: the tap on the request chooses it once (the brow
     assert.equal(await askedCount(r), 1, 'the list was shown once, by the tap on the request');
     assert.equal(await r.page.locator('.job-card button.primary:visible').count(), 0, 'no second button');
     assert.deepEqual(r.me.errors, []);
+});
+
+lending('(61b) approved before the box was ever plugged (nothing granted): the card\'s one button chooses the port once and the journal runs -- never « absent »', { skip: SKIP }, async (t) => {
+    const r = await rigAi(t, { ports: false });
+    const st = await aiAsks(r, { already: true });
+    await r.me.until('the card', async () => (await r.page.locator('.job-card').count()) === 1);
+    assert.equal(await askedCount(r), 0, 'nothing is asked of the person before the button');
+    await r.page.locator('.job-card button.primary').click();
+    await r.me.until('the AI has its answer', async () => st.done.length === 1);
+    assert.equal(st.done[0].ok, true, st.done[0].text);
+    assert.equal(await askedCount(r), 1, 'the list, once, at that tap');
+    assert.deepEqual(r.me.errors, []);
+});
+
+lending('(61c) the list of the tap on the request lasts longer than the 5 s the request is held: the job waits for it, the AI is not told « busy »', { skip: SKIP }, async (t) => {
+    const r = await rigAi(t, { ports: false });
+    await r.set({ slowList: 9000 });
+    const st = await aiAsks(r);
+    await r.me.until('the request card', async () => (await r.page.locator('.parley-request-yes').count()) === 1);
+    await r.page.locator('.parley-request-yes').click();
+    await r.me.until('the AI has its answer', async () => st.done.length === 1, 30000);
+    assert.equal(st.done[0].ok, true, st.done[0].text);
+    assert.doesNotMatch(String(st.done[0].text), /busy/i);
+    assert.equal(await askedCount(r), 1);
+    assert.deepEqual(r.me.errors, []);
+});
+
+test('(61d) pictures of the AI\'s journal card and of the writing that closes by itself: three screens, both themes', { skip: SKIP || (!SHOTS && 'CLAVARIUM_SHOTS is not set') }, async (t) => {
+    for (const size of ['desktop', 'tablet', 'phone']) {
+        for (const theme of ['light', 'dark']) {
+            await t.test(`pictures: ${size} ${theme}`, async (tt) => {
+                const r = await rigAi(tt, { ports: false, size, theme });
+                await aiAsks(r, { already: true });
+                await r.me.until('the card', async () => (await r.page.locator('.job-card').count()) === 1);
+                await shoot(r.page, `c1-${size}-${theme}-carte-journal`);
+                assert.deepEqual(r.me.errors, []);
+            });
+            await t.test(`pictures: file written ${size} ${theme}`, async (tt) => {
+                const r = await aiFile(tt, { wifi: false, size, theme });
+                await r.at('review');
+                await r.sheet().locator('[data-act="write"]').click();
+                await r.at('done');
+                await shoot(r.page, `c1-${size}-${theme}-ecrit-sans-wifi`);
+                assert.deepEqual(r.me.errors, []);
+            });
+        }
+    }
 });
 
 test('(62) one short label for each use, in the person\'s language -- never « Flash … from this browser » for a journal', { skip: SKIP }, async (t) => {

@@ -247,3 +247,68 @@ test('(n) the cable that dropped (transferIn) is told apart from a port in use',
   assert.equal(cableDropped('busy: the port is already open: something else uses it'), false);
   assert.equal(cableDropped(''), false);
 });
+
+/* ONE AUTHORIZATION, THEN IT FINISHES (27-12, rule 10): a port the browser already granted is never asked again. */
+const askRig = ({ ports = [], chosen = null } = {}) => {
+    const asked = { n: 0 };
+    const serial = { getPorts: async () => ports, requestPort: async () => { asked.n++; if (!chosen) throw Object.assign(new Error('No port selected by the user.'), { name: 'NotFoundError' }); return chosen; } };
+    const usb = createUsb({ nav: { serial }, loadImprov: async () => improv, storage: null, whoMs: 150, linkOpts: { ms: 150 } });
+    return { usb, asked };
+};
+
+test('(o) a tap with a port already granted opens it: the browser\'s list is not shown again', async () => {
+    const kept = fakePort();
+    const { usb, asked } = askRig({ ports: [kept], chosen: fakePort() });
+    const lease = usb.begin('plug', { owner: 'pill' });
+    const s = await lease.connect({ click: true });
+    assert.equal(s.port, kept, 'the granted port');
+    assert.equal(asked.n, 0, 'no list');
+    await lease.end({ release: true });
+});
+
+test('(p) a granted port that is no box (silent): the list is shown, once, and the stranger is closed', async () => {
+    const stranger = fakePort({ silent: true });
+    const box = fakePort();
+    const { usb, asked } = askRig({ ports: [stranger], chosen: box });
+    const lease = usb.begin('plug', { owner: 'pill' });
+    const s = await lease.connect({ click: true });
+    assert.equal(s.port, box);
+    assert.equal(asked.n, 1);
+    assert.equal(stranger.io.isOpen, false);
+    await lease.end({ release: true });
+});
+
+test('(q) a lend with click and nothing granted shows the list once and gives that port; with a granted port, no list', async () => {
+    const chosen = fakePort();
+    const a = askRig({ chosen });
+    let got = null;
+    await a.usb.lend('install', async ({ port }) => { got = await port(); }, { owner: 'sheet', click: true });
+    assert.equal(got, chosen);
+    assert.equal(a.asked.n, 1);
+    const kept = fakePort();
+    const b = askRig({ ports: [kept], chosen: fakePort() });
+    await b.usb.lend('install', async ({ port }) => { got = await port(); }, { owner: 'sheet', click: true });
+    assert.equal(got, kept);
+    assert.equal(b.asked.n, 0, 'the granted port, no list');
+    const c = askRig({ chosen: fakePort() });
+    await c.usb.lend('log', async ({ port }) => { got = await port(); }, { owner: 'job' });
+    assert.equal(got, null, 'no tap: never a list');
+    assert.equal(c.asked.n, 0);
+});
+
+test('(r) the use that connects at the approval tap is waited for: the job does not meet it as « busy »', async () => {
+    const { usb } = askRig({ ports: [fakePort()] });
+    const lease = usb.begin('request', { owner: 'request' });
+    let free = false;
+    const waiting = usb.whenFree('request', 2000).then(() => { free = true; });
+    await later(20);
+    assert.equal(free, false, 'still held');
+    await lease.connect({ click: false }); await lease.end();
+    await waiting;
+    assert.equal(free, true);
+    const other = usb.begin('install', { owner: 'sheet' });
+    const t0 = Date.now();
+    await usb.whenFree('request', 2000);
+    assert.ok(Date.now() - t0 < 200, 'another holder is not waited for: its « busy » is told at once');
+    await other.end({ release: true });
+});
