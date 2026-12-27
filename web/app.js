@@ -16817,12 +16817,18 @@
     /* The branch as it is said and as it is sent: nothing, or « main », is the repository's main branch ('' for the server). */
     const branchShown = (follow) => follow || uiSaid('bp-follow-main', 'main');
     const branchValue = (text) => { const t = String(text ?? '').trim(); return !t || t.toLowerCase() === uiSaid('bp-follow-main', 'main').toLowerCase() ? '' : t; };
-    /* « user/name » is a GitHub repository; a whole https address is kept as it is. */
-    const repoAddress = (text) => { const t = String(text ?? '').trim(); return /^[a-z][a-z0-9+.-]*:\/\//i.test(t) ? t : /^[\w.-]+\/[\w.-]+$/.test(t) ? `https://github.com/${t}.git` : t; };
     /* In the field: « user/name » for GitHub, the whole address otherwise (a form must give back what it was given). */
     const repoField = (url) => (/^https:\/\/(www\.)?github\.com\/[\w.-]+\/[\w.-]+?(\.git)?\/?$/.test(String(url)) ? String(url).replace(/^https:\/\/(www\.)?github\.com\//, '').replace(/\.git$/, '').replace(/\/+$/, '') : String(url));
     const repoShown = (url) => String(url ?? '').replace(/^https:\/\/(www\.)?github\.com\//, '').replace(/^[a-z]+:\/\//i, '').replace(/\.git$/, '').replace(/\/+$/, '');
-    const programError = (error) => (/Name already used/i.test(error.message) ? uiSaid('bp-name-used', 'This name is taken') : /branch|version|stable/i.test(error.message) ? uiSaid('bp-err-follow', 'A branch, a version, stable or beta') : /https/.test(error.message) ? uiSaid('bp-err-address', 'A repository (user/name) or an https address') : error.message);
+    /* A repository name that may go to the next line at a « / » or a « - », never in the middle of a word. */
+    const repoWrapped = (text) => { const f = document.createDocumentFragment(); String(text).split(/(?<=[/\-._])/).forEach((part) => { f.append(part, document.createElement('wbr')); }); return f; };
+    /* The two lines of Gambeli's own branches, made by one tap. */
+    const GAMBELI_REPO = 'clavarium/clavarium-gambeli';
+    const GAMBELI_LINES = [['beta', 'Gambeli beta'], ['next', 'Gambeli next']];
+    /* The program lines open in the page's list (kept when it is painted again). */
+    const bsrcOpen = new Set();
+    const sizeSaid = (n) => (n >= 1048576 ? uiSaid('bp-mb', '{n} MB', { n: (n / 1048576).toFixed(1).replace(/\.0$/, '') }) : uiSaid('bp-kb', '{n} KB', { n: Math.max(1, Math.round(n / 1024)) }));
+    const programError = (error) => (/^Format/.test(error.message) ? uiSaid('bp-err-address', 'Format: owner/repo or GitHub link') : /Name already used/i.test(error.message) ? uiSaid('bp-name-used', 'This name is taken') : /branch|version|stable/i.test(error.message) ? uiSaid('bp-err-follow', 'A branch, a version, stable or beta') : error.message);
     /* The form, for adding and for changing a line: Name, GitHub repository, Branch -- and, once the repository is looked at, what it holds. */
     function programForm({ line = null, name = '', repo = '', branch = '', onDone, onCancel }) {
         const form = el('form', 'bsrc-form'); form.autocomplete = 'off'; form.dataset.mode = line ? 'edit' : 'add';
@@ -16834,9 +16840,9 @@
         const title = el('b', 'bsrc-form-title', line ? uiSaid('bp-edit', 'Edit') : uiSaid('bp-add-title', 'Add a program'));
         form.append(title);
         const nameIn = field('name', uiSaid('bp-name', 'Name'), name, { maxLength: 40 });
-        const repoIn = field('repo', uiSaid('bp-repo', 'GitHub repository'), repo, { placeholder: uiSaid('bp-repo-eg', 'user/name'), readOnly: Boolean(line?.builtin) });
+        const repoIn = field('repo', uiSaid('bp-repo', 'GitHub repository'), repo, { placeholder: uiSaid('bp-repo-eg', 'owner/repo') });
         const branchIn = field('branch', uiSaid('bp-branch', 'Branch'), branch, { placeholder: uiSaid('bp-follow-main', 'main') });
-        form.append(el('p', 'hint bsrc-hint', `${uiSaid('bp-hint-repo', 'Repository: user/name.')} ${uiSaid('bp-hint', 'Branch: main if unsure.')}`));
+        form.append(el('p', 'hint bsrc-hint', `${uiSaid('bp-hint-repo', 'Repository: owner/repo or GitHub link.')} ${uiSaid('bp-hint', 'Branch: main if unsure.')}`));
         const found = el('p', 'bsrc-found'); found.dataset.act = 'program-found'; found.hidden = true; found.setAttribute('role', 'status'); form.append(found);
         form.append(el('p', 'hint bsrc-warn', uiSaid('bp-warn', 'This program will run on your boxes')));
         const err = el('p', 'hint bsrc-err'); err.hidden = true; err.setAttribute('role', 'status'); form.append(err);
@@ -16848,7 +16854,7 @@
         let timer = 0; let token = 0; let touched = Boolean(name);
         nameIn.addEventListener('input', () => { touched = true; });
         const look = async () => {
-            const url = repoAddress(repoIn.value); const mine = ++token;
+            const url = repoIn.value.trim(); const mine = ++token;
             if (!url) { found.hidden = true; return; }
             found.hidden = false; found.dataset.tone = 'off'; found.textContent = uiSaid('bp-looking', 'Looking');
             let r; try { r = await post(`${API}/boxes/sources/probe`, { url, follow: branchValue(branchIn.value) }); } catch (error) { r = { ok: false, problem: error.message }; }
@@ -16858,7 +16864,7 @@
                 if (!touched && !nameIn.value.trim() && !line) nameIn.value = r.name;
             } else {
                 found.dataset.tone = 'off';
-                found.textContent = uiSaid('bp-not-found', 'Nothing found: {why}', { why: r.missing === 'branch' ? uiSaid('bp-missing-branch', 'no such branch') : r.missing === 'version' ? uiSaid('bp-missing-version', 'no such version') : /https/.test(r.problem ?? '') ? uiSaid('bp-err-address', 'A repository (user/name) or an https address') : (r.problem || '') });
+                found.textContent = uiSaid('bp-not-found', 'Nothing found: {why}', { why: r.missing === 'branch' ? uiSaid('bp-missing-branch', 'no such branch') : r.missing === 'version' ? uiSaid('bp-missing-version', 'no such version') : /^Format/.test(r.problem ?? '') ? uiSaid('bp-err-address', 'Format: owner/repo or GitHub link') : (r.problem || '') });
             }
         };
         const later = () => { clearTimeout(timer); timer = setTimeout(() => void look(), 450); };
@@ -16870,8 +16876,8 @@
             if (!label || !repoIn.value.trim()) { err.textContent = uiSaid('bp-need', 'A name and a repository'); err.hidden = false; return; }
             save.disabled = true;
             try {
-                if (line) await post(`${API}/boxes/sources/edit`, { id: line.id, name: label, ...(line.builtin ? {} : { url: repoAddress(repoIn.value) }), follow: branchValue(branchIn.value), confirm: true });
-                else await post(`${API}/boxes/sources`, { name: label, url: repoAddress(repoIn.value), follow: branchValue(branchIn.value), confirm: true });
+                if (line) await post(`${API}/boxes/sources/edit`, { id: line.id, name: label, url: repoIn.value.trim(), follow: branchValue(branchIn.value), confirm: true });
+                else await post(`${API}/boxes/sources`, { name: label, url: repoIn.value.trim(), follow: branchValue(branchIn.value), confirm: true });
                 clearTimeout(timer); onDone();
             } catch (error) { err.textContent = programError(error); err.hidden = false; save.disabled = false; }
         });
@@ -16891,6 +16897,8 @@
         chapter.hidden = !got;
         if (!got) return;
         const list = (got.sources ?? []).filter((s) => !s.local);
+        const boxList = await getJson('/boxes', []);
+        const defaultId = list.find((s) => s.default)?.id;
         chapterNow('s-boxes', list.length ? uiSaid(list.length === 1 ? 'set-boxes-n1' : 'set-boxes-n', list.length === 1 ? '1 program' : '{n} programs', { n: list.length }) : uiSaid('set-ch-s-boxes-about', 'Programs.'));
         const open = host.querySelector('.bsrc-form')?.dataset.keep === '1';
         if (open) return;
@@ -16917,9 +16925,14 @@
             const what = el('span', 'set-what');
             const nm = el('b', 'bsrc-name', s.name);
             if (s.default) { const tag = el('span', 'chip bsrc-def', uiSaid('bp-default', 'Default')); tag.dataset.act = 'program-default-tag'; nm.append(tag); }
-            what.append(nm, el('small', 'bsrc-url', `${repoShown(s.url)} · ${branchShown(s.follow)}`));
+            const chev = el('span', 'bsrc-chev', '\u203a'); chev.setAttribute('aria-hidden', 'true'); nm.append(chev);
+            const url = el('small', 'bsrc-url'); url.append(repoWrapped(repoShown(s.url)), ` \u00b7 ${branchShown(s.follow)}`);
+            what.append(nm, url);
+            what.dataset.act = 'program-sheet'; what.setAttribute('role', 'button'); what.tabIndex = 0;
             /* A picture of the BOOT button the program named but that is not one (its type, its path): left out, said in a line. */
             if (s.bootProblem) { const bad = el('small', 'status-line bsrc-boot-bad', uiSaid('bp-boot-bad', 'Boot button picture left out')); bad.dataset.tone = 'warn'; bad.title = s.bootProblem; what.append(bad); }
+            /* Behind another branch of the same repository: one calm line, no alert. */
+            if (s.newer) { const old = el('small', 'status-line bsrc-old', uiSaid('bp-old', 'Old version: the newest is {v} on {b}', { v: s.newer.version, b: branchShown(s.newer.follow) })); old.dataset.tone = 'warn'; old.dataset.act = 'program-old'; what.append(old); }
             const [key, plain, tone] = sourceWord[s.state] ?? sourceWord.waiting;
             const lacks = s.missing ? uiSaid('bp-missing', 'Not found') : '';
             const st = el('span', 'bsrc-st'); st.append(el('b', 'bsrc-ver', s.version || '–'));
@@ -16944,11 +16957,48 @@
                 if (ad && ad.width && m.bottom > ad.top - 6) addHost.style.paddingTop = `${Math.ceil(m.bottom - ad.top + 10)}px`;
             });
             row.append(what, st, dots);
+            /* THE SHEET (a tap on the line): the short facts; fingerprint, size and models one level down; what the repository holds, folded. */
+            const sheet = el('div', 'bsrc-sheet');
+            const facts = el('dl', 'bsrc-facts');
+            const fact = (into, label, value) => { into.append(el('dt', '', label), el('dd', '', value)); };
+            const using = boxList.filter((b) => (b.program || defaultId) === s.id).map((b) => b.name);
+            const chanWord = s.channel === 'stable' ? uiSaid('bp-chan-stable', 'stable') : s.channel === 'beta' ? uiSaid('bp-chan-beta', 'beta') : '\u2013';
+            const verified = [lacks || uiSaid(key, plain), s.version, s.checkedAt ? agoSaid(s.checkedAt) : ''].filter(Boolean).join(' \u00b7 ');
+            fact(facts, uiSaid('bp-name', 'Name'), s.name); fact(facts, uiSaid('bp-k-repo', 'Repository'), repoShown(s.url)); fact(facts, uiSaid('bp-branch', 'Branch'), branchShown(s.follow));
+            fact(facts, uiSaid('bp-k-newest', 'Newest'), s.version || '\u2013'); fact(facts, uiSaid('bp-k-channel', 'Channel'), chanWord);
+            fact(facts, uiSaid('bp-k-checked', 'Checked'), verified); fact(facts, uiSaid('bp-k-boxes', 'Boxes'), using.length ? using.join(', ') : uiSaid('bp-k-nobox', 'None'));
+            sheet.append(facts);
+            const more = el('details', 'bsrc-more'); more.dataset.act = 'program-more-info'; more.append(el('summary', '', uiSaid('bp-k-more', 'More info')));
+            const deep = el('dl', 'bsrc-facts');
+            fact(deep, uiSaid('bp-k-sum', 'Fingerprint'), s.sha256 ? `${s.sha256.slice(0, 8)}\u2026${s.sha256.slice(-4)}` : '\u2013'); fact(deep, uiSaid('bp-k-size', 'Size'), s.size ? sizeSaid(s.size) : '\u2013'); fact(deep, uiSaid('bp-k-models', 'Models'), (s.models ?? []).join(', ') || '\u2013');
+            more.append(deep); sheet.append(more);
+            const avail = el('details', 'bsrc-more'); avail.dataset.act = 'program-available'; avail.append(el('summary', '', uiSaid('bp-k-avail', 'Available in this repository')));
+            const rel = el('ul', 'bsrc-rels');
+            for (const r of s.releases ?? []) rel.append(el('li', '', `${r.version} \u00b7 ${r.channel === 'stable' ? uiSaid('bp-chan-stable', 'stable') : uiSaid('bp-chan-beta', 'beta')} \u00b7 ${sizeSaid(r.size)}`));
+            if (!rel.children.length) rel.append(el('li', '', '\u2013'));
+            avail.append(rel); sheet.append(avail);
+            sheet.hidden = !bsrcOpen.has(s.id); what.setAttribute('aria-expanded', String(bsrcOpen.has(s.id)));
+            const toggle = () => { if (bsrcOpen.has(s.id)) bsrcOpen.delete(s.id); else bsrcOpen.add(s.id); sheet.hidden = !bsrcOpen.has(s.id); what.setAttribute('aria-expanded', String(bsrcOpen.has(s.id))); };
+            what.addEventListener('click', toggle);
+            what.addEventListener('keydown', (event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); toggle(); } });
+            row.append(sheet);
             rows.append(row);
         }
         if (!list.length) rows.append(el('p', 'hint', uiSaid('bp-none-here', 'No program.')));
         addBtn = el('button', 'quiet bsrc-add', uiSaid('bp-add-open', '+ Add a program')); addBtn.type = 'button'; addBtn.dataset.act = 'program-add';
         addBtn.addEventListener('click', () => { showForm(null, {}); });
+        /* « + Gambeli beta » / « + Gambeli next »: one tap makes the line (name, repository, branch); gone once it is there. */
+        const have = (follow) => list.some((s) => repoShown(s.url) === GAMBELI_REPO && (s.follow ?? '') === follow);
+        const ones = GAMBELI_LINES.filter(([follow]) => !have(follow));
+        if (ones.length) {
+            const bar = el('div', 'bsrc-ones');
+            for (const [follow, name] of ones) {
+                const b = el('button', 'quiet bsrc-one', `+ ${name}`); b.type = 'button'; b.dataset.act = 'program-add-gambeli'; b.dataset.follow = follow;
+                b.addEventListener('click', async () => { b.disabled = true; try { await post(`${API}/boxes/sources`, { name, url: GAMBELI_REPO, follow, confirm: true }); } catch { /* already there: the list says so */ } void paintBoxSources(); });
+                bar.append(b);
+            }
+            addHost.append(bar);
+        }
         addHost.append(addBtn);
         host.replaceChildren(head, rows, addHost);
     }

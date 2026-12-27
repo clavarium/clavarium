@@ -1,5 +1,14 @@
 [
   {
+    "version": "0.4.0-next.80",
+    "fr": [
+      "Programmes de boîtier : « + Gambeli beta » et « + Gambeli next » en un appui, une fiche par programme, l'adresse du dépôt s'écrit comme on veut et se modifie (celle de Gambeli aussi)."
+    ],
+    "en": [
+      "Box programs: « + Gambeli beta » and « + Gambeli next » in one tap, a sheet for each program, the repository address can be written any usual way and edited (Gambeli's too)."
+    ]
+  },
+  {
     "version": "0.4.0-next.79",
     "fr": [
       "Une demande de l'IA pour le câble déjà autorisé est servie tout de suite, sans carte ; une demande terminée disparaît de Ressources."

@@ -29,7 +29,7 @@ repositories, checks them, and offers them to your boxes. Gambeli's
 Programs are the administrator's, for the whole server: they are settings, not access rights.
 
 1. **Add a program**: Settings, Voice boxes, Programs, "Add a program". Three fields: **Name**, **GitHub
-   repository** (`user/name`), **Branch** (`main` if unsure). Clavarium looks at once and says what it found
+   repository** (`owner/repo`, or a GitHub link, https or ssh), **Branch** (`main` if unsure). Clavarium looks at once and says what it found
    ("Found: Kitchen radio 1.3.0") or why not ("Nothing found: no such branch"). Adding is an explicit gesture: the page
    warns that this program will run on your boxes, and What happened notes it.
 2. **The default**: Gambeli comes with Clavarium and is the default program. The administrator can choose another
@@ -124,7 +124,7 @@ write the older image by cable. A new program that does not come up by itself go
 
 ## The file `box-program.json`
 
-At the root of the branch the program follows:
+At the root of the branch the program follows (a line that follows `stable` or `beta` reads the branch of that name when the repository has one, else the main branch):
 
 | Field | What | Rule |
 |---|---|---|

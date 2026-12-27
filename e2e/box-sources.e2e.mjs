@@ -62,6 +62,7 @@ const shoot = async (page, name, target = '#box-sources') => {
     await page.setViewportSize(was);
     await page.emulateMedia({ colorScheme: 'dark' });
 };
+const GIT = 'git' + '@';
 const OWNER = 'owner@example.com'; const MEMBER = 'mum@example.com';
 async function open(t, { members = false, locale = 'fr-FR' } = {}) {
     const b = await bench(t, { boxOrigin: 'https://clavarium.example.org', ...(members ? { operators: [OWNER, MEMBER], members: [MEMBER] } : {}) });
@@ -89,7 +90,7 @@ const menu = async (list, name, act) => { await rowOf(list, name).locator('[data
 const add = async (me, list, { name, repo, branch = '', found }) => {
     await list.locator('[data-act="program-add"]').click();
     const form = list.locator('.bsrc-form');
-    assert.equal(await text(form.locator('.bsrc-hint')), 'Dépôt : utilisateur/nom. Branche : main si vous hésitez.', 'the help line says the repository form too');
+    assert.equal(await text(form.locator('.bsrc-hint')), 'Dépôt : propriétaire/dépôt ou lien GitHub. Branche : main si vous hésitez.', 'the help line says the repository form too');
     await form.locator('[data-act="program-repo"]').fill(repo);
     if (branch) await form.locator('[data-act="program-branch"]').fill(branch);
     await me.until('what the repository holds', async () => /Trouvé|Rien trouvé/.test(await text(form.locator('[data-act="program-found"]'))));
@@ -121,7 +122,7 @@ test('the administrator: the page is in Settings (not in Access); adds a program
     await form.locator('[data-act="program-name"]').fill('Mauvais');
     await form.locator('[data-act="program-save"]').click();
     await me.until('its line', async () => form.locator('.bsrc-err').isVisible());
-    assert.match(await text(form.locator('.bsrc-err')), /https/);
+    assert.match(await text(form.locator('.bsrc-err')), /Format : propriétaire\/dépôt ou lien GitHub/);
     assert.equal(await list.locator('.bsrc-row').count(), 1);
     await form.locator('[data-act="program-cancel"]').click();
     /* A good one: the green line, the name taken from the repository, added. */
@@ -160,10 +161,13 @@ test('the administrator: the page is in Settings (not in Access); adds a program
     await me.until('the dev branch holds 0.3.0', async () => (await text(dup.locator('[data-act="program-found"]'))) === 'Trouvé : Radio 0.3.0');
     await dup.locator('[data-act="program-name"]').fill('Radio dev');
     await shoot(page, 'programmes-ajout', '.bsrc-form');
+    await dup.locator('[data-act="program-save"]').evaluate((b) => b.scrollIntoView({ block: 'center' }));
     await dup.locator('[data-act="program-save"]').click();
     await me.until('three programs', async () => (await list.locator('.bsrc-row').count()) === 3);
     await list.locator('[data-act="sources-check"]').click();
     await me.until('both read', async () => /0\.3\.0 Prêt/.test(await text(rowOf(list, 'Radio dev'))) && /0\.2\.0 Prêt/.test(await text(rowOf(list, 'Radio'))));
+    assert.match(await text(rowOf(list, 'Radio')), /Ancienne version : la plus récente est 0\.3\.0 sur dev/, 'the line behind another branch says so, in one line');
+    assert.equal(await rowOf(list, 'Radio dev').locator('[data-act="program-old"]').count(), 0, 'the newest says nothing');
     assert.match(await text(rowOf(list, 'Radio dev')), /· dev/); assert.match(await text(rowOf(list, 'Radio')), /· main/);
     /* Edited: its name; the branch; not into a duplicate. */
     await menu(list, 'Radio dev', 'program-edit');
@@ -200,6 +204,26 @@ test('the administrator: the page is in Settings (not in Access); adds a program
     assert.match(said, /Box program source added/); assert.match(said, /Box program source removed/); assert.match(said, /Box program by default/); assert.match(said, /Box program source edited/);
     assert.equal(b.errors?.length ?? 0, 0);
     assert.deepEqual(me.errors, []);
+});
+
+test('the address of a program, the base one too, is changed in the form as one writes it anywhere: owner/repo, a GitHub link, an ssh address; what is refused says the format (27-12)', { skip: SKIP }, async (t) => {
+    const { me, page } = await open(t);
+    const list = await settings(me, page);
+    await menu(list, 'Gambeli', 'program-edit');
+    const form = list.locator('.bsrc-form');
+    assert.equal(await form.locator('[data-act="program-repo"]').evaluate((i) => i.readOnly), false, 'the address of the base program can be changed');
+    await form.locator('[data-act="program-repo"]').fill('hello');
+    await form.locator('[data-act="program-save"]').click();
+    await me.until('the format said', async () => form.locator('.bsrc-err').isVisible());
+    assert.equal(await text(form.locator('.bsrc-err')), 'Format : propriétaire/dépôt ou lien GitHub');
+    await form.locator('[data-act="program-repo"]').fill(`${GIT}github.com:octo/hello.git`);
+    await form.locator('[data-act="program-save"]').click();
+    await me.until('its line', async () => (await list.locator('.bsrc-form').count()) === 0);
+    assert.match(await text(rowOf(list, 'Gambeli')), /octo\/hello · main/);
+    const got = (await me.api('/api/boxes/sources')).body.sources.find((s) => s.id === 'gambeli');
+    assert.equal(got.url, 'https://github.com/octo/hello.git');
+    await menu(list, 'Gambeli', 'program-edit');
+    assert.equal(await list.locator('.bsrc-form [data-act="program-repo"]').inputValue(), 'octo/hello', 'given back as owner/repo');
 });
 
 test('a member: nothing of it in Settings, and the server refuses every route too (one decision for the whole API)', { skip: SKIP }, async (t) => {
@@ -343,5 +367,86 @@ test('the AI names a program: the card names it (name, version, repository · br
     await closeIt.click();
     await me.until('the refusal is gone', async () => (await page.locator('.bo-refused').count()) === 0);
     assert.equal(done.length, 1, 'the AI is not told a second time');
+    assert.deepEqual(me.errors, []);
+});
+
+/* ONE TAP, THE SHEET, THE NAME THAT FITS (28-12, the owner's choice of 27-12): « + Gambeli beta » and « + Gambeli next » make their line with one
+   tap (no form, no second tap, no double); a tap on a program opens its sheet (name, repository, branch, newest version, channel, check, boxes;
+   fingerprint, size and models one level down; what the repository holds folded in it); the repository name wraps at a / or a -, never
+   cut in a word, at 360, 390 and 820. */
+test('« + Gambeli beta » and « + Gambeli next »: one tap makes the line (name, repository, branch); never twice; the buttons go once the line is there', { skip: SKIP }, async (t) => {
+    const { me, page } = await open(t);
+    const list = await settings(me, page);
+    assert.deepEqual(await list.locator('[data-act="program-add-gambeli"]').allInnerTexts(), ['+ Gambeli beta', '+ Gambeli next']);
+    await list.locator('[data-act="program-add-gambeli"][data-follow="beta"]').click();
+    await me.until('its line', async () => (await rowOf(list, 'Gambeli beta').count()) === 1);
+    assert.equal(await list.locator('.bsrc-form').count(), 0, 'no form: one tap');
+    assert.match(await text(rowOf(list, 'Gambeli beta')), /clavarium\/clavarium-gambeli · beta/);
+    assert.equal(await list.locator('[data-act="program-add-gambeli"][data-follow="beta"]').count(), 0, 'the beta button goes');
+    await list.locator('[data-act="program-add-gambeli"][data-follow="next"]').click();
+    await me.until('the next line', async () => (await rowOf(list, 'Gambeli next').count()) === 1);
+    assert.equal(await list.locator('[data-act="program-add-gambeli"]').count(), 0, 'both lines there: both buttons gone');
+    const got = (await me.api('/api/boxes/sources')).body.sources.map((s) => [s.name, s.url, s.follow, s.default]);
+    assert.deepEqual(got.map((g, i) => (i ? g : [g[0], g[2], g[3]])), [['Gambeli', '', true], ['Gambeli beta', 'https://github.com/clavarium/clavarium-gambeli.git', 'beta', false], ['Gambeli next', 'https://github.com/clavarium/clavarium-gambeli.git', 'next', false]]);
+    await page.reload(); await settings(me, page);
+    assert.equal(await page.locator('#box-sources [data-act="program-add-gambeli"]').count(), 0, 'still none after a reload');
+    await shoot(page, 'programmes-gambeli-un-tap');
+    assert.deepEqual(me.errors, []);
+});
+
+test('the sheet of a program: a tap opens it (the short facts), « Plus d\'infos » the fingerprint, size and models, « Disponible dans ce dépôt » what the repository holds; the state says which version it speaks of', { skip: SKIP }, async (t) => {
+    const { me, page, root } = await open(t);
+    const url = sourceRepo(root, 'radio');
+    const list = await settings(me, page);
+    await add(me, list, { repo: url, found: 'Trouvé : Radio 0.2.0' });
+    await me.until('two programs', async () => (await list.locator('.bsrc-row').count()) === 2);
+    await list.locator('[data-act="sources-check"]').click();
+    await me.until('its version', async () => /0\.2\.0 Prêt/.test(await text(rowOf(list, 'Radio'))));
+    const row = rowOf(list, 'Radio');
+    assert.equal(await row.locator('.bsrc-sheet').isVisible(), false, 'folded to begin with');
+    await row.locator('[data-act="program-sheet"]').click();
+    const sheet = row.locator('.bsrc-sheet');
+    assert.equal(await sheet.isVisible(), true);
+    assert.deepEqual(await sheet.locator('> dl > dt').allInnerTexts(), ['Nom', 'Dépôt', 'Branche', 'Plus récente', 'Canal', 'Vérifié', 'Boîtiers']);
+    const dd = await sheet.locator('> dl > dd').allInnerTexts();
+    assert.equal(dd[0], 'Radio'); assert.match(dd[1], /radio$/); assert.equal(dd[2], 'main'); assert.equal(dd[3], '0.2.0'); assert.equal(dd[4], 'stable');
+    assert.match(dd[5], /^Prêt · 0\.2\.0 · /, 'the state says which version it speaks of'); assert.equal(dd[6], 'Aucun');
+    const more = sheet.locator('details[data-act="program-more-info"]'); const avail = sheet.locator('details[data-act="program-available"]');
+    assert.equal(await more.evaluate((d) => d.open), false); assert.equal(await avail.evaluate((d) => d.open), false);
+    assert.equal(await text(more.locator('summary')), 'Plus d\'infos'); assert.equal(await text(avail.locator('summary')), 'Disponible dans ce dépôt');
+    await more.locator('summary').click();
+    const sum = (await me.api('/api/boxes/sources')).body.sources.find((s) => s.name === 'Radio');
+    assert.match(await text(more), new RegExp(`Empreinte ${sum.sha256.slice(0, 8)}`)); assert.match(await text(more), /Taille 4 Ko/); assert.match(await text(more), /Modèles waveshare-esp32s3/);
+    await avail.locator('summary').click();
+    assert.match(await text(avail), /0\.2\.0 · stable/);
+    await shoot(page, 'programmes-fiche', '.bsrc-sheet');
+    await row.locator('[data-act="program-sheet"]').click();
+    assert.equal(await sheet.isVisible(), false, 'a second tap folds it');
+    assert.deepEqual(me.errors, []);
+});
+
+test('the repository name never breaks in the middle of a word on a phone: it goes to the next line at a / or a -, at 360, 390 and 820', { skip: SKIP }, async (t) => {
+    const { me, page } = await open(t);
+    const list = await settings(me, page);
+    await list.locator('[data-act="program-add-gambeli"][data-follow="beta"]').click();
+    await me.until('its line', async () => (await rowOf(list, 'Gambeli beta').count()) === 1);
+    for (const width of [360, 390, 820]) {
+        await page.setViewportSize({ width, height: 844 });
+        for (const name of ['Gambeli', 'Gambeli beta']) {
+            const bad = await rowOf(list, name).locator('.bsrc-url').evaluate((el) => {
+                const out = []; const box = el.getBoundingClientRect(); const row = el.closest('.bsrc-row').getBoundingClientRect();
+                if (box.right > row.right + 1 || el.scrollWidth > el.clientWidth + 1) out.push('clipped');
+                const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT); let prev = null; let n;
+                while ((n = walker.nextNode())) for (let i = 0; i < n.length; i++) {
+                    const r = document.createRange(); r.setStart(n, i); r.setEnd(n, i + 1); const rect = r.getClientRects()[0]; if (!rect) continue;
+                    if (prev && rect.top > prev.top + 4 && !/[\/\-\s·]/.test(prev.ch)) out.push(`cut after « ${prev.ch} » (${n.data.slice(Math.max(0, i - 6), i + 6)})`);
+                    prev = { top: rect.top, ch: n.data[i] };
+                }
+                return out;
+            });
+            assert.deepEqual(bad, [], `${name} at ${width}`);
+        }
+        assert.ok(await fits(page), `the page fits at ${width}`);
+    }
     assert.deepEqual(me.errors, []);
 });
