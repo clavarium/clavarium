@@ -5576,7 +5576,7 @@
     const assetKinds = () => ASSET_KINDS.map(([k, title, icon]) => [k, uiSaid(`set-as-k-${k}`, title), icon]);
     /* A live Tether target shows in the category of its kind (a mailbox among the
        mailboxes), not apart. Its connecting account is the rest of its id. */
-    const TETHER_CAT = { mail: 'mailbox', calendar: 'agenda', contacts: 'contacts' };
+    const TETHER_CAT = { mail: 'mailbox', calendar: 'agenda', contacts: 'contacts', files: 'folder' };
     const tetherCat = (k) => TETHER_CAT[k] ?? 'acces';
     const tetherAccount = (id) => String(id).replace(/^(mail|calendar|contacts|files|ssh|browser|screen|computer)-/, '');
     /* Adding to a type category of live links (a calendar, an address book, an
@@ -6506,7 +6506,7 @@
             if (!level || level === 'none') continue;
             const acct = tetherAccount(tgt.id);
             const siblings = allTargets.filter((o) => o.id !== tgt.id && tetherAccount(o.id) === acct).map((o) => connexionSub(o.kind));
-            items.push({ key: `connexion:${tgt.id}`, kind: tetherCat(tgt.kind), name: targetTitle(tgt), target: tgt, siblings, live: true, right: { key: 'connexion', value: level }, sub: targetSub(tgt) });
+            items.push({ key: `connexion:${tgt.id}`, kind: tetherCat(tgt.kind), name: targetTitle(tgt), target: tgt, siblings, live: true, right: { key: tgt.kind === 'files' ? 'online' : 'connexion', value: level }, sub: targetSub(tgt) });
         }
         const givenLists = lists?.ok && Array.isArray(lists.data) ? lists.data.filter((l) => !l.archived && listGivenTo(l, name)) : [];
         for (const l of givenLists) items.push({ key: `list:${l.id}`, kind: 'list', name: l.title, list: l, right: { key: 'list', value: l.grants?.[`conversation:${name}`] ?? l.access }, sub: cardsSub(l.count) });
@@ -6851,7 +6851,7 @@
     const connexionSub = (kind) => (kind in CONNEXION_SUB ? uiSaid(`set-cx-${kind}`, CONNEXION_SUB[kind]) : kind);
     const connexionOwnSub = (kind) => (tetherCat(kind) === 'acces' ? connexionSub(kind) : '');
     /* Files limited to one folder (#521): the folder said after what it is, in sight even when the title is cut. */
-    const targetSub = (tgt) => [connexionOwnSub(tgt.kind), tgt.kind === 'files' && typeof tgt.config?.root === 'string' ? tgt.config.root : ''].filter(Boolean).join(' · ');
+    const targetSub = (tgt) => (tgt.kind === 'files' ? [fbHost(tgt) || connexionSub(tgt.kind), typeof tgt.config?.root === 'string' ? tgt.config.root : ''] : [connexionOwnSub(tgt.kind)]).filter(Boolean).join(' · ');
     /* Give a Tether target to a conversation at a level, or take it back (none). */
     async function grantTarget(id, name, level) {
         $(asErrId()).hidden = true;
@@ -7031,6 +7031,7 @@
     /* NEW ASSET (05-11, step 3): ONE BOX (kit.js NewAsset) wherever an asset is made -- Assets (the "+" of a
        kind, the map's "+"), a conversation's Attach: the same kinds, the same forms (#assets-forms, moved in
        when asked for), one ending. The words, once each. */
+    let formKindSeen = '';
     const newKinds = () => [['folder', uiSaid('set-na-k-folder', 'Folder')], ['git', uiSaid('set-na-k-git', 'Git repository')], ['mailbox', uiSaid('set-na-k-mailbox', 'Mailbox')],
         ['agenda', uiSaid('set-na-k-agenda', 'Calendar')], ['contacts', uiSaid('set-na-k-contacts', 'Contacts')], ['secret', uiSaid('set-na-k-secret', 'Secret')], ['list', uiSaid('set-na-k-list', LISTS_WORD.one)],
         /* Step 4: a voice box (paired with a code) is a kind of it too. */
@@ -7069,6 +7070,9 @@
                 if (kind === 'box' && one) { if (!boxFlow) startBoxFlow(host); boxFlow.build = () => newAssetBox(opts); return boxOneHolder(host); }
                 if (kind === 'box') { const f = paintBoxFlow(); if (boxFlow) boxFlow.build = () => newAssetBox(opts); return f; }
                 const form = $(`${addForm(kind)}-box`); form.hidden = false;
+                /* Where it is: this machine at first; kept while the form is painted again (an error said, what was typed stays). */
+                if (kind === 'folder' && formKindSeen !== 'folder') folderWhere('local');
+                formKindSeen = kind;
                 if (kind === 'git') { fillKeyChoice(); showVia(); }
                 if (kind === 'machine') { fillKeyChoice(); void getJson('/git-keys', []).then((keys) => paintKeys(keys)); }
                 if (kind === 'list') void fillTemplates();
@@ -7399,7 +7403,8 @@
         }
         /* A live link: what it is, and that it is associated with the same account's others. */
         if (t) {
-            if (t.kind !== 'voicebox') parts.push(el('p', 'hint', ['live', connexionSub(t.kind), t.config?.user].filter(Boolean).join(' · ')));
+            if (t.kind === 'files') parts.push(el('p', 'hint', [t.config?.user, uiSaid('fd-nc', 'Nextcloud / WebDAV')].filter(Boolean).join(' · ')));
+            else if (t.kind !== 'voicebox') parts.push(el('p', 'hint', ['live', connexionSub(t.kind), t.config?.user].filter(Boolean).join(' · ')));
             /* The account's real permissions, read from the token (server-side) --
                shown here so they can be checked at any time, not only at connection.
                "Re-check" reads them live, to catch a permission removed since. */
@@ -7487,7 +7492,7 @@
         if (model) {
             parts.push(KIT.AccessList(model, { key: KIT.rightsKey(chosen), kind: chosen.kind, name: chosen.name, onChange: (row, level, stored) => setAccess(chosen, row, level, stored) }));
             /* Who has access among people (#431): the same block as on a conversation's page. */
-            if (chosen.kind === 'folder') parts.push(accessBlock('folder', chosen.name));
+            if (chosen.kind === 'folder' && !t) parts.push(accessBlock('folder', chosen.name));
             if (chosen.kind === 'secret') parts.push(accessBlock('secret', chosen.name));
             /* The types of step 2: a repository, a mailbox -- the same block. */
             if (!t && (chosen.kind === 'git' || chosen.kind === 'mailbox')) parts.push(accessBlock(chosen.kind, chosen.name));
@@ -7495,7 +7500,7 @@
             if (chosen.kind === 'list' && chosen.list?.id) parts.push(accessBlock('list', chosen.list.id));
             /* Step 2b: a Tether access (who may give it), a voice box (who may make it speak). */
             if (t && t.kind === 'voicebox' && t.config?.box) { parts.push(accessBlock('box', t.config.box, { more: levelsWhat })); levelsFolded = true; }
-            else if (t && t.kind !== 'device' && t.connector !== 'annotepage' && t.connector !== 'timers') { parts.push(accessBlock('access', t.id, { more: t.kind === 'mcp' ? '' : levelsWhat })); levelsFolded = true; }
+            else if (t && t.kind !== 'device' && t.connector !== 'annotepage' && t.connector !== 'timers') { parts.push(accessBlock('access', t.id, { more: t.kind === 'mcp' || t.kind === 'files' ? '' : levelsWhat })); levelsFolded = true; }
         }
         /* A CALENDAR'S AGENDA (16-11): its events, under who has it -- read through Tether as the owner's own read
            (agenda.mjs), so the calendar need not stay open elsewhere. The owner's page only: a device reads no calendar. */
@@ -7505,6 +7510,9 @@
         /* A MAILBOX'S MAIL, AN ADDRESS BOOK'S CONTACTS (16-11): read the same way (mailview.mjs, contactview.mjs). */
         if (t?.kind === 'mail') parts.push(mailPart(t));
         if (t?.kind === 'contacts') parts.push(contactsPart(t));
+        /* AN ONLINE FOLDER (28-12): its name, its files browsed here. */
+        if (inMenu && t?.kind === 'files') parts.push(fbRename(t));
+        if (t?.kind === 'files') parts.push(filesPart(t));
         /* WHAT IS IN IT. */
         if (copyBox) {
             /* Its files: at once in a conversation; in the menu, a button opens them in the panel (the files sheet, moved in). */
@@ -7566,7 +7574,7 @@
         }
         if (t) {
             /* An MCP server's rights say themselves (Off / Read / All with approval / All / Custom): no levels' words under them. */
-            if (t.kind !== 'mcp' && !levelsFolded) parts.push(el('p', 'hint', levelsWhat));
+            if (t.kind !== 'mcp' && t.kind !== 'files' && !levelsFolded) parts.push(el('p', 'hint', levelsWhat));
             /* Calls waiting for a person (propose/frame). Accept or refuse each. */
             /* A machine's terminal inputs are proposed beside its console (consoleAsk), not here again. */
             const waiting = (Array.isArray(tether.approvals) ? tether.approvals : []).filter((q) => (q.target?.id ?? q.target) === t.id && !(t.kind === 'ssh' && String(q.verb ?? '').startsWith('terminal.')));
@@ -8273,6 +8281,91 @@
         const bar = el('div', 'ag-bar mv-bar'); bar.append(pick, again);
         queueMicrotask(() => { void mailFill(holder, target.id); });
         return { title: uiSaid('set-mv-title', 'Mail'), extra: [bar], body: [search, holder], cls: 'as-agenda-part as-mail-part' };
+    }
+
+    /* AN ONLINE FOLDER (Nextcloud / WebDAV, 28-12): browsed in its panel, as a local folder's files are -- one folder at a
+       time, the trail above, a click to enter, « Up », any file downloaded as it comes. Read through Tether as the
+       owner's own read (filesview.mjs); the right to see it is the one access check, on the server. */
+    const fbSize = (n) => (n === null || n === undefined ? '' : n >= 1073741824 ? `${(n / 1073741824).toFixed(1)} GB` : n >= 1048576 ? `${Math.round(n / 1048576)} MB` : n >= 1024 ? `${Math.round(n / 1024)} KB` : `${n} B`);
+    const fbIcon = (name) => { const h = el('span', 'fb-ic'); h.setAttribute('aria-hidden', 'true'); const svg = window.clavariumIcons?.icon(name); if (svg) h.append(svg); return h; };
+    const fbHost = (t) => { try { return new URL(t.config?.url).host; } catch { return ''; } };
+    async function fbOpen(holder, t, path) {
+        holder.dataset.state = 'loading';
+        holder.replaceChildren(KIT.Bone({ w: '100%', h: '2.6rem' }), KIT.Bone({ w: '100%', h: '2.6rem' })); holder.setAttribute('aria-label', uiSaid('fd-loading', 'One moment')); KIT.loading(holder);
+        let got;
+        try { got = await post(`${API}/tether/files-list`, { target: t.id, path }); }
+        catch (error) {
+            if (!holder.isConnected) return;
+            KIT.loading(holder, false); holder.removeAttribute('aria-label');
+            holder.dataset.state = 'error';
+            const again = el('button', '', uiSaid('fd-retry', 'Try again')); again.type = 'button';
+            again.addEventListener('click', () => { void fbOpen(holder, t, path); });
+            const line = el('p', 'error', error.message); line.setAttribute('role', 'alert');
+            holder.replaceChildren(line, again);
+            return;
+        }
+        if (!holder.isConnected) return;
+        KIT.loading(holder, false); holder.removeAttribute('aria-label');
+        holder.dataset.state = 'ready';
+        const trail = el('nav', 'fb-trail'); trail.setAttribute('aria-label', uiSaid('fd-trail', 'Path'));
+        const step = (name, to, last) => { const b = el(last ? 'b' : 'button', 'fb-step', name); if (!last) { b.type = 'button'; b.addEventListener('click', () => { void fbOpen(holder, t, to); }); } return b; };
+        trail.append(step(t.title, '', got.crumbs.length === 0));
+        got.crumbs.forEach((c, i) => { trail.append(el('span', 'fb-sep', '/'), step(c.name, c.path, i === got.crumbs.length - 1)); });
+        const head = el('div', 'fb-head');
+        if (got.path) {
+            const up = el('button', 'fb-up', ''); up.type = 'button'; up.dataset.act = 'up';
+            up.append(fbIcon('chevron-left'), el('span', '', uiSaid('fd-up', 'Up')));
+            up.addEventListener('click', () => { void fbOpen(holder, t, got.crumbs.length > 1 ? got.crumbs.at(-2).path : ''); });
+            head.append(up);
+        }
+        head.append(trail);
+        const list = el('ul', 'fb-list');
+        for (const e of got.entries) {
+            const row = el('li', 'fb-row'); row.dataset.dir = e.dir ? '1' : '';
+            if (e.dir) {
+                const go = el('button', 'fb-main'); go.type = 'button'; go.dataset.act = 'enter';
+                const text = el('span', 'fb-text'); text.append(el('b', '', e.name), el('small', '', uiSaid('fd-folder', 'Folder')));
+                go.append(fbIcon('folder'), text, fbIcon('chevron-right'));
+                go.addEventListener('click', () => { void fbOpen(holder, t, e.path); });
+                row.append(go);
+            } else {
+                const main = el('div', 'fb-main');
+                const text = el('span', 'fb-text'); text.append(el('b', '', e.name), el('small', '', fbSize(e.size)));
+                main.append(fbIcon('file'), text);
+                const dl = el('a', 'fb-dl'); dl.href = `${API}/tether/files-download?target=${encodeURIComponent(t.id)}&path=${encodeURIComponent(e.path)}`; dl.setAttribute('download', e.name);
+                dl.title = uiSaid('fd-download', 'Download'); dl.setAttribute('aria-label', `${uiSaid('fd-download', 'Download')} ${e.name}`);
+                dl.append(fbIcon('arrow-down'));
+                row.append(main, dl);
+            }
+            list.append(row);
+        }
+        const parts = [head];
+        parts.push(got.entries.length ? list : el('p', 'hint', uiSaid('fd-empty', 'Empty folder.')));
+        if (got.more) parts.push(el('p', 'hint', uiSaid('fd-more', 'Only the first {n} are shown.', { n: 500 })));
+        holder.replaceChildren(...parts);
+    }
+    function filesPart(t) {
+        const holder = el('div', 'as-fb');
+        const browse = el('button', '', uiSaid('fd-browse', 'Browse')); browse.type = 'button'; browse.dataset.act = 'files-online';
+        browse.addEventListener('click', () => { browse.disabled = true; void fbOpen(holder, t, ''); });
+        return { title: uiSaid('set-as-files', 'Files'), extra: [browse], body: [holder], cls: 'as-fb-part' };
+    }
+    /* Its name, changed where it is read (the owner's, as removing it is). */
+    function fbRename(t) {
+        const form = el('form', 'set-row fb-rename'); form.autocomplete = 'off';
+        const name = el('input'); name.value = t.title; name.maxLength = 120; name.setAttribute('aria-label', uiSaid('fd-new-name', 'New name'));
+        const go = el('button', '', uiSaid('fd-rename', 'Rename')); go.type = 'submit';
+        const what = el('div', 'set-what'); what.append(el('span', '', uiSaid('set-name', 'Name')));
+        const control = el('div', 'set-control'); control.append(name, go);
+        form.append(what, control);
+        form.addEventListener('submit', async (event) => {
+            event.preventDefault();
+            $('assets-error').hidden = true;
+            try { await post(`${API}/tether/rename-target`, { target: t.id, title: name.value.trim() }); await refresh(); }
+            catch (error) { $('assets-error').textContent = error.message; $('assets-error').hidden = false; }
+            await paintAssets();
+        });
+        return form;
     }
 
     /* THE CONTACTS OF AN ADDRESS BOOK ASSET (16-11): name, email, phone, company; a search through Tether's
@@ -13676,6 +13769,28 @@
             /* Made: opened on its Settings, as every binder in Assets. */
             if (!attaching) remember();
         } else newAssetError($('list-box'), made.text);
+        await paintAssets();
+    });
+    /* WHERE A FOLDER IS (28-12): this machine, or Nextcloud / WebDAV -- one kind, one list, the place chosen at the top. */
+    function folderWhere(where) {
+        segOf($('folder-where'), 'where').set(where);
+        $('folder-new').hidden = where !== 'local'; $('folder-nc').hidden = where !== 'nextcloud';
+        $('folder-box').dataset.where = where;
+    }
+    $('folder-where').addEventListener('click', (event) => { const b = event.target.closest('button[data-where]'); if (b) { folderWhere(b.dataset.where); focusFirst($('folder-box')); } });
+    $('folder-nc').addEventListener('submit', async (event) => {
+        event.preventDefault();
+        $('assets-error').hidden = true; $('cassets-error').hidden = true;
+        const go = $('folder-nc-create'); go.disabled = true; const label = go.textContent; go.textContent = uiSaid('fd-trying', 'Connecting…');
+        try {
+            const made = await post(`${API}/accounts/nextcloud`, { server: $('folder-nc-server').value.trim(), user: $('folder-nc-user').value.trim(), password: $('folder-nc-password').value, kinds: ['files'], folder: $('folder-nc-start').value.trim(), name: $('folder-nc-name').value.trim() });
+            $('folder-nc-password').value = ''; $('folder-nc-name').value = '';
+            const id = made?.targets?.[0]?.id ?? '';
+            await refresh();
+            await assetMade($('folder-box'), { key: id ? `connexion:${id}` : '', name: made?.targets?.[0]?.title ?? '', give: id ? (to, level) => grantTarget(id, to, targetLevel(level)) : null });
+            folderWhere('local');
+        } catch (error) { newAssetError($('folder-box'), error.message); }
+        go.disabled = false; go.textContent = label;
         await paintAssets();
     });
     $('folder-new').addEventListener('submit', async (event) => {

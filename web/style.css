@@ -4475,3 +4475,33 @@ html.usb-bar-on body { padding-top: calc(env(safe-area-inset-top, 0px) + 34px); 
 #views-menu #usb-sub .usbw-durations button[data-default="true"] { border-color: var(--ink2); font-weight: 700; }
 #usb-sub .usbw-audit { margin: 0; padding: 4px 12px 8px; list-style: none; font-size: .75rem; color: var(--ink2); display: flex; flex-direction: column; gap: 2px; }
 #views-menu #usb-sub button.usb-program { font-weight: 800; color: var(--accent, var(--ink)); }
+
+/* AN ONLINE FOLDER, BROWSED (28-12): the trail, one level, a click to enter, a file to download. */
+.as-fb { display: flex; flex-direction: column; gap: 8px; }
+.as-fb .fb-head { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; }
+.as-fb .fb-up { display: inline-flex; align-items: center; gap: 4px; padding: 5px 9px; }
+.as-fb .fb-trail { display: flex; align-items: center; flex-wrap: wrap; gap: 2px 4px; min-width: 0; font-size: .875rem; }
+.as-fb .fb-step { font: inherit; font-weight: 600; background: none; border: 0; padding: 2px 4px; border-radius: 6px; color: var(--ink2); overflow-wrap: anywhere; text-align: left; }
+.as-fb b.fb-step { color: var(--ink); }
+.as-fb button.fb-step:hover { background: color-mix(in srgb, var(--ink) 8%, transparent); color: var(--ink); }
+.as-fb .fb-sep { color: var(--ink2); }
+.as-fb .fb-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); overflow: hidden; }
+.as-fb .fb-row { display: flex; align-items: stretch; border-top: 1px solid var(--line); }
+.as-fb .fb-row:first-child { border-top: 0; }
+.as-fb .fb-main { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 10px; padding: 10px 12px; text-align: left; background: none; border: 0; border-radius: 0; color: var(--ink); font-weight: inherit; }
+.as-fb button.fb-main:hover { background: color-mix(in srgb, var(--ink) 6%, transparent); }
+.as-fb .fb-text { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.as-fb .fb-text b { font-size: .9375rem; overflow-wrap: anywhere; }
+.as-fb .fb-text small { color: var(--ink2); font-size: .8125rem; min-height: 1em; }
+.as-fb .fb-ic { flex: 0 0 auto; display: inline-flex; color: var(--ink2); }
+.as-fb .fb-ic svg { width: 20px; height: 20px; }
+.as-fb .fb-dl { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; min-width: 48px; color: var(--ink); text-decoration: none; border-left: 1px solid var(--line); }
+.as-fb .fb-dl:hover { background: color-mix(in srgb, var(--ink) 8%, transparent); }
+.as-fb :is(button, a):focus-visible { outline: 2px solid var(--brass); outline-offset: -2px; }
+#folder-box #folder-where { margin: 4px 0 10px; }
+#folder-box[data-where="nextcloud"] > h3 + label + #folder-where { margin-bottom: 10px; }
+.fb-rename { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; }
+.fb-rename > .set-what { flex: 0 0 auto; }
+.fb-rename > .set-control { flex: 1 1 220px; display: flex; gap: 8px; min-width: 0; }
+.fb-rename > .set-control input { flex: 1 1 auto; min-width: 0; }
+@media (max-width: 600px) { .fb-rename > .set-control { flex-basis: 100%; } }

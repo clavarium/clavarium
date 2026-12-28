@@ -1,5 +1,14 @@
 [
   {
+    "version": "0.4.0-next.88",
+    "fr": [
+      "Un dossier Nextcloud / WebDAV se crée comme un dossier de la machine (Assets > Nouveau > Dossier), avec un nom que vous choisissez et pouvez changer ; on le parcourt sous-dossier par sous-dossier et on télécharge ses fichiers."
+    ],
+    "en": [
+      "A Nextcloud / WebDAV folder is made like a folder of this machine (Assets > New > Folder), with a name you choose and can change; browse it subfolder by subfolder and download its files."
+    ]
+  },
+  {
     "version": "0.4.0-next.84",
     "fr": [
       "« Programmer le boîtier » dans le menu Boîtier : un geste écrit le programme (sans toucher au mot d'éveil), vérifie que le boîtier revient, et se ferme seul."

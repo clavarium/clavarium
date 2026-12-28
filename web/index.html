@@ -875,6 +875,25 @@
         </div>
         <div id="assets-forms" hidden>
           <div id="folder-box" class="as-form" data-kind="folder"><h3>New folder</h3>
+        <label id="folder-where-label" data-said="fd-where">Where?</label>
+        <div id="folder-where" class="parley-seg parley-seg-wrap kit-seg" role="group" aria-labelledby="folder-where-label">
+          <button type="button" data-where="local" aria-pressed="true" data-said="fd-local">This machine</button>
+          <button type="button" data-where="nextcloud" aria-pressed="false" data-said="fd-nc">Nextcloud / WebDAV</button>
+        </div>
+        <form id="folder-nc" autocomplete="off" hidden>
+          <label for="folder-nc-name" data-said="set-name">Name</label>
+          <input id="folder-nc-name" maxlength="120" placeholder="Documents" spellcheck="false" autocomplete="off">
+          <label for="folder-nc-server" data-said="fd-address">Address</label>
+          <input id="folder-nc-server" type="url" inputmode="url" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="https://cloud.example.com" required>
+          <label for="folder-nc-user" data-said="fd-user">Username</label>
+          <input id="folder-nc-user" spellcheck="false" autocapitalize="off" autocomplete="off" required>
+          <label for="folder-nc-password" data-said="fd-password">App password</label>
+          <input id="folder-nc-password" type="password" autocomplete="new-password" required>
+          <small class="hint" data-said="fd-password-hint">Not your usual password.</small>
+          <label for="folder-nc-start" data-said="fd-start">Start folder (optional)</label>
+          <input id="folder-nc-start" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="/Shared/Clients">
+          <div class="row"><button type="submit" class="primary" id="folder-nc-create" data-said="set-x-create">Create</button></div>
+        </form>
         <form id="folder-new" autocomplete="off">
           <label for="folder-name">New folder</label>
           <div class="row"><input id="folder-name" maxlength="32" pattern="[a-z]([a-z0-9-]{0,30}[a-z0-9])?" title="Lower-case letters, digits and hyphens; starts with a letter, does not end with a hyphen" placeholder="reports" spellcheck="false" autocapitalize="none" required>

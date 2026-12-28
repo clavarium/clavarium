@@ -490,12 +490,14 @@
         secret: { conversation: ['none', 'use'] },
         list: { conversation: ['none', 'read', 'write'] },
         connexion: { conversation: ['none', 'watch', 'propose', 'frame', 'free'] },
+        /* An online folder (Nextcloud / WebDAV): Read and Read and write, as a folder of this machine -- Tether's watch and propose. */
+        online: { conversation: ['none', 'watch', 'propose'] },
         /* An external MCP server (Tether's mcp target): the same levels, said by what they let its tools do. */
         mcp: { conversation: ['none', 'watch', 'propose', 'free', 'frame'] },
     };
     const HOLDERS = ['conversation'];
     /* The table's key of an asset: a live link is a connexion, whatever it links; else its kind. */
-    const rightsKey = (a) => (a?.target?.kind === 'mcp' ? 'mcp' : a?.live || a?.target ? 'connexion' : a?.kind ?? '');
+    const rightsKey = (a) => (a?.target?.kind === 'mcp' ? 'mcp' : a?.target?.kind === 'files' ? 'online' : a?.live || a?.target ? 'connexion' : a?.kind ?? '');
     const rightsFor = (key, holder = 'conversation') => [...(RIGHTS[key]?.[HOLDERS.includes(holder) ? holder : 'conversation'] ?? [])];
     /* The level a new grant starts at, where it is not the lightest (16-11): an MCP server's actions each asked. */
     const FIRST_LEVEL = { mcp: 'propose' };
@@ -528,7 +530,9 @@
         free: { pick: 'All', badge: 'All', hint: 'Every tool; deletes still asked' },
         frame: { pick: 'Custom', badge: 'Custom', hint: 'Your choice for each kind of tool' },
     };
-    const wordOf = (key, level, form) => (key === 'mcp' && MCP_WORDS[level] ? say(`set-rt-mcp-${form === 'badge' ? '' : `${form}-`}${level}`, MCP_WORDS[level][form] ?? MCP_WORDS[level].pick) : rightWord(level, form));
+    /* An online folder says Read and Read and write, as a folder does. */
+    const ONLINE = { watch: 'read', propose: 'write' };
+    const wordOf = (key, level, form) => (key === 'online' && ONLINE[level] ? (level === 'propose' && form !== 'hint' ? say('set-rt-online-rw', 'Read and write') : rightWord(ONLINE[level], form)) : key === 'mcp' && MCP_WORDS[level] ? say(`set-rt-mcp-${form === 'badge' ? '' : `${form}-`}${level}`, MCP_WORDS[level][form] ?? MCP_WORDS[level].pick) : rightWord(level, form));
 
     /* A RIGHT, READ: a small pill, its tone by what it lets do. `level`, or `value` as kept (with its `key`, `holder`). */
     function RightsBadge(opts = {}) {

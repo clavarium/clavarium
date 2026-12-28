@@ -33,5 +33,5 @@ test('the levels\' line goes in the same fold, under who can reach it', () => {
     assert.match(block, /function accessBlock\(type, name, \{ more \} = \{\}\)/);
     assert.match(block, /if \(more\) why\.append\(el\('p', 'hint access-who-levels', more\)\)/);
     assert.match(app, /accessBlock\('box', t\.config\.box, \{ more: levelsWhat \}\)/);
-    assert.match(app, /accessBlock\('access', t\.id, \{ more: t\.kind === 'mcp' \? '' : levelsWhat \}\)/);
+    assert.match(app, /accessBlock\('access', t\.id, \{ more: t\.kind === 'mcp' \|\| t\.kind === 'files' \? '' : levelsWhat \}\)/);
 });

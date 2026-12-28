@@ -205,6 +205,9 @@
  *   POST /api/tether/agenda                 {target, from?, to?}: a calendar's events of a window, read now (agenda.mjs)
  *   POST /api/tether/mail-list|mail-read    {target, folder?, text?} | {target, id, folder?}: a mailbox's latest messages, one as text (mailview.mjs)
  *   POST /api/tether/contacts|contact       {target, text?} | {target, id}: an address book's contacts, one (contactview.mjs)
+ *   POST /api/tether/files-list             {target, path?}: an online folder (Nextcloud / WebDAV), one level of it (filesview.mjs)
+ *   GET  /api/tether/files-download?target=&path=   one file of it, streamed as it comes (filesview.mjs)
+ *   POST /api/tether/rename-target          {target, title}: an access's name
  *   POST /api/tether/ssh-add               {title, host, port?, user, key, pin?}: a machine over SSH, opened with a key made
  *                                           here; its host key read and pinned first (sshmachine.mjs)
  *   POST /api/tether/console-journal        {target}: a machine's shared console, its short journal (sshconsole.mjs);
@@ -233,6 +236,8 @@ import { mailRoute } from './mailref.mjs';
 import { readAgenda, listCalendars } from './agenda.mjs';
 import { consoleJournal } from './sshconsole.mjs';
 import { readMailList, readMail } from './mailview.mjs';
+import { listFolder, openFile } from './filesview.mjs';
+import { folderTitle } from './accounts.mjs';
 import { readContacts, readContact } from './contactview.mjs';
 import { WORK_TAB } from './resources.mjs';
 import { transcribe, hearBox, AUDIO_MAX } from './voice.mjs';
@@ -538,6 +543,19 @@ export async function handleApi(request, response, conversations, headers, resou
                 return Object.entries(t.grants ?? {}).some(([k, g]) => k.startsWith('conversation:') && g?.level && g.level !== 'none' && m.may(k, 'r'));
             };
             return await mailRoute(pathname.slice('/api'.length), query, response, { tethers, headers, who: { id: `person:${identity || 'owner'}`, name: identity || 'Owner' }, may, offline: conversations.list().find((x) => x.name === c)?.offline === true, of: c });
+        }
+        if (request.method === 'GET' && pathname === '/api/tether/files-download' && tethers) {
+            /* A page of another site cannot make this browser fetch a file: the browser says where the request comes from. */
+            const site = request.headers['sec-fetch-site'];
+            if (site && !['same-origin', 'none'].includes(site)) return send(403, { error: 'This request does not come from this site.' }), true;
+            const file = await openFile(tethers, { target: query.get('target'), path: query.get('path') }, { who: { id: `person:${identity || 'owner'}`, name: identity || 'Owner' } });
+            response.writeHead(200, { ...headers, 'content-type': 'application/octet-stream', 'x-content-type-options': 'nosniff', ...(file.length !== null ? { 'content-length': file.length } : {}),
+                'content-disposition': `attachment; filename*=UTF-8''${encodeURIComponent(file.name)}` });
+            /* The person leaves: what is not read yet is not asked of the server any more. */
+            response.on('close', () => { if (!response.writableFinished) file.stream.destroy(); });
+            file.stream.on('error', () => response.destroy());
+            file.stream.pipe(response);
+            return true;
         }
         if (request.method === 'GET' && pathname === '/api/files/download') {
             const file = await download(attached(), query.get('p') ?? '');
@@ -1217,6 +1235,17 @@ export async function handleApi(request, response, conversations, headers, resou
         if (tetherOp && tethers) { const r = await tethers.act(tetherOp[1], body, request.member?.email ?? ''); if (!r.ok) throw new Refusal(400, r.text);
             /* Said no (#618): the same setting waits 7 days, unless the server measures new pressure. */
             if (proposer && body?.decision === 'no') talk.proposals.refused(proposer, proposed.card, proposed); if (tetherOp[1] === 'remove-target') accessGone(); return send(200, r.data ?? { ok: true }), true; }
+        /* AN ONLINE FOLDER, BROWSED (filesview.mjs): one level, and a file streamed to the person's browser. Who may is the one access check, before. */
+        const reader = { id: `person:${identity || 'owner'}`, name: identity || 'Owner' };
+        if (pathname === '/api/tether/files-list' && tethers) return send(200, await listFolder(tethers, body ?? {}, { who: reader })), true;
+        if (pathname === '/api/tether/rename-target' && tethers) {
+            const t = tethers.store().target(String(body?.target ?? ''));
+            if (!t || t.kind !== 'files') throw new Refusal(404, 'No such folder.');
+            const title = folderTitle(body?.title);
+            if (!title) throw new Refusal(400, 'Give it a name.');
+            tethers.store().putTarget({ ...t, title });
+            return send(200, { target: t.id, title }), true;
+        }
         /* A calendar's agenda, read now through Tether as the owner's own read (agenda.mjs, 16-11): seen in its asset
            panel, so the calendar need not stay open elsewhere. A POST, for this site's own pages only (checked above). */
         if (pathname === '/api/tether/agenda' && tethers) return send(200, await readAgenda(tethers, body ?? {}, { who: { id: `person:${identity || 'owner'}`, name: identity || 'Owner' } })), true;
