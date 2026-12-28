@@ -144,10 +144,31 @@ test('a Nextcloud folder: made in Assets > New > Folder, named, listed with the 
         await shot('panel-closed', w, scheme);
         await page.locator('#assets-detail button[data-act="files-online"]').click();
         await me.until('its files', async () => (await page.locator('#assets-detail .as-fb .fb-row').count()) === 4);
-        await shot('panel', w, scheme);
+        const toList = () => page.locator('#assets-detail .as-fb').evaluate((e) => e.scrollIntoView({ block: 'center' }));
+        await toList(); await shot('panel', w, scheme);
+        /* Enter a folder and come back up. */
+        await page.locator('#assets-detail .as-fb button[data-act="enter"]', { hasText: 'contracts' }).click();
+        await me.until('inside contracts', async () => (await page.locator('#assets-detail .as-fb .fb-up').count()) === 1);
+        await toList(); await shot('sub', w, scheme);
+        await page.locator('#assets-detail .as-fb .fb-up').click();
+        await me.until('back at the start', async () => (await page.locator('#assets-detail .as-fb .fb-row').count()) === 4);
+        await page.locator('#assets-detail').evaluate((e) => e.scrollIntoView());
+        await shot('rename', w, scheme);
         await page.locator('#assets-detail .as-fb button[data-act="enter"]', { hasText: 'locked' }).click();
         await me.until('the error', async () => (await page.locator('#assets-detail .as-fb p.error').count()) === 1);
-        await shot('panelerr', w, scheme);
+        await page.waitForTimeout(600); await toList(); await shot('panelerr', w, scheme);
+        /* The state of loading (a slow answer), then a Tether too old to list: said, with a way to try again. */
+        await page.route('**/api/tether/files-list', async (route) => { await new Promise((r) => setTimeout(r, 2500)); await route.continue(); });
+        await page.locator('#assets-detail .as-fb button', { hasText: 'Try again' }).click();
+        await me.until('loading', async () => (await page.locator('#assets-detail .as-fb[data-state="loading"]').count()) === 1);
+        await toList(); await shot('loading', w, scheme);
+        await me.until('the answer', async () => (await page.locator('#assets-detail .as-fb[data-state="loading"]').count()) === 0, 8000);
+        await page.unroute('**/api/tether/files-list');
+        await page.route('**/api/tether/files-list', (route) => route.fulfill({ status: 501, contentType: 'application/json', body: JSON.stringify({ error: "This server's Tether is too old for that: update it.", kind: 'old-tether' }) }));
+        await page.locator('#assets-detail .as-fb button', { hasText: 'Try again' }).click();
+        await me.until('too old, said', async () => /too old/.test(await page.locator('#assets-detail .as-fb').innerText()));
+        await page.waitForTimeout(600); await toList(); await shot('tether-old', w, scheme);
+        await page.unroute('**/api/tether/files-list');
         /* never wider than the screen */
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), true, `${w} ${scheme}: nothing wider than the screen`);
     }

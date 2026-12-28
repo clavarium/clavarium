@@ -8295,7 +8295,7 @@
         let got;
         try { got = await post(`${API}/tether/files-list`, { target: t.id, path }); }
         catch (error) {
-            if (!holder.isConnected) return;
+            if (!holder.isConnected) { holder.replaceChildren(); return; }
             KIT.loading(holder, false); holder.removeAttribute('aria-label');
             holder.dataset.state = 'error';
             const again = el('button', '', uiSaid('fd-retry', 'Try again')); again.type = 'button';
@@ -8304,7 +8304,7 @@
             holder.replaceChildren(line, again);
             return;
         }
-        if (!holder.isConnected) return;
+        if (!holder.isConnected) { holder.replaceChildren(); return; }
         KIT.loading(holder, false); holder.removeAttribute('aria-label');
         holder.dataset.state = 'ready';
         const trail = el('nav', 'fb-trail'); trail.setAttribute('aria-label', uiSaid('fd-trail', 'Path'));
@@ -8344,9 +8344,13 @@
         if (got.more) parts.push(el('p', 'hint', uiSaid('fd-more', 'Only the first {n} are shown.', { n: 500 })));
         holder.replaceChildren(...parts);
     }
+    /* The list being browsed outlives a repaint of the panel (each files-list call moves Tether's change counter, which repaints Assets): the same node is put back. */
+    const fbHolders = new Map();
     function filesPart(t) {
-        const holder = el('div', 'as-fb');
+        let holder = fbHolders.get(t.id);
+        if (!holder) { holder = el('div', 'as-fb'); fbHolders.set(t.id, holder); }
         const browse = el('button', '', uiSaid('fd-browse', 'Browse')); browse.type = 'button'; browse.dataset.act = 'files-online';
+        browse.disabled = holder.childElementCount > 0;
         browse.addEventListener('click', () => { browse.disabled = true; void fbOpen(holder, t, ''); });
         return { title: uiSaid('set-as-files', 'Files'), extra: [browse], body: [holder], cls: 'as-fb-part' };
     }
@@ -9952,6 +9956,9 @@
     /* WHO HAS ACCESS, ONE BLOCK FOR EVERY TYPE (#431, server/ownership.mjs): its owner, its access group and level,
        the people or groups besides, read from /api/assets/<type>/<name>/access -- the levels are the type's own,
        by name, with their words; never a letter on the screen. Then who reaches it through a conversation. */
+    /* A server with no accounts has no such route (404 on every panel): asked once whether there are accounts, the block is not asked for otherwise. */
+    let accountsKnown = null;
+    const accountsOn = () => (accountsKnown ??= getJson('/me/lang', null).then((got) => got?.accounts !== false).catch(() => true));
     function accessBlock(type, name, { more } = {}) {
         const box = el('div', 'access-who'); box.dataset.kind = type; box.dataset.name = name;
         /* Who can reach it, and why: information, folded behind « Why? » (19-12); open, it stays open when painted again. */
@@ -9975,7 +9982,7 @@
             await paint();
         };
         const paint = async () => {
-            const got = await fetch(`${base}/access`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+            const got = (await accountsOn()) ? await fetch(`${base}/access`).then((r) => (r.ok ? r.json() : null)).catch(() => null) : null;
             /* Not readable here: hidden -- what a level is still said, alone, when it was to be in the fold. */
             if (!got) { if (more) { box.hidden = false; box.classList.add('access-who-bare'); box.replaceChildren(el('p', 'hint', more)); } else box.hidden = true; return; }
             box.classList.remove('access-who-bare');
