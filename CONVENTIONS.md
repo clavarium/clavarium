@@ -120,3 +120,11 @@ Known limits, kept on purpose:
 
 ## 10. One authorization, then it finishes
 Once the person has authorized an action (a tap, an approval, a permission), the flow finishes on that authorization: never ask again for the same thing, never send them to another screen to continue it. Applies to every flow (USB, box programming, AI requests, installs, updates). A second ask is a defect: red test first. Reviewers (personas) check it on every flow.
+
+## 11. Security alerts: close only when certain
+
+A code-scanning or dependency alert is closed only when we are absolutely sure
+there is no problem (test or fixture code, with the reason written). Any doubt
+means we fix the code, even when our first fix was not the right one: we look
+for another until the analyser agrees. Never close production code with a
+sentence.
