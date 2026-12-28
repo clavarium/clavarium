@@ -155,7 +155,7 @@ export class Speech {
         /* Numbers, times and amounts in words, in French (05-11: digits were unintelligible aloud). */
         if (this.#lang === 'fr') text = spokenFr(text);
         /* Pocket first; failed, it rests five minutes and the next voice answers meanwhile. */
-        /* One voice from the start of an answer to its end (03-11: "tu as bougé de voix au milieu"): a sentence it
+        /* One voice from the start of an answer to its end (03-11: "tu as bouge de voix au milieu"): a sentence it
            misses is asked of it once more, a moment later, before another voice says it. */
         if (spec.pocket && this.#pocket && Date.now() - this.#pocketDown > 5 * 60_000) {
             for (let attempt = 0; attempt < 2; attempt++) {

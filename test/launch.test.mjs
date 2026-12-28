@@ -221,7 +221,7 @@ test('where a tool keeps its state (#351): paths in its home, without "..", its 
     for (const id of ['claude-code', 'opencode', 'codex', 'vibe', 'gemini']) assert.ok(tools.find((t) => t.id === id)?.state?.keep.length, `${id} says where its state is`);
 });
 
-/* Signed out on the way (15-11, the owner's screen): « Login expired · Please run /login » starts its sign-in too. */
+/* Signed out on the way (15-11, the owner's screen): "Login expired · Please run /login" starts its sign-in too. */
 test('claude code: signed out on the way, its sign-in started as at its start', async () => {
     const { rulesOf, actionsOn } = await import('../config/launch/screen-watch.mjs');
     const line = readFileSync(new URL('../config/launch/claude-code.sh', import.meta.url), 'utf8').match(/'(type:[^']*\/login=\/login)'/)[1];
@@ -230,7 +230,7 @@ test('claude code: signed out on the way, its sign-in started as at its start', 
         assert.deepEqual(actionsOn(said, rules, new Set()).map((a) => [a.kind, a.value]), [['type', '/login']], said);
     }
     assert.deepEqual(actionsOn('I ran /login yesterday', rules, new Set()), [], 'its words only');
-    /* Any reason Claude Code gives, on a line of its own that ends with it (23-11: « Login reached its time limit »). */
+    /* Any reason Claude Code gives, on a line of its own that ends with it (23-11: "Login reached its time limit"). */
     for (const said of ['\u25cf Login reached its time limit \u00b7 Please run /login', 'work\n  \u23bf  Some new reason \u00b7 Please run /login  \nmore']) {
         assert.deepEqual(actionsOn(said, rules, new Set()).map((a) => a.kind), ['type'], said);
     }

@@ -124,7 +124,7 @@ export class VmWatch {
     }
 
     /* BACK AFTER A CUT (23-11, on real machines: Multipass updated by snap left every machine suspended, and a machine
-       suspended reads as a conversation asleep; and Multipass can say « Running » of a machine whose process is gone,
+       suspended reads as a conversation asleep; and Multipass can say "Running" of a machine whose process is gone,
        which nothing can reach). Only those that ran at the last look before it: the suspended started again, then each
        asked if it answers, for a while; one that never does is stopped for sure and started. */
     async #bringBack(states) {

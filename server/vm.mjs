@@ -259,8 +259,8 @@ export class Vms {
        (fstrim; the VM manager's disks take it, discard=unmap), and the disk file on the host shrinks to what
        is really used. Ubuntu does it once a week by itself; asked here every hour and before each stop or
        sleep. A second one is quick: only what changed since is looked at. */
-    /* 27-11 (Multipass #5617, the owner: « ça fait pas de mal »): each one says in the log what it gave back and
-       how long it took -- « trim clv-x: 1834 MB given back in 3.8 s » --, real figures of real use. */
+    /* 27-11 (Multipass #5617, the owner: "ca fait pas de mal"): each one says in the log what it gave back and
+       how long it took -- "trim clv-x: 1834 MB given back in 3.8 s" --, real figures of real use. */
     async trim(conversation, timeoutMs = TRIM_MS) {
         const began = this.#now();
         const r = await this.execMachine(conversation, ['sudo', '-n', 'fstrim', '--all', '--verbose'], { timeoutMs });

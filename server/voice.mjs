@@ -70,7 +70,7 @@ export function withoutLoop(text) {
     return out.join(' ');
 }
 
-/* A LOOP INSIDE A WORD: "l'éritéritéritérit..." has no space, so withoutLoop
+/* A LOOP INSIDE A WORD: "l'eriteriteriterit..." has no space, so withoutLoop
    cannot see it. A run of 2 to 20 characters repeated 4 times or more in a
    row is kept once. */
 export function withoutCharLoop(text) {
@@ -80,23 +80,23 @@ export function withoutCharLoop(text) {
 /* WHAT WHISPER WRITES ON SILENCE: credits of the subtitles it learned from.
    Nobody dictates these; they are removed wherever they appear. */
 const PHANTOMS = [
-    /* Any sentence that credits Amara.org, in whatever language ("Sous-titres réalisés par la communauté
+    /* Any sentence that credits Amara.org, in whatever language ("Sous-titres realises par la communaute
        d'Amara.org", "Untertitel der Amara.org-Community", "Subtítulos por la comunidad de Amara.org"...). */
     /[^.!?。]*amara\.org[^.!?。]*[.!?。]?/giu,
     /sous[- ]titrage\s*st\b\s*'?\s*\d*[.!]?/giu,
     /sous[- ]titrage\s+fr(?:ançais)?\s*[.!?]?/giu,
     /sous[- ]titr(?:age|es?)\s+(?:par\s+)?(?:la\s+)?société\s+radio[- ]canada[.!]?/giu,
-    /* A credit to a person, when it is all that was "heard" ("Sous-titres par Jérémy Diaz", 31-10). */
+    /* A credit to a person, when it is all that was "heard" ("Sous-titres par Jeremy Diaz", 31-10). */
     /^\s*[Ss]ous[- ]titr(?:age|es?)(?:\s+réalisés?)?\s+par\s+(?:\p{Lu}[\p{L}'-]*\s*){1,3}[.!]?\s*$/gu,
     /* YouTube endings, heard on a button press with nothing said (01-11: "Thank you for watching and see
        you in the next video!"): only when they are all of it. */
-    /* « There you go. » alone, on a near silence (03-11, 5 a.m., nobody spoke): only when it is all of it. */
+    /* "There you go." alone, on a near silence (03-11, 5 a.m., nobody spoke): only when it is all of it. */
     /^\s*there you go[.!]?\s*$/giu,
     /^\s*(?:thank(?:s| you) (?:so much )?for watching[.!,]?\s*(?:(?:and )?see you (?:in the |on the )?next (?:video|time)[.!]?)?|see you (?:in the )?next (?:video|time)[.!]?|merci d'avoir regardé(?: cette vidéo)?\s*[.!]?(?:\s*[àa] bient[ôo]t[.!]?)?)\s*$/giu,
     /untertitel(?:ung)?\s+(?:im\s+auftrag\s+)?des\s+zdf(?:\s+für\s+funk)?,?\s*\d{0,4}[.!]?/giu,
 ];
-/* Chinese, Japanese or Korean mixed into Latin words: written on a room's silence (01-11: « Sous 谢谢 大家 »);
-   a sentence wholly in one of them is kept. And the « Sous » its credits leave behind, when it is all. */
+/* Chinese, Japanese or Korean mixed into Latin words: written on a room's silence (01-11: "Sous 谢谢 大家");
+   a sentence wholly in one of them is kept. And the "Sous" its credits leave behind, when it is all. */
 const FOREIGN_SCRIPT = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]+/gu;
 export function withoutPhantoms(text) {
     let t = text;
@@ -228,7 +228,7 @@ export async function transcribeParts(config, audio, fetcher = fetch) {
 }
 
 /* A SHORT REACTION while the answer is thought (a voice box, 01-11): a few words in the person's language that
-   acknowledge what was said without answering it -- « bonne question, voyons… ». Only where the dictation's
+   acknowledge what was said without answering it -- "bonne question, voyons…". Only where the dictation's
    service also offers a fast chat model (OVH AI Endpoints); null otherwise, or when it is not quick. */
 export const REACTION_MODEL = 'Mistral-Small-3.2-24B-Instruct-2506';
 export async function quickReaction(config, said, fetcher = fetch) {

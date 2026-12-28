@@ -279,7 +279,7 @@ test('a channel reopened by itself takes every screen along: both still receive,
     phone.close(); tablet.close();
 });
 
-/* THE SCREENS OF A CHANNEL CLOSED (16-12, the owner's tablet: « This is for administrators », too often with two
+/* THE SCREENS OF A CHANNEL CLOSED (16-12, the owner's tablet: "This is for administrators", too often with two
    screens or a network that blinks): its screens were dropped without a word. */
 test('a terminal repaired for one screen (closed, opened again) takes every screen along: both told ready, both receive, both type', async (t) => {
     const b = await bench(t);

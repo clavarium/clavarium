@@ -1,6 +1,6 @@
 /* THE DESK (desk.js, desktop.mjs): the home page on the bare address, filled the first time with the home
    cards; a thing put in any cell, one put on a taken cell sending the other to the first free cell, one dropped
-   on another making a folder, sizes, the arrows of the keyboard, « Tidy »; kept by the server: the same after
+   on another making a folder, sizes, the arrows of the keyboard, "Tidy"; kept by the server: the same after
    a reload and on a phone (a place a phone cannot show is shown elsewhere there, and kept).
    With CLAVARIUM_SHOTS set to a directory, the screens are saved there as pictures. */
 import { test } from 'node:test';
@@ -15,7 +15,7 @@ const tile = (id) => `#desk > .desk-tile[data-id="${id}"]`;
 const placeOf = (page, id) => page.locator(tile(id)).evaluate((t) => [Number(t.dataset.c), Number(t.dataset.r)]);
 const seen = (page) => page.locator('#desk > .desk-tile').evaluateAll((all) => Object.fromEntries(all.map((t) => [t.dataset.id, [Number(t.dataset.c), Number(t.dataset.r), [...t.classList].find((c) => /^desk-[sml]$/.test(c))]])));
 
-/* Dragged as a hand does: pressed low in its middle (its « ⋯ » is at its top left), moved in steps, let go.
+/* Dragged as a hand does: pressed low in its middle (its "⋯" is at its top left), moved in steps, let go.
    `cell`: the point its top left corner should land on (the cell is read there); `point`: where the hand lets go
    (on the middle of another: a folder). */
 async function dragTo(page, from, { cell, point, hold = 0 }) {
@@ -40,7 +40,7 @@ test('the desk: the page of arrival, placed anywhere, moved, folded, sized, tidi
     assert.equal((await me.api('/api/resources', { name: 'photos' })).status, 201);
     const errors = [];
     me.page.on('pageerror', (e) => errors.push(String(e)));
-    /* Without the wobble of edit mode (the browser's « reduce motion »): a moving button is never "stable" to click. */
+    /* Without the wobble of edit mode (the browser's "reduce motion"): a moving button is never "stable" to click. */
     await me.page.emulateMedia({ reducedMotion: 'reduce' });
 
     /* The bare address opens on the desk; the first time, the home cards are on it, kept at once. */
@@ -55,7 +55,7 @@ test('the desk: the page of arrival, placed anywhere, moved, folded, sized, tidi
     assert.equal(await me.page.locator(`${tile('c:alpha')} .kit-conv-head b`).innerText(), 'Alpha');
     await shot(me.page, 'bureau-ordi-jour1');
 
-    /* EDIT: free cells dotted, « ⋯ » on each. Alpha made an icon from its menu. */
+    /* EDIT: free cells dotted, "⋯" on each. Alpha made an icon from its menu. */
     await me.page.locator('.desk-edit').click();
     await me.until('edit mode', async () => (await me.page.locator('#desk > .desk-cell').count()) > 0 && me.page.locator('.desk-tidy').isVisible());
     await me.page.locator(`${tile('c:alpha')} .desk-more`).click();
@@ -163,7 +163,7 @@ test('the desk: the page of arrival, placed anywhere, moved, folded, sized, tidi
     await me.page.locator('.desk-sheet .desk-tile[data-id="c:gamma"]').click();
     await me.until('gamma is open', async () => new URL(me.page.url()).searchParams.get('c') === 'gamma' && !(await me.page.locator('#deck').isVisible()));
 
-    /* « Home » in the menu brings the desk back, and folds the list away as the other places do. */
+    /* "Home" in the menu brings the desk back, and folds the list away as the other places do. */
     if ((await me.page.locator('#app').getAttribute('data-list')) === 'folded') await me.page.locator('#fold').click();
     /* The four places under the list, two by two (17-11): two rows, two columns, each label whole. */
     await me.until('the places shown', async () => me.page.locator('#nav-home').isVisible());

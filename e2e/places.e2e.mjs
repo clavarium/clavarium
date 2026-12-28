@@ -39,7 +39,7 @@ test('three places at the bottom left -- Assets, Access, Settings; Access is peo
     await me.chapter('s-backup');
     for (const id of ['#flows-export', '#flows-import']) assert.equal(await page.locator(id).isVisible(), true, id);
     await page.locator('#settings-close').click();
-    /* From a conversation: its own Assets, and « Give… » -- the one picker (07-11: Settings › Access is one line to it). */
+    /* From a conversation: its own Assets, and "Give…" -- the one picker (07-11: Settings › Access is one line to it). */
     await openView(page, 'assets');
     await me.until('its own Assets', async () => (await page.locator('#cassets').isVisible()) && (await viewOn(page, 'assets')));
     await page.locator('#cassets-attach').click();

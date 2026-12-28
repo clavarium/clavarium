@@ -1,6 +1,6 @@
 /* THE AI PROPOSES, THE PERSON DECIDES (#618, server/proposals.mjs). Its AI cannot change its settings: it proposes,
    through Tether (`tether propose settings machine memory=2G`), and the proposal is a card in its chat -- the approval
-   card of every Tether call: what it is now -> what it becomes, Refuse / Apply, « Change... » to Settings with the
+   card of every Tether call: what it is now -> what it becomes, Refuse / Apply, "Change..." to Settings with the
    value already picked there. Applied: its machine is made larger by the very path of Settings; refused: the AI told.
    A picture of the card on a computer, a tablet and a phone, light and dark, when CLAVARIUM_PROPOSE_AUDIT names a folder. */
 import { test } from 'node:test';
@@ -58,7 +58,7 @@ test('a setting its AI proposes: a card in its chat, « Change... » opens Setti
     await page.setViewportSize({ width: SCREENS[0][1], height: SCREENS[0][2] });
     const last = out ? 'dark' : 'light';
 
-    /* « Change... »: Settings › Machine, the proposed memory already picked; nothing applied by opening it. */
+    /* "Change...": Settings › Machine, the proposed memory already picked; nothing applied by opening it. */
     const change = card.getByRole('button', { name: /Change/ });
     if (await change.count()) {
         await change.click();

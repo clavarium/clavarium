@@ -1,6 +1,6 @@
 /* THE WORDS OF THE SETTINGS PAGES in French (settings redesign, 05-11); English is in the page (web/index.html,
    web/app.js, uiSaid). Served with the chat screen's words (/api/talk/words, talk.mjs), as Features' are, so the
-   owner's own words may replace any of them. French says « vous ». One short line each. */
+   owner's own words may replace any of them. French says "vous". One short line each. */
 export const SETTINGS_WORDS_FR = {
     /* A voice box's page (#673/#683, 20-12): Settings, Advanced, Access. */
     'bs-tab-access': 'Accès', 'bs-new': '+ Boîtier vocal', 'bs-none': 'Aucun boîtier vocal pour l\'instant.', 'bs-name': 'Nom', 'bs-place': 'Lieu', 'bs-place-eg': 'Maison',
@@ -38,7 +38,7 @@ export const SETTINGS_WORDS_FR = {
     'bs-vol-right': 'L\'IA peut changer le volume', 'bs-vol-right-is': 'Jamais toute seule', 'bs-vol-box': 'Si on le lui demande au boîtier', 'bs-vol-any': 'Aussi depuis la conversation', 'bs-vol-never': 'Jamais',
     'bs-cast-where': 'Où il peut montrer', 'bs-cast-search': 'Chercher', 'bs-cast-searching': 'Je cherche sur son Wi-Fi…', 'bs-cast-new': 'Le nouveau venu est sur « Non ».', 'bs-cast-none': 'Aucun pour l\'instant : cherchez.', 'bs-dev-screen': 'écran', 'bs-dev-speaker': 'enceinte',
     'set-cx-voicebox': 'boîtier vocal', 'bx-choose-conv': 'Choisissez une conversation…', 'bx-conv-first': 'Choisissez une conversation pour continuer.',
-    /* The wizard « Add a voice box » (20-12): everyday words, one idea a line. */
+    /* The wizard "Add a voice box" (20-12): everyday words, one idea a line. */
     'bx-where-q': 'Dans quelle conversation parlera-t-il ?', 'bx-where-help': 'C\'est là qu\'il répond quand on lui parle.', 'bx-step-n': 'Étape {n} sur {total}',
     'bx-pair-title': 'Sans câble, c\'est un peu plus long.', 'bx-pair-1': 'Branchez le boîtier au courant.', 'bx-pair-2': 'Sur ce téléphone, ouvrez les réglages Wi‑Fi.', 'bx-pair-3': 'Choisissez le Wi-Fi « Gambeli ».',
     'bx-pair-done': 'C\'est fait', 'bx-pair-b-title': 'Ouvrez la page du boîtier.', 'bx-pair-then': 'Dites-lui ensuite le Wi-Fi de la maison.',
@@ -130,10 +130,10 @@ export const SETTINGS_WORDS_FR = {
     'set-split-week': 'Chaque semaine', 'set-split-day': 'Chaque jour', 'set-split-never': 'Jamais',
     'set-check-updates': 'Chercher une mise à jour', 'set-activity': 'Activité', 'set-restart-dots': 'Redémarrer…', 'set-terminal': 'Terminal',
     'set-search': 'Chercher', 'set-why': 'Pourquoi',
-    /* Diagnostics › Tâches (jobs.mjs): celles du jour, chacune avec son journal. */
+    /* Diagnostics › Taches (jobs.mjs): celles du jour, chacune avec son journal. */
     'set-jobs-running': 'En cours', 'set-jobs-today': 'Aujourd\'hui', 'set-jobs-none': 'Rien aujourd\'hui',
     'set-jobs-starting': 'Démarrage', 'set-jobs-nolog': 'Rien de noté', 'set-jobs-unread': 'Illisible pour le moment',
-    /* Diagnostics › « Vérifier les dossiers partagés » (health.mjs, linkguard.mjs). */
+    /* Diagnostics › "Verifier les dossiers partages" (health.mjs, linkguard.mjs). */
     'set-check-folders': 'Vérifier les dossiers partagés', 'set-looking': 'Vérification…',
     'set-fold-ok': '{path} : monté, lisible', 'set-fold-remounted': '{path} : détaché, remonté', 'set-fold-missing': '{path} : inaccessible',
     'set-fold-failed': '{path} : inaccessible, pas remonté', 'set-fold-link-removed': '{path} : lien cassé retiré ({why})',
@@ -266,19 +266,19 @@ export const SETTINGS_WORDS_FR = {
     'set-binders-max': 'Les agents en font {n} au plus', 'set-reports-chosen': 'Les IA notent leurs bugs dans « Reports »', 'set-reports-default-on': 'Activé par défaut sur ce canal', 'set-reports-default-off': 'Désactivé par défaut sur ce canal', 'set-admin-1': '1 administrateur', 'set-admins': '{n} administrateurs', 'set-member-1': '1 membre', 'set-members': '{n} membres', 'set-give-read': 'Lecture seule', 'set-give-chat': 'Chat', 'set-give-both': 'Chat + terminal', 'set-give-terminal': 'Terminal', 'set-give-none': 'Retirer l\'accès', 'set-given-none': 'Rien de partagé pour l\'instant.', 'set-given-ai': 'Chat et terminal : tout ce que son IA atteint.', 'set-give-add': 'Partager une conversation…', 'set-role-admin': 'Administrateur', 'set-role-member': 'Membre', 'set-add-account': 'Ajouter un compte', 'set-ch-s-operators-about': 'Qui se connecte, et ce qu\'il voit.',
     'set-backup-now': 'Exporter · importer', 'set-git-key': '1 clé git', 'set-git-sending': 'Envoi…', 'set-git-keys': '{n} clés git', 'set-restart': 'redémarrer',
     'set-logs-now': 'Clavarium, machines, système',
-    /* Diagnostics › Charge (vm.mjs HostTally): les commandes à l'hôte, par fenêtre de 5 minutes. */
+    /* Diagnostics › Charge (vm.mjs HostTally): les commandes a l'hote, par fenetre de 5 minutes. */
     'set-ch-s-load': 'Charge', 'set-load-about': 'Commandes à l\'hôte, par 5 minutes', 'set-load-copy': 'Copier',
     'set-load-open': 'maintenant', 'set-load-line': '{n} commandes · {s} s', 'set-load-loop': 'boucle {p50}/{p99} ms',
     'set-load-profile': 'Mesurer 10 s', 'set-load-profiling': 'Mesure en cours…', 'set-load-cpu': 'processeur {p} %', 'set-load-auto': 'Mesuré seul à {at}',
     'set-load-none': 'Rien de compté pour le moment', 'set-load-unread': 'Illisible pour le moment', 'set-load-copied': 'Copié',
-    /* Mises à jour: sudo discret (deploy/updater.mjs ensureQuietSudo). */
+    /* Mises a jour: sudo discret (deploy/updater.mjs ensureQuietSudo). */
     'set-sudo-on': 'Sudo discret : oui ({setting})', 'set-sudo-off': 'Sudo discret : non appliqué : {why}',
     'set-sudo-seen': '{n} lignes sudo en 10 min',
     'set-dict-backup': 'Secours en service', 'set-dict-expired': 'Clé expirée', 'set-dict-with-backup': 'avec secours', 'set-dict-server': 'réglée sur le serveur',
     'set-offline': 'hors ligne', 'set-chat': 'Chat',
     'set-wakeups-on': '{on} sur {n} actifs', 'set-asleep': 'En veille', 'set-not-looked': 'Pas encore regardée',
     'set-running-well': 'En marche · rien d\'anormal', 'set-conv-advanced': 'Archiver · remettre à neuf · supprimer',
-    /* New asset, one box (05-11, step 3): one verb per gesture -- Créer, Attacher, Terminé. */
+    /* New asset, one box (05-11, step 3): one verb per gesture -- Creer, Attacher, Termine. */
     'set-na-new': 'Nouvelle ressource', 'set-na-there': 'Déjà là', 'set-na-or-new': 'ou un nouveau',
     'set-na-step-kind': 'Type', 'set-na-step-set': 'Réglage', 'set-na-step-made': 'Créé', 'set-na-back': 'Retour',
     'set-na-will': 'Sera donné à {name}', 'set-na-level': 'Ce qu\'il pourra faire',
@@ -353,7 +353,7 @@ export const SETTINGS_WORDS_FR = {
     'set-room-assets': 'Leurs ressources', 'set-room-give': '+ Donner…', 'set-room-give-all': 'Donner à toutes ses IA…',
     'set-room-assets-none': 'Rien encore', 'set-room-give-pick': 'Choisissez une ressource', 'set-room-give-go': 'Donner à {n} IA',
     'set-room-give-done': 'Donné à {name}', 'set-room-give-kept': '{name} a déjà plus', 'set-room-give-cancel': 'Annuler',
-    /* « Less is more » (07-11): every word still in English on a French screen -- the list, Assets, a room. */
+    /* "Less is more" (07-11): every word still in English on a French screen -- the list, Assets, a room. */
     'set-no-conv': 'Aucune conversation', 'set-home-choose': 'Choisissez une conversation, ou créez-en une.',
     'set-home-no-such': 'Cette adresse ne nomme aucune conversation.', 'set-nav-home': 'Accueil', 'set-nav-access': 'Accès', 'set-nav-assets': 'Ressources', 'set-tab-assets': 'Ressources', 'set-lk-assets': 'Ressources', 'set-nav-settings': 'Réglages',
     'set-list-needs': 'À vous', 'set-list-recent': 'Récent', 'set-list-groups': 'Groupes', 'set-list-rooms': 'Salons',
@@ -389,7 +389,7 @@ export const SETTINGS_WORDS_FR = {
     'set-na-k-mcp': 'Serveur MCP', 'set-cx-mcp': 'serveur MCP',
     'set-mcp-head': 'Ajouter un serveur MCP', 'set-mcp-hint': 'Ses outils pour vos IA ; la clé reste ici.',
     'set-mcp-name': 'Nom', 'set-mcp-url': 'Adresse', 'set-mcp-key': 'Clé', 'set-mcp-add': 'Ajouter',
-    /* Où elle tourne, et l'assistant Copier ou déplacer (#221, 14-11). */
+    /* Ou elle tourne, et l'assistant Copier ou deplacer (#221, 14-11). */
     'set-where': 'Où elle tourne', 'set-where-copy': 'Copier…', 'set-where-move': 'Déplacer…', 'set-where-own': 'Sa propre machine',
     'set-where-shared': 'Machine partagée « {m} », avec {others}', 'set-where-alone': 'Machine partagée « {m} », seule', 'set-where-stops': 'L’arrêter les arrête aussi', 'set-mem-shared': 'Partagée « {m} » : {who}',
     'set-cm-title': 'Copier ou déplacer {t}', 'set-cm-copy': 'Copier', 'set-cm-copy-what': 'Celle-ci reste telle quelle',

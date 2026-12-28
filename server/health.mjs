@@ -92,7 +92,7 @@ const PROBE_MS = 15_000;
 /* What the clock waits for one conversation's look before it goes on. */
 const LOOK_MS = 60_000;
 /* TWO LEVELS (19-12, the owner): its AI is told EARLY -- it cleans up, most of the time that is enough
-   (healthdocket.mjs: `ai`, a first level and a second) -- and its person is called (the banner, « Needs you ») only at
+   (healthdocket.mjs: `ai`, a first level and a second) -- and its person is called (the banner, "Needs you") only at
    a HIGHER level, the AI having not managed (`person`). No delay: a folder that fills fast would block before its
    person is told. Two readings in a row (`sustained`), then said until `rearm` points under it; a kept work folder
    FULL (WORK_FULL_MB) at once. Programs stopped for lack of memory: its AI each time, its person at `oom.person` in
@@ -125,7 +125,7 @@ const held = (was, pct, level, now = Date.now()) => {
 const lasting = (ai, now) => ai.on === true && Number.isFinite(ai.since) && now - ai.since >= ALERTS.lingerMs;
 const settledOf = (was, ai, pct, kind) => (was?.on === true && !ai.on && Number.isFinite(was.peak) ? { kind, from: was.peak, to: pct } : null);
 /* Its kept work folder as this server sees it (its own disk, mounted here): { sizeMb, availableMb, own: true }, or
-   undefined. Read with no command: the share's own « df /work » in the machine is not trusted to say it. */
+   undefined. Read with no command: the share's own "df /work" in the machine is not trusted to say it. */
 export function workDisk(path) {
     try {
         const f = statfsSync(path);
@@ -229,8 +229,8 @@ export function judge(record, before = null, now = Date.now()) {
         }
         for (const [path, d] of Object.entries(record.disks ?? {})) {
             /* ITS KEPT WORK FOLDER, read on this server (#509: workDisk below): its own disk, of the size its owner
-               chose. Full, a write in it fails in the machine with « Input/output error » (the share cannot say
-               « no space left »): said as full, with the way out. */
+               chose. Full, a write in it fails in the machine with "Input/output error" (the share cannot say
+               "no space left"): said as full, with the way out. */
             if (path === '/work' && d.own) {
                 const used = pctUsed(d.sizeMb, d.availableMb);
                 const ai = held(was.workAi, used, ALERTS.work.ai[0], now); const person = held(was.work, used, ALERTS.work.person, now);
@@ -258,7 +258,7 @@ export function judge(record, before = null, now = Date.now()) {
             add('info', 'server-disk', `disk:${path}`, `Its work folder (${path}) is kept on this server, whose disk is almost full: ${d.availableMb} MB left of ${d.sizeMb} MB.`);
         }
         for (const path of record.remounted ?? []) add('info', 'mount', `remounted:${path}`, `${path} had come loose in the machine: it was mounted again.`);
-        /* Several at once (11-12: a frozen machine, 20 folders « already mounted »): ONE line, the paths named
+        /* Several at once (11-12: a frozen machine, 20 folders "already mounted"): ONE line, the paths named
            once, each reason once -- never a wall of the same sentence. */
         const failed = record.failed ?? [];
         if (failed.length === 1) add('bad', 'mount', `failed:${failed[0].path}`, `${failed[0].path} is not reachable in the machine and could not be mounted again${failed[0].why ? `: ${failed[0].why}` : ''}.`);

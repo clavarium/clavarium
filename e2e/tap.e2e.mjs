@@ -1,4 +1,4 @@
-/* A TAP THAT MOVED A LITTLE (16-12, the owner: « le doigt bouge un peu pendant le tap, le micro ne démarre pas »): on
+/* A TAP THAT MOVED A LITTLE (16-12, the owner: "le doigt bouge un peu pendant le tap, le micro ne demarre pas"): on
    a phone, a finger down on the chat's mic, send, attach, then up 10 to 15 px further (and 20) -- each starts, once
    (Parley's kit, tapTolerant, installed by kit.js); a finger that scrolls the thread clicks nothing. Real touch
    events (Chromium's own, CDP), not clicks. */

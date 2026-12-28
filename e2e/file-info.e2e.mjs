@@ -1,5 +1,5 @@
-/* A FILE'S PARTICULARS (18-12): in the viewer, « File info » shows the size, the dates and the type at once, and
-   the SHA-256, SHA-1 and MD5 only after « Compute checksums » -- the very sums of the file; copied, or refused. Closed with the file.
+/* A FILE'S PARTICULARS (18-12): in the viewer, "File info" shows the size, the dates and the type at once, and
+   the SHA-256, SHA-1 and MD5 only after "Compute checksums" -- the very sums of the file; copied, or refused. Closed with the file.
    A picture of each state, on a computer, a tablet and a phone, light and dark, when CLAVARIUM_INFO_AUDIT names a folder. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

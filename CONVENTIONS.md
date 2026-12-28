@@ -13,7 +13,8 @@ numbers), `personas/README.md` (reviews) and `SECURITY.md` (reports).
 
 Source code, comments (plain ASCII, explaining why and not what), documents,
 commit messages, default interface strings. Another language is a label file,
-never a patch.
+never a patch. `test/language.test.mjs` fails on French in a document or a comment; an
+exception is one line, with its reason, in `test/language-allow.json`.
 
 ## 2. Nothing identifies anyone
 

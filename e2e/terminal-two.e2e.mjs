@@ -1,7 +1,7 @@
-/* ITS TERMINAL WITH TWO SCREENS AND A NETWORK THAT BLINKS (16-12, the owner's tablet: « This is for administrators.
-   Its terminal does not come… », too often): an administrator and a member at the same terminal; the member's
+/* ITS TERMINAL WITH TWO SCREENS AND A NETWORK THAT BLINKS (16-12, the owner's tablet: "This is for administrators.
+   Its terminal does not come…", too often): an administrator and a member at the same terminal; the member's
    network goes away and comes back, then its terminal is repaired from its page -- the administrator's screen is
-   never cut, the member's comes back by itself, and nobody is told « for administrators ». */
+   never cut, the member's comes back by itself, and nobody is told "for administrators". */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { bench, SKIP } from './bench.mjs';

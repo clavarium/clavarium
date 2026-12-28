@@ -34,7 +34,7 @@ import { DEFAULT_MODEL } from './boxsources.mjs';
 
 export const CODE_MINUTES = 10;
 /* ITS WI-FI NETWORKS (#673, firmware 0.1.54): it keeps WIFI_KNOWN_MAX, each `works`, `untried` or `refused`; a network
-   added for later (wifi.add) only from WIFI_ADD_FROM -- an older box answers « unknown ». Its next builds count as it. */
+   added for later (wifi.add) only from WIFI_ADD_FROM -- an older box answers "unknown". Its next builds count as it. */
 export const WIFI_KNOWN_MAX = 8;
 export const WIFI_ADD_FROM = '0.1.54';
 const versionParts = (v) => (/^(\d+)\.(\d+)\.(\d+)/.exec(String(v ?? '')) ?? []).slice(1).map(Number);
@@ -44,7 +44,7 @@ export function canAddWifi(firmware) {
     for (let i = 0; i < 3; i++) if (have[i] !== want[i]) return have[i] > want[i];
     return true;
 }
-/* What the box would refuse in a network added (PROTOCOL.md « Adding »): '' when fine, else 'ssid' or 'password'. */
+/* What the box would refuse in a network added (PROTOCOL.md "Adding"): '' when fine, else 'ssid' or 'password'. */
 export function wifiProblem(ssid, password) {
     const n = Buffer.byteLength(String(ssid ?? ''));
     if (n < 1 || n > 32) return 'ssid';
@@ -215,11 +215,11 @@ export function forSpeech(text, { callOthers = false, max = 1500 } = {}) {
         /* Never its own wake word aloud: the box heard itself and cut its own sentence (31-10). */
         .replace(/\b(?:hey|hé|eh)[\s,]+jarvis\b/giu, 'le mot d\'éveil')
         .replace(/(?<![\p{L}])m[ée]sanges?(?![\p{L}])/giu, 'le mot d\'éveil')
-        .replace(/(?<![\p{L}])m[eéè]s[\s-]+anges?(?![\p{L}])/giu, 'le mot d\'éveil')   /* what sounds like it: « mes anges » woke it (31-10) */
+        .replace(/(?<![\p{L}])m[eéè]s[\s-]+anges?(?![\p{L}])/giu, 'le mot d\'éveil')   /* what sounds like it: "mes anges" woke it (31-10) */
         .replace(/\s+/g, ' ')
         .trim()
         .slice(0, max);
-    /* Nor another assistant's call: « OK Google » said in an example woke the Google Home beside it (31-10).
+    /* Nor another assistant's call: "OK Google" said in an example woke the Google Home beside it (31-10).
        Only speakTo() calls it, on purpose. */
     return callOthers ? said : said.replace(/\b(?:ok|okay|hey|dis)[\s,]+(?:google|siri|alexa)\b/giu, 'l\'appel de l\'enceinte');
 }
@@ -249,7 +249,7 @@ export function sentencesOf(text) {
     return out.filter(Boolean);
 }
 
-/* The words said while an answer is awaited (« Hmm… », « ça prend plus de temps ») -- off (01-11: heard all
+/* The words said while an answer is awaited ("Hmm…", "ca prend plus de temps") -- off (01-11: heard all
    the time while the box misheard, they made it worse; back once the sound path is sound). */
 /* 03-11: on again, but only the sentence made for THIS request (never a stock phrase), and only when the agent has
    said nothing within THINKING_AFTER_MS. */
@@ -283,7 +283,7 @@ export function whyOf(m) {
 }
 
 /* HOW LOUD WHAT THE BOX SENT WAS (01-11): beside the message, so a sentence that came empty (a wake, then
-   silence: Whisper then invents « Sous-titrage ») is seen at once, and where it went wrong told apart --
+   silence: Whisper then invents "Sous-titrage") is seen at once, and where it went wrong told apart --
    the box sent nothing, or the dictation misheard. */
 export function levelOf(pcm) {
     const n = pcm.length >> 1; if (!n) return 0;
@@ -459,7 +459,7 @@ export class Boxes {
     }
 
     /* Louder or softer: kept, and given to the box now if it is connected. `period`: 'day' changes the day volume
-       only (the page's day slider); none: the volume of the hour -- at night, the night one (« louder » is heard now). */
+       only (the page's day slider); none: the volume of the hour -- at night, the night one ("louder" is heard now). */
     async setVolume(id, level, { period = null } = {}) {
         const n = Math.round(Number(level));
         if (!Number.isFinite(n) || n < 0 || n > 100) throw new Refusal(400, 'A volume from 0 to 100.');
@@ -528,7 +528,7 @@ export class Boxes {
         if (link && !link.recording) void (async () => { try { link.play(await this.#speak(/^fr/.test(b.lang ?? 'fr') || !b.lang ? 'Voilà ma voix.' : 'This is my voice.', this.#how(id))); } catch { /* the light says it */ } })();
         return { ok: true };
     }
-    /* « Try »: a sentence in the voice and pace asked for (the page's choice not kept yet), on the box. */
+    /* "Try": a sentence in the voice and pace asked for (the page's choice not kept yet), on the box. */
     async tryVoice(id, { voice, pace } = {}) {
         this.#voiceChoice({ voice, pace });
         const b = this.#box(id);
@@ -548,7 +548,7 @@ export class Boxes {
     #hearHow(b) { return b.follow === false ? { only: true } : undefined; }
 
     /* ITS WAKE WORD (firmware 0.1.49, wake.model): the model of the word is offered at a one-use address and the box takes
-       it, then restarts; at its next hello its cutoff is set and it says the word once. Mésange is the one built in. */
+       it, then restarts; at its next hello its cutoff is set and it says the word once. Mesange is the one built in. */
     async setWord(id, word) {
         const w = WAKE_WORDS.find((x) => x.id === word);
         if (!w) throw new Refusal(400, 'A word of the list.');
@@ -589,7 +589,7 @@ export class Boxes {
     }
 
     /* THE DEVICES ITS AI MAY CAST TO, one by one (Access). Before the owner chose, every device found is allowed (nothing was
-       taken away); once a device is found with a choice made, the ones found later come in as « no ». */
+       taken away); once a device is found with a choice made, the ones found later come in as "no". */
     #castList(b) {
         const on = Array.isArray(b.castOn) ? b.castOn : null;
         return (b.castKnown ?? []).map((d) => ({ ...d, on: on === null ? true : on.includes(d.id) }));
@@ -680,7 +680,7 @@ export class Boxes {
         return { ok: true, mode };
     }
 
-    /* A BOX'S PROGRAM CHOSEN (« Mettre à jour », administrators): the program of the list it follows from now on, installed at once --
+    /* A BOX'S PROGRAM CHOSEN ("Mettre a jour", administrators): the program of the list it follows from now on, installed at once --
        only if it is online and the program offers something; the choice is kept once the box has taken it. */
     async setProgram(id, program) {
         const box = this.#box(id);
@@ -790,7 +790,7 @@ export class Boxes {
         return this.#images.get(String(token).replace(/\.bin$/, ''))?.bytes;
     }
 
-    /* SPEAKING TO ANOTHER DEVICE in the room (a Google Home: « OK Google, baisse la clim »): said as given, its
+    /* SPEAKING TO ANOTHER DEVICE in the room (a Google Home: "OK Google, baisse la clim"): said as given, its
        call included, then the box listens; what it hears within twenty seconds comes back to the conversation as
        that device's answer, not as the person's words (31-10: the box set the heating that way). */
     async speakTo(id, text, { listen = true } = {}) {
@@ -1039,7 +1039,7 @@ export class Boxes {
         return a;
     }
 
-    /* THE IMAGE A NEW BOX IS PROGRAMMED WITH, by cable from the page (#673, « Programmer le boîtier »): a merged image
+    /* THE IMAGE A NEW BOX IS PROGRAMMED WITH, by cable from the page (#673, "Programmer le boitier"): a merged image
        (written at 0x0) this server keeps, or null. */
     flashImage(program = '') { return this.flashAbout(program)?.bytes ?? null; }
     /* ... with what is known of it: { bytes, version, name, source } (the program of the list it comes from), a bare Buffer when only bytes are kept. */
@@ -1078,7 +1078,7 @@ export class Boxes {
     /* The tool said or asked something in a conversation: said aloud only by the boxes it is
        addressed to (`to`: box ids, #215). Anything else stays in the thread, silent -- a box
        read a whole technical message aloud once (31-10), which nobody wants. */
-    /* WHILE THE ANSWER IS THOUGHT (01-11): no long silence after a sentence. A short « hmm » if nothing has
+    /* WHILE THE ANSWER IS THOUGHT (01-11): no long silence after a sentence. A short "hmm" if nothing has
        come after a little while, then a word that it takes longer; whatever the assistant says first (an answer,
        what it is doing) ends the wait. A longer question (many words) is told sooner that it takes a moment. */
     #waitFor(link, text = '') {
@@ -1091,17 +1091,17 @@ export class Boxes {
         let made = null;
         this.#react(text).then((t) => { made = t; }).catch(() => {});
         link.thinkingA = setTimeout(() => { if (made) void say(made); }, THINKING_AFTER_MS);
-        /* One word of waiting, not two (02-11: « je regarde, un instant » again and again). */
+        /* One word of waiting, not two (02-11: "je regarde, un instant" again and again). */
         link.thinkingA.unref?.();
     }
 
     async agentSaid(conversation, text, to = null, { doing = false, asked = false } = {}) {
-        /* What it is doing is written for a screen ("Tâche de fond : bêta 0.2.113…"): read aloud, it was words
+        /* What it is doing is written for a screen ("Tache de fond : beta 0.2.113…"): read aloud, it was words
            from nowhere (31-10). Aloud, only a short plain one; otherwise a word that it is at work. */
         const plain = forSpeech(text);
-        /* 02-11: not even « Je regarde, un instant » in its place -- said each time the agent wrote what it does, it
+        /* 02-11: not even "Je regarde, un instant" in its place -- said each time the agent wrote what it does, it
            came back again and again. A long or technical one is not said at all. */
-        /* Sent to a box on purpose (03-11: "dis au plus tôt ce que tu vas faire"): said as it is written. */
+        /* Sent to a box on purpose (03-11: "dis au plus tot ce que tu vas faire"): said as it is written. */
         const aimed = doing && Array.isArray(to) && to.length > 0;
         const words = doing && !aimed && (plain.length > 70 || /[\d:;/()[\]→=_]/.test(plain)) ? '' : plain;
         if (!words) return;
@@ -1109,7 +1109,7 @@ export class Boxes {
         if (aimed) boxes = [...this.#links.values()].filter((l) => l.box().conversation === conversation && to.includes(l.box().id));
         else if (doing) {
             /* "I'm looking in the calendar": once per sentence heard, on the box that heard it, within two minutes. */
-            /* 02-11: what it really does, in its words (« je regarde dans ton agenda »); never a stock phrase. */
+            /* 02-11: what it really does, in its words ("je regarde dans ton agenda"); never a stock phrase. */
             boxes = [...this.#links.values()].filter((l) => l.box().conversation === conversation && l.heardAt && !l.doingSaid && this.#now() - l.heardAt < DOING_WITHIN_MS);
             for (const l of boxes) l.doingSaid = true;
         } else {
@@ -1120,7 +1120,7 @@ export class Boxes {
         /* A question: the box listens again right after, no wake word needed. So does a box in CONVERSATION:
            asked for ("mode conversation") -- never by itself any more (01-11);
            it ends when nobody answers, or on "fin de la conversation". */
-        /* Only a question asked on purpose (parley ask) opens listening; one that merely ends in « ? » does not
+        /* Only a question asked on purpose (parley ask) opens listening; one that merely ends in "?" does not
            any more (01-11: each follow-up listen took in the room and came back as invented words). */
         const question = !doing && asked;
         for (const l of boxes) { l.answeredAt = this.#now(); clearTimeout(l.thinkingA); clearTimeout(l.thinkingB); }
@@ -1142,7 +1142,7 @@ export class Boxes {
                 let pcm;
                 try { pcm = await next; } catch (error) { this.#log(`voice box: no voice for the answer (${error.message})`); l.send({ t: 'cue', name: 'error' }); break; }
                 if (i + 1 < parts.length) { next = this.#speak(parts[i + 1], this.#how(l.box())); next.catch(() => {}); }
-                /* Listened after only when what it says calls for an answer (03-11: "en fonction de la réponse"): the
+                /* Listened after only when what it says calls for an answer (03-11: "en fonction de la reponse"): the
                    agent says so by asking (parley ask), not the box by guessing. */
                 l.play(pcm, i + 1 === parts.length && (question || chatting) ? 'listen' : null);
                 l.saying = queued(l.saying, part, pcm.length / PCM_BYTES_MS, this.#now());
@@ -1293,7 +1293,7 @@ export class Boxes {
                 const pcm = Buffer.concat(sentence);
                 sentence = null;
                 /* RADIO OR TV IN A CONVERSATION (03-11): a "sentence" that never stopped (cut by its length) is not
-                   talk to it -- asked once « Tu me parles ? »; a second one ends the conversation. Nothing sent. */
+                   talk to it -- asked once "Tu me parles ?"; a second one ends the conversation. Nothing sent. */
                 if (link.chat && m.reason === 'timeout') {
                     if (link.chatDoubt) { link.chat = false; link.chatDoubt = false; link.recent = []; link.send({ t: 'chat', on: false }); this.#log(`voice box ${box.name}: conversation ended, the room talks`); link.send({ t: 'cue', name: 'done' }); return; }
                     link.chatDoubt = true;
@@ -1369,12 +1369,12 @@ export class Boxes {
         if (pcm.length < 16_000) { this.#log(`voice box ${box0.name}: ${seconds} s heard, too short for a sentence`); this.#tested(link, 'nothing'); link.send({ t: 'cue', name: 'done' }); return; }   /* under half a second: a press, not a sentence */
         link.send({ t: 'cue', name: 'thinking' });
         /* Its sound, kept beside its conversation (the ten last, a week): its assistant can listen to what the box
-           really sent when the dictation goes wrong (02-11: "regarde la qualité de l'audio arrivant"). */
+           really sent when the dictation goes wrong (02-11: "regarde la qualite de l'audio arrivant"). */
         try { this.#keep?.(box0.conversation, 'phrase-boitier.wav', wavOf(pcm)); } catch { /* its chat may be off */ }
         let text;
         /* A sentence that goes nowhere is said so, in words, rather than with a beep nobody can read (31-10). */
         const lost = async (words) => {
-            try { link.play(await this.#speak(words, this.#how(link.box()))); } catch { link.send({ t: 'cue', name: 'error' }); }   /* not listened after: a loop of « pardon » on room noise (01-11) */
+            try { link.play(await this.#speak(words, this.#how(link.box()))); } catch { link.send({ t: 'cue', name: 'error' }); }   /* not listened after: a loop of "pardon" on room noise (01-11) */
         };
         try {
             const said = [];
@@ -1389,7 +1389,7 @@ export class Boxes {
                     }
                 }
             };
-            /* A part the engine fails on is left out (02-11: « la dictée ne répond pas » said while the rest was
+            /* A part the engine fails on is left out (02-11: "la dictee ne repond pas" said while the rest was
                understood); only when every part fails is it said. */
             let failed = null;
             for (const piece of piecesOf(pcm)) { try { said.push(String(await hear(wavOf(piece)) ?? '').trim()); } catch (error) { failed = error; } }
@@ -1407,7 +1407,7 @@ export class Boxes {
         /* The wake word heard again (wake.clip): said beside the message; not heard, dropped in silence (WAKE_DROP, on
            since 21-11, #396), one discreet line in the thread. */
         const check = link.wakeCheck ? await link.wakeCheck.catch(() => null) : null; link.wakeCheck = null;
-        /* WOKEN BY THE WORD, BUT NO CLIP TO CHECK IT (06-11: « ce ne sera pas au niveau de fond », voice 195, passed): as a
+        /* WOKEN BY THE WORD, BUT NO CLIP TO CHECK IT (06-11: "ce ne sera pas au niveau de fond", voice 195, passed): as a
            clip with no word in it -- dropped only when faint too; a firm voice, a button, a knock still go. */
         if (!check && link.startReason === 'wake' && dropsWake(false, link.voice, link.endReason, '')) {
             if (Number.isFinite(link.voice) && link.voice > 0 && link.voice < WAKE_FAINT) {
@@ -1421,7 +1421,7 @@ export class Boxes {
             /* First in the line: Parley keeps 120 characters of `why`, and the end stats after it can pass that. */
             link.why = `mot ${check.ok ? '\u2713' : '\u2717'} « ${check.heard.slice(0, 30)} »${link.why ? ` · ${link.why}` : ''}`;
             this.#log(`voice box ${box.name}: wake word heard again: ${check.ok ? 'yes' : 'NO'} (« ${check.heard.slice(0, 40)} »)`);
-            /* 07-11: « heard by its sound only + faint voice = dropped » was taken back -- replayed on the logs it would have
+            /* 07-11: "heard by its sound only + faint voice = dropped" was taken back -- replayed on the logs it would have
                lost 3 real whispered calls (05-11); the owner's rule stands: never lose a real call. */
             if (dropsWake(check.ok, link.voice, link.endReason, check.heard)) {
                 link.send({ t: 'cue', name: 'done' });
@@ -1430,7 +1430,7 @@ export class Boxes {
                 return;
             }
         }
-        /* Only a short order starts a recording ("lance l'enregistrement de la réunion"): a sentence that merely
+        /* Only a short order starts a recording ("lance l'enregistrement de la reunion"): a sentence that merely
            mentions recording does not (01-11). */
         if (RECORD_BY_VOICE && RECORD_ASKED.test(text) && text.split(/\s+/).length <= 10 && this.#recordDir && this.#parts) {
             this.#log(`voice box ${box.name}: a recording asked`);
@@ -1448,14 +1448,14 @@ export class Boxes {
         link.heardAt = this.#now();
         if (WAITING_WORDS) this.#waitFor(link, text);
         link.recent = [...(link.recent ?? []), link.heardAt];
-        /* CONVERSATION MODE (03-11, as he set it): in by « on discute » (or « mode conversation »), out by « merci,
-           c'est tout » (or « fin de la conversation »), or by nobody speaking after an answer. */
+        /* CONVERSATION MODE (03-11, as he set it): in by "on discute" (or "mode conversation"), out by "merci, c'est tout"
+           (or "fin de la conversation"), or by nobody speaking after an answer. */
         if (CHAT_IN.test(text) && !link.chat) { link.chat = true; link.send({ t: 'chat', on: true }); }   /* its ring, its chime (0.1.46) */
         if (CHAT_OUT.test(text) && link.chat) { link.chat = false; link.recent = []; link.send({ t: 'chat', on: false }); }
         link.doingSaid = false;
     }
 
-    /* COLLECT (boxcollect.mjs): a listen of the box, kept, never sent on. The box is told « done » at once. After
+    /* COLLECT (boxcollect.mjs): a listen of the box, kept, never sent on. The box is told "done" at once. After
        it asked the speaker for a station (reason follow), what it heard is the speaker's answer: dictated, logged. */
     async #collected(link, pcm) {
         const box = link.box();
@@ -1488,7 +1488,7 @@ export class Boxes {
     collectState(id) { this.#box(id); return this.#collecting().state(id); }
     collectExport(tag, days) { return this.#collecting().exportZip({ tag, days }); }
     #collecting() { if (!this.#collect) throw new Refusal(501, 'This server collects no wake clips.'); return this.#collect; }
-    /* Its clock (every half minute, main.mjs): stations asked, the end, « Ok Google, stop » once the box is free. */
+    /* Its clock (every half minute, main.mjs): stations asked, the end, "Ok Google, stop" once the box is free. */
     async collectTick() {
         if (!this.#collect) return;
         const tell = async (id, text, listen) => { await this.speakTo(id, text, { listen }); this.#log(`voice box ${id.slice(0, 8)}: collect, said « ${text} »`); };
@@ -1524,7 +1524,7 @@ export class Boxes {
 
 /* The operator's side, behind the sign-on:
  *   GET  /api/boxes                       the boxes, online or not
- *   GET  /api/boxes/firmware-about        -> {present, size}: the image kept for a cable flash (« Programmer le boîtier »)
+ *   GET  /api/boxes/firmware-about        -> {present, size}: the image kept for a cable flash ("Programmer le boitier")
  *   GET  /api/boxes/sources/<id>/boot-image  the picture of the boot button a program brought (png, webp or jpg; 404 when none)
  *   GET  /api/boxes/firmware              the image itself (written at 0x0 by the page), or 404
  *   POST /api/boxes/code                  {conversation, name?, origin?} -> {code, minutes, key?, link?, qr?}

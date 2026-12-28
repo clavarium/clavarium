@@ -204,7 +204,7 @@ export class HeaderReader {
             if (i - this.#lineStart >= LINE_MAX) throw refused('a header line is longer than 4 KiB', { ai: LINE_AI });
             if (i >= HEADER_MAX) throw refused('the header is larger than 128 KiB', { ai: HEADER_AI });
             /* Bytes above ASCII are let through: git allows such branch
-               names ("café"), and the name is then dropped by branchProblem
+               names ("cafe"), and the name is then dropped by branchProblem
                and said, alone, instead of failing every read of the
                repository. Control bytes never pass. */
             if (byte < 0x20 || byte === 0x7f) throw refused('the header holds a control byte');

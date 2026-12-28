@@ -42,14 +42,14 @@
  *                                                aloud: true with via 'voice': its answer is read aloud there (the tool is told)
  *                                                converse: true, cut?: {after} (17-12): in a voice conversation; its last answer
  *                                                cut short after these words -> converse: 'ended' | 'on' (its end / start words)
- *   POST /api/conversations/<name>/talk/retag    {to}: a message the AI filed under a topic goes back to « All »; {to, tags: [...]}: the whole set of tags the owner gives it ([] none, 5 at most) (w)
+ *   POST /api/conversations/<name>/talk/retag    {to}: a message the AI filed under a topic goes back to "All"; {to, tags: [...]}: the whole set of tags the owner gives it ([] none, 5 at most) (w)
  *   POST /api/conversations/<name>/talk/tags     {on: true|false}: the owner turns the sorting on or off (tags.json, as Parley's `tags on|off`) -> {sorting} (w)
  *   POST /api/conversations/<name>/talk/react    {to, reaction}: the owner's reaction to a message of the tool (null: taken back)
  *   POST /api/conversations/<name>/talk/pin      {to, on}: the owner pins a message of the chat (on: false unpins); 5 at most
  *   GET  /api/conversations/<name>/talk?tag=A&tag=B (or tag=A,B; match=all)   the messages under those tags (any of them, or every one), newest `last`, `before` pages back; each message carries `tags` (an old `topic` reads as one), the answer `sorting` ({on, at?}: tags.json, off unless on) and `tag` ({names, match})
  *   GET  /api/conversations/<name>/talk/tags    the tags in use: {sorting, tags: [{name, count, lastAt}]}, the most recent first
  *   GET  /api/conversations/<name>/talk/topic?name=   the summary its AI wrote for a closed topic: {name, summary: text|null}
- *   POST /api/conversations/<name>/talk/topic    {from}: « new time » -> {name, topics}; {name, close: true} asks its AI for the summary (sujets/<name>/resume.md)
+ *   POST /api/conversations/<name>/talk/topic    {from}: "new time" -> {name, topics}; {name, close: true} asks its AI for the summary (sujets/<name>/resume.md)
  *   POST /api/conversations/<name>/talk/topic    {name, mission?, close?, open?}: a topic of its chat opened, its mission changed, closed or opened again -> {topics}; a message's own `topic` (POST .../talk) writes in one; GET .../talk says `topics`
  *   POST /api/conversations/<name>/talk/split    {messages: 500..100000} | {days: 0.5..365} | {off: true}: when its thread is
  *                                                archived into volumes (nothing deleted) -> {split}; read back as `split` in GET .../talk
@@ -298,7 +298,7 @@ export const ASSET_ROUTES = Object.freeze([
 
 
 /* THE ONE GIVE TO A CONVERSATION, as its own settings do it: a folder, a repository, a mailbox attached at an access
-   (none: taken off). Settings › Access, a room's « give to all its AIs », and a proposal its AI made that a person
+   (none: taken off). Settings › Access, a room's "give to all its AIs", and a proposal its AI made that a person
    approved (proposals.mjs, #618) call this same one. */
 export async function giveResource({ conversations, resources, gitKeeper, guide, health }, conversation, name, access, shared = false) {
     if (!conversations.list().some((c) => c.name === conversation && c.phase === 'ready')) throw new Refusal(404, 'No such conversation, or it is not ready.');
@@ -1426,7 +1426,7 @@ export async function handleApi(request, response, conversations, headers, resou
         /* A setting its tool is told about changed: its guide follows (never waking a machine). */
         const retell = (conversation) => { void guide?.changed(conversation).catch(() => {}); };
         /* THE ONE GIVE TO A CONVERSATION, as its own settings do it: a folder, a repository, a mailbox attached at
-           an access; a secret handed or taken back. A room's « give to all its AIs » calls the same, once for each. */
+           an access; a secret handed or taken back. A room's "give to all its AIs" calls the same, once for each. */
         const attachResource = (conversation, name, access, shared) => giveResource({ conversations, resources, gitKeeper, guide, health }, conversation, name, access, shared);
         const handSecret = async (conversation, name, attached) => {
             if (!conversations.list().some((c) => c.name === conversation)) throw new Refusal(404, 'No such conversation.');

@@ -354,7 +354,7 @@ test('a line begun while its terminal was being opened: held again, then typed w
 });
 
 /* #664 (19-12, signin-code e2e under load): free of any sign-in when asked, the line waited for a person's typing to
-   end; meanwhile the tool came to its « paste the code » prompt, and the line went into that field. What holds a line
+   end; meanwhile the tool came to its "paste the code" prompt, and the line went into that field. What holds a line
    (`held`) is looked at again just before it is typed: held then, it is not typed, and the one who asked tries again. */
 test('a line that waited for a person to stop typing is not typed if its tool came to its sign-in code prompt meanwhile', async (t) => {
     const dir = mkdtempSync(join(tmpdir(), 'clv-wake-'));

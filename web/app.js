@@ -18,7 +18,7 @@
     /* A MEMBER ON THE ADMINISTRATORS' PAGE (#431): the same page; the server filters what it answers
        (access.mjs) and the administrators' parts are hidden, never a second set of screens. */
     const MEMBER_PAGE = document.documentElement.dataset.role === 'member';
-    /* WHAT A MEMBER MAY USE (19-12, first-glance audit item 4): « + » once a room is given it (data-makes), Access once
+    /* WHAT A MEMBER MAY USE (19-12, first-glance audit item 4): "+" once a room is given it (data-makes), Access once
        it owns something (data-owns); nothing else is shown (style.css). Asked again when its own conversations change. */
     let memberMine = -1;
     async function memberUses(mine) {
@@ -58,7 +58,7 @@
     let threadOf = '';
     const noTerminal = () => MEMBER_PAGE && !deviceParts.terminal;
     /* A MEMBER'S PARTS ARE THOSE OF THE ONE OPEN, at once (#510): taken from the list when it is opened -- never the
-       last one's, nor « nothing » until the next look at the list 10 s later (its chat said off for 15 s, its
+       last one's, nor "nothing" until the next look at the list 10 s later (its chat said off for 15 s, its
        terminal never opened). `null`: not known yet (the list not read). */
     const memberParts = (name) => { const c = conversations.find((x) => x.name === name); return c ? (c.parts ?? { terminal: false, chat: null }) : null; };
     let partsKnown = !MEMBER_PAGE;
@@ -134,7 +134,7 @@
         return false;
     };
 
-    /* Its state, in the screen's language (« en ligne », « endormie »…); `kind` stays the page's own. */
+    /* Its state, in the screen's language ("en ligne", "endormie"…); `kind` stays the page's own. */
     const say = (label, kind) => { state.textContent = label ? uiSaid(`set-state-${label.replace(/ /g, '-')}`, label) : label; state.dataset.word = label; state.dataset.state = kind; };
     /* THE MASCOT (02-11): a small animal drawn above the words while a conversation goes to sleep, sleeps,
        or wakes. All of it is HERE -- the drawing -- and in style.css under .mascot -- its poses: another
@@ -235,7 +235,7 @@
     const loading = () => { if (tabNow() !== 'terminal') return; show('Loading the terminal\u2026'); $('notice-spin').hidden = false; notice.dataset.loading = 'yes'; };
     /* A restart: when the page first saw it (when the server did not say), and the clock that tells it. */
     const restartSeen = new Map(); let restartTicking = 0;
-    /* The conversation whose fresh start was last painted: its « Started fresh » line is not carried to another. */
+    /* The conversation whose fresh start was last painted: its "Started fresh" line is not carried to another. */
     let paintedFresh = null;
     /* A START TOLD STEP BY STEP (a build, a restart, a wake: `progress`, see
        server/conversations.mjs): what it is, "Step 3 of 6" with the time so
@@ -570,7 +570,7 @@
     /* A conversation's bar (its page, or a device's: no list to fold; its state in words and its own controls on the right). */
     {
         const old = document.getElementById('room')?.querySelector(':scope > header');
-        /* THE TOPIC PICKER (#751), under its name: « All » or one subject of the conversation; hidden till its chat is shown. */
+        /* THE TOPIC PICKER (#751), under its name: "All" or one subject of the conversation; hidden till its chat is shown. */
         const topicBox = document.createElement('span'); topicBox.id = 'topic-box'; topicBox.hidden = true;
         if (old) old.replaceWith(KIT.TopBar({ variant: 'main', fold: $('fold'), back: { element: $('back'), label: 'Conversations' }, state: $('state'), title: $('name'), sub: [topicBox], actions: [$('jobs-room'), $('usb'), $('views')] }));
     }
@@ -1315,7 +1315,7 @@
     }
     /* ITS CORNER (#658, 19-12): floating (a touch screen, a narrow one), − 100% + sits in the bottom right corner of the
        file itself -- never over the chat docked under it or beside it (its bar, its send button), nor over a control of
-       the window: a bar at the foot of the file (Page mode's « Ask the AI », Save...) pushes it up above it. */
+       the window: a bar at the foot of the file (Page mode's "Ask the AI", Save...) pushes it up above it. */
     const ZOOM_GAP = 10;
     const ZOOM_CONTROLS = 'button, a[href], input, select, textarea, summary, [role=button], [role=tab], [contenteditable=""], [contenteditable=true]';
     function placeZoom() {
@@ -1487,7 +1487,7 @@
                 /* Its step, what is done and what can be done now (the steps and the buttons under it): never a vague wait. */
                 const mline = mstepLine(now?.machine);
                 paintMlive($('notice-mlive'), now);
-                /* its step already says its time (« 0:16 / 3:00 »): no second clock that wraps onto a line of its own and back
+                /* its step already says its time ("0:16 / 3:00"): no second clock that wraps onto a line of its own and back
                    each second, moving the whole panel (08-12, the owner's screenshots) */
                 $('notice-text').textContent = mline ? `${mline}.` : `${now?.step ?? c.step ?? 'Restarting its machine'}... ${clock} so far. The tool starts again by itself; its files and its chat are kept.`;
             };
@@ -1511,7 +1511,7 @@
             return;
         }
         /* STOPPED BY ITS OWNER: it stays stopped until somebody starts it. */
-        /* Read for a copy just now (#221): started or woken without its tool, put back as it was after -- said, not « Stopped ». */
+        /* Read for a copy just now (#221): started or woken without its tool, put back as it was after -- said, not "Stopped". */
         if (c && c.lentTo && !socket && c.phase === 'ready') { say('read for a copy', 'connecting'); show(uiSaid('set-lent-page', 'Read for its copy « {t} » · nothing to do', { t: c.lentTo })); $('notice-spin').hidden = false; return; }
         if (c && c.stopped === true && !socket && c.phase === 'ready') { say('stopped', 'off'); show(uiSaid('set-stopped-page', 'Stopped. It starts when you start it.'), uiSaid('set-m-start', 'Start'), connect); return; }
         if (c && c.phase === 'moving') { disconnect(); say('moving', 'connecting'); show(`Moving its work: ${c.step ?? 'working'}... The tool is stopped meanwhile and starts again by itself.`); $('notice-spin').hidden = false; return; }
@@ -1564,7 +1564,7 @@
         if (step && name) foldOnOpen();
     }
     /* Opening a conversation or a room gets the list out of the way, so it has the room;
-       the "»" button brings the list back. Only on a real pick by the owner, never on a
+       the """ button brings the list back. Only on a real pick by the owner, never on a
        device or when deselecting. The same for any pick in the list column that changes
        the right pane (Settings, Assets, Access, New, the server gauge): called from those
        clicks, never from showPlace/enterPlace (they also run on reload, address, Back). */
@@ -1811,8 +1811,8 @@
            the person's own last word is marked "You:", which tells you it is your move. */
         let last = told && c.talk?.lastText ? (c.talk.lastFrom === 'person' ? uiSaid('set-list-you', 'You: {text}', { text: c.talk.lastText }) : c.talk.lastText) : '';
         const state = rollup(c);
-        /* IDLE 12 H OR MORE (07-11): « rien depuis 14 h », in grey, in place of its last words; never on one that
-           waits for you. Asleep: after « asleep ». */
+        /* IDLE 12 H OR MORE (07-11): "rien depuis 14 h", in grey, in place of its last words; never on one that
+           waits for you. Asleep: after "asleep". */
         const idle = c.phase === 'ready' && !under && !holds(c) ? KIT.idleFor(activityOf(c), { waits: needsYou(c) }) : 0;
         let said = plain ? '' : now;
         if (idle && c.asleep) said = `${said} \u00b7 ${KIT.idleWords(idle)}`;
@@ -1861,7 +1861,7 @@
     /* The kit says its few words in the screen's language too (Holders' "nobody", the rights, the list's). */
     KIT.setWords((key, fallback) => uiSaid(key, fallback));
     window.clavariumAskLine?.setWords((key, fallback) => uiSaid(key, fallback));
-    /* Who of a room speaks now (#282, an AI given a message and not done): « Cuisine parle… ». */
+    /* Who of a room speaks now (#282, an AI given a message and not done): "Cuisine parle…". */
     const speaking = (who) => (who.length > 1 ? uiSaid('room-speaking-many', '{names} are speaking\u2026', { names: who.join(', ') }) : uiSaid('room-speaking', '{name} is speaking\u2026', { name: who[0] }));
     const thinkingOf = (r) => (Array.isArray(r?.thinking) ? r.thinking.filter((x) => typeof x === 'string' && x) : []);
     /* ROOMS ONLY (a filter of the list): kept on this device. */
@@ -1894,7 +1894,7 @@
         };
     }
     function roomItem(r) {
-        /* The same row as a conversation's (03-11: « de même nature »), told apart by its room sign. */
+        /* The same row as a conversation's (03-11: "de meme nature"), told apart by its room sign. */
         const b = KIT.ConvCard(roomModel(r), { size: 'row', cls: 'item room-item' }); b.dataset.room = r.id;
         /* One of its AIs speaking now: said instead of its last message (a conversation at work: its dot, gold). */
         if (thinkingOf(r).length) b.dataset.live = 'true';
@@ -1945,7 +1945,7 @@
     function paintListShow() {
         const box = $('list-show'); if (!box) return;
         box.hidden = roomsNow().length === 0;
-        /* Its words (and a room's « … parle… ») in the screen's language: read once, then painted again. */
+        /* Its words (and a room's "… parle…") in the screen's language: read once, then painted again. */
         if (!box.hidden && !wordsAsked) { wordsAsked = true; void readWords().then(() => paint(), () => { wordsAsked = false; }); }
         for (const b of box.querySelectorAll('button')) {
             b.textContent = b.dataset.show === 'rooms' ? uiSaid('list-rooms-only', 'Rooms only') : uiSaid('list-all', 'All');
@@ -1966,8 +1966,8 @@
         ...conversations.filter((c) => c.phase === 'ready' && !holds(c)).map((c) => ({ kind: 'conversation', id: c.name, name: shownName(c), at: activityOf(c), waits: needsYou(c), asleep: c.asleep === true, hidden: c.hidden === true })),
         ...roomsNow().map((r) => ({ kind: 'room', id: r.id, name: r.name, at: roomAt(r), waits: r.unread > 0 || thinkingOf(r).length > 0, asleep: r.quiet === true })),
     ]);
-    /* « Mettre en veille ? » (07-11): one question, the list all ticked (untick to keep one), one button. A
-       conversation is put to sleep (its machine too: it wakes only when you open it and touch « Wake it »);
+    /* "Mettre en veille ?" (07-11): one question, the list all ticked (untick to keep one), one button. A
+       conversation is put to sleep (its machine too: it wakes only when you open it and touch "Wake it");
        a room is muted in the list. No undo: a machine asleep takes a while to come back. */
     function openTidy() {
         document.getElementById('tidy')?.remove();
@@ -2070,7 +2070,7 @@
             const openOne = recent.find((c) => c.name === current);
             if (openOne && !inSight.includes(openOne)) inSight.push(openOne);
             const few = inSight.length;
-            /* The rooms used in the last day, among them by when (03-11: « dans le récent, indifféremment »). */
+            /* The rooms used in the last day, among them by when (03-11: "dans le recent, indifferemment"). */
             const recentRooms = roomsNow().filter((r) => r.last && Date.parse(r.last.at) >= dayAgo && !roomMuted(r));
             const rowsOfRecent = (list) => [...list.map((c) => ({ at: activityOf(c), el: () => itemButton(c, true) })), ...recentRooms.map((r) => ({ at: Date.parse(r.last.at), el: () => roomItem(r) }))].sort((a, b) => b.at - a.at).map((x) => x.el());
             if ((recent.length || recentRooms.length) && groups.length && section(RECENT, uiSaid('set-list-recent', 'Recent'), recent)) {
@@ -2120,9 +2120,9 @@
             items.append(b);
             if (open) items.append(...roomsShown.map((r) => roomItem(r)));
         }
-        /* THE OPEN ONE, MARKED ONCE (07-11): at its first place in the list (À vous, Récent, then its group). */
+        /* THE OPEN ONE, MARKED ONCE (07-11): at its first place in the list (A vous, Recent, then its group). */
         for (const extra of [...top.querySelectorAll('[aria-current="true"]'), ...items.querySelectorAll('[aria-current="true"]')].slice(1)) extra.removeAttribute('aria-current');
-        /* FAIRE LE MÉNAGE (07-11): at the bottom, only when something has been idle 12 h or more. */
+        /* FAIRE LE MENAGE (07-11): at the bottom, only when something has been idle 12 h or more. */
         const tidy = !query ? tidyNow() : [];
         if (tidy.length) {
             const b = document.createElement('button'); b.type = 'button'; b.id = 'tidy-open'; b.className = 'tidy-open';
@@ -2335,7 +2335,7 @@
             /* Its settings for one it may write in too (#431 step 4); its machine, its owner's alone. */
             if (MEMBER_PAGE) document.documentElement.toggleAttribute('data-manage', conversations.find((x) => x.name === current)?.manage === true);
             if (MEMBER_PAGE) void memberUses(conversations.filter((x) => x.mine === true).length);
-            /* Its tabs follow: no empty « Resources » for one whose machine is its owner's. */
+            /* Its tabs follow: no empty "Resources" for one whose machine is its owner's. */
             /* Its machine, and who has access to it (the owner's word, step 4): its owner's alone. */
             if (MEMBER_PAGE) { const own = conversations.find((x) => x.name === current)?.mine === true; for (const id of ['chapter-machine', 'chapter-access']) { const m = document.getElementById(id); if (m && m.hidden !== !own) m.hidden = !own; } }
             /* The rooms, for the list (their rows, Recent). */
@@ -2365,8 +2365,8 @@
     }
 
     /* ---------- WHAT IT IS DOING (jobs.mjs, 14-11) ----------
-       A badge by the list's title while something runs (« ● 2 under way »), or when one failed since the list
-       was last opened (« ● 1 failed », red); nothing otherwise. Tapped: what runs, its step; then the day's ends,
+       A badge by the list's title while something runs ("● 2 under way"), or when one failed since the list
+       was last opened ("● 1 failed", red); nothing otherwise. Tapped: what runs, its step; then the day's ends,
        done or failed with why. A line opens its conversation. Read with the list, nothing asked of the machines. */
     let jobsNow = { running: [], done: [] };
     /* The copies made from here (the wizard, #cm), watched until their job ends: their names, new each time. */
@@ -2425,7 +2425,7 @@
         if (!jobsNow.running.length) { $('jobs-open').hidden = true; $('jobs-room').hidden = true; delete $('back').dataset.jobs; }
     });
     document.addEventListener('click', (event) => { if (!$('jobs').hidden && !event.target.closest('#jobs, #jobs-open, #jobs-room')) closeJobs(); });
-    /* Escape closes the list, and only it: never the conversation under it too (14-11: the page went to « No conversation »). */
+    /* Escape closes the list, and only it: never the conversation under it too (14-11: the page went to "No conversation"). */
     document.addEventListener('keydown', (event) => { if (event.key === 'Escape' && !$('jobs').hidden) { event.stopImmediatePropagation(); event.preventDefault(); closeJobs(); } }, true);
 
     /* ---------- A NEW CONVERSATION: a page of its own, as Settings ----------
@@ -2793,14 +2793,14 @@
     /* The chat alone: no row of keys at all; its dictation is the chat's own button. */
     function keysForChat() { if (noTerminal()) $('keys').hidden = true; }
     window.addEventListener('clavarium-voice-ready', () => { void offerVoice(); });
-    /* THE WAKE WORD: "Mésange" starts a dictation as its button does -- the chat's when the chat is in sight, else
+    /* THE WAKE WORD: "Mesange" starts a dictation as its button does -- the chat's when the chat is in sight, else
        the terminal's. ONE setting shown in two places: Settings > This device > Voice (#wake-on) and the chat's view
        menu (Parley's `wake`), both through setWake(). This browser's own choice (localStorage), off at first; nothing
        is loaded while it is off (voice.js, wake-core.js). Shown only where dictation is. */
     const WAKE = 'clavarium-wake';
     /* Its END WORDS (wake-core.js): kept beside it; never set, the page's language says them; empty, none. */
     const WAKE_END = 'clavarium-wake-end';
-    /* ITS WORD (19-12, #540): chosen from a list (wake-core.js WAKE_WORDS), « Mésange » unless chosen; kept beside it. */
+    /* ITS WORD (19-12, #540): chosen from a list (wake-core.js WAKE_WORDS), "Mesange" unless chosen; kept beside it. */
     const WAKE_WORD = 'clavarium-wake-word';
     let wake = null;
     const wakeWordId = () => { try { return localStorage.getItem(WAKE_WORD); } catch { return null; } };
@@ -2810,7 +2810,7 @@
         try { if (!word || word.id === 'mesange') localStorage.removeItem(WAKE_WORD); else localStorage.setItem(WAKE_WORD, word.id); } catch { /* this page only */ }
         paintWake();
     }
-    /* The line under the switch, here and in the chat's menu (Parley's « wake-sub »): the word chosen. */
+    /* The line under the switch, here and in the chat's menu (Parley's "wake-sub"): the word chosen. */
     const wakeHint = () => uiSaid('set-wake-hint', 'Wake word: “{word}” · this device only', { word: wakeWord().name });
     const wakeEndSetting = () => { try { return localStorage.getItem(WAKE_END); } catch { return null; } };
     const wakeEndDefault = () => uiSaid('set-wake-end-default', 'send');
@@ -2919,7 +2919,7 @@
         paintAssetsCount();
     }
     async function readSecretsNow() { markSecrets(await (await fetch(`${API}/secrets`)).json().catch(() => [])); }
-    /* « Assets N »: N, the rows its tab lists (givenCount). */
+    /* "Assets N": N, the rows its tab lists (givenCount). */
     function paintAssetsCount() {
         const n = givenCount(conversations.find((x) => x.name === current));
         $('assets-count').textContent = n ? String(n) : '';
@@ -2955,8 +2955,8 @@
         segOf($('views')).set(now);
         paintBarHere(now);
     }
-    /* THE BAR (25-12): « Chat » and « ⋯ ». Terminal, Assets, Binders and Settings are the lines of its menu.
-       The main button is always Chat (lit in the chat, a touch brings back the chat); the menu marks the view shown. The dot of « ⋯ » is for what waits for the person alone: binders to approve (their number),
+    /* THE BAR (25-12): "Chat" and "⋯". Terminal, Assets, Binders and Settings are the lines of its menu.
+       The main button is always Chat (lit in the chat, a touch brings back the chat); the menu marks the view shown. The dot of "⋯" is for what waits for the person alone: binders to approve (their number),
        a secret near its expiry; the count of assets stays in its own line. */
     const MENU_VIEWS = ['view-terminal', 'view-assets', 'view-lists', 'folders'];
     /* A line offered: not hidden by the page, nor by the member's rights (the style). */
@@ -2976,7 +2976,7 @@
         /* The number of binders to approve; a secret near its expiry alone: a mark. */
         $('more-count').textContent = waiting || (due ? '!' : '');
         $('views-more').toggleAttribute('data-attention', Boolean(waiting) || due);
-        /* No line to offer (a member's chat alone): no « ⋯ ». */
+        /* No line to offer (a member's chat alone): no "⋯". */
         const any = barLines().length > 0;
         $('views-more').hidden = !any;
         if (!any) closeBarMenu();
@@ -3199,8 +3199,8 @@
     async function paintPanel() {
         const here = conversations.find((x) => x.name === current);
         $('panel-title').textContent = uiSaid('set-this-conv', 'This conversation - {name}', { name: current });
-        /* ITS ASSETS (07-11, assets step 4): one line, « N assets · see », that opens its Assets tab -- what it was given
-           lives there only (given, its right set, taken back: « None »). Its sign-in mailbox (not an asset) stays below. */
+        /* ITS ASSETS (07-11, assets step 4): one line, "N assets · see", that opens its Assets tab -- what it was given
+           lives there only (given, its right set, taken back: "None"). Its sign-in mailbox (not an asset) stays below. */
         const n = givenCount(here);
         $('access-assets').textContent = uiSaid(n === 1 ? 'set-acc-assets-1' : 'set-acc-assets-n', n === 1 ? '1 asset · see' : '{n} assets · see', { n });
         /* Who has access among people (#431): the one block, for this conversation. */
@@ -3230,7 +3230,7 @@
         /* Its tool's memory, exported as one file, or put back from one (#351): the person's own act, from here. */
         $('carry-box').hidden = !here;
         /* Its machine must run to be read: stopped or asleep, said there, with the one button that starts it
-           (14-11: a raw « Its machine is not running » came back as the file). */
+           (14-11: a raw "Its machine is not running" came back as the file). */
         const down = here?.stopped === true || here?.asleep === true;
         $('carry-export').href = `${API}/conversations/${encodeURIComponent(current)}/export`;
         $('carry-export').toggleAttribute('aria-disabled', down);
@@ -3349,7 +3349,7 @@
     /* Its steps and labels: web/machinesize.js, the one source of Settings and of the chat's card (#618). */
     const SIZES = window.clavariumMachineSize;
     const optionOf = (x) => { const o = document.createElement('option'); o.value = String(x.value); o.textContent = x.label; o.disabled = x.disabled === true; return o; };
-    /* What « Change... » on a card of the chat picked ({ name, memoryMb?, cpus?, diskGb?, workMb? }), until shown. */
+    /* What "Change..." on a card of the chat picked ({ name, memoryMb?, cpus?, diskGb?, workMb? }), until shown. */
     let sizePicked = null;
     let workSizeSeen = { name: '', at: 0, data: null, asking: false };
     function paintWorkSize(here, kept) {
@@ -3384,7 +3384,7 @@
         /* Never below what it holds, with the margin the host keeps (machinesize.js, workOptions). */
         pick.replaceChildren(...SIZES.workOptions(d, uiSaid).map(optionOf));
         pick.value = String(d.sizeMb);
-        /* A size proposed in the chat (#618, « Change... »): picked here, applied only once asked. */
+        /* A size proposed in the chat (#618, "Change..."): picked here, applied only once asked. */
         if (sizePicked?.name === here.name && sizePicked.workMb && [...pick.options].some((o) => o.value === String(sizePicked.workMb) && !o.disabled)) { pick.value = String(sizePicked.workMb); delete sizePicked.workMb; }
     }
     $('work-size').addEventListener('submit', async (event) => {
@@ -3466,7 +3466,7 @@
         memory.scrollIntoView({ block: 'center' });
         memory.focus({ preventScroll: true });
     }
-    /* « Change... » on a card of a setting its AI proposed (#618, server/proposals.mjs): the place of Settings that does it
+    /* "Change..." on a card of a setting its AI proposed (#618, server/proposals.mjs): the place of Settings that does it
        by hand, the proposed values already picked in its own lists -- applied only once asked there. */
     async function openProposed(id) {
         const m = /^settings:([a-z]+)\.([a-z][a-z0-9-]{0,31})(?:\.([a-z0-9=,]*))?$/.exec(String(id));
@@ -3724,7 +3724,7 @@
             disk.replaceChildren(...o.disk.map(optionOf)); disk.value = String(here.diskGb ?? 8);
             memory.dataset.of = of;
         }
-        /* A size proposed in the chat (#618, « Change... »): picked in these very lists, applied only once asked. */
+        /* A size proposed in the chat (#618, "Change..."): picked in these very lists, applied only once asked. */
         if (here && sizePicked?.name === here.name && !sizePicked.shown) {
             sizePicked.shown = true;
             const put = (select, value) => { if (value !== undefined && [...select.options].some((x) => x.value === String(value))) select.value = String(value); };
@@ -3987,8 +3987,8 @@
           runs -- its own machine, a shared machine there (who lives in it, its memory), or a new one (named, its
           memory chosen). Moving out of a shared machine does not exist yet: said so, not offered.
        2. Check: what goes and what does not; for a move, its own machine deleted, in red.
-       Confirmed, a copy closes it at once: the person stays where they are, the copy is a job « under way », and
-       its end is one line at the bottom (« Open it », or « See why » in Settings, Jobs). A move does as it did:
+       Confirmed, a copy closes it at once: the person stays where they are, the copy is a job "under way", and
+       its end is one line at the bottom ("Open it", or "See why" in Settings, Jobs). A move does as it did:
        the page waits for it and reconnects. Work on its own machine's disk cannot go: kept here first. */
     function whereWords(c) {
         if (!c.sharedMachine) return uiSaid('set-where-own', 'Its own machine');
@@ -4138,7 +4138,7 @@
             await refresh();
         } catch (error) { cmToast(`✗ ${error.message}`, 'bad'); }
     });
-    /* Its end, read with the jobs (paintJobs): done, « Open it »; failed or removed, « See why ». */
+    /* Its end, read with the jobs (paintJobs): done, "Open it"; failed or removed, "See why". */
     function cmJobsSeen() {
         for (const name of copiesWatched) {
             const end = jobsNow.done.find((j) => j.conversation === name);
@@ -4413,7 +4413,7 @@
     }
     /* TAGS (26-12, Binder card 767; the operator chose variant A): a message may carry up to five short tags, and the AI places them.
        The sorting is OPTIONAL and off unless it is turned on (tags.json, the server's `sorting`): off, the conversation is a plain
-       one -- no row, no button, no label. On: a row « Tags · All · a · b… » under its name, one or several chosen at a touch keep
+       one -- no row, no button, no label. On: a row "Tags · All · a · b…" under its name, one or several chosen at a touch keep
        the messages that carry any of them (the server filters, the whole thread), each message wears its tags as small pills,
        and the owner corrects the tags of a message of the person's with one touch. Nothing is open or closed, nothing has a
        mission. What the page keeps, per device: the tags chosen per conversation, and when each tag was last seen (the points). */
@@ -4434,7 +4434,7 @@
     /* What the page knows of the tags of the conversation shown: when each was last used, the news (the tool's lines), and each message's own. */
     let tagKnown = { name: '', list: new Map(), heard: {}, msgs: new Map(), fetched: false };
     const tagKnownOf = (name) => { if (tagKnown.name !== name) tagKnown = { name, list: new Map(), heard: {}, msgs: new Map(), fetched: false }; return tagKnown; };
-    /* The conversation's row in the list: how many tags have news this device has not seen (a first sight is « seen »). */
+    /* The conversation's row in the list: how many tags have news this device has not seen (a first sight is "seen"). */
     function topicPoints(c) {
         let n = 0;
         for (const t of c?.talk?.tags ?? []) {
@@ -4498,7 +4498,7 @@
         tagKnownOf(name).fetched = false;
         if (name === current) topicSwitch(name);
     };
-    /* THE ONE QUIET ITEM that turns the sorting on or off: in the « ⋯ » menu, never on the screen of a conversation that does not sort. */
+    /* THE ONE QUIET ITEM that turns the sorting on or off: in the "⋯" menu, never on the screen of a conversation that does not sort. */
     function tagsTogglePaint() {
         const b = $('tags-toggle'); if (!b) return;
         const may = Boolean(current) && talkOf === current && talk?.on === true && !MEMBER_PAGE;
@@ -4581,7 +4581,7 @@
         }
     }
     new MutationObserver(() => dressTags($('simple-thread'))).observe($('simple-thread'), { childList: true, subtree: true });
-    /* A touch on one of his messages shows its quiet « + » (a pointer that hovers has it at once). */
+    /* A touch on one of his messages shows its quiet "+" (a pointer that hovers has it at once). */
     $('simple-thread').addEventListener('click', (e) => {
         const m = e.target.closest?.('.parley-said[data-from="person"]');
         tagTouched = m?.dataset.id ?? null;
@@ -4615,7 +4615,7 @@
         topicForm = form;
         return form;
     }
-    /* The row: « Tags », « All », one chip per tag (the most recently used first), « + Tag ». A chosen one is pressed; the choice cumulates. */
+    /* The row: "Tags", "All", one chip per tag (the most recently used first), "+ Tag". A chosen one is pressed; the choice cumulates. */
     function topicChipsPaint(name, choice, news) {
         const nav = $('topic-chips');
         let rowEl = nav.querySelector('.topic-row');
@@ -4673,7 +4673,7 @@
         /* Where the tool talks through the app, the chat is the whole screen: one box to write in. */
         /* Its chat off, on this server's own page: said, with the button that turns it on (a device's page keeps the plain screen). */
         /* Not known yet -- the list not read, its chat not asked, or it is being built or moved: nothing said
-           rather than a wrong screen (14-11: « chat is off », then « Its screen: connecting », then the chat). */
+           rather than a wrong screen (14-11: "chat is off", then "Its screen: connecting", then the chat). */
         const here = conversations.find((x) => x.name === current);
         const unknown = (!here || here.phase !== 'ready' || talkOf !== current);
         const offer = !unknown && !wanted && !noTerminal();
@@ -4732,7 +4732,7 @@
         if (!viewerAsked) { viewerAsked = true; viewerReady = fetch(`${API}/me`).then((r) => (r.ok ? r.json() : null)).catch(() => null).then((got) => { viewerEmail = String(got?.email ?? ''); if (viewerEmail && thread) void thread.refresh(); }); }
         thread = mount(box, {
             words, view: chatView,
-            /* « All »: each message tags its subject; in one subject, the tag would say nothing (#751). */
+            /* "All": each message tags its subject; in one subject, the tag would say nothing (#751). */
             topicTags: false,
             onView: (v) => { chatView = v; try { localStorage.setItem('clavarium-chat-view', v); } catch { /* as above */ } },
             /* A part of the thread: its end at first, then what changed, the page before on demand (Parley's window). */
@@ -4797,7 +4797,7 @@
             diagram: drawDiagram, highlight: colourCode,
             /* Short-lived secrets of this conversation: the stars say their time left and offer to forget them. */
             secrets: chatSecrets,
-            /* Its chip says « deleted » (kept marked gone), or why not -- the error goes back to it (19-11: it said nothing). */
+            /* Its chip says "deleted" (kept marked gone), or why not -- the error goes back to it (19-11: it said nothing). */
             forget: (secretName) => post(`${API}/conversations/${encodeURIComponent(name)}/secrets/${encodeURIComponent(secretName)}/forget`, {}).then(() => { goneSecrets.add(secretName); chatSecrets[secretName] = { gone: true }; if (thread && threadOf === name) void thread.refresh(); }),
             remind: (o) => post(talkPath(name, '/remind'), o?.urgent ? { urgent: true } : {}),
             /* The helpers of the terminal, in the chat: this page's voice, the owner's ready answers, the keyboard rule of this device. */
@@ -4839,7 +4839,7 @@
         const shown = await binderCall('show', { list: list.id });
         if (!shown.ok || !thread || threadOf !== name) return;
         const states = new Map(shown.data.list.states.map((st) => [st.id, st]));
-        /* Its states said as Binder says them, in the page's language (« Proposé »); its title is the person's own. */
+        /* Its states said as Binder says them, in the page's language ("Propose"); its title is the person's own. */
         const [{ stateLabel }, words] = await binderPartsNow().catch(() => [{}, {}]);
         const said = (st) => (typeof stateLabel === 'function' ? stateLabel(st, words) : st?.name ?? '');
         if (!thread || threadOf !== name) return;
@@ -5011,7 +5011,7 @@
         const shortNow = (kind) => (nowH?.problems ?? []).some((p) => (p.level === 'warn' || p.level === 'bad') && p.kind === kind);
         const staleOf = (m) => {
             if (m.from !== 'system' || m.event !== 'machine-problem' || m.level !== 'needs-you' || !wellNow || (fixedAt && String(m.at ?? '') < fixedAt)) return m;
-            /* A disk's alert only (« See what takes room »): a tool stopped for lack of memory is not over because memory is free again. */
+            /* A disk's alert only ("See what takes room"): a tool stopped for lack of memory is not over because memory is free again. */
             return (m.actions ?? []).includes('room') && !shortNow('disk') ? { ...m, level: 'news', tone: undefined, actions: [], stale: true } : m;
         };
         data = { ...data, messages: data.messages.map(unmark).map(staleOf) };
@@ -5058,7 +5058,7 @@
         await paintThread();
         if (talk.on && name === current) focusTerminalUnasked();
     }
-    /* A language named in itself (« français »), for a sentence in that language. */
+    /* A language named in itself ("francais"), for a sentence in that language. */
     function languageSaid(tag) { try { return new Intl.DisplayNames([tag], { type: 'language' }).of(tag.split('-')[0]) ?? tag; } catch { return tag; } }
     function languageName(tag) { try { return new Intl.DisplayNames(['en'], { type: 'language' }).of(tag.split('-')[0]) ?? tag; } catch { return tag; } }
     async function paintTalkBox() {
@@ -5482,7 +5482,7 @@
             $('answerer-box').dataset.of = `${current}/${mine.objectives}/${mine.charter}/${mine.limit}`;
         }
         $('answerer-on').set(mine.on);
-        /* On, what was written is saved again by Save (it was « On (save) »). */
+        /* On, what was written is saved again by Save (it was "On (save)"). */
         $('answerer-save').hidden = !mine.on;
         $('answerer-resume').hidden = !mine.needs;
         $('answerer-state').textContent = !mine.on ? 'Off: nobody answers but you.'
@@ -5530,7 +5530,7 @@
             await paintPanel();
         });
     }
-    /* Its settings, on the Access chapter. `giving`: « Give… » instead, in its Assets tab (07-11, assets step 4). */
+    /* Its settings, on the Access chapter. `giving`: "Give…" instead, in its Assets tab (07-11, assets step 4). */
     /* `atAccess`: on its Access chapter (a link that asks for it). The settings button keeps the tab the person was
        on (14-11: it jumped from Resources to Access by itself, each time the settings were opened or painted again). */
     async function openAccess(giving = false, { atAccess = true } = {}) {
@@ -5553,7 +5553,7 @@
         let kept = null; try { kept = localStorage.getItem('clavarium-tab-panel'); } catch { /* a private window */ }
         void openAccess(false, { atAccess: !kept });
     });
-    /* « N assets · see »: its Assets tab. */
+    /* "N assets · see": its Assets tab. */
     $('access-assets').addEventListener('click', () => { goTab('assets'); });
 
     /* ---------- ASSETS: one design, two pages (G and H) ----------
@@ -5565,7 +5565,7 @@
        branches. On a phone, the list, then one asset with "All assets". */
     /* BINDER'S LISTS, AS THIS PAGE NAMES THEM: the one place for the word (Assets, a conversation's tab). */
     /* The USB device of the owner's browser, said in the screen's language (its title is the server's English). */
-    /* A voice box: its own name (and place), never the server's English « Voice box … » (#683). */
+    /* A voice box: its own name (and place), never the server's English "Voice box …" (#683). */
     const targetTitle = (tgt) => (tgt?.id === 'usb-device' ? uiSaid('set-usb-device', tgt.title) : tgt?.kind === 'voicebox' ? String(tgt.title ?? '').replace(/^Voice box /, '') : tgt?.title);
     const LISTS_WORD = { get many() { return uiSaid('set-lists-many', 'Binders'); }, get one() { return uiSaid('set-acc-kind-list', 'Binder'); },
         get a() { return uiSaid('set-lists-a', 'a binder'); }, get its() { return uiSaid('set-lists-its', 'Its binders'); } };
@@ -5756,8 +5756,8 @@
         }
         return addBar;
     }
-    /* AN ASSET'S GROUP, a chip on its head in the menu (kit GroupChip: « Home ▾ »): moving it is a folder move (it leaves any
-       other group); « New group… » makes one in place and puts it there. */
+    /* AN ASSET'S GROUP, a chip on its head in the menu (kit GroupChip: "Home ▾"): moving it is a folder move (it leaves any
+       other group); "New group…" makes one in place and puts it there. */
     function groupChip(chosen, groups) {
         const place = async (group) => {
             $('assets-error').hidden = true;
@@ -5776,7 +5776,7 @@
             } });
     }
     /* A GROUP OPENED (05-11, assets step 5): the same panel as an asset (kit AssetPanel). Who has it: a conversation
-       given a level gets it on every member that takes it, « None » takes it from every member (kit groupFanOut);
+       given a level gets it on every member that takes it, "None" takes it from every member (kit groupFanOut);
        those skipped are said once. A right stays stored asset by asset: the group is only a label. Then its members (each
        opens), Rename, Remove (the assets stay). */
     let groupSaid = null;
@@ -6406,7 +6406,7 @@
     $('cassets-search').addEventListener('input', () => { cassetsQuery = $('cassets-search').value.trim(); void paintRoomAssets(); });
     $('cassets-attach').addEventListener('click', () => { openGive(); });
     /* GIVE… (07-11, assets step 4): in its tab, in place of an asset opened -- the one list of what it has not yet
-       (kit AssetPicker), its right, then « Give »; a new asset below (the New asset box, given at its end). Its state:
+       (kit AssetPicker), its right, then "Give"; a new asset below (the New asset box, given at its end). Its state:
        the search typed, the one chosen, the kind of a new one being made. */
     const GIVE = 'give:';
     let giveQuery = ''; let giveChosen = ''; let giveNew = { kind: '', level: '' };
@@ -6439,7 +6439,7 @@
         for (const l of lists?.ok && Array.isArray(lists.data) ? lists.data.filter((x) => !x.archived) : []) out.push({ key: `list:${l.id}`, kind: 'list', name: l.title, list: l, sub: cardsSub(l.count) });
         return out;
     }
-    /* Given from the picker: the same grant as « None » takes back (applyMemberGrant), then the list again. */
+    /* Given from the picker: the same grant as "None" takes back (applyMemberGrant), then the list again. */
     async function giveOne(item, level, stored) {
         $('cassets-error').hidden = true;
         await applyMemberGrant(item, current, stored ?? level);
@@ -6457,7 +6457,7 @@
         const made = justMade?.to === current ? justMade : null;
         const kind = made ? '' : giveNew.kind;
         const levels = newLevels(kind);
-        /* An MCP server made here is given at Write (« propose »: each action asked, 16-11); the rest at the first. */
+        /* An MCP server made here is given at Write ("propose": each action asked, 16-11); the rest at the first. */
         if (kind && !levels.includes(giveNew.level)) giveNew.level = (kind === 'mcp' ? 'write' : levels[0]) ?? '';
         const level = levels.length ? { options: levels.map((l) => ({ value: l, label: KIT.rightWord(l, 'pick') })), value: giveNew.level, label: uiSaid('set-na-level', 'What it may do'), onChange: (v) => { giveNew.level = v; } } : null;
         const box = newAssetBox({
@@ -6512,7 +6512,7 @@
         for (const l of givenLists) items.push({ key: `list:${l.id}`, kind: 'list', name: l.title, list: l, right: { key: 'list', value: l.grants?.[`conversation:${name}`] ?? l.access }, sub: cardsSub(l.count) });
         return items;
     }
-    /* What the bar's « Assets N » counts: the rows its tab lists (givenItems), from what this page last read of the live
+    /* What the bar's "Assets N" counts: the rows its tab lists (givenItems), from what this page last read of the live
        links and the binders (read again at most once a minute, the tab's own reading keeps it fresh). */
     let givenKnown = { tether: {}, lists: {}, at: 0 };
     const keepGiven = (tether, lists) => { givenKnown = { tether: tether ?? {}, lists: lists ?? {}, at: Date.now() }; };
@@ -6657,7 +6657,7 @@
         };
         chatTimersLoop = setTimeout(tick, 200);
     }
-    /* A line of a timer in the thread (« Sauce: ready. ») is a reason to read them again now. */
+    /* A line of a timer in the thread ("Sauce: ready.") is a reason to read them again now. */
     function chatTimersLines(data) {
         const newest = (data?.messages ?? []).filter((m) => m.from === 'system' && m.event === 'timer').map((m) => String(m.at ?? '')).sort().pop() ?? '';
         if (newest && newest !== chatTimersLine) { chatTimersLine = newest; void chatTimersRead(); }
@@ -6907,7 +6907,7 @@
         }
         if (!jobPlaces.has(job.id)) {
             const card = el('div', 'card job-card'); card.dataset.job = job.id;
-            /* One short label a use (the journal is not « Flash »). */
+            /* One short label a use (the journal is not "Flash"). */
             const use = JOB_USES[job.module] ?? ['job-use', 'Use the box', 'device'];
             card.append(el('b', '', uiSaid(use[0], use[1])));
             const hint = el('p', 'hint', uiSaid('job-hint', 'Plug the box in by USB.'));
@@ -6920,7 +6920,7 @@
                 if (started) return;
                 started = true;
                 row.hidden = true; hint.hidden = true;
-                /* The tap that approved connects the box (see usbRequests): its use is waited for, never met as « busy » (the AI would have to ask again). */
+                /* The tap that approved connects the box (see usbRequests): its use is waited for, never met as "busy" (the AI would have to ask again). */
                 const free = await usbReady;
                 await free.whenFree('request', 30000);
                 /* Nothing granted and no tap here (the list was dismissed): the card keeps its button, the AI is not told anything yet. */
@@ -6941,7 +6941,7 @@
                 };
                 try {
                     const { runJob } = await import('/vendor/tether/jobs.js');
-                    /* Journal, talk: the port the one cable holds is lent (never a list to choose from), under its lock -- the AI is told « busy » at once. */
+                    /* Journal, talk: the port the one cable holds is lent (never a list to choose from), under its lock -- the AI is told "busy" at once. */
                     await usbLend(use[2], `job:${job.id}`, async ({ port }) => {
                         do { again = false; await runJob(job, { call: told, root: place, pair, port, expect: BOX_USB_ID, words: tetherWords() }); if (again) await new Promise((done) => setTimeout(done, 1200)); } while (again);
                     }, { keep: () => !gaveUp, click: tap });
@@ -6956,7 +6956,7 @@
             cancel.addEventListener('click', async () => { await post(`${API}/tether/job-done`, { id: job.id, ok: false, text: 'cancelled by the owner' }).catch(() => {}); jobPlaces.delete(job.id); after?.(); });
             card.append(hint, row, place);
             jobPlaces.set(job.id, card);
-            /* Approved, and the box is already on its cable -- or something else works on it (« busy », told to the AI at once, never a button that waits): nothing more to ask of the person. */
+            /* Approved, and the box is already on its cable -- or something else works on it ("busy", told to the AI at once, never a button that waits): nothing more to ask of the person. */
             void Promise.all([usbReady, tetherLends]).then(async ([usb, lends]) => { if (lends && (['ready', 'busy'].includes(usb.snapshot().state) || (usb.snapshot().state === 'off' && await usb.hasKept()))) void run(); }).catch(() => {});
         }
         return jobPlaces.get(job.id);
@@ -7138,8 +7138,8 @@
         await repaintAsset();
         return true;
     }
-    /* AN EXTERNAL MCP SERVER (mcpx.mjs, Tether's mcp target): its address, its tools each with its kind, « Refresh »;
-       a new tool marked until seen (« Mark as seen »); then, for each conversation at Custom, what each kind may do. */
+    /* AN EXTERNAL MCP SERVER (mcpx.mjs, Tether's mcp target): its address, its tools each with its kind, "Refresh";
+       a new tool marked until seen ("Mark as seen"); then, for each conversation at Custom, what each kind may do. */
     /* A sign-in under way (its provider's tab open): the panel is painted again when this page is looked at again.
        The client form opened, and what the server said it needs, per server. */
     let mcpSigningIn = ''; let mcpClientOpen = ''; const mcpClientNeed = new Map(); const mcpSignLink = new Map();
@@ -7294,7 +7294,7 @@
         return out;
     }
     /* A BROWSER PAIRED THROUGH THE TETHER EXTENSION (browsers.mjs): connected or not, the tabs its person granted (all an
-       AI can touch), the address the extension connects to, « Pair again »; then, for each conversation at Frame, the
+       AI can touch), the address the extension connects to, "Pair again"; then, for each conversation at Frame, the
        sites it acts on without asking. */
     const browserAddress = () => `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/c/api/browser`;
     /* The one line pasted in the extension's popup: where it connects, and its key good once (Tether 0.1.0-next.59). */
@@ -7356,12 +7356,12 @@
         const inMenu = !from;
         const r = chosen.resource;
         let parts = []; let foot = [];
-        /* A BINDER IN ASSETS, TWO TABS (first-glance audit 19-12, the owner's choice): « Settings » first -- who has it,
-           the conversations that use it, Delete --, its cards on « Cards (7) ». Assets is for managing it; its cards
+        /* A BINDER IN ASSETS, TWO TABS (first-glance audit 19-12, the owner's choice): "Settings" first -- who has it,
+           the conversations that use it, Delete --, its cards on "Cards (7)". Assets is for managing it; its cards
            are used from the conversation. */
         const tabbed = inMenu && chosen.kind === 'list' && Boolean(chosen.list?.id);
         const onCards = tabbed && listCards === chosen.key;
-        /* A VOICE BOX IN ASSETS, TWO TABS (#673): « Settings » (who uses it, what it may do), « Wi-Fi » -- for who may
+        /* A VOICE BOX IN ASSETS, TWO TABS (#673): "Settings" (who uses it, what it may do), "Wi-Fi" -- for who may
            change the box (its owner, an administrator: the same gate as its routes), the page filtered, never another menu. */
         const boxId = inMenu && chosen.target?.kind === 'voicebox' ? chosen.target.config?.box : '';
         const boxSeen = boxId ? (await getJson('/boxes', [])).find((x) => x.id === boxId && x.mine !== false) ?? null : null;
@@ -7656,14 +7656,14 @@
             const cardsPart = parts.find((x) => x && x.cls === 'as-cards-part');
             if (onCards) { parts = [tabs, cardsPart]; foot = []; } else parts = [tabs, ...parts.filter((x) => x !== cardsPart)];
         }
-        /* Its right said once: by its own row's picker when it has one (« Lire » pressed), else by the head's badge. */
+        /* Its right said once: by its own row's picker when it has one ("Lire" pressed), else by the head's badge. */
         const card = { ...cardOf(chosen), holders: undefined, right: inMenu || model?.here ? undefined : chosen.right, chips: [inMenu && groups && !own ? { node: groupChip(chosen, groups) } : null, ...chipsOf(chosen)] };
         /* A later paint began while this one read: it draws, not this one. */
         if (stale()) return;
         detail.append(KIT.AssetPanel(card, { back: back ? { onBack: () => { if (!nav.close('asset')) back(); } } : null, parts, foot }));
         if (gitHolder) await gitDetail(gitHolder, chosen.name, { place: inMenu, others: gits.length > 1 });
     }
-    /* THE AGENDA OF A CALENDAR ASSET (16-11): a week, its days, each event's time, title and place; « now » on today;
+    /* THE AGENDA OF A CALENDAR ASSET (16-11): a week, its days, each event's time, title and place; "now" on today;
        an event opened says its time, place, link and organiser. Read only. Each read is journaled by Tether, which
        moves its count and paints the panel again: an answer is kept AGENDA_KEEP_MS here, so a paint reads no calendar. */
     const AGENDA_KEEP_MS = 5 * 60_000;
@@ -7725,7 +7725,7 @@
         box.append(head, facts);
         return box;
     }
-    /* The days of an answer, each with its events; an event of several days on each of them; today always, with « now ». */
+    /* The days of an answer, each with its events; an event of several days on each of them; today always, with "now". */
     function agendaDays(holder, answer, target = null) {
         if (answer.zone) agendaZone = answer.zone;
         const now = wallNow(agendaZone); const today = now.slice(0, 10);
@@ -7804,7 +7804,7 @@
        the same keys bar (wireKeys). Big: most of the panel's height. Under it, the AI's proposals (Send / Edit / Refuse,
        destructive marked, sent in two steps) and its inputs, then a short journal. Full screen: the console large and,
        beside it (under it on a phone), the chat of the conversation that holds the machine (Parley's own view). The
-       person's key always wins; « Take back control », « Hidden input », « Hide from the AI », Ctrl C.
+       person's key always wins; "Take back control", "Hidden input", "Hide from the AI", Ctrl C.
        KEPT ACROSS PAINTS: the panel is drawn again with every Tether change, the console is not -- its element (and its
        terminal, its socket) is the same one, moved into the new panel, its focus given back. */
     const consoleViews = new Map();             /* target id -> view */
@@ -8284,7 +8284,7 @@
     }
 
     /* AN ONLINE FOLDER (Nextcloud / WebDAV, 28-12): browsed in its panel, as a local folder's files are -- one folder at a
-       time, the trail above, a click to enter, « Up », any file downloaded as it comes. Read through Tether as the
+       time, the trail above, a click to enter, "Up", any file downloaded as it comes. Read through Tether as the
        owner's own read (filesview.mjs); the right to see it is the one access check, on the server. */
     const fbSize = (n) => (n === null || n === undefined ? '' : n >= 1073741824 ? `${(n / 1073741824).toFixed(1)} GB` : n >= 1048576 ? `${Math.round(n / 1048576)} MB` : n >= 1024 ? `${Math.round(n / 1024)} KB` : `${n} B`);
     const fbIcon = (name) => { const h = el('span', 'fb-ic'); h.setAttribute('aria-hidden', 'true'); const svg = window.clavariumIcons?.icon(name); if (svg) h.append(svg); return h; };
@@ -8702,7 +8702,7 @@
         salonHead(r);
         /* A member who may only read it: no message box, one line says so. */
         { const ro = MEMBER_PAGE && r.mayPost === false; $('salon-thread').toggleAttribute('data-read-only', ro); $('salon-read-only').hidden = !ro; }
-        /* What the room before said of its AIs (« Chef is thinking… ») goes with it. */
+        /* What the room before said of its AIs ("Chef is thinking…") goes with it. */
         $('salon-thinking').hidden = true; $('salon-thinking').replaceChildren();
         if (step) foldOnOpen();
         const [{ mount }, words] = await Promise.all([import(new URL('vendor/parley-ui.js', new URL('/', location.href)).href), readWords()]);
@@ -8725,14 +8725,14 @@
                     /* Its box takes what is typed, as a conversation's chat does (never on a touch screen: no keyboard raised). */
                     requestAnimationFrame(() => { if (salonId === id && !touchScreen && !writingIn()) $('salon-thread').querySelector('textarea.parley-box')?.focus({ preventScroll: true }); });
                 }
-                /* Who was given a message and has not answered yet (#282): « Hugo réfléchit… ». */
+                /* Who was given a message and has not answered yet (#282): "Hugo reflechit…". */
                 const who = thinkingOf(d);
-                /* What they say they do (06-11): on this line, « Thomas : je demande à MSM… », never in the thread. */
+                /* What they say they do (06-11): on this line, "Thomas : je demande a MSM…", never in the thread. */
                 const doing = (Array.isArray(d.doing) ? d.doing : []).filter((x) => x && typeof x.name === 'string' && typeof x.text === 'string' && x.text);
                 $('salon-thinking').hidden = who.length === 0 && doing.length === 0;
                 if (doing.length) $('salon-thinking').replaceChildren(KIT.StatusDot({ state: 'work' }), document.createTextNode(doing.map((x) => `${x.name} : ${x.text}`).join(' \u00b7 ')));
                 else $('salon-thinking').replaceChildren(KIT.StatusDot({ state: 'work' }), document.createTextNode(who.length > 1 ? uiSaid('room-thinking-many', '{names} are thinking\u2026', { names: who.join(', ') }) : uiSaid('room-thinking', '{name} is thinking\u2026', { name: who[0] ?? '' })));
-                /* Its bar says it too, as its row in the list: its dot at work, « Cuisine parle… » under its name. */
+                /* Its bar says it too, as its row in the list: its dot at work, "Cuisine parle…" under its name. */
                 salonLive(who);
                 const known = rooms.find((x) => x.id === id);
                 if (known && JSON.stringify(thinkingOf(known)) !== JSON.stringify(who)) { known.thinking = who; paint(); }
@@ -8766,9 +8766,9 @@
     $('salon-who').addEventListener('click', () => { const open = $('salon-members').hidden; $('salon-members').hidden = !open; $('salon-who').setAttribute('aria-expanded', String(open)); });
     /* A NEW ROOM, or a room's settings (07-11, charte-reglages: as every settings page): folding chapters -- General
        (its name), Its AIs (every conversation on a row, a switch: in the room or not; the one that welcomes wears
-       « Welcomes », a tap on another of the room moves it), Their assets, Chat & voice (its boxes), Advanced (remove).
-       A room's settings save each change at once (roomPatch), « ✓ Saved » in the bar; a new room keeps its choices
-       here until « Create ». `salonEditing`: the room, or null for a new one. */
+       "Welcomes", a tap on another of the room moves it), Their assets, Chat & voice (its boxes), Advanced (remove).
+       A room's settings save each change at once (roomPatch), "✓ Saved" in the bar; a new room keeps its choices
+       here until "Create". `salonEditing`: the room, or null for a new one. */
     let salonIn = new Set(); let salonHost = ''; let salonBoxes = new Set(); let salonEditing = null; let salonBoxList = [];
     /* What a room has, read again from it (after each change saved: what the server kept). */
     const salonTake = (r) => {
@@ -8777,7 +8777,7 @@
         salonBoxes = new Set(r ? r.members.filter((m) => m.kind === 'box').map((m) => m.ref) : []);
     };
     let salonSavedTimer;
-    /* ONE CHANGE, SAVED AT ONCE (a room's settings): its POST, then the room as the server keeps it; « ✓ Saved » a
+    /* ONE CHANGE, SAVED AT ONCE (a room's settings): its POST, then the room as the server keeps it; "✓ Saved" a
        moment, as Settings say it; refused, said under the bar and drawn back as it was. */
     async function salonSave(change) {
         const r = salonEditing; if (!r) return;
@@ -8798,7 +8798,7 @@
         if ('name' in change) $('salon-new-name').value = salonEditing.name;
     }
     /* Every conversation as a member: the kit's card, its size `member`, its switch at its end; the one that welcomes,
-       its pill « Welcomes » (the only place it is said). */
+       its pill "Welcomes" (the only place it is said). */
     function paintSalonMembers() {
         const editing = salonEditing;
         const q = $('salon-new-search').value.trim().toLowerCase();
@@ -8861,10 +8861,10 @@
         if (e.key === 'Escape') { e.preventDefault(); $('salon-new-name').value = salonEditing.name; $('salon-new-name').blur(); }
     });
     $('salon-new-name').addEventListener('change', () => { if (salonEditing) void salonSave({ name: $('salon-new-name').value }); });
-    /* « + … » on a chapter's title: its gesture, never the chapter folded by it -- opened instead. */
+    /* "+ …" on a chapter's title: its gesture, never the chapter folded by it -- opened instead. */
     for (const id of ['salon-assets-all', 'salon-new-box-add']) $(id).addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); const ch = $(id).closest('details'); if (ch) ch.open = true; }, true);
     /* EACH AI'S ASSETS (06-11), in a room's settings: what each of its AIs has, as its own conversation has it --
-       there is no room asset. « + Give… » opens that conversation's own give; « Give to all its AIs… » gives one
+       there is no room asset. "+ Give…" opens that conversation's own give; "Give to all its AIs…" gives one
        asset at one right to each (POST /rooms/<id>/give): ordinary rights of each conversation, taken back one by one. */
     let salonGive = null;
     const GIVE_LETTERS = { read: 'r', write: 'rw', use: 'x' };
@@ -8880,7 +8880,7 @@
         /* What its own Assets tab lists, row for row (06-11 showed a part: no calendar, contacts, binder or access). */
         const assetsOf = (name) => givenItems(name, { all, secrets: keys, boxes, tether, lists }).map((a) => ({ key: a.key, kind: a.kind, name: a.name, live: a.live, right: a.right }))
             .sort((a, b) => ASSET_KINDS.findIndex((k) => k[0] === a.kind) - ASSET_KINDS.findIndex((k) => k[0] === b.kind));
-        /* Folded, its chapter says how many each has (« Kitchen helper 9 · Homework 1 »). */
+        /* Folded, its chapter says how many each has ("Kitchen helper 9 · Homework 1"). */
         $('salon-sum-assets').textContent = ais.map((m) => `${shownName(conversations.find((x) => x.name === m.ref)) || m.name} ${assetsOf(m.ref).length}`).join(' \u00b7 ');
         $('salon-assets').replaceChildren(...ais.map((m) => {
             const c = conversations.find((x) => x.name === m.ref);
@@ -8898,7 +8898,7 @@
         $('salon-assets-all').setAttribute('aria-expanded', String(Boolean(salonGive)));
         paintSalonGive(r, [...list, ...keys.map((k) => ({ key: `secret:${k.name}`, kind: 'secret', name: k.name }))], ais.length);
     }
-    /* « Give to all its AIs… »: an asset, a right (None first), then given to each. What each got is said below. */
+    /* "Give to all its AIs…": an asset, a right (None first), then given to each. What each got is said below. */
     function paintSalonGive(r, items, n) {
         const box = $('salon-assets-give'); box.hidden = !salonGive;
         if (!salonGive) { box.replaceChildren(); return; }
@@ -8955,11 +8955,11 @@
     async function openSalonNew(push = true, editing = null) {
         salonEditing = editing;
         enterPlace('salon-new', push);
-        /* « <name> · Settings », as a conversation's; a room to be made: « New room ». */
+        /* "<name> · Settings", as a conversation's; a room to be made: "New room". */
         $('salon-new-title').textContent = editing ? uiSaid('set-room-settings-of', '{name} · Settings', { name: editing.name }) : uiSaid('set-room-new', 'New room');
         /* Its settings say its state as the room's bar does; a room to be made has none yet. */
         const dot = $('salon-new-state'); if (dot) { dot.hidden = !editing; dot.dataset.state = thinkingOf(editing).length ? 'work' : 'ok'; }
-        /* Saved at once: no button at its end; a new room, « Create » (nothing to save before it is there). */
+        /* Saved at once: no button at its end; a new room, "Create" (nothing to save before it is there). */
         $('salon-new-actions').hidden = Boolean(editing);
         $('salon-new-status').textContent = ''; clearTimeout(salonSavedTimer);
         $('salon-new-remove-card').hidden = !editing; salonRemoveAsk?.close(); salonRemoveAsk = null;
@@ -8992,7 +8992,7 @@
     /* Back from a room's settings: to the room; from a new one: where it was opened from. */
     const salonNewBack = () => { const r = salonEditing; salonEditing = null; if (r) void openSalon(r.id, false); else leavePlace(); };
     $('salon-new-close').addEventListener('click', salonNewBack);
-    /* A NEW ROOM: made at « Create », with what was chosen above (its settings, once made, save at once). */
+    /* A NEW ROOM: made at "Create", with what was chosen above (its settings, once made, save at once). */
     $('salon-new-create').addEventListener('click', async () => {
         if (salonEditing) return;
         const picked = [salonHost, ...[...salonIn].filter((c) => c !== salonHost)].filter(Boolean);
@@ -9143,7 +9143,7 @@
     }
     /* The desk folds the list away, as the other places of the menu do (16-11: the operator). */
     function openDeck(push = true) { if (!narrow()) foldOnOpen(); enterPlace('deck', push); void paintDeck(); }
-    /* « Home » in the menu: the desk, said plainly (its title, top left, was not seen as a way there). */
+    /* "Home" in the menu: the desk, said plainly (its title, top left, was not seen as a way there). */
     $('nav-home').addEventListener('click', () => openDeck());
     $('deck-close').addEventListener('click', () => leavePlace());
     $('deck-empty-new').addEventListener('click', () => { void openNew(); });
@@ -9646,7 +9646,7 @@
         return preview('', '', name, 0, `${API}/mail/open?${q}`, { mailRef: { ref, of, label } });
     }
     /* Reply, from the viewer: nothing is sent -- the chat of its conversation is given the start of a request
-       to its AI (« Reply to this mail: » and the reference), for the person to finish and send. */
+       to its AI ("Reply to this mail:" and the reference), for the person to finish and send. */
     async function replyToMail({ ref, of }) { await fillChat(of, `${uiSaid('set-mail-reply-ask', 'Reply to this mail:')} ${ref}\n`); }
     /* The chat box of a conversation given a sentence to finish and send: nothing is sent from here. */
     async function fillChat(of, text) {
@@ -10002,7 +10002,7 @@
     const accountsOn = () => (accountsKnown ??= getJson('/me/lang', null).then((got) => got?.accounts !== false).catch(() => true));
     function accessBlock(type, name, { more } = {}) {
         const box = el('div', 'access-who'); box.dataset.kind = type; box.dataset.name = name;
-        /* Who can reach it, and why: information, folded behind « Why? » (19-12); open, it stays open when painted again. */
+        /* Who can reach it, and why: information, folded behind "Why?" (19-12); open, it stays open when painted again. */
         let whyOpen = false;
         /* A member: only for an asset it owns (the server answers it then, #431 step 4). */
         const base = `${API}/assets/${type}/${encodeURIComponent(name)}`;
@@ -10081,7 +10081,7 @@
                 box.append(line);
             }
             /* WHO CAN REACH IT, AND WHY: one row each, its reason on the right -- the same data as before, readable. Folded
-               behind a discreet « Why? » (19-12, the owner: information, not a setting); the levels' line with it (more). */
+               behind a discreet "Why?" (19-12, the owner: information, not a setting); the levels' line with it (more). */
             const why = el('details', 'access-who-why'); why.open = whyOpen;
             why.addEventListener('toggle', () => { whyOpen = why.open; });
             why.append(el('summary', 'access-who-why-open', uiSaid('set-who-why-open', 'Why?')));
@@ -10155,7 +10155,7 @@
             const gone = el('button', 'danger group-remove', uiSaid('set-group-remove', 'Remove')); gone.type = 'button';
             gone.addEventListener('click', () => { gone.textContent = uiSaid('set-group-remove-sure', 'Yes, remove it'); gone.onclick = async () => { try { await post(`${API}/groups/${g.name}/remove`, {}); } catch (error) { fail(error); } await paintGroups(ops); }; });
             top.append(gone);
-            /* What it may use is set on each thing (its « Who has access » block, accessBlock), not here: one place (29-11). */
+            /* What it may use is set on each thing (its "Who has access" block, accessBlock), not here: one place (29-11). */
             row.append(top, people);
             box.append(row);
         }
@@ -10535,7 +10535,7 @@
         t.setAttribute('aria-label', `${label}: ${percent === null ? '—' : `${Math.round(percent)} %`}, ${sub}`);
         return t;
     }
-    /* THE THREE TILES WHILE THEY ARE READ (14-11): their names, « … » where the figures go, bones for the bar and
+    /* THE THREE TILES WHILE THEY ARE READ (14-11): their names, "…" where the figures go, bones for the bar and
        the line -- the size they will have, never a figure made up. */
     const handTilesLoading = () => [uiSaid('set-memory', 'Memory'), uiSaid('set-disk', 'Disk'), uiSaid('set-cpu', 'CPU')].map((label) => {
         const t = el('div', 'tile'); t.dataset.loading = '';
@@ -10939,7 +10939,7 @@
         try { await post(`${API}/conversations/${encodeURIComponent(current)}/signin-companion`, { companion: v === '' ? null : v }); } catch (error) { $('panel-error').textContent = error.message; $('panel-error').hidden = false; }
         await paintCompanionHere();
     });
-    /* The button of the line "Signing in through « B »...": the link shown to the person instead. */
+    /* The button of the line "Signing in through "B"...": the link shown to the person instead. */
     async function signinLinkToMe() {
         try { await post(`${API}/conversations/${encodeURIComponent(current)}/signin-link`, {}); } catch { /* already over: the thread says how */ }
         void thread?.refresh?.();
@@ -12358,7 +12358,7 @@
         const known = values.filter((v, i) => v !== null && est[i] !== true);
         const head = el('figcaption', 'curve-head');
         const nowAt = values.findLastIndex((v) => v !== null); const now = nowAt < 0 ? undefined : values[nowAt];
-        /* Its last look estimated: « ≈ », the words on hover (17-12). */
+        /* Its last look estimated: "≈", the words on hover (17-12). */
         const nowEst = est[nowAt] === true;
         const nowEl = el('span', 'curve-now', now === undefined ? uiSaid('set-curve-none', 'not measured yet') : `${nowEst ? '≈' : ''}${Math.round(now)} %`); if (nowEst) nowEl.title = estimatedWords();
         head.append(el('b', '', uiSaid(`set-${key}`, label)), nowEl, el('span', 'curve-max', known.length ? uiSaid('set-curve-top', 'highest {n} %', { n: Math.round(Math.max(...known)) }) : ''));
@@ -12396,7 +12396,7 @@
         if (r.marks?.length) box.append(el('small', 'hint curve-legend curve-legend-oom', `● ${r.marks.length === 1 ? 'a program was' : `${r.marks.length} times a program was`} stopped for lack of memory`));
         return box;
     }
-    /* Its three curves while they are read (14-11): their names, « … », a bone where each line goes -- the size
+    /* Its three curves while they are read (14-11): their names, "…", a bone where each line goes -- the size
        they will have; those of another machine are never left in sight meanwhile. The server's say its reserve. */
     function curvesLoading(box, of = box.dataset.of) {
         if (!of || box.dataset.drawn === of) return;
@@ -13323,8 +13323,8 @@
                 runHook: $('gitview-runhook').checked, checkCommand: $('gitview-checkcommand').value, checkSeconds: Number($('gitview-checkseconds').value),
                 requireForSend: $('gitview-require').checked, refreshMinutes: Number($('gitview-refreshminutes').value), alert: $('gitview-alert').checked, tellMoves: $('gitview-tellmoves').checked,
             });
-            /* What was saved is shown before « Saved. » is said (#656): Send hidden at once when passing checks are now
-               required, not once the settings are read back (a slow server showed Send under « Saved. »). */
+            /* What was saved is shown before "Saved." is said (#656): Send hidden at once when passing checks are now
+               required, not once the settings are read back (a slow server showed Send under "Saved."). */
             gitRequire = $('gitview-require').checked;
             if (gitState === 'ahead') showSend($('gitview-checks-state').classList.contains('passed'), gitCommits);
             $('gitview-keep-said').textContent = 'Saved.';
@@ -14749,7 +14749,7 @@
     }
     /* A list's views, as Binder names them (tree: a People list's Relations, Binder 0.1.72) -- one word set for the
        chip's count and for opening it (19-12: list:ID/tree, its AI's own word after binder view ID tree, was read as
-       no list at all, « List not found », and its tap did nothing). "relations", the word the page shows, is the tree. */
+       no list at all, "List not found", and its tap did nothing). "relations", the word the page shows, is the tree. */
     const LIST_VIEW_WORDS = { list: 'Table', columns: 'Board', cards: 'Tiles', matrix: 'Matrix', tree: 'Relations' };
     const LIST_REF = /^(?:list:)?([A-Za-z0-9][A-Za-z0-9_.-]{0,80})(?:\/(\d{1,9}|list|columns|cards|matrix|tree|relations))?$/i;
     const listRef = (ref) => {
@@ -15665,7 +15665,7 @@
     const BLOCK_FMTS = { md: 'md', markdown: 'md', tex: 'tex', json: 'json', html: 'html', htm: 'html' };
     const blockFmt = (name) => BLOCK_FMTS[extOf(name)] ?? null;
     const FMT_NAMES = { md: 'Markdown', tex: 'LaTeX', json: 'Boussole', html: 'HTML' };
-    /* An HTML page is edited in its own page first (« Page »: seen as it is, its blocks written in it); the others by blocks. */
+    /* An HTML page is edited in its own page first ("Page": seen as it is, its blocks written in it); the others by blocks. */
     const editMode = (fmt) => { let m = null; try { m = localStorage.getItem(`clavarium-edit-${fmt}`); } catch { /* a private window */ } return m === 'text' || m === 'blocks' || (m === 'view' && fmt === 'html') ? m : fmt === 'html' ? 'view' : 'blocks'; };
     const openEditor = (tab, inner, name, mode) => (mode === 'text' ? editFile(tab, inner, name, 'text') : mode === 'view' && blockFmt(name) === 'html' ? editView(tab, inner, name) : editBlocks(tab, inner, name));
     const setEditMode = (fmt, mode) => { try { localStorage.setItem(`clavarium-edit-${fmt}`, mode); } catch { /* a private window */ } };
@@ -15744,7 +15744,7 @@
         }).join('');
         return walk(node).replace(/\n+$/, '').replace(/\*\*\*\*/g, '');
     }
-    /* The rich blocks of Folio: one item a line, its fields split by « | ». */
+    /* The rich blocks of Folio: one item a line, its fields split by "|". */
     const ITEM_FIELDS = { chiffres: ['valeur', 'libelle'], frise: ['date', 'texte'], cartes: ['icone', 'titre', 'texte', 'lien'] };
     /* The blocks of text whose type can be changed, and their names. */
     const RETYPE = new Set(['paragraph', 'header', 'quote', 'list']);
@@ -15878,7 +15878,7 @@
         const r = await fetch(`${API}/files/asks?${query}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id, done }) });
         if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'Not saved.');
     }
-    /* REQUESTS TO THE AI BY ANNOTEPAGE (06-12, #453): in Page mode, « Requests to the AI » opens Annotepage's panel
+    /* REQUESTS TO THE AI BY ANNOTEPAGE (06-12, #453): in Page mode, "Requests to the AI" opens Annotepage's panel
        beside the page; a request is pinned on an element of the page, kept encrypted in the conversation's own project
        (server/annotations.mjs), and said in the conversation's chat. ONE tool for the whole app: loaded once, then
        pointed at each page opened (configure: its key, page, version, frame); another conversation (another server)
@@ -15941,7 +15941,7 @@
         const save = el('button', 'primary', uiSaid('fed-save', 'Save')); save.type = 'button'; save.id = 'edit-save';
         const cancel = el('button', '', uiSaid('fed-cancel', 'Cancel')); cancel.type = 'button'; cancel.id = 'edit-cancel';
         const info = el('small', 'hint'); info.id = 'edit-info'; info.setAttribute('role', 'status');
-        /* ✨ (04-12): words chosen in the page show « Ask the AI »; the requests of the file listed behind this button */
+        /* ✨ (04-12): words chosen in the page show "Ask the AI"; the requests of the file listed behind this button */
         const asksBtn = el('button', 'fv-asks', '✨'); asksBtn.type = 'button'; asksBtn.title = uiSaid('fed-asks', 'Requests to the AI'); asksBtn.setAttribute('aria-label', asksBtn.title); asksBtn.hidden = true;
         /* 📌 (04-12): a note on a block, written in the file as a hidden comment (beside it for a page); listed here */
         const notesBtn = el('button', 'fv-notes', '📌'); notesBtn.type = 'button'; notesBtn.title = uiSaid('fed-notes', 'Notes'); notesBtn.setAttribute('aria-label', notesBtn.title); notesBtn.hidden = true;
@@ -16085,7 +16085,7 @@
             if (Number.isInteger(m.box) && ['copy', 'up', 'down', 'remove'].includes(m.op)) { void boxNow(m.box, m.op); return; }
             if (m.reload) { void load(); return; }
             if (Number.isInteger(m.note) && blocks[m.note]) { noteHere(m.note, typeof m.quote === 'string' ? m.quote.slice(0, 1000) : ''); return; }
-            /* ONE « Ask the AI » on a page (08-12, the owner's choice): the bubble's ✨ opens Annotepage, ready to point at the element */
+            /* ONE "Ask the AI" on a page (08-12, the owner's choice): the bubble's ✨ opens Annotepage, ready to point at the element */
             if (Number.isInteger(m.ask) && blocks[m.ask]) { if (annotBtn.getAttribute('aria-pressed') !== 'true') annotBtn.click(); return; }
             const i = m.edit; const b = Number.isInteger(i) ? blocks[i] : null;
             if (!b || !WRITTEN.has(b.type)) return;
@@ -16098,7 +16098,7 @@
             told = ''; count();
         };
         addEventListener('message', heard);
-        /* a repeated box (a card, a slide) copied, moved, removed (04-12, « macro-blocks »): what was typed saved first; the
+        /* a repeated box (a card, a slide) copied, moved, removed (04-12, "macro-blocks"): what was typed saved first; the
            page shown again, at that box */
         let shown = -1;
         async function boxNow(box, op) {
@@ -16140,7 +16140,7 @@
         const watching = setInterval(async () => {
             if (editing !== state || !frame.isConnected) { clearInterval(watching); return; }
             /* the page's version, as it is now, given to Annotepage: a request corrected in it goes to its history */
-            /* its AI answered or closed a request (06-12): read again, Annotepage marks what changed « new » (2.39) */
+            /* its AI answered or closed a request (06-12): read again, Annotepage marks what changed "new" (2.39) */
             if (annot.holder?.parentNode === stage && typeof annot.box?.annotepage?.refresh === 'function') {
                 void fetch(`${API}/conversations/${encodeURIComponent(filesC())}/annotepage/seq`).then((r) => r.json()).then(({ seq }) => { if (annot.seq !== undefined && seq !== annot.seq) void annot.box.annotepage.refresh(); annot.seq = seq; }).catch(() => {});
             }
@@ -16285,7 +16285,7 @@
         const splitAfter = (i, text) => { close(); items.splice(i + 1, 0, { type: 'paragraph', data: { text }, from: null, changed: true }); on = i + 1; told = ''; caretAt = { start: true }; draw(); };
         const move = (i, j) => { close(); if (j < 0 || j >= items.length) return; const [x] = items.splice(i, 1); items.splice(j, 0, x); on = j; told = ''; draw(); };
         let dragged = -1;
-        /* The chips of the blocks one can add at `at`; the rarer ones behind « … ». Folded behind « ＋ » under a block. */
+        /* The chips of the blocks one can add at `at`; the rarer ones behind "…". Folded behind "＋" under a block. */
         const addMenu = (at, folded) => {
             const add = el('div', `fb-add${folded ? ' fb-plus' : ''}`);
             ADDABLE.forEach(([type, key, label, data], k) => {
@@ -16303,13 +16303,13 @@
             }
             return add;
         };
-        /* NOTES (04-12, batch 4): a Markdown block's notes (« <!-- note … --> ») shown under it, each answered or removed; one
-           added with 📌. Written as « Toi », the file's word for the person (the AI answers as « IA »). */
+        /* NOTES (04-12, batch 4): a Markdown block's notes ("<!-- note … -->") shown under it, each answered or removed; one
+           added with 📌. Written as "Toi", the file's word for the person (the AI answers as "IA"). */
         let noting = -1;
         const ME = 'Toi';
-        /* REQUESTS TO THE AI (04-12, batch 5): words chosen in a block, then « ✨ »: what the AI should do there. Kept beside
+        /* REQUESTS TO THE AI (04-12, batch 5): words chosen in a block, then "✨": what the AI should do there. Kept beside
            the file (never in it) and written in the conversation's chat for its AI; shown under the block, sent or done,
-           the person marking it done or opening it again. « 📌 » on the words: a note that quotes them. */
+           the person marking it done or opening it again. "📌" on the words: a note that quotes them. */
         let asks = []; let asking = null;
         const loadAsks = async () => { try { const r = await fetch(`${API}/files/asks?${query}`); if (r.ok) asks = (await r.json()).asks ?? []; } catch { /* none shown */ } };
         const plainOf = (x) => String(x.data?.text ?? (x.data?.items ?? []).map((it) => (typeof it === 'string' ? it : it?.content ?? '')).join(' ')).replace(/<[^>]*>/g, '').replace(/[*_`]/g, '');
@@ -16457,7 +16457,7 @@
                 const mine = asksOn(x, i);
                 if (mine.length || asking?.i === i) blk.append(asksBox(x, i, mine));
                 doc.append(blk);
-                /* « ＋ » under the block chosen (03-12, batch 3): its menu of blocks, one added right after it */
+                /* "＋" under the block chosen (03-12, batch 3): its menu of blocks, one added right after it */
                 if (i === on) doc.append(addMenu(i + 1, true));
             });
             /* at the end: the same chips, a block added at the end */
@@ -16563,7 +16563,7 @@
             ask.append(el('b', '', uiSaid('fed-changed-meanwhile', 'Changed meanwhile: not saved.')), row); ask.hidden = false;
             tell(uiSaid('fed-not-saved', 'Not saved'));
         }
-        /* What askDiscard and dirty() look at: « changed » while a block differs (or its form is being changed). */
+        /* What askDiscard and dirty() look at: "changed" while a block differs (or its form is being changed). */
         const state = { tab, inner, name, saved: '', ask, info, blocks: { save: saveNow },
             area: { get value() { return changes() ? 'changed' : ''; }, focus() { doc.focus(); } } };
         editing = state;
@@ -16980,18 +16980,18 @@
         }
         if (list.length) rows.append(wrap);
     }
-    /* THE PROGRAMS OF THE VOICE BOXES (#734, 23-12): the platform's administration -- Settings, « Voice boxes », an administrator's (a
+    /* THE PROGRAMS OF THE VOICE BOXES (#734, 23-12): the platform's administration -- Settings, "Voice boxes", an administrator's (a
        member's page does not get the list: nothing shows). A program is a NAME, a GitHub repository and a BRANCH; the same repository
        may be listed again with another branch; one is the default. One line each (name, repository · branch, version, its state in a word,
-       « ⋯ »: Edit, Duplicate, Default, Remove), a form of three fields to add one with a green line of what the repository holds. */
+       "⋯": Edit, Duplicate, Default, Remove), a form of three fields to add one with a green line of what the repository holds. */
     const sourceWord = { ok: ['bp-ok', 'Ready', 'ok'], none: ['bp-none', 'Nothing to offer', 'off'], refused: ['bp-refused', 'Refused', 'bad'], failed: ['bp-failed', 'Not reached', 'off'], waiting: ['bp-waiting', 'To read', 'off'], checking: ['bp-checking', 'Checking…', 'off'] };
-    /* The branch as it is said and as it is sent: nothing, or « main », is the repository's main branch ('' for the server). */
+    /* The branch as it is said and as it is sent: nothing, or "main", is the repository's main branch ('' for the server). */
     const branchShown = (follow) => follow || uiSaid('bp-follow-main', 'main');
     const branchValue = (text) => { const t = String(text ?? '').trim(); return !t || t.toLowerCase() === uiSaid('bp-follow-main', 'main').toLowerCase() ? '' : t; };
-    /* In the field: « user/name » for GitHub, the whole address otherwise (a form must give back what it was given). */
+    /* In the field: "user/name" for GitHub, the whole address otherwise (a form must give back what it was given). */
     const repoField = (url) => (/^https:\/\/(www\.)?github\.com\/[\w.-]+\/[\w.-]+?(\.git)?\/?$/.test(String(url)) ? String(url).replace(/^https:\/\/(www\.)?github\.com\//, '').replace(/\.git$/, '').replace(/\/+$/, '') : String(url));
     const repoShown = (url) => String(url ?? '').replace(/^https:\/\/(www\.)?github\.com\//, '').replace(/^[a-z]+:\/\//i, '').replace(/\.git$/, '').replace(/\/+$/, '');
-    /* A repository name that may go to the next line at a « / » or a « - », never in the middle of a word. */
+    /* A repository name that may go to the next line at a "/" or a "-", never in the middle of a word. */
     const repoWrapped = (text) => { const f = document.createDocumentFragment(); String(text).split(/(?<=[/\-._])/).forEach((part) => { f.append(part, document.createElement('wbr')); }); return f; };
     /* The two lines of Gambeli's own branches, made by one tap. */
     const GAMBELI_REPO = 'clavarium/clavarium-gambeli';
@@ -17055,7 +17055,7 @@
         queueMicrotask(() => nameIn.focus());
         return form;
     }
-    /* The « ⋯ » menu open, if any: one at a time, closed by a tap elsewhere or Escape (wired once, the list is painted many times). */
+    /* The "⋯" menu open, if any: one at a time, closed by a tap elsewhere or Escape (wired once, the list is painted many times). */
     let bsrcMenu = null;
     const bsrcClose = () => { if (bsrcMenu) { bsrcMenu.menu.remove(); bsrcMenu.row.parentElement?.parentElement?.querySelector('.bsrc-addhost')?.style.removeProperty('padding-top'); bsrcMenu.dots.setAttribute('aria-expanded', 'false'); bsrcMenu = null; } };
     document.addEventListener('click', (event) => { if (bsrcMenu && !bsrcMenu.row.contains(event.target)) bsrcClose(); });
@@ -17123,7 +17123,7 @@
                         yes: uiSaid('bp-remove-yes', 'Remove'), cancel: uiSaid('bp-cancel', 'Cancel'), cls: 'bsrc-confirm', onCancel: () => { void paintBoxSources(); },
                         onYes: async () => { try { await post(`${API}/boxes/sources/remove`, { id: s.id, confirm: true }); } catch { /* shown again below */ } void paintBoxSources(); } }), 'danger'));
                 row.append(menu); dots.setAttribute('aria-expanded', 'true'); bsrcMenu = { menu, dots, row };
-                /* Not enough room below: the « + Add a program » button steps down, so the menu hides nothing. */
+                /* Not enough room below: the "+ Add a program" button steps down, so the menu hides nothing. */
                 const m = menu.getBoundingClientRect(), ad = addBtn?.getBoundingClientRect();
                 if (ad && ad.width && m.bottom > ad.top - 6) addHost.style.paddingTop = `${Math.ceil(m.bottom - ad.top + 10)}px`;
             });
@@ -17158,7 +17158,7 @@
         if (!list.length) rows.append(el('p', 'hint', uiSaid('bp-none-here', 'No program.')));
         addBtn = el('button', 'quiet bsrc-add', uiSaid('bp-add-open', '+ Add a program')); addBtn.type = 'button'; addBtn.dataset.act = 'program-add';
         addBtn.addEventListener('click', () => { showForm(null, {}); });
-        /* « + Gambeli beta » / « + Gambeli next »: one tap makes the line (name, repository, branch); gone once it is there. */
+        /* "+ Gambeli beta" / "+ Gambeli next": one tap makes the line (name, repository, branch); gone once it is there. */
         const have = (follow) => list.some((s) => repoShown(s.url) === GAMBELI_REPO && (s.follow ?? '') === follow);
         const ones = GAMBELI_LINES.filter(([follow]) => !have(follow));
         if (ones.length) {
@@ -17174,9 +17174,9 @@
         host.replaceChildren(head, rows, addHost);
     }
     /* A VOICE BOX'S WI-FI (#673, 19-12, the owner's design: /work mockup v7): the networks it knows (8 at most), each
-       with its state; Scanner (the networks it hears, tried at once), « Add a Wi-Fi not here » (kept for later, 0.1.54),
-       forget (asked in place; never the one in use), « Fix the password » on a refused one. Offline, the list read last,
-       read only, and « Plug in by USB »: the same actions over the cable (boxcable.js), from a computer or an Android --
+       with its state; Scanner (the networks it hears, tried at once), "Add a Wi-Fi not here" (kept for later, 0.1.54),
+       forget (asked in place; never the one in use), "Fix the password" on a refused one. Offline, the list read last,
+       read only, and "Plug in by USB": the same actions over the cable (boxcable.js), from a computer or an Android --
        never an iPhone or iPad (no Web Serial, no WebUSB in Safari). One calm line on what a hand on the box can read. */
     const boxWifiKept = new Map();
     const bw = {
@@ -17192,7 +17192,7 @@
         /* The box's or the server's refusal, in the page's words. */
         error: (error) => {
             const m = String(error?.why ?? error?.message ?? error);
-            /* The one cable is held (by another use here, or by another tab or program): said so, never « not found ». */
+            /* The one cable is held (by another use here, or by another tab or program): said so, never "not found". */
             if (error?.kind === 'busy') return error.reason ? uiSaid('bo-err-locked-line', 'Used here for something else: wait for it to end.') : uiSaid('bo-err-busy-line', 'Port in use: close the other tab or program.');
             if (m === 'pairing') return uiSaid('bw-err-pairing', 'Code refused: try again');
             if (m === 'connect') return uiSaid('bw-err-connect', 'Password refused: check it and try again');
@@ -17232,7 +17232,7 @@
         return { wrap, input };
     }
     const bwField = (label, control) => { const f = el('label', 'bw-field'); f.append(el('span', '', label), control); return f; };
-    /* « Log » (#707): what the box says about itself, read from it when the tab opens and at « Refresh »; kept in the
+    /* "Log" (#707): what the box says about itself, read from it when the tab opens and at "Refresh"; kept in the
        server's memory only. Owner's tab, like Settings. */
     const boxJournalKept = new Map();
     function boxJournalPart(b) {
@@ -17321,7 +17321,7 @@
                 parts.push(acts);
                 if (!viaCable()) parts.push(el('p', 'bo-small', uiSaid('bo-wifi-nocable', 'No cable, no restart.')));
             }
-            /* « Add a Wi-Fi not here »: name, password, the one it would replace said first. */
+            /* "Add a Wi-Fi not here": name, password, the one it would replace said first. */
             if (live() && st.form) {
                 const card = el('form', 'card bw-add'); card.autocomplete = 'off';
                 card.append(el('h4', '', st.form.fix ? uiSaid('bw-fix', 'Fix the password') : uiSaid('bw-add', 'Add a Wi-Fi not here')));
@@ -17462,7 +17462,7 @@
     const cableModule = async () => (boxCable ??= await import('/boxcable.js'));
     void cableModule().catch(() => {});
     /* THE ONE CABLE (boxusb.js, 26-12): the box's USB port is held by ONE object; the sheet, the box's Wi-Fi page, the old
-       Assets way and the AI's jobs ask it -- none opens a port itself. One use at a time: the second is told « in use ». */
+       Assets way and the AI's jobs ask it -- none opens a port itself. One use at a time: the second is told "in use". */
     const usbPolyfill = async () => (await import('/vendor/tether/vendor/web-serial-polyfill-1.0.15.js')).serial;
     const usbReady = import('/boxusb.js').then((m) => m.createUsb({ nav: navigator, polyfill: usbPolyfill, loadImprov: () => import('/vendor/tether/improv.js') }));
     usbReady.catch(() => {});
@@ -17481,16 +17481,16 @@
     const usbLend = async (reason, owner, fn, opts = {}) => (await usbReady).lend(reason, fn, { owner, ...opts });
     /* The USB authorization window (usbwindow.js), told to the sheets: set by the block below. */
     const usbWinState = { api: null, writing: '' };
-    /* THE BOX IN « ⋯ » (27-12, the owner's choice « C allégée » of the 26-12 study; it was a pill in the top bar): a line « Boîtier »
+    /* THE BOX IN "⋯" (27-12, the owner's choice "C allegee" of the 26-12 study; it was a pill in the top bar): a line "Boitier"
        in the menu, drawn only when a box is known (one connected here before, or one among the server's boxes) and this
        browser does USB -- never greyed. Its state at the right (Plugged / Not plugged / Busy / Error); a tap opens its few
        actions under it (plug in or disconnect, try again, install or update, the box's Wi-Fi, its log: the last two where
-       the box's page exists). A dot on « ⋯ », orange and 12 px, only when something needs the person: the AI waits for the
+       the box's page exists). A dot on "⋯", orange and 12 px, only when something needs the person: the AI waits for the
        cable (a device.* request), a use in progress, an error -- never a green one. It reads the same one object as the
        sheet, the box's page and the AI's jobs -- never a port of its own. */
     {
         const entryEl = $('usb-entry'); const subEl = $('usb-sub'); const moreEl = $('views-more');
-        /* The point on « ⋯ » is the kit's (state « warn », the palette's orange); the line's icon is drawn like the other cable signs. */
+        /* The point on "⋯" is the kit's (state "warn", the palette's orange); the line's icon is drawn like the other cable signs. */
         const dotEl = KIT.StatusDot({ state: 'warn', cls: 'more-dot' }); dotEl.id = 'more-dot'; dotEl.hidden = true; dotEl.setAttribute('aria-hidden', 'true');
         moreEl.append(dotEl);
         const lineIc = bwIcon(['M4.7 19.3 19 5', 'm21 3-3 1 2 2Z', 'M9.26 7.68 5 12l2 5', 'm10 14 5 2 3.5-3.5', 'm18 12 1-1 1 1-1 1Z'], [[10, 7, 1], [4, 20, 1]]); lineIc.classList.add('ic');
@@ -17518,7 +17518,7 @@
             boxTabs.set(`connexion:${target.id}`, tab);
             await openAssetsPlace(`connexion:${target.id}`);
         }
-        /* Install or update: the box's own sheet in Assets (« New asset », a voice box), the one place that writes a box. */
+        /* Install or update: the box's own sheet in Assets ("New asset", a voice box), the one place that writes a box. */
         async function toInstall() {
             await openAssetsPlace('');
             assetsAdding = 'box';
@@ -17666,9 +17666,9 @@
     const cableWayHere = () => boxCable?.cableWay(navigator) ?? (navigator.serial ? 'serial' : navigator.usb ? 'usb' : '');
     const wifiReplacedOf = (known, current, ssid) => boxCable?.wifiReplaced(known, current, ssid) ?? '';
     const wifiWordOf = (k, current) => boxCable?.wifiStateWord(k, current) ?? (current && k.ssid === current ? 'now' : k.state);
-    /* A VOICE BOX'S PAGE, « Settings » (#673/#683, 20-12, the owner's choice: one page per box, Settings | Wi-Fi |
+    /* A VOICE BOX'S PAGE, "Settings" (#673/#683, 20-12, the owner's choice: one page per box, Settings | Wi-Fi |
        Access, mockup boitier-reglages-r2): only what exists today -- its name, its place, the conversation (or room)
-       it answers in, its volume (tried on the box), hearing it better at home (its wake word learns); then « Advanced »,
+       it answers in, its volume (tried on the box), hearing it better at home (its wake word learns); then "Advanced",
        one tap: the tests, its kept sounds, a learning session, restart, remove. Nothing taken away, one place for all. */
     const boxAdvOpen = new Set();
     /* A row: its name and one short line on the left, its control on the right (the one look of settings). */
@@ -17727,7 +17727,7 @@
             onChange: async (on) => { const was = b.follow; b.follow = on; if (!await keep('language', { follow: on }, () => { b.follow = was; follow.set(was !== false); })) return; } });
         follow.dataset.act = 'follow';
         lang.addEventListener('change', async () => { const was = b.lang; b.lang = lang.value; await keep('language', { lang: lang.value }, () => { b.lang = was; lang.value = String(was ?? 'fr').slice(0, 2); }); });
-        /* Its voice and its pace: kept for THIS box (the person in the room hears it); « Try » says a sentence on it. */
+        /* Its voice and its pace: kept for THIS box (the person in the room hears it); "Try" says a sentence on it. */
         const voice = boxSelect(uiSaid('bs-voice-pick', 'Voice'), BOX_VOICES.map(([v, text, key]) => [v, uiSaid(key, text)]), b.voice ?? 'calm-f');
         const pace = KIT.Segmented({ options: [{ value: 'normal', label: uiSaid('bs-pace-normal', 'Normal') }, { value: 'slow', label: uiSaid('bs-pace-slow', 'Slower') }],
             value: b.pace ?? 'normal', label: uiSaid('bs-pace', 'Pace'), radio: true, cls: 'box-pace',
@@ -17737,7 +17737,7 @@
         tryVoice.setAttribute('aria-label', uiSaid('bs-try-voice-label', 'Try the voice on the box'));
         tryVoice.addEventListener('click', async () => { tryVoice.disabled = true; await keep('test-voice', { voice: voice.value, pace: b.pace ?? 'normal' }); tryVoice.disabled = !b.online; });
         const voiceCtl = el('span', 'box-pick'); voiceCtl.append(voice, tryVoice);
-        /* Louder, softer: kept here, given to the box now or when it comes back; « Try » says a sentence on the box. */
+        /* Louder, softer: kept here, given to the box now or when it comes back; "Try" says a sentence on the box. */
         const vol = el('input'); vol.type = 'range'; vol.min = '0'; vol.max = '100'; vol.step = '5'; vol.value = String(b.volume ?? 80); vol.setAttribute('aria-label', uiSaid('bs-volume', 'Volume'));
         const volSaid = el('span', 'box-vol-n', `${vol.value} %`); vol.setAttribute('aria-valuetext', `${vol.value} %`);
         vol.addEventListener('input', () => { volSaid.textContent = `${vol.value} %`; vol.setAttribute('aria-valuetext', `${vol.value} %`); });
@@ -17795,8 +17795,8 @@
         const modeHint = () => { const h = modeRow.querySelector('.set-what small') ?? modeRow.querySelector('.set-what').appendChild(el('small', '')); h.textContent = b.updateMode === 'dev' ? uiSaid('bu-mode-dev-is', 'None by itself') : uiSaid('bu-mode-is', 'When Clavarium has a newer one'); };
         modeHint();
         updateMode.addEventListener('change', modeHint);
-        /* ITS PROGRAM (#734): said for everyone (« Program: Gambeli »); an administrator who has several programs picks one BY NAME, and the change is
-           a « Update » with its line « A → B ». */
+        /* ITS PROGRAM (#734): said for everyone ("Program: Gambeli"); an administrator who has several programs picks one BY NAME, and the change is
+           a "Update" with its line "A → B". */
         const progRow = boxRow(uiSaid('bp-pick', 'Program'), el('b', 'box-prog-name', b.programName || '\u2013'), '');
         progRow.dataset.act = 'program-row';
         void getJson('/boxes/sources', null).then((got) => {
@@ -17845,7 +17845,7 @@
             said, boxAdvanced(b, { repaint }));
         return root;
     }
-    /* « Advanced », one tap: what an expert uses -- nothing removed, nothing in the way. */
+    /* "Advanced", one tap: what an expert uses -- nothing removed, nothing in the way. */
     function boxAdvanced(b, { repaint }) {
         const adv = document.createElement('details'); adv.className = 'chapter box-adv'; adv.open = boxAdvOpen.has(b.id);
         adv.addEventListener('toggle', () => { if (adv.open) boxAdvOpen.add(b.id); else boxAdvOpen.delete(b.id); });
@@ -17893,7 +17893,7 @@
         adv.append(body);
         return adv;
     }
-    /* « Access »: who uses it (the one list of every asset), then what its conversation's AI may do with it. */
+    /* "Access": who uses it (the one list of every asset), then what its conversation's AI may do with it. */
     function boxMayDo(b) {
         const conv = b.conversation && !String(b.conversation).startsWith('room:') ? conversations.find((c) => c.name === b.conversation) : null;
         if (!conv) return null;
@@ -17902,7 +17902,7 @@
         const by = boxSelect(uiSaid('bs-vol-right', 'The AI may change the volume'), [['box', uiSaid('bs-vol-box', 'When asked at the box')], ['any', uiSaid('bs-vol-any', 'Also from the chat')], ['never', uiSaid('bs-vol-never', 'Never')]], b.volumeBy ?? 'box');
         by.dataset.act = 'volume-by';
         by.addEventListener('change', async () => { const was = b.volumeBy; b.volumeBy = by.value; try { await post(`${API}/boxes/${b.id}/volume-by`, { mode: by.value }); said.textContent = ''; } catch (error) { b.volumeBy = was; by.value = was ?? 'box'; said.textContent = error.message; } });
-        /* Where it may show: each TV or speaker found on its Wi-Fi, yes or no; a new one arrives on « no ». */
+        /* Where it may show: each TV or speaker found on its Wi-Fi, yes or no; a new one arrives on "no". */
         const devices = el('div', 'box-devices'); devices.hidden = b.cast !== true;
         const search = el('button', '', uiSaid('bs-cast-search', 'Search')); search.type = 'button'; search.dataset.act = 'cast-search'; search.disabled = !b.online;
         const deviceSaid = el('small', 'hint');
@@ -18041,7 +18041,7 @@
                 const image = job?.args?.image ? async () => { if (fileBytes) return fileBytes; const f = await call('job-file', { id: job.id }); if (!f.ok) throw new Error(f.text); return Uint8Array.from(atob(f.data.image), (c) => c.charCodeAt(0)); } : null;
                 const from = `${API}/boxes/firmware${sent(chosen) ? `?program=${encodeURIComponent(sent(chosen))}` : ''}`;
                 const args = job ? { ...job.args, wifi: false, name: job.args?.name ?? name, ...(hit ? { firmware: from } : {}) } : { name, wifi: false, firmware: from };
-                /* One gesture (« Program the box »): the image is checked by its own content (start, size, chip, partition table); a box
+                /* One gesture ("Program the box"): the image is checked by its own content (start, size, chip, partition table); a box
                    already installed is given the program alone -- its wake-word zone is not written over, a new box the whole image. */
                 const alone = one ? Boolean((await usbReady).snapshot().who?.id) : false;
                 const oneImage = one ? async () => {
@@ -18078,7 +18078,7 @@
         });
         return sheet;
     }
-    /* In « New asset »: the sheet, kept from one paint to the next (a polling repaint never restarts it). */
+    /* In "New asset": the sheet, kept from one paint to the next (a polling repaint never restarts it). */
     function boxOneHolder(host) {
         const flow = boxFlow; const holder = el('div', 'bo-host');
         flow.one ??= { sheet: null, pending: null };
@@ -18114,7 +18114,7 @@
         pick.value = [...pick.options].some((o) => o.value === boxFlow?.where) ? boxFlow.where : '';
     }
     /* What step 3 needs (the software kept here, the jobs and rights of its conversation) is read as the form opens, so
-       that the screen after « Where » is drawn at once, with its room kept (no text that arrives late and jumps). */
+       that the screen after "Where" is drawn at once, with its room kept (no text that arrives late and jumps). */
     async function preloadBox(flow) {
         const [fw, tether] = await Promise.all([getJson('/boxes/firmware-about', { present: false }), getJson('/tether', {})]);
         flow.fw = fw; flow.tether = tether;
@@ -18180,7 +18180,7 @@
         if (boxFlow.step === 'pair' && boxFlow.pairNow) { boxFlow.pairNow = false; boxFlow.pairToken++; boxRebuild(); boxArrive(); return; }
         boxGo(BOX_STEPS[Math.max(0, boxStepAt(boxFlow.step) - 1)]);
     });
-    /* PLUGGED (#673): ONE big button, « Install the box's software », writes the software this server keeps (Tether's own
+    /* PLUGGED (#673): ONE big button, "Install the box's software", writes the software this server keeps (Tether's own
        flash, by this browser). None kept: said, and its AI may still flash it (its jobs, under it). Already installed:
        a small link on to its Wi-Fi. No cable here (an iPhone, an iPad): said plainly, and the way without a cable is
        the one big button. */
@@ -18234,7 +18234,7 @@
         if (flow.said && !under) parts.push(saidLine());
         $('box-cable-none-row').hidden = Boolean(flow.cable) || flow.busy;
         if (!flow.cable) {
-            /* Not once it connects: « restarting » is all it says then. */
+            /* Not once it connects: "restarting" is all it says then. */
             if (!(flow.said && !flow.saidBad)) parts.unshift(el('p', 'hint', uiSaid('bx-wifi-first', 'The box first looks for the Wi-Fi around it.')));
             const go = el('button', 'primary box-big', uiSaid('bx-connect-box', 'Look for Wi-Fi around the box')); go.type = 'button'; go.id = 'box-cable-go'; go.disabled = flow.busy || !cableWayHere();
             go.addEventListener('click', () => void boxCableStep(async () => {
@@ -18359,7 +18359,7 @@
         catch { const range = document.createRange(); range.selectNodeContents($('box-key')); getSelection().removeAllRanges(); getSelection().addRange(range); }
         setTimeout(() => { $('box-key-copy').textContent = uiSaid('bx-copy-key', 'Copy the key'); }, 2000);
     });
-    /* WITHOUT A CABLE, two short screens: its own Wi-Fi first (« Done »), then its page. The screen changes at once; the
+    /* WITHOUT A CABLE, two short screens: its own Wi-Fi first ("Done"), then its page. The screen changes at once; the
        code is asked for after, and its page, QR, key and code appear when it comes. */
     $('box-pair-done').addEventListener('click', async () => {
         const flow = boxFlow; if (!flow) return;

@@ -103,7 +103,7 @@
         return ['people', 'convs', 'assets'].map((c) => ids.filter((x) => colOf(x) === c)).filter((l) => l.length);
     }
 
-    /* « ONLY THE LINKED » (#508): the columns kept to the touched one and what it lights -- nothing else, not faded but
+    /* "ONLY THE LINKED" (#508): the columns kept to the touched one and what it lights -- nothing else, not faded but
        out of the way -- the touched one first in its column; and how many were put away. */
     function onlyLinked(cols, data, focus) {
         if (!focus) return { cols, hidden: 0 };
@@ -130,7 +130,7 @@
         }
         return { above, below };
     }
-    /* Who has a conversation besides its owner, named (#508: never a bare « +2 »). */
+    /* Who has a conversation besides its owner, named (#508: never a bare "+2"). */
     function alsoWith(data, id) {
         const { nodes, into } = index(data);
         const n = nodes.get(id);
@@ -160,7 +160,7 @@
         let data = { people: [], things: [], links: [], reach: {}, levels: {} };
         let focus = null; let owner = null; let query = ''; let tab = 'convs'; let loaded = false; let errorText = '';
         let detailFor = ''; let sheetOpen = false;
-        /* « Only the linked » (#508): on by itself on a tablet or a computer, the person's choice kept while the page lives. */
+        /* "Only the linked" (#508): on by itself on a tablet or a computer, the person's choice kept while the page lives. */
         let onlyOn = null; let hiddenNow = 0;
         const onlyShown = () => Boolean(focus) && !phone() && (onlyOn ?? true);
         const narrow = () => matchMedia('(max-width: 1099px)').matches;
@@ -245,7 +245,7 @@
             for (const b of document.querySelectorAll('#ab-tabs [data-col]')) b.setAttribute('aria-selected', String(b.dataset.col === tab));
             for (const c of document.querySelectorAll('#access-board .ab-col')) c.classList.toggle('ab-shown', c.dataset.col === tab);
         }
-        /* The « only the linked » button: there once something is touched (a tablet or a computer), with how many it put away. */
+        /* The "only the linked" button: there once something is touched (a tablet or a computer), with how many it put away. */
         function paintOnly() {
             const b = $('ab-only');
             b.hidden = !focus || phone();
@@ -254,7 +254,7 @@
             $('ab-only-n').textContent = on && hiddenNow ? say('set-ab-hidden', '{n} hidden', { n: hiddenNow }) : '';
         }
         /* EACH COLUMN SCROLLS ON ITS OWN (#508, a tablet or a computer): the page itself stays; a lit row out of a column's
-           sight is said at its edge (« 3 more ↓ », a tap brings it), and a line to it ends there. */
+           sight is said at its edge ("3 more ↓", a tap brings it), and a line to it ends there. */
         const lists = () => ['ab-people', 'ab-convs', 'ab-assets'].map((x) => $(x));
         function edges() {
             const out = new Map();
@@ -344,7 +344,7 @@
             const part = h('div', { class: 'ab-shared' }); host.append(part);
             const mine = focus;
             try { if (await env.detail(n, part, data) === 'head') head.remove(); } catch (e) { if (focus === mine) part.append(h('p', { class: 'error', text: e.message })); }
-            /* Far down a long detail, « who has access »: one tap to it, from its head (kept in sight). */
+            /* Far down a long detail, "who has access": one tap to it, from its head (kept in sight). */
             const who = part.querySelector('.access-who');
             const top = host.querySelector('.kit-aspanel-top') ?? host.querySelector('.ab-head');
             if (who && top && who.getBoundingClientRect().top - host.getBoundingClientRect().top > 360) {

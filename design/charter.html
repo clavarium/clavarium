@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Charte graphique Clavarium</title>
 <style>
-/* Les jetons réels de clavarium/web/style.css : sombre par défaut, clair au bouton. */
+/* The real tokens of clavarium/web/style.css: dark by default, light with the button. */
 :root {
   --bg: #0f141a; --bar: #161d26; --panel: #131a22; --line: #2b3745; --ink: #e7edf4; --ink2: #a3b1c2;
   --brass: #d2a94e; --brass-ink: #d2a94e; --on-brass: #1b1405; --button: #222c38;
@@ -41,7 +41,7 @@ code { font: .75rem var(--mono); color: var(--ink2); overflow-wrap: anywhere; }
 .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .stack { display: flex; flex-direction: column; gap: 8px; }
 
-/* Le gabarit de chaque chapitre : ✓ Oui / ✗ Non côte à côte, la référence repliée. */
+/* The template of each chapter: Yes / No side by side, the reference folded. */
 .dd { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 @media (max-width: 600px) { .dd { grid-template-columns: 1fr; } }
 .dd > div { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
@@ -62,7 +62,7 @@ td:last-child { white-space: normal; }
 th { color: var(--ink2); font-weight: 600; font-size: .75rem; }
 ul.plain { margin: 0; padding-left: 1.1rem; display: flex; flex-direction: column; gap: 3px; }
 
-/* Couleurs */
+/* Colors */
 .swatches { display: grid; grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr)); gap: 10px; }
 .swatch { border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--panel); }
 .swatch .c { height: 64px; display: flex; align-items: flex-end; gap: 6px; padding: 8px; border-bottom: 1px solid var(--line); }
@@ -72,7 +72,7 @@ ul.plain { margin: 0; padding-left: 1.1rem; display: flex; flex-direction: colum
 .ratio { font: .75rem var(--mono); }
 .ratio.low { color: var(--danger); }
 
-/* Boutons : le vrai gabarit. */
+/* Buttons: the real template. */
 button { font: 600 .8125rem var(--sans); color: var(--ink2); background: transparent; border: 1px solid var(--line); border-radius: 8px; padding: 7px 11px; cursor: pointer; }
 button:hover:not(:disabled) { border-color: var(--ink2); color: var(--ink); }
 button.primary { background: transparent; border-color: var(--brass); color: var(--brass-ink); }
@@ -89,7 +89,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--brass); out
 .role { display: flex; flex-direction: column; gap: 6px; }
 .role .small { min-height: 1.2em; }
 
-/* Champs */
+/* Fields */
 label.f { display: flex; flex-direction: column; gap: 4px; font-size: .8125rem; font-weight: 600; max-width: 20rem; }
 input.f { font: .875rem var(--sans); color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; min-width: 0; }
 input.f::placeholder { color: var(--ink2); }
@@ -97,7 +97,7 @@ input.f.focus { border-color: var(--brass); }
 input.f.bad { border-color: var(--danger); }
 .err { color: var(--danger); font-size: .75rem; font-weight: 400; }
 
-/* Pastilles, choix, ✦ */
+/* Chips, choices, sparkle */
 .chip { font-size: .6875rem; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line); color: var(--ink2); white-space: nowrap; }
 .chip.ok { color: var(--ok); border-color: var(--ok); }
 .chip.warn { color: var(--warn); border-color: var(--warn); }
@@ -106,7 +106,7 @@ button.choice.on { border-color: var(--brass); background: color-mix(in srgb, va
 button.choice.draft { border-style: dashed; }
 .star { color: var(--brass-ink); font-weight: 600; margin-right: 4px; }
 
-/* Points d'état */
+/* State dots */
 .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0; background: var(--ok); }
 .dot.wait { background: var(--wait); }
 .dot.work { background: var(--brass); animation: breathe 1.7s ease-in-out infinite; }
@@ -118,7 +118,7 @@ button.choice.draft { border-style: dashed; }
 .states { display: grid; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); gap: 6px 14px; }
 .states > div { display: flex; align-items: center; gap: 8px; }
 
-/* Cartes */
+/* Cards */
 .deck { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 160px)); gap: 12px; }
 .conv-card { position: relative; aspect-ratio: 63 / 88; max-width: 100%; display: flex; flex-direction: column; gap: 6px; padding: 8px; border-radius: 14px; border: 1px solid var(--line); background: linear-gradient(160deg, var(--bar), var(--panel)); box-shadow: 0 6px 18px rgba(0,0,0,.18); transition: transform .15s, border-color .15s; }
 .conv-card:hover { transform: translateY(-3px); border-color: var(--brass); }
@@ -131,14 +131,14 @@ button.choice.draft { border-style: dashed; }
 .b-card { background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: .6rem .7rem; display: flex; flex-direction: column; gap: .3rem; width: 15rem; max-width: 100%; }
 .b-card .t { font-weight: 600; }
 
-/* Vide, chargement, erreur */
+/* Empty, loading, error */
 .sheep { width: 34px; height: 30px; flex: none; }
 .line-err { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; color: var(--danger); }
 
-/* Petites maquettes « non » */
+/* Small "no" mockups */
 .faux { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; background: var(--bg); }
 
-/* Composants réutilisables */
+/* Reusable components */
 .cbar { display: flex; align-items: center; gap: 8px; padding: 6px 10px; min-height: 44px; background: var(--bar); border: 1px solid var(--line); border-radius: 10px; flex-wrap: wrap; }
 .cbar .fold { padding: 4px 9px; }
 .cbar b { flex: 1 1 auto; font-weight: 600; }

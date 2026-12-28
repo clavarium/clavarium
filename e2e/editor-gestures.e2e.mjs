@@ -1,4 +1,4 @@
-/* GESTURES (03-12, batch 3 of the approved mockups): « ＋ » under the block chosen opens the blocks to add there; a
+/* GESTURES (03-12, batch 3 of the approved mockups): "＋" under the block chosen opens the blocks to add there; a
    block's type changed (a paragraph made a quote); a block moved by finger on its grip; a table written in its cells,
    a row added. Saved as the file's own Markdown. */
 import { test } from 'node:test';
@@ -19,7 +19,7 @@ test('gestures: « ＋ » under a block, its type changed, moved by finger, a ta
     await me.page.locator('#preview-edit').click();
     const page = me.page; const blk = page.locator('.fb-doc .fb-blk');
     await me.until('its blocks', async () => (await blk.count()) === 4);
-    /* « ＋ » under « Un. »: folded, then its chips; a heading added right after it */
+    /* "＋" under "Un.": folded, then its chips; a heading added right after it */
     await blk.nth(1).click();
     const plus = page.locator('.fb-plus .fb-plus-btn');
     assert.equal(await plus.count(), 1);
@@ -28,7 +28,7 @@ test('gestures: « ＋ » under a block, its type changed, moved by finger, a ta
     await page.locator('.fb-plus .chip', { hasText: 'Heading' }).click();
     await me.until('a heading after it', async () => (await blk.count()) === 5);
     await page.keyboard.type('Nouveau');
-    /* « Deux. » made a quote */
+    /* "Deux." made a quote */
     await blk.nth(3).click();
     await page.locator('.fb-blk.on .fb-type').selectOption('quote');
     assert.equal(await page.locator('.fb-blk.on .fb-quote').count(), 1);
@@ -40,7 +40,7 @@ test('gestures: « ＋ » under a block, its type changed, moved by finger, a ta
     assert.equal(await cells.count(), 4);
     await cells.nth(2).click(); await page.keyboard.type('3');
     await cells.nth(3).click(); await page.keyboard.type('4');
-    /* by finger: « Un. » taken by its grip and dropped on the title (pointer events of a touch) */
+    /* by finger: "Un." taken by its grip and dropped on the title (pointer events of a touch) */
     await blk.nth(1).click();
     await page.evaluate(() => {
         const blocks = [...document.querySelectorAll('.fb-doc .fb-blk')]; const grip = blocks[1].querySelector('.fb-grip');

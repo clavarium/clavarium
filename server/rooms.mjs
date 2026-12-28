@@ -106,20 +106,20 @@ export class Rooms {
             .map((m) => { const name = m.kind === 'box' ? (boxes.get(m.ref)?.name ?? m.name) : m.kind === 'ai' ? convs.get(m.ref) : m.name;
                 return { id: m.id, kind: m.kind, name, ref: m.ref, look: lookOf(m.kind === 'ai' ? titles.get(m.ref) : name), ...(m.id === room.host ? { host: true } : {}) }; });
     }
-    /* Who works for the room now, and what it says it does (06-11: « je fais… » on the status line, never in the thread). */
+    /* Who works for the room now, and what it says it does (06-11: "je fais…" on the status line, never in the thread). */
     #think(room, member, on, text = '') { const m = this.#thinking.get(room) ?? new Map(); if (on) m.set(member, { at: Date.now(), text: String(text ?? '').slice(0, 160) }); else m.delete(member); this.#thinking.set(room, m); }
     has(id) { return this.#all().some((r) => r.id === id); }
     /* What came since the owner last looked (#282): the AIs' and the boxes' messages after it. */
     #unread(r) { try { const seen = Date.parse(r.seen ?? '') || 0; return this.#thread(r.id).read({ last: 200 }).messages.filter((m) => (m.from === 'agent' || m.by) && (Date.parse(m.at) || 0) > seen).length; } catch { return 0; } }
     /* Its last message, for the list: when, and its first words. */
     #last(r) { try { const m = this.#thread(r.id).read({ last: 1 }).messages.at(-1); return m ? { at: m.at, text: String(m.text ?? '').replace(/\s+/g, ' ').slice(0, 120), ...(m.by?.name ? { by: m.by.name } : {}) } : null; } catch { return null; } }
-    /* Who has a message of the room and has not answered yet (#282), by their names of the moment: « Hugo parle… »
-       in its row of the list and on its bar, « Hugo réfléchit… » in its thread. */
+    /* Who has a message of the room and has not answered yet (#282), by their names of the moment: "Hugo parle…"
+       in its row of the list and on its bar, "Hugo reflechit…" in its thread. */
     #thinkingOf(id, members) { return [...(this.#thinking.get(id) ?? new Map()).entries()].filter(([, v]) => Date.now() - v.at < THINKING_MS).map(([mid]) => members.find((m) => m.id === mid)?.name).filter(Boolean); }
     #doingOf(id, members) { return [...(this.#thinking.get(id) ?? new Map()).entries()].filter(([, v]) => v.text && Date.now() - v.at < THINKING_MS).map(([mid, v]) => ({ name: members.find((m) => m.id === mid)?.name, text: v.text })).filter((x) => x.name); }
     list() { return this.#all().map((r) => { const members = this.#shown(r); return { id: r.id, name: r.name, host: r.host, members, at: r.at, unread: this.#unread(r), last: this.#last(r), thinking: this.#thinkingOf(r.id, members), ...(r.quiet ? { quiet: true } : {}) }; }); }
     /* ITS AIs, as conversations (06-11): the names of the conversations of its AI members that are there now --
-       never a box, never the person, never one taken out of the room. What « give to all its AIs » gives to. */
+       never a box, never the person, never one taken out of the room. What "give to all its AIs" gives to. */
     ais(id) { return this.#shown(this.#find(id)).filter((m) => m.kind === 'ai').map((m) => m.ref); }
     get(id) { const r = this.#find(id); return { id: r.id, name: r.name, host: r.host, members: this.#shown(r), at: r.at, perHour: perHourOf(r), perHourSet: Number.isInteger(r.perHour) }; }
 

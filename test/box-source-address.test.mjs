@@ -1,4 +1,4 @@
-/* The address of a box program's repository, as an administrator types it (27-12): « owner/repo », a GitHub link (with or without
+/* The address of a box program's repository, as an administrator types it (27-12): "owner/repo", a GitHub link (with or without
    .git, with a /tree/ tail), the ssh forms (user, host, path); all end as one https address;
    the same repository typed two ways is one line; the base source (Gambeli's) can be pointed elsewhere too; and nothing that is
    not a plain https address ever reaches git (sourceAddress stays strict). */

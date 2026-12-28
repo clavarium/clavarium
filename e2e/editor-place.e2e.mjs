@@ -58,7 +58,7 @@ test("the owner's path in a deck: notes and requests on slide 3, the AI's change
     await me.until('Annotepage closed', async () => (await page.locator('.fv-annot').count()) === 0, 10_000);
     /* its AI changes a text: replaced in place, the page never loaded again */
     const run = await fr.locator('body').getAttribute('data-run');
-    /* Annotepage's layer (« ✨ Ask the AI », #453): no part of the file, kept through every change of its AI */
+    /* Annotepage's layer ("✨ Ask the AI", #453): no part of the file, kept through every change of its AI */
     assert.equal(await fr.locator('script[data-folio-own]').count(), 1, 'its frame script is in the page');
     await fr.locator('body').evaluate((b) => { const n = document.createElement('annotepage-notes'); n.id = 'ap-layer'; b.append(n); });
     writeFileSync(file, readFileSync(file, 'utf8').replace('<h2>Diapo 3</h2>', '<h2>Diapo 3 (courte)</h2>'));

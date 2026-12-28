@@ -1,4 +1,4 @@
-/* NOTES (04-12, batch 4 of the approved mockups): a Markdown file's notes (« <!-- note … --> ») shown under their
+/* NOTES (04-12, batch 4 of the approved mockups): a Markdown file's notes ("<!-- note … -->") shown under their
    block; one answered, one added with 📌, one removed; written back in the file, the rest byte for byte. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

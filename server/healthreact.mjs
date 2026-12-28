@@ -11,7 +11,7 @@
  *                                          its machine, as its user, bounded
  *
  * What was said or run is in the conversation's chat (talk.mjs, an event), as a TRACE line (#710, 21-12: its AI settles it
- * in silence; no red block « Machine problem » for the person): a command that failed stays a call for the person.
+ * in silence; no red block "Machine problem" for the person): a command that failed stays a call for the person.
  *
  *   settings(name)        { on, message, command } (message: the default when unset)
  *   set(name, body)       { on?, message?, command? }

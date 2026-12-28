@@ -1,5 +1,5 @@
 /* THE PORT OF THE BOX IS NEVER LEFT OPEN (26-12): after a failure, a new try, or a sheet that is left while the browser
-   was still being asked, every port that was opened is closed -- « Try again » never meets « already open ». The sheet
+   was still being asked, every port that was opened is closed -- "Try again" never meets "already open". The sheet
    (web/boxone.js) runs here on a bare stand-in of the page's elements and a port that counts, and refuses to open twice
    as a real one does (InvalidStateError). */
 import { test } from 'node:test';
@@ -87,7 +87,7 @@ test('(c) the sheet is left while the browser is still being asked: the port tha
     assert.equal(r.cables[0].closes, 1);
 });
 
-/* (d-g) 26-12, the Wi-Fi is a step of its own (design 25-12, route B): the writing ends at « Installed » and touches no port. */
+/* (d-g) 26-12, the Wi-Fi is a step of its own (design 25-12, route B): the writing ends at "Installed" and touches no port. */
 test('(d) after the writing: « Installed », the port never asked or opened, a button for the Wi-Fi', async () => {
     const r = rig();
     r.click('install');
@@ -117,7 +117,7 @@ test('(f) the AI wants the writing alone: « Installed » is the end, reported o
     await until('installed', () => r.sheet.state() === 'done');
     assert.equal(r.sheet.root.find('wifi'), null);
     assert.deepEqual(r.log.reports, [{ ok: true, text: 'flashed' }]);
-    /* The AI is answered: the card goes by itself (one authorization, rule 10), with no « Done » left to tap. */
+    /* The AI is answered: the card goes by itself (one authorization, rule 10), with no "Done" left to tap. */
     assert.equal(r.sheet.root.find('finish'), null);
     await until('closed by itself', () => r.log.done === 1);
 });
@@ -161,7 +161,7 @@ test('(j) busy here (another use holds the box) is its own line, not « box not 
 });
 
 /* PROGRAM THE BOX IN ONE GESTURE (27-12): it starts by itself, the box is looked for again after the writing and checked, then it
-   closes by itself -- never a second tap. A box that does not come back is said in one line, and « Try again » looks again, writing nothing. */
+   closes by itself -- never a second tap. A box that does not come back is said in one line, and "Try again" looks again, writing nothing. */
 test('(k) one gesture: the writing starts by itself, the box is checked after it, the sheet closes by itself', async () => {
     let verified = 0;
     const r = rig({ flashOnly: true, extra: { oneGesture: true, verify: async () => { verified++; return { ok: true }; } } });

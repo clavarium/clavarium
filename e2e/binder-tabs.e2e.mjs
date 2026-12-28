@@ -1,12 +1,12 @@
-/* A BINDER IN ASSETS, TWO TABS (first-glance audit 19-12, the owner's choice): « Réglages » first, chosen -- every
-   setting of it, none lost --, « Fiches (3) » its cards; a tab a finger's size; the English words of an English page.
+/* A BINDER IN ASSETS, TWO TABS (first-glance audit 19-12, the owner's choice): "Reglages" first, chosen -- every
+   setting of it, none lost --, "Fiches (3)" its cards; a tab a finger's size; the English words of an English page.
    On a computer and a phone. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { bench, SKIP } from './bench.mjs';
 
-/* EVERY SETTING OF A BINDER, never one lost (the owner, 19-12): its group (« Rangé dans »), its kind, the conversations
-   that use it and their « + », its owner, its access group, other people and « Ajouter », « Supprimer… ». */
+/* EVERY SETTING OF A BINDER, never one lost (the owner, 19-12): its group ("Range dans"), its kind, the conversations
+   that use it and their "+", its owner, its access group, other people and "Ajouter", "Supprimer…". */
 const SETTINGS = {
     'Rangé dans': '.kit-groupchip-sel',
     'its kind': '.kit-aspanel-top .kit-chip:text-matches("Classeur|Binder")',
@@ -42,7 +42,7 @@ test('a binder in Assets: two tabs, « Réglages » first with every setting, «
         const detail = p.locator('#assets-detail');
         const tab = (v) => detail.locator(`.as-tabs [data-value="${v}"]`);
         await who.until(`${at}: its tabs`, async () => (await tab('settings').count()) === 1 && (await tab('cards').count()) === 1, 20_000);
-        /* The tabs, in the page's words; « Settings » chosen first. */
+        /* The tabs, in the page's words; "Settings" chosen first. */
         assert.equal((await tab('settings').innerText()).trim(), words[lang][0]);
         assert.equal((await tab('cards').innerText()).trim(), words[lang][1]);
         assert.equal(await tab('settings').getAttribute('aria-pressed'), 'true');

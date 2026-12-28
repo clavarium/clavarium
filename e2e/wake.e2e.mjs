@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { bench, SKIP } from './bench.mjs';
 import { toWav, RATE } from '../web/voice-core.js';
 
-/* "MÉSANGE" STARTS DICTATION (Settings > This device > Voice): off at first, nothing of it loaded; turned on, the
+/* "MESANGE" STARTS DICTATION (Settings > This device > Voice): off at first, nothing of it loaded; turned on, the
    word said into the microphone starts a dictation as the button does; stopped, it listens again for the next one.
    The "microphone" is a recording played in a loop: a second and a half of room, the word (a synthetic voice,
    test/fixtures/wake), then quiet. */

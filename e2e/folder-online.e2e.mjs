@@ -8,9 +8,9 @@ import { VERBS } from 'clavarium-tether/verbs';
 import { bench, SKIP } from './bench.mjs';
 import { davFake } from './davfake.mjs';
 
-/* A FOLDER ON NEXTCLOUD, LIKE ANY FOLDER (28-12): Assets > New > Folder, « Where? » at the top (this machine, or Nextcloud /
-   WebDAV), the name chosen and changed after, one list with the folders of this machine; opened, « Browse »: the trail, a click
-   to enter, « Up », a file downloaded byte for byte; an error said, never a blank. The Nextcloud is a WebDAV server of this
+/* A FOLDER ON NEXTCLOUD, LIKE ANY FOLDER (28-12): Assets > New > Folder, "Where?" at the top (this machine, or Nextcloud /
+   WebDAV), the name chosen and changed after, one list with the folders of this machine; opened, "Browse": the trail, a click
+   to enter, "Up", a file downloaded byte for byte; an error said, never a blank. The Nextcloud is a WebDAV server of this
    test (davfake.mjs); the password never appears on the page. example.com only. */
 const SHOTS = process.env.CLAVARIUM_SHOTS;
 const SUFFIX = process.env.CLAVARIUM_SHOTS_SUFFIX ?? '2';

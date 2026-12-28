@@ -2,8 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { bench, SKIP } from './bench.mjs';
 
-/* A FRENCH PAGE SAYS NO ENGLISH (19-12, seen on #643's and the « Pourquoi ? » shots): Settings › Accounts -- each
-   account's buttons, « You », the new account's « Email address » -- and a connected account's permissions line and
+/* A FRENCH PAGE SAYS NO ENGLISH (19-12, seen on #643's and the "Pourquoi ?" shots): Settings › Accounts -- each
+   account's buttons, "You", the new account's "Email address" -- and a connected account's permissions line and
    its button (a Microsoft calendar here, answering nothing). */
 const CAL = { id: 'home-calendar', title: 'Agenda — someone@example.com (Microsoft)', kind: 'calendar', connector: 'calendar', config: { provider: 'microsoft', user: 'someone@example.com' } };
 const ENGLISH = /New password|\bDisable\b|\bEnable\b|\bYou\b|Email address|Locked|Permissions not checked yet|Check permissions|Re-check|Permissions:/;

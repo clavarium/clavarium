@@ -1,12 +1,12 @@
-/* THE TIMERS PANEL (#715, mockup B: « Ressources en tuiles »): one tile per timer or stopwatch of a conversation -- its time
- * left big in a ring of progress, a short name, « +1 min » and « Stop ». The one that ends first stands out; the one that
+/* THE TIMERS PANEL (#715, mockup B: "Ressources en tuiles"): one tile per timer or stopwatch of a conversation -- its time
+ * left big in a ring of progress, a short name, "+1 min" and "Stop". The one that ends first stands out; the one that
  * rings has a soft orange ground. No tile to add: they are made by voice.
  *
  * The count runs HERE, from the end time the server gave (and its own hour, to be right whatever this clock says): nothing
  * is asked every second. The page reads the server again every `poll` ms and when a count reaches zero (app.js).
  * What it shows of a person's data is text nodes only. Words: English here, others through the page's words (say).
  *
- *   clock(ms)                 « 12:30 », « 1:02:05 »
+ *   clock(ms)                 "12:30", "1:02:05"
  *   tilesOf(timers)           the tiles in order, `soon` marked: the running timer that ends first (when there are two)
  *   mount(host, options)      draws the tiles in `host`; { update(data), stop() }
  *       options.say(key, english, vars)       words

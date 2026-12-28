@@ -4,10 +4,10 @@
  * screen. The grid takes as many columns as the screen allows; a thing whose cell does not fit is shown
  * in the first free cell, at display time only: its place is kept, and it is back when the screen widens.
  *
- *   - free placement in any cell; « Tidy » packs them to the top left, in their reading order
- *   - edit mode: a long press, or « Edit »; free cells dotted; dropped on a taken cell, the one there
+ *   - free placement in any cell; "Tidy" packs them to the top left, in their reading order
+ *   - edit mode: a long press, or "Edit"; free cells dotted; dropped on a taken cell, the one there
  *     goes to the first free cell; dropped on the middle of another, a folder (or into that folder)
- *   - « ⋯ » on each: its size (icon, wide, large), moves by one cell, out of its folder, off the desk;
+ *   - "⋯" on each: its size (icon, wide, large), moves by one cell, out of its folder, off the desk;
  *     the same from the keyboard (arrows move, Enter opens the menu): never only by dragging
  *   - folders of the desk are the desk's own: the list's groups never change
  *

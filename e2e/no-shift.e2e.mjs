@@ -1,7 +1,7 @@
 /* NOTHING JUMPS WHILE IT LOADS (14-11): the figures of both Settings -- the whole Clavarium's (its three
    tiles, its curves, its disk and memory with their donut) and a conversation's (its three tiles, its
    Machine chapter's curves) -- are read late on purpose here; meanwhile each area already has its final
-   size and says it is being read (bones, « … »), never a figure made up; then what arrives takes the same
+   size and says it is being read (bones, "…"), never a figure made up; then what arrives takes the same
    room. Measured as a browser measures it (layout-shift), on a wide screen and a phone, light and dark.
    NO_SHIFT_SHOTS=folder keeps a picture while it loads and once loaded; NO_SHIFT_OLD=1 runs the page as
    it was before this change (HEAD), only to measure it -- nothing is asserted then. */
@@ -65,7 +65,7 @@ test('both Settings keep their size while their figures are read, say they are b
                 await page.goto(`${b.origin}/`);
                 await me.until('the list is shown', async () => {
                     if (await page.locator('#nav-settings').isVisible()) return true;
-                    /* The bare address opens on the desk (16-11): its own « » » opens the list beside it, once. */
+                    /* The bare address opens on the desk (16-11): its own """ opens the list beside it, once. */
                     if (await page.locator('#deck .fold-here').isVisible()) { if ((await page.locator('#app').getAttribute('data-list')) === 'folded') await page.locator('#deck .fold-here').click().catch(() => {}); }
                     else if (await page.locator('#fold').isVisible()) await page.locator('#fold').click().catch(() => {});
                     else if (await page.locator('#back').isVisible()) await page.locator('#back').click().catch(() => {});
@@ -85,7 +85,7 @@ test('both Settings keep their size while their figures are read, say they are b
             const before = Object.fromEntries(await Promise.all(areas.map(async (s) => [s, await boxOf(page, s)])));
             if (!OLD) {
                 /* While read: the tiles, the curves and the memory say so, with bones; no figure made up. */
-                /* One discreet line atop Advanced (19-12): « … » for each figure, a bone for the chips. */
+                /* One discreet line atop Advanced (19-12): "…" for each figure, a bone for the chips. */
                 assert.equal(await page.locator('#settings-tiles[aria-busy="true"]').isVisible(), true, 'the tiles say they are being read');
                 assert.ok(await page.locator('#settings-hand [aria-busy="true"] .kit-bone').evaluateAll((all) => all.some((b) => b.offsetWidth > 0)), 'a bone where the chips go');
                 assert.deepEqual(await page.locator('#settings-tiles .tile-n').allInnerTexts(), ['…', '…', '…']);

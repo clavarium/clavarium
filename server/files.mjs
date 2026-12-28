@@ -498,7 +498,7 @@ export async function readBlocks(root, relative) {
     return { ...read, size };
 }
 /* A PAGE'S NOTES (04-12): a Boussole page's JSON has no comments: its blocks' notes are kept beside it
-   (« .NAME.notes.json », hidden), by the id of each block: { id: [{ author, text, replies }] }. */
+   (".NAME.notes.json", hidden), by the id of each block: { id: [{ author, text, replies }] }. */
 const pageNotesOf = (at) => join(at.parent, `.${at.name}.notes.json`);
 function pageNotesRead(at) {
     try { const o = JSON.parse(readFileSync(pageNotesOf(at), 'utf8')); return o && typeof o === 'object' && !Array.isArray(o) ? o : {}; } catch { return {}; }
@@ -548,8 +548,8 @@ export async function saveBlocks(root, relative, { version, list, copy = false }
     return { ...saved, version: textVersion(next) };
 }
 
-/* REQUESTS TO THE AI ON A FILE (04-12, batch 5): « ✨ » on a selection in the editor: what to do, on which words of which
-   block. Kept beside the file, never in it (« .NAME.asks.json », hidden): [{ id, block, quote, text, at, done }];
+/* REQUESTS TO THE AI ON A FILE (04-12, batch 5): "✨" on a selection in the editor: what to do, on which words of which
+   block. Kept beside the file, never in it (".NAME.asks.json", hidden): [{ id, block, quote, text, at, done }];
    the page also writes it in the conversation's chat, for its AI. Marked done (or opened again) by the person. */
 const asksOf = (at) => join(at.parent, `.${at.name}.asks.json`);
 async function asksRead(at) {
@@ -585,7 +585,7 @@ export async function saveAsk(root, relative, body = {}) {
     return { ask: one };
 }
 
-/* A REPEATED BOX OF A PAGE (04-12, « macro-blocks »): a card, a slide copied, moved before or after its neighbour of
+/* A REPEATED BOX OF A PAGE (04-12, "macro-blocks"): a card, a slide copied, moved before or after its neighbour of
    the same kind, or removed, in Page mode; Folio does it (applyBox), the rest of the file byte for byte. */
 export async function saveBox(root, relative, { version, box, op } = {}, ok = () => {}) {
     const read = await readText(root, relative);
@@ -672,7 +672,7 @@ export async function viewPage(root, relative) {
     const { html, version } = viewOf(text);
     const end = html.search(/<\/body\s*>(?![\s\S]*<\/body\s*>)/i);
     /* And Annotepage's hands (#453): picking an element, its numbers, scrolling to one -- talked to by the client of
-       the page around it (« ✨ Ask the AI »), never on the network (the same box forbids it). */
+       the page around it ("✨ Ask the AI"), never on the network (the same box forbids it). */
     const added = VIEW_LISTENER + annotateFrame() + ZOOM_RELAY;
     const body = Buffer.from(end < 0 ? html + added : html.slice(0, end) + added + html.slice(end), 'utf8');
     return { body, headers: { ...VIEW_HEADERS, 'content-length': body.length, 'x-folio-version': version, 'x-page-version': String(pageVersion(text)) } };

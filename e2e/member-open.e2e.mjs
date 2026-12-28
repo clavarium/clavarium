@@ -1,6 +1,6 @@
-/* A MEMBER OPENS A CONVERSATION GIVEN TO IT (#510): its chat at once -- never « chat off » while its parts are not
-   known yet -- and its terminal, when given, opens at once too (the owner's father, 11-12: 10-15 s of « Its screen:
-   chat off », then a terminal that never came). */
+/* A MEMBER OPENS A CONVERSATION GIVEN TO IT (#510): its chat at once -- never "chat off" while its parts are not
+   known yet -- and its terminal, when given, opens at once too (the owner's father, 11-12: 10-15 s of "Its screen:
+   chat off", then a terminal that never came). */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { bench, SKIP, openView } from './bench.mjs';
@@ -19,7 +19,7 @@ test('a member opens its conversation: its chat at once, never « chat off » me
     await dad.fromTheOne();
     const row = page.locator('#list, #deck').getByText(/main-dad/i).locator('visible=true').first();
     await dad.until('main-dad in its list', async () => (await row.count()) > 0);
-    /* What the screen says, every 100 ms from the tap: « chat off » never; its chat within a moment. */
+    /* What the screen says, every 100 ms from the tap: "chat off" never; its chat within a moment. */
     await page.evaluate(() => {
         window.seen510 = [];
         const look = () => {
@@ -54,7 +54,7 @@ test('a member opens its conversation: its chat at once, never « chat off » me
     await page.goto(`${b.origin}/?c=main-dad`);
     await dad.until('its chat again', async () => page.evaluate(() => window.seen510.some((s) => s.chat)), 10_000);
     assert.equal(await page.evaluate(() => window.seen510.filter((s) => s.off).length), 0, '« chat off » never shown on a reload either');
-    /* Its language: the screen's own, as for anybody (the server's choice « each device its language »): a member is no exception. */
+    /* Its language: the screen's own, as for anybody (the server's choice "each device its language"): a member is no exception. */
     assert.equal((await dad.api('/api/talk/words?lang=fr-FR')).body['set-nav-access'], 'Accès');
     assert.deepEqual(dad.errors, []);
 });

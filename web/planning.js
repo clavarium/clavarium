@@ -1,14 +1,14 @@
-/* THE MEAL PLANNING, on the timers' panel (#715, phase 2; planning.mjs keeps it): « Dîner 20:00 », then its steps in the
+/* THE MEAL PLANNING, on the timers' panel (#715, phase 2; planning.mjs keeps it): "Diner 20:00", then its steps in the
  * order they start -- one line each: the hour it starts, its name, and on the right what is left (a running step, in big
- * figures, boxed) or its length. A step that is done has a check; a delay (« +5 min ») colours the hours that moved and
- * says by how much. Two steps may run at once (the oven and the pasta). Two small buttons: « +5 min » for everything, « Fait »
+ * figures, boxed) or its length. A step that is done has a check; a delay ("+5 min") colours the hours that moved and
+ * says by how much. Two steps may run at once (the oven and the pasta). Two small buttons: "+5 min" for everything, "Fait"
  * on a running step. The timers of the steps are not drawn as tiles: the steps are them.
  *
  * The count runs HERE, from the end time the server gave (and its own hour); the panel reads the server again when a count
  * reaches zero (the page does it, as for the tiles). Text nodes only. Words: English here, the page's words for others (say).
  *
- *   hour(ms)            « 19:48 », in this browser's zone
- *   length(seconds)     « 12 min », « 1 h 05 »
+ *   hour(ms)            "19:48", in this browser's zone
+ *   length(seconds)     "12 min", "1 h 05"
  *   mount(host, options)  { update(plan), stop() }; plan is null: nothing drawn
  *       options.say(key, english, vars)    words
  *       options.act(what, body)            'delay' | 'done' | 'cancel' -> a promise (the page draws the new data itself)

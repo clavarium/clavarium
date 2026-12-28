@@ -1,11 +1,11 @@
-/* THE CABLE, ONE FOR THE WHOLE PAGE (26-12, design 25-12 « conception-connexion », step 1-4): the USB port of a voice
+/* THE CABLE, ONE FOR THE WHOLE PAGE (26-12, design 25-12 "conception-connexion", step 1-4): the USB port of a voice
  * box is held by ONE object here. Everything that wants the box -- the installation sheet, a box's Wi-Fi page, the old
  * Assets way, the AI's journal / talk / flash jobs -- asks this object; none opens a port by itself any more.
  *
  *   usb.begin(reason, { owner, work })   the lock (work: it shows as busy while held, not only while opening): ONE use at a time. Held by someone else: UsbBusy (kind 'busy', the holder's
- *                                  reason), at once -- never « box not found ». The same owner asking again takes over
+ *                                  reason), at once -- never "box not found". The same owner asking again takes over
  *                                  from its earlier use (that one is ended and its late answers dropped).
- *   lease.connect({ click })       the port, opened and checked (« who are you? »); click: the browser's list (a tap),
+ *   lease.connect({ click })       the port, opened and checked ("who are you?"); click: the browser's list (a tap),
  *                                  else the ports it kept; null when none. Already connected: the same session.
  *   lease.end({ release })         the lock is let go; release: the port too (always safe, every path calls it).
  *   usb.lend(reason, fn, { owner })  fn is code that opens its own port (Tether's writing, journal, talk): the lock is
@@ -29,7 +29,7 @@ export class UsbCancelled extends Error {
 }
 /* The browser says the port is taken (another tab, a program, an open stream) -- not that the box is missing. */
 const taken = (error) => error?.name === 'InvalidStateError' || error?.name === 'NetworkError' || /already open|failed to open|in use|busy|unable to claim/i.test(String(error?.message ?? ''));
-/* The cable that dropped under a read (« transferIn on USBDevice: A transfer error has occurred »): not a port in use. */
+/* The cable that dropped under a read ("transferIn on USBDevice: A transfer error has occurred"): not a port in use. */
 export const cableDropped = (text) => /transferIn|transfer error/i.test(String(text ?? ''));
 const bounded = (promise, ms) => new Promise((resolve) => { const t = setTimeout(resolve, ms); Promise.resolve(promise).then(() => { clearTimeout(t); resolve(); }, () => { clearTimeout(t); resolve(); }); });
 const quick = (promise, ms) => new Promise((resolve, reject) => { const t = setTimeout(() => reject(new Error('the box did not answer')), ms); promise.then((v) => { clearTimeout(t); resolve(v); }, (e) => { clearTimeout(t); reject(e); }); });
@@ -168,14 +168,14 @@ export function createUsb({ nav = globalThis.navigator, polyfill = null, loadImp
             if (was && (typeof opts?.keep === 'function' ? opts.keep() : opts?.keep)) void back(opts?.owner);
         }
     }
-    /* After a lend: the box that was connected is connected again, quietly (a failure is no news: the pill says « Plug in »). */
+    /* After a lend: the box that was connected is connected again, quietly (a failure is no news: the pill says "Plug in"). */
     async function back(owner) {
         let lease = null;
         try { lease = begin('back', { owner: `${owner ?? 'lend'}:back` }); await lease.connect({ click: false }); await lease.end(); }
         catch { try { await lease?.end({ release: true }); } catch { /* nothing held */ } }
     }
 
-    /* Resolves when the lock is not held for `reason` (any other holder's « busy » is told at once, never waited for), or after `ms`. */
+    /* Resolves when the lock is not held for `reason` (any other holder's "busy" is told at once, never waited for), or after `ms`. */
     function whenFree(reason, ms = 60000) {
         return new Promise((resolve) => {
             let off = () => {}; let timer = 0;
@@ -206,7 +206,7 @@ export function createUsb({ nav = globalThis.navigator, polyfill = null, loadImp
         /* Has the browser kept a port for this page (no list would be needed)? */
         async hasKept() { try { return ((await (await serialOf())?.getPorts?.()) ?? []).length > 0; } catch { return false; } },
         begin, lend, release, whenFree,
-        /* The red state is told once, then cleared (« Disconnect », or the next try). */
+        /* The red state is told once, then cleared ("Disconnect", or the next try). */
         clearError() { if (error) { error = ''; tell(); } },
         fail(kind) { error = kind; tell(); },
     };

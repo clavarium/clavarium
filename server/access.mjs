@@ -176,7 +176,7 @@ export const MEMBER_ROUTES = Object.freeze([
        by the owner of the conversation that asks, or of the access it uses -- nobody else. */
     ['POST', /^\/api\/tether\/decide$/, (h, b, ctx) => decideTargets(b, ctx), true],
     /* THE USB AUTHORIZATION WINDOW (27-12, usbwindow.mjs): each person's own -- opened, stopped, read, its trace kept -- with nothing
-       of anyone else's; « until stopped » (minutes 0) is an administrator's. Its yes for a call waiting is the decision of a call
+       of anyone else's; "until stopped" (minutes 0) is an administrator's. Its yes for a call waiting is the decision of a call
        waiting (same targets: the owner of the conversation that asks, or of what it uses), and only inside the window (the handler). */
     ['GET', /^\/api\/usb-window$/, () => []],
     ['POST', /^\/api\/usb-window$/, (h, b) => (Number(b?.minutes) === 0 ? never('« Until stopped » is for administrators.') : [])],

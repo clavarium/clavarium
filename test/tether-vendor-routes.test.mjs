@@ -1,5 +1,5 @@
 /* TETHER'S PAGE MODULES ARE ALL SERVED (24-12): the AI's reading of a box's journal (device-log) failed on the
-   owner's phone with « Failed to fetch dynamically imported module .../vendor/tether/device-log.js »: the server
+   owner's phone with "Failed to fetch dynamically imported module .../vendor/tether/device-log.js": the server
    lists the files it serves by name, and the two new modules of Tether 0.1.10 were not in the list. Every module
    Tether ships for the page (ui/*.js) has its route; so has each of its own imports. */
 import { test } from 'node:test';

@@ -35,7 +35,7 @@ test('folders that came loose while it slept are put back when it wakes; a machi
     process.env.FAKE_VM_START_SECONDS = '2';
     t.after(() => { delete process.env.FAKE_VM_START_SECONDS; });
     await me.page.locator('#notice-action', { hasText: 'Wake it' }).click();
-    /* Told step by step (« 1 / 4 · 0:03 », 03-11): what it is, the step of how many with its time so far, the step under way, and what is usual. */
+    /* Told step by step ("1 / 4 · 0:03", 03-11): what it is, the step of how many with its time so far, the step under way, and what is usual. */
     await me.until('the wait is said, with its time so far', async () => /^1 \/ \d \u00b7 0:0\d$/.test(await me.page.locator('#notice-count').innerText().catch(() => '')));
     assert.equal(await me.page.locator('#state').innerText(), 'Waking the machine...');
     assert.match(await me.page.locator('#notice-title').innerText(), /waking it up/i);
@@ -216,13 +216,13 @@ test('memory saturated and a full disk are said; memory and disk are changed fro
     /* Its chat says it too, where it happened, with the same ways out; and the terminal is shown only when asked. */
     await me.page.goBack();
     await openView(me.page, 'chat');
-    /* Calm (#710): the one block says « Machine »; its lines, and their ways out, are under « details ». */
+    /* Calm (#710): the one block says "Machine"; its lines, and their ways out, are under "details". */
     await me.until('the block of the machine', async () => /Machine/.test(await me.page.locator('#simple-thread .parley-issue').first().innerText().catch(() => '')));
     const line = me.page.locator('#simple-thread .parley-system', { hasText: 'Its memory is 97% full' });
     await me.until('a line of the machine in its chat', async () => /Its memory is 97% full/.test(await line.first().textContent().catch(() => '')));
     assert.deepEqual(await line.first().locator('button').allInnerTexts(), ['More memory...', 'Restart...', 'See the terminal', '\u2713 Seen']);
     assert.equal(await me.page.locator('#health-room').isVisible(), false, 'the strip: one button each, its terminal in the line');
-    /* One line per problem (Parley 0.17.53): its lines, and their ways out, one tap away under « details ». */
+    /* One line per problem (Parley 0.17.53): its lines, and their ways out, one tap away under "details". */
     await me.page.locator('#simple-thread .parley-issue', { hasText: 'Machine' }).first().locator('.parley-issue-more').click();
     await line.first().locator('button', { hasText: 'See the terminal' }).click();
     assert.equal(await me.page.locator('#simple').isVisible(), false);

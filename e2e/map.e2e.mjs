@@ -28,7 +28,7 @@ test('Access: people, conversations, assets by owner; a touched one lights its l
     assert.match(await row('git:site-a').locator('.ab-why').innerText(), /Write/i);
     assert.match(await row('folder:brand').locator('.ab-why').innerText(), /Read/i);
     assert.equal((await row('secret:DEPLOY_A').getAttribute('class')).includes('ab-lit'), true);
-    /* « Only the linked » (#508): on by itself on a computer -- the rest put away, said how many; off: the rest faded. */
+    /* "Only the linked" (#508): on by itself on a computer -- the rest put away, said how many; off: the rest faded. */
     assert.equal(await page.locator('#ab-only').getAttribute('aria-pressed'), 'true');
     assert.equal(await row('conversation:client-b').count() + await row('git:site-b').count(), 0);
     assert.equal(await page.locator('#ab-only-n').innerText(), '2 hidden');

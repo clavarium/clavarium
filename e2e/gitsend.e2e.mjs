@@ -89,7 +89,7 @@ test('the owner chooses the branch, sees the checks from the machine, refreshes 
     assert.match(await me.page.locator('#gitview-auto-where').innerText(), /set for each conversation.*Now: none\./, 'no branch is sent to by itself, to begin with');
     assert.equal(await me.page.locator('#gitview-refreshminutes').inputValue(), '5');
     await me.page.locator('#gitview-require').check();
-    /* The settings read back slowly, as on a loaded server (#656): « Saved. » is said once Send is already hidden. */
+    /* The settings read back slowly, as on a loaded server (#656): "Saved." is said once Send is already hidden. */
     const slowKeep = async (route) => { if (route.request().method() === 'GET') await new Promise((r) => { setTimeout(r, 1500); }); await route.continue().catch(() => {}); };
     await me.page.route('**/api/git/site/keep', slowKeep);
     await me.page.locator('#gitview-keep button[type=submit]').click();

@@ -1,4 +1,4 @@
-/* THE « ADD A VOICE BOX » WIZARD, answering at once and in plain words (20-12): a click on Next or Back changes the
+/* THE "ADD A VOICE BOX" WIZARD, answering at once and in plain words (20-12): a click on Next or Back changes the
    screen before any answer of the server (the form and its step bar are drawn again, not the whole page); the
    step's title takes the focus; step 3 has ONE big button; its words are the everyday ones, in English and French.
    CLAVARIUM_SHOTS: a folder for the pictures (phone 390; light and dark; the tag in CLAVARIUM_SHOT_TAG). */

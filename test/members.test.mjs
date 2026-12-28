@@ -487,7 +487,7 @@ test('each account its page\'s language (French, English, its device\'s), the se
     /* None chosen: the server's (each device its own, by default). */
     assert.equal(await nav(KID), undefined, 'an English device: English');
     assert.equal(await nav(KID, 'fr-FR'), 'Accès');
-    /* The member, from its own page: French, whatever its device says; « like the device » again; never another's. */
+    /* The member, from its own page: French, whatever its device says; "like the device" again; never another's. */
     assert.equal((await b.as(KID, '/api/me/lang', { body: { lang: 'fr' } })).status, 200);
     assert.equal(await nav(KID), 'Accès', 'its own choice before its device');
     assert.equal((await (await b.as(KID, '/api/me/lang')).json()).lang, 'fr');

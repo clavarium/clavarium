@@ -44,7 +44,7 @@ test('dictation: what is said is typed at the cursor, phrase by phrase; with "au
        voice-like sound, silence. The speech-to-text engine of the bench hears
        "said out loud" whatever it is given: what is tested is everything
        around it -- finding the phrase, sending it, typing the answer. The silence after the voice is longer
-       than the chat's « send when I stop » waits after a phrase with no final mark (Parley: 3 s, 2 s more,
+       than the chat's "send when I stop" waits after a phrase with no final mark (Parley: 3 s, 2 s more,
        04-11), or the recording, played in a loop, speaks again before it is sent. */
     const second = (level) => { const s = new Float32Array(RATE); for (let i = 0; i < RATE; i++) s[i] = level * Math.sin((2 * Math.PI * 220 * i) / RATE); return s; };
     const microphone = join(mkdtempSync(join(tmpdir(), 'clv-mic-')), 'voice.wav');
@@ -89,7 +89,7 @@ test('dictation: what is said is typed at the cursor, phrase by phrase; with "au
     await me.page.locator('#simple-thread .parley-prefs-open').click();
     await me.page.locator('#simple-thread .parley-auto').click();
     assert.equal(await me.page.locator('#simple-thread .parley-auto').getAttribute('aria-checked'), 'true');
-    /* Send ends the dictation by default (Parley's « stop on send »): it is started again, then speaks and sends itself. */
+    /* Send ends the dictation by default (Parley's "stop on send"): it is started again, then speaks and sends itself. */
     if ((await mic.getAttribute('aria-pressed')) !== 'true') await mic.click();
     await me.until('sent by itself', async () => (await said()) >= 2, 30_000);
     await mic.click();
@@ -199,7 +199,7 @@ test('one Give… in a conversation\'s tab: what it has not yet, its right, then
     await made.locator('button[data-act="done"]').click();
     await me.until('closed', async () => (await page.locator('#cassets-detail .kit-newasset').count()) === 0);
     assert.equal(await page.locator('#assets-forms #secret-box').count(), 1);
-    /* « None » in its own panel takes it back; it stays in Assets. */
+    /* "None" in its own panel takes it back; it stays in Assets. */
     await page.locator('#cassets-rows .as-row[data-name="seeds"]').click();
     await page.locator('#cassets-detail .kit-access-here .kit-rights-pick button', { hasText: 'None' }).click();
     await me.until('taken back', async () => (await page.locator('#cassets-rows .as-row[data-name="seeds"]').count()) === 0);
@@ -242,7 +242,7 @@ test('what a tool committed is shown to the owner, then sent -- by the server, w
     const b = await bench(t);
     const me = await b.person();
     /* Its terminal only: with its chat on, the folder attached below changes its guide and the server types the
-       wake of its docket (« You have something to handle ») into the terminal -- in the middle of the line typed
+       wake of its docket ("You have something to handle") into the terminal -- in the middle of the line typed
        here, at times (1 run in 10, 19-12). */
     await me.create('pusher', 'Shell', { chat: false });
     /* A remote, as a hosting service would be (the bench allows a directory for it). */

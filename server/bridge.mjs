@@ -37,7 +37,7 @@ export const REOPEN_AFTER_MS = 1000;
 /* THE SCREENS OF A CHANNEL CLOSED (16-12, found on the owner's tablet): a channel is closed and opened again -- a
    repair asked by one screen, a channel reopened while another screen came, the newest of two openings kept. Its
    screens were dropped without a word: still connected, they never had a byte again, and after a while their page
-   asked for a repair (refused to a member: « This is for administrators »). Now they are carried to the next
+   asked for a repair (refused to a member: "This is for administrators"). Now they are carried to the next
    opening of that terminal (told ready, redrawn); none within CARRY_MS, they are closed with CLOSE_AGAIN and their
    page comes back by itself. */
 export const CARRY_MS = 15_000;

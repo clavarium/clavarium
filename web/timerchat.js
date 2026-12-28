@@ -1,12 +1,12 @@
 /* THE TIMERS IN THE CHAT (#720, mockup C): what runs is seen from the conversation itself, not only in Assets.
  *
- *   - THE PILL, in the conversation's bar, while something runs: the soonest timer (its time going down: « 12 min » above
- *     two minutes, « 1:45 » below), or the step of the meal planning that runs (« Pasta 8:40 »); a bell and the colour of
+ *   - THE PILL, in the conversation's bar, while something runs: the soonest timer (its time going down: "12 min" above
+ *     two minutes, "1:45" below), or the step of the meal planning that runs ("Pasta 8:40"); a bell and the colour of
  *     the alert while one rings. Nothing at all when nothing runs. A tap opens the sheet.
  *   - THE SHEET: the very tiles and planning of the Assets page (timers.js, planning.js: one drawing), in a drawer above the
  *     box on a phone (capped, scrolling, closed by typing) and in a panel on the right on a tablet or a desktop (open from the
  *     start, the last choice kept on this device). It never opens by itself when one rings.
- *   - THE ALERT, one line above the box, only while one rings: « Sauce +0:12 » and Stop; from two, their names and « Stop all ».
+ *   - THE ALERT, one line above the box, only while one rings: "Sauce +0:12" and Stop; from two, their names and "Stop all".
  *     It never covers the box nor the last message (the thread shrinks from its top), and never takes the focus.
  *
  * The time runs HERE from the end time the server gave (and its own hour): no second timer on the server's side, the page
@@ -28,7 +28,7 @@
         const h = Math.floor(s / 3600); const m = Math.floor((s % 3600) / 60); const r = s % 60;
         return h ? `${h}:${zero(m)}:${zero(r)}` : `${m}:${zero(r)}`;
     };
-    /* In the pill: whole minutes above two minutes (« 12 min », « 1 h 05 »), minutes and seconds under. */
+    /* In the pill: whole minutes above two minutes ("12 min", "1 h 05"), minutes and seconds under. */
     const compact = (ms) => {
         if (ms > 120_000) {
             const m = Math.floor(ms / 60_000);
@@ -36,7 +36,7 @@
         }
         return clock(ms);
     };
-    /* For a screen reader: « 1 min 45 », « 8 s » (no language of its own: the units are signs). */
+    /* For a screen reader: "1 min 45", "8 s" (no language of its own: the units are signs). */
     const spoken = (ms) => {
         const s = Math.max(0, Math.ceil(ms / 1000));
         if (s < 60) return `${s} s`;

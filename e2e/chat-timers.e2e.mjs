@@ -1,6 +1,6 @@
 /* THE TIMERS IN THE CHAT (#720, mockup C): a pill in the conversation's bar while something runs (the soonest one, its time
    going down), a drawer above the box on a phone and a panel on the right on a tablet or a desktop (the same tiles as the
-   Assets page), a one-line alert above the box only while one rings (Stop; « Stop all » from two), the box never covered,
+   Assets page), a one-line alert above the box only while one rings (Stop; "Stop all" from two), the box never covered,
    the focus never taken. Phone, tablet and desktop; English and French; light and dark.
    CLAVARIUM_SHOTS: its pictures (names ending with CLAVARIUM_SHOT_TAG). */
 import { test } from 'node:test';
@@ -175,7 +175,7 @@ for (const screen of ['tel', 'tablette', 'paysage', 'ordi']) {
         await me.until('Stop silences it', async () => !(await shown(alert)) && (await state()).timers.length === 0, 8000);
         assert.equal(await shown(pill), false, 'nothing left: nothing shown');
 
-        /* two ring: « Stop all », one button; three: a count */
+        /* two ring: "Stop all", one button; three: a count */
         await box.click();
         book.start('cuisine', { name: 'Sauce', seconds: 30 });
         book.start('cuisine', { name: 'Pasta', seconds: 31 });

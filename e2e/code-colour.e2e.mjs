@@ -1,5 +1,5 @@
 /* A FILE SHOWN AS TEXT, COLOURED BY ITS LANGUAGE (18-12): a script, a JSON, a script with no extension (by its #! line) and
-   a Markdown file in « Text » are coloured as the chat's code is -- its words still its text, nothing else; a file too
+   a Markdown file in "Text" are coloured as the chat's code is -- its words still its text, nothing else; a file too
    long stays plain and says so; the editor (the pencil) is the plain text as before.
    A picture of each, on a computer, a tablet and a phone, light and dark, when CLAVARIUM_COLOUR_AUDIT names a folder. */
 import { test } from 'node:test';
@@ -43,7 +43,7 @@ test('A file shown as text: coloured by its language, plain when too long, the e
                 if (name === 'notes.md') await page.evaluate(() => localStorage.setItem('clavarium-md-show', 'formatted'));
                 await open(name);
                 if (name === 'notes.md') {
-                    /* Formatted: as before, not this; « Text »: its source, coloured */
+                    /* Formatted: as before, not this; "Text": its source, coloured */
                     assert.equal(await shown.count(), 0, 'formatted at first');
                     await page.locator('#preview-body .md-mode button', { hasText: 'Text' }).click();
                 }

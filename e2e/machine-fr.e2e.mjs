@@ -1,7 +1,7 @@
-/* THE MACHINE LINE SAYS WHERE IT STANDS, in the person's language (#717, 21-12, the owner on a French phone): « Disque à 85 % »
-   stayed orange with « See what takes room » and « Give it more disk... » (English) while the disk was at 74 %.
+/* THE MACHINE LINE SAYS WHERE IT STANDS, in the person's language (#717, 21-12, the owner on a French phone): "Disque a 85 %"
+   stayed orange with "See what takes room" and "Give it more disk..." (English) while the disk was at 74 %.
    Here, on a French phone: the alert is in French (the buttons too); the disk back under, the line that follows says
-   « Disque 85 % → 70 % : réglé. », the alert is folded and has none of its buttons, nothing is orange.
+   "Disque 85 % → 70 % : regle.", the alert is folded and has none of its buttons, nothing is orange.
    An alert whose line never came (the thread has none, the machine looks well) is a calm trace, no longer asked for.
    CLAVARIUM_SHOTS: its pictures (phone 390, tablet 820, desktop 1280; light and dark), CLAVARIUM_SHOT_TAG their ending. */
 import { test } from 'node:test';
@@ -80,7 +80,7 @@ test('a French phone: the alert in French, then the line that says it is settled
     assert.doesNotMatch(await thread(), ENGLISH);
     hide = false;
 
-    /* The line that follows, as the server says it: the alert folded, « réglé », nothing orange, none of its buttons. */
+    /* The line that follows, as the server says it: the alert folded, "regle", nothing orange, none of its buttons. */
     await me.page.reload(); await chat();
     await me.page.locator('#simple-thread .parley-issue-more').first().click();
     await me.until('settled, in French', async () => /Disque 85 % → 70 % : réglé\./.test(await thread()));

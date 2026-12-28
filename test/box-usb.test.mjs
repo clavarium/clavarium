@@ -1,6 +1,6 @@
 /* THE ONE CABLE (26-12, design 25-12, steps 1-4): the box's port is held by one object for the whole page. Played over a
-   fake port that counts what is opened and closed, refuses to open twice (InvalidStateError) and answers « who are you »
-   byte for byte as the box does. What this proves: one use at a time with a plain « busy » (never « box not found »), a
+   fake port that counts what is opened and closed, refuses to open twice (InvalidStateError) and answers "who are you"
+   byte for byte as the box does. What this proves: one use at a time with a plain "busy" (never "box not found"), a
    second try of the same owner takes over and leaves nothing open, a port that is not a box is let go, code that opens
    its own port (Tether's writing, journal, talk) goes through the same lock, the page's snapshot says what the indicator draws. */
 import { test } from 'node:test';

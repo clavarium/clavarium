@@ -1,4 +1,4 @@
-/* THE BAR OF A CONVERSATION ON A PHONE (13-11; 25-12: « Chat » and « ⋯ ») : its two buttons -- the chat and the menu
+/* THE BAR OF A CONVERSATION ON A PHONE (13-11; 25-12: "Chat" and "⋯") : its two buttons -- the chat and the menu
    of the other views, with the count of assets in the menu -- all within the screen, the menu too; its name gives way,
    never the bar. */
 import { test } from 'node:test';

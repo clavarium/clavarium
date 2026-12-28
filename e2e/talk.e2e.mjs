@@ -278,7 +278,7 @@ test('the chat screen: parley installed by the server from /tools, the tool asks
     assert.deepEqual([me.errors, pocket.errors], [[], []]);
 });
 
-/* A MESSAGE THEN ITS QUESTION (08-12, the owner: « a message followed by a question comes folded »): both whole on the
+/* A MESSAGE THEN ITS QUESTION (08-12, the owner: "a message followed by a question comes folded"): both whole on the
    chat screen while the question waits (Parley 0.17.108). */
 test('the chat: a long message then a question from the tool, both whole while the question waits', { skip: SKIP }, async (t) => {
     const b = await bench(t); const me = await b.person();
@@ -292,7 +292,7 @@ test('the chat: a long message then a question from the tool, both whole while t
     await openView(me.page, 'chat');
     const told = me.page.locator('#simple-thread .parley-said[data-kind=say]').last();
     await me.until('the message there', async () => (await told.count()) === 1 && (await told.innerText()).includes('Ligne 1'));
-    /* Whole: its last line there, nothing clipped, no « see more » (a « fold » of its own is there since Parley 0.17.121). */
+    /* Whole: its last line there, nothing clipped, no "see more" (a "fold" of its own is there since Parley 0.17.121). */
     assert.ok((await told.innerText()).includes('Ligne 20'), 'whole: its last line');
     assert.equal(await told.locator('[data-clip], .parley-unfold[aria-expanded="false"]').count(), 0, 'whole: not clipped, no « see more », under its question');
     assert.equal(await me.page.locator('#simple-thread .parley-said[data-kind=ask]').count(), 1);

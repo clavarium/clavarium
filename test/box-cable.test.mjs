@@ -1,5 +1,5 @@
 /* A VOICE BOX OVER ITS CABLE (#673): the page's side of Improv with the box's own commands, against a box played
-   here byte for byte (gambeli PROTOCOL.md « Over the USB cable »), its log lines between the packets. */
+   here byte for byte (gambeli PROTOCOL.md "Over the USB cable"), its log lines between the packets. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { pathToFileURL } from 'node:url';
@@ -154,7 +154,7 @@ test('a join nothing answers is let go by abandon(): the next try is not queued 
 });
 
 /* THE BOX'S OWN RESTART AND LOG, AND ITS STATE FIRST (27-12, study of the Wi-Fi norm, gaps 1, 3, 6): the page never sent 0xC6 nor 0xC5
-   nor asked 0x02 -- « could not restart it » was the page lacking the command. */
+   nor asked 0x02 -- "could not restart it" was the page lacking the command. */
 test('over the cable: the box is restarted by its own command (0xC6), the answer said, the cable dropping after it is no error', async () => {
     const box = fakeBox();
     const link = cableLink(box.port, improv);

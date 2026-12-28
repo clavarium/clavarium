@@ -84,7 +84,7 @@ const SHOW = { busy: 'busy', free: 'free', tentative: 'tentative', oof: 'away', 
 export const handed = (got) => (got?.data?.data && typeof got.data.data === 'object' && !Array.isArray(got.data.data) ? { ...got, data: got.data.data } : got);
 
 /* A meeting its organiser cancelled: Tether says so (Microsoft's isCancelled), or its title does, as the calendar
-   servers write it on an invitee's copy (« Annulé : », "Canceled:"). The page strikes it out (17-11). */
+   servers write it on an invitee's copy ("Annule :", "Canceled:"). The page strikes it out (17-11). */
 export const CANCELLED = /^\s*(annul[ée]e?|canceled|cancelled|abgesagt|cancelado|annullato)\s*:/i;
 /* One event Tether handed as data, kept to the fields the page shows. */
 export function eventOf(e) {

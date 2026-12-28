@@ -266,7 +266,7 @@ test('the conversation that asks: named on the card only when given (a caller th
     for (const conv of [undefined, '', '  ']) assert.equal('conv' in demandeView(q(card), conv === undefined ? undefined : { conv }), false);
 });
 
-/* A SENDER AT A PUBLIC PROVIDER (17-12, the owner): Gmail, Outlook, Free... is nobody's own domain -- no « externe »,
+/* A SENDER AT A PUBLIC PROVIDER (17-12, the owner): Gmail, Outlook, Free... is nobody's own domain -- no "externe",
    no "outside your domain"; a work address, its subdomains too, keeps them. */
 test('from a public provider: no domain notion at all; from a work address (a subdomain too): outside said and marked', async () => {
     const { isPublicMailDomain, PUBLIC_MAIL_PROVIDERS } = await import('../server/mailproviders.mjs');

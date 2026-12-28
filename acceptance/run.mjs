@@ -147,7 +147,7 @@ export async function run(o, log = console.log) {
     const conv = async () => (await api('/api/conversations')).find((c) => c.name === o.conversation);
     const shown = (p, sel) => p.locator(sel).first().isVisible();
     const pressed = async (p, sel) => (await p.locator(sel).getAttribute('aria-pressed')) === 'true';
-    /* A view of the bar (25-12): « ⋯ » first, then its line; the chat is on the bar. */
+    /* A view of the bar (25-12): "⋯" first, then its line; the chat is on the bar. */
     const openIn = async (p, id) => { if (id !== '#view-chat') await p.locator('#views-more').click(); await p.locator(id).click(); };
     const inChat = async (p) => (await pressed(p, '#view-chat')) && await shown(p, '#simple');
     const onList = async (p, isPhone) => new URL(p.url()).searchParams.get('c') === null && (!isPhone || await shown(p, '#list'));
