@@ -15552,6 +15552,8 @@
     /* A coloured word of a page (Folio's one form): <span> with only the attributes of a look, double quotes. */
     const SPAN_OPEN = /^<span(?:\s(?:class|style|lang|dir|title)="[^"<>]*")*>/;
     const SPAN_KEPT = ['class', 'style', 'lang', 'dir', 'title'];
+    /* A pasted link is kept when it is http, https or mailto, or has no scheme (a path, a #anchor); no blank or control sign in it. */
+    const safeHref = (h) => !/[\s\u0000-\u001f\u007f-\u009f]/.test(h) && (/^(https?|mailto):/i.test(h) || /^[^:/?#]*([/?#]|$)/.test(h)) && h !== '';
     /* The marks of what is written in a block: bold, italic, code, a link, a line break; anything else is its text. */
     function htmlInline(node, { spans = false } = {}) {
         const mark = (t) => t.replace(/[\\*`[\]<]/g, (c) => `\\${c}`);
@@ -15566,7 +15568,7 @@
             const weight = c.style?.fontWeight; const slant = c.style?.fontStyle;
             if (tag === 'b' || tag === 'strong' || /^(bold|[6-9]00)$/.test(weight ?? '')) return inner.trim() ? `**${inner}**` : inner;
             if (tag === 'i' || tag === 'em' || slant === 'italic') return inner.trim() ? `*${inner}*` : inner;
-            if (tag === 'a') { const h = c.getAttribute('href') ?? ''; return /^(https?:|mailto:|\/|#|\.{0,2}\/?[\w-])/i.test(h) && !/^\s*javascript:/i.test(h) ? `[${inner}](${h.replace(/[\s)]/g, encodeURIComponent)})` : inner; }
+            if (tag === 'a') { const h = c.getAttribute('href') ?? ''; return safeHref(h) ? `[${inner}](${h.replace(/\)/g, encodeURIComponent)})` : inner; }
             if (/^(p|div|li|h[1-6]|tr|blockquote)$/.test(tag)) return `${inner}\n`;
             /* a coloured word: written back as it was (carried by its tag, or, in the page itself, its own attributes) */
             if (tag === 'span' && inner) {

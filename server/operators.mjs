@@ -24,9 +24,12 @@ export const LOCK_MIN = 15;
 const EMAIL = /^[a-z0-9._+-]{1,64}@([a-z0-9-]{1,63}\.)+[a-z]{2,24}$/;
 const firstLine = (text) => String(text ?? '').trim().split('\n').filter(Boolean).pop()?.replace(/^REFUSED: /, '').slice(0, 200) ?? '';
 /* 24 characters a person can read aloud and type: no 0/O, no 1/l/I. */
-export function newPassword() {
+export function newPassword(random = randomBytes) {
     const set = 'abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-    return [...randomBytes(24)].map((b) => set[b % set.length]).join('').replace(/(.{6})(?=.)/g, '$1-');
+    const limit = 256 - (256 % set.length); /* a byte from the tail would favour the first signs: dropped */
+    let out = '';
+    while (out.length < 24) for (const b of random(32)) if (b < limit && out.length < 24) out += set[b % set.length];
+    return out.replace(/(.{6})(?=.)/g, '$1-');
 }
 
 const LANGS = ['fr', 'en', 'device'];
