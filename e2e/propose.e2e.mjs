@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { bench, SKIP } from './bench.mjs';
+import { bench, SKIP, openView } from './bench.mjs';
 
 const SCREENS = [['desk', 1280, 800], ['tablet', 820, 1180], ['phone', 390, 844]];
 
@@ -26,7 +26,7 @@ test('a setting its AI proposes: a card in its chat, « Change... » opens Setti
     const want = memoryNow >= 2048 ? memoryNow * 2 : 2048;
     ask('p1', { item: 'machine', values: { memory: `${want}M`, tried: 'ran the tests one file at a time' }, why: 'the build was killed at 97 % memory' });
     const page = me.page;
-    await page.locator('#view-chat').click();
+    await openView(page, 'chat');
     const card = page.locator('#simple-thread .parley-request:not([data-state])').first();
     await me.until('the proposal is a card in the thread', async () => (await card.count()) > 0, 30_000);
     assert.match(await card.locator('.parley-request-title').innerText(), /Bigger machine/);
@@ -40,7 +40,7 @@ test('a setting its AI proposes: a card in its chat, « Change... » opens Setti
     for (const scheme of out ? ['light', 'dark'] : ['light']) {
         await page.emulateMedia({ colorScheme: scheme });
         await page.evaluate((x) => localStorage.setItem('clavarium-theme', x), scheme);
-        await page.reload(); await page.locator('#view-chat').click();
+        await page.reload(); await openView(page, 'chat');
         await me.until('the card again', async () => (await card.count()) > 0, 20_000);
         for (const [name, width, height] of screens) {
             await page.setViewportSize({ width, height });
@@ -66,7 +66,7 @@ test('a setting its AI proposes: a card in its chat, « Change... » opens Setti
         if (out) await page.screenshot({ path: join(out, `propose-change-desk-${last}.png`) });
         assert.equal((await me.api('/api/conversations')).body.find((c) => c.name === 'asker').memoryMb, memoryNow, 'not applied by opening Settings');
         await page.keyboard.press('Escape');
-        await page.goto(`${b.origin}/?c=asker`); await page.locator('#view-chat').click();
+        await page.goto(`${b.origin}/?c=asker`); await openView(page, 'chat');
         await me.until('the card again', async () => (await card.count()) > 0, 20_000);
     }
 

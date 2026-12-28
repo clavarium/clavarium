@@ -714,12 +714,12 @@ test('a restart, a new size or a machine built again is told, in words for its c
     await all.built;
     assert.deepEqual(told, [], 'a first build is no restart');
     await all.restart('demo'); await all.restarted;
-    assert.deepEqual(told.at(-1), ['demo', 'Its machine was restarted: the tool started again.', true]);
+    assert.deepEqual(told.at(-1), ['demo', { k: 'line-settled-ok', t: 'Restarted: the tool started again.' }, true]);
     await all.resize('demo', { memoryMb: 2048 }); await all.resized;
-    assert.deepEqual(told.at(-1), ['demo', 'Its machine was restarted with 1024 MB of memory, 1 core, 8 GB of disk: the tool started again.', true]);
+    assert.deepEqual(told.at(-1), ['demo', { k: 'line-settled-size', v: { size: '1024 MB of memory, 1 core, 8 GB of disk' }, t: 'Restarted with 1024 MB of memory, 1 core, 8 GB of disk: tool started again.' }, true]);
     b.states.delete(vmName('demo'));
     await all.rebuild('demo'); await all.built;
-    assert.match(told.at(-1)[1], /^Its machine was built again/);
+    assert.equal(told.at(-1)[1].k, 'line-rebuilt');
     assert.equal(told.at(-1)[2], true);
 });
 
@@ -1075,4 +1075,34 @@ test('a machine whose only conversation is moving out keeps its name; a conversa
     await all.archive('pool').catch(() => {});
     assert.ok(!b.calls.some((c) => c.startsWith(`delete ${vmName('pool')}`)), b.calls.join('\n'));
     assert.equal(b.states.get(vmName('pool')), 'Running', 'the shared machine left alone');
+});
+
+/* #685 (test-c next.180): after the VM manager was restarted, it had booted orig6-copie again itself; the opening
+   found it running and took it as it was -- no folder looked at, nothing prepared as after a start -- so its /work
+   was not mounted when its AI ran parley tell for a voice box ("No .parley folder"). A machine started by somebody
+   else, or that ran through a cut of the VM manager, is opened as one just started. */
+test('a machine the VM manager started itself is opened as one just started: it answers, its folders are looked at, it is prepared as woken (#685)', async (t) => {
+    const { b, all, mountedFor } = stepping(t);
+    const woken = [];
+    all.prepare = async (name, woke) => { woken.push(woke); };
+    all.create({ name: 'demo', tool: 'tool' });
+    await all.built;
+    await all.open('demo'); all.attached('demo'); all.left('demo');
+    mountedFor.length = 0; woken.length = 0;
+    /* Running as this server left it: taken as it is. */
+    await all.open('demo'); all.attached('demo'); all.left('demo');
+    assert.deepEqual([mountedFor, woken], [[], [false]]);
+    /* Started by the VM manager behind this server's back (its daemon restarted): waited for, then as after a start. */
+    b.states.set(vmName('demo'), 'Starting');
+    setTimeout(() => b.states.set(vmName('demo'), 'Running'), 50);
+    b.calls.length = 0;
+    await all.open('demo'); all.attached('demo'); all.left('demo');
+    assert.deepEqual([mountedFor, woken], [['looked'], [false, true]]);
+    assert.ok(b.calls.some((c) => c.endsWith('test -d /')), 'asked whether it answers');
+    /* Already running again when opened, after the VM manager came back from a cut: the same, once. */
+    mountedFor.length = 0; woken.length = 0;
+    all.managerBack();
+    await all.open('demo'); all.attached('demo'); all.left('demo');
+    await all.open('demo'); all.attached('demo'); all.left('demo');
+    assert.deepEqual([mountedFor, woken], [['looked'], [true, false]]);
 });

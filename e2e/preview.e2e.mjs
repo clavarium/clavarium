@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { deflateSync } from 'node:zlib';
-import { bench, SKIP } from './bench.mjs';
+import { bench, SKIP, openView, viewOn } from './bench.mjs';
 
 /* A one-page PDF saying "Hello from a tool", built here with exact offsets. */
 function smallPdf() {
@@ -141,11 +141,11 @@ test('a path the tool printed is clicked in the terminal and opens in Files, sho
     assert.equal(await me.page.locator('#viewer').isVisible(), false);
     /* Back: the terminal, as it was. */
     await me.page.goBack(); await me.page.goBack();
-    await me.until('the terminal again', async () => (await me.page.locator('#view-terminal').getAttribute('aria-pressed')) === 'true');
+    await me.until('the terminal again', async () => (await viewOn(me.page, 'terminal')));
     /* A folder is listed, there too. */
     await click('/work/out');
     await me.until('the folder is listed', async () => (await me.page.locator('#cassets-detail #files-rows').innerText().catch(() => '')).includes('q3.txt') && (await me.page.locator('#files-path').innerText()).replace(/\s+/g, '') === 'work/out');
-    await me.page.locator('#view-terminal').click();
+    await openView(me.page, 'terminal');
     /* Any other path of the machine is not a link: a click there opens nothing. */
     await click('/etc/hostname');
     await new Promise((r) => setTimeout(r, 500));

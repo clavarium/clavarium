@@ -1,0 +1,231 @@
+# trial-box.yml -- CLAVARIUM TO TRY IN A DOUBLE-CLICK (#649), proven on GitHub's free runners.
+# The "box" is a whole Ubuntu with Clavarium installed in local mode (tools/trial-box/build-box.sh); the
+# double-click runs a small launcher per OS (tools/trial-box: clavarium-try.sh on Linux and the Mac,
+# windows/Clavarium.cmd on Windows). Each job measures, and writes its times in the run's summary and as
+# notices (annotations can be read without signing in). A check that cannot be made FAILS its job: never a
+# silent pass.
+#   linux-runner  Clavarium installed on the runner itself; a conversation with OpenCode and a FAKE model
+#                 (no key, no cost): the tool starts in the conversation's machine and asks its model.
+#   linux-box     builds the box (qcow2 for Linux and the Mac, .wsl for Windows), starts it with the launcher.
+#   windows       WSL 2 on the runner? the .wsl imported and started by the Windows launcher, its page seen.
+#   macos         the box started by the launcher under QEMU (no hypervisor for it on these runners).
+# Nothing is published: the files stay a few days as the run's artifacts. Actions pinned by commit.
+name: trial-box
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [next]
+    paths: ['tools/trial-box/**', '.github/workflows/trial-box.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: trial-box
+  cancel-in-progress: true
+
+jobs:
+  linux-runner:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: KVM for everybody, room on the disk, Docker out of the way, and what the runner offers
+        run: |
+          # Docker's firewall drops forwarded traffic: the conversation's machine would have no network.
+          sudo systemctl stop docker.socket docker.service containerd.service || true
+          sudo iptables -P FORWARD ACCEPT || true
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          ls -l /dev/kvm; nproc; free -m; df -h / /mnt
+          n=$(cat /sys/module/kvm_intel/parameters/nested /sys/module/kvm_amd/parameters/nested 2>/dev/null | head -1)
+          echo "::notice title=linux-runner::kvm $(ls /dev/kvm 2>/dev/null || echo none), nested=${n:-?}, $(nproc) cores, $(free -g | awk '/Mem/{print $2}') GB"
+      - name: Clavarium installed on the runner (local mode, this commit)
+        run: |
+          s=$(date +%s)
+          # The runner gives its own account rights on /home by an access list; Clavarium wants /home root's alone.
+          getfacl -p /home | grep -v '^#' | tr '\n' ' '; echo
+          sudo setfacl -b /home
+          rc=0; sudo deploy/install.sh --local --updates off > install.log 2>&1 || rc=$?
+          tail -30 install.log
+          t=$(( $(date +%s) - s )); echo "install $t" >> times.log
+          [ $rc -eq 0 ] || { echo "::error title=linux-runner::install.sh --local failed (rc=$rc): $(tail -3 install.log | tr '\n' ' ')"; exit 1; }
+          code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:7717/)
+          echo "::notice title=linux-runner::install --local ${t} s, page ${code}"
+          [ "$code" = 200 ]
+      - name: A conversation with OpenCode and the fake model
+        run: TIMES=$PWD/times.log bash tools/trial-box/conversation-probe.sh trial
+      - name: Times
+        if: always()
+        run: |
+          { echo "### linux-runner"; echo '```'; cat times.log 2>/dev/null; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          [ -f times.log ] && echo "::notice title=linux-runner times::$(tr '\n' ';' < times.log)"
+
+  linux-box:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Room on the disk, KVM, QEMU
+        run: |
+          s=$(date +%s)
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost &
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          sudo apt-get update -qq && sudo apt-get install -y -qq qemu-system-x86 qemu-utils genisoimage > /dev/null
+          wait; echo "prepare $(( $(date +%s) - s ))" >> times.log
+          sudo mkdir -p /mnt/box /mnt/work /mnt/try && sudo chown "$USER" /mnt/box /mnt/work /mnt/try
+          df -h / /mnt
+      - name: The box built (Ubuntu 24.04 + Clavarium of this commit, local mode)
+        run: |
+          sudo env TIMES=$PWD/times.log BOX_WORK=/mnt/work bash tools/trial-box/build-box.sh . /mnt/box
+          ls -l /mnt/box
+      - name: The launcher starts it (first start, then a second one)
+        run: |
+          bash tools/trial-box/clavarium-try.sh --check --state /mnt/try
+          for start in first second; do
+            s=$(date +%s)
+            MEM_MB=4096 bash tools/trial-box/clavarium-try.sh --no-browser --state /mnt/try /mnt/box/clavarium-box.qcow2 || { tail -40 /mnt/try/console.log; exit 1; }
+            echo "launcher-$start $(( $(date +%s) - s ))" >> times.log
+            curl -s http://127.0.0.1:17717/ | grep -o '<title>[^<]*' | head -1 || true
+            curl -s -H 'Origin: http://127.0.0.1:17717' http://127.0.0.1:17717/api/conversations | head -c 300; echo
+            bash tools/trial-box/clavarium-try.sh --stop --state /mnt/try
+          done
+      - name: The files, a few days
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: trial-box
+          path: |
+            /mnt/box/clavarium-box.qcow2
+            /mnt/box/Clavarium.wsl
+            /mnt/box/SHA256SUMS
+            /mnt/box/build-console.log
+          retention-days: 7
+          compression-level: 0
+      - name: Times
+        if: always()
+        run: |
+          { echo "### linux-box"; echo '```'; cat times.log 2>/dev/null; grep '^BOX ' /mnt/box/build-console.log 2>/dev/null | grep -v 'BOX install:'; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          [ -f times.log ] && echo "::notice title=linux-box times::$(tr '\n' ';' < times.log)"
+          grep '^BOX ' /mnt/box/build-console.log 2>/dev/null | grep -v 'BOX install:' | while read -r l; do echo "::notice title=linux-box console::$l"; done
+          grep '^BOX install:' /mnt/box/build-console.log 2>/dev/null | tail -8 | while read -r l; do echo "::notice title=linux-box install::$l"; done
+          true
+
+  windows:
+    needs: linux-box
+    if: always()
+    runs-on: windows-latest
+    timeout-minutes: 80
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: What the runner offers (Windows, virtualisation, WSL)
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $os = Get-CimInstance Win32_OperatingSystem
+          $cpu = Get-CimInstance Win32_Processor | Select-Object -First 1
+          $feat = 'VirtualMachinePlatform', 'Microsoft-Windows-Subsystem-Linux', 'Microsoft-Hyper-V-All' | ForEach-Object { $f = Get-WindowsOptionalFeature -Online -FeatureName $_ -ErrorAction SilentlyContinue; "$_=$(if ($f) { $f.State } else { 'unknown' })" }
+          $wsl = ((& wsl.exe --version 2>&1) -replace "`0", '') -join ' | '
+          $status = ((& wsl.exe --status 2>&1) -replace "`0", '') -join ' | '
+          $line = "$($os.Caption) build $($os.BuildNumber); VT firmware=$($cpu.VirtualizationFirmwareEnabled) SLAT=$($cpu.SecondLevelAddressTranslationExtensions); $($feat -join ', '); wsl --version: $wsl; wsl --status: $status"
+          Write-Host $line
+          Write-Host "::notice title=windows probe::$line"
+          exit 0
+      - name: WSL brought up to date (the box needs 2.4.4 or later)
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $s = Get-Date
+          & wsl.exe --update 2>&1 | ForEach-Object { $_ -replace "`0", '' }
+          $v = ((& wsl.exe --version 2>&1) -replace "`0", '') -join ' | '
+          $t = [int]((Get-Date) - $s).TotalSeconds
+          Write-Host "::notice title=windows wsl::wsl --update $t s; now: $v"
+          "wsl-update $t" | Add-Content times.log
+          exit 0
+      - name: The box
+        if: needs.linux-box.result == 'success'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: trial-box
+          path: box
+      - name: The launcher, as a double-click runs it
+        if: needs.linux-box.result == 'success'
+        run: |
+          Copy-Item tools/trial-box/windows/* box/
+          & box/Clavarium.ps1 -Check
+          $s = Get-Date
+          & box/Clavarium.ps1 -NoBrowser -WaitSeconds 1200
+          $rc = $LASTEXITCODE; $t = [int]((Get-Date) - $s).TotalSeconds
+          "launcher-first $t" | Add-Content times.log
+          Write-Host "::notice title=windows launcher::rc=$rc in $t s"
+          $inside = ((& wsl.exe -d Clavarium -u root -- sh -c 'uname -r; ls -l /dev/kvm 2>&1; systemctl is-system-running; systemctl is-active clavarium snap.multipass.multipassd 2>&1 | tr "\n" " "; df -h / | tail -1' 2>&1) -replace "`0", '') -join ' | '
+          Write-Host "::notice title=windows inside the box::$inside"
+          exit $rc
+      - name: Its page, from Windows
+        if: needs.linux-box.result == 'success'
+        run: |
+          $r = Invoke-WebRequest -UseBasicParsing http://localhost:7717/
+          $title = [regex]::Match($r.Content, '<title>[^<]*').Value
+          Write-Host "::notice title=windows page::$($r.StatusCode) $title"
+          if ($r.StatusCode -ne 200) { exit 1 }
+      - name: 'A conversation in the box under WSL 2: OpenCode and the fake model (nested virtualisation)'
+        if: needs.linux-box.result == 'success'
+        run: |
+          foreach ($f in 'conversation-probe.sh', 'fake-model.mjs') {
+            Get-Content -Raw "tools/trial-box/$f" | wsl.exe -d Clavarium -u root -- sh -c "mkdir -p /root/probe && tr -d '\r' > /root/probe/$f"
+          }
+          & wsl.exe -d Clavarium -u root -- env GITHUB_ACTIONS=true TIMES=/root/probe/times.log bash /root/probe/conversation-probe.sh trial
+          $rc = $LASTEXITCODE
+          ((& wsl.exe -d Clavarium -u root -- cat /root/probe/times.log) -replace "`0", '') | ForEach-Object { "wsl-$_" } | Add-Content times.log
+          exit $rc
+      - name: Times
+        if: always()
+        run: |
+          "### windows`n``````" | Add-Content $env:GITHUB_STEP_SUMMARY
+          if (Test-Path times.log) { Get-Content times.log | Add-Content $env:GITHUB_STEP_SUMMARY; Write-Host "::notice title=windows times::$((Get-Content times.log) -join ';')" }
+          '```' | Add-Content $env:GITHUB_STEP_SUMMARY
+          if ('${{ needs.linux-box.result }}' -ne 'success') { Write-Host '::error::no box to try: linux-box did not build it'; exit 1 }
+
+  macos:
+    # Postponed (20-12): measured (page in 53-61 s, emulated, no conversations); run by hand only.
+    needs: linux-box
+    if: always() && github.event_name == 'workflow_dispatch'
+    runs-on: macos-15
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: What the runner offers
+        run: |
+          line="$(sw_vers -productVersion) $(uname -m), $(sysctl -n hw.ncpu) cores, $(( $(sysctl -n hw.memsize) / 1073741824 )) GB, kern.hv_support=$(sysctl -n kern.hv_support 2>/dev/null || echo ?), $(sysctl -n machdep.cpu.brand_string)"
+          echo "$line"; echo "::notice title=macos probe::$line"
+      - name: QEMU (Homebrew)
+        run: |
+          s=$(date +%s); brew install qemu > /dev/null; t=$(( $(date +%s) - s ))
+          echo "qemu-install $t" >> times.log; echo "::notice title=macos qemu::brew install qemu $t s, $(qemu-system-x86_64 --version | head -1)"
+      - name: The box
+        if: needs.linux-box.result == 'success'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: trial-box
+          path: box
+      - name: 'The launcher, as a double-click runs it (emulated: no hypervisor for an x86 box here)'
+        if: needs.linux-box.result == 'success'
+        run: |
+          cp tools/trial-box/clavarium-try.sh tools/trial-box/Clavarium.command box/
+          MIN_RAM_MB=6000 MEM_MB=2560 bash box/clavarium-try.sh --check --state "$RUNNER_TEMP/try"
+          s=$(date +%s)
+          rc=0; MIN_RAM_MB=6000 MEM_MB=2560 CPUS=3 WAIT_S=3000 bash box/Clavarium.command --no-browser --state "$RUNNER_TEMP/try" box/clavarium-box.qcow2 || rc=$?
+          t=$(( $(date +%s) - s )); echo "launcher-first $t" >> times.log
+          echo "::notice title=macos launcher::rc=$rc in $t s"
+          grep -v '^\s*$' "$RUNNER_TEMP/try/console.log" | tail -15 || true
+          if [ $rc -eq 0 ]; then curl -s http://127.0.0.1:17717/ | grep -o '<title>[^<]*' | head -1 || true; fi
+          exit $rc
+      - name: Times
+        if: always()
+        run: |
+          { echo "### macos"; echo '```'; cat times.log 2>/dev/null; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          [ -f times.log ] && echo "::notice title=macos times::$(tr '\n' ';' < times.log)"
+          [ '${{ needs.linux-box.result }}' = success ] || { echo '::error::no box to try: linux-box did not build it'; exit 1; }

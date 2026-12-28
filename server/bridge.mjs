@@ -22,6 +22,7 @@ import { WebSocketServer } from 'ws';
 import { isConversationName } from './names.mjs';
 import { Viewers } from './seats.mjs';
 import { makeOriginCheck } from './gate.mjs';
+import { keysOf } from './typeturn.mjs';
 
 export const PATH = '/terminal';
 export const CLOSE_ENDED = 1000;
@@ -374,7 +375,7 @@ export function attachBridge(server, { spawn, onLeft = () => {}, onEnded = () =>
                    a tmux command, not by the tool. A line of this server is
                    then not typed through this channel for a while (`type`). */
                 if (typed.includes(PREFIX)) now.prefixAt = Date.now();
-                now.terminal.write(typed); if (byHand(typed)) onTyped(name, typed); return;
+                keysOf(name, () => { now.terminal.write(typed); if (byHand(typed)) onTyped(name, typed); }); return;
             }
             let message;
             try { message = JSON.parse(data.toString()); } catch { return; }

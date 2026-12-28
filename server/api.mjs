@@ -42,12 +42,26 @@
  *                                                aloud: true with via 'voice': its answer is read aloud there (the tool is told)
  *                                                converse: true, cut?: {after} (17-12): in a voice conversation; its last answer
  *                                                cut short after these words -> converse: 'ended' | 'on' (its end / start words)
+ *   POST /api/conversations/<name>/talk/retag    {to}: a message the AI filed under a topic goes back to « All »; {to, tags: [...]}: the whole set of tags the owner gives it ([] none, 5 at most) (w)
+ *   POST /api/conversations/<name>/talk/tags     {on: true|false}: the owner turns the sorting on or off (tags.json, as Parley's `tags on|off`) -> {sorting} (w)
  *   POST /api/conversations/<name>/talk/react    {to, reaction}: the owner's reaction to a message of the tool (null: taken back)
  *   POST /api/conversations/<name>/talk/pin      {to, on}: the owner pins a message of the chat (on: false unpins); 5 at most
+ *   GET  /api/conversations/<name>/talk?tag=A&tag=B (or tag=A,B; match=all)   the messages under those tags (any of them, or every one), newest `last`, `before` pages back; each message carries `tags` (an old `topic` reads as one), the answer `sorting` ({on, at?}: tags.json, off unless on) and `tag` ({names, match})
+ *   GET  /api/conversations/<name>/talk/tags    the tags in use: {sorting, tags: [{name, count, lastAt}]}, the most recent first
+ *   GET  /api/conversations/<name>/talk/topic?name=   the summary its AI wrote for a closed topic: {name, summary: text|null}
+ *   POST /api/conversations/<name>/talk/topic    {from}: « new time » -> {name, topics}; {name, close: true} asks its AI for the summary (sujets/<name>/resume.md)
+ *   POST /api/conversations/<name>/talk/topic    {name, mission?, close?, open?}: a topic of its chat opened, its mission changed, closed or opened again -> {topics}; a message's own `topic` (POST .../talk) writes in one; GET .../talk says `topics`
  *   POST /api/conversations/<name>/talk/split    {messages: 500..100000} | {days: 0.5..365} | {off: true}: when its thread is
  *                                                archived into volumes (nothing deleted) -> {split}; read back as `split` in GET .../talk
  *   POST /api/conversations/<name>/tool          {tool}: changes its AI, in the same conversation (202: goes on; `toolSwitch`, then `toolSwitchFailed`)
  *   POST /api/conversations/<name>/chat-name     {name}: the name the chat gives its tool ('' : the neutral word of the dictionary)
+ *   GET  /api/conversations/<name>/timers        {now, poll, max, timers: [{id, name, type, state, endsAt, remainingMs | elapsedMs, laps}]}: its timers and stopwatch
+ *                                                (timers.mjs, #715); its page counts down from endsAt, read again every `poll` ms
+ *   POST /api/conversations/<name>/timers/<id>/extend {seconds}: more time (a ringing one starts again) -> the same answer
+ *   POST /api/conversations/<name>/timers/<id>/stop   silences a ringing one, ends a running one -> the same answer
+ *   POST /api/conversations/<name>/timers/<id>/lap    a lap of a stopwatch -> the same answer
+ *   POST /api/conversations/<name>/plan/delay {seconds, step?}  the meal planning (planning.mjs): later (all, or one step); /plan/done {step}; /plan/cancel
+ *                                                -> the timers' answer, with `plan` (its steps and their hours) while there is one
  *   GET  /api/conversations/<name>/history       {archive, keep, archives, keeps, possible, bytes, archivedBytes, at, mayChange}: after how long its
  *                                                AI's past sessions are archived and deleted, and what they use (retention.mjs)
  *   POST /api/conversations/<name>/history       {archive?, keep?} | {restore: true}: changed (its owner's), or every archived session put back
@@ -209,6 +223,7 @@ import { writeFileSync } from 'node:fs';
 import { suggest } from './suggest.mjs';
 import { sameOrigin } from './bridge.mjs';
 import { Refusal, DISK_GB } from './conversations.mjs';
+import { WINDOW_VERBS } from './usbwindow.mjs';
 import { withUpdates } from './jobs.mjs';
 import { readRights, typeOf, nameOf } from './grants.mjs';
 import { VmUnknown } from './vm.mjs';
@@ -293,7 +308,7 @@ export async function giveResource({ conversations, resources, gitKeeper, guide,
     if (access !== 'none') void health?.check?.(conversation, { asked: true })?.catch?.(() => {});
 }
 
-export async function handleApi(request, response, conversations, headers, resources, originOk = sameOrigin, shortcuts, voice, sharing, secrets, network, signin, mailboxes, gitReview, platform, answerer, wakeups, alerts, talk, gitAccess, gitKeeper, shelf, health, setup, repair, guide, capacity, updates, instance, certificate, team, reacting, machinesMove, serverLogs, history, events, bundles, wifi, binders, meshcentral, tethers, accounts, groups, catalogue, rooms, machineList, annotations, theOwnership = null, speaker = null) {
+export async function handleApi(request, response, conversations, headers, resources, originOk = sameOrigin, shortcuts, voice, sharing, secrets, network, signin, mailboxes, gitReview, platform, answerer, wakeups, alerts, talk, gitAccess, gitKeeper, shelf, health, setup, repair, guide, capacity, updates, instance, certificate, team, reacting, machinesMove, serverLogs, history, events, bundles, wifi, binders, meshcentral, tethers, accounts, groups, catalogue, rooms, machineList, annotations, theOwnership = null, speaker = null, timers = null) {
     const { pathname } = new URL(request.url ?? '/', 'http://local');
     if (!pathname.startsWith('/api/')) return false;
     let send = (status, body) => {
@@ -442,6 +457,14 @@ export async function handleApi(request, response, conversations, headers, resou
         /* ITS KEPT WORK FOLDER'S SIZE (#509): read; changed below (POST). Its owner's, as its machine's size (access.mjs). */
         const workSizeOf = /^\/api\/conversations\/([^/]+)\/work-size$/.exec(pathname);
         if (workSizeOf && request.method === 'GET') return send(200, await conversations.workSize(decodeURIComponent(workSizeOf[1]))), true;
+        /* ITS TIMERS (timers.mjs, #715): read by who reads it; more time, or stopped, by who writes in it (access.mjs). */
+        const timersAt = /^\/api\/conversations\/([^/]+)\/timers(?:\/(\d{1,9})\/(extend|stop|lap))?$/.exec(pathname);
+        const planAt = /^\/api\/conversations\/([^/]+)\/plan\/(delay|done|cancel)$/.exec(pathname);
+        if (timersAt && timers && request.method === 'GET' && !timersAt[2]) {
+            const name = decodeURIComponent(timersAt[1]);
+            if (!conversations.list().some((c) => c.name === name)) return send(404, { error: 'No such conversation.' }), true;
+            return send(200, timers.view(name)), true;
+        }
         /* ITS HISTORY (retention.mjs): read by who reads it; changed or restored below (POST), its owner's (access.mjs). */
         const historyAt = /^\/api\/conversations\/([^/]+)\/history$/.exec(pathname);
         if (historyAt && request.method === 'GET') {
@@ -712,6 +735,8 @@ export async function handleApi(request, response, conversations, headers, resou
             if (pathname === '/api/mailboxes' && mailboxes && request.member) return send(200, mailboxes.list().filter((m) => request.member.mayRead(`mailbox:${m.name}`)).map((m) => ({ name: m.name, messages: m.messages, syncedAt: m.syncedAt, ...(m.failure ? { failure: m.failure } : {}) }))), true;
             if (pathname === '/api/mailboxes' && mailboxes) return send(200, mailboxes.list()), true;
             /* Which providers and kinds an account can be connected for here. */
+            /* The USB authorization window of whoever asks, and the trace of what was done in it (usbwindow.mjs). */
+            if (pathname === '/api/usb-window' && tethers?.usbWindow) { const who = request.member?.email ?? 'owner'; return send(200, { ...tethers.usbWindow.state(who), admin: !request.member, audit: tethers.usbWindow.audit(who, 12) }), true; }
             if (pathname === '/api/accounts' && accounts) return send(200, { supported: accounts.supported() }), true;
             /* Assets > Access: the targets, who was given each at which level, the
                calls waiting, and the recent journal -- all the page needs to read. */
@@ -720,7 +745,7 @@ export async function handleApi(request, response, conversations, headers, resou
             if (pathname === '/api/tether' && tethers && request.member) {
                 const m = request.member;
                 const data = (await tethers.act('state', {}, ''))?.data ?? {};
-                const assetOf = (t) => (t.kind === 'voicebox' ? (t.config?.box ? `box:${t.config.box}` : '') : t.kind === 'device' || t.connector === 'annotepage' ? '' : ownership?.assetOf('access', t.id) ?? '');
+                const assetOf = (t) => (t.kind === 'voicebox' ? (t.config?.box ? `box:${t.config.box}` : '') : t.kind === 'device' || t.connector === 'annotepage' || t.connector === 'timers' ? '' : ownership?.assetOf('access', t.id) ?? '');
                 /* (16-12, the owner's rule) An access given to a conversation it reads: shown, to be read there (its mail,
                    its calendars, its contacts -- access.mjs) -- as who has it says, not where it lives. */
                 const readThere = (t) => Object.entries(t.grants ?? {}).some(([who, g]) => who.startsWith('conversation:') && g?.level && g.level !== 'none' && m.mayRead(who));
@@ -750,7 +775,7 @@ export async function handleApi(request, response, conversations, headers, resou
                 const browsersNow = tethers.browsers ? { browsers: tethers.browsers.all(), browsersWaiting: tethers.browsers.waiting() } : {};
                 /* Each MCP server's kept sign-in client, as the page shows it: its id, a secret kept or not -- never the secret. */
                 /* requests to the AI (06-12): given with every conversation, never shown as an access of its own */
-                if (Array.isArray(data.targets)) data.targets = data.targets.filter((x) => x.connector !== 'annotepage' && x.connector !== 'settings');
+                if (Array.isArray(data.targets)) data.targets = data.targets.filter((x) => x.connector !== 'annotepage' && x.connector !== 'settings' && x.connector !== 'timers');
                 const targets = Array.isArray(data.targets) && tethers.oauth?.shown ? data.targets.map((x) => { if (x.kind !== 'mcp') return x; const client = tethers.oauth.shown(x.id); return client ? { ...x, client } : x; }) : data.targets;
                 return send(200, { given: tethers.given(), changes: tethers.changes(), ...data, ...(targets ? { targets } : {}), ...(approvals ? { approvals } : {}), ...browsersNow }), true;
             }
@@ -866,6 +891,10 @@ export async function handleApi(request, response, conversations, headers, resou
             if (searched && talk) return send(200, talk.search(decodeURIComponent(searched[1]), query.get('q') ?? '')), true;
             const guided = /^\/api\/conversations\/([^/]+)\/guide$/.exec(pathname);
             if (guided && guide) return send(200, guide.about(decodeURIComponent(guided[1]))), true;
+            const tagged = /^\/api\/conversations\/([^/]+)\/talk\/tags$/.exec(pathname);
+            if (tagged && talk) return send(200, talk.tags(decodeURIComponent(tagged[1]))), true;
+            const summed = /^\/api\/conversations\/([^/]+)\/talk\/topic$/.exec(pathname);
+            if (summed && talk) return send(200, { name: query.get('name'), summary: talk.topicSummary(decodeURIComponent(summed[1]), query.get('name')) }), true;
             const talked = /^\/api\/conversations\/([^/]+)\/talk$/.exec(pathname);
             if (talked && talk) return send(200, talk.of(decodeURIComponent(talked[1]), query)), true;
             /* Its docket: the reminders its tool set, the newest events (dockets.mjs). */
@@ -1153,9 +1182,30 @@ export async function handleApi(request, response, conversations, headers, resou
         if (pathname === '/api/tether/browser-pair' && tethers?.browsers) return send(201, tethers.browsers.pair({ code: body?.code, name: body?.name, target: body?.target })), true;
         /* A server taken away: the key kept for it goes too. */
         const mcpGone = pathname === '/api/tether/remove-target' && tethers ? tethers.store().target(String(body?.target ?? '')) : null;
+        /* THE USB AUTHORIZATION WINDOW (usbwindow.mjs): each person's own; inside it the page says yes for them to the AI's calls for the box's cable. */
+        const usbw = /^\/api\/usb-window(?:\/(stop|audit|decide))?$/.exec(pathname);
+        if (usbw && tethers?.usbWindow) {
+            const win = tethers.usbWindow; const who = request.member?.email ?? 'owner'; const admin = !request.member;
+            const reply = (extra = {}) => ({ ...win.state(who), admin, audit: win.audit(who, 12), ...extra });
+            try {
+                if (request.method !== 'POST') return send(405, { error: 'POST' }), true;
+                if (!usbw[1]) { win.start(who, body?.minutes ?? 15, { admin }); return send(200, reply()), true; }
+                if (usbw[1] === 'stop') { win.stop(who); return send(200, reply()), true; }
+                if (usbw[1] === 'audit') { win.record(who, body ?? {}); return send(200, reply()), true; }
+                /* decide: only a call of the cable's verbs, only inside the window; the owner's right to decide it was checked by the gate. */
+                const q = tethers.waiting(String(body?.id ?? ''));
+                if (!q) throw new Refusal(404, 'This request is no longer waiting.');
+                if (!WINDOW_VERBS.includes(q.verb)) throw new Refusal(403, 'This is not a call for the box\'s cable.');
+                if (!win.covers(who)) throw new Refusal(403, 'No USB authorization is on: tap the card.');
+                const r = await tethers.act('decide', { id: q.id, decision: 'yes' }, request.member?.email ?? '');
+                if (!r.ok) throw new Refusal(400, r.text);
+                win.record(who, { what: q.verb, conversation: String(q.agent?.id ?? '').replace(/^conversation:/, ''), verb: 'allowed in the window' });
+                return send(200, reply()), true;
+            } catch (error) { if (error instanceof Refusal) throw error; throw new Refusal(error.status ?? 400, error.message); }
+        }
         const tetherOp = /^\/api\/tether\/(level|allow|unallow|decide|remove-target|stop|resume|job-done|job-file|lease-stop)$/.exec(pathname);
         /* An access removed (#431 step 2b): what was given of it, and its owner, go with it. */
-        const accessGone = () => { if (mcpGone && !['device', 'voicebox'].includes(mcpGone.kind) && mcpGone.connector !== 'annotepage') ownership?.removed(`access:${mcpGone.id}`); };
+        const accessGone = () => { if (mcpGone && !['device', 'voicebox'].includes(mcpGone.kind) && mcpGone.connector !== 'annotepage' && mcpGone.connector !== 'timers') ownership?.removed(`access:${mcpGone.id}`); };
         if (tetherOp && tethers && mcpGone?.kind === 'mcp') { const r = await tethers.act('remove-target', body, ''); if (!r.ok) throw new Refusal(400, r.text); forgetKey(secrets, mcpGone); accessGone(); return send(200, r.data ?? { ok: true }), true; }
         /* A browser taken away: its tokens and its socket go too. */
         if (tetherOp && tethers && mcpGone?.kind === 'browser') { const r = await tethers.act('remove-target', body, ''); if (!r.ok) throw new Refusal(400, r.text); tethers.browsers?.forget(mcpGone.id); accessGone(); return send(200, r.data ?? { ok: true }), true; }
@@ -1387,7 +1437,7 @@ export async function handleApi(request, response, conversations, headers, resou
             }
             return send(200, { asset, rights, given }), true;
         }
-        const talking = /^\/api\/conversations\/([^/]+)\/talk(\/invite|\/remind|\/react|\/pin|\/split)?$/.exec(pathname);
+        const talking = /^\/api\/conversations\/([^/]+)\/talk(\/invite|\/remind|\/react|\/pin|\/split|\/topic|\/retag|\/tags)?$/.exec(pathname);
         if (talking && talk) {
             const conversation = decodeURIComponent(talking[1]);
             /* A member's words (the gate checked w on it, as for every action of its chat): marked as a member's. */
@@ -1398,19 +1448,26 @@ export async function handleApi(request, response, conversations, headers, resou
                 const mark = `[${request.member.email}, a member]`;
                 const clean = (t) => String(t ?? '').replace(/[\u200B-\u200F\u2060\uFEFF]/g, '').replace(/[[\uFF3B]/g, '(');
                 const files = Array.isArray(body.files) ? body.files.map((f) => (f && typeof f === 'object' ? { ...f, note: `${mark} ${clean(f.note)}`.trim() } : f)) : body.files;
-                return send(201, await talk.say(conversation, `${mark} ${clean(body.text)}`.trim(), undefined, files, undefined, { quick: false, writer: { id: request.member.email, name: request.member.email } })), true;
+                return send(201, await talk.say(conversation, `${mark} ${clean(body.text)}`.trim(), undefined, files, undefined, { quick: false, topic: body.topic, writer: { id: request.member.email, name: request.member.email } })), true;
             }
             if (talking[2] === '/invite') return send(200, await talk.invite(conversation, typeof body.lang === 'string' ? body.lang : 'en')), true;
             if (talking[2] === '/remind') return send(200, await talk.remind(conversation, { urgent: body?.urgent === true })), true;
             if (talking[2] === '/react') return send(200, await talk.react(conversation, body.to, body.reaction ?? null)), true;
+            if (talking[2] === '/retag') return send(200, await talk.untag(conversation, body.to, body.tags)), true;
+            if (talking[2] === '/tags') return send(200, talk.sorting(conversation, body.on)), true;
             if (talking[2] === '/pin') return send(200, await talk.pin(conversation, body.to, body.on !== false)), true;
+            if (talking[2] === '/topic') {
+                if (typeof body.from === 'string') return send(200, await talk.topicAgain(conversation, { from: body.from })), true;
+                if (body.close === true) return send(200, { topics: await talk.closeTopic(conversation, body.name) }), true;
+                return send(200, { topics: talk.topic(conversation, { name: body.name, mission: body.mission, open: body.open === true }) }), true;
+            }
             if (talking[2] === '/split') return send(200, talk.setSplit(conversation, { messages: body.messages, days: body.days, off: body.off })), true;
             if (typeof body.on === 'boolean') { const now = await talk.set(conversation, body.on); retell(conversation); return send(200, now), true; }
             /* A sign-in code pasted in the chat while its sign-in waits: typed into its tool, never in the thread (#405). */
             if (conversations.signinHelp?.codeInChat(conversation, body.text, body.files)) return send(201, { ...(await conversations.signinHelp.enterCode(conversation, body.text)), told: 'signin' }), true;
             /* What the chat may add to an answer: the choices ticked, the answers of a group, the zone of a picture it is about (Parley checks each). */
             /* Who typed it (16-12): each viewer sees the others' names above their words, never its own (Parley's writer). */
-            return send(201, await talk.say(conversation, body.text, body.answers, body.files, body.via, { picked: body.picked, replies: body.replies, about: body.about, quick: body.quick === true, aloud: body.aloud === true, converse: body.converse === true, ...(body.cut && typeof body.cut === 'object' ? { cut: { after: typeof body.cut.after === 'string' ? body.cut.after.slice(0, CUT_AFTER_MAX) : '' } } : {}), ...(identity ? { writer: { id: identity, name: identity } } : {}) })), true;
+            return send(201, await talk.say(conversation, body.text, body.answers, body.files, body.via, { picked: body.picked, replies: body.replies, about: body.about, topic: body.topic, quick: body.quick === true, aloud: body.aloud === true, converse: body.converse === true, ...(body.cut && typeof body.cut === 'object' ? { cut: { after: typeof body.cut.after === 'string' ? body.cut.after.slice(0, CUT_AFTER_MAX) : '' } } : {}), ...(identity ? { writer: { id: identity, name: identity } } : {}) })), true;
         }
         const docketed = /^\/api\/conversations\/([^/]+)\/docket(\/cancel)?$/.exec(pathname);
         if (docketed && wakeups) {
@@ -1568,6 +1625,22 @@ export async function handleApi(request, response, conversations, headers, resou
         if (owning) return send(200, conversations.setOwnTools(decodeURIComponent(owning[1]), body.on)), true;
         const changingAi = /^\/api\/conversations\/([^/]+)\/tool$/.exec(pathname);
         if (changingAi) return send(202, await conversations.switchTool(decodeURIComponent(changingAi[1]), body.tool)), true;
+        if (timersAt && timers && timersAt[2]) {
+            const name = decodeURIComponent(timersAt[1]);
+            if (!conversations.list().some((c) => c.name === name)) return send(404, { error: 'No such conversation.' }), true;
+            if (timersAt[3] === 'extend') timers.extend(name, timersAt[2], Math.min(3600, Math.max(1, Math.round(Number(body?.seconds) || 60))));
+            else if (timersAt[3] === 'lap') timers.lap(name, timersAt[2]);
+            else timers.stop(name, timersAt[2]);
+            return send(200, timers.view(name)), true;
+        }
+        if (planAt && timers?.planner) {
+            const name = decodeURIComponent(planAt[1]);
+            if (!conversations.list().some((c) => c.name === name)) return send(404, { error: 'No such conversation.' }), true;
+            if (planAt[2] === 'delay') timers.planner.delay(name, { seconds: Math.min(3600, Math.max(-3600, Math.round(Number(body?.seconds) || 300))), step: body?.step });
+            else if (planAt[2] === 'done') timers.planner.done(name, body?.step);
+            else timers.planner.cancel(name);
+            return send(200, timers.view(name)), true;
+        }
         const naming = /^\/api\/conversations\/([^/]+)\/chat-name$/.exec(pathname);
         if (naming) return send(200, conversations.setChatName(decodeURIComponent(naming[1]), body.name)), true;
         if (historyAt) {
@@ -1655,7 +1728,7 @@ export async function handleApi(request, response, conversations, headers, resou
             if (action[2] === 'archive') health?.forget(decodeURIComponent(action[1]));
             /* Its accesses to accounts and its lists: kept by an archive (it may come back), gone with a delete (its
                owner's choice, 29-11). A member's new conversation never takes a name that still has some (membercreate.mjs). */
-            if (erased) { tethers?.forgetConversation?.(decodeURIComponent(action[1])); binders?.forgetConversation?.(decodeURIComponent(action[1])); annotations?.forget(decodeURIComponent(action[1])); }
+            if (erased) { tethers?.forgetConversation?.(decodeURIComponent(action[1])); binders?.forgetConversation?.(decodeURIComponent(action[1])); annotations?.forget(decodeURIComponent(action[1])); timers?.forget(decodeURIComponent(action[1])); }
         };
         const erased = action[2] === 'erase';
         /* Its name held while it goes (memberCreate): nothing of it -- its thread, its wake-ups -- passes to a new one. */
@@ -1665,7 +1738,7 @@ export async function handleApi(request, response, conversations, headers, resou
         return send(200, { ok: true }), true;
     } catch (error) {
         /* A git failure also says which (`kind`), and an fsck id the owner may waive (`offer`). */
-        if (error instanceof Refusal || error instanceof VmUnknown) return send(error.status, { error: error.message, ...(error.kind ? { kind: error.kind } : {}), ...(error.offer ? { offer: error.offer } : {}), ...(error.retry ? { retry: true } : {}) }), true;
+        if (error instanceof Refusal || error instanceof VmUnknown) return send(error.status, { error: error.message, ...(error.kind ? { kind: error.kind } : {}), ...(error.offer ? { offer: error.offer } : {}), ...(error.retry ? { retry: true } : {}), ...(Number.isFinite(error.free) ? { free: error.free } : {}) }), true;
         return send(500, { error: 'Something failed on the server.' }), true;
     }
 }

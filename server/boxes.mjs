@@ -20,13 +20,43 @@
 import { CHAT_IN, CHAT_OUT, queued, cutAfter, PCM_BYTES_MS } from './converse.mjs';
 import { spawn as spawnProcess } from 'node:child_process';
 import { createWriteStream, mkdirSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { crc32 } from 'node:zlib';
 import { randomBytes, randomUUID, createHash, timingSafeEqual } from 'node:crypto';
 import { Refusal } from './conversations.mjs';
 import { WIRE, cutoffOf, scoreOf } from './wakelearn.mjs';
 import { STOP_PHRASE } from './boxcollect.mjs';
 import { WAKE_FAINT, dropsWake as dropsWakeWith, heardAgain } from './wakecheck.mjs';
+import { VOICE_CHOICES, PACES, VOICE_DEFAULT } from './speech.mjs';
+import { WAKE_WORDS, wakeWordOf } from '../web/wake-core.js';
+import { BoxJournals } from './boxjournal.mjs';
+import { compareVersions } from './boxprogram.mjs';
+import { DEFAULT_MODEL } from './boxsources.mjs';
 
 export const CODE_MINUTES = 10;
+/* ITS WI-FI NETWORKS (#673, firmware 0.1.54): it keeps WIFI_KNOWN_MAX, each `works`, `untried` or `refused`; a network
+   added for later (wifi.add) only from WIFI_ADD_FROM -- an older box answers « unknown ». Its next builds count as it. */
+export const WIFI_KNOWN_MAX = 8;
+export const WIFI_ADD_FROM = '0.1.54';
+const versionParts = (v) => (/^(\d+)\.(\d+)\.(\d+)/.exec(String(v ?? '')) ?? []).slice(1).map(Number);
+export function canAddWifi(firmware) {
+    const have = versionParts(firmware); const want = versionParts(WIFI_ADD_FROM);
+    if (have.length !== 3) return false;
+    for (let i = 0; i < 3; i++) if (have[i] !== want[i]) return have[i] > want[i];
+    return true;
+}
+/* What the box would refuse in a network added (PROTOCOL.md « Adding »): '' when fine, else 'ssid' or 'password'. */
+export function wifiProblem(ssid, password) {
+    const n = Buffer.byteLength(String(ssid ?? ''));
+    if (n < 1 || n > 32) return 'ssid';
+    const p = String(password ?? '');
+    if (p === '' || (p.length >= 8 && p.length <= 63) || /^[0-9a-fA-F]{64}$/.test(p)) return '';
+    return 'password';
+}
+const WIFI_STATES = new Set(['works', 'untried', 'refused']);
+/* Its list as the box said it: `known` (0.1.54), else its names, each one that worked. Never a password. */
+const knownOf = (r) => (Array.isArray(r?.known)
+    ? r.known.map((k) => ({ ssid: String(k?.ssid ?? '').slice(0, 32), state: WIFI_STATES.has(k?.state) ? k.state : 'works' }))
+    : (Array.isArray(r?.networks) ? r.networks : []).map((n) => ({ ssid: String(n).slice(0, 32), state: 'works' }))).filter((k) => k.ssid).slice(0, WIFI_KNOWN_MAX);
 export const PAIR_PATH = '/c/api/box/pair';
 export const LINK_PATH = '/c/api/box/ws';
 /* A firmware a box downloads to update itself: a one-use address, kept a few minutes. */
@@ -78,6 +108,13 @@ export function castTypeOf({ type = '', bytes = null, url = '' } = {}) {
     return CAST_USUAL[t] ?? '';
 }
 export const FIRMWARE_MINUTES = 10;
+/* ITS PROGRAM'S UPDATE (#708): two modes per box -- 'auto' (default: Clavarium offers the program it has, as soon as it can, never
+   in a conversation) and 'dev' (exceptional, less safe: no automatic offer; its AI installs a version it chooses). */
+export const UPDATE_MODES = ['auto', 'dev'];
+export const AUTO_GAP_MS = 10 * 60_000;      /* at most one offer per box in that time */
+export const AUTO_QUIET_MS = 10_000;         /* nothing heard or said by the box for that long */
+export const AUTO_TRIES = 3;                 /* offers of one version that went unanswered or refused: then it stops */
+const modeOf = (b) => (b?.updateMode === 'dev' ? 'dev' : 'auto');
 /* THE WAKE WORD HEARD AGAIN: the rule is shared with the page (wakecheck.mjs); the box's clip is at most 3 s. */
 export const CLIP_MAX_BYTES = 16_000 * 2 * 3;
 export { WAKE_HEARD, wakeHeard, wakeBySoundOnly, WAKE_FAINT } from './wakecheck.mjs';
@@ -87,8 +124,30 @@ export const dropsWake = (ok, voice, reason = '', heard = 'x') => dropsWakeWith(
 export const SENTENCE_MAX = 300 * 32_000 + 32_000;      /* 5 min of 16 kHz 16-bit mono, and some slack */
 export const TRIES_PER_MINUTE = 10;
 export const NAME_MAX = 40;
+const voiceOf = (v) => (VOICE_CHOICES.some((x) => x.id === v) ? v : VOICE_DEFAULT);
 /* The volume a box is given when it connects, until someone sets another (its own default was soft). */
 export const VOLUME_DEFAULT = 80;
+/* THE BOX'S SETTINGS (#683): what the AI may do with the volume -- `box`: only when someone asked at the box, a few minutes
+   ago (the default); `any`: also from the conversation; `never`. A softer volume for the night, in the box's own hours. */
+export const VOLUME_BY = Object.freeze(['box', 'any', 'never']);
+export const ASKED_WITHIN_MS = 5 * 60_000;
+export const NIGHT_DEFAULT = Object.freeze({ from: '22:00', to: '07:00', level: 30 });
+const HHMM = /^([01]\d|2[0-3]):([0-5]\d)$/;
+const minutesOf = (hhmm) => { const m = HHMM.exec(String(hhmm ?? '')); return m ? Number(m[1]) * 60 + Number(m[2]) : null; };
+/* Whether `now` falls in the night window, at the box's place (a window may cross midnight). */
+export function isNight(night, zone, now) {
+    if (!night?.on) return false;
+    const from = minutesOf(night.from); const to = minutesOf(night.to);
+    if (from === null || to === null || from === to) return false;
+    const local = new Date(now + offsetOf(zone, now) * 60_000);
+    const at = local.getUTCHours() * 60 + local.getUTCMinutes();
+    return from < to ? at >= from && at < to : at >= from || at < to;
+}
+/* The wake word on its own: from firmware 0.1.49 the box loads another model (wake.model) -- the sizes it takes. */
+export const WORD_FROM = '0.1.49';
+export const MODEL_MAX = 512 * 1024;
+const atLeast = (have, from) => { const a = versionParts(have); const b = versionParts(from); if (a.length !== 3) return false; for (let i = 0; i < 3; i++) if (a[i] !== b[i]) return a[i] > b[i]; return true; };
+const wakeModelFile = (file) => readFileSync(new URL(`../web/wake/${file}`, import.meta.url));
 /* Where a box in setup answers, on its own Wi-Fi: ESP-IDF's access point address, the same on
    every box (written from its parts: it is no machine of anybody's). */
 export const SETUP_ADDRESS = `http://${[192, 168, 4, 1].join('.')}/`;
@@ -312,16 +371,22 @@ export function piecesOf(pcm, { least = 8, most = 14 } = {}) {
 }
 
 export class Boxes {
-    #file; #codes = new Map(); #links = new Map(); #tries = []; #now;
-    #exists; #hear; #say; #note; #speak; #log; #removed; #changed; #images = new Map(); #casts = new Map(); #castSeen = new Map(); #castAgainMs; #origin; #spawn; #fetch; #streams = new Map(); #recordDir; #parts; #keep; #react; #learn; #collect; #stopSay = new Map();
+    #file; #codes = new Map(); #links = new Map(); #journals = new BoxJournals(); #tries = []; #now;
+    #exists; #hear; #say; #note; #speak; #log; #removed; #changed; #images = new Map(); #casts = new Map(); #castSeen = new Map(); #castAgainMs; #origin; #spawn; #fetch; #streams = new Map(); #recordDir; #parts; #keep; #react; #learn; #collect; #stopSay = new Map(); #flashImage; #wakeModel; #program; #offers = new Map(); #sources;
 
     /* file: a JsonFile holding [{ id, name, conversation, keyHash, firmware, createdAt, seenAt }].
        exists(conversation), hear(wav) -> text, say(conversation, text, room), speak(text) -> PCM 16 kHz. */
-    constructor({ file, removed = () => {}, exists = () => true, hear, say, note = null, speak, changed = () => {}, origin = () => null, now = () => Date.now(), log = () => {}, castAgainMs = CAST_AGAIN_MS, spawn = spawnProcess, fetcher = fetch, recordDir = null, parts = null, keep = null, react = async () => null, learn = null, collect = null }) {
+    constructor({ file, removed = () => {}, exists = () => true, hear, say, note = null, speak, changed = () => {}, origin = () => null, now = () => Date.now(), log = () => {}, castAgainMs = CAST_AGAIN_MS, spawn = spawnProcess, fetcher = fetch, recordDir = null, parts = null, keep = null, react = async () => null, learn = null, collect = null, flashImage = () => null, wakeModel = wakeModelFile, program = () => null, sources = null }) {
+        this.#program = program; this.#sources = sources; this.#flashImage = flashImage; this.#wakeModel = wakeModel;
         this.#removed = removed; this.#react = react; this.#learn = learn; this.#collect = collect;
         this.#spawn = spawn; this.#fetch = fetcher; this.#recordDir = recordDir; this.#parts = parts; this.#keep = keep;
         this.#castAgainMs = castAgainMs; this.#file = file; this.#changed = changed; this.#origin = origin; this.#exists = exists; this.#hear = hear; this.#say = say; this.#note = note; this.#speak = speak; this.#now = now; this.#log = log;
     }
+
+    /* The voice and pace a box speaks with: its own, kept with it (never the conversation's). */
+    #how(boxOrId) { const b = typeof boxOrId === 'string' ? this.#all().find((x) => x.id === boxOrId) : boxOrId; return { voice: voiceOf(b?.voice), pace: PACES.includes(b?.pace) ? b.pace : 'normal' }; }
+    /* What its volume is at this hour: the night one inside its window, else its own. */
+    #volumeNow(b) { return isNight(b.night, b.zone, this.#now()) ? b.night.level : (b.volume ?? VOLUME_DEFAULT); }
 
     #all() { const v = this.#file.get(); return Array.isArray(v) ? v : []; }
     #save(list) { this.#file.set(list); try { this.#changed(); } catch { /* the caller's */ } }
@@ -332,14 +397,26 @@ export class Boxes {
     /* What the operator sees: never the key, nor its hash. */
     all() {
         return this.#all().map(({ keyHash, ...b }) => { const l = this.#links.get(b.id);
-            return { ...b, online: Boolean(l), muted: l?.muted ?? null, volume: b.volume ?? l?.volume ?? VOLUME_DEFAULT, heardAt: l?.heardAt ? new Date(l.heardAt).toISOString() : null }; });
+            const volume = b.volume ?? (isNight(b.night, b.zone, this.#now()) ? undefined : l?.volume) ?? VOLUME_DEFAULT;
+            return { ...b, online: Boolean(l), wifiAdd: canAddWifi(b.firmware), muted: l?.muted ?? null, volume,
+                voice: voiceOf(b.voice), pace: PACES.includes(b.pace) ? b.pace : 'normal', night: b.night ?? null, volumeNow: this.#volumeNow(b), volumeBy: VOLUME_BY.includes(b.volumeBy) ? b.volumeBy : 'box',
+                follow: b.follow !== false, word: wakeWordOf(b.word).id, wordFrom: WORD_FROM, updateMode: modeOf(b), firmwareState: b.firmwareState ?? null, rollback: b.rollback ?? null, program: b.program ?? null, programName: this.#programName(b.program), castDevices: this.#castList(b), heardAt: l?.heardAt ? new Date(l.heardAt).toISOString() : null }; });
     }
 
-    code(conversation, name, zone = '') {
+    /* The name of the program a box follows (the one chosen, else the default): for what the page says, never an address. */
+    #programName(id) {
+        try {
+            const want = id || this.#sources?.defaultId?.();
+            return want ? (this.#sources?.list?.().find((r) => r.id === want)?.name ?? '') : '';
+        } catch { return ''; }
+    }
+    code(conversation, name, zone = '', program = '') {
         if (!this.#exists(conversation)) throw new Refusal(404, 'No such conversation.');
+        const chosen = String(program ?? '').trim();
+        if (chosen && !this.#sources?.has?.(chosen)) throw new Refusal(404, 'No such program.');
         const code = newCode();
         const label = String(name ?? '').trim().slice(0, NAME_MAX);
-        this.#codes.set(plainCode(code), { conversation, since: this.stampOf(conversation), name: label, zone: zoneOf(zone), until: this.#now() + CODE_MINUTES * 60_000 });
+        this.#codes.set(plainCode(code), { conversation, since: this.stampOf(conversation), name: label, zone: zoneOf(zone), ...(chosen ? { program: chosen } : {}), until: this.#now() + CODE_MINUTES * 60_000 });
         return { code, minutes: CODE_MINUTES };
     }
 
@@ -362,6 +439,7 @@ export class Boxes {
             capabilities: Array.isArray(body.capabilities) ? body.capabilities.map(String).slice(0, 20) : [],
             createdAt: new Date(now).toISOString(), seenAt: null,
             ...(wanted.zone ? { zone: wanted.zone } : {}),
+            ...(wanted.program && this.#sources?.has?.(wanted.program) ? { program: wanted.program } : {}),
         };
         this.#save([...this.#all(), box]);
         this.#log(`voice box paired: ${name} (${box.conversation})`);
@@ -380,16 +458,154 @@ export class Boxes {
         this.#change(id, { name: label });
     }
 
-    /* Louder or softer: kept, and given to the box now if it is connected. */
-    async setVolume(id, level) {
+    /* Louder or softer: kept, and given to the box now if it is connected. `period`: 'day' changes the day volume
+       only (the page's day slider); none: the volume of the hour -- at night, the night one (« louder » is heard now). */
+    async setVolume(id, level, { period = null } = {}) {
         const n = Math.round(Number(level));
         if (!Number.isFinite(n) || n < 0 || n > 100) throw new Refusal(400, 'A volume from 0 to 100.');
-        this.#change(id, { volume: n });
+        const b = this.#box(id);
+        const night = period !== 'day' && isNight(b.night, b.zone, this.#now());
+        this.#change(id, night ? { night: { ...b.night, level: n } } : { volume: n });
+        return this.#giveVolume(id);
+    }
+    /* The box holds the volume of the hour: told only when it is not so already. */
+    async #giveVolume(id) {
         const link = this.#links.get(id);
         if (!link) return { ok: true, offline: true };
-        const a = await this.command(id, { t: 'volume', level: n });
-        if (a?.ok !== false) link.volume = n;
+        const want = this.#volumeNow(this.#box(id));
+        if (link.volume === want) return { ok: true };
+        const a = await this.command(id, { t: 'volume', level: want });
+        if (a?.ok !== false) link.volume = want;
         return a;
+    }
+    /* A SOFTER VOLUME BY NIGHT, in the hours of the box's place. Kept with its hours when turned off. */
+    setNight(id, { on, from, to, level } = {}) {
+        const b = this.#box(id);
+        const was = b.night ?? { on: false, ...NIGHT_DEFAULT };
+        const next = { on: on === undefined ? was.on : on === true, from: from ?? was.from, to: to ?? was.to, level: level ?? was.level };
+        if (minutesOf(next.from) === null || minutesOf(next.to) === null) throw new Refusal(400, 'Hours such as 22:00.');
+        if (next.from === next.to) throw new Refusal(400, 'The night starts and ends at different hours.');
+        const n = Math.round(Number(next.level));
+        if (!Number.isFinite(n) || n < 0 || n > 100) throw new Refusal(400, 'A volume from 0 to 100.');
+        next.level = n;
+        this.#change(id, { night: next });
+        void this.#giveVolume(id).catch(() => {});
+        return { ok: true };
+    }
+    /* Called every minute: a box whose hour changed (dusk, dawn) is given the volume of the new one. */
+    async volumeTick() {
+        for (const l of [...this.#links.values()]) {
+            const id = l.box().id;
+            if (l.volume === this.#volumeNow(l.box())) continue;
+            try { await this.#giveVolume(id); } catch (error) { this.#log(`voice box ${l.box().name}: its volume of the hour not given (${error.message})`); }
+        }
+    }
+    /* WHO MAY SET IT: the AI -- only when someone asked at the box a few minutes ago, unless its owner chose otherwise. */
+    setVolumeBy(id, mode) {
+        if (!VOLUME_BY.includes(mode)) throw new Refusal(400, 'When may the AI set the volume: box, any or never.');
+        this.#change(id, { volumeBy: mode });
+        return { ok: true };
+    }
+    async volumeForAi(id, level) {
+        const b = this.#box(id);
+        const mode = VOLUME_BY.includes(b.volumeBy) ? b.volumeBy : 'box';
+        const link = this.#links.get(id);
+        if (mode === 'never') throw new Refusal(403, 'This voice box: its owner does not let the AI set the volume (the page of the box, Access).');
+        if (mode === 'box' && !(link?.heardAt && this.#now() - link.heardAt < ASKED_WITHIN_MS)) throw new Refusal(403, 'The volume is set only when someone asks for it at the box: nobody did just now.');
+        return this.setVolume(id, level);
+    }
+
+    /* ITS VOICE AND ITS PACE, per box: the box says one short sentence in the new voice. */
+    #voiceChoice({ voice, pace }) {
+        if (voice !== undefined && !VOICE_CHOICES.some((v) => v.id === voice)) throw new Refusal(400, 'A voice of the list.');
+        if (pace !== undefined && !PACES.includes(pace)) throw new Refusal(400, 'A pace: normal or slow.');
+    }
+    setVoice(id, { voice, pace } = {}) {
+        this.#voiceChoice({ voice, pace });
+        const b = this.#box(id);
+        this.#change(id, { ...(voice !== undefined ? { voice } : {}), ...(pace !== undefined ? { pace } : {}) });
+        const link = this.#links.get(id);
+        if (link && !link.recording) void (async () => { try { link.play(await this.#speak(/^fr/.test(b.lang ?? 'fr') || !b.lang ? 'Voilà ma voix.' : 'This is my voice.', this.#how(id))); } catch { /* the light says it */ } })();
+        return { ok: true };
+    }
+    /* « Try »: a sentence in the voice and pace asked for (the page's choice not kept yet), on the box. */
+    async tryVoice(id, { voice, pace } = {}) {
+        this.#voiceChoice({ voice, pace });
+        const b = this.#box(id);
+        const link = this.#links.get(id);
+        if (!link) throw new Refusal(409, 'This voice box is not connected.');
+        const how = { ...this.#how(b), ...(voice !== undefined ? { voice } : {}), ...(pace !== undefined ? { pace } : {}) };
+        link.play(await this.#speak(/^fr/.test(b.lang ?? 'fr') || !b.lang ? 'Bonjour, voici ma voix.' : 'Hello, this is my voice.', how));
+        return { ok: true };
+    }
+
+    /* ITS LANGUAGE, and whether it follows the language spoken (off: a sentence is heard in its language only). */
+    setLanguage(id, { lang, follow } = {}) {
+        if (lang !== undefined && !/^[a-z]{2,3}(-[A-Za-z]{2,4})?$/.test(String(lang))) throw new Refusal(400, 'A language such as fr or en.');
+        this.#change(id, { ...(lang !== undefined ? { lang: String(lang) } : {}), ...(follow !== undefined ? { follow: follow !== false } : {}) });
+        return { ok: true };
+    }
+    #hearHow(b) { return b.follow === false ? { only: true } : undefined; }
+
+    /* ITS WAKE WORD (firmware 0.1.49, wake.model): the model of the word is offered at a one-use address and the box takes
+       it, then restarts; at its next hello its cutoff is set and it says the word once. Mésange is the one built in. */
+    async setWord(id, word) {
+        const w = WAKE_WORDS.find((x) => x.id === word);
+        if (!w) throw new Refusal(400, 'A word of the list.');
+        const b = this.#box(id);
+        if (!this.#links.has(id)) throw new Refusal(409, 'This voice box is not connected: its word is changed when it is online.');
+        if (!atLeast(b.firmware, WORD_FROM)) throw new Refusal(409, `This voice box needs its program ${WORD_FROM} or later to take another word: update it first.`);
+        let message;
+        let token = null;
+        if (w.id === 'mesange') message = { t: 'wake.model', builtin: true };
+        else {
+            const bytes = this.#wakeModel(w.model);
+            if (!bytes?.length || bytes.length > MODEL_MAX) throw new Refusal(500, 'The model of this word is not available here.');
+            const origin = this.#origin();
+            if (!origin) throw new Refusal(409, 'This server does not know its public address: the box could not fetch the model.');
+            token = randomBytes(24).toString('base64url');
+            this.#images.set(token, { bytes, until: this.#now() + FIRMWARE_MINUTES * 60_000 });
+            message = { t: 'wake.model', url: `${origin}${FIRMWARE_PATH}${token}.bin`, size: bytes.length, crc32: crc32(bytes), version: `${w.id}-1`.slice(0, 31) };
+        }
+        let a;
+        try { a = await this.command(id, message, 90_000); } finally { if (token) this.#images.delete(token); }
+        if (a?.ok === false) throw new Refusal(502, `The voice box said: ${a.detail ?? 'no'}.`);
+        this.#change(id, { word: w.id, wordPending: { cutoff: w.cutoff, say: true } });
+        this.#log(`voice box ${b.name}: its wake word is now ${w.name}`);
+        return { ok: true, word: w.id };
+    }
+    /* After its restart: its cutoff is the word's, and it says the word once. */
+    #wordArrived(link, cut) {
+        const b = link.box();
+        const pending = b.wordPending;
+        if (!pending) return;
+        const w = wakeWordOf(b.word);
+        if (link.tunable && cut !== pending.cutoff) this.command(b.id, { t: WIRE.cutoff, value: pending.cutoff }).then((a) => { if (a?.ok !== false) this.#change(b.id, { cutoff: pending.cutoff }); }, () => { /* sent again at its next hello */ });
+        else if (cut === pending.cutoff || !link.tunable) this.#change(b.id, { wordPending: null });
+        if (pending.say && !link.recording) {
+            this.#change(b.id, { wordPending: { ...pending, say: false } });
+            void (async () => { try { link.play(await this.#speak(/^fr/.test(b.lang ?? 'fr') || !b.lang ? `Je réponds maintenant à ${w.name}.` : `I now answer to ${w.name}.`, this.#how(link.box()))); } catch { /* the light says it */ } })();
+        }
+    }
+
+    /* THE DEVICES ITS AI MAY CAST TO, one by one (Access). Before the owner chose, every device found is allowed (nothing was
+       taken away); once a device is found with a choice made, the ones found later come in as « no ». */
+    #castList(b) {
+        const on = Array.isArray(b.castOn) ? b.castOn : null;
+        return (b.castKnown ?? []).map((d) => ({ ...d, on: on === null ? true : on.includes(d.id) }));
+    }
+    castDevices(id) { return this.#castList(this.#box(id)); }
+    castAllowed(id, device) {
+        const b = this.#box(id);
+        return Array.isArray(b.castOn) ? b.castOn.includes(String(device)) : true;
+    }
+    setCastDevice(id, device, on) {
+        const b = this.#box(id);
+        const known = b.castKnown ?? [];
+        if (!known.some((d) => d.id === String(device))) throw new Refusal(404, 'No such device: search first.');
+        const now = Array.isArray(b.castOn) ? b.castOn : known.map((d) => d.id);
+        this.#change(id, { castOn: on === true ? [...new Set([...now, String(device)])] : now.filter((x) => x !== String(device)) });
+        return { devices: this.castDevices(id) };
     }
 
     /* TESTED FROM ITS CARD (01-11): the sound -- it says a test sentence -- and the microphone -- it listens
@@ -397,14 +613,14 @@ export class Boxes {
     async testSound(id) {
         const link = this.#links.get(id);
         if (!link) throw new Refusal(409, 'This voice box is not connected.');
-        link.play(await this.#speak(TEST_SOUND));
+        link.play(await this.#speak(TEST_SOUND, this.#how(id)));
         return { ok: true };
     }
     async testMic(id) {
         const link = this.#links.get(id);
         if (!link) throw new Refusal(409, 'This voice box is not connected.');
         link.testing = { until: this.#now() + TEST_MIC_MS, state: 'listening', text: '' };
-        link.play(await this.#speak(TEST_MIC), 'listen');
+        link.play(await this.#speak(TEST_MIC, this.#how(id)), 'listen');
         return { ok: true };
     }
     testResult(id) {
@@ -430,9 +646,12 @@ export class Boxes {
     }
 
     /* UPDATED OVER ITS WI-FI: the image is offered at a one-use address on this server (under /c/,
-       no sign-on: the token is the right), the box told to fetch it with its sha256; it answers
-       once installed, then restarts. */
-    async update(id, image, version = '') {
+       no sign-on: the token is the right), the box told to fetch it with its sha256 and size; it answers
+       once installed, then restarts on the new program, on trial. By its AI (the verb): only in dev mode.
+       By Clavarium itself (`auto`, offerAuto): only in automatic mode. */
+    async update(id, image, version = '', { auto = false, from = '' } = {}) {
+        const box = this.#box(id);
+        if (!auto && modeOf(box) !== 'dev') throw new Refusal(403, 'This voice box is not in Dev mode: its owner turns it on in the page of the box, Settings, « Program update ». It is updated by Clavarium itself, automatically, otherwise.');
         if (!this.#links.has(id)) throw new Refusal(409, 'This voice box is not connected: it is updated when it is online.');
         const bytes = Buffer.isBuffer(image) ? image : Buffer.from(String(image ?? ''), 'base64');
         if (bytes.length < 1024 || bytes[0] !== 0xe9) throw new Refusal(400, 'Not an ESP32 program image (it starts with 0xE9; a merged image is for a cable flash only).');
@@ -442,11 +661,66 @@ export class Boxes {
         this.#images.set(token, { bytes, until: this.#now() + FIRMWARE_MINUTES * 60_000 });
         const sha256 = createHash('sha256').update(bytes).digest('hex');
         try {
-            const a = await this.command(id, { t: 'ota', url: `${origin}${FIRMWARE_PATH}${token}.bin`, sha256 }, 5 * 60_000);
+            const a = await this.command(id, { t: 'ota', url: `${origin}${FIRMWARE_PATH}${token}.bin`, sha256, size: bytes.length }, 5 * 60_000);
             if (a?.ok === false) throw new Refusal(502, `The box did not install it: ${a.detail ?? 'no reason given'}.`);
-            this.#log(`voice box ${this.#all().find((b) => b.id === id)?.name ?? id}: updated${version ? ` to ${version}` : ''}, restarting`);
+            if (auto && version && from) this.#change(id, { programFrom: { name: String(from).slice(0, 40), version: String(version).slice(0, 20) } });
+            this.#log(`voice box ${box.name}: updated${version ? ` to ${version}` : ''}${auto ? ' (automatic)' : ''}, restarting`);
             return { ok: true };
         } finally { this.#images.delete(token); }
+    }
+
+    /* Where its program comes from (#711, boxsources.mjs): the list of sources, or none. */
+    get sources() { return this.#sources; }
+
+    /* HOW ITS PROGRAM IS UPDATED (#708): 'auto' or 'dev', the owner's. Back to automatic: offered at once if it is due. */
+    setUpdateMode(id, mode) {
+        if (!UPDATE_MODES.includes(mode)) throw new Refusal(400, 'The update mode is auto or dev.');
+        this.#change(id, { updateMode: mode });
+        if (mode === 'auto') this.offerAuto(id);
+        return { ok: true, mode };
+    }
+
+    /* A BOX'S PROGRAM CHOSEN (« Mettre à jour », administrators): the program of the list it follows from now on, installed at once --
+       only if it is online and the program offers something; the choice is kept once the box has taken it. */
+    async setProgram(id, program) {
+        const box = this.#box(id);
+        const want = String(program ?? '').trim();
+        if (!want || !this.#sources?.has?.(want)) throw new Refusal(404, 'No such program.');
+        const offer = this.#program?.(DEFAULT_MODEL, want);
+        if (!offer) throw new Refusal(409, 'This program has nothing to install yet.');
+        if (!this.#links.has(id)) throw new Refusal(409, 'This voice box is not connected: change its program when it is online.');
+        await this.update(id, offer.bytes, offer.version, { auto: true, from: offer.name });
+        this.#change(id, { program: want });
+        this.#log(`voice box ${box.name}: program ${offer.name} ${offer.version}`);
+        return { ok: true, program: want, name: offer.name, version: offer.version };
+    }
+
+    /* AUTOMATIC (#708): the program this server has, offered to each connected box in automatic mode that has an older one --
+       called when a box says hello, when the mode goes back to automatic, and every few minutes. Never while the box is in a
+       conversation (it listens, a conversation is on, it spoke or heard a moment ago, something plays); never a program it is
+       trying out; never the one it went back from; one offer in ten minutes; three that fail, and it stops (until a restart). */
+    offerAuto(only = null) {
+        for (const [id, link] of this.#links) {
+            if (only && id !== only) continue;
+            const b = link.box();
+            /* The program it follows: the one chosen for it, else the default one (the list, boxsources.mjs forBox). */
+            const program = this.#program?.(DEFAULT_MODEL, b.program ?? null);
+            if (!program) continue;
+            if (modeOf(b) !== 'auto' || b.firmwareState === 'trial' || !b.firmware) continue;
+            if (compareVersions(program.version, b.firmware) <= 0) continue;
+            if (b.rollback?.version && compareVersions(program.version, b.rollback.version) === 0) continue;
+            if (!this.#quiet(link)) continue;
+            const o = this.#offers.get(id) ?? { at: 0, version: '', tries: 0 };
+            if (o.version === program.version && o.tries >= AUTO_TRIES) continue;
+            if (this.#now() - o.at < AUTO_GAP_MS) continue;
+            this.#offers.set(id, { at: this.#now(), version: program.version, tries: o.version === program.version ? o.tries + 1 : 1 });
+            this.update(id, program.bytes, program.version, { auto: true, from: program.name }).catch((error) => { this.#log(`voice box ${b.name}: automatic update to ${program.version} not done: ${error.message}`); });
+        }
+    }
+    #quiet(link) {
+        if (link.listening || link.chat || link.recording || link.clip || link.near || this.#streams.has(link.box().id)) return false;
+        if (link.saying?.length && this.#now() <= link.saying.at(-1).end) return false;
+        return this.#now() - Math.max(link.heardAt ?? 0, link.answeredAt ?? 0, link.listenedAt ?? 0) > AUTO_QUIET_MS;
     }
     /* What the box can cast to on its Wi-Fi: each device with its protocol and kind (castKind), kept as last seen so
        that a cast knows what it casts to. */
@@ -455,6 +729,12 @@ export class Boxes {
         if (a?.t === 'cast.failed') throw new Refusal(502, `The box could not search: ${String(a.why ?? 'no reason given')}.`);
         const devices = (Array.isArray(a?.devices) ? a.devices : []).map((d) => ({ id: String(d?.id ?? ''), name: String(d?.name ?? ''), model: String(d?.model ?? ''), ip: String(d?.ip ?? ''), port: Number(d?.port) || 8009, protocol: CAST_PROTOCOL, kind: castKind(d?.model, d?.name) })).filter((d) => d.id);
         this.#castSeen.set(id, devices);
+        /* Kept with the box, for its Access page: the ones found now, then those found before and not now. */
+        const b = this.#box(id);
+        const keep = (d) => ({ id: d.id, name: d.name, model: d.model, kind: d.kind });
+        const known = [...devices.map(keep), ...(b.castKnown ?? []).filter((k) => !devices.some((d) => d.id === k.id))].slice(0, 20);
+        /* First time a search is made: what is found now is allowed, as it was; later arrivals are not. */
+        this.#change(id, { castKnown: known, ...(Array.isArray(b.castOn) ? {} : { castOn: known.map((d) => d.id) }) });
         return { devices };
     }
     /* An item shown or played on one of them: its bytes offered at a one-item address (see CAST_PATH), the box told to
@@ -518,7 +798,7 @@ export class Boxes {
         if (!link) throw new Refusal(409, 'This voice box is not connected.');
         const words = forSpeech(text, { callOthers: true });
         if (!words) throw new Refusal(400, 'Nothing to say.');
-        link.play(await this.#speak(words), listen ? 'listen' : null);
+        link.play(await this.#speak(words, this.#how(id)), listen ? 'listen' : null);
         if (listen) link.relay = this.#now();
         this.#log(`voice box ${link.box().name}: spoke to a device in the room`);
         return { ok: true };
@@ -533,9 +813,9 @@ export class Boxes {
         if (link.recording) throw new Refusal(409, 'This voice box is recording: not now.');
         const words = forSpeech(text);
         if (!words) throw new Refusal(400, 'Nothing to say.');
-        const pcm = await this.#speak(words);
+        const pcm = await this.#speak(words, this.#how(id));
         link.play(pcm);
-        this.#log(`voice box ${link.box().name}: said aloud for the API key "${String(by?.name ?? '?').slice(0, 40)}"`);
+        this.#log(by?.timer ? `voice box ${link.box().name}: said aloud by a timer` : `voice box ${link.box().name}: said aloud for the API key "${String(by?.name ?? '?').slice(0, 40)}"`);
         return { ok: true, seconds: Math.round(pcm.length / 32_000) };
     }
 
@@ -622,6 +902,7 @@ export class Boxes {
         this.#save(list.filter((b) => b.id !== id));
         this.#links.get(id)?.socket.close(4001, 'withdrawn');
         try { this.#learn?.forget(id); } catch { /* nothing kept */ }
+        this.#journals.forget(id);
         try { this.#removed(id); } catch { /* the caller's */ }
     }
 
@@ -721,6 +1002,66 @@ export class Boxes {
         this.#save(list);
     }
 
+    /* ITS WI-FI NETWORKS (#673): read from the box when it is online, and kept (names and states, never a password),
+       so that its page shows them while it is offline -- with when they were read. */
+    async wifiKnown(id) {
+        const b = this.#all().find((x) => x.id === id);
+        if (!b) throw new Refusal(404, 'No such voice box.');
+        if (!this.#links.has(id)) return { known: b.wifi?.known ?? [], current: '', at: b.wifi?.at ?? null, offline: true, networks: (b.wifi?.known ?? []).map((k) => k.ssid) };
+        const r = await this.command(id, { t: 'wifi.list' });
+        const known = knownOf(r);
+        const at = new Date(this.#now()).toISOString();
+        /* Written when it changed, or its date is over an hour old: a page read often does not rewrite the file. */
+        const same = JSON.stringify(b.wifi?.known ?? null) === JSON.stringify(known);
+        if (!same || !b.wifi?.at || this.#now() - Date.parse(b.wifi.at) > 3_600_000) this.#change(id, { wifi: { known, at } });
+        return { known, current: String(r?.current ?? ''), at, offline: false, networks: known.map((k) => k.ssid) };
+    }
+    /* A network kept for later (wifi.add), not tried now: checked first as the box checks it; a box too old for it is
+       told nothing (409, `update`). Answers the one it dropped to make room, and its list read again. */
+    async wifiAdd(id, ssid, password) {
+        const b = this.#all().find((x) => x.id === id);
+        if (!b) throw new Refusal(404, 'No such voice box.');
+        const name = String(ssid ?? ''); const pass = String(password ?? '');
+        const bad = wifiProblem(name, pass);
+        if (bad) throw new Refusal(400, bad === 'ssid' ? 'A Wi-Fi name has 1 to 32 characters.' : 'A Wi-Fi password has 8 to 63 characters (none for an open network).');
+        if (!this.#links.has(id)) throw new Refusal(409, 'This voice box is not connected.');
+        if (!canAddWifi(b.firmware)) throw Object.assign(new Refusal(409, `Update the voice box first (${WIFI_ADD_FROM}): it cannot keep a Wi-Fi for later.`), { update: true });
+        const a = await this.command(id, { t: 'wifi.add', ssid: name, password: pass });
+        if (a?.ok === false) throw new Refusal(502, `The voice box said: ${a.detail ?? 'no'}.`);
+        const read = await this.wifiKnown(id).catch(() => null);
+        return { ok: true, replaced: a?.replaced ? String(a.replaced) : '', ...(read ?? {}) };
+    }
+    /* Forgotten by the box: gone from the list kept here too. */
+    async wifiForget(id, ssid) {
+        const name = String(ssid ?? '').slice(0, 32);
+        const a = await this.command(id, { t: 'wifi.forget', ssid: name });
+        if (a?.ok !== false) { const b = this.#all().find((x) => x.id === id); if (b?.wifi) this.#change(id, { wifi: { ...b.wifi, known: b.wifi.known.filter((k) => k.ssid !== name) } }); }
+        return a;
+    }
+
+    /* THE IMAGE A NEW BOX IS PROGRAMMED WITH, by cable from the page (#673, « Programmer le boîtier »): a merged image
+       (written at 0x0) this server keeps, or null. */
+    flashImage(program = '') { return this.flashAbout(program)?.bytes ?? null; }
+    /* ... with what is known of it: { bytes, version, name, source } (the program of the list it comes from), a bare Buffer when only bytes are kept. */
+    flashAbout(program = '') {
+        try {
+            const g = this.#flashImage(program); const bytes = Buffer.isBuffer(g) ? g : g?.bytes;
+            if (!bytes?.length) return null;
+            return Buffer.isBuffer(g) ? { bytes } : { bytes, version: String(g.version ?? '').slice(0, 20), name: String(g.name ?? '').slice(0, 40), source: String(g.source ?? '').slice(0, 40) };
+        } catch { return null; }
+    }
+
+    /* ITS LOG (#707): the lines the box sent, kept in memory only. `refresh`: asked of the box first (it answers with `log`
+       messages, then an ack); a box too old, or silent, leaves what was received before. */
+    async journal(id, { refresh = false } = {}) {
+        if (!this.#all().some((b) => b.id === id)) throw new Refusal(404, 'No such voice box.');
+        let asked = false;
+        if (refresh && this.#links.has(id)) {
+            try { const a = await this.command(id, { t: 'log' }, 10_000); asked = a?.ok !== false; } catch { asked = false; }
+        }
+        return { ...this.#journals.read(id), online: this.#links.has(id), asked };
+    }
+
     /* A command to a box (led, volume, wifi.scan, wifi.join, alert, reboot): resolves with its answer. */
     command(id, message, timeoutMs = 30_000) {
         const link = this.#links.get(id);
@@ -745,7 +1086,7 @@ export class Boxes {
         const said = link.heardAt;
         const still = () => link.heardAt === said && !((link.answeredAt ?? 0) >= said);
         const long = String(text).length > 160;   /* a long question: told sooner that it takes a moment */
-        const say = async (words) => { if (!still() || link.recording || this.#streams.has(link.box().id)) return; try { link.play(await this.#speak(words)); } catch { /* the light says it */ } };
+        const say = async (words) => { if (!still() || link.recording || this.#streams.has(link.box().id)) return; try { link.play(await this.#speak(words, this.#how(link.box()))); } catch { /* the light says it */ } };
         /* Made at once, used if the answer is still not there: a reaction to THIS sentence, in its language. */
         let made = null;
         this.#react(text).then((t) => { made = t; }).catch(() => {});
@@ -796,11 +1137,11 @@ export class Boxes {
             const parts = sentencesOf(opening ? `On discute. ${words}` : words);
             /* What it says, part by part, timed: where it was when its word or its button cuts it (17-12). */
             if (!l.saying?.length || this.#now() > l.saying.at(-1).end) l.saying = [];
-            let next = this.#speak(parts[0]);
+            let next = this.#speak(parts[0], this.#how(l.box()));
             for (const [i, part] of parts.entries()) {
                 let pcm;
                 try { pcm = await next; } catch (error) { this.#log(`voice box: no voice for the answer (${error.message})`); l.send({ t: 'cue', name: 'error' }); break; }
-                if (i + 1 < parts.length) { next = this.#speak(parts[i + 1]); next.catch(() => {}); }
+                if (i + 1 < parts.length) { next = this.#speak(parts[i + 1], this.#how(l.box())); next.catch(() => {}); }
                 /* Listened after only when what it says calls for an answer (03-11: "en fonction de la réponse"): the
                    agent says so by asking (parley ask), not the box by guessing. */
                 l.play(pcm, i + 1 === parts.length && (question || chatting) ? 'listen' : null);
@@ -856,10 +1197,11 @@ export class Boxes {
             try { m = JSON.parse(String(data)); } catch { return; }
             if (!m || typeof m !== 'object') return;
             if (m.t === 'ping') { send({ t: 'pong' }); return; }
+            if (m.t === 'log') { this.#journals.add(box.id, m.lines); return; }   /* its log (#707): in memory, never on disk */
             if (m.t === 'hello' && typeof m.problem === 'string' && m.problem) this.#log(`voice box ${box.name}: back online after ${Number(m.tries) || '?'} tries; it had: ${m.problem.slice(0, 160)}`);
             if (m.t === 'hello') {
                 /* Its volume, as set here: given at each connection (a box keeps its own, softer, otherwise). */
-                const wanted = link.box().volume ?? VOLUME_DEFAULT;
+                const wanted = this.#volumeNow(link.box());
                 if (m.volume !== wanted) { send({ t: 'volume', id: randomUUID(), level: wanted }); m.volume = wanted; }
             }
             if (m.t === 'hello') send({ t: 'clock', offset: offsetOf(link.box().zone, this.#now()) });
@@ -876,8 +1218,22 @@ export class Boxes {
                 if (cut !== null) void this.#cutoffSet(box.id, cut);
                 else if (was.cutoff != null) this.#change(box.id, { cutoff: null });   /* an older firmware: 0.94, built in */
                 if (t?.state === 'sent' && t.to !== cut) this.#sendCutoff(box.id, t.to);
+                this.#wordArrived(link, cut);
             }
-            if (m.t === 'hello') { link.muted = m.muted === true; link.volume = Number.isFinite(m.volume) ? m.volume : null; this.#change(box.id, { firmware: String(m.firmware ?? '').slice(0, 20) }); seen(); return; }
+            if (m.t === 'hello') {
+                link.muted = m.muted === true; link.volume = Number.isFinite(m.volume) ? m.volume : null;
+                /* Its program (0.1.54-next.6): on trial or valid; why the last trial went back (once) -- kept while it stays on that older program. */
+                const firmware = String(m.firmware ?? '').slice(0, 20);
+                const state = ['trial', 'valid'].includes(m.firmware_state) ? m.firmware_state : null;
+                const said = typeof m.rollback === 'string' && m.rollback ? m.rollback.slice(0, 200) : '';
+                const was = link.box();
+                const rollback = said ? { version: said.split(':')[0].trim().slice(0, 20), why: said.includes(':') ? said.slice(said.indexOf(':') + 1).trim() : '', on: firmware }
+                    : (was.rollback && was.rollback.on === firmware ? was.rollback : null);
+                if (said) this.#log(`voice box ${box.name}: back to its old program (${said})`);
+                this.#change(box.id, { firmware, firmwareState: state, rollback });
+                seen(); this.offerAuto(box.id); return;
+            }
+            if (m.t === 'firmware' && m.state === 'valid') { this.#change(box.id, { firmware: String(m.version ?? link.box().firmware ?? '').slice(0, 20), firmwareState: 'valid' }); return; }
             if (m.t === 'record.start' && this.#recordDir) {
                 mkdirSync(this.#recordDir, { recursive: true });
                 const file = `${this.#recordDir}/${box.id}-${this.#now()}.pcm`;
@@ -903,12 +1259,12 @@ export class Boxes {
                 this.#log(`voice box ${box.name}: a sentence while recording here, the recording closed`);
                 r.out.end(() => { void this.#recorded(link, r); });
             }
-            if (m.t === 'listen.start') { link.listening = true; link.startScore = scoreOf(m.score); link.clipPcm = null; link.clipScore = null; }
+            if (m.t === 'listen.start') { link.listening = true; link.listenedAt = this.#now(); link.startScore = scoreOf(m.score); link.clipPcm = null; link.clipScore = null; }
             /* ITS ANSWER CUT SHORT by its word or its button (17-12): the sentence it was saying goes with what is said next. */
             if (m.t === 'listen.start') { link.cutAfter = m.cut === 'its own speech' && ['wake', 'button'].includes(String(m.reason)) ? { after: cutAfter(link.saying, this.#now()) } : null; link.saying = []; }
             if (m.t === 'listen.start') { link.why = whyOf(m); link.wakeCheck = null; link.voice = NaN; link.endReason = ''; link.startReason = String(m.reason ?? ''); link.clipSeen = false; }   /* its clip, if any, comes after listen.start: an older check never carries over */
             if (m.t === 'listen.start') { if (this.stop(box.id)) this.#log(`voice box ${box.name}: stopped playing, someone speaks`); sentence = []; size = 0; return; }
-            if (m.t === 'listen.end') link.listening = false;
+            if (m.t === 'listen.end') { link.listening = false; link.listenedAt = this.#now(); }
             /* A COLLECT SESSION (boxcollect.mjs): nothing goes to the conversation, nothing is answered; kept. */
             if (m.t === 'listen.end' && sentence && this.#collect?.on(box.id)) {
                 const pcm = Buffer.concat(sentence); sentence = null;
@@ -941,7 +1297,7 @@ export class Boxes {
                 if (link.chat && m.reason === 'timeout') {
                     if (link.chatDoubt) { link.chat = false; link.chatDoubt = false; link.recent = []; link.send({ t: 'chat', on: false }); this.#log(`voice box ${box.name}: conversation ended, the room talks`); link.send({ t: 'cue', name: 'done' }); return; }
                     link.chatDoubt = true;
-                    void (async () => { try { link.play(await this.#speak('Tu me parles ?'), 'listen'); } catch { link.send({ t: 'cue', name: 'done' }); } })();
+                    void (async () => { try { link.play(await this.#speak('Tu me parles ?', this.#how(link.box())), 'listen'); } catch { link.send({ t: 'cue', name: 'done' }); } })();
                     return;
                 }
                 link.chatDoubt = false;
@@ -968,7 +1324,7 @@ export class Boxes {
         const box = link.box();
         const minutes = Math.round(r.bytes / 32_000 / 60);
         this.#log(`voice box ${box.name}: recording ended, ${minutes} min, transcribing`);
-        try { if (link.socket.readyState === 1) link.play(await this.#speak(`Enregistrement terminé, ${minutes} minute${minutes > 1 ? 's' : ''}. Je transcris, je te dis quand c'est prêt.`)); } catch { /* the light says it */ }
+        try { if (link.socket.readyState === 1) link.play(await this.#speak(`Enregistrement terminé, ${minutes} minute${minutes > 1 ? 's' : ''}. Je transcris, je te dis quand c'est prêt.`, this.#how(box))); } catch { /* the light says it */ }
         let pcm;
         try { pcm = readFileSync(r.file); } catch (error) { this.#log(`voice box ${box.name}: the recording cannot be read (${error.message})`); return; }
         const lines = []; let offset = 0; let failed = 0;
@@ -994,7 +1350,7 @@ export class Boxes {
     /* The 1.6 s before the sentence, heard again: is the wake word in it? Its words, and whether it reads as the word. */
     async #checkWake(link, pcm, { score = null, near = false } = {}) {
         if (pcm.length < 8_000) return null;
-        const { heard, ok } = await heardAgain(this.#hear, wavOf(pcm), link.box().lang);
+        const { heard, ok } = await heardAgain(this.#hear, wavOf(pcm), link.box().lang, link.box().word);
         /* Counted, and kept when the box learns (the clip only: never the sentence), with the box's score. */
         const box = link.box();
         /* Not during a collect session: a radio asked for on purpose would count as the room's false wakes (tuning). */
@@ -1018,7 +1374,7 @@ export class Boxes {
         let text;
         /* A sentence that goes nowhere is said so, in words, rather than with a beep nobody can read (31-10). */
         const lost = async (words) => {
-            try { link.play(await this.#speak(words)); } catch { link.send({ t: 'cue', name: 'error' }); }   /* not listened after: a loop of « pardon » on room noise (01-11) */
+            try { link.play(await this.#speak(words, this.#how(link.box()))); } catch { link.send({ t: 'cue', name: 'error' }); }   /* not listened after: a loop of « pardon » on room noise (01-11) */
         };
         try {
             const said = [];
@@ -1026,7 +1382,7 @@ export class Boxes {
                anything is said to the person -- who should not have to repeat (31-10). */
             const hear = async (wav) => {
                 for (let attempt = 0; ; attempt++) {
-                    try { return await this.#hear(wav, box0.lang); } catch (error) {
+                    try { return await this.#hear(wav, box0.lang, this.#hearHow(box0)); } catch (error) {
                         if (attempt >= 2 || error?.status === 413 || error?.status === 400) throw error;
                         this.#log(`voice box ${box0.name}: dictation failed (${error.message}), tried again`);
                         await new Promise((r) => setTimeout(r, 800 * (attempt + 1)));
@@ -1078,7 +1434,7 @@ export class Boxes {
            mentions recording does not (01-11). */
         if (RECORD_BY_VOICE && RECORD_ASKED.test(text) && text.split(/\s+/).length <= 10 && this.#recordDir && this.#parts) {
             this.#log(`voice box ${box.name}: a recording asked`);
-            try { link.play(await this.#speak("J'enregistre. Pour arrêter, appuie sur le bouton ou dis le mot d'éveil.")); } catch { /* no voice: the light says it */ }
+            try { link.play(await this.#speak("J'enregistre. Pour arrêter, appuie sur le bouton ou dis le mot d'éveil.", this.#how(link.box()))); } catch { /* no voice: the light says it */ }
             link.send({ t: 'record', on: true });
             return;
         }
@@ -1110,7 +1466,7 @@ export class Boxes {
             link.wakeCheck = null;
             if (pcm.length < 16_000) return;
             try {
-                const text = String(await this.#hear(wavOf(pcm.subarray(0, 20 * 32_000)), box.lang) ?? '').trim();
+                const text = String(await this.#hear(wavOf(pcm.subarray(0, 20 * 32_000)), box.lang, this.#hearHow(box)) ?? '').trim();
                 this.#log(`voice box ${box.name}: collect, the speaker answered « ${text.slice(0, 60)} »`);
                 this.#collect.answered(box.id, text);
             } catch (error) { this.#log(`voice box ${box.name}: collect, the speaker's answer not dictated (${error.message})`); }
@@ -1168,6 +1524,9 @@ export class Boxes {
 
 /* The operator's side, behind the sign-on:
  *   GET  /api/boxes                       the boxes, online or not
+ *   GET  /api/boxes/firmware-about        -> {present, size}: the image kept for a cable flash (« Programmer le boîtier »)
+ *   GET  /api/boxes/sources/<id>/boot-image  the picture of the boot button a program brought (png, webp or jpg; 404 when none)
+ *   GET  /api/boxes/firmware              the image itself (written at 0x0 by the page), or 404
  *   POST /api/boxes/code                  {conversation, name?, origin?} -> {code, minutes, key?, link?, qr?}
  *   POST /api/boxes/<id>/rename           {name}
  *   POST /api/boxes/<id>/move             {conversation}: one conversation at a time
@@ -1177,12 +1536,24 @@ export class Boxes {
  *   POST /api/boxes/<id>/test-mic         it listens once; what it heard stays here, not in the conversation
  *   POST /api/boxes/<id>/test-result      -> {state: listening|heard|nothing|failed|none, text}
  *   POST /api/boxes/<id>/revoke
- *   POST /api/boxes/<id>/volume           {level 0-100}
+ *   POST /api/boxes/<id>/volume           {level 0-100, period?: 'day'}: kept and given now (the volume of the hour; 'day': the day volume only)
+ *   POST /api/boxes/<id>/voice            {voice?, pace?} (#683): its voice (calm-f, clear-f, calm-m) and pace (normal, slow), per box; it says a short sentence
+ *   POST /api/boxes/<id>/test-voice       {voice?, pace?}: a sentence in that voice on the box, nothing kept
+ *   POST /api/boxes/<id>/night            {on?, from?, to?, level?}: a softer volume between two hours (HH:MM) of its place
+ *   POST /api/boxes/<id>/volume-by        {mode: box|any|never}: when its AI may set the volume (box: only when asked at the box)
+ *   POST /api/boxes/<id>/update-mode      {mode: auto|dev}: how its program is updated (#708); dev: no automatic offer, its AI may install one
+ *   POST /api/boxes/<id>/language         {lang?, follow?}: its language; follow false: a sentence is heard in it only
+ *   POST /api/boxes/<id>/word             {word}: its wake word (wake.model, program 0.1.49 or later); it restarts and says it
+ *   POST /api/boxes/<id>/cast-device      {device, on}: a TV or speaker its AI may cast to (a new one arrives on off)
  *   POST /api/boxes/<id>/wifi-scan        -> {networks}
  *   POST /api/boxes/<id>/wifi-join        {ssid, password}: the password goes to the box, and is kept nowhere here;
  *                                          the box ADDS it to the networks it knows (8 at most) and goes to the strongest
- *   POST /api/boxes/<id>/wifi-known       -> {networks, current}: the names it knows (never a password)
+ *   POST /api/boxes/<id>/wifi-known       -> {known: [{ssid, state: works|untried|refused}], current, at, offline, networks}:
+ *                                          what it knows (never a password); offline, the list read last (at: when; null: never)
+ *   POST /api/boxes/<id>/wifi-add         {ssid, password}: kept for later, not tried (0.1.54; older: 409 with update: true)
+ *                                          -> {ok, replaced, known, current, at, offline}
  *   POST /api/boxes/<id>/wifi-forget      {ssid}: not the one it uses now
+ *   POST /api/boxes/<id>/journal          {refresh?} -> {lines, at, online, asked}: the box's log, kept in memory only (#707); refresh asks the box first
  *   POST /api/boxes/<id>/alert            {text?}
  *   POST /api/boxes/<id>/reboot
  *   GET  /api/boxes/<id>/wake            -> {mode, kept, real, false, near, missed, oldest, falsePerDay, missedPerDay,
@@ -1193,6 +1564,15 @@ export class Boxes {
  *   POST /api/boxes/<id>/wake-erase      every clip of the box deleted -> the same
  *   POST /api/boxes/<id>/wake-improve    -> 202 {queued, at, tuning}: the threshold tuned now; nothing better, the
  *                                          trainer asked (queued)
+ *   POST /api/boxes/<id>/program          {program: id}: its program, installed at once (administrators; the id of a line of the list)
+ *   POST /api/boxes/sources/edit          {id, name?, url?, follow?, confirm: true}: a line changed (its id stays)
+ *   POST /api/boxes/sources/default       {id}: the program of the boxes that chose none
+ *   POST /api/boxes/sources/probe         {url, follow?} -> {ok, name, version} | {ok: false, problem}: the repository looked at, nothing kept
+ *   GET  /api/boxes/sources               -> {sources: [{id, name, url, builtin, state, version, problem}]}: where programs come from (#711)
+ *   POST /api/boxes/sources               {url, follow?, confirm: true} -> {sources}: one added (https git address; confirm = its warning read; follow = '', stable, beta, a version or a branch: #714)
+ *   POST /api/boxes/sources/follow        {id, follow, confirm: true} -> {sources}: what a source follows, changed
+ *   POST /api/boxes/sources/remove        {id, confirm?} -> {sources} (the default one only with confirm: true)
+ *   POST /api/boxes/sources/check         -> {sources}: all read again now
  *   GET  /api/boxes/<id>/collect         -> the COLLECT session (boxcollect.mjs): {on, from, until, tag, kept, ...}
  *   POST /api/boxes/<id>/collect         {until, from?, tag?, after?, radio?, every?, volume?, stations?} -> the same;
  *                                          {on: false}: stopped now
@@ -1209,6 +1589,23 @@ export async function handleBoxes(request, response, boxes, originOk, headers = 
     const { pathname } = new URL(request.url ?? '/', 'http://local');
     const send = (status, body) => { response.writeHead(status, { ...headers, 'content-type': 'application/json; charset=utf-8' }).end(JSON.stringify(body)); return true; };
     try {
+        const chosenProgram = new URL(request.url ?? '/', 'http://local').searchParams.get('program') ?? '';
+        if (request.method === 'GET' && pathname === '/api/boxes/firmware-about') { const a = boxes.flashAbout(chosenProgram); return send(200, { present: Boolean(a), size: a?.bytes.length ?? 0, ...(a?.version ? { version: a.version } : {}), ...(a?.name ? { name: a.name } : {}), ...(a?.source ? { source: a.source } : {}) }); }
+        if (request.method === 'GET' && pathname === '/api/boxes/firmware') {
+            const b = boxes.flashImage(chosenProgram);
+            if (!b) return send(404, { error: 'No program for a voice box on this server.' });
+            response.writeHead(200, { ...headers, 'content-type': 'application/octet-stream', 'content-length': b.length, 'cache-control': 'no-store' }).end(b);
+            return true;
+        }
+        /* The picture of the boot button a program brought (by its id): its type was checked by its bytes; nothing of it runs. */
+        const bootOf = request.method === 'GET' && /^\/api\/boxes\/sources\/([0-9A-Za-z_-]{1,40})\/boot-image$/.exec(pathname);
+        if (bootOf) {
+            const pic = boxes.sources?.bootImage(bootOf[1]);
+            if (!pic) return send(404, { error: 'No picture.' });
+            response.writeHead(200, { ...headers, 'content-type': pic.type, 'content-length': pic.bytes.length, 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; sandbox", 'cache-control': 'private, max-age=300' }).end(pic.bytes);
+            return true;
+        }
+        if (request.method === 'GET' && pathname === '/api/boxes/sources') return send(200, { sources: boxes.sources?.list() ?? [] });
         if (request.method === 'GET' && pathname === '/api/boxes') return send(200, castRight ? boxes.all().map((b) => ({ ...b, cast: castRight.has(b.id) })) : boxes.all());
         const asked = request.method === 'GET' && /^\/api\/boxes\/([0-9a-f-]{36})\/wake$/.exec(pathname);
         if (asked) return send(200, boxes.wakeStats(asked[1]));
@@ -1227,8 +1624,20 @@ export async function handleBoxes(request, response, boxes, originOk, headers = 
         /* (A picture sent to be shown on a TV: up to CAST_MAX, as base64.) */
         const most = /\/cast\/show$/.test(pathname) ? Math.ceil(CAST_MAX * 4 / 3) + 8192 : 8192;
         if (body === undefined) { let text = ''; for await (const piece of request) { text += piece; if (text.length > most) return send(413, { error: 'Too long.' }); } body = text ? JSON.parse(text) : {}; }
+        /* WHERE THE PROGRAMS COME FROM (#711): the owner's list of git sources (administrators only: not in the members' table). */
+        if (['/api/boxes/sources', '/api/boxes/sources/remove', '/api/boxes/sources/check', '/api/boxes/sources/follow', '/api/boxes/sources/edit', '/api/boxes/sources/default', '/api/boxes/sources/probe'].includes(pathname)) {
+            const sources = boxes.sources;
+            if (!sources) return send(404, { error: 'No sources of programs on this server.' });
+            if (pathname === '/api/boxes/sources/probe') return send(200, await sources.probe(String(body.url ?? ''), body.follow));
+            if (pathname === '/api/boxes/sources/default') return send(200, { sources: sources.setDefault(String(body.id ?? '')) });
+            if (pathname === '/api/boxes/sources/edit') { sources.edit(String(body.id ?? ''), { name: body.name, url: body.url, follow: body.follow }, { confirm: body.confirm === true }); return send(200, { sources: await sources.refresh() }); }
+            if (pathname === '/api/boxes/sources/check') return send(200, { sources: await sources.refresh() });
+            if (pathname === '/api/boxes/sources/follow') { sources.follow(String(body.id ?? ''), body.follow, { confirm: body.confirm === true }); return send(200, { sources: await sources.refresh() }); }
+            if (pathname === '/api/boxes/sources/remove') return send(200, { sources: sources.remove(String(body.id ?? ''), { confirm: body.confirm === true }) });
+            return send(201, { sources: await sources.add(String(body.url ?? ''), { confirm: body.confirm === true, follow: body.follow, name: body.name }) });
+        }
         if (pathname === '/api/boxes/code') {
-            const made = boxes.code(String(body.conversation ?? ''), body.name, body.zone);
+            const made = boxes.code(String(body.conversation ?? ''), body.name, body.zone, body.program);
             /* With this page's address: the key, and a link (its QR code) that opens the box's page filled in. */
             const origin = /^https?:\/\/[^/\s]+$/.test(String(body.origin ?? '')) ? String(body.origin) : '';
             if (!origin) return send(201, made);
@@ -1240,7 +1649,7 @@ export async function handleBoxes(request, response, boxes, originOk, headers = 
            it: castFile) or a picture given. */
         const cast = /^\/api\/boxes\/([0-9a-f-]{36})\/cast\/(find|show)$/.exec(pathname);
         if (cast) {
-            if (cast[2] === 'find') return send(200, await boxes.castFind(cast[1]));
+            if (cast[2] === 'find') { const found = await boxes.castFind(cast[1]); return send(200, { ...found, list: boxes.castDevices(cast[1]) }); }
             let item;
             if (typeof body.image === 'string') item = { bytes: Buffer.from(body.image, 'base64'), type: String(body.type ?? '') };
             else if (castFile && typeof body.path === 'string') item = await castFile(String(body.conversation ?? ''), body.path);
@@ -1261,16 +1670,27 @@ export async function handleBoxes(request, response, boxes, originOk, headers = 
         case 'place': boxes.place(id, body.place); return send(200, { ok: true });
         case 'zone': boxes.zone(id, body.zone, body.lang); return send(200, { ok: true });
         case 'revoke': boxes.revoke(id); return send(200, { ok: true });
-        case 'volume': return answered(await boxes.setVolume(id, body.level));
+        case 'volume': return answered(await boxes.setVolume(id, body.level, { period: body.period === 'day' ? 'day' : null }));
+        case 'voice': return send(200, boxes.setVoice(id, body));
+        case 'test-voice': return send(200, await boxes.tryVoice(id, body));
+        case 'night': return send(200, boxes.setNight(id, body));
+        case 'volume-by': return send(200, boxes.setVolumeBy(id, body.mode));
+        case 'language': return send(200, boxes.setLanguage(id, body));
+        case 'program': return send(200, await boxes.setProgram(id, body.program));
+        case 'update-mode': return send(200, boxes.setUpdateMode(id, String(body.mode ?? '')));
+        case 'word': return send(200, await boxes.setWord(id, String(body.word ?? '')));
+        case 'cast-device': return send(200, boxes.setCastDevice(id, body.device, body.on === true));
         case 'wifi-scan': { const r = await boxes.command(id, { t: 'wifi.scan' }); return send(200, { networks: Array.isArray(r.networks) ? r.networks : [] }); }
-        case 'wifi-known': { const r = await boxes.command(id, { t: 'wifi.list' }); return send(200, { networks: Array.isArray(r.networks) ? r.networks.map(String) : [], current: String(r.current ?? '') }); }
-        case 'wifi-forget': return answered(await boxes.command(id, { t: 'wifi.forget', ssid: String(body.ssid ?? '').slice(0, 32) }));
+        case 'wifi-known': return send(200, await boxes.wifiKnown(id));
+        case 'wifi-add': return send(200, await boxes.wifiAdd(id, body.ssid, body.password));
+        case 'wifi-forget': return answered(await boxes.wifiForget(id, body.ssid));
         case 'wifi-join': return answered(await boxes.command(id, { t: 'wifi.join', ssid: String(body.ssid ?? ''), password: String(body.password ?? '') }, 90_000));
         case 'alert': return answered(await boxes.command(id, { t: 'alert', text: String(body.text ?? '').slice(0, 300) }, 10 * 60_000));
         case 'test-sound': return send(200, await boxes.testSound(id));
         case 'test-mic': return send(200, await boxes.testMic(id));
         case 'test-result': return send(200, boxes.testResult(id));
         case 'reboot': return answered(await boxes.command(id, { t: 'reboot' }));
+        case 'journal': return send(200, await boxes.journal(id, { refresh: body.refresh === true }));
         case 'wake-mode': return send(200, boxes.wakeMode(id, String(body.mode ?? '')));
         case 'wake-erase': return send(200, boxes.wakeErase(id));
         case 'wake-improve': return send(202, boxes.wakeImprove(id));
@@ -1278,7 +1698,7 @@ export async function handleBoxes(request, response, boxes, originOk, headers = 
         default: return false;
         }
     } catch (error) {
-        return send(error.status ?? (error instanceof SyntaxError ? 400 : 500), { error: error instanceof SyntaxError ? 'Not JSON.' : error.message });
+        return send(error.status ?? (error instanceof SyntaxError ? 400 : 500), { error: error instanceof SyntaxError ? 'Not JSON.' : error.message, ...(error?.update ? { update: true } : {}) });
     }
 }
 
@@ -1295,16 +1715,23 @@ export function voiceboxConnector(boxes, { mayCast = () => false } = {}) {
                /api/boxes/<id>/cast-right; off until then) and asked of the one decision at each call -- never implied by
                making it speak. */
             if (verb === 'voicebox.cast-find' || verb === 'voicebox.cast') {
-                if (!mayCast(id)) throw new Refusal(403, 'This voice box may not cast for this conversation: its owner turns « Can cast » on in Settings, Voice boxes.');
+                if (!mayCast(id)) throw new Refusal(403, 'This voice box may not cast for this conversation: its owner turns « Show and play elsewhere » on in the page of the box, Access.');
                 if (verb === 'voicebox.cast-find') {
-                    const { devices } = await boxes.castFind(id);
+                    const devices = (await boxes.castFind(id)).devices.filter((d) => boxes.castAllowed(id, d.id));
                     if (!devices.length) return { text: 'Nothing to cast to was found on its Wi-Fi.' };
                     return { text: `${devices.length} found:\n${devices.map((d) => `- ${d.name || d.id} (id ${d.id}): ${d.kind}${d.model ? `, ${d.model}` : ''}, ${d.protocol}`).join('\n')}` };
                 }
+                if (!boxes.castAllowed(id, a.device)) throw new Refusal(403, 'This voice box may not cast to that device: its owner turns it on in the page of the box, Access.');
                 const r = await boxes.castShow(id, { device: a.device, ...(a.url ? { url: String(a.url) } : { bytes: Buffer.from(String(a.image ?? ''), 'base64') }), type: a.type });
                 return { text: `Cast (${r.type}): the device shows or plays it now, until something else is cast.` };
             }
-            if (verb === 'voicebox.volume') { const r = await boxes.setVolume(id, a.level); return { text: r?.offline ? `Volume ${a.level} kept: the box is offline, it gets it when it comes back.` : `Volume set to ${a.level}.` }; }
+            if (verb === 'voicebox.log') {
+                const j = await boxes.journal(id, { refresh: true });
+                if (!j.lines.length) return { text: 'Nothing received: the box must be up to date and connected.' };
+                const n = Math.min(Math.max(Number(a.lines) || 100, 1), 400);
+                return { text: `The last ${Math.min(n, j.lines.length)} lines of the box's log (names of Wi-Fi networks are in it; never a password):\n${j.lines.slice(-n).join('\n')}` };
+            }
+            if (verb === 'voicebox.volume') { const r = await boxes.volumeForAi(id, a.level); return { text: r?.offline ? `Volume ${a.level} kept: the box is offline, it gets it when it comes back.` : `Volume set to ${a.level}.` }; }
             if (verb === 'voicebox.listen') { await boxes.listen(id, String(a.url), String(a.name ?? '')); return { text: `Playing ${a.name || a.url}: it goes on until it ends, voicebox-stop, or the person presses the button or says the wake word.` }; }
             if (verb === 'voicebox.speak') { await boxes.speakTo(id, String(a.text ?? '')); return { text: 'Said aloud; the box listens now: what it hears in the next 20 s comes back in the conversation, marked as the device\'s answer.' }; }
             if (verb === 'voicebox.stop') return { text: boxes.stop(id) ? 'Stopped.' : 'Nothing was playing.' };

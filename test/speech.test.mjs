@@ -24,3 +24,25 @@ test('credits used up: said once in the log, and ElevenLabs is not asked again f
     assert.equal(asked, 1, 'asked once, then left alone');
     assert.deepEqual(lines.filter((l) => /ElevenLabs/.test(l)), ["speech: ElevenLabs: credits used up, this server's voice instead"]);
 });
+
+
+test('a box\'s voice and pace reach the engines: Pocket (tempo), ElevenLabs (voice, speed); a man is not asked of the default Pocket voice', async () => {
+    const { Speech, voiceSpec, ELEVEN_VOICE } = await import('../server/speech.mjs');
+    const pocketed = []; const asked = [];
+    const pocket = { speak: async (text, o) => { pocketed.push(o); return Buffer.alloc(64, 1); } };
+    const fetcher = async (url, init) => { if (!/elevenlabs/.test(String(url))) return new Response('', { status: 404 }); asked.push({ url: String(url), body: JSON.parse(init.body) }); return new Response(Buffer.alloc(64, 2), { status: 200 }); };
+    const speech = new Speech({ dir: '/var/tmp/clav-speech-test-none', pocket, fetcher, secret: (n) => (n === 'ELEVENLABS_API_KEY' ? 'k' : undefined) });
+    await speech.speak('Bonjour.');
+    assert.equal(pocketed.at(-1).tempo, voiceSpec('calm-f', 'normal').tempo);
+    await speech.speak('Bonjour.', { voice: 'calm-f', pace: 'slow' });
+    assert.equal(pocketed.at(-1).tempo, voiceSpec('calm-f', 'slow').tempo);
+    assert.ok(pocketed.at(-1).tempo < 0.9);
+    pocketed.length = 0;
+    await speech.speak('Bonjour.', { voice: 'calm-m', pace: 'slow' });
+    assert.equal(pocketed.length, 0, 'Pocket (a woman) is not asked');
+    assert.match(asked.at(-1).url, new RegExp(`text-to-speech/${ELEVEN_VOICE}`));
+    assert.equal(asked.at(-1).body.voice_settings.speed, voiceSpec('calm-m', 'slow').eleven);
+    asked.length = 0;
+    await speech.speak('Bonjour.', { voice: 'clear-f' }).catch(() => {});   /* (Piper itself is not fetched in a test) */
+    assert.equal(asked.length, 0, 'a woman of Piper: nobody online is asked for her');
+});

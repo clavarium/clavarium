@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { bench, SKIP, wait } from './bench.mjs';
+import { bench, SKIP, wait, openView } from './bench.mjs';
 
 /* The tool here is a plain shell: what an agent would run, the test types. */
 test('the chat screen: parley installed by the server from /tools, the tool asks with choices; its owner answers on a French device; the line that wakes it is typed once; what it does now, gone with its next message; times on hover; steps folded or unfolded; the chat first when opened; the owner\'s own words', { skip: SKIP }, async (t) => {
@@ -12,7 +12,7 @@ test('the chat screen: parley installed by the server from /tools, the tool asks
     await me.create('helper', 'Shell', { chat: false });
     await me.api('/api/alerts', { subscription: { endpoint: 'https://fcm.googleapis.com/fcm/send/a-device', keys: { p256dh: 'B'.repeat(87), auth: 'a'.repeat(22) } }, label: 'Phone' });
     /* Off, and said plainly what turning it on means. */
-    await me.page.locator('#folders').click();
+    await openView(me.page, 'folders');
     await me.until('it says what it is', async () => /What the tool posts there is read by this server/.test(await me.page.locator('#talk-about').innerText()));
     assert.equal(await me.page.locator('#talk-invite').isVisible(), false);
     await me.page.locator('#talk-on').check();
@@ -55,7 +55,7 @@ test('the chat screen: parley installed by the server from /tools, the tool asks
     await me.until('the phone is told', async () => alerted.length === 1, 15_000);
     assert.deepEqual(alerted[0], { title: 'helper vous pose une question', body: 'Blue or red cover?', url: '/?c=helper' });
     /* The plain screen is its chat: Chat, in the bar. */
-    await me.page.locator('#view-chat').click();
+    await openView(me.page, 'chat');
     const asked = me.page.locator('#simple-thread .parley-said[data-kind=ask]');
     await me.until('the question is on the chat screen, in French', async () => (await asked.innerText().catch(() => '')).includes('Blue or red cover?') && (await asked.innerText()).includes('Il vous demande'));
     /* Send is an arrow (Parley): its word, in French, is its label. */
@@ -125,13 +125,13 @@ test('the chat screen: parley installed by the server from /tools, the tool asks
     delete process.env.FAKE_VM_LOG;
     assert.deepEqual(sent, [], 'the machine is not asked about, and nothing but the typed line is sent into it');
     /* The tool reads: the answer to its question, and the message; then says what it does now. */
-    await me.page.locator('#view-terminal').click();
+    await openView(me.page, 'terminal');
     await me.type('clear; parley read; parley doing "counting the late orders"; echo doing');
     await me.printed('doing');
     const read = (await me.screen()).replace(/\n/g, '');
     assert.ok(read.includes('Answer to your question "Blue or red cover?": blue') && read.includes('Message: Keep it under two pages.'), read);
     /* Under the last message, one line, moving, while it works. */
-    await me.page.locator('#view-chat').click();
+    await openView(me.page, 'chat');
     const now = me.page.locator('#simple-thread .parley-now');
     await me.until('what it does now, under the last message', async () => (await now.innerText().catch(() => '')).includes('counting the late orders'));
     assert.equal(await now.getAttribute('data-live'), 'true');
@@ -139,10 +139,10 @@ test('the chat screen: parley installed by the server from /tools, the tool asks
     /* Read now, and being worked on: the signs of its messages say so. */
     await me.until('worked on', async () => (await me.page.locator('#simple-thread .parley-sign-state[data-state=working]').count()) > 0);
     /* It shows two files, one it cannot share, and says it is done. */
-    await me.page.locator('#view-terminal').click();
+    await openView(me.page, 'terminal');
     await me.type('clear; echo "38 orders, 3 late" > report.txt; printf \'%s\\n\' \'{"id":"s1","at":"2030-01-01T00:00:00.000Z","kind":"show","path":"/work/report.txt","text":"The report."}\' >> .parley/from-agent.jsonl; echo x > /tmp/clv-e2e-secret.txt; parley show /tmp/clv-e2e-secret.txt >/dev/null; parley status done; echo shown');
     await me.printed('shown');
-    await me.page.locator('#view-chat').click();
+    await openView(me.page, 'chat');
     await me.until('the file it can share is there', async () => (await me.page.locator('#simple-thread .parley-said[data-kind=show]').count()) === 1);
     /* Its next message came: the line is gone, and the steps that led there are one click away. */
     assert.equal(await now.count(), 0, 'gone with its next message');
@@ -188,7 +188,7 @@ test('the chat screen: parley installed by the server from /tools, the tool asks
     assert.equal(await me.page.locator('#simple-thread .parley-files li').count(), 2);
     assert.equal(await me.page.locator('#simple-thread .parley-files li[data-outside=true]').count(), 1);
     /* Opened again, it shows its chat first, as it was left; its terminal is one click away, for now. */
-    await me.page.locator('#view-terminal').click();
+    await openView(me.page, 'terminal');
     assert.equal(await me.page.locator('#simple').isVisible(), false);
     await me.page.reload();
     await me.until('detailed again after a reload', async () => (await me.page.locator('#simple-thread .parley-views button[data-view=detailed]').getAttribute('aria-pressed').catch(() => '')) === 'true');
@@ -208,7 +208,7 @@ test('the chat screen: parley installed by the server from /tools, the tool asks
     await me.page.locator('#words-save').click();
     await me.until('a word that does not exist is refused', async () => /no such word: sned/.test(await me.page.locator('#words-error').innerText()));
     await me.page.locator('#settings-close').click();
-    await me.page.locator('#view-chat').click();
+    await openView(me.page, 'chat');
     await me.until('the button says it', async () => (await me.page.locator('#simple-thread .parley-send').getAttribute('aria-label').catch(() => '')) === 'Clique ici pour faire <b>taratata</b>');
     /* A ready answer that presses Enter is sent from the chat at once; the other is put in its box, to be completed. */
     await me.api('/api/shortcuts', { label: 'Start with', text: 'Start with the cover', enter: false });
@@ -289,7 +289,7 @@ test('the chat: a long message then a question from the tool, both whole while t
     const long = Array.from({ length: 20 }, (_, k) => `Ligne ${k + 1} du compte rendu.`).join('\\n');
     await me.type(`clear; export PATH="$FAKE_VM_ROOT"/usr/local/bin:$PATH; parley tell "$(printf '${long}')" >/dev/null && parley ask "On garde ?" oui non >/dev/null && echo posted`);
     await me.printed('posted', 30_000);
-    await me.page.locator('#view-chat').click();
+    await openView(me.page, 'chat');
     const told = me.page.locator('#simple-thread .parley-said[data-kind=say]').last();
     await me.until('the message there', async () => (await told.count()) === 1 && (await told.innerText()).includes('Ligne 1'));
     /* Whole: its last line there, nothing clipped, no « see more » (a « fold » of its own is there since Parley 0.17.121). */

@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { writeFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { bench, SKIP } from './bench.mjs';
+import { bench, SKIP, openView } from './bench.mjs';
 
 const ENV = { PATH: process.env.PATH, HOME: '/nonexistent', GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_NAME: 'Robin', GIT_AUTHOR_EMAIL: 'robin@example.com', GIT_COMMITTER_NAME: 'Robin', GIT_COMMITTER_EMAIL: 'robin@example.com' };
 const git = (cwd, ...argv) => execFileSync('git', argv, { cwd, env: ENV, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
@@ -44,7 +44,7 @@ test('To send: two repositories reviewed together and sent with one button; one 
     await page.setViewportSize({ width: 1024, height: 768 });
 
     /* In its Assets, first: To send. */
-    await page.locator('#view-assets').click();
+    await openView(page, 'assets');
     const entry = page.locator('#cassets-rows .as-row[data-asset="send:all"]');
     await me.until('To send is offered', async () => await entry.isVisible());
     await entry.click();
@@ -120,7 +120,7 @@ test('To send: two repositories reviewed together and sent with one button; one 
 
     /* A phone: one row under the other, nothing wider than the screen. */
     const phone = await b.person({ phone: true, at: '/?c=coder' });
-    await phone.page.locator('#view-assets').click();
+    await openView(phone.page, 'assets');
     await phone.page.locator('#cassets-rows .as-row[data-asset="send:all"]').click();
     await phone.until('the rows on a phone', async () => /all read$/.test(await phone.page.locator('#cassets-detail .ts-progress').innerText().catch(() => '')), 30_000);
     await phone.page.locator('#cassets-detail .ts-filters button[data-filter="all"]').click();
@@ -141,7 +141,7 @@ test('To send: two branches of one repository, both moved lately, both ticked an
     git(site.work, 'checkout', '--quiet', 'main');
     const page = me.page;
     await page.setViewportSize({ width: 1024, height: 768 });
-    await page.locator('#view-assets').click();
+    await openView(page, 'assets');
     await page.locator('#cassets-rows .as-row[data-asset="send:all"]').click();
     const row = (branch) => page.locator(`#cassets-detail .ts-row[data-repo="site"][data-branch="${branch}"]`);
     await me.until('all read', async () => /all read$/.test(await page.locator('#cassets-detail .ts-progress').innerText().catch(() => '')), 40_000);

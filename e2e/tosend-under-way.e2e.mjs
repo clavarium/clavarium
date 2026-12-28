@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { writeFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { bench, SKIP } from './bench.mjs';
+import { bench, SKIP, openView, hasView } from './bench.mjs';
 
 const ENV = { PATH: process.env.PATH, HOME: '/nonexistent', GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_NAME: 'Robin', GIT_AUTHOR_EMAIL: 'robin@example.com', GIT_COMMITTER_NAME: 'Robin', GIT_COMMITTER_EMAIL: 'robin@example.com' };
 const git = (cwd, ...argv) => execFileSync('git', argv, { cwd, env: ENV, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
@@ -41,7 +41,7 @@ test('To send: a send under way is said and joined when the page comes back', { 
         }
         await page.setViewportSize({ width: w, height: h });
         const open = async () => {
-            await page.locator('#view-assets').click();
+            await openView(page, 'assets');
             const entry = page.locator('#cassets-rows .as-row[data-asset="send:all"]');
             await me.until('To send is offered', async () => await entry.isVisible());
             await entry.click();
@@ -56,7 +56,7 @@ test('To send: a send under way is said and joined when the page comes back', { 
         await me.until('sending', async () => /Sending/.test(await row.innerText().catch(() => '')), 10_000);
         /* The page leaves and comes back. */
         await page.reload();
-        await me.until('the page is back', async () => await page.locator('#view-assets').isVisible(), 20_000);
+        await me.until('the page is back', async () => await (await hasView(page, 'assets')), 20_000);
         await open();
         await me.until('still said: Sending…', async () => /Sending/.test(await row.innerText().catch(() => '')), 15_000);
         await shot(page, `${label}-to-send-under-way`);

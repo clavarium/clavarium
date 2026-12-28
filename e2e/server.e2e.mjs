@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, writeFileSync, readFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { bench, SKIP } from './bench.mjs';
+import { bench, SKIP, openView } from './bench.mjs';
 
 const SHORT = ['place machines 2049 102400 4000', 'place data 2049 102400 4000', 'place folders 2049 102400 4000', 'memory 16384 1500', 'machine clv-alpha 800'].join('\n');
 
@@ -187,7 +187,7 @@ test('the curves: memory, CPU and disk over time, of this server (with its reser
     /* A machine's own, in its Machine chapter. */
     await me.page.locator('#nav-conversations').click().catch(() => {});
     await me.page.goto(`${b.origin}/?c=alpha`);
-    await me.page.locator('#folders').click();
+    await openView(me.page, 'folders');
     await me.chapter('machine');
     const mine = me.page.locator('#machine-curves');
     await me.until('its curves', async () => (await mine.locator('.curve[data-measure="cpu"] .curve-line').count()) === 1, 30_000);

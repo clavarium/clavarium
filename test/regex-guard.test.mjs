@@ -17,7 +17,7 @@ import { readFileSync } from 'node:fs';
 const WATCHED = [
     'web/mail-view.js',
     'server/mailview.mjs', 'server/mailbox.mjs', 'server/mailref.mjs', 'server/imap.mjs',
-    'server/files.mjs', 'server/contactview.mjs',
+    'server/linewords.mjs', 'server/files.mjs', 'server/contactview.mjs',
 ];
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
 
@@ -120,7 +120,7 @@ function slowest(source, flags, cap) {
 
 /* How many expressions each watched file holds now. A different number fails: read the new expression (or
    the one that left), make sure it cannot back up, and put the new number here. */
-const COUNTS = { 'web/mail-view.js': 55, 'server/mailview.mjs': 25, 'server/mailbox.mjs': 14, 'server/mailref.mjs': 9, 'server/imap.mjs': 5, 'server/files.mjs': 15, 'server/contactview.mjs': 16 };
+const COUNTS = { 'web/mail-view.js': 55, 'server/mailview.mjs': 25, 'server/mailbox.mjs': 14, 'server/mailref.mjs': 9, 'server/imap.mjs': 5, 'server/linewords.mjs': 1, 'server/files.mjs': 15, 'server/contactview.mjs': 16 };
 
 test('a new regular expression in a watched file is read before it is kept', () => {
     const now = {};

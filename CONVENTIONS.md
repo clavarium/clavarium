@@ -117,3 +117,6 @@ Known limits, kept on purpose:
 
 - API keys are made by an administrator and have no owner: a key's rights
   are its own line, not bounded by anyone's.
+
+## 10. One authorization, then it finishes
+Once the person has authorized an action (a tap, an approval, a permission), the flow finishes on that authorization: never ask again for the same thing, never send them to another screen to continue it. Applies to every flow (USB, box programming, AI requests, installs, updates). A second ask is a defect: red test first. Reviewers (personas) check it on every flow.

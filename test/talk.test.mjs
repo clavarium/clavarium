@@ -4,22 +4,24 @@
    itself, its verbs and its cleaning are tested where they live, in Parley. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, mkdirSync, readFileSync, existsSync, writeFileSync, symlinkSync, readdirSync, utimesSync } from 'node:fs';
+import { mkdtempSync, rmSync, mkdirSync, readFileSync, existsSync, writeFileSync, appendFileSync, symlinkSync, readdirSync, utimesSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { randomUUID } from 'node:crypto';
 import { Store } from '../server/store.mjs';
+import { retagKnown, CLOSED_SHOWN_DAYS } from '../server/topics.mjs';
 import { Talk, plainLine, SYSTEM_MAX, EVENT_LEVELS, TYPING_QUIET_MS, RETRY_MS, REREAD_AFTER_MS, SETTLED_MS, READY_MAX_MS, typeCommand, TYPED_AT, RENUDGE_MS, enterCommand, ENTER_AFTER_MS, TYPED_KNOWN_MS, HEALTH_KNOWN_MS } from '../server/talk.mjs';
 import { Readable } from 'node:stream';
 import { WAKE, REREAD, URGENT } from 'clavarium-parley/host';
-import { packageFile } from '../server/parley.mjs';
+import { packageFile, parleyVersion } from '../server/parley.mjs';
 const { run } = await import(packageFile('clavarium-parley', 'bin/parley.mjs'));
 
 const BRIDGE = packageFile('clavarium-parley', 'server/parley-mcp.mjs');
 const until = async (what, check, ms = 5000) => { const end = Date.now() + ms; for (;;) { if (await check()) return; if (Date.now() > end) throw new Error(`never happened: ${what}`); await new Promise((r) => setTimeout(r, 20)); } };
 
 /* A conversation "helper" whose machine runs a tool, all of it stand-ins. */
-function bench(t, { work = 'kept', tools = true, before = [] } = {}) {
+function bench(t, { work = 'kept', tools = true, before = [], more = {} } = {}) {
     const dir = mkdtempSync(join(tmpdir(), 'clv-talk-'));
     t.after(() => rmSync(dir, { recursive: true, force: true }));
     mkdirSync(join(dir, 'work', 'helper'), { recursive: true });
@@ -51,7 +53,7 @@ function bench(t, { work = 'kept', tools = true, before = [] } = {}) {
     const make = () => new Talk({ store: new Store(join(dir, 'talk.json')), words: new Store(join(dir, 'talk-words.json')), vms, toolbox, terminal, health,
         conversations: { list: () => [...before, 'helper'].map((name) => ({ name, work })), awake: () => (world.awake ? [...before, 'helper'] : []) },
         resources: { workFolder: (name) => join(dir, 'work', name), of: () => world.attached.map((name) => ({ name, access: 'read' })) },
-        warm: async (name) => { warmed.push(name); world.onWarm?.(name); }, holdLine: (name) => world.hold?.(name) === true, alert: (payload) => alerted.push(payload), listenEveryMs: 30, now: () => world.clock, keptDir: join(dir, 'data', 'talk-kept'), log: (line) => logged.push(line) });
+        warm: async (name) => { warmed.push(name); world.onWarm?.(name); }, holdLine: (name) => world.hold?.(name) === true, alert: (payload) => alerted.push(payload), listenEveryMs: 30, now: () => world.clock, keptDir: join(dir, 'data', 'talk-kept'), log: (line) => logged.push(line) , ...more});
     const talk = make();
     t.after(() => talk.stop());
     const bridge = join(dir, 'work', 'helper', '.parley');
@@ -417,6 +419,62 @@ test('its work folder almost full (#618/#642): said in words, no card of the ser
     assert.equal(asked.length, 4);
 });
 
+/* QUIET (#710, 21-12, the owner): a level its person is called at is said calmly, in the reader's words (the title just
+   « Machine »); the AI settling it is ONE calm line with both numbers, when its person was never called for it. */
+test('a machine short, lasting or nearly full: one calm line in the reader\'s words; settled by its AI: one line with both numbers, once (#710)', async (t) => {
+    const b = bench(t);
+    b.world.clock = Date.now();
+    await b.talk.set('helper', true);
+    await b.talk.say('helper', 'Start.');
+    const sys = () => b.talk.of('helper').messages.filter((m) => m.from === 'system');
+    const say = { k: 'health-disk-high', v: { pct: 91 }, t: 'Disk at 91%.' };
+    const shown = { state: 'Running', level: 'warn', problems: [{ level: 'warn', kind: 'disk', key: 'disk:/', text: 'Its disk is 91% full: 700 MB left of 8000 MB.', say }] };
+    b.talk.machine('helper', shown); b.talk.machine('helper', shown);
+    assert.deepEqual(sys().map((l) => [l.event, l.text, l.brief, l.level]), [['machine-problem', say, { k: 'health-title', t: 'Machine' }, 'needs-you']]);
+    /* Its person was called: the way back says « room again » (one line), and the settling after it adds none. */
+    b.talk.machine('helper', { state: 'Running', level: 'ok', problems: [], settled: [] });
+    assert.deepEqual(sys().at(-1).text, { k: 'health-gone-disk', t: 'Its disk has room again.' });
+    const before = sys().length;
+    b.talk.machine('helper', { state: 'Running', level: 'ok', problems: [], settled: [{ kind: 'disk', from: 91, to: 73 }] });
+    assert.equal(sys().length, before, 'not twice');
+    /* Never called: its AI settled it in silence, one calm line. */
+    const calm = { state: 'Running', level: 'ok', problems: [], settled: [{ kind: 'disk', from: 81, to: 73 }] };
+    b.talk.machine('helper', calm);
+    const done = sys().at(-1);
+    assert.deepEqual([done.event, done.level, done.text], ['machine-ok', 'news', { k: 'health-done-disk', v: { from: 81, to: 73 }, t: 'Done: disk freed (81% → 73%).' }]);
+    b.talk.machine('helper', { state: 'Running', level: 'ok', problems: [], settled: [] });
+    assert.equal(sys().length, before + 1, 'once');
+    /* A machine asleep says nothing new. */
+    b.talk.machine('helper', { state: 'Suspended', level: 'info', problems: [], settled: [{ kind: 'memory', from: 90, to: 70 }] });
+    assert.equal(sys().length, before + 1);
+    /* A severe one keeps its own title, at once. */
+    b.talk.machine('helper', { state: 'Running', level: 'bad', problems: [{ level: 'bad', kind: 'disk', key: 'work-full', text: 'Its work folder is full.', say: { k: 'health-work-full', t: 'Work folder full.' } }] });
+    assert.deepEqual([sys().at(-1).level, sys().at(-1).tone, sys().at(-1).brief], ['needs-you', 'bad', { k: 'line-brief-disk', t: 'Disk almost full' }]);
+});
+
+/* #717 (21-12): « Disque à 85 % » stayed on the thread, orange, with its buttons, while the disk was at 74 %: the line that
+   follows says where it stands, with both numbers, in the reader's words -- and the one it closes is no longer an alert. */
+test('a problem its person was told of that goes away: the line that follows says both numbers, once (#717)', async (t) => {
+    const b = bench(t);
+    b.world.clock = Date.now();
+    await b.talk.set('helper', true);
+    await b.talk.say('helper', 'Start.');
+    const sys = () => b.talk.of('helper').messages.filter((m) => m.from === 'system');
+    const problem = (pct) => ({ level: 'warn', kind: 'disk', key: 'disk:/', text: `Its disk is ${pct}% full.`, say: { k: 'health-disk-high', v: { pct }, t: `Disk at ${pct}%.` } });
+    const shown = { state: 'Running', level: 'warn', problems: [problem(85)] };
+    b.talk.machine('helper', shown); b.talk.machine('helper', shown);
+    assert.equal(sys().filter((l) => l.event === 'machine-problem').length, 1);
+    b.talk.machine('helper', { state: 'Running', level: 'ok', problems: [], settled: [{ kind: 'disk', from: 85, to: 74 }] });
+    const after = sys().filter((l) => l.event === 'machine-ok');
+    assert.equal(after.length, 1, 'one line, not two');
+    assert.deepEqual(after[0].text, { k: 'health-fixed-disk', v: { from: 85, to: 74 }, t: 'Disk 85 % → 74 %: settled.' });
+    assert.equal(after[0].topic, 'Machine');
+    assert.equal(after[0].level, 'news', 'calm: nothing for the person to do');
+    assert.deepEqual(after[0].actions, []);
+    b.talk.machine('helper', { state: 'Running', level: 'ok', problems: [], settled: [] });
+    assert.equal(sys().filter((l) => l.event === 'machine-ok').length, 1, 'once');
+});
+
 test('after a restart its chat says so, and once the tool had time to start it is told, once, to read the whole thread; a message that waits is not announced on top', async (t) => {
     const b = bench(t);
     b.world.clock = Date.now();
@@ -424,7 +482,7 @@ test('after a restart its chat says so, and once the tool had time to start it i
     assert.equal(b.talk.of('helper').on, false, 'off: nothing');
     await b.talk.set('helper', true);
     b.talk.renewed('helper', 'Its machine was restarted: the tool started again.', true);
-    assert.deepEqual(b.talk.of('helper').messages.map((m) => [m.from, m.text, m.level, m.event, m.topic, m.tone]), [['system', 'Its machine was restarted: the tool started again.', 'news', 'restarted', 'Restarted', undefined]]);
+    assert.deepEqual(b.talk.of('helper').messages.map((m) => [m.from, m.text, m.level, m.event, m.topic, m.tone]), [['system', 'Its machine was restarted: the tool started again.', 'news', 'restarted', { k: 'line-topic-restarted', t: 'Restarted' }, undefined]]);
     /* The person writes meanwhile: nothing typed, the line to come tells it to read everything. */
     assert.equal((await b.talk.say('helper', 'Are you back?')).told, 'restarting');
     assert.deepEqual(b.talk.of('helper').wake, { waits: true, typed: null, why: 'restarting' });
@@ -638,7 +696,7 @@ test('the thread\'s own lines: a level per kind of event, the owner\'s choice ov
     const sent = b.talk.event('helper', { kind: 'sent', text: 'Sent to preprod: 2 commits, checks passed.', topic: 'Sent', brief: 'preprod', actions: ['review:app', 'bad action!', 'x'.repeat(30)] });
     assert.deepEqual({ ...sent, id: 'id', at: 'at' }, { id: 'id', at: 'at', event: 'sent', text: 'Sent to preprod: 2 commits, checks passed.', level: 'news', topic: 'Sent', brief: 'preprod', actions: ['review:app'] });
     const levels = Object.fromEntries(Object.keys(EVENT_LEVELS).map((kind) => [kind, b.talk.event('helper', { kind, text: kind }).level]));
-    assert.deepEqual(levels, { sent: 'news', checking: 'trace', 'room-hops': 'news', refused: 'needs-you', 'sent-by-hand': 'news', origin: 'trace', wakeup: 'trace', 'machine-problem': 'needs-you', 'machine-ok': 'news', restarted: 'news', 'tools-updated': 'news', 'docket-done': 'trace', 'docket-failed': 'needs-you', 'docket-unhandled': 'needs-you', 'docket-reminder': 'trace', 'signin-help': 'news', 'tether-demande': 'needs-you', 'tether-done': 'trace', 'tether-notice': 'news', 'proposal-refused': 'news' });
+    assert.deepEqual(levels, { sent: 'news', checking: 'trace', 'room-hops': 'news', refused: 'needs-you', 'sent-by-hand': 'news', origin: 'trace', wakeup: 'trace', 'machine-problem': 'needs-you', 'machine-ok': 'news', restarted: 'news', 'tools-updated': 'news', 'docket-done': 'trace', 'docket-failed': 'needs-you', 'docket-unhandled': 'needs-you', 'docket-reminder': 'trace', 'signin-help': 'news', 'tether-demande': 'needs-you', 'tether-done': 'trace', 'tether-notice': 'news', 'proposal-refused': 'news', timer: 'news' });
     assert.throws(() => b.talk.event('helper', { kind: 'gossip', text: 'x' }), /No such kind/);
     assert.equal(b.talk.event('helper', { kind: 'sent', text: '  ' }), null, 'nothing to say: no line');
     /* Bounds: topic, brief, text; a tone only of the two. */
@@ -886,4 +944,392 @@ test('the last message in the list of conversations reads plain: a link as its w
     assert.equal(plainLine('Here they are:\n\n[Priorities](list:abc123)'), 'Here they are: Priorities');
     assert.equal(plainLine('**Done**: see `notes.md` and [the card](list:l1/4).'), 'Done: see notes.md and the card.');
     assert.equal(plainLine('x'.repeat(120)).length, 90);
+});
+
+/* TOPICS (#751, sub-conversations in ONE conversation): the label a message carries and the list of topics with their mission
+   (topics.json in the bridge folder, Parley's own file) cross this server as they are; the owner writes in a topic. */
+test('topics: the agent\'s labelled messages and the declared topics come with the chat; a chat without any says none', async (t) => {
+    const b = bench(t);
+    await b.talk.set('helper', true);
+    assert.deepEqual(b.talk.of('helper').topics, [], 'none declared: an empty list');
+    await b.parley('topic', 'billing', '--mission', 'Settle the invoice');
+    await b.parley('topic', 'old', '--mission', 'Done');
+    await b.parley('topic', 'old', '--close');
+    await b.parley('tell', '--topic', 'billing', 'about the invoice');
+    await b.parley('tell', 'free word');
+    const of = b.talk.of('helper');
+    /* Parley 0.17.130 and later dates a closing (closedAt, ISO); the server passes it on as it is. */
+    assert.ok(Number.isFinite(Date.parse(of.topics.find((x) => x.name === 'old').closedAt)), 'the closed one carries its date');
+    assert.deepEqual(of.topics.map(({ closedAt, ...rest }) => rest), [{ name: 'billing', mission: 'Settle the invoice', closed: false }, { name: 'old', mission: 'Done', closed: true, summary: false }]);
+    assert.deepEqual(of.messages.filter((m) => m.from === 'agent').map((m) => m.topic), ['billing', undefined]);
+});
+
+test('topics: the owner writes in one (his line carries it, the tool reads it with that topic); free lines stay in « All »; a bad or closed one is refused', async (t) => {
+    const b = bench(t);
+    await b.talk.set('helper', true);
+    await b.parley('topic', 'billing', '--mission', 'Settle the invoice');
+    await b.parley('topic', 'old', '--mission', 'Done');
+    await b.parley('topic', 'old', '--close');
+    await b.talk.say('helper', 'for billing', undefined, [], undefined, { quick: true, topic: 'billing' });
+    await b.talk.say('helper', 'free line', undefined, [], undefined, { quick: true });
+    assert.deepEqual(b.talk.of('helper').messages.filter((m) => m.from === 'person').map((m) => m.topic), ['billing', undefined]);
+    const r = await b.parley('read', '--all', '--topic', 'billing');
+    assert.match(r.out, /for billing/);
+    assert.doesNotMatch(r.out, /free line/);
+    await assert.rejects(b.talk.say('helper', 'x', undefined, [], undefined, { quick: true, topic: 'not ok/..' }), (e) => e.status === 400);
+    await assert.rejects(b.talk.say('helper', 'x', undefined, [], undefined, { quick: true, topic: 'old' }), (e) => e.status === 409);
+});
+
+test('topics: the owner opens one with its mission, closes it, opens it again -- in Parley\'s own file, so the tool sees the same', async (t) => {
+    const b = bench(t);
+    await b.talk.set('helper', true);
+    assert.deepEqual(b.talk.topic('helper', { name: 'billing', mission: '  Settle   the invoice ' }), [{ name: 'billing', mission: 'Settle the invoice', closed: false }]);
+    assert.match((await b.parley('topics')).out, /billing: Settle the invoice/);
+    assert.deepEqual(b.talk.topic('helper', { name: 'billing', close: true }).map((x) => x.closed), [true]);
+    assert.match((await b.parley('topics')).out, /billing: .*\(closed\)/);
+    assert.deepEqual(b.talk.topic('helper', { name: 'billing', open: true }).map((x) => x.closed), [false]);
+    assert.throws(() => b.talk.topic('helper', { name: 'bad name' }), (e) => e.status === 400);
+    assert.throws(() => b.talk.topic('helper', { name: 'x', mission: 'y'.repeat(201) }), (e) => e.status === 400);
+    assert.throws(() => b.talk.topic('helper', { name: 'x', close: true, open: true }), (e) => e.status === 400);
+    /* A topic declared by the tool alone, closed by the owner: the mission stays. */
+    await b.parley('topic', 'blog', '--mission', 'Draft');
+    assert.deepEqual(b.talk.topic('helper', { name: 'blog', close: true }).find((x) => x.name === 'blog'), { name: 'blog', mission: 'Draft', closed: true, closedAt: new Date(b.world.clock).toISOString() });
+});
+
+test('topics: the list of conversations learns when each OPEN topic last heard from the tool (a point on the conversation), nothing when there is none', async (t) => {
+    const b = bench(t);
+    await b.talk.set('helper', true);
+    await b.parley('tell', 'free word');
+    assert.equal('topics' in b.talk.brief('helper'), false, 'no topic: the brief is as before');
+    await b.parley('topic', 'billing', '--mission', 'Settle the invoice');
+    await b.parley('topic', 'old', '--mission', 'Done');
+    await b.parley('tell', '--topic', 'old', 'bye');
+    await b.parley('topic', 'old', '--close');
+    await b.parley('tell', '--topic', 'billing', 'one');
+    await b.parley('doing', '--topic', 'billing', 'working');
+    await b.parley('tell', '--topic', 'billing', 'two');
+    const mine = b.talk.of('helper').messages.filter((m) => m.from === 'agent' && m.topic === 'billing' && m.kind === 'say');
+    assert.deepEqual(b.talk.brief('helper').topics, [{ name: 'billing', lastAt: mine.at(-1).at }]);
+});
+
+/* THE SUMMARY OF A CLOSED TOPIC (#751, phase 3): this server never summarises -- it asks its AI, which writes
+   /work/sujets/<name>/resume.md; the server only files and shows it; no file, « no summary ». */
+test('topics: closing one asks its AI, once, for ten lines in sujets/<name>/resume.md; the file, when it is there, is read back; none: null', async (t) => {
+    const b = await bench(t);
+    await b.talk.set('helper', true);
+    b.talk.topic('helper', { name: 'billing', mission: 'Settle the invoice' });
+    assert.equal(b.talk.topicSummary('helper', 'billing'), null, 'no file: no summary');
+    await b.talk.closeTopic('helper', 'billing');
+    const asked = () => readFileSync(join(b.bridge, 'to-agent.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((l) => l.topic === 'billing');
+    assert.equal(asked().length, 1);
+    assert.match(asked()[0].text, /sujets\/billing\/resume\.md/);
+    assert.match(asked()[0].text, /10 lines/);
+    await b.talk.closeTopic('helper', 'billing');
+    assert.equal(asked().length, 1, 'closed already: asked once');
+    assert.equal(b.talk.of('helper').topics[0].summary, false);
+    mkdirSync(join(b.dir, 'work', 'helper', 'sujets', 'billing'), { recursive: true });
+    writeFileSync(join(b.dir, 'work', 'helper', 'sujets', 'billing', 'resume.md'), 'Invoice settled.\nWaiting for the receipt.\n');
+    assert.equal(b.talk.topicSummary('helper', 'billing'), 'Invoice settled.\nWaiting for the receipt.');
+    assert.equal(b.talk.of('helper').topics[0].summary, true);
+    assert.throws(() => b.talk.topicSummary('helper', '../x'), (e) => e.status === 400);
+});
+
+test('topics: « new time » opens a new subject (its name and the date) with the summary of the last at its head; no summary, nothing at its head', async (t) => {
+    const b = await bench(t);
+    await b.talk.set('helper', true);
+    b.talk.topic('helper', { name: 'billing', mission: 'Settle the invoice' });
+    await b.talk.closeTopic('helper', 'billing');
+    const none = await b.talk.topicAgain('helper', { from: 'billing' });
+    assert.match(none.name, /^billing-\d{4}-\d{2}-\d{2}$/);
+    assert.deepEqual(none.topics.map((x) => [x.name, x.mission, x.closed]), [['billing', 'Settle the invoice', true], [none.name, 'Settle the invoice', false]]);
+    assert.equal(b.talk.of('helper').messages.filter((m) => m.topic === none.name).length, 0, 'no summary: nothing at its head');
+    mkdirSync(join(b.dir, 'work', 'helper', 'sujets', 'billing'), { recursive: true });
+    writeFileSync(join(b.dir, 'work', 'helper', 'sujets', 'billing', 'resume.md'), 'Invoice settled.\n');
+    const again = await b.talk.topicAgain('helper', { from: 'billing' });
+    assert.equal(again.name, `${none.name}-2`, 'the same day twice: a number');
+    const head = b.talk.of('helper').messages.filter((m) => m.topic === again.name);
+    assert.equal(head.length, 1);
+    assert.equal(head[0].from, 'person');
+    assert.match(head[0].text, /Invoice settled\./);
+    await assert.rejects(b.talk.topicAgain('helper', { from: 'nothing' }), (e) => e.status === 404);
+});
+
+/* RETAG (25-12): the AI files a message of the person under a topic; the owner puts it back in « All » with one touch. */
+test('retag: Parley that knows it is told by its version (0.17.129 and after); older ones are not', () => {
+    assert.equal(retagKnown('0.17.128'), false);
+    assert.equal(retagKnown('0.16.200'), false);
+    assert.equal(retagKnown('0.17.129-next.1'), true);
+    assert.equal(retagKnown('0.17.129'), true);
+    assert.equal(retagKnown('0.18.0'), true);
+    assert.equal(retagKnown('1.0.0'), true);
+    assert.equal(retagKnown('garbage'), false);
+});
+
+test('retag: « Put back » writes one event on the agent side (topic null, by the person), the words untouched; refused where it cannot', async (t) => {
+    const b = bench(t, { more: { retag: true } });
+    await b.talk.set('helper', true);
+    await b.talk.say('helper', 'the box answers on Wi-Fi', undefined, [], undefined, { quick: true });
+    const mine = b.talk.of('helper').messages.find((m) => m.from === 'person');
+    const person = readFileSync(join(b.bridge, 'to-agent.jsonl'), 'utf8');
+    await assert.rejects(b.talk.untag('helper', 12), (e) => e.status === 400);
+    await assert.rejects(b.talk.untag('helper', ''), (e) => e.status === 400);
+    assert.deepEqual((await b.talk.untag('helper', mine.id)).ok, true);
+    const lines = readFileSync(join(b.bridge, 'from-agent.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+    const ev = lines.at(-1);
+    assert.deepEqual({ ...ev, id: 'id', at: 'at' }, { id: 'id', at: 'at', kind: 'retag', text: '', retag: mine.id, topic: null, by: 'person' });
+    assert.match(ev.id, /^[0-9a-f-]{36}$/); assert.ok(!Number.isNaN(Date.parse(ev.at)));
+    assert.equal(readFileSync(join(b.bridge, 'to-agent.jsonl'), 'utf8'), person, 'the person\'s line is never touched');
+    /* Off: refused. */
+    await b.talk.set('helper', false);
+    await assert.rejects(b.talk.untag('helper', mine.id), (e) => e.status === 409);
+});
+
+test('retag: a Parley that does not know it refuses (nothing written: its host would show an empty line)', async (t) => {
+    const b = bench(t, { more: { retag: false } });
+    await b.talk.set('helper', true);
+    const size = readFileSync(join(b.bridge, 'from-agent.jsonl'), 'utf8');
+    await assert.rejects(b.talk.untag('helper', 'abc'), (e) => e.status === 409);
+    assert.equal(readFileSync(join(b.bridge, 'from-agent.jsonl'), 'utf8'), size);
+});
+
+/* Only where the installed Parley knows retag (0.17.129 and after): the chat hands the filed message with `topic` and
+   `topicBy: 'ai'`, the words unchanged; the event is no message; « Put back » takes it out of the topic; a read `since` hands it again. */
+test('retag, with the host that knows it: the thread carries topic + topicBy, put back clears it, since hands it again', { skip: !retagKnown(parleyVersion()) }, async (t) => {
+    const b = bench(t);
+    await b.talk.set('helper', true);
+    await b.parley('topic', 'billing', '--mission', 'Invoices');
+    await b.talk.say('helper', 'the invoice of March is wrong', undefined, [], undefined, { quick: true });
+    const mine = b.talk.of('helper').messages.find((m) => m.from === 'person');
+    const event = (extra) => appendFileSync(join(b.bridge, 'from-agent.jsonl'), `${JSON.stringify({ id: randomUUID(), at: new Date().toISOString(), kind: 'retag', text: '', retag: mine.id, ...extra })}\n`);
+    const first = b.talk.of('helper', { last: 50 }); const cursor = first.cursor;
+    event({ topic: 'billing', by: 'ai' });
+    const filed = b.talk.of('helper');
+    const one = filed.messages.find((m) => m.id === mine.id);
+    assert.deepEqual([one.text, one.topic, one.topicBy], ['the invoice of March is wrong', 'billing', 'ai']);
+    assert.equal(filed.messages.filter((m) => m.kind === 'retag').length, 0, 'the event is no message');
+    assert.ok(b.talk.of('helper', { since: cursor }).messages.some((m) => m.id === mine.id && m.topic === 'billing'), 'a read since hands it again');
+    await b.talk.untag('helper', mine.id);
+    const back = b.talk.of('helper').messages.find((m) => m.id === mine.id);
+    assert.deepEqual([back.text, back.topic, back.topicBy], ['the invoice of March is wrong', undefined, undefined]);
+});
+
+/* THE « CLOSED » SECTION OF THE PICKER shows only the topics closed less than a week ago (25-12): the server dates the
+   closing (closedAt), and says `old` of a topic closed longer ago, by its own clock (injected here). A topic closed
+   before the date existed has none: it is shown, nothing disappears by mistake. */
+test('topics: closing dates the topic; the list says which closed ones are old (a week), by the injected clock; undated ones are not old', async (t) => {
+    const b = bench(t);
+    const DAY = 86_400_000;
+    b.world.clock = Date.parse('2026-12-25T12:00:00Z');
+    assert.equal(CLOSED_SHOWN_DAYS, 7);
+    await b.talk.set('helper', true);
+    writeFileSync(join(b.bridge, 'topics.json'), JSON.stringify([
+        { name: 'recent', mission: 'Two days', closed: true, closedAt: new Date(b.world.clock - 2 * DAY).toISOString() },
+        { name: 'edge', mission: 'Just under', closed: true, closedAt: new Date(b.world.clock - 7 * DAY + 60_000).toISOString() },
+        { name: 'ancient', mission: 'Ten days', closed: true, closedAt: new Date(b.world.clock - 10 * DAY).toISOString() },
+        { name: 'undated', mission: 'Before the date existed', closed: true },
+        { name: 'live', mission: 'Open' },
+    ]));
+    const by = Object.fromEntries(b.talk.of('helper').topics.map((x) => [x.name, x]));
+    assert.deepEqual([by.recent.old, by.edge.old, by.ancient.old, by.undated.old, by.live.old], [undefined, undefined, true, undefined, undefined]);
+    assert.equal(by.ancient.closedAt, new Date(b.world.clock - 10 * DAY).toISOString());
+    assert.equal(by.undated.closedAt, undefined);
+    /* The clock moves on: the recent one ages out. */
+    b.world.clock += 6 * DAY;
+    assert.equal(b.talk.of('helper').topics.find((x) => x.name === 'recent').old, true);
+    /* Closed from the page: dated by the clock; opened again: the date is gone. */
+    await b.talk.closeTopic('helper', 'live');
+    const closed = b.talk.of('helper').topics.find((x) => x.name === 'live');
+    assert.equal(closed.closedAt, new Date(b.world.clock).toISOString());
+    assert.equal(closed.old, undefined);
+    b.talk.topic('helper', { name: 'live', open: true });
+    assert.deepEqual(b.talk.of('helper').topics.find((x) => x.name === 'live'), { name: 'live', mission: 'Open', closed: false });
+});
+
+/* TAGS (26-12, lot 2): the labels of a message cross this server as `tags`; tags.json says whether the sorting is on; a part
+   of the thread by tag. The journal lines are written by hand, in the real shapes of a bridge: the old ones (`topic` only)
+   and the new ones (`tags` and `topic`, the first). Whether Parley's host keeps ALL the tags of a line depends on its version:
+   one that only knows `topic` hands the first one -- the thread then shows that one, and nothing breaks. */
+const jsonl = (file, lines) => appendFileSync(file, lines.map((l) => `${JSON.stringify(l)}\n`).join(''));
+const TAG_AT = (n) => `2026-12-26T09:${String(n).padStart(2, '0')}:00.000Z`;
+/* No kept copy of the thread (keptDir: null): the bridge folder is all there is, so the journal lines written here are read as they are. */
+async function taggedChat(t) {
+    const b = bench(t, { more: { keptDir: null } });
+    await b.talk.set('helper', true);
+    jsonl(join(b.bridge, 'from-agent.jsonl'), [
+        { id: 'a-old', at: TAG_AT(1), kind: 'say', text: 'the box is installed', topic: 'boitier' },
+        { id: 'a-two', at: TAG_AT(3), kind: 'say', text: 'welcome page and box', topic: 'accueil', tags: ['accueil', 'boitier'] },
+        { id: 'a-ask', at: TAG_AT(5), kind: 'ask', text: 'which colour?', choices: ['red', 'blue'], topic: 'accueil', tags: ['accueil'] },
+        { id: 'a-free', at: TAG_AT(7), kind: 'say', text: 'a free word' },
+    ]);
+    jsonl(join(b.bridge, 'to-agent.jsonl'), [
+        { id: 'p-old', at: TAG_AT(2), text: 'about the box', via: 'voice', writer: { id: 'x@example.org', name: 'x@example.org' }, topic: 'boitier' },
+        { id: 'p-ans', at: TAG_AT(6), text: 'blue', answers: 'a-ask', question: 'which colour?', picked: ['blue'] },
+        { id: 'p-free', at: TAG_AT(8), text: 'nothing special' },
+    ]);
+    /* The AI files the free one of the person under a tag, the old way and the new. */
+    jsonl(join(b.bridge, 'from-agent.jsonl'), [
+        { id: 'e1', at: TAG_AT(9), kind: 'retag', text: '', retag: 'p-free', topic: 'securite', by: 'ai' },
+    ]);
+    /* Does the installed host keep both tags of a-two? (said in the test that depends on it) */
+    b.both = b.talk.of('helper').messages.find((m) => m.id === 'a-two').tags?.length === 2;
+    return b;
+}
+const ofIds = (r) => r.messages.map((m) => m.id);
+
+test('tags: a message carries `tags` -- an old line\'s topic as its one tag, a new line\'s first at least; a free one carries none', async (t) => {
+    const b = await taggedChat(t);
+    const msgs = Object.fromEntries(b.talk.of('helper').messages.map((m) => [m.id, m]));
+    assert.deepEqual(msgs['a-old'].tags, ['boitier'], 'an old line reads as tags:[topic]');
+    assert.deepEqual(msgs['p-old'].tags, ['boitier']);
+    assert.equal(msgs['a-old'].topic, 'boitier', 'the topic stays');
+    assert.deepEqual(msgs['a-ask'].tags, ['accueil']);
+    assert.equal('tags' in msgs['a-free'], false, 'a free message is as it was');
+    assert.equal('tags' in msgs['p-ans'], false);
+    assert.deepEqual(msgs['p-free'].tags, ['securite'], 'filed by the AI (an old retag event): its tag, and who put it there as before');
+    assert.equal(msgs['p-free'].topicBy, 'ai');
+    /* Two tags on one line: all of them when Parley\'s host keeps them, the first when it only knows topic. */
+    assert.deepEqual(msgs['a-two'].tags.slice(0, 1), ['accueil']);
+    assert.ok([1, 2].includes(msgs['a-two'].tags.length), `the two tags or the first alone: ${msgs['a-two'].tags}`);
+    if (msgs['a-two'].tags.length === 2) assert.deepEqual(msgs['a-two'].tags, ['accueil', 'boitier']);
+});
+
+test('tags: the sorting is off unless tags.json says on (and then only that); the chat answers it and the thread is as before', async (t) => {
+    const b = await taggedChat(t);
+    const before = b.talk.of('helper');
+    assert.deepEqual(before.sorting, { on: false });
+    assert.equal(b.talk.brief('helper').tags, undefined, 'off: the list of chats hears nothing of tags');
+    writeFileSync(join(b.bridge, 'tags.json'), JSON.stringify({ on: true, at: TAG_AT(10) }));
+    const on = b.talk.of('helper');
+    assert.deepEqual(on.sorting, { on: true, at: TAG_AT(10) });
+    assert.deepEqual(ofIds(on), ofIds(before), 'the same messages');
+    assert.deepEqual(b.talk.of('helper', { since: on.cursor }).sorting, { on: true, at: TAG_AT(10) }, 'a read since says it too');
+    writeFileSync(join(b.bridge, 'tags.json'), JSON.stringify({ on: false, at: TAG_AT(11) }));
+    assert.deepEqual(b.talk.of('helper').sorting, { on: false, at: TAG_AT(11) });
+});
+
+test('tags: a part of the thread by tag -- one, several (any or all), with what answers its cards; accents; newest window; a bad name is refused', async (t) => {
+    const b = await taggedChat(t);
+    const q = (s) => new URLSearchParams(s);
+    /* a-two carries boitier only where the host keeps the second tag of a line (b.both); the rest of the test does not depend on it. */
+    assert.deepEqual(ofIds(b.talk.of('helper', q('tag=boitier'))), b.both ? ['a-old', 'p-old', 'a-two'] : ['a-old', 'p-old']);
+    assert.deepEqual(ofIds(b.talk.of('helper', q('tag=accueil'))), ['a-two', 'a-ask', 'p-ans'], 'its cards, and the answer to one');
+    assert.deepEqual(ofIds(b.talk.of('helper', q('tag=securite'))), ['p-free'], 'filed by the AI');
+    assert.deepEqual(ofIds(b.talk.of('helper', q('tag=nothing'))), []);
+    assert.deepEqual(ofIds(b.talk.of('helper', q('tag=accueil&tag=securite'))), ['a-two', 'a-ask', 'p-ans', 'p-free'], 'several: any of them');
+    assert.deepEqual(ofIds(b.talk.of('helper', q('tag=accueil,securite'))), ['a-two', 'a-ask', 'p-ans', 'p-free'], 'a comma as well');
+    assert.deepEqual(ofIds(b.talk.of('helper', { tag: ['accueil', 'securite'], match: 'all' })), [], 'all of them: none carries both');
+    assert.deepEqual(ofIds(b.talk.of('helper', q('tag=accueil&last=2'))), ['a-ask', 'p-ans'], 'the newest of them');
+    const r = b.talk.of('helper', q('tag=accueil&last=2'));
+    assert.deepEqual([r.window.more, r.window.before, r.window.total], [1, 'a-ask', 3]);
+    assert.deepEqual(ofIds(b.talk.of('helper', q('tag=accueil&last=2&before=a-ask'))), ['a-two'], 'and the ones before');
+    assert.ok(!b.talk.of('helper', q('tag=accueil')).messages.some((m) => m.from === 'system'), 'no machine line under a tag');
+    assert.equal(b.talk.of('helper', q('tag=accueil')).on, true);
+    for (const bad of ['tag=bad%20name', 'tag=-x', `tag=${'y'.repeat(41)}`]) assert.throws(() => b.talk.of('helper', q(bad)), (e) => e.status === 400, bad);
+    assert.deepEqual(ofIds(b.talk.of('helper', q('tag='))), ofIds(b.talk.of('helper')), 'an empty tag asks nothing');
+});
+
+test('tags: an accented name is accepted in the request, in either spelling (what carries it is up to Parley\'s host: see its names)', async (t) => {
+    const b = await taggedChat(t);
+    for (const name of ['boîtier', 'boi\u0302tier', 'Éléments.2']) assert.deepEqual(ofIds(b.talk.of('helper', new URLSearchParams({ tag: name }))), [], `${name}: accepted, nothing carries it`);
+});
+
+test('tags: the tags in use -- counts, last time, the most recent first; the sorting with them; none in a chat with none', async (t) => {
+    const b = bench(t);
+    await b.talk.set('helper', true);
+    assert.deepEqual(b.talk.tags('helper'), { sorting: { on: false }, tags: [] });
+    const full = await taggedChat(t);
+    const r = full.talk.tags('helper');
+    assert.deepEqual(r.sorting, { on: false });
+    assert.deepEqual(r.tags.map((x) => x.name).slice(0, 1), ['securite'], 'filed last: first');
+    const byName = Object.fromEntries(r.tags.map((x) => [x.name, x]));
+    assert.deepEqual([byName.securite.count, byName.securite.lastAt], [1, TAG_AT(8)], 'its last time is the message\'s, not the filing\'s');
+    assert.deepEqual([byName.accueil.count, byName.accueil.lastAt], [2, TAG_AT(5)], 'accueil: the two lines (the answer is no tag of its own)');
+    assert.deepEqual([byName.boitier.count, byName.boitier.lastAt], full.both ? [3, TAG_AT(3)] : [2, TAG_AT(2)]);
+    assert.throws(() => full.talk.tags('nobody'), /No such conversation/);
+});
+
+test('tags: the list of chats hears the tags that spoke, only where the sorting is on; the topics it says are as before', async (t) => {
+    const b = await taggedChat(t);
+    assert.equal('tags' in b.talk.brief('helper'), false);
+    writeFileSync(join(b.bridge, 'tags.json'), JSON.stringify({ on: true }));
+    const heard = Object.fromEntries(b.talk.brief('helper').tags.map((x) => [x.name, x.lastAt]));
+    assert.equal(heard.accueil, TAG_AT(5), 'what the tool said last under it');
+    assert.equal(heard.boitier, b.both ? TAG_AT(3) : TAG_AT(1), 'the tool\'s last word under it (the two-tag line counts only where the host keeps its second tag)');
+    assert.equal('securite' in heard, false, 'filed by the AI, said by the person: it is not the tool speaking');
+    assert.equal('topics' in b.talk.brief('helper'), false, 'no topic declared: as before');
+});
+
+test('tags: the AI files a message of the person under two tags (a new retag event), and the person puts it back: both tags, or the first where the host knows only topic; then none', async (t) => {
+    const b = bench(t, { more: { keptDir: null } });
+    await b.talk.set('helper', true);
+    jsonl(join(b.bridge, 'to-agent.jsonl'), [{ id: 'p-two', at: TAG_AT(1), text: 'about the box and the welcome page' }]);
+    jsonl(join(b.bridge, 'from-agent.jsonl'), [{ id: 'e2', at: TAG_AT(2), kind: 'retag', text: '', retag: 'p-two', tags: ['boitier', 'accueil'], topic: 'boitier', by: 'ai' }]);
+    const one = b.talk.of('helper').messages.find((m) => m.id === 'p-two');
+    assert.deepEqual([one.text, one.topicBy], ['about the box and the welcome page', 'ai']);
+    assert.equal(one.tags[0], 'boitier');
+    assert.ok(one.tags.length === 1 || one.tags.join() === 'boitier,accueil', `both tags, or the first: ${one.tags}`);
+    jsonl(join(b.bridge, 'from-agent.jsonl'), [{ id: 'e3', at: TAG_AT(3), kind: 'retag', text: '', retag: 'p-two', topic: null, by: 'person' }]);
+    const back = b.talk.of('helper').messages.find((m) => m.id === 'p-two');
+    assert.deepEqual([back.tags, back.topic, back.topicBy], [undefined, undefined, undefined], 'put back (the person\'s event, last wins): in no tag');
+    assert.deepEqual(b.talk.tags('helper').tags, []);
+});
+
+/* THE PAGE'S PART OF THE SORTING (26-12, lot 3): the owner turns the sorting on or off (tags.json, the file Parley's `tags on|off`
+   writes), files a message of the person under tags (the whole set, accents too), and writes under a tag whatever the old
+   topics said (nothing is closed any more once the sorting is on). What the installed Parley's host keeps of a line depends on
+   its version: the pinned one only knows `topic` (one name, no accent), 0.17.129-next.7 and after know `tags`; each test says
+   what it asserts for which. */
+const HOST_TAGS = readFileSync(packageFile('clavarium-parley', 'host/parley-host.mjs'), 'utf8').includes('tagClean');
+test('sorting: the owner turns it on and off -- tags.json as Parley writes it; refused where the chat is off or the answer is no yes/no', async (t) => {
+    const b = bench(t);
+    assert.throws(() => b.talk.sorting('helper', true), (e) => e.status === 409, 'the chat is off');
+    await b.talk.set('helper', true);
+    assert.deepEqual(b.talk.of('helper').sorting, { on: false });
+    const on = b.talk.sorting('helper', true);
+    assert.equal(on.sorting.on, true);
+    assert.ok(Number.isFinite(Date.parse(on.sorting.at)));
+    assert.equal(JSON.parse(readFileSync(join(b.bridge, 'tags.json'), 'utf8')).on, true);
+    assert.equal(b.talk.of('helper').sorting.on, true);
+    assert.equal(b.talk.of('helper', { state: '1' }).sorting.on, true, 'the quick look every few seconds says it too');
+    if (HOST_TAGS) assert.match((await b.parley('tags')).out, /Sorting is on/, 'the tool sees the same file');
+    assert.equal(b.talk.sorting('helper', false).sorting.on, false);
+    if (HOST_TAGS) assert.match((await b.parley('tags')).out, /Sorting is off/);
+    for (const bad of [undefined, 'yes', 1, null]) assert.throws(() => b.talk.sorting('helper', bad), (e) => e.status === 400);
+});
+
+test('retag: the owner files a message of the person under tags (the whole set, accents composed), or takes them all off; the words are never touched', async (t) => {
+    const b = bench(t, { more: { retag: true } });
+    await b.talk.set('helper', true);
+    await b.talk.say('helper', 'the box answers on Wi-Fi', undefined, [], undefined, { quick: true });
+    const mine = b.talk.of('helper').messages.find((m) => m.from === 'person');
+    const person = readFileSync(join(b.bridge, 'to-agent.jsonl'), 'utf8');
+    const lastEvent = () => readFileSync(join(b.bridge, 'from-agent.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)).at(-1);
+    const tagsNow = () => b.talk.of('helper').messages.find((m) => m.id === mine.id).tags;
+    await b.talk.untag('helper', mine.id, ['boîtier', 'accueil']);
+    assert.deepEqual({ ...lastEvent(), id: 'id', at: 'at' }, { id: 'id', at: 'at', kind: 'retag', text: '', retag: mine.id, tags: ['boîtier', 'accueil'], topic: 'boîtier', by: 'person' });
+    /* The host that knows `tags` hands both; the pinned one hands the first (and, for an accent, none). */
+    if (HOST_TAGS) assert.deepEqual(tagsNow(), ['boîtier', 'accueil']);
+    await b.talk.untag('helper', mine.id, ['accueil', 'securite']);
+    assert.deepEqual(tagsNow().slice(0, 1), ['accueil']);
+    if (HOST_TAGS) assert.deepEqual(tagsNow(), ['accueil', 'securite']);
+    await b.talk.untag('helper', mine.id, []);
+    assert.deepEqual({ ...lastEvent(), id: 'id', at: 'at' }, { id: 'id', at: 'at', kind: 'retag', text: '', retag: mine.id, tags: [], topic: null, by: 'person' });
+    assert.equal(tagsNow(), undefined, 'none: « All » again');
+    assert.equal(readFileSync(join(b.bridge, 'to-agent.jsonl'), 'utf8'), person, 'the person\'s line is never touched');
+    for (const bad of [['bad name'], ['a', 'b', 'c', 'd', 'e', 'f'], 'accueil', [3]]) await assert.rejects(b.talk.untag('helper', mine.id, bad), (e) => e.status === 400);
+});
+
+test('tags: the owner writes under an accented tag; once the sorting is on an old closed topic no longer refuses a message', async (t) => {
+    const b = bench(t);
+    await b.talk.set('helper', true);
+    if (HOST_TAGS) {
+        await b.talk.say('helper', 'about the box', undefined, [], undefined, { quick: true, topic: 'boîtier' });
+        assert.deepEqual(b.talk.of('helper').messages.find((m) => m.from === 'person').tags, ['boîtier']);
+    }
+    await b.parley('topic', 'old', '--mission', 'Done');
+    await b.parley('topic', 'old', '--close');
+    await assert.rejects(b.talk.say('helper', 'x', undefined, [], undefined, { quick: true, topic: 'old' }), (e) => e.status === 409, 'sorting off: as before');
+    b.talk.sorting('helper', true);
+    await b.talk.say('helper', 'back on it', undefined, [], undefined, { quick: true, topic: 'old' });
+    assert.deepEqual(b.talk.of('helper').messages.filter((m) => m.from === 'person').at(-1).tags, ['old']);
 });

@@ -23,6 +23,14 @@
 # only installations on that channel see it. The end-to-end tests need a browser and a
 # machine of their own: they are run before a version is set (npm run check).
 #
+# A GITHUB RELEASE, for stable only: once the package is published (or found
+# online already) from main, with a version without "-", the last step makes the
+# Release vX.Y.Z on that commit, titled X.Y.Z, its notes the English bullets of
+# that version in web/whats-new.json (tools/release-notes.mjs; a neutral line
+# and the npm link when the version is not there). None for next or beta. It does
+# nothing when the tag or the Release exists, so a re-run is harmless. This is why
+# the job also has "contents: write" (the token creates the tag and the Release).
+#
 # THE RELAY'S PROGRAM, relay/, is a package of its own, "clavarium-relay",
 # with its own version (it moves only when the relay changes): published the
 # same way, from relay/, when its declared version is not online -- BEFORE
@@ -41,7 +49,7 @@ on:
 
 permissions:
   id-token: write
-  contents: read
+  contents: write
 
 concurrency:
   group: publish
@@ -166,3 +174,16 @@ jobs:
             *-*)      npm publish --provenance --tag next ;;
             *)        npm publish --provenance ;;
           esac
+      - name: GitHub Release, for a stable version only
+        if: github.ref == 'refs/heads/main' && !contains(steps.target.outputs.version, '-')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.target.outputs.version }}
+        run: |
+          set -eu
+          tag="v${VERSION}"
+          if gh release view "$tag" >/dev/null 2>&1; then echo "::notice::the Release ${tag} exists already"; exit 0; fi
+          if git ls-remote --exit-code --tags origin "refs/tags/${tag}" >/dev/null 2>&1; then echo "::notice::the tag ${tag} exists already"; exit 0; fi
+          node tools/release-notes.mjs "$VERSION" web/whats-new.json > release-notes.md
+          gh release create "$tag" --target "$GITHUB_SHA" --title "$VERSION" --notes-file release-notes.md
+          rm -f release-notes.md

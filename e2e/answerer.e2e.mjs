@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { bench, SKIP } from './bench.mjs';
+import { bench, SKIP, openView } from './bench.mjs';
 
 /* Three readers that are not models. They say yes to going on; the second
    one will not answer for anything that deletes. */
@@ -27,7 +27,7 @@ test('away from the screen: the question of the tool is answered when all agree,
     await me.until('Settings has its alerts', async () => (await me.page.locator('#alerts-state').innerText()).length > 0);
     await me.page.locator('#settings-close').click();
     /* Its place is in "This conversation"; off, and it says what turning it on means. */
-    await me.page.locator('#folders').click();
+    await openView(me.page, 'folders');
     await me.chapter('answerer');
     await me.until('it says what it is', async () => /3 models answer.*THE SCREEN OF THIS CONVERSATION IS SENT to: reader-one, reader-two, reader-three/.test(await me.page.locator('#answerer-about').innerText()));
     assert.match(await me.page.locator('#answerer-state').innerText(), /Off: nobody answers but you/);
@@ -52,7 +52,7 @@ test('away from the screen: the question of the tool is answered when all agree,
     assert.equal((await me.screen()).includes('it got: y\nready> read -p "Delete') && /it got: [yn]\s*$/.test((await me.screen()).trim().split('Delete everything?').at(-1)), false, 'nothing was answered');
     /* And the owner's phone is told, with where to go. */
     assert.deepEqual(alerted, [{ title: 'Clavarium: worker waits for you', body: 'reader-two: the charter does not allow deleting', url: '/?c=worker' }]);
-    await me.page.locator('#folders').click();
+    await openView(me.page, 'folders');
     await me.chapter('answerer');
     await me.until('it says why', async () => /It stopped and waits for you\. reader-two: the charter does not allow deleting/.test(await me.page.locator('#answerer-state').innerText()));
     /* What it did is written down: who said what, on which screen. */
@@ -75,7 +75,7 @@ test('where no models are named, its chapter is hidden (an empty section is hidd
     const b = await bench(t);
     const me = await b.person();
     await me.create('plain');
-    await me.page.locator('#folders').click();
+    await openView(me.page, 'folders');
     await me.until('its chapter is hidden', async () => me.page.locator('#chapter-answerer').evaluate((d) => d.hidden));
     assert.match(await me.page.locator('#answerer-about').textContent(), /None is set on this installation/);
     assert.equal(await me.page.locator('#answerer-fields').isVisible(), false);

@@ -1,7 +1,7 @@
 /* CHANGING ITS AI, from the page (#404): chosen in its settings, confirmed, the same conversation; the one before offered to go back. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { bench, SKIP } from './bench.mjs';
+import { bench, SKIP, openView } from './bench.mjs';
 
 const shell = (id, label, prompt) => ({ id, label, instructions: `.${id}/RULES.md`, state: { keep: [`.${id}`] }, command: ['env', `PS1=${prompt}> `, 'bash', '--norc', '--noprofile'], resume: ['env', `PS1=${prompt}-again> `, 'bash', '--norc', '--noprofile'], memoryMb: 768, install: [] });
 
@@ -10,7 +10,7 @@ test('its AI is changed from its settings, asked first, and changed back', { ski
     const me = await b.person();
     const errors = []; me.page.on('pageerror', (e) => errors.push(e.message));
     await me.create('swap', 'Shell', { chat: false });
-    await me.page.locator('#folders').click();
+    await openView(me.page, 'folders');
     await me.chapter('general');
     const box = me.page.locator('#ai-box');
     await me.until('the choice is shown', () => box.isVisible());

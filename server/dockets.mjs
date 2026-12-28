@@ -24,6 +24,7 @@
  * The folder is the work folder's .docket, beside .parley: the tool writes
  * there, so nothing in it is trusted (the library bounds and cleans it).
  */
+import { say as lineSay } from './linewords.mjs';
 import { mkdirSync, lstatSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Docket, WAKE } from 'clavarium-docket/host';
@@ -152,14 +153,14 @@ export class Dockets {
     /* What the tool did: said in its chat; a failure alerts its owner. */
     #heard(name, e) {
         if (e.type === 'acked') { try { void Promise.resolve(this.#acked(name, { event: e.event, ack: e.ack })).catch(() => {}); } catch { /* a hook that fails stops nothing */ } }
-        if (e.type === 'acked' && e.ack.kind === 'done' && hidden(e.event)) { this.#line(name, { kind: 'docket-done', text: 'Handled: a sign-in for another conversation.', topic: 'Handled', brief: 'Sign-in' }); return; }
+        if (e.type === 'acked' && e.ack.kind === 'done' && hidden(e.event)) { this.#line(name, { kind: 'docket-done', text: lineSay('line-handled-signin'), topic: lineSay('line-topic-handled'), brief: lineSay('line-topic-signin') }); return; }
         /* In the reader's words (Parley's { k, v, t }, 29-11): its English `t` where a page has no such word. */
         if (e.type === 'acked' && e.ack.kind === 'done') this.#line(name, { kind: 'docket-done', text: e.ack.note ? { k: 'line-docket-done-said', v: { text: cut(e.event.text, 80), said: cut(e.ack.note, 120) }, t: `Handled: ${cut(e.event.text, 80)} -- ${cut(e.ack.note, 120)}` } : { k: 'line-docket-done', v: { text: cut(e.event.text, 80) }, t: `Handled: ${cut(e.event.text, 80)}` }, topic: { k: 'line-topic-docket-done', t: 'Handled' }, brief: e.event.text.slice(0, 60) });
         if (e.type === 'acked' && e.ack.kind === 'failed') {
             this.#line(name, { kind: 'docket-failed', text: { k: 'line-docket-failed', v: { text: e.event.text, said: e.ack.note }, t: `Could not be handled: ${e.event.text} -- ${e.ack.note}` }, tone: 'warn', topic: { k: 'line-topic-docket-failed', t: 'Not handled' } });
             try { this.#alert({ title: `${name}: could not be handled`, body: `${e.event.text}: ${e.ack.note}`, url: `/?c=${name}` }); } catch { /* as said */ }
         }
-        if (e.type === 'planned') this.#line(name, { kind: 'docket-reminder', text: `Reminder set by ${this.#setBy.has(e.plan.id) ? `API key "${this.#setBy.get(e.plan.id)}"` : 'the tool'}: ${e.plan.text} (${e.plan.cron ? `"${e.plan.cron}", next ` : ''}${new Date(e.plan.next ?? e.plan.due).toISOString().slice(0, 16).replace('T', ' ')} UTC)`, topic: 'Reminder' });
+        if (e.type === 'planned') this.#line(name, { kind: 'docket-reminder', text: lineSay(this.#setBy.has(e.plan.id) ? 'line-reminder-key' : 'line-reminder', { by: this.#setBy.get(e.plan.id), text: cut(e.plan.text, 120), when: `${e.plan.cron ? `"${e.plan.cron}", next ` : ''}${new Date(e.plan.next ?? e.plan.due).toISOString().slice(0, 16).replace('T', ' ')} UTC` }), topic: lineSay('line-topic-reminder') });
     }
 
     /* Every few seconds: the reminders due posted; what waits told, or told again; what was never handled said. */
@@ -199,7 +200,7 @@ export class Dockets {
                     }
                 }
                 if (grouped && !waiting.some((o) => told[o.id]?.said === true)) {
-                    this.#line(name, { kind: 'docket-unhandled', text: `And ${grouped} more not handled meanwhile.`, tone: 'warn', topic: 'Not handled' });
+                    this.#line(name, { kind: 'docket-unhandled', text: lineSay('line-more-unhandled', { count: grouped }), tone: 'warn', topic: { k: 'line-topic-docket-unhandled', t: 'Not handled' } });
                     grouped = 0;
                 }
                 if (this.#stopped) return;

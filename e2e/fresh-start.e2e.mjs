@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
-import { bench, SKIP, tmuxOf } from './bench.mjs';
+import { bench, SKIP, tmuxOf, openView } from './bench.mjs';
 
 const SCREENS = [['desk', 1280, 800], ['tablet', 820, 1180], ['phone', 390, 844]];
 
@@ -18,7 +18,7 @@ test('Fresh start: weekly suggestion on by default and turned off; Start fresh n
     const page = me.page;
     const started = () => spawnSync('tmux', ['-L', tmuxOf('talky'), 'list-panes', '-a', '-F', '#{pane_start_command}'], { encoding: 'utf8' }).stdout;
     const open = async () => {
-        await page.locator('#folders').click();
+        await openView(page, 'folders');
         await me.chapter('machine');
         await me.until('its fresh start row', async () => page.locator('#fresh-weekly-row').isVisible());
     };

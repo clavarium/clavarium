@@ -3,7 +3,7 @@
    chat off », then a terminal that never came). */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { bench, SKIP } from './bench.mjs';
+import { bench, SKIP, openView } from './bench.mjs';
 
 const OWNER = 'owner@example.com'; const DAD = 'dad@example.com';
 
@@ -39,7 +39,7 @@ test('a member opens its conversation: its chat at once, never « chat off » me
     assert.ok(chatMs < 4000, `its chat within a moment (${chatMs} ms)`);
     /* Its terminal, given: one tap, and its prompt at once. */
     const t1 = Date.now();
-    await page.locator('#simple-toggle, #view-terminal').locator('visible=true').first().click();
+    if (await page.locator('#simple-toggle').isVisible()) await page.locator('#simple-toggle').click(); else await openView(page, 'terminal');
     await dad.sees('ready>', Number(process.env.TERM_WAIT ?? 6000));
     const termMs = Date.now() - t1;
     assert.ok(termMs < 4000, `its terminal within a moment (${termMs} ms)`);

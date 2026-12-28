@@ -40,6 +40,22 @@ const settings = (hit) => [{ asset: conv(hit[1]), letter: 'w' }];
 /* Dictation, a phrase or a wake word's clip: w on the conversation or the room it is said in (?c=, ?room=). */
 const dictating = (ctx) => (ctx.roomAsked?.() ? [{ asset: `room:${ctx.roomAsked()}`, letter: 'w' }]
     : ctx.conversationAsked?.() ? [{ asset: conv(ctx.conversationAsked()), letter: 'w' }] : never('Dictation is for a conversation or a room: name it.'));
+/* The targets of a call waiting for a person (#510): its conversation's owner, or the owner of the access it uses. */
+function decideTargets(b, ctx) {
+    const q = ctx.approval?.(String(b?.id ?? ''));
+    if (!q) return never('This request is no longer waiting.');
+    /* A SETTING ITS AI PROPOSES (#618, proposals.mjs): the rights its registry names for that item -- a machine's
+       size, its owner's; an access, w on the conversation and that asset's own right for that level (as Settings
+       asks them). Its own conversation's only: the target is the one Clavarium gives, the agent a conversation. */
+    if (q.verb === 'propose') {
+        const agent = String(q.agent?.id ?? '');
+        if (q.target?.id !== 'settings' || !agent.startsWith('conversation:')) return never('This proposal is not one of a conversation\'s settings.');
+        return ctx.proposalGate?.(agent.slice('conversation:'.length), q.card) ?? never('Proposals are not available here.');
+    }
+    const asset = q.target?.id ? ctx.tetherAsset(q.target.id) : '';
+    const agent = String(q.agent?.id ?? '');
+    return [{ asset: '', letter: 'any', of: [...(agent.startsWith('conversation:') ? [{ asset: agent, letter: 'own' }] : []), ...(asset ? [{ asset, letter: 'own' }] : [])], why: 'Only the owner of this conversation, or of what it uses, decides this.' }];
+}
 export const MEMBER_ROUTES = Object.freeze([
     ['GET', /^\/api\/conversations$/, () => []],
     /* The Access page's overview (#506): answered with what this member may read only (accessmap.mjs). */
@@ -62,11 +78,13 @@ export const MEMBER_ROUTES = Object.freeze([
     /* A conversation: its chat read (r), written in (w). */
     ['GET', new RegExp(`^/api/conversations/${NAME}/talk$`), (h) => [{ asset: conv(h[1]), letter: 'r' }]],
     ['GET', new RegExp(`^/api/conversations/${NAME}/talk/search$`), (h) => [{ asset: conv(h[1]), letter: 'r' }]],
+    ['GET', new RegExp(`^/api/conversations/${NAME}/talk/tags$`), (h) => [{ asset: conv(h[1]), letter: 'r' }]],
+    ['GET', new RegExp(`^/api/conversations/${NAME}/talk/topic$`), (h) => [{ asset: conv(h[1]), letter: 'r' }]],
     ['POST', new RegExp(`^/api/conversations/${NAME}/talk$`), (h) => [{ asset: conv(h[1]), letter: 'w' }]],
     ['POST', new RegExp(`^/api/conversations/${NAME}/talk/remind$`), (h) => [{ asset: conv(h[1]), letter: 'w' }]],
     ['POST', new RegExp(`^/api/conversations/${NAME}/talk/file$`), (h) => [{ asset: conv(h[1]), letter: 'w' }]],
     /* Its chat's other actions -- a reaction, a pin, a split, the tool invited: w on it, as writing. */
-    ['POST', new RegExp(`^/api/conversations/${NAME}/talk/(react|pin|split|invite)$`), (h) => [{ asset: conv(h[1]), letter: 'w' }]],
+    ['POST', new RegExp(`^/api/conversations/${NAME}/talk/(react|pin|split|invite|topic|retag)$`), (h) => [{ asset: conv(h[1]), letter: 'w' }]],
     /* Its health: who may change its settings (TWO LEVELS, 19-12): one who only reads it is never called for its machine. */
     ['GET', new RegExp(`^/api/conversations/${NAME}/health$`), settings],
     /* A tool's sign-in code pasted (signincode.mjs): typed into its terminal, so x on it -- as the members' older page had it. */
@@ -94,6 +112,11 @@ export const MEMBER_ROUTES = Object.freeze([
     /* Its history (retention.mjs): seen by who reads it; archived, deleted or restored by its owner -- it removes data. */
     ['GET', new RegExp(`^/api/conversations/${NAME}/history$`), (h) => [{ asset: conv(h[1]), letter: 'r' }]],
     ['POST', new RegExp(`^/api/conversations/${NAME}/history$`), (h) => [{ asset: conv(h[1]), letter: 'own' }]],
+    /* Its timers (#715): seen by who reads it; more time or stopped by who writes in it. */
+    ['GET', new RegExp(`^/api/conversations/${NAME}/timers$`), (h) => [{ asset: conv(h[1]), letter: 'r' }]],
+    ['POST', new RegExp(`^/api/conversations/${NAME}/timers/([^/]{1,64})/(extend|stop|lap)$`), (h) => [{ asset: conv(h[1]), letter: 'w' }]],
+    /* Its meal planning (#715, phase 2): the same rights. */
+    ['POST', new RegExp(`^/api/conversations/${NAME}/plan/(delay|done|cancel)$`), (h) => [{ asset: conv(h[1]), letter: 'w' }]],
     /* Undo a no to a setting its AI proposed (#618): the rights of saying yes to it, as its registry names them. */
     ['POST', new RegExp(`^/api/conversations/${NAME}/proposals/undo$`), (h, b, ctx) => ctx.proposalUndoGate?.(h[1], b?.token) ?? never('Proposals are not available here.'), true],
     /* Its folders and keys: listed (filtered), made (its own), removed or replaced (its owner). */
@@ -151,21 +174,14 @@ export const MEMBER_ROUTES = Object.freeze([
     }, true],
     /* A CALL WAITING FOR A PERSON (#510: the Send of a mail its AI wrote, any act of an access that asks first): decided
        by the owner of the conversation that asks, or of the access it uses -- nobody else. */
-    ['POST', /^\/api\/tether\/decide$/, (h, b, ctx) => {
-        const q = ctx.approval?.(String(b?.id ?? ''));
-        if (!q) return never('This request is no longer waiting.');
-        /* A SETTING ITS AI PROPOSES (#618, proposals.mjs): the rights its registry names for that item -- a machine's
-           size, its owner's; an access, w on the conversation and that asset's own right for that level (as Settings
-           asks them). Its own conversation's only: the target is the one Clavarium gives, the agent a conversation. */
-        if (q.verb === 'propose') {
-            const agent = String(q.agent?.id ?? '');
-            if (q.target?.id !== 'settings' || !agent.startsWith('conversation:')) return never('This proposal is not one of a conversation\'s settings.');
-            return ctx.proposalGate?.(agent.slice('conversation:'.length), q.card) ?? never('Proposals are not available here.');
-        }
-        const asset = q.target?.id ? ctx.tetherAsset(q.target.id) : '';
-        const agent = String(q.agent?.id ?? '');
-        return [{ asset: '', letter: 'any', of: [...(agent.startsWith('conversation:') ? [{ asset: agent, letter: 'own' }] : []), ...(asset ? [{ asset, letter: 'own' }] : [])], why: 'Only the owner of this conversation, or of what it uses, decides this.' }];
-    }, true],
+    ['POST', /^\/api\/tether\/decide$/, (h, b, ctx) => decideTargets(b, ctx), true],
+    /* THE USB AUTHORIZATION WINDOW (27-12, usbwindow.mjs): each person's own -- opened, stopped, read, its trace kept -- with nothing
+       of anyone else's; « until stopped » (minutes 0) is an administrator's. Its yes for a call waiting is the decision of a call
+       waiting (same targets: the owner of the conversation that asks, or of what it uses), and only inside the window (the handler). */
+    ['GET', /^\/api\/usb-window$/, () => []],
+    ['POST', /^\/api\/usb-window$/, (h, b) => (Number(b?.minutes) === 0 ? never('« Until stopped » is for administrators.') : [])],
+    ['POST', /^\/api\/usb-window\/(stop|audit)$/, () => []],
+    ['POST', /^\/api\/usb-window\/decide$/, (h, b, ctx) => decideTargets(b, ctx), true],
     /* AN AUTONOMY STOPPED (#515, its banner's Stop): as a call waiting is decided -- the owner of the conversation that
        holds it, or of an access it uses. Every autonomy at once (no id): an administrator's. */
     ['POST', /^\/api\/tether\/lease-stop$/, (h, b, ctx) => {
@@ -190,7 +206,7 @@ export const MEMBER_ROUTES = Object.freeze([
     /* Its conversation's AI may cast through it (19-12): a right handed on, so the giver's own x on the box -- its owner,
        an administrator; never one who only makes it speak. */
     ['POST', new RegExp(`^/api/boxes/${UUID}/cast-right$`), (h) => [{ asset: `box:${h[1]}`, letter: 'give', right: 'x' }]],
-    ['POST', new RegExp(`^/api/boxes/${UUID}/(rename|place|zone|volume|revoke|reboot|alert|wifi-scan|wifi-join|wifi-known|wifi-forget|wake-mode|wake-erase|test-sound|test-mic|test-result)$`), (h) => [{ asset: `box:${h[1]}`, letter: 'own' }]],
+    ['POST', new RegExp(`^/api/boxes/${UUID}/(rename|place|zone|volume|revoke|reboot|alert|wifi-scan|wifi-join|wifi-known|wifi-add|wifi-forget|journal|wake-mode|wake-erase|test-sound|test-mic|test-result|voice|test-voice|night|volume-by|update-mode|language|word|cast-device)$`), (h) => [{ asset: `box:${h[1]}`, letter: 'own' }]],
     /* Moved to a conversation (w on it) or to a room (13-12: w there, as posting in it; was checked as a conversation
        named room:<id>, and always refused). */
     ['POST', new RegExp(`^/api/boxes/${UUID}/move$`), (h, b) => { const to = String(b?.conversation ?? ''); return [{ asset: `box:${h[1]}`, letter: 'own' },

@@ -66,12 +66,16 @@ import { mkdirSync, lstatSync, rmSync, readFileSync, writeFileSync, readdirSync 
 import { install, Parley, WAKE, URGENT, reread, texts, fill, LANGUAGES, SHOWN_MAX, FILES_MAX } from 'clavarium-parley/host';
 import { featureWords } from './features.mjs';
 import { settingsWords } from './settingswords.mjs';
+import { say as lineSay, plain } from './linewords.mjs';
 import { importFile } from './files.mjs';
 import { KEYS } from 'clavarium-parley/ui';
 import { Refusal, SESSION } from './conversations.mjs';
 import { SOCKET } from './tmux.mjs';
 import { inTurn } from './typeturn.mjs';
 import { isConversationName } from './names.mjs';
+import { parleyVersion } from './parley.mjs';
+import { withTags, byTags, tagList, tagsAsked, tagsOf, sortingOf, setSorting, tagName, tagSet } from './tags.mjs';
+import { topicsOf, isClosed, topicName, changeTopic, readSummary, summaryAsk, retagKnown, putBack } from './topics.mjs';
 
 export const FOLDER = '.parley';
 /* ITS KEPT WORK FOLDER FULL (#509): its chat lives there, so nothing more can be written to it -- said as such, never
@@ -201,6 +205,8 @@ export const EVENT_LEVELS = Object.freeze({
     'tether-notice': 'news',
     /* A setting its AI proposed, refused (#618, proposals.mjs): Undo offered a few minutes. */
     'proposal-refused': 'news',
+    /* A timer that rang, or whose box could not ring (timers.mjs, #715): one calm line, never a message to its agent. */
+    timer: 'news',
 });
 const TONES = ['warn', 'bad'];
 /* The last message as one plain line, for the list of conversations (18-12: "[Priorities](list:…)" showed raw): a
@@ -254,7 +260,7 @@ const PART = /^[A-Za-z0-9._~-]{1,200}$/;
 export class Talk {
     #store; #words; #vms; #conversations; #resources; #toolbox; #warm; #alert; #spoke; #inRoom; #listening = new Map(); #every; #now;
     #typedAt = new Map(); #nextTry = new Map(); #trying = new Map(); #ticking = new Map(); #timer; #lastLang = 'en'; #rereadAfter;
-    #terminal; #health; #ranAt = new Map(); #kept; #screen; #dropSecret; #log; #holdLine;
+    #terminal; #health; #ranAt = new Map(); #kept; #screen; #dropSecret; #log; #holdLine; #retag;
 
     /* `alert({ title, body, url })`: told when the tool asks, or waits.
        `words`: a store for the owner's choice of words (one record). */
@@ -264,7 +270,9 @@ export class Talk {
     /* `keptDir`: where each conversation's thread is kept (its own folder),
        in this server's data -- never in the work folder, which its machine
        writes. Without it, the bridge folder is all there is. */
-    constructor({ store, words, vms, conversations, resources, toolbox = null, warm = async () => {}, alert = () => {}, spoke = () => {}, inRoom = () => {}, listenEveryMs = 2000, now = () => Date.now(), rereadAfterMs = REREAD_AFTER_MS, terminal = null, health = null, keptDir = null, screen = null, dropSecret = null, holdLine = null, log = (line) => console.log(line) }) {
+    constructor({ store, words, vms, conversations, resources, toolbox = null, warm = async () => {}, alert = () => {}, spoke = () => {}, inRoom = () => {}, listenEveryMs = 2000, now = () => Date.now(), rereadAfterMs = REREAD_AFTER_MS, terminal = null, health = null, keptDir = null, screen = null, dropSecret = null, holdLine = null, retag = null, log = (line) => console.log(line) }) {
+        /* Whether Parley's host knows « filed by the AI » (its version); a stand-in may say so. */
+        this.#retag = retag ?? retagKnown(parleyVersion());
         this.#log = log; this.#holdLine = holdLine;
         this.#terminal = terminal; this.#health = health; this.#kept = keptDir; this.#screen = screen; this.#dropSecret = dropSecret;
         this.#store = store; this.#words = words; this.#vms = vms; this.#conversations = conversations; this.#resources = resources; this.#toolbox = toolbox; this.#warm = warm; this.#alert = alert; this.#spoke = spoke; this.#inRoom = inRoom; this.#every = listenEveryMs; this.#now = now; this.#rereadAfter = rereadAfterMs;
@@ -326,6 +334,8 @@ export class Talk {
         this.#words.put({ name: 'thread', levels: Object.fromEntries(Object.entries(merged).filter(([kind, level]) => EVENT_LEVELS[kind] !== level)) });
         return this.thread();
     }
+    /* The language of the last screen that asked for words (its person's, for what the server says by itself). */
+    get language() { return this.#lastLang; }
     /* The words for a screen whose own language is `device`. */
     /* `chosen`: the account's own choice (#515: 'fr', 'en', 'device'), before the server's. */
     words(device, chosen = null) {
@@ -393,23 +403,47 @@ export class Talk {
         /* The machine's lines go among the messages, where they happened. */
         const lines = (record.system ?? []).map((l) => ({ from: 'system', kind: 'system', choices: [], ...l }));
         const asked = partOf(part);
+        /* UNDER SOME TAGS (?tag=a&tag=b, or ?tag=a,b; ?match=all for the messages with every one): the whole thread is read, whatever
+           volume it is in, and those under them come back, the newest `last` of them (?last=, ?before= pages further back);
+           `window` is of these. Not a part of time: ?days, ?from and ?since are not read here (the page keeps its own place). */
+        const under = asked?.state ? { names: [] } : tagsAsked(part);
+        if (under.names.length) return this.#under(name, { possible, tools, wake }, under, asked);
         /* When its thread is archived (split), with the rest of its chat's state: a small file read. */
-        if (asked?.state) return { on: true, possible, tools, wake, split: this.split(name) };
+        if (asked?.state) return { on: true, possible, tools, wake, split: this.split(name), sorting: sortingOf(this.#dir(name)) };
         if (!asked) {
             const read = this.#parley(name).read();
-            const messages = [...read.messages, ...lines].sort((a, b) => String(a.at).localeCompare(String(b.at))).slice(-SHOWN_MAX);
-            return { on: true, possible, tools, ...read, messages, wake, split: this.split(name) };
+            const messages = [...withTags(read.messages), ...lines].sort((a, b) => String(a.at).localeCompare(String(b.at))).slice(-SHOWN_MAX);
+            return { on: true, possible, tools, ...read, messages, wake, split: this.split(name), sorting: sortingOf(this.#dir(name)), topics: topicsOf(this.#dir(name), this.#resources.workFolder(name), this.#now()) };
         }
         /* Its own lines change apart from the thread (and their buttons with what was marked seen): their stamp is part of the cursor. */
         const stamp = createHash('sha256').update(JSON.stringify([record.system ?? [], this.#health?.of?.(name)?.seenAt ?? null])).digest('hex').slice(0, 10);
         const [thread, ours] = asked.since ? String(asked.since).split('~') : [];
         const read = this.#parley(name).read({ ...asked, ...(asked.since ? { since: thread } : {}) });
         const cursor = `${read.cursor}~${stamp}`;
-        if (read.since === true) return { on: true, possible, tools, ...read, messages: [...read.messages, ...(ours === stamp ? [] : lines)].sort((a, b) => String(a.at).localeCompare(String(b.at))), cursor, wake };
+        const sorting = sortingOf(this.#dir(name));
+        if (read.since === true) return { on: true, possible, tools, ...read, messages: [...withTags(read.messages), ...(ours === stamp ? [] : lines)].sort((a, b) => String(a.at).localeCompare(String(b.at))), cursor, wake, sorting, topics: topicsOf(this.#dir(name), this.#resources.workFolder(name), this.#now()) };
         /* A part: the lines of its time. */
         const w = read.window ?? {};
         const mine = lines.filter((l) => (!(w.more > 0) || String(l.at) >= String(w.from ?? '')) && (w.until === null || w.until === undefined || String(l.at) < String(w.until)));
-        return { on: true, possible, tools, ...read, messages: [...read.messages, ...mine].sort((a, b) => String(a.at).localeCompare(String(b.at))), cursor, wake };
+        return { on: true, possible, tools, ...read, messages: [...withTags(read.messages), ...mine].sort((a, b) => String(a.at).localeCompare(String(b.at))), cursor, wake, sorting, topics: topicsOf(this.#dir(name), this.#resources.workFolder(name), this.#now()) };
+    }
+
+    /* A part of the thread under tags (see of): newest `last`, or those before `before`, with a window of the tagged ones. */
+    #under(name, { possible, tools, wake }, { names, all }, asked) {
+        const { messages: _all, window: _window, ...read } = this.#parley(name).read({ all: true });
+        const tagged = byTags(withTags(_all), names, all ? 'all' : 'any');
+        const end = asked?.before ? Math.max(0, tagged.findIndex((m) => m.id === asked.before)) : tagged.length;
+        const from = Math.max(0, end - (asked?.last ?? SHOWN_MAX));
+        const page = tagged.slice(from, end);
+        return { on: true, possible, tools, ...read, messages: page, window: { before: from > 0 ? page[0]?.id ?? null : null, more: page.length ? from : 0, total: tagged.length }, tag: { names, match: all ? 'all' : 'any' }, wake, split: this.split(name), sorting: sortingOf(this.#dir(name)), topics: topicsOf(this.#dir(name), this.#resources.workFolder(name), this.#now()) };
+    }
+
+    /* The tags in use in its chat -- each with how many messages carry it and when last, the most recent first -- and whether its sorting is on. */
+    tags(name) {
+        this.#known(name);
+        const sorting = sortingOf(this.#dir(name));
+        if (this.#store.get(name)?.on !== true) return { sorting, tags: [] };
+        return { sorting, tags: tagList(this.#parley(name).read({ all: true }).messages) };
     }
 
     /* The whole thread searched, however little of it a screen shows (Parley's search). */
@@ -477,7 +511,14 @@ export class Talk {
             const asks = open.some((q) => !person.some((p) => p.at >= q.at && !(p.answers && p.answers !== q.id)));
             const needs = asks || (now.status?.state === 'waiting' && String(now.status.at ?? '') > personAt);
             /* What it says it does (status, doing) is not given: it lifted idle conversations in Recent (18-12). */
-            return { waiting: now.waiting, state: now.status?.state ?? null, needs, ...(last ? { lastAt: last.at, lastFrom: last.from === 'person' ? 'person' : 'agent', lastText: plainLine(last.short || last.text || '') } : {}) };
+            /* TOPICS (#751): when each open one last heard from the tool -- the list shows a point when it is newer than what this device saw. */
+            const openTopics = new Set(topicsOf(this.#dir(name), this.#resources.workFolder(name), this.#now()).filter((x) => !x.closed).map((x) => x.name));
+            const heard = new Map();
+            for (const m of messages) if (m.from === 'agent' && ['say', 'ask', 'show'].includes(m.kind) && !m.quiet && openTopics.has(m.topic) && String(m.at) > (heard.get(m.topic) ?? '')) heard.set(m.topic, String(m.at));
+            /* TAGS (26-12): where the sorting is on, when each tag last heard from the tool (a point on the list, as for a topic). */
+            const heardTags = new Map();
+            if (sortingOf(this.#dir(name)).on) for (const m of messages) if (m.from === 'agent' && ['say', 'ask', 'show'].includes(m.kind) && !m.quiet) for (const tag of tagsOf(m)) if (String(m.at) > (heardTags.get(tag) ?? '')) heardTags.set(tag, String(m.at));
+            return { waiting: now.waiting, state: now.status?.state ?? null, needs, ...(heardTags.size ? { tags: [...heardTags].map(([name, lastAt]) => ({ name, lastAt })) } : {}), ...(heard.size ? { topics: [...heard].map(([name, lastAt]) => ({ name, lastAt })) } : {}), ...(last ? { lastAt: last.at, lastFrom: last.from === 'person' ? 'person' : 'agent', lastText: plainLine(last.short || last.text || '') } : {}) };
         } catch { return { waiting: 0, state: null }; }
     }
 
@@ -598,15 +639,64 @@ export class Talk {
            short-lived store, and the message keeps only a reference -- the
            thread never holds the value (secret-scan.mjs, secrets.mjs). It must
            never lose a message: on any trouble the text is sent as it came. */
+        /* A tag, accents too (composed); an old topic closed refuses a message only while the sorting is off. */
+        const topic = extra?.topic === undefined || extra?.topic === null || extra?.topic === '' ? undefined : tagName(extra.topic);
+        if (topic && isClosed(this.#dir(name), topic) && !sortingOf(this.#dir(name)).on) throw new Refusal(409, 'This topic is closed: open it again to write in it.');
         let said = text ?? '';
         if (this.#screen && said) { try { said = await this.#screen(name, said); } catch { said = text ?? ''; } }
-        try { this.#parley(name).say(said, answers, attached, { via: via === 'voice' ? 'voice' : undefined, ...(extra && typeof extra === 'object' ? { picked: extra.picked, replies: extra.replies, about: extra.about, by: extra.by, writer: extra.writer, room: extra.room } : {}), ...(via === 'voice' && extra?.aloud === true ? { aloud: true, ...(extra.converse === true ? { converse: true } : {}) } : {}), ...(via === 'voice' && extra?.cut && typeof extra.cut === 'object' ? { cut: { after: typeof extra.cut.after === 'string' ? extra.cut.after : '' } } : {}) }); } catch (error) { if (error instanceof RangeError) throw new Refusal(400, error.message); if (error?.code === 'ENOSPC') throw new Refusal(507, WORK_FULL); throw error; }
+        try { this.#parley(name).say(said, answers, attached, { via: via === 'voice' ? 'voice' : undefined, ...(extra && typeof extra === 'object' ? { picked: extra.picked, replies: extra.replies, about: extra.about, by: extra.by, writer: extra.writer, room: extra.room, topic } : {}), ...(via === 'voice' && extra?.aloud === true ? { aloud: true, ...(extra.converse === true ? { converse: true } : {}) } : {}), ...(via === 'voice' && extra?.cut && typeof extra.cut === 'object' ? { cut: { after: typeof extra.cut.after === 'string' ? extra.cut.after : '' } } : {}) }); } catch (error) { if (error instanceof RangeError) throw new Refusal(400, error.message); if (error?.code === 'ENOSPC') throw new Refusal(507, WORK_FULL); throw error; }
         /* A page's voice conversation (17-12): its end words end it, its start words start it -- the boxes' rule. */
         const talked = via === 'voice' && !extra?.by ? conversed(said, { converse: extra?.converse === true, aloud: extra?.aloud === true }) : undefined;
         const turn = talked ? { converse: talked } : {};
         if (extra?.quick === true) { void this.#wake(name).catch(() => {}); return { ok: true, told: 'later', ...turn }; }
         const told = await this.#wake(name);
         return { ...this.of(name), told, ...turn };
+    }
+
+    /* TOPICS (#751): the owner opens one (a name, a mission), changes its mission, closes it or opens it again: Parley's own file. */
+    topic(name, change) {
+        if (!this.of(name).on) throw new Refusal(409, 'Talking through the app is not turned on for this conversation.');
+        return changeTopic(this.#dir(name), change, this.#now());
+    }
+
+    /* « Put back » (25-12): a message the AI filed under a topic goes back to « All » -- an event of the person's, the last one wins; its words are never touched. */
+    async untag(name, to, tags) {
+        if (!this.of(name).on) throw new Refusal(409, 'Talking through the app is not turned on for this conversation.');
+        if (typeof to !== 'string' || !/^[A-Za-z0-9._-]{1,100}$/.test(to)) throw new Refusal(400, 'Say which message (to).');
+        if (!this.#retag) throw new Refusal(409, 'This version of Parley cannot file a message yet.');
+        putBack(this.#dir(name), to, tags === undefined ? undefined : tagSet(tags));
+        return { ok: true };
+    }
+
+    /* The sorting turned on or off by the owner (26-12): tags.json, as Parley's `tags on|off` writes it. */
+    sorting(name, on) {
+        if (!this.of(name).on) throw new Refusal(409, 'Talking through the app is not turned on for this conversation.');
+        return { sorting: setSorting(this.#dir(name), on, this.#now()) };
+    }
+
+    /* The summary its AI wrote for a closed topic, or null. */
+    topicSummary(name, topic) { this.#known(name); return readSummary(this.#resources.workFolder(name), topic); }
+    /* Closing: the topic is closed, and its AI is asked once for ten lines (the server never summarises). */
+    async closeTopic(name, topic) {
+        const was = isClosed(this.#dir(name), topicName(topic));
+        /* Asked in the topic itself, before it closes (a closed one takes no message). */
+        if (!was) await this.say(name, summaryAsk(topic), undefined, [], undefined, { quick: true, topic });
+        return this.topic(name, { name: topic, close: true });
+    }
+    /* « New time »: a new topic (its name and the date), the same mission, the last one's summary at its head. */
+    async topicAgain(name, { from } = {}) {
+        if (!this.of(name).on) throw new Refusal(409, 'Talking through the app is not turned on for this conversation.');
+        const old = topicsOf(this.#dir(name)).find((x) => x.name === topicName(from));
+        if (!old) throw new Refusal(404, 'No such topic.');
+        const base = old.name.replace(/-\d{4}-\d{2}-\d{2}(-\d+)?$/, '');
+        const day = new Date(this.#now()).toISOString().slice(0, 10);
+        const taken = new Set(topicsOf(this.#dir(name)).map((x) => x.name));
+        let next = `${base}-${day}`.slice(0, 40); let n = 2;
+        while (taken.has(next)) { next = `${base}-${day}-${n}`.slice(0, 40); n += 1; }
+        const topics = this.topic(name, { name: next, mission: old.mission });
+        const summary = readSummary(this.#resources.workFolder(name), old.name);
+        if (summary) await this.say(name, `Last time (${old.name}):\n${summary}`, undefined, [], undefined, { quick: true, topic: next });
+        return { name: next, topics: topicsOf(this.#dir(name), this.#resources.workFolder(name), this.#now()) };
     }
 
     /* THE OWNER REACTS to a message of the tool (`reaction` null: taken
@@ -745,23 +835,45 @@ export class Talk {
         if (keys.join('|') !== (r.machineKeys ?? []).join('|')) this.#store.put({ ...r, machineKeys: keys });
         /* What went away, said once, the machine running: the lines that asked for it ask no more (app.js). */
         const gone = record.state === 'Running' ? [...before].filter((k) => !keys.includes(k)) : [];
+        /* #717: with both numbers when they are known (health.mjs `settled`: the peak, now) -- « Disque 85 % → 74 %, réglé »;
+           else in words. The line that follows closes the alert (Parley folds it, the buttons go: app.js). */
+        const KIND_OF = (k) => (/^disk:/.test(k) ? 'disk' : k === 'memory-low' ? 'memory' : /^work-/.test(k) ? 'work' : '');
         if (gone.length) {
+            const numbered = gone.map(KIND_OF).filter(Boolean).map((kind) => (record.settled ?? []).find((d) => d.kind === kind)).filter(Boolean);
             const said = [...new Set(gone.map((k) => (/^disk:/.test(k) ? 'Its disk has room again.' : k === 'memory-low' ? 'Its memory is no longer short.' : /^oom/.test(k) ? '' : 'What was wrong with its machine is gone.')).filter(Boolean))];
-            if (said.length) this.event(name, { kind: 'machine-ok', text: said.join(' '), topic: 'Machine', brief: 'Fixed' });
+            /* In the reader's words when it is one thing (health-gone-*: settingswords.mjs). */
+            const key = { 'Its disk has room again.': 'health-gone-disk', 'Its memory is no longer short.': 'health-gone-memory', 'What was wrong with its machine is gone.': 'health-gone' }[said[0]];
+            const FIXED = { disk: ['health-fixed-disk', 'Disk'], work: ['health-fixed-work', 'Work folder'], memory: ['health-fixed-memory', 'Memory'] };
+            const d = said.length === 1 && numbered.length === 1 ? numbered[0] : null;
+            const text = d ? { k: FIXED[d.kind][0], v: { from: d.from, to: d.to }, t: `${FIXED[d.kind][1]} ${d.from} % → ${d.to} %: settled.` } : said.length === 1 ? { k: key, t: said[0] } : said.join(' ');
+            if (said.length) this.event(name, { kind: 'machine-ok', text, topic: 'Machine', brief: lineSay('line-brief-fixed') });
         }
         /* Its work folder almost full (#618/#642, the owner 19-12): its AI is told (healthdocket.mjs: clean up first,
            propose as a last resort), its person in words. Almost COMPLETELY full and nothing of its AI waiting, the
            server's own card to make it larger (proposals.mjs, once an episode) -- instead of the words, that look. */
         const carded = record.disks?.['/work']?.own ? this.proposals?.workShort?.(name, record.disks['/work']) === true : false;
         if (carded) fresh = fresh.filter((p) => p.key !== 'work-low' && p.key !== 'work-full');
+        /* ONE CALM LINE when its AI settled it (#710): the level it was told at fell back, its person never having been called
+           for it (else « room again » said it above). With both numbers only (health.mjs `settled`); the reader's words. */
+        const told = new Set(this.#store.get(name)?.toldKinds ?? []);
+        const calm = [];
+        for (const d of record.state === 'Running' ? (record.settled ?? []) : []) { if (told.delete(d.kind)) continue; calm.push(d); }
+        const toldNow = new Set([...told, ...fresh.filter((p) => p.say).map((p) => (p.kind === 'memory' ? 'memory' : /^work/.test(p.key ?? '') ? 'work' : 'disk'))]);
+        if (toldNow.size !== (this.#store.get(name)?.toldKinds ?? []).length || [...toldNow].some((k) => !(this.#store.get(name)?.toldKinds ?? []).includes(k))) this.#store.put({ ...this.#store.get(name), toldKinds: [...toldNow] });
+        if (calm.length && gone.length === 0) {
+            const d = calm[0]; const word = { disk: 'disk', work: 'work folder', memory: 'memory' }[d.kind];
+            this.event(name, { kind: 'machine-ok', topic: 'Machine', text: { k: `health-done-${d.kind}`, v: { from: d.from, to: d.to }, t: `Done: ${word} freed (${d.from}% → ${d.to}%).` } });
+        }
         if (fresh.length === 0) return;
+        /* A level its person is called at, or that lasted: calm, in its words (`say`), the title just « Machine »; the severe keep theirs. */
+        const calmOnly = fresh.every((p) => p.say && p.level !== 'bad');
         this.event(name, {
             kind: 'machine-problem',
-            text: fresh.map((p) => p.text).join(' '),
+            text: fresh.length === 1 && fresh[0].say ? fresh[0].say : fresh.map((p) => p.text).join(' '),
             tone: fresh.some((p) => p.level === 'bad') ? 'bad' : 'warn',
             topic: 'Machine',
             /* Its name on the one line a problem is in the simple view (Parley, 03-11). */
-            brief: fresh.some((p) => p.kind === 'memory' || /^oom|^memory/.test(p.key ?? '')) ? 'Out of memory' : fresh.every((p) => p.kind === 'disk') ? 'Disk almost full' : fresh.every((p) => p.kind === 'link') ? 'Shared folder' : 'Machine problem',
+            brief: calmOnly ? { k: 'health-title', t: 'Machine' } : fresh.some((p) => p.kind === 'memory' || /^oom|^memory/.test(p.key ?? '')) ? lineSay('line-brief-oom') : fresh.every((p) => p.kind === 'disk') ? lineSay('line-brief-disk') : fresh.every((p) => p.kind === 'link') ? lineSay('line-brief-folder') : lineSay('line-brief-machine'),
             /* What can be done: a disk short of room is looked at (what takes it) or made larger --
                a restart frees nothing; otherwise more memory where memory is short, a restart, its terminal. */
             /* A link in a folder (linkguard.mjs) is the folder's business: a restart changes nothing. */
@@ -781,9 +893,9 @@ export class Talk {
     renewed(name, text, started = true) {
         const r = this.#store.get(name);
         if (r?.on !== true) return;
-        if (text) this.event(name, started ? { kind: 'restarted', text, topic: 'Restarted' } : { kind: 'machine-problem', text, tone: 'bad', topic: 'Machine', actions: ['restart', 'terminal'] });
+        if (text) this.event(name, started ? { kind: 'restarted', text, topic: lineSay('line-topic-restarted') } : { kind: 'machine-problem', text, tone: 'bad', topic: 'Machine', actions: ['restart', 'terminal'] });
         if (started) {
-            this.#store.put({ ...this.#store.get(name), reread: true, renewedText: text || undefined });
+            this.#store.put({ ...this.#store.get(name), reread: true, renewedText: plain(text) || undefined });
             this.#nextTry.set(`reread:${name}`, this.#now() + this.#rereadAfter);
         }
     }

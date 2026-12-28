@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { bench, SKIP } from './bench.mjs';
+import { bench, SKIP, openView, hasView } from './bench.mjs';
 import { RATE, toWav } from '../web/voice-core.js';
 
 const OWNER = 'owner@example.com'; const DAD = 'dad@example.com';
@@ -27,9 +27,8 @@ test('a member, in a conversation it may write in: its own mailbox given there f
     const page = dad.page;
     await dad.until('its chat', async () => page.locator('#simple-thread .parley-box').isVisible(), 20_000);
     /* A: its Assets tab, there; its mailbox given from it. */
-    const tab = page.locator('#view-assets');
-    assert.equal(await tab.isVisible(), true, 'its Assets tab');
-    await tab.click();
+    assert.equal(await hasView(page, 'assets'), true, 'its Assets tab');
+    await openView(page, 'assets');
     if (SHOTS) await page.screenshot({ path: join(SHOTS, 'member-assets-1.png') });
     await page.locator('#cassets-attach').click();
     await page.locator('#cassets-detail').getByText('Dad mailbox').click();
@@ -46,7 +45,7 @@ test('a member, in a conversation it may write in: its own mailbox given there f
     const answerOf = (id) => (existsSync(answers) ? readFileSync(answers, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)).find((a) => a.ask === id && a.held !== true) : undefined);
     const waiting = async () => (((await me.api('/api/tether')).body.approvals ?? []).length);
     ask('q1', { to: 'team@example.org', subject: 'Minutes', body: 'Here are the minutes.' });
-    await page.locator('#view-chat').click();
+    await openView(page, 'chat');
     const card = page.locator('#simple-thread .parley-request:not([data-state])');
     await dad.until('the card in his chat', async () => (await card.count()) === 1, 30_000);
     await card.locator('.parley-request-yes').click();

@@ -4,7 +4,7 @@ import { createServer } from 'node:http';
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Refused } from 'clavarium-tether/verbs';
-import { bench, SKIP } from './bench.mjs';
+import { bench, SKIP, openView, hasView } from './bench.mjs';
 
 /* A MAIL CITED BY ITS REFERENCE (06-11): a card's mail opens the .eml viewer as a sheet over the page, its
    bytes read through Tether when it is opened; its HTML in a frame that runs nothing, its remote pictures
@@ -74,8 +74,8 @@ test('a mail cited by its reference: from a card and from a link, the viewer as 
     /* Desktop, dark: the card, its mail. */
     await me.page.evaluate(() => localStorage.setItem('clavarium-theme', 'dark'));
     await me.page.goto(`${b.origin}/?c=asker`);
-    await me.until('the Binders tab', async () => me.page.locator('#view-lists').isVisible(), 20_000);
-    await me.page.locator('#view-lists').click();
+    await me.until('the Binders tab', async () => (await hasView(me.page, 'lists')), 20_000);
+    await openView(me.page, 'lists');
     const opened = me.page.locator(`#clists-binder .binder-record[data-record="${card.id}"]`);
     const row = me.page.locator(`#clists-binder [data-record="${card.id}"]:not(.binder-record)`);
     await me.until('the card in the list', async () => (await opened.isVisible()) || (await row.count()) === 1, 15_000);
@@ -176,7 +176,7 @@ test('a mail cited by its reference: from a card and from a link, the viewer as 
     await phone.page.screenshot({ path: join(SHOTS, 'ref-phone-light-gone.png') });
     /* The chips on a phone, light: the card's and the message's, nothing past the edge. */
     await phone.page.goto(`${b.origin}/?c=asker`);
-    if (await phone.page.locator('#view-chat').isVisible().catch(() => false)) await phone.page.locator('#view-chat').click();
+    if (await phone.page.locator('#view-chat').isVisible().catch(() => false)) await openView(phone.page, 'chat');
     await phone.until('the chips on the phone', async () => (await phone.page.locator('#simple-thread .parley-refchip').count()) === 2, 20_000);
     await phone.page.locator('#simple-thread .parley-request-re').scrollIntoViewIfNeeded();
     assert.equal(await phone.page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'nothing past the edge');

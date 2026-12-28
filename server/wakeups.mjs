@@ -165,16 +165,16 @@ const FIRED_SHOWN = 120;
 const sameDay = (a, b) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
 
 export class Wakeups {
-    #store; #vms; #conversations; #resources; #warm; #now; #fired; #docket; #typing; #pause; #log; #held = new Map(); #busy = false; #looked = new Map(); #arrivalEveryMs;
+    #store; #vms; #conversations; #resources; #warm; #now; #fired; #docket; #typing; #pause; #log; #held = new Map(); #beforeSend; #busy = false; #looked = new Map(); #arrivalEveryMs;
 
     /* `warm(name)`: opens the terminal of a machine that runs, if it is not open.
        `fired(name, { text, item })`: a wake-up was typed (its chat says so: Talk.event). */
     /* `docket`: { on(name), post(name, {kind, text, data}) } (dockets.mjs), or none: typed always. */
     /* `typing(name)`: someone is typing in its terminal from a screen (see TypingWatch): a line is held until it is free. */
-    constructor({ store, vms, conversations, resources, warm = async () => {}, now = () => new Date(), fired = () => {}, docket = null, typing = () => false, pause = (ms) => new Promise((ok) => setTimeout(ok, ms)), arrivalEveryMs = ARRIVAL_EVERY_MS, log = (line) => console.log(line) }) {
+    constructor({ store, vms, conversations, resources, warm = async () => {}, now = () => new Date(), fired = () => {}, docket = null, typing = () => false, beforeSend = null, pause = (ms) => new Promise((ok) => setTimeout(ok, ms)), arrivalEveryMs = ARRIVAL_EVERY_MS, log = (line) => console.log(line) }) {
         this.#arrivalEveryMs = arrivalEveryMs;
         this.#store = store; this.#vms = vms; this.#conversations = conversations; this.#resources = resources; this.#warm = warm; this.#now = now; this.#fired = fired; this.#docket = docket;
-        this.#typing = typing; this.#pause = pause; this.#log = log;
+        this.#typing = typing; this.#beforeSend = beforeSend; this.#pause = pause; this.#log = log;
     }
     /* Where its chat is on, posted to its docket (told at its next tick); else typed. Resolves with what to say of it, and whether it went. */
     async #deliver(name, item, text) {
@@ -356,18 +356,26 @@ export class Wakeups {
        before it is typed (#664: free when asked, the tool came to that prompt while the line waited): held, not typed. */
     async #type(name, text, held = null) {
         const start = this.#now().getTime();
-        const free = await this.#free(name, start);
+        let free = await this.#free(name, start);
         await this.#warm(name);
-        if (free) await this.#free(name, start);
-        return this.#send(name, text, held);
+        if (free) free = await this.#free(name, start);
+        return this.#send(name, text, held, start, !free);
     }
-    async #send(name, text, held = null) {
+    async #send(name, text, held = null, start = this.#now().getTime(), anyway = false) {
         const keys = ['tmux', '-L', SOCKET, 'send-keys', '-t', PANE, '-l', '--', text, ';', 'send-keys', '-t', PANE, 'Enter'];
-        /* In its terminal's turn (typeturn.mjs, #665): never between another line of this server and its Enter. */
-        return inTurn(name, async () => {
+        /* In its terminal's turn (typeturn.mjs, #665): never between another line of this server and its Enter; and the keys
+           of a person are kept meanwhile and come after it (24-12). Looked at once more inside it, with nothing able to
+           come between that look and the hold: a key that reached the terminal since the last look is seen here. */
+        const sent = await inTurn(name, async () => {
+            if (!anyway && this.#typing(name)) return 'busy';
             if (held && await Promise.resolve(held(name)).catch(() => false)) return false;
+            /* (Tests only: the moment between the last look at the line and the key sent, which a loaded machine makes long, #644.) */
+            if (this.#beforeSend) await this.#beforeSend(name);
             return (await this.#vms.exec(name, keys, { timeoutMs: 30_000 })).code === 0;
         });
+        if (sent !== 'busy') return sent;
+        const free = await this.#free(name, start);
+        return this.#send(name, text, held, start, !free);
     }
 
     /* A line from this server itself (a repository that could not be read,

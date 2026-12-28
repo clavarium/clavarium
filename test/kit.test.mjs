@@ -286,7 +286,7 @@ test('a voice box is a kind of the one box (a device no more, 15-12); every way 
     assert.match(app, /function pairCode\(/);
     for (const id of ['map-new-device', 'share-new-device']) assert.doesNotMatch(html, new RegExp(`id="${id}"`), id);
     /* Its form, steps one at a time, keeps the names the page knew. */
-    for (const id of ['box-new', 'box-newasset', 'box-add', 'box-conversation', 'box-room', 'box-code', 'box-ready', 'box-qr', 'box-link', 'box-key', 'box-code-shown', 'salon-new-box-add']) assert.match(html, new RegExp(`id="${id}"`), id);
+    for (const id of ['box-new', 'box-newasset', 'box-add', 'box-conversation', 'box-room', 'box-pair-done', 'box-ready', 'box-qr', 'box-link', 'box-key', 'box-code-shown', 'salon-new-box-add']) assert.match(html, new RegExp(`id="${id}"`), id);
 });
 
 test('the page makes every asset with the one box, and gives its git key with the SecretPicker', () => {
@@ -1148,7 +1148,8 @@ test('one confirmation in the page: no question drawn by hand; each asked by the
     assert.match(index, /<div id="machines-confirm" class="callout" hidden><\/div>/);
     assert.match(app, /KIT\.InlineConfirm\(null, \{ element: \$\('m-confirm'\)[^]*?ids: \{ question: 'm-confirm-text', yes: 'm-confirm-yes', cancel: 'm-confirm-no' \}/);
     assert.match(app, /KIT\.InlineConfirm\(null, \{ element: \$\('machines-confirm'\)[^]*?ids: \{ question: 'machines-confirm-text', yes: 'machines-confirm-yes', cancel: 'machines-confirm-no' \}/);
-    assert.match(app, /function takeBack\(button, question, yes, run\) \{\n\s+KIT\.InlineConfirm\(button,/);
+    /* A voice box removed (its page, Advanced, #683): asked in place by the kit. */
+    assert.match(app, /KIT\.InlineConfirm\(remove, \{ question: uiSaid\('bs-remove-q'/);
     assert.match(app, /function confirmDelete\(\) \{[^]*?KIT\.InlineConfirm\(null, \{ element: box/);
     assert.doesNotMatch(app, /keep: uiSaid\(/, 'the way out is Cancel, everywhere');
     /* A file met twice: the way out first, the choice the page proposes last, on both pages. */

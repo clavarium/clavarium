@@ -162,7 +162,7 @@ test('EVERY route of this server, by every method, is refused to a member BY THE
     /* Since #431 (29-11): only the routes of the members' table get through (access.mjs), filtered there (a create
        without room is refused by its own rule, marked as well);
        every other one is refused by the gate itself, tagged. */
-    assert.deepEqual(open.map((x) => x.replace(/ -> \d+$/, '')).sort(), ['GET /api/access/overview', 'GET /api/boxes', 'GET /api/conversations', 'GET /api/desktop', 'GET /api/mail/open', 'GET /api/mail/page', 'GET /api/mailboxes', 'GET /api/me', 'GET /api/me/lang', 'GET /api/resources', 'GET /api/rooms', 'GET /api/secrets', 'GET /api/talk/words', 'GET /api/tether', 'GET /api/tools', 'GET /api/voice', 'POST /api/binder', 'POST /api/me/lang', 'POST /api/resources', 'POST /api/secrets', 'PUT /api/desktop'], 'only the members\' table gets through');
+    assert.deepEqual(open.map((x) => x.replace(/ -> \d+$/, '')).sort(), ['GET /api/access/overview', 'GET /api/boxes', 'GET /api/conversations', 'GET /api/desktop', 'GET /api/mail/open', 'GET /api/mail/page', 'GET /api/mailboxes', 'GET /api/me', 'GET /api/me/lang', 'GET /api/resources', 'GET /api/rooms', 'GET /api/secrets', 'GET /api/talk/words', 'GET /api/tether', 'GET /api/tools', 'GET /api/usb-window', 'GET /api/voice', 'POST /api/binder', 'POST /api/me/lang', 'POST /api/resources', 'POST /api/secrets', 'POST /api/usb-window', 'PUT /api/desktop'], 'only the members\' table gets through');
     /* The control: the same bench answers an administrator. */
     assert.equal((await b.as(AUNT, '/api/conversations')).status, 200);
     /* Since #431: the page's files are a member's too (the same page, its API filtered); paths nobody serves are refused. */
@@ -352,6 +352,7 @@ test('audit 6: a member\'s words are all marked as a member\'s: empty text with 
     assert.doesNotMatch(thread, /"q1"/, 'no answer given for the owner');
     /* A reaction: an action of its chat, as writing (the gate: w on it) -- not refused by a role any more. */
     assert.notEqual((await b.as(KID, '/api/conversations/family/talk/react', { body: { to: 'x', reaction: 'ok' } })).status, 403);
+    assert.notEqual((await b.as(KID, '/api/conversations/family/talk/retag', { body: { to: 'x' } })).status, 403, 'put back: w, as the other actions of the chat');
 });
 
 test('audit 6: an account gone outside the page takes its role and what it was given with it; added again, it starts from nothing', async () => {

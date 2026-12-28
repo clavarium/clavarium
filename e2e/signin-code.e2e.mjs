@@ -105,7 +105,7 @@ test('a docket line found free just before its tool came to its code prompt is n
     const outside = await b.browser.newContext();
     t.after(() => outside.close());
     assert.equal((await outside.request.post(`${b.origin}${made.body.address}`, { data: 'order 664' })).status(), 202);
-    await Promise.race([atWarm, new Promise((r, no) => { setTimeout(() => no(new Error('its docket never came to type its line')), 30_000); })]);
+    await Promise.race([atWarm, new Promise((r, no) => { setTimeout(() => no(new Error('its docket never came to type its line')), 30_000).unref(); /* a guard only: it does not keep the process 30 s after the test */ })]);
     /* Meanwhile its tool comes to its code prompt (by itself: typed in its terminal, not by a person on the page, whose
        keys would hold the line a few seconds more). */
     const keys = (...argv) => spawnSync('tmux', ['-L', tmuxOf('signing'), 'send-keys', '-t', '=main:', ...argv]);

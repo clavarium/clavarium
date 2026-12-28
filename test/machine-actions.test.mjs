@@ -117,7 +117,7 @@ test('Force stop also ends a restart under way: the restart says so, then the ma
     const restarting = b.all.restarted;
     await b.all.machineAction('demo', 'force');
     await restarting; const report = await b.all.acted;
-    assert.match(told[0], /not restarted: it was stopped by force instead/);
+    assert.match(told[0].t, /Not restarted: it was stopped by force instead/);
     assert.equal(report.ok, true);
     assert.equal(b.store.get('demo').phase, 'ready');
     assert.equal(b.calls.includes('start clv-demo'), false, 'not started after the force');

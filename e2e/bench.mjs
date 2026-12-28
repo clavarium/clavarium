@@ -45,6 +45,24 @@ const TOOLS = readTools(JSON.stringify([
 ]));
 
 export const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/* THE BAR OF A CONVERSATION (25-12, variant A): « Chat » and « ⋯ »; Terminal, Assets, Binders and Settings are the menu's
+   lines (#view-terminal, #view-assets, #view-lists, #folders keep their ids). One way to open a view, for every test:
+   'chat' | 'terminal' | 'assets' | 'lists' | 'folders' (its settings). */
+const VIEW_IDS = { chat: 'view-chat', terminal: 'view-terminal', assets: 'view-assets', lists: 'view-lists', folders: 'folders', settings: 'folders' };
+export const viewId = (which) => { const id = VIEW_IDS[which]; if (!id) throw new Error(`unknown view ${which}`); return id; };
+export async function openView(page, which) {
+    const id = viewId(which);
+    if (id !== 'view-chat') {
+        const more = page.locator('#views-more');
+        if ((await more.getAttribute('aria-expanded')) !== 'true') await more.click();
+    }
+    await page.locator(`#${id}`).click();
+}
+/* Is the view offered: shown on the bar (chat), or a line the menu would show (not hidden by the page). */
+export const hasView = (page, which) => page.evaluate((id) => { const e = document.getElementById(id); return Boolean(e) && !e.hidden && !e.closest('[hidden]:not(#views-menu)'); }, viewId(which));
+/* Is it the view shown (aria-pressed on its button or its line). */
+export const viewOn = async (page, which) => (await page.locator(`#${viewId(which)}`).getAttribute('aria-pressed')) === 'true';
 /* The tmux servers of this computer's user, by name. */
 const tmuxDir = () => join(process.env.TMUX_TMPDIR || '/tmp', `tmux-${process.getuid()}`);
 const tmuxSockets = () => { try { return readdirSync(tmuxDir()); } catch { return []; } };
@@ -56,7 +74,7 @@ export const tmuxOf = (name) => `${process.env.FAKE_TMUX_PREFIX ?? 'e2e-'}clv-${
 /* Starts everything; `t.after` takes it all down, tmux servers included. */
 /* `tools`: other tools than the two plain shells (the pictures of the site are
    taken on this bench, with the names a reader knows). */
-export async function bench(t, { stopDelayMs = 60_000, launchSeconds = '1', microphone, hears = () => 'said out loud', mailReader, tools, answerFetcher, alertSend, serverRoomMs, historyEveryMs, tetherTargets, tetherConnectors, sshProbe, operators, members, beforeWarm, welcome = false, dataFiles = {} } = {}) {
+export async function bench(t, { stopDelayMs = 60_000, launchSeconds = '1', arrivalEveryMs, microphone, hears = () => 'said out loud', mailReader, tools, answerFetcher, alertSend, serverRoomMs, historyEveryMs, tetherTargets, tetherConnectors, sshProbe, operators, members, beforeWarm, beforeSend, welcome = false, dataFiles = {}, boxOrigin, healthNow, timersNow, timersEveryMs, timersPollMs, ringGraceMs, boxSpeak, homeEnv = {} } = {}) {
     const dir = mkdtempSync(join(tmpdir(), 'clv-e2e-'));
     /* A speech-to-text engine that hears the same sentence whatever it is sent (`hears(n)`: the n-th one's, if given). */
     /* `engineKeys`: the authorization each request carried (Settings' key reaches the engine, and only it). */
@@ -107,12 +125,19 @@ export async function bench(t, { stopDelayMs = 60_000, launchSeconds = '1', micr
         ...(operators ? { operators } : {}),
         /* Held while the terminal opens before a line of the server is typed (e2e/wake-typing.e2e.mjs, #644). */
         ...(beforeWarm ? { beforeWarm } : {}),
+        ...(beforeSend ? { beforeSend } : {}),
+        /* `boxOrigin`: the address a voice box is told to fetch its program at (a test has no public one). */
+        ...(boxOrigin ? { boxOrigin } : {}),
+        /* `healthNow`: the clock of the machines' health (a test that makes an hour pass: e2e/quiet-alert.e2e.mjs). */
+        ...(healthNow ? { healthNow } : {}),
+        /* The clock of the timers (e2e/timers.e2e.mjs), how often they look, how often the page reads them, how long a box has to refuse a ring. */
+        ...(timersNow ? { timersNow } : {}), ...(timersEveryMs ? { timersEveryMs } : {}), ...(timersPollMs ? { timersPollMs } : {}), ...(ringGraceMs !== undefined ? { ringGraceMs } : {}), ...(boxSpeak ? { boxSpeak } : {}),
         port: 0, dataDir: join(dir, 'data'), tools: tools ? readTools(JSON.stringify(tools)) : TOOLS, stopDelayMs, mailReader, gitLocalRemotes: true, gitSsh,
         /* A test machine may have little free disk: no reserve beyond the cap. */
         gitReserveBytes: 0,
         /* Three readers that are not models: what they say is decided by the test. */
         ...(answerFetcher ? { answerFetcher, answerEveryMs: 300 } : {}),
-        wakeEveryMs: 300, alertSend, talkEveryMs: 200, gitEveryMs: 300,
+        wakeEveryMs: 300, ...(arrivalEveryMs === undefined ? {} : { arrivalEveryMs }), alertSend, talkEveryMs: 200, gitEveryMs: 300,
         /* After a restart, the tool is given a moment, not seconds, before it is told to read its chat again. */
         rereadAfterMs: 500,
         /* The ready-made machine is built only when a test asks for it. */
@@ -127,7 +152,9 @@ export async function bench(t, { stopDelayMs = 60_000, launchSeconds = '1', micr
         ...(tetherConnectors ? { tetherConnectors } : {}),
         /* `sshProbe`: a machine's host key, read from a stand-in (sshmachine.mjs). */
         ...(sshProbe ? { sshProbe } : {}),
-        env: { ...process.env, ...(answerFetcher ? { CLAVARIUM_ANSWERER_URL: 'http://127.0.0.1:9/v1/chat/completions', CLAVARIUM_ANSWERER_MODELS: 'reader-one,reader-two,reader-three' } : {}), CLAVARIUM_TRANSCRIPTION_URL: `http://127.0.0.1:${engine.address().port}/v1/audio/transcriptions` },
+        env: { ...process.env, ...(answerFetcher ? { CLAVARIUM_ANSWERER_URL: 'http://127.0.0.1:9/v1/chat/completions', CLAVARIUM_ANSWERER_MODELS: 'reader-one,reader-two,reader-three' } : {}), CLAVARIUM_TRANSCRIPTION_URL: `http://127.0.0.1:${engine.address().port}/v1/audio/transcriptions`,
+            /* The programs' sources (#711): no network, none read by itself; local git folders accepted; the default one is nowhere unless a test says. */
+            CLAVARIUM_BOX_SOURCES_REFRESH: '0', CLAVARIUM_BOX_SOURCES_LOCAL: '1', CLAVARIUM_BOX_SOURCE_URL: 'file:///nowhere/clavarium-gambeli.git', ...homeEnv },
         host: [process.execPath, join(HERE, 'fake-clavarium-host.mjs')],
         /* What the updater would write: an installation only once a test writes update.conf (updates.e2e.mjs). */
         updateState: join(dir, 'update', 'state.json'), updateConf: join(dir, 'update', 'update.conf'),
@@ -170,7 +197,7 @@ export async function bench(t, { stopDelayMs = 60_000, launchSeconds = '1', micr
         };
         /* Its state's word, in English whatever the screen's language (data-word). */
         const state = () => page.locator('#state').evaluate((e) => e.dataset.word ?? e.textContent);
-        const sees = (text, ms) => until(`the terminal shows ${JSON.stringify(text)}`, async () => (await screen()).includes(text), ms);
+        const sees = async (text, ms) => { try { await until(`the terminal shows ${JSON.stringify(text)}`, async () => (await screen()).includes(text), ms); } catch (error) { error.message += `\n--- terminal at that moment ---\n${await screen().catch(() => '(unreadable)')}---`; throw error; } };
         /* Waits until a command has PRINTED `line` as its last line and the
            prompt is back under it. `sees` is not enough before measuring where
            text sits on the screen: the command typed is echoed first, and it
@@ -187,8 +214,7 @@ export async function bench(t, { stopDelayMs = 60_000, launchSeconds = '1', micr
         /* Typed in its terminal: its Terminal tab first, if its chat is the one shown (a conversation whose chat is on
            opens on it after a reload or a rebuild). */
         const type = async (text) => {
-            const tab = page.locator('#view-terminal');
-            if (await tab.isVisible() && (await tab.getAttribute('aria-pressed')) !== 'true') await tab.click();
+            if ((await hasView(page, 'terminal')) && !(await viewOn(page, 'terminal'))) await openView(page, 'terminal');
             await page.locator('#terminal').click(); await page.keyboard.type(text); await page.keyboard.press('Enter');
         };
         const api = (path, body) => page.evaluate(async ([p, b]) => { const r = await fetch(p, b === undefined ? {} : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(b) }); return { status: r.status, body: await r.json().catch(() => null) }; }, [path, body]);
@@ -226,8 +252,16 @@ export async function bench(t, { stopDelayMs = 60_000, launchSeconds = '1', micr
            the bare address; its list is one Back away. A test that starts from the list goes Back to it, as they do. */
         async function fromTheOne() {
             await until('in its one conversation, opened at start', async () => page.evaluate(() => document.getElementById('app')?.dataset.view === 'room' && new URLSearchParams(location.search).has('c')), 20_000);
-            await page.goBack();
-            await until('Back, the list', async () => page.evaluate(() => document.getElementById('app')?.dataset.view === 'list' && !new URLSearchParams(location.search).has('c')));
+            /* Back is pressed again only while it is still in the conversation: on a loaded machine a first Back is sometimes lost
+               to the page still settling after its start (seen 21-12, box-wifi, once in four). */
+            const inList = async () => page.evaluate(() => document.getElementById('app')?.dataset.view === 'list' && !new URLSearchParams(location.search).has('c'));
+            for (let attempt = 0; attempt < 3; attempt++) {
+                if (await inList()) return;
+                await page.goBack();
+                const stop = Date.now() + 6000;
+                while (Date.now() < stop && !(await inList())) await new Promise((r) => setTimeout(r, 200));
+            }
+            await until('Back, the list', inList);
         }
         /* A place of the menu at the bottom left ('settings', 'assets', 'access'), the list opened first if it was folded. */
         async function nav(which) { await unfold(); await page.locator(`#nav-${which}`).click(); }
@@ -291,7 +325,7 @@ export async function bench(t, { stopDelayMs = 60_000, launchSeconds = '1', micr
         }
         /* The files of a folder of the conversation shown: its Assets, that folder. */
         async function files(name) {
-            if ((await page.locator('#view-assets').getAttribute('aria-pressed')) !== 'true') await page.locator('#view-assets').click();
+            if (!(await viewOn(page, 'assets'))) await openView(page, 'assets');
             const row = page.locator(`#cassets-rows .as-row[data-name="${name}"]`);
             await until(`${name} is in its Assets`, async () => (await row.count()) === 1);
             await row.click();
@@ -304,7 +338,7 @@ export async function bench(t, { stopDelayMs = 60_000, launchSeconds = '1', micr
            Then back to the tab it was on. */
         async function access(name, level) {
             const want = level === 'Off' ? 'None' : level;
-            if ((await page.locator('#view-assets').getAttribute('aria-pressed')) !== 'true') await page.locator('#view-assets').click();
+            if (!(await viewOn(page, 'assets'))) await openView(page, 'assets');
             await until('its Assets tab is painted', async () => (await page.locator('#cassets').isVisible()) && (await page.locator('#cassets-rows .kit-aslist').count()) === 1);
             const row = page.locator(`#cassets-rows .as-row[data-name="${name}"]`);
             const mine = page.locator(`#cassets-detail .kit-access-here .kit-rights-pick`);
@@ -329,7 +363,7 @@ export async function bench(t, { stopDelayMs = 60_000, launchSeconds = '1', micr
         }
         /* A repository of the conversation shown, its review: its Assets tab, the repository, « Open the review ». */
         async function review(name) {
-            if ((await page.locator('#view-assets').getAttribute('aria-pressed')) !== 'true') await page.locator('#view-assets').click();
+            if (!(await viewOn(page, 'assets'))) await openView(page, 'assets');
             const row = page.locator(`#cassets-rows .as-row[data-asset="git:${name}"]`);
             await until(`${name} is in its Assets`, async () => (await row.count()) === 1);
             await row.click();
@@ -349,5 +383,5 @@ export async function bench(t, { stopDelayMs = 60_000, launchSeconds = '1', micr
         async function more() { if ((await page.locator('#keys').getAttribute('data-more')) !== 'true') await page.locator('#keys-more').click(); }
         return { page, context, errors, screen, until, state, sees, printed, type, api, create, unfold, fromTheOne, nav, fullSize, openAccess, addAsset, openAsset, leaveAssets, newFolder, files, access, review, chapter, menu, more };
     }
-    return { origin, dir, person, browser, sshRoot, engineKeys, engineLanguages, engineUrl: `http://127.0.0.1:${engine.address().port}/v1/audio/transcriptions` };
+    return { origin, dir, server, person, browser, sshRoot, engineKeys, engineLanguages, engineUrl: `http://127.0.0.1:${engine.address().port}/v1/audio/transcriptions` };
 }

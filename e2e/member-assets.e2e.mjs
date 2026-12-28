@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { bench, SKIP } from './bench.mjs';
+import { bench, SKIP, openView, hasView } from './bench.mjs';
 
 const OWNER = 'owner@example.com'; const DAD = 'dad@example.com'; const MUM = 'mum@example.com';
 const MAILBOX = { id: 'dad-mail', title: 'Dad mailbox', kind: 'mail', connector: 'mail', config: { provider: 'microsoft', user: 'dad@example.com' }, grants: { 'conversation:main-dad': { level: 'propose' } } };
@@ -35,8 +35,8 @@ test('a member of a conversation sees its assets as the administrator does, and 
     /* What the administrator's Assets tab lists for it. */
     const rowsOf = async (who) => {
         const page = who.page;
-        await who.until('its Assets tab', async () => page.locator('#view-assets').isVisible(), 20_000);
-        await page.locator('#view-assets').click();
+        await who.until('its Assets tab', async () => (await hasView(page, 'assets')), 20_000);
+        await openView(page, 'assets');
         await who.until(`its assets (${await page.locator('#cassets-rows .as-row').evaluateAll((rows) => rows.map((r) => r.dataset.asset)).catch(() => '?')})`, async () => (await page.locator('#cassets-rows .as-row').count()) >= 3, 20_000);
         return (await page.locator('#cassets-rows .as-row').evaluateAll((rows) => rows.map((r) => r.dataset.asset))).sort();
     };

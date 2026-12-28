@@ -3,7 +3,7 @@
    shows: its WebSocket never opens. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { bench, SKIP } from './bench.mjs';
+import { bench, SKIP, hasView } from './bench.mjs';
 
 const OWNER = 'owner@example.com'; const DAD = 'dad@example.com';
 
@@ -17,17 +17,16 @@ test('a member given the chat alone sees no Terminal tab, and its terminal is re
     for (const phone of [false, true]) {
         const dad = await b.person({ as: DAD, phone, at: '/?c=with-terminal' });
         const page = dad.page;
-        const tab = page.locator('#view-terminal');
         const where = phone ? 'phone' : 'computer';
-        await dad.until(`the Terminal tab where it was given (${where})`, async () => tab.isVisible(), 20_000);
+        await dad.until(`the Terminal tab where it was given (${where})`, async () => hasView(page, 'terminal'), 20_000);
         /* Another conversation, in the same page: the tab goes with what it was given. */
         await page.goto(new URL('/?c=chat-only', page.url()).href);
         await dad.until(`its chat (${where})`, async () => page.locator('#simple-thread').isVisible(), 20_000);
-        assert.equal(await tab.isVisible(), false, `no Terminal tab for the chat alone (${where})`);
+        assert.equal(await hasView(page, 'terminal'), false, `no Terminal tab for the chat alone (${where})`);
         assert.equal(await page.locator('#keys').isVisible(), false, `no terminal keys (${where})`);
         assert.equal(await page.locator('#view-chat').isVisible(), true, `its chat tab (${where})`);
         await page.goto(new URL('/?c=with-terminal', page.url()).href);
-        await dad.until(`the Terminal tab back (${where})`, async () => tab.isVisible(), 20_000);
+        await dad.until(`the Terminal tab back (${where})`, async () => hasView(page, 'terminal'), 20_000);
         assert.deepEqual(dad.errors, []);
     }
     /* Whatever the page shows: the server's one decision. From the member's own page, its own headers. */

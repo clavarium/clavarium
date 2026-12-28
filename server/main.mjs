@@ -1,4 +1,5 @@
 import { handleSeenSize } from './seen-size.mjs';
+import { handleBoxStep } from './box-step.mjs';
 import { Rooms } from './rooms.mjs';
 import { Catalogue } from './catalog.mjs';
 /* The server. Loopback only: what faces the internet is the edge in front of it.
@@ -15,7 +16,7 @@ import { Catalogue } from './catalog.mjs';
  *   node server/main.mjs --command "your-tool" --cwd /path/to/work
  *       no VM: one tool on this machine, at /?c=<name>. For development.
  */
-import { readFileSync, readdirSync, statSync, rmSync } from 'node:fs';
+import { readFileSync, readdirSync, statSync, rmSync, existsSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
@@ -57,6 +58,8 @@ import { Toolbox } from './toolbox.mjs';
 import { Guide, commonText } from './guide.mjs';
 /* How long after the start every machine awake gets its guide again (main.mjs, 18-12). */
 const GUIDE_AFTER_START_MS = 90_000;
+/* The longest one request may take, its body included (#680): a 2 GB file sent at 1 Mbit/s. */
+export const REQUEST_MS = 6 * 3600_000;
 import { SignInMailboxes } from './signin.mjs';
 import { Mailboxes, recentMessages } from './mailbox.mjs';
 import { Grants } from './grants.mjs';
@@ -71,6 +74,7 @@ import { GitKeeper } from './gitkeeper.mjs';
 import { GitRunner } from './gitrunner.mjs';
 import { Shelf } from './shelf.mjs';
 import { Health, RESTART_OUTSIDE, TOOLS_HOST_PATTERN } from './health.mjs';
+import { say as lineSay, plain } from './linewords.mjs';
 import { WeeklyFresh, freshText, FRESH_SAID, EVERY_MS as WEEKLY_FRESH_EVERY_MS } from './freshstart.mjs';
 import { Revive } from './revive.mjs';
 import { LinkGuard, removedLine, toolLine } from './linkguard.mjs';
@@ -86,7 +90,9 @@ import { MachinesMove } from './machinesmove.mjs';
 import { Wifi } from './wifi.mjs';
 import { MeshCentral } from './meshcentral.mjs';
 import { Binders } from './binders.mjs';
-import { Tethers, REQUESTS, offeredWith } from './tethers.mjs';
+import { Tethers, REQUESTS, TIMERS_TARGET, offeredWith } from './tethers.mjs';
+import { Timers, timersConnector, RING_MAX_MS } from './timers.mjs';
+import { Planning } from './planning.mjs';
 import { McpOAuth } from './mcpoauth.mjs';
 import { Browsers } from './browsers.mjs';
 import { Accounts } from './accounts.mjs';
@@ -102,6 +108,8 @@ import { Watchdog } from './watchdog.mjs';
 import { MachineList } from './machinelist.mjs';
 import { WakeLearn } from './wakelearn.mjs';
 import { BoxCollect } from './boxcollect.mjs';
+import { programReader } from './boxprogram.mjs';
+import { BoxSources, GAMBELI_URL, flashImageFrom } from './boxsources.mjs';
 import { Boxes, handleBoxes, voiceboxConnector, castRights, syncTargets, PAIR_PATH as BOX_PAIR_PATH, FIRMWARE_PATH as BOX_FIRMWARE_PATH, CAST_PATH, CAST_MAX } from './boxes.mjs';
 import { Pocket } from './pocket.mjs';
 import { Speech } from './speech.mjs';
@@ -145,9 +153,15 @@ export const FILES = {
     '/accessboard.js': ['web/accessboard.js', 'text/javascript; charset=utf-8'],
     '/features.js': ['web/features.js', 'text/javascript; charset=utf-8'],
     '/kit.js': ['web/kit.js', 'text/javascript; charset=utf-8'],
+    /* A voice box over its USB cable, and its Wi-Fi list's words (#673). */
+    '/boxcable.js': ['web/boxcable.js', 'text/javascript; charset=utf-8'],
+    '/boxusb.js': ['web/boxusb.js', 'text/javascript; charset=utf-8'],
+    '/usbwindow.js': ['web/usbwindow.js', 'text/javascript; charset=utf-8'],
+    '/boxone.js': ['web/boxone.js', 'text/javascript; charset=utf-8'],
     '/seen.js': ['web/seen.js', 'text/javascript; charset=utf-8'],
     /* The chat beside a file shown (the same chat, moved): app.js preview. */
     '/chatdock.js': ['web/chatdock.js', 'text/javascript; charset=utf-8'],
+    '/askline.js': ['web/askline.js', 'text/javascript; charset=utf-8'],
     /* A file shown as text: its language, by its name or its #! line (app.js preview colours it). */
     '/code-lang.js': ['web/code-lang.js', 'text/javascript; charset=utf-8'],
     '/machinesize.js': ['web/machinesize.js', 'text/javascript; charset=utf-8'],
@@ -155,6 +169,12 @@ export const FILES = {
     '/whats-new.json': ['web/whats-new.json', 'application/json; charset=utf-8'],
     /* The desk, the home page (desktop.mjs keeps its places). */
     '/desk.js': ['web/desk.js', 'text/javascript; charset=utf-8'],
+    /* The timers panel of a conversation's Assets: tiles that count down (timers.mjs keeps them). */
+    '/timers.js': ['web/timers.js', 'text/javascript; charset=utf-8'],
+    /* Its meal planning, above the tiles: « Dîner 20:00 » and its steps (planning.mjs). */
+    '/planning.js': ['web/planning.js', 'text/javascript; charset=utf-8'],
+    /* The same, in the conversation's chat: a pill, a drawer or a panel, an alert above the box (#720). */
+    '/timerchat.js': ['web/timerchat.js', 'text/javascript; charset=utf-8'],
     /* A mail file (.eml) read as a mail program shows it (the file viewer, app.js showMail). */
     '/mail-view.js': ['web/mail-view.js', 'text/javascript; charset=utf-8'],
     '/gitgraph.js': ['web/gitgraph.js', 'text/javascript; charset=utf-8'],
@@ -166,9 +186,13 @@ export const FILES = {
     /* Tether's own module that flashes a device from this browser (ui/device-flash.js), and what it loads. */
     '/vendor/tether/jobs.js': [packageFile('clavarium-tether', 'ui/jobs.js'), 'text/javascript; charset=utf-8'],
     '/vendor/tether/device-flash.js': [packageFile('clavarium-tether', 'ui/device-flash.js'), 'text/javascript; charset=utf-8'],
+    '/vendor/tether/device-log.js': [packageFile('clavarium-tether', 'ui/device-log.js'), 'text/javascript; charset=utf-8'],
+    '/vendor/tether/device-talk.js': [packageFile('clavarium-tether', 'ui/device-talk.js'), 'text/javascript; charset=utf-8'],
     '/vendor/tether/improv.js': [packageFile('clavarium-tether', 'ui/improv.js'), 'text/javascript; charset=utf-8'],
     '/vendor/tether/vendor/esptool-0.6.1.js': [packageFile('clavarium-tether', 'ui/vendor/esptool-0.6.1.js'), 'text/javascript; charset=utf-8'],
     '/vendor/tether/vendor/web-serial-polyfill-1.0.15.js': [packageFile('clavarium-tether', 'ui/vendor/web-serial-polyfill-1.0.15.js'), 'text/javascript; charset=utf-8'],
+    /* Tether lends its USB port to the modules from 0.1.12: its file is served only where the installed Tether has it (else 404, and the page keeps the old way). */
+    ...(existsSync(packageFile('clavarium-tether', 'ui/usb-port.js')) ? { '/vendor/tether/usb-port.js': [packageFile('clavarium-tether', 'ui/usb-port.js'), 'text/javascript; charset=utf-8'] } : {}),
     '/vendor/xterm.js': [packageFile('@xterm/xterm', 'lib/xterm.js'), 'text/javascript; charset=utf-8'],
     '/vendor/xterm.css': [packageFile('@xterm/xterm', 'css/xterm.css'), 'text/css; charset=utf-8'],
     '/vendor/fit.js': [packageFile('@xterm/addon-fit', 'lib/addon-fit.js'), 'text/javascript; charset=utf-8'],
@@ -251,7 +275,7 @@ function memberContext({ email, ownership, people, resources, rooms, binders, te
             return named.length === 1 ? named[0].id : null;
         },
         /* A Tether target as the registry names it: a voice box's, its box; a device or the requests to the AI, none. */
-        tetherAsset: (id) => { const t = (() => { try { return tethers?.store?.().target(String(id ?? '')); } catch { return undefined; } })(); if (!t) return ''; if (t.kind === 'voicebox') return t.config?.box ? `box:${t.config.box}` : ''; if (t.kind === 'device' || t.connector === 'annotepage') return ''; return ownership?.assetOf('access', t.id) ?? ''; },
+        tetherAsset: (id) => { const t = (() => { try { return tethers?.store?.().target(String(id ?? '')); } catch { return undefined; } })(); if (!t) return ''; if (t.kind === 'voicebox') return t.config?.box ? `box:${t.config.box}` : ''; if (t.kind === 'device' || t.connector === 'annotepage' || t.connector === 'timers') return ''; return ownership?.assetOf('access', t.id) ?? ''; },
         /* The conversations a Tether target is given to (its grants, Tether's own), by name. */
         tetherGivenTo: (id) => { try { return Object.entries(tethers?.store?.().target(String(id ?? ''))?.grants ?? {}).filter(([who, g]) => who.startsWith('conversation:') && g?.level && g.level !== 'none').map(([who]) => who.slice(13)); } catch { return []; } },
         recordList: (id) => record(id)?.list?.id ?? null,
@@ -277,12 +301,14 @@ function memberContext({ email, ownership, people, resources, rooms, binders, te
     };
 }
 
-function serve(port, conversations, resources, { gate = () => 'local', memberGate = () => undefined, personOf = null, originOk, hostOk = () => true, shortcuts, voice, sharing, secrets, network, signin, mailboxes, gitReview, platform, answerer, wakeups, alerts, talk, gitAccess, gitKeeper, shelf, health, setup, guide, repair, capacity, updates, instance = new Instance(), certificate, team, reacting, machinesMove, serverLogs, history, events, bundles, wifi, binders, meshcentral, tethers, accounts, groups, boxes, catalogue, rooms, machineList, features, apikeys, relayJoin, desks, annotations, ownership = null, speaker = null, backups = null } = {}) {
+function serve(port, conversations, resources, { gate = () => 'local', memberGate = () => undefined, personOf = null, originOk, hostOk = () => true, shortcuts, voice, sharing, secrets, network, signin, mailboxes, gitReview, platform, answerer, wakeups, alerts, talk, gitAccess, gitKeeper, shelf, health, setup, guide, repair, capacity, updates, instance = new Instance(), certificate, team, reacting, machinesMove, serverLogs, history, events, bundles, wifi, binders, meshcentral, tethers, accounts, groups, boxes, catalogue, rooms, machineList, features, apikeys, relayJoin, desks, annotations, timers = null, ownership = null, speaker = null, backups = null } = {}) {
     /* Its manifest carries the name of this Clavarium, or the one a device chose (instance.mjs). */
     const sendManifest = (response, url) => response.writeHead(200, { ...HEADERS, 'content-type': 'application/manifest+json' }).end(instance.manifest(new URL(url ?? '/', 'http://local').searchParams.get('name') ?? undefined));
     const sendFile = async (response, file) => {
         /* Several files are one, in their order. */
-        const body = Array.isArray(file[0]) ? Buffer.concat((await Promise.all(file[0].map((f) => readFile(f.startsWith('/') ? f : ROOT + f)))).flatMap((b) => [b, Buffer.from('\n;\n')])) : await readFile(file[0].startsWith('/') ? file[0] : ROOT + file[0]);
+        /* A file the installed tool does not ship (Tether's usb-port.js before 0.1.12) is a 404: the page then takes the old way. */
+        const body = await (Array.isArray(file[0]) ? Promise.all(file[0].map((f) => readFile(f.startsWith('/') ? f : ROOT + f))).then((all) => Buffer.concat(all.flatMap((b) => [b, Buffer.from('\n;\n')]))) : readFile(file[0].startsWith('/') ? file[0] : ROOT + file[0])).catch(() => null);
+        if (!body) { response.writeHead(404, HEADERS).end(); return; }
         response.writeHead(200, { ...(file[0] === MAINTENANCE ? MAINTENANCE_HEADERS : HEADERS), 'content-type': file[1] }).end(body);
     };
     /* A file shown on a TV (a prototype, administrators only): one of a conversation's work folder, read as its Files
@@ -416,7 +442,7 @@ function serve(port, conversations, resources, { gate = () => 'local', memberGat
                 if (boxes && pathname.startsWith('/api/boxes/') && await handleBoxes(request, response, boxes, originOk, HEADERS, null, null, ownership ? castRights(ownership, boxes) : null)) return;
                 /* Its desk: under its own name, as an administrator's is under theirs. */
                 if (pathname === '/api/desktop' && desks) { await handleDesktop(request, response, desks, member, originOk, HEADERS); return; }
-                if (await handleApi(request, response, conversations, HEADERS, resources, originOk, shortcuts, voice, sharing, secrets, network, signin, mailboxes, gitReview, platform, answerer, wakeups, alerts, talk, gitAccess, gitKeeper, shelf, health, setup, repair, guide, capacity, updates, instance, certificate, team, reacting, machinesMove, serverLogs, history, events, bundles, wifi, binders, meshcentral, tethers, accounts, groups, catalogue, rooms, machineList, annotations, ownership, speaker)) return;
+                if (await handleApi(request, response, conversations, HEADERS, resources, originOk, shortcuts, voice, sharing, secrets, network, signin, mailboxes, gitReview, platform, answerer, wakeups, alerts, talk, gitAccess, gitKeeper, shelf, health, setup, repair, guide, capacity, updates, instance, certificate, team, reacting, machinesMove, serverLogs, history, events, bundles, wifi, binders, meshcentral, tethers, accounts, groups, catalogue, rooms, machineList, annotations, ownership, speaker, timers)) return;
                 response.writeHead(404, { ...HEADERS, 'content-type': 'application/json; charset=utf-8' }).end(JSON.stringify({ error: 'Not found.' }));
                 return;
             }
@@ -437,6 +463,7 @@ function serve(port, conversations, resources, { gate = () => 'local', memberGat
         /* The desk (desktop.mjs): one per person, the gate's name for them. */
         if (desks && pathname === '/api/desktop' && await handleDesktop(request, response, desks, who, originOk, HEADERS)) return;
         /* What a touch screen sees while a field is written in: one line in the journal (seen-size.mjs, 02-12). */
+        if (pathname === '/api/box-step') { await handleBoxStep(request, response, { originOk, headers: HEADERS }); return; }
         if (pathname === '/api/seen-size') { await handleSeenSize(request, response, { originOk, headers: HEADERS }); return; }
         /* What this Clavarium can do and its next step (features.mjs); an export of the setup is its backup's day. */
         if (features && pathname.startsWith('/api/features') && await handleFeatures(request, response, features, originOk, HEADERS)) return;
@@ -446,7 +473,7 @@ function serve(port, conversations, resources, { gate = () => 'local', memberGat
         /* Settings, Backups (backups.mjs): this server's own, an administrator's only (past the gate). */
         if (pathname.startsWith('/api/backup') && await handleBackup(request, response, backups, originOk, HEADERS)) return;
         if (boxes && pathname.startsWith('/api/boxes') && await handleBoxes(request, response, boxes, originOk, HEADERS, (text) => QRCode.toString(text, { type: 'svg', margin: 1, errorCorrectionLevel: 'M' }), castFile, ownership ? castRights(ownership, boxes) : null)) return;
-        if (conversations && await handleApi(request, response, conversations, HEADERS, resources, originOk, shortcuts, voice, sharing, secrets, network, signin, mailboxes, gitReview, platform, answerer, wakeups, alerts, talk, gitAccess, gitKeeper, shelf, health, setup, repair, guide, capacity, updates, instance, certificate, team, reacting, machinesMove, serverLogs, history, events, bundles, wifi, binders, meshcentral, tethers, accounts, groups, catalogue, rooms, machineList, annotations, ownership, speaker)) return;
+        if (conversations && await handleApi(request, response, conversations, HEADERS, resources, originOk, shortcuts, voice, sharing, secrets, network, signin, mailboxes, gitReview, platform, answerer, wakeups, alerts, talk, gitAccess, gitKeeper, shelf, health, setup, repair, guide, capacity, updates, instance, certificate, team, reacting, machinesMove, serverLogs, history, events, bundles, wifi, binders, meshcentral, tethers, accounts, groups, catalogue, rooms, machineList, annotations, ownership, speaker, timers)) return;
         if (pathname === '/manifest.webmanifest' && request.method === 'GET') { sendManifest(response, request.url); return; }
         const file = FILES[pathname];
         if (!file || (request.method !== 'GET' && request.method !== 'HEAD')) {
@@ -455,6 +482,10 @@ function serve(port, conversations, resources, { gate = () => 'local', memberGat
         }
         await sendFile(response, file);
     });
+    /* A LARGE FILE SENT SLOWLY (#680: 120 MB over the relay): Node ends any request after 5 minutes whole (requestTimeout),
+       its body included -- a file sent at 2 Mbit/s was cut. Now 6 hours (2 GB at 1 Mbit/s); its headers still come within
+       a minute (headersTimeout), and a file whose bytes stop coming is given up sooner (files.mjs, IMPORT_IDLE_MS). */
+    server.requestTimeout = REQUEST_MS;
     /* The same for every WebSocket (terminal, console, box, browser): refused before any of their listeners hears it. */
     const emit = server.emit;
     server.emit = function (event, request, socket, ...rest) {
@@ -497,7 +528,7 @@ const QUIET_STEP_MS = 5_000;
 /* The product: conversations are VMs. `host` is how the host program is
    reached on this installation, as an argument vector: it is the ONLY thing
    this server runs with more rights than its own. */
-export async function startHome({ speak = null, castAgainMs, port, host, dataDir, mntDir = dataDir, gitReserveBytes, env = process.env, conversations, resources, operators = [], publicOrigin, vaultKey, tools = loadTools(), stopDelayMs, mailReader, gitLocalRemotes = false, gitSsh, answerFetcher, answerEveryMs, wakeEveryMs, alertSend, talkEveryMs, gitEveryMs, shelfEveryMs, shelfFirstMs, healthEveryMs, healthSettleMs, setupPollMs, rereadAfterMs, serverRoomMs, updateState, updateConf, backupStatus, appName, startWaitMs = 20_000, vmWatchEveryMs, historyEveryMs = HISTORY_STEP_MS, tetherConnectors, sshProbe, quietStartMs = 0, workMb, putBackEveryMs = 60_000, beforeWarm = null }) {
+export async function startHome({ speak = null, arrivalEveryMs, castAgainMs, port, host, dataDir, mntDir = dataDir, gitReserveBytes, env = process.env, conversations, resources, operators = [], publicOrigin, boxOrigin, vaultKey, tools = loadTools(), stopDelayMs, mailReader, gitLocalRemotes = false, gitSsh, answerFetcher, answerEveryMs, wakeEveryMs, alertSend, talkEveryMs, gitEveryMs, shelfEveryMs, shelfFirstMs, healthEveryMs, healthSettleMs, healthNow, setupPollMs, rereadAfterMs, serverRoomMs, updateState, updateConf, backupStatus, appName, startWaitMs = 20_000, vmWatchEveryMs, historyEveryMs = HISTORY_STEP_MS, tetherConnectors, sshProbe, quietStartMs = 0, workMb, putBackEveryMs = 60_000, beforeWarm = null, beforeSend = null, timersNow = null, timersEveryMs = 1000, timersPollMs, ringGraceMs = 1500, boxSpeak = null }) {
     /* The data, in the format this code reads, before anything reads it (dataformat.mjs). */
     const migrated = migrateData(dataDir);
     if (migrated.ran.length) console.log(`data: format ${migrated.from} -> ${migrated.to}`);
@@ -782,7 +813,8 @@ export async function startHome({ speak = null, castAgainMs, port, host, dataDir
     /* WHO WOKE IT (16-11): this server opens a terminal for others (a wake-up, a key); said once it wakes one. */
     const wakeWhy = { why: new Map(), set(name, by) { this.why.set(name, by); }, take(name) { const by = this.why.get(name); this.why.delete(name); return by ?? 'the server'; } };
     all.woken = (name, by, was) => events.add({ kind: 'machine', text: `Machine of ${name}: woken by ${by} (it was ${was})`, conversation: name });
-    const wakeups = new Wakeups({ store: new Store(`${dataDir}/wakeups.json`), vms, conversations: all, resources: folders, warm: async (name) => { if (!all.awake().includes(name)) wakeWhy.set(name, 'its wake-up'); /* (Tests only: what happens while its terminal opens, #644.) */ if (beforeWarm) await beforeWarm(name); return bridge?.warm(name); }, docket: dockets, typing: (name) => typingWatch.busy(name),
+    /* `arrivalEveryMs`: how long a folder's look for an arrival is held (30 s otherwise; a test makes it short). */
+    const wakeups = new Wakeups({ ...(arrivalEveryMs === undefined ? {} : { arrivalEveryMs }), store: new Store(`${dataDir}/wakeups.json`), vms, conversations: all, resources: folders, warm: async (name) => { if (!all.awake().includes(name)) wakeWhy.set(name, 'its wake-up'); /* (Tests only: what happens while its terminal opens, #644.) */ if (beforeWarm) await beforeWarm(name); return bridge?.warm(name); }, docket: dockets, typing: (name) => typingWatch.busy(name), beforeSend,
         fired: (name, { text }) => talk.event(name, { kind: 'wakeup', text, topic: 'Wake-up' }) });
     const wakeTimer = wakeups.start(wakeEveryMs);
     const docketTimer = dockets.start(wakeEveryMs);
@@ -811,9 +843,10 @@ export async function startHome({ speak = null, castAgainMs, port, host, dataDir
         /* Only the names its owner may see: a proposal never reveals another person's folder. */
         mayList: (name, r) => { const owner = ownership?.ownerAtUse?.(`conversation:${name}`); return !owner || Boolean(ownership.may(owner, folders.assetOf(r), 'r')); } });
     const browsers = new Browsers({ dataDir, store: () => tethers?.store(), log: (line) => console.log(line) });
-    tethers = new Tethers({ dataDir, resources: folders, conversations: () => all.list().map((c) => c.name), secrets, dockets, browsers, connectors: { voicebox: { run: (...a) => voiceboxConnector(boxes, { mayCast: (id) => castRights(ownership, boxes).may(id) }).run(...a) }, [REQUESTS]: annotateConnector(annotations), [SETTINGS]: proposals.connector(), ...(tetherConnectors ?? {}) } });
+    tethers = new Tethers({ dataDir, resources: folders, conversations: () => all.list().map((c) => c.name), secrets, dockets, browsers, connectors: { voicebox: { run: (...a) => voiceboxConnector(boxes, { mayCast: (id) => castRights(ownership, boxes).may(id) }).run(...a) }, [REQUESTS]: annotateConnector(annotations), [TIMERS_TARGET]: timersConnector(() => timers), [SETTINGS]: proposals.connector(), ...(tetherConnectors ?? {}) } });
     /* Requests to the AI (#453): each conversation's AI reads, answers and marks done its own, through Tether. */
     tethers.offerRequests();
+    tethers.offerTimers();
     tethers.offerSettings();
     const stopProposals = proposals.start();
     /* The SSH keys made here open machines too (sshmachine.mjs): Tether asks the private half by name; "used by" names them. */
@@ -865,7 +898,7 @@ export async function startHome({ speak = null, castAgainMs, port, host, dataDir
     const gitTimer = gitKeeper.start(gitEveryMs, { quietMs: quietStartMs });
     /* A conversation with a tool on a screen that is not its terminal: see talk.mjs. */
     /* Voice boxes: what the tool says in their conversation is read aloud (boxes.mjs). */
-    let boxes; let rooms; let machineList;
+    let boxes; let rooms; let machineList; let timers = null;
     const talk = new Talk({ holdLine: atCodePrompt, spoke: (name, text, to, how) => { void boxes?.agentSaid(name, text, to, how); }, inRoom: (name, entry, kind) => rooms?.answered(name, entry, kind), store: talkStore, words: new Store(`${dataDir}/talk-words.json`), keptDir: `${dataDir}/talk-kept`, vms, conversations: all, resources: folders, toolbox, warm: (name) => bridge?.warm(name), ...(talkEveryMs ? { listenEveryMs: talkEveryMs } : {}),
         ...(rereadAfterMs === undefined ? {} : { rereadAfterMs }),
         /* A line typed down the terminal already open when there is one, and
@@ -917,18 +950,18 @@ export async function startHome({ speak = null, castAgainMs, port, host, dataDir
     /* ITS AI CHANGED (#404), or not: said in its chat and the journal. The new AI is told through its docket, once
        free; without one, the line that makes it reread the thread goes with the person's next message. */
     all.toolChanged = (name, said, line, ok) => {
-        events.add({ kind: 'conversation', text: `${name}: ${said}`, conversation: name });
-        try { talk.event(name, ok ? { kind: 'restarted', text: said, topic: 'Restarted' } : { kind: 'machine-problem', text: said, tone: 'bad', topic: 'Machine' }); } catch { /* its chat is off */ }
+        events.add({ kind: 'conversation', text: `${name}: ${plain(said)}`, conversation: name });
+        try { talk.event(name, ok ? { kind: 'restarted', text: said, topic: lineSay('line-topic-restarted') } : { kind: 'machine-problem', text: said, tone: 'bad', topic: 'Machine' }); } catch { /* its chat is off */ }
         if (!ok) return;
         try { if (dockets.on(name)) { dockets.post(name, { kind: 'ai-changed', text: line }); return; } } catch { /* the other way */ }
         talk.renewed(name, '', true);
     };
     /* What an owner did to a machine (start, stop, sleep, force, restart): in the journal, and a line in its chat. */
-    all.machineSaid = (name, text, ok, chat) => {
+    all.machineSaid = (name, text, ok, chat, line) => {
         /* What runs changed (a start, a stop, a sleep): the rules follow at once, not at the next watch. */
         void network.apply().catch(() => {});
-        events.add({ kind: 'machine', text: `Machine of ${name}: ${text}`, conversation: name });
-        if (chat) try { talk.event(name, ok ? { kind: 'machine-ok', text, topic: 'Machine' } : { kind: 'machine-problem', text, tone: 'warn', topic: 'Machine', brief: 'Machine action failed' }); } catch { /* its chat is off */ }
+        events.add({ kind: 'machine', text: `Machine of ${name}: ${plain(text)}`, conversation: name });
+        if (chat) try { talk.event(name, ok ? { kind: 'machine-ok', text: line ?? text, topic: 'Machine' } : { kind: 'machine-problem', text: line ?? text, tone: 'warn', topic: 'Machine', brief: lineSay('line-brief-action') }); } catch { /* its chat is off */ }
     };
     /* A Tether call waiting for the owner is said in its conversation's thread, with Accept / Refuse. */
     tethers.announce = (name, event) => { try { return talk.event(name, event); } catch { return null; } };
@@ -960,7 +993,7 @@ export async function startHome({ speak = null, castAgainMs, port, host, dataDir
         for (const name of all.awake()) {
             await toolbox.installIn(name).catch(() => {});
             if (!toolbox.stale(name)) continue;
-            try { if (talk.event(name, { kind: 'tools-updated', text: 'Tools updated: restart it to use them all. Its work picks up where it was.', topic: 'Tools', actions: ['restart'] })) toolbox.told(name); } catch { /* its chat is off */ }
+            try { if (talk.event(name, { kind: 'tools-updated', text: lineSay('line-tools-updated'), topic: lineSay('line-topic-tools'), actions: ['restart'] })) toolbox.told(name); } catch { /* its chat is off */ }
             /* Its tool told too, by its docket (15-11, its owner's ask): it takes them up when it suits it, never mid-work. */
             try { if (dockets.on(name)) dockets.post(name, { kind: 'tools-updated', text: `Clavarium was updated to ${JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version}: your tools (parley, docket, the MCP servers given to you) are new. When nothing runs, run docket restart to take them up; your work picks up where it was.` }); } catch { /* its docket may be off */ }
         }
@@ -974,7 +1007,7 @@ export async function startHome({ speak = null, castAgainMs, port, host, dataDir
         const fresh = asked.mode === 'fresh';
         const done = await all.restartTool(name, { fresh });
         if (!done) return false;
-        try { talk.event(name, { kind: 'restarted', text: fresh ? FRESH_SAID : 'Its tool was restarted as it asked: its work picks up where it was.', topic: 'Restarted' }); } catch { /* its chat is off */ }
+        try { talk.event(name, { kind: 'restarted', text: fresh ? FRESH_SAID : lineSay('line-restarted'), topic: lineSay('line-topic-restarted') }); } catch { /* its chat is off */ }
         if (fresh) try { if (dockets.on(name)) dockets.post(name, { kind: 'fresh-start', text: freshText(asked) }); } catch { /* its docket may be off */ }
         return true;
     };
@@ -999,10 +1032,10 @@ export async function startHome({ speak = null, castAgainMs, port, host, dataDir
                 return;
             }
             const text = step === 'done'
-                ? (why === 'stuck' ? 'Its work folder could not be mounted again: its machine was restarted, the folder is back. Its work picks up where it was.' : loose ? 'Its work folder had come loose: its tool was restarted to see it again. Its work picks up where it was.' : why === 'fresh' ? FRESH_SAID : 'Its tool was restarted as it asked: its work picks up where it was.')
-                : 'Its tool could not be restarted: open its terminal and type exit, it starts again.';
-            try { talk.event(name, { kind: step === 'done' ? 'restarted' : 'machine-problem', text, topic: step === 'done' ? 'Restarted' : 'Machine', ...(step === 'done' ? {} : { tone: 'warn' }) }); } catch { /* its chat is off */ }
-            if (step === 'failed') events.add({ kind: 'machine', text: `${name}: ${text}`, conversation: name });
+                ? (why === 'stuck' ? lineSay('line-restarted-stuck') : loose ? lineSay('line-restarted-loose') : why === 'fresh' ? FRESH_SAID : lineSay('line-restarted'))
+                : lineSay('line-restart-failed');
+            try { talk.event(name, { kind: step === 'done' ? 'restarted' : 'machine-problem', text, topic: step === 'done' ? lineSay('line-topic-restarted') : 'Machine', ...(step === 'done' ? {} : { tone: 'warn' }) }); } catch { /* its chat is off */ }
+            if (step === 'failed') events.add({ kind: 'machine', text: `${name}: ${plain(text)}`, conversation: name });
         },
     });
     const restartTimer = setInterval(() => {
@@ -1028,14 +1061,14 @@ export async function startHome({ speak = null, castAgainMs, port, host, dataDir
     /* Links its folders hold that the share cannot serve: removed where safe, said once (linkguard.mjs). */
     const linkGuard = typeof folders.attachedTo === 'function' ? new LinkGuard({ resources: folders }) : null;
     if (linkGuard) linkGuard.removed = (name, link) => {
-        try { talk.event(name, { kind: 'machine-ok', text: removedLine(link), topic: 'Machine', brief: 'Shared folder' }); } catch { /* its chat is off */ }
+        try { talk.event(name, { kind: 'machine-ok', text: removedLine(link), topic: 'Machine', brief: lineSay('line-brief-folder') }); } catch { /* its chat is off */ }
         if (link.path.split('/').pop() !== 'node_modules') return;
         /* Its tool told it may install them again: through its docket where its chat is on, else typed to its agent. */
         const line = toolLine(link);
         try { if (dockets.on(name)) { dockets.post(name, { kind: 'shared-folder', text: line, data: { folder: link.folder, path: link.path } }); return; } } catch { /* typed instead */ }
         if (all.list().find((c) => c.name === name)?.ai === true) void wakeups.say(name, line).catch(() => {});
     };
-    const health = new Health({ vms, conversations: all, resources: folders, links: linkGuard, beat, seen: new Store(`${dataDir}/health-seen.json`), ...(healthSettleMs === undefined ? {} : { settleMs: healthSettleMs }) });
+    const health = new Health({ vms, conversations: all, resources: folders, links: linkGuard, beat, seen: new Store(`${dataDir}/health-seen.json`), ...(healthSettleMs === undefined ? {} : { settleMs: healthSettleMs }), ...(healthNow ? { now: healthNow } : {}) });
     /* Its measures, beside the AI's reason on a card it proposes and for its limits (#618). */
     proposals.health = health;
     health.measured = (name, record) => proposals.sample(name, record);
@@ -1071,7 +1104,7 @@ export async function startHome({ speak = null, castAgainMs, port, host, dataDir
         try { revive.judged(name, record); } catch { /* its tool: nothing more */ }
         talk.machine(name, record); void reacting.judged(name, record).catch(() => {});
         /* A folder that came loose and was put back: said once, in its chat (the look that put it back). */
-        for (const path of record?.remounted ?? []) { try { talk.event(name, { kind: 'machine-ok', text: `Le dossier ${path} s'était détaché de la machine : il a été remonté.`, topic: 'Machine', brief: 'Shared folder' }); } catch { /* its chat is off */ } }
+        for (const path of record?.remounted ?? []) { try { talk.event(name, { kind: 'machine-ok', text: lineSay('line-remounted', { path }), topic: 'Machine', brief: lineSay('line-brief-folder') }); } catch { /* its chat is off */ } }
         try { healthDocket.judged(name, record); } catch { /* its docket: nothing more */ }
         const now = (record?.problems ?? []).filter((x) => x.level === 'bad' || (x.level === 'warn' && ['memory', 'disk'].includes(x.kind)));
         const before = problemsSaid.get(name) ?? new Set();
@@ -1087,7 +1120,9 @@ export async function startHome({ speak = null, castAgainMs, port, host, dataDir
        may say otherwise: set by hand, or by an earlier version). Not waited for. */
     void all.reconcileAll?.().catch(() => {});
     /* The VM manager, watched: said to the pages when it does not answer, restarted once when stuck (vmwatch.mjs). */
-    const vmWatch = new VmWatch({ paused: () => { try { return Date.now() - statSync(`${dataDir}/multipass-updating`).mtimeMs < 45 * 60_000; } catch { return false; } }, run: asHost, store: new Store(`${dataDir}/vm-manager.json`), alert: (payload) => { events.add({ kind: 'server', text: `${payload.title}: ${payload.body ?? ''}`.trim() }); void alerts.tell(payload)?.catch?.(() => {}); } });
+    const vmWatch = new VmWatch({ paused: () => { try { return Date.now() - statSync(`${dataDir}/multipass-updating`).mtimeMs < 45 * 60_000; } catch { return false; } }, run: asHost, store: new Store(`${dataDir}/vm-manager.json`), alert: (payload) => { events.add({ kind: 'server', text: `${payload.title}: ${payload.body ?? ''}`.trim() }); void alerts.tell(payload)?.catch?.(() => {}); },
+        /* #685: back after a cut, each conversation's next opening done as after a start. */
+        back: () => all.managerBack() });
     const stopVmWatch = vmWatch.start(vmWatchEveryMs);
     /* A MACHINE THE VM MANAGER STARTED BY ITSELF (18-12): Multipass starts again, at its own start, every machine that ran
        when it stopped (a reboot of the host, its daemon restarted). One whose conversation is recorded asleep or stopped
@@ -1154,9 +1189,10 @@ export async function startHome({ speak = null, castAgainMs, port, host, dataDir
         if (!report?.oom?.length) return;
         const size = report.memoryMb ? ` (${Math.round(report.memoryMb / 1024 * 10) / 10} GB)` : '';
         const text = `Its tool was stopped: the machine ran out of memory${size}. Give it more in Settings → Machine → Memory, or start it fresh.`;
+        const said = lineSay('line-oom', { size });
         events.add({ kind: 'machine', text: `Machine of ${name}: its tool was stopped for lack of memory${size}`, conversation: name });
         void alerts.tell({ title: `${name}: its tool ran out of memory`, body: text, url: `/?c=${encodeURIComponent(name)}&open=settings` });
-        try { talk.event(name, { kind: 'machine-problem', text, tone: 'warn', topic: 'Machine', brief: 'Out of memory', actions: ['memory', 'restart', 'terminal'] }); } catch { /* its chat may be off */ }
+        try { talk.event(name, { kind: 'machine-problem', text: said, tone: 'warn', topic: 'Machine', brief: lineSay('line-brief-oom'), actions: ['memory', 'restart', 'terminal'] }); } catch { /* its chat may be off */ }
     };
     const stopWatch = capacity.start();
     /* Settings, Machines: each machine, the VM manager, this server's choices (machinelist.mjs). */
@@ -1224,7 +1260,19 @@ export async function startHome({ speak = null, castAgainMs, port, host, dataDir
     const speech = new Speech({ dir: `${dataDir}/voices`, log: speechLog, secret: (name) => { try { return secrets.reveal(name) ?? undefined; } catch { return undefined; } },
         /* The voice by default: Kyutai's Pocket TTS, run here (pocket.mjs); CLAVARIUM_POCKET=0 to leave it out. */
         pocket: process.env.CLAVARIUM_POCKET === '0' ? null : new Pocket({ dir: `${dataDir}/voices`, log: speechLog }) });
-    boxes = new Boxes({ file: new JsonFile(`${dataDir}/boxes.json`, []),
+    /* WHERE A BOX'S PROGRAM COMES FROM (#711): the git sources the owner keeps (Gambeli's by default), read at the start, every
+       six hours and on a button; the folder of this server (CLAVARIUM_BOX_PROGRAM_DIR, else box-firmware) stays a local source.
+       CLAVARIUM_BOX_SOURCE_URL: another default address; CLAVARIUM_BOX_SOURCES_REFRESH=0: no reading by itself; CLAVARIUM_BOX_SOURCES_LOCAL=1: file:// accepted (tests). */
+    const boxSources = new BoxSources({ file: new JsonFile(`${dataDir}/box-sources.json`, {}), dir: `${dataDir}/box-sources`,
+        channel: () => { const u = updates.about(); return ['beta', 'next'].includes(u?.channel) ? 'beta' : 'stable'; },
+        local: programReader(env.CLAVARIUM_BOX_PROGRAM_DIR || `${dataDir}/box-firmware`), localOk: env.CLAVARIUM_BOX_SOURCES_LOCAL === '1',
+        url: env.CLAVARIUM_BOX_SOURCE_URL || GAMBELI_URL, said: (text) => events.add({ kind: 'server', text }), changed: () => boxes?.offerAuto?.() });
+    boxes = new Boxes({ file: new JsonFile(`${dataDir}/boxes.json`, []), sources: boxSources,
+        /* A new box programmed by cable from the page (#673): the merged image of the followed source (its `full`), else the one put in this folder, if any. */
+        flashImage: (program) => flashImageFrom(boxSources, () => readFileSync(`${dataDir}/box-firmware/gambeli-full.bin`), undefined, program),
+        /* The program offered to a box in automatic mode (#708): gambeli.bin in this folder (a server setting: the environment
+           variable, else the data folder's box-firmware). None there: nothing is offered. */
+        program: (model, id) => boxSources.forBox(id, model),
         /* A box withdrawn: what an API key was given of it goes with it. */
         removed: (id) => ownership.removed(`box:${id}`),
         /* A box speaks in a conversation, or in a room ('room:<id>', #281). */
@@ -1236,17 +1284,20 @@ export async function startHome({ speak = null, castAgainMs, port, host, dataDir
         /* A collect session: a box's false wakes kept on purpose, nothing answered (boxcollect.mjs; started by the owner). */
         collect: new BoxCollect({ dir: `${dataDir}/box-collect`, log: (line) => events.add({ kind: 'server', text: line }) }),
         recordDir: `${dataDir}/recordings`, parts: (wav) => voice.transcribeParts(wav), keep: (name, file, text) => talk.keepText(name, file, text),
-        hear: (wav, lang) => hearBox(voice, wav, lang),   /* any language heard; one neither the box's (its page's) nor English heard again in the box's (voice.mjs) */
+        hear: (wav, lang, how) => (how?.only ? voice.transcribe(wav, lang, { oneVoice: true }) : hearBox(voice, wav, lang)),   /* any language heard; one neither the box's (its page's) nor English heard again in the box's (voice.mjs) */
         /* Said as the person's own message, the room named (one speaker for now). */
         /* `more.cut` (17-12): its answer was cut short by its word or its button, after this sentence. */
         say: (name, text, by, more) => (/^room:/.test(name) ? rooms.say(name.slice(5), text, { box: by?.id }) : talk.say(name, text, undefined, undefined, 'voice', { by, ...(more?.cut ? { cut: more.cut } : {}) })),
         /* A discreet line in the thread, never a message to the agent: a wake ignored (05-11). A room: the log only. */
         note: (name, event) => (/^room:/.test(name) ? null : talk.event(name, event)),
         /* Each conversation's thread knows its boxes: their names, and the ids its agent answers. */
-        origin: () => publicOrigin ?? null, castAgainMs,
+        origin: () => boxOrigin ?? publicOrigin ?? null, castAgainMs,
         changed: () => { try { rooms?.boxesBound(boxes.all()); } catch (error) { console.error(`voice boxes in rooms: ${error.message}`); } for (const c of all.list()) talk.speakers(c.name, boxes.speakersOf(c.name)); try { syncTargets(tethers.store(), boxes.all()); } catch (error) { console.error(`voice boxes in Tether: ${error.message}`); } try { castRights(ownership, boxes).prune(); } catch (error) { console.error(`voice boxes, cast: ${error.message}`); } },
-        speak: (text) => speech.speak(text),
+        speak: (text, how) => (boxSpeak ? boxSpeak(text, how) : speech.speak(text, how)),
         log: (line) => events.add({ kind: 'server', text: line }) });
+    /* Boxes in automatic mode, offered the program this server has: as they connect, and every two minutes (a new file, a box left alone). */
+    const stopSources = env.CLAVARIUM_BOX_SOURCES_REFRESH === '0' ? () => {} : boxSources.start();
+    const boxOffers = setInterval(() => { try { boxes.offerAuto(); } catch { /* the next time */ } }, 2 * 60_000); boxOffers.unref?.();
     /* Rooms (#268): a thread shared by several AIs, the person and boxes (rooms.mjs). */
     rooms = new Rooms({ file: new JsonFile(`${dataDir}/rooms.json`, []), dir: `${dataDir}/rooms`,
         removed: (id) => ownership.removed(`room:${id}`),
@@ -1270,6 +1321,35 @@ export async function startHome({ speak = null, castAgainMs, port, host, dataDir
             return download(folders.folder(m[1]), m[2]);
         } });
     rooms.boxesBound(boxes.all());
+    /* TIMERS AND STOPWATCH (#715, timers.mjs): each conversation's, kept on disk, ringing by themselves -- a calm line in its
+       thread (never a message to its AI) and its voice boxes rung and told aloud. A box that does not accept is tried again by
+       the book itself, a few times; the answer here only says whether one rang. */
+    const ringBoxes = async (name, call) => {
+        const mine = boxes.all().filter((b) => b.conversation === name);
+        if (!mine.length) return { none: true };
+        let rang = false; let why = '';
+        await Promise.all(mine.map(async (b) => {
+            const alert = boxes.command(b.id, { t: 'alert', text: call.line }, RING_MAX_MS);
+            /* The box answers only when its button is pressed: a refusal comes at once, a ring that goes on is still waiting. */
+            const first = await Promise.race([alert.then((a) => ({ a }), (e) => ({ e })), new Promise((r) => { const t = setTimeout(r, ringGraceMs); t.unref?.(); })]);
+            if (first?.e) { why ||= String(first.e.message ?? 'no answer'); return; }
+            if (first?.a?.ok === false) { why ||= String(first.a.detail ?? 'busy').replace(/^busy: /, ''); return; }
+            rang = true;
+            if (first?.a) call.pressed(); else alert.then((a) => { if (a?.ok !== false) call.pressed(); }, () => {});
+            void boxes.announce(b.id, call.text, { timer: true }).catch(() => {});
+        }));
+        return rang ? { ok: true } : { ok: false, why: why || 'busy' };
+    };
+    timers = new Timers({ file: `${dataDir}/timers.json`, ...(timersNow ? { now: timersNow } : {}), ...(timersPollMs ? { poll: timersPollMs } : {}),
+        lang: (name) => boxes.all().find((b) => b.conversation === name && b.lang)?.lang ?? talk.language,
+        say: (name, text) => { try { talk.event(name, { kind: 'timer', text, topic: 'Timer' }); } catch { /* its chat is off */ } },
+        ring: ringBoxes });
+    /* The meal planning (#715, phase 2): its steps start timers of this book by themselves; « Maintenant : les pâtes » in the
+       thread and said once on the conversation's boxes (a box that is busy loses the sentence, never the timer). */
+    new Planning(timers, {
+        say: (name, text) => { try { talk.event(name, { kind: 'timer', text, topic: 'Timer' }); } catch { /* its chat is off */ } },
+        announce: async (name, call) => { await Promise.all(boxes.all().filter((b) => b.conversation === name).map((b) => boxes.announce(b.id, call.text, { timer: true }).catch(() => {}))); } });
+    const stopTimers = timers.begin(timersEveryMs);
     rooms.refresh();
     /* A Tether call held for an AI at work for a room: said in that room too, closed there once decided (tethers.mjs). */
     tethers.titleOf = (name) => { const c = all.list().find((x) => x.name === name); return c?.title || name; };
@@ -1349,8 +1429,8 @@ export async function startHome({ speak = null, castAgainMs, port, host, dataDir
         answerer: answererConfig(env)?.models.length ?? 0, updates: updates.about(), team: team ? team.list().length : null,
         screen: await quick(screenNow(), 1500, null), catalogue: await quick(catalogue.providers().catch(() => []), 1500, []),
     }) });
-    const { server, listening } = serve(port, all, folders, { gate, memberGate, personOf, originOk, hostOk, shortcuts, voice, sharing, secrets, network, signin, mailboxes, gitReview, platform, answerer, wakeups, alerts, talk, gitAccess, gitKeeper, shelf, health, setup, guide, capacity, updates, instance, certificate, team, reacting, machinesMove, serverLogs, history, events, wifi, binders, meshcentral, tethers, accounts, groups, boxes, catalogue, rooms, machineList, features, annotations, ownership, backups, speaker: speak ?? ((text) => speech.speak(text)), desks: new Desks({ file: new JsonFile(`${dataDir}/desktops.json`, {}) }), apikeys, relayJoin: host.length ? new RelayJoin({ host: asHost }) : null, bundles: new Bundles({ dir: `${dataDir}/imports`, folder: (name) => folders.folder(name) }), repair: (name) => repairTerminal(name) });
-    server.on('close', () => { closing = true; stopBinders(); stopTethers(); stopProposals(); clearInterval(historyTimer); clearInterval(secretsTimer); clearInterval(trimTimer); clearInterval(historyPass); history.save(); stopVmWatch(); clearInterval(putBackTimer); stopShelf(); stopHealth(); stopNetworkWatch(); stopUpdates(); stopBackups(); stopWatch(); clearInterval(mailTimer); clearInterval(restartTimer); clearInterval(expiryTimer); clearInterval(answerTimer); clearInterval(wakeTimer); clearInterval(docketTimer); clearInterval(stopSigninHelp); dockets.stop(); clearInterval(gitTimer); talk.stop(); });
+    const { server, listening } = serve(port, all, folders, { gate, memberGate, personOf, originOk, hostOk, shortcuts, voice, sharing, secrets, network, signin, mailboxes, gitReview, platform, answerer, wakeups, alerts, talk, gitAccess, gitKeeper, shelf, health, setup, guide, capacity, updates, instance, certificate, team, reacting, machinesMove, serverLogs, history, events, wifi, binders, meshcentral, tethers, accounts, groups, boxes, catalogue, rooms, machineList, features, annotations, timers, ownership, backups, speaker: speak ?? ((text) => speech.speak(text)), desks: new Desks({ file: new JsonFile(`${dataDir}/desktops.json`, {}) }), apikeys, relayJoin: host.length ? new RelayJoin({ host: asHost }) : null, bundles: new Bundles({ dir: `${dataDir}/imports`, folder: (name) => folders.folder(name) }), repair: (name) => repairTerminal(name) });
+    server.on('close', () => { closing = true; stopBinders(); stopTimers(); stopTethers(); stopProposals(); clearInterval(historyTimer); clearInterval(secretsTimer); clearInterval(trimTimer); clearInterval(historyPass); history.save(); stopVmWatch(); clearInterval(putBackTimer); stopShelf(); stopHealth(); stopNetworkWatch(); stopUpdates(); stopSources(); stopBackups(); stopWatch(); clearInterval(mailTimer); clearInterval(restartTimer); clearInterval(expiryTimer); clearInterval(answerTimer); clearInterval(wakeTimer); clearInterval(docketTimer); clearInterval(stopSigninHelp); dockets.stop(); clearInterval(gitTimer); talk.stop(); });
     let closing = false;
     boxes.attach(server, WebSocketServer);
     browsers.attach(server, WebSocketServer); server.on('close', () => browsers.shutdown());
@@ -1363,6 +1443,8 @@ export async function startHome({ speak = null, castAgainMs, port, host, dataDir
     const weeklyFreshTimer = setInterval(() => { try { weeklyFresh.tick(); } catch (error) { console.error(`weekly fresh start: ${error.message}`); } }, WEEKLY_FRESH_EVERY_MS); weeklyFreshTimer.unref?.(); server.on('close', () => clearInterval(weeklyFreshTimer));
     const wakeWeekly = setInterval(() => { try { boxes.wakeWeekly(); } catch (error) { console.error(`wake tuning: ${error.message}`); } }, 10 * 60_000); wakeWeekly.unref?.(); server.on('close', () => clearInterval(wakeWeekly));
     /* A collect session's clock: the stations asked, its end, the speaker told to stop (boxcollect.mjs). */
+    /* Each minute: a box whose hour changed (dusk, dawn) is given the volume of the new one (boxes.mjs, the night volume). */
+    const volumeTick = setInterval(() => { boxes.volumeTick().catch((error) => console.error(`box volume: ${error.message}`)); }, 60_000); volumeTick.unref?.(); server.on('close', () => clearInterval(volumeTick));
     const collectTick = setInterval(() => { boxes.collectTick().catch((error) => console.error(`box collect: ${error.message}`)); }, 30_000); collectTick.unref?.(); server.on('close', () => clearInterval(collectTick));
     for (const c of all.list()) talk.speakers(c.name, boxes.speakersOf(c.name));
     try { syncTargets(tethers.store(), boxes.all()); } catch (error) { console.error(`voice boxes in Tether: ${error.message}`); }
@@ -1433,6 +1515,8 @@ export async function startHome({ speak = null, castAgainMs, port, host, dataDir
     };
     if (quietStartMs > 0) setTimeout(() => { void warmAll().catch(() => {}); }, quietStartMs).unref?.();
     else void warmAll().catch(() => {});
+    /* The timers' book, for a test that makes them without an AI (test/timers-api.test.mjs). */
+    server.timers = timers;
     return listening;
 }
 

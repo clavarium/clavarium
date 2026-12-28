@@ -60,7 +60,7 @@ test('its conversation\'s chat search: read where it was given, refused elsewher
     await settled(b);
     /* TWO LEVELS (19-12, the owner): one who only reads a conversation is never called for its machine. */
     assert.equal((await b.as(KID, '/api/conversations/family/health')).status, 403, 'a reader: nothing of its health');
-    for (const path of ['/talk/search?q=hello']) {
+    for (const path of ['/talk/search?q=hello', '/talk/tags']) {
         /* The same answer as an administrator's (its chat off here: the same 409), never a refusal. */
         const mine = await b.as(KID, `/api/conversations/family${path}`);
         assert.equal(mine.status, (await b.as(OWNER, `/api/conversations/family${path}`)).status, `${path}: ${await mine.clone().text()}`);

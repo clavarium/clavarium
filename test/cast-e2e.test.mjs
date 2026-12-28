@@ -160,7 +160,7 @@ test('the AI casts through Tether: refused without the right to cast, then found
     assert.match(refused.result.content[0].text, /may not cast/);
     assert.deepEqual(told, []);
 
-    /* Its owner gives it (the box's card, « Can cast »). */
+    /* Its owner gives it (the box's page, Access, « Show and play elsewhere »). */
     assert.deepEqual(await (await as(OWNER, `/api/boxes/${box.id}/cast-right`, { on: true })).json(), { cast: true });
     const found = await call('voicebox-cast-find', { target });
     assert.ok(!found.result.isError, found.result.content[0].text);

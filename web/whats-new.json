@@ -1,5 +1,32 @@
 [
   {
+    "version": "0.4.0",
+    "fr": [
+      "Étiquettes dans une conversation : un sélecteur en haut, une mission d'une ligne ; l'IA peut y ranger vos messages.",
+      "Barre du haut plus simple : Chat et un menu ⋯ pour le reste.",
+      "Minuteurs et chronomètre : demandez-les à l'IA ; une pastille en haut montre le temps qui reste.",
+      "Planning de repas : dites « on dîne à 20 h », les minuteurs partent tout seuls.",
+      "Fichiers jusqu'à 2 Go par envoi ; s'il manque de la place, c'est dit.",
+      "Classeurs sur téléphone : le titre ouvre la liste de tous vos classeurs.",
+      "Une question en attente reste lisible au-dessus de ses boutons de réponse.",
+      "Alertes de la machine en français, et moins d'alertes inutiles.",
+      "Boîtier vocal par câble USB (expérimental) : à essayer si vous en avez un ; sans boîtier, rien ne change.",
+      "Sécurité : la page de maintenance ne peut plus renvoyer vers un autre site."
+    ],
+    "en": [
+      "Tags in a conversation: a picker at the top, a one-line mission; the AI can file your messages under them.",
+      "Simpler top bar: Chat and a ⋯ menu for the rest.",
+      "Timers and stopwatch: ask the AI; a pill at the top shows the time left.",
+      "Meal planning: say \"we eat at eight\" and the timers start by themselves.",
+      "Files up to 2 GB per upload; if there is not enough room, it says so.",
+      "Binders on a phone: the title opens the list of all your binders.",
+      "A waiting question stays readable above its answer buttons.",
+      "Machine alerts in your language, and fewer needless alerts.",
+      "Voice box over a USB cable (experimental): worth trying if you have one; without a box, nothing changes.",
+      "Security: the maintenance page can no longer send you to another site."
+    ]
+  },
+  {
     "version": "0.3.3",
     "fr": [
       "Sécurité : le lecteur de mails ne peut plus ralentir le serveur."

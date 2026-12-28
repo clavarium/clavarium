@@ -912,3 +912,28 @@ test('step 4 audit 2: a member reading or writing in a room leaves it unread for
     const mine = (await (await b.as(OWNER, '/api/rooms')).json()).find((r) => r.id === room.id);
     assert.equal(mine.unread, 1);
 });
+
+/* TOPICS (#751): the same one check as the rest of the chat -- reading is r, writing a message or opening/closing a topic is w. */
+test('topics: through the chat\'s own routes, the right on the conversation alone decides (read lists, write writes and opens/closes)', async (t) => {
+    const b = await bench(t, ROLES);
+    await give(b, KID, 'family', 'read');
+    await b.as(OWNER, '/api/conversations/family/talk', { body: { on: true } });
+    const opened = await b.as(OWNER, '/api/conversations/family/talk/topic', { body: { name: 'trip', mission: 'Plan the trip' } });
+    assert.equal(opened.status, 200, await opened.clone().text());
+    assert.deepEqual((await opened.json()).topics, [{ name: 'trip', mission: 'Plan the trip', closed: false }]);
+    assert.deepEqual((await (await b.as(KID, '/api/conversations/family/talk')).json()).topics.map((x) => x.name), ['trip'], 'read: sees the list');
+    assert.equal((await b.as(KID, '/api/conversations/family/talk/topic', { body: { name: 'x' } })).status, 403, 'read only: no new topic');
+    assert.equal((await b.as(KID, '/api/conversations/family/talk', { body: { text: 'hi', topic: 'trip' } })).status, 403);
+    await give(b, KID, 'family', 'write');
+    assert.equal((await b.as(KID, '/api/conversations/family/talk', { body: { text: 'a plan', topic: 'trip' } })).status, 201);
+    assert.equal((await b.as(OWNER, '/api/conversations/family/talk', { body: { text: 'mine', topic: 'trip' } })).status, 201);
+    const thread = await (await b.as(OWNER, '/api/conversations/family/talk')).json();
+    assert.deepEqual(thread.messages.filter((m) => m.from === 'person').map((m) => m.topic), ['trip', 'trip']);
+    assert.equal((await b.as(OWNER, '/api/conversations/family/talk/topic', { body: { name: 'bad name' } })).status, 400);
+    assert.equal((await b.as(OWNER, '/api/conversations/family/talk/topic', { body: { name: 'trip', close: true } })).status, 200);
+    assert.deepEqual(await (await b.as(KID, '/api/conversations/family/talk/topic?name=trip')).json(), { name: 'trip', summary: null }, 'its summary, read: none yet');
+    assert.equal((await b.as(OWNER, '/api/conversations/family/talk/topic', { body: { from: 'nothing' } })).status, 404);
+    const next = await (await b.as(OWNER, '/api/conversations/family/talk/topic', { body: { from: 'trip' } })).json();
+    assert.match(next.name, /^trip-\d{4}-\d{2}-\d{2}$/);
+    assert.equal((await b.as(OWNER, '/api/conversations/family/talk', { body: { text: 'late', topic: 'trip' } })).status, 409, 'closed: read only');
+});

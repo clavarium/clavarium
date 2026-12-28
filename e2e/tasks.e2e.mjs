@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { bench, SKIP } from './bench.mjs';
+import { bench, SKIP, openView } from './bench.mjs';
 
 /* The tool here is a plain shell: what an agent would run, the test types. */
 test('Batches beside the chat: none until its tool makes its binder of batches; what its tool adds is shown, the owner ticks there, a click opens the card in Binders; folded, remembered per conversation; on a phone, a sheet', { skip: SKIP }, async (t) => {
@@ -9,14 +9,14 @@ test('Batches beside the chat: none until its tool makes its binder of batches; 
     const page = me.page;
     await page.setViewportSize({ width: 1280, height: 820 });
     await me.create('coder');
-    await page.locator('#folders').click();
+    await openView(page, 'folders');
     await page.locator('#talk-on').check();
     await page.goBack();
     const run = async (line, mark) => {
-        await page.locator('#view-terminal').click();
+        await openView(page, 'terminal');
         await me.type(`clear; ${line}`);
         await me.printed(mark, 30_000);
-        await page.locator('#view-chat').click();
+        await openView(page, 'chat');
     };
     await run('export PATH="$FAKE_VM_ROOT"/usr/local/bin:$PATH; parley tell "Ready." >/dev/null && echo told-ok', 'told-ok');
     const chat = page.locator('#simple-thread');

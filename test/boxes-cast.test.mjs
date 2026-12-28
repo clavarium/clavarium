@@ -104,7 +104,10 @@ test('the routes: find, show from a work folder file (read by castFile) or a pic
         await handleBoxes(request, { writeHead(s) { status = s; return this; }, end(b) { out = JSON.parse(b); } }, boxes, () => true, {}, null, castFile);
         return { status, out };
     };
-    assert.deepEqual(await call(`/api/boxes/${box.id}/cast/find`, {}), { status: 200, out: { devices: [TV_FOUND] } });
+    /* (Its answer also says each device with the choice made for it, for the page's Access tab: #683.) */
+    const found = await call(`/api/boxes/${box.id}/cast/find`, {});
+    assert.deepEqual([found.status, found.out.devices], [200, [TV_FOUND]]);
+    assert.deepEqual(found.out.list.map((d) => [d.id, d.on]), [[TV_FOUND.id, true]]);
     const asked = [];
     const castFile = async (c, p) => { asked.push([c, p]); return { bytes: PNG, type: 'image/png' }; };
     const shown = await call(`/api/boxes/${box.id}/cast/show`, { device: 'tv-1', conversation: 'test-room', path: 'out/plan.png' }, castFile);
@@ -168,7 +171,7 @@ test('the connector: casting refused without its right, nothing sent; with it, t
     let allowed = false; const askedFor = [];
     const c = voiceboxConnector(boxes, { mayCast: (id) => { askedFor.push(id); return allowed; } });
     const t = { config: { box: box.id } };
-    await assert.rejects(c.run('voicebox.cast-find', t, {}), (e) => e.status === 403 && /Can cast/.test(e.message));
+    await assert.rejects(c.run('voicebox.cast-find', t, {}), (e) => e.status === 403 && /Show and play elsewhere/.test(e.message) && /Access/.test(e.message));
     await assert.rejects(c.run('voicebox.cast', t, { device: 'tv-1', url: 'https://example.org/a.jpg', type: 'image' }), { status: 403 });
     assert.equal(socket.sent.filter((m) => /^cast\./.test(m.t)).length, 0, 'nothing reached the box');
     assert.deepEqual(askedFor, [box.id, box.id]);

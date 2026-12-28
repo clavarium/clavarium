@@ -11,6 +11,7 @@
  * Sunday between 03:00 and 05:00 of this server's time, each conversation at its own minute (one after the
  * other on a small server). Never forced: its AI decides, and lets it be while work runs. Its owner turns it
  * off in its settings (Machine). A week its machine slept through its time is skipped, never told late. */
+import { say } from './linewords.mjs';
 import { createHash } from 'node:crypto';
 
 export const COMMAND = 'docket restart --fresh';
@@ -25,7 +26,7 @@ export function freshText({ note = '', handoff = '' } = {}) {
     return `Fresh session.${left ? ` Your previous session left this: "${left}"` : ' The last one was not taken up.'} Read ${file ? `${file} first, then ` : ''}your memory index, parley read --last 100, docket.`;
 }
 /* Said in its chat. */
-export const FRESH_SAID = 'Started fresh: a new session.';
+export const FRESH_SAID = say('line-fresh');
 
 export const EVERY_MS = 5 * 60_000;
 const START_HOUR = 3;

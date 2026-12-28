@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
-import { bench, SKIP } from './bench.mjs';
+import { bench, SKIP, openView } from './bench.mjs';
 
 const SHOTS = process.env.CLAVARIUM_SHOTS;
 
@@ -12,7 +12,7 @@ test('the work folder: its size shown, grown at once, smaller refused while it r
     const me = await b.person();
     await me.page.evaluate(() => localStorage.setItem('clavarium-theme', 'light')); await me.page.reload();
     await me.create('sized', 'Shell', { chat: false });
-    if (!(await me.page.locator('#panel').isVisible())) await me.page.locator('#folders').click();
+    if (!(await me.page.locator('#panel').isVisible())) await openView(me.page, 'folders');
     await me.until('its settings', async () => me.page.locator('#panel').isVisible());
     await me.chapter('machine');
     const used = me.page.locator('#work-size-used');
@@ -43,7 +43,7 @@ test('on a phone: the same control, almost full said by it', { skip: SKIP }, asy
     const me = await b.person({ phone: true });
     await me.page.evaluate(() => localStorage.setItem('clavarium-theme', 'light')); await me.page.reload();
     await me.create('pocket', 'Shell', { chat: false });
-    if (!(await me.page.locator('#panel').isVisible())) await me.page.locator('#folders').click();
+    if (!(await me.page.locator('#panel').isVisible())) await openView(me.page, 'folders');
     await me.until('its settings', async () => me.page.locator('#panel').isVisible());
     await me.chapter('machine');
     const used = me.page.locator('#work-size-used');

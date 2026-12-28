@@ -1,0 +1,15 @@
+# The Clavarium box under WSL 2 (#649): WSL mounts / private, so a work disk mounted later never reached the
+# VM manager (a snap, in its own mount namespace) and a conversation's /work came up owned by nobody.
+# Shared again here, as Ubuntu boots it, before snapd makes that namespace.
+[Unit]
+Description=Clavarium box: mounts shared, as on Ubuntu
+DefaultDependencies=no
+After=local-fs.target
+Before=snapd.service snap.multipass.multipassd.service clavarium.service sysinit.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/mount --make-rshared /
+
+[Install]
+WantedBy=sysinit.target

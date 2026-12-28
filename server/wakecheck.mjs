@@ -34,9 +34,9 @@ export const dropsWake = (ok, voice, reason = '', heard = 'x', drop = WAKE_DROP)
 const plainWords = (t) => String(t).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z\s]/g, ' ').replace(/\s+/g, ' ').trim();
 
 /* The clip dictated again: its words, and whether they read as the word. `hear(wav, lang)` -> text. */
-export async function heardAgain(hear, wav, lang) {
+export async function heardAgain(hear, wav, lang, word = undefined) {
     const heard = String(await hear(wav, lang) ?? '').trim();
-    return { heard, ok: wakeHeard(heard) };
+    return { heard, ok: word === undefined ? wakeHeard(heard) : wakeHeardFor(word, heard) };
 }
 
 /* THE OTHER WORDS A PAGE MAY WAKE ON (19-12, #540; web/wake-core.js WAKE_WORDS): each read in what the clip is

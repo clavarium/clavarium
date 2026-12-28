@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { bench, SKIP } from './bench.mjs';
+import { bench, SKIP, openView } from './bench.mjs';
 
 const SHOTS = process.env.CLAVARIUM_SHOTS;
 const shot = async (page, name) => { if (!SHOTS) return; mkdirSync(SHOTS, { recursive: true }); await page.screenshot({ path: join(SHOTS, `${name}.png`) }); };
@@ -16,7 +16,7 @@ test('the Chat tab of a conversation whose chat is off: said, turned on in one c
     await me.type('echo "The report is ready."');
     await me.sees('\nThe report is ready.');
     assert.equal(await me.page.locator('#simple').isVisible(), false, 'the terminal first, as always');
-    await me.page.locator('#view-chat').click();
+    await openView(me.page, 'chat');
     await me.until('it says the chat is off', async () => await me.page.locator('#chat-turn').isVisible());
     assert.match(await me.page.locator('#chat-turn').innerText(), /The chat is off for this conversation\.[\s\S]*Its terminal stays one click away\.[\s\S]*Turn the chat on/);
     assert.equal(await me.page.locator('#simple-plain').isVisible(), false, 'not the old screen that copies its terminal');
@@ -28,15 +28,15 @@ test('the Chat tab of a conversation whose chat is off: said, turned on in one c
     await me.until('the chat is shown', async () => await me.page.locator('#simple-thread').isVisible() && !(await me.page.locator('#chat-turn').isVisible()), 20_000);
     assert.equal((await me.api('/api/conversations/helper/talk')).body.on, true);
     await shot(me.page, 'chat-turned-on');
-    await me.page.locator('#view-terminal').click();
+    await openView(me.page, 'terminal');
     await me.sees('Parley is installed');
     /* Off again, from its settings: the Chat tab says so again. */
     await me.api('/api/conversations/helper/talk', { on: false });
     await me.page.reload();
-    await me.page.locator('#view-chat').click();
+    await openView(me.page, 'chat');
     await me.until('off again, said', async () => await me.page.locator('#chat-turn').isVisible(), 20_000);
     /* And back to its screen: nothing was lost, it was underneath all along. */
-    await me.page.locator('#view-terminal').click();
+    await openView(me.page, 'terminal');
     assert.equal(await me.page.locator('#simple').isVisible(), false);
     await me.type('echo "typed in the terminal"');
     await me.sees('\ntyped in the terminal');

@@ -111,7 +111,7 @@ test('routing: the general companion, none, never itself, crossed companions and
     assert.match(e.text, /Click Authorize in your browser/);
     const file = readdirSync(join(b.work('beta'), '.docket')).find((n) => n.startsWith('signin-'));
     assert.equal(readFileSync(join(b.work('beta'), '.docket', file), 'utf8').split('\n')[0], LINK, 'the link in its docket folder only');
-    assert.deepEqual(b.lines.find((l) => l[0] === 'alpha').slice(1), [KIND, 'Signing in through « beta »…', ['signinlink']]);
+    assert.deepEqual(b.lines.find((l) => l[0] === 'alpha').slice(1), [KIND, { k: 'line-signin-via', v: { name: 'beta' }, t: 'Signing in through « beta »…' }, ['signinlink']]);
     assert.ok(!JSON.stringify(b.lines).includes('claude.ai'), 'never in a chat line');
     assert.equal(b.help.companionFor('beta'), null, 'the general one never serves itself');
     /* Its own, none. */
@@ -156,7 +156,7 @@ test('the companion\'s code is typed into the asking tool, once, and never shown
     await settle();
     assert.deepEqual(b.typed, [['alpha', CODE]], 'typed once');
     assert.deepEqual(b.route('alpha'), { id, route: 'done' });
-    assert.ok(b.lines.some((l) => l[0] === 'alpha' && l[2] === 'Signed in through « beta ».'));
+    assert.ok(b.lines.some((l) => l[0] === 'alpha' && l[2]?.t === 'Signed in through « beta ».'));
     assert.ok(!JSON.stringify(b.lines).includes(CODE), 'the code in no chat line');
     assert.equal(b.dockets.of('beta').events.find((x) => x.id === e.id).note, '(not shown)', 'nor in its owner\'s view');
     assert.ok(!readdirSync(join(b.work('beta'), '.docket')).some((n) => n.startsWith('signin-')), 'the link taken away');
@@ -183,11 +183,11 @@ test('no code, a failure, no answer in time, or the person asking: the link goes
     e = await next();
     b.tool('beta', 'failed', e.id.slice(0, 8), 'the browser is not connected'); await settle();
     assert.equal(b.route('alpha').route, 'person');
-    assert.ok(b.lines.some((l) => l[0] === 'alpha' && /could not sign it in \(the browser is not connected\)/.test(l[2])));
+    assert.ok(b.lines.some((l) => l[0] === 'alpha' && l[2]?.k === 'line-signin-failed'));
     e = await next();
     b.world.now += WAIT_MS + 1; await b.help.tick();
     assert.equal(b.route('alpha').route, 'person');
-    assert.ok(b.lines.some((l) => l[0] === 'alpha' && /did not answer in 10 minutes/.test(l[2])));
+    assert.ok(b.lines.some((l) => l[0] === 'alpha' && l[2]?.k === 'line-signin-slow'));
     /* Its answer, late: nothing typed. */
     b.tool('beta', 'done', e.id.slice(0, 8), CODE); await settle();
     assert.deepEqual(b.typed, []);

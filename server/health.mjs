@@ -98,11 +98,14 @@ const LOOK_MS = 60_000;
    FULL (WORK_FULL_MB) at once. Programs stopped for lack of memory: its AI each time, its person at `oom.person` in
    `oom.hours`. The owner's own reaction (healthreact.mjs) comes at the AI's level. */
 export const ALERTS = Object.freeze({
-    memory: Object.freeze({ ai: [85, 92], person: 97 }),
-    disk: Object.freeze({ ai: [80, 90], person: 95 }),
-    work: Object.freeze({ ai: [80, 90], person: 97 }),
+    memory: Object.freeze({ ai: [85, 92], person: 90 }),
+    disk: Object.freeze({ ai: [80, 90], person: 90 }),
+    work: Object.freeze({ ai: [80, 90], person: 90 }),
     oom: Object.freeze({ person: 3, hours: 24 }),
     rearm: 5, sustained: 2,
+    /* QUIET (#710, 21-12, the owner): its AI's first level alone says nothing to its person -- its AI settles it. Its person
+       sees it only when it LASTS this long unsettled, or from `person` (90 %). Settled, one calm line (talk.mjs). */
+    lingerMs: 3_600_000,
 });
 /* Below this, a disk the server keeps a work folder on is said to be almost full (noted quietly). */
 const DISK_LOW_MB = 1024;
@@ -110,12 +113,17 @@ const DISK_LOW_MB = 1024;
 export const WORK_LOW_PERCENT = ALERTS.work.person;
 export const WORK_FULL_MB = 16;
 const pctUsed = (total, free) => Math.round(100 * (total - free) / total);
-/* A level held across looks: `n` readings in a row at it or above, `on` once said (until `rearm` points under it). */
-const held = (was, pct, level) => {
+/* A level held across looks: `n` readings in a row at it or above, `on` once said (until `rearm` points under it),
+   `since` when it came on and `peak` its highest reading since (for the calm line once settled). */
+const held = (was, pct, level, now = Date.now()) => {
     const n = pct >= level ? (was?.n ?? 0) + 1 : 0;
     const on = was?.on === true ? pct >= level - ALERTS.rearm : n >= ALERTS.sustained;
-    return { n, on };
+    if (!on) return { n, on };
+    return { n, on, since: was?.on === true && Number.isFinite(was.since) ? was.since : now, peak: was?.on === true && Number.isFinite(was.peak) ? Math.max(was.peak, pct) : pct };
 };
+/* Its person's, or its AI's level that lasted: one calm problem, in the reader's words. */
+const lasting = (ai, now) => ai.on === true && Number.isFinite(ai.since) && now - ai.since >= ALERTS.lingerMs;
+const settledOf = (was, ai, pct, kind) => (was?.on === true && !ai.on && Number.isFinite(was.peak) ? { kind, from: was.peak, to: pct } : null);
 /* Its kept work folder as this server sees it (its own disk, mounted here): { sizeMb, availableMb, own: true }, or
    undefined. Read with no command: the share's own « df /work » in the machine is not trusted to say it. */
 export function workDisk(path) {
@@ -180,6 +188,7 @@ export function judge(record, before = null, now = Date.now()) {
     const add = (level, kind, key, text, say) => problems.push({ level, kind, key, text, ...(say ? { say } : {}) });
     /* What its AI is told of (healthdocket.mjs) and its owner's own reaction acts on (healthreact.mjs): the same keys. */
     const early = [];
+    const settled = [];
     const pressure = {};
     const was = before?.pressure ?? {};
     const s = record.state;
@@ -211,11 +220,12 @@ export function judge(record, before = null, now = Date.now()) {
         if (!kinds && record.oomKills > 0) add('info', 'memory', 'oom', `${record.oomKills} program${record.oomKills === 1 ? ' was' : 's were'} stopped for lack of memory since it started (whether the machine or a limit of their own, it could not be told). Its files are safe.`);
         if (record.memory && record.memory.totalMb > 0) {
             const pct = pctUsed(record.memory.totalMb, record.memory.availableMb);
-            const ai = held(was.memoryAi, pct, ALERTS.memory.ai[0]); const person = held(was.memory, pct, ALERTS.memory.person);
+            const ai = held(was.memoryAi, pct, ALERTS.memory.ai[0], now); const person = held(was.memory, pct, ALERTS.memory.person, now);
             pressure.memoryAi = ai; pressure.memory = person;
             const text = `Its memory is ${pct}% full: ${record.memory.availableMb} MB free of ${record.memory.totalMb} MB.`;
+            const done = settledOf(was.memoryAi, ai, pct, 'memory'); if (done) settled.push(done);
             if (ai.on) early.push({ level: 'warn', kind: 'memory', key: 'memory-low', text });
-            if (person.on) add('warn', 'memory', 'memory-low', text, { k: 'health-memory-high', t: 'Memory almost full, despite the AI.' });
+            if (person.on || lasting(ai, now)) add('warn', 'memory', 'memory-low', text, { k: 'health-memory-high', v: { pct }, t: `Memory at ${pct}%.` });
         }
         for (const [path, d] of Object.entries(record.disks ?? {})) {
             /* ITS KEPT WORK FOLDER, read on this server (#509: workDisk below): its own disk, of the size its owner
@@ -223,21 +233,23 @@ export function judge(record, before = null, now = Date.now()) {
                « no space left »): said as full, with the way out. */
             if (path === '/work' && d.own) {
                 const used = pctUsed(d.sizeMb, d.availableMb);
-                const ai = held(was.workAi, used, ALERTS.work.ai[0]); const person = held(was.work, used, ALERTS.work.person);
+                const ai = held(was.workAi, used, ALERTS.work.ai[0], now); const person = held(was.work, used, ALERTS.work.person, now);
                 pressure.workAi = ai; pressure.work = person;
+                const done = settledOf(was.workAi, ai, used, 'work'); if (done) settled.push(done);
                 const text = `Its work folder is ${used}% full: ${d.availableMb} MB left of ${d.sizeMb} MB. Make it larger (Machine, Work folder) or remove files.`;
                 if (ai.on || d.availableMb <= WORK_FULL_MB) early.push({ level: 'warn', kind: 'disk', key: d.availableMb <= WORK_FULL_MB ? 'work-full' : 'work-low', text });
                 if (d.availableMb <= WORK_FULL_MB) add('bad', 'disk', 'work-full', `Its work folder is full (${d.sizeMb} MB): writing in it fails with « Input/output error ». Make it larger (Machine, Work folder) or remove files.`, { k: 'health-work-full', t: 'Work folder full: writing fails.' });
-                else if (person.on) add('warn', 'disk', 'work-low', text, { k: 'health-work-high', t: 'Work folder almost full, despite the AI.' });
+                else if (person.on || lasting(ai, now)) add('warn', 'disk', 'work-low', text, { k: 'health-work-high', v: { pct: used }, t: `Work folder at ${used}%.` });
                 continue;
             }
             if (path === '/' && d.sizeMb > 0) {
                 const used = pctUsed(d.sizeMb, d.availableMb);
-                const ai = held(was.diskAi, used, ALERTS.disk.ai[0]); const person = held(was.disk, used, ALERTS.disk.person);
+                const ai = held(was.diskAi, used, ALERTS.disk.ai[0], now); const person = held(was.disk, used, ALERTS.disk.person, now);
                 pressure.diskAi = ai; pressure.disk = person;
+                const done = settledOf(was.diskAi, ai, used, 'disk'); if (done) settled.push(done);
                 const text = `Its disk is ${used}% full: ${d.availableMb} MB left of ${d.sizeMb} MB.`;
                 if (ai.on) early.push({ level: 'warn', kind: 'disk', key: 'disk:/', text });
-                if (person.on) add('warn', 'disk', 'disk:/', text, { k: 'health-disk-high', t: 'Disk almost full, despite the AI.' });
+                if (person.on || lasting(ai, now)) add('warn', 'disk', 'disk:/', text, { k: 'health-disk-high', v: { pct: used }, t: `Disk at ${used}%.` });
                 continue;
             }
             if (!(d.sizeMb > 0 && d.availableMb < Math.max(DISK_LOW_MB, d.sizeMb * 0.1))) continue;
@@ -268,7 +280,7 @@ export function judge(record, before = null, now = Date.now()) {
     const level = problems.reduce((worst, p) => (order.indexOf(p.level) > order.indexOf(worst) ? p.level : worst), 'ok');
     /* A machine not looked at inside keeps what was held (asleep, it says nothing new). */
     const kept = s === 'Running' ? pressure : (before?.pressure ?? {});
-    return { level, problems: problems.slice(0, PROBLEMS_MAX).map((p) => ({ ...p, text: p.text.slice(0, TEXT_MAX) })), early, pressure: kept };
+    return { level, problems: problems.slice(0, PROBLEMS_MAX).map((p) => ({ ...p, text: p.text.slice(0, TEXT_MAX) })), early, settled, pressure: kept };
 }
 
 export class Health {

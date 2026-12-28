@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync, utimesSync, existsSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
-import { bench, SKIP } from './bench.mjs';
+import { bench, SKIP, openView } from './bench.mjs';
 
 const SCREENS = [['desk', 1280, 800], ['tablet', 820, 1180], ['phone', 390, 844]];
 const SHELL = { id: 'shell', label: 'Shell', instructions: '.tool/RULES.md', state: { keep: ['.bash_history'] }, tidy: 'claude-code-tidy.sh', command: ['bash', '--norc', '--noprofile', '-c', 'exec env "$@" bash --norc --noprofile', 'tool', 'PS1=ready> '], memoryMb: 768, install: [] };
@@ -28,7 +28,7 @@ test("The AI tool's history: archived after a week, deleted after 3 months, what
     for (const f of ['old.jsonl.gz', 'old/subagents/a.jsonl.gz']) utimesSync(join(sessions, f), ago, ago);
     const page = me.page;
     const open = async () => {
-        await page.locator('#folders').click();
+        await openView(page, 'folders');
         await me.chapter('machine');
         await me.until('its history row', async () => page.locator('#history-box').isVisible());
         await me.until('what it uses', async () => /archived/.test(await page.locator('#history-used').innerText()));
@@ -61,7 +61,7 @@ test("The AI tool's history: archived after a week, deleted after 3 months, what
     await page.setViewportSize({ width: SCREENS[0][1], height: SCREENS[0][2] });
     /* An AI whose tool has no tidy: said, never silently; no choice offered for it. */
     await me.create('quiet', 'Other tool', { chat: false });
-    await page.locator('#folders').click();
+    await openView(page, 'folders');
     await me.chapter('machine');
     await me.until('its line', async () => /History of Other tool: not managed yet/.test(await page.locator('#history-box').innerText().catch(() => '')));
     assert.equal(await page.locator('#history-archive-row').isVisible(), false);
@@ -72,7 +72,7 @@ test("The AI tool's history: archived after a week, deleted after 3 months, what
     }
     await page.setViewportSize({ width: SCREENS[0][1], height: SCREENS[0][2] });
     await page.goto(`${b.origin}/?c=talky`);
-    await page.locator('#folders').click();
+    await openView(page, 'folders');
     await me.chapter('machine');
     await me.until('its history again', async () => page.locator('#history-keep').isVisible());
     /* Deleted after 2 years: kept with it. */
