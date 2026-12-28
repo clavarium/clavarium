@@ -42,6 +42,7 @@ export function rulesOf(args) {
     return args.flatMap((a) => {
         const m = /^(link|notice|keys|type|code):(.+)$/s.exec(a); if (!m) return [];
         let pattern = m[2]; let value = null;
+        if (pattern.length > 200) return [];
         if (m[1] === 'type') { const at = pattern.lastIndexOf('='); if (at < 1) return []; value = pattern.slice(at + 1).slice(0, 80); pattern = pattern.slice(0, at); if (!value.trim()) return []; }
         if (m[1] === 'notice') { const at = pattern.lastIndexOf('='); if (at < 1) return []; value = pattern.slice(at + 1).trim().slice(0, 300); pattern = pattern.slice(0, at); if (!value) return []; }
         if (m[1] === 'keys') { const at = pattern.lastIndexOf('='); if (at < 1) return []; value = pattern.slice(at + 1).split(',').filter((k) => KEYS.has(k)); pattern = pattern.slice(0, at); if (!value.length) return []; }
