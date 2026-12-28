@@ -1,0 +1,20 @@
+{
+  "comment": "The sections of CONVENTIONS.md as they are numbered. A number never moves, never changes meaning and is never reused: other files point to it. Add a line when a section is added; a retired section leaves its number out of CONVENTIONS.md and is removed here on purpose, in the same commit.",
+  "sections": {
+    "1": "Everything is in English",
+    "2": "Nothing identifies anyone",
+    "3": "No assistant signs anything",
+    "4": "A commit is cheap, a push is gated",
+    "5": "Agree, then code",
+    "6": "Stay small",
+    "7": "Prove it for real",
+    "8": "One look for every setting",
+    "9": "Access: ONE check",
+    "10": "One authorization, then it finishes",
+    "11": "Security alerts: close only when certain",
+    "12": "Tests: red first, then all green",
+    "13": "Versions and releases",
+    "14": "Reviews by personas",
+    "15": "One setting, several places"
+  }
+}

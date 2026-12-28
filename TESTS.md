@@ -1,5 +1,19 @@
 # Which tests run, and when
 
+This file owns the family. The rules of testing itself (red test first, nothing failing, nothing skipped) are `CONVENTIONS.md` §12.
+
+## What each gate runs
+
+Depth follows the risk of the change (machines, disks, updates, the host program, sign-in, boxes go deeper; a wording or a colour stays light). Say which depth was chosen when reporting.
+
+- **Landing a change on next**: the selector's choice, `npm run test:change` (it diffs against next). Not the whole suite. You may add tests of your own; at the slightest doubt, run everything and say so. Point `CLAVARIUM_E2E_PLAYWRIGHT` at a browser: without it every e2e is skipped, which is zero tests run, not a pass. Check the summary says `skipped 0`.
+- **Beta gate**: the checks, ALL the unit tests, the e2e selected against the PREVIOUS BETA (`node tools/test-select.mjs --base origin/beta --head HEAD`, never last-green, which may be stale and turn the selection into everything), then a short trial on a VM: update to the candidate and assert the installed version is the candidate, the page's terminal opens and takes a typed command, a chat message reaches the AI, the touched screens. A voice box change adds the simulated box. Expected total under one hour: stop and look if it goes past.
+- **Stable**: the full e2e, and the VM test of the exact package (`CONVENTIONS.md` §13).
+- **Nightly, 02:30**: the whole suite with the collection (below).
+- **CI** (the publish workflow) runs the checks and the unit tests only, never the e2e: they need a browser and a running server. The VM trial is the real-machine level. Read the workflow before saying what CI covers.
+- **Trial VM acceptance** (`npm run acceptance`): one run at baseline quality is the validation, with at most one retry for a known timing flake. No repeated runs (the load makes other heavy tests time out, which is not a regression), and no stop/start of the VM during a validation (the conversation machines come back cold and fail every "terminal is live" test).
+- Never two full e2e runs at once: they write the same summary and logs.
+
 The choice is computed, nothing is classified by hand. Every run records what each test really loads, in `tools/test-coverage-map.json` ({ commit, date, tests: { test file: [source files] } }); `tools/last-green` holds the last commit where the whole suite passed.
 
 - `npm run test:change`: the checks, then the tests whose map line holds a file changed since last-green (git diff + working tree), the `always` smoke scenarios (manifest), and any test the map does not know or that changed since its line was recorded.
@@ -20,4 +34,4 @@ How it observes: `node --test` of one file with NODE_V8_COVERAGE (the server and
 
 Isolation: every e2e starts its own server on port 0 in its own mkdtemp folder (bench.mjs, tmux names per bench), so nothing is shared. A test that must not share the machine goes in `serial` of `tools/test-manifest.json` with its reason; it runs alone after the lanes (none today).
 
-With `/var/tmp/heavy-run.sh`: that script holds the one memory lock between heavy jobs (declared MB, MemAvailable, VMs alone). The lanes are ONE heavy job: start them as `heavy-run.sh --mem 4500 npm run test:change` (3 lanes; `--mem 1500` with `--lanes 1`). Inside, the lanes rely on MemAvailable, which already counts every other job, so they never take what another job holds.
+The lanes are ONE heavy job: start them under the memory lock of your machine, declaring about 4500 MB with 3 lanes and 1500 MB with `--lanes 1`. Inside, the lanes rely on MemAvailable, which already counts every other job, so they never take what another job holds.
