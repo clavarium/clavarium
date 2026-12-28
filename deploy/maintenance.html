@@ -73,10 +73,18 @@ const title = (kind, to) => {
     return 'Clavarium is being updated or restarted...';
 };
 
+/* A path of this site: it starts with one "/", has no blank, control or encoded control character
+   (the browser drops a tab: "/\t/evil.example" would become "//evil.example"), and resolves here. */
+const sameSite = (back) => {
+    if (typeof back !== 'string' || !/^\/(?![/\\])/.test(back)) return false;
+    if (/[\s\u0000-\u001f\u007f]|%(?:0[0-9a-f]|1[0-9a-f]|7f)/i.test(back)) return false;
+    try { return new URL(back, 'http://x.invalid').origin === 'http://x.invalid'; } catch { return false; }
+};
+
 /* WHERE IT GOES BACK TO: the page it replaced (?back=, on this site only), else the address
    it was served at (the edge's), else the start (this page asked for by its own name). */
 const backTo = (back, pathname, search) => {
-    if (/^\/(?![/\\])/.test(back ?? '')) return back;
+    if (sameSite(back)) return back;
     if (pathname === '/maintenance.html') return '/';
     return pathname + (search ?? '');
 };

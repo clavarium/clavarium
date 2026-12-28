@@ -19,7 +19,7 @@ import { startHome, MAINTENANCE_HEADERS } from '../server/main.mjs';
 const PAGE = readFileSync(MAINTENANCE_PAGE, 'utf8');
 const SCRIPT = /<script>([\s\S]*?)<\/script>/.exec(PAGE)[1];
 /* The page's own functions, run as the browser would, without a document: nothing starts. */
-const page = vm.runInNewContext(`${SCRIPT}\n;({ next, title, backTo, EVERY_MS, STUCK_MS, RESTART_GRACE_MS })`, {});
+const page = vm.runInNewContext(`${SCRIPT}\n;({ next, title, backTo, EVERY_MS, STUCK_MS, RESTART_GRACE_MS })`, { URL });
 
 function folder(t) {
     const dir = mkdtempSync(join(tmpdir(), 'clv-maint-'));
@@ -95,6 +95,11 @@ test('the page says what happens, and goes back only to this site', () => {
     assert.equal(page.backTo('//evil.example/', '/maintenance.html', ''), '/');
     assert.equal(page.backTo('/\\evil.example', '/maintenance.html', ''), '/');
     assert.equal(page.backTo('https://evil.example/', '/maintenance.html', ''), '/');
+    assert.equal(page.backTo('/a/b?x=1&y=2#h', '/maintenance.html', ''), '/a/b?x=1&y=2#h', 'a path with a query stays');
+    /* A blank or control character is dropped by the browser: "/\t/evil" would become "//evil". */
+    for (const bad of ['/\t/evil.example', '/\n/evil.example', '/\r/evil.example', '/ /evil.example', '/\u0000/evil.example', '/\u007f/evil.example', '/\u001f/evil.example', '/%09/evil.example', 'javascript:alert(1)', '/\\/evil.example', '/\t\\evil.example']) {
+        assert.equal(page.backTo(bad, '/maintenance.html', ''), '/', JSON.stringify(bad));
+    }
     assert.equal(page.backTo(null, '/settings/', '?p=x'), '/settings/?p=x', 'served by the front where the page was: reloaded there');
 });
 
