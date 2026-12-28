@@ -86,7 +86,8 @@ const sameSite = (back) => {
 const backTo = (back, pathname, search) => {
     if (sameSite(back)) return back;
     if (pathname === '/maintenance.html') return '/';
-    return pathname + (search ?? '');
+    const here = pathname + (search ?? '');
+    return sameSite(here) ? here : '/';
 };
 
 /* Only in a browser: the tests read the three functions above, and nothing starts. */
