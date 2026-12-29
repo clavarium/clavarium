@@ -1710,6 +1710,7 @@ lending('(66c) the bar names the box while it is written', { skip: SKIP }, async
     const r = await aiFile(t, { wifi: false, windowFirst: true });
     await r.set({ flash: 'hold' });
     await r.me.until('the bar says the box', async () => /Écriture dans « Salon »/.test(await text(bar(r.page)).catch(() => '')), 20000);
+    await r.me.until('the writing is at its hold', async () => r.page.evaluate(() => typeof window.__release === 'function'));
     await r.page.evaluate(() => window.__release());
     await r.me.until('the bar is the time again', async () => /Autorisation USB : \d+ min/.test(await text(bar(r.page)).catch(() => '')), 20000);
 });
