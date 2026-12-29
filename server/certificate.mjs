@@ -12,31 +12,72 @@
  * not trusted or ends within ALERT_DAYS (its renewal should have happened).
  */
 import tls from 'node:tls';
+import { X509Certificate } from 'node:crypto';
+import { spawn } from 'node:child_process';
 
 export const ALERT_DAYS = 10;
 const EVERY_MS = 3600_000;
 const ALERT_EVERY_MS = 24 * 3600_000;
+/* The codes of a certificate that is REFUSED (an authority nobody knows, a name that does not fit, a date): the
+   connection is verified like a browser's, and only these send us to look at what was refused. A network failure is none. */
+const REFUSED = /^(?:ERR_TLS_CERT_ALTNAME_INVALID|DEPTH_ZERO_SELF_SIGNED_CERT|SELF_SIGNED_CERT_IN_CHAIN|UNABLE_TO_\w+|CERT_\w+|INVALID_\w+|ERROR_IN_CERT_\w+|PATH_LENGTH_EXCEEDED|HOSTNAME_MISMATCH)$/;
 
-/* What the front serves for `domain`, or { none, why }. */
-export function served(domain, { host = '127.0.0.1', port = 443, connect = tls.connect, now = Date.now, timeoutMs = 5000 } = {}) {
+/* The first certificate a server presents, as `openssl s_client` prints it: { issuer: { O, CN }, validTo }, or null. The
+   connection is only READ (nothing is sent, nothing trusted): it is how a certificate that the verified connection
+   refused is still described, without this program ever turning its own verification off. */
+export function peekCertificate({ host, port, domain, timeoutMs = 5000 }) {
+    return new Promise((resolve) => {
+        if (!/^[A-Za-z0-9][A-Za-z0-9.-]*$/.test(String(domain)) || !/^[A-Za-z0-9.:-]+$/.test(String(host))) { resolve(null); return; }
+        let text = ''; let done = false;
+        const end = (value) => { if (done) return; done = true; clearTimeout(timer); try { child.kill(); } catch { /* gone */ } resolve(value); };
+        const child = spawn('openssl', ['s_client', '-connect', host.includes(':') ? `[${host}]:${port}` : `${host}:${port}`, '-servername', domain], { stdio: ['pipe', 'pipe', 'ignore'] });
+        const timer = setTimeout(() => end(null), timeoutMs);
+        child.on('error', () => end(null));
+        child.stdout.on('data', (d) => { if (text.length < 200_000) text += d; });
+        child.on('close', () => {
+            const pem = /-----BEGIN CERTIFICATE-----[A-Za-z0-9+/=\s]+-----END CERTIFICATE-----/.exec(text)?.[0];
+            if (!pem) { end(null); return; }
+            try {
+                const x = new X509Certificate(pem);
+                const field = (name) => new RegExp(`^${name}=(.*)$`, 'm').exec(x.issuer)?.[1];
+                end({ issuer: { O: field('O'), CN: field('CN') }, validTo: new Date(x.validTo) });
+            } catch { end(null); }
+        });
+        child.stdin.on('error', () => {});
+        child.stdin.end();
+    });
+}
+
+const shape = (domain, seen, now, trusted, why) => {
+    const issuer = [seen?.issuer?.O, seen?.issuer?.CN].filter(Boolean).join(', ') || '?';
+    const validTo = seen?.validTo ?? null;
+    return {
+        domain, issuer, validTo: validTo ? validTo.toISOString() : null,
+        daysLeft: validTo ? Math.floor((validTo.getTime() - now()) / 86_400_000) : null,
+        trusted, why, local: /Caddy Local Authority/i.test(issuer),
+    };
+};
+
+/* What the front serves for `domain`, or { none, why }. The connection VERIFIES the certificate as a browser does:
+   `trusted` is the answer of that verification. When it refuses, the certificate is described from the refusal itself or,
+   failing that, from a read-only look (peekCertificate). */
+export function served(domain, { host = '127.0.0.1', port = 443, connect = tls.connect, peek = peekCertificate, now = Date.now, timeoutMs = 5000 } = {}) {
     return new Promise((resolve) => {
         let done = false;
         const end = (value) => { if (done) return; done = true; try { socket.destroy(); } catch { /* gone */ } resolve(value); };
-        const socket = connect({ host, port, servername: domain, rejectUnauthorized: false, timeout: timeoutMs }, () => {
+        const socket = connect({ host, port, servername: domain, timeout: timeoutMs }, () => {
             const cert = socket.getPeerCertificate();
             if (!cert || !cert.valid_to) { end({ domain, none: true, why: 'no certificate was served' }); return; }
-            const validTo = new Date(cert.valid_to);
-            const issuer = [cert.issuer?.O, cert.issuer?.CN].filter(Boolean).join(', ') || '?';
-            end({
-                domain, issuer, validTo: validTo.toISOString(),
-                daysLeft: Math.floor((validTo.getTime() - now()) / 86_400_000),
-                trusted: socket.authorized === true,
-                why: socket.authorized ? '' : String(socket.authorizationError ?? 'not trusted'),
-                local: /Caddy Local Authority/i.test(issuer),
-            });
+            end(shape(domain, { issuer: cert.issuer, validTo: new Date(cert.valid_to) }, now, socket.authorized === true, socket.authorized ? '' : String(socket.authorizationError ?? 'not trusted')));
         });
         socket.on('timeout', () => end({ domain, none: true, why: `nothing answered on ${port} in time` }));
-        socket.on('error', (error) => end({ domain, none: true, why: error.code === 'ECONNREFUSED' ? `nothing answers on ${port}` : String(error.message ?? error) }));
+        socket.on('error', (error) => {
+            const code = String(error?.code ?? '');
+            if (!REFUSED.test(code)) { end({ domain, none: true, why: code === 'ECONNREFUSED' ? `nothing answers on ${port}` : String(error?.message ?? error) }); return; }
+            const given = error.cert?.valid_to ? { issuer: error.cert.issuer, validTo: new Date(error.cert.valid_to) } : null;
+            Promise.resolve(given ?? peek({ host, port, domain, timeoutMs })).catch(() => null)
+                .then((seen) => end(shape(domain, seen, now, false, code)));
+        });
     });
 }
 

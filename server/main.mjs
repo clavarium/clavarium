@@ -239,8 +239,10 @@ const HEADERS = {
 };
 /* The maintenance page is ONE file, its script in it: the front (Caddy) serves it alone while this
    server is down. Here its script is allowed by its hash, and nothing else inline. */
+/* The text of the first inline script of a page, whatever the case or the attributes of its tag. */
+export const inlineScript = (html) => /<script\b[^>]*>([\s\S]*?)<\/script[^>]*>/i.exec(String(html ?? ''))?.[1] ?? '';
 export const MAINTENANCE_HEADERS = (() => {
-    const script = /<script>([\s\S]*?)<\/script>/.exec(readFileSync(ROOT + MAINTENANCE, 'utf8'))?.[1] ?? '';
+    const script = inlineScript(readFileSync(ROOT + MAINTENANCE, 'utf8'));
     const hash = createHash('sha256').update(script).digest('base64');
     return { ...HEADERS, 'content-security-policy': HEADERS['content-security-policy'].replace("script-src 'self' 'wasm-unsafe-eval';", `script-src 'sha256-${hash}';`) };
 })();

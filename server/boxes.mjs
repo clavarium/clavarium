@@ -160,9 +160,22 @@ const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';    /* nothing read two ways
 
 export const hashOf = (key) => createHash('sha256').update(String(key)).digest('hex');
 
+/* `count` signs of `alphabet`, drawn by rejection: a random byte at or above the largest multiple of the alphabet's
+   length is thrown away and another taken, so that no sign is likelier than another (a plain `byte % length` would
+   favour the first ones whenever 256 is no multiple of the length). */
+export function signsFrom(alphabet, count, bytesOf = randomBytes) {
+    const limit = 256 - (256 % alphabet.length);
+    let out = '';
+    while (out.length < count) {
+        for (const b of bytesOf(count * 2)) {
+            if (out.length < count && b < limit) out += alphabet[b % alphabet.length];
+        }
+    }
+    return out;
+}
+
 export function newCode() {
-    const bytes = randomBytes(8);
-    const s = [...bytes].map((b) => ALPHABET[b % ALPHABET.length]).join('');
+    const s = signsFrom(ALPHABET, 8);
     return `${s.slice(0, 4)}-${s.slice(4)}`;
 }
 const plainCode = (code) => String(code ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');

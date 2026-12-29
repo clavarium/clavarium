@@ -40,24 +40,30 @@ const LINES = 12; const EVERY_MS = 3000;
 const KEYS = new Set(['Enter', 'Down', 'Up', 'Left', 'Right', 'Escape', 'Tab', 'y', 'n', '1', '2', '3']);
 /* A pattern from the launcher or from a tool's screen-rules.json (an expression, as written there) is read as a
    regular expression only through here: at most 200 signs, no back-reference, and no quantified group that holds an
-   unbounded quantifier ("(a+)+" runs for ever on a long screen). The pattern as given, or null. */
+   unbounded quantifier ("(a+)+" runs for ever on a long screen), nor an alternation ("(a|a)+"). The pattern as given, or null. */
 export function sanitizeRegexp(pattern) {
     if (typeof pattern !== 'string' || pattern.length === 0 || pattern.length > 200) return null;
     if (/\\(?:[1-9]|k<)/.test(pattern)) return null;
-    const open = []; /* one entry per open group: does it hold an unbounded quantifier */
+    /* one entry per open group: does it hold an unbounded quantifier, does it hold an alternation (also through an inner group) */
+    const open = [];
     let inClass = false;
+    const quantified = (rest) => /^(?:[*+]|\{)/.test(rest);
     for (let i = 0; i < pattern.length; i++) {
         const c = pattern[i];
         if (c === '\\') { i++; continue; }
         if (inClass) { if (c === ']') inClass = false; continue; }
         if (c === '[') { inClass = true; continue; }
-        if (c === '(') { open.push(false); continue; }
-        if (c === '*' || c === '+' || (c === '{' && /^\{\d+,\}/.test(pattern.slice(i)))) { if (open.length) open[open.length - 1] = true; continue; }
+        if (c === '(') { open.push({ many: false, alt: false }); continue; }
+        if (c === '|') { if (open.length) open[open.length - 1].alt = true; continue; }
+        if (c === '*' || c === '+' || (c === '{' && /^\{\d+,\}/.test(pattern.slice(i)))) { if (open.length) open[open.length - 1].many = true; continue; }
         if (c === ')') {
-            const held = open.pop(); if (held === undefined) return null;
-            const next = pattern[i + 1];
-            if (held && (next === '*' || next === '+' || (next === '{' && /^\{\d+,/.test(pattern.slice(i + 1))))) return null;
-            if (held && open.length) open[open.length - 1] = true;
+            const g = open.pop(); if (g === undefined) return null;
+            const rest = pattern.slice(i + 1, i + 12);
+            /* a group repeated: no unbounded quantifier inside ("(a+)+"), and no alternation inside ("(a|a)+": the
+               two ways of matching the same sign multiply at every turn). Only "?" may follow an alternation. */
+            if (g.many && (quantified(rest))) return null;
+            if (g.alt && quantified(rest)) return null;
+            if (open.length) { open[open.length - 1].many ||= g.many; open[open.length - 1].alt ||= g.alt; }
         }
     }
     return open.length === 0 ? pattern : null;

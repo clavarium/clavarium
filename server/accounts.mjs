@@ -144,12 +144,28 @@ function secretName(provider, user) {
     return `OAUTH_${provider.toUpperCase()}_${slug}_${hex}`;
 }
 /* A stable target id per account and kind. */
+/* A Nextcloud at home (a private network, this machine) is allowed: it is the administrator who names it. What is never
+   allowed, because it reaches what no server of ours should: the link-local range (where clouds keep their metadata),
+   the "this host" range, an address of digits written in a disguise (a single number, hexadecimal, octal, short forms: the
+   URL parser turns them into an address behind the typed text), and the names clouds give their metadata service. */
+function reachable(raw, url) {
+    const host = url.hostname.replace(/\.$/, '').toLowerCase();
+    const octets = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
+    if (octets) {
+        const typed = /^[a-z][a-z0-9+.-]*:\/\/(?:[^/?#@]*@)?([^/?#:]*)/i.exec(/^[a-z][a-z0-9+.-]*:\/\//i.test(raw) ? raw : `https://${raw}`)?.[1]?.replace(/\.$/, '').toLowerCase();
+        if (typed !== host) return false;
+        const [a, b] = [Number(octets[1]), Number(octets[2])];
+        return a !== 0 && !(a === 169 && b === 254);
+    }
+    return !(/\.internal$/.test(host) || /(^|\.)metadata\./.test(host) || host.startsWith('metadata.'));
+}
 /* A Nextcloud server's address as typed (with or without https://, a sub-folder kept,
    a page of it pasted whole) down to its base: https only, no trailing slash. */
 export function nextcloudBase(value) {
     const raw = String(value ?? '').trim();
     let u; try { u = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(raw) ? raw : `https://${raw}`); } catch { u = null; }
     if (!u || u.protocol !== 'https:' || !u.hostname.includes('.') || u.username || u.password) throw new Refusal(400, 'The server is an https address, like https://cloud.example.com.');
+    if (!reachable(raw, u)) throw new Refusal(400, 'That server address is not allowed.');
     const path = u.pathname.replace(/\/(index\.php|remote\.php|apps|login|ocs)(\/.*)?$/, '').replace(/\/+$/, '');
     return `${u.origin}${path}`;
 }

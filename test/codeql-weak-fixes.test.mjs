@@ -49,8 +49,8 @@ test('newPassword: a byte from the biased tail is rejected, never folded in', ()
 
 test('screen-watch: a pattern that can run for ever is no rule; the ones in use stay', async () => {
     const { rulesOf } = await import('../config/launch/screen-watch.mjs');
-    for (const bad of ['(a+)+$', '(a*)*b', '(\\w+\\s?)*x', '((a|b)+c)+', '(a{2,})+', '(a)\\1', '(?<n>a)\\k<n>']) assert.equal(rulesOf([`link:${bad}`]).length, 0, bad);
-    for (const ok of ['https://(claude\\.ai|claude\\.com)/\\S*oauth\\S*', '(update|updated|installed)[^\\n]{0,80}restart', '((^|\\n)[ ]*Paste code)', '(ab){2,3}', '(a|b)+', '[(+*]+', '\\(a+\\)+', 'https?://\\S+']) assert.equal(rulesOf([`link:${ok}`]).length, 1, ok);
+    for (const bad of ['(a+)+$', '(a*)*b', '(\\w+\\s?)*x', '((a|b)+c)+', '(a{2,})+', '(a)\\1', '(?<n>a)\\k<n>', '(a|b)+']) assert.equal(rulesOf([`link:${bad}`]).length, 0, bad);
+    for (const ok of ['https://(claude\\.ai|claude\\.com)/\\S*oauth\\S*', '(update|updated|installed)[^\\n]{0,80}restart', '((^|\\n)[ ]*Paste code)', '(ab){2,3}', '[(+*]+', '\\(a+\\)+', 'https?://\\S+']) assert.equal(rulesOf([`link:${ok}`]).length, 1, ok);
     assert.equal(rulesOf(['link:(unclosed']).length, 0, 'a syntax error is no rule');
     assert.ok(rulesOf(['link:https://a\\.b/\\S+'])[0].re.test('see https://a.b/x'));
 });
@@ -81,8 +81,8 @@ test('typed or pasted marks: a link is written only when its address is safe (li
 
 test('the paste: a script, a style, a frame, a comment and every on...= handler are taken out before the page is read', () => {
     const app = readFileSync(new URL('../web/app.js', import.meta.url), 'utf8');
-    const from = app.indexOf('    const HAZARD_ELEMENTS = ');
-    const to = app.indexOf('    /* The marks of what is written in a block');
+    const from = app.indexOf('    /* PASTE-HAZARDS-START */');
+    const to = app.indexOf('    /* PASTE-HAZARDS-END */');
     assert.ok(from > 0 && to > from, 'stripHtmlHazards exists');
     const strip = new Function(`${app.slice(from, to)}\nreturn stripHtmlHazards;`)();
     assert.equal(strip('<p>a<script>x()</script><b onclick="y()">b</b><!-- c --></p>'), '<p>a<b>b</b></p>');

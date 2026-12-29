@@ -15692,6 +15692,19 @@
     /* A link (typed or pasted) is kept when it is http, https or mailto, or has no scheme (a path, a #anchor); no blank or control sign in it. */
     const safeHref = (h) => !/[\s\u0000-\u001f\u007f-\u009f]/.test(h) && (/^(https?|mailto):/i.test(h) || /^[^:/?#]*([/?#]|$)/.test(h)) && h !== '';
     const escHtml = (t) => String(t ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+    /* A text without its markup: each "<...>" span taken out (a "<" with no ">" after it stays), in one scan. */
+    function textOnly(t) {
+        const s = String(t ?? ''); let out = ''; let i = 0;
+        while (i < s.length) {
+            const lt = s.indexOf('<', i);
+            if (lt < 0) { out += s.slice(i); break; }
+            out += s.slice(i, lt);
+            const gt = s.indexOf('>', lt + 1);
+            if (gt < 0) { out += s.slice(lt); break; }
+            i = gt + 1;
+        }
+        return out;
+    }
     function mdInline(t, live = false) {
         const src = String(t ?? ''); let i = 0;
         const until = (end) => { /* the html of the text up to `end` (not escaped), or null when it never comes */
@@ -15720,13 +15733,70 @@
     /* A pasted page, before it is read: what htmlInline never keeps (a script, a style, a frame, an object, a template,
        a meta, a title, a comment) taken out with its content, and every on...= attribute. A second layer: it is then
        read in a document of its own (inert) and only its bold, italic, code and safe links are written. */
-    const HAZARD_ELEMENTS = /<(script|style|template|iframe|object|title)\b[^>]*>[\s\S]*?(?:<\/\1[^>]*>|$)|<\/?(?:script|style|template|iframe|object|meta|title)\b[^>]*>|<!--[\s\S]*?(?:-->|$)/gi;
-    const HAZARD_HANDLERS = /(<[a-z][^<>]*?)\s+on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi;
-    function stripHtmlHazards(markup) {
-        let out = String(markup ?? '');
-        for (let i = 0; i < 5; i++) { const was = out; out = out.replace(HAZARD_ELEMENTS, '').replace(HAZARD_HANDLERS, '$1'); if (out === was) break; }
+    /* PASTE-HAZARDS-START */
+    /* One pass, no backtracking: the time grows with the length of the paste, never with its square (a hostile page of
+       "<a" and 100 000 spaces froze the tab for 8 s with the former pair of regular expressions). */
+    const HAZARD_BLOCKS = new Set(['script', 'style', 'template', 'iframe', 'object', 'title']);
+    const HAZARD_ALONE = new Set(['meta']);
+    const isBlank = (ch) => ch === ' ' || ch === '\n' || ch === '\t' || ch === '\r' || ch === '\f';
+    /* The attributes of one tag (the text after its name), without any on...= one. */
+    function withoutHandlers(attrs) {
+        let out = ''; let i = 0; const n = attrs.length;
+        while (i < n) {
+            const from = i;
+            while (i < n && isBlank(attrs[i])) i++;
+            const nameFrom = i;
+            while (i < n && !isBlank(attrs[i]) && attrs[i] !== '=' && attrs[i] !== '/') i++;
+            if (i === nameFrom) { /* a lone "=" or "/" */ i++; out += attrs.slice(from, i); continue; }
+            const name = attrs.slice(nameFrom, i).toLowerCase();
+            let j = i; while (j < n && isBlank(attrs[j])) j++;
+            if (attrs[j] === '=') {
+                j++; while (j < n && isBlank(attrs[j])) j++;
+                const quote = attrs[j];
+                if (quote === '"' || quote === "'") { const end = attrs.indexOf(quote, j + 1); j = end < 0 ? n : end + 1; }
+                else while (j < n && !isBlank(attrs[j])) j++;
+                i = j;
+            }
+            if (!(name.length > 2 && name.startsWith('on'))) out += attrs.slice(from, i);
+        }
         return out;
     }
+    function stripOnce(text) {
+        let out = ''; let i = 0; const n = text.length;
+        while (i < n) {
+            const lt = text.indexOf('<', i);
+            if (lt < 0) { out += text.slice(i); break; }
+            out += text.slice(i, lt);
+            if (text.startsWith('<!--', lt)) { const end = text.indexOf('-->', lt + 4); i = end < 0 ? n : end + 3; continue; }
+            let k = lt + 1; if (text[k] === '/') k++;
+            const nameFrom = k;
+            while (k < n && ((text[k] >= 'a' && text[k] <= 'z') || (text[k] >= 'A' && text[k] <= 'Z') || (text[k] >= '0' && text[k] <= '9'))) k++;
+            const name = text.slice(nameFrom, k).toLowerCase(); const closing = text[lt + 1] === '/';
+            /* the tag ends at the first ">" or before the next "<" (a "<" inside is the start of another tag) */
+            let end = k; while (end < n && text[end] !== '>' && text[end] !== '<') end++;
+            const tagEnd = text[end] === '>' ? end + 1 : end;
+            if (name && (HAZARD_ALONE.has(name) || (closing && HAZARD_BLOCKS.has(name)))) { i = tagEnd; continue; }
+            if (name && !closing && HAZARD_BLOCKS.has(name)) {
+                /* with its content, up to its closing tag (or the end) */
+                const close = new RegExp(`</${name}(?![a-z0-9])`, 'gi'); close.lastIndex = tagEnd;
+                const found = close.exec(text);
+                if (!found) { i = n; continue; }
+                let stop = found.index; while (stop < n && text[stop] !== '>' && !(stop > found.index && text[stop] === '<')) stop++;
+                i = text[stop] === '>' ? stop + 1 : stop; continue;
+            }
+            if (name && !closing) out += `<${text.slice(nameFrom, k)}${withoutHandlers(text.slice(k, end))}${text[end] === '>' ? '>' : ''}`;
+            else out += text.slice(lt, tagEnd);
+            i = tagEnd;
+            if (tagEnd === lt) i = lt + 1; /* cannot happen: kept for safety */
+        }
+        return out;
+    }
+    function stripHtmlHazards(markup) {
+        let out = String(markup ?? '');
+        for (let i = 0; i < 5; i++) { const was = out; out = stripOnce(out); if (out === was) break; }
+        return out;
+    }
+    /* PASTE-HAZARDS-END */
     /* The marks of what is written in a block: bold, italic, code, a link, a line break; anything else is its text. */
     function htmlInline(node, { spans = false } = {}) {
         const mark = (t) => t.replace(/[\\*`[\]<]/g, (c) => `\\${c}`);
@@ -16010,7 +16080,7 @@
         const noted = () => blocks.map((b, i) => (b.notes?.length ? i : -1)).filter((i) => i >= 0);
         const paintNotes = () => { const n = blocks.reduce((a, b) => a + (b.notes?.length ?? 0), 0); notesBtn.hidden = !n; notesBtn.textContent = `📌 ${n}`; frame.contentWindow?.postMessage({ folio: 1, noted: noted() }, '*'); };
         const ME = 'Toi';
-        const blockText = (b) => String(b.data?.text ?? (b.data?.items ?? b.data?.content ?? []).flat().join(' ')).replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim().slice(0, 80);
+        const blockText = (b) => textOnly(b.data?.text ?? (b.data?.items ?? b.data?.content ?? []).flat().join(' ')).replace(/\s+/g, ' ').trim().slice(0, 80);
         async function notesNow(i, notes) {
             if (changed.size) await saveNow();
             if (changed.size) return false;
@@ -16322,7 +16392,7 @@
            the person marking it done or opening it again. "📌" on the words: a note that quotes them. */
         let asks = []; let asking = null;
         const loadAsks = async () => { try { const r = await fetch(`${API}/files/asks?${query}`); if (r.ok) asks = (await r.json()).asks ?? []; } catch { /* none shown */ } };
-        const plainOf = (x) => String(x.data?.text ?? (x.data?.items ?? []).map((it) => (typeof it === 'string' ? it : it?.content ?? '')).join(' ')).replace(/<[^>]*>/g, '').replace(/[*_`]/g, '');
+        const plainOf = (x) => textOnly(x.data?.text ?? (x.data?.items ?? []).map((it) => (typeof it === 'string' ? it : it?.content ?? '')).join(' ')).replace(/[*_`]/g, '');
         /* the requests of a block: its place in the file when asked, unless its words are now in another block */
         const asksOn = (x, i) => asks.filter((a) => {
             const where = a.quote ? items.findIndex((y) => plainOf(y).includes(a.quote)) : -1;

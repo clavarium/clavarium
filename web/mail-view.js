@@ -60,7 +60,7 @@
         return { name: s.slice(0, open), address: s.slice(open + 1, n - 1) };
     }
     /* s.replace(/url\(\s*(['"]?)(.*?)\1\s*\)/gi, (all, q, v) => make(v)) */
-    function replaceUrls(s, make) {
+    function replaceUrls(s, make, plain = (x) => x) {
         const n = s.length; const parts = []; let last = 0; let i = 0;
         const memo = new Map();
         /* The first hit of find(from), kept while a later start still has the same answer. find gives { at, upTo } (at -1: none up to upTo). */
@@ -96,10 +96,10 @@
                 }
             }
             if (v === null) { i++; continue; }
-            parts.push(s.slice(last, i), make(v)); last = end; i = end;
+            parts.push(plain(s.slice(last, i)), make(v)); last = end; i = end;
         }
-        if (!last) return s;
-        parts.push(s.slice(last));
+        if (!last) return plain(s);
+        parts.push(plain(s.slice(last)));
         return parts.join('');
     }
 
@@ -361,11 +361,15 @@
             return null;
         };
         /* CSS: nothing that runs or binds, no @import; a url() kept only as a picture is. */
+        /* What is outside a url() can name no address that runs, loads or carries a page: its schemes are broken (a url() is
+           looked at by picture(): a picture or nothing). */
+        const noScheme = (t) => t.replace(/javascript:|vbscript:|data:/gi, 'x-');
         const cssOnce = (text) => cssUrls(unescape(String(text)).replace(/\\/g, '')
-            .replace(/expression\s*\(|behaviou?r\s*:|-moz-binding|javascript:|vbscript:/gi, 'x-')
+            .replace(/expression\s*\(|behaviou?r\s*:|-moz-binding/gi, 'x-')
             .replace(/@import[^;]*;?/gi, ''));
-        const cssUrls = (text) => replaceUrls(text, (v) => { const p = picture(v); return p ? `url("${p.replace(/"/g, '%22')}")` : 'none'; });
-        const css = (text) => { let t = cssOnce(text); for (let n = 0; n < 5 && /<\/?\s*style/i.test(t); n++) t = t.replace(/<\/?\s*style/gi, ''); return t.replace(/<\/?\s*style/gi, '').replace(/</g, ' '); };
+        const cssUrls = (text) => replaceUrls(text, (v) => { const p = picture(v); return p ? `url("${p.replace(/"/g, '%22')}")` : 'none'; }, noScheme);
+        /* Nothing opens or closes a tag in a style: every "<" is a space (so no "</style" is left to end it). */
+        const css = (text) => cssOnce(text).replace(/</g, ' ');
         let out = ''; let i = 0; const s = String(html ?? '');
         let skip = null; let depth = 0; let bodyOpen = false;
         while (i < s.length) {
