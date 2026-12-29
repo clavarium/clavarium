@@ -1,11 +1,15 @@
 [
   {
-    "version": "0.4.1-next.1",
+    "version": "0.4.1-beta.1",
     "fr": [
-      "Un dossier Nextcloud / WebDAV se crée comme un dossier de la machine (Assets > Nouveau > Dossier), avec un nom que vous choisissez et pouvez changer ; on le parcourt sous-dossier par sous-dossier et on télécharge ses fichiers."
+      "Un dossier Nextcloud / WebDAV est un dossier comme les autres : nom libre, renommable, sous-dossiers ; l'assistant peut en télécharger n'importe quel fichier, sans limite de taille.",
+      "L'écran garde ce qui est ouvert ou en cours de saisie quand il se met à jour tout seul.",
+      "Sécurité : la page de maintenance et les liens collés ou tapés sont mieux protégés."
     ],
     "en": [
-      "A Nextcloud / WebDAV folder is made like a folder of this machine (Assets > New > Folder), with a name you choose and can change; browse it subfolder by subfolder and download its files."
+      "A Nextcloud / WebDAV folder is a folder like any other: free name, renamable, subfolders; the assistant can download any of its files, whatever the size.",
+      "The screen keeps what is open or half-typed when it refreshes by itself.",
+      "Security: the maintenance page and pasted or typed links are better protected."
     ]
   },
   {
