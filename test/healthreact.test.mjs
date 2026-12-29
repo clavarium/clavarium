@@ -1,4 +1,4 @@
-/* What a conversation does when its machine is short (server/healthreact.mjs): chosen, never by default; once per problem. */
+/* What a conversation does when its machine is short (server/healthreact.mjs): on by default (29-12), the owner may turn it off; once per problem. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -17,11 +17,15 @@ function bench(t, agent = true) {
 const short = { state: 'Running', problems: [{ level: 'warn', kind: 'disk', key: 'disk:/', text: 'Its disk is almost full: 900 MB left of 8000 MB.' }] };
 const well = { state: 'Running', problems: [] };
 
-test('off by default: nothing said, nothing run; on, its agent is told once per problem, in the line the owner chose', async (t) => {
+test('on by default: its agent is told once per problem, in the line the owner chose', async (t) => {
     const b = bench(t);
-    await b.r.judged('site', short);
-    assert.deepEqual([b.said, b.events], [[], []], 'never by default');
+    assert.equal(b.r.settings('site').on, true, 'a conversation never touched: checked');
     assert.equal(b.r.settings('site').message, DEFAULT_MESSAGE);
+    await b.r.judged('site', short);
+    assert.equal(b.said.length, 1, 'told with no choice made');
+    assert.equal(b.said[0], DEFAULT_MESSAGE.replaceAll('{problem}', short.problems[0].text));
+    await b.r.judged('site', well);
+    b.said.length = 0; b.events.length = 0;
     b.r.set('site', { on: true, message: 'Low on room: {problem} Clean your caches.' });
     await b.r.judged('site', short);
     assert.deepEqual(b.said, ['Low on room: Its disk is almost full: 900 MB left of 8000 MB. Clean your caches.']);
@@ -37,6 +41,22 @@ test('off by default: nothing said, nothing run; on, its agent is told once per 
     assert.equal(b.said.length, 2);
     assert.throws(() => b.r.set('site', { message: 'two\nlines' }), /one line/);
     assert.throws(() => b.r.set('site', { on: 'yes' }), /true or false/);
+});
+
+test('an owner who unchecked it stays unchecked; one who only changed the line (never touched the box) has the default', async (t) => {
+    const b = bench(t);
+    b.r.set('off', { on: false });
+    assert.equal(b.r.settings('off').on, false);
+    await b.r.judged('off', short);
+    assert.deepEqual([b.said, b.events], [[], []], 'unchecked on purpose: nothing');
+    b.r.set('off', { message: 'Other line {problem}' });
+    assert.equal(b.r.settings('off').on, false, 'changing the line does not check it again');
+    b.r.set('line', { message: 'Only the line {problem}' });
+    assert.equal(b.r.settings('line').on, true, 'on never chosen: the default');
+    /* what the server kept before this default: no "on" (never touched) or on:false (unchecked, saved from the screen). */
+    const kept = new Map([['old', { name: 'old', message: 'x' }], ['no', { name: 'no', on: false }]]);
+    const r = new HealthReact({ store: { get: (n) => kept.get(n), put: (x) => kept.set(x.name, x) }, say: async () => true, exec: async () => ({ code: 0 }), isAgent: () => true });
+    assert.deepEqual([r.settings('old').on, r.settings('no').on, r.settings('fresh').on], [true, false, true]);
 });
 
 test('a tool with no agent: the owner\'s command is run in its machine, bounded, what it said is in its chat; no command, nothing', async (t) => {

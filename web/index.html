@@ -297,7 +297,7 @@
             <!-- WHEN ITS MACHINE IS SHORT (server/healthreact.mjs): you are told either way. -->
             <form id="react-box" autocomplete="off">
             <div class="panel-top"><b>When its machine is short of room or memory</b></div>
-            <label class="check"><input type="checkbox" id="react-on"> <span id="react-on-label">Also tell its agent</span></label>
+            <label class="check"><input type="checkbox" id="react-on" checked> <span id="react-on-label">Also tell its agent</span></label>
             <input id="react-message" maxlength="500" spellcheck="false" aria-label="What its agent is told ({problem}: what was found)">
             <input id="react-command" maxlength="500" spellcheck="false" placeholder="a command, run in its machine: rm -rf ~/.cache/*" aria-label="The command run in its machine" hidden>
             <p class="hint" id="react-hint">You are told either way.</p>

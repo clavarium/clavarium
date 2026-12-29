@@ -1,6 +1,7 @@
 /* WHAT A CONVERSATION DOES WHEN ITS MACHINE IS SHORT (health.mjs: its disk
  * almost full, its memory almost full), chosen by the owner for each one --
- * never by default. The owner is told either way (talk.mjs, the alert);
+ * ON by default (29-12, the owner), until he unchecks it: `on` is false only
+ * when it was saved false. The owner is told either way (talk.mjs, the alert);
  * this is what is done on top of that, once per problem (said again only
  * once it went away and came back):
  *
@@ -35,7 +36,7 @@ export class HealthReact {
     }
     settings(name) {
         const r = this.#store.get(name) ?? {};
-        return { on: r.on === true, message: r.message || DEFAULT_MESSAGE, command: r.command ?? '', agent: Boolean(this.#isAgent(name)) };
+        return { on: r.on !== false, message: r.message || DEFAULT_MESSAGE, command: r.command ?? '', agent: Boolean(this.#isAgent(name)) };
     }
     set(name, body = {}) {
         const r = { name, ...(this.#store.get(name) ?? {}) };
@@ -56,8 +57,8 @@ export class HealthReact {
     forget(name) { this.#store.remove?.(name); }
 
     async judged(name, record) {
-        const r = this.#store.get(name);
-        if (!r?.on || !record) return;
+        const r = this.#store.get(name) ?? { name };
+        if (r.on === false || !record) return;
         /* TWO LEVELS (19-12): at its AI's level (health.mjs `early`), not its person's -- the same keys, said once. */
         const short = [...(record.early ?? []), ...(record.problems ?? [])].filter((p) => KINDS.includes(p.kind) && (p.level === 'warn' || p.level === 'bad'))
             .filter((p, i, all) => all.findIndex((x) => (x.key ?? x.text) === (p.key ?? p.text)) === i);
