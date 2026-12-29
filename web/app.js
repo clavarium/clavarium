@@ -15689,6 +15689,8 @@
     }
     /* INLINE MARKS (Folio's, the same for every format: **bold**, *italic*, `code`, [text](link), \\ before a mark
        written as itself). Read into the page's own elements, escaped, never run; and written back from them. */
+    /* A link (typed or pasted) is kept when it is http, https or mailto, or has no scheme (a path, a #anchor); no blank or control sign in it. */
+    const safeHref = (h) => !/[\s\u0000-\u001f\u007f-\u009f]/.test(h) && (/^(https?|mailto):/i.test(h) || /^[^:/?#]*([/?#]|$)/.test(h)) && h !== '';
     const escHtml = (t) => String(t ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
     function mdInline(t, live = false) {
         const src = String(t ?? ''); let i = 0;
@@ -15702,7 +15704,7 @@
                 if (src.startsWith('**', i) && end !== '**') { const at = i; i += 2; const inner = until('**'); if (inner !== null && inner !== '') { i += 2; out += `<strong>${inner}</strong>`; continue; } i = at; out += '**'; i += 2; continue; }
                 if (c === '*' && end !== '*') { const at = i; i++; const inner = until('*'); if (inner !== null && inner !== '') { i++; out += `<em>${inner}</em>`; continue; } i = at + 1; out += '*'; continue; }
                 if (c === '`') { const close = src.indexOf('`', i + 1); if (close > i + 1) { out += `<code>${escHtml(src.slice(i + 1, close))}</code>`; i = close + 1; continue; } }
-                if (c === '[') { const m = /^\[((?:\\.|[^\]\\])+)\]\(([^)\s]*)\)/.exec(src.slice(i)); if (m) { const text = mdInline(m[1], live); out += live ? `<a href="${escHtml(m[2])}">${text}</a>` : `<u>${text}</u>`; i += m[0].length; continue; } }
+                if (c === '[') { const m = /^\[((?:\\.|[^\]\\])+)\]\(([^)\s]*)\)/.exec(src.slice(i)); if (m) { const text = mdInline(m[1], live); out += live ? (safeHref(m[2]) ? `<a href="${escHtml(m[2])}">${text}</a>` : text) : `<u>${text}</u>`; i += m[0].length; continue; } }
                 /* a page's coloured word (Folio keeps it): its tag carried as it was, its text written */
                 if (c === '<') { const m = SPAN_OPEN.exec(src.slice(i)); if (m) { const at = i; i += m[0].length; const inner = until('</span>'); if (inner !== null) { i += 7; out += `<span data-folio-span="${escHtml(m[0])}">${inner}</span>`; continue; } i = at; } }
                 out += escHtml(c); i++;
@@ -15715,8 +15717,16 @@
     /* A coloured word of a page (Folio's one form): <span> with only the attributes of a look, double quotes. */
     const SPAN_OPEN = /^<span(?:\s(?:class|style|lang|dir|title)="[^"<>]*")*>/;
     const SPAN_KEPT = ['class', 'style', 'lang', 'dir', 'title'];
-    /* A pasted link is kept when it is http, https or mailto, or has no scheme (a path, a #anchor); no blank or control sign in it. */
-    const safeHref = (h) => !/[\s\u0000-\u001f\u007f-\u009f]/.test(h) && (/^(https?|mailto):/i.test(h) || /^[^:/?#]*([/?#]|$)/.test(h)) && h !== '';
+    /* A pasted page, before it is read: what htmlInline never keeps (a script, a style, a frame, an object, a template,
+       a meta, a title, a comment) taken out with its content, and every on...= attribute. A second layer: it is then
+       read in a document of its own (inert) and only its bold, italic, code and safe links are written. */
+    const HAZARD_ELEMENTS = /<(script|style|template|iframe|object|title)\b[^>]*>[\s\S]*?(?:<\/\1[^>]*>|$)|<\/?(?:script|style|template|iframe|object|meta|title)\b[^>]*>|<!--[\s\S]*?(?:-->|$)/gi;
+    const HAZARD_HANDLERS = /(<[a-z][^<>]*?)\s+on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi;
+    function stripHtmlHazards(markup) {
+        let out = String(markup ?? '');
+        for (let i = 0; i < 5; i++) { const was = out; out = out.replace(HAZARD_ELEMENTS, '').replace(HAZARD_HANDLERS, '$1'); if (out === was) break; }
+        return out;
+    }
     /* The marks of what is written in a block: bold, italic, code, a link, a line break; anything else is its text. */
     function htmlInline(node, { spans = false } = {}) {
         const mark = (t) => t.replace(/[\\*`[\]<]/g, (c) => `\\${c}`);
@@ -16617,7 +16627,7 @@
         doc.addEventListener('paste', (event) => {
             const f = event.target.closest?.('.fb-live'); if (!f) return;
             event.preventDefault();
-            const html = event.clipboardData?.getData('text/html'); const text = event.clipboardData?.getData('text/plain') ?? '';
+            const html = stripHtmlHazards(event.clipboardData?.getData('text/html')); const text = event.clipboardData?.getData('text/plain') ?? '';
             /* read in a document of its own, inert: nothing in it loads or runs */
             const box = html ? new DOMParser().parseFromString(html, 'text/html').body : null;
             document.execCommand('insertHTML', false, mdInline(html ? htmlInline(box) : text.replace(/\r/g, '').replace(/[\\*`[\]<]/g, (c) => `\\${c}`), true));
