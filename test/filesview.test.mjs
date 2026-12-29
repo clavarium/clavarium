@@ -8,14 +8,11 @@ import { Readable, Writable } from 'node:stream';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
-import { VERBS } from 'clavarium-tether/verbs';
 import { Tethers } from '../server/tethers.mjs';
 import { handleApi } from '../server/api.mjs';
 import { listFolder, openFile, cleanPath, entriesOfText } from '../server/filesview.mjs';
 import { Accounts, folderTitle } from '../server/accounts.mjs';
 
-/* A Tether new enough to hand a person a file (files.download, 0.1.13): the download tests wait for it. */
-const NEW_TETHER = Boolean(VERBS['files.download']);
 const FOLDER = { id: 'files-nextcloud-example-com', title: 'Clients', kind: 'files', connector: 'webdav', config: { url: 'https://cloud.example.com/remote.php/dav/files/alice', user: 'alice', root: '/Shared' }, secrets: { password: 'dav-pass' } };
 const MAIL = { id: 'mail-someone-example-com', title: 'Mail', kind: 'mail', connector: 'mail', config: { user: 'someone@example.com' } };
 const OWNER = { id: 'person:owner', name: 'Owner' };
@@ -93,7 +90,7 @@ test('connecting a Nextcloud folder: the name chosen is its title; a start folde
     assert.equal(targets.length, 2); assert.notEqual(targets[1].id, targets[0].id); assert.match(targets[1].title, /Other/);
 });
 
-test('downloading: the file as a stream, with its name, type and length (a Tether that hands one)', { skip: !NEW_TETHER }, async (t) => {
+test('downloading: the file as a stream, with its name, type and length (a Tether that hands one)', async (t) => {
     const { tethers, asked } = world(t, dataAnswer);
     const f = await openFile(tethers, { target: FOLDER.id, path: 'docs/p.png' }, { who: OWNER });
     assert.deepEqual([f.name, f.type, f.length], ['p.png', 'image/png', 5000]);
@@ -104,8 +101,9 @@ test('downloading: the file as a stream, with its name, type and length (a Tethe
     await assert.rejects(openFile(tethers, { target: FOLDER.id, path: '%2e%2e/x' }, { who: OWNER }), (e) => e.status === 400);
 });
 
-test('downloading with a Tether too old to hand a file: said so, never a crash', { skip: NEW_TETHER }, async (t) => {
-    const { tethers } = world(t, dataAnswer);
+test('downloading with a Tether too old to hand a file: said so, never a crash', async (t) => {
+    /* An old Tether, simulated (the pin is 0.1.13, which hands files): it answers a download with no stream. */
+    const { tethers } = world(t, (verb, a) => (verb === 'files.download' ? { text: 'x', size: 0 } : dataAnswer(verb, a)));
     await assert.rejects(openFile(tethers, { target: FOLDER.id, path: 'p.png' }, { who: OWNER }), (e) => e.status === 501 && e.kind === 'old-tether');
 });
 
@@ -134,7 +132,7 @@ test('POST /api/tether/files-list: this site\'s pages only; the entries, read as
     assert.equal((await call('POST', '/api/tether/files-list', { target: 'gone' }, { tethers })).status, 404);
 });
 
-test('GET /api/tether/files-download: the file streamed as an attachment, never shown as a page; another site\'s request refused', { skip: !NEW_TETHER }, async (t) => {
+test('GET /api/tether/files-download: the file streamed as an attachment, never shown as a page; another site\'s request refused', async (t) => {
     const { tethers } = world(t, dataAnswer);
     const ok = await call('GET', `/api/tether/files-download?target=${FOLDER.id}&path=docs/p.png`, undefined, { tethers }, { fetchSite: 'same-origin' });
     assert.equal(ok.status, 200); assert.deepEqual(ok.raw, PNG);
