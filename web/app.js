@@ -7011,7 +7011,7 @@
                 /* The number of changes, and what is waiting (a job the keeper dropped by itself -- a timeout -- moves no number). */
                 const sig = `${t.changes}|${(t.jobs ?? []).map((j) => j.id).join(',')}|${(t.approvals ?? []).map((q) => q.id).join(',')}`;
                 if (tetherSeen !== null && sig !== tetherSeen) {
-                    if (place === 'assets') void paintAssets();
+                    if (place === 'assets') void paintAssets({ keep: true });
                     else if (assetsShown) void paintRoomAssets();
                 }
                 tetherSeen = sig;
@@ -8473,7 +8473,48 @@
         }
         return { items, tether, assetGroups, keys, secrets, lists };
     }
-    async function paintAssets() {
+    /* WHAT IS HALF-DONE SURVIVES THE AUTOMATIC REFRESH (28-12): the number of Tether's changes, polled, paints Assets again;
+       what the person was doing in the panel -- a field typed, the one focused, a fold open, the scroll -- is taken before and
+       put back after, whatever the panel is (not asset by asset). A paint asked by a person's own action starts afresh. */
+    const ephemeralKey = () => `${assetsAdding}|${assetOpen}`;
+    const fieldsOf = (root) => [...root.querySelectorAll('input, textarea, select')];
+    const fieldName = (f, i) => f.id || f.getAttribute('aria-label') || `#${i}`;
+    document.addEventListener('input', (e) => { if (e.target?.closest?.('#assets-detail')) e.target._typed = true; }, true);
+    document.addEventListener('change', (e) => { if (e.target?.closest?.('#assets-detail')) e.target._typed = true; }, true);
+    function takeEphemeral(detail) {
+        const active = document.activeElement;
+        const fields = fieldsOf(detail).map((f, i) => ({ name: fieldName(f, i), tag: f.tagName, type: f.type, typed: Boolean(f._typed), value: f.value, checked: f.checked, focus: f === active, from: f.selectionStart ?? null, to: f.selectionEnd ?? null }));
+        const focusKey = (e) => `${e.tagName}|${e.getAttribute('aria-label') ?? e.textContent.trim().slice(0, 40)}`;
+        const pressed = active && detail.contains(active) && !fieldsOf(detail).includes(active) ? { id: focusKey(active), nth: [...detail.querySelectorAll(active.tagName)].filter((e) => focusKey(e) === focusKey(active)).indexOf(active) } : null;
+        return { key: ephemeralKey(), fields, pressed, scroll: detail.scrollTop, folds: [...detail.querySelectorAll('details')].map((d) => [d.querySelector('summary')?.textContent ?? '', d.open]),
+            outside: active && active !== document.body && !detail.contains(active) ? active : null };
+    }
+    function putEphemeral(detail, kept) {
+        if (kept.key !== ephemeralKey()) return;
+        const now = fieldsOf(detail);
+        for (const [i, k] of kept.fields.entries()) {
+            const f = now.find((x, j) => fieldName(x, j) === k.name && x.tagName === k.tag && x.type === k.type) ?? (k.name.startsWith('#') ? now[i] : null);
+            if (!f) continue;
+            if (k.typed) { if (f.value !== k.value) f.value = k.value; if (f.type === 'checkbox' || f.type === 'radio') f.checked = k.checked; f._typed = true; }
+            if (k.focus && document.activeElement !== f) { f.focus({ preventScroll: true }); if (k.from !== null) { try { f.setSelectionRange(k.from, k.to); } catch { /* not a text field */ } } }
+        }
+        if (kept.pressed) {
+            const [tag] = kept.pressed.id.split('|');
+            const same = [...detail.querySelectorAll(tag)].filter((e) => `${e.tagName}|${e.getAttribute('aria-label') ?? e.textContent.trim().slice(0, 40)}` === kept.pressed.id);
+            same[kept.pressed.nth]?.focus({ preventScroll: true });
+        }
+        for (const [i, d] of [...detail.querySelectorAll('details')].entries()) { const k = kept.folds[i]; if (k && k[0] === (d.querySelector('summary')?.textContent ?? '') && d.open !== k[1]) d.open = k[1]; }
+        if (kept.scroll) detail.scrollTop = kept.scroll;
+        /* The focus a person had outside the panel (the search) is not carried off to the first field. */
+        if (kept.outside?.isConnected && !kept.fields.some((k) => k.focus) && !kept.pressed && document.activeElement !== kept.outside) kept.outside.focus({ preventScroll: true });
+    }
+    async function paintAssets({ keep = false } = {}) {
+        const detail = $('assets-detail');
+        const kept = keep && place === 'assets' ? takeEphemeral(detail) : null;
+        await paintAssetsOnce();
+        if (kept) putEphemeral($('assets-detail'), kept);
+    }
+    async function paintAssetsOnce() {
         if (place !== 'assets') return;
         watchTether();
         const mine = ++assetsPainting;
