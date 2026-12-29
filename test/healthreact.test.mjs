@@ -59,6 +59,18 @@ test('an owner who unchecked it stays unchecked; one who only changed the line (
     assert.deepEqual([r.settings('old').on, r.settings('no').on, r.settings('fresh').on], [true, false, true]);
 });
 
+test('where its docket already carries the alert (healthdocket.mjs): told there when never touched, by a line only when checked on purpose', async () => {
+    const said = []; const kept = new Map();
+    const r = new HealthReact({ store: { get: (n) => kept.get(n), put: (x) => kept.set(x.name, x) }, say: async (n, line) => { said.push(line); return true; }, exec: async () => ({ code: 0 }), isAgent: () => true, docketed: () => true });
+    assert.equal(r.chosen('den'), false);
+    await r.judged('den', short);
+    assert.deepEqual(said, [], 'default: the docket tells it, not twice');
+    r.set('den', { on: true });
+    assert.equal(r.chosen('den'), true);
+    await r.judged('den', short);
+    assert.equal(said.length, 1, 'checked on purpose: the line');
+});
+
 test('a tool with no agent: the owner\'s command is run in its machine, bounded, what it said is in its chat; no command, nothing', async (t) => {
     const b = bench(t, false);
     b.r.set('box', { on: true });

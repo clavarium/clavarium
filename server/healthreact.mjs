@@ -28,16 +28,18 @@ const COMMAND_MAX = 500;
 const COMMAND_SECONDS = 120;
 
 export class HealthReact {
-    #store; #say; #exec; #isAgent; #event;
+    #store; #say; #exec; #isAgent; #event; #docketed;
     /* `say(name, line)`: typed to its agent (wakeups.mjs); `exec(name, argv, options)`: run in its
-       machine; `isAgent(name)`: its tool has an agent; `event(name, line)`: said in its chat. */
-    constructor({ store, say, exec, isAgent, event = () => {} }) {
-        this.#store = store; this.#say = say; this.#exec = exec; this.#isAgent = isAgent; this.#event = event;
+       machine; `isAgent(name)`: its tool has an agent; `docketed(name)`: its chat is on, its docket carries the alert; `event(name, line)`: said in its chat. */
+    constructor({ store, say, exec, isAgent, event = () => {}, docketed = () => false }) {
+        this.#docketed = docketed; this.#store = store; this.#say = say; this.#exec = exec; this.#isAgent = isAgent; this.#event = event;
     }
     settings(name) {
         const r = this.#store.get(name) ?? {};
         return { on: r.on !== false, message: r.message || DEFAULT_MESSAGE, command: r.command ?? '', agent: Boolean(this.#isAgent(name)) };
     }
+    /* Checked on purpose (saved true): its agent is told by a line, never by its docket as well. */
+    chosen(name) { return this.#store.get(name)?.on === true; }
     set(name, body = {}) {
         const r = { name, ...(this.#store.get(name) ?? {}) };
         if (body.on !== undefined) { if (typeof body.on !== 'boolean') throw new Refusal(400, 'Say true or false.'); r.on = body.on; }
@@ -59,6 +61,8 @@ export class HealthReact {
     async judged(name, record) {
         const r = this.#store.get(name) ?? { name };
         if (r.on === false || !record) return;
+        /* Never touched (the default) and its agent already has its docket (healthdocket.mjs): told there, not twice. */
+        if (r.on !== true && this.#docketed(name)) return;
         /* TWO LEVELS (19-12): at its AI's level (health.mjs `early`), not its person's -- the same keys, said once. */
         const short = [...(record.early ?? []), ...(record.problems ?? [])].filter((p) => KINDS.includes(p.kind) && (p.level === 'warn' || p.level === 'bad'))
             .filter((p, i, all) => all.findIndex((x) => (x.key ?? x.text) === (p.key ?? p.text)) === i);
