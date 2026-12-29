@@ -215,8 +215,8 @@ export class Conversations {
             /* A move cut short leaves the machine as it was at that moment:
                it is said, with where to look, rather than guessed at. */
             if (c.phase === 'moving') store.patch(c.name, { phase: 'ready', step: undefined, moved: 'The server restarted while the work folder was being moved. The files are safe, in the machine: look at /work, /work.before-move and /work.moving.' });
-            /* A move into a shared machine cut short (14-11): back in its own machine, as it was -- never « build it
-               again », which would make its own machine anew and lose its tool's memory. */
+            /* A move into a shared machine cut short (14-11): back in its own machine, as it was -- never "build it
+               again", which would make its own machine anew and lose its tool's memory. */
             if (c.phase === 'building' && c.movingTo) store.patch(c.name, { phase: 'ready', step: undefined, progress: undefined, buildingSince: undefined, sharedMachine: undefined, machineMb: undefined, machineDiskGb: undefined, machineCpus: undefined, machineUser: undefined, ...(c.movingFromMb ? { memoryMb: c.movingFromMb } : {}), movingTo: undefined, movingFromMb: undefined, stopped: true, moved: `The server restarted while it was moving to the shared machine ${c.movingTo}: it stays in its own machine, as it was. Move it again when you like.` });
             else if (c.phase === 'building' && c.movingOutOf) store.patch(c.name, { phase: 'ready', step: undefined, progress: undefined, buildingSince: undefined, ...c.movingOutOf, movingOutOf: undefined, stopped: true, moved: `The server restarted while it was moving out of the shared machine ${c.movingOutOf.sharedMachine}: it stays there. Move it again when you like.` });
             else if (c.phase === 'building') store.patch(c.name, { phase: 'failed', error: 'The server restarted while this conversation was being built. Build it again, or archive it.' });
@@ -1112,7 +1112,7 @@ export class Conversations {
     }
     /* Set by the server (main.mjs): its tool restarted into a new session, said in its chat and its docket. -> done. */
     freshStart = async () => false;
-    /* ITS OWNER'S « Start fresh now » (Settings): refused where it cannot be done, never half. */
+    /* ITS OWNER'S "Start fresh now" (Settings): refused where it cannot be done, never half. */
     async startFresh(name) {
         const c = this.#busyCheck(name);
         const tool = this.#tools.find((t) => t.id === c.tool);
@@ -1260,7 +1260,7 @@ export class Conversations {
         } catch (error) { return failed(error?.message ?? error); }
     }
 
-    /* The tool stopped, and the turn it was in said ended: stopped mid-turn, its « working » would stay for ever
+    /* The tool stopped, and the turn it was in said ended: stopped mid-turn, its "working" would stay for ever
        under an AI that does not say it (not every tool has a pulse). */
     async #endTurn(name) {
         await this.#stopTool(name);
@@ -1559,7 +1559,7 @@ export class Conversations {
         let woke = false; let putBack = 'sleep';
         const back = () => (putBack === 'stop' ? this.machineAction(from, 'stop', { wait: true }) : this.sleep(from));
         try {
-            /* Said as it goes, once a second at most: a long copy is seen moving (13-11, "on ne sait pas si ça marche"). */
+            /* Said as it goes, once a second at most: a long copy is seen moving (13-11, "on ne sait pas si ca marche"). */
             let said = 0;
             const say = (step) => { const now = Date.now(); if (now - said < 1000) return; said = now; if (this.#store.get(to)) this.#store.patch(to, { step }); };
             if (tool.state) {
@@ -1576,7 +1576,7 @@ export class Conversations {
                        holding memory (capacity.mjs, reclaimSleepers) does not put it back to sleep while it is read --
                        the reading would end cut (13-11: exit 255). */
                     this.#borrowed.add(from);
-                    /* Its page says so while it is read (not « Stopped » or « Asleep »): cleared once put back. */
+                    /* Its page says so while it is read (not "Stopped" or "Asleep"): cleared once put back. */
                     this.#store.patch(from, { lentTo: this.#store.get(to)?.title ?? to });
                     const started = await this.#vms.start(from);
                     if (started.code !== 0) throw new Error(`its original's machine did not start: ${firstLine(started.stderr) || `exit ${started.code}`}.`);

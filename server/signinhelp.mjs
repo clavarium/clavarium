@@ -17,7 +17,7 @@
  * else), and an event of kind KIND is posted to its docket: open it in its browser, let the person click
  * Authorize, read the code the page shows, give it back as the note of `docket done`. That note is typed
  * here into the asking tool, once. The asking chat says
- * one line ("Signing in through « B »...") with a button that shows the link to the person instead.
+ * one line ("Signing in through "B"...") with a button that shows the link to the person instead.
  * No answer in WAIT_MS, a failure, or no code: the link goes to the person, as before.
  *
  * WHAT IS KEPT AWAY. The link and the code are never in a log, a chat line, an alert, or this server's
@@ -124,7 +124,7 @@ export class SigninHelp {
         this.#store.set({ ...this.#settings(), general: companion });
         return this.view();
     }
-    /* THE COMPANION CLICKS « AUTHORIZE » ITSELF (15-11, its owner's go): off unless its owner says so; then the
+    /* THE COMPANION CLICKS "AUTHORIZE" ITSELF (15-11, its owner's go): off unless its owner says so; then the
        person has nothing to do. Only that button, on the page the link opened -- nothing else is clicked. */
     setClicks(on) {
         if (typeof on !== 'boolean') throw new Refusal(400, 'Say true or false.');
@@ -186,12 +186,12 @@ export class SigninHelp {
         const ask = this.#personsAsk(name);
         return ask !== null && ask.field !== true;
     }
-    /* PASTED IN THE CHAT ITSELF (23-11, its owner: « I just want to paste the code », no terminal, no other field): while
+    /* PASTED IN THE CHAT ITSELF (23-11, its owner: "I just want to paste the code", no terminal, no other field): while
        its sign-in waits, a message that is nothing but a code is that code. It goes to enterCode, never into the thread. */
     codeInChat(name, text, files) {
         if (Array.isArray(files) && files.length) return false;
         const code = String(text ?? '').trim();
-        /* One long word is not a code: « Probablement » stays a message. Its two halves (#), or long with letters and digits. */
+        /* One long word is not a code: "Probablement" stays a message. Its two halves (#), or long with letters and digits. */
         const shaped = code.includes('#') ? code.length >= 20 : code.length >= 32 && /[0-9]/.test(code) && /[A-Za-z]/.test(code);
         return shaped && CODE.test(code) && this.#personsAsk(name) !== null;
     }
@@ -251,7 +251,7 @@ export class SigninHelp {
         this.#offered.set(name, ask.id);
         this.#line(name, { kind: KIND, text: CODE_LINE, level: 'needs-you', topic: lineSay('line-topic-signin'), brief: lineSay('line-brief-code-paste'), actions: ['signincode'] });
     }
-    /* ITS TOOL IS AT ITS « PASTE THE CODE » PROMPT (22-11, seen on a real machine): a line typed now goes into that field
+    /* ITS TOOL IS AT ITS "PASTE THE CODE" PROMPT (22-11, seen on a real machine): a line typed now goes into that field
        and the sign-in fails. Asked of its screen, only while a sign-in is open and its tool has such a prompt. */
     async atCodePrompt(name, exec) {
         if (this.#settling.has(name)) return true;

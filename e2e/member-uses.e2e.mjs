@@ -1,5 +1,5 @@
 /* WHAT A MEMBER CANNOT USE IS NOT SHOWN (first-glance audit 19-12, item 4): the same page, filtered by its rights --
-   no « + » without a room given it, no Access while it owns nothing, no pin; its Settings keep its language and its
+   no "+" without a room given it, no Access while it owns nothing, no pin; its Settings keep its language and its
    theme. An administrator keeps them all. The server refuses those things anyway: this is the page only. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -30,7 +30,7 @@ test('a member sees only what it may use: no « + », Access, pin until given or
         assert.equal(await shown(dad.page, '#settings-hand'), false, `no server figures (${where})`);
         assert.deepEqual(dad.errors, []);
     }
-    /* A room given: « + » shows; a conversation of its own: Access shows. */
+    /* A room given: "+" shows; a conversation of its own: Access shows. */
     await me.api(`/api/operators/${encodeURIComponent(DAD)}/quota`, { mb: 2048, diskGb: 20, cpus: 2 });
     const dad = await b.person({ as: DAD, at: '/?c=family' });
     await dad.until('« + » once a room is given', async () => shown(dad.page, '#new'), 20_000);

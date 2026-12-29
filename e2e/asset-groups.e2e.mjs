@@ -1,5 +1,5 @@
 /* Groups of assets (assets step 5): the groups first in Assets, a group opened in the same panel as an asset,
-   a level given to a conversation on every member that takes it (the others skipped, said once), « None » from
+   a level given to a conversation on every member that takes it (the others skipped, said once), "None" from
    all, a group made from any view and from an asset's chip, renamed, removed (its assets stay), a drag kept.
    A right stays stored asset by asset: the group is only a label. With CLAVARIUM_SHOTS set, pictures too. */
 import { test } from 'node:test';
@@ -24,7 +24,7 @@ test('a group: listed first, opened in the asset panel, given to every member, m
     const attached = async (name) => (await me.api('/api/resources')).body.find((r) => r.name === name)?.attachments?.cuisine ?? 'none';
     const handed = async () => (await me.api('/api/secrets')).body.find((s) => s.name === 'SHOP_KEY').conversations.includes('cuisine');
 
-    /* The groups first, by default once one exists; then « No group ». */
+    /* The groups first, by default once one exists; then "No group". */
     await me.openAccess('assets');
     await me.until('the groups view', async () => (await page.locator('#assets-rows .kit-aslist-sec').count()) === 2);
     assert.equal(await page.locator('#assets-view button[aria-pressed="true"]').getAttribute('data-value'), 'group');
@@ -71,7 +71,7 @@ test('a group: listed first, opened in the asset panel, given to every member, m
     await panel.locator('.as-group-members .as-row[data-asset="folder:recipes"]').click();
     await me.until('recipes opened', async () => (await page.locator('#assets-detail h2').innerText()) === 'recipes');
 
-    /* An asset's group, a chip on its head: « New group… » made there, the asset placed in it. */
+    /* An asset's group, a chip on its head: "New group…" made there, the asset placed in it. */
     const chip = page.locator('#assets-detail .kit-groupchip-sel');
     assert.equal(await chip.inputValue(), home.id);
     await chip.selectOption('+new');
@@ -119,7 +119,7 @@ test('a group: listed first, opened in the asset panel, given to every member, m
     await page.mouse.move(z.x + 60, z.y + 12, { steps: 8 }); await page.mouse.up();
     await me.until('invoices in Kitchen', async () => (await me.api('/api/asset-groups')).body.find((g) => g.id === kitchen.id).members.includes('folder:invoices'));
 
-    /* A phone: the list, then the group; « ‹ Assets » back. */
+    /* A phone: the list, then the group; "‹ Assets" back. */
     const phone = await b.person({ phone: true });
     /* Its one conversation opens at start (0.3.2-next.107): the list, one Back away, has the menu. */
     await phone.fromTheOne();

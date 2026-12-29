@@ -192,7 +192,7 @@ export class Backups {
         })().finally(() => { this.#mirroring = null; });
         return this.#mirroring;
     }
-    /* « RECONSTRUIRE » (3.16): after a whole restore, each conversation whose machine is gone gets it built again --
+    /* "RECONSTRUIRE" (3.16): after a whole restore, each conversation whose machine is gone gets it built again --
        ONE AT A TIME (a small host's memory) -- then its home put back from its mirror, its tool started again. What
        cannot come back by itself is listed, with why: to reconnect. Followed in Settings, Backups; said at the end. */
     async rebuildAll({ forRestore = null } = {}) {

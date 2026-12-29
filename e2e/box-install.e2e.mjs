@@ -1,4 +1,4 @@
-/* THE INSTALL STEP OFFERS THE PROGRAM OF THE LIST (0.4.0-next.22): « Install the box's software » says which program it will
+/* THE INSTALL STEP OFFERS THE PROGRAM OF THE LIST (0.4.0-next.22): "Install the box's software" says which program it will
    write -- the one a source of the administration's list brings as a full image (its name and version, one short line) -- and
    when no source has one (and no file is kept in the server's folder), the step says so as before. The sources here are small
    local git repositories. CLAVARIUM_SHOTS: a folder for the pictures (phone 390, desktop 1280; light and dark; the tag in

@@ -1,6 +1,6 @@
 /* THE MACHINE SHORT, SAID QUIETLY (#710, 21-12, the owner): at its AI's first level (81 % of the disk) its person's thread
    shows nothing -- its AI is told in its docket and settles it; settled, ONE calm line with both numbers. An alert that
-   LASTS an hour (the clock of the machines' health is made to pass), or from 90 %, shows as « Machine », short, in the
+   LASTS an hour (the clock of the machines' health is made to pass), or from 90 %, shows as "Machine", short, in the
    reader's words; a severe one (the machine does not answer) is there at once.
    CLAVARIUM_SHOTS: its pictures (phone 390, tablet 820, desktop 1280; light and dark), CLAVARIUM_SHOT_TAG their ending. */
 import { test } from 'node:test';
@@ -67,7 +67,7 @@ test('the machine short, quietly: its AI only at 81 %, one calm line once settle
     await me.until('said in the thread', async () => /Done: disk freed \(81% → 70%\)\./.test(await me.page.locator('#simple-thread').innerText()));
     await shoot(me.page, 'alerte-retombee');
 
-    /* 3. At 82 % for more than an hour: « Machine », short, with Make it larger. */
+    /* 3. At 82 % for more than an hour: "Machine", short, with Make it larger. */
     await me.create('lasting');
     await me.api('/api/conversations/lasting/talk', { on: true });
     disk(b, 'lasting', 82);

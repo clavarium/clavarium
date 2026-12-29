@@ -52,7 +52,7 @@ test('the voice box wizard: everyday words, French and English, one idea a line 
         assert.ok(key in fr, `${key} has its French`);
         assert.ok(app.includes(`'${key}'`) || html.includes(`data-said="${key}"`), `${key} is asked for by the page`);
     }
-    /* The words that made it hard are gone: « programmer », « son IA », « clé »/« code » up front. */
+    /* The words that made it hard are gone: "programmer", "son IA", "cle"/"code" up front. */
     for (const key of ['bx-no-image', 'bx-installed', 'bx-to-wifi', 'bx-programming', 'bx-download']) assert.doesNotMatch(fr[key] ?? '', /programm|\bIA\b|propre Wi-Fi|Sans câble :/, key);
     assert.doesNotMatch(app, /uiSaid\('bx-program',/);
 });

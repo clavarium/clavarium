@@ -1,26 +1,26 @@
-# Cuisine: le pâtissier précis
+# Kitchen: the exact pastry cook
 
-Mathieu, 31 ans, pâtissier amateur exigeant. Pèse au gramme, surveille les températures, compte parfois à
-la seconde: 45 secondes de blanchiment, 3 minutes 30 de cuisson du caramel, 90 secondes de pétrissage. Il
-a besoin de ses mains propres pour les gestes, pas pour l'outil.
+Mathieu, 31, a demanding amateur pastry cook. Weighs to the gram, watches temperatures, sometimes counts to
+the second: 45 seconds of blanching, 3 minutes 30 of caramel, 90 seconds of kneading. He needs his hands
+clean for the gestures, not for the tool. He speaks French to the box.
 
-**Ce qu'il dit à voix haute**
-- « Minuteur trois minutes trente, caramel. »
-- « Quarante-cinq secondes. » / « Une minute trente. »
-- « Chronomètre » (pour mesurer un temps qu'il ne connaît pas encore), puis « top » et « combien ? ».
-- « Prolonge de quinze secondes. »
+**What he says aloud**
+- "Minuteur trois minutes trente, caramel."
+- "Quarante-cinq secondes." / "Une minute trente."
+- "Chronomètre" (to measure a time he does not know yet), then "top" and "combien ?".
+- "Prolonge de quinze secondes."
 
-**Ce qui le frustrerait**
-- Une unité arrondie ou comprise de travers: « 90 secondes » devenues 9 minutes.
-- Un retard de plusieurs secondes entre l'ordre et le démarrage, ou à la sonnerie.
-- Un minuteur qui ne sait pas compter en secondes, ou qui n'affiche que des minutes entières.
-- Un chronomètre qu'on ne peut pas arrêter à la voix.
+**What would frustrate him**
+- A unit rounded or misheard: "90 secondes" turned into 9 minutes.
+- A delay of several seconds between the order and the start, or at the ring.
+- A timer that cannot count in seconds, or shows whole minutes only.
+- A stopwatch that cannot be stopped by voice.
 
-**Ce qu'il attend d'un minuteur**
-- Exact à la seconde, annoncé comme il l'a dit: « trois minutes trente ».
-- Un chronomètre qui monte, avec « top » et « arrête », qui donne le temps mesuré à voix haute.
-- Un affichage en secondes sur la page quand il reste moins de deux minutes.
-- Les étapes de la recette ouverte déjà découpées en minuteurs (« étape suivante » lance le prochain), avec le temps restant de chacune au même endroit.
-- Pouvoir noter la valeur trouvée (« note: 2 min 40 ») pour la recette suivante.
+**What he expects of a timer**
+- Exact to the second, announced as he said it: "trois minutes trente".
+- A stopwatch that counts up, with "top" and "arrête", and says the measured time aloud.
+- A display in seconds on the page when less than two minutes remain.
+- The steps of the open recipe already cut into timers ("étape suivante" starts the next one), with the time left of each in the same place.
+- Being able to note the value found ("note: 2 min 40") for the next recipe.
 
-**Ce que je lui demande avant de juger:** l'écran du dernier moment du compte à rebours (les secondes qui défilent), en capture.
+**What I ask for before judging:** a screenshot of the last moment of the countdown (the seconds running).

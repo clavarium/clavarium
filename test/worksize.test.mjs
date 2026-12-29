@@ -170,7 +170,7 @@ test('an administrator reads and changes any; a member its own within its disk r
     assert.equal(JSON.parse(readFileSync(join(b.dir, 'conversations.json'), 'utf8')).find((c) => c.name === name).workMb, 2048);
 });
 
-/* FULL (#509, the owner's screenshot): a write in /work fails with « Input/output error », the share stays up. Its
+/* FULL (#509, the owner's screenshot): a write in /work fails with "Input/output error", the share stays up. Its
    own disk read on this server says it; its agent is told at 90 % and full (its docket), its owner by its health. */
 import { judge, workDisk, WORK_LOW_PERCENT } from '../server/health.mjs';
 import { HealthDocket, WORK_LEVELS } from '../server/healthdocket.mjs';

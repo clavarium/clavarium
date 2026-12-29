@@ -1,5 +1,5 @@
 /* THE TAB OF A CONVERSATION'S SETTINGS STAYS (14-11): opened again with its button, they show the tab the person
-   was on -- not Access each time, as they did (« I am on Resources, and pof, it moves to Access by itself »). */
+   was on -- not Access each time, as they did ("I am on Resources, and pof, it moves to Access by itself"). */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { bench, SKIP, openView } from './bench.mjs';

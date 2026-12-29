@@ -176,7 +176,7 @@ export const MEMBER_ROUTES = Object.freeze([
        by the owner of the conversation that asks, or of the access it uses -- nobody else. */
     ['POST', /^\/api\/tether\/decide$/, (h, b, ctx) => decideTargets(b, ctx), true],
     /* THE USB AUTHORIZATION WINDOW (27-12, usbwindow.mjs): each person's own -- opened, stopped, read, its trace kept -- with nothing
-       of anyone else's; « until stopped » (minutes 0) is an administrator's. Its yes for a call waiting is the decision of a call
+       of anyone else's; "until stopped" (minutes 0) is an administrator's. Its yes for a call waiting is the decision of a call
        waiting (same targets: the owner of the conversation that asks, or of what it uses), and only inside the window (the handler). */
     ['GET', /^\/api\/usb-window$/, () => []],
     ['POST', /^\/api\/usb-window$/, (h, b) => (Number(b?.minutes) === 0 ? never('« Until stopped » is for administrators.') : [])],
@@ -195,11 +195,19 @@ export const MEMBER_ROUTES = Object.freeze([
     /* AN ACCESS'S MAIL, CONTACTS OR AGENDA, SHOWN IN ITS PANEL (16-12, the owner's bug: a member's own mailbox said
        "for administrators"): read-only views, nothing changed. Its owner (or one given it) -- or one who reads a
        conversation it is given to, as that conversation's lists: never more than was given there. */
-    ['POST', /^\/api\/tether\/(mail-list|mail-read|contacts|contact|agenda|calendars)$/, (h, b, ctx) => {
+    ['POST', /^\/api\/tether\/(mail-list|mail-read|contacts|contact|agenda|calendars|files-list)$/, (h, b, ctx) => {
         const asset = ctx.tetherAsset(b?.target);
         if (!asset.startsWith('access:')) return never('This is for administrators.');
         return [{ letter: 'any', of: [{ asset, letter: 'x' }, ...ctx.tetherGivenTo(b?.target).map((c) => ({ asset: conv(c), letter: 'r' }))], why: `Not shared with you for that: access ${asset.slice(7)} (read).` }];
     }, true],
+    /* AN ONLINE FOLDER'S FILE, DOWNLOADED (28-12): the same right as its list -- the access (x), or a conversation it is given to (r). */
+    ['GET', /^\/api\/tether\/files-download$/, (h, b, ctx) => {
+        const asset = ctx.tetherAsset(ctx.query?.get('target'));
+        if (!asset.startsWith('access:')) return never('This is for administrators.');
+        return [{ letter: 'any', of: [{ asset, letter: 'x' }, ...ctx.tetherGivenTo(ctx.query?.get('target')).map((c) => ({ asset: conv(c), letter: 'r' }))], why: `Not shared with you for that: access ${asset.slice(7)} (read).` }];
+    }],
+    /* AN ACCESS RENAMED (28-12): its owner's, as removing it is. */
+    ['POST', /^\/api\/tether\/rename-target$/, (h, b, ctx) => [{ asset: ctx.tetherAsset(b?.target), letter: 'own' }], true],
     ['POST', /^\/api\/tether\/remove-target$/, (h, b, ctx) => [{ asset: ctx.tetherAsset(b?.target), letter: 'own' }], true],
     ['GET', /^\/api\/boxes$/, () => []],
     ['GET', new RegExp(`^/api/boxes/${UUID}/wake$`), (h) => [{ asset: `box:${h[1]}`, letter: 'own' }]],

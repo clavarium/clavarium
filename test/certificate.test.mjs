@@ -49,3 +49,37 @@ test('said once an hour at most, nothing in local mode; the owner is told once a
     assert.deepEqual(await new Certificate({ origin: undefined }).about(), { local: true });
     assert.deepEqual(await new Certificate({ origin: 'http://127.0.0.1:7717' }).about(), { local: true });
 });
+
+/* The security pass of 29-12 (alert 45): the connection verifies like a browser's; it is never turned off. */
+test('the probe never turns the verification off', () => {
+    const src = readFileSync(new URL('../server/certificate.mjs', import.meta.url), 'utf8');
+    assert.doesNotMatch(src, /rejectUnauthorized\s*:\s*false|NODE_TLS_REJECT_UNAUTHORIZED/);
+});
+
+test('a certificate refused by the verification is described from a read-only look; without it, said as unknown', async (t) => {
+    const server = tls.createServer(selfSigned(t, 30), (s) => s.end());
+    server.listen(0, '127.0.0.1'); await once(server, 'listening');
+    t.after(() => server.close());
+    const port = server.address().port;
+    const blind = await served('clav.example.com', { port, peek: async () => null });
+    assert.equal(blind.none, undefined);
+    assert.equal(blind.trusted, false);
+    assert.match(blind.why, /SELF_SIGNED/);
+    assert.equal(blind.issuer, '?');
+    assert.equal(blind.validTo, null);
+    const seen = await served('clav.example.com', { port, peek: async () => ({ issuer: { O: 'Caddy Local Authority', CN: 'ECC Intermediate' }, validTo: new Date(Date.now() + 5 * 86_400_000) }) });
+    assert.equal(seen.local, true);
+    assert.ok(seen.daysLeft >= 4 && seen.daysLeft <= 5, String(seen.daysLeft));
+    const real = await served('clav.example.com', { port });
+    assert.match(real.issuer, /Test Authority/, 'the openssl look reads the issuer');
+    assert.ok(real.daysLeft >= 29 && real.daysLeft <= 30);
+});
+
+test('a refused certificate for another name still says who issued it, and is not trusted', async (t) => {
+    const server = tls.createServer(selfSigned(t, 30), (s) => s.end());
+    server.listen(0, '127.0.0.1'); await once(server, 'listening');
+    t.after(() => server.close());
+    const c = await served('other.example.org', { port: server.address().port });
+    assert.equal(c.trusted, false);
+    assert.match(c.issuer, /Test Authority/);
+});

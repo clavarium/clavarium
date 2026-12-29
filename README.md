@@ -291,7 +291,7 @@ Put your leak guard next to the clone, as `../.clavarium-guard/guard.sh`. The
 hooks find it there by themselves; `hooks/guard.sh` lists the other ways.
 Without a guard, nothing commits. That is on purpose.
 
-    npm run check    # what a push runs
+    npm run check    # every check, unit test and e2e; what a push runs, case by case, is in TESTS.md
 
 ## Licence
 

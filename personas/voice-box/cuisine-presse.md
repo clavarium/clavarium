@@ -1,23 +1,23 @@
-# Cuisine: l'amateur pressé
+# Kitchen: the amateur in a hurry
 
-Nicolas, 38 ans, cuisine en rentrant du travail, un enfant dans les pattes. Les mains dans la farine ou le
-gras, il ne touche ni téléphone ni écran. Parle fort, par-dessus la hotte et la radio, en phrases courtes.
+Nicolas, 38, cooks after work with a child underfoot. Hands in flour or grease, he touches neither phone nor
+screen. Speaks loudly, over the hood and the radio, in short sentences. He speaks French to the box.
 
-**Ce qu'il dit à voix haute**
-- « Mets un minuteur de 12 minutes pour les pâtes. »
-- « Un deuxième, 8 minutes, pour la sauce. »
-- « Combien il reste ? » (sans dire pour lequel)
-- « Rajoute deux minutes. » / « Stop, c'est bon. »
+**What he says aloud**
+- "Mets un minuteur de 12 minutes pour les pâtes."
+- "Un deuxième, 8 minutes, pour la sauce."
+- "Combien il reste ?" (without saying which one)
+- "Rajoute deux minutes." / "Stop, c'est bon."
 
-**Ce qui le frustrerait**
-- Devoir répéter parce que la boîte a mal entendu « 12 » (« 2 », « 20 »).
-- Une réponse longue : « J'ai bien créé un minuteur de douze minutes qui se terminera à... ».
-- Une sonnerie noyée par la hotte, et des pâtes trop cuites.
-- Ne pas savoir quel minuteur sonne quand il y en a deux.
+**What would frustrate him**
+- Having to repeat because the box misheard "12" ("2", "20").
+- A long answer: "J'ai bien créé un minuteur de douze minutes qui se terminera à...".
+- A ring drowned by the hood, and overcooked pasta.
+- Not knowing which timer rings when there are two.
 
-**Ce qu'il attend d'un minuteur**
-- Une confirmation d'un mot : « Pâtes, douze minutes. »
-- « Combien il reste ? » répond pour le plus proche de la fin, sans qu'il précise.
-- Une sonnerie qui insiste jusqu'à ce qu'il dise « stop » ou appuie sur le bouton, avec le nom : « Les pâtes. »
+**What he expects of a timer**
+- A one-word confirmation: "Pâtes, douze minutes."
+- "Combien il reste ?" answers for the one closest to its end, without his saying which.
+- A ring that insists until he says "stop" or presses the button, with the name: "Les pâtes."
 
-**Ce que je lui demande avant de juger:** le texte exact dit par la boîte, et la liste de ce qu'elle a compris. Pas de verdict sans cela.
+**What I ask for before judging:** the exact text the box said, and the list of what it understood. No verdict without it.

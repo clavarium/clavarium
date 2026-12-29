@@ -1,8 +1,8 @@
-/* COPY OR MOVE (#221, 14-11): from a conversation's Settings, Resources, Machine, « Where it runs » and Copy...: a
+/* COPY OR MOVE (#221, 14-11): from a conversation's Settings, Resources, Machine, "Where it runs" and Copy...: a
    wizard over the page -- copy or move, and where (its own machine, a shared one there, a new one); then what goes
    and what does not. A move from its own machine is not offered its own machine again, and says its machine is
-   deleted. Copy it: the wizard closes at once, the person stays where they are, the copy is « under way »; at its
-   end, one line, « Copy ready », whose « Open it » opens the copy. With WIZARD_SHOTS set (a folder), pictures of
+   deleted. Copy it: the wizard closes at once, the person stays where they are, the copy is "under way"; at its
+   end, one line, "Copy ready", whose "Open it" opens the copy. With WIZARD_SHOTS set (a folder), pictures of
    each screen, on a desktop and a phone, light and dark. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -94,7 +94,7 @@ test('Copy...: the wizard, its own machine, the copy under way, then « Copy rea
     await me.until('the wizard closed', async () => !(await page.locator('#cm').isVisible()), 3000);
     assert.equal(await page.locator('#name').innerText(), 'mail');
     await me.until('the copy under way', async () => /under way/.test(await page.locator('#jobs-open').innerText().catch(() => '')) || (await page.locator('#jobs-room').isVisible()), 15_000);
-    /* Its end: one line, « Copy ready »; « Open it » opens the copy. */
+    /* Its end: one line, "Copy ready"; "Open it" opens the copy. */
     await me.until('the copy ready', async () => page.locator('#cm-toast').isVisible(), 120_000);
     const said = await page.locator('#cm-toast').innerText();
     if (!/✓ Copy ready/.test(said)) assert.fail(`${said}: ${JSON.stringify((await me.api('/api/jobs')).body.done)}`);

@@ -10,7 +10,7 @@
  * A stamp that no longer matches (stale.mjs) says the tutorial must be made again. The pictures are the film's own
  * frames, each step's answer (just before the next line). v2 (18-12, the personas' review): a real how-to, captions, no install line.
  * v3 (18-12, the owner): a tutorial must not look like the welcome film. From its first frame it says it is a
- * tutorial of ONE feature; it ends on « Interested in other features? See our other tutorials », a few related
+ * tutorial of ONE feature; it ends on "Interested in other features? See our other tutorials", a few related
  * pages named, and a QR code (bottom right) to the index of tutorials. The film, the slides and the page alike.
  *
  * tutorial: { feature, lead, needs[], steps[{ do, type?, see? }] (one per line but the last), can[], tryIt[],

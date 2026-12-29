@@ -85,7 +85,7 @@ test('Binders, walked back: a card is one step over its binder (Back, its "‹",
 
         /* Batches, scrolled down, its last card: kept in sight, its way back; "‹": the list, where it was. */
         await choose('batches');
-        /* Its title follows its number now (« #24 Batch 24 », Binder's .binder-num). */
+        /* Its title follows its number now ("#24 Batch 24", Binder's .binder-num). */
         const last = lists.locator('.binder-row').filter({ has: p.locator('b', { hasText: /(^|\s)Batch 24$/ }) });
         await who.until(`${at}: Batches`, async () => (await last.count()) === 1);
         await last.scrollIntoViewIfNeeded();
@@ -151,7 +151,7 @@ test('Binders, walked back: a card is one step over its binder (Back, its "‹",
         const row = p.locator('#assets-rows .as-row[data-asset="list:batches"]');
         await who.until(`${at}: Assets`, async () => (await row.count()) === 1);
         await tap(row);
-        /* Its cards: on its « Cards » tab (19-12; « Settings » first). */
+        /* Its cards: on its "Cards" tab (19-12; "Settings" first). */
         await tap(p.locator('#assets-detail .as-tabs [data-value="cards"]'));
         const here = p.locator('#assets-detail .as-binder');
         await who.until(`${at}: the binder in Assets`, async () => (await here.locator('.binder-row').count()) === 24);

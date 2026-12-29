@@ -1,7 +1,7 @@
 /* A PANE LEFT IN COPY MODE BY A SCREEN GONE (19-12, #646): a double click on the terminal puts its pane in copy
    mode and leaves it 0.3 s later, from that screen. The machine put to sleep within those 0.3 s, the screen was
    gone before: the pane woke still in the mode, and every key typed after the wake went to copy mode -- the
-   terminal looked live and nothing reached the tool (touch.e2e « with the lock on », 1 run in 4 under load).
+   terminal looked live and nothing reached the tool (touch.e2e "with the lock on", 1 run in 4 under load).
    The screen that comes alone to it now has the mode left (server/tmux.mjs). */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

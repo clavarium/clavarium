@@ -79,7 +79,7 @@ async function listenNow(on, { to } = {}) {
     };
 }
 
-/* THE WAKE WORD ("Mésange", Settings > This device): its own microphone, the box's detector in the page
+/* THE WAKE WORD ("Mesange", Settings > This device): its own microphone, the box's detector in the page
    (wake-core.js), loaded the first time it is turned on -- never before. Paused while a dictation runs and while
    the page is out of sight (a phone's locked screen: it stops there). */
 let wake = null;

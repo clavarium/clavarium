@@ -33,7 +33,7 @@ export const tool = (id, label) => ({ id, label, instructions: `.${id}/NOTES.md`
 /* The browser of the person filmed, at one format: pointer, taps, cards, cues. */
 /* A card over the page: the opening or the closing line, the site's colours. One drawing for the card there from
    the first frame (an init script) and for the cards played later (card()). `kicker`: a small word over the line
-   (« Tutorial »); `sub`: a line under it; `lines`: short lines under that, `linesSay` over them; `qr`: an SVG drawn
+   ("Tutorial"); `sub`: a line under it; `lines`: short lines under that, `linesSay` over them; `qr`: an SVG drawn
    in the bottom right corner, `qrSays` under it (18-12: a tutorial says it is one, and ends pointing at the others). */
 function drawCard({ text, sub = '', id = 'film-card', kicker = '', lines = [], linesSay = '', qr = '', qrSays = '', first = false }) {
     /* A card already shown (the opening one, there from the first frame) is replaced at once, never through

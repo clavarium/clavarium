@@ -171,7 +171,7 @@ export const FILES = {
     '/desk.js': ['web/desk.js', 'text/javascript; charset=utf-8'],
     /* The timers panel of a conversation's Assets: tiles that count down (timers.mjs keeps them). */
     '/timers.js': ['web/timers.js', 'text/javascript; charset=utf-8'],
-    /* Its meal planning, above the tiles: « Dîner 20:00 » and its steps (planning.mjs). */
+    /* Its meal planning, above the tiles: "Diner 20:00" and its steps (planning.mjs). */
     '/planning.js': ['web/planning.js', 'text/javascript; charset=utf-8'],
     /* The same, in the conversation's chat: a pill, a drawer or a panel, an alert above the box (#720). */
     '/timerchat.js': ['web/timerchat.js', 'text/javascript; charset=utf-8'],
@@ -239,8 +239,10 @@ const HEADERS = {
 };
 /* The maintenance page is ONE file, its script in it: the front (Caddy) serves it alone while this
    server is down. Here its script is allowed by its hash, and nothing else inline. */
+/* The text of the first inline script of a page, whatever the case or the attributes of its tag. */
+export const inlineScript = (html) => /<script\b[^>]*>([\s\S]*?)<\/script[^>]*>/i.exec(String(html ?? ''))?.[1] ?? '';
 export const MAINTENANCE_HEADERS = (() => {
-    const script = /<script>([\s\S]*?)<\/script>/.exec(readFileSync(ROOT + MAINTENANCE, 'utf8'))?.[1] ?? '';
+    const script = inlineScript(readFileSync(ROOT + MAINTENANCE, 'utf8'));
     const hash = createHash('sha256').update(script).digest('base64');
     return { ...HEADERS, 'content-security-policy': HEADERS['content-security-policy'].replace("script-src 'self' 'wasm-unsafe-eval';", `script-src 'sha256-${hash}';`) };
 })();
@@ -1002,7 +1004,7 @@ export async function startHome({ speak = null, arrivalEveryMs, castAgainMs, por
        once its turn has ended (its pulse no longer busy), said in its chat; once per ten minutes at most. */
     const restartedAt = new Map();
     /* Its tool restarted as asked (resume or fresh: conversations.mjs restartTool), said in its chat; a fresh one tells its new
-       session first what the last one left (freshstart.mjs). Also its owner's « Start fresh now » (api.mjs). */
+       session first what the last one left (freshstart.mjs). Also its owner's "Start fresh now" (api.mjs). */
     const freshRestart = async (name, asked = { mode: 'resume' }) => {
         const fresh = asked.mode === 'fresh';
         const done = await all.restartTool(name, { fresh });
@@ -1344,7 +1346,7 @@ export async function startHome({ speak = null, arrivalEveryMs, castAgainMs, por
         lang: (name) => boxes.all().find((b) => b.conversation === name && b.lang)?.lang ?? talk.language,
         say: (name, text) => { try { talk.event(name, { kind: 'timer', text, topic: 'Timer' }); } catch { /* its chat is off */ } },
         ring: ringBoxes });
-    /* The meal planning (#715, phase 2): its steps start timers of this book by themselves; « Maintenant : les pâtes » in the
+    /* The meal planning (#715, phase 2): its steps start timers of this book by themselves; "Maintenant : les pates" in the
        thread and said once on the conversation's boxes (a box that is busy loses the sentence, never the timer). */
     new Planning(timers, {
         say: (name, text) => { try { talk.event(name, { kind: 'timer', text, topic: 'Timer' }); } catch { /* its chat is off */ } },

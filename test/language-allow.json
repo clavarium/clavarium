@@ -1,0 +1,17 @@
+{
+  "files": {
+    "TESTS.md": "quotes the selector French messages until its strings move to a label file",
+    "blueprint/git-runner-core.md": "tests of a non-ASCII branch name (cafe)",
+    "web/index.html": "default interface strings with French guillemets, to move to the label files"
+  },
+  "names": {
+    "Théo": "proper name of a persona",
+    "Léo": "proper name of a persona",
+    "Inès": "proper name of a persona",
+    "Hélène": "proper name of a persona",
+    "Aïcha": "proper name of a persona",
+    "Mésange": "proper name of the wake word",
+    "Grégoire": "proper name of a tool",
+    "Récits": "proper name of a tool's feature"
+  }
+}

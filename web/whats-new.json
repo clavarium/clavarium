@@ -1,196 +1,73 @@
 [
   {
-    "version": "0.4.0-beta.27",
+    "version": "0.4.1-beta.1",
     "fr": [
-      "Sécurité : la page de maintenance ne peut plus renvoyer vers un autre site."
+      "Un dossier Nextcloud / WebDAV est un dossier comme les autres : nom libre, renommable, sous-dossiers ; l'assistant peut en télécharger n'importe quel fichier, sans limite de taille.",
+      "L'écran garde ce qui est ouvert ou en cours de saisie quand il se met à jour tout seul.",
+      "Sécurité : la page de maintenance et les liens collés ou tapés sont mieux protégés."
     ],
     "en": [
-      "Security: the maintenance page can no longer send you to another site."
+      "A Nextcloud / WebDAV folder is a folder like any other: free name, renamable, subfolders; the assistant can download any of its files, whatever the size.",
+      "The screen keeps what is open or half-typed when it refreshes by itself.",
+      "Security: the maintenance page and pasted or typed links are better protected."
     ]
   },
   {
-    "version": "0.4.0-beta.26",
+    "version": "0.4.0-next.84",
     "fr": [
-      "Boîtier : le bouton du câble USB passe dans le menu ⋯ ; un point orange dit quand l'IA attend le câble.",
-      "Autorisation USB à durée (15 min, 1 h ou jusqu'à l'arrêt) : une ligne en haut dit le temps restant, avec Arrêter.",
-      "Une demande de l'IA pour un câble déjà autorisé est servie sans nouvelle carte.",
-      "Programmes de boîtier : « + Gambeli beta » et « + Gambeli next » en un appui, une fiche par programme.",
-      "« Programmer le boîtier » en un geste depuis le menu Boîtier."
+      "« Programmer le boîtier » dans le menu Boîtier : un geste écrit le programme (sans toucher au mot d'éveil), vérifie que le boîtier revient, et se ferme seul."
     ],
     "en": [
-      "Box: the USB cable button moves to the ⋯ menu; an orange dot shows when the AI waits for the cable.",
-      "Timed USB authorization (15 min, 1 h or until stopped): a line at the top shows the time left, with Stop.",
-      "An AI request for a cable you already allowed is served with no new card.",
-      "Box programs: « + Gambeli beta » and « + Gambeli next » in one tap, a sheet for each program.",
-      "\"Program the box\" in one gesture from the Box menu."
+      "\"Program the box\" in the Box menu: one gesture writes the program (wake word untouched), checks the box comes back, and closes by itself."
     ]
   },
   {
-    "version": "0.4.0-beta.25",
+    "version": "0.4.0-next.83",
     "fr": [
-      "Votre nom n'apparaît plus un instant au-dessus de vos messages"
+      "Autorisation USB à durée : un appui (15 min, 1 h ou jusqu'à l'arrêt) et l'IA lit le journal, parle ou écrit le programme sans carte ; une ligne en haut dit le temps restant, avec Arrêter."
     ],
     "en": [
-      "Your name no longer shows for a moment above your own messages"
+      "Timed USB authorization: one tap (15 min, 1 h or until stopped) and the AI reads the journal, talks or writes the program with no card; a line at the top shows the time left, with Stop."
     ]
   },
   {
-    "version": "0.4.0-beta.24",
+    "version": "0.4.0-next.82",
     "fr": [
-      "Boîtier : un seul clic pour que l'IA lise le journal du boîtier"
+      "Une fois le câble autorisé, plus de nouvelle question : installer, régler le Wi-Fi et les demandes de l'IA reprennent le port déjà accordé."
     ],
     "en": [
-      "Box: one click for the AI to read the box's log"
+      "Once the cable is allowed, no more questions: installing, setting up Wi-Fi and the AI's requests reuse the port you already allowed."
     ]
   },
   {
-    "version": "0.4.0-beta.23",
+    "version": "0.4.0-next.80",
     "fr": [
-      "Boîtier : « Connexion… » ne tourne plus sans fin : au bout de 40 secondes, l'écran dit « Pas de connexion » et propose « Réessayer »",
-      "Boîtier : après « Installé », un rappel clair « Débranche puis rebranche le boîtier » avant de régler le Wi-Fi"
+      "Programmes de boîtier : « + Gambeli beta » et « + Gambeli next » en un appui, une fiche par programme, l'adresse du dépôt s'écrit comme on veut et se modifie (celle de Gambeli aussi)."
     ],
     "en": [
-      "Box: \"Connecting…\" no longer spins forever: after 40 seconds the screen says \"No connection\" and offers \"Try again\"",
-      "Box: after \"Installed\", a clear \"Unplug and plug the box back in\" before setting up Wi-Fi"
+      "Box programs: « + Gambeli beta » and « + Gambeli next » in one tap, a sheet for each program, the repository address can be written any usual way and edited (Gambeli's too)."
     ]
   },
   {
-    "version": "0.4.0-beta.22",
+    "version": "0.4.0-next.79",
     "fr": [
-      "Sujets en vue : une rangée de pastilles sous le nom de la conversation, pour passer d'un sujet à l'autre",
-      "Boîtier : le Wi-Fi se règle à part, par le câble, avec un seul bouton « Régler le Wi-Fi »"
+      "Une demande de l'IA pour le câble déjà autorisé est servie tout de suite, sans carte ; une demande terminée disparaît de Ressources."
     ],
     "en": [
-      "Topics in view: a row of chips under the conversation name, to switch between topics",
-      "Box: Wi-Fi is set up as a separate step, over the cable, with a single \"Set up Wi-Fi\" button"
+      "An AI request for a cable you already allowed is served at once, without a card; a finished request leaves Assets."
     ]
   },
   {
-    "version": "0.4.0-beta.21",
+    "version": "0.4.0-next.78",
     "fr": [
-      "Le boîtier se reconnecte sans rester bloqué sur « introuvable » ; messages plus clairs",
-      "Barre du haut : les longs noms ne cachent plus les boutons",
-      "Échap ferme le menu des sujets sans quitter la conversation"
+      "Le bouton du câble USB est maintenant dans le menu ⋯ ; un point orange sur ⋯ dit quand l'IA attend le câble."
     ],
     "en": [
-      "The box reconnects without getting stuck on \"not found\"; clearer messages",
-      "Top bar: long names no longer hide the buttons",
-      "Escape closes the topics menu without leaving the conversation"
+      "The USB cable button is now in the ⋯ menu; an orange dot on ⋯ shows when the AI waits for the cable."
     ]
   },
   {
-    "version": "0.4.0-beta.20",
-    "fr": [
-      "Dans toute vue, la barre garde Chat et ⋯",
-      "Les sujets fermés depuis plus d'une semaine disparaissent de la liste"
-    ],
-    "en": [
-      "In every view, the bar keeps Chat and ⋯",
-      "Topics closed for over a week disappear from the list"
-    ]
-  },
-  {
-    "version": "0.4.0-beta.19",
-    "fr": [
-      "La barre du haut : Chat et un menu ⋯",
-      "Bibliothèques mises à jour"
-    ],
-    "en": [
-      "The top bar: Chat and a ⋯ menu",
-      "Libraries updated"
-    ]
-  },
-  {
-    "version": "0.4.0-beta.18",
-    "fr": [
-      "L'IA peut ranger vos messages dans les sujets ; un message rangé par elle l'indique, et un geste le remet dans Tous.",
-      "La liste des sujets est nettoyée : les lignes de la machine (Envoyé, Vérification...) n'y figurent plus.",
-      "Sécurité : le lecteur de mails ne peut plus ralentir le serveur."
-    ],
-    "en": [
-      "The AI can file your messages under subjects; a message it filed says so, and one touch puts it back in All.",
-      "The list of subjects is tidied: the machine's own lines (Sent, Checking...) no longer appear in it.",
-      "Security: the mail reader can no longer slow the server down."
-    ]
-  },
-  {
-    "version": "0.4.0-beta.17",
-    "fr": [
-      "Une conversation peut avoir des sujets : un sélecteur en haut, une mission en une ligne, des sujets fermés qu'on retrouve.",
-      "Le boîtier redémarre tout seul à la fin de l'installation."
-    ],
-    "en": [
-      "A conversation can have topics: a picker at the top, a one-line mission, closed topics you can find again.",
-      "The box restarts by itself at the end of the installation."
-    ]
-  },
-  {
-    "version": "0.4.0-beta.16",
-    "fr": [
-      "La lecture du boîtier par l'assistant fonctionne sur ton téléphone, et « Relancer la recherche » redemande le boîtier au système.",
-      "L'assistant peut lire ce que dit un boîtier branché en USB, avec ton accord à chaque fois.",
-      "Boîtier : la page attend un peu plus longtemps le résultat de la recherche Wi-Fi.",
-      "Sur téléphone, la barre du bas ne coupe plus le dernier onglet sur un petit écran."
-    ],
-    "en": [
-      "The assistant's reading of the box works on your phone, and « Search again » asks the system for the box again.",
-      "The assistant can read what a USB-connected box says, with your approval each time.",
-      "Box: the page waits a little longer for the Wi-Fi search result.",
-      "On a phone, the bottom bar no longer cuts off the last tab on a small screen."
-    ]
-  },
-  {
-    "version": "0.4.0-beta.15",
-    "fr": [
-      "L'assistant peut lire ce que dit un boîtier branché en USB, avec ton accord à chaque fois.",
-      "Boîtier : la page attend un peu plus longtemps le résultat de la recherche Wi-Fi.",
-      "Sur téléphone, la barre du bas ne coupe plus le dernier onglet sur un petit écran."
-    ],
-    "en": [
-      "The assistant can read what a USB-connected box says, with your approval each time.",
-      "Box: the page waits a little longer for the Wi-Fi search result.",
-      "On a phone, the bottom bar no longer cuts off the last tab on a small screen."
-    ]
-  },
-  {
-    "version": "0.4.0-beta.14",
-    "fr": [
-      "Boîtier : la page attend un peu plus longtemps le résultat de la recherche Wi-Fi.",
-      "Sur téléphone, la barre du bas ne coupe plus le dernier onglet sur un petit écran."
-    ],
-    "en": [
-      "Box: the page waits a little longer for the Wi-Fi search result.",
-      "On a phone, the bottom bar no longer cuts off the last tab on a small screen."
-    ]
-  },
-  {
-    "version": "0.4.0-beta.12",
-    "fr": [
-      "Installation du boîtier : le pourcentage d'avancement s'affiche, et les 4 étapes tiennent sur un petit téléphone.",
-      "Boîtier muet : débranchez-le puis rebranchez-le, sans appuyer sur BOOT.",
-      "La liste Wi-Fi indique le nombre de réseaux trouvés, et relance la recherche si elle est vide."
-    ],
-    "en": [
-      "Setting up the box: the progress shows as a percentage, and the 4 steps fit on a small phone.",
-      "Box not answering: unplug it, plug it in again, without pressing BOOT.",
-      "The Wi-Fi list shows how many networks were found, and searches again if it is empty."
-    ]
-  },
-  {
-    "version": "0.4.0-beta.11",
-    "fr": [
-      "Nouveau boîtier : l'installation se fait dans l'ordre (Installer, Nommer, Wi-Fi), s'écrit d'un trait puis se vérifie, et l'attente est dite en mots, avec « Annuler ».",
-      "Boîtier introuvable après l'écriture : la recherche attend son redémarrage et se relance seule ; « Relancer la recherche » ne réécrit rien. Une image du bouton BOOT peut s'afficher.",
-      "« Wi-Fi seulement » reprend un boîtier déjà programmé, et « Changer le Wi-Fi » modifie le Wi-Fi d'un boîtier sans le réinstaller."
-    ],
-    "en": [
-      "New box: setting up goes in order (Install, Name, Wi-Fi), writes in one go then checks itself, and the wait is told in words, with « Cancel ».",
-      "Box not found after writing: the search waits for its restart and starts again by itself; « Search again » writes nothing. A picture of the BOOT button may be shown.",
-      "« Wi-Fi only » picks up a box that is already programmed, and « Change Wi-Fi » changes a box's Wi-Fi without installing it again."
-    ]
-  },
-  {
-    "version": "0.4.0-beta.10",
+    "version": "0.4.0-next.30",
     "fr": [
       "Une IA peut vous envoyer son propre programme pour un boîtier : une carte vous montre le fichier (nom, taille, empreinte, version) et rien n'est écrit avant votre accord.",
       "Les programmes de boîtier se gèrent dans Réglages, Boîtiers vocaux : un nom, un dépôt, une branche. Le même dépôt peut y figurer avec plusieurs branches.",
@@ -200,161 +77,6 @@
       "An AI can send you its own program for a box: a card shows the file (name, size, checksum, version) and nothing is written before you agree.",
       "Box programs are managed in Settings, Voice boxes: a name, a repository, a branch. The same repository can be listed with several branches.",
       "A box picks its program by name, on its sheet; an AI can also ask for a program by its name."
-    ]
-  },
-  {
-    "version": "0.4.0-beta.9",
-    "fr": [
-      "Ajouter un boîtier tient sur une seule fiche : un bouton, et tout s'enchaîne (installation, Wi-Fi, connexion).",
-      "Le redémarrage du boîtier après le Wi-Fi est normal : la fiche l'attend et passe en ligne toute seule.",
-      "Un boîtier en ligne peut recevoir un autre Wi-Fi ou un nouveau mot de passe, sans câble."
-    ],
-    "en": [
-      "Adding a box fits on one sheet: one button, and everything follows (install, Wi-Fi, connecting).",
-      "The box restarting after its Wi-Fi is normal: the sheet waits for it and goes online by itself.",
-      "A box that is online can be given another Wi-Fi or a new password, without a cable."
-    ]
-  },
-  {
-    "version": "0.4.0-beta.8",
-    "fr": [
-      "Le redémarrage d'un boîtier après le Wi-Fi n'est plus pris pour une erreur : la page suit l'envoi, la connexion, puis le redémarrage.",
-      "À l'installation d'un boîtier, la page propose le programme de la liste de l'administration, avec son nom et sa version.",
-      "Au téléphone, la pastille du minuteur qui sonne laisse la place au nom de la conversation."
-    ],
-    "en": [
-      "A box restarting after Wi-Fi is no longer taken for an error: the page follows sending, connecting, then restarting.",
-      "When installing a box, the page offers the program from the administration's list, with its name and version.",
-      "On a phone, the ringing timer pill leaves room for the conversation's name."
-    ]
-  },
-  {
-    "version": "0.4.0-beta.7",
-    "fr": [
-      "Les minuteurs sont visibles depuis la conversation : une pastille en haut montre le temps qui reste, un appui ouvre la liste.",
-      "Quand un minuteur sonne, une alerte apparaît au-dessus de la saisie, sans vous faire perdre ce que vous écriviez.",
-      "Un bouton pour tout arrêter quand plusieurs sonnent."
-    ],
-    "en": [
-      "Timers are visible from the conversation: a pill at the top shows the time left, a tap opens the list.",
-      "When a timer rings, an alert shows above the message box, and what you were typing stays put.",
-      "One button to stop everything when several ring."
-    ]
-  },
-  {
-    "version": "0.4.0-beta.6",
-    "fr": [
-      "Planning de repas : dis « on dîne à 20 h », les minuteurs démarrent tout seuls.",
-      "Une question à répondre reste visible, avec ses boutons.",
-      "Les alertes de la machine sont en français, boutons compris."
-    ],
-    "en": [
-      "Meal planning: say “we eat at 8 pm” and the timers start by themselves.",
-      "A question waiting for you stays in view, with its buttons.",
-      "Machine alerts are in French on a French screen, buttons included."
-    ]
-  },
-  {
-    "version": "0.4.0-beta.5",
-    "fr": [
-      "Minuteurs et chronomètre : demande-les à voix haute, ils sonnent sur le boîtier et s'affichent en tuiles. Ils marchent aussi sans boîtier.",
-      "Programmes de boîtier : choisis la branche ou la version qu'un dépôt suit."
-    ],
-    "en": [
-      "Timers and stopwatch: ask for them out loud, they ring on the box and show as tiles. They work without a box too.",
-      "Box programs: choose the branch or version a repository follows."
-    ]
-  },
-  {
-    "version": "0.4.0-beta.4",
-    "fr": [
-      "Boîtier vocal : sa page montre la version de son programme (à l'essai ou valide), et il se met à jour tout seul (Automatique) ou à ton choix (Mode dev).",
-      "Les programmes de boîtier viennent de dépôts git : tu peux en ajouter ou en retirer, dans Accès, Boîtiers vocaux.",
-      "Moins d'alertes inutiles quand une machine est un peu juste : elle te le dit calmement."
-    ],
-    "en": [
-      "Voice box: its page shows its program version (on trial or valid), and it updates by itself (Automatic) or at your choice (Dev mode).",
-      "Box programs come from git repositories: add or remove them in Access, Voice boxes.",
-      "Fewer needless alerts when a machine is a little short: it says so calmly."
-    ]
-  },
-  {
-    "version": "0.4.0-beta.3",
-    "fr": [
-      "Boîtier vocal : ses réglages un par un (voix, volume de nuit, langue, mot de réveil), et ce que l'IA peut faire du volume.",
-      "Ajouter un boîtier : l'étape Wi-Fi dit clairement ce qui se passe (mot de passe refusé, boîtier muet) et se lit d'un coup d'œil."
-    ],
-    "en": [
-      "Voice box: its settings one by one (voice, night volume, language, wake word), and what the AI may do with the volume.",
-      "Add a voice box: the Wi-Fi step says plainly what happens (wrong password, silent box) and reads at a glance."
-    ]
-  },
-  {
-    "version": "0.4.0-beta.2",
-    "fr": [
-      "Ajouter un boîtier : l'assistant répond tout de suite à « Suivant » et parle plus simplement ; un seul gros bouton pour installer le logiciel du boîtier."
-    ],
-    "en": [
-      "Add a voice box: the assistant answers at once when you press Next and speaks more plainly; one big button to install the box's software."
-    ]
-  },
-  {
-    "version": "0.4.0-beta.1",
-    "fr": [
-      "Boîtier vocal : sa page réunit tout, en trois onglets — Réglages, Wi-Fi (ses réseaux, en ajouter un), Accès.",
-      "Classeurs : sur téléphone, le titre ouvre la liste de tous vos classeurs, avec recherche ; sur ordinateur, « Tous » au bout des onglets.",
-      "Fichiers jusqu'à 2 Go par envoi ; s'il manque de la place, c'est dit.",
-      "Un boîtier reçoit bien sa réponse juste après le réveil d'une conversation."
-    ],
-    "en": [
-      "Voice box: its page gathers everything in three tabs — Settings, Wi-Fi (its networks, add one), Access.",
-      "Binders: on a phone, the title opens the list of all your binders, with search; on a computer, « All » at the end of the tabs.",
-      "Files up to 2 GB per upload; when room is short, it says so.",
-      "A box gets its answer right after a conversation wakes up."
-    ]
-  },
-  {
-    "version": "0.3.2-beta.24",
-    "fr": [
-      "Sauvegardes : une clé de stockage S3 erronée est signalée comme telle, au lieu de passer pour un emplacement vide."
-    ],
-    "en": [
-      "Backups: a wrong S3 storage key is reported as such, instead of passing for an empty place."
-    ]
-  },
-  {
-    "version": "0.3.2-beta.23",
-    "fr": [
-      "Sauvegardes chiffrées : ici toutes les heures, ailleurs chaque jour (serveur SFTP, stockage S3) ; relues chaque semaine, une restauration d'essai chaque mois.",
-      "Réglages en quatre onglets : Général, Cet appareil, Partage et accès, Avancé. Rien n'a disparu.",
-      "Un membre de la famille ne voit que ce dont il se sert : pas de « + », d'épingle ni d'« Accès » tant qu'il n'en a pas l'usage.",
-      "Sur l'accueil, la prochaine étape tient sur une fine ligne, qu'on ferme d'une croix.",
-      "Mémoire ou disque presque plein : l'IA est prévenue d'abord et fait le ménage ; vous ne voyez un bandeau que si ça ne suffit pas.",
-      "L'arbre de famille se zoome à deux doigts, sans zoomer la page ; « Annuler » reste 10 secondes après avoir retiré un lien.",
-      "Le mot qui lance la dictée se choisit : Mésange, Okay Nabu, Alexa, Hey Jarvis ou Hey Mycroft.",
-      "Une IA peut caster une image, une vidéo ou un son sur un écran ou une enceinte, par son boîtier vocal, si vous lui en donnez le droit.",
-      "Le port USB de votre navigateur n'est plus donné d'office aux conversations : vous le donnez à celle qui en a besoin.",
-      "Une pastille de classeur ouverte sur l'arbre (« Relations ») se lit et s'ouvre bien.",
-      "« Qui peut y accéder, et pourquoi » se replie derrière un petit « Pourquoi ? », en français.",
-      "Plus de mots en anglais sur les pages en français : comptes, autorisations d'agenda.",
-      "Une nouvelle conversation créée pendant la préparation du modèle de machine attend la fin, au lieu de faire planter l'installation.",
-      "Pendant la connexion d'une IA, aucun rappel n'est plus tapé dans le champ où va son code."
-    ],
-    "en": [
-      "Encrypted backups: here every hour, elsewhere every day (SFTP server, S3 storage); read back every week, a test restore every month.",
-      "Settings in four tabs: General, This device, Sharing & access, Advanced. Nothing removed.",
-      "A family member sees only what they use: no « + », pin or « Access » until they need them.",
-      "On the home page, the next step is one thin line, closed with an X.",
-      "Memory or disk almost full: the AI is told first and cleans up; you see a banner only if that is not enough.",
-      "The family tree zooms with two fingers without zooming the page; « Undo » stays 10 seconds after removing a link.",
-      "The word that starts dictation is yours to choose: Mésange, Okay Nabu, Alexa, Hey Jarvis or Hey Mycroft.",
-      "An AI can cast a picture, a video or a sound to a screen or a speaker through its voice box, if you give it the right.",
-      "Your browser's USB port is no longer given to every conversation: you give it to the one that needs it.",
-      "A list chip opening on the tree (« Relations ») reads and opens properly.",
-      "« Who can access it, and why » folds behind a small « Why? ».",
-      "Fewer English words on French pages: accounts, calendar permissions.",
-      "A new conversation made while the machine template is being prepared waits for it, instead of crashing the install.",
-      "While an AI signs in, no reminder is typed into the field its code goes to."
     ]
   },
   {
@@ -374,7 +96,8 @@
       "Les pages en français le sont davantage : réglages, nouvelle conversation, mesures du serveur, infobulles.",
       "Deux messages arrivant en même temps dans le terminal d'une IA ne se mélangent plus.",
       "Un terminal réveillé après un double-tap juste avant la mise en veille reprend la frappe aussitôt.",
-      "Le même terminal sur deux écrans : celui où vous tapez garde sa taille, rien ne sort de sa vue."
+      "Le même terminal sur deux écrans : celui où vous tapez garde sa taille, rien ne sort de sa vue.",
+      "Pendant la connexion d'une IA, aucun rappel n'est plus tapé dans le champ où va son code."
     ],
     "en": [
       "In an open file, “File info”: size, type and dates; its SHA-256, SHA-1 and MD5 checksums on request, copied in a tap.",
@@ -391,7 +114,8 @@
       "French pages say more in French: settings, new conversation, server figures, tooltips.",
       "Two messages arriving at once in an AI's terminal no longer run into each other.",
       "A terminal woken after a double-tap just before sleep takes your typing again at once.",
-      "One terminal on two screens: the one you type on keeps its size, nothing slips out of sight."
+      "One terminal on two screens: the one you type on keeps its size, nothing slips out of sight.",
+      "While an AI signs in, no reminder is typed into the field its code goes to."
     ]
   },
   {

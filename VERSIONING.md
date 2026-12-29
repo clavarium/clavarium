@@ -1,37 +1,37 @@
-# Numéros de version (projets Clavarium)
+# Version numbers (Clavarium projects)
 
-Un numéro a trois chiffres, `MAJEUR.MINEUR.CORRECTIF`, selon la norme [semver.org](https://semver.org).
-Exemple : **0.4.1-beta.2** est la deuxième bêta de la future 0.4.1.
+A number has three digits, `MAJOR.MINOR.PATCH`, following [semver.org](https://semver.org).
+Example: **0.4.1-beta.2** is the second beta of the coming 0.4.1.
 
-## Les trois chiffres
+## The three digits
 
-| Chiffre | Il monte quand… |
+| Digit | It goes up when... |
 |---|---|
-| Correctif (0.4.**1**) | on corrige ou on ajoute un petit détail |
-| Mineur (0.**5**.0) | une grosse nouveauté arrive |
-| Majeur (**1**.0.0) | quelque chose change de façon incompatible (à partir de la 1.0) |
+| Patch (0.4.**1**) | a small detail is fixed or added |
+| Minor (0.**5**.0) | a big new feature arrives |
+| Major (**1**.0.0) | something changes in an incompatible way (from 1.0 on) |
 
-## Les trois étapes
+## The three stages
 
-Une version garde son numéro de l'essai à la sortie.
+A version keeps its number from trial to release.
 
-| Étape | Exemple | Étiquette npm |
+| Stage | Example | npm tag |
 |---|---|---|
-| Essai | 0.4.1-next.3 | `next` |
-| Bêta | 0.4.1-beta.2 | `beta` |
+| Trial | 0.4.1-next.3 | `next` |
+| Beta | 0.4.1-beta.2 | `beta` |
 | Stable | 0.4.1 | `latest` |
 
-Le nombre après le tiret compte les essais de chaque étape.
-Une étape qui n'a pas de sens pour un projet est omise (par exemple, pas de bêta pour un outil) ; les autres règles restent les mêmes.
+The number after the dash counts the trials of each stage.
+A stage that makes no sense for a project is left out (for example, no beta for a tool); the other rules stay the same.
 
-## Après une stable
+## After a stable
 
-Quand 0.4.0 devient stable, le chantier suivant s'appelle 0.4.1-next.1 : le plus petit numéro qui suffit.
-Un passage au mineur suivant (0.5.0) se décide à part.
+When 0.4.0 becomes stable, the next work is called 0.4.1-next.1: the smallest number that is enough.
+A move to the next minor (0.5.0) is decided separately.
 
-## Règles
+## Rules
 
-- Un numéro publié ne change jamais et ne se réutilise pas.
-- On ne redescend pas : une correction, ou une version publiée par erreur, prend un numéro plus grand.
-- Les outils fournis avec Clavarium (Parley, Tether, Folio, Docket, Binder) ont chacun leur numéro.
-- Les bêtas et la stable n'embarquent que des versions stables de ces outils.
+- A published number never changes and is never reused.
+- We never go down: a fix, or a version published by mistake, takes a higher number.
+- The tools shipped with Clavarium (Parley, Tether, Folio, Docket, Binder) each have their own number.
+- Betas and the stable ship only stable versions of these tools.

@@ -20,7 +20,7 @@ async function bench(t) {
         { name: 'family', tool: 'shell', memoryMb: 768, phase: 'ready', work: 'kept' }, { name: 'work', tool: 'shell', memoryMb: 768, phase: 'ready', work: 'kept' }]));
     writeFileSync(join(dir, 'people.json'), JSON.stringify({ admins: [OWNER], members: [KID, AUNT] }));
     mkdirSync(join(dir, 'tether'), { recursive: true });
-    /* kid-mail: the kid's own; family-mail: given to « family »; work-mail: given to « work »; aunt-mail: the aunt's. */
+    /* kid-mail: the kid's own; family-mail: given to "family"; work-mail: given to "work"; aunt-mail: the aunt's. */
     writeFileSync(join(dir, 'tether', 'state.json'), JSON.stringify({ v: 1, stopped: {}, targets: {
         'kid-mail': box('kid-mail'), 'aunt-mail': box('aunt-mail'),
         'family-mail': box('family-mail', { grants: { 'conversation:family': { level: 'propose' } } }),
@@ -93,7 +93,7 @@ test('a member opens a mail by its reference where it reads the mailbox; elsewhe
     assert.equal(other.status, 403); assert.equal(other.body.kind, 'not-yours');
     assert.doesNotMatch(other.body.error, /administrators/);
     assert.equal(b.reads.length, n, 'nothing read for it');
-    /* An old reference (a bare uid) of « work »: its one mailbox is not the member's to read. */
+    /* An old reference (a bare uid) of "work": its one mailbox is not the member's to read. */
     const old = await open('7', { c: 'work', s: 'Hello' });
     assert.equal(old.status, 403); assert.equal(old.body.kind, 'not-yours');
     /* With no conversation to guess from: looked for by its subject, only where it reads -- found in family-mail. */

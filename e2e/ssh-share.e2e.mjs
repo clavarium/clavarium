@@ -8,8 +8,8 @@ import { bench, SKIP } from './bench.mjs';
 
 /* A MACHINE'S SHARED CONSOLE (16-11): Settings > Assets, a machine opened: under who has it, its live console -- the
    person types in it; the conversation given the machine opens the same shell through Tether and types in it. At
-   « propose » its input is a card beside the console (Send / Edit / Refuse), a destructive one marked; a password
-   prompt hides the input from the AI; the person's key takes back control; « Hide from the AI »; full screen with the
+   "propose" its input is a card beside the console (Send / Edit / Refuse), a destructive one marked; a password
+   prompt hides the input from the AI; the person's key takes back control; "Hide from the AI"; full screen with the
    conversation's chat beside it. Desktop, tablet, phone; light and dark. The machine is Tether's real ssh connector
    over a stand-in ssh2 client playing a tiny shell (no network). example.com only. */
 const SHOTS = process.env.CLAVARIUM_SHOTS;
@@ -172,7 +172,7 @@ test('a machine\'s shared console: the person and the AI on one shell; proposals
     await me.until('the run shown in the console', async () => (await text()).includes('output of uname -a'));
     await shot(page, 'desktop-dark-console');
 
-    /* Full screen: the console large, the chat of « ops » beside it; Escape out of the terminal leaves it. */
+    /* Full screen: the console large, the chat of "ops" beside it; Escape out of the terminal leaves it. */
     await page.locator('.sc-full-btn').click();
     const full = page.locator('body > .sc.sc-full');
     await me.until('full screen', async () => full.isVisible());

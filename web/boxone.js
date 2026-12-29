@@ -2,11 +2,11 @@
  * is shown -- the new box's asset sheet (Assets) and the card of a conversation whose AI asked for an installation. One
  * main button a state: Install, (the Wi-Fi is chosen: Connect), Done; five errors, one phrase and one button each.
  *
- *   ready -> run (connection, writing, restart) -> done (« Installed »: the port is not touched again) ...
+ *   ready -> run (connection, writing, restart) -> done ("Installed": the port is not touched again) ...
  *   ... then, by a tap, the Wi-Fi as a step of its own, over the cable (26-12, design 25-12, route B):
  *   run (one search) -> name -> wifi -> join (the box restarts: normal) -> done
  *   a FILE the AI sent (23-12, #734): check -> review (its card: Refuse / Write) -> run ...; or refused (no image: nothing written)
- *   ios   (no cable: the box's own Wi-Fi « Gambeli ») -> ios-page -> done        err: at any step, « Try again »
+ *   ios   (no cable: the box's own Wi-Fi "Gambeli") -> ios-page -> done        err: at any step, "Try again"
  *
  * The program (kind, branch) is the one of Settings › Box programs, not asked again. The conversation is the one it
  * was asked from, the name a default one: the pairing code carries both (server/boxes.mjs code()), the box pairs
@@ -24,7 +24,7 @@ export const ERRORS = Object.freeze({
 });
 /* Nothing is an error before two minutes online (the restart is normal); the box is asked about every 3 s. */
 export const WAIT = { pairMs: 120_000, pollMs: 3000, settleMs: 3000, joinMs: 60_000, findMs: 30_000, tryMs: 22_000, retryMs: 1500, legMs: 40_000, closeMs: 5000, askMs: 8000, doneMs: 2500, verifyMs: 2500, verifyTries: 8 };
-/* What may hang is capped (26-12, « Connexion… » turning with no end): the leg to the box (the code, then the join: the box's own
+/* What may hang is capped (26-12, "Connexion…" turning with no end): the leg to the box (the code, then the join: the box's own
    join takes 20 s) stops at `legMs`; a close of the port at `closeMs`; a look at the boxes at `askMs`. */
 export const within = (promise, ms, fallback) => new Promise((resolve) => { const t = setTimeout(() => resolve(fallback), ms); Promise.resolve(promise).then((v) => { clearTimeout(t); resolve(v); }, () => { clearTimeout(t); resolve(fallback); }); });
 /* The four points of the way, in one line: write, name, Wi-Fi, online. Where each state stands (the writing and the search that follows it are the first). */
@@ -76,7 +76,7 @@ export function errorKind(error, phase = 'install') {
     if (error?.name === 'NotFoundError' || /no device was chosen|did not answer|no cable|not connected|could not open|failed to open|access denied|no serial/i.test(m)) return 'notfound';
     return phase === 'install' ? 'write' : 'online';
 }
-/* « Box », « Box 2 »: the first free one. */
+/* "Box", "Box 2": the first free one. */
 export function nextName(existing, base) {
     const taken = new Set((existing ?? []).map(String));
     if (!taken.has(base)) return base;
@@ -174,7 +174,7 @@ export function boxSheet(deps) {
     const endAll = (result) => { for (const n of Object.keys(T)) end(n, result); };
     const root = el('div', 'bo-sheet'); root.dataset.state = S.state;
     const stop = () => { if (timer) { clearInterval(timer); timer = 0; } if (ticker) { clearInterval(ticker); ticker = 0; } };
-    /* « Installed » with the Wi-Fi still to come, and the search for the box on the cable, stand at the second point (the name): the writing is behind. */
+    /* "Installed" with the Wi-Fi still to come, and the search for the box on the cable, stand at the second point (the name): the writing is behind. */
     const go = (state) => { S.state = state; if (state in DOT_AT) S.dot = (state === 'done' && S.flashed && !deps.flashOnly) || (state === 'run' && S.resume) ? 1 : DOT_AT[state]; stop(); paint(); };
 
     /* ---- what each state draws ---- */
@@ -212,7 +212,7 @@ export function boxSheet(deps) {
         if (S.fill.seg !== 1 || S.verifying) return '';
         return say('bo-pct', '{n} %', { n: Math.round(S.view) });
     };
-    /* « Step 2 of 4 », and for the wait whose length is not known, how long it may be. */
+    /* "Step 2 of 4", and for the wait whose length is not known, how long it may be. */
     const waiting = () => S.fill.seg === 1 && S.verifying;
     const stepWord = () => `${say('bo-step-of', 'Step {n} of 4', { n: S.fill.seg + 1 })}${waiting() ? ` \u00b7 ${say('bo-about-1min', 'about 1 minute')}` : ''}`;
     const footer = (body) => {
@@ -453,7 +453,7 @@ export function boxSheet(deps) {
         const kind = errorKind(error, phase);
         endAll(kind);
         S.err = { kind, phase, detail: String(error?.message ?? error ?? ''), sub: kind === 'notfound' ? portProblem(error) : '' };
-        /* « Try again » for these opens the port anew: it is closed first, never left open for it to meet. */
+        /* "Try again" for these opens the port anew: it is closed first, never left open for it to meet. */
         if (kind === 'notfound' || kind === 'write') void closeCable();
         if (kind === 'password' || kind === 'wifi' || kind === 'join') S.dot = DOT_AT.wifi;
         S.busy = false; go('err');
@@ -486,10 +486,10 @@ export function boxSheet(deps) {
         if (!r?.ok) { fail(r?.error ?? new Error(r?.text ?? 'failed'), 'install'); return; }
         S.report = String(r.text ?? '');
         end('verify'); end('write');
-        /* The writing ends here: « Installed », the port not touched again. The Wi-Fi is a step of its own, started by a tap
+        /* The writing ends here: "Installed", the port not touched again. The Wi-Fi is a step of its own, started by a tap
            (resume); an AI that wanted no Wi-Fi is answered now, the others when the box is online or the owner stops. */
         S.flashed = true;
-        /* One gesture (« Program the box »): the box is looked for again and checked before « Installed » -- written is not yet working. */
+        /* One gesture ("Program the box"): the box is looked for again and checked before "Installed" -- written is not yet working. */
         if (deps.verify && !(await verifyAfter())) return;
         finishInstall();
     }
@@ -504,7 +504,7 @@ export function boxSheet(deps) {
         end('find', 'ok');
         return true;
     }
-    /* « Installed »: the AI is answered when no Wi-Fi follows, and its card (or the one-gesture sheet) closes by itself. */
+    /* "Installed": the AI is answered when no Wi-Fi follows, and its card (or the one-gesture sheet) closes by itself. */
     function finishInstall() {
         if (deps.flashOnly) { S.told = true; deps.report?.(true, S.report); }
         go('done');
@@ -619,7 +619,7 @@ export function boxSheet(deps) {
             }
             stage = 'box';
             const joined = await c.link.join(net.ssid, S.password);
-            S.dropped = joined?.restarted === true;   /* its line was cut and no « provisioned » came: not yet a success */
+            S.dropped = joined?.restarted === true;   /* its line was cut and no "provisioned" came: not yet a success */
             end('wifi-send', 'ok', { ssid: net.ssid.length });
             return live();
         })();
@@ -628,7 +628,7 @@ export function boxSheet(deps) {
             S.password = '';
             if (again) {
                 await closeCable(); stop();
-                /* A line cut with no « provisioned » is no success by itself (a power dip does the same): the box is asked again, port opened anew. */
+                /* A line cut with no "provisioned" is no success by itself (a power dip does the same): the box is asked again, port opened anew. */
                 if (S.dropped && !(await verifyBack())) { S.busy = false; fail(Object.assign(new Error('the box did not come back online'), { kind: 'join' }), 'join'); return; }
                 S.busy = false; S.rejoined = true; go('done'); return;
             }
@@ -699,7 +699,7 @@ export function boxSheet(deps) {
             await waitOnline();
         } catch (error) { fail(error, 'join'); }
     }
-    /* « Try again »: what the error asks for. */
+    /* "Try again": what the error asks for. */
     async function retry() {
         const e = S.err; if (!e) return;
         const how = ERRORS[e.kind].retry;

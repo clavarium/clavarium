@@ -8,7 +8,7 @@ import { bench, SKIP } from './bench.mjs';
 /* A PERSON'S BROWSER THROUGH THE TETHER EXTENSION (08-11): Assets › New › Browser makes one line to copy into the
    extension (its address, a key good once); a fake extension (a WebSocket of this test) comes with it, and the page,
    waiting, opens the new browser, connected, its granted tabs listed; given to a conversation with the usual levels;
-   Frame shows its sites; a click asked is a card in the thread, « Click in the tab … ». The token never in the page. */
+   Frame shows its sites; a click asked is a card in the thread, "Click in the tab …". The token never in the page. */
 test('a browser: paired by a configuration copied once, its tabs, given at a level, Frame\'s sites, a click asked as a card', { skip: SKIP }, async (t) => {
     const b = await bench(t);
     const me = await b.person();

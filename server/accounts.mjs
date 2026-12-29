@@ -144,12 +144,28 @@ function secretName(provider, user) {
     return `OAUTH_${provider.toUpperCase()}_${slug}_${hex}`;
 }
 /* A stable target id per account and kind. */
+/* A Nextcloud at home (a private network, this machine) is allowed: it is the administrator who names it. What is never
+   allowed, because it reaches what no server of ours should: the link-local range (where clouds keep their metadata),
+   the "this host" range, an address of digits written in a disguise (a single number, hexadecimal, octal, short forms: the
+   URL parser turns them into an address behind the typed text), and the names clouds give their metadata service. */
+function reachable(raw, url) {
+    const host = url.hostname.replace(/\.$/, '').toLowerCase();
+    const octets = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
+    if (octets) {
+        const typed = /^[a-z][a-z0-9+.-]*:\/\/(?:[^/?#@]*@)?([^/?#:]*)/i.exec(/^[a-z][a-z0-9+.-]*:\/\//i.test(raw) ? raw : `https://${raw}`)?.[1]?.replace(/\.$/, '').toLowerCase();
+        if (typed !== host) return false;
+        const [a, b] = [Number(octets[1]), Number(octets[2])];
+        return a !== 0 && !(a === 169 && b === 254);
+    }
+    return !(/\.internal$/.test(host) || /(^|\.)metadata\./.test(host) || host.startsWith('metadata.'));
+}
 /* A Nextcloud server's address as typed (with or without https://, a sub-folder kept,
    a page of it pasted whole) down to its base: https only, no trailing slash. */
 export function nextcloudBase(value) {
     const raw = String(value ?? '').trim();
     let u; try { u = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(raw) ? raw : `https://${raw}`); } catch { u = null; }
     if (!u || u.protocol !== 'https:' || !u.hostname.includes('.') || u.username || u.password) throw new Refusal(400, 'The server is an https address, like https://cloud.example.com.');
+    if (!reachable(raw, u)) throw new Refusal(400, 'That server address is not allowed.');
     const path = u.pathname.replace(/\/(index\.php|remote\.php|apps|login|ocs)(\/.*)?$/, '').replace(/\/+$/, '');
     return `${u.origin}${path}`;
 }
@@ -167,6 +183,12 @@ export function folderRoot(value) {
 function inFolder(spec, root) {
     if (!root) return spec;
     return { ...spec, id: `${spec.id.slice(0, 53).replace(/-+$/, '')}-${createHash('sha256').update(root).digest('hex').slice(0, 6)}`, title: `${spec.title} · ${root}`, config: { ...spec.config, root } };
+}
+/* The name its person gave a folder: one line, 120 characters at most; none = the name made from the account. */
+export function folderTitle(value) {
+    const s = String(value ?? '').replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim();
+    if (s.length > 120) throw new Refusal(400, 'That name is too long (120 characters at most).');
+    return s;
 }
 /* A files probe that found no folder there, said plainly with the folder typed. */
 const noFolder = (t, e) => t.config?.root && /no such folder|not a folder/i.test(String(e?.message ?? e)) ? new Refusal(400, `No such folder: ${t.config.root}`) : null;
@@ -259,7 +281,7 @@ export class Accounts {
 
     /* NEXTCLOUD, LOGIN FLOW V2: ask the server for its login page and a poll token. The
        page gets the login page and an id of ours; the token stays here. */
-    async nextcloudStart({ server, kinds, folder } = {}) {
+    async nextcloudStart({ server, kinds, folder, name } = {}) {
         const base = nextcloudBase(server);
         const wanted = this.#nextcloudKinds(kinds);
         const root = wanted.includes('files') ? folderRoot(folder) : null;
@@ -275,7 +297,7 @@ export class Accounts {
         try { endpoint = new URL(String(got?.poll?.endpoint ?? '')); login = new URL(String(got?.login ?? '')); } catch { endpoint = null; }
         if (!token || !endpoint || endpoint.protocol !== 'https:' || login.protocol !== 'https:') throw new Refusal(502, `No Nextcloud sign-in at ${base}. Use an app password.`);
         const id = newState();
-        this.#pending.set(`nextcloud:${id}`, { nextcloud: true, base, endpoint: endpoint.href, token, kinds: wanted, root, at: Date.now() });
+        this.#pending.set(`nextcloud:${id}`, { nextcloud: true, base, endpoint: endpoint.href, token, kinds: wanted, root, title: folderTitle(name), at: Date.now() });
         return { id, login: login.href };
     }
 
@@ -297,18 +319,18 @@ export class Accounts {
         /* The token is used once: whatever happens next, this sign-in is over. */
         this.#pending.delete(key);
         if (!login || !password) throw new Refusal(502, 'The Nextcloud gave no app password; start again.');
-        return { state: 'done', ...(await this.#nextcloudMake(p.base, login, password, p.kinds, p.root)) };
+        return { state: 'done', ...(await this.#nextcloudMake(p.base, login, password, p.kinds, p.root, p.title)) };
     }
 
     /* NEXTCLOUD, by hand: its user and an app password (Settings > Security). */
-    async nextcloud({ server, user, password, kinds, folder } = {}) {
+    async nextcloud({ server, user, password, kinds, folder, name } = {}) {
         const base = nextcloudBase(server);
         const login = String(user ?? '').trim();
         if (!login || login.length > 190 || /[\s/]/.test(login)) throw new Refusal(400, 'The account needs its user name.');
         const secret = String(password ?? '');
         if (!secret) throw new Refusal(400, 'The account needs its app password.');
         const wanted = this.#nextcloudKinds(kinds);
-        return this.#nextcloudMake(base, login, secret, wanted, wanted.includes('files') ? folderRoot(folder) : null);
+        return this.#nextcloudMake(base, login, secret, wanted, wanted.includes('files') ? folderRoot(folder) : null, folderTitle(name));
     }
 
     #nextcloudKinds(kinds) {
@@ -319,11 +341,11 @@ export class Accounts {
 
     /* Each kind tried live with the app password first (nothing is kept if one fails),
        then the password kept host-only and a target per kind, all naming it. */
-    async #nextcloudMake(base, login, password, kinds, root = null) {
+    async #nextcloudMake(base, login, password, kinds, root = null, title = '') {
         const account = `${login}@${new URL(base).host}`;
         const name = secretName('nextcloud', `${login}@${base}`);
         const specs = kinds.map((k) => { const spec = { id: targetId(k, 'nextcloud', account), title: `${NEXTCLOUD[k].title} — ${account} (Nextcloud)`, kind: NEXTCLOUD[k].kind, connector: NEXTCLOUD[k].connector,
-            config: NEXTCLOUD[k].config(base, login), secrets: { password: name } }; return k === 'files' ? inFolder(spec, root) : spec; });
+            config: NEXTCLOUD[k].config(base, login), secrets: { password: name } }; return k === 'files' ? { ...inFolder(spec, root), ...(title ? { title } : {}) } : spec; });
         if (this.#probe) for (const [i, t] of specs.entries()) {
             try { await this.#probe(t, password); }
             catch (e) { throw noFolder(t, e) ?? new Refusal(400, `${NEXTCLOUD[kinds[i]].title}: ${plainWhy(e, password, 'wrong user or app password.')}`); }

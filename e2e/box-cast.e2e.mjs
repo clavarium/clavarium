@@ -1,4 +1,4 @@
-/* THE RIGHT TO CAST, ON THE BOX'S PAGE (19-12; moved 20-12, #683): Assets › the box › Access, « Show and play elsewhere »
+/* THE RIGHT TO CAST, ON THE BOX'S PAGE (19-12; moved 20-12, #683): Assets › the box › Access, "Show and play elsewhere"
    under what its conversation's AI may do -- off until its owner turns it on; on, the server holds it (the one table);
    off, taken back. Access › Voice boxes only opens that page (one page, no second menu). */
 import { test } from 'node:test';

@@ -55,7 +55,7 @@ test('a page open with its chat: the zoom in the corner of the file, never over 
             await page.locator('#preview-zoom-in').click();
             assert.notEqual(await page.locator('#preview-zoom-now').innerText(), before, `${device}: + works`);
         }
-        /* PAGE MODE (the pencil): its bar at the foot of the file -- « Ask the AI », Save... -- never under the zoom. */
+        /* PAGE MODE (the pencil): its bar at the foot of the file -- "Ask the AI", Save... -- never under the zoom. */
         await page.locator('#preview-edit').click();
         await me.until(`${device}: page mode, its bar`, async () => page.locator('#edit-annot').isVisible(), 20_000);
         await page.waitForTimeout(800);

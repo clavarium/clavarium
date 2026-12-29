@@ -61,7 +61,7 @@ test('an access it owns given to a conversation it may write in: the same answer
     assert.equal((await level(KID, 'slack', 'person:aunt@example.com', 'watch')).status, 403, 'only to a conversation');
     assert.equal((await level(AUNT, 'slack', 'conversation:family', 'free')).status, 403, 'another member');
     /* What it reads after: its access, the grants on conversations it may read -- never work's; the bank, given to
-       « family » by the administrator, shown to be read there (16-12, the owner's rule), not its, never changed by it. */
+       "family" by the administrator, shown to be read there (16-12, the owner's rule), not its, never changed by it. */
     await level(OWNER, 'slack', 'conversation:work', 'watch');
     const seen = await b.state(KID);
     assert.deepEqual(seen.targets.map((x) => x.id).sort(), ['bank', 'slack']);

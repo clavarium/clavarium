@@ -25,7 +25,7 @@ function home(t) {
     const people = new People({ path: join(dir, 'people.json'), accounts: () => ACCOUNTS.map((email) => ({ email })) });
     const grants = new Grants(new MemoryStore());
     const conv = [{ name: 'family', createdAt: T0 }, { name: 'work', createdAt: T0 }];
-    /* Given to « family »: each type, read and write where it has both; « work »'s, not. */
+    /* Given to "family": each type, read and write where it has both; "work"'s, not. */
     const res = [
         { name: 'photos', type: 'folder', createdAt: T0, attachments: { family: 'write' } },
         { name: 'recipes', type: 'folder', createdAt: T0, attachments: { family: 'read' } },
@@ -55,14 +55,14 @@ function home(t) {
     return { own };
 }
 
-/* Every type, what a reader and a writer of « family » have of the thing given to it -- and of one not given. */
+/* Every type, what a reader and a writer of "family" have of the thing given to it -- and of one not given. */
 const WALK = [
     ['folder:photos', 'r', 'rw'], ['folder:recipes', 'r', 'r'], ['git:site', 'r', 'rw'], ['mailbox:news', 'r', 'r'],
     ['list:plan', 'r', 'rw'], ['list:menu', 'r', 'r'],
     [`box:${BOX}`, 'r', 'rw'],
     /* Never through a conversation: a key's value, an access used in its owner's name, a machine, a room. */
     ['secret:FAMILY_KEY', '', ''], ['access:family-mail', '', ''], ['machine:common', '', ''], [`room:${ROOM}`, '', ''],
-    /* Not given to « family »: nothing. */
+    /* Not given to "family": nothing. */
     ['folder:bank', '', ''], ['list:payroll', '', ''],
 ];
 

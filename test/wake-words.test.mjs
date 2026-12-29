@@ -1,4 +1,4 @@
-/* THE WAKE WORD CHOSEN FROM A LIST (19-12, #540): « Mésange » by default, or a better known word (ESPHome's
+/* THE WAKE WORD CHOSEN FROM A LIST (19-12, #540): "Mesange" by default, or a better known word (ESPHome's
    microWakeWord models, Apache-2.0). The list and its default, each model there and served, the page's listener
    loading the word chosen (and only it), each word's own cutoff, each real model hearing its own word on a synthetic
    voice (test/fixtures/wake) and not the others', and the server reading the word the page woke on. */
@@ -40,7 +40,7 @@ test('each word its own cutoff: Mésange keeps the box\'s 0.94, the others their
     assert.equal(cutoffOf('mesange'), CUTOFF);
     assert.equal(cutoffOf(wakeWordOf('hey_jarvis')), Math.trunc(0.97 * 255));
     assert.equal(cutoffOf('alexa'), CUTOFF, 'Alexa raised to 0.94: at its 0.9, a « Mésange » woke it');
-    /* A mean of 0.95: Mésange hears it, Hey Jarvis (0.97) does not. */
+    /* A mean of 0.95: Mesange hears it, Hey Jarvis (0.97) does not. */
     const mean = (cutoff) => { const d = new Decision({ mute: 0, cutoff }); let hit = false; for (let i = 0; i < WINDOW + 2; i++) hit = d.hear(243) || hit; return hit; };
     assert.equal(mean(cutoffOf('mesange')), true);
     assert.equal(mean(cutoffOf('hey_jarvis')), false);

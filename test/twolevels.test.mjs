@@ -1,5 +1,5 @@
 /* TWO LEVELS (19-12, the owner): a machine short of memory or room is told to its AI EARLY (it cleans up, most of the
-   time that is enough); its person is called (the banner, « Needs you ») only at a HIGHER level -- the AI could not
+   time that is enough); its person is called (the banner, "Needs you") only at a HIGHER level -- the AI could not
    fix it, or it is nearly full. No delay: two percentages. Two readings in a row, re-armed 5 points lower; a work
    folder FULL is said at once. Programs stopped for lack of memory: the AI each time, the person at 3 in 24 h.
    server/health.mjs (the person's), server/healthdocket.mjs (the AI's), server/healthreact.mjs (the owner's own

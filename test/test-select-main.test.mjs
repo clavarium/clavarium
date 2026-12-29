@@ -1,6 +1,6 @@
 /* THE SELECTOR'S RUN ENDS (24-12): tools/test-select.mjs --run imports tools/test-map.mjs at its end, and that file
-   imports tools/test-select.mjs back; a top-level « await main() » waits for itself there, Node leaves with
-   « unsettled top-level await » (exit 13) and the summary of the run is never written. main() is started, not awaited. */
+   imports tools/test-select.mjs back; a top-level "await main()" waits for itself there, Node leaves with
+   "unsettled top-level await" (exit 13) and the summary of the run is never written. main() is started, not awaited. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';

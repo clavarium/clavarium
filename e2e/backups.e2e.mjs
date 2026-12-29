@@ -447,7 +447,7 @@ test('backups: an FTP storage set up without TLS keeps its warning', { skip: SKI
     assert.deepEqual(me.errors, []);
 });
 
-/* An updated server whose update could not fetch restic: said first, set up or not, with « Try again ». */
+/* An updated server whose update could not fetch restic: said first, set up or not, with "Try again". */
 test('backups: the programs missing are said, and tried again from the page', { skip: SKIP }, async (t) => {
     const b = await bench(t);
     status(b, { programs: { ok: false, at: ago(1), restic: 'failed', rclone: 'present', why: 'restic could not be downloaded (ENOTFOUND)' } });
@@ -494,7 +494,7 @@ test('backups: a pass waiting for memory says how much and which try', { skip: S
     }
 });
 
-/* « Reconstruire » (3.16): after a restore, the machines built again; each one left with why and its one action. */
+/* "Reconstruire" (3.16): after a restore, the machines built again; each one left with why and its one action. */
 test('backups: after a restore, the machines built again -- each one left with its action', { skip: SKIP, timeout: 900_000 }, async (t) => {
     for (const device of DEVICES) {
         const at = ago(0.2);

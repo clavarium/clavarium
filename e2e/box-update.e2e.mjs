@@ -1,6 +1,6 @@
 /* A VOICE BOX'S PROGRAM UPDATE (#708): the simulated box says its program (`firmware_state`, `rollback`); the server, which has a
    newer program in its folder, offers it by itself (automatic: the offer carries its size and sha256) and not in dev mode; the
-   page shows the version and its state, the mode (a warning in plain sight in dev mode) and « back to the old program ».
+   page shows the version and its state, the mode (a warning in plain sight in dev mode) and "back to the old program".
    CLAVARIUM_SHOTS: its pictures (phone 390, tablet 820, desktop 1280; light and dark), CLAVARIUM_SHOT_TAG their ending. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

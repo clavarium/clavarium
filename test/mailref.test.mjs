@@ -113,9 +113,9 @@ test('the server routes a reference through the one implementation, and the view
     assert.match(app, /else if \(a\.kind === 'mail'\) openCardMail\(whose\(\), a\);/);
 });
 
-/* AN OLD REFERENCE FOUND BY ITS SUBJECT (16-12, the owner's « Re: Collecte carton »): the chip's text searched in the
+/* AN OLD REFERENCE FOUND BY ITS SUBJECT (16-12, the owner's "Re: Collecte carton"): the chip's text searched in the
    inboxes this person may read, its conversation's first; opened when one mail has that very subject; else the clear
-   line (and the page's « ask the AI »). Never in a mailbox this person may not read. */
+   line (and the page's "ask the AI"). Never in a mailbox this person may not read. */
 function searching(found) {
     const made = tethers();
     const asked = made.asked;

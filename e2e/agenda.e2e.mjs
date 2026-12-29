@@ -6,7 +6,7 @@ import { bench, SKIP } from './bench.mjs';
 import { todayIn, addDays } from '../server/agenda.mjs';
 
 /* A CALENDAR'S AGENDA (16-11): Settings > Assets, a calendar opened: under who has it, its week -- days, times,
-   titles, places, « now » on today; an event opened says its place, link and organiser; next week, Today. On a
+   titles, places, "now" on today; an event opened says its place, link and organiser; next week, Today. On a
    phone too, nothing wider than the screen. The calendar is a connector of this test (Tether's own is proved in
    Tether): it answers calendar.list with events as data. example.com only. */
 const SHOTS = process.env.CLAVARIUM_SHOTS;

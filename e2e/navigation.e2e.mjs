@@ -72,8 +72,8 @@ async function walk(t, { phone }) {
         }
     };
     const inChat = async () => (await pressed('#view-chat')) && await shown('#simple');
-    /* On a wide screen the list folds when a conversation, Settings, Assets, Access or « + » is opened (foldOnOpen, 14-11):
-       « » » brings it back, as a person would (bench.mjs unfold). */
+    /* On a wide screen the list folds when a conversation, Settings, Assets, Access or "+" is opened (foldOnOpen, 14-11):
+       """ brings it back, as a person would (bench.mjs unfold). */
     const listOut = () => me.unfold();
     const openCoder = async () => {
         await listOut();
@@ -264,7 +264,7 @@ async function walk(t, { phone }) {
     await until('the form of a new folder', () => shown('#folder-box'));
     await page.goBack();
     await until('Back: the map', onMap);
-    /* An asset of the Assets page: no « Share with a device » any more (15-12). */
+    /* An asset of the Assets page: no "Share with a device" any more (15-12). */
     await listOut();
     await page.locator('#nav-assets').click();
     await page.locator('#assets-rows .as-row[data-asset="folder:notes"]').click();

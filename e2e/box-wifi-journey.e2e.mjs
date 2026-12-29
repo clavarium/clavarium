@@ -1,4 +1,4 @@
-/* THE WI-FI STEP OF « ADD A VOICE BOX », case by case (21-12): after the password, each thing that can go wrong says
+/* THE WI-FI STEP OF "ADD A VOICE BOX", case by case (21-12): after the password, each thing that can go wrong says
    its own short line, and what to do. A box played IN THE PAGE over a fake serial port (the protocol's own frames,
    Tether's improv.js): a wrong password (ERR_CONNECT), no 2.4 GHz network heard, silence (at the code, at the join),
    a refused pairing code, and all well. CLAVARIUM_SHOTS: a folder for the pictures (phone 390, French); the tag in
@@ -166,7 +166,7 @@ test('(e) all well: connected, waiting for it to show up, then it is named', { s
 });
 
 /* THE SHAPE OF THE STEP (20-12): a chosen network is ONE compact card, whatever the screen. The password field spans the
-   card (no void to its left), « Connect » is right under it, as wide, the refusal is right under the field, and the
+   card (no void to its left), "Connect" is right under it, as wide, the refusal is right under the field, and the
    password is still there after the refusal. Measured, not looked at. */
 const SHAPE_STATES = ['list', 'chosen', 'error', 'busy'];
 test('(f) a chosen network: the password field and Connect span the card, close together, and the password survives a refusal', { skip: SKIP }, async (t) => {

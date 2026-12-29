@@ -154,7 +154,7 @@ test('with the lock on, nothing the page does brings the on-screen keyboard back
         assert.deepEqual(await unasked(me), [], `no field took the focus by itself: ${path}`);
     };
     const tap = (selector) => me.page.locator(selector).tap();
-    /* A view of the bar: « ⋯ » first, then its line. */
+    /* A view of the bar: "⋯" first, then its line. */
     const tapView = async (id) => { await tap('#views-more'); await tap(id); };
     await holds('at first');
 

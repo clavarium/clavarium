@@ -80,7 +80,7 @@ test('refused by default: every route not in the members\' table, by any method'
 });
 
 /* ITS TERMINAL THAT DOES NOT COME (16-12, the owner's tablet): one who writes in the conversation may ask for its
-   repair (its own screen coming back); reading only, not; never « for administrators ». Its machine restarted: its owner's. */
+   repair (its own screen coming back); reading only, not; never "for administrators". Its machine restarted: its owner's. */
 test('a member who writes in it may ask its terminal repaired; a reader not, never told « for administrators »', async (t) => {
     const b = await bench(t, ROLES);
     await give(b, KID, 'family', 'write');
@@ -213,7 +213,7 @@ test('its own conversation\'s machine: start, stop, cut off; not its size; its c
     for (let i = 0; i < 100 && !(await (await b.as(OWNER, '/api/conversations')).json()).every((c) => c.phase === 'ready' || c.phase === 'failed'); i++) await new Promise((r) => setTimeout(r, 100));
     assert.notEqual((await b.as(KID, '/api/conversations/mine/machine', { body: { action: 'force' } })).status, 403);
     /* Its size, within its room (2048 MB, 20 GB, 2 cores; this one has 1024 MB). Asked once the machine is no longer
-       being changed (the force above may still run on a slow runner: « wait for the end of it », retry), as the page does. */
+       being changed (the force above may still run on a slow runner: "wait for the end of it", retry), as the page does. */
     const sized = async (body) => {
         for (let i = 0; ; i++) {
             const r = await b.as(KID, '/api/conversations/mine/machine', { body });
@@ -242,7 +242,7 @@ test('step 2: its own folders -- made, listed (only its own, only its conversati
     assert.equal(made.status, 201, await made.clone().text());
     assert.equal((await made.json()).type, 'folder', 'a folder only, nothing cloned');
     const list = await (await b.as(KID, '/api/resources')).json();
-    /* (16-12) Its own, and photos through « family » (given there): never bank, of a conversation it does not have. */
+    /* (16-12) Its own, and photos through "family" (given there): never bank, of a conversation it does not have. */
     assert.deepEqual(list.map((r) => r.name).sort(), ['notes', 'photos'], 'not bank');
     assert.equal(list.find((r) => r.name === 'photos').mine, false);
     assert.deepEqual((await (await b.as(AUNT, '/api/resources')).json()), [], 'another member sees none');

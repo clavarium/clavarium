@@ -185,7 +185,7 @@ test('the AI sets the volume only when it was asked at the box (by default); nev
     const run = (level = 50) => voiceboxConnector(boxes).run('voicebox.volume', target, { level });
     assert.equal(boxes.all()[0].volumeBy, 'box', 'the default');
     await assert.rejects(run(), { status: 403 }, 'nobody asked at the box');
-    /* Someone speaks to the box: the AI may answer « louder » for a few minutes. */
+    /* Someone speaks to the box: the AI may answer "louder" for a few minutes. */
     a.s.box({ t: 'listen.start', reason: 'button' });
     for (let i = 0; i < 40; i++) a.s.emit('message', Buffer.alloc(640), true);
     a.s.box({ t: 'listen.end', reason: 'silence' });

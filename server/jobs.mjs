@@ -1,4 +1,4 @@
-/* WHAT CLAVARIUM IS DOING (the « under way » badge, 14-11): every conversation in a busy phase -- built, copied,
+/* WHAT CLAVARIUM IS DOING (the "under way" badge, 14-11): every conversation in a busy phase -- built, copied,
  * moved, restarted -- is a job under way, its step said as it goes; when it leaves that phase the job ends, done
  * or failed with why, and is kept a day. Nothing is asked of the machines: it is read off the conversations' own
  * record as it changes (Store's onChange), so it adds no wait.

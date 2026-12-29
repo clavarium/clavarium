@@ -24,7 +24,7 @@
   var val = function (id) { return $(id).value.trim(); };
   /* A pasted URL keeps only its host: https://home.example.org/x -> home.example.org */
   var host = function (id) { return val(id).toLowerCase().replace(/^[a-z][a-z0-9+.-]*:\/\//, '').replace(/[\/?#].*$/, '').replace(/:\d+$/, ''); };
-  /* Accents are typed freely; the stick takes plain letters (é -> e). */
+  /* Accents are typed freely; the stick takes plain letters (e -> e). */
   var plain = function (x) { return x.normalize('NFD').replace(/[̀-ͯ]/g, ''); };
   /* The stick's messages follow the locale's language (English when it has no translation). */
   var LANG = (navigator.language || 'en-US').toLowerCase().split('-')[0];

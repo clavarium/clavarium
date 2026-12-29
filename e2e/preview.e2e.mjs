@@ -263,7 +263,7 @@ test('Copy in the window: all the text of a text file, the source of a page, a p
     });
     await me.files('work');
     const open = async (name) => { await me.page.locator('#files-rows .file', { hasText: name }).click(); await me.until(`${name} is shown`, async () => (await me.page.locator('#preview-name').innerText()) === name && (await me.page.locator('#preview-note').innerText().catch(() => '')) !== 'Loading...'); };
-    /* An icon: its word is its name (aria-label, the title on hover), « Copied » a moment after a copy. */
+    /* An icon: its word is its name (aria-label, the title on hover), "Copied" a moment after a copy. */
     const copy = me.page.locator('#preview-copy');
     /* Text, exactly as it is: every character, tabs and new lines kept. */
     await open('notes.md');

@@ -1,4 +1,4 @@
-/* REQUESTS TO THE AI BY ANNOTEPAGE (06-12, #453), in Page mode: « ✨ Ask the AI » opens Annotepage's panel beside the
+/* REQUESTS TO THE AI BY ANNOTEPAGE (06-12, #453), in Page mode: "✨ Ask the AI" opens Annotepage's panel beside the
    page, in the conversation's own project; a request pinned on an element of the page is said in the chat with the
    page's version; another page opened points the same tool at it (configure), the panel kept. A picture at each step
    when CLAVARIUM_EDITOR_AUDIT names a folder. */
@@ -96,7 +96,7 @@ test('Page mode in full screen: the page fills the screen, the bar in sight, the
     assert.deepEqual(me.errors.filter((e) => !/favicon/.test(e)), []);
 });
 
-/* EVERY ELEMENT OF TEXT (08-12, the owner: « a span, a table cell… I cannot change them »): a span, a div of text and a
+/* EVERY ELEMENT OF TEXT (08-12, the owner: "a span, a table cell… I cannot change them"): a span, a div of text and a
    cell of a table with merged cells are editable in Page mode; a change saved keeps their own tags. */
 test('Page mode: a span, a div of text and a merged cell are edited where they are, their tags kept', { skip: SKIP }, async (t) => {
     const b = await bench(t); const me = await b.person();
@@ -151,7 +151,7 @@ test('Page mode on a touch phone: the panel says to tap Close, never Escape', { 
     if (process.env.CLAVARIUM_EDITOR_AUDIT) await page.screenshot({ path: join(process.env.CLAVARIUM_EDITOR_AUDIT, 'telephone-tactile-panneau-2.png') });
 });
 
-/* ITS AI ANSWERS (08-12, the owner: « when the AI answers a note, it is hard to see »): a request pinned on the page, the
+/* ITS AI ANSWERS (08-12, the owner: "when the AI answers a note, it is hard to see"): a request pinned on the page, the
    AI answers it through its command -- the open panel reads it again by itself, the request marked new (Annotepage 2.39). */
 test('Page mode: the AI answers a request, the open panel shows it by itself, marked new', { skip: SKIP || (!installed && 'annotepage packages not installed') }, async (t) => {
     const { keyFromText, derive, indexOfPath, seal } = await import('annotepage-mcp/crypto');
@@ -175,7 +175,7 @@ test('Page mode: the AI answers a request, the open panel shows it by itself, ma
     await page.locator('#edit-annot').click();
     const said = async () => page.evaluate(() => { const all = (n) => [n.textContent ?? '', ...[...(n.querySelectorAll?.('*') ?? [])].map((x) => `${x.getAttribute?.('aria-label') ?? ''} ${x.getAttribute?.('title') ?? ''} ${x.shadowRoot ? all(x.shadowRoot) : ''}`)].join(' '); const h = document.querySelector('.fv-annot'); return h ? all(h.shadowRoot ?? h) : ''; });
     await me.until('the request listed', async () => /Toi/.test(await said()), 20_000);
-    /* the person looks at it once (Annotepage keeps what it last saw: a change after that is « new ») */
+    /* the person looks at it once (Annotepage keeps what it last saw: a change after that is "new") */
     await page.evaluate(() => { const find = (n) => { for (const x of n.querySelectorAll('*')) { if (/Open this note|Ouvrir cette note/.test(x.getAttribute('aria-label') ?? '') && x.tagName === 'BUTTON') return x; if (x.shadowRoot) { const y = find(x.shadowRoot); if (y) return y; } } return null; }; const h = document.querySelector('.fv-annot'); find(h.shadowRoot ?? h)?.click(); });
     await page.waitForTimeout(1500);
     const before = await said();

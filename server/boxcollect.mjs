@@ -8,10 +8,10 @@
  *   <dir>/<YYYY-MM-DD>/<n>-suite.wav    the next AFTER_MAX seconds at most (a radio: more of the same)
  *   <dir>/<YYYY-MM-DD>/index.jsonl      { n, at, box, tag, reason, score, heard, word, voice, end, station, clip, after }
  *   <dir>/state.json                    { <boxId>: { from, until, tag, after, radio, volume, station, ... } }
- *   <dir>/ended.json                    { <boxId>: the last session, ended (shown on the box's card: « Exporter ») }
+ *   <dir>/ended.json                    { <boxId>: the last session, ended (shown on the box's card: "Exporter") }
  *
  * RADIO (optional): the box asks the Google Home beside it, aloud, for one French station after another
- * (« Ok Google, mets France Inter »), every `every` minutes, and « Ok Google, stop » at the end. No wake for
+ * ("Ok Google, mets France Inter"), every `every` minutes, and "Ok Google, stop" at the end. No wake for
  * QUIET_WARN_MS after a station was asked: said in the log (the speaker may not have obeyed).
  *
  * Off by itself at its end time, at COUNT_MAX entries or BYTES_MAX bytes on disk. Started and stopped by the
@@ -106,7 +106,7 @@ export class BoxCollect {
         return this.state(boxId);
     }
 
-    /* Off: by the operator, at its end, or full. Returns what was on (to say « stop » to the speaker), or null. */
+    /* Off: by the operator, at its end, or full. Returns what was on (to say "stop" to the speaker), or null. */
     stop(boxId, why = 'asked') {
         const s = this.#state[boxId];
         if (!s) return null;

@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { pageVersion, withVersion, savedByPerson } from '../server/pageversion.mjs';
 
-/* A page's version number, in the page itself (#453, the owner's choice « C »): Annotepage moves a request corrected
+/* A page's version number, in the page itself (#453, the owner's choice "C"): Annotepage moves a request corrected
    in version N to the history once the page is at N or more. */
 test('a page\'s number is read from its tag, whatever its quotes or the order of its attributes; none is 0', () => {
     assert.equal(pageVersion('<head><meta name="version" content="7"></head>'), 7);

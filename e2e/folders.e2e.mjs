@@ -39,7 +39,7 @@ test('folders: made at creation and in General, folded on this device only, rena
     await me.page.fill('#newconv-group', 'Clients');
     await me.page.locator('#newconv-create').click();
     await me.until('in its folder, first', async () => (await me.page.locator('.group[data-group="Clients"] .item').first().getAttribute('data-name')) === 'quote');
-    /* Folded: kept on this device after a reload, not on another. The list itself, folded by « + » (14-11), opened first. */
+    /* Folded: kept on this device after a reload, not on another. The list itself, folded by "+" (14-11), opened first. */
     await me.unfold();
     await me.page.locator('.group[data-group="Perso"] .group-head').click();
     await me.until('folded', async () => (await me.page.locator('.group[data-group="Perso"] .item').count()) === 0);
@@ -56,7 +56,7 @@ test('folders: made at creation and in General, folded on this device only, rena
         await route.fulfill({ response: r, json: list });
     });
     await me.page.reload();
-    /* The kit names that state « wait » now (kit.js STATES, one vocabulary): « need » was its old name. */
+    /* The kit names that state "wait" now (kit.js STATES, one vocabulary): "need" was its old name. */
     await me.until('the folded folder says one needs you', async () => (await me.page.locator('.group[data-group="Perso"] .group-head .state-sum .state-dot[data-state="wait"]').count()) === 1);
     await me.page.unroute('**/api/conversations');
     /* In General: moved to another folder; the folder renamed for all its conversations. */
@@ -101,7 +101,7 @@ test('the order: Move up and down in General, dragged with a mouse, held then dr
     await me.until('one moved up', async () => (await names(me.page)).join() === 'three,one,two,four');
     await me.page.locator('#move-down').click();
     await me.until('and down', async () => (await names(me.page)).join() === 'three,two,one,four');
-    /* The keyboard: Alt and an arrow, in the list opened again (opening « one » folded it, 14-11). */
+    /* The keyboard: Alt and an arrow, in the list opened again (opening "one" folded it, 14-11). */
     await me.unfold();
     await me.page.locator('#items .item[data-name="one"]').focus();
     await me.page.keyboard.press('Alt+ArrowUp');
@@ -257,11 +257,11 @@ test('Recent above the groups: the last used first, with when; never a hidden on
     await me.api('/api/conversations/secret/hidden', { on: true });
     await me.api('/api/conversations/first/sleep', {});
     await me.page.reload();
-    /* The awake ones in sight; one asleep under the arrow (03-11: up to seven awake, the rest behind « Show more »). */
+    /* The awake ones in sight; one asleep under the arrow (03-11: up to seven awake, the rest behind "Show more"). */
     await me.until('Recent is there', async () => (await me.page.locator('#recent .item').count()) === 2);
     const names = () => me.page.locator('#recent .item').evaluateAll((all) => all.map((x) => x.dataset.name));
     assert.deepEqual(await names(), ['third', 'second'], 'the newest first; the hidden one never');
-    /* Today, how long ago (26-10: « now », « 2 min »), not the clock. */
+    /* Today, how long ago (26-10: "now", "2 min"), not the clock. */
     assert.match(await me.page.locator('#recent .item[data-name="third"] .when').innerText(), /^(now|\d+ (min|h))$/);
     assert.match(await me.page.locator('#recent .list-head').first().innerText(), /recent/i);
     assert.equal(await me.page.locator('#recent .more-recent').getAttribute('aria-label'), 'Show 1 more');

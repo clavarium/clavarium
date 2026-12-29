@@ -1,6 +1,6 @@
-/* A VOICE BOX'S WI-FI, IN ASSETS (#673, 19-12): its page has two tabs, « Settings » and « Wi-Fi »; the Wi-Fi tab lists
+/* A VOICE BOX'S WI-FI, IN ASSETS (#673, 19-12): its page has two tabs, "Settings" and "Wi-Fi"; the Wi-Fi tab lists
    the networks it knows with their state, adds one for later (the one a ninth replaces said first), forgets one (asked
-   in place, never the one in use), and, the box offline, shows the list read last with « Plug in by USB ». A box played
+   in place, never the one in use), and, the box offline, shows the list read last with "Plug in by USB". A box played
    here over its own link (the protocol's frames). And the new box: plugged, then named last. CLAVARIUM_SHOTS: a folder
    for its pictures (phone 390, tablet 820, desktop 1280; light and dark; French). */
 import { test } from 'node:test';
@@ -125,7 +125,7 @@ test('its Wi-Fi tab: its networks and their state, one added for later (the one 
 });
 
 /* THE INTERMITTENT (#741, found 23-12): a repaint of the page -- any change that Assets hears of, which a loaded machine delays to
-   the worst moment -- put the form back empty, and « Add » then sent a name and a password of nothing. What is typed stays. */
+   the worst moment -- put the form back empty, and "Add" then sent a name and a password of nothing. What is typed stays. */
 test('the Wi-Fi form keeps what is typed, and where the cursor is, through a repaint of the page', { skip: SKIP }, async (t) => {
     const b = await bench(t);
     const me = await b.person();

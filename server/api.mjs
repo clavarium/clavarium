@@ -42,14 +42,14 @@
  *                                                aloud: true with via 'voice': its answer is read aloud there (the tool is told)
  *                                                converse: true, cut?: {after} (17-12): in a voice conversation; its last answer
  *                                                cut short after these words -> converse: 'ended' | 'on' (its end / start words)
- *   POST /api/conversations/<name>/talk/retag    {to}: a message the AI filed under a topic goes back to « All »; {to, tags: [...]}: the whole set of tags the owner gives it ([] none, 5 at most) (w)
+ *   POST /api/conversations/<name>/talk/retag    {to}: a message the AI filed under a topic goes back to "All"; {to, tags: [...]}: the whole set of tags the owner gives it ([] none, 5 at most) (w)
  *   POST /api/conversations/<name>/talk/tags     {on: true|false}: the owner turns the sorting on or off (tags.json, as Parley's `tags on|off`) -> {sorting} (w)
  *   POST /api/conversations/<name>/talk/react    {to, reaction}: the owner's reaction to a message of the tool (null: taken back)
  *   POST /api/conversations/<name>/talk/pin      {to, on}: the owner pins a message of the chat (on: false unpins); 5 at most
  *   GET  /api/conversations/<name>/talk?tag=A&tag=B (or tag=A,B; match=all)   the messages under those tags (any of them, or every one), newest `last`, `before` pages back; each message carries `tags` (an old `topic` reads as one), the answer `sorting` ({on, at?}: tags.json, off unless on) and `tag` ({names, match})
  *   GET  /api/conversations/<name>/talk/tags    the tags in use: {sorting, tags: [{name, count, lastAt}]}, the most recent first
  *   GET  /api/conversations/<name>/talk/topic?name=   the summary its AI wrote for a closed topic: {name, summary: text|null}
- *   POST /api/conversations/<name>/talk/topic    {from}: « new time » -> {name, topics}; {name, close: true} asks its AI for the summary (sujets/<name>/resume.md)
+ *   POST /api/conversations/<name>/talk/topic    {from}: "new time" -> {name, topics}; {name, close: true} asks its AI for the summary (sujets/<name>/resume.md)
  *   POST /api/conversations/<name>/talk/topic    {name, mission?, close?, open?}: a topic of its chat opened, its mission changed, closed or opened again -> {topics}; a message's own `topic` (POST .../talk) writes in one; GET .../talk says `topics`
  *   POST /api/conversations/<name>/talk/split    {messages: 500..100000} | {days: 0.5..365} | {off: true}: when its thread is
  *                                                archived into volumes (nothing deleted) -> {split}; read back as `split` in GET .../talk
@@ -205,6 +205,9 @@
  *   POST /api/tether/agenda                 {target, from?, to?}: a calendar's events of a window, read now (agenda.mjs)
  *   POST /api/tether/mail-list|mail-read    {target, folder?, text?} | {target, id, folder?}: a mailbox's latest messages, one as text (mailview.mjs)
  *   POST /api/tether/contacts|contact       {target, text?} | {target, id}: an address book's contacts, one (contactview.mjs)
+ *   POST /api/tether/files-list             {target, path?}: an online folder (Nextcloud / WebDAV), one level of it (filesview.mjs)
+ *   GET  /api/tether/files-download?target=&path=   one file of it, streamed as it comes (filesview.mjs)
+ *   POST /api/tether/rename-target          {target, title}: an access's name
  *   POST /api/tether/ssh-add               {title, host, port?, user, key, pin?}: a machine over SSH, opened with a key made
  *                                           here; its host key read and pinned first (sshmachine.mjs)
  *   POST /api/tether/console-journal        {target}: a machine's shared console, its short journal (sshconsole.mjs);
@@ -233,6 +236,8 @@ import { mailRoute } from './mailref.mjs';
 import { readAgenda, listCalendars } from './agenda.mjs';
 import { consoleJournal } from './sshconsole.mjs';
 import { readMailList, readMail } from './mailview.mjs';
+import { listFolder, openFile } from './filesview.mjs';
+import { folderTitle } from './accounts.mjs';
 import { readContacts, readContact } from './contactview.mjs';
 import { WORK_TAB } from './resources.mjs';
 import { transcribe, hearBox, AUDIO_MAX } from './voice.mjs';
@@ -293,7 +298,7 @@ export const ASSET_ROUTES = Object.freeze([
 
 
 /* THE ONE GIVE TO A CONVERSATION, as its own settings do it: a folder, a repository, a mailbox attached at an access
-   (none: taken off). Settings › Access, a room's « give to all its AIs », and a proposal its AI made that a person
+   (none: taken off). Settings › Access, a room's "give to all its AIs", and a proposal its AI made that a person
    approved (proposals.mjs, #618) call this same one. */
 export async function giveResource({ conversations, resources, gitKeeper, guide, health }, conversation, name, access, shared = false) {
     if (!conversations.list().some((c) => c.name === conversation && c.phase === 'ready')) throw new Refusal(404, 'No such conversation, or it is not ready.');
@@ -538,6 +543,19 @@ export async function handleApi(request, response, conversations, headers, resou
                 return Object.entries(t.grants ?? {}).some(([k, g]) => k.startsWith('conversation:') && g?.level && g.level !== 'none' && m.may(k, 'r'));
             };
             return await mailRoute(pathname.slice('/api'.length), query, response, { tethers, headers, who: { id: `person:${identity || 'owner'}`, name: identity || 'Owner' }, may, offline: conversations.list().find((x) => x.name === c)?.offline === true, of: c });
+        }
+        if (request.method === 'GET' && pathname === '/api/tether/files-download' && tethers) {
+            /* A page of another site cannot make this browser fetch a file: the browser says where the request comes from. */
+            const site = request.headers['sec-fetch-site'];
+            if (site && !['same-origin', 'none'].includes(site)) return send(403, { error: 'This request does not come from this site.' }), true;
+            const file = await openFile(tethers, { target: query.get('target'), path: query.get('path') }, { who: { id: `person:${identity || 'owner'}`, name: identity || 'Owner' } });
+            response.writeHead(200, { ...headers, 'content-type': 'application/octet-stream', 'x-content-type-options': 'nosniff', ...(file.length !== null ? { 'content-length': file.length } : {}),
+                'content-disposition': `attachment; filename*=UTF-8''${encodeURIComponent(file.name)}` });
+            /* The person leaves: what is not read yet is not asked of the server any more. */
+            response.on('close', () => { if (!response.writableFinished) file.stream.destroy(); });
+            file.stream.on('error', () => response.destroy());
+            file.stream.pipe(response);
+            return true;
         }
         if (request.method === 'GET' && pathname === '/api/files/download') {
             const file = await download(attached(), query.get('p') ?? '');
@@ -1217,6 +1235,17 @@ export async function handleApi(request, response, conversations, headers, resou
         if (tetherOp && tethers) { const r = await tethers.act(tetherOp[1], body, request.member?.email ?? ''); if (!r.ok) throw new Refusal(400, r.text);
             /* Said no (#618): the same setting waits 7 days, unless the server measures new pressure. */
             if (proposer && body?.decision === 'no') talk.proposals.refused(proposer, proposed.card, proposed); if (tetherOp[1] === 'remove-target') accessGone(); return send(200, r.data ?? { ok: true }), true; }
+        /* AN ONLINE FOLDER, BROWSED (filesview.mjs): one level, and a file streamed to the person's browser. Who may is the one access check, before. */
+        const reader = { id: `person:${identity || 'owner'}`, name: identity || 'Owner' };
+        if (pathname === '/api/tether/files-list' && tethers) return send(200, await listFolder(tethers, body ?? {}, { who: reader })), true;
+        if (pathname === '/api/tether/rename-target' && tethers) {
+            const t = tethers.store().target(String(body?.target ?? ''));
+            if (!t || t.kind !== 'files') throw new Refusal(404, 'No such folder.');
+            const title = folderTitle(body?.title);
+            if (!title) throw new Refusal(400, 'Give it a name.');
+            tethers.store().putTarget({ ...t, title });
+            return send(200, { target: t.id, title }), true;
+        }
         /* A calendar's agenda, read now through Tether as the owner's own read (agenda.mjs, 16-11): seen in its asset
            panel, so the calendar need not stay open elsewhere. A POST, for this site's own pages only (checked above). */
         if (pathname === '/api/tether/agenda' && tethers) return send(200, await readAgenda(tethers, body ?? {}, { who: { id: `person:${identity || 'owner'}`, name: identity || 'Owner' } })), true;
@@ -1397,7 +1426,7 @@ export async function handleApi(request, response, conversations, headers, resou
         /* A setting its tool is told about changed: its guide follows (never waking a machine). */
         const retell = (conversation) => { void guide?.changed(conversation).catch(() => {}); };
         /* THE ONE GIVE TO A CONVERSATION, as its own settings do it: a folder, a repository, a mailbox attached at
-           an access; a secret handed or taken back. A room's « give to all its AIs » calls the same, once for each. */
+           an access; a secret handed or taken back. A room's "give to all its AIs" calls the same, once for each. */
         const attachResource = (conversation, name, access, shared) => giveResource({ conversations, resources, gitKeeper, guide, health }, conversation, name, access, shared);
         const handSecret = async (conversation, name, attached) => {
             if (!conversations.list().some((c) => c.name === conversation)) throw new Refusal(404, 'No such conversation.');

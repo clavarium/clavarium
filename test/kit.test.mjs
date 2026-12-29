@@ -417,7 +417,7 @@ test('the rights: one table by kind and holder, "none" first everywhere; the sam
             for (const l of levels) assert.ok(l in KIT.RIGHT_LEVELS, `${key}/${holder}: ${l}`);
         }
     }
-    /* The page's own copy (levelOptionsFor, « Off » first) is gone (07-11, step 4): a group's rows use the one picker too. */
+    /* The page's own copy (levelOptionsFor, "Off" first) is gone (07-11, step 4): a group's rows use the one picker too. */
     const app = web('app.js');
     assert.doesNotMatch(app, /levelOptionsFor|\['none', 'Off'\]|\[\['off', 'Off'\], \['use'/);
     assert.deepEqual(KIT.rightsFor('connexion'), ['none', 'watch', 'propose', 'frame', 'free']);
@@ -713,7 +713,7 @@ test('who has it, drawn: a row each with « None » first, its right pressed; «
     const pick = rows[0].find('kit-rights-pick');
     assert.deepEqual(pick.children.map((b) => b.textContent), ['None', 'Read', 'Write']);
     assert.equal(pick.children.find((b) => b.getAttribute('aria-pressed') === 'true').dataset.value, 'write');
-    /* The others, behind « + », each at None. */
+    /* The others, behind "+", each at None. */
     const picker = box.find('as-picker');
     assert.equal(picker.hidden, true);
     box.find('kit-access-give').click();
@@ -722,7 +722,7 @@ test('who has it, drawn: a row each with « None » first, its right pressed; «
     /* Set to None: the level, and as the server keeps it. */
     pick.children[0].click(); await new Promise((r) => setTimeout(r, 0));
     assert.deepEqual(changed, [['conversation:cuisine', 'none', 'none']]);
-    /* Seen from a conversation: its row first, apart; « Also with » the others. */
+    /* Seen from a conversation: its row first, apart; "Also with" the others. */
     const seen = KIT.AccessList(KIT.accessModel({ key: 'folder', holders: HOLDERS, from: 'conversation:cuisine' }), { key: 'folder' });
     assert.equal(seen.find('kit-access-here').find('given-row').dataset.conversation, 'cuisine');
     assert.equal(seen.find('kit-access-also').textContent, 'Also with');
@@ -793,7 +793,7 @@ test('the screens open an asset in the one panel: the Assets menu and a conversa
     assert.equal((app.match(/KIT\.AccessList\(/g) ?? []).length, 2, 'one list of who has it: an asset\'s, a group\'s (step 5)');
     assert.doesNotMatch(app, /function asTitle|chapter\('Used by'/, 'the old heads and « Used by » are gone');
     /* The tab: a calendar, contacts, an access given live, its binders -- one function (givenItems), which the bar's count
-       and a room's « Leurs assets » use too (07-11: the same rows everywhere). */
+       and a room's "Leurs assets" use too (07-11: the same rows everywhere). */
     assert.match(app, /tgt\.grants\?\.\[`conversation:\$\{name\}`\]\?\.level/);
     assert.match(app, /l\.grants\?\.\[`conversation:\$\{name\}`\]/);
     assert.equal((app.match(/function givenItems\(/g) ?? []).length, 1, 'one list of what a conversation was given');
@@ -802,7 +802,7 @@ test('the screens open an asset in the one panel: the Assets menu and a conversa
     assert.match(app, /const assetsOf = \(name\) => givenItems\(name, /, 'a room\'s « Leurs assets »');
     /* Its right said once: the head's badge only when no picker of its own row says it. */
     assert.match(app, /right: inMenu \|\| model\?\.here \? undefined : chosen\.right/);
-    /* One verb in the tab (« Donner… »); the Assets bar without a way back of its own (the list, the bottom bar). */
+    /* One verb in the tab ("Donner…"); the Assets bar without a way back of its own (the list, the bottom bar). */
     assert.match(html, /id="cassets-attach"[^>]*>.*data-said="set-as-give">Give…</);
     assert.doesNotMatch(html, /id="assets-close"/);
     /* A folder browsed from the menu: its files, in the panel, with the owner's rights. */
@@ -812,7 +812,7 @@ test('the screens open an asset in the one panel: the Assets menu and a conversa
     for (const cls of ['kit-aspanel', 'kit-access', 'kit-access-row', 'kit-access-here', 'kit-rights-same']) assert.match(css, new RegExp(`\\.${cls}\\b`), cls);
 });
 
-/* GIVE… (assets step 4): what a conversation has not yet, its right, then « Give »; a new asset below. */
+/* GIVE… (assets step 4): what a conversation has not yet, its right, then "Give"; a new asset below. */
 test('give: the one list of what it has not yet, by type, searched; nothing left, said', () => {
     const m = KIT.assetPickModel({ items: ITEMS, given: ['folder:photos', 'git:site'], kinds: KINDS });
     assert.equal(m.view, 'type');
@@ -879,7 +879,7 @@ test('the screens give from a conversation\'s tab: no Attach, no Detach; Setting
     for (const cls of ['kit-aspick', 'kit-aspick-give', 'kit-aspick-go', 'access-assets']) assert.match(css, new RegExp(`\\.${cls}\\b`), cls);
 });
 
-/* A GROUP (assets step 5): only a label; « give the group » gives each member its own right, those that cannot are skipped. */
+/* A GROUP (assets step 5): only a label; "give the group" gives each member its own right, those that cannot are skipped. */
 const MIXED = [
     { key: 'folder:photos', kind: 'folder', name: 'photos' },
     { key: 'folder:recipes', kind: 'folder', name: 'recipes' },
@@ -963,7 +963,7 @@ test('an asset\'s group, a chip: no group, its group, « New group… » made in
     const placed = []; const made = [];
     const chip = KIT.GroupChip({ groups: GROUPS, value: 'g1', name: 'photos', onPlace: (id) => { placed.push(id); }, onMake: async (label) => { made.push(label); return made.length > 1; } });
     const sel = chip.find('kit-groupchip-sel');
-    /* Where it is sorted in the list (#431): never to be taken for its access group (« Who has access »). */
+    /* Where it is sorted in the list (#431): never to be taken for its access group ("Who has access"). */
     assert.deepEqual(sel.children.map((o) => [o.value, o.textContent]), [['', 'Not sorted'], ['g1', 'Home'], ['g2', 'Empty'], ['+new', 'New group…']]);
     assert.equal(sel.value, 'g1');
     assert.equal(sel.getAttribute('aria-label'), 'Where photos is sorted in the list');
@@ -1007,7 +1007,7 @@ test('the screens open a group in the one panel: who has it given to every membe
     assert.match(app, /KIT\.skippedSaid\(fan\.skip\)/);
     assert.match(app, /KIT\.GroupChip\(/, 'an asset\'s group, a chip on its head');
     assert.match(app, /chips: \[inMenu && groups && !own \? \{ node: groupChip\(chosen, groups\) \} : null, \.\.\.chipsOf\(chosen\)\]/);
-    /* « + New group » above the list in either view, not only by group. */
+    /* "+ New group" above the list in either view, not only by group. */
     assert.match(app, /if \(!assetsQuery \|\| groupAdding\) pinned\.push\(newGroupBar\(\)\)/);
     assert.doesNotMatch(app, /if \(model\.view === 'group'\) pinned\.push\(newGroupBar\(\)\)/);
     /* Drag to a group kept. */

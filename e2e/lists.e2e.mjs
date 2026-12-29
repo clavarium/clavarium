@@ -30,7 +30,7 @@ test('Lists: the owner makes a list in Assets and gives it to a conversation, wh
     await page.locator('#listnew-template').selectOption('batches');
     await page.locator('#list-new button[type=submit]').click();
     await me.until('the list is made, and opened', async () => (await kind.locator('.as-row').count()) === 1 && /Batches/.test(await page.locator('#assets-detail .as-title').innerText().catch(() => '')));
-    /* Opened on its Settings (19-12); its cards on its « Cards » tab. */
+    /* Opened on its Settings (19-12); its cards on its "Cards" tab. */
     await page.locator('#assets-detail .as-tabs [data-value="cards"]').click();
     await me.until('the list itself, on its Cards tab', async () => /Nothing here/.test(await page.locator('#assets-detail .as-binder').innerText().catch(() => '')));
     await page.locator('#assets-detail .as-tabs [data-value="settings"]').click();

@@ -22,7 +22,7 @@ test('a free name: the identifier drawn from it, the name changed later and show
     await me.page.fill('#title-name', 'Car <b>rental</b> 🚗');
     await me.page.locator('#title-form button[type=submit]').click();
     await me.until('the new name is in the bar', async () => (await me.page.locator('#name').innerText()) === 'Car <b>rental</b> 🚗');
-    /* In the list too, once it is opened again (« + » folded it, 14-11). */
+    /* In the list too, once it is opened again ("+" folded it, 14-11). */
     await me.unfold();
     assert.equal(await me.page.locator('#items b').innerText(), 'Car <b>rental</b> 🚗');
     assert.equal(await me.page.locator('#items b b').count(), 0, 'never markup');
@@ -96,7 +96,7 @@ test('a new conversation, a page of its own: its tools, an error under its field
     assert.equal(second.title, 'Second');
     assert.equal(second.work, 'disk');
     assert.equal(await page.locator('#new').getAttribute('aria-pressed'), 'false');
-    /* Opened again: empty, the files kept here again. « + » is in the list, folded by the first (14-11). */
+    /* Opened again: empty, the files kept here again. "+" is in the list, folded by the first (14-11). */
     await me.unfold();
     await page.locator('#new').click();
     await me.until('open again', () => page.locator('#newconv').isVisible());
