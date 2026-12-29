@@ -1451,6 +1451,7 @@ export async function startHome({ speak = null, arrivalEveryMs, castAgainMs, por
     for (const c of all.list()) talk.speakers(c.name, boxes.speakersOf(c.name));
     try { syncTargets(tethers.store(), boxes.all()); } catch (error) { console.error(`voice boxes in Tether: ${error.message}`); }
     bridge = attachBridge(server, {
+        onCut: () => hostTally.noteCut(),
         decide: (who, asset, letter) => ownership.decide(who, asset, letter),
         onRejoin: (name) => all.rejoin(name),
         /* Put to sleep or stopped: a page that comes back by itself does not wake it (bridge.mjs, CLOSE_ASLEEP). */

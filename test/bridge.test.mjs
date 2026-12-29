@@ -356,6 +356,21 @@ test('a screen gone without a word (no answer to its ping) is let go alone; the 
     tablet.close();
 });
 
+test('a screen cut for want of a pong is told to onCut, one call each; a screen that answers is not', async (t) => {
+    const cut = [];
+    const b = await bench(t, { pingMs: 60, onCut: (name) => cut.push(name) });
+    const phone = b.open('c=demo&cols=40&rows=20', undefined, { autoPong: false });
+    await once(phone, 'open');
+    const tablet = b.open('c=demo&cols=120&rows=40');
+    await once(tablet, 'open');
+    await b.until(() => phone.readyState === 3);
+    assert.deepEqual(cut, ['demo']);
+    await new Promise((r) => setTimeout(r, 200));
+    assert.equal(tablet.readyState, 1);
+    assert.deepEqual(cut, ['demo'], 'only the one without a pong');
+    tablet.close();
+});
+
 test('when the tool exits, the screen is told the session is over', async (t) => {
     const b = await bench(t);
     const ws = b.open('c=demo');

@@ -176,6 +176,9 @@ const PROBLEMS_MAX = 20;
 export const QUIET_MS = 60_000;
 export const QUIET_MAX_MS = 10 * 60_000;
 const TEXT_MAX = 300;
+/* ONE probe that fails (29-12: a machine busy for a moment) is not "does not answer": the look before is kept, said
+   slow, and the machine asked again after this long. Two in a row: it does not answer, and it is left alone as above. */
+export const SLOW_MS = 15_000;
 
 /* The sentences the page shows, and how serious they are: 'ok', 'info',
    'warn' (something to act on), 'bad' (the machine does not serve). Each
@@ -201,6 +204,7 @@ export function judge(record, before = null, now = Date.now()) {
     else if (s !== 'Running') add('bad', 'state', `state:${s}`, `The VM manager says its machine is "${s}".`);
     if (s === 'Running') {
         if (record.answering === false) add('bad', 'answer', 'silent', 'Its machine does not answer. Restarting it usually helps.');
+        else if (record.slow === true) add('info', 'answer', 'slow', 'Its machine is slow to answer.');
         /* Said once a day at most, with how many: a tool that runs out of memory again and again (on purpose, sometimes) is one line, not one a look. */
         /* THE WHOLE MACHINE short of memory is said, each time it happens again; a program stopped at the
            limit it was given (on purpose, often) is only noted, quietly. When the kind cannot be told, noted. */
@@ -284,7 +288,7 @@ export function judge(record, before = null, now = Date.now()) {
 }
 
 export class Health {
-    #vms; #conversations; #resources; #records = new Map(); #running = new Map(); #quiet = new Map(); #settleMs; #probeMs; #lookMs; #seen; #links; #beat; #now; #execAt = new Map();
+    #vms; #conversations; #resources; #records = new Map(); #running = new Map(); #quiet = new Map(); #settleMs; #probeMs; #lookMs; #seen; #links; #beat; #now; #execAt = new Map(); #slowMs; #retry = new Map();
     /* Set by the server: told each judgment (the chat of a conversation says what is wrong: talk.mjs). */
     judged = () => {};
     /* Set by the server: told a conversation is forgotten (what else is kept of its machine goes too). */
@@ -299,8 +303,8 @@ export class Health {
     /* `seen`: a store of the problems its owner marked seen ("Seen"), by conversation. */
     /* `links`: the guard of links its folders cannot serve (linkguard.mjs), or null. */
     /* `beat`: the heartbeats read from the work folders (beat.mjs), or null: every look by command. */
-    constructor({ vms, conversations, resources, settleMs = 5000, probeMs = PROBE_MS, lookMs = LOOK_MS, seen = null, links = null, beat = null, now = () => Date.now() }) {
-        this.#seen = seen; this.#links = links; this.#beat = beat; this.#now = now;
+    constructor({ vms, conversations, resources, settleMs = 5000, probeMs = PROBE_MS, lookMs = LOOK_MS, seen = null, links = null, beat = null, now = () => Date.now(), slowMs = SLOW_MS }) {
+        this.#slowMs = slowMs; this.#seen = seen; this.#links = links; this.#beat = beat; this.#now = now;
         this.#vms = vms; this.#conversations = conversations; this.#resources = resources; this.#settleMs = settleMs; this.#probeMs = probeMs; this.#lookMs = lookMs;
     }
 
@@ -314,7 +318,7 @@ export class Health {
         this.#seen?.put({ name, keys, at: new Date().toISOString() });
         return this.of(name);
     }
-    forget(name) { this.#records.delete(name); this.#quiet.delete(name); this.#execAt.delete(name); this.#beat?.forget?.(name); this.#seen?.remove?.(name); try { this.forgotten(name); } catch { /* told */ } }
+    forget(name) { clearTimeout(this.#retry.get(name)); this.#retry.delete(name); this.#records.delete(name); this.#quiet.delete(name); this.#execAt.delete(name); this.#beat?.forget?.(name); this.#seen?.remove?.(name); try { this.forgotten(name); } catch { /* told */ } }
 
     /* The look under way (it may be mounting a folder again), or null. */
     busy(name) { return this.#running.get(name) ?? null; }
@@ -342,7 +346,7 @@ export class Health {
         /* A machine that did not answer is not asked again at once: each question about it holds
            the VM manager for seconds, and every other machine waits behind it (21-10). */
         const quiet = this.#quiet.get(name);
-        if (quiet && !asked && Date.now() < quiet.until) return this.#keep(name, { at, state, answering: false });
+        if (quiet && !asked && Date.now() < quiet.until) return this.#keep(name, quiet.times < 2 ? this.#slow(name, at, state) : { at, state, answering: false });
         /* Its heartbeat, when it says enough (#fromBeat): no command. Else the look by command, as always. */
         const beating = Boolean(this.#beat?.on) && c.work === 'kept';
         let facts = beating ? this.#fromBeat(name, paths, asked) : undefined;
@@ -351,14 +355,20 @@ export class Health {
             facts = await this.#probe(name, paths);
             if (!facts) {
                 const times = (quiet?.times ?? 0) + 1;
-                this.#quiet.set(name, { times, until: Date.now() + Math.min(QUIET_MAX_MS, QUIET_MS * 2 ** (times - 1)) });
+                /* The first miss: the look before kept, said slow, asked again soon. The second in a row: said, then left alone. */
+                if (times < 2) {
+                    this.#quiet.set(name, { times, until: Date.now() + this.#slowMs });
+                    this.#again(name);
+                    return this.#keep(name, this.#slow(name, at, state));
+                }
+                this.#quiet.set(name, { times, until: Date.now() + Math.min(QUIET_MAX_MS, QUIET_MS * 2 ** (times - 2)) });
                 return this.#keep(name, { at, state, answering: false });
             }
             this.#execAt.set(name, this.#now());
             /* Its beat put in its machine when it is not there or not of this version (bounded: beat.mjs, ensure). */
             if (beating) void Promise.resolve().then(() => this.#beat.ensure?.(name)).catch(() => {});
         }
-        this.#quiet.delete(name);
+        this.#quiet.delete(name); clearTimeout(this.#retry.get(name)); this.#retry.delete(name);
         /* Its kept work folder: read here, on its own disk (#509), in place of what the share says of it. */
         if (c.work === 'kept' && typeof this.#resources?.workFolder === 'function') {
             const own = workDisk(this.#resources.workFolder(name));
@@ -400,6 +410,22 @@ export class Health {
             ...(facts.stale ? { stale: true } : {}), ...(facts.screenLoose ? { screenLoose: facts.screenLoose } : {}), ...(facts.restartAsked ? { restartAsked: true } : {}), ...(facts.restartFresh ? { restartFresh: true } : {}),
             /* What was put back stays said until a later look finds nothing to put back. */
         });
+    }
+
+    /* THE LOOK BEFORE, said slow, after one miss: what a good look found (memory, disks, folders) stays; with none yet, only the state. */
+    #slow(name, at, state) {
+        const last = this.#records.get(name);
+        const good = last?.state === 'Running' && last.answering !== false;
+        const { slow, problems, level, early, settled, pressure, ...facts } = good ? last : {};
+        return { ...facts, at, state, slow: true };
+    }
+
+    /* Asked again by itself after the short wait: the clock's own tick is minutes away. */
+    #again(name) {
+        clearTimeout(this.#retry.get(name));
+        const timer = setTimeout(() => { this.#retry.delete(name); void this.check(name).catch(() => {}); }, this.#slowMs + 50);
+        timer.unref?.();
+        this.#retry.set(name, timer);
     }
 
     /* Its folders' links, bounded (linkguard.mjs); never what holds up a look. */

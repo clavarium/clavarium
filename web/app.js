@@ -5022,7 +5022,7 @@
         const c = conversations.find((x) => x.name === name);
         if (!c || !data || typeof data !== 'object') return data;
         const h = c.health ?? null;
-        const state = c.asleep === true ? ['Asleep', ''] : h?.state === 'Running' ? (h.answering === false ? ['Not answering', 'bad'] : ['Running', 'ok']) : h?.state ? [h.state, 'warn'] : c.phase ? [String(c.phase), ''] : null;
+        const state = c.asleep === true ? ['Asleep', ''] : h?.state === 'Running' ? (h.answering === false ? ['Not answering', 'bad'] : h.slow === true ? ['Slow', 'warn'] : ['Running', 'ok']) : h?.state ? [h.state, 'warn'] : c.phase ? [String(c.phase), ''] : null;
         /* An autonomy running (Tether's lease): Parley's banner, its Stop where this screen may decide. */
         const lease = { lease: c.lease ? { ...c.lease, stop: `lease-stop:${c.lease.id}` } : null };
         const about = [...(state ? [{ label: 'State', text: state[0], tone: state[1] }] : []),

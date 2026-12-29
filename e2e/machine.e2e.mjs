@@ -70,8 +70,8 @@ test('a machine that does not answer is said over the terminal; Restart is asked
     report(b, 'silent', { silent: true });
     await openView(me.page, 'folders');
     await me.chapter('health');
-    await me.page.locator('#health-check').click();
-    await me.until('the Machine chapter says it', async () => /Its machine does not answer/.test(await me.page.locator('#machine-health').innerText()));
+    /* One miss is only "slow" (29-12); the second in a row says it. */
+    await me.until('the Machine chapter says it', async () => { await me.page.locator('#health-check').click(); await new Promise((r) => setTimeout(r, 400)); return /Its machine does not answer/.test(await me.page.locator('#machine-health').innerText()); });
     /* Its tool can take up its last session when it starts: the default. */
     assert.equal(await me.page.locator('#resume-on button[data-on=true]').getAttribute('aria-pressed'), 'true');
     /* Ask before acting: off by default, and the page says plainly what that means; turned on, from its next start. */
