@@ -11,7 +11,7 @@ phone, and always asked the same three questions.
 **Rules of the panel**
 - Short text: when a persona says "too long", it is cut, not discussed.
 - Not only for professionals: each step has at least one "this is for me" from Claire or Marcel.
-- English by default (the site); the panel answers in French in our notes.
+- Language: CONVENTIONS §1.
 - What is not shipped appears on the Roadmap only.
 - Verdicts go in the site's card, one line per persona.
 

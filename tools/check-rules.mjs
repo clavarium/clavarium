@@ -10,11 +10,20 @@
  *   - every pointer to a section lands on a section that exists: "CONVENTIONS §N", "CONVENTIONS rule N", and a bare
  *     "§N" in the documents that are about the rules; and a quoted title, CONVENTIONS.md "Title", names a real heading.
  *
+ * Three more checks keep the rest of the rules from drifting (each is a pure function, tested in test/check-rules.test.mjs):
+ *
+ *   - the language rule is written once, in CONVENTIONS §1, and nowhere else (a second wording drifts into a contradiction);
+ *   - VERSIONING.md is the same file in every project of the family: the neighbouring repositories' copies (sibling
+ *     folders, optional: none beside a lone clone) must equal this one;
+ *   - the commits of this branch since origin/next: a noreply author address and no co-author trailer at all, whatever its
+ *     address (tools/check-ai-names.mjs lets a trailer through when its address is a noreply one; section 3 does not).
+ *
  * It does not look for copied sentences (a paraphrase escapes it, a quotation is sometimes right). Run by
  * `npm run check`, and by hand: `node tools/check-rules.mjs`.
  */
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import { basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 /* Documents whose bare "§N" points to CONVENTIONS.md (elsewhere a "§" may belong to another document). */
@@ -63,6 +72,67 @@ export function rulesProblems(conventions, stable, files) {
     return problems;
 }
 
+/* THE LANGUAGE RULE IS WRITTEN ONCE (CONVENTIONS §1). Another document may point to it, never say it again: the second
+   wording ("in French in our notes") contradicted the first. Only the rule documents and the personas are read. */
+const LANGUAGE_SAID = /English by default|in French in our notes/i;
+export function languageRuleProblems(files) {
+    const problems = [];
+    for (const { path, text } of files) {
+        if (path === 'CONVENTIONS.md' || !(RULE_DOCUMENTS.has(path) || /^personas\/.*\.md$/.test(path))) continue;
+        text.split('\n').forEach((line, i) => {
+            if (LANGUAGE_SAID.test(line)) problems.push(`${path}:${i + 1}: the language rule is written once, in CONVENTIONS §1; point to it instead of saying it again`);
+        });
+    }
+    return problems;
+}
+
+/* VERSIONING.md is copied, identical, into the projects of the family. copies: [{ name, text }]. */
+export function copiesProblems(source, copies) {
+    const problems = copies.filter((c) => c.text !== source).map((c) => `${c.name}/VERSIONING.md differs from VERSIONING.md of this repository: copy the one into the other, they are one file`);
+    return { problems, compared: copies.length };
+}
+
+/* The copies of VERSIONING.md beside this repository: the sibling folders named in tools/rules-sections.json
+   ("versioningCopies"), the clones of the family, when they are there. A folder is named, never discovered: any
+   neighbouring folder (an old clone, a scratch copy) would otherwise count. The relative path: no machine's layout is
+   assumed; a clone alone has no neighbour, and nothing is compared (the test then says so). */
+export function siblingCopies(root = new URL('..', import.meta.url).pathname, names = declaredCopies()) {
+    const parent = new URL('..', `file://${root}`).pathname;
+    const own = basename(root.replace(/\/$/, ''));
+    const out = [];
+    for (const name of names) {
+        const file = `${parent}${name}/VERSIONING.md`;
+        if (name !== own && existsSync(file)) out.push({ name, text: readFileSync(file, 'utf8') });
+    }
+    return out;
+}
+export function declaredCopies(root = new URL('..', import.meta.url).pathname) {
+    return JSON.parse(readFileSync(`${root}tools/rules-sections.json`, 'utf8')).versioningCopies ?? [];
+}
+
+/* THE COMMITS OF THIS BRANCH. log: git log --format='%ae%x01%B%x02', one record per commit. The rule, exactly: the author
+   address is a GitHub noreply one, and no body line begins "Co-Authored-By:", whatever its address. */
+export function commitProblems(log) {
+    const problems = [];
+    for (const record of String(log).split('\u0002')) {
+        if (!record.trim()) continue;
+        const [email, ...rest] = record.trim().split('\u0001');
+        const body = rest.join('\u0001');
+        const subject = body.split('\n')[0].slice(0, 60);
+        if (!/@users\.noreply\.github\.com$/i.test(email)) problems.push(`commit "${subject}": its author address is not a GitHub noreply one`);
+        if (/^\s*Co-Authored-By:/im.test(body)) problems.push(`commit "${subject}": it carries a co-author trailer (CONVENTIONS §3: none, whatever its address)`);
+    }
+    return problems;
+}
+
+/* Commits since origin/next; null when there is no such ref to compare with. */
+export function checkCommits(root = new URL('..', import.meta.url).pathname) {
+    try {
+        const log = execFileSync('git', ['log', '--format=%ae%x01%B%x02', 'origin/next..HEAD'], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 1 << 26 });
+        return commitProblems(log);
+    } catch { return null; }
+}
+
 /* The rules file and the tracked text files of the repository this tool sits in. */
 export function checkRepository(root = new URL('..', import.meta.url).pathname) {
     const list = execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard'], { cwd: root, encoding: 'utf8', maxBuffer: 1 << 26 }).split('\n').filter((f) => f && TEXT.test(f));
@@ -72,12 +142,16 @@ export function checkRepository(root = new URL('..', import.meta.url).pathname) 
     }
     const conventions = readFileSync(`${root}CONVENTIONS.md`, 'utf8');
     const stable = JSON.parse(readFileSync(`${root}tools/rules-sections.json`, 'utf8')).sections;
-    return rulesProblems(conventions, stable, files.filter((f) => f.path !== 'tools/check-rules.mjs' && !f.path.startsWith('test/check-rules')));
+    const checked = files.filter((f) => f.path !== 'tools/check-rules.mjs' && !f.path.startsWith('test/check-rules'));
+    return [...rulesProblems(conventions, stable, checked), ...languageRuleProblems(checked)];
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
     const problems = checkRepository();
+    const copies = siblingCopies();
+    problems.push(...copiesProblems(readFileSync(new URL('../VERSIONING.md', import.meta.url), 'utf8'), copies).problems);
+    problems.push(...(checkCommits() ?? []));
     for (const p of problems) console.error(p);
     if (problems.length) { console.error(`\n${problems.length} problem(s) with the rules' numbers or pointers.`); process.exit(1); }
-    console.log('rules: sections hold still, every pointer lands');
+    console.log(`rules: sections hold still, every pointer lands; ${copies.length} neighbouring VERSIONING.md compared${copies.length ? '' : ' (none beside this clone: not compared)'}`);
 }

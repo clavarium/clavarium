@@ -26,7 +26,7 @@ Rules for all:
 - A tutorial starts with the simplest use and builds up; the personas judge the story and every slide, with a first-time user who asks "does this look simple?".
 - A persona is a reader, not an authority: when one says "too long", it is cut; when one says "I do not get
   it", it is rewritten. Its owner decides between them.
-- One line per persona, in French in our notes; the product itself is in English by default.
+- One line per persona. Language: CONVENTIONS §1.
 - A big step of the interface: a jury of three, one agent per persona.
 - A new persona goes in the folder of its family, one file each: who, what it judges, its rules; and a line
   here. Never defined only in a note, a tool's guide or a script: those link here.

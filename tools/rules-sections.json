@@ -1,5 +1,5 @@
 {
-  "comment": "The sections of CONVENTIONS.md as they are numbered. A number never moves, never changes meaning and is never reused: other files point to it. Add a line when a section is added; a retired section leaves its number out of CONVENTIONS.md and is removed here on purpose, in the same commit.",
+  "comment": "The sections of CONVENTIONS.md as they are numbered. A number never moves, never changes meaning and is never reused: other files point to it. Add a line when a section is added; a retired section leaves its number out of CONVENTIONS.md and is removed here on purpose, in the same commit. versioningCopies: the sibling folders that hold a copy of VERSIONING.md, which must equal this repository's (compared when they are beside it).",
   "sections": {
     "1": "Everything is in English",
     "2": "Nothing identifies anyone",
@@ -16,5 +16,16 @@
     "13": "Versions and releases",
     "14": "Reviews by personas",
     "15": "One setting, several places"
-  }
+  },
+  "versioningCopies": [
+    "clav-tool-gregoire",
+    "clav-tool-guichet",
+    "clavarium-binder",
+    "clavarium-docket",
+    "clavarium-folio",
+    "clavarium-gambeli",
+    "clavarium-install-image",
+    "clavarium-parley",
+    "clavarium-tether"
+  ]
 }

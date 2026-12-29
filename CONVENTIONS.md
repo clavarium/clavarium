@@ -219,12 +219,86 @@ sentence.
   enforces it. A tool's stable is a commit on `main`, or the registry's `latest`
   never moves.
 
+### The three channels
+
+Least to most stable: `next`, then `beta`, then stable (branch `main`, registry
+tag `latest`). Code flows only that way, and each branch publishes only its own
+suffix (`-next.N` on next, `-beta.N` on beta: `.github/workflows/publish.yml`).
+
+- `next` is what is pushed and tested in full; the trial VM follows it. Push to
+  `next` freely, without asking.
+- `beta` is what the owner proves on real infrastructure: only when the beta
+  gate of `TESTS.md` is green and the change is judged stable.
+- Stable is public production, with the owner's explicit agreement each time
+  (he may give it ahead: "if everything is green, the trial VM included").
+- The updater offers the three channels in that order (the places that know a
+  channel are in section 15).
+- After a stable X.Y.Z the next target is raised at once (the patch, X.Y.Z+1):
+  a trial `X.Y.Z-next.N` sorts below the stable `X.Y.Z`, so a machine on the trial
+  channel would keep the stable and refuse the trial (the updater never goes down).
+
+### Cutting a beta
+
+- The beta is the tried `next` tree (`git checkout FETCH_HEAD -- .`), then
+  restore from `origin/beta` the files that carry the beta's own relay version:
+  `relay/package.json`, `deploy/relay.sh`, `relay/clavarium-relay`. On beta,
+  every prerelease of a sub-package (`relay/package.json`, `RELAY_VERSION` in
+  `deploy/relay.sh`, `VERSION_OF_THIS` in `relay/clavarium-relay`) is `-beta.N`:
+  the publish job refuses a `-next.N` there and the beta never reaches npm.
+- The first beta of a target is `X.Y.Z-beta.1`; the trials before it were
+  `X.Y.Z-next.N`, N up by one at each commit.
+- Wait for `npm view clavarium dist-tags.beta` to show the new version, and for
+  the publish run on `beta` to succeed, before saying it is out; if the run
+  failed, read its log. (Betas 0.2.185 to 0.2.188 were announced and never
+  published: a transient npm transparency-log error, then the relay version above.)
+- A tool pinned in the beta and just published can still answer 404 on its
+  archive (`.tgz`) for a few minutes while the registry lists it: before
+  committing the beta, wait until `curl -sI` on the archive answers 200, or the
+  beta's `npm ci` fails. The registry also takes up to half an hour to list a
+  version after a successful publish ("being processed").
+
+### Cutting a tool's stable (Parley, Tether, Folio, Docket, Binder)
+
+A tool's stable is its own commit ON `main`: the registry's `latest` moves only
+when the keeper publishes `main`, and the keeper refuses a `main` that does not
+fast-forward. A stable version committed on `next` alone never reaches `latest`
+(Parley 0.17.112 sat there for 30 minutes and blocked a beta).
+
+- If `main` is an ancestor of `next` (`git merge-base --is-ancestor main next`):
+  `git branch -f main next`, yourself; the keeper only pushes it.
+- If it is not (Binder, Tether): a commit whose tree is the tested `next` tree
+  with the stable version and whose parent is `origin/main`:
+  `c=$(git commit-tree <stable-next-commit>^{tree} -p origin/main -m "X: stable, the code of X-next.N as tried in Clavarium")`
+  then `git branch -f main $c`.
+- Before waiting on npm, check that `main` fast-forwards from `origin/main` and
+  holds the stable version. A tool that changed goes stable BEFORE the beta of
+  Clavarium that carries it (Folio 0.1.1 sat unpublished for 30 minutes because
+  `main` had been left at 0.1.0).
+
+### Cutting Clavarium's stable
+
+- `main` takes the tried beta's tree (`git read-tree`), then keeps `main`'s own
+  `docs/` (the site), `test/site.test.mjs` and the relay files; the version has
+  no suffix and one `web/whats-new.json` entry is added. The scripts that write
+  the pins and the news write AFTER `read-tree` staged the tree: `git add
+  package.json package-lock.json web/whats-new.json` before the commit (0.4.0-beta.1
+  was first committed with the pins of `next`).
+- Run `npm run toolbox` before `npm test`, or the tool-archive tests fail. Set
+  `CLAVARIUM_E2E_PLAYWRIGHT`, or every e2e is skipped silently.
+- The keeper publishes only the tip of a push of several commits (0.4.0-next.3
+  never reached npm): try the version npm actually has.
+- Trial on the VM, of the exact beta package: the VM's updater holds a fresh
+  version back for a few minutes ("is just out: installed by itself from ..."),
+  and the first gate once silently ran the OLD version. Assert
+  `readlink /opt/clavarium/current` is the expected version before the gate. The
+  VM follows `next` and refuses to go down (`beta.N` is below `next.N`): to try the
+  beta package, `node /opt/clavarium/current/app/deploy/updater.mjs prepare
+  --version V`, then `switch V`, restart, run the gate, then switch back.
+
 ## 14. Reviews by personas
 
-`personas/README.md` owns the rules. In one line each: no screenshots, no
-verdict; one agent per persona, none sees the others; every review of a screen
-starts with the three-second test (simple, or a gas factory?); a persona is a
-reader, not an authority.
+`personas/README.md` owns the rules, all of them; this section only says that
+they exist.
 
 ## 15. One setting, several places
 
