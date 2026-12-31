@@ -20,6 +20,26 @@ if (!DIR) { console.error('FAKE_VM_DIR is not set'); process.exit(64); }
 const [area, verb, ...argv] = process.argv.slice(2);
 /* For the tests that count what is sent into a machine. */
 if (process.env.FAKE_VM_LOG && (area === 'vm' || area === 'shelf')) appendFileSync(process.env.FAKE_VM_LOG, `${area === 'shelf' ? 'shelf ' : ''}${verb} ${argv.slice(0, 5).join(' ')}\n`);
+/* THE INSTALLS, FEW AT A TIME. The tools are installed for real in each stand-in machine (npm, and a native build
+   or two): a test with two dozen machines started them all at once and the 8 GB computer ran out of memory (31-12).
+   A real server also spreads them. Every install waits for one of FAKE_NPM_AT_ONCE places (6), taken as a folder
+   (mkdir is atomic across the processes of this bench); a place whose process is gone is taken back. */
+function takeInstallSlot() {
+    const places = Number(process.env.FAKE_NPM_AT_ONCE ?? 6);
+    const dir = join(DIR, 'npm-slots'); const stop = (why) => { console.error(`npm: ${why}`); process.exit(1); };
+    mkdirSync(dir, { recursive: true });
+    const parent = process.ppid; const giveUp = Date.now() + 170_000;
+    for (;;) {
+        if (process.ppid !== parent || Date.now() > giveUp) stop('no place to install in, in time'); /* the server is gone, or the install would have been given up on */
+        for (let n = 0; n < places; n += 1) {
+            const slot = join(dir, String(n));
+            try { mkdirSync(slot); writeFileSync(join(slot, 'pid'), String(process.pid)); return slot; } catch (error) { if (error.code !== 'EEXIST') stop(`no place to install in: ${error.message}`); }
+            try { process.kill(Number(readFileSync(join(slot, 'pid'), 'utf8')), 0); } catch (error) { if (error.code === 'ESRCH') rmSync(slot, { recursive: true, force: true }); }
+        }
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 200);
+    }
+}
+
 const DATA = join(DIR, 'data');
 const folderOf = (name) => join(DATA, 'resources', name);
 const viewOf = (name) => join(DATA, 'views', name);
@@ -578,7 +598,9 @@ if (area === 'vm') {
         if (program === 'npm') {
             const archive = rest.at(-1);
             if (rest[0] !== 'install' || !rest.includes('-g') || !rest.includes('--offline') || !archive.startsWith('/tools/') || !existsSync(inVm(vm, archive))) fail(`npm: refused here: ${rest.join(' ')}`);
+            const slot = takeInstallSlot();
             const r = spawnSync('npm', ['install', '-g', '--offline', '--no-audit', '--no-fund', '--prefix', inVm(vm, '/usr/local'), inVm(vm, archive)], { encoding: 'utf8' });
+            rmSync(slot, { recursive: true, force: true });
             if (r.status !== 0) fail(r.stderr || 'npm failed', r.status ?? 1);
             appendFileSync(join(home(vm), 'npm-installs'), `${archive}\n`);
             process.exit(0);
