@@ -250,7 +250,7 @@ async function walk(t, { phone }) {
     const onMap = async () => (await shown('#access-map')) && !(await shown('#voice-boxes')) && !(await shown('#newconv')) && !(await shown('#assets'));
     for (const [kind, title, word, opened] of [
         ['conversation', 'Conversations', 'New conversation', () => shown('#newconv')],
-        ['asset', 'Assets', 'New asset', async () => (await shown('#assets')) && (await page.locator('#assets-detail .as-kinds button').count()) === 11],
+        ['asset', 'Assets', 'New asset', async () => (await shown('#assets')) && (await page.locator('#assets-detail .as-kinds button').count()) === 12],
     ]) {
         if (phone) await page.locator('#ab-tabs button', { hasText: title }).click();
         const plus = page.locator(`#access-board [data-add="${kind}"] >> visible=true`);
