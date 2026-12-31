@@ -1,0 +1,146 @@
+/* THE INTERACTIVE DISPLAY: structure, templates and touch rules, the same for every style. A style (styles/<name>.css) sets the
+ * palette as custom properties and draws its decoration; no colour is written in this file, only var().
+ *
+ * The theme the frames read: --bg --text --accent --font --calm --important --alert --border (the page hands them to
+ * each frame). The shell's own: --pg-bg --pg-ink --pg-dim --pg-panel --pg-head-bg --pg-head-ink --pg-tab-bg --pg-tab-ink
+ * --pg-tab-on-bg --pg-tab-on-ink --pg-sig-ink --pg-public-bg --pg-public-ink --pg-radius --pg-gap --pg-c1..c6.
+ *
+ * Touch: every target is at least 48 px high; the tab changes on release (page.js). Sizes follow the short side of the
+ * screen, so the same page reads on a 2560x720 strip, a tablet and a phone. */
+
+:root { --touch: max(48px, 2.4rem); --radius: var(--pg-radius); --segments: none; }
+*, *::before, *::after { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html { font-size: clamp(15px, calc(1.4vmin + 11px), 24px); -webkit-text-size-adjust: 100%; }
+html, body { height: 100%; margin: 0; }
+body {
+  background: var(--pg-bg); color: var(--pg-ink); font-family: var(--font); line-height: 1.35;
+  overflow: hidden; -webkit-tap-highlight-color: transparent; touch-action: manipulation;
+}
+button, input { font: inherit; color: inherit; }
+h1, h2, p { margin: 0; }
+
+#pg {
+  position: relative; height: 100vh; height: 100dvh; padding: var(--pg-gap);
+  display: grid; gap: var(--pg-gap); min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto auto auto minmax(0, 1fr) auto;
+  grid-template-areas: "exp" "head" "tabs" "stage" "signal";
+}
+#pg > * { min-width: 0; }
+#pg-public { grid-area: exp; padding: .35em .8em; background: var(--pg-public-bg); color: var(--pg-public-ink); font-weight: 700; text-align: center; border-radius: var(--pg-radius); }
+#pg-head { grid-area: head; position: relative; display: flex; align-items: center; flex-wrap: wrap; gap: .2em 1em; min-height: var(--touch); padding: .3em .9em .9rem; background: var(--pg-head-bg); color: var(--pg-head-ink); border-radius: var(--pg-radius); }
+#pg-brand { font-size: .9em; color: var(--pg-head-dim); text-transform: uppercase; letter-spacing: .08em; overflow-wrap: anywhere; }
+#pg-title { flex: 1 1 8em; font-size: 1.25rem; font-weight: 700; overflow-wrap: anywhere; }
+#pg-status, #pg-clock { font-size: 1em; color: var(--pg-head-dim); font-variant-numeric: tabular-nums; }
+#pg-status[data-link="retry"] { color: var(--pg-warn, var(--important)); font-weight: 700; }
+.pg-code { display: none; }
+.pg-deco { display: none; }
+
+/* tabs */
+#pg-tabs { grid-area: tabs; display: flex; flex-wrap: nowrap; gap: var(--pg-gap); min-width: 0; }
+#pg-tabs button {
+  position: relative; display: inline-flex; align-items: center; justify-content: center; gap: .6em;
+  flex: 1 1 0; min-height: var(--touch); min-width: var(--touch); padding: 0 1.1em; border: 0; border-radius: var(--pg-radius);
+  background: var(--pg-tab-bg); color: var(--pg-tab-ink); font-weight: 700; cursor: pointer; touch-action: manipulation;
+}
+#pg-tabs button[data-on="true"] { background: var(--pg-tab-on-bg); color: var(--pg-tab-on-ink); }
+#pg-tabs button[data-hidden="true"] { opacity: .6; }
+#pg-tabs button:focus-visible, #pg-code-form button:focus-visible, #pg-code-input:focus-visible { outline: .18em solid var(--accent); outline-offset: .12em; }
+.pg-tab-code { display: none; font-style: normal; }
+.pg-tab-label { line-height: 1.45; min-width: 0; overflow: hidden; text-overflow: ellipsis; text-wrap: nowrap; }
+#pg-tabs button[data-signal]::after { content: ""; width: .6em; height: .6em; border-radius: 50%; background: var(--calm); flex: none; }
+#pg-tabs button[data-signal="attention"]::after { background: var(--important); }
+#pg-tabs button[data-signal="urgent"]::after { background: var(--alert); animation: pg-blink 1.2s steps(2) infinite; }
+
+/* stage and frames */
+#pg-stage { grid-area: stage; position: relative; display: grid; gap: var(--pg-gap); min-height: 0; min-width: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; align-content: stretch; grid-template-columns: minmax(0, 1fr); grid-auto-rows: minmax(0, 1fr); }
+/* more below: the stage fades out at its bottom edge while it can still scroll (page.js sets data-more) */
+#pg-stage[data-more="true"] { -webkit-mask-image: linear-gradient(canvastext calc(100% - 2.6rem), transparent); mask-image: linear-gradient(canvastext calc(100% - 2.6rem), transparent); }
+.pg-frame { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: var(--pg-radius); overflow: hidden; }
+.pg-frame-name { display: none; padding: .3em .8em; font-size: .8em; font-weight: 700; color: var(--pg-dim); text-transform: uppercase; letter-spacing: .06em; overflow-wrap: anywhere; }
+.pg-frame-body { position: relative; flex: 1 1 auto; min-height: 0; }
+.pg-iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: var(--bg); color-scheme: normal; }
+.pg-hidden, .pg-empty { display: grid; place-items: center; height: 100%; padding: 1em; color: var(--pg-dim); text-align: center; }
+
+#pg-stage[data-columns="1"] > .pg-frame { min-height: 18rem; }
+:root[data-template="full"] #pg-stage > .pg-frame, :root[data-template="tabs"] #pg-stage > .pg-frame { min-height: 0; }
+:root[data-template="boxes"] .pg-frame-name, :root[data-template="focus"] .pg-frame-name { display: block; }
+
+/* boxes: a grid, S/M/L = 1/2/3 columns */
+:root[data-template="boxes"] #pg-stage { grid-auto-rows: minmax(13.5rem, 1fr); grid-auto-flow: row dense; }
+:root[data-template="boxes"] #pg-stage[data-columns="2"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+:root[data-template="boxes"] #pg-stage[data-columns="3"] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+:root[data-template="boxes"] #pg-stage[data-columns="4"] { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+:root[data-template="boxes"] #pg-stage > .pg-frame { grid-column: span var(--span, 1); }
+
+/* focus: one main frame and a rail of 1 to 4 */
+:root[data-template="focus"] #pg-stage:not([data-columns="1"]) { grid-template-columns: minmax(0, 3fr) minmax(0, 1fr); grid-auto-rows: minmax(13rem, 1fr); }
+:root[data-template="focus"] #pg-stage[data-rail="0"] { grid-template-columns: minmax(0, 1fr); }
+:root[data-template="focus"] #pg-stage:not([data-columns="1"]) > .pg-frame[data-role="main"] { grid-column: 1; grid-row: 1 / span var(--rail, 1); min-height: 22rem; }
+:root[data-template="focus"] #pg-stage:not([data-columns="1"]) > .pg-frame[data-role="rail"] { grid-column: 2; grid-row: auto; }
+:root[data-template="focus"] #pg-stage[data-columns="1"] > .pg-frame[data-role="main"] { min-height: 22rem; }
+
+/* the fade is the stage's own bottom edge: the last frame can be scrolled clear of it */
+:root[data-template="boxes"] #pg-stage[data-more="true"], :root[data-template="focus"] #pg-stage[data-more="true"] { padding-bottom: 2.6rem; }
+
+/* a wide, short screen (a strip): the rail sits beside the main frame in one row, boxes need less height */
+@media (min-aspect-ratio: 9/5) and (min-width: 1000px) {
+  :root[data-template="focus"] #pg-stage:not([data-columns="1"]):not([data-rail="0"]) { grid-template-columns: minmax(0, 2fr) repeat(var(--rail, 1), minmax(0, 1fr)); grid-auto-rows: minmax(0, 1fr); }
+  :root[data-template="focus"] #pg-stage:not([data-columns="1"]) > .pg-frame[data-role="main"] { grid-row: 1; min-height: 0; }
+  :root[data-template="focus"] #pg-stage:not([data-columns="1"]) > .pg-frame[data-role="rail"] { grid-column: auto; grid-row: 1; min-height: 0; }
+}
+
+/* the signal banner: drawn here, never by a frame */
+#pg-signal {
+  grid-area: signal; position: relative; display: flex; align-items: center; flex-wrap: wrap; gap: .1em .8em; min-height: var(--touch); padding: .35em .9em;
+  background: var(--pg-panel); color: var(--pg-dim); border-radius: var(--pg-radius); font-weight: 700; overflow-wrap: anywhere;
+}
+#pg-sig-from { text-transform: uppercase; letter-spacing: .05em; font-size: .85em; }
+#pg-sig-text { flex: 1 1 10em; }
+#pg-sig-more { font-size: .85em; padding: 0 .6em; border-radius: 99px; background: var(--pg-sig-ink); color: var(--pg-bg); }
+#pg-signal[data-level="info"] { background: var(--calm); color: var(--pg-sig-ink); }
+#pg-signal[data-level="attention"] { background: var(--important); color: var(--pg-sig-ink); }
+#pg-signal[data-level="urgent"] { background: var(--alert); color: var(--pg-sig-ink); animation: pg-urgent 1.6s steps(2) infinite; }
+#pg-signal[data-go="true"] { cursor: pointer; }
+
+/* the screens that cover the page */
+.pg-cover { position: fixed; inset: 0; z-index: 10; display: grid; place-items: center; padding: 1em; background: var(--pg-bg); color: var(--pg-ink); font-family: var(--font); }
+#pg-closed-box { display: grid; justify-items: center; gap: 1em; }
+#pg-closed-text { font-size: 1.5rem; font-weight: 700; text-align: center; }
+#pg-closed-again { min-height: var(--touch); padding: 0 1.4em; border: 0; border-radius: var(--pg-radius); background: var(--accent); color: var(--bg); font-weight: 700; cursor: pointer; }
+#pg-code-form { display: grid; gap: .8em; width: min(24rem, 100%); padding: 1.2em; background: var(--pg-panel); border: 1px solid var(--border); border-radius: var(--pg-radius); }
+#pg-code-title { font-size: 1.4rem; }
+#pg-code-input { min-height: var(--touch); padding: 0 .8em; font-size: 1.4rem; text-align: center; letter-spacing: .2em; text-transform: uppercase; background: var(--bg); color: var(--text); border: 2px solid var(--border); border-radius: var(--pg-radius); }
+#pg-code-go { min-height: var(--touch); border: 0; border-radius: var(--pg-radius); background: var(--accent); color: var(--bg); font-weight: 700; cursor: pointer; }
+#pg-code-error { color: var(--alert); font-weight: 700; }
+
+@keyframes pg-blink { 50% { opacity: .35; } }
+@keyframes pg-urgent { 50% { filter: brightness(.7); } }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+
+/* a phone, or any narrow window: one column, the page may scroll through boxes */
+@media (max-width: 699px) {
+  /* the name of the screen wins over the name of the function */
+  #pg-brand { display: none; }
+  #pg { padding: calc(var(--pg-gap) * .75); }
+  #pg-stage { grid-template-columns: minmax(0, 1fr) !important; grid-auto-rows: minmax(27rem, auto) !important; grid-template-rows: none !important; gap: calc(var(--pg-gap) * 1.5); padding-bottom: .5rem; }
+  #pg-stage > .pg-frame { grid-column: auto !important; grid-row: auto !important; min-height: 27rem; }
+  :root[data-template="full"] #pg-stage > .pg-frame, :root[data-template="tabs"] #pg-stage > .pg-frame { min-height: 0; }
+  #pg-tabs { flex-wrap: wrap; }
+  #pg-tabs button { flex: 1 1 calc(50% - var(--pg-gap)); }
+  /* the header stays on one line: name, then LIVE and the time */
+  #pg-head { flex-wrap: nowrap; gap: .2em .6em; padding-inline: .6em; }
+  /* the title gives way by going to a second line, never by being cut: the head grows, the status and the time keep their place */
+  #pg-title { flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; text-wrap: balance; line-height: 1.25; }
+  #pg-head { align-items: center; }
+  #pg-status, #pg-clock { flex: none; text-wrap: nowrap; }
+  /* the name is long (a word or two): it gives way before the title, the state and the time do */
+  #pg-brand { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; text-wrap: nowrap; }
+}
+
+/* a narrower window than a wall display: the code goes under the name, so no tab runs out of room */
+@media (max-width: 1399px) {
+  #pg-tabs button { flex-direction: column; gap: 0; padding: .2em .5em !important; justify-content: center !important; }
+  #pg-tabs button[data-signal]::after { position: absolute; top: .4em; right: .5em; }
+}

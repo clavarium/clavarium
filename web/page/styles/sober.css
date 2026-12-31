@@ -1,0 +1,27 @@
+/* STYLE: sober (the default). Plain cards, system font, follows the light or dark choice of the device. */
+:root, :root[data-style="sober"] {
+  --bg: #ffffff; --text: #1d2330; --accent: #2f6fed; --calm: #1a7a50; --important: #b86e00; --pg-warn: #9c5b00; --alert: #c0392b; --border: #dfe4ee;
+  --font: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --pg-bg: #f1f3f8; --pg-ink: #1d2330; --pg-dim: #5b6577; --pg-panel: #ffffff;
+  --pg-head-bg: #ffffff; --pg-head-ink: #1d2330; --pg-head-dim: #5b6577;
+  --pg-tab-bg: #e3e8f2; --pg-tab-ink: #1d2330; --pg-tab-on-bg: #2f6fed; --pg-tab-on-ink: #ffffff;
+  --pg-sig-ink: #ffffff; --pg-public-bg: #fff1c9; --pg-public-ink: #5a3d00;
+  --pg-radius: 14px; --pg-gap: 10px;
+  --pg-on-amber: #1b1200; --pg-on-calm: #ffffff;
+}
+@media (prefers-color-scheme: dark) {
+  :root, :root[data-style="sober"] {
+    --bg: #1b2030; --text: #e8ecf4; --accent: #6b9bff; --calm: #4cc08f; --important: #c98a1c; --pg-warn: #c98a1c; --alert: #c8402f; --border: #46526e;
+    --pg-bg: #12151c; --pg-ink: #e8ecf4; --pg-dim: #9aa6bd; --pg-panel: #1b2030;
+    --pg-head-bg: #1b2030; --pg-head-ink: #e8ecf4; --pg-head-dim: #9aa6bd;
+    --pg-tab-bg: #2b3347; --pg-tab-ink: #e8ecf4; --pg-tab-on-bg: #6b9bff; --pg-tab-on-ink: #0b1020;
+    --pg-sig-ink: #ffffff; --pg-public-bg: #4a3a12; --pg-public-ink: #ffe9a8;
+    --pg-on-calm: #04140c;
+  }
+}
+:root[data-style="sober"] #pg-signal[data-level="attention"] { color: var(--pg-on-amber); }
+:root[data-style="sober"] #pg-signal[data-level="attention"] #pg-sig-more { background: var(--pg-on-amber); color: var(--important); }
+@media (prefers-color-scheme: dark) { :root[data-style="sober"] #pg-signal[data-level="info"] { color: var(--pg-on-calm); } }
+:root[data-style="sober"] #pg-head { border: 1px solid var(--border); padding-bottom: .3em; }
+:root[data-style="sober"] #pg-tabs button[data-on="true"] { box-shadow: 0 1px 0 color-mix(in srgb, var(--pg-ink) 20%, transparent); }
+:root[data-style="sober"] #pg-signal { border: 1px solid var(--border); }
