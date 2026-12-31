@@ -1,0 +1,215 @@
+/* THE FOUR TEMPLATES OF A INTERACTIVE DISPLAY, as data. One descriptor each: what a frame may be sent, how many frames the page
+ * holds, what the frame's HTML and CSS may use. page_describe publishes them to the AI, and the core (pages.mjs) validates
+ * every send against the same descriptor: one source, nothing written twice. The look (style) is the page's, never the
+ * frame's: a frame only reads the CSS variables.
+ */
+
+const DEFAULT_STYLE = 'sober';
+export const ACCESS_IDS = Object.freeze(['account', 'code', 'none']);
+const LEVELS = Object.freeze(['info', 'attention', 'urgent']);
+export const SIZES = Object.freeze({ S: 1, M: 2, L: 3 });
+export const ZONES = Object.freeze(['main', 'rail']);
+
+export const LIMITS = Object.freeze({
+    htmlBytes: 64 * 1024,
+    nameChars: 20,
+    signalChars: 80,
+    signalTtlMax: 600,
+    signalTtlDefault: 30,
+    sendEveryMs: 2000,
+    signalsPerWindow: 3,
+    signalWindowMs: 60_000,
+    railMax: 4,
+});
+
+/* THE TOUCHES A SCREEN MAY SEND BACK, declared by the template (a closed list, checked by the server, published to the AI by
+   page_describe). `important`: the template says that this touch wakes the conversation (rate limited, pages.mjs). Sizes are
+   refused, never cut: what is over is the sign of a frame or a screen that is not the page's own. */
+export const TOUCH_LIMITS = Object.freeze({
+    idChars: 40,
+    textChars: 80,
+    /* Touches per screen in the window (a screen is a session, whatever the kind of touch or whether it was valid). */
+    perScreen: 30,
+    windowMs: 10_000,
+    /* One wake per frame in this time: the AI is woken by a touch, not by a stream of them. */
+    wakeEveryMs: 5000,
+    waitMaxS: 25,
+    waitsPerConversation: 2,
+});
+const TAB_FIELD = { name: 'tab', type: 'frame', required: true, about: 'The frame concerned (its id on the screen).' };
+export const TOUCHES = Object.freeze({
+    tab: Object.freeze({ kind: 'tab', important: false, about: 'A tab or the main zone chosen on the screen.', fields: [TAB_FIELD, { name: 'why', type: 'enum', values: ['idle'], required: false, about: 'idle: the screen went home by itself.' }] }),
+    signal: Object.freeze({ kind: 'signal', important: false, about: 'A signal a frame raised, relayed by the screen.', fields: [TAB_FIELD, { name: 'level', type: 'enum', values: [...LEVELS], required: true, about: 'info, attention or urgent.' }, { name: 'text', type: 'text', required: true, max: LIMITS.signalChars, unit: 'characters', about: 'Plain text.' }] }),
+    press: Object.freeze({ kind: 'press', important: true, about: 'A button of a frame pressed: <button data-press="ID">. It wakes the conversation.', fields: [TAB_FIELD, { name: 'id', type: 'id', required: true, max: TOUCH_LIMITS.idChars, unit: 'characters', about: 'Letters, digits, dot, dash, underscore.' }, { name: 'text', type: 'text', required: false, max: TOUCH_LIMITS.textChars, unit: 'characters', about: 'Plain text.' }] }),
+});
+const TOUCH_ID = /^[A-Za-z0-9_-]{1,16}$/;
+const PRESS_ID = /^[A-Za-z0-9][A-Za-z0-9_.-]*$/;
+/* Control, format and line-separator signs are refused; angle brackets are turned into spaces (the text is only ever set as text). */
+const NOT_PLAIN = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u;
+
+/* What the frame may use, the same for the four templates: the frame is a sandboxed document with no network. */
+const HTML_RULES = Object.freeze({
+    document: 'A fragment or a whole HTML document; it is shown in a sandboxed frame, alone.',
+    allowed: ['HTML5 elements', 'inline <style>', 'inline <script> (no network, no storage, no navigation)', 'images and fonts as data: URLs', 'inline SVG'],
+    forbidden: ['any request to another address (images, scripts, styles, fonts, fetch, frames)', 'forms that submit', 'links that leave the frame', 'cookies and storage'],
+    signal: 'A frame may call parent.postMessage({ signal: [level, text] }, "*"): level is info, attention or urgent; text is plain, 80 characters at most.',
+    press: 'A button that sends a touch back: <button data-press="ID">Label</button> (ID: letters, digits, dot, dash, underscore, 40 characters at most; the screen greys the button at once and gives it back when the server has answered). The touch wakes you: read it with page_events (wait: up to 25 seconds).',
+    css: 'Colors, font and borders come from the style, through the variables below: use them, do not set your own.',
+    variables: ['--bg', '--text', '--accent', '--font', '--calm', '--important', '--alert', '--border', '--size', '--radius', '--segments'],
+    meaning: { '--bg': 'background', '--text': 'text color', '--accent': 'emphasis: titles, big numbers', '--font': 'font family', '--calm': 'quiet state (ok, info)', '--important': 'attention state', '--alert': 'alarm state', '--border': 'border color', '--size': 'base font size', '--radius': 'corner radius', '--segments': 'mask for segmented bars' },
+    note: 'html and body already carry --bg, --text and --font, and the values change with the style: set none of them. Your frame is your part of the screen.',
+    states: 'A pressed button carries data-state="sent" (dimmed, with a check mark) until the server answers, then data-state="refused" (red outline) if it refused. data-text="..." is the text you read in page_events. Do not add your own click handler or form.',
+    example: '<p style="font-size:4rem;color:var(--accent)">12:30</p><p>Roast ready in 12 minutes</p><button data-press="stop" data-text="Stop the timer">Stop</button>',
+    sizes: 'html{font-size:var(--size)} is already set: write sizes in rem or em and the text stays readable (never below 20 px) on a wall screen and on a phone. --size is that base size.',
+    shapes: 'Corner radius of the style: border-radius:var(--radius). Segmented bars: put mask-image:var(--segments) on the filled part of a bar or gauge (it is "none" in styles without segments).',
+});
+
+/* A field of a send: type string or enum; `required` tells whether a first send must have it. */
+const HTML = { name: 'html', type: 'string', required: true, max: LIMITS.htmlBytes, unit: 'bytes', about: 'The frame, as HTML.' };
+const NAME = { name: 'name', type: 'string', required: false, max: LIMITS.nameChars, unit: 'characters', about: 'A short title of the frame.' };
+
+export const TEMPLATES = Object.freeze({
+    full: Object.freeze({
+        id: 'full', title: 'Full frame', about: 'One frame filling the screen, one conversation.',
+        frames: { min: 1, max: 1 }, fields: [HTML], touches: ['signal', 'press'],
+    }),
+    tabs: Object.freeze({
+        id: 'tabs', title: 'Tabs', about: 'One tab per conversation; only the open tab is shown, the others keep their last picture.',
+        frames: { min: 1, max: 12 }, fields: [NAME, HTML], touches: ['tab', 'signal', 'press'],
+    }),
+    boxes: Object.freeze({
+        id: 'boxes', title: 'Boxes', about: 'A grid of boxes, one per conversation, each 1, 2 or 3 columns wide.',
+        frames: { min: 1, max: 12 }, fields: [NAME, HTML, { name: 'size', type: 'enum', values: Object.keys(SIZES), required: false, default: 'M', about: 'S, M or L: 1, 2 or 3 columns.' }], touches: ['signal', 'press'],
+    }),
+    focus: Object.freeze({
+        id: 'focus', title: 'Focus', about: 'One main frame and a rail of 1 to 4 small ones.',
+        frames: { min: 1, max: 1 + LIMITS.railMax }, fields: [NAME, HTML, { name: 'zone', type: 'enum', values: [...ZONES], required: false, default: 'rail', about: 'main (one frame) or rail (up to four).' }], touches: ['tab', 'signal', 'press'],
+    }),
+});
+
+export const STYLES = Object.freeze({
+    sober: 'Plain and calm (default).',
+    lcars: 'Starship console.',
+    cyan: 'Multi-function display.',
+    cockpit: 'Green and amber cockpit.',
+});
+export const TEMPLATE_IDS = Object.freeze(Object.keys(TEMPLATES));
+export const STYLE_IDS = Object.freeze(Object.keys(STYLES));
+
+/* THE TEMPLATES OF THE PICKER: the one table to add to. A template pairs a shape (`layout`, one of TEMPLATES above) with
+   a look (`style`, one of STYLES); the engine keeps both, so each layout's JSON contract and the API stay as they were.
+   `preview`: a real screenshot of its rendering, made by tools/page-previews.mjs and served from web/. (In the engine,
+   `template` has always meant the layout; in the API it now also takes one of these ids, and the older layout ids still
+   work with `style`.) */
+export const KITS = Object.freeze([
+    Object.freeze({ id: 'plain', name: 'Plain', layout: 'full', style: 'sober', about: 'One calm frame.', preview: '/page-previews/plain.jpg' }),
+    Object.freeze({ id: 'starship', name: 'Starship', layout: 'tabs', style: 'lcars', about: 'A tab each, console look.', preview: '/page-previews/starship.jpg' }),
+    Object.freeze({ id: 'multifunction', name: 'Multifunction', layout: 'boxes', style: 'cyan', about: 'A grid of boxes, cyan display.', preview: '/page-previews/multifunction.jpg' }),
+    Object.freeze({ id: 'cockpit', name: 'Cockpit', layout: 'focus', style: 'cockpit', about: 'One main frame, a rail beside it.', preview: '/page-previews/cockpit.jpg' }),
+]);
+/* The template whose (layout, style) pair this is, or '' for a pair no template names (an older page). */
+export const kitOf = (layout, style) => KITS.find((k) => k.layout === layout && k.style === style)?.id ?? '';
+/* What a request names: a template id (its pair), or an older layout id with its style. { layout, style } or { error }. */
+export function resolveTemplate(template, style) {
+    const kit = KITS.find((k) => k.id === template);
+    if (kit) return style !== undefined && style !== kit.style ? { error: `Style: ${kit.style} for ${kit.id}; leave it out.` } : { layout: kit.layout, style: kit.style };
+    if (Object.hasOwn(TEMPLATES, template)) return { layout: template, style: style ?? DEFAULT_STYLE };
+    return { error: `Template: one of ${KITS.map((k) => k.id).join(', ')}.` };
+}
+
+
+/* What page_describe says: the template, the styles, the HTML rules, the limits and the shape of a send. */
+/* `name`: what the function is called (PAGE_NAME, pages.mjs). */
+export function describeTemplate(id, name) {
+    const t = TEMPLATES[id];
+    if (!t) return undefined;
+    return {
+        page: name, template: t.id, title: t.title, about: t.about, frames: t.frames,
+        send: {
+            tool: 'page_send',
+            fields: [{ name: 'page', type: 'string', required: true, about: 'Its id, from page_list.' }, ...t.fields,
+                { name: 'signal', type: 'object', required: false, about: `{ level: info|attention|urgent, text: up to ${LIMITS.signalChars} plain characters, ttl_s: up to ${LIMITS.signalTtlMax} seconds, 30 by default }` }],
+            answers: { shown: 'shown on the screens', hidden: 'stored, not shown now (a hidden tab)', limited: 'too fast: one send per 2 seconds, 3 signals per 60 seconds', refused: 'not valid or not allowed; the reason says why' },
+        },
+        touches: t.touches.map((k) => ({ kind: k, about: TOUCHES[k].about, important: TOUCHES[k].important, fields: TOUCHES[k].fields })),
+        styles: STYLES, html: HTML_RULES, limits: { ...LIMITS, touches: TOUCH_LIMITS },
+    };
+}
+
+export const plain = (s) => String(s).replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+/gu, ' ').replace(/\s+/g, ' ').trim();
+
+/* A send checked against its template's fields: { ok: true, clean: { name, html, size, zone } } or { ok: false, reason }.
+   Nothing is cut: what is too long is refused, so that the AI learns the limit. */
+export function checkSend(templateId, input) {
+    const t = TEMPLATES[templateId];
+    if (!t) return { ok: false, reason: 'unknown template' };
+    if (input === null || typeof input !== 'object' || Array.isArray(input)) return { ok: false, reason: 'the send is not an object' };
+    const clean = {};
+    for (const f of t.fields) {
+        const v = input[f.name];
+        if (v === undefined || v === null || v === '') {
+            if (f.required) return { ok: false, reason: `${f.name} is required` };
+            continue;
+        }
+        if (f.type === 'string') {
+            if (typeof v !== 'string') return { ok: false, reason: `${f.name} must be text` };
+            if (f.unit === 'bytes' ? Buffer.byteLength(v) > f.max : [...v].length > f.max) return { ok: false, reason: `${f.name} is over ${f.max} ${f.unit}` };
+            clean[f.name] = f.name === 'html' ? v : plain(v);
+            if (f.name !== 'html' && !clean[f.name]) delete clean[f.name];
+        } else if (f.type === 'enum') {
+            if (!f.values.includes(v)) return { ok: false, reason: `${f.name} must be one of ${f.values.join(', ')}` };
+            clean[f.name] = v;
+        }
+    }
+    return { ok: true, clean };
+}
+
+/* A signal checked: { ok, clean: { level, text, ttl } } or { ok: false, reason }. The text is plain: control signs out. */
+export function checkSignal(signal) {
+    if (signal === null || typeof signal !== 'object' || Array.isArray(signal)) return { ok: false, reason: 'the signal is not an object' };
+    if (!LEVELS.includes(signal.level)) return { ok: false, reason: `signal level must be one of ${LEVELS.join(', ')}` };
+    if (typeof signal.text !== 'string') return { ok: false, reason: 'signal text must be text' };
+    const text = plain(signal.text);
+    if (!text) return { ok: false, reason: 'signal text is empty' };
+    if ([...text].length > LIMITS.signalChars) return { ok: false, reason: `signal text is over ${LIMITS.signalChars} characters` };
+    let ttl = LIMITS.signalTtlDefault;
+    if (signal.ttl_s !== undefined) {
+        const n = Number(signal.ttl_s);
+        if (!Number.isFinite(n) || n < 1 || n > LIMITS.signalTtlMax) return { ok: false, reason: `ttl_s must be 1 to ${LIMITS.signalTtlMax}` };
+        ttl = Math.floor(n);
+    }
+    return { ok: true, clean: { level: signal.level, text, ttl } };
+}
+
+/* A touch checked against its template: { ok: true, kind, important, clean } or { ok: false, reason }. The keys are those of the
+   kind, plus `t` (the socket's own word, "event") and `n` (the screen's number for the ack); any other key is refused. */
+export function checkTouch(templateId, input) {
+    const t = TEMPLATES[templateId];
+    if (!t) return { ok: false, reason: 'unknown template' };
+    if (input === null || typeof input !== 'object' || Array.isArray(input)) return { ok: false, reason: 'the touch is not an object' };
+    const kind = input.kind;
+    if (typeof kind !== 'string' || !t.touches.includes(kind)) return { ok: false, reason: `touch kind must be one of ${t.touches.join(', ')}` };
+    const spec = TOUCHES[kind];
+    const allowed = new Set(['kind', 't', 'n', ...spec.fields.map((f) => f.name)]);
+    for (const key of Object.keys(input)) if (!allowed.has(key)) return { ok: false, reason: `unknown field ${[...key].slice(0, 20).join('')}` };
+    if (input.t !== undefined && input.t !== 'event') return { ok: false, reason: 't must be event' };
+    if (input.n !== undefined && !(Number.isInteger(input.n) && input.n >= 0 && input.n <= 2 ** 31)) return { ok: false, reason: 'n must be a whole number' };
+    const clean = {};
+    for (const f of spec.fields) {
+        const v = input[f.name];
+        if (v === undefined) { if (f.required) return { ok: false, reason: `${f.name} is required` }; continue; }
+        if (typeof v !== 'string') return { ok: false, reason: `${f.name} must be text` };
+        if (f.type === 'frame') { if (!TOUCH_ID.test(v)) return { ok: false, reason: `${f.name} is not a frame` }; }
+        else if (f.type === 'enum') { if (!f.values.includes(v)) return { ok: false, reason: `${f.name} must be one of ${f.values.join(', ')}` }; }
+        else {
+            if ([...v].length > f.max) return { ok: false, reason: `${f.name} is over ${f.max} ${f.unit}` };
+            if (f.type === 'id' && !PRESS_ID.test(v)) return { ok: false, reason: `${f.name} is not an id` };
+            if (f.type === 'text') {
+                if (NOT_PLAIN.test(v)) return { ok: false, reason: `${f.name} must be plain text` };
+                if (!v.trim()) { if (f.required) return { ok: false, reason: `${f.name} is empty` }; continue; }
+            }
+        }
+        clean[f.name] = f.type === 'text' ? v.replace(/[<>]+/g, ' ').replace(/\s+/g, ' ').trim() : v;
+    }
+    return { ok: true, kind, important: spec.important, clean };
+}

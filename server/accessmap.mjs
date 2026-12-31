@@ -10,7 +10,7 @@
  *   levels   each type's levels, by id              { type: [{ id, label, word, letters }] }
  *
  * Its types, in the order the page lists them. A room is a conversation-like place of its own (not here). */
-export const OVERVIEW_TYPES = Object.freeze(['conversation', 'folder', 'git', 'mailbox', 'secret', 'access', 'box', 'machine', 'list']);
+export const OVERVIEW_TYPES = Object.freeze(['conversation', 'folder', 'git', 'mailbox', 'secret', 'access', 'box', 'machine', 'list', 'page']);
 
 const low = (s) => String(s ?? '').trim().toLowerCase();
 
