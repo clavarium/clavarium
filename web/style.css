@@ -4505,3 +4505,29 @@ html.usb-bar-on body { padding-top: calc(env(safe-area-inset-top, 0px) + 34px); 
 .fb-rename > .set-control { flex: 1 1 220px; display: flex; gap: 8px; min-width: 0; }
 .fb-rename > .set-control input { flex: 1 1 auto; min-width: 0; }
 @media (max-width: 600px) { .fb-rename > .set-control { flex-basis: 100%; } }
+
+/* INTERACTIVE DISPLAYS panel (pages-ui.js): the cards to choose a template from. */
+.pages-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; padding: 4px 16px 10px; }
+.pages-panel { display: flex; flex-direction: column; gap: 8px; }
+.pages-card { display: flex; flex-direction: column; gap: 2px; align-items: flex-start; min-height: 48px; padding: 8px 12px; text-align: left; border: 1px solid var(--line); border-radius: 8px; background: var(--bar); color: var(--ink); cursor: pointer; }
+.pages-card[aria-checked="true"] { border-color: var(--brass); box-shadow: inset 0 0 0 1px var(--brass); }
+.pages-card small { color: var(--ink2); }
+/* touch: every control of the form and of the panel is at least 48 px high; the cards line up with their labels */
+.pages-form :is(button, .button, select, input), .pages-panel :is(button, .button, select, input) { min-height: 48px; }
+/* the general field rule is made of ids and :not(): the same weight here, so that a field of this function is 48 px too */
+:is(#settings, #panel, #assets, #cassets) :is(.pages-form, .pages-panel) :is(input, select):not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]):not(.pill) { min-height: 48px; }
+.pages-form .pages-cards, .pages-panel .pages-cards { padding-inline: 0; }
+/* the screenshot of a template on its card (real rendering, tools/page-previews.mjs) */
+.pages-thumb { align-self: stretch; display: block; aspect-ratio: 8 / 5; border: 1px solid var(--line); border-radius: 4px; overflow: hidden; background: var(--bg); }
+.pages-thumb img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.pages-card b { margin-top: 4px; }
+.pages-form .callout.confirm, .pages-panel .callout.confirm { margin-top: 14px; }
+.pages-once { text-align: center; margin: 8px 0; padding: 14px 16px; border-left-color: var(--brass); background: var(--bar); border: 1px solid var(--line); border-left: 3px solid var(--brass); }
+.pages-once p { margin: 0 0 8px; }
+.pages-panel .button { display: inline-flex; align-items: center; justify-content: center; }
+.pages-touch { margin: 8px 16px; }
+.pages-panel > .hint { margin: 10px 0; }
+.pages-once .action-row { margin-top: 12px; }
+.pages-code { margin: .4rem 0; font: 700 clamp(2rem, 9vw, 3.4rem)/1.1 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .2em; user-select: all; }
+.pages-got { min-height: 56px; min-width: 12rem; font-size: 1.1rem; }
+.pages-once .action-row { justify-content: center; }
