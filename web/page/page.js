@@ -12,7 +12,7 @@
 import {
     IDLE_HOME_MS, POLL_MS, WS_RETRY_WHILE_POLLING_MS, SIGNAL_DEFAULT_TTL_MS, SIGNAL_CAP,
     say, pickStyle, pickTemplate, layoutOf, bannerOf, liveSignals, cleanText, codeOf, clockText, pageIdOf, readState,
-    retryDelay, usePolling, shouldGoHome, pressTracker, shouldReload,
+    retryDelay, usePolling, shouldGoHome, pressTracker, shouldReload, SCALE, SCALE_KEY, scaleOf, stepScale,
 } from './page-core.js';
 import { createFrameHost, readTheme } from './page-frame.js';
 
@@ -223,6 +223,28 @@ function renderStatus() {
     const text = S.link === 'retry' ? say('reconnecting') : S.updatedAt && !fresh ? say('updated', { time: clockText(S.updatedAt) }) : say('live');
     setText(el.status, text);
 }
+
+/* ---------- scale: the person's own setting, on this device (the page's storage, never the frame's) ---------- */
+function showScale() {
+    root.style.setProperty('--scale', String(S.scale / 100));
+    setText($('pg-scale-reset'), `${S.scale} %`);
+    $('pg-scale-down').disabled = S.scale <= SCALE.min;
+    $('pg-scale-up').disabled = S.scale >= SCALE.max;
+    for (const [id, word] of [['pg-scale-down', 'scaleDown'], ['pg-scale-up', 'scaleUp'], ['pg-scale-reset', 'scaleReset']]) $(id).setAttribute('aria-label', say(word));
+    $('pg-scale').setAttribute('aria-label', say('scaleReset'));
+}
+function setScale(n) {
+    if (n === S.scale) return;
+    S.scale = n;
+    try { localStorage.setItem(SCALE_KEY, String(n)); } catch { /* private mode: kept until the page closes */ }
+    showScale();
+    if (S.page) render();   /* the frames take the new size: a fit frame fits again, a scroll frame comes back where it was */
+}
+try { S.scale = scaleOf(localStorage.getItem(SCALE_KEY)); } catch { S.scale = SCALE.def; }
+showScale();
+$('pg-scale-down').addEventListener('click', () => setScale(stepScale(S.scale, -1)));
+$('pg-scale-up').addEventListener('click', () => setScale(stepScale(S.scale, 1)));
+$('pg-scale-reset').addEventListener('click', () => setScale(SCALE.def));
 
 /* ---------- touch ---------- */
 function selectTab(id, why) {

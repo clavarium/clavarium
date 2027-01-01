@@ -130,3 +130,43 @@ test('a press on the wire is counted as pending', () => {
     p.ack(1, true, 1100);
     assert.equal(p.pending(), 0, 'the server has it: the reload may come, the wait is given back by the state');
 });
+
+/* ---------- the scale: the person's own setting on their own screen ---------- */
+import { readFileSync } from 'node:fs';
+const read = (f) => readFileSync(new URL(`../${f}`, import.meta.url), 'utf8');
+
+test('scale: steps of 10 % from 70 to 200, 100 by default, a stored word that is not one is 100', () => {
+    assert.deepEqual([core.SCALE.min, core.SCALE.max, core.SCALE.step, core.SCALE.def], [70, 200, 10, 100]);
+    assert.equal(core.stepScale(100, 1), 110);
+    assert.equal(core.stepScale(100, -1), 90);
+    assert.equal(core.stepScale(200, 1), 200, 'no more than 200');
+    assert.equal(core.stepScale(70, -1), 70, 'no less than 70');
+    assert.equal(core.stepScale(105, 1), 110, 'always on a step');
+    assert.equal(core.scaleOf('150'), 150);
+    for (const odd of [null, undefined, '', 'x', '5', '999', '-3', '1e3', NaN, {}, '125']) assert.equal(core.scaleOf(odd), 100, String(odd));
+    assert.equal(core.scaleOf(120), 120);
+});
+
+test('scale: the frame reads it as a variable and its base size follows it; a wrong value is not written', () => {
+    assert.ok(core.themeCss({ scale: 1.5 }).includes('--scale:1.5'));
+    assert.ok(core.themeCss({ scale: '1.5' }).includes('--scale:1.5'));
+    for (const bad of [0.1, 9, 'x', '1;}body{display:none', null, undefined, NaN]) assert.ok(!core.themeCss({ scale: bad }).includes('--scale'), String(bad));
+    const doc = core.buildSrcdoc('<p>x</p>', { scale: 2 });
+    assert.match(doc, /--size:calc\(clamp\([^;]*\) \* var\(--scale,1\)\)/);
+    assert.deepEqual(core.THEME_VARS.includes('scale'), false, 'the list of the style\'s variables is the style\'s: the scale is the person\'s');
+});
+
+test('scale: the page has its buttons in the header, with short words, and the size of the page follows', () => {
+    const html = read('web/page/index.html'); const css = read('web/page/page.css');
+    assert.match(html, /id="pg-scale"/);
+    for (const id of ['pg-scale-down', 'pg-scale-reset', 'pg-scale-up']) assert.match(html, new RegExp(`id="${id}"`));
+    assert.match(css, /font-size:\s*calc\(clamp\([^;]*\)\s*\*\s*var\(--scale,\s*1\)\)/);
+    assert.match(css, /#pg-scale button[^{]*\{[^}]*min-height:\s*var\(--touch\)/);
+    assert.deepEqual([core.say('scaleDown'), core.say('scaleUp'), core.say('scaleReset')], ['Smaller', 'Larger', 'Reset size']);
+});
+
+test('scale: page_describe says it is the person\'s, not the AI\'s', () => {
+    const rules = describeTemplate('full').html;
+    assert.match(rules.scale, /person/i);
+    assert.match(rules.scale, /do not set it/i);
+});

@@ -61,7 +61,14 @@ export const WS_RETRY_WHILE_POLLING_MS = 30000;
 export const THEME_VARS = ['bg', 'text', 'accent', 'font', 'calm', 'important', 'alert', 'border', 'radius', 'segments', 'button', 'button-text', 'button-radius', 'button-clip', 'button-border'];
 
 /* The base size of a frame's text: from the frame's own display size, never below 20 px (readable at arm's length). */
-const FRAME_SIZE = 'clamp(20px, calc(1.6vmin + 11px), 28px)';
+const FRAME_SIZE = 'calc(clamp(20px, calc(1.6vmin + 11px), 28px) * var(--scale,1))';
+
+/* THE SCALE: the person's own setting on their own screen (- / + in the header, kept on that device), a factor on the base size of
+ * the page and of its frames, so that everything written in rem or em follows. The AI neither sets nor reads it. */
+export const SCALE = { min: 70, max: 200, step: 10, def: 100 };
+export const SCALE_KEY = 'clavarium-page-scale';
+export const scaleOf = (v) => { const n = typeof v === 'string' && /^\d{2,3}$/.test(v) ? Number(v) : v; return Number.isInteger(n) && n >= SCALE.min && n <= SCALE.max && n % SCALE.step === 0 ? n : SCALE.def; };
+export const stepScale = (cur, dir) => Math.min(SCALE.max, Math.max(SCALE.min, (dir > 0 ? Math.floor(Number(cur) / SCALE.step) + 1 : Math.ceil(Number(cur) / SCALE.step) - 1) * SCALE.step));
 
 /* The one CSP of a frame (fabrication plan, "frame security"). Nothing may leave it. */
 export const FRAME_CSP = "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; font-src data:";
@@ -106,6 +113,9 @@ export const WORDS = {
     wait_late: 'Still waiting',
     wait_done: 'Done',
     wait_refused: 'Not sent',
+    scaleDown: 'Smaller',
+    scaleUp: 'Larger',
+    scaleReset: 'Reset size',
 };
 
 export const say = (key, vars = {}) => String(WORDS[key] ?? key).replace(/\{(\w+)\}/g, (_, k) => String(vars[k] ?? ''));
@@ -337,6 +347,8 @@ export function themeCss(theme) {
         const v = theme?.[name];
         if (typeof v === 'string' && SAFE_VALUE.test(v.trim())) lines.push(`--${name}:${v.trim()}`);
     }
+    const scale = Number(theme?.scale);
+    if (typeof theme?.scale !== 'boolean' && theme?.scale !== null && theme?.scale !== '' && Number.isFinite(scale) && scale >= SCALE.min / 100 && scale <= SCALE.max / 100) lines.push(`--scale:${scale}`);
     return `:root{${lines.join(';')}}`;
 }
 

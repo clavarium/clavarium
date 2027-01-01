@@ -15,6 +15,7 @@ export function readTheme(win, el) {
     const theme = {};
     for (const name of THEME_VARS) theme[name] = cs.getPropertyValue(`--${name}`).trim();
     theme.style = pickStyle(el.dataset.style);
+    theme.scale = cs.getPropertyValue('--scale').trim();
     return theme;
 }
 
