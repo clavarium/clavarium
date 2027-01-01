@@ -43,7 +43,7 @@ h1, h2, p { margin: 0; }
 #pg-scale { display: flex; align-items: center; flex: none; gap: .25em; opacity: .85; }
 #pg-scale:hover, #pg-scale:focus-within { opacity: 1; }
 #pg-scale button { min-height: var(--touch); min-width: var(--touch); padding: 0 .4em; border: 1px solid color-mix(in srgb, currentColor 40%, transparent); background: transparent; color: inherit; font-weight: 700; cursor: pointer; touch-action: manipulation; border-radius: var(--pg-radius); font-variant-numeric: tabular-nums; }
-#pg-scale button:disabled { opacity: .45; cursor: default; border-style: dashed; }
+#pg-scale button:disabled { opacity: .6; cursor: default; border-style: dashed; }
 #pg-scale button:focus-visible { outline: .18em solid var(--accent); outline-offset: .12em; }
 
 /* tabs */
