@@ -8,6 +8,9 @@
  *
  * Words are English; another language is a label file kept elsewhere. */
 
+import { ENGINE_JS } from './components.js';
+import { BASE_CSS, STYLE_CSS } from './components-css.js';
+
 const TEMPLATES = ['full', 'tabs', 'boxes', 'focus'];
 const STYLES = ['sober', 'lcars', 'cyan', 'cockpit'];
 const DEFAULT_TEMPLATE = 'full';
@@ -350,12 +353,13 @@ export const PRESS_HELPER = "addEventListener('click',function(e){var b=e.target
     + "var all=document.querySelectorAll('[data-press]');for(var i=0;i<all.length;i++){var b=all[i];if(b.getAttribute('data-press')!==d.ack)continue;"
     + "if(d.state==='sent'||d.state==='late'){b.setAttribute('data-state',d.state)}else if(d.state==='refused'){b.setAttribute('data-state','refused');(function(x){setTimeout(function(){x.removeAttribute('data-state')},1500)})(b)}else{b.removeAttribute('data-state')}}});";
 
-/* The srcdoc of a frame: the CSP meta FIRST, then the theme variables and a plain base, the button helper, then the
- * document the conversation sent. */
+/* The srcdoc of a frame: the CSP meta FIRST, then the theme variables and a plain base, the components' sheets (the base and the
+ * style's own), the button helper and the components engine (one script tag), then the document the conversation sent.
+ * `theme.style` names the page's style; an unknown one is the plain one. */
 export function buildSrcdoc(html, theme) {
     const body = typeof html === 'string' ? html : '';
     return `<!doctype html><meta http-equiv="Content-Security-Policy" content="${FRAME_CSP}">`
-        + `<style>${themeCss(theme)}:root{--size:${FRAME_SIZE}}html{font-size:var(--size)}html,body{margin:0;background:var(--bg);color:var(--text);font-family:var(--font)}${BUTTON_CSS}${PRESS_CSS}</style><script>${PRESS_HELPER}</script>${body}`;
+        + `<style>${themeCss(theme)}:root{--size:${FRAME_SIZE}}html{font-size:var(--size)}html,body{margin:0;background:var(--bg);color:var(--text);font-family:var(--font)}${BUTTON_CSS}${PRESS_CSS}${BASE_CSS}${Object.hasOwn(STYLE_CSS, theme?.style) ? STYLE_CSS[theme.style] : ''}</style><script>${PRESS_HELPER}${ENGINE_JS}</script>${body}`;
 }
 
 /* FNV-1a of a frame's content, as 8 hex digits. */
