@@ -7,13 +7,14 @@
  *   - a frame that is not shown (another tab, hidden by the server) is frozen: its iframe is removed, only the last html
  *     stays in the page's state, and it is drawn again on return.
  * The host never moves an iframe in the DOM (that reloads it): the caller hands it the container each time. */
-import { THEME_VARS, FRAME_SANDBOX, FRAME_HTML_MAX, FRAME_GRACE_MS, FRAME_BAD_MAX, MARKS_KEY, BAD_KEY, buildSrcdoc, acceptFrameMessage, rateAllow, pressRate, frameHash, splitMarks } from './page-core.js';
+import { THEME_VARS, FRAME_SANDBOX, FRAME_HTML_MAX, FRAME_GRACE_MS, FRAME_BAD_MAX, MARKS_KEY, BAD_KEY, buildSrcdoc, pickStyle, acceptFrameMessage, rateAllow, pressRate, frameHash, splitMarks } from './page-core.js';
 
-/* The theme of the page as the frames read it: the computed value of each variable on `el`. */
+/* The theme of the page as the frames read it: the computed value of each variable on `el`, and the name of its style. */
 export function readTheme(win, el) {
     const cs = win.getComputedStyle(el);
     const theme = {};
     for (const name of THEME_VARS) theme[name] = cs.getPropertyValue(`--${name}`).trim();
+    theme.style = pickStyle(el.dataset.style);
     return theme;
 }
 
