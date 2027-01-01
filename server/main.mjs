@@ -99,7 +99,7 @@ import { McpOAuth } from './mcpoauth.mjs';
 import { Browsers } from './browsers.mjs';
 import { Pages } from './pages.mjs';
 import { pagesConnector, PAGE_TARGET } from './pagetools.mjs';
-import { handlePage, handlePagesApi, attachPages } from './pagehttp.mjs';
+import { handlePage, handlePagesApi, attachPages, pageBuild } from './pagehttp.mjs';
 import { Accounts } from './accounts.mjs';
 import { ServerLogs } from './serverlogs.mjs';
 import { Profiler, AutoProfile } from './profile.mjs';
@@ -1369,7 +1369,7 @@ export async function startHome({ speak = null, arrivalEveryMs, castAgainMs, por
     const stopTimers = timers.begin(timersEveryMs);
     /* INTERACTIVE DISPLAYS (pages.mjs): a page the AI fills, shown on another screen.
        A frame goes with its conversation; who is signed in is the one gate's word (a private conversation: none exists yet). */
-    pages = new Pages({ file: `${dataDir}/pages.json`, exists: (name) => all.list().some((c) => c.name === name),
+    pages = new Pages({ build: `${platform.version}-${pageBuild()}`, file: `${dataDir}/pages.json`, exists: (name) => all.list().some((c) => c.name === name),
         /* No private conversation exists yet: the leak rule (pages.mjs) is armed by this callback, which answers no for now. */
         isPrivate: () => false,
         /* Who is signed in: an administrator (the gate), or a member by its address. */

@@ -138,19 +138,33 @@ export const BASE_CSS = String.raw`.c { --k: var(--k0, 1); --fmin: 20px; --lv: v
 
 /* What a style adds on top of the base. The plain style adds nothing. */
 export const STYLE_CSS = Object.freeze({
-    lcars: String.raw`.c { --c-cap: butt; --c-stroke: 7; --c-track-w: 7; --c-upper: uppercase; --c-track: #2a1d33; --dim: #cc99cc; --c1: #cc99cc; --c2: #9999ff; }
+    lcars: String.raw`.c { --c-cap: butt; --c-stroke: 7; --c-track-w: 7; --c-upper: uppercase; --c-track: #6a5580; --dim: #cc99cc; --c1: #cc99cc; --c2: #9999ff; --el: var(--accent); }
 .c-gap { display: inline; }
 .c-ticks { display: inline; stroke: var(--c1); }
 .c-gauge[data-shape="dial"] .c-gap { display: none; }
-.c-stat { border-left: .55em solid var(--c1); border-radius: 1.4em 0 0 1.4em; padding-left: 1em; }
-.c-stat:nth-child(2n) { border-left-color: var(--c2); }
-.c-bar, .c-bar .c-fill { border-radius: .2em; } .c-bar[data-seg] i { border-radius: .08em; }
-.c-banner { border-radius: 1.6em .3em .3em .3em; padding-left: 1.2em; color: #000; }
+.c:nth-child(3n+2) { --el: var(--c2); } .c:nth-child(3n) { --el: var(--c1); }
+.c-stat, .c-time, .c-gauge, .c-meter, .c-spark, .c-chart, .c-bars, .c-rows { border-top: .35em solid var(--el); border-left: .55em solid var(--el); border-radius: 1.7em 0 0 0; padding: .45em .5em .7em 1em; background: linear-gradient(var(--el), var(--el)) left bottom / 1.6em .35em no-repeat; }
+.c-flag { font-size: max(var(--fmin), .55em); }
+/* a group is a row of boxes of one height: each card fills its cell and centres its content, a chart or bars take what is left */
+.c-group > .c { align-self: stretch; } .c-group > .c-button { align-self: center; } .c-group > .c-group { align-content: center; }
+.c-group > .c-stat, .c-group > .c-time, .c-group > .c-gauge, .c-group > .c-meter, .c-group > .c-spark, .c-group > .c-chart, .c-group > .c-bars, .c-group > .c-rows { display: flex; flex-direction: column; justify-content: center; }
+.c-group > .c-chart .c-body { flex: 1; } .c-group > .c-chart .c-svg { height: 100%; min-height: max(7em, 140px); } .c-group > .c-bars .c-cols { flex: 1; height: auto; min-height: max(8em, 160px); }
+.c-bar, .c-bar .c-fill { border-radius: .2em .9em .9em .2em; } .c-bar { outline: 1px solid var(--c1); outline-offset: 2px; } .c-bar[data-seg] i { border-radius: .08em; }
+.c-banner { border-radius: 1.6em .3em .3em 1.6em; padding-left: 1.2em; color: #000; }
+.c-button, .c-tab { padding: 0 1.4em; letter-spacing: .06em; }
+.c-tab { border-radius: 1.6em .2em .2em 1.6em; }
+.c-tab[aria-selected="true"] { text-decoration: underline .15em; text-underline-offset: .2em; }
+.c-text[data-role="title"] { border-bottom: .3em solid var(--c1); border-radius: 0 0 0 1em; padding-bottom: .1em; }
 .c-grid { stroke: #3a2848; }
 .c-ln.c-s2, .c-key.c-s2 { --sc: var(--c2); } .c-ln.c-s3, .c-key.c-s3 { --sc: var(--c1); }
 .c-area { opacity: .22; }
 .c-row { border-bottom: .2em solid #1a1020; }
-.c-bf { border-radius: 0; }`,
+@media (max-width: 600px) { .c { margin-bottom: .35em; } .c-group { gap: .35em; }
+.c-stat, .c-time, .c-gauge, .c-meter, .c-spark, .c-chart, .c-bars, .c-rows { border-radius: 1.1em 0 0 0; border-top-width: .25em; border-left-width: .4em; padding: .25em .4em .55em .7em; }
+.c-group:is([data-cols="2"], [data-cols="3"], [data-cols="4"], [data-cols="5"]) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.c-dial { width: min(100%, 7em); } .c-chart .c-svg { height: max(5em, 100px); } .c-cols { height: max(6em, 120px); } .c-row { min-height: max(40px, 2em); } }
+.c-col[data-top]::before { content: "\25B2"; text-align: center; color: var(--accent); font-size: var(--fmin); line-height: 1.2; }
+.c-bf { border-radius: 0; background: var(--c1); } .c-col[data-top] .c-bf { background: var(--accent); border-top: .3em solid var(--text); }`,
     cyan: String.raw`.c { --c-cap: butt; --c-stroke: 6; --c-track-w: 6; --c-upper: uppercase; --c-track: color-mix(in srgb, var(--accent) 16%, var(--bg)); }
 .c-gap, .c-ticks { display: inline; } .c-ticks { stroke: var(--border); }
 .c-gauge[data-shape="dial"] .c-gap { display: none; }

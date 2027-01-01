@@ -12,7 +12,7 @@
 import {
     IDLE_HOME_MS, POLL_MS, WS_RETRY_WHILE_POLLING_MS, SIGNAL_DEFAULT_TTL_MS, SIGNAL_CAP,
     say, pickStyle, pickTemplate, layoutOf, bannerOf, liveSignals, cleanText, codeOf, clockText, pageIdOf, readState,
-    retryDelay, usePolling, shouldGoHome, pressTracker,
+    retryDelay, usePolling, shouldGoHome, pressTracker, shouldReload, SCALE, SCALE_KEY, scaleOf, stepScale,
 } from './page-core.js';
 import { createFrameHost, readTheme } from './page-frame.js';
 
@@ -30,6 +30,20 @@ const S = {
     locals: [], pushed: [], link: 'retry', updatedAt: null, lastTouch: Date.now(), closed: false,
     ws: null, wsFailures: 0, polling: false, pollTimer: null, wsTimer: null, lastWsTry: 0, gotState: false, reopened: false,
 };
+/* THE SCREEN THAT UPDATES ITSELF: the build that served this shell (a meta tag, server/pagehttp.mjs) against the build in each
+   state. A different one: reload, once per build (the marker lives in this tab's sessionStorage and says which build the last reload was
+   for, and the tab that was open). The session is in localStorage and stays: the screen comes back on its own. */
+const shellBuild = document.querySelector('meta[name="clavarium-build"]')?.content ?? '';
+const reloadKey = () => `clavarium-page-reload-${S.id}`;
+S.liveBuild = ''; S.reloadedFor = '';
+/* read once: what is left would bring a stale tab back on a later, manual reload */
+try { const m = JSON.parse(sessionStorage.getItem(reloadKey()) ?? 'null'); sessionStorage.removeItem(reloadKey()); if (m && typeof m.for === 'string') { S.reloadedFor = m.for; if (typeof m.active === 'string') S.active = m.active; } } catch { /* no memory: no harm */ }
+function maybeReload() {
+    if (!shouldReload({ shell: shellBuild, live: S.liveBuild, reloadedFor: S.reloadedFor, pending: presses.pending() })) return;
+    /* Without a place to remember it, a reload could repeat: the screen stays as it is and the person reloads it. */
+    try { sessionStorage.setItem(reloadKey(), JSON.stringify({ for: S.liveBuild, active: S.active })); } catch { return; }
+    location.reload();
+}
 const sessionKey = () => `clavarium-page-session-${S.id}`;
 const now = () => Date.now() + S.skew;
 const base = () => `/c/page/${S.id}`;
@@ -141,7 +155,7 @@ function render() {
             setText(body.querySelector('.pg-hidden'), say(note));
         } else {
             pad?.remove();
-            host.show(f.id, body, typeof f.html === 'string' ? f.html : null, theme, fname);
+            host.show(f.id, body, typeof f.html === 'string' ? f.html : null, theme, fname, f.mode);
         }
     });
     if (!shown.length) {
@@ -189,6 +203,7 @@ function renderTabs(layout) {
         const emitter = frameById(t.id)?.emitter;
         const hit = list.find((s) => emitter && s.emitter === cleanText(String(emitter), 40));
         if (hit) b.dataset.signal = hit.level; else delete b.dataset.signal;
+        b.setAttribute('aria-label', hit ? `${t.name}, ${hit.level}` : t.name);
     });
 }
 
@@ -211,6 +226,28 @@ function renderStatus() {
     const text = S.link === 'retry' ? say('reconnecting') : S.updatedAt && !fresh ? say('updated', { time: clockText(S.updatedAt) }) : say('live');
     setText(el.status, text);
 }
+
+/* ---------- scale: the person's own setting, on this device (the page's storage, never the frame's) ---------- */
+function showScale() {
+    root.style.setProperty('--scale', String(S.scale / 100));
+    setText($('pg-scale-reset'), `${S.scale} %`);
+    $('pg-scale-down').disabled = S.scale <= SCALE.min;
+    $('pg-scale-up').disabled = S.scale >= SCALE.max;
+    for (const [id, word] of [['pg-scale-down', 'scaleDown'], ['pg-scale-up', 'scaleUp'], ['pg-scale-reset', 'scaleReset']]) $(id).setAttribute('aria-label', say(word));
+    $('pg-scale').setAttribute('aria-label', say('scaleReset'));
+}
+function setScale(n) {
+    if (n === S.scale) return;
+    S.scale = n;
+    try { localStorage.setItem(SCALE_KEY, String(n)); } catch { /* private mode: kept until the page closes */ }
+    showScale();
+    if (S.page) render();   /* the frames take the new size: a fit frame fits again, a scroll frame comes back where it was */
+}
+try { S.scale = scaleOf(localStorage.getItem(SCALE_KEY)); } catch { S.scale = SCALE.def; }
+showScale();
+$('pg-scale-down').addEventListener('click', () => setScale(stepScale(S.scale, -1)));
+$('pg-scale-up').addEventListener('click', () => setScale(stepScale(S.scale, 1)));
+$('pg-scale-reset').addEventListener('click', () => setScale(SCALE.def));
 
 /* ---------- touch ---------- */
 function selectTab(id, why) {
@@ -258,6 +295,7 @@ function tick() {
     setText(el.clock, clockText(Date.now()));
     renderStatus();
     for (const gone of presses.expire(now())) host.ack(gone.frame, gone.id, gone.state);
+    maybeReload();
     paintWaits();
     S.locals = S.locals.filter((s) => s.until > now());
     S.pushed = S.pushed.filter((s) => !(typeof s.until === 'number' && s.until <= now()));
@@ -322,6 +360,7 @@ function applyState(st) {
     if (st.closed) { showClosed(st.closed); return; }
     S.gotState = true;
     S.updatedAt = Date.now();
+    if (st.build) { S.liveBuild = st.build; maybeReload(); }
     if (st.now) S.skew = st.now - Date.now();
     if (st.access) S.access = st.access;
     if (st.rev === S.rev && S.page) { renderStatus(); return; }

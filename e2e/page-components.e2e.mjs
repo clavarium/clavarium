@@ -165,7 +165,7 @@ test('components: forged attributes, regressions, the four styles on the real pa
                 const s = await b.screen({ width, height });
                 await s.page.goto(p.url);
                 const html = name === 'wall' ? WALL : `${CATALOGUE}${WRONG}`;
-                await b.send('comp', { page: p.id, html: `<!-- ${style} ${name} -->${html}` });
+                await b.send('comp', { page: p.id, html: `<!-- ${style} ${name} -->${html}`, mode: 'scroll' });
                 await s.until('drawn', async () => (await inFrame(s.page, 'f1').locator('.c').count()) > 8);
                 await wait(400);
                 const frame = inFrame(s.page, 'f1');

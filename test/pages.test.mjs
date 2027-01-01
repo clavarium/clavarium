@@ -29,7 +29,7 @@ test('templates: the four descriptors are published and the contract is read fro
         assert.equal(d.template, id);
         assert.ok(d.html.variables.includes('--bg') && d.html.forbidden.length && d.limits.htmlBytes === 65536);
     }
-    assert.deepEqual(describeTemplate('boxes').send.fields.map((f) => f.name), ['page', 'name', 'html', 'size', 'signal']);
+    assert.deepEqual(describeTemplate('boxes').send.fields.map((f) => f.name), ['page', 'name', 'html', 'size', 'mode', 'signal']);
     assert.equal(checkSend('full', { html: '<p>x</p>', name: 'ignored' }).clean.name, undefined, 'a field the template does not have is dropped');
     assert.equal(checkSend('tabs', { name: 'x'.repeat(21), html: 'a' }).ok, false);
     assert.equal(checkSend('boxes', { html: 'a', size: 'XL' }).ok, false);

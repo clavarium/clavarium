@@ -71,7 +71,7 @@ export const COMPONENTS = Object.freeze([
     { c: 'banner', about: 'A message with a level; keeps its text.', attrs: { level: ['info', 'attention', 'urgent'] }, example: '<div data-c="banner" data-level="attention">Pump 2 is slow</div>' },
     { c: 'button', about: 'A touch button (a real <button>): data-press="id" sends it to you, data-text (optional) says what it means.', attrs: { kind: ['quiet', 'danger'] }, example: '<button data-c="button" data-kind="danger" data-press="stop" data-text="Stop the pump">Stop</button>' },
     { c: 'tabs', about: 'Panels inside the frame, nothing is sent: its children carry data-tab="Label" (8 at most).', attrs: {}, example: '<div data-c="tabs"><section data-tab="Today">...</section><section data-tab="Week">...</section></div>' },
-    { c: 'group', about: 'Layout: cells share the width, 1 to 6 columns (data-dir="col": one column), stacked on a phone.', attrs: { cols: 'number', dir: ['col'] }, example: '<div data-c="group" data-cols="3">...components...</div>' },
+    { c: 'group', about: 'Layout: cells share the width, 1 to 6 columns (data-dir="col": one column), stacked on a phone. Put ONE component in each cell: the boxes of a row get the same height and Starship centres what is inside; a cell that holds two things is a group of its own (data-dir="col").', attrs: { cols: 'number', dir: ['col'] }, example: '<div data-c="group" data-cols="3"><div data-c="stat" ...></div><div data-c="gauge" ...></div><div data-c="group" data-dir="col">...two components...</div></div>' },
 ]);
 
 /* What the frame may use, the same for the four templates: the frame is a sandboxed document with no network. */
@@ -87,11 +87,13 @@ const HTML_RULES = Object.freeze({
     note: 'html and body already carry --bg, --text and --font, and the values change with the style: set none of them. Your frame is your part of the screen.',
     states: 'Write no button CSS: the style draws every <button>. A pressed button is marked sent at once, on every screen, and the screen says done when your next page_send CHANGES the frame (change something visible when you answer: the same frame leaves it waiting), or still waiting after 30 seconds. The same button is refused while it waits and may be pressed again after 30 seconds. data-text="..." is the text you read in page_events. Do not add your own click handler or form.',
     components: { about: 'Prefer these to drawing: one element per figure, drawn by the host in the style of the screen, readable and touchable on every screen. Free HTML stays possible and can be mixed in the same frame; give the frame a little padding (body{padding:.6rem}). A missing or wrong value, or a list that is not valid JSON, shows a dash or "No data", never an error and never a fake zero.',
-        size: 'data-size="s|m|l|xl" on any component scales it.',
+        size: 'data-size="s|m|l|xl" on any component scales that one component (it is not the person\'s scale).',
         lists: 'Lists are JSON in the attribute: data-values=\'[1,2,null,4]\' (null is a gap), several series [[...],[...]]; data-points=N keeps the last N values. Rows: [label, value, state].',
         thresholds: 'warn and alert colour a value and add a shape: ok below warn, warn from warn, alert from alert. When alert is below warn, low is bad (a battery).',
-        live: 'To update, your script changes the attribute (el.dataset.value = 42; el.dataset.values = JSON.stringify(list)): the host redraws. To show or hide a component, add it or remove it. A countdown counts from its first draw; a new data-seconds restarts it; at 0 it shows 00:00 in alert.',
+        live: 'To update, your script changes the attribute (el.dataset.value = 42; el.dataset.values = JSON.stringify(list)): the host redraws in place (in scroll mode the scroll position stays). To show or hide a component, add it or remove it. A countdown counts from its first draw; a new data-seconds restarts it; at 0 it shows 00:00 in alert.',
         list: COMPONENTS },
+    modes: 'Each frame has a mode, set with the field mode of page_send and kept until you change it. fit (the default): the frame is scaled to its place on every screen, no scroll bar: a wall display, a few figures. scroll: the frame scrolls with a thin steady bar, and keeps its scroll position when you change data attributes or send again: a long list. In fit a tall content is scaled down to 60 % at most; if it still does not fit, the frame scrolls instead of cutting it (send long lists in scroll, it is steadier). The person\'s own size is the starting size of fit: larger when the content fits, scaled back down when it does not. Example: page_send { html: "<div data-c=\'rows\' data-rows=\'[...]\'></div>", mode: "scroll" }.',
+    scale: 'The size of everything (70 % to 200 %) is the person\'s own setting on their own screen (the - and + buttons in the header, kept on that device): you do not set it and cannot read it. Write sizes in rem or em, not px, and every screen follows.',
     example: '<p style="font-size:4rem;color:var(--accent)">12:30</p><p>Roast ready in 12 minutes</p><button data-press="stop" data-text="Stop the timer">Stop</button>',
     sizes: 'html{font-size:var(--size)} is already set: write sizes in rem or em and the text stays readable (never below 20 px) on a wall screen and on a phone. --size is that base size.',
     shapes: 'Corner radius of the style: border-radius:var(--radius). Segmented bars: put mask-image:var(--segments) on the filled part of a bar or gauge (it is "none" in styles without segments).',
@@ -99,24 +101,25 @@ const HTML_RULES = Object.freeze({
 
 /* A field of a send: type string or enum; `required` tells whether a first send must have it. */
 const HTML = { name: 'html', type: 'string', required: true, max: LIMITS.htmlBytes, unit: 'bytes', about: 'The frame, as HTML.' };
+const MODE = { name: 'mode', type: 'enum', values: ['fit', 'scroll'], required: false, default: 'fit', about: 'fit: the frame is made to fit its place on every screen, no scroll bar, the content is scaled down when it is too tall (a wall display). scroll: the frame scrolls, with a thin steady bar, and keeps its scroll position when the data or the html is updated (a long list). Left out: the frame keeps the one it had.' };
 const NAME = { name: 'name', type: 'string', required: false, max: LIMITS.nameChars, unit: 'characters', about: 'A short title of the frame.' };
 
 export const TEMPLATES = Object.freeze({
     full: Object.freeze({
         id: 'full', title: 'Full frame', about: 'One frame filling the screen, one conversation.',
-        frames: { min: 1, max: 1 }, fields: [HTML], touches: ['signal', 'press'],
+        frames: { min: 1, max: 1 }, fields: [HTML, MODE], touches: ['signal', 'press'],
     }),
     tabs: Object.freeze({
         id: 'tabs', title: 'Tabs', about: 'One tab per conversation; only the open tab is shown, the others keep their last picture.',
-        frames: { min: 1, max: 12 }, fields: [NAME, HTML], touches: ['tab', 'signal', 'press'],
+        frames: { min: 1, max: 12 }, fields: [NAME, HTML, MODE], touches: ['tab', 'signal', 'press'],
     }),
     boxes: Object.freeze({
         id: 'boxes', title: 'Boxes', about: 'A grid of boxes, one per conversation, each 1, 2 or 3 columns wide.',
-        frames: { min: 1, max: 12 }, fields: [NAME, HTML, { name: 'size', type: 'enum', values: Object.keys(SIZES), required: false, default: 'M', about: 'S, M or L: 1, 2 or 3 columns.' }], touches: ['signal', 'press'],
+        frames: { min: 1, max: 12 }, fields: [NAME, HTML, { name: 'size', type: 'enum', values: Object.keys(SIZES), required: false, default: 'M', about: 'S, M or L: 1, 2 or 3 columns.' }, MODE], touches: ['signal', 'press'],
     }),
     focus: Object.freeze({
         id: 'focus', title: 'Focus', about: 'One main frame and a rail of 1 to 4 small ones.',
-        frames: { min: 1, max: 1 + LIMITS.railMax }, fields: [NAME, HTML, { name: 'zone', type: 'enum', values: [...ZONES], required: false, default: 'rail', about: 'main (one frame) or rail (up to four).' }], touches: ['tab', 'signal', 'press'],
+        frames: { min: 1, max: 1 + LIMITS.railMax }, fields: [NAME, HTML, { name: 'zone', type: 'enum', values: [...ZONES], required: false, default: 'rail', about: 'main (one frame) or rail (up to four).' }, MODE], touches: ['tab', 'signal', 'press'],
     }),
 });
 

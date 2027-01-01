@@ -74,7 +74,7 @@ export const tmuxOf = (name) => `${process.env.FAKE_TMUX_PREFIX ?? 'e2e-'}clv-${
 /* Starts everything; `t.after` takes it all down, tmux servers included. */
 /* `tools`: other tools than the two plain shells (the pictures of the site are
    taken on this bench, with the names a reader knows). */
-export async function bench(t, { stopDelayMs = 60_000, launchSeconds = '1', arrivalEveryMs, microphone, hears = () => 'said out loud', mailReader, tools, answerFetcher, alertSend, serverRoomMs, historyEveryMs, tetherTargets, tetherConnectors, sshProbe, operators, members, beforeWarm, beforeSend, welcome = false, dataFiles = {}, boxOrigin, healthNow, timersNow, timersEveryMs, timersPollMs, ringGraceMs, boxSpeak, homeEnv = {} } = {}) {
+export async function bench(t, { stopDelayMs = 60_000, launchSeconds = '1', arrivalEveryMs, microphone, hears = () => 'said out loud', showScrollbars = false, mailReader, tools, answerFetcher, alertSend, serverRoomMs, historyEveryMs, tetherTargets, tetherConnectors, sshProbe, operators, members, beforeWarm, beforeSend, welcome = false, dataFiles = {}, boxOrigin, healthNow, timersNow, timersEveryMs, timersPollMs, ringGraceMs, boxSpeak, homeEnv = {} } = {}) {
     const dir = mkdtempSync(join(tmpdir(), 'clv-e2e-'));
     /* A speech-to-text engine that hears the same sentence whatever it is sent (`hears(n)`: the n-th one's, if given). */
     /* `engineKeys`: the authorization each request carried (Settings' key reaches the engine, and only it). */
@@ -163,7 +163,7 @@ export async function bench(t, { stopDelayMs = 60_000, launchSeconds = '1', arri
     });
     const origin = `http://127.0.0.1:${server.address().port}`;
     /* `microphone`: a WAV file the browser will hear as its microphone. */
-    const browser = await playwright.chromium.launch(microphone ? { args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', `--use-file-for-fake-audio-capture=${microphone}`] } : {});
+    const browser = await playwright.chromium.launch({ ...(microphone ? { args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', `--use-file-for-fake-audio-capture=${microphone}`] } : {}), /* a headless browser hides its scroll bars: a test of a bar that comes and goes needs them */ ...(showScrollbars ? { ignoreDefaultArgs: ['--hide-scrollbars'] } : {}) });
     const contexts = [];
     t.after(async () => {
         await browser.close();

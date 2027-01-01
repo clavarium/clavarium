@@ -17,6 +17,11 @@ const DEFAULT_TEMPLATE = 'full';
 const DEFAULT_STYLE = 'sober';
 
 const LEVELS = ['info', 'attention', 'urgent'];
+/* How a frame uses its place (page_send, field mode): fit = scaled to its place, no scroll bar; scroll = it scrolls, steady thin bar. */
+const MODES = ['fit', 'scroll'];
+export const DEFAULT_MODE = 'fit';
+export const pickMode = (m) => (MODES.includes(m) ? m : DEFAULT_MODE);
+export const SCROLL_MAX = 10_000_000;
 const SIGNAL_MAX_CHARS = 80;
 /* How many signals the page keeps at once, and how long one without an end lives (ms). */
 export const SIGNAL_CAP = 5;
@@ -56,7 +61,14 @@ export const WS_RETRY_WHILE_POLLING_MS = 30000;
 export const THEME_VARS = ['bg', 'text', 'accent', 'font', 'calm', 'important', 'alert', 'border', 'radius', 'segments', 'button', 'button-text', 'button-radius', 'button-clip', 'button-border'];
 
 /* The base size of a frame's text: from the frame's own display size, never below 20 px (readable at arm's length). */
-const FRAME_SIZE = 'clamp(20px, calc(1.6vmin + 11px), 28px)';
+const FRAME_SIZE = 'calc(clamp(20px, calc(1.6vmin + 11px), 28px) * var(--scale,1))';
+
+/* THE SCALE: the person's own setting on their own screen (- / + in the header, kept on that device), a factor on the base size of
+ * the page and of its frames, so that everything written in rem or em follows. The AI neither sets nor reads it. */
+export const SCALE = { min: 70, max: 200, step: 10, def: 100 };
+export const SCALE_KEY = 'clavarium-page-scale';
+export const scaleOf = (v) => { const n = typeof v === 'string' && /^\d{2,3}$/.test(v) ? Number(v) : v; return Number.isInteger(n) && n >= SCALE.min && n <= SCALE.max && n % SCALE.step === 0 ? n : SCALE.def; };
+export const stepScale = (cur, dir) => Math.min(SCALE.max, Math.max(SCALE.min, (dir > 0 ? Math.floor(Number(cur) / SCALE.step) + 1 : Math.ceil(Number(cur) / SCALE.step) - 1) * SCALE.step));
 
 /* The one CSP of a frame (fabrication plan, "frame security"). Nothing may leave it. */
 export const FRAME_CSP = "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; font-src data:";
@@ -101,6 +113,9 @@ export const WORDS = {
     wait_late: 'Still waiting',
     wait_done: 'Done',
     wait_refused: 'Not sent',
+    scaleDown: 'Smaller',
+    scaleUp: 'Larger',
+    scaleReset: 'Reset size',
 };
 
 export const say = (key, vars = {}) => String(WORDS[key] ?? key).replace(/\{(\w+)\}/g, (_, k) => String(vars[k] ?? ''));
@@ -140,6 +155,11 @@ export function acceptFrameMessage(data, sourceOk) {
         if (p[0].length > PRESS_ID_MAX || !PRESS_ID.test(p[0])) return null;
         if (p.length === 2 && typeof p[1] !== 'string') return null;
         return { kind: 'press', id: p[0], text: p.length === 2 ? cleanText(p[1], PRESS_TEXT_MAX) : '' };
+    }
+    if (keys.length === 1 && keys[0] === 'scroll') {
+        /* Where the frame is scrolled: a plain number, kept by the page to put the frame back there when it is replaced. */
+        const n = data.scroll;
+        return typeof n === 'number' && Number.isFinite(n) && n >= 0 && n <= SCROLL_MAX ? { kind: 'scroll', top: Math.round(n) } : null;
     }
     if (keys.length !== 1 || keys[0] !== 'signal') return null;
     const s = data.signal;
@@ -239,6 +259,8 @@ export function pressTracker() {
             dones.set(frame, listOf(done, 'at', now));
             for (const d of dones.get(frame)) { const e = sent.get(key(frame, d.id)); if (e && d.at >= e.since - ACK_RACE_MS) sent.delete(key(frame, d.id)); }
         },
+        /* Presses sent and not yet answered (no ack): what a reload of the screen must wait for. */
+        pending() { return wire.size; },
         /* The same button is not pressed again while it waits, whoever pressed it. */
         busy(frame, id, now) {
             if ([...wire.values()].some((w) => w.frame === frame && w.id === id)) return true;
@@ -325,6 +347,8 @@ export function themeCss(theme) {
         const v = theme?.[name];
         if (typeof v === 'string' && SAFE_VALUE.test(v.trim())) lines.push(`--${name}:${v.trim()}`);
     }
+    const scale = Number(theme?.scale);
+    if (typeof theme?.scale !== 'boolean' && Number.isFinite(scale) && scale >= SCALE.min / 100 && scale <= SCALE.max / 100) lines.push(`--scale:${scale}`);
     return `:root{${lines.join(';')}}`;
 }
 
@@ -356,10 +380,40 @@ export const PRESS_HELPER = "addEventListener('click',function(e){var b=e.target
 /* The srcdoc of a frame: the CSP meta FIRST, then the theme variables and a plain base, the components' sheets (the base and the
  * style's own), the button helper and the components engine (one script tag), then the document the conversation sent.
  * `theme.style` names the page's style; an unknown one is the plain one. */
-export function buildSrcdoc(html, theme) {
+/* THE TWO MODES of a frame, in the frame itself (host code, the same for every theme):
+ *   fit    no scroll bar. The document is scaled (CSS zoom) to the largest size, down to FIT_MIN, at which all of it is in the place (the ratio of the place to the content, measured again at most
+ *          4 times: a long page costs a few layouts, not a search). What still does not fit at the floor is never cut: the frame scrolls then,
+ *          as in scroll mode, and goes back to fit when the content shrinks.
+ *          It is measured again when the content changes, when the window changes and when fonts and images have come.
+ *   scroll the document scrolls, with a thin bar whose place is kept (scrollbar-gutter) so that it never comes and goes; where it
+ *          is scrolled is said to the page (postMessage {scroll}), which gives it back when the frame is replaced (RESTORE). */
+export const FIT_MIN = 0.6;
+const BAR_CSS = 'overflow-y:auto;scrollbar-gutter:stable;scrollbar-width:thin;scrollbar-color:color-mix(in srgb,var(--text) 50%,transparent) transparent';
+/* fit that cannot fit at the floor never cuts: the frame scrolls (FIT_JS sets data-fit-scroll) with the same steady thin bar */
+const FIT_CSS = `html{overflow:hidden}html[data-fit-scroll]{${BAR_CSS}}`;
+const SCROLL_CSS = `html{${BAR_CSS}}`;
+export const FIT_JS = '(function(){var de=document.documentElement,sc=document.scrollingElement||de,busy=0,raf=0;'
+    + 'function over(){return de.scrollHeight>innerHeight+1||de.scrollWidth>innerWidth+1}'
+    + 'function fit(){raf=0;if(busy)return;busy=1;try{var z=1,i,r,st=sc.scrollTop;de.removeAttribute("data-fit-scroll");de.style.zoom="1";for(i=0;i<4&&over();i++){r=Math.min(innerHeight/de.scrollHeight,innerWidth/de.scrollWidth);z=Math.max(' + FIT_MIN + ',z*r*.995);de.style.zoom=String(z);if(z<=' + FIT_MIN + ')break}'
+    + 'if(over()){de.setAttribute("data-fit-scroll","");sc.scrollTop=st}}finally{busy=0}}'
+    + 'function soon(){if(!raf)raf=requestAnimationFrame(fit)}'
+    + 'addEventListener("resize",soon);addEventListener("load",soon);if(document.fonts&&document.fonts.ready)document.fonts.ready.then(soon);'
+    + 'function go(){new MutationObserver(soon).observe(document.body,{subtree:true,childList:true,attributes:true,characterData:true});soon()}'
+    + 'if(document.body)go();else addEventListener("DOMContentLoaded",go)})();';
+export const SCROLL_JS = '(function(){var sc=document.scrollingElement||document.documentElement,sent=-1,tm=0;'
+    + 'function back(){if(RESTORE>0)sc.scrollTop=RESTORE}addEventListener("DOMContentLoaded",back);addEventListener("load",back);'
+    + 'addEventListener("scroll",function(){clearTimeout(tm);tm=setTimeout(function(){var n=Math.round(sc.scrollTop);if(n!==sent){sent=n;parent.postMessage({scroll:n},"*")}},150)},{passive:true})})();';
+
+/* The srcdoc of a frame: the CSP meta FIRST, then the theme variables and a plain base, the components' sheets (the base and the
+ * style's own), the button helper, the mode and the components engine (one script tag), then the document the conversation sent.
+ * `theme.style` names the page's style; an unknown one is the plain one. `opts`: { mode: fit|scroll, scroll: where to put it back }. */
+export function buildSrcdoc(html, theme, opts = {}) {
     const body = typeof html === 'string' ? html : '';
+    const scroll = opts.mode === 'scroll';
+    const top = typeof opts.scroll === 'number' && Number.isFinite(opts.scroll) && opts.scroll >= 0 && opts.scroll <= SCROLL_MAX ? Math.round(opts.scroll) : 0;
     return `<!doctype html><meta http-equiv="Content-Security-Policy" content="${FRAME_CSP}">`
-        + `<style>${themeCss(theme)}:root{--size:${FRAME_SIZE}}html{font-size:var(--size)}html,body{margin:0;background:var(--bg);color:var(--text);font-family:var(--font)}${BUTTON_CSS}${PRESS_CSS}${BASE_CSS}${Object.hasOwn(STYLE_CSS, theme?.style) ? STYLE_CSS[theme.style] : ''}</style><script>${PRESS_HELPER}${ENGINE_JS}</script>${body}`;
+        + `<style>${themeCss(theme)}:root{--size:${FRAME_SIZE}}html{font-size:var(--size)}html,body{margin:0;background:var(--bg);color:var(--text);font-family:var(--font)}${scroll ? SCROLL_CSS : FIT_CSS}${BUTTON_CSS}${PRESS_CSS}${BASE_CSS}${Object.hasOwn(STYLE_CSS, theme?.style) ? STYLE_CSS[theme.style] : ''}</style>`
+        + `<script>${PRESS_HELPER}var RESTORE=${top};${SCROLL_JS}${scroll ? '' : FIT_JS}${ENGINE_JS}</script>${body}`;
 }
 
 /* FNV-1a of a frame's content, as 8 hex digits. */
@@ -390,6 +444,13 @@ export function retryDelay(failures) {
 }
 export const usePolling = (failures) => failures >= FALLBACK_AFTER;
 
+/* THE SCREEN THAT UPDATES ITSELF. The shell knows the build that served it (a meta tag), every state says the server's build now.
+ * A different one: the screen reloads, once per build (`reloadedFor` is the build it already reloaded for, kept across the reload:
+ * a shell that still looks old after that does not make a loop), and never while a press waits for its answer. */
+export function shouldReload({ shell, live, reloadedFor, pending }) {
+    return Boolean(shell) && Boolean(live) && shell !== live && reloadedFor !== live && !(pending > 0);
+}
+
 /* "12:04" from an epoch time. */
 export function clockText(ms) {
     const d = new Date(ms);
@@ -412,6 +473,7 @@ export function readState(body) {
         rev: Number.isFinite(s.rev) ? s.rev : 0,
         name: cleanText(String(s.name ?? ''), 40),
         now: toMs(s.now),
+        build: typeof s.build === 'string' && /^[\w.+-]{1,64}$/.test(s.build) ? s.build : '',
         access: ['account', 'code', 'none'].includes(s.access ?? s.page.access) ? (s.access ?? s.page.access) : null,
         page: s.page,
     };
