@@ -7,7 +7,7 @@
  *   - a frame that is not shown (another tab, hidden by the server) is frozen: its iframe is removed, only the last html
  *     stays in the page's state, and it is drawn again on return.
  * The host never moves an iframe in the DOM (that reloads it): the caller hands it the container each time. */
-import { THEME_VARS, FRAME_SANDBOX, FRAME_HTML_MAX, FRAME_GRACE_MS, FRAME_BAD_MAX, MARKS_KEY, BAD_KEY, buildSrcdoc, pickStyle, acceptFrameMessage, rateAllow, pressRate, frameHash, splitMarks } from './page-core.js';
+import { THEME_VARS, FRAME_SANDBOX, FRAME_HTML_MAX, FRAME_GRACE_MS, FRAME_BAD_MAX, MARKS_KEY, BAD_KEY, buildSrcdoc, pickStyle, acceptFrameMessage, rateAllow, pressRate, frameHash, splitMarks, pickMode } from './page-core.js';
 
 /* The theme of the page as the frames read it: the computed value of each variable on `el`, and the name of its style. */
 export function readTheme(win, el) {
@@ -20,6 +20,8 @@ export function readTheme(win, el) {
 
 export function createFrameHost({ doc, win, onSignal, onPress = () => {}, onReplace = () => {} }) {
     const live = new Map(); // id -> { iframe, key, html, sent: [], pressed: [] }
+    /* Where each frame was scrolled last (its own word, {scroll}): given back when the frame is replaced or drawn again (a tab). */
+    const scrolls = new Map();
 
     /* Content that stopped a page (page-core.js, FRAME_GRACE_MS): read once, from the marks a dead page left. */
     const owner = Math.random().toString(36).slice(2);
@@ -40,6 +42,7 @@ export function createFrameHost({ doc, win, onSignal, onPress = () => {}, onRepl
             if (!w || event.source !== w) continue;
             const msg = acceptFrameMessage(event.data, true);
             if (!msg) return;
+            if (msg.kind === 'scroll') { scrolls.set(id, msg.top); return; }
             if (msg.kind === 'press') {
                 const pr = pressRate(entry.pressed, Date.now());
                 entry.pressed = pr.history;
@@ -60,7 +63,8 @@ export function createFrameHost({ doc, win, onSignal, onPress = () => {}, onRepl
         try { live.get(id)?.iframe.contentWindow?.postMessage({ ack: String(pressId), state }, '*'); } catch { /* a frame that went */ }
     }
 
-    function unmount(id) {
+    function unmount(id, forget = false) {
+        if (forget) scrolls.delete(id);
         const entry = live.get(id);
         if (!entry) return;
         entry.iframe.removeAttribute('srcdoc');
@@ -69,9 +73,10 @@ export function createFrameHost({ doc, win, onSignal, onPress = () => {}, onRepl
     }
 
     /* Show `html` in `container` (the frame's body), or freeze the frame when `html` is null. */
-    function show(id, container, html, theme, label) {
+    function show(id, container, html, theme, label, mode) {
         if (html === null || typeof html !== 'string' || html.length > FRAME_HTML_MAX) { unmount(id); return; }
-        const key = `${JSON.stringify(theme)}\u0000${html}`;
+        const how = pickMode(mode);
+        const key = `${JSON.stringify(theme)}\u0000${how}\u0000${html}`;
         let entry = live.get(id);
         if (entry && entry.iframe.parentNode !== container) { unmount(id); entry = undefined; }
         if (!entry) {
@@ -92,13 +97,13 @@ export function createFrameHost({ doc, win, onSignal, onPress = () => {}, onRepl
             entry.key = key;
             entry.html = html;
             mark(frameHash(html));
-            entry.iframe.srcdoc = buildSrcdoc(html, theme);
+            entry.iframe.srcdoc = buildSrcdoc(html, theme, { mode: how, scroll: scrolls.get(id) });
             if (replaced) onReplace(id);
         }
     }
 
     /* Drop every frame not in `keep` (a Set of ids): the frames of conversations that are gone. */
-    function prune(keep) { for (const id of [...live.keys()]) if (!keep.has(id)) unmount(id); }
+    function prune(keep) { for (const id of [...live.keys()]) if (!keep.has(id)) unmount(id, true); }
     const has = (id) => live.has(id);
     const dispose = () => { win.removeEventListener('message', onMessage); for (const id of [...live.keys()]) unmount(id); };
     return { show, unmount, prune, has, dispose, isPaused, ack };

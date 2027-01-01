@@ -17,6 +17,11 @@ const DEFAULT_TEMPLATE = 'full';
 const DEFAULT_STYLE = 'sober';
 
 const LEVELS = ['info', 'attention', 'urgent'];
+/* How a frame uses its place (page_send, field mode): fit = scaled to its place, no scroll bar; scroll = it scrolls, steady thin bar. */
+const MODES = ['fit', 'scroll'];
+export const DEFAULT_MODE = 'fit';
+export const pickMode = (m) => (MODES.includes(m) ? m : DEFAULT_MODE);
+export const SCROLL_MAX = 10_000_000;
 const SIGNAL_MAX_CHARS = 80;
 /* How many signals the page keeps at once, and how long one without an end lives (ms). */
 export const SIGNAL_CAP = 5;
@@ -141,6 +146,11 @@ export function acceptFrameMessage(data, sourceOk) {
         if (p.length === 2 && typeof p[1] !== 'string') return null;
         return { kind: 'press', id: p[0], text: p.length === 2 ? cleanText(p[1], PRESS_TEXT_MAX) : '' };
     }
+    if (keys.length === 1 && keys[0] === 'scroll') {
+        /* Where the frame is scrolled: a plain number, kept by the page to put the frame back there when it is replaced. */
+        const n = data.scroll;
+        return typeof n === 'number' && Number.isFinite(n) && n >= 0 && n <= SCROLL_MAX ? { kind: 'scroll', top: Math.round(n) } : null;
+    }
     if (keys.length !== 1 || keys[0] !== 'signal') return null;
     const s = data.signal;
     if (!Array.isArray(s) || s.length !== 2) return null;
@@ -239,6 +249,8 @@ export function pressTracker() {
             dones.set(frame, listOf(done, 'at', now));
             for (const d of dones.get(frame)) { const e = sent.get(key(frame, d.id)); if (e && d.at >= e.since - ACK_RACE_MS) sent.delete(key(frame, d.id)); }
         },
+        /* Presses sent and not yet answered (no ack): what a reload of the screen must wait for. */
+        pending() { return wire.size; },
         /* The same button is not pressed again while it waits, whoever pressed it. */
         busy(frame, id, now) {
             if ([...wire.values()].some((w) => w.frame === frame && w.id === id)) return true;
@@ -356,10 +368,35 @@ export const PRESS_HELPER = "addEventListener('click',function(e){var b=e.target
 /* The srcdoc of a frame: the CSP meta FIRST, then the theme variables and a plain base, the components' sheets (the base and the
  * style's own), the button helper and the components engine (one script tag), then the document the conversation sent.
  * `theme.style` names the page's style; an unknown one is the plain one. */
-export function buildSrcdoc(html, theme) {
+/* THE TWO MODES of a frame, in the frame itself (host code, the same for every theme):
+ *   fit    no scroll bar. The document is scaled (CSS zoom) to the largest size, down to FIT_MIN, at which all of it is in the place.
+ *          It is measured again when the content changes, when the window changes and when fonts and images have come.
+ *   scroll the document scrolls, with a thin bar whose place is kept (scrollbar-gutter) so that it never comes and goes; where it
+ *          is scrolled is said to the page (postMessage {scroll}), which gives it back when the frame is replaced (RESTORE). */
+export const FIT_MIN = 0.4;
+const FIT_CSS = 'html{overflow:hidden}';
+const SCROLL_CSS = 'html{overflow-y:auto;scrollbar-gutter:stable;scrollbar-width:thin;scrollbar-color:var(--border) transparent}';
+export const FIT_JS = '(function(){var de=document.documentElement,busy=0,raf=0;'
+    + 'function over(){return de.scrollHeight>innerHeight+1||de.scrollWidth>innerWidth+1}'
+    + 'function fit(){raf=0;if(busy)return;busy=1;try{de.style.zoom="1";if(over()){var lo=' + FIT_MIN + ',hi=1,i,m;for(i=0;i<7;i++){m=(lo+hi)/2;de.style.zoom=String(m);if(over())hi=m;else lo=m}de.style.zoom=String(lo)}}finally{busy=0}}'
+    + 'function soon(){if(!raf)raf=requestAnimationFrame(fit)}'
+    + 'addEventListener("resize",soon);addEventListener("load",soon);if(document.fonts&&document.fonts.ready)document.fonts.ready.then(soon);'
+    + 'function go(){new MutationObserver(soon).observe(document.body,{subtree:true,childList:true,attributes:true,characterData:true});soon()}'
+    + 'if(document.body)go();else addEventListener("DOMContentLoaded",go)})();';
+export const SCROLL_JS = '(function(){var sc=document.scrollingElement||document.documentElement,sent=-1,tm=0;'
+    + 'function back(){if(RESTORE>0)sc.scrollTop=RESTORE}addEventListener("DOMContentLoaded",back);addEventListener("load",back);'
+    + 'addEventListener("scroll",function(){clearTimeout(tm);tm=setTimeout(function(){var n=Math.round(sc.scrollTop);if(n!==sent){sent=n;parent.postMessage({scroll:n},"*")}},150)},{passive:true})})();';
+
+/* The srcdoc of a frame: the CSP meta FIRST, then the theme variables and a plain base, the components' sheets (the base and the
+ * style's own), the button helper, the mode and the components engine (one script tag), then the document the conversation sent.
+ * `theme.style` names the page's style; an unknown one is the plain one. `opts`: { mode: fit|scroll, scroll: where to put it back }. */
+export function buildSrcdoc(html, theme, opts = {}) {
     const body = typeof html === 'string' ? html : '';
+    const scroll = opts.mode === 'scroll';
+    const top = typeof opts.scroll === 'number' && Number.isFinite(opts.scroll) && opts.scroll >= 0 && opts.scroll <= SCROLL_MAX ? Math.round(opts.scroll) : 0;
     return `<!doctype html><meta http-equiv="Content-Security-Policy" content="${FRAME_CSP}">`
-        + `<style>${themeCss(theme)}:root{--size:${FRAME_SIZE}}html{font-size:var(--size)}html,body{margin:0;background:var(--bg);color:var(--text);font-family:var(--font)}${BUTTON_CSS}${PRESS_CSS}${BASE_CSS}${Object.hasOwn(STYLE_CSS, theme?.style) ? STYLE_CSS[theme.style] : ''}</style><script>${PRESS_HELPER}${ENGINE_JS}</script>${body}`;
+        + `<style>${themeCss(theme)}:root{--size:${FRAME_SIZE}}html{font-size:var(--size)}html,body{margin:0;background:var(--bg);color:var(--text);font-family:var(--font)}${scroll ? SCROLL_CSS : FIT_CSS}${BUTTON_CSS}${PRESS_CSS}${BASE_CSS}${Object.hasOwn(STYLE_CSS, theme?.style) ? STYLE_CSS[theme.style] : ''}</style>`
+        + `<script>${PRESS_HELPER}${scroll ? `var RESTORE=${top};${SCROLL_JS}` : FIT_JS}${ENGINE_JS}</script>${body}`;
 }
 
 /* FNV-1a of a frame's content, as 8 hex digits. */
@@ -390,6 +427,13 @@ export function retryDelay(failures) {
 }
 export const usePolling = (failures) => failures >= FALLBACK_AFTER;
 
+/* THE SCREEN THAT UPDATES ITSELF. The shell knows the build that served it (a meta tag), every state says the server's build now.
+ * A different one: the screen reloads, once per build (`reloadedFor` is the build it already reloaded for, kept across the reload:
+ * a shell that still looks old after that does not make a loop), and never while a press waits for its answer. */
+export function shouldReload({ shell, live, reloadedFor, pending }) {
+    return Boolean(shell) && Boolean(live) && shell !== live && reloadedFor !== live && !(pending > 0);
+}
+
 /* "12:04" from an epoch time. */
 export function clockText(ms) {
     const d = new Date(ms);
@@ -412,6 +456,7 @@ export function readState(body) {
         rev: Number.isFinite(s.rev) ? s.rev : 0,
         name: cleanText(String(s.name ?? ''), 40),
         now: toMs(s.now),
+        build: typeof s.build === 'string' && /^[\w.+-]{1,64}$/.test(s.build) ? s.build : '',
         access: ['account', 'code', 'none'].includes(s.access ?? s.page.access) ? (s.access ?? s.page.access) : null,
         page: s.page,
     };

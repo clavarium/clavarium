@@ -1,0 +1,132 @@
+/* THE TWO MODES OF A FRAME (fit, scroll) and THE SCREEN THAT UPDATES ITSELF (the build the server serves, the reload guard).
+   What needs a browser (no bar appears, the scroll stays, the screen reloads) is in e2e/page-modes.e2e.mjs. */
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import * as core from '../web/page/page-core.js';
+import { Pages } from '../server/pages.mjs';
+import { TEMPLATE_IDS, checkSend, describeTemplate } from '../server/pagetemplates.mjs';
+import { handlePage } from '../server/pagehttp.mjs';
+import { toolResult } from '../server/pagetools.mjs';
+
+const THEME = { bg: '#fff', text: '#111', style: 'sober' };
+
+test('mode: every template takes fit or scroll, nothing else, and says it in page_describe', () => {
+    for (const id of TEMPLATE_IDS) {
+        assert.equal(checkSend(id, { html: 'a', mode: 'scroll' }).clean.mode, 'scroll');
+        assert.equal(checkSend(id, { html: 'a', mode: 'fit' }).clean.mode, 'fit');
+        assert.equal(checkSend(id, { html: 'a', mode: 'wide' }).ok, false);
+        assert.equal(checkSend(id, { html: 'a' }).clean.mode, undefined, 'left out: the frame keeps the one it had');
+        const f = describeTemplate(id).send.fields.find((x) => x.name === 'mode');
+        assert.deepEqual([f.values, f.default, f.required], [['fit', 'scroll'], 'fit', false]);
+        assert.match(f.about, /fit.*no scroll/i);
+        assert.match(f.about, /scroll.*position/i);
+    }
+});
+
+test('mode: kept by the frame, sent in the state, listed for the AI; a send without it keeps it', () => {
+    const pages = new Pages({ file: '', exists: () => true });
+    const { page } = pages.create({ title: 'M', template: 'full', style: 'sober', access: 'none', share: true });
+    pages.attach(page.id, 'one', { share: true });
+    const { session } = pages.open(page.id, { request: {} });
+    const frame = () => pages.state(page.id, session).page.frames[0];
+    assert.equal(frame().mode, undefined, 'never said: the screen reads it as fit');
+    assert.equal(toolResult(pages, 'one', 'page_send', { html: '<p>a</p>', mode: 'scroll' }).status, 'shown');
+    assert.equal(frame().mode, 'scroll');
+    assert.equal(toolResult(pages, 'one', 'page_list').pages[0].frame.mode, 'scroll');
+    assert.equal(toolResult(pages, 'one', 'page_send', { html: '<p>b</p>', mode: 'wide' }).status, 'refused');
+});
+
+test('mode: a change of mode alone is a visible change (the screen redraws)', () => {
+    const t = { n: 1e12 };
+    const pages = new Pages({ file: '', exists: () => true, now: () => t.n });
+    const { page } = pages.create({ title: 'M2', template: 'full', style: 'sober', access: 'none', share: true });
+    pages.attach(page.id, 'one', { share: true });
+    const { session } = pages.open(page.id, { request: {} });
+    pages.send('one', { html: '<p>a</p>' });
+    const rev = pages.state(page.id, session).rev;
+    t.n += 3000;
+    pages.send('one', { html: '<p>a</p>', mode: 'scroll' });
+    assert.ok(pages.state(page.id, session).rev > rev);
+});
+
+test('the frame document: fit has no scrollbar and a fitting script, scroll has a steady thin bar and keeps its place', () => {
+    const fit = core.buildSrcdoc('<p>x</p>', THEME, { mode: 'fit' });
+    const scroll = core.buildSrcdoc('<p>x</p>', THEME, { mode: 'scroll', scroll: 120 });
+    const none = core.buildSrcdoc('<p>x</p>', THEME);
+    assert.equal(none, core.buildSrcdoc('<p>x</p>', THEME, { mode: 'fit' }), 'no mode: fit');
+    assert.ok(fit.includes('overflow:hidden') && !fit.includes('scrollbar-gutter'));
+    assert.ok(scroll.includes('scrollbar-gutter:stable') && scroll.includes('scrollbar-width:thin') && !scroll.includes('overflow:hidden'));
+    assert.ok(fit.includes(core.FIT_JS) && !scroll.includes(core.FIT_JS));
+    assert.ok(scroll.includes(core.SCROLL_JS) && !fit.includes(core.SCROLL_JS));
+    assert.ok(scroll.includes('var RESTORE=120;'));
+    for (const bad of [-5, NaN, Infinity, '1;alert(1)', null, {}, 1e12]) assert.ok(core.buildSrcdoc('', THEME, { mode: 'scroll', scroll: bad }).includes('var RESTORE=0;'), `restore ${String(bad)}`);
+    for (const doc of [fit, scroll]) {
+        assert.ok(doc.startsWith(`<!doctype html><meta http-equiv="Content-Security-Policy" content="${core.FRAME_CSP}">`));
+        assert.equal(doc.split('<script>').length, 2, 'still one script tag');
+    }
+    for (const js of [core.FIT_JS, core.SCROLL_JS]) for (const bad of ['innerHTML', 'eval(', 'fetch', 'XMLHttp', 'WebSocket', 'localStorage', 'document.write', 'location', '</script']) assert.ok(!js.includes(bad), bad);
+    assert.equal(core.pickMode('scroll'), 'scroll');
+    for (const odd of [undefined, 'x', 5, '__proto__']) assert.equal(core.pickMode(odd), 'fit');
+});
+
+test('the frame says where it is scrolled, and only that, as a plain number', () => {
+    const ok = (d) => core.acceptFrameMessage(d, true);
+    assert.deepEqual(ok({ scroll: 240 }), { kind: 'scroll', top: 240 });
+    assert.deepEqual(ok({ scroll: 12.6 }), { kind: 'scroll', top: 13 });
+    for (const bad of [{ scroll: -1 }, { scroll: NaN }, { scroll: '5' }, { scroll: 1e9 }, { scroll: [1] }, { scroll: 1, signal: ['info', 'x'] }]) assert.equal(ok(bad), null, JSON.stringify(bad));
+    assert.equal(core.acceptFrameMessage({ scroll: 5 }, false), null);
+});
+
+test('the update: the server serves its build, in the shell and in every state', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'clv-build-'));
+    writeFileSync(join(dir, 'index.html'), '<!doctype html><html><head><title></title></head><body>x</body></html>');
+    writeFileSync(join(dir, 'page.js'), 'a');
+    const pages = new Pages({ file: '', exists: () => true, build: '0.4.1-abc' });
+    const { page } = pages.create({ title: 'B', template: 'full', style: 'sober', access: 'none', share: true });
+    assert.equal(pages.state(page.id, pages.open(page.id, { request: {} }).session).build, '0.4.1-abc');
+    const shell = async (opts, of = pages, id = page.id) => {
+        let out = '';
+        const res = { writeHead(s, h) { this.h = h; return this; }, end(b) { out = b; } };
+        await handlePage({ method: 'GET', url: `/c/page/${id}`, headers: {} }, res, of, { dir, ...opts });
+        return { html: out, headers: res.h };
+    };
+    const a = await shell({ build: 'v1' });
+    assert.match(a.html, /<meta name="clavarium-build" content="v1">/);
+    assert.equal(a.headers['cache-control'], 'no-cache', 'a reload takes the new shell');
+    const bare = new Pages({ file: '', exists: () => true });
+    const id2 = bare.create({ title: 'B2', template: 'full', style: 'sober', access: 'none', share: true }).page.id;
+    const own = async () => /content="([^"]+)"/.exec((await shell({}, bare, id2)).html.match(/<meta name="clavarium-build"[^>]*>/)[0])[1];
+    const h1 = await own();
+    writeFileSync(join(dir, 'page.js'), 'b');
+    assert.notEqual(await own(), h1, 'without a given build, the files themselves make one (a new template is a new build)');
+});
+
+test('readState carries the build, as plain short text', () => {
+    assert.equal(core.readState({ rev: 1, build: '0.4.1-x1', page: {} }).build, '0.4.1-x1');
+    assert.equal(core.readState({ rev: 1, page: {} }).build, '');
+    assert.equal(core.readState({ rev: 1, build: { a: 1 }, page: {} }).build, '');
+    assert.ok(core.readState({ rev: 1, build: 'x'.repeat(500), page: {} }).build.length <= 64);
+});
+
+test('shouldReload: only when the build changed, once per build, never with a press on the wire', () => {
+    const r = (o) => core.shouldReload({ shell: 'a', live: 'b', reloadedFor: '', pending: 0, ...o });
+    assert.equal(r({}), true);
+    assert.equal(r({ live: 'a' }), false, 'same build: nothing');
+    assert.equal(r({ live: '' }), false, 'a server that says nothing');
+    assert.equal(r({ shell: '' }), false, 'a shell that knows nothing (the static copies)');
+    assert.equal(r({ reloadedFor: 'b' }), false, 'already reloaded for this build: no loop, even if the shell still looks old');
+    assert.equal(r({ reloadedFor: 'z' }), true, 'a newer build after that one is a new change');
+    assert.equal(r({ pending: 1 }), false, 'a press waiting for its answer');
+});
+
+test('a press on the wire is counted as pending', () => {
+    const p = core.pressTracker();
+    assert.equal(p.pending(), 0);
+    p.add(1, 'f', 'stop', 1000);
+    assert.equal(p.pending(), 1);
+    p.ack(1, true, 1100);
+    assert.equal(p.pending(), 0, 'the server has it: the reload may come, the wait is given back by the state');
+});

@@ -12,7 +12,7 @@
 import {
     IDLE_HOME_MS, POLL_MS, WS_RETRY_WHILE_POLLING_MS, SIGNAL_DEFAULT_TTL_MS, SIGNAL_CAP,
     say, pickStyle, pickTemplate, layoutOf, bannerOf, liveSignals, cleanText, codeOf, clockText, pageIdOf, readState,
-    retryDelay, usePolling, shouldGoHome, pressTracker,
+    retryDelay, usePolling, shouldGoHome, pressTracker, shouldReload,
 } from './page-core.js';
 import { createFrameHost, readTheme } from './page-frame.js';
 
@@ -30,6 +30,18 @@ const S = {
     locals: [], pushed: [], link: 'retry', updatedAt: null, lastTouch: Date.now(), closed: false,
     ws: null, wsFailures: 0, polling: false, pollTimer: null, wsTimer: null, lastWsTry: 0, gotState: false, reopened: false,
 };
+/* THE SCREEN THAT UPDATES ITSELF: the build that served this shell (a meta tag, server/pagehttp.mjs) against the build in each
+   state. A different one: reload, once per build (the marker lives in this tab's sessionStorage and says which build the last reload was
+   for, and the tab that was open). The session is in localStorage and stays: the screen comes back on its own. */
+const shellBuild = document.querySelector('meta[name="clavarium-build"]')?.content ?? '';
+const reloadKey = () => `clavarium-page-reload-${S.id}`;
+S.liveBuild = ''; S.reloadedFor = '';
+try { const m = JSON.parse(sessionStorage.getItem(reloadKey()) ?? 'null'); if (m && typeof m.for === 'string') { S.reloadedFor = m.for; if (typeof m.active === 'string') S.active = m.active; } } catch { /* no memory: no harm */ }
+function maybeReload() {
+    if (!shouldReload({ shell: shellBuild, live: S.liveBuild, reloadedFor: S.reloadedFor, pending: presses.pending() })) return;
+    try { sessionStorage.setItem(reloadKey(), JSON.stringify({ for: S.liveBuild, active: S.active })); } catch { /* private mode: the reload is still done once by this page's life */ S.reloadedFor = S.liveBuild; }
+    location.reload();
+}
 const sessionKey = () => `clavarium-page-session-${S.id}`;
 const now = () => Date.now() + S.skew;
 const base = () => `/c/page/${S.id}`;
@@ -141,7 +153,7 @@ function render() {
             setText(body.querySelector('.pg-hidden'), say(note));
         } else {
             pad?.remove();
-            host.show(f.id, body, typeof f.html === 'string' ? f.html : null, theme, fname);
+            host.show(f.id, body, typeof f.html === 'string' ? f.html : null, theme, fname, f.mode);
         }
     });
     if (!shown.length) {
@@ -258,6 +270,7 @@ function tick() {
     setText(el.clock, clockText(Date.now()));
     renderStatus();
     for (const gone of presses.expire(now())) host.ack(gone.frame, gone.id, gone.state);
+    maybeReload();
     paintWaits();
     S.locals = S.locals.filter((s) => s.until > now());
     S.pushed = S.pushed.filter((s) => !(typeof s.until === 'number' && s.until <= now()));
@@ -322,6 +335,7 @@ function applyState(st) {
     if (st.closed) { showClosed(st.closed); return; }
     S.gotState = true;
     S.updatedAt = Date.now();
+    if (st.build) { S.liveBuild = st.build; maybeReload(); }
     if (st.now) S.skew = st.now - Date.now();
     if (st.access) S.access = st.access;
     if (st.rev === S.rev && S.page) { renderStatus(); return; }

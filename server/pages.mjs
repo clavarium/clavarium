@@ -52,7 +52,7 @@ const answer = (status, reason) => ({ status, reason });
 export class Pages {
     #file; #now; #exists; #seen = new WeakMap(); #memo = null; #isPrivate; #authOf; #mayRead; #mayOpen; #mayWrite; #stillAdmin; #changed; #data; #timer = null;
     #subs = new Map(); #screens = new Map(); #lastSend = new Map(); #signalTimes = new Map(); #wrong = new Map(); #wrongPage = new Map();
-    #marks = new Map(); #wake; #waiters = new Set(); #touchTimes = new Map(); #lastWake = new Map(); #counts = new Map();
+    #build = ''; #marks = new Map(); #wake; #waiters = new Set(); #touchTimes = new Map(); #lastWake = new Map(); #counts = new Map();
     /* @param file       the JSON file (atomic writes, store.mjs); '' keeps it in memory
        @param now        the clock, in ms
        @param exists     (conversation) -> whether it still exists
@@ -70,10 +70,12 @@ export class Pages {
                          it loses its screens. Not given: yes.
        @param changed    ({ type: created|frames|removed, id }) told after each change of what a page is or holds: the
                          registry of owners and the offer of the tools follow (main.mjs).
+       @param build      the build this server serves (version and files of the shell, pagehttp.mjs): every state says it, so that a screen served by
+                         an older build reloads itself (page.js)
        @param wake       (conversation, line) -> whether the conversation was told: what an important touch does, through the
                          server's existing way of waking a conversation (an event of its docket, main.mjs). Never throws into a touch. */
-    constructor({ file = '', now = Date.now, exists = () => true, isPrivate = () => false, authOf = () => undefined, mayRead = () => true, mayOpen = () => true, mayWrite = () => true, stillAdmin = () => true, changed = () => {}, wake = () => false } = {}) {
-        this.#wake = wake;
+    constructor({ file = '', now = Date.now, exists = () => true, isPrivate = () => false, authOf = () => undefined, mayRead = () => true, mayOpen = () => true, mayWrite = () => true, stillAdmin = () => true, changed = () => {}, wake = () => false, build = '' } = {}) {
+        this.#wake = wake; this.#build = String(build);
         this.#file = new JsonFile(file, {});
         this.#now = now; this.#exists = exists; this.#isPrivate = isPrivate; this.#authOf = authOf; this.#mayRead = mayRead; this.#mayOpen = mayOpen; this.#mayWrite = mayWrite; this.#stillAdmin = stillAdmin; this.#changed = changed;
         const read = this.#file.get();
@@ -255,6 +257,9 @@ export class Pages {
         return { mine, p: pageId ? mine.find((x) => x.id === String(pageId)) : (mine.length === 1 ? mine[0] : undefined) };
     }
 
+    get build() { return this.#build; }
+    set build(v) { this.#build = String(v); }   /* a test moves it, as an update does */
+
     /* ---- the AI's send ---- */
     /* One send of a conversation to its frame. Never throws: { status: shown|hidden|limited|refused, reason }. */
     send(conversation, input) {
@@ -283,12 +288,13 @@ export class Pages {
         if (p.template === 'focus' && c.zone === 'rail' && frame.zone !== 'rail' && p.frames.filter((f) => f.zone === 'rail').length >= LIMITS.railMax) return answer('refused', 'the rail is full');
         this.#lastSend.set(name, t);
         const hidden = this.#hidden(p, frame);
-        const before = JSON.stringify([frame.name, frame.size, frame.zone]);
+        const before = JSON.stringify([frame.name, frame.size, frame.zone, frame.mode]);
         if (c.name) { frame.name = c.name; frame.emitter = c.name; }
         if (c.size) frame.size = c.size;
         if (c.zone) frame.zone = c.zone;
+        if (c.mode) frame.mode = c.mode;
         const ended = frame.html !== c.html ? this.#finish(p, frame, t) : false;
-        const changed = frame.html !== c.html || before !== JSON.stringify([frame.name, frame.size, frame.zone]);
+        const changed = frame.html !== c.html || before !== JSON.stringify([frame.name, frame.size, frame.zone, frame.mode]);
         frame.html = c.html;
         let status = hidden ? 'hidden' : 'shown';
         let reason = hidden ? 'stored; this tab is not shown now' : 'shown';
@@ -322,7 +328,7 @@ export class Pages {
     listFor(conversation) {
         return this.#mine(conversation).mine.map((p) => {
             const f = p.frames.find((x) => x.conversation === conversation);
-            return { page: p.id, title: p.title, template: p.template, style: p.style, access: p.access, frame: { name: f.name, ...(f.size ? { size: f.size } : {}), ...(f.zone ? { zone: f.zone } : {}), shown: !this.#hidden(p, f) }, screens: this.#screens.get(p.id) ?? 0 };
+            return { page: p.id, title: p.title, template: p.template, style: p.style, access: p.access, frame: { name: f.name, ...(f.size ? { size: f.size } : {}), ...(f.zone ? { zone: f.zone } : {}), ...(f.mode ? { mode: f.mode } : {}), shown: !this.#hidden(p, f) }, screens: this.#screens.get(p.id) ?? 0 };
         });
     }
     describe(conversation, pageId) {
@@ -459,9 +465,9 @@ export class Pages {
         const active = frames.some((f) => f.id === p.active) ? p.active : (frames[0]?.id ?? '');
         const hidden = (f) => p.access !== 'none' && p.template === 'tabs' && active !== f.id;
         const ids = new Set(frames.map((f) => f.id));
-        return { t: 'state', rev: p.rev, name: PAGE_NAME, now: Date.now(),
+        return { t: 'state', rev: p.rev, name: PAGE_NAME, now: Date.now(), build: this.#build,
             page: { title: p.title, template: p.template, style: p.style, access: p.access, active,
-                frames: frames.map((f) => ({ id: f.id, name: f.name, html: hidden(f) ? '' : f.html, ...(f.size ? { size: f.size } : {}), ...(f.zone ? { zone: f.zone } : {}), ...(hidden(f) ? { hidden: true } : {}), ...this.#marksOf(p, f, t), emitter: f.emitter })),
+                frames: frames.map((f) => ({ id: f.id, name: f.name, html: hidden(f) ? '' : f.html, ...(f.size ? { size: f.size } : {}), ...(f.zone ? { zone: f.zone } : {}), ...(f.mode ? { mode: f.mode } : {}), ...(hidden(f) ? { hidden: true } : {}), ...this.#marksOf(p, f, t), emitter: f.emitter })),
                 signals: p.signals.filter((s) => s.until > t && ids.has(s.frame)).map(({ id: sid, level, text, emitter, until }) => ({ id: sid, level, text, emitter, until })) } };
     }
 

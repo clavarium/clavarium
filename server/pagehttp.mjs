@@ -14,7 +14,8 @@
  *     GET|PUT|DELETE /api/pages/<id>                (PUT: title, style, access, share)
  *     POST /api/pages/<id>/attach|detach|revoke|open
  * */
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import { readBody } from './api.mjs';
@@ -45,7 +46,17 @@ const failure = (response, headers, error, extra) => {
 };
 
 /* ---- the screen's door ---- */
-export async function handlePage(request, response, pages, { headers = {}, dir = WEB_DIR } = {}) {
+/* The build of the screen's own files: a short hash of what web/page/ holds now. A new template, a new theme or a new engine is a new
+   build even on the same version number; the server's own (main.mjs) adds the version in front. Read at each shell served (a few
+   small files), so a test can change a file. */
+export function pageBuild(dir = WEB_DIR) {
+    const hash = createHash('sha256');
+    const walk = (d) => { for (const name of readdirSync(d).sort()) { const f = join(d, name); if (statSync(f).isDirectory()) walk(f); else hash.update(name).update(readFileSync(f)); } };
+    try { walk(dir); } catch { /* no folder: the bare shell */ }
+    return hash.digest('hex').slice(0, 12);
+}
+
+export async function handlePage(request, response, pages, { headers = {}, dir = WEB_DIR, build = '' } = {}) {
     const { pathname } = new URL(request.url ?? '/', 'http://local');
     const hit = /^\/c\/page\/([a-z0-9]{1,64})(?:\/(open|state|event))?$/.exec(pathname);
     const asset = /^\/c\/page\/_\/((?:styles\/)?[a-z0-9][a-z0-9._-]{0,63})$/.exec(pathname);
@@ -57,7 +68,7 @@ export async function handlePage(request, response, pages, { headers = {}, dir =
         const file = join(dir, asset[1]);
         const ext = file.slice(file.lastIndexOf('.'));
         if (!TYPES[ext] || !existsSync(file) || !statSync(file).isFile()) return gone();
-        response.writeHead(200, { ...headers, ...hide, 'content-type': TYPES[ext] }).end(readFileSync(file));
+        response.writeHead(200, { ...headers, ...hide, 'cache-control': 'no-cache', 'content-type': TYPES[ext] }).end(readFileSync(file));
         return true;
     }
     const [, id, action] = hit;
@@ -68,7 +79,9 @@ export async function handlePage(request, response, pages, { headers = {}, dir =
         /* The name shown is PAGE_NAME alone (pages.mjs): the shell's title is filled here, never written in the file. */
         let html = (existsSync(join(dir, 'index.html')) ? readFileSync(join(dir, 'index.html'), 'utf8') : BARE_SHELL).replace(/<title>[^<]*<\/title>/i, `<title>${PAGE_NAME}</title>`);
         if (open && !/name=["']robots["']/i.test(html)) html = html.replace(/<head([^>]*)>/i, '<head$1><meta name="robots" content="noindex">');
-        response.writeHead(200, { ...headers, ...hide, 'content-security-policy': SHELL_CSP, 'content-type': 'text/html; charset=utf-8' }).end(html);
+        /* The build this shell comes from, so that the screen can tell when the server says another one (page.js). */
+        html = html.replace(/<head([^>]*)>/i, `<head$1><meta name="clavarium-build" content="${build || pages.build || pageBuild(dir)}">`);
+        response.writeHead(200, { ...headers, ...hide, 'cache-control': 'no-cache', 'content-security-policy': SHELL_CSP, 'content-type': 'text/html; charset=utf-8' }).end(html);
         return true;
     }
     try {

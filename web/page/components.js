@@ -48,7 +48,27 @@ export function componentsEngine() {
     }
     function svg(box, cls) { return s('svg', { viewBox: box, 'aria-hidden': 'true', focusable: 'false' }, cls); }
     function attr(el, k, v) { if (el.getAttribute(k) !== String(v)) el.setAttribute(k, v); }   /* a write that changes nothing makes no mutation: no redraw loop */
-    function put(el, kids) { el.textContent = ''; for (var i = 0; i < kids.length; i++) if (kids[i]) el.appendChild(kids[i]); }
+    /* A redraw changes the nodes that are there, it does not empty the element and build it again: the height never dips (a scroll position
+       would be clamped at that moment), a transition has its node, and an unchanged figure makes no mutation at all. The new kids are built
+       off the page, then each is made into what is already at its place (same kind of node: its attributes, its text, its children), else it
+       takes the place. */
+    function same(a, b) { return a.nodeType === b.nodeType && a.nodeName === b.nodeName; }
+    function morph(a, b) {
+        if (a.nodeType !== 1) { if (a.data !== b.data) a.data = b.data; return; }
+        var i, n, v;
+        for (i = a.attributes.length - 1; i >= 0; i--) if (!b.hasAttribute(a.attributes[i].name)) a.removeAttribute(a.attributes[i].name);
+        for (i = 0; i < b.attributes.length; i++) { n = b.attributes[i].name; v = b.attributes[i].value; if (a.getAttribute(n) !== v) a.setAttribute(n, v); }
+        put(a, [].slice.call(b.childNodes));
+    }
+    function put(el, kids) {
+        kids = kids.filter(Boolean);
+        for (var i = 0; i < kids.length; i++) {
+            var old = el.childNodes[i];
+            if (!old) el.appendChild(kids[i]);
+            else if (same(old, kids[i])) { if (old !== kids[i]) morph(old, kids[i]); } else el.replaceChild(kids[i], old);
+        }
+        while (el.childNodes.length > kids.length) el.removeChild(el.lastChild);
+    }
     function mark(el, aria, lv) {
         if (lv) attr(el, 'data-lv', lv); else el.removeAttribute('data-lv');
         attr(el, 'role', 'img'); attr(el, 'aria-label', aria);
