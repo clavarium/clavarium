@@ -21,6 +21,7 @@ test('a screen tells its size; the AI reads it rounded; a public screen says not
     assert.deepEqual(Object.keys(first).sort(), ['age_s', 'h', 'scale', 'w']);
     await s.page.setViewportSize({ width: 600, height: 800 });
     await s.until('the new size arrives', async () => (await area(b, conv))?.[0]?.w <= 600);
+    await s.page.locator('#pg-menu-btn').click();
     await s.page.locator('#pg-scale-up').click();
     await s.until('the scale arrives', async () => (await area(b, conv))?.[0]?.scale === 110);
 

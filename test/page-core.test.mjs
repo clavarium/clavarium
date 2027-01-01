@@ -3,6 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as core from '../web/page/page-core.js';
+import { readFileSync } from 'node:fs';
 
 const state = (template, frames) => ({ template, style: 'sober', frames });
 const f = (id, extra = {}) => ({ id, name: id, html: '<p>x</p>', emitter: id, ...extra });
@@ -172,10 +173,12 @@ test('page id and state shapes', () => {
     assert.equal(core.readState({ rev: 1, access: 'weird', page: {} }).access, null);
 });
 
-test('numbered codes are stable per page and position', () => {
-    assert.equal(core.codeOf('p', 0), core.codeOf('p', 0));
-    assert.notEqual(core.codeOf('p', 0), core.codeOf('p', 1));
-    assert.match(core.codeOf('p', 3), /^\d\d-\d{6}$/);
+test('the bar has no decoration without information: no numbered codes, no function name', () => {
+    assert.equal(core.codeOf, undefined);
+    const html = readFileSync(new URL('../web/page/index.html', import.meta.url), 'utf8');
+    for (const gone of ['pg-brand', 'pg-code-a', 'pg-tab-code']) assert.ok(!html.includes(gone), gone);
+    assert.equal(core.say('publicShort'), 'Read only');
+    assert.equal(core.say('public'), 'Public: read only');
 });
 
 test('every word of the page is short', () => {

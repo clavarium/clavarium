@@ -149,7 +149,8 @@ test('frame modes and self-update in a real browser', { skip: SKIP }, async (t) 
             const sc = await html().evaluate((de) => ({ can: de.scrollHeight > innerHeight + 1, bar: innerWidth - de.clientWidth }));
             await shot(s.page, `real-scroll-${width}.png`);
             if (sc.can) {
-                await html().evaluate((de) => { de.scrollTop = 120; });
+                /* 120, or half of what there is to scroll when the frame is taller (a thin top bar leaves it more room) */
+                const at = await html().evaluate((de) => { de.scrollTop = Math.min(120, Math.floor((de.scrollHeight - innerHeight) / 2)); return de.scrollTop; });
                 await wait(300);
                 const seen = await html().evaluate(async (de) => {
                     const set = new Set(); let stop = false;
@@ -158,7 +159,7 @@ test('frame modes and self-update in a real browser', { skip: SKIP }, async (t) 
                     stop = true; return [...set];
                 });
                 assert.equal(seen.length, 1, `scroll ${width}x${height}: position, width and height stay put through 30 updates: ${seen.join(' ')}`);
-                assert.ok(seen[0].startsWith('120/'));
+                assert.ok(seen[0].startsWith(`${at}/`), `scrolled to ${at}, seen ${seen[0]}`);
             }
             await s.context.close();
         }

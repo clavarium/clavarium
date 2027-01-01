@@ -158,9 +158,9 @@ test('scale: the frame reads it as a variable and its base size follows it; a wr
     assert.deepEqual(core.THEME_VARS.includes('scale'), false, 'the list of the style\'s variables is the style\'s: the scale is the person\'s');
 });
 
-test('scale: the page has its buttons in the header, with short words, and the size of the page follows', () => {
+test('scale: the page has its buttons in the settings menu of the header, with short words, and the size of the page follows', () => {
     const html = read('web/page/index.html'); const css = read('web/page/page.css');
-    assert.match(html, /id="pg-scale"/);
+    assert.match(html, /id="pg-menu"[^]*id="pg-scale"[^]*id="pg-fullscreen"/);
     for (const id of ['pg-scale-down', 'pg-scale-reset', 'pg-scale-up']) assert.match(html, new RegExp(`id="${id}"`));
     assert.match(css, /font-size:\s*calc\(clamp\([^;]*\)\s*\*\s*var\(--scale,\s*1\)\)/);
     assert.match(css, /#pg-scale button[^{]*\{[^}]*min-height:\s*var\(--touch\)/);
