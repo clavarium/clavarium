@@ -23,7 +23,7 @@ test('the engine only reads attributes and builds nodes: no markup parsing, no c
         assert.ok(!ENGINE_JS.includes(bad), `the engine does not use ${bad}`);
     assert.ok(!/<\/script/i.test(ENGINE_JS), 'it cannot end its own tag');
     assert.ok(!/\bon[a-z]+\s*=/.test(ENGINE_JS.replace(/\bonce\b/g, '')), 'no handler attribute is written');
-    assert.ok(ENGINE_JS.length < 26 * 1024, `about 350 lines, not a library (${ENGINE_JS.length} bytes)`);
+    assert.ok(ENGINE_JS.length < 36 * 1024, `about 350 lines plus the small markdown parser, not a library (${ENGINE_JS.length} bytes)`);
 });
 
 test('the sheets: the base is the plain look, a style adds variables and shapes only, nothing is fetched', () => {

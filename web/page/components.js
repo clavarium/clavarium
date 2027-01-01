@@ -1,3 +1,5 @@
+import { markdownParser } from './markdown.js';
+
 /* THE COMPONENTS ENGINE of the interactive display. The AI writes one element per figure, <div data-c="gauge" data-value="81">, and
  * the HOST draws it in the style of the page. This is host code: buildSrcdoc (page-core.js) puts it in the frame beside the CSP,
  * the press helper and a sheet (components-css.js). It reads ONLY data-* attributes of elements marked data-c, through closed
@@ -116,8 +118,28 @@ export function componentsEngine() {
     /* ---------- the components ---------- */
     var R = {};
 
-    /* text, button and group have no drawing: the sheet styles them from their data-* words, the engine only marks them */
-    R.text = R.button = R.group = function () {};
+    /* button and group have no drawing: the sheet styles them from their data-* words, the engine only marks them */
+    R.button = R.group = function () {};
+
+    /* text keeps what the AI wrote, unless it carries data-md: its words (data-text, else its own content) are markdown, drawn by the
+       host from a tree of data (markdown.js) into real nodes. No markup is parsed; a link is text; the content read once is kept. */
+    R.text = function (el, d) {
+        if (d.md == null) { if (el._md) { el._md = 0; el.textContent = el._src || ''; } return; }
+        var src = d.text != null ? d.text : el._src != null ? el._src : (el._src = el.textContent);
+        el._md = 1;
+        put(el, mdParse(src).map(mdNode));
+        if (obs) obs.takeRecords();   /* our own drawing is not a change made by the page */
+    };
+    var obs = null, MD_TAG = { p: 'p', b: 'strong', i: 'em', c: 'code', q: 'blockquote', ul: 'ul', ol: 'ol', li: 'li', pre: 'pre', hr: 'hr', br: 'br', h1: 'h3', h2: 'h4', h3: 'h5' };
+    function mdNode(n) {
+        if (n.t === 'x') return document.createTextNode(n.s);
+        var e = h(n.t === 'u' ? 'span' : MD_TAG[n.t], n.t === 'u' ? 'md-url' : n.t.charAt(0) === 'h' && n.t.length === 2 ? 'md-' + n.t : '');
+        if (n.t === 'u' || n.t === 'c') e.textContent = n.s;
+        else if (n.t === 'pre') e.appendChild(h('code', '', n.s));
+        else if (n.t === 'ol' && n.s !== '1' && n.s) e.setAttribute('start', n.s);
+        n.k.forEach(function (x) { e.appendChild(mdNode(x)); });
+        return e;
+    }
 
     R.stat = function (el, d) {
         var v = num(d.value), ok = !isNaN(v), lab = text(d.label), unit = text(d.unit, 8), tr = pick(d.trend, ['up', 'down', 'flat'], ''), delta = text(d.delta, 10);
@@ -337,7 +359,7 @@ export function componentsEngine() {
 
     /* ---------- the engine: find, draw, redraw on change ---------- */
     var ATTRS = ['value', 'min', 'max', 'unit', 'label', 'trend', 'delta', 'warn', 'alert', 'digits', 'shape', 'orient', 'segments', 'values', 'names', 'labels', 'points', 'fill',
-        'rows', 'mode', 'at', 'seconds', 'format', 'state', 'blink', 'level'];
+        'rows', 'mode', 'at', 'seconds', 'format', 'state', 'blink', 'level', 'md', 'text'];
     function data(el) { var d = {}; for (var i = 0; i < ATTRS.length; i++) { var v = el.getAttribute('data-' + ATTRS[i]); if (v != null) d[ATTRS[i]] = v.length > MAX_ATTR ? '' : v; } return d; }
     function draw(el) {
         var t = el.getAttribute('data-c'), f = Object.prototype.hasOwnProperty.call(R, t) ? R[t] : null;
@@ -363,6 +385,10 @@ export function componentsEngine() {
         var q = [], timer = 0;
         var mo = new MutationObserver(function (recs) {
             recs.forEach(function (r) {
+                if (r.type !== 'attributes') {
+                    var own = r.target.nodeType === 1 ? r.target : r.target.parentElement, md = own && own.closest ? own.closest('[data-c][data-md]') : null;
+                    if (md && md._md && !md._q) { md._src = null; md._q = 1; q.push(md); }   /* the page rewrote a markdown text: read it again */
+                }
                 if (r.type === 'childList') {   /* a component added by the AI's script (our own nodes carry no data-c) */
                     for (var k = 0; k < r.addedNodes.length; k++) { var a = r.addedNodes[k]; if (a.nodeType === 1) { if (a.hasAttribute('data-c')) draw(a); all(a); } }
                     return;
@@ -372,7 +398,8 @@ export function componentsEngine() {
             });
             if (!timer) timer = setTimeout(function () { timer = 0; q.splice(0).forEach(function (e) { e._q = 0; draw(e); }); mo.takeRecords(); }, 60);
         });
-        mo.observe(document.body, { attributes: true, attributeFilter: ATTRS.map(function (a) { return 'data-' + a; }), subtree: true, childList: true });
+        obs = mo;
+        mo.observe(document.body, { characterData: true, attributes: true, attributeFilter: ATTRS.map(function (a) { return 'data-' + a; }), subtree: true, childList: true });
         setInterval(function () {
             if (document.hidden) return;
             live = live.filter(function (e) { return e.isConnected; });
@@ -383,4 +410,4 @@ export function componentsEngine() {
 }
 
 /* The source text the host puts in a frame. */
-export const ENGINE_JS = `(${componentsEngine.toString()})();`;
+export const ENGINE_JS = `(function(){var mdParse=(${markdownParser.toString()})();(${componentsEngine.toString()})();})();`;

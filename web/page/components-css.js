@@ -25,6 +25,21 @@ export const BASE_CSS = String.raw`.c { --k: var(--k0, 1); --fmin: 20px; --lv: v
 .c-text[data-role="subtitle"] { font-size: max(24px, 1.2em); font-weight: 600; }
 .c-text[data-role="note"] { font-size: max(var(--fmin), .8em); color: var(--dim); }
 .c-text[data-role="big"] { font-size: max(40px, min(3em, 17cqi)); font-weight: 700; color: var(--accent); line-height: 1.05; }
+/* markdown text: normal case, calm weight, in every style (a style's capitals and centring stop at its door) */
+.c-text[data-md] { font-size: max(var(--fmin), 1em); font-weight: 400; line-height: 1.45; color: var(--text); text-align: left !important; text-transform: none !important; letter-spacing: normal !important; }
+.c-text[data-md][data-role="subtitle"] { font-size: max(24px, 1.2em); } .c-text[data-md][data-role="note"] { font-size: max(var(--fmin), .8em); color: var(--dim); }
+.c-text[data-md] > :first-child { margin-top: 0; } .c-text[data-md] > :last-child { margin-bottom: 0; }
+.c-text[data-md] p, .c-text[data-md] ul, .c-text[data-md] ol, .c-text[data-md] blockquote, .c-text[data-md] pre { margin: 0 0 .6em; }
+.c-text[data-md] h3, .c-text[data-md] h4, .c-text[data-md] h5 { margin: .8em 0 .3em; line-height: 1.2; font-weight: 700; }
+.c-text[data-md] .md-h1 { font-size: max(30px, 1.7em); color: var(--accent); } .c-text[data-md] .md-h2 { font-size: max(24px, 1.3em); } .c-text[data-md] .md-h3 { font-size: max(var(--fmin), 1.05em); }
+.c-text[data-md] ul, .c-text[data-md] ol { padding-left: 2em; } .c-text[data-md] li { margin: .2em 0; } .c-text[data-md] li > ul, .c-text[data-md] li > ol { margin: .2em 0 0; }
+.c-text[data-md] strong { font-weight: 700; } .c-text[data-md] em { font-style: italic; }
+.c-text[data-md] blockquote { margin: .8em 0;  padding: .1em .8em; border-left: .2em solid var(--accent); color: var(--dim); }
+.c-text[data-md] blockquote blockquote { margin-bottom: 0; }
+.c-text[data-md] code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: max(var(--fmin), .9em); padding: .05em .3em; border-radius: calc(var(--radius, 6px) / 2); background: color-mix(in srgb, var(--text) 10%, var(--bg)); overflow-wrap: anywhere; }
+.c-text[data-md] pre { padding: .5em .7em; border-radius: calc(var(--radius, 6px) / 2); background: color-mix(in srgb, var(--text) 10%, var(--bg)); white-space: pre-wrap; overflow-wrap: anywhere; } .c-text[data-md] pre code { padding: 0; background: none; }
+.c-text[data-md] hr { border: 0; border-top: 1px solid var(--border); margin: .8em 0; }
+.c-text[data-md] .md-url { color: var(--dim); overflow-wrap: anywhere; }
 
 /* stat and time: label, big value, unit, trend */
 .c-stat, .c-time, .c-meter, .c-gauge, .c-spark, .c-chart, .c-bars { container-type: inline-size; }
