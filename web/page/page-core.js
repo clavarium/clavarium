@@ -382,16 +382,20 @@ export const PRESS_HELPER = "addEventListener('click',function(e){var b=e.target
  * `theme.style` names the page's style; an unknown one is the plain one. */
 /* THE TWO MODES of a frame, in the frame itself (host code, the same for every theme):
  *   fit    no scroll bar. The document is scaled (CSS zoom) to the largest size, down to FIT_MIN, at which all of it is in the place (the ratio of the place to the content, measured again at most
- *          4 times: a long page costs a few layouts, not a search).
+ *          4 times: a long page costs a few layouts, not a search). What still does not fit at the floor is never cut: the frame scrolls then,
+ *          as in scroll mode, and goes back to fit when the content shrinks.
  *          It is measured again when the content changes, when the window changes and when fonts and images have come.
  *   scroll the document scrolls, with a thin bar whose place is kept (scrollbar-gutter) so that it never comes and goes; where it
  *          is scrolled is said to the page (postMessage {scroll}), which gives it back when the frame is replaced (RESTORE). */
 export const FIT_MIN = 0.6;
-const FIT_CSS = 'html{overflow:hidden}';
-const SCROLL_CSS = 'html{overflow-y:auto;scrollbar-gutter:stable;scrollbar-width:thin;scrollbar-color:var(--border) transparent}';
-export const FIT_JS = '(function(){var de=document.documentElement,busy=0,raf=0;'
+const BAR_CSS = 'overflow-y:auto;scrollbar-gutter:stable;scrollbar-width:thin;scrollbar-color:var(--border) transparent';
+/* fit that cannot fit at the floor never cuts: the frame scrolls (FIT_JS sets data-fit-scroll) with the same steady thin bar */
+const FIT_CSS = `html{overflow:hidden}html[data-fit-scroll]{${BAR_CSS}}`;
+const SCROLL_CSS = `html{${BAR_CSS}}`;
+export const FIT_JS = '(function(){var de=document.documentElement,sc=document.scrollingElement||de,busy=0,raf=0;'
     + 'function over(){return de.scrollHeight>innerHeight+1||de.scrollWidth>innerWidth+1}'
-    + 'function fit(){raf=0;if(busy)return;busy=1;try{var z=1,i,r;de.style.zoom="1";for(i=0;i<4&&over();i++){r=Math.min(innerHeight/de.scrollHeight,innerWidth/de.scrollWidth);z=Math.max(' + FIT_MIN + ',z*r*.995);de.style.zoom=String(z);if(z<=' + FIT_MIN + ')break}}finally{busy=0}}'
+    + 'function fit(){raf=0;if(busy)return;busy=1;try{var z=1,i,r,st=sc.scrollTop;de.removeAttribute("data-fit-scroll");de.style.zoom="1";for(i=0;i<4&&over();i++){r=Math.min(innerHeight/de.scrollHeight,innerWidth/de.scrollWidth);z=Math.max(' + FIT_MIN + ',z*r*.995);de.style.zoom=String(z);if(z<=' + FIT_MIN + ')break}'
+    + 'if(over()){de.setAttribute("data-fit-scroll","");sc.scrollTop=st}}finally{busy=0}}'
     + 'function soon(){if(!raf)raf=requestAnimationFrame(fit)}'
     + 'addEventListener("resize",soon);addEventListener("load",soon);if(document.fonts&&document.fonts.ready)document.fonts.ready.then(soon);'
     + 'function go(){new MutationObserver(soon).observe(document.body,{subtree:true,childList:true,attributes:true,characterData:true});soon()}'
@@ -409,7 +413,7 @@ export function buildSrcdoc(html, theme, opts = {}) {
     const top = typeof opts.scroll === 'number' && Number.isFinite(opts.scroll) && opts.scroll >= 0 && opts.scroll <= SCROLL_MAX ? Math.round(opts.scroll) : 0;
     return `<!doctype html><meta http-equiv="Content-Security-Policy" content="${FRAME_CSP}">`
         + `<style>${themeCss(theme)}:root{--size:${FRAME_SIZE}}html{font-size:var(--size)}html,body{margin:0;background:var(--bg);color:var(--text);font-family:var(--font)}${scroll ? SCROLL_CSS : FIT_CSS}${BUTTON_CSS}${PRESS_CSS}${BASE_CSS}${Object.hasOwn(STYLE_CSS, theme?.style) ? STYLE_CSS[theme.style] : ''}</style>`
-        + `<script>${PRESS_HELPER}${scroll ? `var RESTORE=${top};${SCROLL_JS}` : FIT_JS}${ENGINE_JS}</script>${body}`;
+        + `<script>${PRESS_HELPER}var RESTORE=${top};${SCROLL_JS}${scroll ? '' : FIT_JS}${ENGINE_JS}</script>${body}`;
 }
 
 /* FNV-1a of a frame's content, as 8 hex digits. */

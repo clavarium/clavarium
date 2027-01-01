@@ -163,4 +163,32 @@ test('the scale and the zoom in a real browser', { skip: SKIP }, async (t) => {
         await mobile.close();
         b.pages.remove(pg.id);
     });
+
+    await t.test('4. the scale buttons: the disabled one stays 3:1 against the header in the four styles, and every one has a visible shape', async () => {
+        for (const style of ['sober', 'lcars', 'cyan', 'cockpit']) {
+            const pg = await b.makePage({ template: 'full', style, access: 'none', on: [conv] });
+            await b.send(conv, { page: pg.id, html: small, mode: 'fit' });
+            const s = await b.screen({ width: 1100, height: 700, touch: false });
+            await s.page.goto(pg.url);
+            await s.page.evaluate(() => localStorage.setItem('clavarium-page-scale', '200'));
+            await s.page.reload();
+            await s.until('200', async () => (await s.page.locator('#pg-scale-reset').innerText()) === '200 %');
+            const r = await s.page.evaluate(() => {
+                const rgb = (c) => { const m = /rgba?\(([^)]+)\)/.exec(c); return m ? m[1].split(/[ ,\/]+/).filter(Boolean).slice(0, 3).map(Number) : null; };
+                const lum = ([r, g, b]) => { const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b); };
+                const probe = document.createElement('div'); probe.style.background = 'var(--pg-head-bg)'; document.body.append(probe);
+                const bg = rgb(getComputedStyle(probe).backgroundColor); probe.remove();
+                const up = document.getElementById('pg-scale-up'); const cs = getComputedStyle(up);
+                const fg = rgb(cs.color); const o = Number(cs.opacity);
+                const mixed = fg.map((v, i) => v * o + bg[i] * (1 - o));
+                const [a, c] = [lum(mixed), lum(bg)].sort((x, y) => y - x);
+                const down = getComputedStyle(document.getElementById('pg-scale-down'));
+                return { ratio: (a + 0.05) / (c + 0.05), disabled: up.disabled, border: cs.borderTopWidth, fill: down.backgroundColor, dborder: down.borderTopStyle };
+            });
+            await s.page.locator('#pg-scale-up').isDisabled();
+            assert.ok(r.ratio >= 3, `${style}: disabled button ${r.ratio.toFixed(2)}:1`);
+            assert.ok(parseFloat(r.border) >= 1 && r.dborder !== 'none' && r.fill !== 'rgba(0, 0, 0, 0)', `${style}: a button has an outline and a fill ${JSON.stringify(r)}`);
+            await s.context.close(); b.pages.remove(pg.id);
+        }
+    });
 });

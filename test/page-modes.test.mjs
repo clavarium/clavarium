@@ -57,10 +57,12 @@ test('the frame document: fit has no scrollbar and a fitting script, scroll has 
     const scroll = core.buildSrcdoc('<p>x</p>', THEME, { mode: 'scroll', scroll: 120 });
     const none = core.buildSrcdoc('<p>x</p>', THEME);
     assert.equal(none, core.buildSrcdoc('<p>x</p>', THEME, { mode: 'fit' }), 'no mode: fit');
-    assert.ok(fit.includes('overflow:hidden') && !fit.includes('scrollbar-gutter'));
+    assert.ok(fit.includes('html{overflow:hidden}') && fit.includes('html[data-fit-scroll]{overflow-y:auto;scrollbar-gutter:stable'), 'fit never cuts in silence: its fallback is the same steady bar');
+    assert.ok(!scroll.includes('data-fit-scroll'));
     assert.ok(scroll.includes('scrollbar-gutter:stable') && scroll.includes('scrollbar-width:thin') && !scroll.includes('overflow:hidden'));
     assert.ok(fit.includes(core.FIT_JS) && !scroll.includes(core.FIT_JS));
-    assert.ok(scroll.includes(core.SCROLL_JS) && !fit.includes(core.SCROLL_JS));
+    assert.ok(scroll.includes(core.SCROLL_JS) && fit.includes(core.SCROLL_JS), 'both keep and report their place');
+    assert.ok(core.FIT_JS.includes('data-fit-scroll'));
     assert.ok(scroll.includes('var RESTORE=120;'));
     for (const bad of [-5, NaN, Infinity, '1;alert(1)', null, {}, 1e12]) assert.ok(core.buildSrcdoc('', THEME, { mode: 'scroll', scroll: bad }).includes('var RESTORE=0;'), `restore ${String(bad)}`);
     for (const doc of [fit, scroll]) {
@@ -183,4 +185,17 @@ test('fit never goes under 60 %: text stays readable and targets touchable; the 
     assert.equal(core.FIT_MIN, 0.6);
     assert.ok(core.FIT_JS.includes('Math.max(0.6,'));
     assert.match(describeTemplate('full').html.modes, /60 %/);
+});
+
+test('a tab\'s alert marker is a shape as well as a colour: a circle, a triangle, a square', () => {
+    const css = read('web/page/page.css');
+    assert.match(css, /#pg-tabs button\[data-signal="attention"\]::after[^}]*clip-path:\s*polygon/);
+    assert.match(css, /#pg-tabs button\[data-signal="urgent"\]::after[^}]*border-radius:\s*0/);
+    assert.match(css, /#pg-tabs button\[data-signal="info"\]::after[^}]*border-radius:\s*50%|#pg-tabs button\[data-signal\]::after[^}]*border-radius:\s*50%/);
+});
+
+test('page_describe says what fit does when it cannot fit, and how the person\'s size meets it', () => {
+    const m = describeTemplate('full').html.modes;
+    assert.match(m, /scrolls instead of cutting/);
+    assert.match(m, /person's own size is the starting size of fit/);
 });

@@ -165,6 +165,42 @@ test('frame modes and self-update in a real browser', { skip: SKIP }, async (t) 
         b.pages.remove(pg.id);
     });
 
+    await t.test('7. fit never cuts in silence: too tall at 60 %, the frame scrolls (thin steady bar), the bottom is reachable, the position stays', async () => {
+        for (const [width, height] of [[390, 700], [1100, 700], [2560, 720]]) {
+            const p = await loose(b, content(60), { mode: 'fit' }, { width, height });
+            await wait(400);
+            const m = await p.evaluate(async () => {
+                const de = document.documentElement;
+                const last = () => document.querySelector('#r .c-row:last-child').getBoundingClientRect();
+                const before = { zoom: de.style.zoom, scrolls: getComputedStyle(de).overflowY, bar: innerWidth - de.clientWidth };
+                de.scrollTop = 1e6; await new Promise((r) => setTimeout(r, 200));
+                const atEnd = { bottom: Math.round(last().bottom), inner: innerHeight };
+                de.scrollTop = 150; await new Promise((r) => setTimeout(r, 200));
+                const seen = new Set(); let stop = false;
+                const loop = () => { seen.add(`${de.scrollTop}/${Math.round(document.body.getBoundingClientRect().width)}`); if (!stop) requestAnimationFrame(loop); }; requestAnimationFrame(loop);
+                for (let i = 1; i <= 15; i++) { document.getElementById('s').dataset.value = String(i * 9); await new Promise((r) => setTimeout(r, 70)); }
+                stop = true;
+                return { before, atEnd, seen: [...seen] };
+            });
+            assert.equal(m.before.zoom, '0.6', `${width}x${height}: at the floor`);
+            assert.equal(m.before.scrolls, 'auto', `${width}x${height}: it scrolls instead of cutting`);
+            assert.ok(m.before.bar > 0 && m.before.bar <= 12, `a thin bar: ${m.before.bar}`);
+            assert.ok(m.atEnd.bottom <= m.atEnd.inner + 1, `${width}x${height}: the last row is reachable: ${JSON.stringify(m.atEnd)}`);
+            assert.equal(m.seen.length, 1, `position and width stay through updates: ${m.seen.join(' ')}`);
+            await shot(p, `after-fit-toscroll-${width}.png`);
+            /* what it was before: the same frame with the fallback taken away is cut at the bottom */
+            await p.evaluate(() => { const st = document.createElement('style'); st.id = 'before'; st.textContent = 'html{overflow:hidden!important}'; document.head.append(st); document.documentElement.scrollTop = 0; });
+            await shot(p, `before-fit-cut-${width}.png`);
+            await p.evaluate(() => document.getElementById('before').remove());
+            /* and a content that fits has no bar, and comes back to it when the list gets short */
+            await p.evaluate(() => { document.getElementById('r').dataset.rows = '[["a","1","ok"]]'; });
+            await wait(500);
+            const back = await p.evaluate(() => ({ scrolls: getComputedStyle(document.documentElement).overflowY, bar: innerWidth - document.documentElement.clientWidth }));
+            assert.deepEqual(back, { scrolls: 'hidden', bar: 0 }, `${width}x${height}: back to fit`);
+            await p.close();
+        }
+    });
+
     await t.test('5. the screen reloads itself when the server\'s build changed: once, tab and session kept, not for the same build', async () => {
         const pages = new Pages({ file: '', exists: () => true, build: 'v1' });
         const server = createServer(async (request, response) => { if (await handlePage(request, response, pages, { build: process.env.__SHELL_BUILD || '' })) return; if (await handlePagesApi(request, response, pages, { headers: {} })) return; response.writeHead(404).end(); });

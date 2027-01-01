@@ -203,6 +203,7 @@ function renderTabs(layout) {
         const emitter = frameById(t.id)?.emitter;
         const hit = list.find((s) => emitter && s.emitter === cleanText(String(emitter), 40));
         if (hit) b.dataset.signal = hit.level; else delete b.dataset.signal;
+        b.setAttribute('aria-label', hit ? `${t.name}, ${hit.level}` : t.name);
     });
 }
 
