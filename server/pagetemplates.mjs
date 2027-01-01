@@ -71,7 +71,7 @@ export const COMPONENTS = Object.freeze([
     { c: 'banner', about: 'A message with a level; keeps its text.', attrs: { level: ['info', 'attention', 'urgent'] }, example: '<div data-c="banner" data-level="attention">Pump 2 is slow</div>' },
     { c: 'button', about: 'A touch button (a real <button>): data-press="id" sends it to you, data-text (optional) says what it means.', attrs: { kind: ['quiet', 'danger'] }, example: '<button data-c="button" data-kind="danger" data-press="stop" data-text="Stop the pump">Stop</button>' },
     { c: 'tabs', about: 'Panels inside the frame, nothing is sent: its children carry data-tab="Label" (8 at most).', attrs: {}, example: '<div data-c="tabs"><section data-tab="Today">...</section><section data-tab="Week">...</section></div>' },
-    { c: 'group', about: 'Layout: cells share the width, 1 to 6 columns (data-dir="col": one column), stacked on a phone.', attrs: { cols: 'number', dir: ['col'] }, example: '<div data-c="group" data-cols="3">...components...</div>' },
+    { c: 'group', about: 'Layout: cells share the width, 1 to 6 columns (data-dir="col": one column), stacked on a phone. Put ONE component in each cell: the boxes of a row get the same height and Starship centres what is inside; a cell that holds two things is a group of its own (data-dir="col").', attrs: { cols: 'number', dir: ['col'] }, example: '<div data-c="group" data-cols="3"><div data-c="stat" ...></div><div data-c="gauge" ...></div><div data-c="group" data-dir="col">...two components...</div></div>' },
 ]);
 
 /* What the frame may use, the same for the four templates: the frame is a sandboxed document with no network. */

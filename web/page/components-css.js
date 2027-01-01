@@ -145,6 +145,10 @@ export const STYLE_CSS = Object.freeze({
 .c:nth-child(3n+2) { --el: var(--c2); } .c:nth-child(3n) { --el: var(--c1); }
 .c-stat, .c-time, .c-gauge, .c-meter, .c-spark, .c-chart, .c-bars, .c-rows { border-top: .35em solid var(--el); border-left: .55em solid var(--el); border-radius: 1.7em 0 0 0; padding: .45em .5em .7em 1em; background: linear-gradient(var(--el), var(--el)) left bottom / 1.6em .35em no-repeat; }
 .c-flag { font-size: max(var(--fmin), .55em); }
+/* a group is a row of boxes of one height: each card fills its cell and centres its content, a chart or bars take what is left */
+.c-group > .c { align-self: stretch; } .c-group > .c-button { align-self: center; } .c-group > .c-group { align-content: center; }
+.c-group > .c-stat, .c-group > .c-time, .c-group > .c-gauge, .c-group > .c-meter, .c-group > .c-spark, .c-group > .c-chart, .c-group > .c-bars, .c-group > .c-rows { display: flex; flex-direction: column; justify-content: center; }
+.c-group > .c-chart .c-body { flex: 1; } .c-group > .c-chart .c-svg { height: 100%; min-height: max(7em, 140px); } .c-group > .c-bars .c-cols { flex: 1; height: auto; min-height: max(8em, 160px); }
 .c-bar, .c-bar .c-fill { border-radius: .2em .9em .9em .2em; } .c-bar { outline: 1px solid var(--c1); outline-offset: 2px; } .c-bar[data-seg] i { border-radius: .08em; }
 .c-banner { border-radius: 1.6em .3em .3em 1.6em; padding-left: 1.2em; color: #000; }
 .c-button, .c-tab { padding: 0 1.4em; letter-spacing: .06em; }

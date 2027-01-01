@@ -105,3 +105,13 @@ test('starship: the flag keeps the 20 px floor, the empty track is visible, a ph
     assert.match(css, /@media \(max-width: 600px\)[^]*repeat\(2, minmax\(0, 1fr\)\)/);
     assert.ok(css.length < 4 * 1024, `${css.length} bytes`);
 });
+
+test('starship: the boxes of a group row share one height and centre their content; the description tells the AI one component per cell', () => {
+    const css = STYLE_CSS.lcars;
+    assert.match(css, /\.c-group > \.c \{ align-self: stretch; \}/);
+    assert.match(css, /\.c-group > \.c-stat[^}]*\{ display: flex; flex-direction: column; justify-content: center; \}/);
+    assert.match(css, /\.c-group > \.c-group \{ align-content: center; \}/);
+    const group = COMPONENTS.find((c) => c.c === 'group');
+    assert.match(group.about, /ONE component in each cell/);
+    assert.match(group.example, /data-dir="col"/);
+});
