@@ -33,6 +33,8 @@ const boxes = (page) => page.evaluate(() => {
     const boxes = [];
     for (const q of sel) for (const e of document.querySelectorAll(q)) { let r = e.getBoundingClientRect();
         /* a frame in a stage that scrolls is seen only where the stage shows it */
+        /* a tab of a row that scrolls is seen only where the row shows it */
+        if (q === '#pg-tabs button') { const row = document.getElementById('pg-tabs').getBoundingClientRect(); r = { left: Math.max(r.left, row.left), right: Math.min(r.right, row.right), top: Math.max(r.top, row.top), bottom: Math.min(r.bottom, row.bottom), width: 1, height: 1 }; }
         if (q === '.pg-frame') { const st = document.getElementById('pg-stage').getBoundingClientRect(); r = { left: Math.max(r.left, st.left), right: Math.min(r.right, st.right), top: Math.max(r.top, st.top), bottom: Math.min(r.bottom, st.bottom), width: 1, height: 1 }; }
         if (r.width > 0 && r.height > 0 && getComputedStyle(e).visibility !== 'hidden') boxes.push({ q, id: e.id || e.dataset?.id || '', l: r.left, t: r.top, r: r.right, b: r.bottom }); }
     const bad = [];

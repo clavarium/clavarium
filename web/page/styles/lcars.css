@@ -22,7 +22,7 @@
 :root[data-style="lcars"] #pg-head { border-radius: 2.2rem .3rem .3rem .3rem; padding-left: 1.6rem; }
 :root[data-style="lcars"] #pg-title { font-size: 1.5rem; letter-spacing: 0; }
 :root[data-style="lcars"] .pg-deco-a {
-  display: block; position: absolute; right: 0; bottom: 0; width: 34%; height: .2rem;
+  display: block; position: absolute; right: calc(var(--bar-touch) + .4rem); bottom: 0; width: 30%; height: .2rem;
   background: linear-gradient(90deg, var(--pg-c1) 0 18%, var(--pg-bg) 18% 21%, var(--pg-c3) 21% 70%, var(--pg-bg) 70% 73%, var(--pg-c6) 73% 100%);
 }
 :root[data-style="lcars"] #pg-clock { color: var(--pg-head-ink); font-weight: 700; }
