@@ -172,11 +172,12 @@ test('plain: in the light AND the dark scheme of the system, text is 4.5:1, the 
         const card = val('var(--cd)', p), bg = rgb(p.bg);
         assert.ok(ratio(val('var(--c-track)', p), card) >= 3, `${name}: the empty track is 3:1 against the card (${ratio(val('var(--c-track)', p), card).toFixed(2)})`);
         assert.ok(ratio(val('var(--dim)', { ...p }), card) >= 4.5, `${name}: the grey text is 4.5:1 on the card`);
-        for (const v of ['ac', 'ok', 'wn', 'al']) assert.ok(ratio(val(`var(--${v})`, p), card) >= 4.5, `${name}: ${v} text on the card ${ratio(val(`var(--${v})`, p), card).toFixed(2)}`);
-        assert.ok(ratio(val('var(--al)', p), bg) >= 4.5, `${name}: the danger button text (the page colour) on its fill`);
+        for (const v of ['ac', 'ok', 'wn', 'al']) assert.ok(ratio(val(`var(--${v})`, p), card) >= 4.6, /* a little margin: the browser rounds each channel */ `${name}: ${v} text on the card ${ratio(val(`var(--${v})`, p), card).toFixed(2)}`);
+        assert.ok(ratio(val('var(--al)', p), bg) >= 4.6, `${name}: the danger button text (the page colour) on its fill`);
         assert.ok(ratio(rgb(p.text), card) >= 7, `${name}: the main text is 7:1`);
     }
     assert.match(css, /\.c-col\[data-top\]::before \{ content: "\\25B2"/, 'the tallest bar has a triangle, not only a colour');
+    assert.match(css, /data-kind="quiet"\][^}]*color: var\(--ac\)/, 'the quiet button text is the 4.5:1 accent, not the raw one');
     assert.match(css, /\.c-flag \{ font-size: max\(var\(--fmin\), \.55em\); \}/);
     assert.match(css, /\.c-group > \.c \{ align-self: stretch; \}/, 'cards of a row share one height');
     assert.match(css, /\.c-group \{ display: flex; flex-wrap: wrap; justify-content: center;/, 'a short last row is filled, not left with a hole');
