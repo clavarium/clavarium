@@ -183,4 +183,6 @@ h1, h2, p { margin: 0; }
 @media (max-width: 1399px) {
   #pg-tabs button { flex-direction: column; gap: 0; padding: .2em .5em !important; justify-content: center !important; }
   #pg-tabs button[data-signal]::after { position: absolute; top: .4em; right: .5em; }
+  /* the marker has its own room: the label ends before it */
+  #pg-tabs button[data-signal] { padding-right: 1.6em !important; }
 }

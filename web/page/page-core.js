@@ -388,7 +388,7 @@ export const PRESS_HELPER = "addEventListener('click',function(e){var b=e.target
  *   scroll the document scrolls, with a thin bar whose place is kept (scrollbar-gutter) so that it never comes and goes; where it
  *          is scrolled is said to the page (postMessage {scroll}), which gives it back when the frame is replaced (RESTORE). */
 export const FIT_MIN = 0.6;
-const BAR_CSS = 'overflow-y:auto;scrollbar-gutter:stable;scrollbar-width:thin;scrollbar-color:var(--border) transparent';
+const BAR_CSS = 'overflow-y:auto;scrollbar-gutter:stable;scrollbar-width:thin;scrollbar-color:color-mix(in srgb,var(--text) 50%,transparent) transparent';
 /* fit that cannot fit at the floor never cuts: the frame scrolls (FIT_JS sets data-fit-scroll) with the same steady thin bar */
 const FIT_CSS = `html{overflow:hidden}html[data-fit-scroll]{${BAR_CSS}}`;
 const SCROLL_CSS = `html{${BAR_CSS}}`;

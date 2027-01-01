@@ -30,6 +30,12 @@ const geometry = (page) => page.evaluate(() => {
     for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) { const a = boxes[i], c = boxes[j]; if (a.l < c.r - 1 && c.l < a.r - 1 && a.t < c.b - 1 && c.t < a.b - 1) bad.push(`${a.q}${a.id} x ${c.q}${c.id}`); }
     const out = boxes.filter((x) => x.r > innerWidth + 1 || x.l < -1).map((x) => `${x.q}${x.id} leaves the window`);
     const touch = [...document.querySelectorAll('#pg-scale button')].map((e) => Math.round(e.getBoundingClientRect().height));
+    /* the alert marker of a tab has its own room: the label ends before it */
+    for (const bt of document.querySelectorAll('#pg-tabs button[data-signal]')) {
+        const lab = bt.querySelector('.pg-tab-label').getBoundingClientRect(); const box = bt.getBoundingClientRect(); const em = parseFloat(getComputedStyle(bt).fontSize);
+        const pos = getComputedStyle(bt, '::after').position;
+        if (pos === 'absolute' && lab.right > box.right - 1.25 * em - 1) bad.push(`tab ${bt.dataset.id}: the marker overlaps the label`);
+    }
     return { bad, out, touch, scrollsSideways: document.documentElement.scrollWidth > innerWidth + 1, rem: parseFloat(getComputedStyle(document.documentElement).fontSize) };
 });
 
