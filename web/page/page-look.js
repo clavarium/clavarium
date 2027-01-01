@@ -37,7 +37,7 @@ function layoutEngine(MODE, NAMES) {
         return false;
     }
     function measure() {
-        var z = zoom(), vw = innerWidth, vh = innerHeight, sy = scrollY, fit = MODE === 'fit' && !de.hasAttribute('data-fit-scroll'), seen = [], out = [], i, el;
+        var z = zoom(), vw = innerWidth, vh = innerHeight, sy = scrollY, fit = MODE === 'fit' && getComputedStyle(de).overflowY === 'hidden', seen = [], out = [], i, el;
         var comps = document.querySelectorAll('[data-c]');
         for (i = 0; i < comps.length && seen.length < 60; i++) seen.push([comps[i], true]);
         if (seen.length < 60) {
