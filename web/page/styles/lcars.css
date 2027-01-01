@@ -23,7 +23,7 @@
 :root[data-style="lcars"] { --bar-touch: 44px; }
 :root[data-style="lcars"] #pg-head {
   min-height: var(--bar-touch); background: transparent; color: var(--pg-ink); padding: 0 .2rem 0 1.4rem;
-  border: solid var(--pg-c4); border-width: .2rem 0 0 .2rem; border-radius: 1.6rem 0 0 0;
+  box-shadow: inset .2rem .2rem 0 0 var(--pg-c4); border-radius: 1.6rem 0 0 0;
 }
 :root[data-style="lcars"] #pg-title { font-size: 1.35rem; letter-spacing: 0; color: var(--pg-c4); }
 :root[data-style="lcars"] .pg-deco-a { display: none; }

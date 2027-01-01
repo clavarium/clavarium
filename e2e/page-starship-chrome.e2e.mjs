@@ -13,7 +13,7 @@ import { pageBench } from './pagebench.mjs';
 
 const SHOTS = process.env.CLAVARIUM_SHOTS ?? '';
 const SIZES = [[2560, 720], [1100, 800], [844, 390], [390, 844]];
-const TABS = [['a', 'Home'], ['b', 'assistant-garden-long'], ['c', 'main-kitchen-demo'], ['d', 'workshop'], ['e', 'Greenhouse'], ['f', 'assistant-garage-os']];
+const TABS = [['a', 'Home'], ['b', 'assistant-garden-x'], ['c', 'main-kitchen-demo'], ['d', 'workshop'], ['e', 'Greenhouse'], ['f', 'assistant-garage-os']];
 const tile = '<div data-c="stat" data-label="Now" data-value="18:25"></div><div data-c="gauge" data-value="59" data-unit="%" data-label="Battery"></div><div data-c="chart" data-label="CPU"></div>';
 
 const measure = (page) => page.evaluate(() => {
@@ -29,7 +29,7 @@ const measure = (page) => page.evaluate(() => {
     const ratio = (e) => { const bg = under(e); const [R, G, B, A] = rgba(getComputedStyle(e).color); const fg = [R * A + bg[0] * (1 - A), G * A + bg[1] * (1 - A), B * A + bg[2] * (1 - A)]; const [hi, lo] = [lum(fg), lum(bg)].sort((x, y) => y - x); return Math.round(100 * (hi + 0.05) / (lo + 0.05)) / 100; };
     const contrast = [...document.querySelectorAll('#pg-title, #pg-status, #pg-clock, #pg-public, #pg-tabs button')].filter((e) => e.getBoundingClientRect().width > 0).map((e) => ({ what: e.id || `tab ${e.textContent}`, ratio: ratio(e) }));
     const tabBtns = [...document.querySelectorAll('#pg-tabs button')].map((e) => e.getBoundingClientRect());
-    const longTab = [...document.querySelectorAll('#pg-tabs button')].find((e) => /assistant-garden-long/.test(e.textContent));
+    const longTab = [...document.querySelectorAll('#pg-tabs button')].find((e) => /assistant-garden-x/.test(e.textContent));
     const label = longTab?.querySelector('span') ?? longTab;
     return {
         vw: innerWidth, vh: innerHeight, head: Math.round(head.height), gear: gear ? [Math.round(gear.width), Math.round(gear.height)] : null,
@@ -45,7 +45,7 @@ test('starship chrome: thin bar, no decoration, slim tabs', { skip: SKIP }, asyn
     const convs = [];
     for (const [id] of TABS) convs.push(await b.conversation(`sc-${id}-${Math.random().toString(36).slice(2, 6)}`));
     const p = await b.makePage({ template: 'tabs', style: 'lcars', access: 'none', title: 'Contrôle bureau', on: convs });
-    for (let i = 0; i < TABS.length; i++) await b.send(convs[i], { page: p.id, name: TABS[i][1], html: `<body style="padding:.6rem"><h1 style="margin:0">${TABS[i][1]}</h1>${tile}</body>` });
+    for (let i = 0; i < TABS.length; i++) assert.equal((await b.send(convs[i], { page: p.id, name: TABS[i][1], html: `<body style="padding:.6rem"><h1 style="margin:0">${TABS[i][1]}</h1>${tile}</body>` })).status, 'shown');
     const all = [];
     for (const [w, h] of SIZES) {
         const s = await b.screen({ width: w, height: h, touch: true });
