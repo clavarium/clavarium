@@ -13856,13 +13856,67 @@
         } else newAssetError($('list-box'), made.text);
         await paintAssets();
     });
-    /* WHERE A FOLDER IS (28-12): this machine, or Nextcloud / WebDAV -- one kind, one list, the place chosen at the top. */
+    /* WHERE A FOLDER IS (28-12): this machine, Nextcloud / WebDAV, or a Microsoft or Google account -- one kind, one list,
+       the place chosen at the top. Microsoft and Google reuse the connection form: its sign-in, its drives step. */
+    const FOLDER_ONLINE = { microsoft: 'Microsoft', google: 'Google' };
     function folderWhere(where) {
         segOf($('folder-where'), 'where').set(where);
         $('folder-new').hidden = where !== 'local'; $('folder-nc').hidden = where !== 'nextcloud';
+        $('folder-online').hidden = !FOLDER_ONLINE[where];
         $('folder-box').dataset.where = where;
     }
-    $('folder-where').addEventListener('click', (event) => { const b = event.target.closest('button[data-where]'); if (b) { folderWhere(b.dataset.where); focusFirst($('folder-box')); } });
+    /* The accounts already signed in for this provider, each with whether its Files were allowed; none: the sign-in. */
+    async function folderOnline(provider) {
+        const list = $('folder-online-list'); const said = $('folder-online-said');
+        list.replaceChildren(); said.textContent = '';
+        const tether = await getJson('/tether', {});
+        if ($('folder-box').dataset.where !== provider) return;
+        const accounts = new Map();
+        for (const t of Array.isArray(tether?.targets) ? tether.targets : []) {
+            if (t.config?.provider !== provider || !t.config?.user) continue;
+            const a = accounts.get(t.config.user) ?? { user: t.config.user, id: t.id, files: false };
+            if (!a.files && Array.isArray(t.config.authorizedKinds) && t.config.authorizedKinds.includes('files')) { a.files = true; a.id = t.id; }
+            accounts.set(t.config.user, a);
+        }
+        if (!accounts.size) { await folderSignIn(provider, ''); return; }
+        said.textContent = `${FOLDER_ONLINE[provider]} accounts`;
+        const button = (text, go, cls = '') => { const b = el('button', cls, text); b.type = 'button'; b.addEventListener('click', go); return b; };
+        for (const a of accounts.values()) {
+            const row = el('div', 'folder-account');
+            const what = el('div', 'folder-account-what'); what.append(el('span', '', a.user));
+            if (!a.files) what.append(el('small', 'hint', uiSaid('set-perms-files', 'Files: sign in again to add them.')));
+            row.append(what, a.files ? button('Choose', () => void folderDrives(provider, a), 'primary') : button('Sign in again', () => void folderSignIn(provider, a.user)));
+            list.append(row);
+        }
+        list.append(button('Another account', () => void folderSignIn(provider, '')));
+        list.querySelector('button').focus();
+    }
+    /* The connection form, on this provider with Files ticked; the person signs in there. */
+    async function folderSignIn(provider, user) {
+        const form = $('folder-box');
+        folderWhere('local');
+        await newAssetKind(form, 'connexion');
+        setConnexionProvider(provider);
+        if ((accountSupported[provider] ?? []).includes('files')) $('connexion-files').checked = true;
+        if (user) $('connexion-email').value = user;
+        if (user) $('connexion-open').focus(); else focusField($('connexion-email'));
+    }
+    /* An account already signed in with Files: its drives to tick, in the connection form's own step. */
+    async function folderDrives(provider, a) {
+        $('assets-error').hidden = true; $('cassets-error').hidden = true;
+        let made;
+        try { made = await post(`${API}/accounts/files-of`, { id: a.id }); }
+        catch (error) { newAssetError($('folder-box'), error.message); return; }
+        folderWhere('local');
+        await newAssetKind($('folder-box'), 'connexion');
+        setConnexionProvider(made.provider);
+        await pickDrives(made);
+    }
+    $('folder-where').addEventListener('click', (event) => {
+        const b = event.target.closest('button[data-where]'); if (!b) return;
+        folderWhere(b.dataset.where);
+        if (FOLDER_ONLINE[b.dataset.where]) void folderOnline(b.dataset.where); else focusFirst($('folder-box'));
+    });
     $('folder-nc').addEventListener('submit', async (event) => {
         event.preventDefault();
         $('assets-error').hidden = true; $('cassets-error').hidden = true;

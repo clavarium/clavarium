@@ -446,6 +446,25 @@ export class Accounts {
         return { provider: p.provider, user: p.user, targets: made, authorized, denied, ...(files ? { files } : {}) };
     }
 
+    /* THE FILES OF AN ACCOUNT ALREADY CONNECTED (Assets > New folder): a new pick, opened from one of its targets, so the
+       drives are listed and ticked without a second sign-in. An account connected before files says to sign in again. */
+    async filesOf({ id } = {}) {
+        this.#sweep();
+        const t = (this.#targets.all?.() ?? []).find((x) => x.id === String(id ?? ''));
+        if (!t) throw new Refusal(404, 'No such connexion.');
+        const provider = t.config?.provider;
+        if (!['google', 'microsoft'].includes(provider) || !t.secrets?.refresh) throw new Refusal(400, 'This connexion is not an account.');
+        const all = (this.#targets.all?.() ?? []).filter((x) => x.secrets?.refresh === t.secrets.refresh);
+        const authorized = all.map((x) => x.config?.authorizedKinds).find((k) => Array.isArray(k) && k.includes('files'));
+        if (!authorized) throw new Refusal(409, 'Files: sign in again to add them.');
+        const user = t.config?.user ?? all.find((x) => x.config?.user)?.config.user;
+        if (!user) throw new Refusal(400, 'This connexion is not an account.');
+        if (this.#pending.size >= PENDING_MAX) throw new Refusal(429, 'Too many connections in progress; try again shortly.');
+        const files = newState();
+        this.#pending.set(`files:${files}`, { filesPick: true, provider, user, refresh: t.secrets.refresh, clientId: t.config?.clientId, appSecret: t.secrets?.secret, authorized, at: Date.now() });
+        return { provider, user, files };
+    }
+
     /* MICROSOFT FILES, after the sign-in: what the account reaches -- its OneDrive, then each SharePoint site's
        document libraries (the sites found by a search, and those it follows). The page gets titles and drive ids,
        never a token; the list is kept with the pick, and only a drive of it may be made a target. */
