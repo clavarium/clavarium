@@ -114,6 +114,7 @@ function render() {
     const layout = layoutOf(page, { width: window.innerWidth, active: S.active });
     if (layout.template === 'tabs') S.active = layout.active;
     el.tabs.hidden = layout.template !== 'tabs';
+    $('pg-tabs-pick').hidden = el.tabs.hidden;
     el.stage.dataset.columns = String(layout.columns);
 
     const theme = readTheme(window, root);
@@ -251,6 +252,8 @@ function renderTabs(layout) {
         if (hit) b.dataset.signal = hit.level; else delete b.dataset.signal;
         b.setAttribute('aria-label', hit ? `${t.name}, ${hit.level}` : t.name);
     });
+    root.dataset.many = String(l.tabs.length > 4);
+    setText($('pg-tabs-pick-name'), l.tabs.find((t) => t.id === l.active)?.name ?? '');
     tabsMore();
 }
 
@@ -311,6 +314,23 @@ function setMenu(open, focusBack) {
     if (open) $('pg-scale-up').focus(); else if (focusBack) menuBtn.focus();
 }
 menuBtn.addEventListener('click', () => setMenu(menu.hidden, false));
+/* the tabs as a drop-down list (a low or small landscape screen, a phone with many tabs): one button names the active tab and opens the list */
+const pick = $('pg-tabs-pick');
+pick.setAttribute('aria-label', say('tabsPick'));
+pick.title = say('tabsPick');
+function setPick(open, focusBack) {
+    root.dataset.pick = open ? 'open' : '';
+    pick.setAttribute('aria-expanded', String(open));
+    if (open) {
+        const r = el.head.getBoundingClientRect();
+        root.style.setProperty('--pick-top', `${Math.round(r.top)}px`);
+        root.style.setProperty('--pick-bottom', `${Math.round(r.bottom)}px`);
+        (el.tabs.querySelector('[data-on="true"]') ?? el.tabs.firstElementChild)?.focus();
+    } else if (focusBack) pick.focus();
+}
+pick.addEventListener('click', () => setPick(root.dataset.pick !== 'open'));
+window.addEventListener('resize', () => { if (root.dataset.pick === 'open') setPick(false); });
+document.addEventListener('pointerdown', (e) => { if (root.dataset.pick === 'open' && !el.tabs.contains(e.target) && !pick.contains(e.target)) setPick(false); }, true);
 document.addEventListener('pointerdown', (e) => { if (!menu.hidden && !el.head.contains(e.target)) setMenu(false); }, true);
 el.head.addEventListener('focusout', (e) => { if (!menu.hidden && e.relatedTarget && !el.head.contains(e.relatedTarget)) setMenu(false); });
 let barHint = 0;
@@ -319,7 +339,7 @@ function showBar(hidden, focus) {
     barShow.hidden = !hidden;
     barShow.dataset.hint = hidden ? 'true' : 'false';
     clearTimeout(barHint);
-    if (hidden) { setMenu(false); barHint = setTimeout(() => { barShow.dataset.hint = 'false'; }, 5000); if (focus) barShow.focus(); }
+    if (hidden) { setMenu(false); setPick(false); barHint = setTimeout(() => { barShow.dataset.hint = 'false'; }, 5000); if (focus) barShow.focus(); }
     else if (focus) menuBtn.focus();
 }
 function setBar(hidden, focus) {
@@ -330,7 +350,7 @@ hideBtn.addEventListener('click', () => setBar(true, true));
 barShow.addEventListener('click', () => setBar(false, true));
 document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;
-    if (!menu.hidden) { e.preventDefault(); setMenu(false, true); } else if (root.dataset.bar === 'hidden') { e.preventDefault(); setBar(false, true); }
+    if (root.dataset.pick === 'open') { e.preventDefault(); setPick(false, true); } else if (!menu.hidden) { e.preventDefault(); setMenu(false, true); } else if (root.dataset.bar === 'hidden') { e.preventDefault(); setBar(false, true); }
 });
 try { if (localStorage.getItem(BAR_KEY) === 'hidden') showBar(true, false); } catch { /* no storage: the bar stays */ }
 
@@ -353,16 +373,17 @@ el.tabs.addEventListener('pointerup', (e) => {
     const p = press; press = null;
     if (!p || !b || b !== p.b || Math.hypot(e.clientX - p.x, e.clientY - p.y) > 12) return;
     selectTab(b.dataset.id);
+    setPick(false);
 });
 el.tabs.addEventListener('pointercancel', () => { press = null; });
 /* A click that is no pointer (detail 0: a screen reader's activation) chooses the tab as well; a finger's is chosen on release above. */
-el.tabs.addEventListener('click', (e) => { const b = e.target.closest('button'); if (b && e.detail === 0 && e.pointerType !== 'mouse') selectTab(b.dataset.id); });
+el.tabs.addEventListener('click', (e) => { const b = e.target.closest('button'); if (b && e.detail === 0 && e.pointerType !== 'mouse') { selectTab(b.dataset.id); setPick(false, true); } });
 el.tabs.addEventListener('keydown', (e) => {
     const b = e.target.closest('button');
     if (!b) return;
     const all = [...el.tabs.children];
     const i = all.indexOf(b);
-    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); selectTab(b.dataset.id); }
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); selectTab(b.dataset.id); if (root.dataset.pick === 'open') setPick(false, true); }
     else if (e.key === 'ArrowRight' || e.key === 'ArrowDown') { e.preventDefault(); all[(i + 1) % all.length].focus(); }
     else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') { e.preventDefault(); all[(i - 1 + all.length) % all.length].focus(); }
 });
