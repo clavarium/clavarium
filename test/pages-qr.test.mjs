@@ -26,7 +26,7 @@ test('the QR is of the Open link and nothing else: origin and path, never the co
     const made = b.pages.create({ template: 'full', access: 'code' });
     const id = made.page.id;
     assert.ok(made.code, 'a code page has a code');
-    const { session } = b.pages.open(id, { code: made.code, address: '1.2.3.4' });
+    const { session } = b.pages.open(id, { code: made.code, address: '127.0.0.1' });
     const r = await b.get(`/api/pages/${id}/qr?origin=${encodeURIComponent(ORIGIN)}`);
     assert.equal(r.status, 200);
     assert.equal(r.body.url, `${ORIGIN}/c/page/${id}`, 'the link of the Open button');
