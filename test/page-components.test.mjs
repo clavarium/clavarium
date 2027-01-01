@@ -145,6 +145,8 @@ test('cockpit: every data component is a bezelled panel with corner screws, the 
     const track = /--c-track: #([0-9a-f]{6})/.exec(css)[1];
     const lum = (h) => [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)).reduce((a, v, i) => a + v * [0.2126, 0.7152, 0.0722][i], 0);
     const mix = (a, b, k) => [0, 2, 4].map((i) => Math.round(parseInt(a.slice(i, i + 2), 16) * (1 - k) + parseInt(b.slice(i, i + 2), 16) * k).toString(16).padStart(2, '0')).join('');
+    assert.match(css, /\.c-head \{ justify-content: center; \}/, 'the name and the value of a meter (Tank) sit together in the middle, like every other panel');
+    assert.match(css, /\.c-group\[data-dir="col"\] > \.c-text \{[^}]*text-align: center/, 'a title above a panel in a column cell is centred');
     assert.match(css, /\.c-button:focus-visible[^}]*box-shadow: inset/, 'a clipped button keeps a visible focus ring inside its shape');
     const panel = lum(mix(bg, accent, Number(/--pn: color-mix\(in srgb, var\(--accent\) (\d+)%, var\(--bg\)\)/.exec(css)[1]) / 100)); /* the lightest end of the panel, mixed in sRGB like the browser */
     assert.ok((lum(track) + 0.05) / (panel + 0.05) >= 3, 'the empty part of a gauge or a bar is 3:1 against the panel');

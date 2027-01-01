@@ -197,6 +197,7 @@ export const STYLE_CSS = Object.freeze({
 .c-stat, .c-time, .c-gauge, .c-meter, .c-spark, .c-chart, .c-bars, .c-rows, .c-led, .c-group > .c-group[data-cols] { border: 2px solid var(--border); border-radius: .6em; padding: .55em 1em; background: var(--sc) left .3em top .3em / .5em .5em no-repeat, var(--sc) right .3em top .3em / .5em .5em no-repeat, var(--sc) left .3em bottom .3em / .5em .5em no-repeat, var(--sc) right .3em bottom .3em / .5em .5em no-repeat, linear-gradient(var(--pn), var(--bg)); box-shadow: inset 0 0 1em #000; }
 .c-stat, .c-time, .c-gauge, .c-meter, .c-spark, .c-chart, .c-bars, .c-rows, .c-led { display: flex; flex-direction: column; justify-content: center; text-align: center; }
 .c-rows { text-align: left; } .c-led { flex-direction: row; text-align: left; align-items: center; }
+.c-head { justify-content: center; } .c-group[data-dir="col"] > .c-text { flex: none; text-align: center; color: var(--dim); text-transform: uppercase; letter-spacing: .08em; }
 .c-line { justify-content: center; margin-top: auto; } .c-line:last-child, .c-sub { margin-bottom: auto; }
 .c-value { text-shadow: 0 0 .3em color-mix(in srgb, var(--lv) 35%, transparent); }
 .c-flag { font-size: max(var(--fmin), .55em); }
