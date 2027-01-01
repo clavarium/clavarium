@@ -19,7 +19,8 @@ import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypt
 import { JsonFile } from './store.mjs';
 import { Refusal } from './conversations.mjs';
 import { newCode } from './boxes.mjs';
-import { TEMPLATES, STYLE_IDS, ACCESS_IDS, LIMITS, TOUCH_LIMITS, kitOf, resolveTemplate, checkSend, checkSignal, checkTouch, checkView, describeTemplate, plain, VIEW_LIMITS } from './pagetemplates.mjs';
+import { Looks } from './pagelook.mjs';
+import { TEMPLATES, STYLE_IDS, ACCESS_IDS, LIMITS, TOUCH_LIMITS, kitOf, resolveTemplate, checkSend, checkSignal, checkTouch, checkView, checkLayout, describeTemplate, plain, VIEW_LIMITS, LOOK_LIMITS } from './pagetemplates.mjs';
 
 /* The name shown for the function: ONE place, provisional; the screen reads it in each state message. */
 export const PAGE_NAME = 'Interactive display';
@@ -55,6 +56,8 @@ export class Pages {
     #build = ''; #marks = new Map(); #wake; #waiters = new Set(); #touchTimes = new Map(); #lastWake = new Map(); #counts = new Map();
     /* The sizes the screens say (touch view): memory only, one entry per session and frame, replaced in place, gone with the session. */
     #views = new Map(); #viewTimes = new Map();
+    /* What the AI sees of its frame: layouts and pictures (pagelook.mjs); a look waits for the screen's picture; one look per conversation in 20 s. */
+    #looks; #pending = new Map(); #lastLook = new Map();
     /* @param file       the JSON file (atomic writes, store.mjs); '' keeps it in memory
        @param now        the clock, in ms
        @param exists     (conversation) -> whether it still exists
@@ -78,6 +81,7 @@ export class Pages {
                          server's existing way of waking a conversation (an event of its docket, main.mjs). Never throws into a touch. */
     constructor({ file = '', now = Date.now, exists = () => true, isPrivate = () => false, authOf = () => undefined, mayRead = () => true, mayOpen = () => true, mayWrite = () => true, stillAdmin = () => true, changed = () => {}, wake = () => false, build = '' } = {}) {
         this.#wake = wake; this.#build = String(build);
+        this.#looks = new Looks({ now, alive: (hash) => Boolean(this.#data?.sessions[hash]?.who) });
         this.#file = new JsonFile(file, {});
         this.#now = now; this.#exists = exists; this.#isPrivate = isPrivate; this.#authOf = authOf; this.#mayRead = mayRead; this.#mayOpen = mayOpen; this.#mayWrite = mayWrite; this.#stillAdmin = stillAdmin; this.#changed = changed;
         const read = this.#file.get();
@@ -143,7 +147,7 @@ export class Pages {
         for (const key of [...this.#touchTimes.keys(), ...this.#lastWake.keys()]) if (key.startsWith(`${p.id}/`)) { this.#touchTimes.delete(key); this.#lastWake.delete(key); }
         for (const key of [...this.#marks.keys()]) if (key.startsWith(`${p.id}/`)) this.#marks.delete(key);
         this.#counts.delete(p.id);
-        delete this.#data.pages[p.id];
+        delete this.#data.pages[p.id]; this.#looks.dropPage(p.id);
         this.#cutSessions(p.id);
         this.#subs.delete(p.id);
         this.#save();
@@ -295,6 +299,7 @@ export class Pages {
         if (c.size) frame.size = c.size;
         if (c.zone) frame.zone = c.zone;
         if (c.mode) frame.mode = c.mode;
+        if (frame.html !== c.html) this.#looks.forget(p.id, frame.id);
         const ended = frame.html !== c.html ? this.#finish(p, frame, t) : false;
         const changed = frame.html !== c.html || before !== JSON.stringify([frame.name, frame.size, frame.zone, frame.mode]);
         frame.html = c.html;
@@ -330,8 +335,8 @@ export class Pages {
     listFor(conversation) {
         return this.#mine(conversation).mine.map((p) => {
             const f = p.frames.find((x) => x.conversation === conversation);
-            const area = this.#areaOf(p, f);
-            return { page: p.id, title: p.title, template: p.template, style: p.style, access: p.access, frame: { name: f.name, ...(f.size ? { size: f.size } : {}), ...(f.zone ? { zone: f.zone } : {}), ...(f.mode ? { mode: f.mode } : {}), shown: !this.#hidden(p, f), ...(area.length ? { area } : {}) }, screens: this.#screens.get(p.id) ?? 0 };
+            const area = this.#areaOf(p, f), layout = this.#looks.layoutsOf(p.id, f.id);
+            return { page: p.id, title: p.title, template: p.template, style: p.style, access: p.access, frame: { name: f.name, ...(f.size ? { size: f.size } : {}), ...(f.zone ? { zone: f.zone } : {}), ...(f.mode ? { mode: f.mode } : {}), shown: !this.#hidden(p, f), ...(area.length ? { area } : {}), ...(layout.length ? { layout } : {}) }, screens: this.#screens.get(p.id) ?? 0 };
         });
     }
     describe(conversation, pageId) {
@@ -490,6 +495,7 @@ export class Pages {
         if (times.length >= TOUCH_LIMITS.perScreen) { this.#touchTimes.set(key, times); counts.limited++; return answer('limited', 'too many touches from this screen'); }
         times.push(t); this.#touchTimes.set(key, times);
         if (ev?.kind === 'view') return this.#view(p, ev, session, refuse);
+        if (ev?.kind === 'layout') return this.#layout(p, ev, session, refuse);
         const checked = checkTouch(p.template, ev);
         if (!checked.ok) return refuse(checked.reason);
         const frame = this.#readable(p, session).find((f) => f.id === checked.clean.tab);
@@ -556,6 +562,47 @@ export class Pages {
         this.#views.set(key, { ...size, at: t });
         const mine = [...this.#views.keys()].filter((k) => k.startsWith(`${p.id}/`));
         for (const k of mine.slice(0, Math.max(0, mine.length - V.perPage))) this.#views.delete(k);
+        return answer('shown', 'ok');
+    }
+    /* A layout measured by a screen: the same rules as a size (signed in only, a frame it may read), then bounded, rate limited, replaced in place. */
+    #layout(p, ev, session, refuse) {
+        if (!this.#record(session)?.who) return answer('shown', 'not counted');
+        const c = checkLayout(ev);
+        if (!c.ok) return refuse(c.reason);
+        if (!this.#readable(p, session).some((f) => f.id === c.clean.tab)) return refuse('no such frame');
+        return this.#looks.putLayout(p.id, sha(session), c.clean);
+    }
+    /* THE PICTURE. The AI asks (page_look); one signed-in screen that may read the frame is asked, the newest to have spoken first; it
+       answers by POST (shot) within 10 s. { status: shown|limited|refused, reason, ... }; `image` is the picture itself, for the tool only. */
+    async look(conversation, input = {}) {
+        const { p } = this.#mine(conversation, input?.page);
+        const f = p?.frames.find((x) => x.conversation === conversation);
+        if (!f) return answer('refused', 'this conversation is not on that page');
+        const done = (s) => ({ status: 'shown', reason: 'ok', w: s.w, h: s.h, type: s.type, bytes: s.bytes, age_s: s.age_s, image: { data: s.data, mimeType: this.#looks.mime(s.type) } });
+        if (input?.last === true) { const s = this.#looks.lastShot(p.id, f.id); return s ? done(s) : answer('refused', 'no picture kept (they are forgotten after 10 minutes)'); }
+        if (p.access !== 'account') return answer('refused', 'a picture needs a page for signed-in people');
+        const t = this.#now();
+        if (t - (this.#lastLook.get(conversation) ?? -Infinity) < LOOK_LIMITS.lookEveryMs) return answer('limited', 'one look every 20 seconds');
+        const newest = (h) => this.#views.get(`${p.id}/${h}/${f.id}`)?.at ?? 0;
+        const asked = [...(this.#subs.get(p.id) ?? [])].filter(([, s]) => this.#record(s)?.who && this.#readable(p, s).some((x) => x === f)).sort((a, b) => newest(sha(b[1])) - newest(sha(a[1])))[0];
+        if (!asked) return answer('refused', 'no screen is connected (a signed-in one)');
+        this.#lastLook.set(conversation, t);
+        const id = `l${++this.#data.seq}`;
+        return new Promise((resolve) => {
+            const timer = setTimeout(() => { this.#pending.delete(id); resolve(answer('refused', 'the screen did not answer in 10 s')); }, LOOK_LIMITS.waitMs);
+            timer.unref?.();
+            this.#pending.set(id, { page: p.id, hash: sha(asked[1]), tab: f.id, end: (r) => { clearTimeout(timer); this.#pending.delete(id); resolve(r); } });
+            try { asked[0]({ t: 'look', id, tab: f.id }); } catch { this.#pending.get(id)?.end(answer('refused', 'no screen is connected (a signed-in one)')); }
+        });
+    }
+    /* What the asked screen sent back: only the session and the frame the look was made for are heard, once. */
+    shot(id, session, body) {
+        const ask = this.#pending.get(String(body?.look));
+        if (!ask || ask.page !== String(id) || ask.hash !== sha(String(session ?? '')) || ask.tab !== body.tab || !this.#record(session)?.who) return answer('refused', 'no look is waiting');
+        const r = this.#looks.checkShot(body);
+        if (!r.ok) { ask.end(answer('refused', r.reason)); return answer('refused', r.reason); }
+        this.#looks.putShot(ask.page, ask.hash, ask.tab, r.shot);
+        ask.end({ status: 'shown', reason: 'ok', w: r.shot.w, h: r.shot.h, type: r.shot.type, bytes: r.shot.bytes, age_s: 0, image: { data: r.shot.data, mimeType: this.#looks.mime(r.shot.type) } });
         return answer('shown', 'ok');
     }
     /* The sizes of one frame, as its conversation reads them: the most recent screens (4 at most) still signed in, rounded, no identity. */
@@ -662,6 +709,8 @@ export class Pages {
         for (const [k, list] of this.#touchTimes) { const keep = list.filter((x) => t - x < TOUCH_LIMITS.windowMs); if (keep.length) this.#touchTimes.set(k, keep); else this.#touchTimes.delete(k); }
         for (const [k, at] of this.#viewTimes) { const keep = at.filter((x) => t - x < VIEW_LIMITS.windowMs); if (keep.length) this.#viewTimes.set(k, keep); else this.#viewTimes.delete(k); }
         for (const [k, v] of this.#views) if (!this.#data.sessions[k.split('/')[1]] || t - v.at >= VIEW_LIMITS.keepMs || !this.#at(k.split('/')[0])) this.#views.delete(k);
+        this.#looks.sweep((pid) => this.#at(pid) !== undefined);
+        for (const [k, t0] of this.#lastLook) if (t - t0 >= LOOK_LIMITS.lookEveryMs) this.#lastLook.delete(k);
         for (const [k, at] of this.#lastWake) if (t - at >= TOUCH_LIMITS.wakeEveryMs) this.#lastWake.delete(k);
         for (const [a, list] of this.#wrong) { const k = list.filter((x) => t - x < WRONG_WINDOW_MS); if (k.length) this.#wrong.set(a, k); else this.#wrong.delete(a); }
         this.sweep();

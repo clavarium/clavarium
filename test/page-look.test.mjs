@@ -1,0 +1,155 @@
+/* What the AI sees of its frame (pages.mjs): the layout a signed-in screen measures (touch `layout`, geometry and component names only)
+   and the picture it draws on request (page_look). Bounds, signed-in only, memory only, ceilings, one conversation sees only its frame. */
+import { test, mock } from 'node:test';
+import assert from 'node:assert/strict';
+import { Pages } from '../server/pages.mjs';
+import { LOOK_LIMITS, checkLayout } from '../server/pagetemplates.mjs';
+import { toolResult, pagesConnector, PAGE_TOOLS } from '../server/pagetools.mjs';
+
+function bench(access = 'account', template = 'focus', on = ['one', 'two']) {
+    const clock = { t: Date.parse('2026-12-31T10:00:00Z') };
+    const pages = new Pages({ now: () => clock.t, authOf: () => 'me' });
+    const made = pages.create({ template, access });
+    const page = made.page;
+    for (const c of on) pages.attach(page.id, c, { share: true });
+    const open = () => pages.open(page.id, { request: {}, code: made.code }).session;
+    const layout = (c = 'one') => pages.listFor(c)[0].frame.layout;
+    return { clock, pages, page, open, layout, tick: (ms) => { clock.t += ms; pages.tick(); } };
+}
+const item = (extra = {}) => ({ c: 'stat', x: 10, y: 20, w: 300, h: 80, f: 0, ...extra });
+const lay = (extra = {}) => ({ kind: 'layout', tab: 'f1', w: 1000, h: 700, mode: 'fit', zoom: 100, scale: 100, fill: 40, gap: 200, scrolls: false, items: [item()], ...extra });
+
+test('layout bounds, types and unknown fields: refused, never cut, never kept', () => {
+    const b = bench(); const s = b.open();
+    const bad = [{ w: 10 }, { w: 9000 }, { mode: 'zoom' }, { fill: 101 }, { fill: -1 }, { gap: 20001 }, { scrolls: 1 }, { zoom: 5 }, { scale: 20 }, { extra: 1 }, { tab: 'x' }, { items: 'no' },
+        { items: Array.from({ length: LOOK_LIMITS.items + 1 }, () => item()) }, { items: [item({ c: 'my secret text' })] }, { items: [item({ c: 'p' })] }, { items: [item({ text: 'hello' })] },
+        { items: [item({ x: 1.5 })] }, { items: [item({ w: -1 })] }, { items: [item({ h: 99999 })] }, { items: [item({ f: 8 })] }, { items: [null] }, { items: [[1]] }];
+    for (const x of bad) { assert.equal(b.pages.screenEvent(b.page.id, lay(x), s).status, 'refused', JSON.stringify(x).slice(0, 80)); b.tick(2500); }
+    assert.equal(checkLayout(lay({ items: Array.from({ length: LOOK_LIMITS.items }, () => item()) })).ok, true, 'the limit itself is allowed');
+    assert.equal(b.layout(), undefined, 'nothing refused was kept');
+});
+
+test('the AI reads geometry and component names only, with flags and an age', () => {
+    const b = bench(); const s = b.open();
+    assert.equal('layout' in b.pages.listFor('one')[0].frame, false, 'absent is not empty');
+    b.pages.screenEvent(b.page.id, lay({ w: 1004, items: [item({ f: 1 }), item({ c: 'text', f: 6, y: 120 })] }), s);
+    b.tick(7000);
+    const [l] = b.layout();
+    assert.deepEqual(Object.keys(l).sort(), ['age_s', 'fill', 'gap', 'h', 'items', 'mode', 'scale', 'scrolls', 'w', 'zoom']);
+    assert.equal(l.w, 1000, 'the body size is rounded to 10');
+    assert.equal(l.age_s, 10);
+    assert.deepEqual(l.items[0], { c: 'stat', x: 10, y: 20, w: 300, h: 80, overflow: true });
+    assert.deepEqual(l.items[1], { c: 'text', x: 10, y: 120, w: 300, h: 80, clipped: true, tooSmall: true });
+    for (const it of l.items) for (const k of Object.keys(it)) assert.ok(['c', 'x', 'y', 'w', 'h', 'overflow', 'clipped', 'tooSmall'].includes(k), k);
+});
+
+test('only a signed-in screen counts; one entry per screen and frame; a frame never shows another\'s', () => {
+    const pub = bench('none', 'full', ['one']);
+    assert.equal(pub.pages.screenEvent(pub.page.id, lay()).status, 'refused');
+    const code = bench('code', 'full', ['one']); const c = code.open();
+    assert.equal(code.pages.screenEvent(code.page.id, lay(), c).reason, 'not counted');
+    assert.equal(code.layout(), undefined);
+    const b = bench(); const s = b.open();
+    b.pages.screenEvent(b.page.id, lay({ fill: 10 }), s); b.tick(2500);
+    b.pages.screenEvent(b.page.id, lay({ fill: 20 }), s);
+    b.pages.screenEvent(b.page.id, lay({ tab: 'f2', fill: 77 }), s);
+    assert.deepEqual(b.layout('one').map((l) => l.fill), [20]);
+    assert.deepEqual(b.layout('two').map((l) => l.fill), [77]);
+});
+
+test('rate: one report per 2 s per screen and frame, 60 per 10 s per page; a lost session and a new html clear it', () => {
+    const b = bench(); const s = b.open();
+    assert.equal(b.pages.screenEvent(b.page.id, lay(), s).status, 'shown');
+    assert.equal(b.pages.screenEvent(b.page.id, lay(), s).status, 'limited');
+    b.tick(LOOK_LIMITS.everyMs + 1);
+    assert.equal(b.pages.screenEvent(b.page.id, lay(), s).status, 'shown');
+    const many = Array.from({ length: 70 }, () => b.open()); let limited = 0;
+    for (const x of many) { if (b.pages.screenEvent(b.page.id, lay(), x).status === 'limited') limited++; }
+    assert.ok(limited > 0, 'the page ceiling holds');
+    b.tick(LOOK_LIMITS.windowMs + 1); b.pages.screenEvent(b.page.id, lay(), s);
+    assert.equal(b.layout().length > 0, true);
+    b.pages.send('one', { html: '<p>new</p>' });
+    assert.equal(b.layout('one'), undefined, 'a new html forgets what was measured of the old one');
+    b.tick(3000); b.pages.screenEvent(b.page.id, lay(), s);
+    b.pages.revoke(b.page.id);
+    assert.equal(b.layout(), undefined, 'gone with the session');
+});
+
+/* ---- the picture ---- */
+const png = (w = 800, h = 600, pad = 0) => { const b = Buffer.alloc(33 + pad); Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex').copy(b); b.writeUInt32BE(w, 16); b.writeUInt32BE(h, 20); return b; };
+const b64 = (buf) => buf.toString('base64');
+/* A screen that answers a look with `reply(message)` (or stays silent). */
+function screen(b, session, reply) {
+    const seen = [];
+    b.pages.subscribe(b.page.id, (m) => { if (m.t === 'look') { seen.push(m); const r = reply?.(m); if (r) setImmediate(() => b.pages.shot(b.page.id, session, { look: m.id, tab: m.tab, ...r })); } }, session);
+    return seen;
+}
+const ok = (buf = png()) => ({ type: 'png', data: b64(buf) });
+
+test('a look asks one signed-in screen and returns the picture, for the frame of the asker only', async () => {
+    const b = bench(); const s = b.open(); const seen = screen(b, s, () => ok());
+    b.pages.screenEvent(b.page.id, lay(), s);
+    const r = await b.pages.look('one', {});
+    assert.equal(r.status, 'shown'); assert.deepEqual([r.w, r.h, r.type], [800, 600, 'png']); assert.equal(r.image.mimeType, 'image/png');
+    assert.equal(seen.length, 1); assert.equal(seen[0].tab, 'f1');
+    assert.equal(JSON.stringify(seen[0]).includes('two'), false);
+    b.tick(LOOK_LIMITS.everyMs + 1);
+    const r2 = await b.pages.look('two', {});
+    assert.equal(seen[1].tab, 'f2', 'each conversation asks for its own frame');
+    assert.equal(r2.status, 'shown');
+});
+
+test('refusals are clear: no signed-in screen, a public page, too big, too wide, not an image, a wrong id, a silent screen', async () => {
+    const b = bench();
+    assert.match((await b.pages.look('one', {})).reason, /no screen/);
+    const s = b.open();
+    screen(b, 'not-a-session', () => ok());
+    assert.match((await b.pages.look('one', {})).reason, /no screen/, 'an unknown session is no screen');
+    const pub = bench('none', 'full', ['one']);
+    assert.match((await pub.pages.look('one', {})).reason, /signed-in/);
+    const cases = [[{ type: 'png', data: b64(png(800, 600, LOOK_LIMITS.bytes)) }, /too large/], [ok(png(1601, 100)), /too wide|too large|1600/], [ok(png(100, 1601)), /1600/],
+        [{ type: 'png', data: b64(Buffer.from('hello world, not an image at all ..........')) }, /not an image/], [{ type: 'png', data: '!!!' }, /not an image/], [{ type: 'svg', data: b64(png()) }, /not an image/], [{ error: 'cannot draw' }, /screen could not/]];
+    for (const [reply, why] of cases) {
+        const c = bench(); const cs = c.open(); screen(c, cs, () => reply);
+        const r = await c.pages.look('one', {});
+        assert.equal(r.status, 'refused', JSON.stringify(reply).slice(0, 40)); assert.match(r.reason, why);
+        assert.equal(r.image, undefined);
+    }
+    const c = bench(); const cs = c.open();
+    c.pages.subscribe(c.page.id, (m) => { if (m.t === 'look') { c.pages.shot(c.page.id, cs, { look: 'forged', tab: m.tab, ...ok() }); c.pages.shot(c.page.id, cs, { look: m.id, tab: 'f2', ...ok() }); } }, cs);
+    mock.timers.enable({ apis: ['setTimeout'] });
+    try { const p = c.pages.look('one', {}); mock.timers.tick(LOOK_LIMITS.waitMs + 1); assert.match((await p).reason, /did not answer in 10 s/); } finally { mock.timers.reset(); }
+});
+
+test('a look is rate limited, one at a time, and the picture is kept for 10 minutes only, in memory, for its own frame', async () => {
+    const b = bench(); const s = b.open(); screen(b, s, () => ok());
+    assert.equal((await b.pages.look('one', {})).status, 'shown');
+    assert.equal((await b.pages.look('one', {})).status, 'limited');
+    assert.equal((await b.pages.look('one', { last: true })).status, 'shown', 'the last picture is read again without asking the screen');
+    assert.equal((await b.pages.look('two', { last: true })).status, 'refused', 'nothing kept for the other frame');
+    b.tick(LOOK_LIMITS.keepMs + 1);
+    assert.equal((await b.pages.look('one', { last: true })).status, 'refused', 'gone after 10 minutes');
+    const c = bench(); const cs = c.open(); screen(c, cs, () => ok());
+    await c.pages.look('one', {});
+    c.pages.revoke(c.page.id);
+    assert.equal((await c.pages.look('one', { last: true })).status, 'refused', 'gone with the session');
+    assert.equal((await c.pages.look('nobody', {})).status, 'refused');
+});
+
+test('page_look: in the tools, the picture goes out as an image block and the rest as text', async () => {
+    assert.ok(PAGE_TOOLS.some((t) => t.name === 'page_look' && t.annotations.readOnlyHint));
+    const b = bench(); const s = b.open(); screen(b, s, () => ok());
+    const out = await toolResult(b.pages, 'one', 'page_look', {});
+    assert.equal(out.status, 'shown');
+    const res = await pagesConnector(() => b.pages).run('mcp.call', 'page', { tool: 'page_look', arguments: {} }, { agent: 'conversation:two' });
+    assert.equal(res.content[0].type, 'text'); assert.equal(res.content[1].type, 'image'); assert.equal(res.content[1].mimeType, 'image/png');
+    assert.equal(res.content[0].text.includes(out.image?.data ?? 'zzzz'), false, 'the bytes are not in the text');
+    const none = await pagesConnector(() => b.pages).run('mcp.call', 'page', { tool: 'page_list', arguments: {} }, { agent: 'conversation:one' });
+    assert.equal(none.content.length, 1);
+});
+
+test('page_describe says how to read the layout and the picture', () => {
+    const b = bench();
+    const text = JSON.stringify(b.pages.describe('one', b.page.id));
+    for (const w of ['layout', 'overflow', 'tooSmall', 'page_look']) assert.ok(text.includes(w), w);
+});
