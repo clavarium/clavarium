@@ -167,6 +167,10 @@ export async function bench(t, { stopDelayMs = 60_000, launchSeconds = '1', arri
     const contexts = [];
     t.after(async () => {
         await browser.close();
+        /* A conversation whose machine is still starting (a slow or loaded computer: the start outlasts the test) writes its
+           steps in the folder as they happen: the server is closed, and the folder removed, only when none is starting. */
+        const starting = async () => { try { return (await (await fetch(`${origin}/api/conversations`)).json()).some((c) => c.phase === 'building' || c.phase === 'restarting' || c.progress); } catch { return false; } };
+        for (let end = Date.now() + 30_000; Date.now() < end && await starting();) await new Promise((r) => setTimeout(r, 100));
         server.closeAllConnections?.(); server.close(); engine.close();
         for (const line of tmuxSockets()) if (line.startsWith(`e2e-${id}-`)) tmuxDown(line);
         /* A program the closed server started and that still runs (a clone or a fetch through the stand-in
