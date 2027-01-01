@@ -32,6 +32,7 @@
     },
     "tests": {
       "e2e/access-why-fold.e2e.mjs": ["acces", "touch", 4],
+      "e2e/page-components.e2e.mjs": ["pages", "touch", 60],
       "e2e/page-hostile.e2e.mjs": ["pages", "touch", 60],
       "e2e/page-remote.e2e.mjs": ["pages", "touch", 120],
       "e2e/agenda.e2e.mjs": ["planning", "touch", 21],
@@ -314,6 +315,7 @@
       "test/ownership-through.test.mjs": ["acces", "always"],
       "test/ownership.test.mjs": ["acces", "always"],
       "test/page-button-state.test.mjs": ["pages", "always"],
+      "test/page-components.test.mjs": ["pages", "always"],
       "test/page-core.test.mjs": ["pages", "always"],
       "test/page-english.test.mjs": ["pages", "always"],
       "test/page-press.test.mjs": ["pages", "always"],
