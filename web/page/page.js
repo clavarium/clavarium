@@ -166,6 +166,25 @@ function render() {
     renderSignal();
     renderStatus();
     updateMore();
+    reportViews();
+}
+
+/* THE SIZE THIS SCREEN SAYS: the useful size of each shown frame's body (CSS px) and the person's scale, a hint for the AI's layout.
+   Only a signed-in screen sends it (the server ignores the others), after a quiet moment, at most once every 2 s, only what changed. */
+let viewTimer = 0, viewAt = 0;
+const viewsSent = new Map();
+function reportViews() {
+    if (S.access !== 'account' || viewTimer) return;
+    viewTimer = setTimeout(() => {
+        viewTimer = 0; viewAt = Date.now();
+        for (const w of el.stage.children) {
+            const body = w.children[1], id = w.dataset.id;
+            if (!id || !body || w.dataset.hidden === 'true') continue;
+            const v = { kind: 'view', tab: id, w: Math.round(body.clientWidth), h: Math.round(body.clientHeight), scale: S.scale };
+            const key = `${Math.round(v.w / 100)}x${Math.round(v.h / 100)}@${v.scale}`;
+            if (viewsSent.get(id) !== key && v.w >= 240 && v.h >= 240 && v.w <= 8000 && v.h <= 8000 && send({ t: 'event', ...v })) viewsSent.set(id, key);
+        }
+    }, Math.max(300, 2000 - (Date.now() - viewAt)));
 }
 
 /* The stage fades at its bottom edge while there is more below (CSS: data-more). */
@@ -292,6 +311,7 @@ el.signal.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key ==
 
 /* ---------- tick: clock, expiry, idle return ---------- */
 function tick() {
+    if (Date.now() - viewAt > 600_000) { viewsSent.clear(); reportViews(); }   /* said again now and then: the server forgets what is old */
     setText(el.clock, clockText(Date.now()));
     renderStatus();
     for (const gone of presses.expire(now())) host.ack(gone.frame, gone.id, gone.state);
@@ -393,7 +413,7 @@ function connectWs() {
     let ws;
     try { ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}${base()}/ws`); } catch { wsFailed(false); return; }
     S.ws = ws;
-    ws.onopen = () => ws.send(JSON.stringify({ t: 'hello', session: S.session, rev: S.rev }));
+    ws.onopen = () => { viewsSent.clear(); reportViews(); ws.send(JSON.stringify({ t: 'hello', session: S.session, rev: S.rev })); };
     ws.onmessage = (e) => { got = true; onWsMessage(e.data); };
     ws.onclose = (e) => {
         if (S.ws !== ws) return;

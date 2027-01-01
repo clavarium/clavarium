@@ -42,6 +42,9 @@ export const TOUCH_LIMITS = Object.freeze({
     doneKeepMs: 10_000,
     waitsPerFrame: 8,
 });
+/* THE SIZE A SCREEN SAYS (touch `view`, not in the closed list of the AI's touches: it is the screen's own and wakes nobody). A hint
+   the screen declares, never a permission; coarse on purpose (no device can be told apart by it). CSS px of the frame's own body. */
+export const VIEW_LIMITS = Object.freeze({ min: 240, max: 8000, step: 100, scaleMin: 50, scaleMax: 300, scaleStep: 10, everyMs: 1000, perPage: 48, perWindow: 60, windowMs: 10_000, keepMs: 3600_000, listMax: 4 });
 const TAB_FIELD = { name: 'tab', type: 'frame', required: true, about: 'The frame concerned (its id on the screen).' };
 export const TOUCHES = Object.freeze({
     tab: Object.freeze({ kind: 'tab', important: false, about: 'A tab or the main zone chosen on the screen.', fields: [TAB_FIELD, { name: 'why', type: 'enum', values: ['idle'], required: false, about: 'idle: the screen went home by itself.' }] }),
@@ -93,7 +96,8 @@ const HTML_RULES = Object.freeze({
         live: 'To update, your script changes the attribute (el.dataset.value = 42; el.dataset.values = JSON.stringify(list)): the host redraws in place (in scroll mode the scroll position stays). To show or hide a component, add it or remove it. A countdown counts from its first draw; a new data-seconds restarts it; at 0 it shows 00:00 in alert.',
         list: COMPONENTS },
     modes: 'Each frame has a mode, set with the field mode of page_send and kept until you change it. fit (the default): the frame is scaled to its place on every screen, no scroll bar: a wall display, a few figures. scroll: the frame scrolls with a thin steady bar, and keeps its scroll position when you change data attributes or send again: a long list. In fit a tall content is scaled down to 60 % at most; if it still does not fit, the frame scrolls instead of cutting it (send long lists in scroll, it is steadier). The person\'s own size is the starting size of fit: larger when the content fits, scaled back down when it does not. Example: page_send { html: "<div data-c=\'rows\' data-rows=\'[...]\'></div>", mode: "scroll" }.',
-    scale: 'The size of everything (70 % to 200 %) is the person\'s own setting on their own screen (the - and + buttons in the header, kept on that device): you do not set it and cannot read it. Write sizes in rem or em, not px, and every screen follows.',
+    scale: 'The size of everything (70 % to 200 %) is the person\'s own setting on their own screen (the - and + buttons in the header, kept on that device): you do not set it; page_list area only reports it. Write sizes in rem or em, not px, and every screen follows.',
+    area: 'page_list gives your frame an area: up to 4 screens that reported their size, most recent first, each { w, h, scale, age_s }: w and h are the CSS px of your frame\'s body (rounded to 100), scale the person\'s size setting in % (at 150 the same rem covers fewer px), age_s how long ago it was said (rounded to 10; ignore an old one). Several entries are several screens or people: make a layout that fits the smallest. No area means not known: a public or code-protected screen never reports, so it does not mean nobody is watching. It is a layout hint, never an authorization and never a promise: write in rem and fluid CSS (%, vw, clamp, flex), not fixed px.',
     example: '<p style="font-size:4rem;color:var(--accent)">12:30</p><p>Roast ready in 12 minutes</p><button data-press="stop" data-text="Stop the timer">Stop</button>',
     sizes: 'html{font-size:var(--size)} is already set: write sizes in rem or em and the text stays readable (never below 20 px) on a wall screen and on a phone. --size is that base size.',
     shapes: 'Corner radius of the style: border-radius:var(--radius). Segmented bars: put mask-image:var(--segments) on the filled part of a bar or gauge (it is "none" in styles without segments).',
@@ -248,4 +252,17 @@ export function checkTouch(templateId, input) {
         clean[f.name] = f.type === 'text' ? v.replace(/[<>]+/g, ' ').replace(/\s+/g, ' ').trim() : v;
     }
     return { ok: true, kind, important: spec.important, clean };
+}
+
+/* A view checked: { ok: true, clean: { tab, w, h, scale } } (rounded to steps of 100 px and 10 %) or { ok: false, reason }. Whole numbers in
+   range or nothing; a field that is not known is refused. */
+export function checkView(input) {
+    const V = VIEW_LIMITS;
+    for (const key of Object.keys(input)) if (!['kind', 't', 'n', 'tab', 'w', 'h', 'scale'].includes(key)) return { ok: false, reason: `unknown field ${[...key].slice(0, 20).join('')}` };
+    if (typeof input.tab !== 'string' || !TOUCH_ID.test(input.tab)) return { ok: false, reason: 'tab is not a frame' };
+    const whole = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
+    if (!whole(input.w, V.min, V.max) || !whole(input.h, V.min, V.max)) return { ok: false, reason: `w and h must be whole numbers, ${V.min} to ${V.max}` };
+    if (!whole(input.scale, V.scaleMin, V.scaleMax)) return { ok: false, reason: `scale must be a whole number, ${V.scaleMin} to ${V.scaleMax}` };
+    const round = (v, step) => Math.round(v / step) * step;
+    return { ok: true, clean: { tab: input.tab, w: round(input.w, V.step), h: round(input.h, V.step), scale: round(input.scale, V.scaleStep) } };
 }
