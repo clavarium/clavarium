@@ -157,30 +157,3 @@ test('every style draws its buttons: a shape of its own, read from variables, an
     /* Colour is never the only sign: every state has its own word. */
     for (const w of ['wait_wire', 'wait_sent', 'wait_late', 'wait_done', 'wait_refused']) assert.ok(core.WORDS[w], w);
 });
-
-test('the tabs component the AI may paste: inside the frame\'s CSP and size, sends nothing, switches by itself, buttons are real buttons', async () => {
-    const { TABS_COMPONENT, describeTemplate, LIMITS } = await import('../server/pagetemplates.mjs');
-    assert.ok(Buffer.byteLength(TABS_COMPONENT) < 2500, 'short, far under the 64 KB of a frame');
-    assert.ok(Buffer.byteLength(TABS_COMPONENT) < LIMITS.htmlBytes);
-    assert.equal(describeTemplate('tabs', 'X').html.tabsExample, TABS_COMPONENT, 'page_describe hands it over');
-    assert.match(describeTemplate('full', 'X').html.tabs, /nothing is sent/);
-    assert.doesNotMatch(TABS_COMPONENT, /data-press|postMessage|\bparent\b|fetch|XMLHttp|WebSocket|localStorage|sessionStorage|cookie|eval|import|https?:|src=|href=|url\(|@import|<form|<a /, 'no network, no storage, no touch, no link');
-    assert.equal((TABS_COMPONENT.match(/<script>/g) ?? []).length, 1);
-    assert.doesNotMatch(TABS_COMPONENT.replace(/<script>[\s\S]*<\/script>/, ''), /\son\w+=/, 'no inline handler attribute');
-    assert.match(TABS_COMPONENT, /var\(--accent\)/, 'the colours are the style\'s');
-    const doc = core.buildSrcdoc(TABS_COMPONENT, {});
-    assert.ok(doc.indexOf('Content-Security-Policy') >= 0 && doc.indexOf('Content-Security-Policy') < doc.indexOf('role="tablist"'), 'the policy still comes first');
-    assert.ok(doc.length < core.FRAME_HTML_MAX, 'with the screen\'s own part, still small');
-    /* Run its script on a tiny document: a click on a tab shows its pane and hides the others. */
-    const script = /<script>([\s\S]*)<\/script>/.exec(TABS_COMPONENT)[1];
-    const mk = (id) => { const a = new Map([['data-tab', id]]); return { id, hidden: false, getAttribute: (k) => a.get(k), setAttribute: (k, v) => a.set(k, String(v)), attr: a }; };
-    const buttons = ['p1', 'p2', 'p3'].map(mk); const panes = Object.fromEntries(['p1', 'p2', 'p3'].map((id) => [id, { hidden: id !== 'p1' }]));
-    let onClick;
-    const fake = { querySelector: () => ({ addEventListener: (n, f) => { onClick = f; } }), querySelectorAll: () => ({ forEach: (f) => buttons.forEach(f) }), getElementById: (id) => panes[id] };
-    new Function('document', script)(fake);
-    onClick({ target: { closest: () => buttons[1] } });
-    assert.deepEqual(Object.values(panes).map((p) => p.hidden), [true, false, true]);
-    assert.deepEqual(buttons.map((b) => b.attr.get('aria-selected')), ['false', 'true', 'false']);
-    onClick({ target: { closest: () => null } });
-    assert.deepEqual(Object.values(panes).map((p) => p.hidden), [true, false, true], 'a click elsewhere changes nothing');
-});

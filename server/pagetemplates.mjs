@@ -53,30 +53,26 @@ const PRESS_ID = /^[A-Za-z0-9][A-Za-z0-9_.-]*$/;
 /* Control, format and line-separator signs are refused; angle brackets are turned into spaces (the text is only ever set as text). */
 const NOT_PLAIN = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u;
 
-/* IN-FRAME TABS to paste into a frame, for one conversation that wants several views: the switch stays in the frame (no
-   data-press, nothing sent, nothing stored), the buttons take the style's look and are 48 px at least, the colours are the style's. */
-export const TABS_COMPONENT = `<style>
-.tabs{display:flex;flex-wrap:wrap;gap:.4rem;margin:0 0 .6rem}
-.tabs button{flex:1 1 7rem;min-height:48px}
-.tabs button[aria-selected=false]{background:transparent;color:var(--accent);box-shadow:inset 0 0 0 2px var(--accent)}
-.pane{padding:.4rem .2rem}
-.pane[hidden]{display:none}
-</style>
-<div class="tabs" role="tablist">
-<button role="tab" aria-selected="true" data-tab="p1">Weather</button>
-<button role="tab" aria-selected="false" data-tab="p2">Agenda</button>
-<button role="tab" aria-selected="false" data-tab="p3">Tasks</button>
-</div>
-<section class="pane" id="p1" role="tabpanel"><p>Sunny, 21 degrees</p></section>
-<section class="pane" id="p2" role="tabpanel" hidden><p>Lunch at noon</p></section>
-<section class="pane" id="p3" role="tabpanel" hidden><p>Call the plumber</p></section>
-<script>
-document.querySelector('.tabs').addEventListener('click',function(e){
-  var t=e.target.closest('[data-tab]');if(!t)return;
-  document.querySelectorAll('[data-tab]').forEach(function(b){
-    var on=b===t;b.setAttribute('aria-selected',on);document.getElementById(b.getAttribute('data-tab')).hidden=!on});
-});
-</script>`;
+/* THE COMPONENTS a frame may use: one element each, <div data-c="gauge" data-value="81">, drawn by the HOST in the style of the page
+   (web/page/components.js). The one table: page_describe publishes it, and test/page-components.test.mjs holds it to the engine
+   (same names, same attributes, same words). `attrs`: the attributes of the component, each a type (text, number, date, json) or its
+   closed list of words. Lists are JSON. The example is one short line. */
+export const COMPONENTS = Object.freeze([
+    { c: 'text', about: 'Title or text; keeps its HTML.', attrs: { role: ['title', 'subtitle', 'body', 'note', 'big'] }, example: '<p data-c="text" data-role="title">Greenhouse</p>' },
+    { c: 'stat', about: 'A label, a number, a unit, a trend.', attrs: { label: 'text', value: 'number', unit: 'text', trend: ['up', 'down', 'flat'], delta: 'text', digits: 'number', warn: 'number', alert: 'number' }, example: '<div data-c="stat" data-label="Battery" data-value="81" data-unit="%" data-trend="down" data-delta="-3" data-warn="30" data-alert="15"></div>' },
+    { c: 'time', about: 'A clock, a date, a countdown (ticks by itself) or a stopwatch.', attrs: { mode: ['clock', 'date', 'countdown', 'elapsed'], label: 'text', at: 'date', seconds: 'number', format: ['hms', 'datetime'] }, example: '<div data-c="time" data-mode="countdown" data-seconds="754" data-label="Roast ready in"></div>' },
+    { c: 'meter', about: 'A bar, smooth or in segments, for any percentage.', attrs: { label: 'text', value: 'number', min: 'number', max: 'number', unit: 'text', digits: 'number', warn: 'number', alert: 'number', segments: 'number', orient: ['h', 'v'] }, example: '<div data-c="meter" data-label="Tank" data-value="64" data-unit="%" data-segments="16" data-warn="80"></div>' },
+    { c: 'gauge', about: 'One value in its range: an arc, a ring or a dial with a needle.', attrs: { label: 'text', value: 'number', min: 'number', max: 'number', unit: 'text', digits: 'number', warn: 'number', alert: 'number', shape: ['arc', 'ring', 'dial'] }, example: '<div data-c="gauge" data-shape="dial" data-label="Pressure" data-value="3.2" data-max="6" data-unit="bar"></div>' },
+    { c: 'spark', about: 'A small curve of one series, no axis.', attrs: { label: 'text', values: 'json', points: 'number' }, example: '<div data-c="spark" data-label="Temperature" data-values="[18,18.5,19,21,22]"></div>' },
+    { c: 'chart', about: 'A curve of 1 to 6 series with axis and legend; live when you change data-values.', attrs: { label: 'text', values: 'json', names: 'json', min: 'number', max: 'number', unit: 'text', points: 'number', fill: ['1'] }, example: '<div data-c="chart" data-label="CPU and memory" data-unit="%" data-names=\'["CPU","Memory"]\' data-values=\'[[20,35,30],[40,42,null]]\'></div>' },
+    { c: 'bars', about: 'A histogram, the tallest bar marked.', attrs: { label: 'text', values: 'json', labels: 'json', min: 'number', max: 'number', unit: 'text' }, example: '<div data-c="bars" data-label="Visitors" data-values="[12,30,22]" data-labels=\'["Mon","Tue","Wed"]\'></div>' },
+    { c: 'rows', about: 'A list of states: label, value, state (ok, warn, alert, off), up to 40.', attrs: { rows: 'json' }, example: '<div data-c="rows" data-rows=\'[["Pump 1","ON","ok"],["Heater","Fault","alert"]]\'></div>' },
+    { c: 'led', about: 'A status light: a shape and a word, never only a colour.', attrs: { state: ['ok', 'warn', 'alert', 'off'], label: 'text', blink: ['1'] }, example: '<span data-c="led" data-state="warn" data-label="Battery low"></span>' },
+    { c: 'banner', about: 'A message with a level; keeps its text.', attrs: { level: ['info', 'attention', 'urgent'] }, example: '<div data-c="banner" data-level="attention">Pump 2 is slow</div>' },
+    { c: 'button', about: 'A touch button (a real <button>): data-press sends it to you.', attrs: { kind: ['main', 'quiet', 'danger'] }, example: '<button data-c="button" data-kind="danger" data-press="stop" data-text="Stop the pump">Stop</button>' },
+    { c: 'tabs', about: 'Panels inside the frame, nothing is sent: its children carry data-tab="Label" (8 at most).', attrs: {}, example: '<div data-c="tabs"><section data-tab="Today">...</section><section data-tab="Week">...</section></div>' },
+    { c: 'group', about: 'Layout: cells share the width, 1 to 6 columns, stacked on a phone.', attrs: { cols: 'number', dir: ['row', 'col'] }, example: '<div data-c="group" data-cols="3">...components...</div>' },
+]);
 
 /* What the frame may use, the same for the four templates: the frame is a sandboxed document with no network. */
 const HTML_RULES = Object.freeze({
@@ -90,8 +86,7 @@ const HTML_RULES = Object.freeze({
     meaning: { '--bg': 'background', '--text': 'text color', '--accent': 'emphasis: titles, big numbers', '--font': 'font family', '--calm': 'quiet state (ok, info)', '--important': 'attention state', '--alert': 'alarm state', '--border': 'border color', '--size': 'base font size', '--radius': 'corner radius', '--segments': 'mask for segmented bars' },
     note: 'html and body already carry --bg, --text and --font, and the values change with the style: set none of them. Your frame is your part of the screen.',
     states: 'Write no button CSS: the style draws every <button>. A pressed button is marked sent at once, on every screen, and the screen says done when your next page_send CHANGES the frame (change something visible when you answer: the same frame leaves it waiting), or still waiting after 30 seconds. The same button is refused while it waits and may be pressed again after 30 seconds. data-text="..." is the text you read in page_events. Do not add your own click handler or form.',
-    tabs: 'In-frame tabs, for several views in one frame: paste this component and change the labels and the panes. The switch happens inside the frame: nothing is sent to you, and a new page_send shows the first tab again.',
-    tabsExample: TABS_COMPONENT,
+    components: { about: 'Prefer these to drawing: one element per figure, drawn by the host in the style of the screen, readable and touchable on every screen. Free HTML stays possible and can be mixed in the same frame. A missing or wrong value shows a dash, never a fake zero. To update a live value, your script changes the attribute (el.dataset.value = 42): the host redraws.', size: 'data-size="s|m|l|xl" on any component scales it.', lists: 'Lists are JSON in the attribute: data-values=\'[1,2,null,4]\' (null is a gap), several series [[...],[...]].', list: COMPONENTS },
     example: '<p style="font-size:4rem;color:var(--accent)">12:30</p><p>Roast ready in 12 minutes</p><button data-press="stop" data-text="Stop the timer">Stop</button>',
     sizes: 'html{font-size:var(--size)} is already set: write sizes in rem or em and the text stays readable (never below 20 px) on a wall screen and on a phone. --size is that base size.',
     shapes: 'Corner radius of the style: border-radius:var(--radius). Segmented bars: put mask-image:var(--segments) on the filled part of a bar or gauge (it is "none" in styles without segments).',

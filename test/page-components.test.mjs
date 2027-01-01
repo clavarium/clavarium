@@ -48,3 +48,41 @@ test('readTheme says which style the page wears, and only a known one', async ()
     assert.equal(readTheme(win, { dataset: { style: 'nope' } }).style, 'sober');
     assert.equal(readTheme(win, { dataset: {} }).style, 'sober');
 });
+
+/* ---------- one source: the table of components, page_describe, the engine ---------- */
+import { readFileSync } from 'node:fs';
+import * as templates from '../server/pagetemplates.mjs';
+const { COMPONENTS, describeTemplate } = templates;
+const engine = readFileSync(new URL('../web/page/components.js', import.meta.url), 'utf8');
+const engineAttrs = JSON.parse(/var ATTRS = (\[[^\]]*\])/s.exec(engine)[1].replace(/'/g, '"').replace(/\s+/g, ' '));
+
+test('the table of components is the engine\'s list: the same 14 names (13 components and the group), the same attributes, the same closed words', () => {
+    const drawn = [...engine.matchAll(/^    R\.(\w+) = function/gm)].map((m) => m[1]).sort();
+    assert.deepEqual(COMPONENTS.map((c) => c.c).sort(), drawn);
+    assert.equal(drawn.length, 14);
+    const told = new Set(COMPONENTS.flatMap((c) => Object.keys(c.attrs)));
+    assert.deepEqual([...told].sort(), engineAttrs.filter((a) => a !== 'c').sort(), 'every attribute the engine reads is described, and none more');
+    for (const c of COMPONENTS) for (const [name, type] of Object.entries(c.attrs)) {
+        assert.ok(['text', 'number', 'json', 'date'].includes(type) || Array.isArray(type), `${c.c}.${name}`);
+        if (Array.isArray(type)) for (const w of type) assert.ok(engine.includes(`'${w}'`), `${c.c}.${name}: the engine knows "${w}"`);
+    }
+});
+
+test('page_describe gives each component one short line of markup that uses only what the table allows', () => {
+    const d = describeTemplate('full', 'X').html.components;
+    assert.equal(d.list.length, 14);
+    assert.ok(JSON.stringify(d).length < 7000, `short: ${JSON.stringify(d).length} bytes`);
+    for (const c of d.list) {
+        assert.ok(c.example.includes(`data-c="${c.c}"`), c.c);
+        const table = COMPONENTS.find((x) => x.c === c.c).attrs;
+        for (const m of c.example.matchAll(/ data-([a-z]+)=(?:"([^"]*)"|'([^']*)')/g)) {
+            const [, name, v1, v2] = m; const v = v1 ?? v2;
+            if (['c', 'press', 'text', 'tab', 'size'].includes(name)) continue;
+            assert.ok(name in table, `${c.c} example: data-${name} is in the table`);
+            if (table[name] === 'json') assert.ok(Array.isArray(JSON.parse(v.replace(/&#39;/g, "'"))), `${c.c}: ${name} is JSON`);
+            if (Array.isArray(table[name])) assert.ok(table[name].includes(v), `${c.c}: ${name}=${v}`);
+        }
+    }
+    assert.match(d.size, /data-size/);
+    assert.equal(templates.TABS_COMPONENT, undefined, 'the paste-ready tabs are the tabs component now');
+});

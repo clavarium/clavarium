@@ -249,27 +249,6 @@ test('interactive display: scenarios on the real server', { skip: SKIP }, async 
         b.pages.remove(p.id);
     });
 
-    await t.test('(l) the tabs component of page_describe: the switch stays in the frame, nothing is sent, the buttons are 48 px', async () => {
-        const p = await b.makePage({ template: 'full', access: 'account', on: ['gamma'] });
-        const component = (await b.tool('gamma', 'page_describe', { page: p.id })).html.tabsExample;
-        assert.ok(component.length < 2500);
-        const s = await b.screen({ touch: false });
-        await s.page.goto(p.url);
-        await b.send('gamma', { page: p.id, html: component });
-        await s.until('drawn', async () => (await inFrame(s.page, 'f1').locator('[data-tab]').count()) === 3);
-        const heights = await inFrame(s.page, 'f1').locator('[data-tab]').evaluateAll((all) => all.map((x) => Math.round(x.getBoundingClientRect().height)));
-        assert.ok(heights.every((h) => h >= 48), `buttons are 48 px at least: ${heights}`);
-        await inFrame(s.page, 'f1').locator('[data-tab="p2"]').click();
-        assert.equal(await inFrame(s.page, 'f1').locator('#p2').isVisible(), true);
-        assert.equal(await inFrame(s.page, 'f1').locator('#p1').isVisible(), false);
-        await wait(300);
-        assert.equal(b.pages.events('gamma', p.id, 0).events.filter((e) => e.kind === 'press').length, 0, 'nothing was sent');
-        assert.equal(await s.page.locator('.pg-frame[data-id="f1"]').getAttribute('data-wait'), null, 'no wait: it is not a press');
-        assert.deepEqual(s.errors, []);
-        await s.context.close();
-        b.pages.remove(p.id);
-    });
-
     await t.test('(e) revoked: the screen is closed and says so, the old session is dead, the new code works', async () => {
         const p = await b.makePage({ template: 'full', access: 'code', on: ['gamma'] });
         const s = await b.screen();
