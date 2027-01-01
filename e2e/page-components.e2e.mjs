@@ -111,11 +111,21 @@ test('components: forged attributes, regressions, the four styles on the real pa
             const live = make('<div data-c="stat" data-value="1"></div>'); await wait(100);
             live.dataset.value = '42'; await wait(200);
             out.live = live.querySelector('.c-value').textContent;
+            /* a still screen is still: no redraw loop (the clock and countdown tick on their own, so they are left out) */
+            const still = make('<div><div data-c="stat" data-value="3" data-warn="2"></div><div data-c="gauge" data-shape="dial" data-value="3"></div><div data-c="led" data-state="alert" data-blink="1"></div><div data-c="banner" data-level="urgent">x</div><div data-c="meter" data-value="3"></div></div>'); await wait(300);
+            let moves = 0; const mo = new MutationObserver((l) => { moves += l.length; }); mo.observe(still, { attributes: true, childList: true, subtree: true });
+            await wait(800); out.still = moves; mo.disconnect();
             /* at most 200 are drawn */
             const many = document.createElement('div'); document.getElementById('r').appendChild(many);
             for (let i = 0; i < 260; i++) { const e = document.createElement('div'); e.setAttribute('data-c', 'led'); many.appendChild(e); }
             await wait(300);
-            out.cap = [document.querySelectorAll('.c').length, many.querySelectorAll('[hidden]').length > 0];
+            out.cap = [document.querySelectorAll('.c').length, [...many.children].filter((e) => !e.classList.contains('c') && e.textContent === '\u2014').length];
+            out.more = rows.lastElementChild.textContent;
+            /* a flood: 30000 components added and changed at once must not freeze the frame */
+            const t0 = performance.now(); const flood = document.createElement('div'); document.getElementById('r').appendChild(flood);
+            for (let i = 0; i < 30000; i++) { const e = document.createElement('div'); e.setAttribute('data-c', 'stat'); flood.appendChild(e); }
+            await wait(100); flood.querySelectorAll('[data-c]').forEach((e) => e.setAttribute('data-value', '1')); await wait(300);
+            out.flood = Math.round(performance.now() - t0);
             return out;
         });
         assert.equal(r.added, '7', 'a component added later is drawn');
@@ -134,8 +144,11 @@ test('components: forged attributes, regressions, the four styles on the real pa
         assert.equal(r.countdown[1].slice(0, 3), '09:', 'a redraw does not start it again');
         assert.deepEqual(r.free, ['free', '']);
         assert.equal(r.live, '42');
+        assert.equal(r.still, 0, 'nothing moves on a still screen');
         assert.equal(r.cap[0], 200, 'the ceiling holds');
-        assert.equal(r.cap[1], true);
+        assert.ok(r.cap[1] >= 50, `what is over the ceiling shows a dash: ${r.cap[1]}`);
+        assert.equal(r.more, '+21 more', 'rows that are cut are said');
+        assert.ok(r.flood < 3000, `a flood does not freeze the frame: ${r.flood} ms`);
         assert.deepEqual(p.errors, []);
         assert.deepEqual(requests, []);
         await p.close();

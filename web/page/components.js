@@ -47,14 +47,17 @@ export function componentsEngine() {
         return e;
     }
     function svg(box, cls) { return s('svg', { viewBox: box, 'aria-hidden': 'true', focusable: 'false' }, cls); }
+    function attr(el, k, v) { if (el.getAttribute(k) !== String(v)) el.setAttribute(k, v); }   /* a write that changes nothing makes no mutation: no redraw loop */
     function put(el, kids) { el.textContent = ''; for (var i = 0; i < kids.length; i++) if (kids[i]) el.appendChild(kids[i]); }
     function mark(el, aria, lv) {
-        if (lv) el.setAttribute('data-lv', lv); else el.removeAttribute('data-lv');
-        el.setAttribute('role', 'img'); el.setAttribute('aria-label', aria);
+        if (lv) attr(el, 'data-lv', lv); else el.removeAttribute('data-lv');
+        attr(el, 'role', 'img'); attr(el, 'aria-label', aria);
+        var lab = el.querySelector('.c-label');
+        if ((lv === 'warn' || lv === 'alert') && lab && !el.querySelector('.c-ico')) lab.insertBefore(icon(lv), lab.firstChild);   /* a state is never only a colour */
     }
     function meterRole(el, ok, v, mn, mx) {
-        el.setAttribute('role', 'meter');
-        if (ok) { el.setAttribute('aria-valuenow', v); el.setAttribute('aria-valuemin', mn); el.setAttribute('aria-valuemax', mx); }
+        attr(el, 'role', 'meter');
+        if (ok) { attr(el, 'aria-valuenow', v); attr(el, 'aria-valuemin', mn); attr(el, 'aria-valuemax', mx); }
     }
     /* a state is never only a colour: circle ok, triangle warn, square alert, ring off */
     function icon(lv) {
@@ -84,8 +87,8 @@ export function componentsEngine() {
     }
     function flag(v, mn, mx) { return v > mx ? '\u25b2' : v < mn ? '\u25bc' : ''; }
     function valueOf(d) { var rg = range(d), v = rg[2] ? NaN : num(d.value); return { v: v, ok: !isNaN(v), mn: rg[0], mx: rg[1], p: isNaN(v) ? 0 : (clamp(v, rg[0], rg[1]) - rg[0]) / (rg[1] - rg[0]) }; }
-    function valueNode(x, d) {
-        var n = h('span', 'c-value', x.ok ? fmt(x.v, num(d.digits)) : '\u2014');
+    function valueNode(x, d, unit) {
+        var n = h('span', 'c-value', x.ok ? fmt(x.v, num(d.digits)) + (unit ? ' ' + unit : '') : '\u2014');
         if (x.ok && flag(x.v, x.mn, x.mx)) n.appendChild(h('small', 'c-flag', flag(x.v, x.mn, x.mx)));
         return n;
     }
@@ -93,11 +96,8 @@ export function componentsEngine() {
     /* ---------- the components ---------- */
     var R = {};
 
-    R.text = function (el, d) {   /* keeps its children */
-        var role = pick(d.role, ['title', 'subtitle', 'body', 'note', 'big'], 'body');
-        el.setAttribute('data-role', role);
-        if (role === 'title') { el.setAttribute('role', 'heading'); el.setAttribute('aria-level', '2'); }
-    };
+    /* text, button and group have no drawing: the sheet styles them from their data-* words, the engine only marks them */
+    R.text = R.button = R.group = function () {};
 
     R.stat = function (el, d) {
         var v = num(d.value), ok = !isNaN(v), lab = text(d.label), unit = text(d.unit, 8), tr = pick(d.trend, ['up', 'down', 'flat'], ''), delta = text(d.delta, 10);
@@ -110,7 +110,7 @@ export function componentsEngine() {
             t.appendChild(a); if (delta) t.appendChild(h('span', 'c-delta', delta));
             line.appendChild(t);
         }
-        put(el, [h('span', 'c-label', lab), line]);
+        put(el, [h('span', 'c-label', lab), line, ok ? null : h('span', 'c-nodata', 'No data')]);
         mark(el, lab + ' ' + (ok ? fmt(v, num(d.digits)) + ' ' + unit + (tr ? ', ' + tr + ' ' + delta : '') : 'no data'), levelOf(ok, v, d));
     };
 
@@ -119,6 +119,7 @@ export function componentsEngine() {
         function p(n) { return n < 10 ? '0' + n : String(n); }
         return dd > 0 ? dd + 'd ' + p(hh) + ':' + p(mm) : hh > 0 ? hh + ':' + p(mm) + ':' + p(ss) : p(mm) + ':' + p(ss);
     }
+    var mine = [];   /* the components drawn, counted here and not searched for: a flood costs nothing more */
     var live = [];   /* the clocks, countdowns and stopwatches that tick */
     R.time = function (el, d) {
         var mode = pick(d.mode, ['clock', 'date', 'countdown', 'elapsed'], 'clock'), lab = text(d.label), now = Date.now(), out = '\u2014', lv = '', sub = '';
@@ -142,7 +143,7 @@ export function componentsEngine() {
         var line = h('span', 'c-line'); line.appendChild(h('span', 'c-value', out));
         put(el, [h('span', 'c-label', lab), line, sub ? h('span', 'c-sub', sub) : null]);
         mark(el, (lab ? lab + ' ' : '') + out + (sub ? ' ' + sub : ''), lv);
-        el.setAttribute('data-mode', mode);
+        attr(el, 'data-mode', mode);
         if (mode !== 'date' && live.indexOf(el) < 0) live.push(el);
     };
 
@@ -150,18 +151,17 @@ export function componentsEngine() {
         var x = valueOf(d), unit = text(d.unit, 8), lab = text(d.label), seg = clamp(Math.round(num(d.segments) || 0), 0, MAX_SEG), bar = h('span', 'c-bar');
         if (seg > 1) { var on = Math.round(x.p * seg); for (var i = 0; i < seg; i++) bar.appendChild(h('i', i < on ? 'on' : '')); bar.setAttribute('data-seg', '1'); }
         else { var f = h('i', 'c-fill'); f.style.setProperty('--p', (x.p * 100).toFixed(1) + '%'); bar.appendChild(f); }
-        var head = h('span', 'c-head'), val = valueNode(x, d);
-        if (unit && x.ok) val.insertBefore(document.createTextNode(' ' + unit), val.firstChild.nextSibling);
-        head.appendChild(h('span', 'c-label', lab)); head.appendChild(val);
-        put(el, [head, bar]);
+        var head = h('span', 'c-head');
+        head.appendChild(h('span', 'c-label', lab)); head.appendChild(valueNode(x, d, unit));
+        put(el, [head, bar, x.ok ? null : h('span', 'c-nodata', 'No data')]);
         mark(el, lab + ' ' + (x.ok ? fmt(x.v, num(d.digits)) + ' ' + unit : 'no data'), levelOf(x.ok, x.v, d));
-        el.setAttribute('data-orient', pick(d.orient, ['h', 'v'], 'h'));
+        attr(el, 'data-orient', pick(d.orient, ['h', 'v'], 'h'));
         meterRole(el, x.ok, x.v, x.mn, x.mx);
     };
 
     R.gauge = function (el, d) {
         var x = valueOf(d), unit = text(d.unit, 8), lab = text(d.label), shp = pick(d.shape, ['arc', 'ring', 'dial'], 'arc');
-        var ring = shp === 'ring', a0 = ring ? -90 : 150, a1 = ring ? 270 : 390, g = svg(ring ? '0 0 100 100' : '0 0 100 80', 'c-svg'), track, fill;
+        var ring = shp === 'ring', a0 = ring ? -90 : 150, a1 = ring ? 270 : 390, g = svg(shp === 'arc' ? '0 0 100 80' : '0 0 100 100', 'c-svg'), track, fill;
         if (ring) {
             track = s('circle', { cx: 50, cy: 50, r: 40, pathLength: 100, transform: 'rotate(-90 50 50)' }, 'c-track');
             fill = s('circle', { cx: 50, cy: 50, r: 40, pathLength: 100, transform: 'rotate(-90 50 50)' }, 'c-fill');
@@ -185,11 +185,11 @@ export function componentsEngine() {
             g.appendChild(nd);
         }
         var mid = h('span', 'c-mid'), box = h('span', 'c-dial');
-        mid.appendChild(valueNode(x, d)); if (unit && x.ok) mid.appendChild(h('span', 'c-unit', unit));
+        mid.appendChild(valueNode(x, d)); if (unit && x.ok) mid.appendChild(h('span', 'c-unit', unit)); if (!x.ok) mid.appendChild(h('span', 'c-nodata', 'No data'));
         box.appendChild(g); box.appendChild(mid);
         put(el, [box, h('span', 'c-label', lab)]);
         mark(el, lab + ' ' + (x.ok ? fmt(x.v, num(d.digits)) + ' ' + unit : 'no data'), levelOf(x.ok, x.v, d));
-        el.setAttribute('data-shape', shp);
+        attr(el, 'data-shape', shp);
         meterRole(el, x.ok, x.v, x.mn, x.mx);
     };
 
@@ -275,34 +275,28 @@ export function componentsEngine() {
     };
 
     R.rows = function (el, d) {   /* [[label, value, state], ...] */
-        var kids = parse(d.rows).slice(0, MAX_ROWS).map(function (r) {
+        var all = parse(d.rows), more = all.length - MAX_ROWS, kids = all.slice(0, more > 0 ? MAX_ROWS - 1 : MAX_ROWS).map(function (r) {
             r = Array.isArray(r) ? r : [];
             var lv = pick(r[2], LEVELS, 'ok'), lab = text(r[0], 40), val = text(r[1], 24), p = h('div', 'c-row');
             p.setAttribute('data-lv', lv); p.setAttribute('role', 'listitem'); p.setAttribute('aria-label', lab + ' ' + val + ' ' + lv);
             put(p, [icon(lv), h('span', 'c-label', lab), h('span', 'c-value', val || '\u2014')]);
             return p;
         });
-        put(el, kids); el.setAttribute('role', 'list');
+        if (more > 0) kids.push(h('div', 'c-row', '+' + (more + 1) + ' more'));   /* what is cut is said, never silent */
+        put(el, kids); attr(el, 'role', 'list');
     };
 
     R.led = function (el, d) {
         var lv = pick(d.state, LEVELS, 'ok'), lab = text(d.label);
         put(el, [icon(lv), h('span', 'c-label', lab)]);
         mark(el, lab + ' ' + lv, lv);
-        el.setAttribute('data-blink', d.blink === '1' && lv === 'alert' ? '1' : '0');
+        attr(el, 'data-blink', d.blink === '1' && lv === 'alert' ? '1' : '0');
     };
 
     R.banner = function (el, d) {   /* keeps its text */
         var lv = pick(d.level, ['info', 'attention', 'urgent'], 'info');
-        el.setAttribute('data-level', lv); el.setAttribute('role', lv === 'urgent' ? 'alert' : 'status');
+        attr(el, 'data-level', lv); attr(el, 'role', lv === 'urgent' ? 'alert' : 'status');
         if (!el.querySelector('.c-ico')) el.insertBefore(icon(lv === 'urgent' ? 'alert' : lv === 'attention' ? 'warn' : 'ok'), el.firstChild);
-    };
-
-    R.button = function (el, d) { el.setAttribute('data-kind', pick(d.kind, ['main', 'quiet', 'danger'], 'main')); };   /* data-press is the host's own */
-
-    R.group = function (el, d) {
-        el.style.setProperty('--cols', clamp(Math.round(num(d.cols) || 0), 0, 6) || 6);
-        el.setAttribute('data-dir', pick(d.dir, ['row', 'col'], 'row'));
     };
 
     R.tabs = function (el) {   /* built once: its children carrying data-tab="Label" become the panels */
@@ -323,7 +317,7 @@ export function componentsEngine() {
 
     /* ---------- the engine: find, draw, redraw on change ---------- */
     var ATTRS = ['value', 'min', 'max', 'unit', 'label', 'trend', 'delta', 'warn', 'alert', 'digits', 'shape', 'orient', 'segments', 'values', 'names', 'labels', 'points', 'fill',
-        'rows', 'mode', 'at', 'seconds', 'format', 'state', 'blink', 'level', 'kind', 'cols', 'dir', 'role', 'c'];
+        'rows', 'mode', 'at', 'seconds', 'format', 'state', 'blink', 'level'];
     function data(el) { var d = {}; for (var i = 0; i < ATTRS.length; i++) { var v = el.getAttribute('data-' + ATTRS[i]); if (v != null) d[ATTRS[i]] = v.length > MAX_ATTR ? '' : v; } return d; }
     function draw(el) {
         var t = el.getAttribute('data-c'), f = Object.prototype.hasOwnProperty.call(R, t) ? R[t] : null;
@@ -331,9 +325,11 @@ export function componentsEngine() {
         var real = el.tagName === 'BUTTON';
         if (!real) el.removeAttribute('data-press');   /* a touch is sent by a real <button> only */
         if ((t === 'button') !== real) return;   /* the button component is a <button>, and only that */
+        if (el._c === 2) return;   /* over the ceiling: left as it is */
         if (!el._c) {
-            if (document.querySelectorAll('.c').length >= MAX_COMPONENTS) { el.hidden = true; return; }
-            el._c = 1; el.classList.add('c', 'c-' + t);
+            if (mine.length >= MAX_COMPONENTS) mine = mine.filter(function (e) { return e.isConnected; });
+            if (mine.length >= MAX_COMPONENTS) { el._c = 2; el.textContent = '\u2014'; return; }   /* a dash, not silence */
+            el._c = 1; mine.push(el); el.classList.add('c', 'c-' + t);
         }
         if (t === 'bars' && !el._ro && window.ResizeObserver) {
             el._ro = new ResizeObserver(function () { if (labelStep(el, nums(parse(el.getAttribute('data-values')), 24).length) !== el._step) draw(el); });
@@ -352,9 +348,9 @@ export function componentsEngine() {
                     return;
                 }
                 var c = r.target.closest ? r.target.closest('[data-c]') : null;
-                if (c && q.indexOf(c) < 0) q.push(c);
+                if (c && !c._q) { c._q = 1; q.push(c); }
             });
-            if (!timer) timer = setTimeout(function () { timer = 0; q.splice(0).forEach(draw); mo.takeRecords(); }, 60);
+            if (!timer) timer = setTimeout(function () { timer = 0; q.splice(0).forEach(function (e) { e._q = 0; draw(e); }); mo.takeRecords(); }, 60);
         });
         mo.observe(document.body, { attributes: true, attributeFilter: ATTRS.map(function (a) { return 'data-' + a; }), subtree: true, childList: true });
         setInterval(function () {

@@ -16,21 +16,22 @@ export const BASE_CSS = String.raw`.c { --k: var(--k0, 1); --fmin: 20px; --lv: v
 .c-unit { font-size: max(var(--fmin), .55em); color: var(--dim); margin-left: .25em; line-height: 1.2; }
 .c-mid .c-unit { margin-left: 0; }
 .c-ico { width: 1.15em; height: 1.15em; flex: none; fill: var(--lv); stroke: var(--lv); }
+.c-label .c-ico { width: 1em; height: 1em; vertical-align: -.15em; margin-right: .3em; }
 .c-svg { display: block; width: 100%; overflow: visible; }
 
 /* text */
-.c-text { display: block; overflow-wrap: anywhere; container-type: inline-size; }
+.c-text { display: block; overflow-wrap: anywhere; container-type: inline-size; font-size: max(var(--fmin), 1em); }
 .c-text[data-role="title"] { font-size: max(28px, min(1.6em, 11cqi)); font-weight: 700; color: var(--accent); }
 .c-text[data-role="subtitle"] { font-size: max(24px, 1.2em); font-weight: 600; }
-.c-text[data-role="body"] { font-size: max(var(--fmin), 1em); }
 .c-text[data-role="note"] { font-size: max(var(--fmin), .8em); color: var(--dim); }
 .c-text[data-role="big"] { font-size: max(40px, min(3em, 17cqi)); font-weight: 700; color: var(--accent); line-height: 1.05; }
 
 /* stat and time: label, big value, unit, trend */
 .c-stat, .c-time, .c-meter, .c-gauge, .c-spark, .c-chart, .c-bars { container-type: inline-size; }
 .c-stat .c-line, .c-time .c-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 .2em; }
-.c-stat .c-value, .c-time .c-value { font-size: max(32px, min(2.4em, 17cqi)); font-weight: 700; color: var(--lv); line-height: 1.2; }
+.c-stat .c-value, .c-time .c-value { font-size: max(32px, min(2.4em, 17cqi)); font-weight: 700; color: var(--lv); line-height: 1.3; }
 .c-stat[data-lv] .c-value, .c-time[data-lv] .c-value { color: var(--lv); }
+.c-time[data-mode="date"] .c-value { font-size: max(28px, min(1.7em, 11cqi)); }
 .c-trend { display: inline-flex; align-items: center; gap: .25em; font-size: max(var(--fmin), .7em); color: var(--dim); }
 .c-arrow { width: .9em; height: .9em; fill: var(--lv); }
 .c-sub { display: block; margin-top: .2em; font-size: max(var(--fmin), .8em); color: var(--dim); }
@@ -51,7 +52,7 @@ export const BASE_CSS = String.raw`.c { --k: var(--k0, 1); --fmin: 20px; --lv: v
 
 /* gauge */
 .c-dial { display: block; position: relative; width: min(100%, 11em); aspect-ratio: 1; margin: 0 auto; }
-.c-gauge:not([data-shape="ring"]) .c-dial { aspect-ratio: 100 / 80; }   /* an arc has no bottom: the box is cut there */
+.c-gauge[data-shape="arc"] .c-dial { aspect-ratio: 100 / 80; }   /* an arc has no bottom: the box is cut there */
 .c-dial .c-svg { position: absolute; inset: 0; height: 100%; }
 .c-track, .c-fill, .c-gap { fill: none; stroke-width: var(--c-stroke); stroke-linecap: var(--c-cap); }
 .c-track { stroke: var(--c-track); stroke-width: var(--c-track-w); }
@@ -64,8 +65,8 @@ export const BASE_CSS = String.raw`.c { --k: var(--k0, 1); --fmin: 20px; --lv: v
 .c-gauge[data-shape="dial"] .c-track { stroke-width: 3; }
 .c-gauge[data-shape="dial"] .c-ticks { display: inline; }
 .c-mid { gap: .1em; position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
-.c-gauge:not([data-shape="ring"]) .c-mid { padding-top: 20%; }
-.c-mid .c-value { font-size: max(28px, min(2.3em, 14cqi)); font-weight: 700; color: var(--lv); line-height: 1.2; }
+.c-gauge[data-shape="arc"] .c-mid { padding-top: 20%; }
+.c-mid .c-value { font-size: max(28px, min(2.3em, 14cqi)); font-weight: 700; color: var(--lv); line-height: 1.3; }
 .c-gauge[data-shape="dial"] .c-mid { justify-content: flex-end; padding: 0; }
 .c-gauge[data-shape="dial"] .c-mid .c-value { font-size: max(24px, min(1.4em, 11cqi)); color: var(--text); }
 .c-gauge > .c-label { text-align: center; margin-top: .1em; }
@@ -87,12 +88,13 @@ export const BASE_CSS = String.raw`.c { --k: var(--k0, 1); --fmin: 20px; --lv: v
 .c-legend { display: flex; flex-wrap: wrap; gap: .2em 1em; margin-top: .3em; font-size: max(var(--fmin), .75em); color: var(--dim); }
 .c-key { display: inline-flex; align-items: center; gap: .4em; } .c-key i { width: 1.4em; height: 0; border-top: .28em solid var(--sc); }
 .c-key.c-s2 i { border-top-style: dashed; } .c-key.c-s3 i { border-top-style: dotted; }
-.c-nodata { font-size: max(var(--fmin), .8em); color: var(--dim); }
+.c-nodata { display: block; font-size: max(var(--fmin), .8em); color: var(--dim); }
+.c-mid .c-nodata { font-size: max(var(--fmin), .6em); }
 
 /* bars */
 .c-cols { display: flex; align-items: stretch; gap: max(3px, .2em); height: max(8em, 160px); }
 .c-col { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: flex-end; align-items: stretch; }
-.c-bf { display: block; height: var(--p); min-height: 2px; background: color-mix(in srgb, var(--accent) 55%, var(--bg)); border-radius: var(--radius, 6px) var(--radius, 6px) 0 0; }
+.c-bf { display: block; height: var(--p); min-height: 2px; background: color-mix(in srgb, var(--accent) 70%, var(--bg)); border-radius: var(--radius, 6px) var(--radius, 6px) 0 0; }
 .c-col:first-child .c-tick { text-align: left; } .c-col:last-child .c-tick { text-align: right; }
 .c-col[data-top] .c-bf { background: var(--accent); }
 .c-bf.gap { height: 2px; background: var(--c-track); }
@@ -117,7 +119,7 @@ export const BASE_CSS = String.raw`.c { --k: var(--k0, 1); --fmin: 20px; --lv: v
 /* banner */
 .c-banner { display: flex; align-items: center; gap: .4em; padding: .5em .7em; border-radius: var(--radius, 8px); font-size: max(var(--fmin), .85em); font-weight: 600; color: var(--bg); background: var(--lv); overflow-wrap: break-word; min-width: 0; }
 .c-banner .c-ico { fill: currentColor; stroke: currentColor; width: 1.1em; height: 1.1em; }
-.c-banner[data-level="info"] { --lv: var(--calm); } .c-banner[data-level="attention"] { --lv: var(--important); } .c-banner[data-level="urgent"] { --lv: var(--alert); }
+.c-banner { --lv: var(--calm); } .c-banner[data-level="attention"] { --lv: var(--important); } .c-banner[data-level="urgent"] { --lv: var(--alert); }
 
 /* buttons and tabs: the look of the page's style (the same variables as every button of the frame) */
 .c-button, .c-tab { display: inline-flex; align-items: center; justify-content: center; min-height: max(48px, 2.4em); min-width: 48px; padding: 0 1.1em; font: inherit; font-size: max(var(--fmin), 1em); font-weight: 700; cursor: pointer;
@@ -127,6 +129,7 @@ export const BASE_CSS = String.raw`.c { --k: var(--k0, 1); --fmin: 20px; --lv: v
 .c-tab[aria-selected="true"] { background: var(--accent); border-color: var(--accent); color: var(--bg); }
 .c-button:focus-visible, .c-tab:focus-visible { outline: 3px solid var(--text); outline-offset: 2px; }
 .c-group { display: grid; gap: .6em; --cols: 6; grid-template-columns: repeat(auto-fit, minmax(min(100%, max(9em, calc((100% - (var(--cols) - 1) * .6em) / var(--cols)))), 1fr)); }
+.c-group[data-cols="1"] { --cols: 1; } .c-group[data-cols="2"] { --cols: 2; } .c-group[data-cols="3"] { --cols: 3; } .c-group[data-cols="4"] { --cols: 4; } .c-group[data-cols="5"] { --cols: 5; }
 .c-group[data-dir="col"] { grid-template-columns: minmax(0, 1fr); }
 .c-group > * { min-width: 0; align-self: start; margin: 0; }
 .c-tabs { display: block; }

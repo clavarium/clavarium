@@ -56,15 +56,17 @@ const { COMPONENTS, describeTemplate } = templates;
 const engine = readFileSync(new URL('../web/page/components.js', import.meta.url), 'utf8');
 const engineAttrs = JSON.parse(/var ATTRS = (\[[^\]]*\])/s.exec(engine)[1].replace(/'/g, '"').replace(/\s+/g, ' '));
 
-test('the table of components is the engine\'s list: the same 14 names (13 components and the group), the same attributes, the same closed words', () => {
-    const drawn = [...engine.matchAll(/^    R\.(\w+) = function/gm)].map((m) => m[1]).sort();
-    assert.deepEqual(COMPONENTS.map((c) => c.c).sort(), drawn);
-    assert.equal(drawn.length, 14);
+test('the table of components is the engine\'s list: the same 14 names (13 components and the group), the words the engine or the sheet knows', () => {
+    const named = new Set([...engine.matchAll(/^ {4}R\.(\w+) = /gm)].map((m) => m[1]).concat([...engine.matchAll(/R\.(\w+) = R\./g)].map((m) => m[1])));
+    for (const n of ['text', 'button', 'group']) named.add(n);
+    assert.deepEqual(COMPONENTS.map((c) => c.c).sort(), [...named].sort());
+    assert.equal(named.size, 14);
     const told = new Set(COMPONENTS.flatMap((c) => Object.keys(c.attrs)));
-    assert.deepEqual([...told].sort(), engineAttrs.filter((a) => a !== 'c').sort(), 'every attribute the engine reads is described, and none more');
+    for (const a of engineAttrs) assert.ok(told.has(a), `the engine reads data-${a}: the table says it`);
+    for (const a of told) if (!engineAttrs.includes(a)) assert.ok(BASE_CSS.includes(`[data-${a}`), `data-${a} is read by the sheet`);
     for (const c of COMPONENTS) for (const [name, type] of Object.entries(c.attrs)) {
         assert.ok(['text', 'number', 'json', 'date'].includes(type) || Array.isArray(type), `${c.c}.${name}`);
-        if (Array.isArray(type)) for (const w of type) assert.ok(engine.includes(`'${w}'`), `${c.c}.${name}: the engine knows "${w}"`);
+        if (Array.isArray(type)) for (const w of type) assert.ok(engine.includes(`'${w}'`) || BASE_CSS.includes(`[data-${name}="${w}"]`), `${c.c}.${name}: "${w}" is known`);
     }
 });
 
