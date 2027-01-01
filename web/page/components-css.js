@@ -136,7 +136,7 @@ export const BASE_CSS = String.raw`.c { --k: var(--k0, 1); --fmin: 20px; --lv: v
 .c-tabbar { display: flex; flex-wrap: wrap; gap: .4em; margin-bottom: .6em; }
 `;
 
-/* What a style adds on top of the base. The plain style adds nothing. */
+/* What a style adds on top of the base. */
 export const STYLE_CSS = Object.freeze({
     lcars: String.raw`.c { --c-cap: butt; --c-stroke: 7; --c-track-w: 7; --c-upper: uppercase; --c-track: #6a5580; --dim: #cc99cc; --c1: #cc99cc; --c2: #9999ff; --el: var(--accent); }
 .c-gap { display: inline; }
@@ -165,6 +165,24 @@ export const STYLE_CSS = Object.freeze({
 .c-dial { width: min(100%, 7em); } .c-chart .c-svg { height: max(5em, 100px); } .c-cols { height: max(6em, 120px); } .c-row { min-height: max(40px, 2em); } }
 .c-col[data-top]::before { content: "\25B2"; text-align: center; color: var(--accent); font-size: var(--fmin); line-height: 1.2; }
 .c-bf { border-radius: 0; background: var(--c1); } .c-col[data-top] .c-bf { background: var(--accent); border-top: .3em solid var(--text); }`,
+    sober: String.raw`.c { --c-track: color-mix(in srgb, var(--text) 52%, var(--cd)); --dim: color-mix(in srgb, var(--text) 72%, var(--bg)); --cd: color-mix(in srgb, var(--text) 4%, var(--bg));
+  --ac: color-mix(in srgb, var(--accent) 80%, var(--text)); --lv: var(--ac); --ok: color-mix(in srgb, var(--calm) 75%, var(--text)); --wn: color-mix(in srgb, var(--important) 70%, var(--text)); --al: color-mix(in srgb, var(--alert) 70%, var(--text)); }
+[data-lv="ok"], .c-banner { --lv: var(--ok); } [data-lv="warn"], .c-banner[data-level="attention"] { --lv: var(--wn); } [data-lv="alert"], .c-banner[data-level="urgent"] { --lv: var(--al); }
+.c-stat, .c-time, .c-gauge, .c-meter, .c-spark, .c-chart, .c-bars, .c-rows, .c-led, .c-group > .c-group[data-cols] { background: var(--cd); border: 1px solid color-mix(in srgb, var(--text) 16%, var(--bg)); border-radius: 14px; padding: .8em 1em; }
+.c-stat, .c-time, .c-gauge, .c-meter, .c-spark, .c-chart, .c-bars, .c-rows { display: flex; flex-direction: column; justify-content: center; text-align: center; }
+.c-rows { text-align: left; } .c-led { border-radius: 999px; padding: .4em 1em; } .c-head { justify-content: center; }
+.c-line { justify-content: center; } .c-row { border-bottom-color: color-mix(in srgb, var(--text) 14%, var(--cd)); } .c-rows { border-top-color: transparent; } .c-row:last-child { border-bottom: 0; }
+.c-flag { font-size: max(var(--fmin), .55em); } .c-grid { stroke: color-mix(in srgb, var(--text) 18%, var(--cd)); }
+.c-group { display: flex; flex-wrap: wrap; justify-content: center; gap: .6rem; } .c-group > * { --b: calc((100% - 3rem) / 6); flex: 1 1 max(9em, var(--b)); }
+.c-group[data-cols="1"] > * { --b: 100%; } .c-group[data-cols="2"] > * { --b: calc((100% - .6rem) / 2); } .c-group[data-cols="3"] > * { --b: calc((100% - 1.2rem) / 3); } .c-group[data-cols="4"] > * { --b: calc((100% - 1.8rem) / 4); } .c-group[data-cols="5"] > * { --b: calc((100% - 2.4rem) / 5); }
+.c-group[data-dir="col"] { flex-direction: column; flex-wrap: nowrap; } .c-group[data-dir="col"] > * { flex: 1 1 auto; } .c-group[data-dir="col"] > .c-banner, .c-group[data-dir="col"] > .c-text { flex: none; }
+.c-group[data-dir="col"] > .c-text { text-align: center; } .c-group > .c { align-self: stretch; } .c-group > .c-button { align-self: center; flex: 1 1 6em; min-height: max(56px, 2.8em); } .c-group > .c-group { align-content: center; justify-content: center; } .c-group > .c-group .c-button { min-height: max(72px, 3.6em); } .c-group > .c-group .c-bar { height: max(2em, 32px); } .c-group > .c-group .c-banner { font-size: max(var(--fmin), 1em); padding: .7em 1em; }
+.c-chart .c-body { flex: 1; } .c-group > .c-chart .c-svg { height: 100%; min-height: max(7em, 140px); } .c-group > .c-bars .c-cols { flex: 1; height: auto; min-height: max(8em, 160px); }
+.c-col[data-top]::before { content: "\25B2"; text-align: center; color: var(--accent); font-size: calc(var(--fmin) * 1.4); line-height: 1.2; }
+.c-banner { color: var(--text); border: 1px solid var(--lv); border-left-width: .45em; background: color-mix(in srgb, var(--lv) 14%, var(--bg)); } .c-banner .c-ico { fill: var(--lv); stroke: var(--lv); }
+.c-button[data-kind="danger"] { background: var(--al); border-color: var(--al); } .c-tab[aria-selected="true"]::before { content: "\25B8"; margin-right: .3em; }
+@media (max-width: 600px) { .c { margin-bottom: .35em; } .c-group { gap: .4em; } .c-group:not([data-dir="col"]) > *:not(.c-button) { flex-basis: calc(50% - .3em); }
+.c-stat, .c-time, .c-gauge, .c-meter, .c-spark, .c-chart, .c-bars, .c-rows { padding: .7em .8em; } .c-dial { width: min(100%, 8em); } .c-chart .c-svg { height: max(5em, 100px); } .c-cols { height: max(6em, 120px); } }`,
     cyan: String.raw`.c { --c-cap: butt; --c-stroke: 6; --c-track-w: 6; --c-upper: uppercase; --c-track: #4f6f7d; --dim: color-mix(in srgb, var(--text) 78%, var(--bg)); --ln: var(--text); }
 .c-gap, .c-ticks { display: inline; } .c-ticks { stroke: var(--border); }
 .c-gauge[data-shape="dial"] .c-gap { display: none; }

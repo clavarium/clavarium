@@ -28,12 +28,11 @@ test('the engine only reads attributes and builds nodes: no markup parsing, no c
 
 test('the sheets: the base is the plain look, a style adds variables and shapes only, nothing is fetched', () => {
     assert.ok(BASE_CSS.length < 16 * 1024, `${BASE_CSS.length} bytes`);
-    for (const id of ['lcars', 'cyan', 'cockpit']) {
+    for (const id of ['sober', 'lcars', 'cyan', 'cockpit']) {
         const css = STYLE_CSS[id];
         assert.ok(typeof css === 'string' && css.length > 100 && css.length < 4 * 1024, `${id}: ${css?.length}`);
         assert.ok(!/url\(|@import|expression|javascript:|<|behavior/i.test(css), `${id} fetches nothing`);
     }
-    assert.equal(STYLE_CSS.sober, undefined, 'the base is the plain look: no sheet on top');
     const doc = (s) => core.buildSrcdoc('', { style: s });
     assert.ok(doc('lcars').includes(STYLE_CSS.lcars) && !doc('lcars').includes(STYLE_CSS.cyan));
     assert.ok(doc('cyan').includes(STYLE_CSS.cyan) && doc('cockpit').includes(STYLE_CSS.cockpit));
@@ -150,6 +149,38 @@ test('cockpit: every data component is a bezelled panel with corner screws, the 
     assert.match(css, /\.c-button:focus-visible[^}]*box-shadow: inset/, 'a clipped button keeps a visible focus ring inside its shape');
     const panel = lum(mix(bg, accent, Number(/--pn: color-mix\(in srgb, var\(--accent\) (\d+)%, var\(--bg\)\)/.exec(css)[1]) / 100)); /* the lightest end of the panel, mixed in sRGB like the browser */
     assert.ok((lum(track) + 0.05) / (panel + 0.05) >= 3, 'the empty part of a gauge or a bar is 3:1 against the panel');
+    assert.ok(!/font-size:\s*[\d.]+px/.test(css) && !/font-size:\s*\.?\d+(\.\d+)?em/.test(css), 'the sheet never sets a font size under the 20 px floor');
+    assert.ok(css.length < 4 * 1024, `${css.length} bytes`);
+});
+
+test('plain: in the light AND the dark scheme of the system, text is 4.5:1, the empty track 3:1, state colours and the danger button 4.5:1, cards are equal-height and centred', () => {
+    const css = STYLE_CSS.sober;
+    const theme = readFileSync(new URL('../web/page/styles/sober.css', import.meta.url), 'utf8');
+    const [lightCss, darkCss] = [theme.split('@media (prefers-color-scheme: dark)')[0], /@media \(prefers-color-scheme: dark\) \{\s*:root[^{]*\{([^}]*)\}/.exec(theme)[1]];
+    const pal = (src) => Object.fromEntries([...src.matchAll(/--(bg|text|accent|calm|important|alert): (#[0-9a-f]{6})/g)].map((m) => [m[1], m[2]]));
+    const light = pal(lightCss), dark = { ...light, ...pal(darkCss) };
+    /* a tiny evaluator of what the sheet says: var() and color-mix(in srgb, A p%, B), mixed like the browser */
+    const decl = Object.fromEntries([...css.slice(0, css.indexOf('}')).matchAll(/--([\w-]+): ((?:[^;(]|\([^)]*(?:\([^)]*\))?[^)]*\))*);/g)].map((m) => [m[1], m[2].trim()]));
+    const rgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+    const val = (x, p) => { x = x.trim(); let m;
+        if ((m = /^var\(--([\w-]+)\)$/.exec(x))) return p[m[1]] ? rgb(p[m[1]]) : val(decl[m[1]], p);
+        if ((m = /^color-mix\(in srgb, (.+?) (\d+)%, (.+)\)$/.exec(x))) { const a = val(m[1], p), b = val(m[3], p), k = m[2] / 100; return a.map((v, i) => Math.round(v * k + b[i] * (1 - k))); }
+        throw new Error(`cannot read ${x}`); };
+    const lum = (c) => c.map((v) => v / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)).reduce((a, v, i) => a + v * [0.2126, 0.7152, 0.0722][i], 0);
+    const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((m, n) => n - m); return (x + 0.05) / (y + 0.05); };
+    for (const [name, p] of [['light', light], ['dark', dark]]) {
+        const card = val('var(--cd)', p), bg = rgb(p.bg);
+        assert.ok(ratio(val('var(--c-track)', p), card) >= 3, `${name}: the empty track is 3:1 against the card (${ratio(val('var(--c-track)', p), card).toFixed(2)})`);
+        assert.ok(ratio(val('var(--dim)', { ...p }), card) >= 4.5, `${name}: the grey text is 4.5:1 on the card`);
+        for (const v of ['ac', 'ok', 'wn', 'al']) assert.ok(ratio(val(`var(--${v})`, p), card) >= 4.5, `${name}: ${v} text on the card ${ratio(val(`var(--${v})`, p), card).toFixed(2)}`);
+        assert.ok(ratio(val('var(--al)', p), bg) >= 4.5, `${name}: the danger button text (the page colour) on its fill`);
+        assert.ok(ratio(rgb(p.text), card) >= 7, `${name}: the main text is 7:1`);
+    }
+    assert.match(css, /\.c-col\[data-top\]::before \{ content: "\\25B2"/, 'the tallest bar has a triangle, not only a colour');
+    assert.match(css, /\.c-flag \{ font-size: max\(var\(--fmin\), \.55em\); \}/);
+    assert.match(css, /\.c-group > \.c \{ align-self: stretch; \}/, 'cards of a row share one height');
+    assert.match(css, /\.c-group \{ display: flex; flex-wrap: wrap; justify-content: center;/, 'a short last row is filled, not left with a hole');
+    assert.match(css, /@media \(max-width: 600px\)[^]*flex-basis: calc\(50% - \.3em\)/, 'two columns on a phone');
     assert.ok(!/font-size:\s*[\d.]+px/.test(css) && !/font-size:\s*\.?\d+(\.\d+)?em/.test(css), 'the sheet never sets a font size under the 20 px floor');
     assert.ok(css.length < 4 * 1024, `${css.length} bytes`);
 });
