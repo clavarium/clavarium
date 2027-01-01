@@ -168,12 +168,13 @@ export const STYLE_CSS = Object.freeze({
     cyan: String.raw`.c { --c-cap: butt; --c-stroke: 6; --c-track-w: 6; --c-upper: uppercase; --c-track: #4f6f7d; --dim: color-mix(in srgb, var(--text) 78%, var(--bg)); --ln: var(--text); }
 .c-gap, .c-ticks { display: inline; } .c-ticks { stroke: var(--border); }
 .c-gauge[data-shape="dial"] .c-gap { display: none; }
-.c-stat, .c-time, .c-gauge, .c-meter, .c-spark, .c-chart, .c-bars, .c-rows, .c-led { border: 1px solid var(--border); padding: .5em .8em; background: linear-gradient(var(--ln), var(--ln)) left top / 1em 3px no-repeat, linear-gradient(var(--ln), var(--ln)) left top / 3px 1em no-repeat, linear-gradient(var(--ln), var(--ln)) right bottom / 1em 3px no-repeat, linear-gradient(var(--ln), var(--ln)) right bottom / 3px 1em no-repeat, color-mix(in srgb, var(--accent) 3%, var(--bg)); background-origin: border-box; }
-.c-led { display: flex; padding: .45em .8em; }
+.c-stat, .c-time, .c-gauge, .c-meter, .c-spark, .c-chart, .c-bars, .c-rows, .c-led, .c-group > .c-group { border: 1px solid var(--border); padding: .5em .8em; background: linear-gradient(var(--ln), var(--ln)) left top / 1em 3px no-repeat, linear-gradient(var(--ln), var(--ln)) left top / 3px 1em no-repeat, linear-gradient(var(--ln), var(--ln)) right bottom / 1em 3px no-repeat, linear-gradient(var(--ln), var(--ln)) right bottom / 3px 1em no-repeat, color-mix(in srgb, var(--accent) 3%, var(--bg)); background-origin: border-box; }
+.c-led { display: flex; align-items: center; padding: .45em .8em; } .c-group > .c-group { padding: .5em .8em; }
+.c-group > .c-group > :is(.c-stat, .c-time, .c-gauge, .c-meter, .c-spark, .c-chart, .c-bars, .c-rows, .c-led) { border: 0; background: none; padding: 0; } .c-group > .c-group > .c-banner { border: 1px solid var(--lv); border-left-width: .45em; background: color-mix(in srgb, var(--lv) 20%, var(--bg)); padding: .5em .7em; }
 .c-flag { font-size: max(var(--fmin), .55em); }
 .c-group > .c { align-self: stretch; } .c-group > .c-button { align-self: center; }
 .c-group > .c-stat, .c-group > .c-time, .c-group > .c-gauge, .c-group > .c-meter, .c-group > .c-spark, .c-group > .c-chart, .c-group > .c-bars, .c-group > .c-rows { display: flex; flex-direction: column; justify-content: center; }
-.c-group > .c-led { align-items: center; } .c-group > .c-group { align-content: center; }
+.c-group > .c-group { align-content: center; }
 .c-group > .c-chart .c-body { flex: 1; } .c-group > .c-chart .c-svg { height: 100%; min-height: max(7em, 140px); } .c-group > .c-bars .c-cols { flex: 1; height: auto; min-height: max(8em, 160px); }
 .c-gauge > .c-label { text-align: center; }
 .c-bar, .c-bar .c-fill, .c-banner { border-radius: 0; } .c-bar[data-seg] i { border-radius: 0; }
@@ -189,8 +190,7 @@ export const STYLE_CSS = Object.freeze({
 .c-text[data-role="title"] { border-bottom: 1px solid var(--border); padding-bottom: .15em; }
 @media (max-width: 600px) { .c { margin-bottom: .35em; } .c-group { gap: .35em; }
 .c-stat, .c-time, .c-gauge, .c-meter, .c-spark, .c-chart, .c-bars, .c-rows, .c-led { padding: .4em .6em; }
-.c-group:is([data-cols="2"], [data-cols="3"], [data-cols="4"], [data-cols="5"]) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.c-group:has(> .c-button) { grid-template-columns: minmax(0, 1fr); } .c-group > :last-child:nth-child(odd) { grid-column: 1 / -1; }
+.c-group:not([data-dir="col"]) { display: flex; flex-wrap: wrap; } .c-group:not([data-dir="col"]) > * { flex: 1 1 calc(50% - .3em); }
 .c-dial { width: min(100%, 8em); } .c-chart .c-svg { height: max(5em, 100px); } .c-cols { height: max(6em, 120px); } }`,
     cockpit: String.raw`.c { --c-cap: butt; --c-stroke: 5; --c-track-w: 5; --c-track: color-mix(in srgb, var(--accent) 14%, var(--bg)); }
 .c-ticks { display: inline; stroke: var(--border); }
