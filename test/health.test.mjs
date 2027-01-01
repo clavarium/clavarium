@@ -166,7 +166,9 @@ test('a machine that went to sleep between two looks is not repaired', async (t)
 
 test('a machine that does not answer is said to', async (t) => {
     const m = machine(t, { silent: true });
-    const seen = await m.health.check('demo');
+    /* One miss is "slow" (health-one-missed-probe.test.mjs); two in a row are said. */
+    await m.health.check('demo', { asked: true });
+    const seen = await m.health.check('demo', { asked: true });
     assert.equal(seen.answering, false);
     assert.equal(seen.level, 'bad');
 });
@@ -230,7 +232,10 @@ test('each judgment is told as it is made (its chat says what is wrong), and a h
     const m = machine(t, { silent: true });
     const told = [];
     m.health.judged = (name, record) => told.push([name, record.level, record.problems.map((p) => p.key)]);
-    await m.health.check('demo');
+    await m.health.check('demo', { asked: true });
+    assert.deepEqual(told, [['demo', 'info', ['slow']]], 'one miss: slow');
+    told.length = 0;
+    await m.health.check('demo', { asked: true });
     assert.deepEqual(told, [['demo', 'bad', ['silent']]]);
     m.health.judged = () => { throw new Error('the chat is gone'); };
     assert.equal((await m.health.check('demo')).level, 'bad');
@@ -242,12 +247,14 @@ test('a machine that does not answer is left alone a while, longer each time, un
     const conversations = { get: () => ({ phase: 'ready', work: 'disk' }) };
     const { Health } = await import('../server/health.mjs');
     const h = new Health({ vms, conversations, probeMs: 10 });
-    assert.equal((await h.check('demo')).answering, false);
+    assert.notEqual((await h.check('demo')).answering, false, 'one miss: not said yet');
     assert.equal(probes, 1);
+    assert.equal((await h.check('demo', { asked: true })).answering, false, 'two in a row: said');
+    assert.equal(probes, 2);
     assert.equal((await h.check('demo')).answering, false);
-    assert.equal(probes, 1, 'not asked again at once: each question holds the VM manager');
+    assert.equal(probes, 2, 'not asked again at once: each question holds the VM manager');
     await h.check('demo', { asked: true });
-    assert.equal(probes, 2, 'its owner asked: asked');
+    assert.equal(probes, 3, 'its owner asked: asked');
 });
 
 test('"Seen": what it says now no longer calls its owner; another problem does, and one gone and back does again', async (t) => {

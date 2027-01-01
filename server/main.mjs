@@ -95,6 +95,9 @@ import { Timers, timersConnector, RING_MAX_MS } from './timers.mjs';
 import { Planning } from './planning.mjs';
 import { McpOAuth } from './mcpoauth.mjs';
 import { Browsers } from './browsers.mjs';
+import { Pages } from './pages.mjs';
+import { pagesConnector, PAGE_TARGET } from './pagetools.mjs';
+import { handlePage, handlePagesApi, attachPages } from './pagehttp.mjs';
 import { Accounts } from './accounts.mjs';
 import { ServerLogs } from './serverlogs.mjs';
 import { Profiler, AutoProfile } from './profile.mjs';
@@ -124,6 +127,7 @@ import { copyWorkFolder } from './copywork.mjs';
 import { Beat, beatWanted } from './beat.mjs';
 import { accessesOf, relinkAccesses } from './carry.mjs';
 import { Jobs, withUpdates } from './jobs.mjs';
+import { KITS } from './pagetemplates.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const MAINTENANCE = 'deploy/maintenance.html';
@@ -132,6 +136,9 @@ export const FILES = {
     '/app.js': ['web/app.js', 'text/javascript; charset=utf-8'],
     '/style.css': ['web/style.css', 'text/css; charset=utf-8'],
     '/voice.js': ['web/voice.js', 'text/javascript; charset=utf-8'],
+    '/pages-ui.js': ['web/pages-ui.js', 'text/javascript; charset=utf-8'],
+    /* The screenshot of each template of the picker (pagetemplates.mjs, KITS), made by tools/page-previews.mjs. */
+    ...Object.fromEntries(KITS.map((k) => [k.preview, [`web${k.preview}`, 'image/jpeg']])),
     '/icon.svg': ['web/icon.svg', 'image/svg+xml'],
     '/icon-192.png': ['web/icon-192.png', 'image/png'],
     '/icon-512.png': ['web/icon-512.png', 'image/png'],
@@ -277,7 +284,7 @@ function memberContext({ email, ownership, people, resources, rooms, binders, te
             return named.length === 1 ? named[0].id : null;
         },
         /* A Tether target as the registry names it: a voice box's, its box; a device or the requests to the AI, none. */
-        tetherAsset: (id) => { const t = (() => { try { return tethers?.store?.().target(String(id ?? '')); } catch { return undefined; } })(); if (!t) return ''; if (t.kind === 'voicebox') return t.config?.box ? `box:${t.config.box}` : ''; if (t.kind === 'device' || t.connector === 'annotepage' || t.connector === 'timers') return ''; return ownership?.assetOf('access', t.id) ?? ''; },
+        tetherAsset: (id) => { const t = (() => { try { return tethers?.store?.().target(String(id ?? '')); } catch { return undefined; } })(); if (!t) return ''; if (t.kind === 'voicebox') return t.config?.box ? `box:${t.config.box}` : ''; if (t.kind === 'device' || t.connector === 'annotepage' || t.connector === 'timers' || t.connector === 'page') return ''; return ownership?.assetOf('access', t.id) ?? ''; },
         /* The conversations a Tether target is given to (its grants, Tether's own), by name. */
         tetherGivenTo: (id) => { try { return Object.entries(tethers?.store?.().target(String(id ?? ''))?.grants ?? {}).filter(([who, g]) => who.startsWith('conversation:') && g?.level && g.level !== 'none').map(([who]) => who.slice(13)); } catch { return []; } },
         recordList: (id) => record(id)?.list?.id ?? null,
@@ -303,7 +310,7 @@ function memberContext({ email, ownership, people, resources, rooms, binders, te
     };
 }
 
-function serve(port, conversations, resources, { gate = () => 'local', memberGate = () => undefined, personOf = null, originOk, hostOk = () => true, shortcuts, voice, sharing, secrets, network, signin, mailboxes, gitReview, platform, answerer, wakeups, alerts, talk, gitAccess, gitKeeper, shelf, health, setup, guide, repair, capacity, updates, instance = new Instance(), certificate, team, reacting, machinesMove, serverLogs, history, events, bundles, wifi, binders, meshcentral, tethers, accounts, groups, boxes, catalogue, rooms, machineList, features, apikeys, relayJoin, desks, annotations, timers = null, ownership = null, speaker = null, backups = null } = {}) {
+function serve(port, conversations, resources, { gate = () => 'local', memberGate = () => undefined, personOf = null, originOk, hostOk = () => true, shortcuts, voice, sharing, secrets, network, signin, mailboxes, gitReview, platform, answerer, wakeups, alerts, talk, gitAccess, gitKeeper, shelf, health, setup, guide, repair, capacity, updates, instance = new Instance(), certificate, team, reacting, machinesMove, serverLogs, history, events, bundles, wifi, binders, meshcentral, tethers, accounts, groups, boxes, catalogue, rooms, machineList, features, apikeys, relayJoin, desks, annotations, timers = null, ownership = null, speaker = null, backups = null, pages = null } = {}) {
     /* Its manifest carries the name of this Clavarium, or the one a device chose (instance.mjs). */
     const sendManifest = (response, url) => response.writeHead(200, { ...HEADERS, 'content-type': 'application/manifest+json' }).end(instance.manifest(new URL(url ?? '/', 'http://local').searchParams.get('name') ?? undefined));
     const sendFile = async (response, file) => {
@@ -397,6 +404,8 @@ function serve(port, conversations, resources, { gate = () => 'local', memberGat
         /* /c/ IS FOR MACHINES ONLY now (15-12: standalone devices removed): what is above -- a voice box, a home joining
            the relay, an address that wakes a tool -- and the WebSockets of the boxes and the browser extension
            (boxes.mjs, browsers.mjs). Nothing else there: no page, no file. */
+        /* Interactive displays (pages.mjs): the screen's own door, each path checks its own right; off, it is the 404 below. */
+        if (pages && pathname.startsWith('/c/page/') && await handlePage(request, response, pages, { headers: HEADERS })) return;
         if (pathname.startsWith('/c/')) { response.writeHead(404, HEADERS).end(); return; }
         /* The members' older page (/m/) is gone: their page is the administrators' one, filtered (#431). Its API and
            its terminal answer nothing; any other address of it (a bookmark, an installed app) goes to the page. */
@@ -441,6 +450,8 @@ function serve(port, conversations, resources, { gate = () => 'local', memberGat
                 request.stillAllowed = request.member.still;
                 /* Voice boxes: those it may see; its own managed (boxes.mjs answers, after the gate). */
                 if (boxes && pathname === '/api/boxes' && request.method === 'GET') { response.writeHead(200, { ...HEADERS, 'content-type': 'application/json; charset=utf-8' }).end(JSON.stringify(boxes.all().filter((x) => mayOne(`box:${x.id}`, 'r')).map((x) => ({ ...x, conversation: x.conversation && mayOne(String(x.conversation).startsWith('room:') ? String(x.conversation) : `conversation:${x.conversation}`, 'r') ? x.conversation : null, mine: Boolean(o?.owns(person.email, `box:${x.id}`)), ...(ownership ? { cast: castRights(ownership, boxes).has(x.id) } : {}) })))); return; }
+                /* Interactive displays, an asset: after the gate, filtered by what it may read (pagehttp.mjs). */
+                if (pages && await handlePagesApi(request, response, pages, { headers: { ...HEADERS, 'x-clavarium-role': 'member' }, originOk, member: request.member, ownerOf: (id) => o?.ownerOf(`page:${id}`) ?? null, adopt: (id, email) => o?.adopt(`page:${id}`, email) })) return;
                 if (boxes && pathname.startsWith('/api/boxes/') && await handleBoxes(request, response, boxes, originOk, HEADERS, null, null, ownership ? castRights(ownership, boxes) : null)) return;
                 /* Its desk: under its own name, as an administrator's is under theirs. */
                 if (pathname === '/api/desktop' && desks) { await handleDesktop(request, response, desks, member, originOk, HEADERS); return; }
@@ -462,6 +473,8 @@ function serve(port, conversations, resources, { gate = () => 'local', memberGat
             response.writeHead(403, { ...HEADERS, 'content-type': 'text/plain; charset=utf-8' }).end(REFUSED);
             return;
         }
+        /* The interactive displays' manager (pagehttp.mjs): an administrator's, behind the gate above (a member's is in its branch). */
+        if (pages && await handlePagesApi(request, response, pages, { headers: HEADERS, originOk, admin: team && who !== 'local' ? who : '', ownerOf: (id) => ownership?.ownerOf(`page:${id}`) ?? null })) return;
         /* The desk (desktop.mjs): one per person, the gate's name for them. */
         if (desks && pathname === '/api/desktop' && await handleDesktop(request, response, desks, who, originOk, HEADERS)) return;
         /* What a touch screen sees while a field is written in: one line in the journal (seen-size.mjs, 02-12). */
@@ -724,7 +737,7 @@ export async function startHome({ speak = null, arrivalEveryMs, castAgainMs, por
         chat: (name) => Boolean(talk?.brief(name)), say: (name, line) => wakeups.say(name, line), reread: () => talk?.rereadCommand() ?? null,
         reports: () => { try { return binders.reportsOn(); } catch { return false; } } });
     /* THE TYPES OF ASSET, declared once (assettypes.mjs), then the old owners and groups taken in, once. */
-    const assetTypes = declareCoreTypes(ownership, { conversations: all, resources: folders, secrets, people, grants, guide: () => guide,
+    const assetTypes = declareCoreTypes(ownership, { pages: () => pages, conversations: all, resources: folders, secrets, people, grants, guide: () => guide,
         tethers: () => { try { return tethers; } catch { return null; } }, boxes: () => { try { return boxes; } catch { return null; } },
         rooms: () => { try { return rooms; } catch { return null; } }, binders: () => { try { return binders; } catch { return null; } },
         tell: (title, body) => { tellAdmins({ title, body }); console.error(`access: ${title}: ${body}`); } });
@@ -845,7 +858,7 @@ export async function startHome({ speak = null, arrivalEveryMs, castAgainMs, por
         /* Only the names its owner may see: a proposal never reveals another person's folder. */
         mayList: (name, r) => { const owner = ownership?.ownerAtUse?.(`conversation:${name}`); return !owner || Boolean(ownership.may(owner, folders.assetOf(r), 'r')); } });
     const browsers = new Browsers({ dataDir, store: () => tethers?.store(), log: (line) => console.log(line) });
-    tethers = new Tethers({ dataDir, resources: folders, conversations: () => all.list().map((c) => c.name), secrets, dockets, browsers, connectors: { voicebox: { run: (...a) => voiceboxConnector(boxes, { mayCast: (id) => castRights(ownership, boxes).may(id) }).run(...a) }, [REQUESTS]: annotateConnector(annotations), [TIMERS_TARGET]: timersConnector(() => timers), [SETTINGS]: proposals.connector(), ...(tetherConnectors ?? {}) } });
+    tethers = new Tethers({ dataDir, resources: folders, conversations: () => all.list().map((c) => c.name), secrets, dockets, browsers, connectors: { voicebox: { run: (...a) => voiceboxConnector(boxes, { mayCast: (id) => castRights(ownership, boxes).may(id) }).run(...a) }, [REQUESTS]: annotateConnector(annotations), [TIMERS_TARGET]: timersConnector(() => timers), [PAGE_TARGET]: pagesConnector(() => pages), [SETTINGS]: proposals.connector(), ...(tetherConnectors ?? {}) } });
     /* Requests to the AI (#453): each conversation's AI reads, answers and marks done its own, through Tether. */
     tethers.offerRequests();
     tethers.offerTimers();
@@ -900,7 +913,7 @@ export async function startHome({ speak = null, arrivalEveryMs, castAgainMs, por
     const gitTimer = gitKeeper.start(gitEveryMs, { quietMs: quietStartMs });
     /* A conversation with a tool on a screen that is not its terminal: see talk.mjs. */
     /* Voice boxes: what the tool says in their conversation is read aloud (boxes.mjs). */
-    let boxes; let rooms; let machineList; let timers = null;
+    let boxes; let rooms; let machineList; let timers = null; let pages = null;
     const talk = new Talk({ holdLine: atCodePrompt, spoke: (name, text, to, how) => { void boxes?.agentSaid(name, text, to, how); }, inRoom: (name, entry, kind) => rooms?.answered(name, entry, kind), store: talkStore, words: new Store(`${dataDir}/talk-words.json`), keptDir: `${dataDir}/talk-kept`, vms, conversations: all, resources: folders, toolbox, warm: (name) => bridge?.warm(name), ...(talkEveryMs ? { listenEveryMs: talkEveryMs } : {}),
         ...(rereadAfterMs === undefined ? {} : { rereadAfterMs }),
         /* A line typed down the terminal already open when there is one, and
@@ -1078,10 +1091,10 @@ export async function startHome({ speak = null, arrivalEveryMs, castAgainMs, por
     /* What is wrong with its machine is said in its chat too, where it happened. */
     /* And what its owner chose that it does on top (healthreact.mjs): its agent told, or a command run. */
     const reacting = new HealthReact({ store: new Store(`${dataDir}/health-react.json`), say: (name, line) => wakeups.say(name, line), exec: (name, argv, options) => vms.exec(name, argv, options),
-        isAgent: (name) => all.list().find((c) => c.name === name)?.ai === true, event: (name, line) => talk.event(name, line) });
+        isAgent: (name) => all.list().find((c) => c.name === name)?.ai === true, event: (name, line) => talk.event(name, line), docketed: (name) => dockets.on(name) });
     /* Where its chat is on, its agent is given an event when its disk or memory crosses a level (healthdocket.mjs);
-       not where its owner turned on its own reaction (above): one way of telling it, not two. */
-    const healthDocket = new HealthDocket({ store: new Store(`${dataDir}/health-docket.json`), dockets, reacting: (name) => reacting.settings(name).on });
+       not where its owner checked its own reaction on purpose (above): one way of telling it, not two. */
+    const healthDocket = new HealthDocket({ store: new Store(`${dataDir}/health-docket.json`), dockets, reacting: (name) => reacting.chosen(name) });
     health.forgotten = (name) => { healthDocket.forget(name); watchdog.forget(name); revive.forget(name); };
     /* A machine's problems worth keeping in What happened: said once, until they went away. */
     const problemsSaid = new Map();
@@ -1352,6 +1365,29 @@ export async function startHome({ speak = null, arrivalEveryMs, castAgainMs, por
         say: (name, text) => { try { talk.event(name, { kind: 'timer', text, topic: 'Timer' }); } catch { /* its chat is off */ } },
         announce: async (name, call) => { await Promise.all(boxes.all().filter((b) => b.conversation === name).map((b) => boxes.announce(b.id, call.text, { timer: true }).catch(() => {}))); } });
     const stopTimers = timers.begin(timersEveryMs);
+    /* INTERACTIVE DISPLAYS (pages.mjs): a page the AI fills, shown on another screen.
+       A frame goes with its conversation; who is signed in is the one gate's word (a private conversation: none exists yet). */
+    pages = new Pages({ file: `${dataDir}/pages.json`, exists: (name) => all.list().some((c) => c.name === name),
+        /* No private conversation exists yet: the leak rule (pages.mjs) is armed by this callback, which answers no for now. */
+        isPrivate: () => false,
+        /* Who is signed in: an administrator (the gate), or a member by its address. */
+        authOf: (request) => { const admin = gate(request.headers); if (admin !== undefined) return { admin: true, ...(team && admin !== 'local' ? { email: admin } : {}) }; const m = memberGate(request.headers); return m !== undefined && personOf ? { email: personOf(m).email } : undefined; },
+        /* An administrator's screen lives while its address is an administrator's (people.mjs, as the gate reads it at each request). */
+        stillAdmin: (email) => !team || team.allowed().some((e) => e === email && people.roleOf(e) === 'admin'),
+        /* An `account` page shows a person only the conversations it may READ: the one decision (ownership, CONVENTIONS 9). */
+        mayRead: (who, name) => who.admin === true || (Boolean(who.email) && ownership.decide(who.email, `conversation:${name}`, 'r')),
+        /* A press reaches the AI of a conversation only from a person who may write in it (the same decision, write). */
+        mayWrite: (who, name) => who.admin === true || (Boolean(who.email) && ownership.decide(who.email, `conversation:${name}`, 'w')),
+        /* An `account` screen is opened by a person who reads the page as an asset (the same decision). */
+        mayOpen: (who, id) => who.admin === true || (Boolean(who.email) && ownership.decide(who.email, `page:${id}`, 'r')),
+        /* A page gone: its owner and what was given of it go. Its frames changed: its tools go to the conversations on one. */
+        changed: ({ type, id }) => { if (type === 'removed') ownership.removed(`page:${id}`); if (type !== 'created') tethers.syncPages(pages.holders()); },
+        /* An important touch wakes its conversation the way every other thing does where its chat is on: an event of its docket, told
+           by the docket's own tick (dockets.mjs). Where the chat is off nothing is typed for a touch: it waits in page_events. */
+        wake: (name, line) => { if (!dockets.on(name)) return false; dockets.post(name, { kind: 'page-touch', text: line }); return true; } });
+    tethers.offerPages();
+    tethers.syncPages(pages.holders());
+    const pagesTimer = setInterval(() => { try { pages.tick(); } catch (error) { console.error(`pages: ${error.message}`); } }, 1000); pagesTimer.unref?.();
     rooms.refresh();
     /* A Tether call held for an AI at work for a room: said in that room too, closed there once decided (tethers.mjs). */
     tethers.titleOf = (name) => { const c = all.list().find((x) => x.name === name); return c?.title || name; };
@@ -1431,10 +1467,11 @@ export async function startHome({ speak = null, arrivalEveryMs, castAgainMs, por
         answerer: answererConfig(env)?.models.length ?? 0, updates: updates.about(), team: team ? team.list().length : null,
         screen: await quick(screenNow(), 1500, null), catalogue: await quick(catalogue.providers().catch(() => []), 1500, []),
     }) });
-    const { server, listening } = serve(port, all, folders, { gate, memberGate, personOf, originOk, hostOk, shortcuts, voice, sharing, secrets, network, signin, mailboxes, gitReview, platform, answerer, wakeups, alerts, talk, gitAccess, gitKeeper, shelf, health, setup, guide, capacity, updates, instance, certificate, team, reacting, machinesMove, serverLogs, history, events, wifi, binders, meshcentral, tethers, accounts, groups, boxes, catalogue, rooms, machineList, features, annotations, timers, ownership, backups, speaker: speak ?? ((text) => speech.speak(text)), desks: new Desks({ file: new JsonFile(`${dataDir}/desktops.json`, {}) }), apikeys, relayJoin: host.length ? new RelayJoin({ host: asHost }) : null, bundles: new Bundles({ dir: `${dataDir}/imports`, folder: (name) => folders.folder(name) }), repair: (name) => repairTerminal(name) });
-    server.on('close', () => { closing = true; stopBinders(); stopTimers(); stopTethers(); stopProposals(); clearInterval(historyTimer); clearInterval(secretsTimer); clearInterval(trimTimer); clearInterval(historyPass); history.save(); stopVmWatch(); clearInterval(putBackTimer); stopShelf(); stopHealth(); stopNetworkWatch(); stopUpdates(); stopSources(); stopBackups(); stopWatch(); clearInterval(mailTimer); clearInterval(restartTimer); clearInterval(expiryTimer); clearInterval(answerTimer); clearInterval(wakeTimer); clearInterval(docketTimer); clearInterval(stopSigninHelp); dockets.stop(); clearInterval(gitTimer); talk.stop(); });
+    const { server, listening } = serve(port, all, folders, { gate, memberGate, personOf, originOk, hostOk, shortcuts, voice, sharing, secrets, network, signin, mailboxes, gitReview, platform, answerer, wakeups, alerts, talk, gitAccess, gitKeeper, shelf, health, setup, guide, capacity, updates, instance, certificate, team, reacting, machinesMove, serverLogs, history, events, wifi, binders, meshcentral, tethers, accounts, groups, boxes, catalogue, rooms, machineList, features, annotations, timers, pages, ownership, backups, speaker: speak ?? ((text) => speech.speak(text)), desks: new Desks({ file: new JsonFile(`${dataDir}/desktops.json`, {}) }), apikeys, relayJoin: host.length ? new RelayJoin({ host: asHost }) : null, bundles: new Bundles({ dir: `${dataDir}/imports`, folder: (name) => folders.folder(name) }), repair: (name) => repairTerminal(name) });
+    server.on('close', () => { closing = true; clearInterval(pagesTimer); try { pages.close(); pages.flush(); } catch { /* the folder is gone */ } stopBinders(); stopTimers(); stopTethers(); stopProposals(); clearInterval(historyTimer); clearInterval(secretsTimer); clearInterval(trimTimer); clearInterval(historyPass); history.save(); stopVmWatch(); clearInterval(putBackTimer); stopShelf(); stopHealth(); stopNetworkWatch(); stopUpdates(); stopSources(); stopBackups(); stopWatch(); clearInterval(mailTimer); clearInterval(restartTimer); clearInterval(expiryTimer); clearInterval(answerTimer); clearInterval(wakeTimer); clearInterval(docketTimer); clearInterval(stopSigninHelp); dockets.stop(); clearInterval(gitTimer); talk.stop(); });
     let closing = false;
     boxes.attach(server, WebSocketServer);
+    attachPages(server, pages, WebSocketServer);
     browsers.attach(server, WebSocketServer); server.on('close', () => browsers.shutdown());
     /* A machine's shared SSH console, live in its asset panel (sshconsole.mjs): the same checks as the terminal. */
     /* (A member too: its address, for the one decision -- an access it may use.) */
@@ -1451,6 +1488,7 @@ export async function startHome({ speak = null, arrivalEveryMs, castAgainMs, por
     for (const c of all.list()) talk.speakers(c.name, boxes.speakersOf(c.name));
     try { syncTargets(tethers.store(), boxes.all()); } catch (error) { console.error(`voice boxes in Tether: ${error.message}`); }
     bridge = attachBridge(server, {
+        onCut: () => hostTally.noteCut(),
         decide: (who, asset, letter) => ownership.decide(who, asset, letter),
         onRejoin: (name) => all.rejoin(name),
         /* Put to sleep or stopped: a page that comes back by itself does not wake it (bridge.mjs, CLOSE_ASLEEP). */
@@ -1519,6 +1557,7 @@ export async function startHome({ speak = null, arrivalEveryMs, castAgainMs, por
     else void warmAll().catch(() => {});
     /* The timers' book, for a test that makes them without an AI (test/timers-api.test.mjs). */
     server.timers = timers;
+    server.pages = pages;
     return listening;
 }
 

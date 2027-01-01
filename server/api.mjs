@@ -668,7 +668,7 @@ export async function handleApi(request, response, conversations, headers, resou
             /* THE ACCESS PAGE (#506): who owns what, who reaches what, what is linked -- from the one component; a
                member's, kept to what it may read (accessmap.mjs). */
             if (pathname === '/api/access/overview' && accessOwnership) {
-                const title = (type, thing, name) => (type === 'conversation' ? thing.title || name : type === 'box' ? thing.name : type === 'access' || type === 'list' ? thing.title : name);
+                const title = (type, thing, name) => (type === 'conversation' ? thing.title || name : type === 'box' ? thing.name : type === 'access' || type === 'list' || type === 'page' ? thing.title : name);
                 return send(200, accessOverview({ ownership: accessOwnership, accounts: () => team?.list?.() ?? [], people: team?.people ?? null, title,
                     member: request.member ? { email: request.member.email, may: (asset, letter) => request.member.may(asset, letter) } : null })), true;
             }
@@ -763,7 +763,7 @@ export async function handleApi(request, response, conversations, headers, resou
             if (pathname === '/api/tether' && tethers && request.member) {
                 const m = request.member;
                 const data = (await tethers.act('state', {}, ''))?.data ?? {};
-                const assetOf = (t) => (t.kind === 'voicebox' ? (t.config?.box ? `box:${t.config.box}` : '') : t.kind === 'device' || t.connector === 'annotepage' || t.connector === 'timers' ? '' : ownership?.assetOf('access', t.id) ?? '');
+                const assetOf = (t) => (t.kind === 'voicebox' ? (t.config?.box ? `box:${t.config.box}` : '') : t.kind === 'device' || t.connector === 'annotepage' || t.connector === 'timers' || t.connector === 'page' ? '' : ownership?.assetOf('access', t.id) ?? '');
                 /* (16-12, the owner's rule) An access given to a conversation it reads: shown, to be read there (its mail,
                    its calendars, its contacts -- access.mjs) -- as who has it says, not where it lives. */
                 const readThere = (t) => Object.entries(t.grants ?? {}).some(([who, g]) => who.startsWith('conversation:') && g?.level && g.level !== 'none' && m.mayRead(who));
@@ -793,7 +793,7 @@ export async function handleApi(request, response, conversations, headers, resou
                 const browsersNow = tethers.browsers ? { browsers: tethers.browsers.all(), browsersWaiting: tethers.browsers.waiting() } : {};
                 /* Each MCP server's kept sign-in client, as the page shows it: its id, a secret kept or not -- never the secret. */
                 /* requests to the AI (06-12): given with every conversation, never shown as an access of its own */
-                if (Array.isArray(data.targets)) data.targets = data.targets.filter((x) => x.connector !== 'annotepage' && x.connector !== 'settings' && x.connector !== 'timers');
+                if (Array.isArray(data.targets)) data.targets = data.targets.filter((x) => x.connector !== 'annotepage' && x.connector !== 'settings' && x.connector !== 'timers' && x.connector !== 'page');
                 const targets = Array.isArray(data.targets) && tethers.oauth?.shown ? data.targets.map((x) => { if (x.kind !== 'mcp') return x; const client = tethers.oauth.shown(x.id); return client ? { ...x, client } : x; }) : data.targets;
                 return send(200, { given: tethers.given(), changes: tethers.changes(), ...data, ...(targets ? { targets } : {}), ...(approvals ? { approvals } : {}), ...browsersNow }), true;
             }
@@ -1223,7 +1223,7 @@ export async function handleApi(request, response, conversations, headers, resou
         }
         const tetherOp = /^\/api\/tether\/(level|allow|unallow|decide|remove-target|stop|resume|job-done|job-file|lease-stop)$/.exec(pathname);
         /* An access removed (#431 step 2b): what was given of it, and its owner, go with it. */
-        const accessGone = () => { if (mcpGone && !['device', 'voicebox'].includes(mcpGone.kind) && mcpGone.connector !== 'annotepage' && mcpGone.connector !== 'timers') ownership?.removed(`access:${mcpGone.id}`); };
+        const accessGone = () => { if (mcpGone && !['device', 'voicebox'].includes(mcpGone.kind) && mcpGone.connector !== 'annotepage' && mcpGone.connector !== 'timers' && mcpGone.connector !== 'page') ownership?.removed(`access:${mcpGone.id}`); };
         if (tetherOp && tethers && mcpGone?.kind === 'mcp') { const r = await tethers.act('remove-target', body, ''); if (!r.ok) throw new Refusal(400, r.text); forgetKey(secrets, mcpGone); accessGone(); return send(200, r.data ?? { ok: true }), true; }
         /* A browser taken away: its tokens and its socket go too. */
         if (tetherOp && tethers && mcpGone?.kind === 'browser') { const r = await tethers.act('remove-target', body, ''); if (!r.ok) throw new Refusal(400, r.text); tethers.browsers?.forget(mcpGone.id); accessGone(); return send(200, r.data ?? { ok: true }), true; }

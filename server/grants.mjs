@@ -65,11 +65,11 @@
  */
 import { Refusal } from './conversations.mjs';
 
-export const RIGHTS = Object.freeze({ conversation: 'rwxm', folder: 'rw', mailbox: 'r', git: 'rw', secret: 'x', server: 'rw', room: 'rwm', box: 'rwx', access: 'x', machine: 'x', list: 'rw' });
+export const RIGHTS = Object.freeze({ conversation: 'rwxm', folder: 'rw', mailbox: 'r', git: 'rw', secret: 'x', server: 'rw', room: 'rwm', box: 'rwx', access: 'x', machine: 'x', list: 'rw', page: 'rw' });
 /* What each of the server's own assets takes: its state and its jobs are read, rooms are made. */
 const SERVER_RIGHTS = Object.freeze({ 'server:status': 'r', 'server:jobs': 'r', 'server:rooms': 'w', 'server:diagnostics': 'r' });
 const SUBJECT = /^(conversation:[a-z]([a-z0-9-]{0,30}[a-z0-9])?|group:[a-z][a-z0-9-]{0,31}|apikey:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|person:[a-z0-9._+-]{1,64}@([a-z0-9-]{1,63}\.)+[a-z]{2,24})$/;
-const ASSET = /^(conversation|folder|mailbox|git):[a-z]([a-z0-9-]{0,30}[a-z0-9])?$|^secret:[A-Z][A-Z0-9_]{0,39}$|^server:(status|jobs|rooms|diagnostics)$|^(room|box):[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$|^(access|list):[a-z0-9]([a-z0-9-]{0,62}[a-z0-9])?$|^machine:[a-z]([a-z0-9-]{0,30}[a-z0-9])?$/;
+const ASSET = /^(conversation|folder|mailbox|git):[a-z]([a-z0-9-]{0,30}[a-z0-9])?$|^secret:[A-Z][A-Z0-9_]{0,39}$|^server:(status|jobs|rooms|diagnostics)$|^(room|box):[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$|^(access|list):[a-z0-9]([a-z0-9-]{0,62}[a-z0-9])?$|^machine:[a-z]([a-z0-9-]{0,30}[a-z0-9])?$|^page:[0-9a-f]{20}$/;
 
 export const typeOf = (asset) => String(asset).split(':')[0];
 export const nameOf = (asset) => String(asset).slice(String(asset).indexOf(':') + 1);
@@ -131,6 +131,8 @@ export class Grants {
         if (['access', 'machine'].includes(typeOf(asset)) && !/^(person|group):/.test(subject)) throw new Refusal(400, 'An access or a shared machine is given here to a member or a group only.');
         /* A list: to a member or a group, and to a conversation or an API key (its lines kept by Binder too, #431). */
         if (typeOf(asset) === 'list' && !/^(person|group|conversation|apikey):/.test(subject)) throw new Refusal(400, 'A list is given to a member, a group, a conversation or an API key.');
+        /* A interactive display to a member or a group; its conversations are its frames (pages.mjs), never a line here. */
+        if (typeOf(asset) === 'page' && !/^(person|group):/.test(subject)) throw new Refusal(400, 'A page is given to a member or a group.');
         if (subject.startsWith('apikey:') && !['server', 'conversation', 'room', 'box', 'list'].includes(typeOf(asset))) throw new Refusal(400, 'An API key is given the state of the server, conversations, rooms, voice boxes and lists, nothing else.');
         if (clean.includes('m') && !subject.startsWith('apikey:')) throw new Refusal(400, 'Acting on a conversation, managing a room: given to an API key only.');
         if (subject.startsWith('apikey:') && clean.includes('x')) throw new Refusal(400, 'An API key reads a conversation or talks in it, never uses its terminal.');

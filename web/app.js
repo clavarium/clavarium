@@ -5022,7 +5022,7 @@
         const c = conversations.find((x) => x.name === name);
         if (!c || !data || typeof data !== 'object') return data;
         const h = c.health ?? null;
-        const state = c.asleep === true ? ['Asleep', ''] : h?.state === 'Running' ? (h.answering === false ? ['Not answering', 'bad'] : ['Running', 'ok']) : h?.state ? [h.state, 'warn'] : c.phase ? [String(c.phase), ''] : null;
+        const state = c.asleep === true ? ['Asleep', ''] : h?.state === 'Running' ? (h.answering === false ? ['Not answering', 'bad'] : h.slow === true ? ['Slow', 'warn'] : ['Running', 'ok']) : h?.state ? [h.state, 'warn'] : c.phase ? [String(c.phase), ''] : null;
         /* An autonomy running (Tether's lease): Parley's banner, its Stop where this screen may decide. */
         const lease = { lease: c.lease ? { ...c.lease, stop: `lease-stop:${c.lease.id}` } : null };
         const about = [...(state ? [{ label: 'State', text: state[0], tone: state[1] }] : []),
@@ -5571,9 +5571,13 @@
         get a() { return uiSaid('set-lists-a', 'a binder'); }, get its() { return uiSaid('set-lists-its', 'Its binders'); } };
     const sayListsWord = () => { $('view-lists-word').textContent = LISTS_WORD.many; $('listnew-head').textContent = uiSaid('set-lists-new', 'New binder'); };
     sayListsWord();
-    const ASSET_KINDS = [['git', 'Git repositories', 'git-branch'], ['folder', 'Folders', 'folder'], ['mailbox', 'Mailboxes', 'mail'], ['agenda', 'Calendars', 'calendar'], ['contacts', 'Contacts', 'users'], ['secret', 'Secrets', 'key-round'], ['list', LISTS_WORD.many, ''], ['acces', 'Accesses', 'link']];
+    const ASSET_KINDS = [['git', 'Git repositories', 'git-branch'], ['folder', 'Folders', 'folder'], ['mailbox', 'Mailboxes', 'mail'], ['agenda', 'Calendars', 'calendar'], ['contacts', 'Contacts', 'users'], ['secret', 'Secrets', 'key-round'], ['list', LISTS_WORD.many, ''], ['page', '', 'monitor'], ['acces', 'Accesses', 'link']];
+    /* THE INTERACTIVE DISPLAY, AN ASSET (pages-ui.js): its name is the server's (PAGE_NAME), read with its list; none: not there. */
+    const PAGES = () => globalThis.clavariumPages;
+    const pagesName = () => PAGES()?.state.name ?? '';
+    const pageList = () => PAGES()?.state.pages ?? [];
     /* The same kinds, their titles in the screen's language (asked at each painting: the words may come late). */
-    const assetKinds = () => ASSET_KINDS.map(([k, title, icon]) => [k, uiSaid(`set-as-k-${k}`, title), icon]);
+    const assetKinds = () => ASSET_KINDS.filter(([k]) => k !== 'page' || pagesName()).map(([k, title, icon]) => [k, uiSaid(`set-as-k-${k}`, k === 'page' ? `${pagesName()}s` : title), icon]);
     /* A live Tether target shows in the category of its kind (a mailbox among the
        mailboxes), not apart. Its connecting account is the rest of its id. */
     const TETHER_CAT = { mail: 'mailbox', calendar: 'agenda', contacts: 'contacts', files: 'folder' };
@@ -5714,6 +5718,19 @@
         if (item.target) return grantTarget(item.target.id, conversationName, value);
         if (item.kind === 'secret') return handTo(conversationName, item.name, value === 'use', asErrId());
         if (item.kind === 'list') return grantList(item.list.id, conversationName, value);
+        if (item.kind === 'page') {
+            const on = value !== 'none';
+            /* A screen open with a code or to all shows what this AI sends to whoever has it: asked first, naming the conversation (the
+               toast holds the question and the button, as the copy's does; nothing is given until the button is tapped). */
+            if (on && item.page.access !== 'account') {
+                const said = item.page.access === 'none' ? uiSaid('set-pg-attach-none', 'Anyone can see what {name} sends to this screen.', { name: conversationName }) : uiSaid('set-pg-attach-code', 'Anyone with the code can see what {name} sends to this screen.', { name: conversationName });
+                cmToast(said, 'warn', uiSaid('set-pg-add', 'Add it'), async () => { try { await PAGES().attach(item.page.id, conversationName, true, true); await PAGES().load(); await paintAssets(); } catch (error) { newAssetError($('assets-error'), error.message); } });
+                return false;
+            }
+            await PAGES().attach(item.page.id, conversationName, on, true);
+            await PAGES().load();
+            return true;
+        }
         return attachTo(conversationName, item.name, value, asErrId());
     }
     function memberCurrent(item, conversationName) {
@@ -5721,6 +5738,7 @@
         if (item.target) return item.target.grants?.[id]?.level ?? 'none';
         if (item.kind === 'secret') return item.secret.conversations.includes(conversationName) ? 'use' : 'off';
         if (item.kind === 'list') return item.list.grants?.[id] ?? 'none';
+        if (item.kind === 'page') return item.page.frames.some((f) => f.conversation === conversationName) ? 'show' : 'none';
         return item.resource?.attachments?.[conversationName] ?? 'none';
     }
     /* The toggle above the rows: the owner's groups or the types (kit Segmented); `view`, the one shown. */
@@ -6427,6 +6445,8 @@
         p.hidden = false;
         clearTimeout(noteTimer); noteTimer = setTimeout(() => { p.hidden = true; }, 12_000);
     }
+    /* A interactive display's line: its layout and who opens it. */
+    const pageSub = (pg) => [pg.template, ({ account: 'signed in', code: 'screen code', none: 'open to all' })[pg.access] ?? pg.access].join(' \u00b7 ');
     /* Every asset as a card, for Give…: what the Assets menu lists, without who has it. */
     function everyCard({ all = [], boxes = [], secrets = [], tether = {}, lists = {} } = {}) {
         const out = [];
@@ -6437,6 +6457,7 @@
         for (const s2 of Array.isArray(secrets) ? secrets : []) out.push({ key: `secret:${s2.name}`, kind: 'secret', name: s2.name, secret: s2, ...secretItem(s2, uiSaid('set-as-name-only', 'name only')) });
         for (const tgt of Array.isArray(tether?.targets) ? tether.targets : []) out.push({ key: `connexion:${tgt.id}`, kind: tetherCat(tgt.kind), name: targetTitle(tgt), target: tgt, live: true, sub: targetSub(tgt) });
         for (const l of lists?.ok && Array.isArray(lists.data) ? lists.data.filter((x) => !x.archived) : []) out.push({ key: `list:${l.id}`, kind: 'list', name: l.title, list: l, sub: cardsSub(l.count) });
+        for (const pg of pageList()) out.push({ key: `page:${pg.id}`, kind: 'page', name: pg.title, page: pg, sub: pageSub(pg) });
         return out;
     }
     /* Given from the picker: the same grant as "None" takes back (applyMemberGrant), then the list again. */
@@ -6450,7 +6471,7 @@
         return true;
     }
     /* The levels a new asset of that kind is given at (a live link made: Read watches, Write proposes -- targetLevel). */
-    const newLevels = (kind) => (['secret', 'box'].includes(kind) ? [] : kind === 'mailbox' ? ['read'] : ['read', 'write']);
+    const newLevels = (kind) => (['secret', 'box', 'page'].includes(kind) ? [] : kind === 'mailbox' ? ['read'] : ['read', 'write']);
     function paintGive(detail, data, items) {
         const c = conversations.find((x) => x.name === current);
         const who = shownName(c) || current;
@@ -6510,6 +6531,7 @@
         }
         const givenLists = lists?.ok && Array.isArray(lists.data) ? lists.data.filter((l) => !l.archived && listGivenTo(l, name)) : [];
         for (const l of givenLists) items.push({ key: `list:${l.id}`, kind: 'list', name: l.title, list: l, right: { key: 'list', value: l.grants?.[`conversation:${name}`] ?? l.access }, sub: cardsSub(l.count) });
+        for (const pg of pageList().filter((x) => x.frames.some((f) => f.conversation === name))) items.push({ key: `page:${pg.id}`, kind: 'page', name: pg.title, page: pg, right: { key: 'page', value: 'show' }, sub: pageSub(pg) });
         return items;
     }
     /* What the bar's "Assets N" counts: the rows its tab lists (givenItems), from what this page last read of the live
@@ -6523,7 +6545,7 @@
     function givenCountNow(c) {
         if (Date.now() - givenKnown.at > 60_000) {
             givenKnown.at = Date.now();
-            void Promise.all([getJson('/tether', {}), binderCall('lists', {})]).then(([tether, lists]) => { keepGiven(tether, lists); paintAssetsCount(); }).catch(() => {});
+            void Promise.all([getJson('/tether', {}), binderCall('lists', {}), PAGES()?.load()]).then(([tether, lists]) => { keepGiven(tether, lists); paintAssetsCount(); }).catch(() => {});
         }
         const all = (c.resources ?? []).map((r) => ({ name: r.name, type: r.type }));
         const secrets = secretsKnown.length ? secretsKnown : (c.secrets ?? []).map((n) => ({ name: n, conversations: [c.name] }));
@@ -6670,7 +6692,7 @@
         watchTether();
         const c = conversations.find((x) => x.name === current);
         roomSig = JSON.stringify([current, c?.resources, c?.secrets, c?.work]);
-        const [all, secrets, boxes, tether, lists, timers] = await Promise.all([getJson('/resources', []), getJson('/secrets', []), getJson('/mailboxes', []), getJson('/tether', {}), binderCall('lists', {}), readTimers()]);
+        const [all, secrets, boxes, tether, lists, timers] = await Promise.all([getJson('/resources', []), getJson('/secrets', []), getJson('/mailboxes', []), getJson('/tether', {}), binderCall('lists', {}), readTimers(), PAGES()?.load()]);
         keepGiven(tether, lists); paintAssetsCount();
         if (stale()) return;
         watchTimers();
@@ -7035,7 +7057,7 @@
     const newKinds = () => [['folder', uiSaid('set-na-k-folder', 'Folder')], ['git', uiSaid('set-na-k-git', 'Git repository')], ['mailbox', uiSaid('set-na-k-mailbox', 'Mailbox')],
         ['agenda', uiSaid('set-na-k-agenda', 'Calendar')], ['contacts', uiSaid('set-na-k-contacts', 'Contacts')], ['secret', uiSaid('set-na-k-secret', 'Secret')], ['list', uiSaid('set-na-k-list', LISTS_WORD.one)],
         /* Step 4: a voice box (paired with a code) is a kind of it too. */
-        ['box', uiSaid('set-na-k-box', 'Voice box')], ['mcp', uiSaid('set-na-k-mcp', 'MCP server')], ['machine', uiSaid('set-na-k-machine', 'Machine (SSH)')], ['browser', uiSaid('set-na-k-browser', 'Browser')]]
+        ['box', uiSaid('set-na-k-box', 'Voice box')], ['mcp', uiSaid('set-na-k-mcp', 'MCP server')], ['machine', uiSaid('set-na-k-machine', 'Machine (SSH)')], ['browser', uiSaid('set-na-k-browser', 'Browser')], ...(pagesName() ? [['page', uiSaid('set-na-k-page', pagesName())]] : [])]
         .map(([kind, label]) => ({ kind, label, icon: kindIcon(kind) }));
     /* A voice box's steps after its kind (the flow: "A NEW VOICE BOX", with the boxes), and the one under way. */
     /* #673: where it speaks, programmed by cable, its Wi-Fi by the same cable (or, without one, through its own Wi-Fi:
@@ -7069,6 +7091,7 @@
             form: (kind) => {
                 if (kind === 'box' && one) { if (!boxFlow) startBoxFlow(host); boxFlow.build = () => newAssetBox(opts); return boxOneHolder(host); }
                 if (kind === 'box') { const f = paintBoxFlow(); if (boxFlow) boxFlow.build = () => newAssetBox(opts); return f; }
+                if (kind === 'page') return pageForm();
                 const form = $(`${addForm(kind)}-box`); form.hidden = false;
                 /* Where it is: this machine at first; kept while the form is painted again (an error said, what was typed stays). */
                 if (kind === 'folder' && formKindSeen !== 'folder') folderWhere('local');
@@ -7080,6 +7103,16 @@
                 return form;
             },
         });
+    }
+    /* A NEW INTERACTIVE DISPLAY (pages-ui.js): made as any asset; given to the conversation it was made from, when it was. */
+    function pageForm() {
+        const f = PAGES().form({ say: uiSaid, onError: (message) => newAssetError(f, message),
+            onMade: async (pg) => {
+                await assetMade(f, { key: `page:${pg.id}`, name: pg.title, give: (to) => PAGES().attach(pg.id, to, true, true) });
+                await PAGES().load();
+                await paintAssets();
+            } });
+        return f;
     }
     /* The first field of the form shown in `holder`, focused. */
     const focusFirst = (holder) => { const f = holder.querySelector('.as-form input:not([type=radio])'); if (f) focusField(f); };
@@ -7498,6 +7531,7 @@
             if (!t && (chosen.kind === 'git' || chosen.kind === 'mailbox')) parts.push(accessBlock(chosen.kind, chosen.name));
             /* A list (#431 step 4): the same block. */
             if (chosen.kind === 'list' && chosen.list?.id) parts.push(accessBlock('list', chosen.list.id));
+            if (chosen.kind === 'page' && chosen.page?.id) parts.push(accessBlock('page', chosen.page.id));
             /* Step 2b: a Tether access (who may give it), a voice box (who may make it speak). */
             if (t && t.kind === 'voicebox' && t.config?.box) { parts.push(accessBlock('box', t.config.box, { more: levelsWhat })); levelsFolded = true; }
             else if (t && t.kind !== 'device' && t.connector !== 'annotepage' && t.connector !== 'timers') { parts.push(accessBlock('access', t.id, { more: t.kind === 'mcp' || t.kind === 'files' ? '' : levelsWhat })); levelsFolded = true; }
@@ -7525,6 +7559,7 @@
             } else parts.push({ body: [holder], cls: 'as-files-part' });
             if (!inMenu) queueMicrotask(() => embedFiles(holder, chosen.name));
         }
+        if (chosen.kind === 'page' && chosen.page && inMenu) parts.push({ body: [PAGES().panel(chosen.page, { say: uiSaid, reload: () => paintAssets(), onError: (message) => sayAsErr({ message }) })], cls: 'as-page-part' });
         if (chosen.kind === 'list') {
             if (inMenu) {
                 /* The list itself, Binder's screen, here: that list alone. */
@@ -7612,18 +7647,19 @@
             }
         }
         /* A member deletes only what is its own (the server refuses the rest anyway). */
-        const mayDelete = !MEMBER_PAGE || chosen.resource?.mine === true || chosen.secret?.mine === true;
+        const mayDelete = !MEMBER_PAGE || chosen.resource?.mine === true || chosen.secret?.mine === true || chosen.page?.mine === true;
         if (inMenu && !own && mayDelete) {
             /* Delete, out of the way; refused while it is used, and why (a secret goes even used). */
             const using = model ? model.given.filter((x) => x.holder === 'conversation').length : 0;
             const inUse = chosen.kind !== 'secret' && using > 0;
-            const lost = t ? 'The connection is removed; the account token stays on the server.' : ({ secret: 'Its value is lost for good.', list: 'Its cards are lost for good.' }[chosen.kind] ?? 'Its files are kept aside on the server.');
+            const lost = t ? 'The connection is removed; the account token stays on the server.' : ({ secret: 'Its value is lost for good.', list: 'Its cards are lost for good.', page: 'Its screens close.' }[chosen.kind] ?? 'Its files are kept aside on the server.');
             foot.push(KIT.AssetDelete({ label: uiSaid('set-acc-delete', 'Delete...'), lost,
                 blocked: inUse ? uiSaid(using > 1 ? 'set-acc-used-n' : 'set-acc-used-1', using > 1 ? 'used by {n} conversations: set them to None first' : 'used by 1 conversation: set it to None first', { n: using }) : '',
                 yes: chosen.kind === 'secret' || chosen.kind === 'list' ? `Yes, delete ${chosen.name}` : `Yes, remove ${chosen.name}`,
                 onYes: async () => {
                     try {
-                        if (chosen.kind === 'list') { const done = await binderCall('delete-list', { list: chosen.list.id }); if (!done.ok) throw new Error(done.text); }
+                        if (chosen.kind === 'page') await PAGES().remove(chosen.page.id);
+                        else if (chosen.kind === 'list') { const done = await binderCall('delete-list', { list: chosen.list.id }); if (!done.ok) throw new Error(done.text); }
                         else if (t) await post(`${API}/tether/remove-target`, { target: t.id });
                         else await post(chosen.kind === 'secret' ? `${API}/secrets/${chosen.name}/remove` : `${API}/resources/${chosen.name}/remove`);
                         assetOpen = '';
@@ -8436,7 +8472,7 @@
         queueMicrotask(() => { void contactsFill(holder, target.id); });
         return { title: uiSaid('set-ct-title', 'Contacts'), extra: [bar], body: [search, holder], cls: 'as-agenda-part as-contacts-part' };
     }
-    const ASSET_WORD = { folder: 'Folder', git: 'Repository', mailbox: 'Mailbox', agenda: 'Calendar', contacts: 'Contacts', secret: 'Secret', list: LISTS_WORD.one, acces: 'Access' };
+    const ASSET_WORD = { folder: 'Folder', git: 'Repository', mailbox: 'Mailbox', agenda: 'Calendar', contacts: 'Contacts', secret: 'Secret', list: LISTS_WORD.one, acces: 'Access', get page() { return pagesName() || 'Screen'; } };
     /* Under its name: its kind (its group, a chip before it, in the menu). */
     function chipsOf(chosen) {
         const kind = chosen.target ? (TETHER_CAT[chosen.target.kind] ?? 'acces') : chosen.kind;
@@ -8447,7 +8483,7 @@
     let assetsPainting = 0;
     /* EVERY ASSET AS THE ASSETS PAGE READS IT: its items (the same detail opens from Access, #506), and what came with them. */
     async function assetItems() {
-        const [all, boxes, secrets, keys, lists, tether, assetGroups] = await Promise.all([getJson('/resources', []), getJson('/mailboxes', []), getJson('/secrets', []), getJson('/git-keys', []), binderCall('lists', {}), getJson('/tether', {}), getJson('/asset-groups', [])]);
+        const [all, boxes, secrets, keys, lists, tether, assetGroups] = await Promise.all([getJson('/resources', []), getJson('/mailboxes', []), getJson('/secrets', []), getJson('/git-keys', []), binderCall('lists', {}), getJson('/tether', {}), getJson('/asset-groups', []), PAGES()?.load()]);
         const items = [];
         for (const r of all) {
             const kind = kindOf(r);
@@ -8471,6 +8507,7 @@
         for (const l of shownLists) {
             items.push({ key: `list:${l.id}`, kind: 'list', name: l.title, list: l, ...usedBy(givenTo(l).map((id) => id.slice('conversation:'.length)), `list:${l.id}`), sub: cardsSub(l.count) });
         }
+        for (const pg of pageList()) items.push({ key: `page:${pg.id}`, kind: 'page', name: pg.title, page: pg, ...usedBy(pg.frames.map((f) => f.conversation), `page:${pg.id}`), sub: pageSub(pg) });
         return { items, tether, assetGroups, keys, secrets, lists };
     }
     /* WHAT IS HALF-DONE SURVIVES THE AUTOMATIC REFRESH (28-12): the number of Tether's changes, polled, paints Assets again;
@@ -8872,7 +8909,7 @@
     async function paintSalonAssets() {
         const r = salonEditing; const card = $('salon-assets-card');
         card.hidden = !r; if (!r) return;
-        const [all, held, boxes, tether, lists] = await Promise.all([getJson('/resources', []), getJson('/secrets', []), getJson('/mailboxes', []), getJson('/tether', {}), binderCall('lists', {})]);
+        const [all, held, boxes, tether, lists] = await Promise.all([getJson('/resources', []), getJson('/secrets', []), getJson('/mailboxes', []), getJson('/tether', {}), binderCall('lists', {}), PAGES()?.load()]);
         if (salonEditing !== r) return;
         const list = (Array.isArray(all) ? all : []).map((x) => { const kind = kindOf(x); return { key: `${kind}:${x.name}`, kind, name: x.name }; });
         const keys = Array.isArray(held) ? held : [];

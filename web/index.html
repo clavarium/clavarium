@@ -297,7 +297,7 @@
             <!-- WHEN ITS MACHINE IS SHORT (server/healthreact.mjs): you are told either way. -->
             <form id="react-box" autocomplete="off">
             <div class="panel-top"><b>When its machine is short of room or memory</b></div>
-            <label class="check"><input type="checkbox" id="react-on"> <span id="react-on-label">Also tell its agent</span></label>
+            <label class="check"><input type="checkbox" id="react-on" checked> <span id="react-on-label">Also tell its agent</span></label>
             <input id="react-message" maxlength="500" spellcheck="false" aria-label="What its agent is told ({problem}: what was found)">
             <input id="react-command" maxlength="500" spellcheck="false" placeholder="a command, run in its machine: rm -rf ~/.cache/*" aria-label="The command run in its machine" hidden>
             <p class="hint" id="react-hint">You are told either way.</p>
@@ -1807,6 +1807,7 @@
 <div id="cm-toast" class="cm-toast" role="status" hidden><span id="cm-toast-text"></span><button type="button" id="cm-toast-go" class="primary"></button><button type="button" id="cm-toast-close" class="quiet" aria-label="Close">×</button></div>
 <script src="/machinesize.js"></script>
 <script src="/features.js"></script>
+<script src="/pages-ui.js"></script>
 <script src="/vendor/parley-kit.js"></script>
 <script src="/kit.js"></script>
 <script src="/desk.js"></script>

@@ -1,0 +1,99 @@
+/* THE ISOLATED FRAMES of the interactive display. One iframe per mounted frame:
+ *   - sandbox="allow-scripts" and NEVER allow-same-origin: the document gets an opaque origin, no cookie, no storage, no
+ *     reach into the page, no navigation;
+ *   - srcdoc starts with the CSP (page-core.js buildSrcdoc): nothing may be fetched, nothing may be sent;
+ *   - the only word from a frame is postMessage({signal:[level,text]}), taken when event.source IS this frame's window,
+ *     and cut and rate-limited here; the emitter's name is written by the page, never by the frame;
+ *   - a frame that is not shown (another tab, hidden by the server) is frozen: its iframe is removed, only the last html
+ *     stays in the page's state, and it is drawn again on return.
+ * The host never moves an iframe in the DOM (that reloads it): the caller hands it the container each time. */
+import { THEME_VARS, FRAME_SANDBOX, FRAME_HTML_MAX, FRAME_GRACE_MS, FRAME_BAD_MAX, MARKS_KEY, BAD_KEY, buildSrcdoc, acceptFrameMessage, rateAllow, pressRate, frameHash, splitMarks } from './page-core.js';
+
+/* The theme of the page as the frames read it: the computed value of each variable on `el`. */
+export function readTheme(win, el) {
+    const cs = win.getComputedStyle(el);
+    const theme = {};
+    for (const name of THEME_VARS) theme[name] = cs.getPropertyValue(`--${name}`).trim();
+    return theme;
+}
+
+export function createFrameHost({ doc, win, onSignal, onPress = () => {} }) {
+    const live = new Map(); // id -> { iframe, key, sent: [], pressed: [] }
+
+    /* Content that stopped a page (page-core.js, FRAME_GRACE_MS): read once, from the marks a dead page left. */
+    const owner = Math.random().toString(36).slice(2);
+    const read = (key) => { try { const v = JSON.parse(win.localStorage.getItem(key) ?? '[]'); return Array.isArray(v) ? v : []; } catch { return []; } };
+    const write = (key, v) => { try { win.localStorage.setItem(key, JSON.stringify(v)); } catch { /* private mode: no memory, no harm */ } };
+    const found = splitMarks(read(MARKS_KEY), Date.now());
+    const bad = new Set(read(BAD_KEY));
+    if (found.dead.length) { found.dead.forEach((h) => bad.add(h)); write(BAD_KEY, [...bad].slice(-FRAME_BAD_MAX)); }
+    write(MARKS_KEY, found.keep);
+    const unmark = (h) => write(MARKS_KEY, read(MARKS_KEY).filter((m) => !(m.h === h && m.o === owner)));
+    const mark = (h) => { write(MARKS_KEY, [...read(MARKS_KEY), { h, t: Date.now(), o: owner }]); setTimeout(() => unmark(h), FRAME_GRACE_MS); };
+    win.addEventListener('pagehide', () => write(MARKS_KEY, read(MARKS_KEY).filter((m) => m.o !== owner)));
+    const isPaused = (html) => typeof html === 'string' && bad.has(frameHash(html));
+
+    function onMessage(event) {
+        for (const [id, entry] of live) {
+            const w = entry.iframe.contentWindow;
+            if (!w || event.source !== w) continue;
+            const msg = acceptFrameMessage(event.data, true);
+            if (!msg) return;
+            if (msg.kind === 'press') {
+                const pr = pressRate(entry.pressed, Date.now());
+                entry.pressed = pr.history;
+                if (pr.ok) onPress(id, msg); else ack(id, msg.id, false);
+                return;
+            }
+            const rate = rateAllow(entry.sent, Date.now());
+            entry.sent = rate.history;
+            if (rate.ok) onSignal(id, msg);
+            return;
+        }
+        // Not one of ours: dropped without a word.
+    }
+    win.addEventListener('message', onMessage);
+
+    /* Tell a frame its button was answered: ok, the button is normal again; not ok, it shows a refusal for a moment. */
+    function ack(id, pressId, ok) {
+        try { live.get(id)?.iframe.contentWindow?.postMessage({ ack: String(pressId), ok: ok === true }, '*'); } catch { /* a frame that went */ }
+    }
+
+    function unmount(id) {
+        const entry = live.get(id);
+        if (!entry) return;
+        entry.iframe.removeAttribute('srcdoc');
+        entry.iframe.remove();
+        live.delete(id);
+    }
+
+    /* Show `html` in `container` (the frame's body), or freeze the frame when `html` is null. */
+    function show(id, container, html, theme, label) {
+        if (html === null || typeof html !== 'string' || html.length > FRAME_HTML_MAX) { unmount(id); return; }
+        const key = `${JSON.stringify(theme)}\u0000${html}`;
+        let entry = live.get(id);
+        if (entry && entry.iframe.parentNode !== container) { unmount(id); entry = undefined; }
+        if (!entry) {
+            const iframe = doc.createElement('iframe');
+            iframe.setAttribute('sandbox', FRAME_SANDBOX);
+            iframe.setAttribute('referrerpolicy', 'no-referrer');
+            iframe.setAttribute('allow', '');
+            iframe.setAttribute('title', label || 'Frame');
+            iframe.className = 'pg-iframe';
+            entry = { iframe, key: null, sent: [], pressed: [] };
+            live.set(id, entry);
+            container.append(iframe);
+        }
+        if (entry.key !== key) {
+            entry.key = key;
+            mark(frameHash(html));
+            entry.iframe.srcdoc = buildSrcdoc(html, theme);
+        }
+    }
+
+    /* Drop every frame not in `keep` (a Set of ids): the frames of conversations that are gone. */
+    function prune(keep) { for (const id of [...live.keys()]) if (!keep.has(id)) unmount(id); }
+    const has = (id) => live.has(id);
+    const dispose = () => { win.removeEventListener('message', onMessage); for (const id of [...live.keys()]) unmount(id); };
+    return { show, unmount, prune, has, dispose, isPaused, ack };
+}

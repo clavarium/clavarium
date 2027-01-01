@@ -441,7 +441,7 @@
 
     /* AN ASSET'S SIGN, by its kind: the icon set's name (Lucide, icons.js), or '' for one drawn here (a binder).
        A live link (a connexion) takes the sign of what it links (a mailbox, a calendar); `acces`, any other. */
-    const ASSET_ICONS = { folder: 'folder', git: 'git-branch', mailbox: 'mail', agenda: 'calendar', contacts: 'user', secret: 'key-round', list: '', group: '', acces: 'link', give: 'plus', send: 'arrow-up', demandes: 'arrow-up', timers: '', box: 'mic', device: 'smartphone', conversation: 'message-square' };
+    const ASSET_ICONS = { folder: 'folder', git: 'git-branch', mailbox: 'mail', agenda: 'calendar', contacts: 'user', secret: 'key-round', list: '', page: 'monitor', group: '', acces: 'link', give: 'plus', send: 'arrow-up', demandes: 'arrow-up', timers: '', box: 'mic', device: 'smartphone', conversation: 'message-square' };
     const ASSET_KINDS = Object.keys(ASSET_ICONS);
     /* A binder, a group of assets: the set has no such sign, so each is drawn here, in its style (was app.js listIcon;
        a group, the layers of the Assets menu and the map). */
@@ -470,6 +470,7 @@
         none: { tone: 'n', badge: 'None', pick: 'None', hint: 'Not given' },
         read: { tone: 'r', badge: 'Reads', pick: 'Read', hint: 'Reads only' },
         write: { tone: 'w', badge: 'Writes', pick: 'Write', hint: 'Reads and writes' },
+        show: { tone: 'w', badge: 'Shows', pick: 'Show', hint: 'Its AI fills the screen' },
         use: { tone: 'x', badge: 'Uses', pick: 'Use', hint: 'Handed to its tool, never shown' },
         watch: { tone: 'x', badge: 'Watches', pick: 'Watch', hint: 'Reads only' },
         propose: { tone: 'x', badge: 'Proposes', pick: 'Propose', hint: 'Asks you before each action' },
@@ -489,6 +490,7 @@
         mailbox: { conversation: ['none', 'read'] },
         secret: { conversation: ['none', 'use'] },
         list: { conversation: ['none', 'read', 'write'] },
+        page: { conversation: ['none', 'show'] },
         connexion: { conversation: ['none', 'watch', 'propose', 'frame', 'free'] },
         /* An online folder (Nextcloud / WebDAV): Read and Read and write, as a folder of this machine -- Tether's watch and propose. */
         online: { conversation: ['none', 'watch', 'propose'] },
@@ -972,7 +974,7 @@
         return { give, skip };
     }
     /* Said once, under the group's "Who has it": "2 skipped: Secret, Use only". */
-    const KIND_WORDS = { folder: 'Folder', git: 'Repository', mailbox: 'Mailbox', agenda: 'Calendar', contacts: 'Contacts', secret: 'Secret', list: 'Binder', acces: 'Access' };
+    const KIND_WORDS = { folder: 'Folder', git: 'Repository', mailbox: 'Mailbox', agenda: 'Calendar', contacts: 'Contacts', secret: 'Secret', list: 'Binder', page: 'Screen', acces: 'Access' };
     function skippedSaid(skip = []) {
         const n = skip.reduce((a, x) => a + x.n, 0);
         if (!n) return '';

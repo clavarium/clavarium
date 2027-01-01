@@ -328,7 +328,7 @@ export const SETTINGS_WORDS_FR = {
     /* The rights of an asset (06-11, kit.js RIGHTS): what it has (a pill), a choice, its one line. */
     'set-rt-none': 'Aucun', 'set-rt-read': 'Lit', 'set-rt-write': 'Écrit', 'set-rt-use': 'Utilise', 'set-rt-watch': 'Surveille',
     'set-rt-propose': 'Propose', 'set-rt-frame': 'Encadré', 'set-rt-free': 'Libre', 'set-rt-terminal': 'Terminal', 'set-rt-chat': 'Chat',
-    'set-rt-both': 'Chat + terminal',
+    'set-rt-both': 'Chat + terminal', 'set-rt-show': 'Affiche', 'set-rt-pick-show': 'Afficher', 'set-rt-hint-show': 'Son IA remplit l\'écran',
     'set-rt-pick-none': 'Aucun', 'set-rt-pick-read': 'Lire', 'set-rt-pick-write': 'Écrire', 'set-rt-pick-use': 'Utiliser',
     'set-rt-pick-watch': 'Surveiller', 'set-rt-pick-propose': 'Proposer', 'set-rt-pick-frame': 'Encadrer', 'set-rt-pick-free': 'Libre',
     'set-rt-pick-terminal': 'Terminal', 'set-rt-pick-chat': 'Chat', 'set-rt-pick-both': 'Les deux',
@@ -434,7 +434,10 @@ export const SETTINGS_WORDS_FR = {
     'set-rt-mcp-hint-propose': 'Tous les outils, chaque modification approuvée', 'set-rt-mcp-hint-free': 'Tous les outils ; suppressions demandées',
     'set-rt-mcp-hint-frame': 'Votre choix pour chaque sorte d\'outil',
     /* A browser paired through the Tether extension (browsers.mjs): the form, its panel, Frame's sites. */
-    'set-na-k-browser': 'Navigateur', 'set-br-head': 'Associer un navigateur',
+    'set-na-k-browser': 'Navigateur', 'set-na-k-page': 'Affichage interactif', 'set-as-k-page': 'Affichages interactifs', 'set-who-can-show': 'Peut y afficher',
+    'set-pg-attach-none': 'Tout le monde voit ce que {name} envoie à cet écran.', 'set-pg-attach-code': 'Quiconque a le code voit ce que {name} envoie à cet écran.', 'set-pg-add': 'L\'ajouter', 'set-pg-revoke-ask': 'Les écrans ouverts sont coupés. Un nouveau code s\'affiche une fois.',
+    'set-pg-template': 'Modèle', 'set-pg-who': 'Qui l\'ouvre', 'set-pg-name': 'Nom', 'set-pg-create': 'Créer', 'set-pg-open': 'Ouvrir', 'set-pg-revoke': 'Révoquer', 'set-pg-on': 'connectés', 'set-pg-cancel': 'Annuler', 'set-pg-continue': 'Continuer', 'set-pg-noted': 'Je l\'ai noté', 'set-pg-code': 'Code d\'écran', 'set-pg-code-once': 'Code d\'écran. Affiché une fois : révoquez pour en avoir un nouveau.', 'set-pg-share-code': 'Quiconque a le code voit ce que l\'IA envoie ici.', 'set-pg-share-none': 'Tout le monde voit ce que l\'IA envoie ici.', 'set-pg-touch': 'Les touches sur cet écran sont envoyées à l\'IA, rien d\'autre.',
+    'set-pg-k-plain': 'Simple', 'set-pg-k-starship': 'Vaisseau', 'set-pg-k-multifunction': 'Multifonction', 'set-pg-k-cockpit': 'Cockpit', 'set-pg-kd-plain': 'Un cadre calme.', 'set-pg-kd-starship': 'Un onglet chacun, style console.', 'set-pg-kd-multifunction': 'Une grille de cases, écran cyan.', 'set-pg-kd-cockpit': 'Un cadre principal, un rail à côté.', 'set-pg-a-account': 'Connecté', 'set-pg-a-code': 'Code d\'écran', 'set-pg-a-none': 'Ouvert à tous', 'set-br-head': 'Associer un navigateur',
     'set-ag-cancelled': 'Annulé', 'set-na-k-machine': 'Machine (SSH)', 'set-mc-head': 'Ajouter une machine (SSH)', 'set-mc-hint': 'Sa console, ses fichiers ; la clé reste ici.',
     'set-mc-title': 'Nom', 'set-mc-host': 'Adresse', 'set-mc-user': 'Utilisateur', 'set-mc-key': 'Clé', 'set-mc-no-key': 'Pas encore de clé : en faire une', 'set-mc-key-name': 'Nom de la nouvelle clé',
     'set-mc-key-line': 'À ajouter dans ~/.ssh/authorized_keys', 'set-mc-more': 'Empreinte du serveur (facultatif)',

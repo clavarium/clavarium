@@ -100,7 +100,7 @@ export const sameOrigin = makeOriginCheck();
 const BY_ITSELF = /\x1b\[[IO]|\x1b\[\??[>=]?[\d;]*c|\x1b\[\d+;\d+R|\x1b\][\d;]*(?:rgb:[0-9a-fA-F/]+)?(?:\x07|\x1b\\)|\x1bP[^\x1b]*\x1b\\/g;
 export const byHand = (typed) => String(typed ?? '').replace(BY_ITSELF, '').length > 0;
 
-export function attachBridge(server, { spawn, onLeft = () => {}, onEnded = () => {}, originOk = sameOrigin, gate = () => 'local', decide = () => true, memberName = () => undefined, onRejoin = () => {}, onTyped = () => {}, asleep = () => false, carryMs = CARRY_MS, pingMs = PING_MS }) {
+export function attachBridge(server, { spawn, onLeft = () => {}, onEnded = () => {}, originOk = sameOrigin, gate = () => 'local', decide = () => true, memberName = () => undefined, onRejoin = () => {}, onTyped = () => {}, asleep = () => false, carryMs = CARRY_MS, pingMs = PING_MS, onCut = () => {} }) {
     const sockets = new WebSocketServer({ noServer: true });
     /* Every screen at a conversation's terminal, open or still waiting for it (seats.mjs). */
     const viewers = new Viewers();
@@ -425,7 +425,7 @@ export function attachBridge(server, { spawn, onLeft = () => {}, onEnded = () =>
     const pinging = setInterval(() => {
         for (const name of new Set([...live.keys(), ...carried.keys(), ...opening.keys()])) for (const viewer of viewers.of(name)) {
             if (viewer.readyState !== 1 || typeof viewer.ping !== 'function') continue;
-            if (viewer.alive === false) { viewer.terminate?.(); continue; }
+            if (viewer.alive === false) { try { onCut(name); } catch { /* told, nothing more */ } viewer.terminate?.(); continue; }
             viewer.alive = false;
             try { viewer.ping(); } catch { /* closing */ }
         }

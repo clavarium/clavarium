@@ -162,6 +162,17 @@ export const MEMBER_ROUTES = Object.freeze([
        the file itself is read with that AI's conversation's rights, and only when it was shown in this room (rooms.shownFile). */
     ['GET', new RegExp(`^/api/rooms/${UUID}/shown$`), (h) => [{ asset: `room:${h[1]}`, letter: 'r' }]],
     ['POST', new RegExp(`^/api/rooms/${UUID}/talk$`), (h, b, ctx) => [{ asset: `room:${h[1]}`, letter: 'w' }, ...ctx.roomAIs(h[1], b?.to).map((c) => ({ asset: conv(c), letter: 'w' }))], true],
+    /* INTERACTIVE DISPLAYS (pages.mjs, an asset of type page): listed (filtered) and made by anyone (its maker owns it); one is
+       read (r), changed (w: title, style, who opens it), removed by its owner; a conversation put on it or taken off is a
+       link: w on the page and w on the conversation. */
+    ['GET', /^\/api\/pages$/, () => []],
+    ['POST', /^\/api\/pages$/, () => []],
+    ['GET', /^\/api\/pages\/([0-9a-f]{20})$/, (h) => [{ asset: `page:${h[1]}`, letter: 'r' }]],
+    ['PUT', /^\/api\/pages\/([0-9a-f]{20})$/, (h) => [{ asset: `page:${h[1]}`, letter: 'w' }]],
+    ['DELETE', /^\/api\/pages\/([0-9a-f]{20})$/, (h) => [{ asset: `page:${h[1]}`, letter: 'own' }]],
+    ['POST', /^\/api\/pages\/([0-9a-f]{20})\/(attach|detach)$/, (h, b) => [{ asset: `page:${h[1]}`, letter: 'w' }, { asset: conv(String(b?.conversation ?? '')), letter: 'w' }], true],
+    ['POST', /^\/api\/pages\/([0-9a-f]{20})\/revoke$/, (h) => [{ asset: `page:${h[1]}`, letter: 'w' }]],
+    ['POST', /^\/api\/pages\/([0-9a-f]{20})\/open$/, (h) => [{ asset: `page:${h[1]}`, letter: 'r' }]],
     /* TETHER ACCESSES AND VOICE BOXES (#431, the owner's word): the same screens, filtered -- the accesses it may use
        or owns, given to a conversation (a link: the access used, w on the conversation; taken back, w on it), removed
        by its owner; a voice box managed by its owner, moved to a conversation it may write in. */

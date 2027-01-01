@@ -118,7 +118,7 @@ async function bench(t) {
 const SAMPLE = (route) => {
     const src = route.source;
     return src.replace(/\\\//g, '/').replace(/^\^|\$$/g, '').replace('([a-z][a-z0-9-]{0,31})', 'family').replace('([A-Z][A-Z0-9_]{0,39})', 'SOME_KEY')
-        .replace('([0-9a-f-]{36})', '00000000-0000-4000-8000-000000000000').replace('([a-z]{2,16})', 'folder').replace('([^/]{1,64})', 'photos')
+        .replace('([0-9a-f]{20})', 'aaaaaaaaaaaaaaaaaaaa').replace('([0-9a-f-]{36})', '00000000-0000-4000-8000-000000000000').replace('([a-z]{2,16})', 'folder').replace('([^/]{1,64})', 'photos')
         .replace(/\(([a-z|-]+)\)/, (m, g) => g.split('|')[0]);
 };
 const BODY = { op: 'show', args: { list: 'none' }, resource: 'photos', access: 'read', secret: 'SOME_KEY', attached: true, group: 'fam', subject: `person:${AUNT}`, level: 'read', text: 'hi', name: 'x', title: 'x' };

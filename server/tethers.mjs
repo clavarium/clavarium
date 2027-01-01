@@ -27,6 +27,8 @@ import { mailRef, oneLine } from 'clavarium-tether/verbs';
 import { JsonFile } from './store.mjs';
 import { demandeView } from './demandes.mjs';
 import { SETTINGS } from './proposals.mjs';
+import { PAGE_TARGET } from './pagetools.mjs';
+import { PAGE_NAME } from './pages.mjs';
 
 export const FOLDER = '.tether';
 /* The keeper takes what the agents asked, this often. */
@@ -43,7 +45,9 @@ export { SETTINGS };
 /* ITS TIMERS (#715, timers.mjs): one target, its tools those of the timers book, given to every conversation at "free" --
    each reaches only its own conversation's timers; not an access worth listing, like the requests above. */
 export const TIMERS_TARGET = 'timers';
-export const offeredWith = (t) => t.kind === 'device' || t.kind === 'voicebox' || t.connector === REQUESTS || t.connector === SETTINGS || t.connector === TIMERS_TARGET;
+/* ITS INTERACTIVE DISPLAY (pages.mjs): one target, always offered (main.mjs, at start), given at "free" like the timers. */
+export { PAGE_TARGET };
+export const offeredWith = (t) => t.kind === 'device' || t.kind === 'voicebox' || t.connector === REQUESTS || t.connector === SETTINGS || t.connector === TIMERS_TARGET || t.connector === PAGE_TARGET;
 /* Accepted calls whose result is awaited, at most (an act that never ends is forgotten after these). */
 const ACTING_MAX = 200;
 /* Notices already said (their ids), at most: each said once, across restarts. */
@@ -355,6 +359,36 @@ export class Tethers {
         if (!this.#timersOffered) return;
         try { if (!this.#keeper.store.target(TIMERS_TARGET)?.grants?.[agent]) this.#keeper.store.grant(TIMERS_TARGET, agent, 'free'); } catch { /* offered again at the next look */ }
     }
+    /* Its interactive display: the target is made at start (main.mjs); its tools go to the conversations on a page. */
+    #pageOffered = false;
+    offerPages() {
+        try {
+            const store = this.#keeper.store;
+            store.putTarget({ id: PAGE_TARGET, title: PAGE_NAME, kind: 'mcp', connector: PAGE_TARGET, config: {} });
+            if (store.target(PAGE_TARGET).newTools !== 'all') store.setNewTools(PAGE_TARGET, 'all', (mode) => mode === 'all');
+            this.#pageOffered = true;
+        }
+        catch (error) { console.error(`page not offered: ${error.message}`); return Promise.resolve(); }
+        return Promise.resolve(this.#keeper.refresh?.(PAGE_TARGET)).catch((error) => console.error(`page not listed: ${error.message}`));
+    }
+    /* Only the conversations that are on a page have its tools (the asset is given to them: pages.holders()); the others
+       are taken back. Told after every change of the frames (main.mjs) and at the start. */
+    #pageHolders = new Set();
+    syncPages(names) {
+        this.#pageHolders = new Set(names ?? []);
+        if (!this.#pageOffered) return;
+        for (const name of this.#conversations()) this.#offerPages(`${AGENT}${name}`);
+    }
+    #offerPages(agent) {
+        if (!this.#pageOffered) return;
+        try {
+            const store = this.#keeper.store;
+            const have = store.target(PAGE_TARGET)?.grants?.[agent];
+            const want = this.#pageHolders.has(String(agent).slice(AGENT.length));
+            if (want && !have) store.grant(PAGE_TARGET, agent, 'free');
+            else if (!want && have) store.grant(PAGE_TARGET, agent, null);
+        } catch { /* offered again at the next look */ }
+    }
     #offerRequests(agent) {
         if (!this.#requests) return;
         try { if (!this.#keeper.store.target(REQUESTS)?.grants?.[agent]) this.#keeper.store.grant(REQUESTS, agent, 'free'); } catch { /* offered again at the next look */ }
@@ -373,6 +407,7 @@ export class Tethers {
             this.#offerRequests(`${AGENT}${name}`);
             this.#offerSettings(`${AGENT}${name}`);
             this.#offerTimers(`${AGENT}${name}`);
+            this.#offerPages(`${AGENT}${name}`);
         }
         return out;
     }

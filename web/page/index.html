@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en" data-style="sober" data-template="full" data-access="">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<meta name="color-scheme" content="dark light">
+<title></title>
+<link rel="stylesheet" href="/c/page/_/page.css">
+<link rel="stylesheet" href="/c/page/_/styles/sober.css">
+<link rel="stylesheet" href="/c/page/_/styles/lcars.css">
+<link rel="stylesheet" href="/c/page/_/styles/cyan.css">
+<link rel="stylesheet" href="/c/page/_/styles/cockpit.css">
+</head>
+<body>
+<!-- ONE shell for every page and every style: the look is data-style / data-template on <html>, the content comes from the
+     server's state (page.js). Decoration is drawn by CSS on the empty .pg-deco elements; none of it is read by a screen reader. -->
+<div id="pg">
+  <header id="pg-head">
+    <span class="pg-deco pg-deco-a" aria-hidden="true"></span>
+    <span class="pg-deco pg-deco-b" aria-hidden="true"></span>
+    <span id="pg-brand"></span>
+    <h1 id="pg-title">Loading</h1>
+    <span id="pg-code-a" class="pg-code" aria-hidden="true"></span>
+    <span id="pg-status" role="status"></span>
+    <time id="pg-clock"></time>
+  </header>
+  <nav id="pg-tabs" role="tablist" aria-label="Tabs" hidden></nav>
+  <main id="pg-stage"></main>
+  <div id="pg-signal" role="status" aria-live="polite" data-level="">
+    <span class="pg-deco pg-deco-c" aria-hidden="true"></span>
+    <b id="pg-sig-from"></b>
+    <span id="pg-sig-text"></span>
+    <span id="pg-sig-more" hidden></span>
+  </div>
+  <div id="pg-public" hidden></div>
+</div>
+<section id="pg-code" class="pg-cover" hidden>
+  <form id="pg-code-form" autocomplete="off">
+    <h2 id="pg-code-title"></h2>
+    <label for="pg-code-input" id="pg-code-hint"></label>
+    <input id="pg-code-input" inputmode="text" autocapitalize="characters" spellcheck="false" maxlength="32" required>
+    <p id="pg-code-error" role="alert" hidden></p>
+    <button type="submit" id="pg-code-go"></button>
+  </form>
+</section>
+<section id="pg-closed" class="pg-cover" hidden><div id="pg-closed-box"><p id="pg-closed-text" role="alert"></p><button type="button" id="pg-closed-again" hidden></button></div></section>
+<script type="module" src="/c/page/_/page.js"></script>
+</body>
+</html>
