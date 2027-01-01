@@ -16,7 +16,7 @@ const SHOTS = process.env.CLAVARIUM_SHOTS ?? '';
 const rows = (n) => JSON.stringify(Array.from({ length: n }, (_, k) => [`Room ${k + 1}`, `${(k * 7) % 100} %`, k % 5 === 0 ? 'warn' : 'ok']));
 const content = (n) => `<body style="padding:.6rem"><h1 style="margin:0">House</h1><div data-c="stat" id="s" data-label="Power" data-value="120" data-unit="W"></div><div data-c="rows" id="r" data-rows='${rows(n)}'></div></body>`;
 const small = '<body style="padding:.6rem"><h1 style="margin:0">House</h1><div data-c="stat" id="s" data-label="Power" data-value="120" data-unit="W"></div></body>';
-const inside = (s) => s.page.frameLocator('.pg-frame iframe').locator('html');
+const inside = (s) => s.page.frameLocator('.pg-frame iframe:not([data-next])').locator('html');
 const shotTo = async (page, name) => { if (SHOTS) { mkdirSync(SHOTS, { recursive: true }); await page.screenshot({ path: join(SHOTS, name) }); } };
 /* The size buttons are folded under the header's settings button: open it to use them, closed to look at the layout. */
 const menu = (page, open = true) => page.evaluate((o) => { const m = document.getElementById('pg-menu'); if (m.hidden === o) document.getElementById('pg-menu-btn').click(); }, open);
@@ -138,11 +138,11 @@ test('the scale and the zoom in a real browser', { skip: SKIP }, async (t) => {
             const context = await b.browser.newContext({ viewport: { width, height }, deviceScaleFactor: dpr });
             const page = await context.newPage();
             await page.goto(pg.url);
-            await page.waitForFunction(() => document.querySelector('.pg-frame iframe'));
+            await page.waitForFunction(() => document.querySelector('.pg-frame iframe:not([data-next])'));
             await wait(900);
             const g = await geometry(page);
             assert.deepEqual([g.bad, g.out, g.scrollsSideways], [[], [], false], `browser zoom ${label} %: ${JSON.stringify(g)}`);
-            const f = await page.frameLocator('.pg-frame iframe').locator('html').evaluate((de) => ({ over: de.scrollHeight > innerHeight + 1, w: innerWidth, zoom: de.style.zoom }));
+            const f = await page.frameLocator('.pg-frame iframe:not([data-next])').locator('html').evaluate((de) => ({ over: de.scrollHeight > innerHeight + 1, w: innerWidth, zoom: de.style.zoom }));
             assert.equal(f.over, false, `browser zoom ${label} %: the fit frame fits again (${JSON.stringify(f)})`);
             await shotTo(page, `zoom-browser-${label}.png`);
             await context.close();
@@ -150,8 +150,8 @@ test('the scale and the zoom in a real browser', { skip: SKIP }, async (t) => {
         /* a scroll frame stays usable at 200 % */
         await b.send(conv, { page: pg.id, html: content(30), mode: 'scroll' });
         const ctx = await b.browser.newContext({ viewport: { width: 550, height: 350 }, deviceScaleFactor: 2 });
-        const pz = await ctx.newPage(); await pz.goto(pg.url); await pz.waitForFunction(() => document.querySelector('.pg-frame iframe')); await wait(900);
-        const sc = await pz.frameLocator('.pg-frame iframe').locator('html').evaluate(async (de) => { de.scrollTop = 200; await new Promise((r) => setTimeout(r, 200)); return { top: de.scrollTop, can: de.scrollHeight > innerHeight }; });
+        const pz = await ctx.newPage(); await pz.goto(pg.url); await pz.waitForFunction(() => document.querySelector('.pg-frame iframe:not([data-next])')); await wait(900);
+        const sc = await pz.frameLocator('.pg-frame iframe:not([data-next])').locator('html').evaluate(async (de) => { de.scrollTop = 200; await new Promise((r) => setTimeout(r, 200)); return { top: de.scrollTop, can: de.scrollHeight > innerHeight }; });
         assert.deepEqual([sc.can, sc.top], [true, 200], 'the scroll frame scrolls at 200 % of browser zoom');
         await ctx.close();
         /* the native pinch: the viewport of the page does not forbid it, the page's touch rule lets it through */
@@ -160,18 +160,18 @@ test('the scale and the zoom in a real browser', { skip: SKIP }, async (t) => {
         const vp = /<meta name="viewport" content="([^"]*)"/.exec(html)[1];
         assert.ok(!/user-scalable\s*=\s*(no|0)|maximum-scale\s*=\s*1(\.0)?\b/i.test(vp), `viewport: ${vp}`);
         const mobile = await b.browser.newContext({ viewport: { width: 390, height: 780 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true });
-        const pm = await mobile.newPage(); await pm.goto(pg.url); await pm.waitForFunction(() => document.querySelector('.pg-frame iframe')); await wait(900);
+        const pm = await mobile.newPage(); await pm.goto(pg.url); await pm.waitForFunction(() => document.querySelector('.pg-frame iframe:not([data-next])')); await wait(900);
         /* A real two-finger gesture cannot be made by this headless browser (Input.synthesizePinchGesture changes nothing even on a blank
            page), so what is checked is what stops a pinch: the touch rule of every ancestor of a touch point, in the page and in the frame,
            and that a page that IS pinched (the visual viewport at 2) stays whole: the layout does not move, the frame still answers. */
         const chain = async (root) => root.evaluate((start) => { const out = []; for (let e = start; e; e = e.parentElement) out.push(getComputedStyle(e).touchAction); return out; });
         const allow = (ta) => ta === 'auto' || ta === 'manipulation' || /pinch-zoom/.test(ta);
-        const inner = await pm.frameLocator('.pg-frame iframe').locator('body').evaluate((start) => { const out = []; for (let e = start; e; e = e.parentElement) out.push(getComputedStyle(e).touchAction); return out; });
-        const outer = await pm.locator('.pg-frame iframe').evaluate((start) => { const out = []; for (let e = start; e; e = e.parentElement) out.push(getComputedStyle(e).touchAction); return out; });
+        const inner = await pm.frameLocator('.pg-frame iframe:not([data-next])').locator('body').evaluate((start) => { const out = []; for (let e = start; e; e = e.parentElement) out.push(getComputedStyle(e).touchAction); return out; });
+        const outer = await pm.locator('.pg-frame iframe:not([data-next])').evaluate((start) => { const out = []; for (let e = start; e; e = e.parentElement) out.push(getComputedStyle(e).touchAction); return out; });
         assert.ok([...inner, ...outer].every(allow), `touch-action allows a pinch in the page and in the frame: ${JSON.stringify({ outer, inner })}`);
         const cdp = await mobile.newCDPSession(pm);
         const layout = () => pm.evaluate(() => ({ w: innerWidth, frame: JSON.stringify(document.querySelector('.pg-frame').getBoundingClientRect()), head: JSON.stringify(document.getElementById('pg-head').getBoundingClientRect()) }));
-        const fits = () => pm.frameLocator('.pg-frame iframe').locator('html').evaluate((de) => ({ over: de.scrollHeight > innerHeight + 1, h: de.scrollHeight, ih: innerHeight, zoom: de.style.zoom }));
+        const fits = () => pm.frameLocator('.pg-frame iframe:not([data-next])').locator('html').evaluate((de) => ({ over: de.scrollHeight > innerHeight + 1, h: de.scrollHeight, ih: innerHeight, zoom: de.style.zoom }));
         const before = await layout(); const fit0 = await fits();
         await cdp.send('Emulation.setPageScaleFactor', { pageScaleFactor: 2 });
         await wait(300);
