@@ -30,6 +30,12 @@ test('the AI reads a layout of a known page: overflow, a big gap, a tiny text, a
     assert.ok(l.fill > 0 && l.fill < 70, `fill ${l.fill}`);
     const said = JSON.stringify(await b.tool(conv, 'page_list'));
     for (const word of ['SECRETWORD', 'Secret label', 'tiny']) assert.equal(said.includes(word), false, `no text of the page: ${word}`);
+    /* fit mode: content too tall is scaled down, and a child cut by its parent is flagged clipped */
+    await b.send(conv, { page: mine.id, html: '<div style="width:100px;overflow:hidden"><div style="width:400px">CUT</div></div><div style="height:1500px;background:#eee">tall</div>', mode: 'fit' });
+    await s.until('the fit layout arrives', async () => { const x = (await layout(b, conv))?.[0]; return x?.mode === 'fit'; });
+    const [f] = await layout(b, conv);
+    assert.ok(f.zoom < 100 && f.zoom >= 60, `fit scaled the tall content: ${f.zoom}`);
+    assert.ok(f.items.some((i) => i.clipped), 'the cut child is flagged: ' + JSON.stringify(f.items));
     assert.deepEqual([...s.errors], []);
     await wait(1500);   /* the conversations settle before the bench is taken down */
 });

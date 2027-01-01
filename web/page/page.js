@@ -15,6 +15,7 @@ import {
     retryDelay, usePolling, shouldGoHome, pressTracker, shouldReload, SCALE, SCALE_KEY, scaleOf, stepScale,
 } from './page-core.js';
 import { createFrameHost, readTheme } from './page-frame.js';
+import { createLookBook } from './page-look.js';
 
 const $ = (id) => document.getElementById(id);
 const root = document.documentElement;
@@ -197,13 +198,12 @@ function reportLayout(id, layout) {
     if (seen && seen.key === key && Date.now() - seen.at < 600_000) return;
     if (send({ t: 'event', kind: 'layout', tab: id, ...layout })) layoutsSent.set(id, { key, at: Date.now() });
 }
-let lookId = '';
-function answerLook(id, msg) {
-    const look = lookId; lookId = '';
-    if (!look) return;
+const looks = createLookBook();
+function postLook(look, id, msg) {
     const body = msg.error ? { look, tab: id, error: msg.error } : { look, tab: id, type: msg.type, data: msg.data };
     fetch(`${base()}/shot`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-page-session': S.session ?? '' }, body: JSON.stringify(body), cache: 'no-store' }).catch(() => {});
 }
+function answerLook(id, msg) { const look = looks.take(id); if (look) postLook(look, id, msg); }
 
 /* The stage fades at its bottom edge while there is more below (CSS: data-more). */
 function updateMore() {
@@ -420,7 +420,7 @@ function onWsMessage(raw) {
         if (sig) { S.pushed.push(sig); S.pushed = S.pushed.slice(-SIGNAL_CAP); renderSignal(); renderTabs(); }
     } else if (m.t === 'ack') {
         if (Number.isInteger(m.n)) acked(m.n, m.status === 'shown');
-    } else if (m.t === 'look' && typeof m.id === 'string' && typeof m.tab === 'string') { lookId = m.id; host.look(m.tab); }
+    } else if (m.t === 'look' && typeof m.id === 'string' && typeof m.tab === 'string') { if (looks.ask(m.id, m.tab)) host.look(m.tab); else postLook(m.id, m.tab, { error: 'a look is already waiting' }); }
     else if (m.t === 'closed') showClosed(m.reason);
 }
 

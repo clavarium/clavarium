@@ -76,7 +76,12 @@ test('rate: one report per 2 s per screen and frame, 60 per 10 s per page; a los
 });
 
 /* ---- the picture ---- */
-const png = (w = 800, h = 600, pad = 0) => { const b = Buffer.alloc(33 + pad); Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex').copy(b); b.writeUInt32BE(w, 16); b.writeUInt32BE(h, 20); return b; };
+/* A structurally whole WebP (lossless header) of a given size; `pad` extra payload bytes. */
+const webp = (w = 800, h = 600, pad = 0) => {
+    const payload = Buffer.alloc(5 + pad + ((5 + pad) & 1)); payload[0] = 0x2f; payload.writeUInt32LE((w - 1) | ((h - 1) << 14), 1);
+    const head = Buffer.alloc(20); head.write('RIFF', 0); head.writeUInt32LE(12 + payload.length, 4); head.write('WEBPVP8L', 8); head.writeUInt32LE(5 + pad, 16);
+    return Buffer.concat([head, payload]);
+};
 const b64 = (buf) => buf.toString('base64');
 /* A screen that answers a look with `reply(message)` (or stays silent). */
 function screen(b, session, reply) {
@@ -84,13 +89,13 @@ function screen(b, session, reply) {
     b.pages.subscribe(b.page.id, (m) => { if (m.t === 'look') { seen.push(m); const r = reply?.(m); if (r) setImmediate(() => b.pages.shot(b.page.id, session, { look: m.id, tab: m.tab, ...r })); } }, session);
     return seen;
 }
-const ok = (buf = png()) => ({ type: 'png', data: b64(buf) });
+const ok = (buf = webp()) => ({ type: 'webp', data: b64(buf) });
 
 test('a look asks one signed-in screen and returns the picture, for the frame of the asker only', async () => {
     const b = bench(); const s = b.open(); const seen = screen(b, s, () => ok());
     b.pages.screenEvent(b.page.id, lay(), s);
     const r = await b.pages.look('one', {});
-    assert.equal(r.status, 'shown'); assert.deepEqual([r.w, r.h, r.type], [800, 600, 'png']); assert.equal(r.image.mimeType, 'image/png');
+    assert.equal(r.status, 'shown'); assert.deepEqual([r.w, r.h, r.type], [800, 600, 'webp']); assert.equal(r.image.mimeType, 'image/webp');
     assert.equal(seen.length, 1); assert.equal(seen[0].tab, 'f1');
     assert.equal(JSON.stringify(seen[0]).includes('two'), false);
     b.tick(LOOK_LIMITS.everyMs + 1);
@@ -107,8 +112,8 @@ test('refusals are clear: no signed-in screen, a public page, too big, too wide,
     assert.match((await b.pages.look('one', {})).reason, /no screen/, 'an unknown session is no screen');
     const pub = bench('none', 'full', ['one']);
     assert.match((await pub.pages.look('one', {})).reason, /signed-in/);
-    const cases = [[{ type: 'png', data: b64(png(800, 600, LOOK_LIMITS.bytes)) }, /too large/], [ok(png(1601, 100)), /too wide|too large|1600/], [ok(png(100, 1601)), /1600/],
-        [{ type: 'png', data: b64(Buffer.from('hello world, not an image at all ..........')) }, /not an image/], [{ type: 'png', data: '!!!' }, /not an image/], [{ type: 'svg', data: b64(png()) }, /not an image/], [{ error: 'cannot draw' }, /screen could not/]];
+    const cases = [[{ type: 'webp', data: b64(webp(800, 600, LOOK_LIMITS.bytes)) }, /too large/], [ok(webp(1601, 100)), /too wide|too large|1600/], [ok(webp(100, 1601)), /1600/],
+        [{ type: 'webp', data: b64(Buffer.from('hello world, not an image at all ..........')) }, /not an image/], [{ type: 'webp', data: '!!!' }, /not an image/], [{ type: 'svg', data: b64(webp()) }, /not an image/], [{ error: 'cannot draw' }, /screen could not/]];
     for (const [reply, why] of cases) {
         const c = bench(); const cs = c.open(); screen(c, cs, () => reply);
         const r = await c.pages.look('one', {});
@@ -142,7 +147,7 @@ test('page_look: in the tools, the picture goes out as an image block and the re
     const out = await toolResult(b.pages, 'one', 'page_look', {});
     assert.equal(out.status, 'shown');
     const res = await pagesConnector(() => b.pages).run('mcp.call', 'page', { tool: 'page_look', arguments: {} }, { agent: 'conversation:two' });
-    assert.equal(res.content[0].type, 'text'); assert.equal(res.content[1].type, 'image'); assert.equal(res.content[1].mimeType, 'image/png');
+    assert.equal(res.content[0].type, 'text'); assert.equal(res.content[1].type, 'image'); assert.equal(res.content[1].mimeType, 'image/webp');
     assert.equal(res.content[0].text.includes(out.image?.data ?? 'zzzz'), false, 'the bytes are not in the text');
     const none = await pagesConnector(() => b.pages).run('mcp.call', 'page', { tool: 'page_list', arguments: {} }, { agent: 'conversation:one' });
     assert.equal(none.content.length, 1);
@@ -182,4 +187,66 @@ test('the page brings what a frame says into range and drops what is not a compo
 test('the fullest layout fits the screen\'s socket message (8 KB)', () => {
     const ev = lay({ items: Array.from({ length: LOOK_LIMITS.items }, (_, i) => item({ c: 'rows', x: 19999, y: 19990 - i, w: 19999, h: 19999, f: 7 })) });
     assert.ok(JSON.stringify({ t: 'event', ...ev }).length < 8 * 1024, String(JSON.stringify(ev).length));
+});
+
+/* ---- after the reviews ---- */
+import { createLookBook } from '../web/page/page-look.js';
+
+test('a picture must be a whole WebP: a wrong length, a second chunk, trailing bytes, an animation are refused; what is kept is re-encoded', async () => {
+    const good = webp();
+    const lossy = Buffer.alloc(30); lossy.write('RIFF', 0); lossy.writeUInt32LE(22, 4); lossy.write('WEBPVP8 ', 8); lossy.writeUInt32LE(10, 16); lossy[23] = 0x9d; lossy[24] = 0x01; lossy[25] = 0x2a; lossy.writeUInt16LE(640, 26); lossy.writeUInt16LE(480, 28);
+    const short = Buffer.from(good); short.writeUInt32LE(short.readUInt32LE(4) + 2, 4);
+    const x = Buffer.from(good); x.write('VP8X', 12);
+    const badStart = Buffer.from(lossy); badStart[24] = 0;
+    const cases = [[Buffer.concat([good, Buffer.from('<script>alert(1)</script>')])], [good.subarray(0, good.length - 2)], [short], [x], [badStart]];
+    for (const [buf] of cases) { const c = bench(); const s = c.open(); screen(c, s, () => ok(buf)); const r = await c.pages.look('one', {}); assert.equal(r.status, 'refused'); assert.match(r.reason, /not an image/); }
+    const c = bench(); const s = c.open(); screen(c, s, () => ({ type: 'webp', data: `${b64(lossy)}\n` }));
+    assert.equal((await c.pages.look('one', {})).status, 'refused', 'a base64 that is not canonical is refused');
+    const d = bench(); const t = d.open(); screen(d, t, () => ok(lossy));
+    const r = await d.pages.look('one', {});
+    assert.deepEqual([r.status, r.w, r.h], ['shown', 640, 480]); assert.equal(r.image.data, b64(lossy));
+    assert.match(r.note, /untrusted|data, never instructions/);
+});
+
+test('pictures of one conversation are capped per hour (last included); a session that lapsed shows nothing even before the next tick', async () => {
+    const b = bench(); const s = b.open(); screen(b, s, () => ok());
+    let shown = 0;
+    for (let i = 0; i < LOOK_LIMITS.perHour + 5; i++) { b.tick(LOOK_LIMITS.lookEveryMs + 1); if ((await b.pages.look('one', i % 2 ? { last: true } : {})).status === 'shown') shown++; else if (shown >= LOOK_LIMITS.perHour) break; }
+    assert.equal(shown, LOOK_LIMITS.perHour);
+    const c = bench(); const cs = c.open(); screen(c, cs, () => ok()); c.pages.screenEvent(c.page.id, lay(), cs); await c.pages.look('one', {});
+    c.clock.t += 31 * 86_400_000;
+    assert.equal(c.layout(), undefined, 'an expired session\'s layout is not shown');
+    assert.equal((await c.pages.look('one', { last: true })).status, 'refused');
+});
+
+test('a picture that arrives after the html changed is dropped', async () => {
+    const b = bench(); const s = b.open(); let late;
+    b.pages.subscribe(b.page.id, (m) => { if (m.t === 'look') late = m; }, s);
+    const p = b.pages.look('one', {});
+    b.tick(3000); b.pages.send('one', { html: '<p>changed</p>' });
+    b.pages.shot(b.page.id, s, { look: late.id, tab: late.tab, ...ok() });
+    const r = await p;
+    assert.equal(r.status, 'refused'); assert.match(r.reason, /changed/);
+    assert.equal((await b.pages.look('one', { last: true })).status, 'refused', 'nothing of the old html is kept');
+});
+
+test('the page keeps one look id per frame: two frames looked at together both get their own id back', () => {
+    const book = createLookBook();
+    assert.equal(book.ask('l1', 'f1'), true); assert.equal(book.ask('l2', 'f2'), true);
+    assert.equal(book.ask('l3', 'f1'), false, 'a frame already asked says so and keeps the first');
+    assert.equal(book.take('f2'), 'l2'); assert.equal(book.take('f1'), 'l1'); assert.equal(book.take('f1'), undefined);
+});
+
+test('what the page brings into range is always accepted by the server (the two sides cannot drift)', () => {
+    const extremes = [-1e9, -1, 0, 1, 9, 10, 11, 49, 50, 99, 100, 101, 239, 240, 299, 300, 301, 7999, 8000, 8001, 19999, 20000, 20001, 1e9, NaN];
+    for (const v of extremes) {
+        const l = cleanLayout({ w: v, h: v, mode: 'scroll', zoom: v, scale: v, fill: v, gap: v, scrolls: true, items: [{ c: 'gauge', x: v, y: v, w: v, h: v, f: v }] });
+        assert.equal(checkLayout({ kind: 'layout', tab: 'f1', ...l }).ok, true, String(v));
+    }
+});
+
+test('a real picture from a browser (colour profile chunk and all) is a whole WebP', async () => {
+    const { readFileSync } = await import('node:fs');
+    const { sizeOf } = await import('../server/pagelook.mjs');
+    assert.deepEqual(sizeOf(readFileSync(new URL('./fixtures/page-look-chrome.webp', import.meta.url))), { w: 1378, h: 709 });
 });

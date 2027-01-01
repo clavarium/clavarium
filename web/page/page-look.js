@@ -15,8 +15,14 @@ export function cleanLayout(l, names = LOOK_NAMES) {
     return { w: NUM(l.w, 240, 8000), h: NUM(l.h, 240, 8000), mode: l.mode, zoom: NUM(l.zoom, 10, 100), scale: NUM(l.scale, 50, 300), fill: NUM(l.fill, 0, 100), gap: NUM(l.gap, 0, 20000), scrolls: l.scrolls === true, items };
 }
 
+/* The looks the page was asked for, one id per frame: two frames looked at together keep their own id. */
+export function createLookBook() {
+    const asked = new Map();
+    return { ask(id, tab) { if (asked.has(tab)) return false; asked.set(tab, id); return true; }, take(tab) { const id = asked.get(tab); asked.delete(tab); return id; } };
+}
+
 function layoutEngine(MODE, NAMES) {
-    var de = document.documentElement, timer = 0, last = 0;
+    var de = document.documentElement, timer = 0, last = 0, cost = 0;
     function zoom() { return parseFloat(de.style.zoom) || 1; }
     function fontOf(el, z) { return parseFloat(getComputedStyle(el).fontSize) * z; }
     function hasText(el) { for (var n = el.firstChild; n; n = n.nextSibling) if (n.nodeType === 3 && n.nodeValue.trim()) return true; return false; }
@@ -57,8 +63,8 @@ function layoutEngine(MODE, NAMES) {
         var sc = parseFloat(getComputedStyle(de).getPropertyValue('--scale')) || 1;
         return { w: vw, h: vh, mode: MODE, zoom: z * 100, scale: sc * 100, fill: out.length ? used * 100 / end : 0, gap: gap, scrolls: (document.scrollingElement || de).scrollHeight > vh + 1, items: out.map(function (o) { return { c: o.c, x: Math.max(0, Math.round(o.x)), y: Math.max(0, Math.round(o.y)), w: Math.round(o.w), h: Math.round(o.h), f: o.f }; }) };
     }
-    function run() { timer = 0; last = Date.now(); try { parent.postMessage({ layout: measure() }, '*'); } catch (e) { /* not said */ } }
-    function soon() { if (!timer) timer = setTimeout(run, Math.max(800, 3000 - (Date.now() - last))); }
+    function run() { timer = 0; last = Date.now(); try { parent.postMessage({ layout: measure() }, '*'); } catch (e) { /* not said */ } cost = Date.now() - last; }
+    function soon() { if (!timer) timer = setTimeout(run, Math.max(800, Math.max(3000, cost * 40) - (Date.now() - last))); }
     addEventListener('load', soon); addEventListener('resize', soon);
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(soon);
     function go() { new MutationObserver(soon).observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true }); soon(); }
