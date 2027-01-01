@@ -172,9 +172,9 @@ test('components: forged attributes, regressions, the four styles on the real pa
                 if (SHOTS) {
                     /* the whole screen, and the frame's own document at the same width (a frame scrolls inside the page) */
                     await s.page.screenshot({ path: join(SHOTS, `${style}-${name}-screen.png`) });
+                    const srcdoc = await s.page.locator('.pg-frame[data-id="f1"] iframe').evaluate((f) => f.getAttribute('srcdoc'));
+                    writeFileSync(join(SHOTS, `${style}-${name}.html`), srcdoc);
                     if (name !== 'wall') {
-                        const srcdoc = await s.page.locator('.pg-frame[data-id="f1"] iframe').evaluate((f) => f.getAttribute('srcdoc'));
-                        writeFileSync(join(SHOTS, `${style}-${name}.html`), srcdoc);
                         const only = await b.browser.newPage({ viewport: { width, height } });
                         await only.setContent(srcdoc);
                         await wait(1200);

@@ -20,11 +20,11 @@ export const BASE_CSS = String.raw`.c { --k: var(--k0, 1); --fmin: 20px; --lv: v
 
 /* text */
 .c-text { display: block; overflow-wrap: anywhere; container-type: inline-size; }
-.c-text[data-role="title"] { font-size: max(28px, min(1.6em, 11cqi)); font-weight: 700; color: var(--accent); margin: 0; }
-.c-text[data-role="subtitle"] { font-size: max(24px, 1.2em); font-weight: 600; margin: 0; }
-.c-text[data-role="body"] { font-size: max(var(--fmin), 1em); margin: 0; }
-.c-text[data-role="note"] { font-size: max(var(--fmin), .8em); color: var(--dim); margin: 0; }
-.c-text[data-role="big"] { font-size: max(40px, min(3em, 17cqi)); font-weight: 700; color: var(--accent); margin: 0; line-height: 1.05; }
+.c-text[data-role="title"] { font-size: max(28px, min(1.6em, 11cqi)); font-weight: 700; color: var(--accent); }
+.c-text[data-role="subtitle"] { font-size: max(24px, 1.2em); font-weight: 600; }
+.c-text[data-role="body"] { font-size: max(var(--fmin), 1em); }
+.c-text[data-role="note"] { font-size: max(var(--fmin), .8em); color: var(--dim); }
+.c-text[data-role="big"] { font-size: max(40px, min(3em, 17cqi)); font-weight: 700; color: var(--accent); line-height: 1.05; }
 
 /* stat and time: label, big value, unit, trend */
 .c-stat, .c-time, .c-meter, .c-gauge, .c-spark, .c-chart, .c-bars { container-type: inline-size; }
