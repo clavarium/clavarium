@@ -22,7 +22,7 @@ function bench() {
 test('the five tools are listed, as the AI is to find them', async () => {
     const { connector } = bench();
     const tools = await connector.discover();
-    assert.deepEqual(tools.map((t) => t.name), ['page_describe', 'page_send', 'page_events', 'page_look', 'page_list']);
+    assert.deepEqual(tools.map((t) => t.name), ['page_describe', 'page_send', 'page_events', 'page_look', 'page_state', 'page_list']);
     assert.deepEqual(tools.find((t) => t.name === 'page_send').inputSchema.required, ['html']);
     assert.ok(PAGE_TOOLS.every((t) => t.annotations && t.description.length > 20));
 });
