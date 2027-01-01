@@ -4528,6 +4528,12 @@ html.usb-bar-on body { padding-top: calc(env(safe-area-inset-top, 0px) + 34px); 
 .pages-touch { margin: 8px 16px; }
 .pages-panel > .hint { margin: 10px 0; }
 .pages-once .action-row { margin-top: 12px; }
+.pages-link { display: grid; justify-items: start; gap: 8px; margin: 8px 0; }
+.pages-url { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; max-width: 100%; }
+.pages-url code { font-size: .9em; overflow-wrap: anywhere; user-select: all; min-width: 0; }
+.pages-qr { width: 200px; max-width: 100%; background: #fff; border-radius: 8px; padding: 12px; }
+.pages-qr svg { display: block; width: 100%; height: auto; }
+.pages-qr:empty { display: none; }
 .pages-code { margin: .4rem 0; font: 700 clamp(2rem, 9vw, 3.4rem)/1.1 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .2em; user-select: all; }
 .pages-got { min-height: 56px; min-width: 12rem; font-size: 1.1rem; }
 .pages-once .action-row { justify-content: center; }

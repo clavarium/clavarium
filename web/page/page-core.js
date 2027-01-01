@@ -29,6 +29,17 @@ const PRESS_ID = /^[A-Za-z0-9][A-Za-z0-9_.-]*$/;
 export const PRESS_RATE = { count: 12, windowMs: 10000 };
 /* A press with no answer after this long is given back to the person as not sent. */
 export const PRESS_ACK_MS = 5000;
+/* A pressed button waits for the conversation to change the frame: after WAIT_LATE_MS it is said late and may be pressed again,
+   after WAIT_KEEP_MS nothing is said (the server's numbers, TOUCH_LIMITS). "Done" and "refused" stay on the screen for a moment. */
+export const WAIT_LATE_MS = 30000;
+export const WAIT_KEEP_MS = 300000;
+export const DONE_SHOW_MS = 4000;
+export const REFUSED_SHOW_MS = 4000;
+/* The lists the server sends for a frame hold this many buttons at most (TOUCH_LIMITS.waitsPerFrame). */
+export const WAITS_MAX = 8;
+/* A word from the server may come this long before this screen's own ack of the same press; a time further ahead than FUTURE_MS is not believed. */
+const ACK_RACE_MS = 500;
+const FUTURE_MS = 60000;
 const PRESS_PENDING_MAX = 50;
 const RAIL_MAX = 4;
 /* Back to the first tab after this long without a touch. */
@@ -39,7 +50,7 @@ export const POLL_MS = 3000;
 /* While polling, the websocket is still tried now and then. */
 export const WS_RETRY_WHILE_POLLING_MS = 30000;
 /* Names of the theme variables the page hands to a frame (--bg, --text, ...). */
-export const THEME_VARS = ['bg', 'text', 'accent', 'font', 'calm', 'important', 'alert', 'border', 'radius', 'segments'];
+export const THEME_VARS = ['bg', 'text', 'accent', 'font', 'calm', 'important', 'alert', 'border', 'radius', 'segments', 'button', 'button-text', 'button-radius', 'button-clip', 'button-border'];
 
 /* The base size of a frame's text: from the frame's own display size, never below 20 px (readable at arm's length). */
 const FRAME_SIZE = 'clamp(20px, calc(1.6vmin + 11px), 28px)';
@@ -82,6 +93,11 @@ export const WORDS = {
     closedGeneric: 'Closed',
     paused: 'Paused: it stopped the screen',
     moreSignals: '+{n}',
+    wait_wire: 'Sending',
+    wait_sent: 'Sent',
+    wait_late: 'Still waiting',
+    wait_done: 'Done',
+    wait_refused: 'Not sent',
 };
 
 export const say = (key, vars = {}) => String(WORDS[key] ?? key).replace(/\{(\w+)\}/g, (_, k) => String(vars[k] ?? ''));
@@ -171,14 +187,72 @@ export function bannerOf(signals, now) {
 /* The same ceiling for the presses of one frame. */
 export const pressRate = (history, now) => rateAllow(history, now, PRESS_RATE);
 
-/* The presses waiting for the server's ack: by the number the touch carried. At most PRESS_PENDING_MAX (the oldest goes first). */
+/* THE STATE OF THE BUTTONS of each frame, what the screen says of them: wire (sent, no word from the server yet), sent (the server
+ * has it: the conversation is told), late (sent WAIT_LATE_MS ago and nothing came back: the button is given back), done (the frame
+ * changed after the press), refused (the server said no, or nothing in PRESS_ACK_MS). Two sources: this screen's own presses, and
+ * the server's lists for the frame (`wait`, `done`: the buttons another screen pressed, by id and time). Times are the server's
+ * clock; the caller corrects its own. A press waits for its ack by the number the touch carried, at most PRESS_PENDING_MAX. */
+const validId = (id) => typeof id === 'string' && id.length <= PRESS_ID_MAX && PRESS_ID.test(id);
+const listOf = (list, field, now) => (Array.isArray(list) ? list : []).filter((e) => e && typeof e === 'object' && validId(e.id) && Number.isFinite(e[field]) && e[field] <= now + FUTURE_MS).slice(0, WAITS_MAX).map((e) => ({ id: e.id, [field]: e[field] }));
 export function pressTracker() {
-    const waiting = new Map();
+    const wire = new Map(); // n -> { frame, id, at }
+    const sent = new Map(); // "frame id" -> { frame, id, since, late }
+    const outcome = new Map(); // frame -> { state: done | refused, until }
+    const waits = new Map(); // frame -> the server's wait list
+    const dones = new Map(); // frame -> the server's done list
+    const key = (frame, id) => `${frame}\u0000${id}`;
+    const settle = (frame, state, now) => outcome.set(frame, { state, until: now + (state === 'done' ? DONE_SHOW_MS : REFUSED_SHOW_MS) });
+    const since = (frame, now) => [...sent.values()].filter((e) => e.frame === frame).map((e) => e.since).concat((waits.get(frame) ?? []).map((w) => w.since)).filter((t) => now - t < WAIT_KEEP_MS);
     return {
-        add(n, frame, id, now) { waiting.set(n, { frame, id, at: now }); while (waiting.size > PRESS_PENDING_MAX) waiting.delete(waiting.keys().next().value); },
-        settle(n) { const w = waiting.get(n); if (!w) return null; waiting.delete(n); return { frame: w.frame, id: w.id }; },
-        expire(now) { const out = []; for (const [n, w] of waiting) if (now - w.at >= PRESS_ACK_MS) { waiting.delete(n); out.push({ frame: w.frame, id: w.id }); } return out; },
-        size: () => waiting.size,
+        add(n, frame, id, now) { wire.set(n, { frame, id, at: now }); while (wire.size > PRESS_PENDING_MAX) wire.delete(wire.keys().next().value); },
+        ack(n, ok, now) {
+            const w = wire.get(n);
+            if (!w) return null;
+            wire.delete(n);
+            if (ok) sent.set(key(w.frame, w.id), { frame: w.frame, id: w.id, since: now, late: false }); else settle(w.frame, 'refused', now);
+            return { frame: w.frame, id: w.id };
+        },
+        /* What has gone by: presses with no ack (refused) and sent ones that reached the late time (said once). */
+        expire(now) {
+            const out = [];
+            for (const [n, w] of wire) if (now - w.at >= PRESS_ACK_MS) { wire.delete(n); settle(w.frame, 'refused', now); out.push({ frame: w.frame, id: w.id, state: 'refused' }); }
+            for (const [k, e] of sent) {
+                if (now - e.since >= WAIT_KEEP_MS) sent.delete(k);
+                else if (!e.late && now - e.since >= WAIT_LATE_MS) { e.late = true; out.push({ frame: e.frame, id: e.id, state: 'late' }); }
+            }
+            return out;
+        },
+        /* The frame was replaced: what was waiting on it is done. */
+        changed(frame, now) {
+            const out = [...sent.values()].filter((e) => e.frame === frame).map((e) => ({ frame, id: e.id }));
+            if (!out.length) return out;
+            for (const e of out) sent.delete(key(frame, e.id));
+            settle(frame, 'done', now);
+            return out;
+        },
+        /* The server's lists for a frame (every state message brings them); a done settles what this screen still held as sent. */
+        remote(frame, wait, done, now) {
+            waits.set(frame, listOf(wait, 'since', now));
+            dones.set(frame, listOf(done, 'at', now));
+            for (const d of dones.get(frame)) { const e = sent.get(key(frame, d.id)); if (e && d.at >= e.since - ACK_RACE_MS) sent.delete(key(frame, d.id)); }
+        },
+        /* The same button is not pressed again while it waits, whoever pressed it. */
+        busy(frame, id, now) {
+            if ([...wire.values()].some((w) => w.frame === frame && w.id === id)) return true;
+            const e = sent.get(key(frame, id));
+            return Boolean((e && now - e.since < WAIT_LATE_MS) || (waits.get(frame) ?? []).some((w) => w.id === id && now - w.since < WAIT_LATE_MS));
+        },
+        /* What to say of a frame now: '' or wire, sent, late, done, refused. */
+        view(frame, now) {
+            const o = outcome.get(frame);
+            if (o && o.until <= now) outcome.delete(frame);
+            if (o && o.until > now && o.state === 'refused') return 'refused';
+            if ([...wire.values()].some((w) => w.frame === frame)) return 'wire';
+            const last = Math.max(-Infinity, ...since(frame, now));
+            if (last > -Infinity) return now - last >= WAIT_LATE_MS ? 'late' : 'sent';
+            if ((o && o.until > now) || (dones.get(frame) ?? []).some((d) => now - d.at < DONE_SHOW_MS)) return 'done';
+            return '';
+        },
     };
 }
 
@@ -251,26 +325,37 @@ export function themeCss(theme) {
     return `:root{${lines.join(';')}}`;
 }
 
-/* A button of a frame, <button data-press="ID">: it shows "sent" the moment it is pressed (this CSS, and the few lines below inside
- * the frame: no round trip, no library) and comes back to normal when the page says the server answered ({ ack: ID, ok }). The
- * frame only ever says { press: [id, text] } to the page, which checks it again and sends it on. */
-const PRESS_CSS = '[data-press]{cursor:pointer;touch-action:manipulation;min-height:48px}'
-    + '[data-press][data-state=sent]{opacity:.7!important;transform:scale(.97)!important;pointer-events:none!important}'
-    + '[data-press][data-state=sent]::after{content:" \\2713"}'
-    + '[data-press][data-state=refused]{outline:3px solid var(--alert,#f55)!important}';
+/* THE BUTTONS OF A FRAME. Every <button> gets the look of the style (the variables --button, --button-text, --button-radius,
+ * --button-clip, --button-border, set by styles/*.css), under a rule with no weight (:where): a frame that styles its own button
+ * wins, one that does not still has a button that is readable (20 px and up) and easy to touch (48 px). A <button data-press="ID">
+ * shows "sent" the moment it is pressed (a sweep and dots; the check mark is for done, drawn by the page; this CSS and the few lines
+ * below, inside the frame: no round trip, no library) and keeps it until the page says otherwise ({ ack: ID, state }): late (discreet,
+ * pressable again), refused (red outline for a moment) or idle.
+ * The frame only ever says { press: [id, text] } to the page, which checks it again and sends it on. The page also draws the wait
+ * outside the frame (page.css), where the frame cannot hide it. */
+const BUTTON_CSS = ':where(button){font:inherit;font-size:max(20px,1em);font-weight:700;line-height:1.1;min-height:48px;min-width:48px;padding:.3em 1.1em;margin:.15em .3em .15em 0;'
+    + 'color:var(--button-text,var(--bg));background:var(--button,var(--accent));border:var(--button-border,0);border-radius:var(--button-radius,var(--radius,.4em));clip-path:var(--button-clip,none);cursor:pointer;touch-action:manipulation;transition:filter .15s}'
+    + ':where(button):active{filter:brightness(.85)}:where(button):focus-visible{outline:3px solid var(--text);outline-offset:3px}';
+const PRESS_CSS = '[data-press][data-state=sent]{opacity:.85!important;pointer-events:none!important;cursor:progress!important;'
+    + 'background-image:linear-gradient(110deg,transparent 30%,rgba(255,255,255,.45) 50%,transparent 70%)!important;background-size:250% 100%!important;animation:pg-wait 1.2s linear infinite!important}'
+    + '[data-press][data-state=sent]::after{content:" \\2026"}'
+    + '[data-press][data-state=late]{opacity:.7!important}[data-press][data-state=late]::after{content:" \\2026"}'
+    + '[data-press][data-state=refused]{outline:3px solid var(--alert,#f55)!important;outline-offset:2px}'
+    + '@keyframes pg-wait{from{background-position:120% 0}to{background-position:-120% 0}}'
+    + '@media (prefers-reduced-motion: reduce){[data-press],:where(button){animation:none!important;transition:none!important}[data-press][data-state=sent]{background-image:none!important}}';
 export const PRESS_HELPER = "addEventListener('click',function(e){var b=e.target&&e.target.closest&&e.target.closest('[data-press]');"
     + "if(!b||b.getAttribute('data-state')==='sent')return;b.setAttribute('data-state','sent');"
     + "parent.postMessage({press:[b.getAttribute('data-press'),b.getAttribute('data-text')||'']},'*')},true);"
     + "addEventListener('message',function(e){var d=e.data;if(e.source!==parent||!d||typeof d.ack!=='string')return;"
     + "var all=document.querySelectorAll('[data-press]');for(var i=0;i<all.length;i++){var b=all[i];if(b.getAttribute('data-press')!==d.ack)continue;"
-    + "if(d.ok){b.removeAttribute('data-state')}else{b.setAttribute('data-state','refused');(function(x){setTimeout(function(){x.removeAttribute('data-state')},1500)})(b)}}});";
+    + "if(d.state==='sent'||d.state==='late'){b.setAttribute('data-state',d.state)}else if(d.state==='refused'){b.setAttribute('data-state','refused');(function(x){setTimeout(function(){x.removeAttribute('data-state')},1500)})(b)}else{b.removeAttribute('data-state')}}});";
 
 /* The srcdoc of a frame: the CSP meta FIRST, then the theme variables and a plain base, the button helper, then the
  * document the conversation sent. */
 export function buildSrcdoc(html, theme) {
     const body = typeof html === 'string' ? html : '';
     return `<!doctype html><meta http-equiv="Content-Security-Policy" content="${FRAME_CSP}">`
-        + `<style>${themeCss(theme)}:root{--size:${FRAME_SIZE}}html{font-size:var(--size)}html,body{margin:0;background:var(--bg);color:var(--text);font-family:var(--font)}${PRESS_CSS}</style><script>${PRESS_HELPER}</script>${body}`;
+        + `<style>${themeCss(theme)}:root{--size:${FRAME_SIZE}}html{font-size:var(--size)}html,body{margin:0;background:var(--bg);color:var(--text);font-family:var(--font)}${BUTTON_CSS}${PRESS_CSS}</style><script>${PRESS_HELPER}</script>${body}`;
 }
 
 /* FNV-1a of a frame's content, as 8 hex digits. */

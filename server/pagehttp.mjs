@@ -172,7 +172,7 @@ function serveSocket(ws, id, pages, { admit, release }) {
    and not in the core, which the AI never reaches for this. Account: nothing to confirm. */
 const opens = (access) => access === 'code' || access === 'none';
 const SHARE_ASK = 'Sharing with a code or with everybody needs a confirmation (share).';
-export async function handlePagesApi(request, response, pages, { headers = {}, originOk = () => true, member = null, admin = '', ownerOf = () => null, adopt = () => {} } = {}) {
+export async function handlePagesApi(request, response, pages, { headers = {}, originOk = () => true, qr = null, member = null, admin = '', ownerOf = () => null, adopt = () => {} } = {}) {
     const { pathname } = new URL(request.url ?? '/', 'http://local');
     if (pathname !== '/api/pages' && !pathname.startsWith('/api/pages/')) return false;
     const method = request.method;
@@ -195,7 +195,7 @@ export async function handlePagesApi(request, response, pages, { headers = {}, o
                 return true;
             }
         }
-        const hit = /^\/api\/pages\/([a-z0-9]{1,64})(?:\/(attach|detach|revoke|open))?$/.exec(pathname);
+        const hit = /^\/api\/pages\/([a-z0-9]{1,64})(?:\/(attach|detach|revoke|open|qr))?$/.exec(pathname);
         if (hit) {
             const [, id, action] = hit;
             if (!action && method === 'GET') { json(response, headers, 200, { page: shown(pages.view(id)) }); return true; }
@@ -211,6 +211,18 @@ export async function handlePagesApi(request, response, pages, { headers = {}, o
                 return true;
             }
             if (!action && method === 'DELETE') { pages.remove(id); json(response, headers, 200, { ok: true }); return true; }
+            /* The address of the screen as a QR code: the origin the person is on and the path of the Open link, nothing else (never the
+               code, never a session). Drawn by the server's one QR maker; nothing leaves the machine. */
+            if (action === 'qr' && method === 'GET' && qr) {
+                const origin = new URL(request.url, 'http://local').searchParams.get('origin') ?? '';
+                const port = /^https?:\/\/[A-Za-z0-9.-]{1,200}(?::(\d{1,5}))?$/.exec(origin);
+                if (!port || Number(port[1] ?? 0) > 65535) throw new Refusal(400, 'Origin: the address of this site.');
+                pages.view(id);
+                if (member && !member.mayRead(`${ASSET_TYPE}:${id}`)) throw new Refusal(404, 'Not found.');
+                const url = `${origin}/c/page/${id}`;
+                json(response, headers, 200, { url, qr: await qr(url) });
+                return true;
+            }
             if (action && method === 'POST') {
                 const body = await readBody(request);
                 if (action === 'attach') json(response, headers, 200, { page: shown(pages.attach(id, body.conversation, { share: body.share === true })) });

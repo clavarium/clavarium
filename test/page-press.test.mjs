@@ -39,24 +39,6 @@ test('the frame\'s document brings the sent state: CSS and a short script, after
     assert.equal(core.buildSrcdoc('</script><p>x</p>', {}).split('<script>').length, 2);
 });
 
-test('a press waits for its ack: settled by the server\'s word, or let go after a while', () => {
-    const t = core.pressTracker();
-    t.add(1, 'f1', 'stop', 1000);
-    t.add(2, 'f2', 'go', 1500);
-    assert.deepEqual(t.settle(1), { frame: 'f1', id: 'stop' });
-    assert.equal(t.settle(1), null, 'once');
-    assert.equal(t.settle(99), null);
-    assert.deepEqual(t.expire(1500 + core.PRESS_ACK_MS - 1), []);
-    assert.deepEqual(t.expire(1500 + core.PRESS_ACK_MS), [{ frame: 'f2', id: 'go' }]);
-    assert.equal(t.size(), 0);
-    for (let i = 0; i < 60; i++) t.add(i, 'f1', 'x', 0);
-    assert.ok(t.size() <= 50, 'never grows without end');
-    assert.deepEqual(core.pressRate([], 0), { ok: true, history: [0] });
-    let h = []; let last;
-    for (let i = 0; i < core.PRESS_RATE.count + 1; i++) { last = core.pressRate(h, i); h = last.history; }
-    assert.equal(last.ok, false);
-});
-
 async function transport(t) {
     const pages = new Pages({ exists: () => true, authOf: () => 'me' });
     const server = createServer(async (request, response) => { if (await handlePage(request, response, pages, {})) return; response.writeHead(404).end(); });

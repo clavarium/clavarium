@@ -194,6 +194,7 @@ const KEPT = {
     'set-tab-device': '« Cet appareil »: the browser in hand (its own settings), not a paired device',
     'set-cx-device': 'a Tether USB device (a kind of access), not a paired device',
     'set-bk-scan': 'the recovery sheet\'s QR read by the camera (backups, #609), not a device paired',
+    'set-pg-qr': 'the QR of an Interactive display\'s address, to open the screen elsewhere: not a paired device',
     'set-bk-scan-hint': 'the same: the recovery sheet\'s QR',
     'set-bk-scan-other': 'the same: a QR shown that is not the sheet\'s',
 };

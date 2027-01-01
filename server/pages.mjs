@@ -52,7 +52,7 @@ const answer = (status, reason) => ({ status, reason });
 export class Pages {
     #file; #now; #exists; #seen = new WeakMap(); #memo = null; #isPrivate; #authOf; #mayRead; #mayOpen; #mayWrite; #stillAdmin; #changed; #data; #timer = null;
     #subs = new Map(); #screens = new Map(); #lastSend = new Map(); #signalTimes = new Map(); #wrong = new Map(); #wrongPage = new Map();
-    #wake; #waiters = new Set(); #touchTimes = new Map(); #lastWake = new Map(); #counts = new Map();
+    #marks = new Map(); #wake; #waiters = new Set(); #touchTimes = new Map(); #lastWake = new Map(); #counts = new Map();
     /* @param file       the JSON file (atomic writes, store.mjs); '' keeps it in memory
        @param now        the clock, in ms
        @param exists     (conversation) -> whether it still exists
@@ -137,6 +137,7 @@ export class Pages {
         this.#notify(p.id, { t: 'closed', reason: 'deleted' });
         this.#release((w) => w.page === p.id, 'this page was deleted');
         for (const key of [...this.#touchTimes.keys(), ...this.#lastWake.keys()]) if (key.startsWith(`${p.id}/`)) { this.#touchTimes.delete(key); this.#lastWake.delete(key); }
+        for (const key of [...this.#marks.keys()]) if (key.startsWith(`${p.id}/`)) this.#marks.delete(key);
         this.#counts.delete(p.id);
         delete this.#data.pages[p.id];
         this.#cutSessions(p.id);
@@ -233,6 +234,7 @@ export class Pages {
     #dropFrame(p, f, why) {
         this.#release((w) => w.page === p.id && w.conversation === f.conversation, 'this conversation is no longer on that page');
         p.frames = p.frames.filter((x) => x !== f);
+        this.#marks.delete(`${p.id}/${f.id}`);
         p.signals = p.signals.filter((s) => s.frame !== f.id);
         if (p.active === f.id) p.active = p.frames[0]?.id ?? '';
         if (f.zone === 'main' && p.frames.length && !p.frames.some((x) => x.zone === 'main')) p.frames[0].zone = 'main';
@@ -285,11 +287,12 @@ export class Pages {
         if (c.name) { frame.name = c.name; frame.emitter = c.name; }
         if (c.size) frame.size = c.size;
         if (c.zone) frame.zone = c.zone;
+        const ended = frame.html !== c.html ? this.#finish(p, frame, t) : false;
         const changed = frame.html !== c.html || before !== JSON.stringify([frame.name, frame.size, frame.zone]);
         frame.html = c.html;
         let status = hidden ? 'hidden' : 'shown';
         let reason = hidden ? 'stored; this tab is not shown now' : 'shown';
-        let visible = changed && !hidden;
+        let visible = (changed && !hidden) || ended;
         if (signal) {
             const r = this.#raise(p, frame, signal);
             if (r) visible = true; else { status = 'limited'; reason = `${hidden ? 'stored' : 'shown'}; signal dropped: 3 per 60 seconds`; }
@@ -458,7 +461,7 @@ export class Pages {
         const ids = new Set(frames.map((f) => f.id));
         return { t: 'state', rev: p.rev, name: PAGE_NAME, now: Date.now(),
             page: { title: p.title, template: p.template, style: p.style, access: p.access, active,
-                frames: frames.map((f) => ({ id: f.id, name: f.name, html: hidden(f) ? '' : f.html, ...(f.size ? { size: f.size } : {}), ...(f.zone ? { zone: f.zone } : {}), ...(hidden(f) ? { hidden: true } : {}), emitter: f.emitter })),
+                frames: frames.map((f) => ({ id: f.id, name: f.name, html: hidden(f) ? '' : f.html, ...(f.size ? { size: f.size } : {}), ...(f.zone ? { zone: f.zone } : {}), ...(hidden(f) ? { hidden: true } : {}), ...this.#marksOf(p, f, t), emitter: f.emitter })),
                 signals: p.signals.filter((s) => s.until > t && ids.has(s.frame)).map(({ id: sid, level, text, emitter, until }) => ({ id: sid, level, text, emitter, until })) } };
     }
 
@@ -509,12 +512,37 @@ export class Pages {
             this.#bump(p);
             return answer('shown', 'ok');
         }
-        /* press: a record for the AI; nothing on the screens changes, so no state is sent, but the rev rises (events are read by it). */
+        /* press: the same button is not pressed again while it waits (on any screen); the wait is told to every screen, by id and time
+           only: the text of the touch is for the AI. */
+        const marks = this.#marksOf(p, frame, t, true);
+        if (marks.wait?.some((w) => w.id === c.id && t - w.since < TOUCH_LIMITS.waitLateMs)) { counts.limited++; return answer('limited', 'this button is waiting for an answer'); }
         this.#event(p, { kind: 'press', frame: frame.id, id: c.id, ...(c.text ? { text: c.text } : {}), important: checked.important });
-        p.rev++;
-        this.#save();
+        const mine = this.#marks.get(`${p.id}/${frame.id}`);
+        mine.wait = [...(mine.wait ?? []).filter((w) => w.id !== c.id), { id: c.id, since: t }].slice(-TOUCH_LIMITS.waitsPerFrame);
+        this.#bump(p);
         if (checked.important) this.#wakeFor(p, frame, c.id);
         return answer('shown', 'ok');
+    }
+
+    /* What a screen is told of a frame's buttons: `wait` (pressed, no answer yet) and `done` (the frame changed after the press), as
+       { id, since } and { id, at }; nothing when there is none. `keep`: the stored lists themselves, made if they were not there. */
+    #marksOf(p, f, t, keep = false) {
+        const key = `${p.id}/${f.id}`;
+        let m = this.#marks.get(key);
+        if (!m && keep) { m = {}; this.#marks.set(key, m); }
+        if (!m) return {};
+        if (m.wait) { m.wait = m.wait.filter((w) => t - w.since < TOUCH_LIMITS.waitKeepMs); if (!m.wait.length) delete m.wait; }
+        if (m.done) { m.done = m.done.filter((d) => t - d.at < TOUCH_LIMITS.doneKeepMs); if (!m.done.length) delete m.done; }
+        return { ...(m.wait ? { wait: m.wait.map((w) => ({ ...w })) } : {}), ...(m.done ? { done: m.done.map((d) => ({ ...d })) } : {}) };
+    }
+    /* The frame changed: every waiting button of it is done. True when there was one. */
+    #finish(p, f, t) {
+        const m = this.#marks.get(`${p.id}/${f.id}`);
+        const was = this.#marksOf(p, f, t).wait;
+        if (!was) return false;
+        m.done = was.map((w) => ({ id: w.id, at: t })).slice(-TOUCH_LIMITS.waitsPerFrame);
+        delete m.wait;
+        return true;
     }
 
     /* An important touch wakes the conversation of the frame, by the injected way (the docket): one short line, built here from the
