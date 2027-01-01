@@ -52,7 +52,7 @@ export function componentsEngine() {
        would be clamped at that moment), a transition has its node, and an unchanged figure makes no mutation at all. The new kids are built
        off the page, then each is made into what is already at its place (same kind of node: its attributes, its text, its children), else it
        takes the place. */
-    function same(a, b) { return a.nodeType === b.nodeType && a.nodeName === b.nodeName; }
+    function same(a, b) { return a.nodeType === b.nodeType && a.nodeName === b.nodeName && a.namespaceURI === b.namespaceURI; }
     function morph(a, b) {
         if (a.nodeType !== 1) { if (a.data !== b.data) a.data = b.data; return; }
         var i, n, v;

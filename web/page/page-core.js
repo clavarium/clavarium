@@ -348,7 +348,7 @@ export function themeCss(theme) {
         if (typeof v === 'string' && SAFE_VALUE.test(v.trim())) lines.push(`--${name}:${v.trim()}`);
     }
     const scale = Number(theme?.scale);
-    if (typeof theme?.scale !== 'boolean' && theme?.scale !== null && theme?.scale !== '' && Number.isFinite(scale) && scale >= SCALE.min / 100 && scale <= SCALE.max / 100) lines.push(`--scale:${scale}`);
+    if (typeof theme?.scale !== 'boolean' && Number.isFinite(scale) && scale >= SCALE.min / 100 && scale <= SCALE.max / 100) lines.push(`--scale:${scale}`);
     return `:root{${lines.join(';')}}`;
 }
 
@@ -386,7 +386,7 @@ export const PRESS_HELPER = "addEventListener('click',function(e){var b=e.target
  *          It is measured again when the content changes, when the window changes and when fonts and images have come.
  *   scroll the document scrolls, with a thin bar whose place is kept (scrollbar-gutter) so that it never comes and goes; where it
  *          is scrolled is said to the page (postMessage {scroll}), which gives it back when the frame is replaced (RESTORE). */
-export const FIT_MIN = 0.4;
+export const FIT_MIN = 0.6;
 const FIT_CSS = 'html{overflow:hidden}';
 const SCROLL_CSS = 'html{overflow-y:auto;scrollbar-gutter:stable;scrollbar-width:thin;scrollbar-color:var(--border) transparent}';
 export const FIT_JS = '(function(){var de=document.documentElement,busy=0,raf=0;'

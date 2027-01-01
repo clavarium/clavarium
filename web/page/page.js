@@ -36,10 +36,12 @@ const S = {
 const shellBuild = document.querySelector('meta[name="clavarium-build"]')?.content ?? '';
 const reloadKey = () => `clavarium-page-reload-${S.id}`;
 S.liveBuild = ''; S.reloadedFor = '';
-try { const m = JSON.parse(sessionStorage.getItem(reloadKey()) ?? 'null'); if (m && typeof m.for === 'string') { S.reloadedFor = m.for; if (typeof m.active === 'string') S.active = m.active; } } catch { /* no memory: no harm */ }
+/* read once: what is left would bring a stale tab back on a later, manual reload */
+try { const m = JSON.parse(sessionStorage.getItem(reloadKey()) ?? 'null'); sessionStorage.removeItem(reloadKey()); if (m && typeof m.for === 'string') { S.reloadedFor = m.for; if (typeof m.active === 'string') S.active = m.active; } } catch { /* no memory: no harm */ }
 function maybeReload() {
     if (!shouldReload({ shell: shellBuild, live: S.liveBuild, reloadedFor: S.reloadedFor, pending: presses.pending() })) return;
-    try { sessionStorage.setItem(reloadKey(), JSON.stringify({ for: S.liveBuild, active: S.active })); } catch { /* private mode: the reload is still done once by this page's life */ S.reloadedFor = S.liveBuild; }
+    /* Without a place to remember it, a reload could repeat: the screen stays as it is and the person reloads it. */
+    try { sessionStorage.setItem(reloadKey(), JSON.stringify({ for: S.liveBuild, active: S.active })); } catch { return; }
     location.reload();
 }
 const sessionKey = () => `clavarium-page-session-${S.id}`;

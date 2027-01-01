@@ -170,3 +170,17 @@ test('scale: page_describe says it is the person\'s, not the AI\'s', () => {
     assert.match(rules.scale, /person/i);
     assert.match(rules.scale, /do not set it/i);
 });
+
+test('page_send offers mode in its schema and its words (an AI that reads only the tool list must find it)', async () => {
+    const { PAGE_TOOLS } = await import('../server/pagetools.mjs');
+    const send = PAGE_TOOLS.find((t) => t.name === 'page_send');
+    assert.deepEqual(send.inputSchema.properties.mode.enum, ['fit', 'scroll']);
+    assert.match(send.description, /mode/);
+    assert.match(send.inputSchema.properties.mode.description, /fit.*scroll/i);
+});
+
+test('fit never goes under 60 %: text stays readable and targets touchable; the AI is told that what does not fit is cut', () => {
+    assert.equal(core.FIT_MIN, 0.6);
+    assert.ok(core.FIT_JS.includes('Math.max(0.6,'));
+    assert.match(describeTemplate('full').html.modes, /60 %/);
+});

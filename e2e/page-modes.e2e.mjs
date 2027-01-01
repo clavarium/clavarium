@@ -84,13 +84,15 @@ test('frame modes and self-update in a real browser', { skip: SKIP }, async (t) 
 
     await t.test('3. fit mode: no bar, everything in the place at 390, 1100 and 2560x720, and again after an update', async () => {
         for (const [width, height] of [[390, 700], [1100, 700], [2560, 720]]) {
-            const p = await loose(b, content(16), { mode: 'fit' }, { width, height });
+            const p = await loose(b, content(9), { mode: 'fit' }, { width, height });
             const m = await metrics(p);
             assert.equal(m.bar, 0, `${width}x${height}: no bar`);
             assert.equal(m.over, false, `${width}x${height}: nothing past the place (zoom ${m.zoom})`);
-            assert.ok(Number(m.zoom) < 1 && Number(m.zoom) >= 0.4, `${width}x${height}: scaled down, ${m.zoom}`);
+            assert.ok(Number(m.zoom) < 1 && Number(m.zoom) >= 0.6, `${width}x${height}: scaled down, ${m.zoom}`);
+            await wait(1200);
+            assert.equal((await metrics(p)).zoom, m.zoom, `${width}x${height}: the scale settles (the bars' redraw does not fight the fit)`);
             await shot(p, `modes-fit-${width}.png`);
-            await p.evaluate(() => { document.getElementById('r').dataset.rows = JSON.stringify(Array.from({ length: 22 }, (_, k) => [`Room ${k}`, '5 %', 'ok'])); });
+            await p.evaluate(() => { document.getElementById('r').dataset.rows = JSON.stringify(Array.from({ length: 14 }, (_, k) => [`Room ${k}`, '5 %', 'ok'])); });
             await wait(400);
             const after = await metrics(p);
             assert.equal(after.over, false, `${width}x${height}: still fits after a longer list`);
@@ -135,13 +137,13 @@ test('frame modes and self-update in a real browser', { skip: SKIP }, async (t) 
             await s.page.goto(pg.url);
             const html = () => s.page.frameLocator('.pg-frame iframe').locator('html');
             /* one content, 12 rooms: sent in fit (the default), then in scroll */
-            await b.send(conv, { page: pg.id, html: content(12, 1), mode: 'fit' });
+            await b.send(conv, { page: pg.id, html: content(8, 1), mode: 'fit' });
             await s.until('fit drawn', async () => (await html().evaluate(() => document.querySelector('#r .c-row') !== null && document.documentElement.style.zoom !== undefined).catch(() => false)));
             await wait(700);
             const f = await html().evaluate((de) => ({ over: de.scrollHeight > innerHeight + 1, bar: innerWidth - de.clientWidth, zoom: de.style.zoom }));
             assert.deepEqual([f.over, f.bar], [false, 0], `fit ${width}x${height}: ${JSON.stringify(f)}`);
             await shot(s.page, `real-fit-${width}.png`);
-            await b.send(conv, { page: pg.id, html: content(12, 1), mode: 'scroll' });
+            await b.send(conv, { page: pg.id, html: content(8, 1), mode: 'scroll' });
             await s.until('scroll drawn', async () => (await html().evaluate((e) => getComputedStyle(e).overflowY === 'auto' && document.querySelector('#r .c-row') !== null).catch(() => false)));
             await wait(700);
             const sc = await html().evaluate((de) => ({ can: de.scrollHeight > innerHeight + 1, bar: innerWidth - de.clientWidth }));

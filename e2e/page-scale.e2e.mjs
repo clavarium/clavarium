@@ -15,7 +15,7 @@ import { pageBench } from './pagebench.mjs';
 const SHOTS = process.env.CLAVARIUM_SHOTS ?? '';
 const rows = (n) => JSON.stringify(Array.from({ length: n }, (_, k) => [`Room ${k + 1}`, `${(k * 7) % 100} %`, k % 5 === 0 ? 'warn' : 'ok']));
 const content = (n) => `<body style="padding:.6rem"><h1 style="margin:0">House</h1><div data-c="stat" id="s" data-label="Power" data-value="120" data-unit="W"></div><div data-c="rows" id="r" data-rows='${rows(n)}'></div></body>`;
-const small = '<body style="padding:.6rem"><h1 style="margin:0">House</h1><div data-c="stat" id="s" data-label="Power" data-value="120" data-unit="W"></div><div data-c="rows" id="r" data-rows=\'[["Hall","3 %","ok"],["Den","9 %","warn"]]\'></div></body>';
+const small = '<body style="padding:.6rem"><h1 style="margin:0">House</h1><div data-c="stat" id="s" data-label="Power" data-value="120" data-unit="W"></div></body>';
 const inside = (s) => s.page.frameLocator('.pg-frame iframe').locator('html');
 const shotTo = async (page, name) => { if (SHOTS) { mkdirSync(SHOTS, { recursive: true }); await page.screenshot({ path: join(SHOTS, name) }); } };
 /* every box that is drawn by the page (not the frames' insides), and every pair that overlaps */
@@ -41,8 +41,8 @@ test('the scale and the zoom in a real browser', { skip: SKIP }, async (t) => {
         const pg = await b.makePage({ template: 'full', access: 'none', on: [conv] });
         const s = await b.screen({ width: 1100, height: 700, touch: false });
         await s.page.goto(pg.url);
-        await b.send(conv, { page: pg.id, html: content(6), mode: 'fit' });
-        await s.until('drawn', async () => (await inside(s).evaluate(() => document.querySelector('#r .c-row') !== null).catch(() => false)));
+        await b.send(conv, { page: pg.id, html: small, mode: 'fit' });
+        await s.until('drawn', async () => (await inside(s).evaluate(() => document.querySelector('#s .c-value') !== null).catch(() => false)));
         const px = () => inside(s).evaluate(() => parseFloat(getComputedStyle(document.documentElement).fontSize));
         const fit = () => inside(s).evaluate(() => { const de = document.documentElement; return { over: de.scrollHeight > innerHeight + 1 || de.scrollWidth > innerWidth + 1, zoom: de.style.zoom }; });
         const g0 = await geometry(s.page); const f0 = await px();
@@ -82,16 +82,16 @@ test('the scale and the zoom in a real browser', { skip: SKIP }, async (t) => {
 
     await t.test('2. nothing overlaps and nothing leaves the window at 100, 150 and 200 %, at 390 and 2560x720', async () => {
         const pg = await b.makePage({ template: 'tabs', access: 'none', title: 'Kitchen', on: [conv, conv2] });
-        await b.send(conv, { page: pg.id, name: 'Power', html: content(6), mode: 'fit', signal: { level: 'attention', text: 'Oven is on' } });
+        await b.send(conv, { page: pg.id, name: 'Power', html: small, mode: 'fit', signal: { level: 'attention', text: 'Oven is on' } });
         await b.send(conv2, { page: pg.id, name: 'Rooms', html: content(8), mode: 'scroll' });
         for (const [width, height] of [[390, 780], [2560, 720]]) {
             const s = await b.screen({ width, height, touch: true });
             await s.page.goto(pg.url);
-            await s.until('drawn', async () => (await inside(s).evaluate(() => document.querySelector('#r .c-row') !== null).catch(() => false)));
+            await s.until('drawn', async () => (await inside(s).evaluate(() => document.querySelector('#s .c-value') !== null).catch(() => false)));
             for (const scale of [100, 150, 200]) {
                 await s.page.evaluate((n) => localStorage.setItem('clavarium-page-scale', String(n)), scale);
                 await s.page.reload();
-                await s.until(`drawn at ${scale}`, async () => (await s.page.locator('#pg-scale-reset').innerText()) === `${scale} %` && (await inside(s).evaluate(() => document.querySelector('#r .c-row') !== null).catch(() => false)));
+                await s.until(`drawn at ${scale}`, async () => (await s.page.locator('#pg-scale-reset').innerText()) === `${scale} %` && (await inside(s).evaluate(() => document.querySelector('#s .c-value') !== null).catch(() => false)));
                 await wait(600);
                 const g = await geometry(s.page);
                 assert.deepEqual(g.bad, [], `${width}x${height} at ${scale} %: overlaps`);
@@ -100,9 +100,9 @@ test('the scale and the zoom in a real browser', { skip: SKIP }, async (t) => {
                 assert.ok(g.touch.every((h) => h >= 48), `touch: ${g.touch}`);
                 const f = await inside(s).evaluate(() => { const de = document.documentElement; return { over: de.scrollHeight > innerHeight + 1 || de.scrollWidth > innerWidth + 1, zoom: de.style.zoom, h: de.scrollHeight, w: de.scrollWidth, ih: innerHeight, iw: innerWidth }; });
                 await shotTo(s.page, `scale-${width}-${scale}.png`);
-                /* at 200 % on a 720 px strip the page's own bars leave ~240 px: the content needs less than the floor of 40 % and is cut, as said */
-                if (scale <= 150 || height > 720) assert.equal(f.over, false, `${width}x${height} at ${scale} %: the fit frame fits (${JSON.stringify(f)})`);
-                else assert.equal(f.zoom, '0.4', 'at the floor of the fit');
+                /* it fits, or it is at the floor of 60 % (what does not fit is cut, as page_describe says) */
+                assert.ok(f.over === false || f.zoom === '0.6', `${width}x${height} at ${scale} %: ${JSON.stringify(f)}`);
+                if (scale <= 150) assert.equal(f.over, false, `${width}x${height} at ${scale} %: the fit frame fits`);
                 await shotTo(s.page, `scale-${width}-${scale}.png`);
             }
             await s.context.close();
@@ -112,7 +112,7 @@ test('the scale and the zoom in a real browser', { skip: SKIP }, async (t) => {
 
     await t.test('3. the browser\'s zoom (fewer CSS pixels, more density) and the native pinch, over the page and over a frame', async () => {
         const pg = await b.makePage({ template: 'full', access: 'none', on: [conv] });
-        await b.send(conv, { page: pg.id, html: content(6), mode: 'fit' });
+        await b.send(conv, { page: pg.id, html: small, mode: 'fit' });
         /* 200 % of the browser on a 1100x700 window is the same window in 550x350 CSS pixels at twice the density */
         for (const [label, width, height, dpr] of [['100', 1100, 700, 1], ['150', 733, 467, 1.5], ['200', 550, 350, 2]]) {
             const context = await b.browser.newContext({ viewport: { width, height }, deviceScaleFactor: dpr });
@@ -135,7 +135,7 @@ test('the scale and the zoom in a real browser', { skip: SKIP }, async (t) => {
         assert.deepEqual([sc.can, sc.top], [true, 200], 'the scroll frame scrolls at 200 % of browser zoom');
         await ctx.close();
         /* the native pinch: the viewport of the page does not forbid it, the page's touch rule lets it through */
-        await b.send(conv, { page: pg.id, html: content(4), mode: 'fit' });
+        await b.send(conv, { page: pg.id, html: small, mode: 'fit' });
         const html = await (await fetch(pg.url)).text();
         const vp = /<meta name="viewport" content="([^"]*)"/.exec(html)[1];
         assert.ok(!/user-scalable\s*=\s*(no|0)|maximum-scale\s*=\s*1(\.0)?\b/i.test(vp), `viewport: ${vp}`);

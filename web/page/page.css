@@ -40,10 +40,10 @@ h1, h2, p { margin: 0; }
 .pg-deco { display: none; }
 
 /* the scale: the person's own - / + on their own screen; discreet, and as easy to touch as any button */
-#pg-scale { display: flex; align-items: center; flex: none; opacity: .65; }
+#pg-scale { display: flex; align-items: center; flex: none; gap: .25em; opacity: .85; }
 #pg-scale:hover, #pg-scale:focus-within { opacity: 1; }
-#pg-scale button { min-height: var(--touch); min-width: var(--touch); padding: 0 .3em; border: 0; background: transparent; color: inherit; font-weight: 700; cursor: pointer; touch-action: manipulation; border-radius: var(--pg-radius); font-variant-numeric: tabular-nums; }
-#pg-scale button:disabled { opacity: .35; cursor: default; }
+#pg-scale button { min-height: var(--touch); min-width: var(--touch); padding: 0 .4em; border: 1px solid color-mix(in srgb, currentColor 40%, transparent); background: transparent; color: inherit; font-weight: 700; cursor: pointer; touch-action: manipulation; border-radius: var(--pg-radius); font-variant-numeric: tabular-nums; }
+#pg-scale button:disabled { opacity: .45; cursor: default; border-style: dashed; }
 #pg-scale button:focus-visible { outline: .18em solid var(--accent); outline-offset: .12em; }
 
 /* tabs */
