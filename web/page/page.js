@@ -212,6 +212,17 @@ function updateMore() {
 el.stage.addEventListener('scroll', updateMore, { passive: true });
 if (typeof ResizeObserver === 'function') new ResizeObserver(updateMore).observe(el.stage);
 
+/* more tabs than the bar shows: the row (or the column) fades at the edge it goes on at (same idea as the stage) */
+function tabsMore() {
+    const t = el.tabs; const wide = t.scrollWidth > t.clientWidth + 1; const tall = t.scrollHeight > t.clientHeight + 1;
+    const [pos, size, view] = tall ? [t.scrollTop, t.scrollHeight, t.clientHeight] : [t.scrollLeft, t.scrollWidth, t.clientWidth];
+    const more = wide || tall;
+    t.dataset.start = String(more && pos > 1);
+    t.dataset.end = String(more && pos + view < size - 1);
+}
+el.tabs.addEventListener('scroll', tabsMore, { passive: true });
+if (typeof ResizeObserver === 'function') new ResizeObserver(tabsMore).observe(el.tabs);
+
 let lastLayout = null;
 function renderTabs(layout) {
     if (layout) lastLayout = layout;
@@ -240,6 +251,7 @@ function renderTabs(layout) {
         if (hit) b.dataset.signal = hit.level; else delete b.dataset.signal;
         b.setAttribute('aria-label', hit ? `${t.name}, ${hit.level}` : t.name);
     });
+    tabsMore();
 }
 
 function renderSignal() {
@@ -290,6 +302,9 @@ menu.setAttribute('aria-label', say('menu'));
 $('pg-scale').setAttribute('aria-label', say('size'));
 setText(hideBtn, say('hideBar'));
 barShow.setAttribute('aria-label', say('showBar'));
+setText($('pg-bar-show-word'), say('showBar'));
+barShow.title = say('showBar');
+menuBtn.title = say('menu');
 function setMenu(open, focusBack) {
     menu.hidden = !open;
     menuBtn.setAttribute('aria-expanded', String(open));

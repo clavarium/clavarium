@@ -137,7 +137,7 @@ test('the top bar: room, one line, pill, settings menu, hide and bring back', { 
     });
 
     await t.test('5. the size and "Hide bar" sit in a menu: closed at first, keyboard, Escape, 44 px', async () => {
-        const { p } = await start(b, { style: 'sober', title: 'Menu' });
+        const { p } = await start(b, { style: 'sober', title: 'Kitchen' });
         const s = await open(b, p.url, 844, 390);
         const page = s.page;
         assert.equal(await page.locator('#pg-scale-up').isVisible(), false, 'the size buttons are folded away');
@@ -198,5 +198,34 @@ test('the top bar: room, one line, pill, settings menu, hide and bring back', { 
         await wait(800);
         assert.equal(await page.locator('#pg-head').isVisible(), true, 'a frame cannot hide the bar');
         await s.context.close();
+    });
+
+    await t.test('7. many tabs: the row (phone) and the column (beside the frame) scroll, fade where they go on, keep 44 px targets and the height of the bar', async () => {
+        const many = [['a', 'Living room'], ['b', 'Kitchen'], ['c', 'Garden'], ['d', 'Workshop'], ['e', 'Energy'], ['f', 'Garage'], ['g', 'Attic'], ['h', 'Cellar']];
+        const { p } = await start(b, { style: 'lcars', title: 'Many', tabs: many });
+        for (const [w, h, wide] of [[390, 844, false], [844, 390, true]]) {
+            const s = await b.screen({ width: w, height: h, touch: true });
+            await s.page.goto(p.url);
+            await s.until('eight tabs', async () => (await s.page.locator('#pg-tabs button').count()) === many.length);
+            await s.until('frame drawn', async () => (await s.page.locator('.pg-frame iframe').count()) >= 1);
+            await wait(700);
+            const m = await measure(s.page);
+            const r = await s.page.evaluate(() => { const t = document.getElementById('pg-tabs'); return { over: t.scrollWidth > t.clientWidth + 1 || t.scrollHeight > t.clientHeight + 1, end: t.dataset.end, start: t.dataset.start, min: Math.min(...[...t.children].map((c) => Math.round(Math.min(c.getBoundingClientRect().height, c.getBoundingClientRect().width)))) }; });
+            assert.equal(r.over, true, `${w}x${h}: the tabs overflow`);
+            assert.equal(r.end, 'true', `${w}x${h}: the end fades`);
+            assert.equal(r.start, 'false');
+            assert.ok(r.min >= 44, `${w}x${h}: a tab is ${r.min} px`);
+            assert.ok(m.bar <= (wide ? 46 : 90) && m.bar <= 0.12 * h, `${w}x${h}: the bar stays ${m.bar} px`);
+            assert.equal(m.tabsBeside, wide);
+            await shotTo(s.page, `many-tabs-${w}x${h}.png`);
+            /* the keyboard reaches the last one and it comes into view */
+            await s.page.locator('#pg-tabs button').first().focus();
+            for (let i = 0; i < many.length - 1; i++) await s.page.keyboard.press('ArrowDown');
+            await wait(400);
+            const last = await s.page.evaluate(() => { const t = document.getElementById('pg-tabs'); const b = document.activeElement.getBoundingClientRect(); const r = t.getBoundingClientRect(); return { id: document.activeElement.dataset.id, b: [b.left, b.right, b.top, b.bottom], r: [r.left, r.right, r.top, r.bottom], inside: b.left >= r.left - 1 && b.right <= r.right + 1 && b.top >= r.top - 1 && b.bottom <= r.bottom + 1 }; });
+            assert.equal(last.id, 'f8');
+            assert.equal(last.inside, true, `${w}x${h}: the focused tab is in view ${JSON.stringify(last)}`);
+            await s.context.close();
+        }
     });
 });
