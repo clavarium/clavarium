@@ -91,7 +91,17 @@ test('page_describe gives each component one short line of markup that uses only
 
 test('starship: the elbows frame the data components and the tallest bar has a mark that is not a colour', () => {
     const css = STYLE_CSS.lcars;
-    assert.match(css, /\.c-stat, \.c-time, \.c-gauge, \.c-meter, \.c-spark, \.c-chart, \.c-bars, \.c-rows \{[^}]*border-radius: 1\.7em 0 0 \.5em/, 'one elbow on every data component');
+    assert.match(css, /\.c-stat, \.c-time, \.c-gauge, \.c-meter, \.c-spark, \.c-chart, \.c-bars, \.c-rows \{[^}]*border-radius: 1\.7em 0 0 0[^}]*linear-gradient/, 'one elbow with a closed foot on every data component');
     assert.match(css, /\.c-col\[data-top\]::before \{ content: "\\25B2"/, 'a triangle above the top bar, not only its colour');
     assert.ok(!/font-size:\s*[\d.]+px/.test(css) && !/font-size:\s*\.?\d+(\.\d+)?em/.test(css), 'the sheet never sets a font size under the 20 px floor');
+});
+
+test('starship: the flag keeps the 20 px floor, the empty track is visible, a phone gets tighter panels in two columns', () => {
+    const css = STYLE_CSS.lcars;
+    assert.match(css, /\.c-flag \{ font-size: max\(var\(--fmin\), \.55em\); \}/);
+    const track = /--c-track: #([0-9a-f]{6})/.exec(css)[1];
+    const lum = (h) => [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)).reduce((a, v, i) => a + v * [0.2126, 0.7152, 0.0722][i], 0);
+    assert.ok((lum(track) + 0.05) / (lum('05070d') + 0.05) >= 3, 'the empty part of a gauge is 3:1 against the screen');
+    assert.match(css, /@media \(max-width: 600px\)[^]*repeat\(2, minmax\(0, 1fr\)\)/);
+    assert.ok(css.length < 4 * 1024, `${css.length} bytes`);
 });
