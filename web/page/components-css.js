@@ -138,19 +138,25 @@ export const BASE_CSS = String.raw`.c { --k: var(--k0, 1); --fmin: 20px; --lv: v
 
 /* What a style adds on top of the base. The plain style adds nothing. */
 export const STYLE_CSS = Object.freeze({
-    lcars: String.raw`.c { --c-cap: butt; --c-stroke: 7; --c-track-w: 7; --c-upper: uppercase; --c-track: #2a1d33; --dim: #cc99cc; --c1: #cc99cc; --c2: #9999ff; }
+    lcars: String.raw`.c { --c-cap: butt; --c-stroke: 7; --c-track-w: 7; --c-upper: uppercase; --c-track: #2a1d33; --dim: #cc99cc; --c1: #cc99cc; --c2: #9999ff; --el: var(--accent); }
 .c-gap { display: inline; }
 .c-ticks { display: inline; stroke: var(--c1); }
 .c-gauge[data-shape="dial"] .c-gap { display: none; }
-.c-stat { border-left: .55em solid var(--c1); border-radius: 1.4em 0 0 1.4em; padding-left: 1em; }
-.c-stat:nth-child(2n) { border-left-color: var(--c2); }
-.c-bar, .c-bar .c-fill { border-radius: .2em; } .c-bar[data-seg] i { border-radius: .08em; }
-.c-banner { border-radius: 1.6em .3em .3em .3em; padding-left: 1.2em; color: #000; }
+.c:nth-child(3n+2) { --el: var(--c2); } .c:nth-child(3n) { --el: var(--c1); }
+.c-stat, .c-time, .c-gauge, .c-meter, .c-spark, .c-chart, .c-bars, .c-rows { border-top: .35em solid var(--el); border-left: .55em solid var(--el); border-radius: 1.7em 0 0 .5em; padding: .45em .5em .2em 1em; }
+.c-group > .c { align-self: stretch; } .c-group > .c-button { align-self: start; }
+.c-bar, .c-bar .c-fill { border-radius: .2em .9em .9em .2em; } .c-bar { outline: 1px solid var(--c1); outline-offset: 2px; } .c-bar[data-seg] i { border-radius: .08em; }
+.c-banner { border-radius: 1.6em .3em .3em 1.6em; padding-left: 1.2em; color: #000; }
+.c-button, .c-tab { padding: 0 1.4em; letter-spacing: .06em; }
+.c-tab { border-radius: 1.6em .2em .2em 1.6em; }
+.c-tab[aria-selected="true"] { text-decoration: underline .15em; text-underline-offset: .2em; }
+.c-text[data-role="title"] { border-bottom: .3em solid var(--c1); border-radius: 0 0 0 1em; padding-bottom: .1em; }
 .c-grid { stroke: #3a2848; }
 .c-ln.c-s2, .c-key.c-s2 { --sc: var(--c2); } .c-ln.c-s3, .c-key.c-s3 { --sc: var(--c1); }
 .c-area { opacity: .22; }
 .c-row { border-bottom: .2em solid #1a1020; }
-.c-bf { border-radius: 0; }`,
+.c-col[data-top]::before { content: "\25B2"; text-align: center; color: var(--accent); font-size: var(--fmin); line-height: 1.2; }
+.c-bf { border-radius: 0; background: var(--c1); } .c-col[data-top] .c-bf { background: var(--accent); border-top: .3em solid var(--text); }`,
     cyan: String.raw`.c { --c-cap: butt; --c-stroke: 6; --c-track-w: 6; --c-upper: uppercase; --c-track: color-mix(in srgb, var(--accent) 16%, var(--bg)); }
 .c-gap, .c-ticks { display: inline; } .c-ticks { stroke: var(--border); }
 .c-gauge[data-shape="dial"] .c-gap { display: none; }

@@ -88,3 +88,10 @@ test('page_describe gives each component one short line of markup that uses only
     assert.match(d.size, /data-size/);
     assert.equal(templates.TABS_COMPONENT, undefined, 'the paste-ready tabs are the tabs component now');
 });
+
+test('starship: the elbows frame the data components and the tallest bar has a mark that is not a colour', () => {
+    const css = STYLE_CSS.lcars;
+    assert.match(css, /\.c-stat, \.c-time, \.c-gauge, \.c-meter, \.c-spark, \.c-chart, \.c-bars, \.c-rows \{[^}]*border-radius: 1\.7em 0 0 \.5em/, 'one elbow on every data component');
+    assert.match(css, /\.c-col\[data-top\]::before \{ content: "\\25B2"/, 'a triangle above the top bar, not only its colour');
+    assert.ok(!/font-size:\s*[\d.]+px/.test(css) && !/font-size:\s*\.?\d+(\.\d+)?em/.test(css), 'the sheet never sets a font size under the 20 px floor');
+});
