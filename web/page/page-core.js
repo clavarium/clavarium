@@ -381,7 +381,8 @@ export const PRESS_HELPER = "addEventListener('click',function(e){var b=e.target
  * style's own), the button helper and the components engine (one script tag), then the document the conversation sent.
  * `theme.style` names the page's style; an unknown one is the plain one. */
 /* THE TWO MODES of a frame, in the frame itself (host code, the same for every theme):
- *   fit    no scroll bar. The document is scaled (CSS zoom) to the largest size, down to FIT_MIN, at which all of it is in the place.
+ *   fit    no scroll bar. The document is scaled (CSS zoom) to the largest size, down to FIT_MIN, at which all of it is in the place (the ratio of the place to the content, measured again at most
+ *          4 times: a long page costs a few layouts, not a search).
  *          It is measured again when the content changes, when the window changes and when fonts and images have come.
  *   scroll the document scrolls, with a thin bar whose place is kept (scrollbar-gutter) so that it never comes and goes; where it
  *          is scrolled is said to the page (postMessage {scroll}), which gives it back when the frame is replaced (RESTORE). */
@@ -390,7 +391,7 @@ const FIT_CSS = 'html{overflow:hidden}';
 const SCROLL_CSS = 'html{overflow-y:auto;scrollbar-gutter:stable;scrollbar-width:thin;scrollbar-color:var(--border) transparent}';
 export const FIT_JS = '(function(){var de=document.documentElement,busy=0,raf=0;'
     + 'function over(){return de.scrollHeight>innerHeight+1||de.scrollWidth>innerWidth+1}'
-    + 'function fit(){raf=0;if(busy)return;busy=1;try{de.style.zoom="1";if(over()){var lo=' + FIT_MIN + ',hi=1,i,m;for(i=0;i<7;i++){m=(lo+hi)/2;de.style.zoom=String(m);if(over())hi=m;else lo=m}de.style.zoom=String(lo)}}finally{busy=0}}'
+    + 'function fit(){raf=0;if(busy)return;busy=1;try{var z=1,i,r;de.style.zoom="1";for(i=0;i<4&&over();i++){r=Math.min(innerHeight/de.scrollHeight,innerWidth/de.scrollWidth);z=Math.max(' + FIT_MIN + ',z*r*.995);de.style.zoom=String(z);if(z<=' + FIT_MIN + ')break}}finally{busy=0}}'
     + 'function soon(){if(!raf)raf=requestAnimationFrame(fit)}'
     + 'addEventListener("resize",soon);addEventListener("load",soon);if(document.fonts&&document.fonts.ready)document.fonts.ready.then(soon);'
     + 'function go(){new MutationObserver(soon).observe(document.body,{subtree:true,childList:true,attributes:true,characterData:true});soon()}'

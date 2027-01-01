@@ -127,6 +127,42 @@ test('frame modes and self-update in a real browser', { skip: SKIP }, async (t) 
         b.pages.remove(pg.id);
     });
 
+    await t.test('6. the same content in fit and in scroll on the real page, at 390, 1100 and 2560x720; a data update in the frame moves nothing', async () => {
+        const conv = await b.conversation('modes-b');
+        const pg = await b.makePage({ template: 'full', access: 'none', title: 'House', on: [conv] });
+        for (const [width, height] of [[390, 780], [1100, 700], [2560, 720]]) {
+            const s = await b.screen({ width, height, touch: false });
+            await s.page.goto(pg.url);
+            const html = () => s.page.frameLocator('.pg-frame iframe').locator('html');
+            /* one content, 12 rooms: sent in fit (the default), then in scroll */
+            await b.send(conv, { page: pg.id, html: content(12, 1), mode: 'fit' });
+            await s.until('fit drawn', async () => (await html().evaluate(() => document.querySelector('#r .c-row') !== null && document.documentElement.style.zoom !== undefined).catch(() => false)));
+            await wait(700);
+            const f = await html().evaluate((de) => ({ over: de.scrollHeight > innerHeight + 1, bar: innerWidth - de.clientWidth, zoom: de.style.zoom }));
+            assert.deepEqual([f.over, f.bar], [false, 0], `fit ${width}x${height}: ${JSON.stringify(f)}`);
+            await shot(s.page, `real-fit-${width}.png`);
+            await b.send(conv, { page: pg.id, html: content(12, 1), mode: 'scroll' });
+            await s.until('scroll drawn', async () => (await html().evaluate((e) => getComputedStyle(e).overflowY === 'auto' && document.querySelector('#r .c-row') !== null).catch(() => false)));
+            await wait(700);
+            const sc = await html().evaluate((de) => ({ can: de.scrollHeight > innerHeight + 1, bar: innerWidth - de.clientWidth }));
+            await shot(s.page, `real-scroll-${width}.png`);
+            if (sc.can) {
+                await html().evaluate((de) => { de.scrollTop = 120; });
+                await wait(300);
+                const seen = await html().evaluate(async (de) => {
+                    const set = new Set(); let stop = false;
+                    const loop = () => { set.add(`${de.scrollTop}/${Math.round(document.body.getBoundingClientRect().width)}/${de.scrollHeight}`); if (!stop) requestAnimationFrame(loop); }; requestAnimationFrame(loop);
+                    for (let i = 1; i <= 30; i++) { document.getElementById('s').dataset.value = String(i * 17); await new Promise((r) => setTimeout(r, 70)); }
+                    stop = true; return [...set];
+                });
+                assert.equal(seen.length, 1, `scroll ${width}x${height}: position, width and height stay put through 30 updates: ${seen.join(' ')}`);
+                assert.ok(seen[0].startsWith('120/'));
+            }
+            await s.context.close();
+        }
+        b.pages.remove(pg.id);
+    });
+
     await t.test('5. the screen reloads itself when the server\'s build changed: once, tab and session kept, not for the same build', async () => {
         const pages = new Pages({ file: '', exists: () => true, build: 'v1' });
         const server = createServer(async (request, response) => { if (await handlePage(request, response, pages, { build: process.env.__SHELL_BUILD || '' })) return; if (await handlePagesApi(request, response, pages, { headers: {} })) return; response.writeHead(404).end(); });
