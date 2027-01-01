@@ -41,6 +41,8 @@ import { memberRoute, gate as accessGate } from './access.mjs';
 import { Shortcuts } from './shortcuts.mjs';
 import { hearBox, Dictation } from './voice.mjs';
 import QRCode from 'qrcode';
+/* The one QR maker of the server: the text in, an SVG out, nothing sent anywhere (boxes, backups, the address of a screen). */
+const svgQr = (text) => QRCode.toString(text, { type: 'svg', margin: 1, errorCorrectionLevel: 'M' });
 import { removeDevices } from './devicesgone.mjs';
 import { Vault } from './vault.mjs';
 import { Annotations, annotateConnector } from './annotations.mjs';
@@ -451,7 +453,7 @@ function serve(port, conversations, resources, { gate = () => 'local', memberGat
                 /* Voice boxes: those it may see; its own managed (boxes.mjs answers, after the gate). */
                 if (boxes && pathname === '/api/boxes' && request.method === 'GET') { response.writeHead(200, { ...HEADERS, 'content-type': 'application/json; charset=utf-8' }).end(JSON.stringify(boxes.all().filter((x) => mayOne(`box:${x.id}`, 'r')).map((x) => ({ ...x, conversation: x.conversation && mayOne(String(x.conversation).startsWith('room:') ? String(x.conversation) : `conversation:${x.conversation}`, 'r') ? x.conversation : null, mine: Boolean(o?.owns(person.email, `box:${x.id}`)), ...(ownership ? { cast: castRights(ownership, boxes).has(x.id) } : {}) })))); return; }
                 /* Interactive displays, an asset: after the gate, filtered by what it may read (pagehttp.mjs). */
-                if (pages && await handlePagesApi(request, response, pages, { headers: { ...HEADERS, 'x-clavarium-role': 'member' }, originOk, member: request.member, ownerOf: (id) => o?.ownerOf(`page:${id}`) ?? null, adopt: (id, email) => o?.adopt(`page:${id}`, email) })) return;
+                if (pages && await handlePagesApi(request, response, pages, { headers: { ...HEADERS, 'x-clavarium-role': 'member' }, originOk, qr: svgQr, member: request.member, ownerOf: (id) => o?.ownerOf(`page:${id}`) ?? null, adopt: (id, email) => o?.adopt(`page:${id}`, email) })) return;
                 if (boxes && pathname.startsWith('/api/boxes/') && await handleBoxes(request, response, boxes, originOk, HEADERS, null, null, ownership ? castRights(ownership, boxes) : null)) return;
                 /* Its desk: under its own name, as an administrator's is under theirs. */
                 if (pathname === '/api/desktop' && desks) { await handleDesktop(request, response, desks, member, originOk, HEADERS); return; }
@@ -474,7 +476,7 @@ function serve(port, conversations, resources, { gate = () => 'local', memberGat
             return;
         }
         /* The interactive displays' manager (pagehttp.mjs): an administrator's, behind the gate above (a member's is in its branch). */
-        if (pages && await handlePagesApi(request, response, pages, { headers: HEADERS, originOk, admin: team && who !== 'local' ? who : '', ownerOf: (id) => ownership?.ownerOf(`page:${id}`) ?? null })) return;
+        if (pages && await handlePagesApi(request, response, pages, { headers: HEADERS, originOk, qr: svgQr, admin: team && who !== 'local' ? who : '', ownerOf: (id) => ownership?.ownerOf(`page:${id}`) ?? null })) return;
         /* The desk (desktop.mjs): one per person, the gate's name for them. */
         if (desks && pathname === '/api/desktop' && await handleDesktop(request, response, desks, who, originOk, HEADERS)) return;
         /* What a touch screen sees while a field is written in: one line in the journal (seen-size.mjs, 02-12). */
@@ -487,7 +489,7 @@ function serve(port, conversations, resources, { gate = () => 'local', memberGat
         if (apikeys && pathname.startsWith('/api/apikeys') && await handleApiKeys(request, response, apikeys.keys, originOk, HEADERS, events)) return;
         /* Settings, Backups (backups.mjs): this server's own, an administrator's only (past the gate). */
         if (pathname.startsWith('/api/backup') && await handleBackup(request, response, backups, originOk, HEADERS)) return;
-        if (boxes && pathname.startsWith('/api/boxes') && await handleBoxes(request, response, boxes, originOk, HEADERS, (text) => QRCode.toString(text, { type: 'svg', margin: 1, errorCorrectionLevel: 'M' }), castFile, ownership ? castRights(ownership, boxes) : null)) return;
+        if (boxes && pathname.startsWith('/api/boxes') && await handleBoxes(request, response, boxes, originOk, HEADERS, svgQr, castFile, ownership ? castRights(ownership, boxes) : null)) return;
         if (conversations && await handleApi(request, response, conversations, HEADERS, resources, originOk, shortcuts, voice, sharing, secrets, network, signin, mailboxes, gitReview, platform, answerer, wakeups, alerts, talk, gitAccess, gitKeeper, shelf, health, setup, repair, guide, capacity, updates, instance, certificate, team, reacting, machinesMove, serverLogs, history, events, bundles, wifi, binders, meshcentral, tethers, accounts, groups, catalogue, rooms, machineList, annotations, ownership, speaker, timers)) return;
         if (pathname === '/manifest.webmanifest' && request.method === 'GET') { sendManifest(response, request.url); return; }
         const file = FILES[pathname];
@@ -1157,7 +1159,7 @@ export async function startHome({ speak = null, arrivalEveryMs, castAgainMs, por
     const updates = new Updates({ host: asHost, version: platform.version, store: new Store(`${dataDir}/updates.json`), alerts, ...(updateState ? { stateFile: updateState } : {}), ...(updateConf ? { confFile: updateConf } : {}) });
     const stopUpdates = updates.watch();
     /* Settings, Backups: what the backups (deploy/backups.mjs, as root) wrote; the homes mirrored; failures told. */
-    const backups = host.length ? new Backups({ host: asHost, conversations: all, store: new Store(`${dataDir}/backups.json`), said: (text) => events.add({ kind: 'server', text }), ...(backupStatus ? { statusFile: backupStatus } : {}), alert: (payload) => alerts.tell({ ...payload, title: `${instance.name()}: ${payload.title}` }), qr: (text) => QRCode.toString(text, { type: 'svg', margin: 1, errorCorrectionLevel: 'M' }) }) : null;
+    const backups = host.length ? new Backups({ host: asHost, conversations: all, store: new Store(`${dataDir}/backups.json`), said: (text) => events.add({ kind: 'server', text }), ...(backupStatus ? { statusFile: backupStatus } : {}), alert: (payload) => alerts.tell({ ...payload, title: `${instance.name()}: ${payload.title}` }), qr: svgQr }) : null;
     const stopBackups = backups ? backups.watch() : () => {};
     const setup = new Setup({ store: new Store(`${dataDir}/flows.json`), version: platform.version, conversations: all, resources: folders, secrets, shortcuts, wakeups, answerer, talk, gitKeeper, gitAccess, mailboxes, signin, network, guide, tethers, groups, ...(setupPollMs ? { pollMs: setupPollMs } : {}) });
     const reclaiming = new Set();

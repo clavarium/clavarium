@@ -9,6 +9,8 @@
     const ACCESS_NOTE = { account: ['set-pg-a-account', 'Signed in'], code: ['set-pg-a-code', 'Screen code'], none: ['set-pg-a-none', 'Open to all'] };
     /* A screen code is shown once: kept here until the person says it was noted. */
     const codes = new Map();
+    /* The QR of each screen's address, asked once. */
+    const qrs = new Map();
     const state = { name: '', pages: [], templates: [], accesses: ['account', 'code', 'none'] };
 
     const h = (tag, props = {}, ...kids) => {
@@ -102,6 +104,15 @@
             const kit = state.templates.find((t) => t.id === p.kit);
             const line = [kit ? say(`set-pg-k-${kit.id}`, kit.name) : '', ACCESS_NOTE[p.access] ? word(say, ACCESS_NOTE[p.access]) : p.access, p.screens ? `${p.screens} ${say('set-pg-on', 'on')}` : ''].filter(Boolean).join(' · ');
             kids.push(h('p', { class: 'hint' }, line));
+            /* The address, whole, and its QR (drawn by the server from the same text): the link of Open, never the code. */
+            const url = new URL(`/c/page/${p.id}`, location.origin).href;
+            const qrBox = h('div', { class: 'pages-qr', 'aria-label': say('set-pg-qr', 'QR code') });
+            if (qrs.has(p.id)) qrBox.innerHTML = qrs.get(p.id);
+            else call('GET', `/api/pages/${p.id}/qr?origin=${encodeURIComponent(location.origin)}`).then((r) => { qrs.set(p.id, String(r.qr ?? '')); qrBox.innerHTML = qrs.get(p.id); }).catch(() => {});
+            const copy = h('button', { type: 'button', 'data-act': 'copy', onclick: async (e) => {
+                try { await navigator.clipboard.writeText(url); e.target.textContent = say('set-pg-copied', 'Copied'); setTimeout(() => { e.target.textContent = say('set-pg-copy', 'Copy'); }, 1500); } catch { /* no clipboard: the address is selectable */ }
+            } }, say('set-pg-copy', 'Copy'));
+            kids.push(h('div', { class: 'pages-link' }, h('div', { class: 'pages-url' }, h('code', { 'aria-label': say('set-pg-link', 'Address') }, url), copy), qrBox));
             const open = h('a', { class: 'button', href: `/c/page/${p.id}`, target: '_blank', rel: 'noopener', 'data-act': 'open' }, say('set-pg-open', 'Open'));
             const actions = [open];
             if (p.write !== false && p.access !== 'account') actions.push(h('button', { type: 'button', 'data-act': 'revoke', onclick: () => draw('revoke') }, say('set-pg-revoke', 'Revoke')));

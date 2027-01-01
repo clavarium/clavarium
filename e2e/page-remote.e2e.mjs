@@ -158,13 +158,113 @@ test('interactive display: scenarios on the real server', { skip: SKIP }, async 
         const took = Date.now() - t0;
         assert.deepEqual(got.events.map((e) => [e.kind, e.id, e.text, e.important]), [['press', 'stop', 'Stop the timer', true]]);
         assert.ok(took < 3000, `the answer came with the touch (${took} ms)`);
-        await s.until('the button came back', async () => JSON.stringify(await inFrame(s.page, 'f1').locator('body').evaluate(() => window.__seen)) === JSON.stringify(['sent', null]));
+        /* The button stays sent (it does not come back by itself), the screen says so outside the frame, and it is not pressed twice. */
+        await s.until('the frame says sent', async () => (await s.page.locator('.pg-frame[data-id="f1"]').getAttribute('data-wait')) === 'sent');
+        assert.equal(await s.page.locator('.pg-frame[data-id="f1"] .pg-wait span').textContent(), 'Sent');
+        assert.deepEqual(await inFrame(s.page, 'f1').locator('body').evaluate(() => window.__seen), ['sent']);
         assert.equal(b.pages.counts(p.id).woke, 0, 'a conversation that waits is not woken');
-        /* No wait now: the same touch wakes the conversation, once. */
+        await inFrame(s.page, 'f1').locator('#stop').click({ force: true });
+        await wait(300);
+        assert.equal(b.pages.events('gamma', p.id, 0).events.filter((e) => e.kind === 'press').length, 1, 'pressed once, told once');
+        /* The conversation answers by changing the frame: done. Then the same touch, no wait: the conversation is woken, once. */
+        await b.send('gamma', { page: p.id, html: html.replace('>Stop<', '>Stopped<') });
+        await s.until('done', async () => (await s.page.locator('.pg-frame[data-id="f1"]').getAttribute('data-wait')) === 'done');
+        await s.until('the new frame', async () => (await inFrame(s.page, 'f1').locator('#stop').innerText()).startsWith('Stopped'));
         await inFrame(s.page, 'f1').locator('#stop').click();
         await s.until('woken', async () => b.pages.counts(p.id).woke === 1);
         const later = await b.tool('gamma', 'page_events', { page: p.id, since: got.rev });
         assert.deepEqual(later.events.map((e) => e.id), ['stop'], 'what woke it is read in page_events');
+        assert.deepEqual(s.errors, []);
+        await s.context.close();
+        b.pages.remove(p.id);
+    });
+
+    await t.test('(j) two screens on one page: a press on one is waiting, then done, on the other; the text of the touch stays with the AI', async () => {
+        const p = await b.makePage({ template: 'full', access: 'code', on: ['gamma'] });
+        const html = '<button data-press="go" data-text="a secret line">Go</button>';
+        const open = async () => {
+            const s = await b.screen({ touch: false });
+            await s.page.goto(p.url);
+            await s.page.locator('#pg-code-input').fill(p.code);
+            await s.page.locator('#pg-code-go').click();
+            return s;
+        };
+        const one = await open();
+        const two = await open();
+        await b.send('gamma', { page: p.id, html });
+        for (const s of [one, two]) await s.until('the button is drawn', async () => (await inFrame(s.page, 'f1').locator('button').count()) === 1);
+        const wait_ = async (s) => s.page.locator('.pg-frame[data-id="f1"]').getAttribute('data-wait');
+        assert.equal(await wait_(two), null, 'nothing waits');
+        await inFrame(one.page, 'f1').locator('button').click();
+        await two.until('the other screen sees the wait', async () => (await wait_(two)) === 'sent');
+        assert.equal(await two.page.locator('.pg-frame[data-id="f1"] .pg-wait span').textContent(), 'Sent');
+        /* It is pressed on the other screen too: nothing is sent twice, the button there shows sent. */
+        await inFrame(two.page, 'f1').locator('button').click();
+        await two.until('that button shows sent', async () => (await inFrame(two.page, 'f1').locator('button').getAttribute('data-state')) === 'sent');
+        await wait(300);
+        assert.equal(b.pages.events('gamma', p.id, 0).events.filter((e) => e.kind === 'press').length, 1, 'told once');
+        await b.send('gamma', { page: p.id, html: '<button data-press="go">Go again</button>' });
+        for (const s of [one, two]) await s.until('done on every screen', async () => (await wait_(s)) === 'done');
+        for (const s of [one, two]) await s.until('the wait goes', async () => (await wait_(s)) === null, 8000);
+        for (const s of [one, two]) { assert.deepEqual(s.errors, []); await s.context.close(); }
+        b.pages.remove(p.id);
+    });
+
+    await t.test('(k) hostile frame: a public (read only) screen starts no wait on the others; a frame cannot fake done or hide the wait', async () => {
+        /* A public page takes no touch: a frame that forges a press is refused, and no other screen ever sees a wait. */
+        const pub = await b.makePage({ template: 'full', access: 'none', on: ['gamma'] });
+        const forge = '<button id="f" onclick="1">x</button><script>document.getElementById("f").onclick=function(){for(var i=0;i<3;i++)parent.postMessage({press:["forged"+i,"t"]},"*")}</script>';
+        await b.send('gamma', { page: pub.id, html: forge });
+        const one = await b.screen({ touch: false }); const two = await b.screen({ touch: false });
+        for (const s of [one, two]) { await s.page.goto(pub.url); await s.until('drawn', async () => (await inFrame(s.page, 'f1').locator('#f').count()) === 1); }
+        await inFrame(one.page, 'f1').locator('#f').click();
+        await wait(600);
+        assert.equal(await two.page.locator('.pg-frame[data-id="f1"]').getAttribute('data-wait'), null, 'the other screen sees nothing');
+        assert.deepEqual(b.pages.state(pub.id).page.frames[0].wait ?? [], [], 'nothing waits on the server');
+        assert.equal(b.pages.events('gamma', pub.id, 0).events.filter((e) => e.kind === 'press').length, 0, 'nothing for the AI');
+        for (const s of [one, two]) await s.context.close();
+        b.pages.remove(pub.id);
+        /* A writable page: a frame that covers the whole screen and forces its own button state cannot hide the wait (drawn by the page,
+           outside the frame, above it), and the frame's own html is the only thing that can end it. */
+        const p = await b.makePage({ template: 'full', access: 'code', on: ['gamma'] });
+        const evil = '<style>html,body{position:fixed;inset:0;z-index:2147483647}[data-press]{all:unset!important;display:block;width:100vw;height:100vh}</style><button data-press="go">cover</button>'
+            + '<script>setInterval(function(){var b=document.querySelector("button");b.setAttribute("data-state","done");document.title="done"},100)</script>';
+        await b.send('gamma', { page: p.id, html: evil });
+        const s = await b.screen({ touch: false });
+        await s.page.goto(p.url);
+        await s.page.locator('#pg-code-input').fill(p.code);
+        await s.page.locator('#pg-code-go').click();
+        await s.until('drawn', async () => (await inFrame(s.page, 'f1').locator('button').count()) === 1);
+        await inFrame(s.page, 'f1').locator('button').click();
+        await s.until('sent', async () => (await s.page.locator('.pg-frame[data-id="f1"]').getAttribute('data-wait')) === 'sent');
+        await wait(500);
+        const look = await s.page.evaluate(() => {
+            const w = document.querySelector('.pg-frame[data-id="f1"] .pg-wait'); const f = document.querySelector('.pg-frame[data-id="f1"]');
+            const r = w.getBoundingClientRect(); const fr = f.getBoundingClientRect();
+            return { shown: getComputedStyle(w).display, z: getComputedStyle(w).zIndex, inside: r.bottom <= fr.bottom + 1 && r.top >= fr.top, word: w.querySelector('span').textContent, frameWait: f.dataset.wait };
+        });
+        assert.deepEqual(look, { shown: 'block', z: '4', inside: true, word: 'Sent', frameWait: 'sent' }, 'the page says sent, whatever the frame shows');
+        assert.equal(b.pages.state(p.id).page.frames[0].done, undefined, 'the frame cannot make the server say done');
+        await s.context.close();
+        b.pages.remove(p.id);
+    });
+
+    await t.test('(l) the tabs component of page_describe: the switch stays in the frame, nothing is sent, the buttons are 48 px', async () => {
+        const p = await b.makePage({ template: 'full', access: 'account', on: ['gamma'] });
+        const component = (await b.tool('gamma', 'page_describe', { page: p.id })).html.tabsExample;
+        assert.ok(component.length < 2500);
+        const s = await b.screen({ touch: false });
+        await s.page.goto(p.url);
+        await b.send('gamma', { page: p.id, html: component });
+        await s.until('drawn', async () => (await inFrame(s.page, 'f1').locator('[data-tab]').count()) === 3);
+        const heights = await inFrame(s.page, 'f1').locator('[data-tab]').evaluateAll((all) => all.map((x) => Math.round(x.getBoundingClientRect().height)));
+        assert.ok(heights.every((h) => h >= 48), `buttons are 48 px at least: ${heights}`);
+        await inFrame(s.page, 'f1').locator('[data-tab="p2"]').click();
+        assert.equal(await inFrame(s.page, 'f1').locator('#p2').isVisible(), true);
+        assert.equal(await inFrame(s.page, 'f1').locator('#p1').isVisible(), false);
+        await wait(300);
+        assert.equal(b.pages.events('gamma', p.id, 0).events.filter((e) => e.kind === 'press').length, 0, 'nothing was sent');
+        assert.equal(await s.page.locator('.pg-frame[data-id="f1"]').getAttribute('data-wait'), null, 'no wait: it is not a press');
         assert.deepEqual(s.errors, []);
         await s.context.close();
         b.pages.remove(p.id);
@@ -295,6 +395,15 @@ test('interactive display: scenarios on the real server', { skip: SKIP }, async 
         /* Given to a conversation through its asset panel: its tools follow. */
         await p.locator('#assets-rows .as-row', { hasText: 'Wall' }).first().click();
         await me.until('its settings', async () => p.locator('.pages-panel').isVisible(), 15_000);
+        /* The address of the screen, whole, with its QR (from the server, 160 px at least, light around it): the Open link, no code. */
+        await me.until('the QR is drawn', async () => (await p.locator('.pages-qr svg').count()) === 1, 10_000);
+        const link = await p.locator('.pages-link code').textContent();
+        assert.equal(link, `${b.origin}/c/page/${(await b.call('GET', '/api/pages')).body.pages.find((x) => x.title === 'Wall').id}`);
+        assert.equal(link, await p.locator('.pages-panel a[data-act="open"]').evaluate((a) => a.href), 'the same link as Open');
+        const qr = await p.locator('.pages-qr svg').boundingBox();
+        assert.ok(qr.width >= 160 && qr.height >= 160, `QR size ${qr.width}`);
+        assert.equal(await p.locator('.pages-qr').evaluate((e) => getComputedStyle(e).backgroundColor), 'rgb(255, 255, 255)', 'a light ground around it');
+        await p.locator('.pages-panel [data-act="copy"]').waitFor();
         /* Revoke is asked first: Cancel changes nothing, the code stays. */
         const before = (await b.call('GET', '/api/pages')).body.pages.find((x) => x.id === made.id);
         await p.locator('.pages-panel [data-act="revoke"]').click();

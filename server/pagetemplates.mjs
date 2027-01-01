@@ -53,6 +53,30 @@ const PRESS_ID = /^[A-Za-z0-9][A-Za-z0-9_.-]*$/;
 /* Control, format and line-separator signs are refused; angle brackets are turned into spaces (the text is only ever set as text). */
 const NOT_PLAIN = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u;
 
+/* A TABS COMPONENT to paste into a frame, for one conversation that wants several views: the switch stays in the frame (no
+   data-press, nothing sent, nothing stored), the buttons take the style's look and are 48 px at least, the colours are the style's. */
+export const TABS_COMPONENT = `<style>
+.tabs{display:flex;flex-wrap:wrap;gap:.4rem;margin:0 0 .6rem}
+.tabs button{flex:1 1 7rem}
+.tabs button[aria-selected=false]{background:transparent;color:var(--accent);box-shadow:inset 0 0 0 2px var(--accent)}
+.pane[hidden]{display:none}
+</style>
+<div class="tabs" role="tablist">
+<button role="tab" aria-selected="true" data-tab="p1">Weather</button>
+<button role="tab" aria-selected="false" data-tab="p2">Agenda</button>
+<button role="tab" aria-selected="false" data-tab="p3">Tasks</button>
+</div>
+<section class="pane" id="p1" role="tabpanel"><p>Sunny, 21 degrees</p></section>
+<section class="pane" id="p2" role="tabpanel" hidden><p>Lunch at noon</p></section>
+<section class="pane" id="p3" role="tabpanel" hidden><p>Call the plumber</p></section>
+<script>
+document.querySelector('.tabs').addEventListener('click',function(e){
+  var t=e.target.closest('[data-tab]');if(!t)return;
+  document.querySelectorAll('[data-tab]').forEach(function(b){
+    var on=b===t;b.setAttribute('aria-selected',on);document.getElementById(b.getAttribute('data-tab')).hidden=!on});
+});
+</script>`;
+
 /* What the frame may use, the same for the four templates: the frame is a sandboxed document with no network. */
 const HTML_RULES = Object.freeze({
     document: 'A fragment or a whole HTML document; it is shown in a sandboxed frame, alone.',
@@ -64,7 +88,9 @@ const HTML_RULES = Object.freeze({
     variables: ['--bg', '--text', '--accent', '--font', '--calm', '--important', '--alert', '--border', '--size', '--radius', '--segments'],
     meaning: { '--bg': 'background', '--text': 'text color', '--accent': 'emphasis: titles, big numbers', '--font': 'font family', '--calm': 'quiet state (ok, info)', '--important': 'attention state', '--alert': 'alarm state', '--border': 'border color', '--size': 'base font size', '--radius': 'corner radius', '--segments': 'mask for segmented bars' },
     note: 'html and body already carry --bg, --text and --font, and the values change with the style: set none of them. Your frame is your part of the screen.',
-    states: 'The screen styles every <button> from the style: write no button CSS (yours still wins if you do). A pressed button is marked sent at once, on every screen of the page, and the screen says done when your next page_send changes the frame, or still waiting after 30 seconds. The same button is refused while it waits. data-text="..." is the text you read in page_events. Do not add your own click handler or form.',
+    states: 'The screen styles every <button> from the style: write no button CSS (yours still wins if you do). A pressed button is marked sent at once, on every screen, and the screen says done when your next page_send changes the frame, or still waiting after 30 seconds. The same button is refused while it waits. data-text="..." is the text you read in page_events. Do not add your own click handler or form.',
+    tabs: 'Several views in one frame: paste this component and change the labels and the panes. The switch happens inside the frame: nothing is sent to you, and a new page_send shows the first tab again.',
+    tabsExample: TABS_COMPONENT,
     example: '<p style="font-size:4rem;color:var(--accent)">12:30</p><p>Roast ready in 12 minutes</p><button data-press="stop" data-text="Stop the timer">Stop</button>',
     sizes: 'html{font-size:var(--size)} is already set: write sizes in rem or em and the text stays readable (never below 20 px) on a wall screen and on a phone. --size is that base size.',
     shapes: 'Corner radius of the style: border-radius:var(--radius). Segmented bars: put mask-image:var(--segments) on the filled part of a bar or gauge (it is "none" in styles without segments).',
