@@ -160,11 +160,11 @@ test('plain: in the light AND the dark scheme of the system, text is 4.5:1, the 
     const pal = (src) => Object.fromEntries([...src.matchAll(/--(bg|text|accent|calm|important|alert): (#[0-9a-f]{6})/g)].map((m) => [m[1], m[2]]));
     const light = pal(lightCss), dark = { ...light, ...pal(darkCss) };
     /* a tiny evaluator of what the sheet says: var() and color-mix(in srgb, A p%, B), mixed like the browser */
-    const decl = Object.fromEntries([...css.slice(0, css.indexOf('}')).matchAll(/--([\w-]+): ((?:[^;(]|\([^)]*(?:\([^)]*\))?[^)]*\))*);/g)].map((m) => [m[1], m[2].trim()]));
+    const decl = Object.fromEntries([...css.slice(0, css.indexOf('}')).matchAll(/--([\w-]+):\s*((?:[^;(]|\([^)]*(?:\([^)]*\))?[^)]*\))*);/g)].map((m) => [m[1], m[2].trim()]));
     const rgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
     const val = (x, p) => { x = x.trim(); let m;
         if ((m = /^var\(--([\w-]+)\)$/.exec(x))) return p[m[1]] ? rgb(p[m[1]]) : val(decl[m[1]], p);
-        if ((m = /^color-mix\(in srgb, (.+?) (\d+)%, (.+)\)$/.exec(x))) { const a = val(m[1], p), b = val(m[3], p), k = m[2] / 100; return a.map((v, i) => Math.round(v * k + b[i] * (1 - k))); }
+        if ((m = /^color-mix\(in srgb,\s*(.+?) (\d+)%,\s*(.+)\)$/.exec(x))) { const a = val(m[1], p), b = val(m[3], p), k = m[2] / 100; return a.map((v, i) => Math.round(v * k + b[i] * (1 - k))); }
         throw new Error(`cannot read ${x}`); };
     const lum = (c) => c.map((v) => v / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)).reduce((a, v, i) => a + v * [0.2126, 0.7152, 0.0722][i], 0);
     const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((m, n) => n - m); return (x + 0.05) / (y + 0.05); };
@@ -176,12 +176,12 @@ test('plain: in the light AND the dark scheme of the system, text is 4.5:1, the 
         assert.ok(ratio(val('var(--al)', p), bg) >= 4.6, `${name}: the danger button text (the page colour) on its fill`);
         assert.ok(ratio(rgb(p.text), card) >= 7, `${name}: the main text is 7:1`);
     }
-    assert.match(css, /\.c-col\[data-top\]::before \{ content: "\\25B2"/, 'the tallest bar has a triangle, not only a colour');
-    assert.match(css, /data-kind="quiet"\][^}]*color: var\(--ac\)/, 'the quiet button text is the 4.5:1 accent, not the raw one');
-    assert.match(css, /\.c-flag \{ font-size: max\(var\(--fmin\), \.55em\); \}/);
-    assert.match(css, /\.c-group > \.c \{ align-self: stretch; \}/, 'cards of a row share one height');
-    assert.match(css, /\.c-group \{ display: flex; flex-wrap: wrap; justify-content: center;/, 'a short last row is filled, not left with a hole');
-    assert.match(css, /@media \(max-width: 600px\)[^]*flex-basis: calc\(50% - \.3em\)/, 'two columns on a phone');
+    assert.match(css, /\.c-col\[data-top\]::before\s*\{\s*content:\s*"\\25B2"/, 'the tallest bar has a triangle, not only a colour');
+    assert.match(css, /data-kind="quiet"\][^}]*color:\s*var\(--ac\)/, 'the quiet button text is the 4.5:1 accent, not the raw one');
+    assert.match(css, /\.c-flag\s*\{\s*font-size:\s*max\(var\(--fmin\),\s*\.55em\);\s*\}/);
+    assert.match(css, /\.c-group > \.c\s*\{\s*align-self:\s*stretch;\s*\}/, 'cards of a row share one height');
+    assert.match(css, /\.c-group\s*\{\s*display:\s*flex;\s*flex-wrap:\s*wrap;\s*justify-content:\s*center;/, 'a short last row is filled, not left with a hole');
+    assert.match(css, /@media \(max-width:\s*600px\)[^]*flex-basis:\s*calc\(50% - \.3em\)/, 'two columns on a phone');
     assert.ok(!/font-size:\s*[\d.]+px/.test(css) && !/font-size:\s*\.?\d+(\.\d+)?em/.test(css), 'the sheet never sets a font size under the 20 px floor');
     assert.ok(css.length < 4 * 1024, `${css.length} bytes`);
 });
