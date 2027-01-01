@@ -115,3 +115,18 @@ test('starship: the boxes of a group row share one height and centre their conte
     assert.match(group.about, /ONE component in each cell/);
     assert.match(group.example, /data-dir="col"/);
 });
+
+test('multifunction: every data component is a framed tile with corner marks, the empty track is 3:1 against the screen, the flag keeps 20 px, tiles of a row share one height', () => {
+    const css = STYLE_CSS.cyan;
+    assert.match(css, /\.c-stat, \.c-time, \.c-gauge, \.c-meter, \.c-spark, \.c-chart, \.c-bars, \.c-rows, \.c-led \{[^}]*border: 1px solid var\(--border\)[^}]*linear-gradient[^}]*right bottom/, 'one tile frame with brackets on every data component');
+    assert.match(css, /\.c-col\[data-top\]::before \{ content: "\\25B2"/, 'the tallest bar has a triangle, not only a colour');
+    assert.match(css, /\.c-tab\[aria-selected="true"\]::before \{ content: "\\25B8"/, 'the chosen tab has a mark that is not a colour');
+    assert.match(css, /\.c-flag \{ font-size: max\(var\(--fmin\), \.55em\); \}/);
+    assert.match(css, /\.c-group > \.c \{ align-self: stretch; \}/);
+    const track = /--c-track: #([0-9a-f]{6})/.exec(css)[1];
+    const lum = (h) => [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)).reduce((a, v, i) => a + v * [0.2126, 0.7152, 0.0722][i], 0);
+    const tile = lum('091a23'); /* 3 % of the accent mixed into the screen, in sRGB */
+    assert.ok((lum(track) + 0.05) / (tile + 0.05) >= 3, 'the empty part of a gauge or a bar is 3:1 against the tile');
+    assert.ok(!/font-size:\s*[\d.]+px/.test(css) && !/font-size:\s*\.?\d+(\.\d+)?em/.test(css), 'the sheet never sets a font size under the 20 px floor');
+    assert.ok(css.length < 4 * 1024, `${css.length} bytes`);
+});
