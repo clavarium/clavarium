@@ -29,7 +29,7 @@ test('the tracker: sent when the server says so, late after 30 seconds, done whe
     assert.deepEqual(t.changed('f1', T + 40_000), [{ frame: 'f1', id: 'stop' }]);
     assert.equal(t.view('f1', T + 40_000), 'done');
     assert.equal(t.view('f1', T + 40_000 + core.DONE_SHOW_MS), '', 'done is shown a moment, then nothing');
-    assert.equal(t.size(), 0);
+    assert.equal(t.busy('f1', 'stop', T + 40_000), false, 'nothing is waiting any more');
 });
 
 test('the tracker: a refusal or no word at all is "refused" for a moment, and a change with nothing waiting says nothing', () => {
@@ -43,37 +43,53 @@ test('the tracker: a refusal or no word at all is "refused" for a moment, and a 
     assert.deepEqual(t.expire(T + core.PRESS_ACK_MS), [{ frame: 'f1', id: 'b', state: 'refused' }]);
     assert.equal(t.view('f1', T + core.PRESS_ACK_MS), 'refused');
     assert.deepEqual(core.pressTracker().changed('f1', T), []);
-    for (let i = 0; i < 80; i++) t.add(100 + i, 'f1', 'x', T);
-    assert.ok(t.size() <= 50, 'never grows without end');
+    for (let i = 0; i < 80; i++) t.add(100 + i, 'f1', `x${i}`, T);
+    assert.equal(t.busy('f1', 'x0', T), false, 'the oldest goes first: never grows without end');
+    assert.equal(t.busy('f1', 'x79', T), true);
 });
 
 test('the tracker: what the server says of the frame\'s buttons (another screen pressed) is waiting, late, then done here too', () => {
     const t = core.pressTracker();
-    t.remote('f1', [{ id: 'stop', since: T }], []);
+    t.remote('f1', [{ id: 'stop', since: T }], [], T);
     assert.equal(t.view('f1', T + 1000), 'sent', 'a screen that did not press sees it');
     assert.equal(t.busy('f1', 'stop', T + 1000), true);
     assert.equal(t.view('f1', T + core.WAIT_LATE_MS), 'late');
     assert.equal(t.busy('f1', 'stop', T + core.WAIT_LATE_MS), false);
     assert.equal(t.view('f1', T + core.WAIT_KEEP_MS), '', 'kept no longer');
-    t.remote('f1', [], [{ id: 'stop', at: T + 5000 }]);
+    t.remote('f1', [], [{ id: 'stop', at: T + 5000 }], T + 5000);
     assert.equal(t.view('f1', T + 5500), 'done');
     assert.equal(t.view('f1', T + 5000 + core.DONE_SHOW_MS), '');
     /* a done that the server says settles what this screen still held as sent */
     const mine = core.pressTracker();
     mine.add(1, 'f1', 'stop', T); mine.ack(1, true, T + 10);
-    mine.remote('f1', [], [{ id: 'stop', at: T + 2000 }]);
+    mine.remote('f1', [], [{ id: 'stop', at: T + 2000 }], T + 2000);
     assert.equal(mine.view('f1', T + 2100), 'done');
     assert.deepEqual(mine.expire(T + 60_000), [], 'nothing left to say late');
+    /* the answer can come a moment before this screen's own ack: still done, not "late" for five minutes */
+    const quick = core.pressTracker();
+    quick.add(1, 'f1', 'stop', T); quick.ack(1, true, T + 30);
+    quick.remote('f1', [], [{ id: 'stop', at: T + 10 }], T + 30);
+    assert.deepEqual(quick.expire(T + 60_000), [], 'the press was answered before its ack arrived');
+    /* a done from the last round does not end a press that came after it */
+    const again = core.pressTracker();
+    again.add(1, 'f1', 'stop', T + 2000); again.ack(1, true, T + 2000);
+    again.remote('f1', [], [{ id: 'stop', at: T }], T + 2000);
+    assert.equal(again.view('f1', T + 2100), 'sent');
+    /* times from far in the future are not believed */
+    const future = core.pressTracker();
+    future.remote('f1', [{ id: 'a', since: T + 3_600_000 }], [{ id: 'a', at: T + 3_600_000 }], T);
+    assert.equal(future.view('f1', T + 10 * 60_000), '');
     /* junk from a server is not believed: only short ids and whole numbers */
     const junk = core.pressTracker();
-    junk.remote('f1', [{ id: '<b>', since: T }, { id: 'ok', since: 'now' }, null, 7], [{ id: 'x y', at: T }]);
+    junk.remote('f1', [{ id: '<b>', since: T }, { id: 'ok', since: 'now' }, null, 7], [{ id: 'x y', at: T }], T);
     assert.equal(junk.view('f1', T), '');
     assert.equal(core.readState({ t: 'state', rev: 1, page: { frames: [] } }).page.frames.length, 0);
 });
 
-test('the limits of the screen are the server\'s', () => {
-    assert.equal(core.PRESS_ACK_MS, 5000);
-    assert.equal(core.WAIT_LATE_MS, 30_000);
+test('the limits of the screen are the server\'s', async () => {
+    const { TOUCH_LIMITS } = await import('../server/pagetemplates.mjs');
+    assert.equal(core.WAITS_MAX, TOUCH_LIMITS.waitsPerFrame);
+    assert.ok(core.DONE_SHOW_MS <= TOUCH_LIMITS.doneKeepMs, 'the server keeps a done at least as long as the screen shows it');
 });
 
 test('the frame\'s button looks come from the style\'s variables, under a rule the frame can override; 48 px at least', () => {
@@ -90,7 +106,9 @@ test('the frame\'s button looks come from the style\'s variables, under a rule t
 test('a button that was pressed shows it with a moving edge, a mark and no animation when the person asked for none', () => {
     const doc = core.buildSrcdoc('', {});
     assert.match(doc, /\[data-press\]\[data-state=sent\]\{[^}]*animation:[^}]*pg-wait/, 'sent: an animation');
-    assert.match(doc, /\[data-press\]\[data-state=sent\]::after\{content:"[^"]*\\2713/, 'sent: a check mark as well');
+    assert.match(doc, /\[data-press\]\[data-state=sent\]::after\{content:" \\2026"/, 'sent: dots, not a check mark (the check is for done, drawn by the page)');
+    assert.doesNotMatch(doc, /data-state=(sent|late)\]::after\{content:"[^"]*\\2713/);
+    assert.match(doc, /@media \(prefers-reduced-motion: reduce\)\{[^]*data-state=sent\]\{[^}]*background-image:none/, 'no frozen half-sweep when motion is off');
     assert.match(doc, /\[data-press\]\[data-state=late\]/, 'late: its own, discreet look');
     assert.match(doc, /\[data-press\]\[data-state=refused\]\{[^}]*outline/, 'refused: as before');
     assert.match(doc, /@media \(prefers-reduced-motion: reduce\)\{[^}]*animation:none/, 'the frame has its own media rule: the page\'s does not reach in');
@@ -99,8 +117,6 @@ test('a button that was pressed shows it with a moving edge, a mark and no anima
 
 test('the helper in the frame: sent on the click, not again while sent, told late or refused or idle by the page', () => {
     const h = core.PRESS_HELPER;
-    assert.match(h, /data-state'\)==='sent'\)return/, 'a button that is sent is not sent again');
-    assert.match(h, /d\.state/);
     assert.ok(h.length < 1400, 'a few lines, not a library');
     assert.ok(!/fetch|XMLHttp|WebSocket|localStorage|cookie|eval|innerHTML/.test(h));
     /* The helper is run against a tiny document: the states come from the page's word. */

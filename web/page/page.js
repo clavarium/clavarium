@@ -132,7 +132,7 @@ function render() {
         const fname = cleanText(String(f.name ?? ''), 20);
         setText(w.firstChild, fname);
         const body = w.children[1];
-        presses.remote(f.id, f.wait, f.done);
+        presses.remote(f.id, f.wait, f.done, now());
         const pad = body.querySelector('.pg-hidden');
         const note = f.hidden ? 'hidden' : host.isPaused(f.html) ? 'paused' : f.html ? '' : 'empty';
         if (note) {

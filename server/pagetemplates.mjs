@@ -53,12 +53,13 @@ const PRESS_ID = /^[A-Za-z0-9][A-Za-z0-9_.-]*$/;
 /* Control, format and line-separator signs are refused; angle brackets are turned into spaces (the text is only ever set as text). */
 const NOT_PLAIN = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u;
 
-/* A TABS COMPONENT to paste into a frame, for one conversation that wants several views: the switch stays in the frame (no
+/* IN-FRAME TABS to paste into a frame, for one conversation that wants several views: the switch stays in the frame (no
    data-press, nothing sent, nothing stored), the buttons take the style's look and are 48 px at least, the colours are the style's. */
 export const TABS_COMPONENT = `<style>
 .tabs{display:flex;flex-wrap:wrap;gap:.4rem;margin:0 0 .6rem}
-.tabs button{flex:1 1 7rem}
+.tabs button{flex:1 1 7rem;min-height:48px}
 .tabs button[aria-selected=false]{background:transparent;color:var(--accent);box-shadow:inset 0 0 0 2px var(--accent)}
+.pane{padding:.4rem .2rem}
 .pane[hidden]{display:none}
 </style>
 <div class="tabs" role="tablist">
@@ -84,12 +85,12 @@ const HTML_RULES = Object.freeze({
     forbidden: ['any request to another address (images, scripts, styles, fonts, fetch, frames)', 'forms that submit', 'links that leave the frame', 'cookies and storage'],
     signal: 'A frame may call parent.postMessage({ signal: [level, text] }, "*"): level is info, attention or urgent; text is plain, 80 characters at most.',
     press: 'A button that sends a touch back: <button data-press="ID">Label</button> (ID: letters, digits, dot, dash, underscore, 40 characters at most). The touch wakes you: read it with page_events (wait: up to 25 seconds). Answer it by sending the frame again with page_send.',
-    css: 'Colors, font and borders come from the style, through the variables below: use them, do not set your own.',
+    css: 'Colors, font and borders come from the style, through the variables below: use them, do not set your own colors.',
     variables: ['--bg', '--text', '--accent', '--font', '--calm', '--important', '--alert', '--border', '--size', '--radius', '--segments'],
     meaning: { '--bg': 'background', '--text': 'text color', '--accent': 'emphasis: titles, big numbers', '--font': 'font family', '--calm': 'quiet state (ok, info)', '--important': 'attention state', '--alert': 'alarm state', '--border': 'border color', '--size': 'base font size', '--radius': 'corner radius', '--segments': 'mask for segmented bars' },
     note: 'html and body already carry --bg, --text and --font, and the values change with the style: set none of them. Your frame is your part of the screen.',
-    states: 'The screen styles every <button> from the style: write no button CSS (yours still wins if you do). A pressed button is marked sent at once, on every screen, and the screen says done when your next page_send changes the frame, or still waiting after 30 seconds. The same button is refused while it waits. data-text="..." is the text you read in page_events. Do not add your own click handler or form.',
-    tabs: 'Several views in one frame: paste this component and change the labels and the panes. The switch happens inside the frame: nothing is sent to you, and a new page_send shows the first tab again.',
+    states: 'Write no button CSS: the style draws every <button>. A pressed button is marked sent at once, on every screen, and the screen says done when your next page_send CHANGES the frame (change something visible when you answer: the same frame leaves it waiting), or still waiting after 30 seconds. The same button is refused while it waits and may be pressed again after 30 seconds. data-text="..." is the text you read in page_events. Do not add your own click handler or form.',
+    tabs: 'In-frame tabs, for several views in one frame: paste this component and change the labels and the panes. The switch happens inside the frame: nothing is sent to you, and a new page_send shows the first tab again.',
     tabsExample: TABS_COMPONENT,
     example: '<p style="font-size:4rem;color:var(--accent)">12:30</p><p>Roast ready in 12 minutes</p><button data-press="stop" data-text="Stop the timer">Stop</button>',
     sizes: 'html{font-size:var(--size)} is already set: write sizes in rem or em and the text stays readable (never below 20 px) on a wall screen and on a phone. --size is that base size.',

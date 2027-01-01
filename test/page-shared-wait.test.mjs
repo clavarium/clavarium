@@ -25,7 +25,6 @@ function bench(options = {}) {
 test('the limits are the screen\'s: the same late and keep times in the server and in the page', () => {
     assert.equal(core.WAIT_LATE_MS, TOUCH_LIMITS.waitLateMs);
     assert.equal(core.WAIT_KEEP_MS, TOUCH_LIMITS.waitKeepMs);
-    assert.equal(core.DONE_SHOW_MS <= TOUCH_LIMITS.doneKeepMs, true);
 });
 
 test('a press on screen A is waiting on screen B at once: the id and the time, never the text', () => {

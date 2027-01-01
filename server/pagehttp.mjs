@@ -215,8 +215,10 @@ export async function handlePagesApi(request, response, pages, { headers = {}, o
                code, never a session). Drawn by the server's one QR maker; nothing leaves the machine. */
             if (action === 'qr' && method === 'GET' && qr) {
                 const origin = new URL(request.url, 'http://local').searchParams.get('origin') ?? '';
-                if (!/^https?:\/\/[A-Za-z0-9.-]{1,200}(:\d{1,5})?$/.test(origin)) throw new Refusal(400, 'Origin: the address of this site.');
+                const port = /^https?:\/\/[A-Za-z0-9.-]{1,200}(?::(\d{1,5}))?$/.exec(origin);
+                if (!port || Number(port[1] ?? 0) > 65535) throw new Refusal(400, 'Origin: the address of this site.');
                 pages.view(id);
+                if (member && !member.mayRead(`${ASSET_TYPE}:${id}`)) throw new Refusal(404, 'Not found.');
                 const url = `${origin}/c/page/${id}`;
                 json(response, headers, 200, { url, qr: await qr(url) });
                 return true;

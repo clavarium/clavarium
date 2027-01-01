@@ -35,6 +35,11 @@ export const WAIT_LATE_MS = 30000;
 export const WAIT_KEEP_MS = 300000;
 export const DONE_SHOW_MS = 4000;
 export const REFUSED_SHOW_MS = 4000;
+/* The lists the server sends for a frame hold this many buttons at most (TOUCH_LIMITS.waitsPerFrame). */
+export const WAITS_MAX = 8;
+/* A word from the server may come this long before this screen's own ack of the same press; a time further ahead than FUTURE_MS is not believed. */
+const ACK_RACE_MS = 500;
+const FUTURE_MS = 60000;
 const PRESS_PENDING_MAX = 50;
 const RAIL_MAX = 4;
 /* Back to the first tab after this long without a touch. */
@@ -188,7 +193,7 @@ export const pressRate = (history, now) => rateAllow(history, now, PRESS_RATE);
  * the server's lists for the frame (`wait`, `done`: the buttons another screen pressed, by id and time). Times are the server's
  * clock; the caller corrects its own. A press waits for its ack by the number the touch carried, at most PRESS_PENDING_MAX. */
 const validId = (id) => typeof id === 'string' && id.length <= PRESS_ID_MAX && PRESS_ID.test(id);
-const listOf = (list, field) => (Array.isArray(list) ? list : []).filter((e) => e && typeof e === 'object' && validId(e.id) && Number.isFinite(e[field])).slice(0, 8).map((e) => ({ id: e.id, [field]: e[field] }));
+const listOf = (list, field, now) => (Array.isArray(list) ? list : []).filter((e) => e && typeof e === 'object' && validId(e.id) && Number.isFinite(e[field]) && e[field] <= now + FUTURE_MS).slice(0, WAITS_MAX).map((e) => ({ id: e.id, [field]: e[field] }));
 export function pressTracker() {
     const wire = new Map(); // n -> { frame, id, at }
     const sent = new Map(); // "frame id" -> { frame, id, since, late }
@@ -226,10 +231,10 @@ export function pressTracker() {
             return out;
         },
         /* The server's lists for a frame (every state message brings them); a done settles what this screen still held as sent. */
-        remote(frame, wait, done) {
-            waits.set(frame, listOf(wait, 'since'));
-            dones.set(frame, listOf(done, 'at'));
-            for (const d of dones.get(frame)) { const e = sent.get(key(frame, d.id)); if (e && d.at >= e.since) sent.delete(key(frame, d.id)); }
+        remote(frame, wait, done, now) {
+            waits.set(frame, listOf(wait, 'since', now));
+            dones.set(frame, listOf(done, 'at', now));
+            for (const d of dones.get(frame)) { const e = sent.get(key(frame, d.id)); if (e && d.at >= e.since - ACK_RACE_MS) sent.delete(key(frame, d.id)); }
         },
         /* The same button is not pressed again while it waits, whoever pressed it. */
         busy(frame, id, now) {
@@ -248,7 +253,6 @@ export function pressTracker() {
             if ((o && o.until > now) || (dones.get(frame) ?? []).some((d) => now - d.at < DONE_SHOW_MS)) return 'done';
             return '';
         },
-        size: () => wire.size + sent.size,
     };
 }
 
@@ -324,8 +328,9 @@ export function themeCss(theme) {
 /* THE BUTTONS OF A FRAME. Every <button> gets the look of the style (the variables --button, --button-text, --button-radius,
  * --button-clip, --button-border, set by styles/*.css), under a rule with no weight (:where): a frame that styles its own button
  * wins, one that does not still has a button that is readable (20 px and up) and easy to touch (48 px). A <button data-press="ID">
- * shows "sent" the moment it is pressed (this CSS and the few lines below, inside the frame: no round trip, no library) and keeps it
- * until the page says otherwise ({ ack: ID, state }): late (discreet, pressable again), refused (red outline for a moment) or idle.
+ * shows "sent" the moment it is pressed (a sweep and dots; the check mark is for done, drawn by the page; this CSS and the few lines
+ * below, inside the frame: no round trip, no library) and keeps it until the page says otherwise ({ ack: ID, state }): late (discreet,
+ * pressable again), refused (red outline for a moment) or idle.
  * The frame only ever says { press: [id, text] } to the page, which checks it again and sends it on. The page also draws the wait
  * outside the frame (page.css), where the frame cannot hide it. */
 const BUTTON_CSS = ':where(button){font:inherit;font-size:max(20px,1em);font-weight:700;line-height:1.1;min-height:48px;min-width:48px;padding:.3em 1.1em;margin:.15em .3em .15em 0;'
@@ -333,11 +338,11 @@ const BUTTON_CSS = ':where(button){font:inherit;font-size:max(20px,1em);font-wei
     + ':where(button):active{filter:brightness(.85)}:where(button):focus-visible{outline:3px solid var(--text);outline-offset:3px}';
 const PRESS_CSS = '[data-press][data-state=sent]{opacity:.85!important;pointer-events:none!important;cursor:progress!important;'
     + 'background-image:linear-gradient(110deg,transparent 30%,rgba(255,255,255,.45) 50%,transparent 70%)!important;background-size:250% 100%!important;animation:pg-wait 1.2s linear infinite!important}'
-    + '[data-press][data-state=sent]::after{content:" \\2713"}'
+    + '[data-press][data-state=sent]::after{content:" \\2026"}'
     + '[data-press][data-state=late]{opacity:.7!important}[data-press][data-state=late]::after{content:" \\2026"}'
     + '[data-press][data-state=refused]{outline:3px solid var(--alert,#f55)!important;outline-offset:2px}'
     + '@keyframes pg-wait{from{background-position:120% 0}to{background-position:-120% 0}}'
-    + '@media (prefers-reduced-motion: reduce){[data-press],:where(button){animation:none!important;transition:none!important}}';
+    + '@media (prefers-reduced-motion: reduce){[data-press],:where(button){animation:none!important;transition:none!important}[data-press][data-state=sent]{background-image:none!important}}';
 export const PRESS_HELPER = "addEventListener('click',function(e){var b=e.target&&e.target.closest&&e.target.closest('[data-press]');"
     + "if(!b||b.getAttribute('data-state')==='sent')return;b.setAttribute('data-state','sent');"
     + "parent.postMessage({press:[b.getAttribute('data-press'),b.getAttribute('data-text')||'']},'*')},true);"

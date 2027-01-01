@@ -8,11 +8,11 @@ import { Pages } from '../server/pages.mjs';
 import { handlePagesApi } from '../server/pagehttp.mjs';
 
 const ORIGIN = 'https://box.example.org';
-async function bench(t) {
+async function bench(t, member = null) {
     const pages = new Pages({ file: '', exists: () => true, authOf: () => 'me' });
     const drawn = [];
     const server = createServer(async (request, response) => {
-        if (await handlePagesApi(request, response, pages, { headers: {}, originOk: () => true, qr: async (text) => { drawn.push(text); return `<svg data-of="x"></svg>`; } })) return;
+        if (await handlePagesApi(request, response, pages, { headers: {}, originOk: () => true, ...(member ? { member } : {}), qr: async (text) => { drawn.push(text); return `<svg data-of="x"></svg>`; } })) return;
         response.writeHead(404).end();
     });
     await new Promise((r) => server.listen(0, '127.0.0.1', r));
@@ -45,6 +45,18 @@ test('a public screen gets the same and nothing more; a strange origin, a page t
     }
     assert.equal((await b.get(`/api/pages/ffff/qr?origin=${encodeURIComponent(ORIGIN)}`)).status, 404);
     assert.equal(b.drawn.length, 1, 'only the good one was drawn');
+});
+
+test('a member who may not read the screen gets no address from it; one who may, gets it; a port is a port', async (t) => {
+    const allowed = new Set();
+    const b = await bench(t, { email: 'kid@example.com', may: () => true, mayRead: (thing) => allowed.has(thing) });
+    const { page } = b.pages.create({ template: 'full', access: 'account' });
+    const ask = (origin = ORIGIN) => b.get(`/api/pages/${page.id}/qr?origin=${encodeURIComponent(origin)}`);
+    assert.equal((await ask()).status, 404, 'not its to see: as if it were not there');
+    assert.equal(b.drawn.length, 0);
+    allowed.add(`page:${page.id}`);
+    assert.equal((await ask()).status, 200);
+    assert.equal((await ask('http://box.example.org:99999')).status, 400);
 });
 
 test('the panel shows the address with a copy button and the QR, in short words with their French', () => {
