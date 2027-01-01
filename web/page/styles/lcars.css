@@ -30,15 +30,18 @@
 :root[data-style="lcars"] #pg-clock { color: var(--pg-ink); font-weight: 700; }
 :root[data-style="lcars"] #pg-status { color: var(--pg-dim); }
 :root[data-style="lcars"] #pg-status[data-link="retry"] { color: var(--pg-warn, var(--important)); text-decoration: underline; }
-:root[data-style="lcars"] #pg-menu-btn { background: var(--pg-c4); color: var(--pg-head-ink); border-radius: .3rem .3rem .3rem 1.2rem; }
+:root[data-style="lcars"] #pg-menu-btn { background: var(--pg-c4); color: var(--pg-head-ink); border-radius: 1.4rem .3rem .3rem 1.4rem; }
 :root[data-style="lcars"] #pg-menu-btn[aria-expanded="true"] { background: var(--pg-c1); }
 
 /* landscape: the block sits at the bottom left, its elbow on the lower left, the line under it */
 @media (orientation: landscape) {
   :root[data-style="lcars"] #pg-head { box-shadow: inset .2rem -.2rem 0 0 var(--pg-c4); border-radius: 0 0 0 1.6rem; padding: .2rem .3rem .2rem 1rem; }
-  :root[data-style="lcars"] #pg-menu-btn { border-radius: .3rem .3rem 1.2rem .3rem; }
-  :root[data-style="lcars"] #pg-tabs-pick { border-radius: 1.6rem .25rem .25rem 1.6rem; padding-left: 1.2rem; }
+  :root[data-style="lcars"] #pg-menu-btn { margin-left: 0; border-radius: 1.4rem .3rem .3rem 1.4rem; }
+  :root[data-style="lcars"][data-template="tabs"][data-pick="open"]:not([data-bar="hidden"]) #pg-tabs { border: .15rem solid var(--pg-c4); }
 }
+/* the drop-down button: an outlined pill, not a solid bar; the list keeps a lavender edge */
+:root[data-style="lcars"] #pg-tabs-pick { background: transparent; color: var(--pg-ink); box-shadow: inset 0 0 0 .15rem var(--pg-c1); border-radius: 1.6rem .25rem .25rem 1.6rem; padding-left: 1.2rem; }
+:root[data-style="lcars"][data-template="tabs"][data-pick="open"]:not([data-bar="hidden"]) #pg-tabs { border: .15rem solid var(--pg-c4); }
 
 /* tabs: rounded pills, each its own colour */
 :root[data-style="lcars"] #pg-tabs button { border-radius: 1.6rem .25rem .25rem 1.6rem; justify-content: space-between; padding: 0 1rem 0 1.4rem; font-size: 1.1rem; }
@@ -48,6 +51,7 @@
 :root[data-style="lcars"] #pg-tabs button:nth-child(6n+4) { --pg-tab-bg: var(--pg-c2); }
 :root[data-style="lcars"] #pg-tabs button:nth-child(6n+5) { --pg-tab-bg: var(--pg-c6); }
 :root[data-style="lcars"] #pg-tabs button:nth-child(6n) { --pg-tab-bg: var(--pg-c1); }
+:root[data-style="lcars"] #pg-tabs button[data-on="true"] .pg-tab-label { text-decoration: underline; text-decoration-thickness: .12em; text-underline-offset: .2em; }
 :root[data-style="lcars"] #pg-tabs button[data-on="true"] { background: var(--pg-tab-on-bg); outline: .18rem solid var(--pg-ink); outline-offset: -.18rem; }
 
 /* the stage: a frame with one rounded corner, like the elbow of a console */

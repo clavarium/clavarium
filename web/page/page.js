@@ -253,7 +253,9 @@ function renderTabs(layout) {
         b.setAttribute('aria-label', hit ? `${t.name}, ${hit.level}` : t.name);
     });
     root.dataset.many = String(l.tabs.length > 4);
-    setText($('pg-tabs-pick-name'), l.tabs.find((t) => t.id === l.active)?.name ?? '');
+    const activeName = l.tabs.find((t) => t.id === l.active)?.name ?? '';
+    setText($('pg-tabs-pick-name'), activeName);
+    pick.setAttribute('aria-label', `${say('tabsPick')}: ${activeName}`);
     tabsMore();
 }
 
@@ -316,7 +318,6 @@ function setMenu(open, focusBack) {
 menuBtn.addEventListener('click', () => setMenu(menu.hidden, false));
 /* the tabs as a drop-down list (a low or small landscape screen, a phone with many tabs): one button names the active tab and opens the list */
 const pick = $('pg-tabs-pick');
-pick.setAttribute('aria-label', say('tabsPick'));
 pick.title = say('tabsPick');
 function setPick(open, focusBack) {
     root.dataset.pick = open ? 'open' : '';
