@@ -22,6 +22,6 @@
 :root[data-style="sober"] #pg-signal[data-level="attention"] { color: var(--pg-on-amber); }
 :root[data-style="sober"] #pg-signal[data-level="attention"] #pg-sig-more { background: var(--pg-on-amber); color: var(--important); }
 @media (prefers-color-scheme: dark) { :root[data-style="sober"] #pg-signal[data-level="info"] { color: var(--pg-on-calm); } }
-:root[data-style="sober"] #pg-head { border: 1px solid var(--border); padding-bottom: .3em; }
+:root[data-style="sober"] #pg-head { border: 1px solid var(--border); }
 :root[data-style="sober"] #pg-tabs button[data-on="true"] { box-shadow: 0 1px 0 color-mix(in srgb, var(--pg-ink) 20%, transparent); }
 :root[data-style="sober"] #pg-signal { border: 1px solid var(--border); }

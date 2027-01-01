@@ -31,11 +31,11 @@ test('the shell never names the function and keeps the frame rules', () => {
     assert.equal(core.FRAME_SANDBOX, 'allow-scripts');
 });
 
-test('on a phone the screen\'s title goes to a second line and is never cut with an ellipsis (a long name of a function stays readable)', () => {
+test('the screen\'s title is one line, cut by a clean ellipsis and never in the middle of a word by a wrap (the bar is one line: 0.4.1 top bar)', () => {
     const css = readFileSync(new URL('../web/page/page.css', import.meta.url), 'utf8');
-    const phone = css.slice(css.indexOf('@media (max-width: 699px)'), css.indexOf('@media (max-width: 1399px)'));
-    const rule = /^\s*#pg-title \{([^}]*)\}/m.exec(phone)?.[1] ?? '';
-    assert.ok(rule, 'the phone block says how the title behaves');
-    assert.ok(!/text-overflow:\s*ellipsis/.test(rule) && !/text-wrap:\s*nowrap/.test(rule), `the title is cut on a phone: ${rule.trim()}`);
-    assert.match(rule, /overflow-wrap:\s*anywhere/, 'a long word still wraps');
+    const rule = /^#pg-title \{([^}]*)\}/m.exec(css)?.[1] ?? '';
+    assert.ok(rule, 'the sheet says how the title behaves');
+    assert.match(rule, /text-wrap:\s*nowrap/);
+    assert.match(rule, /text-overflow:\s*ellipsis/);
+    assert.ok(!/overflow-wrap:\s*anywhere/.test(rule), 'no wrap in the middle of a word');
 });

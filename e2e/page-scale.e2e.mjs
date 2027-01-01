@@ -18,25 +18,35 @@ const content = (n) => `<body style="padding:.6rem"><h1 style="margin:0">House</
 const small = '<body style="padding:.6rem"><h1 style="margin:0">House</h1><div data-c="stat" id="s" data-label="Power" data-value="120" data-unit="W"></div></body>';
 const inside = (s) => s.page.frameLocator('.pg-frame iframe').locator('html');
 const shotTo = async (page, name) => { if (SHOTS) { mkdirSync(SHOTS, { recursive: true }); await page.screenshot({ path: join(SHOTS, name) }); } };
+/* The size buttons are folded under the header's settings button: open it to use them, closed to look at the layout. */
+const menu = (page, open = true) => page.evaluate((o) => { const m = document.getElementById('pg-menu'); if (m.hidden === o) document.getElementById('pg-menu-btn').click(); }, open);
+const scaleText = (page) => page.evaluate(() => document.getElementById('pg-scale-reset').textContent);
 /* every box that is drawn by the page (not the frames' insides), and every pair that overlaps */
-const geometry = (page) => page.evaluate(() => {
-    const sel = ['#pg-brand', '#pg-title', '#pg-scale button', '#pg-status', '#pg-clock', '#pg-tabs button', '.pg-frame', '#pg-signal'];
+const geometry = async (page) => {
+    await menu(page);
+    const touch = await page.evaluate(() => [...document.querySelectorAll('#pg-scale button')].map((e) => Math.round(e.getBoundingClientRect().height)));
+    await menu(page, false);
+    return { ...(await boxes(page)), touch };
+};
+const boxes = (page) => page.evaluate(() => {
+    const sel = ['#pg-title', '#pg-menu-btn', '#pg-public', '#pg-status', '#pg-clock', '#pg-tabs button', '.pg-frame', '#pg-signal'];
     const boxes = [];
     for (const q of sel) for (const e of document.querySelectorAll(q)) { let r = e.getBoundingClientRect();
         /* a frame in a stage that scrolls is seen only where the stage shows it */
+        /* a tab of a row that scrolls is seen only where the row shows it */
+        if (q === '#pg-tabs button') { const row = document.getElementById('pg-tabs').getBoundingClientRect(); r = { left: Math.max(r.left, row.left), right: Math.min(r.right, row.right), top: Math.max(r.top, row.top), bottom: Math.min(r.bottom, row.bottom), width: 1, height: 1 }; }
         if (q === '.pg-frame') { const st = document.getElementById('pg-stage').getBoundingClientRect(); r = { left: Math.max(r.left, st.left), right: Math.min(r.right, st.right), top: Math.max(r.top, st.top), bottom: Math.min(r.bottom, st.bottom), width: 1, height: 1 }; }
         if (r.width > 0 && r.height > 0 && getComputedStyle(e).visibility !== 'hidden') boxes.push({ q, id: e.id || e.dataset?.id || '', l: r.left, t: r.top, r: r.right, b: r.bottom }); }
     const bad = [];
     for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) { const a = boxes[i], c = boxes[j]; if (a.l < c.r - 1 && c.l < a.r - 1 && a.t < c.b - 1 && c.t < a.b - 1) bad.push(`${a.q}${a.id} x ${c.q}${c.id}`); }
     const out = boxes.filter((x) => x.r > innerWidth + 1 || x.l < -1).map((x) => `${x.q}${x.id} leaves the window`);
-    const touch = [...document.querySelectorAll('#pg-scale button')].map((e) => Math.round(e.getBoundingClientRect().height));
     /* the alert marker of a tab has its own room: the label ends before it */
     for (const bt of document.querySelectorAll('#pg-tabs button[data-signal]')) {
         const lab = bt.querySelector('.pg-tab-label').getBoundingClientRect(); const box = bt.getBoundingClientRect(); const em = parseFloat(getComputedStyle(bt).fontSize);
         const pos = getComputedStyle(bt, '::after').position;
         if (pos === 'absolute' && lab.right > box.right - 1.25 * em - 1) bad.push(`tab ${bt.dataset.id}: the marker overlaps the label`);
     }
-    return { bad, out, touch, scrollsSideways: document.documentElement.scrollWidth > innerWidth + 1, rem: parseFloat(getComputedStyle(document.documentElement).fontSize) };
+    return { bad, out, scrollsSideways: document.documentElement.scrollWidth > innerWidth + 1, rem: parseFloat(getComputedStyle(document.documentElement).fontSize) };
 });
 
 test('the scale and the zoom in a real browser', { skip: SKIP }, async (t) => {
@@ -52,31 +62,35 @@ test('the scale and the zoom in a real browser', { skip: SKIP }, async (t) => {
         const px = () => inside(s).evaluate(() => parseFloat(getComputedStyle(document.documentElement).fontSize));
         const fit = () => inside(s).evaluate(() => { const de = document.documentElement; return { over: de.scrollHeight > innerHeight + 1 || de.scrollWidth > innerWidth + 1, zoom: de.style.zoom }; });
         const g0 = await geometry(s.page); const f0 = await px();
-        assert.equal(await s.page.locator('#pg-scale-reset').innerText(), '100 %');
+        await menu(s.page);
+        assert.equal(await scaleText(s.page), '100 %');
         for (let i = 0; i < 5; i++) await s.page.locator('#pg-scale-up').click();
-        assert.equal(await s.page.locator('#pg-scale-reset').innerText(), '150 %');
+        assert.equal(await scaleText(s.page), '150 %');
         await s.until('the frame took 150 %', async () => Math.abs((await px()) / f0 - 1.5) < 0.02);
         const g1 = await geometry(s.page);
+        await menu(s.page);
         assert.ok(Math.abs(g1.rem / g0.rem - 1.5) < 0.02, `the page's rem ${g0.rem} -> ${g1.rem}`);
         await wait(400);
         assert.equal((await fit()).over, false, 'fit fits again at 150 %');
         assert.ok(g1.touch.every((h) => h >= 48), `touch targets: ${g1.touch}`);
         assert.equal(await s.page.evaluate(() => localStorage.getItem('clavarium-page-scale')), '150');
         await s.page.reload();
-        await s.until('back at 150 after a reload', async () => (await s.page.locator('#pg-scale-reset').innerText()) === '150 %');
+        await menu(s.page);
+        await s.until('back at 150 after a reload', async () => (await scaleText(s.page)) === '150 %');
         for (let i = 0; i < 20; i++) await s.page.locator('#pg-scale-up').click({ force: true }).catch(() => {});
-        assert.equal(await s.page.locator('#pg-scale-reset').innerText(), '200 %');
+        assert.equal(await scaleText(s.page), '200 %');
         assert.equal(await s.page.locator('#pg-scale-up').isDisabled(), true, 'no more than 200');
         for (let i = 0; i < 20; i++) await s.page.locator('#pg-scale-down').click({ force: true }).catch(() => {});
-        assert.equal(await s.page.locator('#pg-scale-reset').innerText(), '70 %');
+        assert.equal(await scaleText(s.page), '70 %');
         assert.equal(await s.page.locator('#pg-scale-down').isDisabled(), true, 'no less than 70');
         await s.page.locator('#pg-scale-reset').click();
-        assert.equal(await s.page.locator('#pg-scale-reset').innerText(), '100 %');
+        assert.equal(await scaleText(s.page), '100 %');
         await s.until('the frame is back to 100 %', async () => Math.abs((await px()) / f0 - 1) < 0.02);
         /* a scroll frame keeps its place through a change of scale */
         await b.send(conv, { page: pg.id, html: content(40), mode: 'scroll' });
         await s.until('scroll frame', async () => (await inside(s).evaluate((e) => getComputedStyle(e).overflowY === 'auto' && e.scrollHeight > innerHeight).catch(() => false)));
         await inside(s).evaluate((e) => { e.scrollTop = 250; }); await wait(400);
+        await menu(s.page);
         await s.page.locator('#pg-scale-up').click();
         await s.until('scaled', async () => (await px()) / f0 > 1.05);
         await wait(500);
@@ -97,7 +111,7 @@ test('the scale and the zoom in a real browser', { skip: SKIP }, async (t) => {
             for (const scale of [100, 150, 200]) {
                 await s.page.evaluate((n) => localStorage.setItem('clavarium-page-scale', String(n)), scale);
                 await s.page.reload();
-                await s.until(`drawn at ${scale}`, async () => (await s.page.locator('#pg-scale-reset').innerText()) === `${scale} %` && (await inside(s).evaluate(() => document.querySelector('#s .c-value') !== null).catch(() => false)));
+                await s.until(`drawn at ${scale}`, async () => (await scaleText(s.page)) === `${scale} %` && (await inside(s).evaluate(() => document.querySelector('#s .c-value') !== null).catch(() => false)));
                 await wait(600);
                 const g = await geometry(s.page);
                 assert.deepEqual(g.bad, [], `${width}x${height} at ${scale} %: overlaps`);
@@ -178,7 +192,8 @@ test('the scale and the zoom in a real browser', { skip: SKIP }, async (t) => {
             await s.page.goto(pg.url);
             await s.page.evaluate(() => localStorage.setItem('clavarium-page-scale', '200'));
             await s.page.reload();
-            await s.until('200', async () => (await s.page.locator('#pg-scale-reset').innerText()) === '200 %');
+            await s.until('200', async () => (await scaleText(s.page)) === '200 %');
+            await menu(s.page);
             const r = await s.page.evaluate(() => {
                 const rgb = (c) => { const m = /rgba?\(([^)]+)\)/.exec(c); return m ? m[1].split(/[ ,\/]+/).filter(Boolean).slice(0, 3).map(Number) : null; };
                 const lum = ([r, g, b]) => { const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b); };

@@ -11,15 +11,16 @@
  * (the static copies used to check the layout and to take screenshots). */
 import {
     IDLE_HOME_MS, POLL_MS, WS_RETRY_WHILE_POLLING_MS, SIGNAL_DEFAULT_TTL_MS, SIGNAL_CAP,
-    say, pickStyle, pickTemplate, layoutOf, bannerOf, liveSignals, cleanText, codeOf, clockText, pageIdOf, readState,
-    retryDelay, usePolling, shouldGoHome, pressTracker, shouldReload, SCALE, SCALE_KEY, scaleOf, stepScale,
+    say, pickStyle, pickTemplate, layoutOf, bannerOf, liveSignals, cleanText, clockText, pageIdOf, readState,
+    retryDelay, usePolling, shouldGoHome, pressTracker, shouldReload, SCALE, SCALE_KEY, BAR_KEY, scaleOf, stepScale,
 } from './page-core.js';
 import { createFrameHost, readTheme } from './page-frame.js';
+import { createLookBook } from './page-look.js';
 
 const $ = (id) => document.getElementById(id);
 const root = document.documentElement;
 const el = {
-    brand: $('pg-brand'), title: $('pg-title'), status: $('pg-status'), clock: $('pg-clock'), codeA: $('pg-code-a'),
+    title: $('pg-title'), status: $('pg-status'), clock: $('pg-clock'), head: $('pg-head'),
     tabs: $('pg-tabs'), stage: $('pg-stage'), signal: $('pg-signal'), from: $('pg-sig-from'), text: $('pg-sig-text'),
     more: $('pg-sig-more'), pub: $('pg-public'), codeView: $('pg-code'), codeForm: $('pg-code-form'), codeInput: $('pg-code-input'),
     codeError: $('pg-code-error'), closed: $('pg-closed'), closedText: $('pg-closed-text'), closedAgain: $('pg-closed-again'),
@@ -75,7 +76,8 @@ const host = createFrameHost({ doc: document, win: window, onSignal: (frameId, m
     const sent = send({ t: 'event', kind: 'press', tab: frameId, id: msg.id, ...(msg.text ? { text: msg.text } : {}), n });
     if (!sent) acked(n, false);
     paintWaits();
-}, onReplace: (frameId) => { presses.changed(frameId, now()); paintWaits(); } });
+}, onReplace: (frameId) => { presses.changed(frameId, now()); paintWaits(); layoutsSent.delete(frameId); },
+onLayout: (frameId, layout) => reportLayout(frameId, layout), onShot: (frameId, msg) => answerLook(frameId, msg) });
 
 /* What each frame says of its buttons, drawn by the page outside the frame: data-wait (page.css) and the word. */
 function paintWaits() {
@@ -103,11 +105,10 @@ function render() {
     root.dataset.access = S.access ?? '';
     const title = cleanText(String(page.title ?? ''), 40);
     document.title = [title, S.name].filter(Boolean).join(' · ') || location.host;
-    setText(el.brand, S.name);
     setText(el.title, title);
-    setText(el.codeA, codeOf(S.id ?? 'x', 0));
     el.pub.hidden = S.access !== 'none';
-    setText(el.pub, say('public'));
+    setText($('pg-public-word'), say('publicShort'));
+    el.pub.title = say('public');
 
     if (S.active === null && typeof page.active === 'string') S.active = page.active;
     const layout = layoutOf(page, { width: window.innerWidth, active: S.active });
@@ -166,7 +167,42 @@ function render() {
     renderSignal();
     renderStatus();
     updateMore();
+    reportViews();
 }
+
+/* THE SIZE THIS SCREEN SAYS: the useful size of each shown frame's body (CSS px) and the person's scale, a hint for the AI's layout.
+   Only a signed-in screen sends it (the server ignores the others), after a quiet moment, at most once every 2 s, only what changed. */
+let viewTimer = 0, viewAt = 0;
+const viewsSent = new Map();
+function reportViews() {
+    if (S.access !== 'account' || viewTimer) return;
+    viewTimer = setTimeout(() => {
+        viewTimer = 0; viewAt = Date.now();
+        for (const w of el.stage.children) {
+            const body = w.children[1], id = w.dataset.id;
+            if (!id || !body || w.dataset.hidden === 'true') continue;
+            const v = { kind: 'view', tab: id, w: Math.round(body.clientWidth), h: Math.round(body.clientHeight), scale: S.scale };
+            const key = `${Math.round(v.w / 100)}x${Math.round(v.h / 100)}@${v.scale}`;
+            if (viewsSent.get(id) !== key && v.w >= 240 && v.h >= 240 && v.w <= 8000 && v.h <= 8000 && send({ t: 'event', ...v })) viewsSent.set(id, key);
+        }
+    }, Math.max(300, 2000 - (Date.now() - viewAt)));
+}
+
+/* WHAT THE AI SEES OF ITS FRAME. A layout measured by the frame is sent when it changed (and now and then, the server forgets what is old);
+   only a signed-in screen says it. A look (the AI asks for a picture) comes by the socket: the frame draws itself, the picture goes by POST. */
+const layoutsSent = new Map();
+function reportLayout(id, layout) {
+    if (S.access !== 'account') return;
+    const key = JSON.stringify(layout), seen = layoutsSent.get(id);
+    if (seen && seen.key === key && Date.now() - seen.at < 600_000) return;
+    if (send({ t: 'event', kind: 'layout', tab: id, ...layout })) layoutsSent.set(id, { key, at: Date.now() });
+}
+const looks = createLookBook();
+function postLook(look, id, msg) {
+    const body = msg.error ? { look, tab: id, error: msg.error } : { look, tab: id, type: msg.type, data: msg.data };
+    fetch(`${base()}/shot`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-page-session': S.session ?? '' }, body: JSON.stringify(body), cache: 'no-store' }).catch(() => {});
+}
+function answerLook(id, msg) { const look = looks.take(id); if (look) postLook(look, id, msg); }
 
 /* The stage fades at its bottom edge while there is more below (CSS: data-more). */
 function updateMore() {
@@ -175,6 +211,17 @@ function updateMore() {
 }
 el.stage.addEventListener('scroll', updateMore, { passive: true });
 if (typeof ResizeObserver === 'function') new ResizeObserver(updateMore).observe(el.stage);
+
+/* more tabs than the bar shows: the row (or the column) fades at the edge it goes on at (same idea as the stage) */
+function tabsMore() {
+    const t = el.tabs; const wide = t.scrollWidth > t.clientWidth + 1; const tall = t.scrollHeight > t.clientHeight + 1;
+    const [pos, size, view] = tall ? [t.scrollTop, t.scrollHeight, t.clientHeight] : [t.scrollLeft, t.scrollWidth, t.clientWidth];
+    const more = wide || tall;
+    t.dataset.start = String(more && pos > 1);
+    t.dataset.end = String(more && pos + view < size - 1);
+}
+el.tabs.addEventListener('scroll', tabsMore, { passive: true });
+if (typeof ResizeObserver === 'function') new ResizeObserver(tabsMore).observe(el.tabs);
 
 let lastLayout = null;
 function renderTabs(layout) {
@@ -190,21 +237,21 @@ function renderTabs(layout) {
             b = document.createElement('button');
             b.type = 'button'; b.setAttribute('role', 'tab'); b.dataset.id = t.id;
             const label = document.createElement('span'); label.className = 'pg-tab-label';
-            const code = document.createElement('i'); code.className = 'pg-tab-code'; code.setAttribute('aria-hidden', 'true');
-            b.append(label, code);
+            b.append(label);
         }
         if (el.tabs.children[i] !== b) el.tabs.insertBefore(b, el.tabs.children[i] ?? null);
         setText(b.firstChild, t.name);
-        setText(b.lastChild, codeOf(S.id ?? 'x', i + 1));
         b.setAttribute('aria-selected', t.id === l.active ? 'true' : 'false');
         b.dataset.on = t.id === l.active ? 'true' : 'false';
         b.dataset.hidden = t.hidden ? 'true' : 'false';
         b.tabIndex = t.id === l.active ? 0 : -1;
+        if (t.id === l.active && S.shownTab !== t.id) { S.shownTab = t.id; b.scrollIntoView?.({ block: 'nearest', inline: 'nearest' }); }
         const emitter = frameById(t.id)?.emitter;
         const hit = list.find((s) => emitter && s.emitter === cleanText(String(emitter), 40));
         if (hit) b.dataset.signal = hit.level; else delete b.dataset.signal;
         b.setAttribute('aria-label', hit ? `${t.name}, ${hit.level}` : t.name);
     });
+    tabsMore();
 }
 
 function renderSignal() {
@@ -221,10 +268,9 @@ function renderSignal() {
 
 function renderStatus() {
     el.status.dataset.link = S.link;
-    /* The header already carries the clock: the update time is said only when it is not the minute shown there. */
-    const fresh = S.updatedAt && clockText(S.updatedAt) === clockText(Date.now());
-    const text = S.link === 'retry' ? say('reconnecting') : S.updatedAt && !fresh ? say('updated', { time: clockText(S.updatedAt) }) : say('live');
-    setText(el.status, text);
+    /* One time only, the clock. The moment of the last update is the status' tooltip, not a second time in the bar. */
+    setText(el.status, S.link === 'retry' ? say('reconnecting') : say('live'));
+    el.status.title = S.link !== 'retry' && S.updatedAt ? say('updated', { time: clockText(S.updatedAt) }) : '';
 }
 
 /* ---------- scale: the person's own setting, on this device (the page's storage, never the frame's) ---------- */
@@ -248,6 +294,45 @@ showScale();
 $('pg-scale-down').addEventListener('click', () => setScale(stepScale(S.scale, -1)));
 $('pg-scale-up').addEventListener('click', () => setScale(stepScale(S.scale, 1)));
 $('pg-scale-reset').addEventListener('click', () => setScale(SCALE.def));
+
+/* ---------- the settings menu and the hidden bar: this device's own choices (never the AI's, never a frame's) ---------- */
+const menuBtn = $('pg-menu-btn'), menu = $('pg-menu'), barShow = $('pg-bar-show'), hideBtn = $('pg-fullscreen');
+menuBtn.setAttribute('aria-label', say('menu'));
+menu.setAttribute('aria-label', say('menu'));
+$('pg-scale').setAttribute('aria-label', say('size'));
+setText(hideBtn, say('hideBar'));
+barShow.setAttribute('aria-label', say('showBar'));
+setText($('pg-bar-show-word'), say('showBar'));
+barShow.title = say('showBar');
+menuBtn.title = say('menu');
+function setMenu(open, focusBack) {
+    menu.hidden = !open;
+    menuBtn.setAttribute('aria-expanded', String(open));
+    if (open) $('pg-scale-up').focus(); else if (focusBack) menuBtn.focus();
+}
+menuBtn.addEventListener('click', () => setMenu(menu.hidden, false));
+document.addEventListener('pointerdown', (e) => { if (!menu.hidden && !el.head.contains(e.target)) setMenu(false); }, true);
+el.head.addEventListener('focusout', (e) => { if (!menu.hidden && e.relatedTarget && !el.head.contains(e.relatedTarget)) setMenu(false); });
+let barHint = 0;
+function showBar(hidden, focus) {
+    root.dataset.bar = hidden ? 'hidden' : '';
+    barShow.hidden = !hidden;
+    barShow.dataset.hint = hidden ? 'true' : 'false';
+    clearTimeout(barHint);
+    if (hidden) { setMenu(false); barHint = setTimeout(() => { barShow.dataset.hint = 'false'; }, 5000); if (focus) barShow.focus(); }
+    else if (focus) menuBtn.focus();
+}
+function setBar(hidden, focus) {
+    try { if (hidden) localStorage.setItem(BAR_KEY, 'hidden'); else localStorage.removeItem(BAR_KEY); } catch { /* private mode: kept until the page closes */ }
+    showBar(hidden, focus);
+}
+hideBtn.addEventListener('click', () => setBar(true, true));
+barShow.addEventListener('click', () => setBar(false, true));
+document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    if (!menu.hidden) { e.preventDefault(); setMenu(false, true); } else if (root.dataset.bar === 'hidden') { e.preventDefault(); setBar(false, true); }
+});
+try { if (localStorage.getItem(BAR_KEY) === 'hidden') showBar(true, false); } catch { /* no storage: the bar stays */ }
 
 /* ---------- touch ---------- */
 function selectTab(id, why) {
@@ -292,6 +377,7 @@ el.signal.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key ==
 
 /* ---------- tick: clock, expiry, idle return ---------- */
 function tick() {
+    if (Date.now() - viewAt > 600_000) { viewsSent.clear(); reportViews(); }   /* said again now and then: the server forgets what is old */
     setText(el.clock, clockText(Date.now()));
     renderStatus();
     for (const gone of presses.expire(now())) host.ack(gone.frame, gone.id, gone.state);
@@ -382,7 +468,8 @@ function onWsMessage(raw) {
         if (sig) { S.pushed.push(sig); S.pushed = S.pushed.slice(-SIGNAL_CAP); renderSignal(); renderTabs(); }
     } else if (m.t === 'ack') {
         if (Number.isInteger(m.n)) acked(m.n, m.status === 'shown');
-    } else if (m.t === 'closed') showClosed(m.reason);
+    } else if (m.t === 'look' && typeof m.id === 'string' && typeof m.tab === 'string') { if (looks.ask(m.id, m.tab)) host.look(m.tab); else postLook(m.id, m.tab, { error: 'a look is already waiting' }); }
+    else if (m.t === 'closed') showClosed(m.reason);
 }
 
 function connectWs() {
@@ -393,7 +480,7 @@ function connectWs() {
     let ws;
     try { ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}${base()}/ws`); } catch { wsFailed(false); return; }
     S.ws = ws;
-    ws.onopen = () => ws.send(JSON.stringify({ t: 'hello', session: S.session, rev: S.rev }));
+    ws.onopen = () => { viewsSent.clear(); layoutsSent.clear(); reportViews(); ws.send(JSON.stringify({ t: 'hello', session: S.session, rev: S.rev })); };
     ws.onmessage = (e) => { got = true; onWsMessage(e.data); };
     ws.onclose = (e) => {
         if (S.ws !== ws) return;

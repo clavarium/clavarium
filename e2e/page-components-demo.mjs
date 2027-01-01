@@ -55,6 +55,6 @@ export const WALL = `<div style="padding:.6rem">
 <div data-c="bars" data-size="l" data-label="Visitors" data-values='${j([12, 30, 22, 41, 38, 15, 9])}' data-labels='${j(['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'])}'></div>
 <div data-c="group" data-dir="col"><div data-c="meter" data-size="l" data-label="Tank" data-value="64" data-unit="%" data-segments="16" data-warn="80"></div>
 <div data-c="banner" data-level="attention" data-size="l">Pump 2 is slow</div></div>
-<div data-c="group" data-cols="2"><button data-c="button" data-size="l" data-press="a">Start</button><button data-c="button" data-size="l" data-kind="danger" data-press="b">Stop</button></div>
+<div data-c="group" data-dir="col"><div data-c="text" data-role="subtitle">Controls</div><div data-c="group" data-cols="2"><button data-c="button" data-size="l" data-press="a">Start</button><button data-c="button" data-size="l" data-kind="danger" data-press="b">Stop</button></div></div>
 </div>
 </div>`;

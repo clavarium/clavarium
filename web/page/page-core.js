@@ -9,6 +9,8 @@
  * Words are English; another language is a label file kept elsewhere. */
 
 import { ENGINE_JS } from './components.js';
+import { layoutJs, shotJs, cleanLayout } from './page-look.js';
+export { cleanLayout };
 import { BASE_CSS, STYLE_CSS } from './components-css.js';
 
 const TEMPLATES = ['full', 'tabs', 'boxes', 'focus'];
@@ -22,6 +24,8 @@ const MODES = ['fit', 'scroll'];
 export const DEFAULT_MODE = 'fit';
 export const pickMode = (m) => (MODES.includes(m) ? m : DEFAULT_MODE);
 export const SCROLL_MAX = 10_000_000;
+/* The picture a frame may send: 300 KB and 1600 px at most (the server's LOOK_LIMITS), as base64. */
+export const SHOT_BYTES = 300 * 1024, SHOT_SIDE = 1600, SHOT_CHARS = Math.ceil(SHOT_BYTES * 4 / 3) + 4;
 const SIGNAL_MAX_CHARS = 80;
 /* How many signals the page keeps at once, and how long one without an end lives (ms). */
 export const SIGNAL_CAP = 5;
@@ -67,6 +71,8 @@ const FRAME_SIZE = 'calc(clamp(20px, calc(1.6vmin + 11px), 28px) * var(--scale,1
  * the page and of its frames, so that everything written in rem or em follows. The AI neither sets nor reads it. */
 export const SCALE = { min: 70, max: 200, step: 10, def: 100 };
 export const SCALE_KEY = 'clavarium-page-scale';
+/* The bar hidden ("Hide bar"): the person's own choice on this device, 'hidden' or nothing; never the AI's. */
+export const BAR_KEY = 'clavarium-page-bar';
 export const scaleOf = (v) => { const n = typeof v === 'string' && /^\d{2,3}$/.test(v) ? Number(v) : v; return Number.isInteger(n) && n >= SCALE.min && n <= SCALE.max && n % SCALE.step === 0 ? n : SCALE.def; };
 export const stepScale = (cur, dir) => Math.min(SCALE.max, Math.max(SCALE.min, (dir > 0 ? Math.floor(Number(cur) / SCALE.step) + 1 : Math.ceil(Number(cur) / SCALE.step) - 1) * SCALE.step));
 
@@ -92,6 +98,11 @@ export const WORDS = {
     offline: 'Offline',
     updated: 'Updated {time}',
     public: 'Public: read only',
+    publicShort: 'Read only',
+    menu: 'Display settings',
+    hideBar: 'Hide bar',
+    showBar: 'Show bar',
+    size: 'Size',
     hidden: 'Hidden',
     empty: 'Waiting for content',
     codeTitle: 'Screen code',
@@ -155,6 +166,14 @@ export function acceptFrameMessage(data, sourceOk) {
         if (p[0].length > PRESS_ID_MAX || !PRESS_ID.test(p[0])) return null;
         if (p.length === 2 && typeof p[1] !== 'string') return null;
         return { kind: 'press', id: p[0], text: p.length === 2 ? cleanText(p[1], PRESS_TEXT_MAX) : '' };
+    }
+    /* What the AI sees of its frame (page-look.js): a layout, or the picture the page asked for (a base64 string, checked by the server). */
+    if (keys.length === 1 && keys[0] === 'layout') { const l = cleanLayout(data.layout); return l ? { kind: 'layout', layout: l } : null; }
+    if (keys.length === 1 && keys[0] === 'shot') {
+        const s = data.shot;
+        if (!s || typeof s !== 'object') return null;
+        if (typeof s.error === 'string') return { kind: 'shot', error: cleanText(s.error, 80) };
+        return s.type === 'webp' && typeof s.data === 'string' && s.data.length <= SHOT_CHARS ? { kind: 'shot', type: 'webp', data: s.data } : null;
     }
     if (keys.length === 1 && keys[0] === 'scroll') {
         /* Where the frame is scrolled: a plain number, kept by the page to put the frame back there when it is replaced. */
@@ -330,13 +349,6 @@ export function layoutOf(page, view = {}) {
     return out;
 }
 
-/* Numbered codes for the vessel style ("02-654598"): stable for a page and a position. */
-export function codeOf(seed, index) {
-    let h = 2166136261;
-    for (const ch of `${seed}:${index}`) { h ^= ch.codePointAt(0); h = Math.imul(h, 16777619) >>> 0; }
-    return `${String((index % 90) + 2).padStart(2, '0')}-${String(h % 1000000).padStart(6, '0')}`;
-}
-
 /* ---------- the isolated frame ---------- */
 
 /* A theme value goes into a style rule: only plain tokens, never anything that could close the rule or the tag. */
@@ -413,7 +425,7 @@ export function buildSrcdoc(html, theme, opts = {}) {
     const top = typeof opts.scroll === 'number' && Number.isFinite(opts.scroll) && opts.scroll >= 0 && opts.scroll <= SCROLL_MAX ? Math.round(opts.scroll) : 0;
     return `<!doctype html><meta http-equiv="Content-Security-Policy" content="${FRAME_CSP}">`
         + `<style>${themeCss(theme)}:root{--size:${FRAME_SIZE}}html{font-size:var(--size)}html,body{margin:0;background:var(--bg);color:var(--text);font-family:var(--font)}${scroll ? SCROLL_CSS : FIT_CSS}${BUTTON_CSS}${PRESS_CSS}${BASE_CSS}${Object.hasOwn(STYLE_CSS, theme?.style) ? STYLE_CSS[theme.style] : ''}</style>`
-        + `<script>${PRESS_HELPER}var RESTORE=${top};${SCROLL_JS}${scroll ? '' : FIT_JS}${ENGINE_JS}</script>${body}`;
+        + `<script>${PRESS_HELPER}var RESTORE=${top};${SCROLL_JS}${scroll ? '' : FIT_JS}${ENGINE_JS}${layoutJs(scroll ? 'scroll' : 'fit')}${shotJs(SHOT_BYTES, SHOT_SIDE)}</script>${body}`;
 }
 
 /* FNV-1a of a frame's content, as 8 hex digits. */

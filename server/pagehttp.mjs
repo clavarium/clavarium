@@ -20,7 +20,7 @@ import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import { readBody } from './api.mjs';
 import { addressOf } from './browsers.mjs';
-import { TEMPLATES, KITS, STYLES, ACCESS_IDS } from './pagetemplates.mjs';
+import { TEMPLATES, KITS, STYLES, ACCESS_IDS, LOOK_LIMITS } from './pagetemplates.mjs';
 import { PAGE_NAME } from './pages.mjs';
 import { Refusal } from './conversations.mjs';
 
@@ -58,7 +58,7 @@ export function pageBuild(dir = WEB_DIR) {
 
 export async function handlePage(request, response, pages, { headers = {}, dir = WEB_DIR, build = '' } = {}) {
     const { pathname } = new URL(request.url ?? '/', 'http://local');
-    const hit = /^\/c\/page\/([a-z0-9]{1,64})(?:\/(open|state|event))?$/.exec(pathname);
+    const hit = /^\/c\/page\/([a-z0-9]{1,64})(?:\/(open|state|event|shot))?$/.exec(pathname);
     const asset = /^\/c\/page\/_\/((?:styles\/)?[a-z0-9][a-z0-9._-]{0,63})$/.exec(pathname);
     if (!hit && !asset) return false;
     const hide = { 'x-robots-tag': 'noindex, nofollow' };
@@ -95,6 +95,12 @@ export async function handlePage(request, response, pages, { headers = {}, dir =
         if (!pages.sessionOk(id, session)) { json(response, headers, 401, { error: 'Open it first.', need: open ? undefined : pages.accessOf(id) }, hide); return true; }
         if (action === 'state' && request.method === 'GET') {
             json(response, headers, 200, pages.state(id, session), hide);
+            return true;
+        }
+        /* The picture a screen draws when the AI asked for it: base64 in JSON, up to the picture limit and a little over. */
+        if (action === 'shot' && request.method === 'POST') {
+            const body = await readBody(request, Math.ceil(LOOK_LIMITS.bytes * 4 / 3) + 1024);
+            json(response, headers, 200, pages.shot(id, session, body), hide);
             return true;
         }
         if (action === 'event' && request.method === 'POST') {

@@ -19,12 +19,10 @@
 :root[data-style="lcars"] #pg { gap: .35rem; }
 
 /* the top bar: a rounded elbow on its left end, a bar of colour segments on its right */
-:root[data-style="lcars"] #pg-head { border-radius: 2.2rem .3rem .3rem .3rem; padding-left: 1.6rem; overflow: hidden; }
+:root[data-style="lcars"] #pg-head { border-radius: 2.2rem .3rem .3rem .3rem; padding-left: 1.6rem; }
 :root[data-style="lcars"] #pg-title { font-size: 1.5rem; letter-spacing: 0; }
-:root[data-style="lcars"] #pg-brand { color: var(--pg-head-ink); }
-:root[data-style="lcars"] .pg-code { display: inline; position: relative; z-index: 1; font-size: .8em; letter-spacing: .08em; color: var(--pg-head-ink); font-variant-numeric: tabular-nums; }
 :root[data-style="lcars"] .pg-deco-a {
-  display: block; position: absolute; right: 0; bottom: 0; width: 34%; height: .45rem;
+  display: block; position: absolute; right: calc(var(--bar-touch) + .4rem); bottom: 0; width: 30%; height: .2rem;
   background: linear-gradient(90deg, var(--pg-c1) 0 18%, var(--pg-bg) 18% 21%, var(--pg-c3) 21% 70%, var(--pg-bg) 70% 73%, var(--pg-c6) 73% 100%);
 }
 :root[data-style="lcars"] #pg-clock { color: var(--pg-head-ink); font-weight: 700; }
@@ -40,7 +38,6 @@
 :root[data-style="lcars"] #pg-tabs button:nth-child(6n+5) { --pg-tab-bg: var(--pg-c6); }
 :root[data-style="lcars"] #pg-tabs button:nth-child(6n) { --pg-tab-bg: var(--pg-c1); }
 :root[data-style="lcars"] #pg-tabs button[data-on="true"] { background: var(--pg-tab-on-bg); outline: .18rem solid var(--pg-ink); outline-offset: -.18rem; }
-:root[data-style="lcars"] .pg-tab-code { display: inline; font-size: .85em; opacity: .75; }
 
 /* the stage: a frame with one rounded corner, like the elbow of a console */
 :root[data-style="lcars"] .pg-frame { border: .2rem solid var(--pg-c1); border-radius: .25rem .25rem .25rem 1.8rem; }
@@ -60,19 +57,11 @@
 /* the bottom bar: the signal, with a rounded end */
 :root[data-style="lcars"] #pg-signal { border-radius: .3rem .3rem 1.8rem .3rem; padding-right: 1.6rem; font-size: 1.15rem; }
 :root[data-style="lcars"] .pg-deco-c { display: block; flex: none; width: 3rem; height: .9rem; border-radius: .45rem; background: var(--pg-sig-ink); opacity: .55; }
-:root[data-style="lcars"] #pg-signal[data-level=""] .pg-deco-c { background: var(--pg-c1); opacity: 1; }
-:root[data-style="lcars"] #pg-signal[data-level=""] { color: var(--pg-c3); }
 :root[data-style="lcars"] #pg-signal[data-level="urgent"] { animation: pg-lcars-alert 1.6s steps(2) infinite; }
 @keyframes pg-lcars-alert { 50% { opacity: .55; } }
 
-/* wide screens with tabs: the menu is a column on the left, under the elbow */
-@media (min-width: 900px) {
-  :root[data-style="lcars"][data-template="tabs"] #pg {
-    grid-template-columns: minmax(9rem, 17rem) minmax(0, 1fr);
-    grid-template-rows: auto auto minmax(0, 1fr) auto;
-    grid-template-areas: "exp exp" "head head" "tabs stage" "signal signal";
-  }
-  :root[data-style="lcars"][data-template="tabs"] #pg-tabs { flex-direction: column; flex-wrap: nowrap; align-content: stretch; }
-  :root[data-style="lcars"][data-template="tabs"] #pg-tabs button { flex: 0 0 auto; justify-content: space-between; }
+/* wide screens with tabs: the column under the elbow (page.css puts it there) */
+@media (min-width: 700px) {
   :root[data-style="lcars"][data-template="tabs"] #pg-tabs button:first-child { border-top-left-radius: 2.6rem; }
+}
 }
