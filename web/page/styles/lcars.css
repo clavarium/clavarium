@@ -69,7 +69,7 @@
 }
 /* a slimmer column than the common one: pills with a shorter elbow and less padding */
 @media (min-width: 1000px) {
-  :root[data-style="lcars"][data-template="tabs"] #pg { grid-template-columns: minmax(8rem, 10rem) minmax(0, 1fr); }
+  :root[data-style="lcars"][data-template="tabs"]:not([data-bar="hidden"]) #pg { grid-template-columns: minmax(8rem, 10rem) minmax(0, 1fr); }
   :root[data-style="lcars"] #pg-tabs button { padding: 0 .5rem 0 .9rem; font-size: 1rem; gap: .4em; }
 }
 }
