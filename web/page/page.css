@@ -45,7 +45,7 @@ h1, h2, p { margin: 0; }
 #pg-menu { position: absolute; z-index: 6; top: calc(100% + .3rem); right: 0; display: grid; gap: .5rem; min-width: 15rem; padding: .5rem; background: var(--pg-head-bg); color: var(--pg-head-ink); border: 1px solid color-mix(in srgb, currentColor 45%, transparent); border-radius: var(--pg-radius); box-shadow: 0 .4rem 1.2rem color-mix(in srgb, var(--pg-ink) 30%, transparent); text-transform: none; letter-spacing: 0; text-shadow: none; }
 /* the size: the person's own - / + on their own screen, as easy to touch as any button */
 #pg-scale { display: flex; align-items: center; gap: .25em; }
-#pg-scale button { flex: 1 1 0; }
+#pg-scale button { flex: 1 1 auto; text-wrap: nowrap; }
 #pg-scale button, #pg-fullscreen { min-height: var(--touch); min-width: var(--touch); padding: 0 .6em; border: 1px solid color-mix(in srgb, currentColor 40%, transparent); background: color-mix(in srgb, currentColor 10%, transparent); color: inherit; font-weight: 700; cursor: pointer; touch-action: manipulation; border-radius: var(--pg-radius); font-variant-numeric: tabular-nums; }
 #pg-scale button:disabled { opacity: .75; cursor: default; border-style: dashed; }
 #pg-menu-btn:focus-visible, #pg-scale button:focus-visible, #pg-fullscreen:focus-visible, #pg-bar-show:focus-visible { outline: .18em solid var(--accent); outline-offset: .12em; }

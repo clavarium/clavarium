@@ -53,6 +53,7 @@ const measure = (page) => page.evaluate(() => {
     };
 });
 
+const shotTo = async (page, name) => { if (SHOTS) { mkdirSync(SHOTS, { recursive: true }); await page.screenshot({ path: join(SHOTS, name) }); } };
 const start = async (b, { style, access = 'none', title, tabs = TABS } = {}) => {
     const convs = [];
     for (const [id] of tabs) convs.push(await b.conversation(`tb-${id}-${Math.random().toString(36).slice(2, 6)}`));
@@ -146,6 +147,7 @@ test('the top bar: room, one line, pill, settings menu, hide and bring back', { 
         await page.keyboard.press('Enter');
         await s.until('menu open', () => page.locator('#pg-scale-up').isVisible());
         assert.equal(await page.locator('#pg-menu-btn').getAttribute('aria-expanded'), 'true');
+        await shotTo(page, 'menu-open-plain-844x390.png');
         const sizes = await page.evaluate(() => [...document.querySelectorAll('#pg-menu button')].map((e) => Math.round(Math.min(e.getBoundingClientRect().width, e.getBoundingClientRect().height))));
         assert.ok(sizes.length >= 4 && sizes.every((n) => n >= 44), `menu buttons ${sizes}`);
         await page.locator('#pg-scale-up').focus();
@@ -171,6 +173,7 @@ test('the top bar: room, one line, pill, settings menu, hide and bring back', { 
         assert.equal(await page.locator('#pg-tabs').isVisible(), false, 'the tabs go too');
         assert.equal(await page.locator('#pg-public').isVisible(), false);
         const hid = await measure(page);
+        await shotTo(page, 'bar-hidden-starship-1100x800.png');
         assert.ok(hid.frame > before.frame + 40, `the frame grows: ${before.frame} -> ${hid.frame}`);
         assert.equal(await page.locator('#pg-bar-show').isVisible(), true, 'a handle is visible');
         assert.ok((await page.locator('#pg-bar-show').getAttribute('aria-label')).length > 0);
