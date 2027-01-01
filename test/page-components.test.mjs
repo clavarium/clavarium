@@ -134,16 +134,19 @@ test('multifunction: every data component is a framed tile with corner marks, th
 
 test('cockpit: every data component is a bezelled panel with corner screws, the empty track is 3:1 against the panel, the flag keeps 20 px, panels of a row share one height and a group never leaves a hole', () => {
     const css = STYLE_CSS.cockpit;
-    assert.match(css, /\.c-stat, \.c-time, \.c-gauge, \.c-meter, \.c-spark, \.c-chart, \.c-bars, \.c-rows, \.c-led \{[^}]*border: 2px solid var\(--border\)[^}]*radial-gradient|--sc: radial-gradient/, 'one panel frame with screws');
+    assert.match(css, /\.c-stat, \.c-time, \.c-gauge, \.c-meter, \.c-spark, \.c-chart, \.c-bars, \.c-rows, \.c-led, \.c-group > \.c-group\[data-cols\] \{[^}]*border: 2px solid var\(--border\)/, 'one panel frame with screws');
     assert.match(css, /\.c-col\[data-top\]::before \{ content: "\\25B2"/, 'the tallest bar has a triangle, not only a colour');
     assert.match(css, /\.c-flag \{ font-size: max\(var\(--fmin\), \.55em\); \}/);
     assert.match(css, /\.c-group > \.c \{ align-self: stretch; \}/, 'panels of a row share one height');
     assert.match(css, /\.c-group \{ display: flex; flex-wrap: wrap; justify-content: center;/, 'a last short row is filled, not left with a hole');
     assert.match(css, /@media \(max-width: 600px\)[^]*flex-basis: calc\(50% - \.3em\)/, 'the phone has two columns that wrap');
+    const theme = readFileSync(new URL('../web/page/styles/cockpit.css', import.meta.url), 'utf8'); /* the colours come from the style itself */
+    const bg = /--bg: #([0-9a-f]{6})/.exec(theme)[1], accent = /--accent: #([0-9a-f]{6})/.exec(theme)[1];
     const track = /--c-track: #([0-9a-f]{6})/.exec(css)[1];
     const lum = (h) => [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)).reduce((a, v, i) => a + v * [0.2126, 0.7152, 0.0722][i], 0);
     const mix = (a, b, k) => [0, 2, 4].map((i) => Math.round(parseInt(a.slice(i, i + 2), 16) * (1 - k) + parseInt(b.slice(i, i + 2), 16) * k).toString(16).padStart(2, '0')).join('');
-    const panel = lum(mix('031208', '3dff7a', Number(/--pn: color-mix\(in srgb, var\(--accent\) (\d+)%, var\(--bg\)\)/.exec(css)[1]) / 100)); /* the lightest end of the panel, mixed in sRGB like the browser */
+    assert.match(css, /\.c-button:focus-visible[^}]*box-shadow: inset/, 'a clipped button keeps a visible focus ring inside its shape');
+    const panel = lum(mix(bg, accent, Number(/--pn: color-mix\(in srgb, var\(--accent\) (\d+)%, var\(--bg\)\)/.exec(css)[1]) / 100)); /* the lightest end of the panel, mixed in sRGB like the browser */
     assert.ok((lum(track) + 0.05) / (panel + 0.05) >= 3, 'the empty part of a gauge or a bar is 3:1 against the panel');
     assert.ok(!/font-size:\s*[\d.]+px/.test(css) && !/font-size:\s*\.?\d+(\.\d+)?em/.test(css), 'the sheet never sets a font size under the 20 px floor');
     assert.ok(css.length < 4 * 1024, `${css.length} bytes`);
