@@ -75,7 +75,8 @@ const host = createFrameHost({ doc: document, win: window, onSignal: (frameId, m
     const sent = send({ t: 'event', kind: 'press', tab: frameId, id: msg.id, ...(msg.text ? { text: msg.text } : {}), n });
     if (!sent) acked(n, false);
     paintWaits();
-}, onReplace: (frameId) => { presses.changed(frameId, now()); paintWaits(); } });
+}, onReplace: (frameId) => { presses.changed(frameId, now()); paintWaits(); layoutsSent.delete(frameId); },
+onLayout: (frameId, layout) => reportLayout(frameId, layout), onShot: (frameId, msg) => answerLook(frameId, msg) });
 
 /* What each frame says of its buttons, drawn by the page outside the frame: data-wait (page.css) and the word. */
 function paintWaits() {
@@ -185,6 +186,23 @@ function reportViews() {
             if (viewsSent.get(id) !== key && v.w >= 240 && v.h >= 240 && v.w <= 8000 && v.h <= 8000 && send({ t: 'event', ...v })) viewsSent.set(id, key);
         }
     }, Math.max(300, 2000 - (Date.now() - viewAt)));
+}
+
+/* WHAT THE AI SEES OF ITS FRAME. A layout measured by the frame is sent when it changed (and now and then, the server forgets what is old);
+   only a signed-in screen says it. A look (the AI asks for a picture) comes by the socket: the frame draws itself, the picture goes by POST. */
+const layoutsSent = new Map();
+function reportLayout(id, layout) {
+    if (S.access !== 'account') return;
+    const key = JSON.stringify(layout), seen = layoutsSent.get(id);
+    if (seen && seen.key === key && Date.now() - seen.at < 600_000) return;
+    if (send({ t: 'event', kind: 'layout', tab: id, ...layout })) layoutsSent.set(id, { key, at: Date.now() });
+}
+let lookId = '';
+function answerLook(id, msg) {
+    const look = lookId; lookId = '';
+    if (!look) return;
+    const body = msg.error ? { look, tab: id, error: msg.error } : { look, tab: id, type: msg.type, data: msg.data };
+    fetch(`${base()}/shot`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-page-session': S.session ?? '' }, body: JSON.stringify(body), cache: 'no-store' }).catch(() => {});
 }
 
 /* The stage fades at its bottom edge while there is more below (CSS: data-more). */
@@ -402,7 +420,8 @@ function onWsMessage(raw) {
         if (sig) { S.pushed.push(sig); S.pushed = S.pushed.slice(-SIGNAL_CAP); renderSignal(); renderTabs(); }
     } else if (m.t === 'ack') {
         if (Number.isInteger(m.n)) acked(m.n, m.status === 'shown');
-    } else if (m.t === 'closed') showClosed(m.reason);
+    } else if (m.t === 'look' && typeof m.id === 'string' && typeof m.tab === 'string') { lookId = m.id; host.look(m.tab); }
+    else if (m.t === 'closed') showClosed(m.reason);
 }
 
 function connectWs() {
@@ -413,7 +432,7 @@ function connectWs() {
     let ws;
     try { ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}${base()}/ws`); } catch { wsFailed(false); return; }
     S.ws = ws;
-    ws.onopen = () => { viewsSent.clear(); reportViews(); ws.send(JSON.stringify({ t: 'hello', session: S.session, rev: S.rev })); };
+    ws.onopen = () => { viewsSent.clear(); layoutsSent.clear(); reportViews(); ws.send(JSON.stringify({ t: 'hello', session: S.session, rev: S.rev })); };
     ws.onmessage = (e) => { got = true; onWsMessage(e.data); };
     ws.onclose = (e) => {
         if (S.ws !== ws) return;

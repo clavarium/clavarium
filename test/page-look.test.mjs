@@ -153,3 +153,33 @@ test('page_describe says how to read the layout and the picture', () => {
     const text = JSON.stringify(b.pages.describe('one', b.page.id));
     for (const w of ['layout', 'overflow', 'tooSmall', 'page_look']) assert.ok(text.includes(w), w);
 });
+
+/* ---- the screen's side (web/page/page-look.js, page-core.js) ---- */
+import { COMPONENTS } from '../server/pagetemplates.mjs';
+import { LOOK_NAMES, cleanLayout, layoutJs, shotJs } from '../web/page/page-look.js';
+import { acceptFrameMessage, SHOT_BYTES, SHOT_SIDE, SHOT_CHARS } from '../web/page/page-core.js';
+
+test('the frame and the server agree on the names and the limits', () => {
+    assert.deepEqual([...LOOK_NAMES], COMPONENTS.map((c) => c.c));
+    assert.equal(SHOT_BYTES, LOOK_LIMITS.bytes); assert.equal(SHOT_SIDE, LOOK_LIMITS.side);
+    for (const src of [layoutJs('fit'), shotJs(SHOT_BYTES, SHOT_SIDE)]) for (const word of ['fetch', 'XMLHttpRequest', 'WebSocket', 'import(', 'localStorage', 'cookie']) assert.equal(src.includes(word), false, word);
+});
+
+test('the page brings what a frame says into range and drops what is not a component; a frame cannot say more than one thing', () => {
+    const l = cleanLayout({ w: 99999, h: 5, mode: 'fit', zoom: 500, scale: 100, fill: 120, gap: -4, scrolls: 'yes', items: [{ c: 'stat', x: -5, y: 2.6, w: 10, h: 10, f: 99, text: 'x' }, { c: 'my text', x: 1, y: 1, w: 1, h: 1, f: 0 }, null] });
+    assert.deepEqual(l, { w: 8000, h: 240, mode: 'fit', zoom: 100, scale: 100, fill: 100, gap: 0, scrolls: false, items: [{ c: 'stat', x: 0, y: 3, w: 10, h: 10, f: 7 }] });
+    assert.equal(cleanLayout({ mode: 'zoom', items: [] }), null); assert.equal(cleanLayout('x'), null);
+    assert.equal(cleanLayout({ w: 500, h: 500, mode: 'scroll', items: Array.from({ length: 200 }, () => ({ c: 'text' })) }).items.length, 60);
+    assert.equal(acceptFrameMessage({ layout: { mode: 'fit', items: [] } }, true).kind, 'layout');
+    assert.equal(acceptFrameMessage({ layout: { mode: 'fit', items: [] }, signal: ['info', 'x'] }, true), null);
+    assert.equal(acceptFrameMessage({ layout: { mode: 'fit', items: [] } }, false), null);
+    assert.equal(acceptFrameMessage({ shot: { type: 'webp', data: 'AAAA' } }, true).kind, 'shot');
+    assert.equal(acceptFrameMessage({ shot: { type: 'webp', data: 'A'.repeat(SHOT_CHARS + 1) } }, true), null, 'an oversized picture is dropped by the page');
+    assert.equal(acceptFrameMessage({ shot: { type: 'svg', data: 'AAAA' } }, true), null);
+    assert.equal(acceptFrameMessage({ shot: { error: 'no' } }, true).error, 'no');
+});
+
+test('the fullest layout fits the screen\'s socket message (8 KB)', () => {
+    const ev = lay({ items: Array.from({ length: LOOK_LIMITS.items }, (_, i) => item({ c: 'rows', x: 19999, y: 19990 - i, w: 19999, h: 19999, f: 7 })) });
+    assert.ok(JSON.stringify({ t: 'event', ...ev }).length < 8 * 1024, String(JSON.stringify(ev).length));
+});

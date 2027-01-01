@@ -19,7 +19,7 @@ export function readTheme(win, el) {
     return theme;
 }
 
-export function createFrameHost({ doc, win, onSignal, onPress = () => {}, onReplace = () => {} }) {
+export function createFrameHost({ doc, win, onSignal, onPress = () => {}, onReplace = () => {}, onLayout = () => {}, onShot = () => {} }) {
     const live = new Map(); // id -> { iframe, key, html, sent: [], pressed: [] }
     /* Where each frame was scrolled last (its own word, {scroll}): given back when the frame is replaced or drawn again (a tab). */
     const scrolls = new Map();
@@ -44,6 +44,9 @@ export function createFrameHost({ doc, win, onSignal, onPress = () => {}, onRepl
             const msg = acceptFrameMessage(event.data, true);
             if (!msg) return;
             if (msg.kind === 'scroll') { scrolls.set(id, msg.top); return; }
+            if (msg.kind === 'layout') { const t = Date.now(); if (t - (entry.layoutAt ?? 0) >= 1000) { entry.layoutAt = t; onLayout(id, msg.layout); } return; }
+            /* A picture is taken only while a look is waiting, once. */
+            if (msg.kind === 'shot') { if (entry.looking) { clearTimeout(entry.looking); entry.looking = 0; onShot(id, msg); } return; }
             if (msg.kind === 'press') {
                 const pr = pressRate(entry.pressed, Date.now());
                 entry.pressed = pr.history;
@@ -62,6 +65,14 @@ export function createFrameHost({ doc, win, onSignal, onPress = () => {}, onRepl
     /* Tell a frame what became of its button: sent, late (pressable again), refused (shown for a moment) or idle. */
     function ack(id, pressId, state) {
         try { live.get(id)?.iframe.contentWindow?.postMessage({ ack: String(pressId), state }, '*'); } catch { /* a frame that went */ }
+    }
+
+    /* The AI asked for a picture of frame `id`: the frame draws itself (page-look.js) and answers once, or onShot gets an error after 8 s. */
+    function look(id) {
+        const entry = live.get(id);
+        if (!entry?.iframe.contentWindow || entry.looking) { onShot(id, { kind: 'shot', error: entry ? 'a look is already waiting' : 'the frame is not shown' }); return; }
+        entry.looking = setTimeout(() => { entry.looking = 0; onShot(id, { kind: 'shot', error: 'the frame did not draw in time' }); }, 8000);
+        try { entry.iframe.contentWindow.postMessage({ look: 'shot' }, '*'); } catch { clearTimeout(entry.looking); entry.looking = 0; onShot(id, { kind: 'shot', error: 'the frame is not shown' }); }
     }
 
     function unmount(id, forget = false) {
@@ -107,5 +118,5 @@ export function createFrameHost({ doc, win, onSignal, onPress = () => {}, onRepl
     function prune(keep) { for (const id of [...live.keys()]) if (!keep.has(id)) unmount(id, true); }
     const has = (id) => live.has(id);
     const dispose = () => { win.removeEventListener('message', onMessage); for (const id of [...live.keys()]) unmount(id); };
-    return { show, unmount, prune, has, dispose, isPaused, ack };
+    return { show, unmount, prune, has, dispose, isPaused, ack, look };
 }

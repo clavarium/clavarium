@@ -47,7 +47,7 @@ export const TOUCH_LIMITS = Object.freeze({
 export const VIEW_LIMITS = Object.freeze({ min: 240, max: 8000, step: 100, scaleMin: 50, scaleMax: 300, scaleStep: 10, everyMs: 1000, perPage: 48, perWindow: 60, windowMs: 10_000, keepMs: 3600_000, listMax: 4 });
 /* WHAT THE AI SEES OF ITS FRAME: the layout a signed-in screen measures (touch `layout`: at most `items` rectangles of components, no text) and
    the picture it draws on request (page_look). Bounds on purpose; a picture of 300 KB and 1600 px at most, kept 10 minutes in memory. */
-export const LOOK_LIMITS = Object.freeze({ items: 60, everyMs: 2000, perPage: 48, perWindow: 60, windowMs: 10_000, layoutKeepMs: 3600_000, listMax: 2, bytes: 300 * 1024, side: 1600, keepMs: 600_000, lookEveryMs: 20_000, waitMs: 10_000, shotsPerPage: 8 });
+export const LOOK_LIMITS = Object.freeze({ items: 60, everyMs: 2000, perPage: 48, perWindow: 60, windowMs: 10_000, layoutKeepMs: 86_400_000, listMax: 2, bytes: 300 * 1024, side: 1600, keepMs: 600_000, lookEveryMs: 20_000, waitMs: 10_000, shotsPerPage: 8 });
 const TAB_FIELD = { name: 'tab', type: 'frame', required: true, about: 'The frame concerned (its id on the screen).' };
 export const TOUCHES = Object.freeze({
     tab: Object.freeze({ kind: 'tab', important: false, about: 'A tab or the main zone chosen on the screen.', fields: [TAB_FIELD, { name: 'why', type: 'enum', values: ['idle'], required: false, about: 'idle: the screen went home by itself.' }] }),
