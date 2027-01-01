@@ -11,6 +11,8 @@
   --pg-sig-ink: #000000; --pg-public-bg: #ffcc99; --pg-public-ink: #000000;
   --pg-radius: .3rem; --pg-gap: .4rem;
   --segments: repeating-linear-gradient(90deg,#000 0 .45em,transparent .45em .6em);
+  /* buttons in the frames: a pill, round at one end like the tabs */
+  --button: #ff9900; --button-text: #000000; --button-radius: 1.6em .3em .3em 1.6em;
   text-transform: uppercase; letter-spacing: .02em;
 }
 :root[data-style="lcars"] body { text-transform: uppercase; }

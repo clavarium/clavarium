@@ -9,6 +9,8 @@
  * screen, so the same page reads on a 2560x720 strip, a tablet and a phone. */
 
 :root { --touch: max(48px, 2.4rem); --radius: var(--pg-radius); --segments: none; }
+/* The look of the buttons inside the frames (page-core.js BUTTON_CSS reads these): a style sets its own in styles/<name>.css. */
+:root { --button: var(--accent); --button-text: var(--bg); --button-radius: var(--pg-radius); --button-clip: none; --button-border: 0; }
 *, *::before, *::after { box-sizing: border-box; }
 [hidden] { display: none !important; }
 html { font-size: clamp(15px, calc(1.4vmin + 11px), 24px); -webkit-text-size-adjust: 100%; }
@@ -57,10 +59,35 @@ h1, h2, p { margin: 0; }
 #pg-stage { grid-area: stage; position: relative; display: grid; gap: var(--pg-gap); min-height: 0; min-width: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; align-content: stretch; grid-template-columns: minmax(0, 1fr); grid-auto-rows: minmax(0, 1fr); }
 /* more below: the stage fades out at its bottom edge while it can still scroll (page.js sets data-more) */
 #pg-stage[data-more="true"] { -webkit-mask-image: linear-gradient(canvastext calc(100% - 2.6rem), transparent); mask-image: linear-gradient(canvastext calc(100% - 2.6rem), transparent); }
-.pg-frame { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: var(--pg-radius); overflow: hidden; }
+.pg-frame { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: var(--pg-radius); overflow: hidden; }
 .pg-frame-name { display: none; padding: .3em .8em; font-size: .8em; font-weight: 700; color: var(--pg-dim); text-transform: uppercase; letter-spacing: .06em; overflow-wrap: anywhere; }
 .pg-frame-body { position: relative; flex: 1 1 auto; min-height: 0; }
 .pg-iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: var(--bg); color-scheme: normal; }
+/* a frame that was replaced comes in softly (page-frame.js adds pg-in when the new document has loaded) */
+.pg-iframe.pg-in { animation: pg-swap .3s ease-out; }
+@keyframes pg-swap { from { opacity: .25; } }
+
+/* THE WAIT OF A FRAME, drawn here and never by the frame: a strip along its bottom edge and a word, for every screen of the page.
+   wire: sending; sent: the conversation has it (a sweep); late: nothing came back in 30 s (slow, dim); done: the frame changed;
+   refused: not sent. The word says it as well as the colour; with reduced motion the strip is still. */
+.pg-wait { display: none; position: absolute; inset: auto 0 0 0; z-index: 4; pointer-events: none; }
+.pg-frame[data-wait] .pg-wait { display: block; }
+.pg-wait i { position: relative; display: block; height: .3rem; overflow: hidden; background: color-mix(in srgb, var(--wait) 25%, transparent); }
+.pg-wait i::after { content: ""; position: absolute; inset: 0 auto 0 0; width: 35%; background: var(--wait); animation: pg-sweep 1.4s ease-in-out infinite; }
+.pg-wait span { position: absolute; right: 1.2rem; bottom: .8rem; padding: .1em .8em; border-radius: 99px; background: var(--wait); color: var(--pg-bg); font-size: .9rem; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; text-wrap: nowrap; }
+.pg-frame[data-wait="wire"] { --wait: var(--accent); }
+.pg-frame[data-wait="sent"] { --wait: var(--accent); }
+.pg-frame[data-wait="late"] { --wait: var(--important); }
+.pg-frame[data-wait="done"] { --wait: var(--calm); }
+.pg-frame[data-wait="refused"] { --wait: var(--alert); }
+.pg-frame[data-wait="late"] .pg-wait i::after { animation-duration: 3.6s; opacity: .6; }
+.pg-frame[data-wait="late"] .pg-wait span { opacity: .8; }
+.pg-frame[data-wait="done"] .pg-wait i::after, .pg-frame[data-wait="refused"] .pg-wait i::after { width: 100%; animation: none; }
+.pg-frame[data-wait="done"] .pg-wait span::after { content: " \2713"; }
+.pg-frame[data-wait="refused"] .pg-wait span::after { content: " \2715"; }
+.pg-frame[data-wait="done"] .pg-wait { animation: pg-fade 4s ease-in forwards; }
+@keyframes pg-sweep { from { transform: translateX(-100%); } to { transform: translateX(290%); } }
+@keyframes pg-fade { 75% { opacity: 1; } to { opacity: 0; } }
 .pg-hidden, .pg-empty { display: grid; place-items: center; height: 100%; padding: 1em; color: var(--pg-dim); text-align: center; }
 
 #pg-stage[data-columns="1"] > .pg-frame { min-height: 18rem; }
@@ -117,7 +144,10 @@ h1, h2, p { margin: 0; }
 
 @keyframes pg-blink { 50% { opacity: .35; } }
 @keyframes pg-urgent { 50% { filter: brightness(.7); } }
-@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+  .pg-wait i::after { width: 100%; opacity: .5; }
+}
 
 /* a phone, or any narrow window: one column, the page may scroll through boxes */
 @media (max-width: 699px) {

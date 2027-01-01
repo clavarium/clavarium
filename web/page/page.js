@@ -36,9 +36,11 @@ const base = () => `/c/page/${S.id}`;
 let localSeq = 0;
 let pressSeq = 0;
 const presses = pressTracker();
+/* The server has the press (ok: the button stays "sent" until the frame changes) or it has not (the button shows a refusal). */
 function acked(n, ok) {
-    const hit = presses.settle(n);
-    if (hit) host.ack(hit.frame, hit.id, ok);
+    const hit = presses.ack(n, ok, now());
+    if (hit && !ok) host.ack(hit.frame, hit.id, 'refused');
+    paintWaits();
 }
 
 /* ---------- frames ---------- */
@@ -52,12 +54,24 @@ const host = createFrameHost({ doc: document, win: window, onSignal: (frameId, m
     renderSignal();
     renderTabs();
 }, onPress: (frameId, msg) => {
-    /* A button: it already shows "sent" in its frame; it comes back when the server's ack arrives, or at once if nothing could be sent. */
+    /* A button: it already shows "sent" in its frame. Waiting on any screen already: it only shows that, and nothing is sent twice. */
+    if (presses.busy(frameId, msg.id, now())) { host.ack(frameId, msg.id, 'sent'); return; }
     const n = ++pressSeq;
-    presses.add(n, frameId, msg.id, Date.now());
+    presses.add(n, frameId, msg.id, now());
     const sent = send({ t: 'event', kind: 'press', tab: frameId, id: msg.id, ...(msg.text ? { text: msg.text } : {}), n });
     if (!sent) acked(n, false);
-} });
+    paintWaits();
+}, onReplace: (frameId) => { presses.changed(frameId, now()); paintWaits(); } });
+
+/* What each frame says of its buttons, drawn by the page outside the frame: data-wait (page.css) and the word. */
+function paintWaits() {
+    for (const w of el.stage.children) {
+        if (!w.dataset.id) continue;
+        const state = presses.view(w.dataset.id, now());
+        if (state) w.dataset.wait = state; else delete w.dataset.wait;
+        setText(w.querySelector('.pg-wait span'), state ? say(`wait_${state}`) : '');
+    }
+}
 
 /* ---------- drawing ---------- */
 const allSignals = () => [...(S.page?.signals ?? []), ...S.pushed, ...S.locals];
@@ -106,7 +120,9 @@ function render() {
             w.dataset.id = f.id;
             const name = document.createElement('div'); name.className = 'pg-frame-name';
             const body = document.createElement('div'); body.className = 'pg-frame-body';
-            w.append(name, body);
+            const wait = document.createElement('div'); wait.className = 'pg-wait'; wait.setAttribute('role', 'status');
+            wait.append(document.createElement('i'), document.createElement('span'));
+            w.append(name, body, wait);
             el.stage.append(w);
         }
         w.dataset.role = s.role;
@@ -115,7 +131,8 @@ function render() {
         w.style.setProperty('--span', String(s.span));
         const fname = cleanText(String(f.name ?? ''), 20);
         setText(w.firstChild, fname);
-        const body = w.lastChild;
+        const body = w.children[1];
+        presses.remote(f.id, f.wait, f.done);
         const pad = body.querySelector('.pg-hidden');
         const note = f.hidden ? 'hidden' : host.isPaused(f.html) ? 'paused' : f.html ? '' : 'empty';
         if (note) {
@@ -130,6 +147,7 @@ function render() {
     if (!shown.length) {
         if (!el.stage.querySelector('.pg-empty')) { const p = document.createElement('p'); p.className = 'pg-empty'; p.textContent = say('empty'); el.stage.append(p); }
     } else el.stage.querySelector('.pg-empty')?.remove();
+    paintWaits();
     renderTabs(layout);
     renderSignal();
     renderStatus();
@@ -239,7 +257,8 @@ el.signal.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key ==
 function tick() {
     setText(el.clock, clockText(Date.now()));
     renderStatus();
-    for (const late of presses.expire(Date.now())) host.ack(late.frame, late.id, false);
+    for (const gone of presses.expire(now())) host.ack(gone.frame, gone.id, gone.state);
+    paintWaits();
     S.locals = S.locals.filter((s) => s.until > now());
     S.pushed = S.pushed.filter((s) => !(typeof s.until === 'number' && s.until <= now()));
     renderSignal();

@@ -35,6 +35,12 @@ export const TOUCH_LIMITS = Object.freeze({
     wakeEveryMs: 5000,
     waitMaxS: 25,
     waitsPerConversation: 2,
+    /* A pressed button is "waiting" on every screen of the page until the frame changes; after waitLateMs it may be pressed
+       again (and is said late), after waitKeepMs nothing is said. A change is shown as done for doneKeepMs. */
+    waitLateMs: 30_000,
+    waitKeepMs: 300_000,
+    doneKeepMs: 10_000,
+    waitsPerFrame: 8,
 });
 const TAB_FIELD = { name: 'tab', type: 'frame', required: true, about: 'The frame concerned (its id on the screen).' };
 export const TOUCHES = Object.freeze({
@@ -53,12 +59,12 @@ const HTML_RULES = Object.freeze({
     allowed: ['HTML5 elements', 'inline <style>', 'inline <script> (no network, no storage, no navigation)', 'images and fonts as data: URLs', 'inline SVG'],
     forbidden: ['any request to another address (images, scripts, styles, fonts, fetch, frames)', 'forms that submit', 'links that leave the frame', 'cookies and storage'],
     signal: 'A frame may call parent.postMessage({ signal: [level, text] }, "*"): level is info, attention or urgent; text is plain, 80 characters at most.',
-    press: 'A button that sends a touch back: <button data-press="ID">Label</button> (ID: letters, digits, dot, dash, underscore, 40 characters at most; the screen greys the button at once and gives it back when the server has answered). The touch wakes you: read it with page_events (wait: up to 25 seconds).',
+    press: 'A button that sends a touch back: <button data-press="ID">Label</button> (ID: letters, digits, dot, dash, underscore, 40 characters at most). The touch wakes you: read it with page_events (wait: up to 25 seconds). Answer it by sending the frame again with page_send.',
     css: 'Colors, font and borders come from the style, through the variables below: use them, do not set your own.',
     variables: ['--bg', '--text', '--accent', '--font', '--calm', '--important', '--alert', '--border', '--size', '--radius', '--segments'],
     meaning: { '--bg': 'background', '--text': 'text color', '--accent': 'emphasis: titles, big numbers', '--font': 'font family', '--calm': 'quiet state (ok, info)', '--important': 'attention state', '--alert': 'alarm state', '--border': 'border color', '--size': 'base font size', '--radius': 'corner radius', '--segments': 'mask for segmented bars' },
     note: 'html and body already carry --bg, --text and --font, and the values change with the style: set none of them. Your frame is your part of the screen.',
-    states: 'A pressed button carries data-state="sent" (dimmed, with a check mark) until the server answers, then data-state="refused" (red outline) if it refused. data-text="..." is the text you read in page_events. Do not add your own click handler or form.',
+    states: 'The screen styles every <button> from the style: write no button CSS (yours still wins if you do). A pressed button is marked sent at once, on every screen of the page, and the screen says done when your next page_send changes the frame, or still waiting after 30 seconds. The same button is refused while it waits. data-text="..." is the text you read in page_events. Do not add your own click handler or form.',
     example: '<p style="font-size:4rem;color:var(--accent)">12:30</p><p>Roast ready in 12 minutes</p><button data-press="stop" data-text="Stop the timer">Stop</button>',
     sizes: 'html{font-size:var(--size)} is already set: write sizes in rem or em and the text stays readable (never below 20 px) on a wall screen and on a phone. --size is that base size.',
     shapes: 'Corner radius of the style: border-radius:var(--radius). Segmented bars: put mask-image:var(--segments) on the filled part of a bar or gauge (it is "none" in styles without segments).',

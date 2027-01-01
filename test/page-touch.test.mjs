@@ -103,14 +103,14 @@ test('a ceiling per screen: past it a touch is limited, another screen is not', 
     const b = bench();
     const { page, session } = b.make('tabs');
     const { session: other } = b.pages.open(page.id, { request: {} });
-    const r = (s) => b.pages.screenEvent(page.id, press({ id: 'a' }), s).status;
-    const statuses = Array.from({ length: TOUCH_LIMITS.perScreen + 5 }, () => r(session));
+    const r = (s, id = 'a') => b.pages.screenEvent(page.id, press({ id }), s).status;
+    const statuses = Array.from({ length: TOUCH_LIMITS.perScreen + 5 }, (_, i) => r(session, `a${i}`));
     assert.equal(statuses.filter((s) => s === 'shown').length, TOUCH_LIMITS.perScreen);
     assert.equal(statuses.at(-1), 'limited');
-    assert.equal(r(other), 'shown', 'another screen has its own ceiling');
+    assert.equal(r(other, 'z'), 'shown', 'another screen has its own ceiling');
     assert.equal(b.pages.counts(page.id).limited, 5);
     b.tick(TOUCH_LIMITS.windowMs + 1);
-    assert.equal(r(session), 'shown', 'the window passes');
+    assert.equal(r(session, 'y'), 'shown', 'the window passes');
     assert.equal(b.pages.events('one', page.id, 0).events.filter((e) => e.kind === 'press').length, TOUCH_LIMITS.perScreen + 2);
 });
 

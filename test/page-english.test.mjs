@@ -13,7 +13,7 @@ const root = new URL('../', import.meta.url);
 const read = (path) => readFileSync(new URL(path, root), 'utf8');
 
 test('the theme variables, the contract and the styles use English names only', () => {
-    assert.deepEqual(core.THEME_VARS, ['bg', 'text', 'accent', 'font', 'calm', 'important', 'alert', 'border', 'radius', 'segments']);
+    assert.deepEqual(core.THEME_VARS, ['bg', 'text', 'accent', 'font', 'calm', 'important', 'alert', 'border', 'radius', 'segments', 'button', 'button-text', 'button-radius', 'button-clip', 'button-border']);
     const d = templates.describeTemplate('full', PAGE_NAME);
     const asked = JSON.stringify(d);
     for (const w of FRENCH_VARS) assert.ok(!new RegExp(`--${w}\\b`).test(asked), `the contract names --${w}`);

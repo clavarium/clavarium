@@ -10,6 +10,8 @@
   --pg-radius: 0; --pg-gap: .75rem;
   /* a segmented bar for the frames: mask-image:var(--segments) on the filled part of a bar */
   --segments: repeating-linear-gradient(90deg,#000 0 .45em,transparent .45em .6em);
+  /* buttons in the frames: a thin outlined key, square */
+  --button: color-mix(in srgb, #5fd8ff 14%, transparent); --button-text: #e6fbff; --button-radius: 0; --button-border: 1px solid #5fd8ff;
   --pg-grid: color-mix(in srgb, var(--accent) 7%, transparent);
 }
 :root[data-style="cyan"] body {

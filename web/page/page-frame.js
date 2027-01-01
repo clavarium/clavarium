@@ -17,8 +17,8 @@ export function readTheme(win, el) {
     return theme;
 }
 
-export function createFrameHost({ doc, win, onSignal, onPress = () => {} }) {
-    const live = new Map(); // id -> { iframe, key, sent: [], pressed: [] }
+export function createFrameHost({ doc, win, onSignal, onPress = () => {}, onReplace = () => {} }) {
+    const live = new Map(); // id -> { iframe, key, html, sent: [], pressed: [] }
 
     /* Content that stopped a page (page-core.js, FRAME_GRACE_MS): read once, from the marks a dead page left. */
     const owner = Math.random().toString(36).slice(2);
@@ -42,7 +42,7 @@ export function createFrameHost({ doc, win, onSignal, onPress = () => {} }) {
             if (msg.kind === 'press') {
                 const pr = pressRate(entry.pressed, Date.now());
                 entry.pressed = pr.history;
-                if (pr.ok) onPress(id, msg); else ack(id, msg.id, false);
+                if (pr.ok) onPress(id, msg); else ack(id, msg.id, 'refused');
                 return;
             }
             const rate = rateAllow(entry.sent, Date.now());
@@ -54,9 +54,9 @@ export function createFrameHost({ doc, win, onSignal, onPress = () => {} }) {
     }
     win.addEventListener('message', onMessage);
 
-    /* Tell a frame its button was answered: ok, the button is normal again; not ok, it shows a refusal for a moment. */
-    function ack(id, pressId, ok) {
-        try { live.get(id)?.iframe.contentWindow?.postMessage({ ack: String(pressId), ok: ok === true }, '*'); } catch { /* a frame that went */ }
+    /* Tell a frame what became of its button: sent, late (pressable again), refused (shown for a moment) or idle. */
+    function ack(id, pressId, state) {
+        try { live.get(id)?.iframe.contentWindow?.postMessage({ ack: String(pressId), state }, '*'); } catch { /* a frame that went */ }
     }
 
     function unmount(id) {
@@ -80,14 +80,19 @@ export function createFrameHost({ doc, win, onSignal, onPress = () => {} }) {
             iframe.setAttribute('allow', '');
             iframe.setAttribute('title', label || 'Frame');
             iframe.className = 'pg-iframe';
-            entry = { iframe, key: null, sent: [], pressed: [] };
+            /* a new document comes in softly: the class is put back each time it has loaded (page.css, pg-swap) */
+            iframe.addEventListener('load', () => { iframe.classList.remove('pg-in'); void iframe.offsetWidth; iframe.classList.add('pg-in'); });
+            entry = { iframe, key: null, html: undefined, sent: [], pressed: [] };
             live.set(id, entry);
             container.append(iframe);
         }
         if (entry.key !== key) {
+            const replaced = entry.html !== undefined && entry.html !== html;
             entry.key = key;
+            entry.html = html;
             mark(frameHash(html));
             entry.iframe.srcdoc = buildSrcdoc(html, theme);
+            if (replaced) onReplace(id);
         }
     }
 
