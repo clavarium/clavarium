@@ -71,6 +71,8 @@ const FRAME_SIZE = 'calc(clamp(20px, calc(1.6vmin + 11px), 28px) * var(--scale,1
  * the page and of its frames, so that everything written in rem or em follows. The AI neither sets nor reads it. */
 export const SCALE = { min: 70, max: 200, step: 10, def: 100 };
 export const SCALE_KEY = 'clavarium-page-scale';
+/* The bar hidden ("Hide bar"): the person's own choice on this device, 'hidden' or nothing; never the AI's. */
+export const BAR_KEY = 'clavarium-page-bar';
 export const scaleOf = (v) => { const n = typeof v === 'string' && /^\d{2,3}$/.test(v) ? Number(v) : v; return Number.isInteger(n) && n >= SCALE.min && n <= SCALE.max && n % SCALE.step === 0 ? n : SCALE.def; };
 export const stepScale = (cur, dir) => Math.min(SCALE.max, Math.max(SCALE.min, (dir > 0 ? Math.floor(Number(cur) / SCALE.step) + 1 : Math.ceil(Number(cur) / SCALE.step) - 1) * SCALE.step));
 
@@ -96,6 +98,11 @@ export const WORDS = {
     offline: 'Offline',
     updated: 'Updated {time}',
     public: 'Public: read only',
+    publicShort: 'Read only',
+    menu: 'Display settings',
+    hideBar: 'Hide bar',
+    showBar: 'Show bar',
+    size: 'Size',
     hidden: 'Hidden',
     empty: 'Waiting for content',
     codeTitle: 'Screen code',
@@ -340,13 +347,6 @@ export function layoutOf(page, view = {}) {
         out.rail = frames.filter((f) => f !== main && (f.zone === 'rail' || f.zone === undefined || f.zone === 'main')).slice(0, RAIL_MAX);
     }
     return out;
-}
-
-/* Numbered codes for the vessel style ("02-654598"): stable for a page and a position. */
-export function codeOf(seed, index) {
-    let h = 2166136261;
-    for (const ch of `${seed}:${index}`) { h ^= ch.codePointAt(0); h = Math.imul(h, 16777619) >>> 0; }
-    return `${String((index % 90) + 2).padStart(2, '0')}-${String(h % 1000000).padStart(6, '0')}`;
 }
 
 /* ---------- the isolated frame ---------- */

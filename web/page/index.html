@@ -20,12 +20,15 @@
   <header id="pg-head">
     <span class="pg-deco pg-deco-a" aria-hidden="true"></span>
     <span class="pg-deco pg-deco-b" aria-hidden="true"></span>
-    <span id="pg-brand"></span>
     <h1 id="pg-title">Loading</h1>
-    <span id="pg-code-a" class="pg-code" aria-hidden="true"></span>
-    <div id="pg-scale" role="group"><button type="button" id="pg-scale-down">&minus;</button><button type="button" id="pg-scale-reset">100 %</button><button type="button" id="pg-scale-up">+</button></div>
+    <span id="pg-public" hidden><span class="pg-sr">Public: </span><span id="pg-public-word"></span></span>
     <span id="pg-status" role="status"></span>
     <time id="pg-clock"></time>
+    <button type="button" id="pg-menu-btn" aria-haspopup="true" aria-expanded="false" aria-controls="pg-menu"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false"><path fill="currentColor" d="M19.4 13a7.6 7.6 0 0 0 0-2l2.1-1.6a.5.5 0 0 0 .1-.6l-2-3.4a.5.5 0 0 0-.6-.2l-2.5 1a7.4 7.4 0 0 0-1.7-1l-.4-2.6a.5.5 0 0 0-.5-.4h-4a.5.5 0 0 0-.5.4l-.4 2.6a7.4 7.4 0 0 0-1.7 1l-2.5-1a.5.5 0 0 0-.6.2l-2 3.4a.5.5 0 0 0 .1.6L4.6 11a7.6 7.6 0 0 0 0 2l-2.1 1.6a.5.5 0 0 0-.1.6l2 3.4c.1.2.4.3.6.2l2.5-1c.5.4 1.1.7 1.7 1l.4 2.6c0 .2.3.4.5.4h4c.3 0 .5-.2.5-.4l.4-2.6c.6-.3 1.2-.6 1.7-1l2.5 1c.2.1.5 0 .6-.2l2-3.4a.5.5 0 0 0-.1-.6L19.4 13zM12 15.5A3.5 3.5 0 1 1 12 8.5a3.5 3.5 0 0 1 0 7z"/></svg></button>
+    <div id="pg-menu" role="group" hidden>
+      <div id="pg-scale" role="group"><button type="button" id="pg-scale-down">&minus;</button><button type="button" id="pg-scale-reset">100 %</button><button type="button" id="pg-scale-up">+</button></div>
+      <button type="button" id="pg-fullscreen"></button>
+    </div>
   </header>
   <nav id="pg-tabs" role="tablist" aria-label="Tabs" hidden></nav>
   <main id="pg-stage"></main>
@@ -35,7 +38,7 @@
     <span id="pg-sig-text"></span>
     <span id="pg-sig-more" hidden></span>
   </div>
-  <div id="pg-public" hidden></div>
+  <button type="button" id="pg-bar-show" hidden><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false"><path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" d="M6 9l6 6 6-6"/></svg></button>
 </div>
 <section id="pg-code" class="pg-cover" hidden>
   <form id="pg-code-form" autocomplete="off">

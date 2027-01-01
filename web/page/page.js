@@ -11,8 +11,8 @@
  * (the static copies used to check the layout and to take screenshots). */
 import {
     IDLE_HOME_MS, POLL_MS, WS_RETRY_WHILE_POLLING_MS, SIGNAL_DEFAULT_TTL_MS, SIGNAL_CAP,
-    say, pickStyle, pickTemplate, layoutOf, bannerOf, liveSignals, cleanText, codeOf, clockText, pageIdOf, readState,
-    retryDelay, usePolling, shouldGoHome, pressTracker, shouldReload, SCALE, SCALE_KEY, scaleOf, stepScale,
+    say, pickStyle, pickTemplate, layoutOf, bannerOf, liveSignals, cleanText, clockText, pageIdOf, readState,
+    retryDelay, usePolling, shouldGoHome, pressTracker, shouldReload, SCALE, SCALE_KEY, BAR_KEY, scaleOf, stepScale,
 } from './page-core.js';
 import { createFrameHost, readTheme } from './page-frame.js';
 import { createLookBook } from './page-look.js';
@@ -20,7 +20,7 @@ import { createLookBook } from './page-look.js';
 const $ = (id) => document.getElementById(id);
 const root = document.documentElement;
 const el = {
-    brand: $('pg-brand'), title: $('pg-title'), status: $('pg-status'), clock: $('pg-clock'), codeA: $('pg-code-a'),
+    title: $('pg-title'), status: $('pg-status'), clock: $('pg-clock'), head: $('pg-head'),
     tabs: $('pg-tabs'), stage: $('pg-stage'), signal: $('pg-signal'), from: $('pg-sig-from'), text: $('pg-sig-text'),
     more: $('pg-sig-more'), pub: $('pg-public'), codeView: $('pg-code'), codeForm: $('pg-code-form'), codeInput: $('pg-code-input'),
     codeError: $('pg-code-error'), closed: $('pg-closed'), closedText: $('pg-closed-text'), closedAgain: $('pg-closed-again'),
@@ -105,11 +105,10 @@ function render() {
     root.dataset.access = S.access ?? '';
     const title = cleanText(String(page.title ?? ''), 40);
     document.title = [title, S.name].filter(Boolean).join(' · ') || location.host;
-    setText(el.brand, S.name);
     setText(el.title, title);
-    setText(el.codeA, codeOf(S.id ?? 'x', 0));
     el.pub.hidden = S.access !== 'none';
-    setText(el.pub, say('public'));
+    setText($('pg-public-word'), say('publicShort'));
+    el.pub.title = say('public');
 
     if (S.active === null && typeof page.active === 'string') S.active = page.active;
     const layout = layoutOf(page, { width: window.innerWidth, active: S.active });
@@ -227,16 +226,15 @@ function renderTabs(layout) {
             b = document.createElement('button');
             b.type = 'button'; b.setAttribute('role', 'tab'); b.dataset.id = t.id;
             const label = document.createElement('span'); label.className = 'pg-tab-label';
-            const code = document.createElement('i'); code.className = 'pg-tab-code'; code.setAttribute('aria-hidden', 'true');
-            b.append(label, code);
+            b.append(label);
         }
         if (el.tabs.children[i] !== b) el.tabs.insertBefore(b, el.tabs.children[i] ?? null);
         setText(b.firstChild, t.name);
-        setText(b.lastChild, codeOf(S.id ?? 'x', i + 1));
         b.setAttribute('aria-selected', t.id === l.active ? 'true' : 'false');
         b.dataset.on = t.id === l.active ? 'true' : 'false';
         b.dataset.hidden = t.hidden ? 'true' : 'false';
         b.tabIndex = t.id === l.active ? 0 : -1;
+        if (t.id === l.active && S.shownTab !== t.id) { S.shownTab = t.id; b.scrollIntoView?.({ block: 'nearest', inline: 'nearest' }); }
         const emitter = frameById(t.id)?.emitter;
         const hit = list.find((s) => emitter && s.emitter === cleanText(String(emitter), 40));
         if (hit) b.dataset.signal = hit.level; else delete b.dataset.signal;
@@ -258,10 +256,9 @@ function renderSignal() {
 
 function renderStatus() {
     el.status.dataset.link = S.link;
-    /* The header already carries the clock: the update time is said only when it is not the minute shown there. */
-    const fresh = S.updatedAt && clockText(S.updatedAt) === clockText(Date.now());
-    const text = S.link === 'retry' ? say('reconnecting') : S.updatedAt && !fresh ? say('updated', { time: clockText(S.updatedAt) }) : say('live');
-    setText(el.status, text);
+    /* One time only, the clock. The moment of the last update is the status' tooltip, not a second time in the bar. */
+    setText(el.status, S.link === 'retry' ? say('reconnecting') : say('live'));
+    el.status.title = S.link !== 'retry' && S.updatedAt ? say('updated', { time: clockText(S.updatedAt) }) : '';
 }
 
 /* ---------- scale: the person's own setting, on this device (the page's storage, never the frame's) ---------- */
@@ -285,6 +282,42 @@ showScale();
 $('pg-scale-down').addEventListener('click', () => setScale(stepScale(S.scale, -1)));
 $('pg-scale-up').addEventListener('click', () => setScale(stepScale(S.scale, 1)));
 $('pg-scale-reset').addEventListener('click', () => setScale(SCALE.def));
+
+/* ---------- the settings menu and the hidden bar: this device's own choices (never the AI's, never a frame's) ---------- */
+const menuBtn = $('pg-menu-btn'), menu = $('pg-menu'), barShow = $('pg-bar-show'), hideBtn = $('pg-fullscreen');
+menuBtn.setAttribute('aria-label', say('menu'));
+menu.setAttribute('aria-label', say('menu'));
+$('pg-scale').setAttribute('aria-label', say('size'));
+setText(hideBtn, say('hideBar'));
+barShow.setAttribute('aria-label', say('showBar'));
+function setMenu(open, focusBack) {
+    menu.hidden = !open;
+    menuBtn.setAttribute('aria-expanded', String(open));
+    if (open) $('pg-scale-up').focus(); else if (focusBack) menuBtn.focus();
+}
+menuBtn.addEventListener('click', () => setMenu(menu.hidden, false));
+document.addEventListener('pointerdown', (e) => { if (!menu.hidden && !el.head.contains(e.target)) setMenu(false); }, true);
+el.head.addEventListener('focusout', (e) => { if (!menu.hidden && e.relatedTarget && !el.head.contains(e.relatedTarget)) setMenu(false); });
+let barHint = 0;
+function showBar(hidden, focus) {
+    root.dataset.bar = hidden ? 'hidden' : '';
+    barShow.hidden = !hidden;
+    barShow.dataset.hint = hidden ? 'true' : 'false';
+    clearTimeout(barHint);
+    if (hidden) { setMenu(false); barHint = setTimeout(() => { barShow.dataset.hint = 'false'; }, 5000); if (focus) barShow.focus(); }
+    else if (focus) menuBtn.focus();
+}
+function setBar(hidden, focus) {
+    try { if (hidden) localStorage.setItem(BAR_KEY, 'hidden'); else localStorage.removeItem(BAR_KEY); } catch { /* private mode: kept until the page closes */ }
+    showBar(hidden, focus);
+}
+hideBtn.addEventListener('click', () => setBar(true, true));
+barShow.addEventListener('click', () => setBar(false, true));
+document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    if (!menu.hidden) { e.preventDefault(); setMenu(false, true); } else if (root.dataset.bar === 'hidden') { e.preventDefault(); setBar(false, true); }
+});
+try { if (localStorage.getItem(BAR_KEY) === 'hidden') showBar(true, false); } catch { /* no storage: the bar stays */ }
 
 /* ---------- touch ---------- */
 function selectTab(id, why) {
