@@ -46,7 +46,7 @@ export function createFrameHost({ doc, win, onSignal, onPress = () => {}, onRepl
             if (msg.kind === 'scroll') { scrolls.set(id, msg.top); return; }
             if (msg.kind === 'layout') { const t = Date.now(); if (t - (entry.layoutAt ?? 0) >= 1000) { entry.layoutAt = t; onLayout(id, msg.layout); } return; }
             /* A picture is taken only while a look is waiting, once. */
-            if (msg.kind === 'shot') { if (entry.looking) { clearTimeout(entry.looking); entry.looking = 0; onShot(id, msg); } return; }
+            if (msg.kind === 'shot' || msg.kind === 'state') { if (entry.looking) { clearTimeout(entry.looking); entry.looking = 0; onShot(id, msg); } return; }
             if (msg.kind === 'press') {
                 const pr = pressRate(entry.pressed, Date.now());
                 entry.pressed = pr.history;
@@ -68,11 +68,11 @@ export function createFrameHost({ doc, win, onSignal, onPress = () => {}, onRepl
     }
 
     /* The AI asked for a picture of frame `id`: the frame draws itself (page-look.js) and answers once, or onShot gets an error after 8 s. */
-    function look(id) {
+    function look(id, what = 'shot') {
         const entry = live.get(id);
         if (!entry?.iframe.contentWindow || entry.looking) { onShot(id, { kind: 'shot', error: entry ? 'a look is already waiting' : 'the frame is not shown' }); return; }
         entry.looking = setTimeout(() => { entry.looking = 0; onShot(id, { kind: 'shot', error: 'the frame did not draw in time' }); }, 8000);
-        try { entry.iframe.contentWindow.postMessage({ look: 'shot' }, '*'); } catch { clearTimeout(entry.looking); entry.looking = 0; onShot(id, { kind: 'shot', error: 'the frame is not shown' }); }
+        try { entry.iframe.contentWindow.postMessage({ look: what === 'state' ? 'state' : 'shot' }, '*'); } catch { clearTimeout(entry.looking); entry.looking = 0; onShot(id, { kind: 'shot', error: 'the frame is not shown' }); }
     }
 
     function unmount(id, forget = false) {

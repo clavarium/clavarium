@@ -201,7 +201,7 @@ function reportLayout(id, layout) {
 }
 const looks = createLookBook();
 function postLook(look, id, msg) {
-    const body = msg.error ? { look, tab: id, error: msg.error } : { look, tab: id, type: msg.type, data: msg.data };
+    const body = msg.error ? { look, tab: id, error: msg.error } : msg.kind === 'state' ? { look, tab: id, state: msg.state } : { look, tab: id, type: msg.type, data: msg.data };
     fetch(`${base()}/shot`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-page-session': S.session ?? '' }, body: JSON.stringify(body), cache: 'no-store' }).catch(() => {});
 }
 /* full: true (the whole page): the frame's own picture is taken as ever, then pasted into the page's tour (page-full.js). */
@@ -209,7 +209,7 @@ const fulls = new Set();
 async function answerLook(id, msg) {
     const look = looks.take(id), full = fulls.delete(id);
     if (!look) return;
-    if (full && !msg.error) { msg = await fullShot({ doc: document, win: window, own: { id }, frame: msg, limit: SHOT_BYTES, side: SHOT_SIDE }); }
+    if (full && !msg.error && msg.kind !== 'state') { msg = await fullShot({ doc: document, win: window, own: { id }, frame: msg, limit: SHOT_BYTES, side: SHOT_SIDE }); }
     postLook(look, id, msg);
 }
 
@@ -498,7 +498,7 @@ function onWsMessage(raw) {
         if (sig) { S.pushed.push(sig); S.pushed = S.pushed.slice(-SIGNAL_CAP); renderSignal(); renderTabs(); }
     } else if (m.t === 'ack') {
         if (Number.isInteger(m.n)) acked(m.n, m.status === 'shown');
-    } else if (m.t === 'look' && typeof m.id === 'string' && typeof m.tab === 'string') { if (looks.ask(m.id, m.tab)) { if (m.full === true) fulls.add(m.tab); host.look(m.tab); } else postLook(m.id, m.tab, { error: 'a look is already waiting' }); }
+    } else if (m.t === 'look' && typeof m.id === 'string' && typeof m.tab === 'string') { if (looks.ask(m.id, m.tab)) { if (m.full === true) fulls.add(m.tab); host.look(m.tab, m.state === true ? 'state' : 'shot'); } else postLook(m.id, m.tab, { error: 'a look is already waiting' }); }
     else if (m.t === 'closed') showClosed(m.reason);
 }
 
