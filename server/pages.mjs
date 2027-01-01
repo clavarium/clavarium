@@ -576,6 +576,10 @@ export class Pages {
     /* THE PICTURE. The AI asks (page_look); one signed-in screen that may read the frame is asked, the newest to have spoken first; it
        answers by POST (shot) within 10 s. { status: shown|limited|refused, reason, ... }; `image` is the picture itself, for the tool only. */
     async look(conversation, input = {}) {
+        const odd = Object.keys(input ?? {}).find((k) => !['page', 'last', 'full'].includes(k));
+        if (odd) return answer('refused', `unknown field: ${odd.slice(0, 20)}`);
+        if (input?.full !== undefined && typeof input.full !== 'boolean') return answer('refused', 'full must be true or false, not text');
+        if (input?.full === true && input?.last === true) return answer('refused', 'last gives the picture kept as it was drawn: it cannot be full');
         const { p } = this.#mine(conversation, input?.page);
         const f = p?.frames.find((x) => x.conversation === conversation);
         if (!f) return answer('refused', 'this conversation is not on that page');
@@ -596,7 +600,7 @@ export class Pages {
             const timer = setTimeout(() => { this.#pending.delete(id); resolve(answer('refused', 'the screen did not answer in 10 s')); }, LOOK_LIMITS.waitMs);
             timer.unref?.();
             this.#pending.set(id, { page: p.id, hash: sha(asked[1]), tab: f.id, gen, end: (r) => { clearTimeout(timer); this.#pending.delete(id); resolve(r); } });
-            try { asked[0]({ t: 'look', id, tab: f.id }); } catch { this.#pending.get(id)?.end(answer('refused', 'no screen is connected (a signed-in one)')); }
+            try { asked[0]({ t: 'look', id, tab: f.id, ...(input?.full === true ? { full: true } : {}) }); } catch { this.#pending.get(id)?.end(answer('refused', 'no screen is connected (a signed-in one)')); }
         });
     }
     /* What the asked screen sent back: only the session and the frame the look was made for are heard, once. */
