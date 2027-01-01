@@ -81,8 +81,8 @@ h1, h2, p { margin: 0; }
 #pg-tabs button[data-signal="attention"]::after { background: var(--important); border-radius: 0; clip-path: polygon(50% 0, 100% 100%, 0 100%); }
 #pg-tabs button[data-signal="urgent"]::after { background: var(--alert); border-radius: 0; animation: pg-blink 1.2s steps(2) infinite; }
 
-/* 700 px and wider: the tabs are a column beside the frame (no height), the header spans the top */
-@media (min-width: 700px) {
+/* 700 px and wider in portrait: the tabs are a column beside the frame, the header spans the top */
+@media (min-width: 700px) and (orientation: portrait) {
   :root[data-template="tabs"] #pg { display: grid; grid-template-columns: minmax(6.5rem, 9rem) minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
   :root[data-template="tabs"] #pg-head { grid-column: 1 / -1; grid-row: 1; }
   :root[data-template="tabs"] #pg-tabs { grid-column: 1; grid-row: 2; -webkit-mask-image: linear-gradient(180deg, transparent, canvastext var(--fade-s) calc(100% - var(--fade-e)), transparent); mask-image: linear-gradient(180deg, transparent, canvastext var(--fade-s) calc(100% - var(--fade-e)), transparent); flex-direction: column; overflow-x: hidden; overflow-y: auto; align-content: start; }
@@ -93,7 +93,7 @@ h1, h2, p { margin: 0; }
   :root[data-template="tabs"][data-bar="hidden"] #pg-stage { grid-column: 1; grid-row: 1; }
   :root[data-template="tabs"][data-bar="hidden"] #pg-signal { grid-row: 2; }
 }
-@media (min-width: 1000px) { :root[data-template="tabs"] #pg { grid-template-columns: minmax(8rem, 12rem) minmax(0, 1fr); } }
+@media (min-width: 1000px) and (orientation: portrait) { :root[data-template="tabs"] #pg { grid-template-columns: minmax(8rem, 12rem) minmax(0, 1fr); } }
 /* a wall screen: the bar grows a little so the gear and the words can be read from further away (58 px at 720 high) */
 @media (min-width: 1600px) {
   :root { --bar-touch: 56px; }
@@ -102,17 +102,50 @@ h1, h2, p { margin: 0; }
   #pg-public { font-size: .95em; }
   #pg-menu-btn svg { width: 30px; height: 30px; }
 }
-/* a narrow and low screen (a phone on its side): the tabs share the header's line */
-@media (max-width: 699px) and (max-height: 500px) {
-  :root[data-template="tabs"] #pg { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); grid-template-rows: auto minmax(0, 1fr); }
-  :root[data-template="tabs"] #pg-head { grid-column: 1; grid-row: 1; }
-  :root[data-template="tabs"] #pg-tabs { grid-column: 2; grid-row: 1; }
-  :root[data-template="tabs"] #pg-stage { grid-column: 1 / -1; grid-row: 2; }
+/* LANDSCAPE (wider than high): no bar on top, the frame takes the whole height. The title goes (kept for a screen reader); the
+ * state, the time and the settings form one compact block at the bottom left, under the tabs. */
+@media (orientation: landscape) {
+  #pg-title { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  #pg-stage { order: 1; } #pg-signal { order: 2; } #pg-head { order: 3; justify-content: flex-start; padding: .15rem .4rem; gap: .2rem .6em; }
+  #pg-menu { top: auto; bottom: calc(100% + .3rem); right: auto; left: 0; }
+  #pg-status { display: inline-flex; align-items: center; gap: .4em; }
+  #pg-status::before { content: ""; flex: none; width: .7em; height: .7em; border-radius: 50%; background: var(--calm); }
+  #pg-status[data-link="retry"]::before { background: var(--important); border-radius: 0; clip-path: polygon(50% 0, 100% 100%, 0 100%); }
+  #pg-menu-btn { margin-left: auto; width: 44px; height: 44px; }
+  #pg-status, #pg-clock { font-size: 1.1em; }
+}
+/* landscape and large (at least 1100 x 500): the tabs are a column on the left and the block sits under them, in the empty corner */
+@media (orientation: landscape) and (min-width: 1100px) and (min-height: 500px) {
+  :root[data-template="tabs"] #pg { display: grid; grid-template-columns: minmax(8rem, 12rem) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; }
+  :root[data-template="tabs"] #pg-tabs { grid-column: 1; grid-row: 1; -webkit-mask-image: linear-gradient(180deg, transparent, canvastext var(--fade-s) calc(100% - var(--fade-e)), transparent); mask-image: linear-gradient(180deg, transparent, canvastext var(--fade-s) calc(100% - var(--fade-e)), transparent); flex-direction: column; overflow-x: hidden; overflow-y: auto; align-content: start; }
+  :root[data-template="tabs"] #pg-tabs button { flex: 0 0 auto; max-width: none; justify-content: space-between; }
+  :root[data-template="tabs"] #pg-head { grid-column: 1; grid-row: 2; }
+  :root[data-template="tabs"] #pg-stage { grid-column: 2; grid-row: 1 / span 2; }
   :root[data-template="tabs"] #pg-signal { grid-column: 1 / -1; grid-row: 3; }
-  :root[data-template="tabs"][data-bar="hidden"] #pg { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
+  :root[data-template="tabs"][data-bar="hidden"] #pg { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; }
   :root[data-template="tabs"][data-bar="hidden"] #pg-stage { grid-column: 1; grid-row: 1; }
   :root[data-template="tabs"][data-bar="hidden"] #pg-signal { grid-row: 2; }
 }
+/* the tabs as a drop-down list: a button names the active tab, the list opens above it (landscape) or below it (portrait).
+ * Landscape and small or low (the block at the bottom left), or a phone in portrait with more than four tabs. */
+#pg-tabs-pick { display: none; flex: 0 1 auto; min-width: 0; max-width: 100%; align-items: center; justify-content: space-between; gap: .5em; min-height: var(--bar-touch); padding: 0 .9em; border: 0; border-radius: var(--pg-radius); background: var(--pg-tab-on-bg); color: var(--pg-tab-on-ink); font-weight: 700; cursor: pointer; touch-action: manipulation; }
+#pg-tabs-pick::after { content: ""; flex: none; border: .35em solid transparent; border-top-color: currentColor; border-bottom-width: 0; }
+#pg-tabs-pick[aria-expanded="true"]::after { transform: rotate(180deg); }
+#pg-tabs-pick span { min-width: 0; overflow: hidden; text-overflow: ellipsis; text-wrap: nowrap; }
+#pg-tabs-pick:focus-visible { outline: .18em solid var(--accent); outline-offset: .12em; }
+@media (orientation: landscape) and (max-width: 1099px), (orientation: landscape) and (max-height: 499px) {
+  :root[data-template="tabs"] #pg-tabs-pick { display: inline-flex; max-width: 55%; }
+  :root[data-template="tabs"] #pg-tabs { display: none; }
+  :root[data-template="tabs"][data-pick="open"]:not([data-bar="hidden"]) #pg-tabs { display: flex; position: fixed; z-index: 30; left: .4rem; bottom: calc(100dvh - var(--pick-top, 100dvh) + .3rem); width: min(22rem, calc(100vw - .8rem)); max-height: calc(var(--pick-top, 100dvh) - .8rem); flex-direction: column; flex-wrap: nowrap; overflow-x: hidden; overflow-y: auto; padding: .3rem; background: var(--pg-bg); border: 1px solid color-mix(in srgb, var(--pg-ink) 45%, transparent); border-radius: var(--pg-radius); -webkit-mask-image: none; mask-image: none; }
+  :root[data-template="tabs"] #pg-tabs button { flex: 0 0 auto; max-width: none; justify-content: space-between; }
+}
+@media (max-width: 699px) and (orientation: portrait) {
+  :root[data-template="tabs"][data-many="true"] #pg-tabs-pick { display: inline-flex; order: 9; flex: 1 0 100%; margin-bottom: .2rem; }
+  :root[data-template="tabs"][data-many="true"] #pg-tabs { display: none; }
+  :root[data-template="tabs"][data-many="true"][data-pick="open"]:not([data-bar="hidden"]) #pg-tabs { display: flex; position: fixed; z-index: 30; left: .4rem; top: calc(var(--pick-bottom, 0px) + .3rem); width: calc(100vw - .8rem); max-height: calc(100dvh - var(--pick-bottom, 0px) - 1rem); flex-direction: column; flex-wrap: nowrap; overflow-x: hidden; overflow-y: auto; padding: .3rem; background: var(--pg-bg); border: 1px solid color-mix(in srgb, var(--pg-ink) 45%, transparent); border-radius: var(--pg-radius); -webkit-mask-image: none; mask-image: none; }
+  :root[data-template="tabs"][data-many="true"] #pg-tabs button { flex: 0 0 auto; max-width: none; justify-content: space-between; }
+}
+
 
 /* stage and frames */
 #pg-stage { flex: 1 1 0; position: relative; display: grid; gap: var(--pg-gap); min-height: 0; min-width: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; align-content: stretch; grid-template-columns: minmax(0, 1fr); grid-auto-rows: minmax(0, 1fr); }

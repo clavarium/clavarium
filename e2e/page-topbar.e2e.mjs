@@ -30,7 +30,9 @@ const measure = (page) => page.evaluate(() => {
     const tabsAbove = tabs && stage && tabs.bottom <= stage.top + 1;
     /* a tab row that shares its line with the header counts once: the larger of the two */
     const sameLine = tabsAbove && head && Math.abs(tabs.top - head.top) < 4;
-    const bar = (head?.height ?? 0) + (tabsAbove && !sameLine ? tabs.height : 0);
+    /* a bar is what sits above the frame: in landscape the head is a block at the bottom left and costs no height */
+    const headOnTop = Boolean(head && stage && head.top < stage.top - 1);
+    const bar = (headOnTop ? head.height : 0) + (tabsAbove && !sameLine ? tabs.height : 0);
     const title = document.getElementById('pg-title'); const tcs = getComputedStyle(title);
     const lineH = parseFloat(tcs.lineHeight) || parseFloat(tcs.fontSize) * 1.3;
     const small = [...document.querySelectorAll('#pg-head button, #pg-tabs button, #pg-bar-show')].filter((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && getComputedStyle(e).visibility !== 'hidden' && (r.height < 43.5 || r.width < 43.5); }).map((e) => `${e.id || e.dataset.id} ${Math.round(e.getBoundingClientRect().width)}x${Math.round(e.getBoundingClientRect().height)}`);
@@ -44,7 +46,7 @@ const measure = (page) => page.evaluate(() => {
     const contrast = [...document.querySelectorAll('#pg-title, #pg-status, #pg-clock, #pg-public, #pg-tabs button, #pg-menu-btn')].filter((e) => e.getBoundingClientRect().width > 0).map((e) => ({ what: e.id || `tab ${e.dataset.on === 'true' ? 'on' : 'off'} ${e.textContent}`, ratio: ratio(e) }));
     return {
         contrast, vw: innerWidth, vh: innerHeight, bar: Math.round(bar), head: Math.round(head?.height ?? 0), tabsRow: tabsAbove && !sameLine ? Math.round(tabs.height) : 0,
-        tabsBeside: Boolean(tabs && stage && tabs.right <= stage.left + 1 && tabs.left < stage.left), outer: Math.round(stage?.top ?? 0),
+        tabsBeside: Boolean(tabs && stage && tabs.right <= stage.left + 1 && tabs.left < stage.left), outer: Math.round(stage?.top ?? 0), headOnTop, fw: Math.round(frame?.width ?? 0),
         frame: Math.round(frame?.height ?? 0), outside: Math.round(100 - 100 * (frame?.height ?? 0) / innerHeight), pub: pub ? { w: Math.round(pub.width), h: Math.round(pub.height), inHead: head && pub.top >= head.top - 1 && pub.bottom <= head.bottom + 1 } : null,
         titleOneLine: title.getBoundingClientRect().height < lineH * 1.5, titleNoBreak: tcs.whiteSpace === 'nowrap' && tcs.textOverflow === 'ellipsis' && tcs.overflowWrap !== 'anywhere', titleText: title.textContent,
         times: (headText.match(/\b\d{1,2}:\d{2}\b/g) ?? []).length, headText: headText.replace(/\s+/g, ' ').trim(),
@@ -100,12 +102,14 @@ test('the top bar: room, one line, pill, settings menu, hide and bring back', { 
         const bad = [];
         for (const m of all) {
             const at = `${m.style} ${m.size}`;
-            if (!m.titleOneLine || !m.titleNoBreak) bad.push(`${at}: the title wraps or is not cut by an ellipsis`);
+            if (m.headOnTop && (!m.titleOneLine || !m.titleNoBreak)) bad.push(`${at}: the title wraps or is not cut by an ellipsis`);
             if (m.times !== 1) bad.push(`${at}: the time shows ${m.times} times in "${m.headText}"`);
             if (m.decor.brand || m.decor.codes || m.decor.name) bad.push(`${at}: decoration ${JSON.stringify(m.decor)}`);
             if (m.signalShown) bad.push(`${at}: an empty bottom bar is drawn`);
-            if (m.vw >= 700 && !m.tabsBeside) bad.push(`${at}: the tabs are not beside the frame`);
-            if (m.vw < 700 && m.tabsBeside) bad.push(`${at}: the tabs are beside the frame on a narrow screen`);
+            /* a column beside the frame: landscape and at least 1100 x 500, or portrait and at least 700 wide; otherwise a row or a list */
+            const column = m.vw > m.vh ? m.vw >= 1100 && m.vh >= 500 : m.vw >= 700;
+            if (column && !m.tabsBeside) bad.push(`${at}: the tabs are not beside the frame`);
+            if (!column && m.tabsBeside) bad.push(`${at}: the tabs are beside the frame on a small screen`);
         }
         assert.deepEqual(bad, []);
     });
@@ -174,7 +178,7 @@ test('the top bar: room, one line, pill, settings menu, hide and bring back', { 
         assert.equal(await page.locator('#pg-public').isVisible(), false);
         const hid = await measure(page);
         await shotTo(page, 'bar-hidden-starship-1100x800.png');
-        assert.ok(hid.frame > before.frame + 40, `the frame grows: ${before.frame} -> ${hid.frame}`);
+        assert.ok(hid.frame * hid.fw > before.frame * before.fw + 2000, `the frame grows: ${before.fw}x${before.frame} -> ${hid.fw}x${hid.frame}`);
         assert.equal(await page.locator('#pg-bar-show').isVisible(), true, 'a handle is visible');
         assert.ok((await page.locator('#pg-bar-show').getAttribute('aria-label')).length > 0);
         assert.equal(await page.evaluate(() => localStorage.getItem('clavarium-page-bar')), 'hidden');
@@ -201,9 +205,10 @@ test('the top bar: room, one line, pill, settings menu, hide and bring back', { 
     });
 
     await t.test('7. many tabs: the row (phone) and the column (beside the frame) scroll, fade where they go on, keep 44 px targets and the height of the bar', async () => {
-        const many = [['a', 'Living room'], ['b', 'Kitchen'], ['c', 'Garden'], ['d', 'Workshop'], ['e', 'Energy'], ['f', 'Garage'], ['g', 'Attic'], ['h', 'Cellar']];
-        const { p } = await start(b, { style: 'lcars', title: 'Many', tabs: many });
-        for (const [w, h, wide] of [[390, 844, false], [844, 390, true]]) {
+        const eight = [['a', 'Living room'], ['b', 'Kitchen'], ['c', 'Garden'], ['d', 'Workshop'], ['e', 'Energy'], ['f', 'Garage'], ['g', 'Attic'], ['h', 'Cellar'], ['i', 'Study'], ['j', 'Loft'], ['k', 'Porch'], ['l', 'Pool']];
+        const four = [['a', 'Living room one'], ['b', 'Kitchen and pantry'], ['c', 'Garden shed'], ['d', 'Workshop bench']];
+        for (const [w, h, wide, many] of [[390, 844, false, four], [1100, 520, true, eight]]) {
+            const { p } = await start(b, { style: 'lcars', title: `Many ${w}`, tabs: many });
             const s = await b.screen({ width: w, height: h, touch: true });
             await s.page.goto(p.url);
             await s.until('eight tabs', async () => (await s.page.locator('#pg-tabs button').count()) === many.length);
@@ -223,7 +228,7 @@ test('the top bar: room, one line, pill, settings menu, hide and bring back', { 
             for (let i = 0; i < many.length - 1; i++) await s.page.keyboard.press('ArrowDown');
             await wait(400);
             const last = await s.page.evaluate(() => { const t = document.getElementById('pg-tabs'); const b = document.activeElement.getBoundingClientRect(); const r = t.getBoundingClientRect(); return { id: document.activeElement.dataset.id, b: [b.left, b.right, b.top, b.bottom], r: [r.left, r.right, r.top, r.bottom], inside: b.left >= r.left - 1 && b.right <= r.right + 1 && b.top >= r.top - 1 && b.bottom <= r.bottom + 1 }; });
-            assert.equal(last.id, 'f8');
+            assert.equal(last.id, `f${many.length}`);
             assert.equal(last.inside, true, `${w}x${h}: the focused tab is in view ${JSON.stringify(last)}`);
             await s.context.close();
         }

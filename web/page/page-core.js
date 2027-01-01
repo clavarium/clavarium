@@ -100,6 +100,7 @@ export const WORDS = {
     public: 'Public: read only',
     publicShort: 'Read only',
     menu: 'Display settings',
+    tabsPick: 'Choose a tab',
     hideBar: 'Hide bar',
     showBar: 'Show bar',
     size: 'Size',
