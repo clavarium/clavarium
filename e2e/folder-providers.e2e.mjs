@@ -91,6 +91,7 @@ for (const screen of ['desktop', 'tablet', 'phone']) {
         await me.until('the connection form', async () => page.locator('#connexion-box').isVisible());
         assert.equal(await page.locator('#connexion-new').getAttribute('data-provider'), 'microsoft');
         assert.equal(await page.locator('#connexion-files').isChecked(), true, 'Files ticked');
+        assert.equal(await page.locator('#connexion-mail').isChecked(), false, 'Files alone');
         assert.equal(await page.locator('#connexion-email').inputValue(), OLD);
         await both(page, `fp-ms-again-${screen}`, '#connexion-box');
 

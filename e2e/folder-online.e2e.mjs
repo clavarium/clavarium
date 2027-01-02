@@ -109,12 +109,12 @@ test('a Nextcloud folder: made in Assets > New > Folder, named, listed with the 
     const outside = await page.evaluate(async (id) => { const r = await fetch('/api/tether/files-list', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ target: id, path: '../other' }) }); return r.status; }, (await row.getAttribute('data-asset')).slice('connexion:'.length));
     assert.equal(outside, 400);
 
-    /* Given to an assistant: None, Read, Read and write -- as a folder of this machine, Tether's watch and propose under it. */
+    /* Given to an assistant: None, Read, Write with your OK -- as a folder of this machine, Tether's watch and propose under it. */
     await page.locator('#assets-detail .as-chapter .as-add').click();
     const pick = page.locator('#assets-detail .as-picker .given-row[data-conversation="coder"]');
-    assert.deepEqual(await pick.locator('button').allInnerTexts(), ['None', 'Read', 'Read and write']);
-    await pick.locator('button', { hasText: 'Read and write' }).click();
-    await me.until('it is used by coder, as Read and write', async () => (await page.locator('#assets-detail .kit-rights-pick button[aria-pressed="true"]').allInnerTexts()).includes('Read and write'));
+    assert.deepEqual(await pick.locator('button').allInnerTexts(), ['None', 'Read', 'Write with your OK']);
+    await pick.locator('button', { hasText: 'Write with your OK' }).click();
+    await me.until('it is used by coder, as Write with your OK', async () => (await page.locator('#assets-detail .kit-rights-pick button[aria-pressed="true"]').allInnerTexts()).includes('Write with your OK'));
     await page.waitForTimeout(800); /* the panel is painted again after a change: what is typed next is kept */
     assert.equal(await page.evaluate(async () => (await (await fetch('/api/tether')).json()).targets.find((x) => x.kind === 'files')?.grants?.['conversation:coder']?.level), 'propose');
     /* Renamed after: the name changes in the list, the folder stays the same. */

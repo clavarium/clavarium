@@ -13879,13 +13879,13 @@
             accounts.set(t.config.user, a);
         }
         if (!accounts.size) { await folderSignIn(provider, ''); return; }
-        said.textContent = `${FOLDER_ONLINE[provider]} accounts`;
-        const button = (text, go, cls = '') => { const b = el('button', cls, text); b.type = 'button'; b.addEventListener('click', go); return b; };
+        said.textContent = `${accounts.size} ${FOLDER_ONLINE[provider]} account${accounts.size > 1 ? 's' : ''}`;
+        const button = (text, go, cls = '', label = '') => { const b = el('button', cls, text); b.type = 'button'; if (label) b.setAttribute('aria-label', label); b.addEventListener('click', go); return b; };
         for (const a of accounts.values()) {
             const row = el('div', 'folder-account');
             const what = el('div', 'folder-account-what'); what.append(el('span', '', a.user));
             if (!a.files) what.append(el('small', 'hint', uiSaid('set-perms-files', 'Files: sign in again to add them.')));
-            row.append(what, a.files ? button('Choose', () => void folderDrives(provider, a), 'primary') : button('Sign in again', () => void folderSignIn(provider, a.user)));
+            row.append(what, a.files ? button('Choose', () => void folderDrives(provider, a), 'primary', `Choose ${a.user}`) : button('Sign in again', () => void folderSignIn(provider, a.user), '', `Sign in again ${a.user}`));
             list.append(row);
         }
         list.append(button('Another account', () => void folderSignIn(provider, '')));
@@ -13897,7 +13897,8 @@
         folderWhere('local');
         await newAssetKind(form, 'connexion');
         setConnexionProvider(provider);
-        if ((accountSupported[provider] ?? []).includes('files')) $('connexion-files').checked = true;
+        /* A folder asks for Files alone: mail, agenda and contacts are another choice. */
+        if ((accountSupported[provider] ?? []).includes('files')) { $('connexion-files').checked = true; $('connexion-mail').checked = false; }
         if (user) $('connexion-email').value = user;
         if (user) $('connexion-open').focus(); else focusField($('connexion-email'));
     }

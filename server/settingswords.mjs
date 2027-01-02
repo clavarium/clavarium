@@ -768,7 +768,7 @@ export const SETTINGS_WORDS_FR = {
     'fd-where': 'Où ?', 'fd-local': 'Cette machine', 'fd-nc': 'Nextcloud / WebDAV', 'fd-address': 'Adresse', 'fd-user': 'Identifiant', 'fd-password': 'Mot de passe d’application',
     'fd-password-hint': 'Pas votre mot de passe habituel.', 'fd-start': 'Dossier de départ (facultatif)', 'fd-trying': 'Connexion…', 'fd-browse': 'Parcourir', 'fd-loading': 'Un instant',
     'fd-empty': 'Dossier vide.', 'fd-up': 'Remonter', 'fd-retry': 'Réessayer', 'fd-more': 'Seuls les {n} premiers sont affichés.', 'fd-download': 'Télécharger', 'fd-folder': 'Dossier',
-    'fd-rename': 'Renommer', 'fd-new-name': 'Nouveau nom', 'fd-trail': 'Chemin', 'set-rt-online-rw': 'Lire et écrire',
+    'fd-rename': 'Renommer', 'fd-new-name': 'Nouveau nom', 'fd-trail': 'Chemin', 'set-rt-online-ok': 'Écrire avec votre accord', 'set-rt-online-ok-badge': 'Écrire avec votre accord', 'set-rt-online-ok-hint': 'Chaque changement attend votre accord',
     'set-x-cores': 'Cœurs',
     'set-x-more': 'Plus',
     'set-x-identifier': 'Identifiant',

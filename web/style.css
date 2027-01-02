@@ -4507,6 +4507,7 @@ html.usb-bar-on body { padding-top: calc(env(safe-area-inset-top, 0px) + 34px); 
 .folder-account { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 44px; }
 .folder-account-what { display: flex; flex-direction: column; min-width: 0; font-size: .875rem; color: var(--ink); overflow-wrap: anywhere; }
 .folder-account > button { flex: none; }
+#folder-online button { min-height: 44px; }
 #folder-box[data-where="nextcloud"] > h3 + label + #folder-where { margin-bottom: 10px; }
 .fb-rename { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; }
 .fb-rename > .set-what { flex: 0 0 auto; }
