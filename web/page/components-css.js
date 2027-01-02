@@ -146,6 +146,7 @@ export const BASE_CSS = String.raw`.c { --k: var(--k0, 1); --fmin: 20px; --lv: v
 .c-group { display: grid; gap: .6em; --cols: 6; grid-template-columns: repeat(auto-fit, minmax(min(100%, max(9em, calc((100% - (var(--cols) - 1) * .6em) / var(--cols)))), 1fr)); }
 .c-group[data-cols="1"] { --cols: 1; } .c-group[data-cols="2"] { --cols: 2; } .c-group[data-cols="3"] { --cols: 3; } .c-group[data-cols="4"] { --cols: 4; } .c-group[data-cols="5"] { --cols: 5; }
 .c-group[data-dir="col"] { grid-template-columns: minmax(0, 1fr); }
+@media (orientation: portrait) { .c-group:is([data-cols="3"], [data-cols="4"], [data-cols="5"]) { --cols: 2; } }
 .c-group > * { min-width: 0; align-self: start; margin: 0; }
 .c-tabs { display: block; }
 .c-tabbar { display: flex; flex-wrap: wrap; gap: .4em; margin-bottom: .6em; }
@@ -236,6 +237,7 @@ export const STYLE_CSS = Object.freeze({
 .c-flag { font-size: max(var(--fmin), .55em); }
 .c-group { display: flex; flex-wrap: wrap; justify-content: center; gap: .6rem; } .c-group > * { --b: calc((100% - 3rem) / 6); flex: 1 1 max(9em, var(--b)); }
 .c-group[data-cols="1"] > * { --b: 100%; } .c-group[data-cols="2"] > * { --b: calc((100% - .6rem) / 2); } .c-group[data-cols="3"] > * { --b: calc((100% - 1.2rem) / 3); } .c-group[data-cols="4"] > * { --b: calc((100% - 1.8rem) / 4); } .c-group[data-cols="5"] > * { --b: calc((100% - 2.4rem) / 5); }
+@media (orientation: portrait) { .c-group:is([data-cols="3"], [data-cols="4"], [data-cols="5"]) > * { --b: calc((100% - .6rem) / 2); } }
 .c-group[data-dir="col"] { flex-direction: column; flex-wrap: nowrap; } .c-group[data-dir="col"] > * { flex: 1 1 auto; }
 .c-group > .c { align-self: stretch; } .c-banner { display: flex; align-items: center; font-size: calc(var(--fmin) * 1.2); } .c-group > .c-group > .c-button { align-self: center; min-height: max(64px, 3em); }
 .c-button:focus-visible, .c-tab:focus-visible { outline: 0; box-shadow: inset 0 0 0 3px var(--bg), inset 0 0 0 6px var(--text); }
