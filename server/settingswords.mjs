@@ -301,6 +301,7 @@ export const SETTINGS_WORDS_FR = {
     'set-mail-mail': 'Mail', 'set-mail-reply': 'Répondre…', 'set-mail-reply-ask': 'Réponds à ce mail :', 'set-mail-retry': 'Réessayer',
     'set-mail-gone': 'Ce mail n\'est plus dans la boîte.', 'set-mail-not-yours': 'Vous n\'avez pas accès à cette boîte.',
     'set-mail-old-ref': 'Cité avant que les mails aient une adresse fixe.', 'set-mail-old-ref-more': 'Il n\'est plus retrouvé tout seul.',
+    'set-atfile': 'Vous regardez : {name}', 'set-atfile-drop': 'Ne pas l\'indiquer',
     'set-mail-old-ref-ask': 'Demander à l\'IA de le retrouver', 'set-mail-old-ref-say': 'Retrouve et rattache le mail “{subject}”', 'set-mail-unreachable': 'Boîte injoignable pour le moment.',
     /* Ressources › Demandes, its intro (16-12): Parley 0.17.122's Oui / Non. */
     'set-dem-about': 'Ce que les IA vous demandent d\'autoriser.', 'set-dem-yes': 'Oui : c\'est fait.', 'set-dem-no': 'Non : rien n\'est fait, et l\'IA le sait.',

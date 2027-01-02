@@ -4755,7 +4755,7 @@
             /* The whole thread searched, however little of it is shown. */
             search: (q) => fetch(talkPath(name, '/search', { q })).then((r) => (r.ok ? r.json() : { matches: [], count: 0 })),
             /* `via: 'voice'`: part of it was dictated, said to the tool. */
-            send: (text, answers, files, extra) => post(talkPath(name), { text, answers, quick: true, ...(files ? { files: files.map((f) => (f.note ? { path: f.path, note: f.note } : f.path)) } : {}), ...(extra?.via === 'voice' ? { via: 'voice', ...(extra.aloud === true ? { aloud: true } : {}), ...(extra.converse === true ? { converse: true } : {}), ...(extra.cut && typeof extra.cut === 'object' ? { cut: extra.cut } : {}) } : {}),
+            send: (text, answers, files, extra) => post(talkPath(name), { text, answers, quick: true, ...lookingHint(name), ...(files ? { files: files.map((f) => (f.note ? { path: f.path, note: f.note } : f.path)) } : {}), ...(extra?.via === 'voice' ? { via: 'voice', ...(extra.aloud === true ? { aloud: true } : {}), ...(extra.converse === true ? { converse: true } : {}), ...(extra.cut && typeof extra.cut === 'object' ? { cut: extra.cut } : {}) } : {}),
                 /* The choices ticked, the answers of a group, the zone of a picture the answer is about. */
                 ...(extra?.picked ? { picked: extra.picked } : {}), ...(extra?.replies ? { replies: extra.replies } : {}), ...(extra?.about ? { about: extra.about } : {}),
                 /* Written under a tag chosen (the first of them): that tag; an answer to a tagged card keeps the card's; with none chosen, none; never where the sorting is off. */
@@ -14816,6 +14816,38 @@
         $('viewer-last-fold').textContent = open ? uiSaid('set-pv-fold', 'Fold') : uiSaid('set-pv-thread', 'Show the thread');
     };
     $('viewer-last').addEventListener('click', () => foldChat(!$('viewer-chat').hasAttribute('data-open')));
+    /* THE FILE OPEN, TOLD TO THE AI (preview context): a chip above the chat's box, "Looking at: name", a cross to leave it
+       out of this one message. The browser only hints { tab, path }; the server checks the folder is given to the conversation. */
+    let looking = null; let lookingOff = false;
+    const lookingQualifies = (o) => Boolean(o && current && filesC() === current && (o.tab === 'work'
+        ? conversations.find((x) => x.name === current)?.work === 'kept'
+        : conversations.find((x) => x.name === current)?.resources?.some((r) => r.name === o.tab)));
+    function paintLooking() {
+        const composer = $('simple-thread').querySelector('.parley-composer');
+        let chip = document.getElementById('looking-chip');
+        const show = Boolean(looking) && !lookingOff && Boolean(composer);
+        if (!show) { chip?.remove(); return; }
+        if (!chip) {
+            chip = el('div', 'looking-bar'); chip.id = 'looking-chip';
+            const text = el('span', 'looking-text'); const drop = el('button', 'looking-drop', '×'); drop.type = 'button';
+            const word = uiSaid('set-atfile-drop', 'Do not mention it');
+            drop.title = word; drop.setAttribute('aria-label', word);
+            drop.addEventListener('click', () => { lookingOff = true; paintLooking(); });
+            chip.append(text, drop);
+        }
+        chip.querySelector('.looking-text').textContent = uiSaid('set-atfile', 'Looking at: {name}', { name: looking.name });
+        if (chip.parentNode !== composer) composer.prepend(chip);
+    }
+    function setLooking(o) {
+        looking = lookingQualifies(o) ? o : null; lookingOff = false;
+        paintLooking();
+    }
+    /* What a message of the chat carries: the hint of the file open, once; the chip is back for the next message. */
+    function lookingHint(name) {
+        if (!looking || name !== current) return {};
+        const off = lookingOff; lookingOff = false; paintLooking();
+        return off ? {} : { looking: { tab: looking.tab, path: looking.path } };
+    }
     function dockChat(on) {
         if (!on) {
             if (!chatUndock) return;
@@ -15052,6 +15084,7 @@
         $('viewer').classList.remove('viewer-sheet');
         offerCopy(null);
         dockChat(false);
+        setLooking(null);
         const was = !$('viewer').hidden;
         $('viewer').hidden = true;
         /* Its step goes with it, whoever closed it. */
@@ -15263,6 +15296,7 @@
         } else closePreview();
         if (opts.own) mdUrls.add(opts.own);
         const address = from ?? `${API}/files/download?${new URLSearchParams({ c: filesC(), r: tab, p: inner })}`;
+        if (!again) setLooking(!from && !opts.mailRef && !opts.own ? { tab, path: inner, name } : null);
         $('preview-name').textContent = name;
         $('preview-download').href = address; $('preview-download').setAttribute('download', name);
         /* From the terminal, a way to the folder it sits in. */
