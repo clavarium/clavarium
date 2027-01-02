@@ -3871,6 +3871,8 @@ html[data-role="member"] #assets .as-group-add, html[data-role="member"] #assets
   #viewer-chat > #simple-thread > .parley-top > .parley-status { display: none; }
   #viewer-chat:not([data-open]) > #simple-thread > .parley-main { display: none; }
   #viewer-chat[data-open] > #simple-thread > .parley-main { flex: none; height: min(38vh, 22rem); }
+  /* The chip above the box takes its height from the thread, never from the file. */
+  #viewer-chat[data-open]:has(#looking-chip) > #simple-thread > .parley-main { height: calc(min(38vh, 22rem) - 38px); }
 }
 @media (min-width: 900px) and (orientation: landscape) {
   #viewer[data-chat] #viewer-card { display: grid; grid-template-columns: minmax(0, 3fr) minmax(340px, 1fr); grid-template-rows: auto auto minmax(0, 1fr); column-gap: 0; row-gap: 8px; padding-right: 0; }
